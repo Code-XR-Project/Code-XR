@@ -14,7 +14,7 @@ const path = require('path');
 const projectRoot = path.resolve(__dirname, '..', '..');
 const {
     CHAT_SYNC_TOOLS, canSync, chatSyncSettingKey, agentSupportsSync, isToolSessionId, continueCommand,
-    sessionStoreDirs, storeSignature, planChatSync, sessionIdOfSource, listToolChats, chatSyncConsent, isChatSyncTool,
+    sessionStoreDirs, storeSignature, planChatSync, sessionIdOfSource, listToolChats, isChatSyncTool,
 } = require(path.join(projectRoot, 'out', 'core', 'chat-sync', 'chatSync.js'));
 
 const UUID = '0f8b7c2e-1a2b-4c3d-9e8f-001122334455';
@@ -102,7 +102,11 @@ test('store folders and their signature use timestamps only', () => {
     const after = storeSignature('claude', root, { home, env });
     assert.notEqual(after, before);
     fs.utimesSync(file, new Date(), new Date(Date.now() + 5000));
-    assert.notEqual(storeSignature('claude', root, { home, env }), after);
+    const touched = storeSignature('claude', root, { home, env });
+    assert.notEqual(touched, after);
+    // A new project folder (another project's sessions) changes nothing: folders are not files.
+    fs.mkdirSync(path.join(projects, '-another-project'), { recursive: true });
+    assert.equal(storeSignature('claude', root, { home, env }), touched);
     // CLAUDE_CONFIG_DIR wins.
     assert.equal(sessionStoreDirs('claude', root, { home, env: { CLAUDE_CONFIG_DIR: path.join(home, 'cfg') } })[0], path.join(home, 'cfg', 'projects'));
     // Codex: its index and the newest day folders.
@@ -142,9 +146,3 @@ test('session ids behind Agent Flow sources', () => {
     assert.equal(sessionIdOfSource('codex:rollout-nothing'), null);
 });
 
-test('the consent text names the folder and that the tool stays the source of truth', () => {
-    const text = chatSyncConsent('claude', { home: '/h', env: {} });
-    assert.match(text, /\/h\/\.claude\/projects|\\h\\\.claude\\projects/);
-    assert.match(text, /source of truth/);
-    assert.match(text, /never deletes it in Claude Code/);
-});

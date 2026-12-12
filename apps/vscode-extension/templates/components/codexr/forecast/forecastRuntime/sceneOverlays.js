@@ -4,7 +4,7 @@
   // caption lectern on the table's front edge, the hover card, the hint.
   // A handful of a-text entities in all (no per-building text).
 
-  var CARD = { width: 1.75, rowStep: 0.062, maxRows: 9, pad: 0.07 };
+  var CARD = { width: 1.75, rowStep: 0.062, maxRows: 10, pad: 0.07 };
   var CAPTION = { z: CITY.depth / 2 + 0.3, y: 0.09, tilt: -55, width: 4.6 };
 
   function describeReason(reason) {
@@ -96,6 +96,7 @@
   function renderOverlays(v) {
     if (!v?.labels) { return; }
     if (state.layer === 'knowledge') { renderKnowledgeOverlays(v); return; }
+    if (state.layer === 'climate') { renderClimateOverlays(v); return; }
     if (state.layer === 'team') { renderTeamOverlays(v); return; }
     var key = state.target === 'change' ? 'rankChange' : 'rankFix';
     var ranked = v.files.map(function (file, index) { return { file: file, index: index }; })
@@ -178,10 +179,13 @@
     var file = index >= 0 ? v.files[index] : null;
     v.cardIndex = file ? index : -1;
     setNodeVisible(card.el, !!file);
+    yieldClimateLabels(v);
     if (!file) { return; }
     fillCard(card, state.layer === 'knowledge'
       ? knowledgeTooltipModel(file, v.dataset.knowledge, state.showNames)
-      : (state.layer === 'team' ? teamTooltipModel(v, index) : tooltipModel(file, v.files.length, state.target)));
+      : (state.layer === 'climate'
+        ? climateTooltipModel(file, cellOfPath(v.climateCells, file.path), v.dataset.climate)
+        : (state.layer === 'team' ? teamTooltipModel(v, index) : tooltipModel(file, v.files.length, state.target))));
     var anchor = labelAnchor(v, index);
     var top = buildingTop(v, index);
     // Above the building's sky, clamped inside the table so it never hangs off an edge.

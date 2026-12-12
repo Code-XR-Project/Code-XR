@@ -18,6 +18,7 @@ import { highlightInScene, sceneHighlightUnsupportedMode, type SceneHighlightInp
 import { activateSceneMode, sceneModesOf } from '@codexr/core/server/analysis/sceneModeControl';
 import { drillDownInScenes } from '@codexr/core/server/analysis/sceneDrillDown';
 import { placeSceneNote, showSceneNoteMarkers } from '@codexr/core/server/analysis/sceneNotes';
+import { checkSceneRefactor, type CheckedRefactor } from '@codexr/core/server/analysis/handsRefactor';
 import { SCENE_NOTE_MAX_NOTES, type SceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
 import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServerRegistry';
 import { ServerControl } from '@codexr/core/server/serverControl';
@@ -778,6 +779,26 @@ export class AnalysisService {
             return null;
         }
         return { ...input, path: place.workspacePath };
+    }
+
+    /**
+     * #1021 (HR6): a refactor proposal the window's scene sent: the same checks
+     * and preview as the extension's (core handsRefactor.ts: both files inside
+     * the analysed folder and the open folder, the function still where the
+     * scene drew it, same language), with workspace-relative paths. Refused
+     * when the window shows no scene.
+     */
+    async checkSceneRefactor(win: BrowserWindow, workspaceRoot: string | undefined, value: unknown): Promise<CheckedRefactor> {
+        const scene = this.scenes.get(win.webContents.id);
+        if (!scene || !workspaceRoot) {
+            return { ok: false, reason: 'outside-project' };
+        }
+        const analysedFolder = isFileKind(scene.kind) ? path.dirname(scene.target) : scene.target;
+        const checked = await checkSceneRefactor(true, value, analysedFolder, [workspaceRoot]);
+        if (!checked.ok) {
+            log.warn(`Scene refactor refused: ${checked.reason}.`);
+        }
+        return checked;
     }
 
     /** #591: marks the noted files (workspace paths) in the window's scene; an empty list clears them. */

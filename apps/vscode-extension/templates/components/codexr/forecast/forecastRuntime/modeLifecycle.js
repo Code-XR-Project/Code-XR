@@ -43,8 +43,10 @@
       };
     });
     var knowledge = normalizeKnowledge(raw.knowledge, raw.files, files);
+    var climate = normalizeClimate(raw.climate, raw.files, files);
     return {
       knowledge: knowledge,
+      climate: climate,
       status: raw.status === 'ready' ? 'ready' : 'insufficient-history',
       message: typeof raw.message === 'string' ? raw.message : '',
       rootName: String(raw.rootName || ''),
@@ -80,6 +82,7 @@
     buildWeather(v);
     buildOverlays(v);
     buildKnowledge(v);
+    buildClimate(v);
     // #1010: the team history is bound to this city's files (a new forecast is a new city).
     rebindTeam(v);
     applyLayer(v);
@@ -96,7 +99,7 @@
     };
     buildingsEl.addEventListener('click', onClick);
     v.unbind = function () { buildingsEl.removeEventListener('click', onClick); };
-    if (!state.motion) { settleWeather(v); }
+    if (!state.motion) { settleWeather(v); settleClimate(v); }
     return v;
   }
 
@@ -164,6 +167,7 @@
     if (!view || !state.active) { return; }
     // The Knowledge and Team layers hide the weather: nothing to animate (#640).
     if (state.layer === 'weather') { tickWeather(view, timeMs); }
+    if (state.layer === 'climate') { tickClimate(view, timeMs); }
     tickTeam(view, timeMs);
     pollHover(view, timeMs);
     tickOverlays(view, timeMs);
@@ -337,7 +341,7 @@
       var motion = !(snapshot && snapshot.quality === 'static' && prefersReducedMotion());
       if (motion === state.motion) { return; }
       state.motion = motion;
-      if (!motion) { settleWeather(view); }
+      if (!motion) { settleWeather(view); settleClimate(view); }
     });
   }
 
@@ -503,6 +507,7 @@
       showNames: state.showNames,
       focusAuthor: state.focusAuthor,
       knowledge: knowledgeSnapshot(view),
+      climate: climateSnapshot(view),
       labels: view ? view.labels.filter(function (label) { return label.el.getAttribute('visible') !== 'false'; }).map(function (label) { return label.text.getAttribute('value'); }) : [],
       hint: refs.hint?.el?.object3D?.visible ? refs.hint.title.getAttribute('value') : '',
       tour: getTourState(),
@@ -524,6 +529,8 @@
       if (view) { paintCity(view); }
       renderPanel();
     },
+    /** #988: highlights a district of the Climate layer and flies over it (null clears it). */
+    focusDistrict: function (path) { return focusDistrict(path); },
     focusFile: function (path) {
       state.focusPath = path || null;
       if (view) {
@@ -622,6 +629,17 @@
       knowledgePanelModel: knowledgePanelModel,
       knowledgeTooltipModel: knowledgeTooltipModel,
       knowledgeColor: knowledgeColor,
+      normalizeClimate: normalizeClimate,
+      climateCells: climateCells,
+      cellOfPath: cellOfPath,
+      climateColor: climateColor,
+      climateTooltipModel: climateTooltipModel,
+      climatePanelModel: climatePanelModel,
+      climateFlashGap: climateFlashGap,
+      notableCells: notableCells,
+      CLIMATE: CLIMATE,
+      /** Milliseconds of script per climate frame, over `frames` simulated frames of 16 ms (flashes included). */
+      profileClimate: function (frames) { return profileClimate(view, frames); },
       truckFactorText: truckFactorText,
       ownerColor: ownerColor,
       OWNER_PALETTE: OWNER_PALETTE,
@@ -670,7 +688,7 @@
         return overlaySnapshot(view);
       },
       overlaySnapshot: function () { return overlaySnapshot(view); },
-      setMotion: function (motion) { state.motion = !!motion; if (!state.motion) { settleWeather(view); } }
+      setMotion: function (motion) { state.motion = !!motion; if (!state.motion) { settleWeather(view); settleClimate(view); } }
     },
     destroy: function () {
       state.disposables.forEach(function (dispose) { if (typeof dispose === 'function') { dispose(); } });

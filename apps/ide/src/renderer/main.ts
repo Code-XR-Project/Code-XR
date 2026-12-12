@@ -21,6 +21,7 @@ import codeXrLogoUrl from '../../../vscode-extension/resources/icon.svg?url';
 import { createScenePanel } from './scenePanel.ts';
 import { createSceneHighlightStore } from './sceneHighlightStore.ts';
 import { createSceneNotesStore } from './sceneNotesStore.ts';
+import { createSceneRefactorDelivery } from './sceneRefactorDelivery.ts';
 import { createPreviewWiring } from './preview/previewWiring.ts';
 import { createCodeXrView } from './codexr/codexrView.ts';
 import type { CodeXrSectionId } from './codexr/codexrSections.ts';
@@ -89,6 +90,8 @@ import {
 import { themeChoices } from './settings/settingsModel.ts';
 import { createLanguageReloadTracker, displayLanguageChoices } from './settings/displayLanguageModel.ts';
 import { isLocaleSetting, LOCALE_NATIVE_NAMES, LOCALE_SETTING, resolveLocale, t } from '../shared/i18n/i18n.ts';
+import { FUTURES_SCENE_MODE } from '../shared/futures.ts';
+import { xrAction as futuresXrAction } from './futures/futuresBoardModel.ts';
 import { isMarkdownPath } from './editor/markdownPath.ts';
 import { installExtensions } from './extensions/extensionsWiring.ts';
 import { platformContext } from './extensions/contextKeys.ts';
@@ -101,6 +104,10 @@ const EXTENSION_THEME_SETTING = 'workbench.colorThemeExtension';
 const WARM_UP_DELAY_MS = 200;
 import type { IdeCommand, KeybindingsReport, PythonEnvStatus, SceneInfo, SettingsReport, WatchedEntry, WorkspaceInfo } from '../shared/api.ts';
 import { askConfirm } from './confirmDialog.ts';
+import { createExperimentPanel, type ExperimentPanel } from './experiment/experimentPanel.ts';
+
+/** #1027: experiment mode's panel; created once the workbench exists (the editors report to it through this). */
+let experimentPanel: ExperimentPanel | null = null;
 
 startupMark('modules-evaluated');
 const root = document.getElementById('app');
@@ -224,7 +231,10 @@ function editorGroup(): Promise<EditorGroup> {
                 document.title = path ? `${path.split('/').pop()} - Code-XR` : 'Code-XR';
                 activeFile = path;
                 scheduleSessionSave();
-                if (path) { quickOpenFiles.opened(path); }
+                if (path) {
+                    quickOpenFiles.opened(path);
+                    experimentPanel?.fileOpened(path);
+                }
                 outline?.activeChanged();
             },
             onUnsavedChange: (count) => void api.workspace.reportUnsaved(count),
@@ -1491,6 +1501,28 @@ const agentWorkbench = installAgentWorkbench({
     workbench,
     api: api.agentSessions,
     automations: api.automations,
+    // #1004: alternative futures; "Open in XR" switches the window's scene to its futures mode, or starts the project's XR analysis.
+    futures: api.futures,
+    openFuturesInXr: () => {
+        api.codexr.sceneModes().then((modes) => {
+            const action = futuresXrAction(modes);
+            if (action === 'analyse') {
+                if (!runView.analyse('project-xr-deep')) {
+                    showCodeXr('analyse');
+                }
+                workbench.setStatus(t('futures.xr.started'));
+                return;
+            }
+            showCodeXr('scene');
+            if (action === 'unavailable') {
+                workbench.setStatus(t('futures.xr.noMode'));
+                return;
+            }
+            api.codexr.switchSceneMode(FUTURES_SCENE_MODE).then((result) => {
+                workbench.setStatus(result.ok ? t('futures.xr.switched') : result.message);
+            }, (error: unknown) => workbench.setStatus(error instanceof Error ? error.message : String(error)));
+        }, (error: unknown) => workbench.setStatus(error instanceof Error ? error.message : String(error)));
+    },
     registry,
     notifications,
     // #523: operating-system notifications while the window is in the background.
@@ -1523,9 +1555,8 @@ const agentWorkbench = installAgentWorkbench({
         api.app.writeClipboard(text).then(() => workbench.setStatus('Copied to the clipboard.'), () => workbench.setStatus('Could not copy.'));
     },
     onStatus: (message) => workbench.setStatus(message),
-    openLink: (url) => {
-        api.workspace.openExternalLink(url).catch((error: unknown) => workbench.setStatus(`Could not open the link: ${String(error)}`));
-    },
+    // The chat view words a failure itself (#984), so the promise goes back to it.
+    openLink: (url) => api.workspace.openExternalLink(url),
     openProject: async (folder) => {
         await api.workspace.openRecent(folder);
     },
@@ -1550,6 +1581,12 @@ const agentWorkbench = installAgentWorkbench({
 const sceneNotes = createSceneNotesStore({
     api,
     attach: (item) => agentWorkbench.attachInChat(item),
+    onStatus: (message) => workbench.setStatus(message),
+});
+// #1021: a function floor dragged to another building and sent from the scene goes to the active chat.
+createSceneRefactorDelivery({
+    api,
+    sendInChat: (text) => agentWorkbench.sendInChat(text),
     onStatus: (message) => workbench.setStatus(message),
 });
 // #641: the risk lens' quick pick: Show in XR (the Code forecast) and Ask agent (drafted, never sent).
@@ -1723,16 +1760,17 @@ const runView = createAnalysisRunView(codexrView.section('analyse').body, api.an
         notifications.progress('analysis', { title });
         agentWorkbench.analysisProgress({ title });
     },
-    onFinished: (ok, message) => {
+    onFinished: (ok, message, quiet) => {
         runningAnalysis = null;
         startupAnimation.analysisFinished(ok);
         notifications.endProgress('analysis');
         agentWorkbench.analysisProgress(null);
         // A launched scene is announced by the core itself ("... Server running on port N").
-        if (!ok) {
+        if (!ok && !quiet) {
             notifications.notify('error', message, { actions: [showOutputAction('core')] });
         }
     },
+    autoAllowed: () => experimentPanel?.sceneAllowed() ?? true,
 });
 // #398: the editor's context menu offers "Run Last" and enables its analyses as this view allows.
 runView.onDidChange(() => editors?.refreshAnalysisMenu());
@@ -1749,9 +1787,23 @@ const scenePanel = createScenePanel(workbench.sceneArea, api.analysis, {
         workbench.setSceneVisible(visible);
         editors?.setSceneShown(visible);
         notifications.setRightInset(visible ? workbench.sceneArea.getBoundingClientRect().width : 0);
+        experimentPanel?.sceneVisible(visible);
     },
     onError: (message) => workbench.setStatus(message),
 });
+// #1027: experiment mode. While the study's condition turns the Code-XR views off, the scene closes (and main refuses new ones).
+experimentPanel = createExperimentPanel({
+    api: api.experiment,
+    statusSlot: workbench.trustStatus.parentElement ?? workbench.extensionStatusLeft,
+    onSceneAllowed: (allowed) => {
+        if (!allowed && openScene) {
+            scenePanel.close();
+            notifications.notify('info', t('experiment.sceneOff'));
+        }
+    },
+    onError: (message) => workbench.setStatus(message),
+});
+registry.register({ id: 'experiment.open', category: t('category.view'), title: t('experiment.open'), run: () => experimentPanel?.open() });
 api.analysis.onDidOpenScene((scene) => {
     openScene = scene;
     startupAnimation.afterAnimation(() => scenePanel.show(scene));

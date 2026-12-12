@@ -43,3 +43,5 @@ media/v1.2.0/xr_experiences/ar-development.png
 # #20: IDE installers built by electron-builder
 apps/ide/release/
 apps/ide/bench-*.json
+# Written and removed by the futures harness (large-project scenario, #1006)
+apps/vscode-extension/test/manual/futures/sample-dataset-large.json

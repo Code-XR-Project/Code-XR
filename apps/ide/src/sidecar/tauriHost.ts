@@ -31,7 +31,7 @@ import type { RpcPeer } from './rpc.ts';
 import { decodeValue, encodeValue, type Base64 } from '../shared/jsonCodec.ts';
 import { aboutPanel, menuNodes, type MenuTemplateItem } from './menuModel.ts';
 import { messageBoxRequest, messageBoxResult, type MessageBoxOptions } from './messageBox.ts';
-import { SCENE_NOTE_CHANNEL, SCENE_OPEN_IN_EDITOR_CHANNEL, sceneEvalScript, toSceneBridgeMessage } from '../shared/sceneBridge.ts';
+import { SCENE_NOTE_CHANNEL, SCENE_OPEN_IN_EDITOR_CHANNEL, SCENE_REFACTOR_CHANNEL, sceneEvalScript, toSceneBridgeMessage } from '../shared/sceneBridge.ts';
 import { bundleAppDir } from '../main/installRoot.ts';
 import { SHUTDOWN_GRACE_MS, settleWithin } from '../main/shutdown.ts';
 import { WEBVIEW_EVAL_RESULT_CHANNEL, toWebviewEvalResult, webviewEvalScript } from '../shared/webviewEval.ts';
@@ -1218,7 +1218,9 @@ export function handleSceneMessage(params: unknown): void {
     }
     // The sender frame is the scene's main frame: the bridge runs in the top frame only.
     const event = { sender: contents, senderFrame: contents.mainFrame };
-    const [channel, value] = checked.type === 'scene-note' ? [SCENE_NOTE_CHANNEL, checked.note] : [SCENE_OPEN_IN_EDITOR_CHANNEL, checked.target];
+    const [channel, value] = checked.type === 'scene-note' ? [SCENE_NOTE_CHANNEL, checked.note]
+        : checked.type === 'scene-refactor' ? [SCENE_REFACTOR_CHANNEL, checked.proposal]
+            : [SCENE_OPEN_IN_EDITOR_CHANNEL, checked.target];
     for (const listener of oneWayListeners.get(channel) ?? []) {
         listener(event, value);
     }

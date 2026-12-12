@@ -540,6 +540,12 @@ export interface SessionWorktree {
     readonly repoRoot: string;
     /** The worktree and its branch were discarded: the chat is kept, read-only. */
     readonly removed?: boolean;
+    /**
+     * #1004: the worktree belongs to an alternative futures session (the
+     * Futures board), which alone commits, merges and removes it; the chat's
+     * Worktree bar only shows it.
+     */
+    readonly owner?: 'futures';
 }
 
 /** AF12: whether the window's folder can give a chat its own worktree. */
@@ -594,6 +600,8 @@ export interface RemoteControlView {
     readonly url: string | null;
     /** Why the last attempt failed, if it did. */
     readonly error?: string;
+    /** #984: it failed because Claude Code is not signed in with a claude.ai account (an API key cannot use Remote Control). */
+    readonly signIn?: boolean;
 }
 
 export interface AgentSessionState extends SessionSummary {

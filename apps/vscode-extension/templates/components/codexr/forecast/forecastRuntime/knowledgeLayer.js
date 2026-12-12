@@ -9,8 +9,8 @@
   // the dataset is local). One draw call more than the weather city.
   // The data comes from src/core/forecast/forecastKnowledge.ts.
 
-  // #1010: the Team layer (teamLayer.js) is the third.
-  var LAYERS = ['weather', 'knowledge', 'team'];
+  // #988 adds the Climate layer (climateLayer.js), #1010 the Team layer (teamLayer.js).
+  var LAYERS = ['weather', 'knowledge', 'climate', 'team'];
   // Okabe & Ito, the order chosen so the first two owners never pair red with green.
   var OWNER_PALETTE = ['#E69F00', '#56B4E9', '#009E73', '#F0E442', '#CC79A7', '#0072B2', '#D55E00'];
   var OWNER_OTHER = '#7d8796';
@@ -269,16 +269,20 @@
     if (v.flashLight && !visible) { v.flashLight.intensity = 0; }
   }
 
-  /** Shows the selected layer: weather or knowledge objects, labels, caption, banner. */
+  /** Shows the selected layer: weather, knowledge or climate (#988) objects, labels, caption, banner. */
   function applyLayer(v) {
     if (!v) { return; }
     var knowledge = state.layer === 'knowledge';
+    var climate = state.layer === 'climate';
     var weather = state.layer === 'weather';
     setWeatherVisible(v, weather);
     if (weather && !state.motion) { settleWeather(v); }
+    setClimateVisible(v, climate);
+    if (climate && !state.motion) { settleClimate(v); }
     if (v.ghosts) { v.ghosts.visible = knowledge; }
     setNodeVisible(v.weatherLegend, weather);
     setNodeVisible(v.knowledgeLegend, knowledge);
+    setNodeVisible(v.climateLegend, climate);
     // During a Briefing tour the banner stands down: the tour frames each stop
     // with its own caption card, which the banner would sit behind, and the
     // truck factor is one of the tour's stops anyway (#646 x #651).
@@ -336,6 +340,7 @@
     if (LAYERS.indexOf(layer) < 0 || layer === state.layer) { return; }
     state.layer = layer;
     state.focusAuthor = null;
+    state.focusDistrict = null;
     applyLayer(view);
     renderPanel();
   }
@@ -365,11 +370,13 @@
 
   function buildLayerControls(panel) {
     panel.appendChild(text('Layer', PANEL.left + ' ' + PANEL.layerY + ' 0.02', 1.6, '#94a3b8', 'left', 16));
-    // Three layers since #1010: Weather / Knowledge / Team, then the tour slot.
-    refs.layerWeather = panelButton('Weather', -1.0, PANEL.layerY, 1.15, function () { setLayer('weather'); });
-    refs.layerKnowledge = panelButton('Knowledge', 0.25, PANEL.layerY, 1.25, function () { setLayer('knowledge'); });
+    // Four layers since #988 and #1010: Weather / Knowledge / Climate / Team,
+    // left of the Briefing tour button (#646, x 1.9..2.95).
+    refs.layerWeather = panelButton('Weather', -1.66, PANEL.layerY, 0.98, function () { setLayer('weather'); });
+    refs.layerKnowledge = panelButton('Knowledge', -0.54, PANEL.layerY, 1.12, function () { setLayer('knowledge'); });
+    refs.layerClimate = panelButton('Climate', 0.58, PANEL.layerY, 0.98, function () { setLayer('climate'); });
     refs.names = panelButton('Show names', 0.2, PANEL.headerY, 1.9, function () { setShowNames(!state.showNames); });
-    [refs.layerWeather, refs.layerKnowledge, refs.names].forEach(function (button) { panel.appendChild(button.el); });
+    [refs.layerWeather, refs.layerKnowledge, refs.layerClimate, refs.names].forEach(function (button) { panel.appendChild(button.el); });
     buildTeamControls(panel);
   }
 
@@ -385,10 +392,11 @@
     var weather = state.layer === 'weather';
     refs.layerWeather.el.setAttribute('material', 'color', weather ? BUTTON_ACTIVE : BUTTON_IDLE);
     refs.layerKnowledge.el.setAttribute('material', 'color', knowledge ? BUTTON_ACTIVE : BUTTON_IDLE);
+    refs.layerClimate.el.setAttribute('material', 'color', state.layer === 'climate' ? BUTTON_ACTIVE : BUTTON_IDLE);
     setButtonShown(refs.tabFix, weather);
     setButtonShown(refs.tabChange, weather);
     // Names on request, unless the host anonymised the history (pseudonyms only, #1009).
-    setButtonShown(refs.names, !weather && !(state.layer === 'team' && team.data?.authorNames === 'anonymous'));
+    setButtonShown(refs.names, knowledge || (state.layer === 'team' && team.data?.authorNames !== 'anonymous'));
     renderTeamControls();
     setText(refs.names.label, state.showNames ? 'Show initials' : 'Show names');
   }

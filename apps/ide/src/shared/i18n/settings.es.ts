@@ -125,16 +125,16 @@ export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
     },
     'agents.claude.remoteControl': {
         title: 'Continuar los chats de Claude Code en claude.ai',
-        description: 'Inicia cada chat de Claude Code con Remote Control, para seguirlo desde claude.ai/code o la app móvil de Claude sin pulsar nada. Preguntar (lo predeterminado) pregunta una vez, en el primer chat de Claude Code. El código sigue ejecutándose en este equipo; los mensajes pasan por los servidores de Anthropic. Necesita iniciar sesión con claude.ai. Dejar de compartir en un chat lo termina para ese chat.',
-        optionLabels: ['Preguntar una vez', 'Siempre', 'Nunca'],
+        description: 'Abrir en > claude.ai sigue un chat de Claude Code en claude.ai/code y en la app móvil de Claude (Remote Control). Preguntar (lo predeterminado) pregunta la primera vez que lo haces; Siempre inicia cada chat de Claude Code ya compartido, para que esté allí sin pulsar nada; Nunca quita claude.ai de Abrir en. El código sigue ejecutándose en este equipo; los mensajes pasan por los servidores de Anthropic. Necesita iniciar sesión con una cuenta de claude.ai, no una clave de API.',
+        optionLabels: ['Preguntar', 'Siempre', 'Nunca'],
     },
     'agents.chatSync.claude': {
         title: 'Sincronizar los chats con Claude Code',
-        description: 'Los chats de la carpeta abierta que empiezas en Claude Code (terminal, Claude Desktop) aparecen solos en la lista de chats, y los que empiezas aquí aparecen en claude --resume. Claude Code sigue siendo la fuente de verdad: Code-XR vigila las marcas de tiempo de ~/.claude/projects y pide las conversaciones al propio Claude Code. Quitar un chat de la lista nunca lo borra en Claude Code.',
+        description: 'Los chats de la carpeta abierta que empiezas en Claude Code (terminal, Claude Desktop) aparecen solos en la lista de chats, y los que empiezas aquí aparecen en claude --resume. Activado de forma predeterminada. Claude Code sigue siendo la fuente de verdad: Code-XR vigila las marcas de tiempo de ~/.claude/projects y pide las conversaciones al propio Claude Code; nada sale de este equipo. Quitar un chat de la lista nunca lo borra en Claude Code.',
     },
     'agents.chatSync.codex': {
         title: 'Sincronizar los chats con Codex',
-        description: 'Los chats de la carpeta abierta que empiezas en Codex (CLI, extensión del IDE) aparecen solos en la lista de chats, y los que empiezas aquí aparecen en codex resume. Codex sigue siendo la fuente de verdad: Code-XR vigila las marcas de tiempo de ~/.codex y pide las conversaciones al propio Codex. Quitar un chat de la lista nunca lo borra en Codex.',
+        description: 'Los chats de la carpeta abierta que empiezas en Codex (CLI, extensión del IDE) aparecen solos en la lista de chats, y los que empiezas aquí aparecen en codex resume. Activado de forma predeterminada; no hace nada hasta que Codex esté instalado y con la sesión iniciada. Codex sigue siendo la fuente de verdad: Code-XR vigila las marcas de tiempo de ~/.codex y pide las conversaciones al propio Codex; nada sale de este equipo. Quitar un chat de la lista nunca lo borra en Codex.',
     },
     'agents.rememberDecisions': {
         title: 'Recordar las respuestas "Siempre"',

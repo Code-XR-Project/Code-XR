@@ -25,6 +25,8 @@ import { createBoardView, type BoardView } from './boardView.ts';
 import { BOARD_TAB_ID } from './boardModel.ts';
 import { AUTOMATIONS_TAB_ID, type AutomationsApi } from '../../shared/automations.ts';
 import { createAutomationsView, type AutomationsView } from '../automations/automationsView.ts';
+import { FUTURES_TAB_ID, type FuturesApi } from '../../shared/futures.ts';
+import { createFuturesView, type FuturesView } from '../futures/futuresView.ts';
 import { askConfirm } from '../confirmDialog.ts';
 import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
 import type { FirstRunGuidePhase } from '../tour/firstRunGate.ts';
@@ -59,6 +61,10 @@ export interface AgentWorkbenchOptions {
     readonly api: AgentSessionsApi;
     /** #950: the open project's automations (absent: no Automations view). */
     readonly automations?: AutomationsApi;
+    /** #1004: alternative futures of the open project (absent: no Futures board). */
+    readonly futures?: FuturesApi;
+    /** #1004: "Open in XR" on the Futures board: the scene on its futures mode. */
+    openFuturesInXr?(): void;
     readonly registry: CommandRegistry;
     readonly notifications: NotificationCenter;
     readonly attachments: AttachmentSources;
@@ -67,7 +73,7 @@ export interface AgentWorkbenchOptions {
     copy(text: string): void;
     onStatus(message: string): void;
     /** Opens an https link in the browser (a chat's claude.ai link). */
-    openLink?(url: string): void;
+    openLink?(url: string): Promise<void> | void;
     /** Opens a recent folder in this window (resolves once it is open). */
     openProject(root: string): Promise<void>;
     /** #297: runs a sign-in program in a terminal of its own (`TerminalPanel.runTask`). */
@@ -117,6 +123,13 @@ export interface AgentWorkbench {
     draftInChat(text: string): Promise<boolean>;
     /** #591: like `draftInChat`, for a chip (a scene note): the active chat's composer, or a new chat's. */
     attachInChat(item: ChatAttachment, options?: { readonly reveal?: boolean }): Promise<boolean>;
+    /**
+     * #1021: sends `text` in the active chat (queued when a turn runs). With
+     * no chat open it is drafted in a new chat's composer instead, unsent,
+     * because the agent of a new chat is the person's choice. False when no
+     * chat could take it.
+     */
+    sendInChat(text: string): Promise<'sent' | 'queued' | 'drafted' | false>;
     /** Turns a saved tab id into a chat tab; main.ts registers it on the editor group. */
     resolveCustomEditor(id: string): CustomEditorInput | null;
     /** The folder of the window changed: chats of the old folder close, the list reloads. */
@@ -377,6 +390,9 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         if (id === AUTOMATIONS_TAB_ID) {
             return automationsInput();
         }
+        if (id === FUTURES_TAB_ID) {
+            return futuresInput();
+        }
         const sessionId = chatIdOf(id);
         if (sessionId) {
             return chatInput(sessionId);
@@ -477,6 +493,57 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         }
     }
 
+    // ---- Alternative futures (#1004) -------------------------------------------
+    const futuresViews = new Set<FuturesView>();
+    function futuresInput(): CustomEditorInput | null {
+        const futures = options.futures;
+        if (!futures) {
+            return null;
+        }
+        return {
+            id: FUTURES_TAB_ID,
+            title: t('futures.title'),
+            iconName: 'futures.md',
+            create() {
+                const view = createFuturesView({
+                    api: futures,
+                    openChat: (sessionId) => void openChat(sessionId).catch((error: unknown) => options.onStatus(errorText(error))),
+                    // The future's diff is its chat's Changes view, on the future's worktree.
+                    openDiff: (sessionId, title) => void openChanges(sessionId, title).catch((error: unknown) => options.onStatus(errorText(error))),
+                    openInXr: () => options.openFuturesInXr?.(),
+                    confirm: askConfirm,
+                    onStatus: options.onStatus,
+                });
+                futuresViews.add(view);
+                return {
+                    element: view.element,
+                    onShow: () => void view.refresh(),
+                    onHide: () => undefined,
+                    focus: () => view.focus(),
+                    dispose: () => {
+                        view.dispose();
+                        futuresViews.delete(view);
+                    },
+                };
+            },
+        };
+    }
+
+    /** Opens the Futures board; `explore` opens its start form too. */
+    async function openFutures(explore: boolean): Promise<void> {
+        const input = futuresInput();
+        if (!input) {
+            return;
+        }
+        const group = await options.editorGroup();
+        await group.openCustom(input, { preview: false });
+        if (explore) {
+            for (const view of futuresViews) {
+                view.showForm();
+            }
+        }
+    }
+
     // ---- Drafts from the analysis (#514) -------------------------------------
     function viewOf(sessionId: string): ChatView | undefined {
         return [...views].reverse().find((view) => view.sessionId === sessionId);
@@ -518,6 +585,21 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         } finally {
             pendingAttachment = null;
         }
+    }
+
+    async function sendInChat(text: string): Promise<'sent' | 'queued' | 'drafted' | false> {
+        const target = activeChatId ?? lastChatId;
+        if (target && viewOf(target)) {
+            await openChat(target);
+            const outcome = viewOf(target)?.submitText(text) ?? null;
+            if (outcome) {
+                return outcome;
+            }
+            // Not loaded yet: the text waits in its composer for the person's Send.
+            viewOf(target)?.insert(text);
+            return 'drafted';
+        }
+        return (await draftInNewChat(undefined, text)) ? 'drafted' : false;
     }
 
     async function draftInChat(text: string): Promise<boolean> {
@@ -586,6 +668,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         onRemoved: (id) => tabClosers.get(id)?.(),
         openBoard: () => void openBoard().catch((error: unknown) => options.onStatus(errorText(error))),
         ...(options.automations ? { openAutomations: () => void openAutomations().catch((error: unknown) => options.onStatus(errorText(error))) } : {}),
+        ...(options.futures ? { openFutures: () => void openFutures(true).catch((error: unknown) => options.onStatus(errorText(error))) } : {}),
         onAttention: (counts) => {
             // #508: the status bar says what is going on, finished chats included; the Chats item counts the "Needs you" group.
             const text = attentionText(counts);
@@ -860,6 +943,14 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             openAutomations().catch((error: unknown) => options.onStatus(errorText(error)));
         } });
     }
+    if (options.futures) {
+        options.registry.register({ id: 'futures.explore', category: 'Chat', title: t('futures.command.explore'), run: () => {
+            openFutures(true).catch((error: unknown) => options.onStatus(errorText(error)));
+        } });
+        options.registry.register({ id: 'futures.show', category: 'Chat', title: t('futures.command.show'), run: () => {
+            openFutures(false).catch((error: unknown) => options.onStatus(errorText(error)));
+        } });
+    }
     options.registry.register({ id: 'chat.showChats', category: 'Chat', title: t('command.chat.showChats'), run: () => workbench.showView('chats') });
     // #942: these keys (Ctrl/Cmd+Shift+J, Ctrl+[ and Ctrl+]) mean something to a shell, so the terminal keeps them.
     const outsideTerminal = (): boolean => !(document.activeElement instanceof Element && document.activeElement.closest('.xterm') !== null);
@@ -946,6 +1037,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         newChat: (agentRef?: string) => sessions.newChat(agentRef),
         draftInChat,
         attachInChat,
+        sendInChat,
         resolveCustomEditor,
         findInChats(): boolean {
             if (!sessions.hasFocus()) {
@@ -964,6 +1056,9 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             workbench.showView('chats');
             sessions.refresh().catch(() => undefined);
             for (const view of automationViews) {
+                void view.refresh();
+            }
+            for (const view of futuresViews) {
                 void view.refresh();
             }
             for (const board of boards) {

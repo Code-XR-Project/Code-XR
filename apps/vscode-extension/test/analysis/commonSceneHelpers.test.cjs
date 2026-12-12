@@ -188,6 +188,7 @@ test('the analysis runtimes no longer carry their own copies of the shared helpe
     const runtimes = [
         ['agent-flow', 'agentFlowRuntime.js'],
         ['forecast', 'forecastRuntime.js'],
+        ['futures', 'futuresRuntime.js'],
         ['drill-down', 'drillDownRuntime.js'],
         ['project-evolution', 'projectEvolutionRuntime.js'],
         ['dependency-graph', 'dependencyGraphRuntime.js'],

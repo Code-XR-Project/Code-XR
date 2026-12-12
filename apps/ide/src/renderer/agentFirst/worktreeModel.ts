@@ -53,10 +53,17 @@ export interface WorktreeActions {
     readonly mergeHint: string | null;
 }
 
+/** #1004: the bar's hint on a future's worktree. */
+export const FUTURES_WORKTREE_HINT = 'This worktree belongs to an alternative future: adopt or discard it from the Futures board.';
+
 /** Which buttons of the bar are enabled; `busy` while the agent works or an action runs. */
-export function worktreeActions(status: WorktreeStatusView | null, busy: boolean): WorktreeActions {
+export function worktreeActions(status: WorktreeStatusView | null, busy: boolean, owner?: 'futures'): WorktreeActions {
     if (!status || status.removed) {
         return { commit: false, merge: false, discard: false, mergeHint: null };
+    }
+    if (owner === 'futures') {
+        // #1004: an alternative future's worktree is committed, merged and removed by the Futures board only.
+        return { commit: false, merge: false, discard: false, mergeHint: FUTURES_WORKTREE_HINT };
     }
     let mergeHint: string | null = null;
     if (status.into === null) {

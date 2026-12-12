@@ -29,6 +29,8 @@ export const LOCAL_MODELS_SRC = path.resolve(IDE_ROOT, '..', '..', 'packages', '
 export const MCP_CONFIG_SRC = path.resolve(IDE_ROOT, '..', '..', 'packages', 'mcp-config', 'src');
 /** #714: user preferences shared with the VS Code extension (keys, defaults, validation). Plain JS + declarations, bundled from source. */
 export const USER_PREFERENCES_SRC = path.resolve(IDE_ROOT, '..', '..', 'packages', 'user-preferences', 'src');
+/** #1025: experiment mode (study logic, controller and screens), shared with the VS Code extension. Plain JS + declarations, bundled from source. */
+export const EXPERIMENT_MODE_SRC = path.resolve(IDE_ROOT, '..', '..', 'packages', 'experiment-mode', 'src');
 
 const BUILTIN_EXTERNALS = [...builtinModules, ...builtinModules.map((m) => `node:${m}`)];
 /**
@@ -61,7 +63,7 @@ export function nodeTargetConfig(target, opts = {}) {
             },
         },
         ssr: { noExternal: true },
-        resolve: { alias: [{ find: /^@codexr\/core\//, replacement: `${CORE_SRC}/` }, { find: /^@codexr\/logging\//, replacement: `${LOGGING_SRC}/` }, { find: /^@codexr\/local-models\//, replacement: `${LOCAL_MODELS_SRC}/` }, { find: /^@codexr\/mcp-config\//, replacement: `${MCP_CONFIG_SRC}/` }, { find: /^@codexr\/user-preferences\//, replacement: `${USER_PREFERENCES_SRC}/` }] },
+        resolve: { alias: [{ find: /^@codexr\/core\//, replacement: `${CORE_SRC}/` }, { find: /^@codexr\/logging\//, replacement: `${LOGGING_SRC}/` }, { find: /^@codexr\/local-models\//, replacement: `${LOCAL_MODELS_SRC}/` }, { find: /^@codexr\/mcp-config\//, replacement: `${MCP_CONFIG_SRC}/` }, { find: /^@codexr\/user-preferences\//, replacement: `${USER_PREFERENCES_SRC}/` }, { find: /^@codexr\/experiment-mode\//, replacement: `${EXPERIMENT_MODE_SRC}/` }] },
     };
 }
 
@@ -247,6 +249,8 @@ export function rendererConfig(opts = {}) {
             { find: /^@codexr\/mcp-config\//, replacement: `${MCP_CONFIG_SRC}/` },
             // #714: the shared user preferences (the Voice settings).
             { find: /^@codexr\/user-preferences\//, replacement: `${USER_PREFERENCES_SRC}/` },
+            // #1027: the experiment screens (the renderer shows them; the controller runs in the sidecar).
+            { find: /^@codexr\/experiment-mode\//, replacement: `${EXPERIMENT_MODE_SRC}/` },
             { find: /^@codexr\/core\/metrics\//, replacement: `${CORE_SRC}/metrics/` },
             // #19: the QR code of the headset address, shared with the extension.
             { find: /^@codexr\/core\/xr\//, replacement: `${CORE_SRC}/xr/` },

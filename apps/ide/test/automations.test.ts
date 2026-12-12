@@ -143,7 +143,10 @@ describe('automations in the IDE (#950)', () => {
         // Stored outside the repository, in the IDE's own folder, and read back.
         assert.ok(fs.existsSync(projectStorageFile(storage, root)));
         assert.ok(!fs.existsSync(path.join(root, '.codexr')));
-        await new Promise((resolve) => setTimeout(resolve, 100));
+        // The store writes in the background, one queued rewrite per change: wait
+        // for the file to hold the run's chat rather than for a fixed time, which a
+        // slow runner can outlast (tauri ubuntu-latest on PR #1023).
+        await until(() => fs.readFileSync(projectStorageFile(storage, root), 'utf8').includes('"chatId": "chat-1"'));
         const again = service(storage);
         const second = fakeWindow(root).window;
         again.windowFolderChanged(second);

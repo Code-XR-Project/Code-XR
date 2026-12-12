@@ -1,0 +1,740 @@
+{
+ "schemaVersion": 2,
+ "status": "none",
+ "message": "No alternative futures for this repository yet. Start Alternative futures from the IDE or VS Code.",
+ "rootName": "shop",
+ "revision": 1,
+ "session": null,
+ "sessions": [],
+ "heightMetric": "complexity",
+ "paths": [
+  "scripts/seed.ts",
+  "src/api/auth.ts",
+  "src/api/errors.ts",
+  "src/api/handlers.ts",
+  "src/api/routes.ts",
+  "src/cart.ts",
+  "src/checkout.ts",
+  "src/inventory.ts",
+  "src/models/order.ts",
+  "src/models/payment.ts",
+  "src/models/product.ts",
+  "src/models/user.ts",
+  "src/pricing.ts",
+  "src/ui/cartView.ts",
+  "src/ui/checkoutForm.ts",
+  "src/ui/header.ts",
+  "src/ui/productList.ts",
+  "src/util/dates.ts",
+  "src/util/log.ts",
+  "src/util/money.ts",
+  "src/util/validate.ts",
+  "test/cart.test.ts",
+  "test/pricing.test.ts"
+ ],
+ "lots": [
+  {
+   "x": 0.4365,
+   "z": 0.3584,
+   "w": 0.0825,
+   "d": 0.2073,
+   "depth": 1
+  },
+  {
+   "x": 0.2695,
+   "z": -0.3482,
+   "w": 0.127,
+   "d": 0.2045,
+   "depth": 2
+  },
+  {
+   "x": 0.2653,
+   "z": -0.1496,
+   "w": 0.1337,
+   "d": 0.1131,
+   "depth": 2
+  },
+  {
+   "x": 0.0722,
+   "z": -0.3482,
+   "w": 0.1886,
+   "d": 0.2045,
+   "depth": 2
+  },
+  {
+   "x": 0.0681,
+   "z": -0.1496,
+   "w": 0.1819,
+   "d": 0.1131,
+   "depth": 2
+  },
+  {
+   "x": 0.2703,
+   "z": 0.0896,
+   "w": 0.145,
+   "d": 0.2504,
+   "depth": 1
+  },
+  {
+   "x": 0.0823,
+   "z": 0.0896,
+   "w": 0.1557,
+   "d": 0.2504,
+   "depth": 1
+  },
+  {
+   "x": 0.2758,
+   "z": 0.367,
+   "w": 0.1362,
+   "d": 0.1935,
+   "depth": 1
+  },
+  {
+   "x": -0.3529,
+   "z": 0.1585,
+   "w": 0.197,
+   "d": 0.1121,
+   "depth": 2
+  },
+  {
+   "x": -0.3529,
+   "z": 0.0167,
+   "w": 0.197,
+   "d": 0.1146,
+   "depth": 2
+  },
+  {
+   "x": -0.1284,
+   "z": 0.0177,
+   "w": 0.1622,
+   "d": 0.1162,
+   "depth": 2
+  },
+  {
+   "x": -0.1284,
+   "z": 0.1594,
+   "w": 0.1622,
+   "d": 0.1106,
+   "depth": 2
+  },
+  {
+   "x": 0.0878,
+   "z": 0.367,
+   "w": 0.1645,
+   "d": 0.1935,
+   "depth": 1
+  },
+  {
+   "x": -0.3557,
+   "z": -0.1742,
+   "w": 0.1924,
+   "d": 0.1525,
+   "depth": 2
+  },
+  {
+   "x": -0.3557,
+   "z": -0.3728,
+   "w": 0.1924,
+   "d": 0.1652,
+   "depth": 2
+  },
+  {
+   "x": -0.1525,
+   "z": -0.1538,
+   "w": 0.1327,
+   "d": 0.1198,
+   "depth": 2
+  },
+  {
+   "x": -0.1525,
+   "z": -0.3523,
+   "w": 0.1327,
+   "d": 0.1979,
+   "depth": 2
+  },
+  {
+   "x": -0.1259,
+   "z": 0.3144,
+   "w": 0.1582,
+   "d": 0.0989,
+   "depth": 2
+  },
+  {
+   "x": -0.1259,
+   "z": 0.4261,
+   "w": 0.1582,
+   "d": 0.0799,
+   "depth": 2
+  },
+  {
+   "x": -0.2829,
+   "z": 0.3643,
+   "w": 0.093,
+   "d": 0.1788,
+   "depth": 2
+  },
+  {
+   "x": -0.4085,
+   "z": 0.3643,
+   "w": 0.108,
+   "d": 0.1788,
+   "depth": 2
+  },
+  {
+   "x": 0.4365,
+   "z": -0.296,
+   "w": 0.0825,
+   "d": 0.3073,
+   "depth": 1
+  },
+  {
+   "x": 0.4365,
+   "z": 0.0505,
+   "w": 0.0825,
+   "d": 0.247,
+   "depth": 1
+  }
+ ],
+ "districts": [
+  {
+   "x": 0.4365,
+   "z": 0.3584,
+   "w": 0.1271,
+   "d": 0.2832,
+   "depth": 0,
+   "name": "scripts",
+   "path": "scripts"
+  },
+  {
+   "x": -0.0635,
+   "z": 0,
+   "w": 0.8729,
+   "d": 1,
+   "depth": 0,
+   "name": "src",
+   "path": "src"
+  },
+  {
+   "x": 0.1516,
+   "z": -0.2775,
+   "w": 0.4185,
+   "d": 0.4211,
+   "depth": 1,
+   "name": "api",
+   "path": "src/api"
+  },
+  {
+   "x": -0.2515,
+   "z": 0.0868,
+   "w": 0.473,
+   "d": 0.3075,
+   "depth": 1,
+   "name": "models",
+   "path": "src/models"
+  },
+  {
+   "x": -0.2728,
+   "z": -0.2775,
+   "w": 0.4304,
+   "d": 0.4211,
+   "depth": 1,
+   "name": "ui",
+   "path": "src/ui"
+  },
+  {
+   "x": -0.2515,
+   "z": 0.3643,
+   "w": 0.473,
+   "d": 0.2475,
+   "depth": 1,
+   "name": "util",
+   "path": "src/util"
+  },
+  {
+   "x": 0.4365,
+   "z": -0.1416,
+   "w": 0.1271,
+   "d": 0.7168,
+   "depth": 0,
+   "name": "test",
+   "path": "test"
+  }
+ ],
+ "cities": [
+  {
+   "id": "base",
+   "kind": "base",
+   "label": "Base",
+   "status": "base",
+   "measured": true,
+   "adoptable": false,
+   "suggested": false,
+   "row": null,
+   "plaque": {
+    "title": "Base",
+    "status": "the project today",
+    "lines": [
+     "23 files"
+    ],
+    "tests": "none"
+   },
+   "activity": null,
+   "error": null,
+   "buildings": [
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.3645,
+     "ghost": false,
+     "before": {
+      "loc": 66,
+      "complexity": 5
+     },
+     "after": {
+      "loc": 66,
+      "complexity": 5
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.6571,
+     "ghost": false,
+     "before": {
+      "loc": 118,
+      "complexity": 15
+     },
+     "after": {
+      "loc": 118,
+      "complexity": 15
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.3153,
+     "ghost": false,
+     "before": {
+      "loc": 40,
+      "complexity": 4
+     },
+     "after": {
+      "loc": 40,
+      "complexity": 4
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 1,
+     "ghost": false,
+     "before": {
+      "loc": 260,
+      "complexity": 43
+     },
+     "after": {
+      "loc": 260,
+      "complexity": 43
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.4074,
+     "ghost": false,
+     "before": {
+      "loc": 74,
+      "complexity": 6
+     },
+     "after": {
+      "loc": 74,
+      "complexity": 6
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.8298,
+     "ghost": false,
+     "before": {
+      "loc": 182,
+      "complexity": 26
+     },
+     "after": {
+      "loc": 182,
+      "complexity": 26
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.817,
+     "ghost": false,
+     "before": {
+      "loc": 210,
+      "complexity": 25
+     },
+     "after": {
+      "loc": 210,
+      "complexity": 25
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.6147,
+     "ghost": false,
+     "before": {
+      "loc": 96,
+      "complexity": 13
+     },
+     "after": {
+      "loc": 96,
+      "complexity": 13
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.4456,
+     "ghost": false,
+     "before": {
+      "loc": 88,
+      "complexity": 7
+     },
+     "after": {
+      "loc": 88,
+      "complexity": 7
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.5401,
+     "ghost": false,
+     "before": {
+      "loc": 92,
+      "complexity": 10
+     },
+     "after": {
+      "loc": 92,
+      "complexity": 10
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.3645,
+     "ghost": false,
+     "before": {
+      "loc": 64,
+      "complexity": 5
+     },
+     "after": {
+      "loc": 64,
+      "complexity": 5
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.3645,
+     "ghost": false,
+     "before": {
+      "loc": 58,
+      "complexity": 5
+     },
+     "after": {
+      "loc": 58,
+      "complexity": 5
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.7127,
+     "ghost": false,
+     "before": {
+      "loc": 140,
+      "complexity": 18
+     },
+     "after": {
+      "loc": 140,
+      "complexity": 18
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.7127,
+     "ghost": false,
+     "before": {
+      "loc": 150,
+      "complexity": 18
+     },
+     "after": {
+      "loc": 150,
+      "complexity": 18
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.8422,
+     "ghost": false,
+     "before": {
+      "loc": 176,
+      "complexity": 27
+     },
+     "after": {
+      "loc": 176,
+      "complexity": 27
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.2578,
+     "ghost": false,
+     "before": {
+      "loc": 44,
+      "complexity": 3
+     },
+     "after": {
+      "loc": 44,
+      "complexity": 3
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.6147,
+     "ghost": false,
+     "before": {
+      "loc": 120,
+      "complexity": 13
+     },
+     "after": {
+      "loc": 120,
+      "complexity": 13
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.4074,
+     "ghost": false,
+     "before": {
+      "loc": 46,
+      "complexity": 6
+     },
+     "after": {
+      "loc": 46,
+      "complexity": 6
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.2578,
+     "ghost": false,
+     "before": {
+      "loc": 30,
+      "complexity": 3
+     },
+     "after": {
+      "loc": 30,
+      "complexity": 3
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.4456,
+     "ghost": false,
+     "before": {
+      "loc": 52,
+      "complexity": 7
+     },
+     "after": {
+      "loc": 52,
+      "complexity": 7
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.6147,
+     "ghost": false,
+     "before": {
+      "loc": 70,
+      "complexity": 13
+     },
+     "after": {
+      "loc": 70,
+      "complexity": 13
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.6147,
+     "ghost": false,
+     "before": {
+      "loc": 130,
+      "complexity": 13
+     },
+     "after": {
+      "loc": 130,
+      "complexity": 13
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    },
+    {
+     "state": "base",
+     "tone": "base",
+     "color": "#7b8ba3",
+     "height": 0.48,
+     "ghost": false,
+     "before": {
+      "loc": 84,
+      "complexity": 8
+     },
+     "after": {
+      "loc": 84,
+      "complexity": 8
+     },
+     "additions": 0,
+     "deletions": 0,
+     "oldPath": null
+    }
+   ]
+  }
+ ],
+ "criteria": [],
+ "tradeoffs": [],
+ "suggestion": null,
+ "legend": [
+  {
+   "tone": "new",
+   "color": "#009E73",
+   "label": "New file"
+  },
+  {
+   "tone": "worse",
+   "color": "#E69F00",
+   "label": "More complex"
+  },
+  {
+   "tone": "much-worse",
+   "color": "#D55E00",
+   "label": "+5 or more"
+  },
+  {
+   "tone": "better",
+   "color": "#56B4E9",
+   "label": "Simpler"
+  },
+  {
+   "tone": "same",
+   "color": "#b8c2cf",
+   "label": "Edited, same complexity"
+  },
+  {
+   "tone": "gone",
+   "color": "#dbe4f0",
+   "label": "Deleted (ghost)"
+  }
+ ],
+ "shorthandColors": {
+  "unchanged": "#3e4a5c",
+  "pending": "#2c3646"
+ }
+}

@@ -427,6 +427,14 @@
         "title": "Code-XR: Copy Scene Notes as Prompt"
       },
       {
+        "command": "codeXR.agents.copyRefactorProposalsPrompt",
+        "title": "Code-XR: Copy Refactor Proposals as Prompt"
+      },
+      {
+        "command": "codeXR.agents.discardRefactorProposals",
+        "title": "Code-XR: Discard Refactor Proposals"
+      },
+      {
         "command": "codeXR.agents.openLocalPreview",
         "title": "Code-XR: Open Local Preview with Element Picker"
       },
@@ -449,6 +457,10 @@
       {
         "command": "codeXR.metrics.compareBranch",
         "title": "Code-XR: Compare Branch Metrics Against..."
+      },
+      {
+        "command": "codeXR.futures.explore",
+        "title": "Code-XR: Explore Alternative Futures..."
       },
       {
         "command": "codeXR.editor.riskLens.show",
@@ -968,7 +980,8 @@
     "test:xr-immersive-harness": "node test/runners/run-xr-immersive-harness.cjs",
     "test:project-evolution-harness": "node test/runners/run-project-evolution-harness.cjs",
     "test:xr-panel-placement-harness": "node test/runners/run-xr-panel-placement-harness.cjs",
-    "test:harnesses": "npm run test:xr-harness && npm run test:xr-chart-bounds-harness && npm run test:xr-mode-harness && npm run test:xr-immersive-harness && npm run test:project-evolution-harness && npm run test:xr-panel-placement-harness",
+    "test:futures-harness": "node test/runners/run-futures-harness.cjs",
+    "test:harnesses": "npm run test:xr-harness && npm run test:xr-chart-bounds-harness && npm run test:xr-mode-harness && npm run test:xr-immersive-harness && npm run test:project-evolution-harness && npm run test:futures-harness && npm run test:xr-panel-placement-harness",
     "bench:xr": "node test/runners/run-xr-perf-benchmark.cjs",
     "report:manual-metrics": "node ../../backend/scripts/run-analysis-tests.cjs --report-only",
     "guardrails:measure": "node test/tooling/measureGuardrails.cjs",

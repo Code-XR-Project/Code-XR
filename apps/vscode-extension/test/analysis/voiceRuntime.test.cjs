@@ -66,6 +66,8 @@ test('mode switches, English and Spanish, with and without a trigger', () => {
         ['show the code forecast', 'forecast', 'en'],
         ['open the risk map', 'forecast', 'en'],
         ['muestra el pronóstico', 'forecast', 'es'],
+        ['show the alternative futures', 'futures', 'en'],
+        ['muestra los futuros alternativos', 'futures', 'es'],
     ];
     for (const [text, mode, lang] of cases) {
         assert.deepEqual(parse(text), { intent: 'mode', lang, mode }, text);
@@ -797,4 +799,11 @@ test('the newcomer tour starts by voice and speaks its own name; another mode op
     const missing = teamScene({ available: false });
     assert.equal(run(executorFor(missing.scene), 'replay the history').message, 'There is no team history yet: run the forecast first');
     assert.equal(run(executorFor(missing.scene), 'start the newcomer tour').message, 'The newcomer tour starts as soon as the team history is ready');
+});
+
+test('#1006: the alternative futures by free language, the forecast keeps "the future"', () => {
+    const mode = (text) => local(text).actions.find((action) => action.intent === 'mode')?.mode ?? null;
+    assert.equal(mode('I want to compare the alternative futures of this change'), 'futures');
+    assert.equal(mode('enséñame las implementaciones alternativas del cambio'), 'futures');
+    assert.equal(mode('what will break in the future'), 'forecast');
 });

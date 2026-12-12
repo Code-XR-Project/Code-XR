@@ -1,0 +1,248 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>CodeXR Alternative futures harness</title>
+  <!--
+    Standalone harness for the Alternative futures runtime (#1006): the real
+    analysis table and the real futuresRuntime.js, with the extension server
+    replaced by small stubs (collaboration client, analysis-mode switcher,
+    analysis surface and the controller's registerPanelView). The datasets
+    are built by the real scene builder from a sample session
+    (futures/buildSampleDataset.cjs). Run it through
+    `node test/runners/run-futures-harness.cjs` (Playwright, screenshots) or
+    `... --serve` and open the printed URL. Assembled runtimes come from
+    test/manual/assembled/ (node test/manual/buildAssembledRuntimes.cjs).
+  -->
+  <script src="https://aframe.io/releases/1.7.1/aframe.min.js"></script>
+  <script src="assembled/codexrTextFontRuntime.js"></script>
+  <script src="assembled/analysisTableRuntime.js"></script>
+  <script src="assembled/codexrCommonRuntime.js"></script>
+  <style>
+    body { margin: 0; background: #0b1120; color: #e0f2fe; font: 13px/1.35 monospace; }
+    #controls {
+      position: fixed; z-index: 20; left: 12px; top: 12px; display: grid; gap: 8px;
+      padding: 10px; width: 360px; background: rgba(5, 15, 30, .88); border: 1px solid #e879f9;
+    }
+    #controls.hidden { display: none; }
+    .row { display: flex; flex-wrap: wrap; gap: 6px; }
+    button { border: 1px solid #f0abfc; color: #fdf4ff; background: #701a75; padding: 6px 8px; cursor: pointer; }
+    #status { white-space: pre-wrap; color: #fde68a; max-height: 260px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <div id="controls">
+    <strong>Alternative futures harness</strong>
+    <div class="row">
+      <button onclick="CodeXRFuturesHarness.camera('overview')">overview</button>
+      <button onclick="CodeXRFuturesHarness.camera('panel')">panel</button>
+      <button onclick="CodeXRFuturesRuntime.focusCity('A')">focus A</button>
+      <button onclick="CodeXRFuturesRuntime.focusCity('B')">focus B</button>
+    </div>
+    <div id="status" data-testid="futures-harness-status">booting...</div>
+  </div>
+
+  <a-scene id="scene" background="color: #0a0c16" renderer="antialias: true; colorManagement: true"
+    vr-mode-ui="enabled: false" loading-screen="enabled: false">
+    <a-entity light="type: ambient; color: #e0e7ff; intensity: 0.6"></a-entity>
+    <a-entity light="type: hemisphere; color: #ede9fe; groundColor: #0f172a; intensity: 0.6"></a-entity>
+    <a-entity light="type: directional; color: #fff7ed; intensity: 0.95" position="3 6 1"></a-entity>
+    <a-plane rotation="-90 0 0" position="0 0 -16" width="40" height="40" material="color: #0b0d18; shader: flat"></a-plane>
+    <a-entity id="codexrAnalysisTable"
+      codexr-analysis-table="mode: futures; width: 6.514; depth: 4.118; anchorX: 0; anchorY: 1; anchorZ: -18"></a-entity>
+    <a-entity id="codexrAnalysisSurface" data-codexr-analysis-surface="true">
+      <a-entity id="codexrNormalAnalysisRoot" data-codexr-analysis-root="true" data-codexr-analysis-mode="single" data-codexr-normal-root="true"></a-entity>
+    </a-entity>
+    <a-entity id="rig" position="0 3.2 -13.2" rotation="-24 0 0">
+      <a-entity id="head" camera="fov: 55" look-controls="enabled: false" wasd-controls="enabled: false"></a-entity>
+    </a-entity>
+    <a-entity id="mouseCursor" cursor="rayOrigin: mouse" raycaster="objects: .babiaxraycasterclass; far: 100"></a-entity>
+  </a-scene>
+
+  <script>
+    // ---- Stubs for the extension server and the controller ------------------
+    (function installFuturesHarnessStubs(win) {
+      'use strict';
+      // ?dataset=<file>.json (under futures/) picks what the server answers.
+      var DATASET = (/[?&]dataset=([\w.-]+\.json)/.exec(win.location.search) || [])[1] || 'sample-dataset.json';
+      var listeners = {};
+      var entityRuntimes = {};
+      var sent = [];
+      var revision = 0;
+      function deliver(type, payload) {
+        (listeners[type] || []).forEach(function (listener) { listener({ type: type, payload: payload }); });
+      }
+      function publishEntity(entity) {
+        var runtime = entityRuntimes['futures:main'];
+        if (runtime) { runtime.applySharedState(Object.assign({ entityKind: 'futures', entityId: 'main' }, entity), { source: 'room' }); }
+      }
+      function publishDataset(file) {
+        revision += 1;
+        publishEntity({ status: /none/.test(file) ? 'none' : 'ready', revision: revision, datasetUrl: 'futures/' + file, sessionId: 'f1765530000000abcd' });
+      }
+      var connection = {
+        sendMessage: function (type, payload) {
+          sent.push({ type: type, payload: payload });
+          setTimeout(function () {
+            if (type === 'futures-state-request') {
+              publishEntity({ status: 'loading', revision: revision, datasetUrl: null, sessionId: null });
+              setTimeout(function () { publishDataset(DATASET); }, 80);
+            } else if (type === 'futures-adopt') {
+              deliver('futures-adopted', { futureId: payload.futureId, sessionId: 'f1765530000000abcd', commit: '9f8e7d6c5b4a', into: 'main' });
+            } else if (type === 'futures-discard') {
+              deliver('futures-discarded', { sessionId: 'f1765530000000abcd' });
+            }
+          }, 30);
+          return true;
+        },
+        onMessage: function (type, listener) {
+          (listeners[type] = listeners[type] || []).push(listener);
+          return function () { listeners[type] = (listeners[type] || []).filter(function (l) { return l !== listener; }); };
+        },
+        registerEntityRuntime: function (runtime) { entityRuntimes[runtime.entityKind + ':' + runtime.entityId] = runtime; },
+        getSessionInfoAsync: function () { return Promise.resolve({ capabilities: { futures: true, futuresReason: null } }); },
+        isOfflineExport: function () { return false; }
+      };
+      win.CodeXRCollaborationRuntime = { getClient: function () { return connection; } };
+
+      var lifecycles = {};
+      var modeState = { mode: 'selection', transitioning: false, pendingTransitionMode: null };
+      var modeOptions = [];
+      win.CodeXRAnalysisModeRuntime = {
+        register: function (mode, lifecycle) { lifecycles[mode] = lifecycle; return function () { delete lifecycles[mode]; }; },
+        registerModeOption: function (option) { modeOptions.push(option); return function () {}; },
+        getState: function () { return Object.assign({}, modeState); },
+        changeAnalysis: function (mode) {
+          var previous = lifecycles[modeState.mode];
+          return Promise.resolve(previous && previous.deactivate && previous.deactivate()).then(function () {
+            var table = document.getElementById('codexrAnalysisTable');
+            table && table.setAttribute('codexr-analysis-table', 'mode', mode === 'selection' ? 'selection' : mode);
+            var next = lifecycles[mode];
+            return next && next.activate ? next.activate({ token: { isCurrent: function () { return true; } } }) : null;
+          }).then(function () { modeState.mode = mode; });
+        },
+        setSelectorStatus: function () {}
+      };
+
+      win.CodeXRAnalysisSurfaceRuntime = {
+        mountRoot: function (mode, element) {
+          var surface = document.getElementById('codexrAnalysisSurface');
+          if (element.parentNode !== surface) { surface.appendChild(element); }
+          element.setAttribute('visible', true);
+          if (element.object3D) {
+            element.object3D.visible = true;
+            element.object3D.traverse(function (object) { object.visible = true; });
+          }
+          return element;
+        },
+        setNormalVisible: function () {}
+      };
+
+      // The controller panel, drawn like the real one (dark slate, cyan rim,
+      // title plate above) at a spot the 'panel' camera looks at.
+      win.CodeXRMappingUiRuntime = {
+        isPanelReady: function () { return true; },
+        whenPanelReady: function (callback) { callback(); },
+        registerPanelView: function (options) {
+          var scene = document.querySelector('a-scene');
+          var height = Math.max(2.45, Number(options.panelHeight) || 2.45);
+          var panel = document.createElement('a-entity');
+          panel.setAttribute('id', 'harnessControllerPanel');
+          panel.setAttribute('position', '4.15 1.55 -16.6');
+          panel.setAttribute('rotation', '0 -38 0');
+          panel.setAttribute('scale', '0.2 0.2 0.2');
+          var background = document.createElement('a-plane');
+          background.setAttribute('width', 6.2);
+          background.setAttribute('height', height);
+          background.setAttribute('material', 'color: #0A1628; shader: flat');
+          var border = document.createElement('a-box');
+          border.setAttribute('width', 6.25);
+          border.setAttribute('height', height + 0.05);
+          border.setAttribute('depth', 0.01);
+          border.setAttribute('position', '0 0 -0.01');
+          border.setAttribute('material', 'color: #22d3ee; opacity: 0.5; transparent: true');
+          var titlePlate = document.createElement('a-plane');
+          titlePlate.setAttribute('width', 2.7);
+          titlePlate.setAttribute('height', 0.34);
+          titlePlate.setAttribute('position', '0 ' + (height / 2 + 0.23) + ' 0.02');
+          titlePlate.setAttribute('material', 'color: #0b4f6c; opacity: 0.96; shader: flat');
+          var title = document.createElement('a-text');
+          title.setAttribute('value', options.title || options.id);
+          title.setAttribute('align', 'center');
+          title.setAttribute('width', 7);
+          title.setAttribute('color', '#eaf4ff');
+          title.setAttribute('position', '0 ' + (height / 2 + 0.23) + ' 0.03');
+          [background, border, titlePlate, title, options.content].forEach(function (node) { panel.appendChild(node); });
+          scene.appendChild(panel);
+          setTimeout(function () { options.onShow && options.onShow(); }, 50);
+          return function () { panel.parentNode && panel.parentNode.removeChild(panel); };
+        }
+      };
+
+      win.CodeXRFuturesHarnessStubs = { sent: sent, modeOptions: modeOptions, lifecycles: lifecycles, modeState: modeState, publishDataset: publishDataset };
+    })(window);
+  </script>
+  <script src="assembled/futuresRuntime.js"></script>
+  <script>
+    (function installFuturesHarness(win) {
+      'use strict';
+      // Each preset looks from `position` at `target` (world metres; the table centre is 0 0.935 -18).
+      var CAMERAS = {
+        overview: { position: { x: 0, y: 3.35, z: -12.9 }, target: { x: 0, y: 1.15, z: -17.9 } },
+        panel: { position: { x: 2.75, y: 1.62, z: -14.7 }, target: { x: 4.15, y: 1.55, z: -16.6 } },
+        top: { position: { x: 0, y: 6.4, z: -15.6 }, target: { x: 0, y: 0.9, z: -18 } }
+      };
+      function status(message) {
+        var node = document.querySelector('[data-testid="futures-harness-status"]');
+        if (node) { node.textContent = message; }
+      }
+      var harness = {
+        camera: function (name) {
+          var preset = CAMERAS[name] || CAMERAS.overview;
+          harness.lookAt(preset.position, preset.target);
+          return name;
+        },
+        lookAt: function (position, target) {
+          var dx = target.x - position.x;
+          var dy = target.y - position.y;
+          var dz = target.z - position.z;
+          var yaw = Math.atan2(-dx, -dz) * 180 / Math.PI;
+          var pitch = Math.atan2(dy, Math.hypot(dx, dz)) * 180 / Math.PI;
+          var rig = document.getElementById('rig');
+          rig.setAttribute('position', position.x + ' ' + position.y + ' ' + position.z);
+          rig.setAttribute('rotation', pitch + ' ' + yaw + ' 0');
+        },
+        /** Looks at one city from in front and above (root -> world: + ROOT_POSITION). */
+        closeUp: function (cityIndex) {
+          var t = win.CodeXRFuturesRuntime.__testing;
+          var view = t.getView();
+          var slot = view.layout.slots[cityIndex];
+          var root = t.ROOT_POSITION;
+          var target = { x: root.x + slot.x, y: root.y + 0.3, z: root.z + slot.z - 0.25 };
+          harness.lookAt({ x: target.x + 0.25, y: target.y + 1.6, z: target.z + 3.0 }, target);
+        },
+        hideControls: function () { document.getElementById('controls').classList.add('hidden'); },
+        activate: function () { return win.CodeXRAnalysisModeRuntime.changeAnalysis('futures'); },
+        snapshot: function () {
+          var state = win.CodeXRFuturesRuntime.getState();
+          state.panel = !!document.getElementById('harnessControllerPanel');
+          state.modeOptions = win.CodeXRFuturesHarnessStubs.modeOptions.map(function (o) { return { id: o.id, disabled: !!o.disabled, color: o.color }; });
+          state.sent = win.CodeXRFuturesHarnessStubs.sent.map(function (m) { return m.type; });
+          state.renderer = (function () {
+            var info = document.querySelector('a-scene').renderer?.info;
+            return info ? { calls: info.render.calls, triangles: info.render.triangles } : null;
+          })();
+          status(JSON.stringify(state, null, 1));
+          return state;
+        }
+      };
+      win.CodeXRFuturesHarness = harness;
+      var scene = document.querySelector('a-scene');
+      function boot() {
+        harness.activate().then(function () { status('futures active'); harness.snapshot(); });
+      }
+      if (scene.hasLoaded) { boot(); } else { scene.addEventListener('loaded', boot, { once: true }); }
+    })(window);
+  </script>
+</body>
+</html>

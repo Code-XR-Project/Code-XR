@@ -9,7 +9,9 @@ import { continueCommand, isToolSessionId, type ChatSyncToolId, type ContinueCom
 /**
  * Where a chat can be opened outside Code-XR (Adrián, 12 December 2026: an
  * "Open in" entry on each chat). Each target is one official app of the
- * chat's agent:
+ * chat's agent that CAN open an existing chat (#984: apps that cannot, such
+ * as Claude Desktop, Codex for VS Code and Antigravity, are not listed at
+ * all; docs/agents/chat-sync.md says why):
  *
  * - `terminal`: the tool's own CLI resumes the session (`continueCommand`).
  * - `link`: an official deep link opens the session by id in that app.
@@ -25,7 +27,7 @@ import { continueCommand, isToolSessionId, type ChatSyncToolId, type ContinueCom
  */
 export type OpenTargetKind = 'terminal' | 'link' | 'share' | 'unavailable';
 
-export const OPEN_TARGET_IDS = ['claude-cli', 'claude-vscode', 'claude-web', 'claude-desktop', 'codex-cli', 'codex-app', 'codex-vscode', 'gemini-cli', 'antigravity'] as const;
+export const OPEN_TARGET_IDS = ['claude-cli', 'claude-vscode', 'claude-web', 'codex-cli', 'codex-app', 'gemini-cli'] as const;
 export type OpenTargetId = (typeof OPEN_TARGET_IDS)[number];
 
 export interface OpenTarget {
@@ -64,16 +66,13 @@ const OPEN_TARGETS: readonly OpenTargetSpec[] = [
         link: (id, options) => `${vscodeScheme(options.uriScheme)}://anthropic.claude-code/open?session=${encodeURIComponent(id)}`,
     },
     { id: 'claude-web', tool: 'claude', kind: 'share', label: 'claude.ai and the Claude app', why: 'Shares the chat with Remote Control, so it continues on claude.ai/code and in the Claude mobile app.' },
-    { id: 'claude-desktop', tool: 'claude', kind: 'unavailable', label: 'Claude Desktop', why: 'Claude Desktop has no link that opens an existing Claude Code session (claude://code/new only starts a new one). Use claude.ai instead.' },
     { id: 'codex-cli', tool: 'codex', kind: 'terminal', label: 'Codex CLI (terminal)', why: 'Resumes the chat with codex resume in a terminal.' },
     {
         id: 'codex-app', tool: 'codex', kind: 'link', label: 'Codex app',
         why: 'Opens the chat in the Codex desktop app (codex://threads), which reads the same ~/.codex sessions.',
         link: (id) => `codex://threads/${encodeURIComponent(id)}`,
     },
-    { id: 'codex-vscode', tool: 'codex', kind: 'unavailable', label: 'Codex for VS Code', why: 'The Codex extension for VS Code has no link that opens a chat. Open it from its own history, or use the Codex app.' },
     { id: 'gemini-cli', tool: 'gemini', kind: 'terminal', label: 'Gemini CLI (terminal)', why: 'Resumes the chat with gemini --resume in a terminal.' },
-    { id: 'antigravity', tool: 'gemini', kind: 'unavailable', label: 'Antigravity', why: 'Antigravity keeps its chats apart from Gemini CLI and has no way to open one from outside the app.' },
 ];
 
 function vscodeScheme(scheme: string | undefined): string {
@@ -106,4 +105,77 @@ export function openTargets(tool: ChatSyncToolId, sessionId: string, options: Op
 /** One target of `tool` (null when `id` is not one of its apps). */
 export function openTarget(tool: ChatSyncToolId, id: OpenTargetId, sessionId: string, options: OpenTargetOptions = {}): OpenTarget | null {
     return openTargets(tool, sessionId, options).find((target) => target.id === id) ?? null;
+}
+
+// ---- #984: only what works on this computer ---------------------------------
+
+/** The apps whose `link` target needs something installed: Claude Code for VS Code, the Codex app. */
+export type LinkAppId = 'claude-vscode' | 'codex-app';
+
+/**
+ * What a host found on this computer. A field left out means "not checked",
+ * and the target stays listed; `false` means it cannot work here, and the
+ * target is left out instead of explaining why.
+ */
+export interface OpenTargetEnvironment {
+    /** Whether the tool's CLI runs here (the agent's own, or on PATH). */
+    readonly cli?: Partial<Record<ChatSyncToolId, boolean>>;
+    /** Whether the app a link opens is installed. */
+    readonly apps?: Partial<Record<LinkAppId, boolean>>;
+    /**
+     * claude.ai through Remote Control: `ready`; `sign-in` when Claude Code
+     * is not signed in with a claude.ai account (an API key cannot use Remote
+     * Control); `off` when the person turned it off or the agent does not
+     * offer it.
+     */
+    readonly claudeAi?: 'ready' | 'sign-in' | 'off';
+}
+
+/** The one line a host shows instead of claude.ai when Remote Control needs a claude.ai sign-in. */
+export const CLAUDE_AI_SIGN_IN = 'claude.ai needs Claude Code signed in with a claude.ai account (Pro, Max, Team or Enterprise), not an API key.';
+
+/**
+ * The targets a person can actually use here, in menu order: terminals whose
+ * CLI is missing, links whose app is missing, and claude.ai when Remote
+ * Control is off are left out. claude.ai that only needs a claude.ai sign-in
+ * stays, as `unavailable` with that one actionable line.
+ */
+export function usableOpenTargets(targets: readonly OpenTarget[], environment: OpenTargetEnvironment): OpenTarget[] {
+    const usable: OpenTarget[] = [];
+    for (const target of targets) {
+        if (target.kind === 'terminal' && environment.cli?.[target.tool] === false) {
+            continue;
+        }
+        if (target.kind === 'link' && environment.apps?.[target.id as LinkAppId] === false) {
+            continue;
+        }
+        if (target.id === 'claude-web') {
+            if (environment.claudeAi === 'off') {
+                continue;
+            }
+            if (environment.claudeAi === 'sign-in') {
+                usable.push({ ...target, kind: 'unavailable', why: CLAUDE_AI_SIGN_IN });
+                continue;
+            }
+        }
+        usable.push(target);
+    }
+    return usable;
+}
+
+/**
+ * Where Claude Code for VS Code is installed: VS Code (and its forks) keep
+ * extensions under `~/.vscode/extensions` (`.vscode-insiders`, `.cursor`...)
+ * on every OS, one folder per version (`anthropic.claude-code-2.1.0`).
+ */
+export const VSCODE_EXTENSION_FOLDERS = ['.vscode', '.vscode-insiders', '.cursor', '.windsurf', '.vscodium'] as const;
+
+/** Whether a folder name under `<editor>/extensions` is the Claude Code extension. */
+export function isClaudeCodeExtensionFolder(name: string): boolean {
+    return /^anthropic\.claude-code-\d/i.test(name);
+}
+
+/** Where the Codex desktop app lives on macOS; on Windows a host checks the `codex:` link handler instead. */
+export function codexAppPaths(home: string): string[] {
+    return ['/Applications/Codex.app', `${home.replace(/[\\/]+$/, '')}/Applications/Codex.app`];
 }

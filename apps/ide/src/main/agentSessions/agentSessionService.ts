@@ -91,7 +91,9 @@ import type { PromptTemplate } from '@codexr/core/agent-prompts/promptLibrary';
 import { expandLibraryCommand, promptCommandViews, readPromptLibrary, resolveContext, type ContextRequest, type ContextSources, type PlaceholderSnapshots } from './promptContext.ts';
 import {
     commandLine,
+    isRemoteControlInFlight,
     isRemoteControlPrompt,
+    needsClaudeAiSignIn,
     offersRemoteControl,
     parseCloudSessionRef,
     parseRemoteControlReply,
@@ -114,7 +116,7 @@ import {
     type ChatSyncToolId,
     type ListedToolSession,
 } from '@codexr/core/chat-sync/chatSync';
-import { isOpenTargetId, openTarget, openTargets } from '@codexr/core/chat-sync/openTargets';
+import { isOpenTargetId, openTarget, openTargets, usableOpenTargets, type LinkAppId, type OpenTargetEnvironment } from '@codexr/core/chat-sync/openTargets';
 import { newAgentCost } from '@codexr/core/agent-prompts/agentActivity';
 import { readOnlyModeId, refusalOption, sideQuestionPrompt, validSideQuestion } from '@codexr/core/agent-prompts/sideQuestion';
 import { READER_NAMES, relativeTo } from '@codexr/core/agent-context/instructionFiles';
@@ -125,8 +127,8 @@ import { markdownFileName, renderTranscriptMarkdown, type TranscriptMarkdownOpti
 import { parsePresetId, type AgentInstaller } from './agentInstaller.ts';
 import { AgentTerminals, type AgentProcessRegistry } from './agentTerminals.ts';
 import { isSessionId, type SessionStore } from './sessionStore.ts';
-import { canUseWorktrees, commitAll, createWorktree, mergeIntoCurrent, removeWorktree, worktreeStatus, WorktreeError, type WorktreeInfo } from '../worktrees/worktreeManager.ts';
-import { runWorktreeGit } from '../worktrees/worktreeGit.ts';
+import { canUseWorktrees, commitAll, createWorktree, mergeIntoCurrent, removeWorktree, worktreeStatus, WorktreeError, type WorktreeInfo } from '@codexr/core/worktrees/worktreeManager';
+import { runWorktreeGit } from '@codexr/core/worktrees/worktreeGit';
 import { decisionIn, listDecisions as listRememberedDecisions, withDecision, withoutDecision } from './rememberedDecisions.ts';
 
 /**
@@ -229,9 +231,9 @@ export interface AgentSessionServiceOptions {
      */
     /**
      * #456: whether Claude Code chats start with Remote Control (the
-     * `agents.claude.remoteControl` setting). `ask` is answered once, on the
-     * first Claude Code chat, and the answer is remembered. Absent, chats
-     * start without it.
+     * `agents.claude.remoteControl` setting). #986: `ask` is answered the
+     * first time a chat is opened on claude.ai, never when a chat starts.
+     * Absent, chats start without it.
      */
     /**
      * #953: sync with the agents' own tools: the `agents.chatSync.<tool>`
@@ -245,9 +247,10 @@ export interface AgentSessionServiceOptions {
         changed?(): void;
         readonly dismissed: { get<T>(key: string): T | undefined; update(key: string, value: unknown): Promise<void> };
     };
+    /** #984: which apps Open in links can reach on this computer (Claude Code for VS Code, the Codex app). Absent, they count as present. */
+    readonly openInApps?: () => Promise<Partial<Record<LinkAppId, boolean>>>;
     readonly claudeRemoteControl?: {
         mode(): Promise<AutoRemoteControlMode>;
-        ask(window: WindowPort): Promise<boolean>;
         remember(mode: 'always' | 'never'): Promise<void>;
     };
     readonly agentFlow?: {
@@ -390,6 +393,14 @@ interface Live {
     importedUser: string | null;
     /** #431: a message typed on claude.ai (Remote Control) arrives in chunks too. */
     remoteUser: string | null;
+    /** #987: the agent was started with Remote Control, which Claude Code connects by itself after the session opens. */
+    remoteAtStartup: boolean;
+    /** #987: the answer to a `/remote-control` the IDE sent itself, kept out of the transcript. */
+    remoteCommand: { text: string } | null;
+    /** #987: one Remote Control change at a time; a second request waits for the first. */
+    remoteChange: Promise<RemoteControlView> | null;
+    /** #987: who waits for the next Remote Control state (the adapter's own notice). */
+    remoteWaiters: ((view: RemoteControlView | null) => void)[];
     configRaw: readonly SessionConfigOption[];
     readonly permissions: Map<string, PendingPermission>;
     readonly terminalBuffer: Map<string, { output: string; exitCode?: number | null; truncated: boolean }>;
@@ -457,6 +468,8 @@ const MAX_ATTACHMENTS = 50;
 const MAX_EMBEDDED_FILE = 256 * 1024;
 const MAX_READ_FILE = 10 * 1024 * 1024;
 const TERMINAL_FLUSH_MS = 50;
+/** #987: how long a chat waits for Claude Code to finish connecting Remote Control by itself. */
+const REMOTE_STARTUP_WAIT_MS = 20_000;
 /** #537: how often the other windows hear which chats' agents moved on (one batched message). */
 const ACTIVITY_BROADCAST_MS = 500;
 const LOGIN_TIMEOUT_MS = 10 * 60_000;
@@ -529,6 +542,9 @@ const REFUSING_HANDLERS: AcpClientHandlers = {
     releaseTerminal: () => undefined,
 };
 
+/** #1004: why the Worktree bar cannot commit, merge or discard an alternative future's worktree. */
+export const FUTURES_OWNED_WORKTREE = 'This worktree belongs to an alternative futures session. Adopt or discard it from the Futures board.';
+
 export class AgentSessionService {
     private readonly options: AgentSessionServiceOptions;
     private readonly live = new Map<string, Live>();
@@ -543,8 +559,9 @@ export class AgentSessionService {
     private activityTimer: ReturnType<typeof setTimeout> | null = null;
     private stopped = false;
     /** #456: the one pending "continue Claude Code chats on claude.ai?" question. */
-    private remoteControlQuestion: Promise<boolean> | null = null;
     private storageReal: string | null | undefined = undefined;
+    /** #1004: in-process observers of one chat's events (the futures board's agent port). */
+    private readonly observers = new Map<string, Set<(event: SessionEvent, state: AgentSessionState) => void>>();
 
     constructor(options: AgentSessionServiceOptions) {
         this.options = options;
@@ -1028,6 +1045,8 @@ export class AgentSessionService {
         }
         const info = CHAT_SYNC_TOOLS[tool];
         const command = continueCommand(tool, 'SESSION');
+        // #984: Open in lists only what works on this computer.
+        const environment = await this.openInEnvironment(tool, view);
         return {
             ...view,
             chatSync: {
@@ -1036,23 +1055,40 @@ export class AgentSessionService {
                 enabled: await this.syncEnabled(tool),
                 folder: chatSyncStoreFolder(tool, { home: this.options.homeDir, env: process.env }),
                 continueCommand: command ? command.line.replace('SESSION', '{id}') : null,
-                // "Open in": the agent's official apps; links need the OS opener.
-                openIn: openTargets(tool, 'SESSION').map((target) => ({
+                openIn: usableOpenTargets(openTargets(tool, 'SESSION'), environment).map((target) => ({
                     id: target.id,
                     label: target.label,
-                    kind: target.kind === 'link' && !this.options.openExternal ? 'unavailable' : target.kind,
-                    why: target.kind === 'link' && !this.options.openExternal ? 'This IDE cannot open other apps\' links in this mode.' : target.why,
+                    kind: target.kind,
+                    why: target.why,
                 })),
             },
         };
     }
 
+    /** #984: the CLIs, apps and claude.ai setting Open in depends on, as found now. */
+    private async openInEnvironment(tool: ChatSyncToolId, view: AgentView): Promise<OpenTargetEnvironment> {
+        const command = continueCommand(tool, 'SESSION');
+        const installed = view.availability !== 'missing';
+        let cli = installed;
+        if (tool !== 'claude' && command) {
+            // Claude Code's terminal is the adapter's own CLI; the others are found on PATH.
+            cli = !!(await findOnPath(command.bin, process.env, this.platform, diskProbe).catch(() => null));
+        }
+        const apps = this.options.openExternal ? await (this.options.openInApps?.() ?? Promise.resolve({})) : { 'claude-vscode': false, 'codex-app': false };
+        const mode = tool === 'claude' ? await this.options.claudeRemoteControl?.mode() : undefined;
+        return {
+            cli: { [tool]: cli },
+            apps,
+            ...(tool === 'claude' ? { claudeAi: mode === 'never' ? 'off' as const : 'ready' as const } : {}),
+        };
+    }
+
     /**
-     * #953: turns sync with the agent's own tool on (after the person
-     * confirms what it does) or off. Off, the chats stay in the list as they
+     * #953: turns sync with the agent's own tool on or off (#985: on by
+     * default, and without a confirmation). Off, the chats stay in the list as they
      * are, without the sync marks.
      */
-    async setChatSync(window: WindowPort, ref: unknown, on: unknown, confirm: (tool: string, folder: string) => Promise<boolean>): Promise<AgentView | false> {
+    async setChatSync(window: WindowPort, ref: unknown, on: unknown): Promise<AgentView | false> {
         this.remember(window);
         const agentRef = requireString(ref, 'agent', 200);
         const definition = this.options.catalog.definition(agentRef);
@@ -1063,10 +1099,8 @@ export class AgentSessionService {
         if (!canSync(tool)) {
             throw new Error(CHAT_SYNC_TOOLS[tool].why);
         }
+        // #985: local and reversible (it reads the tool's own list, writes nothing there), so nothing is asked.
         const turnOn = on === true;
-        if (turnOn && !(await confirm(CHAT_SYNC_TOOLS[tool].name, chatSyncStoreFolder(tool, { home: this.options.homeDir, env: process.env })))) {
-            return false;
-        }
         await this.options.chatSync.set(tool, turnOn);
         const root = this.options.rootOf(window);
         if (!turnOn && root) {
@@ -1231,23 +1265,110 @@ export class AgentSessionService {
     /**
      * #431: shares the chat with claude.ai/code and the Claude mobile app, or
      * stops sharing it. Claude Code's ACP adapter serves `/remote-control`
-     * itself and answers without a model turn; the answer (and the link) is
-     * read by `trackRemoteControl`. Turning it on asks first: it is the only
-     * step of a chat that reaches the network on the person's behalf.
+     * itself and answers without a model turn.
+     *
+     * #986: the person is asked only while the setting is `ask` (once: "every
+     * chat" stores `always`, and later chats start shared); `never` refuses.
+     *
+     * #987: the command never enters the transcript and its refusal is never a
+     * chat error. A chat whose agent starts with Remote Control waits for the
+     * adapter's own connection instead of sending the command into it, and a
+     * command refused because a change is in flight waits for that change.
      */
-    async setRemoteControl(window: WindowPort, sessionId: unknown, on: unknown, confirm: () => Promise<boolean>): Promise<RemoteControlView | false> {
+    async setRemoteControl(window: WindowPort, sessionId: unknown, on: unknown, consent: () => Promise<'once' | 'always' | false>): Promise<RemoteControlView | false> {
         this.remember(window);
         const live = await this.open(window, sessionId);
         this.assertContinuable(live, window);
-        if (!live.state.remoteControl?.available) {
-            throw new Error(`${live.state.agentName} cannot share this chat with claude.ai. It needs Claude Code's ACP adapter 0.110 or later (Update it in the agent setup) and a claude.ai sign-in.`);
+        if (live.state.remoteControl?.available === false || (!live.state.remoteControl && !this.startsAsClaude(live))) {
+            throw new Error(`${live.state.agentName} cannot open this chat on claude.ai. It needs Claude Code's ACP adapter 0.110 or later (Update it in the agent setup) and a claude.ai sign-in.`);
         }
         const turnOn = on === true;
-        if (turnOn && !(await confirm())) {
-            return false;
+        if (turnOn && !live.state.remoteControl?.active) {
+            const mode = (await this.options.claudeRemoteControl?.mode()) ?? 'ask';
+            if (mode === 'never') {
+                throw new Error('Opening chats on claude.ai is off. Turn it on in Settings > Agents > Continue Claude Code chats on claude.ai.');
+            }
+            if (mode === 'ask') {
+                const answer = await consent();
+                if (!answer) {
+                    return false;
+                }
+                if (answer === 'always') {
+                    await this.options.claudeRemoteControl?.remember('always');
+                }
+            }
         }
-        await this.prompt(window, live.state.id, remoteControlPrompt(turnOn), []);
-        return live.state.remoteControl ?? { available: true, active: false, url: null };
+        live.remoteChange ??= this.changeRemoteControl(live, window, turnOn).finally(() => {
+            live.remoteChange = null;
+        });
+        return live.remoteChange;
+    }
+
+    /** #987: whether a chat that has not reported its commands yet belongs to Claude Code (whose adapter serves Remote Control). */
+    private startsAsClaude(live: Live): boolean {
+        return this.options.catalog.definition(live.state.agentRef)?.preset === 'claude';
+    }
+
+    /** #987: runs one Remote Control change and returns the chat's state after it. */
+    private async changeRemoteControl(live: Live, window: WindowPort, on: boolean): Promise<RemoteControlView> {
+        const agent = await this.ensureAgent(live, window);
+        const current = (): RemoteControlView => live.state.remoteControl ?? { available: true, active: false, url: null };
+        if (on && current().active) {
+            return current();
+        }
+        if (on && live.remoteAtStartup) {
+            // Claude Code connects Remote Control by itself right after the session opens and holds commands meanwhile.
+            const settled = await this.nextRemoteState(live, REMOTE_STARTUP_WAIT_MS);
+            if (settled?.active) {
+                return settled;
+            }
+        }
+        for (let attempt = 0; ; attempt += 1) {
+            if (live.turnActive) {
+                throw new Error('The agent is still answering; wait for it or stop it first.');
+            }
+            if (live.agent !== agent || agent.connection.isClosed) {
+                throw new Error('The agent stopped. Try again.');
+            }
+            const command = { text: '' };
+            live.turnActive = true;
+            live.remoteCommand = command;
+            let reply: RemoteControlReply;
+            try {
+                await agent.connection.prompt(agent.sessionId, [{ type: 'text', text: remoteControlPrompt(on) }]);
+                reply = parseRemoteControlReply(command.text) ?? { state: 'failed', reason: command.text.trim() || 'Claude Code did not answer.' };
+            } catch (error) {
+                const message = errorMessage(error);
+                if (attempt === 0 && isRemoteControlInFlight(message)) {
+                    live.turnActive = false;
+                    live.remoteCommand = null;
+                    const settled = await this.nextRemoteState(live, REMOTE_STARTUP_WAIT_MS);
+                    if (settled && settled.active === on && !settled.error) {
+                        return settled;
+                    }
+                    continue;
+                }
+                reply = { state: 'failed', reason: message };
+            } finally {
+                live.turnActive = false;
+                live.remoteCommand = null;
+            }
+            this.applyRemoteReply(live, reply);
+            return current();
+        }
+    }
+
+    /** #987: resolves with the next Remote Control state the chat reports, or null after `ms` or when its agent ends. */
+    private nextRemoteState(live: Live, ms: number): Promise<RemoteControlView | null> {
+        return new Promise((resolve) => {
+            const timer = setTimeout(() => finish(null), ms);
+            const finish = (view: RemoteControlView | null): void => {
+                clearTimeout(timer);
+                live.remoteWaiters = live.remoteWaiters.filter((waiter) => waiter !== finish);
+                resolve(view);
+            };
+            live.remoteWaiters.push(finish);
+        });
     }
 
     /**
@@ -1448,41 +1569,42 @@ export class AgentSessionService {
         if (!reply) {
             return;
         }
-        const available = current?.available ?? true;
+        this.applyRemoteReply(live, reply);
+    }
+
+    /** #431, #987: records how a Remote Control change went and tells whoever waits for it. */
+    private applyRemoteReply(live: Live, reply: RemoteControlReply): void {
+        const available = live.state.remoteControl?.available ?? true;
         const next: RemoteControlView = reply.state === 'on'
             ? { available, active: true, url: reply.url }
             : reply.state === 'off'
               ? { available, active: false, url: null }
-              : { available, active: false, url: null, error: reply.reason };
+              : { available, active: false, url: null, error: reply.reason, ...(needsClaudeAiSignIn(reply.reason) ? { signIn: true } : {}) };
         this.emit(live, { type: 'remote-control', remote: next });
+        for (const waiter of [...live.remoteWaiters]) {
+            waiter(next);
+        }
     }
 
     /**
-     * #456: whether this chat's agent starts with Remote Control. Only Claude
-     * Code chats, only with the person's consent: `always`, or `ask` answered
-     * yes once (concurrent chats share the one question).
+     * #456: whether this chat's agent starts with Remote Control: only Claude
+     * Code chats, only with `always`. #986: nothing is asked when a chat
+     * starts; `ask` waits until the person first opens a chat on claude.ai.
      */
-    private async startsWithRemoteControl(preset: string | undefined, window: WindowPort): Promise<boolean> {
+    private async startsWithRemoteControl(preset: string | undefined): Promise<boolean> {
         const policy = this.options.claudeRemoteControl;
         if (!policy || preset !== 'claude') {
             return false;
         }
-        const mode = await policy.mode();
-        if (mode !== 'ask') {
-            return mode === 'always';
-        }
-        this.remoteControlQuestion ??= (async () => {
-            const yes = await policy.ask(window);
-            await policy.remember(yes ? 'always' : 'never');
-            return yes;
-        })().finally(() => {
-            this.remoteControlQuestion = null;
-        });
-        return this.remoteControlQuestion.catch(() => false);
+        return (await policy.mode()) === 'always';
     }
 
     /** #431: the agent ended, and its Remote Control with it. */
     private endRemoteControl(live: Live): void {
+        live.remoteAtStartup = false;
+        for (const waiter of [...live.remoteWaiters]) {
+            waiter(null);
+        }
         const current = live.state.remoteControl;
         if (current?.active) {
             this.emit(live, { type: 'remote-control', remote: { available: current.available, active: false, url: null } });
@@ -2114,6 +2236,9 @@ export class AgentSessionService {
         const removeWorktreeToo = !!removeOptions && typeof removeOptions === 'object' && (removeOptions as { removeWorktree?: unknown }).removeWorktree === true;
         const worktree = live.state.worktree;
         if (removeWorktreeToo && worktree && !worktree.removed) {
+            if (worktree.owner === 'futures') {
+                throw new Error(FUTURES_OWNED_WORKTREE);
+            }
             // AF12: the worktree goes first, so a refusal keeps the chat that names it.
             if (this.options.rootOf(window) !== live.root) {
                 throw new Error(`This chat belongs to ${live.root}; open that folder to remove its worktree.`);
@@ -2394,6 +2519,81 @@ export class AgentSessionService {
         return id;
     }
 
+    // ---- Alternative futures (#1004) ------------------------------------------------
+
+    /**
+     * #1004: a normal chat bound to a worktree that already exists (an
+     * alternative future's, created by the futures service), titled `title`.
+     * Not reachable from the page: the futures service calls it with a record
+     * it created itself, and the record must still lie in the IDE's worktree
+     * folder. The chat never removes, merges or commits that worktree (its
+     * owner is `futures`); the futures service does, then calls
+     * `markWorktreeRemoved`.
+     */
+    async createInWorktree(window: WindowPort, agentRef: string, worktree: SessionWorktree, title: string): Promise<AgentSessionState> {
+        this.remember(window);
+        const root = this.options.rootOf(window);
+        if (!root) {
+            throw new Error('Open a folder to start a chat.');
+        }
+        if (!this.options.isTrusted(window)) {
+            throw new Error('This folder is in Restricted Mode. Trust it to start a chat in its own worktree.');
+        }
+        const definition = this.options.catalog.definition(agentRef);
+        if (!definition) {
+            throw new Error('Unknown agent.');
+        }
+        const bound: SessionWorktree = { branch: worktree.branch, path: worktree.path, cwd: worktree.cwd, baseCommit: worktree.baseCommit, repoRoot: worktree.repoRoot, owner: 'futures' };
+        this.checkWorktreeLocation(bound);
+        const at = this.now();
+        const next = title.replace(/\s+/g, ' ').trim().slice(0, 200) || 'New chat';
+        const state = emptySession({ id: randomUUID(), title: next, agentRef, agentName: definition.name, workspaceRoot: root, createdAt: at, updatedAt: at, worktree: bound });
+        const live = this.track(state, root, window.id);
+        await this.options.store.saveNow(live.state);
+        this.sessionsChanged();
+        if (this.options.spawnAllowed) {
+            void this.ensureAgent(live, window).catch((error: unknown) => this.reportStartFailure(live, error));
+        }
+        return live.state;
+    }
+
+    /** #1004: every event of one chat, as it is applied (the listener sees the state after it). */
+    observe(sessionId: string, listener: (event: SessionEvent, state: AgentSessionState) => void): () => void {
+        let set = this.observers.get(sessionId);
+        if (!set) {
+            set = new Set();
+            this.observers.set(sessionId, set);
+        }
+        set.add(listener);
+        return () => {
+            const current = this.observers.get(sessionId);
+            current?.delete(listener);
+            if (current && current.size === 0) {
+                this.observers.delete(sessionId);
+            }
+        };
+    }
+
+    /**
+     * #1004: the futures service removed the worktree of a chat it owns (a
+     * future was adopted or the session discarded): the chat stops and stays,
+     * read-only, like a chat whose worktree was discarded.
+     */
+    async markWorktreeRemoved(window: WindowPort, sessionId: unknown): Promise<void> {
+        this.remember(window);
+        const live = await this.open(window, sessionId);
+        const worktree = live.state.worktree;
+        if (!worktree || worktree.removed || worktree.owner !== 'futures') {
+            return;
+        }
+        this.stopAgent(live);
+        this.emit(live, { type: 'worktree', worktree: { ...worktree, removed: true } });
+        this.setPendingCount(live, 0);
+        await this.hook('review.forget', () => this.options.review?.forget?.(live.state.id));
+        await this.options.store.saveNow(live.state);
+        this.sessionsChanged();
+    }
+
     // ---- Worktrees (AF12) -------------------------------------------------------
 
     /** Whether a new chat of the window's folder can have its own worktree. */
@@ -2482,6 +2682,9 @@ export class AgentSessionService {
         if (mutating) {
             if (worktree.removed) {
                 throw new Error('The worktree of this chat was discarded.');
+            }
+            if (worktree.owner === 'futures') {
+                throw new Error(FUTURES_OWNED_WORKTREE);
             }
             if (live.turnActive) {
                 throw new Error('The agent is still working. Stop it or wait for it to finish, then try again.');
@@ -2611,6 +2814,10 @@ export class AgentSessionService {
             replaying: false,
             importedUser: null,
             remoteUser: null,
+            remoteAtStartup: false,
+            remoteCommand: null,
+            remoteChange: null,
+            remoteWaiters: [],
             configRaw: [],
             permissions: new Map(),
             terminalBuffer: new Map(),
@@ -2697,8 +2904,24 @@ export class AgentSessionService {
             this.activityChanged(live.state.id, live.ownerId);
         }
         this.feedAgentFlow(live, event);
+        this.notifyObservers(live, event);
         if (event.type === 'commands' || event.type === 'notice' || event.type === 'turn-end') {
             this.trackRemoteControl(live, event);
+        }
+    }
+
+    /** #1004: the chat's in-process observers; a failure there never reaches the chat. */
+    private notifyObservers(live: Live, event: SessionEvent): void {
+        const set = this.observers.get(live.state.id);
+        if (!set) {
+            return;
+        }
+        for (const listener of [...set]) {
+            try {
+                listener(event, live.state);
+            } catch {
+                // An observer is a view of the chat, never a reason to fail it.
+            }
         }
     }
 
@@ -2797,8 +3020,9 @@ export class AgentSessionService {
         if (!resolution.found) {
             throw new Error(resolution.detail);
         }
-        // #456: asked (once) before the agent starts, so the answer never races the start timeout.
-        const sessionMeta = remoteControlSessionMeta(await this.startsWithRemoteControl(definition.preset, window));
+        // #456: Remote Control with the session when the setting is `always` (#986: never a question here).
+        const startShared = await this.startsWithRemoteControl(definition.preset);
+        const sessionMeta = remoteControlSessionMeta(startShared);
         // AF12: a worktree chat's agent works, reads, writes and runs commands in its worktree only.
         const workRoot = this.workRoot(live);
         if (live.state.worktree && !(await isDirectory(workRoot))) {
@@ -2886,6 +3110,7 @@ export class AgentSessionService {
             }
             const runtime: AgentRuntime = { connection, sessionId, init, terminals };
             live.agent = runtime;
+            live.remoteAtStartup = startShared;
             live.ownWriteUntil = Date.now() + OWN_WRITE_GRACE_MS;
             // #522: the composer offers images only to an agent that accepts them.
             this.emit(live, { type: 'prompt-capabilities', image: init.agentCapabilities?.promptCapabilities?.image === true, steer: supportsSteering(init), side: supportsFork(init) });
@@ -2961,6 +3186,11 @@ export class AgentSessionService {
     }
 
     private onUpdate(live: Live, update: SessionUpdate, ctx: MappingContext): void {
+        // #987: the adapter answers the IDE's own `/remote-control` in agent text, which is not the chat's.
+        if (live.remoteCommand && update.sessionUpdate === 'agent_message_chunk') {
+            live.remoteCommand.text += update.content.type === 'text' ? update.content.text : '';
+            return;
+        }
         if (live.state.historyPending) {
             // #298: the replay of an imported chat. The person's messages come as
             // chunks the live mapping ignores (the IDE records its own), so they

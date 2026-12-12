@@ -1,4 +1,5 @@
 import type { SceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
+import type { RefactorPreview, RefactorProposalInput } from '@codexr/core/agent-prompts/handsRefactor';
 import type { RevealInSceneRequestOptions, RiskLensInfo } from './riskLens.ts';
 import type { BriefingCommand, BriefingTheme, ProjectBriefingResult } from './briefing.ts';
 import type { ColorTheme, SettingScope, SettingsSnapshot, SettingValue } from './settings.ts';
@@ -24,9 +25,11 @@ import { PREVIEW_IPC_CHANNELS, PREVIEW_IPC_EVENTS, type PreviewApi } from './pre
 import { AGENT_SESSION_CHANNELS, AGENT_SESSION_EVENTS, type AgentSessionsApi } from './agentSession.ts';
 import { GIT_IPC_CHANNELS, GIT_IPC_EVENTS, type GitApi } from './git.ts';
 import { AUTOMATION_IPC_CHANNELS, AUTOMATION_IPC_EVENTS, type AutomationsApi } from './automations.ts';
+import { FUTURES_IPC_CHANNELS, FUTURES_IPC_EVENTS, type FuturesApi } from './futures.ts';
 import { LSP_IPC_CHANNELS, LSP_IPC_EVENTS, type LspApi } from './lsp.ts';
 import { TASK_IPC_CHANNELS, TASK_IPC_EVENTS, type TasksApi } from './tasks.ts';
 import { DICTATION_IPC_CHANNELS, DICTATION_IPC_EVENTS, type DictationApi } from './dictation.ts';
+import { EXPERIMENT_IPC_CHANNELS, EXPERIMENT_IPC_EVENTS, type ExperimentApi } from './experiment.ts';
 import { EXTENSION_IPC_CHANNELS, EXTENSION_IPC_EVENTS, type ExtensionsApi } from './extensions.ts';
 import { DEBUG_IPC_CHANNELS, DEBUG_IPC_EVENTS, type DebugApi } from './debug.ts';
 import { CODEXR_IPC_CHANNELS, CODEXR_IPC_EVENTS, type CodeXrViewApi } from './codexr.ts';
@@ -276,10 +279,10 @@ export type { AnalysisKind } from './analysisKinds.ts';
 export const AUTO_START_MODES = ['off', 'xr-deep'] as const;
 export type AutoStartMode = (typeof AUTO_START_MODES)[number];
 
-/** Why an analysis did not start; `message` is for display. */
+/** Why an analysis did not start; `message` is for display. `skipped`: an automatic start the study condition left out (#1050), not a failure. */
 export type AnalysisStartResult =
     | { readonly ok: true }
-    | { readonly ok: false; readonly reason: 'no-workspace' | 'python-not-ready' | 'invalid-target' | 'failed'; readonly message: string };
+    | { readonly ok: false; readonly reason: 'no-workspace' | 'python-not-ready' | 'invalid-target' | 'failed' | 'skipped'; readonly message: string };
 
 /**
  * Whether a scene is shared beyond this machine through a Cloudflare quick
@@ -397,6 +400,21 @@ export const SCENE_LOAD_TIMEOUT_MS = 45_000;
  */
 export type SceneNoteEvent = SceneNoteInput;
 
+/**
+ * #1021 (HR6): a refactor proposal the scene's person confirmed ("Send to
+ * agent" after dropping a function floor on another building), placed and
+ * previewed by the main process (core handsRefactor.ts): paths are
+ * workspace-relative. The window sends it in the active chat.
+ */
+export type SceneRefactorEvent = {
+    readonly proposal: RefactorProposalInput;
+    readonly preview: RefactorPreview;
+} | {
+    /** The main process refused it (the file changed, another language...): the scene already said "Sent", so the window says why it was not. */
+    readonly refused: string;
+    readonly label: string;
+};
+
 /** #16: the scene asked to open a file of the open folder in the editor. */
 export interface SceneOpenInEditorEvent {
     /** Workspace-relative, already checked by the main process. */
@@ -468,10 +486,14 @@ export interface CodeXRApi {
     readonly git: GitApi;
     /** #950: the open project's automations. */
     readonly automations: AutomationsApi;
+    /** #1004: alternative futures of the open project (contract in futures.ts). */
+    readonly futures: FuturesApi;
     /** #176: the folder's tasks and Run Current File; command lines are built in the main process. */
     readonly tasks: TasksApi;
     /** #951: dictation in the chat composer with the local speech model (contract in dictation.ts). */
     readonly dictation: DictationApi;
+    /** #1027: experiment mode (contract in experiment.ts). */
+    readonly experiment: ExperimentApi;
     /** #180: the debugger; what runs is resolved in the main process, in trusted folders only. */
     readonly debug: DebugApi;
     /** #21: language servers for Monaco (contract in lsp.ts). */
@@ -581,6 +603,8 @@ export interface CodeXRApi {
         clearSceneHighlight(): Promise<void>;
         /** #591: the scene added a note on a building or district, for the active chat's composer. */
         onDidAddSceneNote(listener: (event: SceneNoteEvent) => void): Unsubscribe;
+        /** #1021: the scene proposed a refactor (a function dragged to another file), for the active chat. */
+        onDidProposeRefactor(listener: (event: SceneRefactorEvent) => void): Unsubscribe;
         /** #591: marks these files (workspace paths) of this window's scene as carrying a note not sent yet; [] clears. */
         setSceneNoteMarkers(paths: readonly string[]): Promise<void>;
         /** #16: the scene asked to open a file ("Open in editor", a LivePanel row). */
@@ -899,12 +923,16 @@ export const IPC_CHANNELS = {
     ...GIT_IPC_CHANNELS,
     // #950: automations keep their own channel list in automations.ts.
     ...AUTOMATION_IPC_CHANNELS,
+    // #1004: alternative futures keep their own channel list in futures.ts.
+    ...FUTURES_IPC_CHANNELS,
     // #21: the language client keeps its own channel list in lsp.ts.
     ...LSP_IPC_CHANNELS,
     // #176: tasks keep their own channel list in tasks.ts.
     ...TASK_IPC_CHANNELS,
     // #951: dictation keeps its own channel list in dictation.ts.
     ...DICTATION_IPC_CHANNELS,
+    // #1027: experiment mode keeps its own channel list in experiment.ts.
+    ...EXPERIMENT_IPC_CHANNELS,
     ...EXTENSION_IPC_CHANNELS,
     // #180: the debugger keeps its own channel list in debug.ts.
     ...DEBUG_IPC_CHANNELS,
@@ -937,6 +965,7 @@ export const IPC_EVENTS = {
     analysisSceneLoad: 'codexr:analysis:scene-load',
     analysisOpenInEditor: 'codexr:analysis:open-in-editor',
     analysisSceneNote: 'codexr:analysis:scene-note',
+    analysisSceneRefactor: 'codexr:analysis:scene-refactor',
     terminalData: 'codexr:terminal:data',
     terminalExit: 'codexr:terminal:exit',
     settingsChanged: 'codexr:settings:changed',
@@ -947,9 +976,11 @@ export const IPC_EVENTS = {
     agentSessionMessage: AGENT_SESSION_EVENTS.message,
     ...GIT_IPC_EVENTS,
     ...AUTOMATION_IPC_EVENTS,
+    ...FUTURES_IPC_EVENTS,
     ...LSP_IPC_EVENTS,
     ...TASK_IPC_EVENTS,
     ...DICTATION_IPC_EVENTS,
+    ...EXPERIMENT_IPC_EVENTS,
     ...EXTENSION_IPC_EVENTS,
     ...DEBUG_IPC_EVENTS,
     ...CODEXR_IPC_EVENTS,

@@ -1,17 +1,19 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
-import { GitCommandError, GitNotFoundError } from '../git/gitRunner.ts';
-import { runWorktreeGit, type WorktreeGitOptions, type WorktreeGitResult } from './worktreeGit.ts';
+import { promises as fs } from 'fs';
+import * as path from 'path';
+import { GitCommandError, GitNotFoundError, runWorktreeGit, type WorktreeGitOptions, type WorktreeGitResult } from './worktreeGit';
 import {
     agentBranchName, isAgentBranch, isSafeSessionId, parseNameStatus, parseNulList, parsePorcelain, parseWorktreeList, repoHash,
-    type WorktreeChangeStatus,
-} from './worktreeModel.ts';
+} from './worktreeModel';
+import { assertMergeable, assertNoOperationInProgress, mainTreeStatus, MERGE_TIMEOUT_MS, runMerge, statusArgs } from './worktreeMerge';
+import { comparablePath, exists, isInside, isWorktreeFolder, readSidecar, sidecarPath, writeSidecar } from './worktreeFiles';
 
 /**
  * Agent worktrees (AF12, #277): a chat can run in its own `git worktree`, on
  * its own branch, so several agents work on one project in parallel without
  * writing over each other's files, and the person then merges or discards
- * each result. Pure Node, no host; the IPC layer wraps these functions.
+ * each result. Pure Node, no host: the Code-XR IDE's IPC layer and the VS Code
+ * extension (alternative futures, #997) both call these functions (shared
+ * core since #999).
  *
  * Lifecycle:
  *   canUseWorktrees(projectRoot)      the folder is in a work tree with a commit
@@ -35,10 +37,10 @@ import {
  *   (`<sessionId>.json`) keeps `baseCommit`, the label and the sub-folder, so
  *   `listWorktrees` returns complete records after a restart; without it the
  *   base falls back to the merge base with the main tree's HEAD.
- * - Hooks. What the IDE does on the agent's behalf runs none of the
+ * - Hooks. What Code-XR does on the agent's behalf runs none of the
  *   repository's hooks: `worktree add` (post-checkout) and the worktree
  *   commits (pre-commit, prepare-commit-msg, commit-msg, post-commit) run
- *   with `core.hooksPath` pointing at an empty directory the IDE owns, and the
+ *   with `core.hooksPath` pointing at an empty directory the host owns, and the
  *   commits also pass `--no-verify`. `--no-verify` alone is not enough: it
  *   skips neither prepare-commit-msg nor post-commit. Those commits are also
  *   unsigned (`commit.gpgsign=false`): they are scratch history on a throwaway
@@ -66,144 +68,16 @@ import {
  *   two chats finishing together cannot interleave two merges.
  */
 
-export type WorktreeErrorCode =
-    | 'git-missing'
-    | 'not-a-repo'
-    | 'bare-repo'
-    | 'no-commits'
-    | 'invalid-argument'
-    | 'storage-inside-project'
-    | 'already-exists'
-    | 'worktree-missing'
-    | 'branch-missing'
-    | 'branch-changed'
-    | 'not-ours'
-    | 'detached-head'
-    | 'operation-in-progress'
-    | 'staged-changes'
-    | 'dirty-overlap'
-    | 'uncommitted-in-worktree'
-    | 'conflicts'
-    | 'merge-failed';
+export * from './worktreeTypes';
+import {
+    WorktreeError,
+    type CommitResult, type CreatedWorktree, type CreateWorktreeOptions, type ListedWorktree, type MergeOptions, type MergeResult,
+    type RemoveOptions, type RemoveResult, type WorktreeAvailability, type WorktreeFileChange, type WorktreeInfo, type WorktreeStatus,
+} from './worktreeTypes';
 
-/** Every refusal of this module; `files` lists the paths involved (POSIX, repository-relative) when there are any. */
-export class WorktreeError extends Error {
-    readonly code: WorktreeErrorCode;
-    readonly files: readonly string[];
-    constructor(code: WorktreeErrorCode, message: string, files: readonly string[] = []) {
-        super(message);
-        this.name = 'WorktreeError';
-        this.code = code;
-        this.files = files;
-    }
-}
-
-export type WorktreeAvailability =
-    | { readonly ok: true; readonly repoRoot: string; readonly head: string }
-    | { readonly ok: false; readonly reason: 'git-missing' | 'not-a-repo' | 'bare-repo' | 'no-commits'; readonly message: string };
-
-/** Everything needed to act on one agent worktree; the caller keeps it with the chat. */
-export interface WorktreeInfo {
-    readonly sessionId: string;
-    readonly label: string;
-    /** Top of the main work tree, where merges land. */
-    readonly repoRoot: string;
-    /** Top of the agent's worktree. */
-    readonly path: string;
-    /** Where the agent should run: `path` plus the project's sub-folder inside the repository. */
-    readonly cwd: string;
-    readonly branch: string;
-    /** The commit the branch started from. */
-    readonly baseCommit: string;
-    /** Milliseconds since the epoch. */
-    readonly createdAt: number;
-}
-
-export interface CreateWorktreeOptions {
-    readonly projectRoot: string;
-    /** Directory owned by the IDE, outside every project (e.g. `userData/worktrees`). */
-    readonly storageDir: string;
-    readonly sessionId: string;
-    /** Human label (the chat title); becomes the branch slug. */
-    readonly label: string;
-}
-
-export interface CreatedWorktree extends WorktreeInfo {
-    /** The main tree had uncommitted changes (tracked or untracked), which the worktree does not have. */
-    readonly dirty: boolean;
-}
-
-export interface WorktreeFileChange {
-    /** Repository-relative, forward slashes. */
-    readonly path: string;
-    readonly status: WorktreeChangeStatus;
-    /** Changed by a commit on the branch. */
-    readonly committed: boolean;
-    /** Changed in the worktree and not committed yet. */
-    readonly uncommitted: boolean;
-}
-
-export interface WorktreeStatus {
-    readonly exists: boolean;
-    readonly files: readonly WorktreeFileChange[];
-    /** Commits on the branch since baseCommit. */
-    readonly ahead: number;
-    /** Commits on the main tree's HEAD that the branch does not have. */
-    readonly behind: number;
-    readonly hasUncommitted: boolean;
-}
-
-export interface CommitResult {
-    readonly commit: string;
-    readonly fileCount: number;
-    /** The fallback identity was used because the repository has none configured. */
-    readonly fallbackIdentity: boolean;
-}
-
-export type MergeStrategy = 'merge' | 'squash';
-
-export interface MergeOptions {
-    readonly strategy: MergeStrategy;
-    /** Commit message; defaults to git's own for a merge, and a summary line for a squash. */
-    readonly message?: string | undefined;
-}
-
-export interface MergeResult {
-    readonly strategy: MergeStrategy;
-    /** The branch merged into. */
-    readonly into: string;
-    /** The new HEAD of the main tree; null when there was nothing to merge. */
-    readonly commit: string | null;
-    readonly nothingToMerge: boolean;
-}
-
-export interface RemoveOptions {
-    /** Also delete the branch (`branch -D`: a squashed branch never counts as merged). */
-    readonly deleteBranch: boolean;
-}
-
-export interface RemoveResult {
-    readonly removedWorktree: boolean;
-    readonly deletedBranch: boolean;
-}
-
-export interface ListedWorktree {
-    readonly info: WorktreeInfo;
-    /** HEAD of the worktree. */
-    readonly head: string | null;
-    readonly locked: boolean;
-    /** Git reports the folder as gone; `removeWorktree` cleans it up. */
-    readonly prunable: boolean;
-    /** The sidecar was missing: label, cwd and baseCommit were reconstructed. */
-    readonly recovered: boolean;
-}
-
-/** Hooks and checks can take time on the final merge. */
-const MERGE_TIMEOUT_MS = 120_000;
 const FALLBACK_NAME = 'Code-XR agent';
 const FALLBACK_EMAIL = 'agent@code-xr.invalid';
 const EMPTY_HOOKS_DIR = '.no-hooks';
-const SIDECAR_VERSION = 1;
 
 interface RepoContext {
     readonly repoRoot: string;
@@ -373,50 +247,8 @@ export async function mergeIntoCurrent(info: WorktreeInfo, options: MergeOptions
         if (ahead === 0) {
             return { strategy, into, commit: null, nothingToMerge: true };
         }
-        const branchFiles = new Set(parseNulList((await git(root, ['diff', '--name-only', '-z', '--no-renames', `HEAD...${branchRef}`, '--'])).stdout));
-        const mainStatus = await mainTreeStatus(root);
-        const staged = mainStatus.filter((entry) => entry.staged).map((entry) => entry.path);
-        if (staged.length > 0) {
-            throw new WorktreeError('staged-changes', 'The project has staged changes. Commit or unstage them before merging an agent\'s work.', staged);
-        }
-        const overlap = mainStatus.map((entry) => entry.path).filter((file) => branchFiles.has(file));
-        if (overlap.length > 0) {
-            throw new WorktreeError(
-                'dirty-overlap',
-                'The project has uncommitted changes to files the agent also changed. Commit, stash or discard them before merging.',
-                overlap,
-            );
-        }
-        const predicted = await predictConflicts(root, branchRef);
-        if (predicted && predicted.length > 0) {
-            throw new WorktreeError('conflicts', `Merging ${info.branch} into ${into} would conflict. Nothing was changed.`, predicted);
-        }
-
-        if (strategy === 'merge') {
-            const message = options.message?.trim() || `Merge branch '${info.branch}'`;
-            try {
-                await git(root, ['merge', '--no-ff', '--no-edit', '-m', message, branchRef], { timeoutMs: MERGE_TIMEOUT_MS });
-            } catch (error) {
-                const conflicted = await conflictedFiles(root);
-                await git(root, ['merge', '--abort'], { okExitCodes: [128] }).catch(() => git(root, ['reset', '--merge']));
-                throw mergeFailure(error, conflicted, info.branch, into);
-            }
-        } else {
-            const message = options.message?.trim() || `Squashed changes from ${info.branch}`;
-            try {
-                await git(root, ['merge', '--squash', branchRef], { timeoutMs: MERGE_TIMEOUT_MS });
-            } catch (error) {
-                const conflicted = await conflictedFiles(root);
-                await git(root, ['reset', '--merge']);
-                throw mergeFailure(error, conflicted, info.branch, into);
-            }
-            try {
-                await git(root, ['commit', '-q', '-m', message], { timeoutMs: MERGE_TIMEOUT_MS });
-            } catch (error) {
-                await git(root, ['reset', '--merge']);
-                throw mergeFailure(error, [], info.branch, into);
-            }
-        }
+        await assertMergeable(root, branchRef, info.branch, into);
+        await runMerge(root, branchRef, info, into, options);
         const commit = (await git(root, ['rev-parse', 'HEAD'])).stdout.trim();
         return { strategy, into, commit, nothingToMerge: false };
     });
@@ -429,14 +261,7 @@ export async function removeWorktree(info: WorktreeInfo, options: RemoveOptions)
     const context = await repoContext(info.repoRoot);
     return withRepoLock(context.commonDir, async () => {
         const root = context.repoRoot;
-        const entries = await worktreeEntries(root);
-        const target = await comparablePath(info.path);
-        let registered = null;
-        for (const entry of entries) {
-            if (await comparablePath(entry.path) === target) {
-                registered = entry;
-            }
-        }
+        const registered = await registeredWorktree(root, info.path);
         if (registered && registered.branch !== null && !isAgentBranch(registered.branch)) {
             throw new WorktreeError('not-ours', `The worktree at ${info.path} is on ${registered.branch}, not on an agent branch.`);
         }
@@ -447,20 +272,35 @@ export async function removeWorktree(info: WorktreeInfo, options: RemoveOptions)
             removedWorktree = true;
         }
         await git(root, ['worktree', 'prune']);
-        if (registered && registered.prunable) {
+        if (registered?.prunable) {
             removedWorktree = true;
         }
-        let deletedBranch = false;
-        if (options.deleteBranch) {
-            const branchRef = `refs/heads/${info.branch}`;
-            if ((await git(root, ['rev-parse', '--verify', '-q', branchRef], { okExitCodes: [1] })).exitCode === 0) {
-                await git(root, ['branch', '-D', info.branch]);
-                deletedBranch = true;
-            }
-        }
+        const deletedBranch = options.deleteBranch && await deleteBranchIfPresent(root, info.branch);
         await fs.rm(sidecarPath(info.path), { force: true });
         return { removedWorktree, deletedBranch };
     });
+}
+
+/** The worktree git registered at `worktreePath` (compared by real path), or null. */
+async function registeredWorktree(root: string, worktreePath: string): Promise<ReturnType<typeof parseWorktreeList>[number] | null> {
+    const target = await comparablePath(worktreePath);
+    let registered = null;
+    for (const entry of await worktreeEntries(root)) {
+        if (await comparablePath(entry.path) === target) {
+            registered = entry;
+        }
+    }
+    return registered;
+}
+
+/** `branch -D` when the branch exists; whether it was deleted. */
+async function deleteBranchIfPresent(root: string, branch: string): Promise<boolean> {
+    const branchRef = `refs/heads/${branch}`;
+    if ((await git(root, ['rev-parse', '--verify', '-q', branchRef], { okExitCodes: [1] })).exitCode !== 0) {
+        return false;
+    }
+    await git(root, ['branch', '-D', branch]);
+    return true;
 }
 
 /** The agent worktrees of the repository `projectRoot` belongs to (branch prefix `codexr/agent/`). */
@@ -537,14 +377,6 @@ async function repoContext(projectRoot: string): Promise<RepoContext> {
     return { repoRoot, commonDir: await fs.realpath(path.resolve(common)).catch(() => path.resolve(common)), subdir };
 }
 
-function statusArgs(): string[] {
-    return ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames'];
-}
-
-async function mainTreeStatus(root: string): Promise<ReturnType<typeof parsePorcelain>> {
-    return parsePorcelain((await git(root, statusArgs())).stdout);
-}
-
 async function freshBranchName(root: string, label: string): Promise<string> {
     for (let attempt = 0; attempt < 8; attempt += 1) {
         const branch = agentBranchName(label);
@@ -583,60 +415,6 @@ async function assertWorktreeOnBranch(info: WorktreeInfo): Promise<void> {
     }
 }
 
-async function assertNoOperationInProgress(root: string): Promise<void> {
-    for (const ref of ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD']) {
-        if ((await git(root, ['rev-parse', '--verify', '-q', ref], { okExitCodes: [1] })).exitCode === 0) {
-            throw new WorktreeError('operation-in-progress', 'The project has a merge, cherry-pick or revert in progress. Finish or abort it first.');
-        }
-    }
-    for (const dir of ['rebase-merge', 'rebase-apply']) {
-        const gitPath = (await git(root, ['rev-parse', '--git-path', dir])).stdout.trim();
-        if (gitPath && await exists(path.resolve(root, gitPath))) {
-            throw new WorktreeError('operation-in-progress', 'The project has a rebase in progress. Finish or abort it first.');
-        }
-    }
-}
-
-/**
- * Conflicted paths of merging `branchRef` into HEAD, computed without touching
- * the index or the work tree (`merge-tree --write-tree`, git 2.38+); null when
- * this git cannot tell, and the real merge is then the check.
- */
-async function predictConflicts(root: string, branchRef: string): Promise<string[] | null> {
-    try {
-        const result = await git(root, ['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', 'HEAD', branchRef], { okExitCodes: [1] });
-        if (result.exitCode === 0) {
-            return [];
-        }
-        const fields = result.stdout.split('\0');
-        const files: string[] = [];
-        for (const field of fields.slice(1)) {
-            if (field === '') {
-                break;
-            }
-            files.push(field);
-        }
-        return [...new Set(files)];
-    } catch (error) {
-        if (error instanceof GitCommandError) {
-            return null;
-        }
-        throw error;
-    }
-}
-
-async function conflictedFiles(root: string): Promise<string[]> {
-    const result = await git(root, ['diff', '--name-only', '-z', '--diff-filter=U'], { okExitCodes: [1, 128] }).catch(() => null);
-    return result ? [...new Set(parseNulList(result.stdout))] : [];
-}
-
-function mergeFailure(error: unknown, conflicted: readonly string[], branch: string, into: string): WorktreeError {
-    if (conflicted.length > 0) {
-        return new WorktreeError('conflicts', `Merging ${branch} into ${into} conflicted; the merge was aborted.`, conflicted);
-    }
-    const detail = error instanceof Error ? error.message : String(error);
-    return new WorktreeError('merge-failed', `Merging ${branch} into ${into} failed and was undone: ${detail}`);
-}
 
 async function worktreeEntries(root: string): Promise<ReturnType<typeof parseWorktreeList>> {
     try {
@@ -648,51 +426,5 @@ async function worktreeEntries(root: string): Promise<ReturnType<typeof parseWor
         // git before 2.36 has no -z: the same records, newline-separated.
         const { stdout } = await git(root, ['worktree', 'list', '--porcelain']);
         return parseWorktreeList(stdout.replace(/\r/g, '').replace(/\n/g, '\0'));
-    }
-}
-
-/** A worktree folder: it exists and has the `.git` file `worktree add` writes. */
-async function isWorktreeFolder(worktreePath: string): Promise<boolean> {
-    return exists(path.join(worktreePath, '.git'));
-}
-
-async function exists(target: string): Promise<boolean> {
-    return fs.access(target).then(() => true, () => false);
-}
-
-function isInside(child: string, parent: string): boolean {
-    const relative = path.relative(parent, child);
-    return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
-}
-
-/** A path in a form two spellings of one folder compare equal in (real path, case-folded where the file system is). */
-async function comparablePath(target: string): Promise<string> {
-    const resolved = await fs.realpath(path.resolve(target)).catch(() => path.resolve(target));
-    return process.platform === 'win32' || process.platform === 'darwin' ? resolved.toLowerCase() : resolved;
-}
-
-function sidecarPath(worktreePath: string): string {
-    return `${path.resolve(worktreePath)}.json`;
-}
-
-async function writeSidecar(info: WorktreeInfo): Promise<void> {
-    const target = sidecarPath(info.path);
-    const temporary = `${target}.tmp`;
-    const { sessionId, label, path: worktreePath, cwd, branch, baseCommit, createdAt } = info;
-    await fs.writeFile(temporary, JSON.stringify({ version: SIDECAR_VERSION, sessionId, label, path: worktreePath, cwd, branch, baseCommit, createdAt }, null, 2));
-    await fs.rename(temporary, target);
-}
-
-async function readSidecar(worktreePath: string, branch: string): Promise<Omit<WorktreeInfo, 'repoRoot'> | null> {
-    try {
-        const raw = JSON.parse(await fs.readFile(sidecarPath(worktreePath), 'utf8')) as Record<string, unknown>;
-        const { sessionId, label, cwd, baseCommit, createdAt } = raw;
-        if (raw['version'] !== SIDECAR_VERSION || raw['branch'] !== branch || typeof sessionId !== 'string' || typeof label !== 'string'
-            || typeof cwd !== 'string' || typeof baseCommit !== 'string' || typeof createdAt !== 'number') {
-            return null;
-        }
-        return { sessionId, label, path: worktreePath, cwd, branch, baseCommit, createdAt };
-    } catch {
-        return null;
     }
 }

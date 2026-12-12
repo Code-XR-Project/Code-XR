@@ -10,6 +10,7 @@ import { registerAgentHandlers } from './agents/agentsIpc.ts';
 import { registerAgentSessionHandlers } from './agentSessions/agentSessionsIpc.ts';
 import type { AgentSessionsRuntime } from './agentSessions/agentSessionsRuntime.ts';
 import { registerAutomationHandlers } from './automations/automationsIpc.ts';
+import { registerFuturesHandlers } from './futures/futuresIpc.ts';
 import { registerGitHandlers } from './git/gitIpc.ts';
 import { PREVIEW_IPC_CHANNELS } from '../shared/preview.ts';
 import { closePreview, navigatePreview, openPreview, openPreviewExternally, previewAction, setPreviewBounds, setPreviewPicking } from './preview/previewService.ts';
@@ -20,13 +21,18 @@ import type { ExtensionsService } from './extensions/extensionsService.ts';
 import { registerDebugHandlers } from './debug/debugHost.ts';
 import { registerCodeXrHandlers } from './codexr/codexrIpc.ts';
 import { registerDictationHandlers } from './dictation/dictationHost.ts';
+import { registerExperimentHandlers, type ExperimentHost } from './experiment/experimentHost.ts';
+import { AGENT_SESSION_CHANNELS } from '../shared/agentSession.ts';
+import { t as translate } from '../shared/i18n/i18n.ts';
 import { reportUnsaved } from './unsavedGuard.ts';
 import { isOpenableExternalLink, isTrustedIpcCall } from './security.ts';
 import { log } from './log.ts';
 import { setSceneBounds, windowOfScene } from './analysis/sceneView.ts';
-import { SCENE_NOTE_CHANNEL, SCENE_OPEN_IN_EDITOR_CHANNEL, toSceneEditorTarget } from '../shared/sceneBridge.ts';
+import { SCENE_NOTE_CHANNEL, SCENE_OPEN_IN_EDITOR_CHANNEL, SCENE_REFACTOR_CHANNEL, toSceneEditorTarget } from '../shared/sceneBridge.ts';
 import { toSceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
 import { pendingSceneNotes } from '@codexr/core/server/analysis/sceneNotes';
+import { pendingRefactors, showRefactorMarkers } from '@codexr/core/server/analysis/handsRefactor';
+import { refactorLabel, refactorRefusalText, toRefactorProposalInput } from '@codexr/core/agent-prompts/handsRefactor';
 import { toSceneHighlightRequest } from '../shared/sceneHighlight.ts';
 import { toRevealOptions } from '../shared/riskLens.ts';
 import { RiskLensService } from './analysis/riskLensService.ts';
@@ -44,7 +50,7 @@ import { getLocale, LOCALE_SETTING, t } from '../shared/i18n/i18n.ts';
 import { applyColorTheme, previewColorTheme } from './settings/theme.ts';
 import { applyScenePreferences, isScenePreference } from './settings/scenePreferences.ts';
 import { COLOR_THEME_SETTING, menuToggles } from '../shared/settings.ts';
-import type { KeybindingsReport, SettingsReport } from '../shared/api.ts';
+import type { AnalysisStartResult, KeybindingsReport, SettingsReport } from '../shared/api.ts';
 import { cancelSearch, replaceInFiles, startSearch } from './workspace/searchService.ts';
 import { setWorkspaceTrust, trustInfoOf } from './trust/workspaceTrust.ts';
 
@@ -78,6 +84,16 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
             return handler(event, ...args);
         });
         registered.add(channel);
+    };
+
+    // #1027: experiment mode first, so the analyses and the chats below can report to it and ask its feature gate.
+    const experiment: ExperimentHost = registerExperimentHandlers(handle, isSmoke);
+    /** A Code-XR view the person asked for, refused while the study's condition turns them off (logged as a violation). */
+    const assertSceneAllowed = (): void => {
+        if (!experiment.sceneAllowed()) {
+            experiment.record('condition.violation', { feature: 'scene' });
+            throw new Error(translate('experiment.sceneOff'));
+        }
     };
 
     handle(IPC_CHANNELS.appGetInfo, async (): Promise<AppInfo> => ({
@@ -275,6 +291,14 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
             throw new Error(`Unknown analysis kind: ${String(kind)}`);
         }
         const auto = typeof options === 'object' && options !== null && (options as { auto?: unknown }).auto === true;
+        // #1027: an automatic start is skipped quietly in a condition without the views; one asked for is refused.
+        if (auto && !experiment.sceneAllowed()) {
+            return { ok: false, reason: 'skipped', message: 'The study condition has the Code-XR views off.' } satisfies AnalysisStartResult;
+        }
+        if (!auto) {
+            assertSceneAllowed();
+            experiment.record('scene.opened', { analysis: kind });
+        }
         return core.analysis.analyse(win, currentWorkspaceInfo(event.sender)?.root, kind, target, { auto });
     });
     handle(IPC_CHANNELS.analysisGetAutoStart, () => core.analysis.autoStart());
@@ -314,6 +338,25 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
         }
     });
     routeRoomSceneNotes();
+    // #1021: a function floor dropped on another building and sent: to the window's active chat.
+    ipcMain.on(SCENE_REFACTOR_CHANNEL, (event, value) => {
+        const win = windowOfScene(event.sender);
+        if (!win || win.isDestroyed() || event.senderFrame !== event.sender.mainFrame) {
+            return;
+        }
+        void core.analysis.checkSceneRefactor(win, currentWorkspaceInfo(win.webContents)?.root, value).then((checked) => {
+            if (win.isDestroyed()) {
+                return;
+            }
+            if (checked.ok) {
+                win.webContents.send(IPC_EVENTS.analysisSceneRefactor, { proposal: checked.proposal, preview: checked.preview });
+                return;
+            }
+            const asked = toRefactorProposalInput(value);
+            win.webContents.send(IPC_EVENTS.analysisSceneRefactor, { refused: refactorRefusalText(checked.reason), label: asked ? refactorLabel(asked) : 'Move a function' });
+        });
+    });
+    routeRoomRefactors();
     handle(IPC_CHANNELS.analysisSetSceneNoteMarkers, (event, paths) => core.analysis.setSceneNoteMarkers(ownerOf(event), currentWorkspaceInfo(event.sender)?.root, paths));
     handle(IPC_CHANNELS.analysisSetSceneBounds, (event, bounds) => setSceneBounds(ownerOf(event), sanitizeBounds(bounds)));
     handle(IPC_CHANNELS.analysisCloseScene, (event) => core.analysis.closeScene(ownerOf(event)));
@@ -409,9 +452,16 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     });
     handle(IPC_CHANNELS.analysisClearSceneHighlight, (event) => core.analysis.clearSceneHighlight(event.sender));
     // #339: the same, for a file or a folder: the scene drills into it.
-    handle(IPC_CHANNELS.analysisAnalyzeInScene, (event, path) => core.analysis.analyzeInScene(event.sender, workspaceOf(event.sender).displayPath(path, 'absolute')));
+    handle(IPC_CHANNELS.analysisAnalyzeInScene, (event, path) => {
+        assertSceneAllowed();
+        return core.analysis.analyzeInScene(event.sender, workspaceOf(event.sender).displayPath(path, 'absolute'));
+    });
     // #19: XR acts on the calling window's scene only, like sharing.
-    handle(IPC_CHANNELS.analysisEnterXr, (event) => core.analysis.enterXr(ownerOf(event)));
+    handle(IPC_CHANNELS.analysisEnterXr, (event) => {
+        assertSceneAllowed();
+        experiment.record('xr.entered');
+        return core.analysis.enterXr(ownerOf(event));
+    });
     handle(IPC_CHANNELS.analysisOpenSceneInBrowser, (event) => core.analysis.openSceneInBrowser(ownerOf(event), (url) => shell.openExternal(url)));
     handle(IPC_CHANNELS.analysisHeadsetLink, (event) => core.analysis.headsetLink(ownerOf(event)));
     // O10 (#512): the scene placeholder's Reload and Run again act on the calling window's scene only.
@@ -439,9 +489,26 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     // The AI agent hub (agents/agentsIpc.ts).
     registerAgentHandlers(handle, agents, (contents) => core.analysis.outputDirectory(contents), (contents) => core.metrics.snapshot(contents));
     // Epic #265 (AF1): agent-first chats with ACP agents (agentSessions/agentSessionsIpc.ts).
-    registerAgentSessionHandlers(handle, agentSessions);
+    // #1027: a prompt (or steering message) counts for the experiment by its length only; the turn's end when it resolves.
+    registerAgentSessionHandlers((channel, handler) => handle(channel, channel === AGENT_SESSION_CHANNELS.prompt || channel === AGENT_SESSION_CHANNELS.steer
+        ? async (event, ...args) => {
+            experiment.record('agent.prompt', { chars: typeof args[1] === 'string' ? args[1].length : 0 });
+            try {
+                const result = await handler(event, ...args);
+                if (channel === AGENT_SESSION_CHANNELS.prompt) {
+                    experiment.record('agent.turnEnd', { failed: false });
+                }
+                return result;
+            } catch (error) {
+                experiment.record('agent.turnEnd', { failed: true });
+                throw error;
+            }
+        }
+        : handler), agentSessions);
     // #950: automations join each window's project as its folder opens; runs go through the agent chats.
     registerAutomationHandlers(handle, agentSessions, () => core.python, isSmoke);
+    // #1004: alternative futures: one Claude Code chat per future, each in its own worktree; the folder is the calling window's.
+    registerFuturesHandlers(handle, agentSessions, isSmoke);
     // #17: Source Control (git/gitIpc.ts).
     registerGitHandlers(handle);
     // #949: the local preview acts on the calling window's previews only, named by their tab's id.
@@ -514,6 +581,37 @@ function routeRoomSceneNotes(): void {
                     }
                 }
             }
+        });
+    });
+}
+
+/**
+ * #1021: a scene page on this machine outside a window's own view (opened in
+ * a browser) sends its refactor proposals over the room, and the core keeps
+ * them (core handsRefactor.ts, as VS Code does). In the IDE they go to a chat:
+ * each to the window whose folder holds the source file. The IDE delivers at
+ * once, so the scene's "waiting" frames are cleared again.
+ */
+function routeRoomRefactors(): void {
+    const pending = pendingRefactors();
+    pending.markersFollowProposals = false;
+    pending.proposals.onDidChange(() => {
+        setImmediate(() => {
+            if (pending.proposals.size === 0) {
+                return;
+            }
+            for (const { proposal, source } of pending.takeWithPlaces()) {
+                for (const win of BrowserWindow.getAllWindows()) {
+                    const root = win.isDestroyed() ? undefined : currentWorkspaceInfo(win.webContents)?.root;
+                    const relative = root ? path.relative(path.resolve(root), source) : '..';
+                    if (root && relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative) && proposal.preview) {
+                        const { id: _id, preview, ...input } = proposal;
+                        win.webContents.send(IPC_EVENTS.analysisSceneRefactor, { proposal: input, preview });
+                        break;
+                    }
+                }
+            }
+            showRefactorMarkers([]);
         });
     });
 }
