@@ -240,6 +240,9 @@
   var reducedMotionQuery;
 
   function prefersReducedMotion() {
+    // #934: the common runtime adds the host's Reduce motion to the OS query.
+    var common = root.CodeXRCommonRuntime;
+    if (typeof common?.prefersReducedMotion === 'function') { return common.prefersReducedMotion(); }
     if (reducedMotionQuery === undefined) {
       reducedMotionQuery = root.matchMedia?.('(prefers-reduced-motion: reduce)') || null;
     }

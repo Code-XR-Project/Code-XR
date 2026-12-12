@@ -32,6 +32,8 @@
     '.cxv-mic[data-state="listening"] .cxv-ring.cxv-ring2{animation-delay:.7s}',
     '@keyframes cxv-pulse{0%{transform:scale(.92);opacity:.85}100%{transform:scale(1.55);opacity:0}}',
     '@media (prefers-reduced-motion:reduce){.cxv-mic[data-state="listening"] .cxv-ring{animation:none;opacity:.9;transform:none}.cxv-mic[data-state="listening"] .cxv-ring2{display:none}}',
+    // #934: the same when the host asks for reduced motion (the common runtime marks <html>).
+    'html[data-codexr-reduce-motion] .cxv-mic[data-state="listening"] .cxv-ring{animation:none;opacity:.9;transform:none}html[data-codexr-reduce-motion] .cxv-mic[data-state="listening"] .cxv-ring2{display:none}',
     '.cxv-lang{pointer-events:auto;font:600 11px/1 inherit;letter-spacing:.06em;color:#cbd5e1;background:rgba(11,18,32,.86);border:1px solid rgba(148,163,184,.3);border-radius:999px;padding:7px 9px;cursor:pointer}',
     '.cxv-lang:focus-visible{outline:2px solid ' + ACCENT + ';outline-offset:2px}',
     '.cxv-caption{padding:9px 14px;font-size:15px;line-height:1.35;max-width:440px;display:none}',

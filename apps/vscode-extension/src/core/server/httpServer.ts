@@ -16,6 +16,8 @@ import { VOICE_SPEECH_MESSAGE, VOICE_TRANSCRIBE_MESSAGE, VOICE_TRANSCRIBE_PARTIA
 import { REVEAL_IN_SCENE_MESSAGE, scenePathOf, type RevealInSceneOptions } from './analysis/sceneReveal';
 import { addCorsHeaders, sendErrorResponse, sendJsonResponse } from './http/httpRespond';
 import { StaticAssetServer } from './http/staticAssets';
+import { withCurrentScenePreferences } from '../charts/scenePreferences';
+import { SCENE_PREFERENCES_MESSAGE } from './analysis/scenePreferencesPush';
 import { RemoteAccessPolicy } from './remote/remoteAccessPolicy';
 import { RemotePairingApi } from './remote/remotePairingApi';
 import { CollaborationSessionApi } from './collaboration/collaborationSessionApi';
@@ -376,6 +378,18 @@ export class HttpServer {
         return true;
     }
 
+    /** #934: sends `scene-preferences` (the host's payload) to the room, so an open scene follows a change; false without a room. */
+    public sendScenePreferences(payload: object): boolean {
+        if (!this.collaborationRoomServer) {
+            return false;
+        }
+        this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), {
+            type: SCENE_PREFERENCES_MESSAGE,
+            payload: { ...payload },
+        });
+        return true;
+    }
+
     /**
      * #339: drills the table into a file or folder the host named, when it is
      * inside this server's drill-down boundary. The jump runs in the
@@ -472,9 +486,12 @@ export class HttpServer {
         res: http.ServerResponse,
         url: string
     ): Promise<void> {
+        // #934: every page gets the scene preferences in force now, so a scene reloaded after a change follows it.
+        const rewriteHtml = (html: string): string => withCurrentScenePreferences(html);
+
         // Root path - serve main page
         if (url === '/' || url === '/index.html') {
-            await this.staticAssets.serveMainPage(res);
+            await this.staticAssets.serveMainPage(res, rewriteHtml);
             return;
         }
 
@@ -500,7 +517,7 @@ export class HttpServer {
         }
 
         // Static files
-        await this.staticAssets.serveStaticFile(req, res, url);
+        await this.staticAssets.serveStaticFile(req, res, url, rewriteHtml);
     }
 
     /**

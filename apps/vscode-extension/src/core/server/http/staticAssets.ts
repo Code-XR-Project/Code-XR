@@ -25,7 +25,7 @@ export class StaticAssetServer {
      * Serve the main CodeXR page
      * @param res - HTTP response
      */
-    public async serveMainPage(res: http.ServerResponse): Promise<void> {
+    public async serveMainPage(res: http.ServerResponse, rewriteHtml?: (html: string) => string): Promise<void> {
         let mainPagePath: string;
 
         if (this.options.mainFile) {
@@ -47,7 +47,7 @@ export class StaticAssetServer {
         // Check if file exists and serve it
         if (fs.existsSync(mainPagePath)) {
             logger.debug(() => `Successfully found main file, serving: ${mainPagePath}`);
-            await this.serveFile(res, mainPagePath, 'text/html');
+            await this.serveFile(res, mainPagePath, 'text/html', rewriteHtml);
         } else {
             logger.error(`Main file not found: ${mainPagePath}`);
             logger.error(`Current working directory: ${process.cwd()}`);
@@ -72,11 +72,13 @@ export class StaticAssetServer {
      * @param _req - HTTP request (unused)
      * @param res - HTTP response
      * @param url - Request URL
+     * @param rewriteHtml - Optional rewrite of an HTML page's text (local scene libraries)
      */
     public async serveStaticFile(
         _req: http.IncomingMessage,
         res: http.ServerResponse,
-        url: string
+        url: string,
+        rewriteHtml?: (html: string) => string
     ): Promise<void> {
         // Parse URL to extract pathname without query string (WHATWG parser:
         // the legacy url.parse() emits DEP0169 in the extension host).
@@ -99,7 +101,7 @@ export class StaticAssetServer {
 
         if (fs.existsSync(normalizedPath) && fs.statSync(normalizedPath).isFile()) {
             logger.debug(() => `SERVER_DEBUG: Serving file: ${normalizedPath}`);
-            await this.serveFile(res, normalizedPath);
+            await this.serveFile(res, normalizedPath, undefined, rewriteHtml);
         } else {
             logger.debug(() => `SERVER_DEBUG: File not found: ${normalizedPath}`);
             sendErrorResponse(res, 404, 'File not found');
@@ -111,15 +113,20 @@ export class StaticAssetServer {
      * @param res - HTTP response
      * @param filePath - Path to the file
      * @param contentType - Content type (optional, will be detected)
+     * @param rewriteHtml - Optional rewrite of the text of an HTML file
      */
     public async serveFile(
         res: http.ServerResponse,
         filePath: string,
-        contentType?: string
+        contentType?: string,
+        rewriteHtml?: (html: string) => string
     ): Promise<void> {
         try {
-            const content = await fs.promises.readFile(filePath);
+            const raw = await fs.promises.readFile(filePath);
             const detectedContentType = contentType || this.getContentType(filePath);
+            const content = rewriteHtml && detectedContentType.startsWith('text/html')
+                ? Buffer.from(rewriteHtml(raw.toString('utf8')), 'utf8')
+                : raw;
             const headers: Record<string, string> = { 'Content-Type': detectedContentType };
             if (/\.(:html|js|mjs|json|map)$/i.test(filePath)) {
                 headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0';

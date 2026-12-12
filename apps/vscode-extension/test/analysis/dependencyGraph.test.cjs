@@ -47,7 +47,7 @@ test('dependency runtime uses a worker and owns three layouts', () => {
   assert.match(runtime, /'data-codexr-panel-obstacle': 'dependency-legend-board'/);
   assert.match(runtime, /CodeXRCommonRuntime\.legendSlotPosition/);
   assert.doesNotMatch(runtime, /tooltipCameraPosition/);
-  assert.match(runtime, /transitionDuration.*600/);
+  assert.match(runtime, /transitionDuration: function \(\) \{[\s\S]*?return reduced \? 0 : 600;/);
   assert.match(runtime, /beginTransition/);
   assert.match(runtime, /reconcileEdges/);
   assert.match(runtime, /prefers-reduced-motion/);
