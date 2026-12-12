@@ -67,7 +67,26 @@ async function train(context: vscode.ExtensionContext): Promise<void> {
     if (!mode) {
         return;
     }
-    const service = liveForecastServices().find((candidate) => candidate.root === root) ?? new ForecastService({ root, staticRoot: home });
+    const open = liveForecastServices().find((candidate) => candidate.root === root);
+    // No forecast open for this folder: a temporary service only prepares the job.
+    const service = open ?? new ForecastService({ root, staticRoot: home });
+    try {
+        await trainWithProgress(context, { root, home, python, mode, service, temporary: open ? undefined : service });
+    } finally {
+        if (!open) { service.dispose(); }
+    }
+}
+
+interface TrainRequest {
+    root: string;
+    home: string;
+    python: string;
+    mode: 'full' | 'fast';
+    service: ForecastService;
+    temporary: ForecastService | undefined;
+}
+
+async function trainWithProgress(context: vscode.ExtensionContext, { root, home, python, mode, service, temporary }: TrainRequest): Promise<void> {
     const packageDir = path.dirname(resolveBackendScriptPath(hostPathsFromContext(context), path.join('failure_prediction', '__init__.py')));
     const configured = vscode.workspace.getConfiguration('codeXR').get<string>('forecast.failurePredictor.baseModelPath')?.trim();
     await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Code-XR failure predictor', cancellable: true }, async (progress, token) => {
@@ -103,8 +122,8 @@ async function train(context: vscode.ExtensionContext): Promise<void> {
             return;
         }
         // The open forecasts of this repository pick the predictions up on their next run.
-        await Promise.all(liveForecastServices().filter((candidate) => candidate.root === root || candidate.root.startsWith(prepared.repositoryRoot)).map((candidate) => candidate.run()));
-        void vscode.window.showInformationMessage('The failure predictor is trained. Code Forecast now shows its predictions beside v2 (Bug fix tab, "Fine-tuned model").');
+        await Promise.all(liveForecastServices().filter((candidate) => candidate !== temporary).filter((candidate) => candidate.root === root || candidate.root.startsWith(prepared.repositoryRoot)).map((candidate) => candidate.run()));
+        void vscode.window.showInformationMessage('The failure predictor is trained. Code Forecast now shows its predictions beside v2 (the "Fine-tuned" button in the forecast panel).');
     });
 }
 
