@@ -36,16 +36,14 @@ async function withPath(hasClaude, fn) {
         fs.writeFileSync(file, '#!/bin/sh\n');
         fs.chmodSync(file, 0o755);
     }
-    const saved = { PATH: process.env.PATH, Path: process.env.Path };
+    // One assignment: on Windows process.env is case-insensitive, so PATH and Path are the same
+    // variable (deleting `Path` after setting `PATH` emptied it there).
+    const saved = process.env.PATH;
     process.env.PATH = bin;
-    delete process.env.Path;
     try {
         return await fn();
     } finally {
-        process.env.PATH = saved.PATH;
-        if (saved.Path !== undefined) {
-            process.env.Path = saved.Path;
-        }
+        process.env.PATH = saved;
     }
 }
 
