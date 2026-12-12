@@ -76,6 +76,6 @@ test('the summary line reads the same in both hosts (#948)', () => {
         delta: { complexity: 3, codeLines: 8, functions: 1 },
         functions: [{ path: 'a.ts', name: 'run', lineStart: 3, status: 'changed', before: { complexity: 9, lineCount: 9, parameters: 0 }, after: { complexity: 12, lineCount: 15, parameters: 0 } }],
     };
-    assert.deepEqual(metricImpactSummary(impact, 10), ['Complexity +3 (12 → 15) · lines of code +8 · functions +1', 'Past the complexity limit: run (9 → 12)']);
+    assert.deepEqual(metricImpactSummary(impact, 10), ['Complexity +3 (12 to 15) · lines of code +8 · functions +1', 'Past the complexity limit: run (9 to 12)']);
     assert.deepEqual(metricImpactSummary({ ...impact, after: impact.before, functions: [] }, 10), ['No change to complexity, lines of code or functions']);
 });

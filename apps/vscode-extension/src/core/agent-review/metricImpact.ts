@@ -89,7 +89,7 @@ export interface MetricImpactLabels {
 }
 
 export const DEFAULT_METRIC_IMPACT_LABELS: MetricImpactLabels = {
-    complexity: 'Complexity {delta} ({before} → {after})',
+    complexity: 'Complexity {delta} ({before} to {after})',
     codeLines: 'lines of code {delta}',
     functions: 'functions {delta}',
     hotspots: 'Past the complexity limit: {names}',
@@ -97,7 +97,7 @@ export const DEFAULT_METRIC_IMPACT_LABELS: MetricImpactLabels = {
 };
 
 /**
- * "Complexity +3 (12 → 15) · lines of code +8 · functions +1", then the
+ * "Complexity +3 (12 to 15) · lines of code +8 · functions +1", then the
  * hotspots line when a function crossed the threshold. One line per entry.
  */
 export function metricImpactSummary(impact: FileVersionDelta, threshold: number, labels: MetricImpactLabels = DEFAULT_METRIC_IMPACT_LABELS): string[] {
@@ -113,7 +113,7 @@ export function metricImpactSummary(impact: FileVersionDelta, threshold: number,
         : labels.unchanged];
     const hot = crossedHotspots(impact.functions, threshold);
     if (hot.length > 0) {
-        lines.push(labels.hotspots.replace('{names}', hot.map((delta) => `${delta.name} (${delta.before?.complexity ?? 0} → ${delta.after?.complexity ?? 0})`).join(', ')));
+        lines.push(labels.hotspots.replace('{names}', hot.map((delta) => `${delta.name} (${delta.before?.complexity ?? 0} to ${delta.after?.complexity ?? 0})`).join(', ')));
     }
     return lines;
 }
