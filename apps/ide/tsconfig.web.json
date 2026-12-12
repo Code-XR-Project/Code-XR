@@ -22,5 +22,5 @@
       "@codexr/core/voice/dictationText": ["./.core-types/core/voice/dictationText"]
     }
   },
-  "include": ["src/renderer/**/*.ts", "src/shared/**/*.ts", "src/bridge/**/*.ts", "src/sceneBridge/**/*.ts"]
+  "include": ["src/renderer/**/*.ts", "src/shared/**/*.ts", "src/bridge/**/*.ts", "src/sceneBridge/**/*.ts", "src/previewPicker/**/*.ts"]
 }

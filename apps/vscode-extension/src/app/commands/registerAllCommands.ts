@@ -16,6 +16,7 @@ import { getRiskLensCommandRegistrations } from '../../features/ai-agents/comman
 import { getBriefingCommandRegistrations } from '../../features/ai-agents/commands/briefingCommands';
 import { getDictatePromptCommandRegistrations } from '../../features/ai-agents/commands/dictatePromptCommand';
 import { getSceneNotesCommandRegistrations } from '../../features/ai-agents/commands/sceneNotesCommands';
+import { getLocalPreviewCommandRegistrations } from '../../features/ai-agents/commands/localPreviewCommands';
 import { currentFunctionMetrics } from '../../features/metrics-in-editor/metricsInEditor';
 import { getCompareBranchCommandRegistrations } from '../../features/metrics-in-editor/compareBranchMetricsCommand';
 import { getGeneralCommandRegistrations } from './generalCommands';
@@ -78,6 +79,7 @@ export function registerAllCommands(
         ...getCompareBranchCommandRegistrations(context),
         // #591: notes on scene nodes, copied as a prompt (no agent chat in the extension yet, #216).
         ...getSceneNotesCommandRegistrations(context),
+        ...getLocalPreviewCommandRegistrations(context),
     ];
     assertUniqueCommandIds(registrations);
     CommandBuilder.registerAll(context, registrations);

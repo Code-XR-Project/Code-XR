@@ -101,7 +101,7 @@ fn scene_webview(app: &AppHandle, params: &Value) -> Result<tauri::Webview, Stri
 
 /// #487: the renderer measures the slot in CSS pixels; with the page zoomed (View > Zoom In) a
 /// CSS pixel is `factor` window pixels, so the scene view follows the zoomed slot.
-fn zoomed(rect: (f64, f64, f64, f64), factor: f64) -> (f64, f64, f64, f64) {
+pub fn zoomed(rect: (f64, f64, f64, f64), factor: f64) -> (f64, f64, f64, f64) {
     let (x, y, width, height) = rect;
     ((x * factor).round(), (y * factor).round(), (width * factor).round(), (height * factor).round())
 }

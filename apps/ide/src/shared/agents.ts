@@ -12,6 +12,7 @@
  */
 
 import type { SceneNote } from '@codexr/core/agent-prompts/sceneNotes';
+import type { PageElementInput } from '@codexr/core/agent-prompts/pageElements';
 
 /** The providers the IDE knows how to talk to. */
 export const PROVIDER_KINDS = ['anthropic', 'openai', 'gemini', 'openrouter', 'nous', 'openai-compatible'] as const;
@@ -416,7 +417,9 @@ export type ChatAttachment =
     /** #522: a pasted or dropped image of the agent-first composer (base64) and its small thumbnail (a data URL). */
     | { readonly kind: 'image'; readonly mimeType: string; readonly data: string; readonly name: string; readonly thumbnail: string }
     /** #591: a note pinned on a scene node (core/agent-prompts/sceneNotes.ts); `note.path` is workspace-relative. */
-    | { readonly kind: 'scene-note'; readonly note: SceneNote };
+    | { readonly kind: 'scene-note'; readonly note: SceneNote }
+    /** #949: an element picked in the local preview (core/agent-prompts/pageElements.ts), with its screenshot (base64 PNG) and thumbnail (a data URL) when the webview took one. */
+    | { readonly kind: 'page-element'; readonly element: PageElementInput; readonly screenshot?: { readonly mimeType: 'image/png'; readonly data: string; readonly thumbnail: string } };
 
 /** Main -> renderer events of the agent hub; api.ts merges them into IPC_EVENTS. */
 export const AGENT_IPC_EVENTS = {

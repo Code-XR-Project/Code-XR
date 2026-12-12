@@ -114,7 +114,7 @@ export interface AgentWorkbench {
      */
     draftInChat(text: string): Promise<boolean>;
     /** #591: like `draftInChat`, for a chip (a scene note): the active chat's composer, or a new chat's. */
-    attachInChat(item: ChatAttachment): Promise<boolean>;
+    attachInChat(item: ChatAttachment, options?: { readonly reveal?: boolean }): Promise<boolean>;
     setMode(mode: LayoutMode): void;
     readonly mode: LayoutMode;
     /** Turns a saved tab id into a chat tab; main.ts registers it on the editor group. */
@@ -498,8 +498,15 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     /** #591: a chip waiting for the chat that `sessions.newChat` is about to open. */
     let pendingAttachment: ChatAttachment | null = null;
 
-    async function attachInChat(item: ChatAttachment): Promise<boolean> {
+    async function attachInChat(item: ChatAttachment, attachOptions: { readonly reveal?: boolean } = {}): Promise<boolean> {
         const target = activeChatId ?? lastChatId;
+        // #949: a chat already on screen (beside the preview) takes the chip where it is; the preview stays in front.
+        // Any copy of the chat counts (a split may have left a hidden one behind the preview).
+        const shown = target ? [...views].reverse().find((view) => view.sessionId === target && view.element.isConnected && view.element.getClientRects().length > 0) : undefined;
+        if (attachOptions.reveal === false && shown) {
+            shown.attach(item);
+            return true;
+        }
         if (target && viewOf(target)) {
             await openChat(target);
             viewOf(target)?.attach(item);

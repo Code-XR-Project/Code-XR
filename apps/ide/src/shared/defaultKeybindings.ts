@@ -196,6 +196,9 @@ const DEFAULTS: Readonly<Record<string, DefaultKeybinding>> = {
     // Ctrl/Cmd+Shift+Space (Trigger Parameter Hints) while it has the focus.
     'chat.dictate': { keys: ['CmdOrCtrl+Shift+Space'], when: '!editorTextFocus' },
     'layout.toggleLiveAnalysis': { keys: ['CmdOrCtrl+Alt+B'] },
+    // #949: the local preview; free on every OS and in Monaco. Pick Element runs only while a preview tab is active.
+    'preview.open': { keys: ['CmdOrCtrl+K CmdOrCtrl+P'] },
+    'preview.pickElement': { keys: ['CmdOrCtrl+Alt+P'] },
     // #950: a chord free on every OS and in Monaco (VS Code leaves Ctrl/Cmd+K Ctrl/Cmd+A unbound too).
     'chat.openAutomations': { keys: ['CmdOrCtrl+K CmdOrCtrl+A'] },
     ...Object.fromEntries(EDITOR_ACTIONS.map((action) => [action.id, {

@@ -68,6 +68,14 @@ export default [
         },
     },
     {
+        // #949: the local preview's element picker runs in the previewed page: src/shared and the core's picker only.
+        files: ['src/previewPicker/**/*.ts'],
+        languageOptions: { globals: globals.browser },
+        rules: {
+            'no-restricted-imports': ['error', { patterns: [{ group: ['node:*', '../main/*', '../sidecar/*', '../bridge/*', '../renderer/*', '../sceneBridge/*', '@codexr/logging/*'], message: 'The preview picker runs in a previewed page: it may only use src/shared and the core\'s agent-prompts/pagePicker.' }] }],
+        },
+    },
+    {
         files: ['src/main/**/*.ts', 'src/sidecar/**/*.ts', 'test/**/*.ts'],
         languageOptions: { globals: globals.node },
     },

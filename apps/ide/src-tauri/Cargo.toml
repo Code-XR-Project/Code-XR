@@ -69,6 +69,8 @@ libc = "0.2"
 gtk = "0.19.0"
 # The scene view's media stream setting, for getDisplayMedia (#487), the version wry uses.
 webkit2gtk = "3.1.0"
+# #949: a picked element's screenshot, cropped from the preview's snapshot (the version webkit2gtk uses).
+cairo-rs = { version = "0.22", features = ["png"] }
 # R10 (#488): the earlier builds' secret key in the Secret Service or KWallet (the versions keyring uses).
 dbus = "0.9.12"
 dbus-secret-service = { version = "4.2.0", features = ["crypto-rust"] }

@@ -5,12 +5,15 @@
  * key here makes every other catalogue fail to compile until it has it.
  */
 import { mcpEn } from './mcp.en.ts';
+import { previewEn } from './preview.en.ts';
 import { dictationEn } from './dictation.en.ts';
 import { automationsEn } from './automations.en.ts';
 
 export const en = {
     // #709/#710: the MCP panel (its own module, mcp.en.ts).
     ...mcpEn,
+    // #949: the local preview (its own module, preview.en.ts).
+    ...previewEn,
     // #951: dictation in the chat composer (dictation.en.ts).
     ...dictationEn,
     ...automationsEn,
