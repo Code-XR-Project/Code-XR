@@ -187,14 +187,14 @@ export function createCatalogView(options: CatalogViewOptions): CatalogView {
             ...(entry.note ? [el('p', { className: 'mcp-note', text: local(entry.note) })] : []),
             el('div', { className: 'mcp-detail-grid' }, [
                 el('section', { className: 'mcp-detail-block' }, [
-                    el('h5', { className: 'ui-section-label', text: t('mcp.catalog.needs') }),
+                    el('h5', { className: 'mcp-detail-label', text: t('mcp.catalog.needs') }),
                     el('ul', { className: 'mcp-needs-list' }, [
                         el('li', { text: t(runtimeKey) }),
                         ...(entry.inputs.length === 0 ? [el('li', { text: t('mcp.catalog.needsNothing') })] : []),
                     ]),
                 ]),
                 el('section', { className: 'mcp-detail-block' }, [
-                    el('h5', { className: 'ui-section-label', text: t('mcp.catalog.runs') }),
+                    el('h5', { className: 'mcp-detail-label', text: t('mcp.catalog.runs') }),
                     el('code', { className: 'mcp-code', text: runs }),
                 ]),
             ]),

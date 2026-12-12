@@ -526,7 +526,7 @@ export function createMcpSection(api: AgentsApi, callbacks: McpSectionCallbacks)
         load();
         return el('div', { className: 'mcp-log' }, [
             el('div', { className: 'mcp-log-head' }, [
-                el('span', { className: 'ui-section-label', text: t('mcp.log.title') }),
+                el('span', { className: 'mcp-log-title', text: t('mcp.log.title') }),
                 el('span', { className: 'mcp-strip-spacer' }),
                 copy,
                 reload,
