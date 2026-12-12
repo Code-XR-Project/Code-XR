@@ -150,6 +150,7 @@
       "platform"
     ],
     "features/ai-agents": [
+      "core/agent-board",
       "core/agent-context",
       "core/agent-flow",
       "core/agent-prompts",
