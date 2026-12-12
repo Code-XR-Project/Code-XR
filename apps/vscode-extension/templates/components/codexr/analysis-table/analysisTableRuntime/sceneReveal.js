@@ -243,6 +243,13 @@
   function onRevealMessage(message) {
     cancelRevealPoll();
     var payload = message?.payload || {};
+    // #1013: the host's team commands: the Team layer, its replay or the newcomer tour (the runtime opens the forecast itself).
+    if (payload.mode === 'forecast' && ['show', 'replay', 'tour'].indexOf(payload.team) >= 0 && root.CodeXRForecastRuntime?.showTeam) {
+      var forecast = root.CodeXRForecastRuntime;
+      var answer = payload.team === 'tour' ? forecast.startNewcomerTour() : forecast.showTeam({ replay: payload.team === 'replay' });
+      revealState.last = { path: '', mode: 'forecast', fly: false, shown: !!(answer?.started || answer?.shown), flown: null, team: payload.team };
+      return;
+    }
     // #646: the Project Briefing's "Tour in XR" starts the Briefing tour (it opens the forecast itself).
     if (payload.mode === 'forecast' && payload.tour === true && root.CodeXRForecastRuntime?.startTour) {
       var started = root.CodeXRForecastRuntime.startTour();

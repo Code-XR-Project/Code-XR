@@ -3,15 +3,22 @@
  * tab and the explorer offer it on a file while an analysis server runs; the
  * core (core/server/analysis/sceneReveal.ts, shared with the Code-XR IDE)
  * asks every running scene whose analysed folder holds the file to mark it.
+ * #1013: the team ghosts' three commands ride the same message.
  */
 import * as vscode from 'vscode';
-import { revealInScene, revealOptionsOf } from '../../../core/server/analysis/sceneReveal';
+import { revealInScene, revealOptionsOf, showTeamInScenes, type TeamSceneAction } from '../../../core/server/analysis/sceneReveal';
 import { getActiveServerRegistry } from '../../../core/server/registry/activeServerRegistry';
 import { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
 
 export const REVEAL_IN_SCENE_COMMAND = 'codeXR.analysis.revealInScene';
 /** True while an analysis server runs: the menus offer the command only then. */
 const SCENE_RUNNING_CONTEXT_KEY = 'codeXR.analysis.sceneRunning';
+
+/** #1013: the team ghosts of the Code forecast, from the command palette. */
+export const SHOW_TEAM_COMMAND = 'codeXR.analysis.showTeamGhosts';
+export const REPLAY_TEAM_COMMAND = 'codeXR.analysis.replayTeamHistory';
+export const NEWCOMER_TOUR_COMMAND = 'codeXR.analysis.newcomerTour';
+export const NO_TEAM_SCENE_MESSAGE = 'No Code-XR scene is running. Start an XR analysis of a folder in a Git repository, then try again.';
 
 export const NO_SCENE_MESSAGE = 'No running Code-XR scene shows this file. Start an XR analysis of a folder that holds it.';
 
@@ -40,5 +47,22 @@ export function getRevealInSceneRegistrations(context: vscode.ExtensionContext):
             }
         },
         errorMessage: 'Failed to reveal the file in the XR scene',
-    }];
+    },
+    teamCommand(SHOW_TEAM_COMMAND, 'show', 'Show the team ghosts (the Team layer of the Code forecast) in the running XR scenes'),
+    teamCommand(REPLAY_TEAM_COMMAND, 'replay', 'Replay the team history in the Code forecast of the running XR scenes'),
+    teamCommand(NEWCOMER_TOUR_COMMAND, 'tour', 'Start the newcomer tour in the Code forecast of the running XR scenes')];
+}
+
+function teamCommand(id: string, action: TeamSceneAction, description: string): ExtensionCommandRegistration {
+    return {
+        id,
+        module: 'ANALYSIS',
+        description,
+        handler: async () => {
+            if (showTeamInScenes(action) === 0) {
+                void vscode.window.showInformationMessage(NO_TEAM_SCENE_MESSAGE);
+            }
+        },
+        errorMessage: 'The team ghosts could not be shown in the XR scene',
+    };
 }

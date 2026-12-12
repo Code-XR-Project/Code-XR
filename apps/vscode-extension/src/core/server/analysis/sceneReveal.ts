@@ -37,7 +37,17 @@ export interface RevealInSceneOptions {
      * picks which running scenes are asked).
      */
     readonly tour?: true;
+    /**
+     * #1013: with `mode: 'forecast'`, show the Team layer (`show`), replay the
+     * team history from its first commit (`replay`) or start the newcomer tour
+     * (`tour`) instead of focusing a file. No file is needed: every scene is asked.
+     */
+    readonly team?: TeamSceneAction;
 }
+
+export type TeamSceneAction = 'show' | 'replay' | 'tour';
+
+const TEAM_SCENE_ACTIONS: readonly TeamSceneAction[] = ['show', 'replay', 'tour'];
 
 /** The options a command argument carries, or none: menus pass other things (a group id, a list of URIs). */
 export function revealOptionsOf(value: unknown): RevealInSceneOptions {
@@ -50,7 +60,33 @@ export function revealOptionsOf(value: unknown): RevealInSceneOptions {
         ...(mode ? { mode } : {}),
         ...(record['fly'] === true ? { fly: true } : {}),
         ...(mode === 'forecast' && record['tour'] === true ? { tour: true } : {}),
+        ...teamOptionOf(mode, record['team']),
     };
+}
+
+function teamOptionOf(mode: RevealSceneMode | undefined, value: unknown): { team?: TeamSceneAction } {
+    const action = TEAM_SCENE_ACTIONS.find((candidate) => candidate === value);
+    return mode === 'forecast' && action ? { team: action } : {};
+}
+
+/** The reveal payload's options as the scene reads them (shared by the HTTP and HTTPS servers). */
+export function revealPayloadOptions(options: RevealInSceneOptions): Record<string, unknown> {
+    const forecast = options.mode === 'forecast';
+    return {
+        ...(options.mode ? { mode: options.mode } : {}),
+        ...(options.fly ? { fly: true } : {}),
+        ...(forecast && options.tour ? { tour: true } : {}),
+        ...(forecast && options.team ? { team: options.team } : {}),
+    };
+}
+
+/**
+ * #1013: asks every running scene (or the IDE window's, in `serverIds`) to
+ * show the team ghosts, replay the team history or start the newcomer tour;
+ * returns how many were asked. A scene without the Code forecast ignores it.
+ */
+export function showTeamInScenes(action: TeamSceneAction, serverIds?: readonly string[]): number {
+    return revealInScene('', serverIds, { mode: 'forecast', team: action });
 }
 
 /** The file's path relative to the analysed folder, with forward slashes, or null when it is outside. */

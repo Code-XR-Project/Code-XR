@@ -130,6 +130,7 @@
       state.flyOnOpen = false;
       flyToFocusWhenSettled(view, 0, null, 0);
     }
+    maybeShowPendingTeam();
     maybeStartPendingTour();
   }
 
@@ -361,6 +362,7 @@
     state.flyOnOpen = false;
     team.playing = false;
     team.pendingLayer = false;
+    team.pendingReplay = false;
     removeRoot();
     restoreOriginal();
     renderTeamHud();
@@ -575,6 +577,7 @@
     getTeamState: function () { return teamSnapshot(view); },
     /** The newcomer tour (#1011): the Briefing tour's engine over the team history's script; { started, reason, stops }. */
     startNewcomerTour: startNewcomerTour,
+    showTeam: showTeam,
     __testing: {
       MODE: MODE,
       CITY: CITY,

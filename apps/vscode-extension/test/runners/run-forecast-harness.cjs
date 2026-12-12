@@ -1419,8 +1419,8 @@ async function runTeamScenario(browser, port) {
     assert.equal(team.layer, false, 'the city opens on the Weather layer');
     assert.equal(team.events > 0, true, 'the team history reached the scene');
 
-    // Today's city: the Team layer opens at the end of the history.
-    await page.evaluate(() => window.CodeXRForecastRuntime.setLayer('team'));
+    // Today's city: the Team layer opens at the end of the history (#1013: the hosts' "Show the Team Ghosts").
+    assert.deepEqual(await page.evaluate(() => window.CodeXRForecastRuntime.showTeam()), { shown: true, replaying: false });
     await sleep(800);
     team = await readTeam(page);
     assert.equal(team.layer, true);
@@ -1539,6 +1539,19 @@ async function runTeamScenario(browser, port) {
     await sleep(400);
     await shot(es.page, '47-team-tour-es');
     await es.context.close();
+
+    // "Replay the Team History" asked before the forecast is there: it waits, then plays from the first commit.
+    const slow = await openPage(browser, port, '&delay=1500');
+    await waitFor(slow.page, () => !!window.CodeXRForecastRuntime?.showTeam);
+    const pending = await slow.page.evaluate(() => window.CodeXRForecastRuntime.showTeam({ replay: true }));
+    assert.equal(pending.shown, false);
+    assert.equal(pending.pending, true, JSON.stringify(pending));
+    await waitFor(slow.page, () => {
+        const state = window.CodeXRForecastRuntime.getTeamState();
+        return state.layer && state.playing;
+    }, null, 30000);
+    assert.ok((await readTeam(slow.page)).clock < (await readTeam(slow.page)).end, 'the replay starts from the beginning');
+    await slow.context.close();
 
     // No team history: no Team layer, and the tour waits for one instead of starting empty.
     const bare = await openPage(browser, port, '&team=none');
