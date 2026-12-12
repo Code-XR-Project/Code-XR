@@ -427,7 +427,7 @@
       if (!forecast) { return done('tour', false, say(lang, 'tourUnavailable')); }
       if (command.action === 'start') {
         var result = forecast.startTour() || {};
-        if (result.started) { return done('tour', true, say(lang, 'tourStarted', { count: result.stops - 1 }), { action: 'start' }); }
+        if (result.started) { return done('tour', true, say(lang, 'tourStarted', { count: result.stops }), { action: 'start' }); }
         return done('tour', !!result.pending, say(lang, TOUR_REASONS[result.reason] || 'tourUnavailable'), { action: 'start', reason: result.reason });
       }
       if (!tourActive()) { return done('tour', false, say(lang, 'tourNotRunning'), { action: command.action }); }
