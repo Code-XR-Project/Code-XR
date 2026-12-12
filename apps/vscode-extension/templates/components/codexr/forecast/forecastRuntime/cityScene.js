@@ -157,12 +157,12 @@
     if (typeof flyTo !== 'function' || !bounds) { return null; }
     var card = v.cardIndex === index ? cardWorldBounds(v) : null;
     var framing = card
-      ? { elevation: 0.62, margin: 1.15, minDistance: 1.8 }
+      ? { elevation: 0.62, margin: 1, minDistance: 1.8 }
       // A building among its neighbours: from higher up and farther back than
       // the default, so the street around it stays in the picture.
       : { elevation: 0.85, margin: 3.2, minDistance: 2.4 };
     if (card) {
-      bounds = unionBounds({ minX: bounds.minX - 0.18, minY: bounds.minY, minZ: bounds.minZ - 0.18, maxX: bounds.maxX + 0.18, maxY: bounds.maxY, maxZ: bounds.maxZ + 0.18 }, card);
+      bounds = unionBounds({ minX: bounds.minX - 0.1, minY: bounds.minY, minZ: bounds.minZ - 0.1, maxX: bounds.maxX + 0.1, maxY: bounds.maxY, maxZ: bounds.maxZ + 0.1 }, card);
     }
     return flyTo(bounds, Object.assign({ label: v.files[index]?.path || '', reduced: !state.motion ? true : undefined }, framing));
   }
