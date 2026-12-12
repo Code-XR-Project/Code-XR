@@ -5,10 +5,13 @@
  * key here makes every other catalogue fail to compile until it has it.
  */
 import { mcpEn } from './mcp.en.ts';
+import { previewEn } from './preview.en.ts';
 
 export const en = {
     // #709/#710: the MCP panel (its own module, mcp.en.ts).
     ...mcpEn,
+    // #949: the local preview (its own module, preview.en.ts).
+    ...previewEn,
     // Native application menu (main process).
     'menu.file': 'File',
     'menu.openFolder': 'Open Folder...',

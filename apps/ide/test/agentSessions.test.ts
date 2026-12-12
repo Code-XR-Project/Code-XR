@@ -922,6 +922,26 @@ describe('Context mentions, images and the prompt library in a chat (#522, #528)
         await service.stopAll();
     });
 
+    it('#949: sends picked page elements as one block, their screenshot only to an agent that accepts images, and refuses a foreign page', async () => {
+        const element = { url: 'http://localhost:5173/settings', selector: '#app > button.primary', tag: 'button', text: 'Save', attributes: ['class=primary'], box: { x: 10, y: 20, width: 120, height: 36 }, viewport: { width: 1280, height: 800 } };
+        for (const image of [true, false]) {
+            const { service, window, ref, log } = await setup(`page-elements-${image}`, { image });
+            const created = await service.create(window, ref);
+            await service.prompt(window, created.id, 'Fix this button', [{ kind: 'page-element', element, screenshot: { mimeType: 'image/png', data: PNG } }]);
+            const blocks = log.prompts[0] as { type: string; text?: string }[];
+            assert.deepEqual(blocks.map((block) => block.type), image ? ['text', 'text', 'image'] : ['text', 'text']);
+            assert.match(blocks[1]?.text ?? '', /^Element the person picked in the running page of this project/);
+            assert.match(blocks[1]?.text ?? '', /1\. `<button>` at `#app > button\.primary`\n {3}Page: http:\/\/localhost:5173\/settings\n {3}Text: "Save"/);
+            assert.equal(/Screenshot: attached/.test(blocks[1]?.text ?? ''), image);
+            const user = (await service.get(window, created.id)).items.find((item) => item.kind === 'user');
+            assert.ok(user?.kind === 'user');
+            assert.deepEqual(user.attachments, ['Element: button.primary']);
+            await assert.rejects(service.prompt(window, created.id, 'x', [{ kind: 'page-element', element: { ...element, url: 'https://example.org/' } }]), /Invalid page element/);
+            await assert.rejects(service.prompt(window, created.id, 'x', [{ kind: 'page-element', element, screenshot: { mimeType: 'image/svg+xml', data: PNG } } as never]), /Invalid page element screenshot/);
+            await service.stopAll();
+        }
+    });
+
     it('sends images to an agent that accepts them, checked, with their thumbnails on the message', async () => {
         const { service, window, ref, log } = await setup('images', { image: true });
         const created = await service.create(window, ref);

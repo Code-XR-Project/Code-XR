@@ -10,6 +10,8 @@ import { registerAgentHandlers } from './agents/agentsIpc.ts';
 import { registerAgentSessionHandlers } from './agentSessions/agentSessionsIpc.ts';
 import type { AgentSessionsRuntime } from './agentSessions/agentSessionsRuntime.ts';
 import { registerGitHandlers } from './git/gitIpc.ts';
+import { PREVIEW_IPC_CHANNELS } from '../shared/preview.ts';
+import { closePreview, navigatePreview, openPreview, openPreviewExternally, previewAction, setPreviewBounds, setPreviewPicking } from './preview/previewService.ts';
 import type { LspHost } from './lsp/lspHost.ts';
 import { registerLspHandlers } from './lsp/lspIpc.ts';
 import { registerTaskHandlers } from './tasks/taskHost.ts';
@@ -433,6 +435,14 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     registerAgentSessionHandlers(handle, agentSessions);
     // #17: Source Control (git/gitIpc.ts).
     registerGitHandlers(handle);
+    // #949: the local preview acts on the calling window's previews only, named by their tab's id.
+    handle(PREVIEW_IPC_CHANNELS.previewOpen, (event, id, url, bounds) => openPreview(ownerOf(event), id, url, bounds));
+    handle(PREVIEW_IPC_CHANNELS.previewNavigate, (event, id, url) => navigatePreview(ownerOf(event), id, url));
+    handle(PREVIEW_IPC_CHANNELS.previewAction, (event, id, action) => previewAction(ownerOf(event), id, action));
+    handle(PREVIEW_IPC_CHANNELS.previewSetBounds, (event, id, bounds) => setPreviewBounds(ownerOf(event), id, bounds));
+    handle(PREVIEW_IPC_CHANNELS.previewSetPicking, (event, id, picking) => setPreviewPicking(ownerOf(event), id, picking));
+    handle(PREVIEW_IPC_CHANNELS.previewOpenExternal, (event, id) => openPreviewExternally(ownerOf(event), id));
+    handle(PREVIEW_IPC_CHANNELS.previewClose, (event, id) => closePreview(ownerOf(event), id));
     // #21: language servers (lsp/lspIpc.ts).
     registerLspHandlers(handle, lsp);
     // #176: tasks and Run Current File (tasks/taskHost.ts), in trusted folders only.

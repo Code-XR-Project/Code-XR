@@ -6,6 +6,7 @@
 //   out/renderer/                renderer (browser, served by the core from codexr://app/)
 //   out/bridge/index.js          window.codexr for the main webview (an IIFE the Rust core injects)
 //   out/sceneBridge/index.js     CodeXRHostBridge for the scene view (an IIFE the Rust core injects)
+//   out/previewPicker/index.js   the element picker of the local preview (#949, an IIFE the Rust core injects)
 //   out/codexrMcp/index.cjs      the Code-XR MCP server for external agents (AF10; a Node child process)
 //   out/extensionHost/index.cjs  extension host (#259: a Node child process of the sidecar)
 //   out/localAgent/index.cjs     the local-model ACP agent (#312: a Node child process per chat)
@@ -101,6 +102,21 @@ export function sceneBridgeConfig(opts = {}) {
             outDir: path.join(OUT_DIR, 'sceneBridge'),
             lib: { entry: path.join(IDE_ROOT, 'src', 'sceneBridge', 'index.ts'), formats: ['iife'], name: 'codexrSceneBridge', fileName: () => 'index.js' },
         },
+    };
+}
+
+/** #949: the local preview's element picker, injected into the preview webview by the core (src-tauri/src/preview.rs). */
+export function previewPickerConfig(opts = {}) {
+    const config = bridgeConfig(opts);
+    return {
+        ...config,
+        build: {
+            ...config.build,
+            outDir: path.join(OUT_DIR, 'previewPicker'),
+            lib: { entry: path.join(IDE_ROOT, 'src', 'previewPicker', 'index.ts'), formats: ['iife'], name: 'codexrPreviewPicker', fileName: () => 'index.js' },
+        },
+        // The picker itself is the shared core's, the one the VS Code extension injects too.
+        resolve: { alias: [{ find: /^@codexr\/core\/agent-prompts\//, replacement: `${CORE_SRC}/agent-prompts/` }] },
     };
 }
 

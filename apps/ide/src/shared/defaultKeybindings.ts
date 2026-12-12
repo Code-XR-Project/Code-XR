@@ -186,6 +186,9 @@ const DEFAULTS: Readonly<Record<string, DefaultKeybinding>> = {
     'chat.nextNeedingAttention': { keys: ['CmdOrCtrl+K CmdOrCtrl+N'] },
     // #532: VS Code's Toggle Secondary Side Bar key (the live analysis column is the agent layout's right-hand bar); free on every OS and in Monaco.
     'layout.toggleLiveAnalysis': { keys: ['CmdOrCtrl+Alt+B'] },
+    // #949: the local preview; free on every OS and in Monaco. Pick Element runs only while a preview tab is active.
+    'preview.open': { keys: ['CmdOrCtrl+K CmdOrCtrl+P'] },
+    'preview.pickElement': { keys: ['CmdOrCtrl+Alt+P'] },
     ...Object.fromEntries(EDITOR_ACTIONS.map((action) => [action.id, {
         keys: action.keys,
         ...(action.mac ? { mac: action.mac } : {}),

@@ -12,6 +12,7 @@ import { BENCH_FLAG } from '../main/bench.ts';
 import { SMOKE_FLAG } from '../main/smoke.ts';
 import { log, startLogFile } from '../main/log.ts';
 import { installCrashGuard } from './crashGuard.ts';
+import { handlePreviewMessage } from '../main/preview/previewService.ts';
 
 /**
  * The Node sidecar (#482, epic #477).
@@ -56,6 +57,10 @@ function connect(): RpcPeer {
     peer.onRequest('ipc.invoke', handleInvoke);
     peer.onNotification('window.event', handleWindowEvent);
     peer.onNotification('scene.message', handleSceneMessage);
+    // #949: the local preview's loads, refused navigations and its picker's one message (src-tauri/src/preview.rs).
+    peer.onNotification('preview.message', (params) => {
+        void handlePreviewMessage(params);
+    });
     peer.onNotification('menu.click', handleMenuClick);
     // #484: the core's codexr-webview scheme handler (Linux, macOS).
     peer.onRequest('webview.resolve', handleWebviewRequest);

@@ -20,6 +20,7 @@ import type { SceneHighlightRequest, SceneHighlightResult } from './sceneHighlig
  */
 
 import { AGENT_IPC_CHANNELS, AGENT_IPC_EVENTS, type AgentsApi } from './agents.ts';
+import { PREVIEW_IPC_CHANNELS, PREVIEW_IPC_EVENTS, type PreviewApi } from './preview.ts';
 import { AGENT_SESSION_CHANNELS, AGENT_SESSION_EVENTS, type AgentSessionsApi } from './agentSession.ts';
 import { GIT_IPC_CHANNELS, GIT_IPC_EVENTS, type GitApi } from './git.ts';
 import { LSP_IPC_CHANNELS, LSP_IPC_EVENTS, type LspApi } from './lsp.ts';
@@ -473,6 +474,8 @@ export interface CodeXRApi {
     readonly extensions: ExtensionsApi;
     /** #392: the Code-XR view: servers and their participants (shared/codexr.ts). */
     readonly codexr: CodeXrViewApi;
+    /** #949: the local preview of a development server, with its element picker (shared/preview.ts). */
+    readonly preview: PreviewApi;
     readonly app: {
         getInfo(): Promise<AppInfo>;
         /** CI13 (#405): loads the window again in the display language the settings now choose. */
@@ -897,6 +900,8 @@ export const IPC_CHANNELS = {
     ...DEBUG_IPC_CHANNELS,
     // #392: the Code-XR view keeps its own channel list in codexr.ts.
     ...CODEXR_IPC_CHANNELS,
+    // #949: the local preview keeps its own channel list in preview.ts.
+    ...PREVIEW_IPC_CHANNELS,
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
@@ -936,6 +941,7 @@ export const IPC_EVENTS = {
     ...EXTENSION_IPC_EVENTS,
     ...DEBUG_IPC_EVENTS,
     ...CODEXR_IPC_EVENTS,
+    ...PREVIEW_IPC_EVENTS,
 } as const;
 
 /** The error message a refused `writeFile` carries when the file changed on disk. */

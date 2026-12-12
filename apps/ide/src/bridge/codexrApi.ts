@@ -17,6 +17,7 @@ import type { WebviewWorkbenchEvent } from '../shared/extensionWebviewProtocol.t
 import { EXTENSION_IPC_CHANNELS, EXTENSION_IPC_EVENTS, type ExtensionsChangedEvent, type ExtensionLogEvent, type GalleryQuery } from '../shared/extensions.ts';
 import { DEBUG_IPC_CHANNELS, DEBUG_IPC_EVENTS, type DebugEvent, type DebugStepKind } from '../shared/debug.ts';
 import { CODEXR_IPC_CHANNELS, CODEXR_IPC_EVENTS, type AnalysisAction, type AnalysisInfo, type CodeXrSettings, type CodeXrSettingsPatch, type SceneClosedEvent, type SceneModeEvent, type ServerAction, type ServersSnapshot } from '../shared/codexr.ts';
+import { PREVIEW_IPC_CHANNELS, PREVIEW_IPC_EVENTS, type PreviewAction, type PreviewBounds, type PreviewEvent } from '../shared/preview.ts';
 import { LSP_IPC_CHANNELS, LSP_IPC_EVENTS, type LspDiagnosticsEvent, type LspLanguage, type LspRequestMethod } from '../shared/lsp.ts';
 import { orderedInput } from './orderedInput.ts';
 import { shareInFlightReads, type SharedReadRules } from './sharedReads.ts';
@@ -293,6 +294,17 @@ export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
             analyses: () => ipc.invoke(CODEXR_IPC_CHANNELS.codexrAnalyses),
             analysisAction: (sessionId: string, action: AnalysisAction) => ipc.invoke(CODEXR_IPC_CHANNELS.codexrAnalysisAction, sessionId, action),
             onDidChangeAnalyses: (listener: (analyses: readonly AnalysisInfo[]) => void) => ipc.on(CODEXR_IPC_EVENTS.codexrAnalysesChanged, listener),
+        }),
+        // #949: the local preview; the main process owns the webview, its address and the picker's state.
+        preview: Object.freeze({
+            open: (id: string, url: string, bounds: PreviewBounds | null) => ipc.invoke(PREVIEW_IPC_CHANNELS.previewOpen, id, url, bounds),
+            navigate: (id: string, url: string) => ipc.invoke(PREVIEW_IPC_CHANNELS.previewNavigate, id, url),
+            action: (id: string, action: PreviewAction) => ipc.invoke(PREVIEW_IPC_CHANNELS.previewAction, id, action),
+            setBounds: (id: string, bounds: PreviewBounds | null) => ipc.invoke(PREVIEW_IPC_CHANNELS.previewSetBounds, id, bounds),
+            setPicking: (id: string, picking: boolean) => ipc.invoke(PREVIEW_IPC_CHANNELS.previewSetPicking, id, picking),
+            openExternal: (id: string) => ipc.invoke(PREVIEW_IPC_CHANNELS.previewOpenExternal, id),
+            close: (id: string) => ipc.invoke(PREVIEW_IPC_CHANNELS.previewClose, id),
+            onDidChange: (listener: (event: PreviewEvent) => void) => ipc.on(PREVIEW_IPC_EVENTS.previewEvent, listener),
         }),
         analysis: Object.freeze({
             analyse: (kind: AnalysisKind, path: string, options?: { readonly auto?: boolean }) =>

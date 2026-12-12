@@ -6,7 +6,7 @@
 import { spawn } from 'node:child_process';
 import { build } from 'vite';
 import { TAURI_BINARY, buildTauri } from './tauri.mjs';
-import { bridgeConfig, nodeTargetConfig, rendererConfig, sceneBridgeConfig } from './viteConfigs.mjs';
+import { bridgeConfig, nodeTargetConfig, previewPickerConfig, rendererConfig, sceneBridgeConfig } from './viteConfigs.mjs';
 
 const separator = process.argv.indexOf('--');
 const appArgs = separator === -1 ? [] : process.argv.slice(separator + 1);
@@ -50,6 +50,7 @@ const targets = {
     localAgent: nodeTargetConfig('localAgent', { dev: true }),
     bridge: bridgeConfig({ dev: true }),
     sceneBridge: sceneBridgeConfig({ dev: true }),
+    previewPicker: previewPickerConfig({ dev: true }),
     renderer: rendererConfig({ dev: true }),
 };
 const pending = new Set(Object.keys(targets));

@@ -48,7 +48,7 @@ export const EXTENSION_RESOURCES = [
 ];
 
 /** out/ folders the IDE runs: everything `npm run build` writes. */
-export const APP_OUT = ['bridge', 'codexrMcp', 'extensionHost', 'localAgent', 'renderer', 'sceneBridge', 'sidecar'];
+export const APP_OUT = ['bridge', 'codexrMcp', 'extensionHost', 'localAgent', 'previewPicker', 'renderer', 'sceneBridge', 'sidecar'];
 /** Files of apps/ide shipped in app/ beside out/. */
 export const APP_FILES = ['package.json', 'THIRD_PARTY_NOTICES.md'];
 /**

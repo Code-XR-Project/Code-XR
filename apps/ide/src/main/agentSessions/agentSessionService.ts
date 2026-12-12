@@ -1,3 +1,4 @@
+import { PAGE_ELEMENT_MAX_ELEMENTS, pageElementLabel, pageElementsPrompt, toPageElementInput, type PageElementInput } from '@codexr/core/agent-prompts/pageElements';
 import { SCENE_NOTE_MAX_NOTES, sceneNoteLabel, sceneNotesPrompt, toSceneNoteInput, type SceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -294,6 +295,8 @@ interface ParsedAttachments {
     readonly snapshots: { -readonly [K in keyof PlaceholderSnapshots]: PlaceholderSnapshots[K] };
     /** #591: notes pinned on scene nodes, checked; they become one text block. */
     readonly sceneNotes: SceneNoteInput[];
+    /** #949: elements picked in the local preview, checked; they become one text block, their screenshots images. */
+    readonly pageElements: { readonly element: PageElementInput; readonly screenshot?: { readonly mimeType: string; readonly data: string } }[];
 }
 
 /** #522/#528: what `prompt` sends and records. */
@@ -305,6 +308,21 @@ interface PreparedMessage {
     readonly contexts: readonly { readonly label: string; readonly text: string }[];
     readonly images: readonly { readonly mimeType: string; readonly data: string }[];
     readonly imageViews: readonly MessageImageView[];
+    /** #949: picked page elements; their block is written once the agent says whether it takes images (`withPageElements`). */
+    readonly pageElements: ParsedAttachments['pageElements'];
+}
+
+/**
+ * #949: the message's picked elements as one more context block, after the
+ * rest; a screenshot goes as an image only to an agent that accepts images.
+ */
+function withPageElements(message: PreparedMessage, acceptsImages: boolean): { contexts: PreparedMessage['contexts']; images: PreparedMessage['images'] } {
+    if (message.pageElements.length === 0) {
+        return { contexts: message.contexts, images: message.images };
+    }
+    const images = [...message.images];
+    const shots = message.pageElements.map((entry) => acceptsImages && entry.screenshot !== undefined && images.length < MAX_PROMPT_IMAGES && images.push(entry.screenshot) > 0);
+    return { contexts: [...message.contexts, { label: 'picked elements', text: pageElementsPrompt(message.pageElements.map((entry) => entry.element), shots) }], images };
 }
 
 interface Live {
@@ -1366,7 +1384,8 @@ export class AgentSessionService {
             if (message.images.length && agent.init.agentCapabilities?.promptCapabilities?.image !== true) {
                 throw new Error(`${live.state.agentName} does not accept images; the message was not sent.`);
             }
-            const response = await agent.connection.prompt(agent.sessionId, buildPromptBlocks(message.text, resolved, embedded, { contexts: message.contexts, images: message.images }));
+            const outgoing = withPageElements(message, agent.init.agentCapabilities?.promptCapabilities?.image === true);
+            const response = await agent.connection.prompt(agent.sessionId, buildPromptBlocks(message.text, resolved, embedded, outgoing));
             this.flushTerminalOutput(live);
             const turnId = randomUUID();
             this.emit(live, { type: 'turn-end', id: turnId, stopReason: live.cancelRequested ? 'cancelled' : stopReasonOf(response.stopReason), at: this.now() });
@@ -2449,18 +2468,18 @@ export class AgentSessionService {
         }
         // #591: the scene notes follow the context mentions, as one block (the shared core's text, as the extension copies it).
         const notes = parsed.sceneNotes.length ? [{ label: 'scene notes', text: sceneNotesPrompt(parsed.sceneNotes) }] : [];
-        return { text: outgoing, resolved: parsed.resolved, labels, contexts: [...fitContextBlocks(entries), ...notes], images: parsed.images, imageViews: parsed.imageViews };
+        return { text: outgoing, resolved: parsed.resolved, labels, contexts: [...fitContextBlocks(entries), ...notes], images: parsed.images, imageViews: parsed.imageViews, pageElements: parsed.pageElements };
     }
 
     private async resolveAttachments(root: string, input: unknown): Promise<ParsedAttachments> {
-        const parsed: ParsedAttachments = { resolved: [], labels: [], contexts: [], images: [], imageViews: [], snapshots: {}, sceneNotes: [] };
+        const parsed: ParsedAttachments = { resolved: [], labels: [], contexts: [], images: [], imageViews: [], snapshots: {}, sceneNotes: [], pageElements: [] };
         if (input === undefined || input === null) {
             return parsed;
         }
         if (!Array.isArray(input) || input.length > MAX_ATTACHMENTS) {
             throw new Error(`At most ${MAX_ATTACHMENTS} attachments.`);
         }
-        const { resolved, labels, contexts, images, imageViews, snapshots, sceneNotes } = parsed;
+        const { resolved, labels, contexts, images, imageViews, snapshots, sceneNotes, pageElements } = parsed;
         for (const raw of input as unknown[]) {
             const attachment = (raw && typeof raw === 'object' ? raw : null) as Record<string, unknown> | null;
             if (attachment?.['kind'] === 'image') {
@@ -2487,6 +2506,20 @@ export class AgentSessionService {
                 }
                 sceneNotes.push(note);
                 labels.push(sceneNoteLabel(note));
+                continue;
+            }
+            if (attachment?.['kind'] === 'page-element') {
+                // #949: checked again here (a local page, a sane selector and box); a bad screenshot is refused like any image.
+                const element = toPageElementInput(attachment['element']);
+                if (!element || pageElements.length >= PAGE_ELEMENT_MAX_ELEMENTS) {
+                    throw new Error('Invalid page element.');
+                }
+                const shot = attachment['screenshot'] as Record<string, unknown> | undefined;
+                if (shot !== undefined && (typeof shot !== 'object' || shot === null || checkPromptImage(shot['mimeType'], shot['data']) !== null)) {
+                    throw new Error('Invalid page element screenshot.');
+                }
+                pageElements.push({ element, ...(shot ? { screenshot: { mimeType: shot['mimeType'] as string, data: shot['data'] as string } } : {}) });
+                labels.push(pageElementLabel(element));
                 continue;
             }
             if (attachment?.['kind'] === 'context') {

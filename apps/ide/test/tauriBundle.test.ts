@@ -56,7 +56,7 @@ describe('Installers: what they ship (R12 #490)', () => {
 
     it('ships every out/ folder the build writes, and the app files', () => {
         const app: string[] = bundle.APP_OUT;
-        assert.deepEqual([...app].sort(), ['bridge', 'codexrMcp', 'extensionHost', 'localAgent', 'renderer', 'sceneBridge', 'sidecar']);
+        assert.deepEqual([...app].sort(), ['bridge', 'codexrMcp', 'extensionHost', 'localAgent', 'previewPicker', 'renderer', 'sceneBridge', 'sidecar']);
         assert.deepEqual(bundle.APP_FILES, ['package.json', 'THIRD_PARTY_NOTICES.md']);
         // A new build target must be shipped, or the installed IDE lacks it.
         const out = path.join(IDE_ROOT, 'out');
