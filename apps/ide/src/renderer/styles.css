@@ -1014,9 +1014,12 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 /* The analysis scene beside the code (#16). The scene is drawn by the main
    process over .scene-slot; this column only reserves the space. */
 .workbench.has-scene {
-  /* R9 (#852): the editor keeps at least 440px; on a small window the scene gives way instead of
-     squeezing the code and the chat to a word per line. */
-  grid-template-columns: var(--activity-col) var(--side-col) minmax(min(440px, 100%), 1fr) minmax(0, var(--scene-col));
+  /* R9 (#852): the editor keeps up to 440px before the scene grows, so the code and the chat never
+     drop to a word per line. R12: the scene keeps its 320px minimum (README, layoutModel sceneMin)
+     first, and the editor's floor is whatever is left beside it on a small window. */
+  grid-template-columns: var(--activity-col) var(--side-col)
+    minmax(min(440px, calc(100% - var(--activity-col) - var(--side-col) - 320px)), 1fr)
+    minmax(min(320px, 50%), var(--scene-col));
   grid-template-areas:
     'activity side editor scene'
     'activity side panel scene'
@@ -1042,7 +1045,8 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .scene-placeholder[hidden], .scene-placeholder-actions[hidden], .scene-placeholder > [hidden] { display: none; }
 .scene-placeholder-spinner { width: 18px; height: 18px; margin-bottom: var(--space-1); }
 @media (max-width: 720px) {
-  .workbench.has-scene { --scene-col: minmax(0, 1fr); }
+  /* R12: a plain length; a minmax() here nested inside the column's own minmax() and dropped the whole template. */
+  .workbench.has-scene { --scene-col: 50%; }
 }
 
 /* Terminal panel (#137): tabs over xterm.js views, under the editor area. */
