@@ -15,7 +15,7 @@ output/
 *.tsbuildinfo
 memoriaTFG/
 certs/
-node_modules/
+node_modules
 dist/
 .vscode-test/
 .vscode/*

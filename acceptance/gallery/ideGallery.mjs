@@ -7,7 +7,7 @@
 //
 // Names for --only: trust, home, chat, editor, classic, palette, panel, menu (explorer context
 // menu), toast (an error toast), guide (Getting Started tab), tour (welcome card and a step),
-// nosearch (Search with no results), views.
+// nosearch (Search with no results), scenenote (the scene header's XR note opened), views.
 //
 // Needs the IDE layer of the acceptance environment (tauri-driver, xvfb, a
 // built IDE: npm run ide:build). No WebGL in the cloud container, so the XR
@@ -174,6 +174,13 @@ async function run(theme) {
             await sleep(1200);
             await shot(ide, theme, '05-editor-explorer');
         }
+        // #851: the scene header with its XR note opened from the info button.
+        if (wanted('scenenote')) {
+            await ide.exec(() => { document.querySelector('[data-testid="scene-xr-info"]')?.click(); return true; });
+            await sleep(500);
+            await shot(ide, theme, '05b-scene-xr-note');
+            await ide.exec(() => { document.querySelector('[data-testid="scene-xr-info"]')?.click(); return true; });
+        }
         if (wanted('classic')) {
             await ide.exec(() => {
                 if (!document.querySelector('.af-mode-button[data-mode="classic"]')?.offsetParent) { document.querySelector('button[data-view="chats"]')?.click(); }
@@ -229,6 +236,16 @@ async function run(theme) {
                 await shot(ide, theme, '14-tour-step');
                 await pressKeys(ide, 'Escape');
                 await sleep(300);
+            }
+        }
+        if (wanted('settings')) {
+            // Settings, Connectors and Keyboard Shortcuts (the settings work of the same night).
+            await closeToasts(ide);
+            for (const [title, name] of [['Open Settings', '16-settings'], ['Open Connectors', '17-connectors'], ['Open Keyboard Shortcuts', '18-keybindings']]) {
+                if (await runCommand(ide, title)) {
+                    await sleep(1200);
+                    await shot(ide, theme, name);
+                }
             }
         }
         if (wanted('nosearch')) {

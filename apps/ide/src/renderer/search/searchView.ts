@@ -109,8 +109,8 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
                 replaceRow,
             ]),
         ]),
-        el('label', { className: 'search-label small muted', text: 'files to include' }, [includeField]),
-        el('label', { className: 'search-label small muted', text: 'files to exclude' }, [excludeField]),
+        el('label', { className: 'search-label' }, [el('span', { text: t('search.include') }), includeField]),
+        el('label', { className: 'search-label' }, [el('span', { text: t('search.exclude') }), excludeField]),
     ]), summary, emptyState, results);
 
     interface FileState { readonly path: string; readonly matches: readonly SearchMatch[]; readonly total: number; collapsed: boolean }
