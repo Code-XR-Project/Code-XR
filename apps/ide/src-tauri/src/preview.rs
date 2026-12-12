@@ -203,6 +203,8 @@ pub struct Crop {
 }
 
 /// The visible part of the element's box (CSS pixels), or None when nothing of it shows.
+/// Only the Linux screenshot uses it outside the tests.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn crop_of(params: &Value) -> Option<Crop> {
     let number = |value: &Value, key: &str| value.get(key).and_then(Value::as_f64).filter(|n| n.is_finite());
     let rect = params.get("rect")?;
