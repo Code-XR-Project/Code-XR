@@ -9,13 +9,14 @@ import {
     canSync,
     chatSyncConsent,
     chatSyncSettingKey,
-    continueCommand,
     isChatSyncTool,
     listToolChats,
     type ChatSyncToolId,
     type ToolChat,
 } from '../../../core/chat-sync/chatSync';
+import { openTargets, type OpenTarget } from '../../../core/chat-sync/openTargets';
 import { agentFlowWorkspaceRoot } from './agentFlowCommands';
+import { CONTINUE_ON_CLAUDE_AI_COMMAND } from './claudeSessionCommands';
 
 /**
  * #953: the extension's "Agent chats": the chats of the workspace in the
@@ -23,12 +24,13 @@ import { agentFlowWorkspaceRoot } from './agentFlowCommands';
  * (`codeXR.agents.chatSync.<tool>`, the IDE's setting names, off by default).
  * The extension hosts no agent, so it reads the list with the Agent Flow
  * readers (the cwd, the first prompt, the timestamps) and never writes into
- * the tools' files; each row continues in the tool, opens the folder in the
+ * the tools' files; each row opens in an official app of its agent (Open in),
+ * opens the folder in the
  * Code-XR IDE (which, with sync on there, lists the same chat), or shows the
  * session in Agent Flow. The rules are the shared core's.
  */
 export const TOGGLE_CHAT_SYNC_COMMAND = 'codeXR.agentChats.toggleSync';
-export const CONTINUE_IN_TOOL_COMMAND = 'codeXR.agentChats.continueInTool';
+export const OPEN_IN_COMMAND = 'codeXR.agentChats.openIn';
 export const OPEN_IN_IDE_COMMAND = 'codeXR.agentChats.openInIde';
 export const SHOW_IN_AGENT_FLOW_COMMAND = 'codeXR.agentChats.showInAgentFlow';
 
@@ -99,21 +101,50 @@ async function pickChat(title: string): Promise<ToolChat | undefined> {
     return picked?.chat;
 }
 
-/** Continues the chat in its tool, in an integrated terminal (`claude --resume <id>`, `codex resume <id>`). */
-export async function continueInTool(arg?: unknown): Promise<void> {
+/**
+ * "Open in" (12-dic): the official apps of the chat's agent, from the shared
+ * core (`openTargets`), the same list as the IDE's chat header. Apps that
+ * cannot open a chat stay in the list and say why when picked.
+ */
+export async function openIn(arg?: unknown): Promise<void> {
     const root = agentFlowWorkspaceRoot();
-    const chat = chatOf(arg) ?? await pickChat('Continue a chat in its tool');
+    const chat = chatOf(arg) ?? await pickChat('Open a chat in an official app');
     if (!chat || !root) {
         return;
     }
-    const command = continueCommand(chat.tool, chat.sessionId);
-    if (!command) {
-        void vscode.window.showInformationMessage(`${chat.toolName} cannot continue a session from the command line.`);
-        return;
+    const targets = openTargets(chat.tool, chat.sessionId, { uriScheme: vscode.env.uriScheme });
+    const picked = await vscode.window.showQuickPick(
+        targets.map((target) => ({ label: target.label, description: target.kind === 'unavailable' ? 'Not possible' : undefined, detail: target.why, target })),
+        { title: `Open "${chat.title}" in`, matchOnDetail: true },
+    );
+    if (picked) {
+        await openInTarget(picked.target, chat, root);
     }
-    const terminal = vscode.window.createTerminal({ name: `${chat.toolName}: ${chat.title}`, cwd: root });
-    terminal.show();
-    terminal.sendText(command.line);
+}
+
+async function openInTarget(target: OpenTarget, chat: ToolChat, root: string): Promise<void> {
+    switch (target.kind) {
+        case 'terminal': {
+            if (!target.command) {
+                return;
+            }
+            const terminal = vscode.window.createTerminal({ name: `${chat.toolName}: ${chat.title}`, cwd: root });
+            terminal.show();
+            terminal.sendText(target.command.line);
+            return;
+        }
+        case 'link':
+            if (target.link && await vscode.env.openExternal(vscode.Uri.parse(target.link, true))) {
+                void vscode.window.showInformationMessage(`Opened in ${target.label}. Close the chat in its other app first, so only one writes it.`);
+            }
+            return;
+        case 'share':
+            // #431: Claude Code's Remote Control, with its own consent dialog.
+            await vscode.commands.executeCommand(CONTINUE_ON_CLAUDE_AI_COMMAND, chat.sessionId);
+            return;
+        default:
+            void vscode.window.showInformationMessage(`${target.label}: ${target.why}`);
+    }
 }
 
 /** Shows the chat's session on the XR analysis table (Agent Flow). */
@@ -176,11 +207,11 @@ export function getAgentChatsCommandRegistrations(): ExtensionCommandRegistratio
             errorMessage: 'Chat sync could not be changed',
         },
         {
-            id: CONTINUE_IN_TOOL_COMMAND,
+            id: OPEN_IN_COMMAND,
             module: 'AI_AGENTS',
-            description: 'Continue a synced chat in its own tool (claude --resume, codex resume)',
-            handler: (arg?: unknown) => continueInTool(arg),
-            errorMessage: 'The chat could not be continued in its tool',
+            description: 'Open a synced chat in an official app of its agent (terminal CLI, Claude Code for VS Code, claude.ai, Codex app)',
+            handler: (arg?: unknown) => openIn(arg),
+            errorMessage: 'The chat could not be opened in that app',
         },
         {
             id: OPEN_IN_IDE_COMMAND,

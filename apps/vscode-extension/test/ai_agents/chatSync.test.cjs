@@ -39,7 +39,7 @@ test('an agent supports sync when it lists and reopens sessions', () => {
 test('continue commands, with ids that cannot inject arguments', () => {
     assert.deepEqual(continueCommand('claude', UUID), { bin: 'claude', args: ['--resume', UUID], line: `claude --resume ${UUID}` });
     assert.equal(continueCommand('codex', UUID).line, `codex resume ${UUID}`);
-    assert.equal(continueCommand('gemini', UUID), null);
+    assert.equal(continueCommand('gemini', UUID).line, `gemini --resume ${UUID}`);
     assert.equal(continueCommand('claude', '--dangerously-skip-permissions'), null);
     assert.equal(continueCommand('claude', 'a b'), null);
     assert.ok(isToolSessionId('ses_d967af3b3ffeaz98lQQDlLf1OE'));

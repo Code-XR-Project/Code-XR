@@ -400,8 +400,8 @@
         "title": "Code-XR: Sync Chats with an Agent's Own Tool (On/Off)"
       },
       {
-        "command": "codeXR.agentChats.continueInTool",
-        "title": "Code-XR: Continue a Synced Chat in Its Tool"
+        "command": "codeXR.agentChats.openIn",
+        "title": "Code-XR: Open a Synced Chat in an Official App"
       },
       {
         "command": "codeXR.agentChats.openInIde",
@@ -915,7 +915,7 @@
           "group": "claudeSession@2"
         },
         {
-          "command": "codeXR.agentChats.continueInTool",
+          "command": "codeXR.agentChats.openIn",
           "when": "view == codexrTree && viewItem == codeXR.aiAgents.agentChat && !codeXR.pythonEnv.uiLocked",
           "group": "agentChat@1"
         },

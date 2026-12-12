@@ -291,7 +291,7 @@ export function createAgentChatItem(chat: ToolChat, age: string): AiAgentsTreeIt
         'agent-chat',
         { command: 'codeXR.agentChats.showInAgentFlow', title: 'Show in Agent Flow', arguments: [{ chat }] },
         new vscode.ThemeIcon(chat.live ? 'circle-filled' : 'comment'),
-        `${chat.title}\n${chat.toolName} session ${chat.sessionId}${chat.live ? ' (running)' : ''}. Right-click to continue it in ${chat.toolName} or open the folder in the Code-XR IDE.`,
+        `${chat.title}\n${chat.toolName} session ${chat.sessionId}${chat.live ? ' (running)' : ''}. Right-click to open it in an official app of ${chat.toolName} or open the folder in the Code-XR IDE.`,
         `${chat.toolName} · ${age}`,
         'codeXR.aiAgents.agentChat',
     );
