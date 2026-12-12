@@ -807,7 +807,7 @@ async function runTourCommandBoxScenario(browser, port) {
     const answersOverHud = () => page.evaluate(() => {
         const hud = document.querySelector('[data-codexr-tour="hud"]').getBoundingClientRect();
         return [...document.querySelectorAll('[data-codexr-voice="hud"] > :not(.cxv-row)')]
-            .map((el) => ({ cls: el.className, rect: el.getBoundingClientRect(), shown: getComputedStyle(el).display !== 'none' }))
+            .map((el) => ({ cls: el.className, rect: el.getBoundingClientRect(), shown: window.getComputedStyle(el).display !== 'none' }))
             .filter((answer) => answer.shown && answer.rect.height > 0)
             .map((answer) => ({ cls: answer.cls, covers: answer.rect.right > hud.left && answer.rect.left < hud.right && answer.rect.bottom > hud.top && answer.rect.top < hud.bottom, top: answer.rect.top }));
     });

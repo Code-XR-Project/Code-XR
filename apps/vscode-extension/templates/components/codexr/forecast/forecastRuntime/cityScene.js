@@ -157,7 +157,7 @@
     if (typeof flyTo !== 'function' || !bounds) { return null; }
     var card = v.cardIndex === index ? cardWorldBounds(v) : null;
     var framing = card
-      ? { elevation: 0.62, margin: 1.45, minDistance: 1.8 }
+      ? { elevation: 0.62, margin: 1.15, minDistance: 1.8 }
       // A building among its neighbours: from higher up and farther back than
       // the default, so the street around it stays in the picture.
       : { elevation: 0.85, margin: 3.2, minDistance: 2.4 };
