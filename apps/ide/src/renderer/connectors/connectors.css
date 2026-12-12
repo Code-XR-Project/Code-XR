@@ -273,27 +273,11 @@
 .cn-usage-body > .agents-section { margin: 0; padding: 0; border: 0; }
 
 /* ---- MCP servers, mounted from mcpSection.ts ------------------------------- */
-.cn-mcp-mount > .agents-section > h3:first-child { display: none; }
+/* The panel (#709) styles its own cards; the page's section heading and lead
+   replace the panel's title block, so only its tabs and buttons stay. */
 .cn-mcp-mount > .agents-section { margin: 0; padding: 0; border: 0; }
-.cn-mcp-mount .agents-provider-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
-  gap: var(--space-3);
-  margin: 0 0 var(--space-3);
-}
-.cn-mcp-mount .agents-provider-list > li {
-  padding: var(--space-4);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--raised);
-}
-.cn-mcp-mount .agents-provider-list > li[data-status='error'] { border-color: color-mix(in srgb, var(--crit) 40%, var(--line)); }
-.cn-mcp-mount .agents-block-button { margin: 0; width: auto; }
-.cn-mcp-mount .env-actions { gap: var(--space-2); }
-.cn-mcp-mount .agents-provider .env-actions .secondary-button,
-.cn-mcp-mount .agents-block-button { min-height: var(--control-h-sm); padding: 0 var(--space-2); border-radius: var(--radius); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
-.cn-mcp-mount .agents-provider .env-actions { margin-top: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--line); }
-.cn-mcp-mount .agents-form { max-width: 640px; padding: var(--space-4); border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--raised); }
+.cn-mcp-mount .mcp-head-text { display: none; }
+.cn-mcp-mount .mcp-head { justify-content: flex-end; }
 
 .cn-link-card { max-width: 520px; }
 
@@ -358,10 +342,31 @@
 .cn-card-form:empty { display: none; }
 .cn-card-form { padding-top: var(--space-3); border-top: 1px solid var(--line); }
 .cn-card-form .agents-form, .cn-card-form .cn-form { max-width: none; margin: 0; padding: 0; border: 0; background: none; }
-/* Remove in the mounted MCP rows (mcpSection.ts): red text, no red frame. */
-.cn-mcp-mount .agents-provider .env-actions button[data-action='remove'] { border-color: transparent; background: none; color: var(--crit); }
-.cn-mcp-mount .agents-provider .env-actions button[data-action='remove']:hover:not(:disabled) { background: var(--crit-soft); }
 
 /* ---- The tab's glyph (customEditor iconPath) -------------------------------- */
 .editor-tab svg.tab-glyph { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); }
 .editor-tab[aria-selected='true'] svg.tab-glyph { color: var(--fg); }
+
+/* ---- #824: a coding agent's MCP servers, a disclosure under its actions ------- */
+.cn-card-more { border-top: 1px solid var(--line); padding-top: var(--space-2); }
+.cn-card-more-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h-sm);
+  border-radius: var(--radius);
+  color: var(--fg);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  list-style: none;
+  cursor: pointer;
+}
+.cn-card-more-summary::-webkit-details-marker { display: none; }
+.cn-card-more-summary:hover { color: var(--accent); }
+.cn-card-more .cn-chevron { color: var(--muted); transition: transform var(--dur-fast) var(--ease-out); }
+.cn-card-more[open] .cn-chevron { transform: rotate(90deg); }
+.cn-more-count { margin-left: auto; color: var(--muted); font-weight: var(--fw-regular); }
+.cn-card-more-body { padding-top: var(--space-2); }
+/* The summary already names it; the picker's own heading stays for its aria-labelledby only. */
+.cn-card-more .agent-mcp-title { display: none; }
+:root[data-reduce-motion] .cn-card-more .cn-chevron { transition: none; }

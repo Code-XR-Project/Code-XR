@@ -117,11 +117,11 @@ export default {
             });
             await setWindowSize(ide, 1600, 1000).catch(() => undefined);
 
-            const opened = await evidence.check(`${theme}: "Agents: Open Connectors" from the command palette opens the Connectors tab with its four sections`, async () => {
+            const opened = await evidence.check(`${theme}: "Agents: Open Connectors" from the command palette opens the Connectors tab with its five sections`, async () => {
                 await openConnectors(ide);
                 const state = await ide.exec(pageState);
                 assert.equal(state.title, 'Connectors');
-                assert.deepEqual(state.sections, ['agents', 'providers', 'mcp', 'extensions']);
+                assert.deepEqual(state.sections, ['agents', 'providers', 'mcp', 'permissions', 'extensions']);
                 assert.equal(state.unnamed, 0, 'every control has an accessible name');
                 const tab = await ide.exec(() => [...document.querySelectorAll('.editor-tab')].map((node) => node.textContent.trim()).find((text) => /Connectors/.test(text)) || '');
                 assert.match(tab, /Connectors/);
@@ -214,6 +214,63 @@ export default {
                 assert.equal(after.focus, 'test', 'focus is back on Test');
                 await ide.exec(() => { const form = document.querySelector('[data-testid="connectors-view"] [data-testid="cn-provider-edit"] form'); [...form.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Cancel')?.click(); return true; });
                 return after;
+            });
+
+            await evidence.check(`${theme}: a coding agent's card opens "MCP servers": Code-XR always on and the person's servers off, with a count (#824)`, async () => {
+                const opened = await ide.exec(() => {
+                    const card = [...document.querySelectorAll('[data-testid="connectors-view"] [data-testid="cn-card"]')].find((node) => node.querySelector('.cn-card-name')?.textContent.trim() === 'Mock coder');
+                    const details = card?.querySelector('[data-testid="cn-agent-mcp"]');
+                    if (!details) {
+                        return false;
+                    }
+                    details.open = true;
+                    return true;
+                });
+                assert.ok(opened, 'an MCP servers disclosure on the Mock coder card');
+                const picker = await ide.waitFor(() => {
+                    const card = [...document.querySelectorAll('[data-testid="connectors-view"] [data-testid="cn-card"]')].find((node) => node.querySelector('.cn-card-name')?.textContent.trim() === 'Mock coder');
+                    const rows = [...(card?.querySelectorAll('[data-testid="agent-mcp-picker"] .agent-mcp-row') ?? [])];
+                    if (rows.length < 3) {
+                        return null;
+                    }
+                    return {
+                        rows: rows.map((row) => `${row.dataset.server === 'code-xr' ? 'code-xr' : row.querySelector('.mcp-card-name')?.textContent.trim()}:${row.querySelector('input')?.checked}`),
+                        count: card.querySelector('[data-testid="cn-agent-mcp-count"]')?.textContent.trim() || '',
+                        builtinHasPicker: !![...document.querySelectorAll('[data-testid="connectors-view"] [data-testid="cn-card"]')].find((node) => node.dataset.connector === 'agent:builtin')?.querySelector('[data-testid="cn-agent-mcp"]'),
+                    };
+                }, { timeout: 10000, what: 'the picker in the Mock coder card' });
+                assert.ok(picker.rows.includes('code-xr:true'), picker.rows.join(', '));
+                assert.ok(picker.rows.some((row) => row.startsWith('Issue tracker:false')), picker.rows.join(', '));
+                assert.equal(picker.count, '1 on');
+                assert.equal(picker.builtinHasPicker, false, 'the built-in agents card has no picker');
+                // The scene may open on its own while the analysis finishes, and toasts keep arriving: clear both until they stay away.
+                for (let pass = 0; pass < 12; pass += 1) {
+                    const busy = await ide.exec(() => {
+                        const toasts = [...document.querySelectorAll('[data-testid="notification"]')].filter((node) => node.offsetParent);
+                        toasts.forEach((node) => node.querySelector('.notification-close')?.click());
+                        const scene = [...document.querySelectorAll('button[aria-label="Close the scene"]')].find((node) => node.offsetParent);
+                        scene?.click();
+                        const hide = document.querySelector('[data-testid="af-dock-hide"]');
+                        if (hide?.offsetParent) { hide.click(); }
+                        return toasts.length > 0 || !!scene || !!hide?.offsetParent;
+                    });
+                    await sleep(busy ? 1500 : 500);
+                    if (!busy && pass > 0) { break; }
+                }
+                // Scroll the page's own scroller only (scrollIntoView would move the editor area too).
+                await ide.exec(() => {
+                    const card = document.querySelector('[data-testid="connectors-view"] [data-testid="cn-agent-mcp"][open]')?.closest('[data-testid="cn-card"]');
+                    const scroll = card?.closest('.cn-scroll');
+                    if (card && scroll) {
+                        // An earlier scrollIntoView may have moved the editor area itself: put it back first.
+                        for (let node = scroll.parentElement; node && node !== document.body; node = node.parentElement) { node.scrollTop = 0; }
+                        scroll.scrollTop += card.getBoundingClientRect().top - scroll.getBoundingClientRect().top - 16;
+                    }
+                    return true;
+                });
+                await sleep(400);
+                await evidence.shot(ide.page(), `connectors-${theme}-agent-mcp`, `${theme}: the Mock coder card with "MCP servers" open: Code-XR always on, the two servers of the MCP panel off`, { issues: [708, 824] });
+                return picker;
             });
 
             if (theme === 'dark') {
