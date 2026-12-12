@@ -155,6 +155,7 @@
       "core/analysis",
       "core/briefing",
       "core/metrics",
+      "core/server",
       "platform"
     ],
     "features/analysis": [

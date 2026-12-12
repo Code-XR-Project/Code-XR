@@ -12,6 +12,7 @@ import { getAskAgentCommandRegistrations } from '../../features/ai-agents/comman
 import { getReviewGuidelinesCommandRegistrations } from '../../features/ai-agents/commands/reviewGuidelinesCommand';
 import { getRiskLensCommandRegistrations } from '../../features/ai-agents/commands/riskLensCommands';
 import { getBriefingCommandRegistrations } from '../../features/ai-agents/commands/briefingCommands';
+import { getDictatePromptCommandRegistrations } from '../../features/ai-agents/commands/dictatePromptCommand';
 import { currentFunctionMetrics } from '../../features/metrics-in-editor/metricsInEditor';
 import { getGeneralCommandRegistrations } from './generalCommands';
 import { getCollaborationCommandRegistrations } from '../../features/collaboration/commands/collaborationCommands';
@@ -64,6 +65,8 @@ export function registerAllCommands(
         ...getRiskLensCommandRegistrations(),
         // #646: the project briefing panel.
         ...getBriefingCommandRegistrations(context),
+        // #951: dictate a prompt with the local speech model.
+        ...getDictatePromptCommandRegistrations(context),
     ];
     assertUniqueCommandIds(registrations);
     CommandBuilder.registerAll(context, registrations);
