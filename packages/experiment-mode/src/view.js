@@ -409,6 +409,13 @@ export function mountExperimentView(root, host) {
             ...m.groups.map((g) => h(doc, 'option', { text: g.label, attrs: { value: String(g.index) } })),
         ]));
         const idError = h(doc, 'p', { className: 'xm-error', attrs: { role: 'alert', 'data-testid': 'experiment-participant-error' } });
+        // A shown problem follows the typing, so a fixed code does not keep a stale error under it.
+        idInput.addEventListener('input', () => {
+            if (idError.textContent) {
+                const problem = participantProblem(idInput.value, m.existingIds);
+                idError.textContent = problem ? tx(lang, problem) : '';
+            }
+        });
         const start = button(tx(lang, 'start'), () => {
             const problem = participantProblem(idInput.value, m.existingIds);
             if (problem) {
@@ -419,7 +426,7 @@ export function mountExperimentView(root, host) {
         }, { primary: true, testId: 'experiment-start' });
         start.disabled = m.protocol === null || m.protocolErrors.length > 0;
         const startCard = h(doc, 'div', { className: 'xm-card' }, [
-            h(doc, 'h2', { className: 'xm-sub', text: tx(lang, 'participant') }),
+            h(doc, 'h2', { className: 'xm-sub', text: tx(lang, 'newSession') }),
             h(doc, 'div', { className: 'xm-field' }, [h(doc, 'label', { text: tx(lang, 'participant'), attrs: { for: 'xm-participant' } }), idInput, h(doc, 'span', { className: 'xm-muted', text: tx(lang, 'participantHint') })]),
             h(doc, 'div', { className: 'xm-field' }, [h(doc, 'label', { text: tx(lang, 'group'), attrs: { for: 'xm-group' } }), groupSelect]),
             idError,
