@@ -15,7 +15,8 @@ import type { FutureRecord, FutureStatus, FuturesSession, FuturesSessionStatus }
  * dataset; the browser runtime only draws it.
  */
 
-export const FUTURES_SCENE_SCHEMA_VERSION = 1;
+/** 2: a future's unchanged and pending files are a shorthand string (see FuturesBuildingShorthand). */
+export const FUTURES_SCENE_SCHEMA_VERSION = 2;
 /** Where the datasets are written, under the analysis server's static root. */
 export const FUTURES_SCENE_FOLDER = 'futures';
 export const FUTURES_NONE_MESSAGE = 'No alternative futures for this repository yet. Start Alternative futures from the IDE or VS Code.';
@@ -72,6 +73,16 @@ export interface FuturesBaseFile {
     readonly complexity: number | null;
 }
 
+/**
+ * A file a future did not touch (`unchanged`) or has not been measured yet
+ * (`pending`): it stands on its lot exactly as in the base city (height and
+ * metrics), drawn in `shorthandColors[state]`. Most files of a large
+ * project are untouched by every future, so spelling them out once per
+ * future made the dataset grow with project size times futures (2,000
+ * files and three futures: 1.9 MB a revision, re-fetched on every change).
+ */
+export type FuturesBuildingShorthand = 'unchanged' | 'pending';
+
 export interface FuturesSceneMetrics {
     readonly loc: number;
     readonly complexity: number | null;
@@ -114,8 +125,8 @@ export interface FuturesSceneCity {
     readonly plaque: FuturesScenePlaque;
     readonly activity: string | null;
     readonly error: string | null;
-    /** Aligned with `paths`; null where the file does not exist in this city. */
-    readonly buildings: readonly (FuturesSceneBuilding | null)[];
+    /** Aligned with `paths`; null where the file does not exist in this city; a shorthand where it stands as in the base. */
+    readonly buildings: readonly (FuturesSceneBuilding | FuturesBuildingShorthand | null)[];
 }
 
 export interface FuturesSessionSummary {
@@ -154,6 +165,8 @@ export interface FuturesSceneDataset {
     readonly tradeoffs: readonly string[];
     readonly suggestion: FuturesSuggestion | null;
     readonly legend: typeof FUTURES_LEGEND;
+    /** The colour of each shorthand building. */
+    readonly shorthandColors: Readonly<Record<FuturesBuildingShorthand, string>>;
 }
 
 export interface FuturesSceneInput {
@@ -273,6 +286,22 @@ function heightScale(metric: 'complexity' | 'loc', drafts: readonly (BuildingDra
     return (metrics) => Math.pow(Math.log1p(metricOf(metrics, metric)) / top, 1.35);
 }
 
+const SHORTHAND_COLORS: Readonly<Record<FuturesBuildingShorthand, string>> = Object.freeze({
+    unchanged: FUTURES_COLORS.unchanged,
+    pending: FUTURES_COLORS.pending,
+});
+
+/** Unchanged and pending files always carry the base metrics (futureDraft), so the base building describes them. */
+function shorthandOf(draft: BuildingDraft): FuturesBuildingShorthand | null {
+    return draft.state === 'unchanged' || draft.state === 'pending' ? draft.state : null;
+}
+
+/** Lots and districts in the unit square: four decimals are a tenth of a millimetre on a 1 m table. */
+function roundedLot<T extends FuturesLot>(lot: T): T {
+    const round = (value: number): number => Math.round(value * 1e4) / 1e4;
+    return { ...lot, x: round(lot.x), z: round(lot.z), w: round(lot.w), d: round(lot.d) };
+}
+
 function finishBuilding(draft: BuildingDraft, scale: HeightScale): FuturesSceneBuilding {
     const ghost = draft.state === 'deleted';
     return {
@@ -386,7 +415,7 @@ function lotWeights(drafts: readonly (readonly (BuildingDraft | null)[])[], coun
     return weights;
 }
 
-function cityOf(future: FutureRecord, row: FutureRow, suggestion: FuturesSuggestion | null, buildings: (FuturesSceneBuilding | null)[]): FuturesSceneCity {
+function cityOf(future: FutureRecord, row: FutureRow, suggestion: FuturesSuggestion | null, buildings: (FuturesSceneBuilding | FuturesBuildingShorthand | null)[]): FuturesSceneCity {
     return {
         id: future.id,
         kind: 'future',
@@ -419,6 +448,7 @@ export function buildFuturesScene(input: FuturesSceneInput): FuturesSceneDataset
     const metric = heightMetricOf(input.baseFiles);
     const scale = heightScale(metric, [...baseDrafts, ...futureDrafts.flat()]);
     const finish = (drafts: readonly (BuildingDraft | null)[]): (FuturesSceneBuilding | null)[] => drafts.map((draft) => (draft ? finishBuilding(draft, scale) : null));
+    const finishFuture = (drafts: readonly (BuildingDraft | null)[]): (FuturesSceneBuilding | FuturesBuildingShorthand | null)[] => drafts.map((draft) => (draft ? shorthandOf(draft) ?? finishBuilding(draft, scale) : null));
     const comparison = session ? compareFutures(session) : { rows: [], criteria: [], tradeoffs: [], suggestion: null };
     const layout = layoutFuturesCity(paths, lotWeights([baseDrafts, ...futureDrafts], paths.length));
     const baseCity: FuturesSceneCity = {
@@ -435,12 +465,29 @@ export function buildFuturesScene(input: FuturesSceneInput): FuturesSceneDataset
         sessions: (input.sessions ?? (session ? [session] : [])).slice(0, FUTURES_SCENE_MAX_SESSIONS).map(summaryOf),
         heightMetric: metric,
         paths,
-        lots: layout.lots,
-        districts: layout.districts,
-        cities: [baseCity, ...futures.map((future, index) => cityOf(future, comparison.rows[index] as FutureRow, comparison.suggestion, finish(futureDrafts[index] ?? [])))],
+        lots: layout.lots.map(roundedLot),
+        districts: layout.districts.map(roundedLot),
+        cities: [baseCity, ...futures.map((future, index) => cityOf(future, comparison.rows[index] as FutureRow, comparison.suggestion, finishFuture(futureDrafts[index] ?? [])))],
         criteria: comparison.criteria,
         tradeoffs: comparison.tradeoffs,
         suggestion: comparison.suggestion,
         legend: FUTURES_LEGEND,
+        shorthandColors: SHORTHAND_COLORS,
     };
+}
+
+/**
+ * A city's building at a path index, the shorthand spelled out against the
+ * base city: what the browser runtime draws (it does the same on load).
+ */
+export function resolveFuturesBuilding(dataset: Pick<FuturesSceneDataset, 'cities' | 'shorthandColors'>, cityId: string, index: number): FuturesSceneBuilding | null {
+    const raw = dataset.cities.find((city) => city.id === cityId)?.buildings[index] ?? null;
+    if (typeof raw !== 'string') {
+        return raw;
+    }
+    const base = dataset.cities.find((city) => city.kind === 'base')?.buildings[index];
+    if (!base || typeof base === 'string') {
+        return null;
+    }
+    return { ...base, state: raw, tone: raw, color: dataset.shorthandColors[raw], after: base.before };
 }

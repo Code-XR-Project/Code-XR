@@ -14,15 +14,14 @@ const { FuturesBridge, FUTURES_LOCAL_ONLY_MESSAGE } = require('../../out/core/se
 const wiring = require('../../out/core/server/analysis/futuresHostWiring.js');
 const sample = require('../manual/futures/sampleSession.cjs');
 
-const { buildFuturesScene, FUTURES_COLORS } = scene;
+const { buildFuturesScene, resolveFuturesBuilding, FUTURES_COLORS } = scene;
 
 function readySession() {
     return sample.session([sample.future(0), sample.future(1), sample.future(2)]);
 }
 
 function buildingOf(dataset, cityId, filePath) {
-    const city = dataset.cities.find((entry) => entry.id === cityId);
-    return city.buildings[dataset.paths.indexOf(filePath)];
+    return resolveFuturesBuilding(dataset, cityId, dataset.paths.indexOf(filePath));
 }
 
 test('one ground plan for every city: a lot per path of the union, inside the unit square, no overlaps', () => {
@@ -85,7 +84,7 @@ test('buildings: new files green, more complexity amber, less sky blue, untouche
     assert.equal(untouched.height, buildingOf(dataset, 'base', 'src/cart.ts').height);
     assert.ok(pricingA.height > buildingOf(dataset, 'base', 'src/pricing.ts').height, 'more complexity, a taller building');
     for (const city of dataset.cities) {
-        for (const building of city.buildings.filter(Boolean)) {
+        for (const building of city.buildings.map((_, index) => resolveFuturesBuilding(dataset, city.id, index)).filter(Boolean)) {
             assert.ok(building.height >= 0 && building.height <= 1);
             assert.match(building.color, /^#[0-9a-fA-F]{6}$/);
         }
@@ -122,7 +121,8 @@ test('statuses: a future still running is drawn as the base in its pending colou
     assert.equal(b.plaque.status, 'measuring');
     assert.deepEqual(b.plaque.lines, ['Committing and measuring the result']);
     assert.equal(c.plaque.lines[0], 'Error: usage limit reached');
-    const pending = b.buildings.filter(Boolean);
+    assert.ok(b.buildings.filter(Boolean).every((building) => building === 'pending'), 'not measured yet: the shorthand');
+    const pending = b.buildings.map((_, index) => resolveFuturesBuilding(dataset, 'B', index)).filter(Boolean);
     assert.ok(pending.every((building) => building.state === 'pending' && building.color === FUTURES_COLORS.pending));
     assert.equal(pending.length, sample.baseFiles.length);
     assert.equal(dataset.suggestion, null, 'no suggestion with one ready future');
@@ -227,6 +227,13 @@ test('the service writes the dataset, publishes the entity and follows the sessi
         assert.equal(written.revision, entity.revision);
         assert.equal(written.cities[1].plaque.lines[0], 'Complexity +1');
         assert.ok(fs.existsSync(path.join(staticRoot, 'futures', 'futures.json')), 'the stable name for agents and exports');
+        // A save that changes nothing drawn (only its time stamp) publishes nothing new.
+        const saved = JSON.parse(fs.readFileSync(path.join(dir, `${svc.getEntity().sessionId}.json`), 'utf8'));
+        const count = entities.length;
+        writeSession(dir, { ...saved, updatedAt: saved.updatedAt + 1000 });
+        await svc.refresh();
+        assert.equal(svc.getEntity().revision, entity.revision, 'same scene, same revision');
+        assert.equal(entities.length, count, 'nobody is told to fetch it again');
     } finally {
         svc.dispose();
     }
@@ -333,4 +340,19 @@ test('the host wiring gives a file analysis the reason, and a folder a service',
     assert.equal(disposables.length, 3);
     disposables.forEach((dispose) => dispose());
     assert.equal(wiring.releaseFutures(folder), wiring.FUTURES_NOT_ATTACHED);
+});
+
+test('#1006 performance: untouched files are a shorthand, so the dataset grows with the change, not with the project times the futures', () => {
+    const big = Array.from({ length: 2000 }, (_, i) => ({ path: `src/d${i % 40}/f${i}.ts`, loc: 20 + (i * 37) % 400, complexity: 1 + (i * 13) % 60 }));
+    const baseFiles = [...sample.baseFiles, ...big];
+    const dataset = buildFuturesScene({ rootName: 'big', baseFiles, session: readySession() });
+    const futureCity = dataset.cities.find((city) => city.id === 'A');
+    assert.equal(futureCity.buildings.filter((building) => building === 'unchanged').length, baseFiles.length - 1, 'A touched one file');
+    const untouched = resolveFuturesBuilding(dataset, 'A', dataset.paths.indexOf('src/d0/f0.ts'));
+    const base = resolveFuturesBuilding(dataset, 'base', dataset.paths.indexOf('src/d0/f0.ts'));
+    assert.deepEqual([untouched.state, untouched.color, untouched.height, untouched.after], ['unchanged', FUTURES_COLORS.unchanged, base.height, base.before]);
+    const bytes = JSON.stringify(dataset).length;
+    // About 2,000 files: the base city and the shared plan dominate; three futures add little.
+    assert.ok(bytes < 700_000, `${bytes} bytes for 2,023 files and three futures`);
+    assert.ok(dataset.lots.every((lot) => [lot.x, lot.z, lot.w, lot.d].every((value) => Math.round(value * 1e4) / 1e4 === value)), 'lots rounded to four decimals');
 });

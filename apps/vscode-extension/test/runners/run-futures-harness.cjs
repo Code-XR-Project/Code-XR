@@ -179,6 +179,69 @@ async function runRunningScenario(browser, port) {
     await context.close();
 }
 
+/**
+ * A large project (#1006 performance): the sample session over 2,000 more
+ * files, written next to the samples for the page to fetch and removed
+ * afterwards. Untouched files travel as the 'unchanged' shorthand.
+ */
+const LARGE_EXTRA_FILES = 2000;
+const largePath = path.join(projectRoot, 'test', 'manual', 'futures', 'sample-dataset-large.json');
+
+function writeLargeDataset() {
+    const sample = JSON.parse(fs.readFileSync(samplePath, 'utf8'));
+    const side = Math.ceil(Math.sqrt(LARGE_EXTRA_FILES));
+    const cell = 1 / side;
+    const scale = 0.5;
+    const shrunk = sample.lots.map((lot) => ({ ...lot, x: lot.x * scale - 0.25, z: lot.z * scale - 0.25, w: lot.w * scale, d: lot.d * scale }));
+    const extraLots = Array.from({ length: LARGE_EXTRA_FILES }, (_, i) => ({ x: -0.5 + cell * ((i % side) + 0.5), z: -0.5 + cell * (Math.floor(i / side) + 0.5), w: cell * 0.8, d: cell * 0.8, depth: 1 }));
+    const base = sample.cities.find((city) => city.kind === 'base').buildings.find(Boolean);
+    const extraBase = Array.from({ length: LARGE_EXTRA_FILES }, (_, i) => ({ ...base, height: Math.round(((i * 37) % 100) / 100 * 1e4) / 1e4 }));
+    const large = {
+        ...sample,
+        paths: [...sample.paths, ...Array.from({ length: LARGE_EXTRA_FILES }, (_, i) => `big/d${i % 40}/f${i}.ts`)],
+        lots: [...shrunk, ...extraLots.map((lot) => ({ ...lot, x: lot.x * 0.45 + 0.27, z: lot.z * 0.45 + 0.27, w: lot.w * 0.45, d: lot.d * 0.45 }))],
+        cities: sample.cities.map((city) => ({ ...city, buildings: [...city.buildings, ...(city.kind === 'base' ? extraBase : extraBase.map(() => 'unchanged'))] })),
+    };
+    fs.writeFileSync(largePath, JSON.stringify(large));
+    return { bytes: fs.statSync(largePath).size, files: large.paths.length, solids: large.cities.length * large.paths.length - large.cities.reduce((n, city) => n + city.buildings.filter((b) => !b || b.ghost).length, 0) };
+}
+
+async function runLargeScenario(browser, port) {
+    const written = writeLargeDataset();
+    try {
+        const started = Date.now();
+        const { page, context } = await openPage(browser, port, '&dataset=sample-dataset-large.json');
+        const loadMs = Date.now() - started;
+        await page.evaluate(() => window.CodeXRFuturesHarness.camera('overview'));
+        const state = await snapshot(page);
+        assert.equal(state.files, written.files);
+        const drawn = await page.evaluate(() => window.CodeXRFuturesRuntime.getState().buildings);
+        assert.equal(drawn, written.solids, 'one instance per file per city, the shorthand included');
+        // JavaScript per frame (scene tick and the pointer's raycast over every
+        // instance). Frame times themselves are not asserted: headless Chromium
+        // rasterises in software, so they measure the CPU, not a GPU.
+        const perFrame = await page.evaluate(() => new Promise((resolve) => {
+            const scene = document.querySelector('a-scene');
+            const total = { tick: 0, ray: 0, frames: 0 };
+            const tick = scene.tick.bind(scene);
+            scene.tick = (...args) => { const t = performance.now(); tick(...args); total.tick += performance.now() - t; total.frames += 1; };
+            document.querySelectorAll('[raycaster]').forEach((el) => {
+                const component = el.components.raycaster;
+                const check = component.checkIntersections.bind(component);
+                component.checkIntersections = (...args) => { const t = performance.now(); check(...args); total.ray += performance.now() - t; };
+            });
+            setTimeout(() => resolve({ tick: total.tick / Math.max(1, total.frames), ray: total.ray / Math.max(1, total.frames) }), 2500);
+        }));
+        console.log(`[futures-harness] large project: ${written.files} files x ${state.cities.length} cities, ${drawn} instances, dataset ${Math.round(written.bytes / 1024)} KB, ready in ${loadMs} ms, per frame ${perFrame.tick.toFixed(2)} ms tick + ${perFrame.ray.toFixed(2)} ms raycast`);
+        assert.ok(perFrame.tick + perFrame.ray < 8, 'the scene JavaScript leaves the frame budget to the GPU');
+        assert.ok(loadMs < 15000, `ready in ${loadMs} ms`);
+        await shot(page, '08-large-project');
+        await context.close();
+    } finally {
+        fs.rmSync(largePath, { force: true });
+    }
+}
+
 async function runNoneScenario(browser, port) {
     const { page, context } = await openPage(browser, port, '&dataset=sample-dataset-none.json');
     await page.evaluate(() => window.CodeXRFuturesHarness.camera('overview'));
@@ -219,6 +282,7 @@ async function main() {
             await runReducedMotionScenario(browser, port);
             await runRunningScenario(browser, port);
             await runNoneScenario(browser, port);
+            await runLargeScenario(browser, port);
             console.log('[futures-harness] all scenarios passed');
         } catch (error) {
             console.error(`[futures-harness] failed; browser console in ${path.join(outputRoot, 'browser-console.log')}`);
