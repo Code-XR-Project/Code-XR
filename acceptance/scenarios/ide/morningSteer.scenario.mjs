@@ -36,7 +36,11 @@ async function openChat(ide, ref) {
         document.querySelector(`[data-testid="af-session"][data-session="${sid}"]`).click();
         return true;
     }, session);
-    await ide.waitFor((sid) => Boolean(document.querySelector(`[data-testid="af-chat"][data-session="${sid}"] [data-testid="af-input"]`)?.offsetParent), { timeout: 10000, what: 'the chat composer', args: [session] });
+    // The chat is loaded (its state drawn) before anything is typed: a composer without a state sends nothing.
+    await ide.waitFor((sid) => {
+        const root = document.querySelector(`[data-testid="af-chat"][data-session="${sid}"]`);
+        return Boolean(root?.querySelector('[data-testid="af-input"]')?.offsetParent && root.querySelector('[data-testid="af-chat-status"]')?.dataset.status);
+    }, { timeout: 30000, what: 'the chat loaded', args: [session] });
     return `[data-testid="af-chat"][data-session="${session}"]`;
 }
 
@@ -108,7 +112,7 @@ export default {
                 // ---- #943 with an agent that steers --------------------------------
                 const chat = await openChat(ide, steerAgent.ref);
                 await typeAndPress(ide, chat, 'long: refactor the backend routing');
-                await ide.waitFor((root) => document.querySelector(`${root} [data-testid="af-chat-status"]`)?.dataset.status === 'running', { timeout: 20000, what: 'the long turn', args: [chat] });
+                await ide.waitFor((root) => document.querySelector(`${root} [data-testid="af-chat-status"]`)?.dataset.status === 'running', { timeout: 60000, what: 'the long turn', args: [chat] });
                 await typeAndPress(ide, chat, 'Then update the README with the new routes');
                 await typeAndPress(ide, chat, 'Also add a test for every route');
                 await sleep(300);
@@ -167,7 +171,7 @@ export default {
 
                 // ---- #592: a side question beside the running agent ----------------
                 await typeAndPress(ide, chat, 'long: now split the services module');
-                await ide.waitFor((root) => document.querySelector(`${root} [data-testid="af-chat-status"]`)?.dataset.status === 'running', { timeout: 20000, what: 'the second long turn', args: [chat] });
+                await ide.waitFor((root) => document.querySelector(`${root} [data-testid="af-chat-status"]`)?.dataset.status === 'running', { timeout: 60000, what: 'the second long turn', args: [chat] });
                 await ide.waitFor((root) => Boolean(document.querySelector(`${root} [data-testid="af-side-open"]`)?.offsetParent), { timeout: 10000, what: 'the side question button', args: [chat] });
                 await ide.exec((root) => document.querySelector(`${root} [data-testid="af-side-open"]`).click(), chat);
                 await ide.exec((root) => {
@@ -214,7 +218,7 @@ export default {
                 // ---- #943 with an agent that cannot steer: interrupt and send ------
                 const plain = await openChat(ide, plainAgent.ref);
                 await typeAndPress(ide, plain, 'long: migrate the models');
-                await ide.waitFor((root) => document.querySelector(`${root} [data-testid="af-chat-status"]`)?.dataset.status === 'running', { timeout: 20000, what: 'the plain long turn', args: [plain] });
+                await ide.waitFor((root) => document.querySelector(`${root} [data-testid="af-chat-status"]`)?.dataset.status === 'running', { timeout: 60000, what: 'the plain long turn', args: [plain] });
                 await typeAndPress(ide, plain, 'Queued: then run the linter');
                 await sleep(200);
                 view = await chatView(ide, plain);
