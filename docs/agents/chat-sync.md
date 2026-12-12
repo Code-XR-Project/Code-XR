@@ -31,6 +31,12 @@ Now the IDE sends `/remote-control` outside the transcript (`changeRemoteControl
 - **What sync on by default costs.** The watcher computes `storeSignature` every 3 s per open folder and tool (names and timestamps only). Measured in the container (Node 24, Linux, a Claude projects folder with 300 other projects): 200 sessions of this folder 1.7 ms per pass, 1,000 sessions 3.2 ms, 3,000 sessions 8.7 ms, all synchronous. The listing now carries the entry types (`withFileTypes`), so the other projects' folders cost no `stat` each: 1.2 / 3.0 / 7.3 ms. The rest is one `stat` per session file, which an append to a session needs to be seen; a file watcher could replace the polling, but it would change the behaviour on three OSes and was left out. Windows `stat` is slower; not measured.
 - **Open in detection.** `findOnPath` costs about 2 ms (17 PATH folders) and the app detection about 4 ms, cached 30 s: nothing to do.
 
+### Third round: no claude.ai account, and Stop sharing
+
+- **Signed in with an API key.** When Remote Control answers "Could not start Remote Control: ..." with a reason that names an API key or a missing claude.ai sign-in (`needsClaudeAiSignIn`), the status line now says what to do (sign in with a claude.ai account from the agent setup) instead of repeating the raw reason, and Open in shows claude.ai as one disabled line saying the same. Acceptance scenario `ide-claude-ai-sign-in` drives it with the scripted adapter (a `scripted-rc-fail` file next to its projects folder: the IDE passes the agent only some environment variables).
+- **Stop sharing** from the badge menu is checked in `ide-simple-chat-connection`: the badge goes, nothing appears in the transcript, the chat is not in error, and claude.ai is offered again.
+- **VS Code extension:** an app link the system does not open (`openExternal` answers false) is said in a warning instead of doing nothing; Open in > claude.ai's one question, its "Every chat" (written to Claude Code's own settings, other keys kept) and Cancel are executed in `agentChatsCommands.test.cjs`.
+
 ### What stays unverified
 
 - Codex and Gemini CLI have never been run with a real account here: Codex two-way sync, the Codex app link and `gemini --resume` come from their documentation and capabilities, not from a signed-in run.

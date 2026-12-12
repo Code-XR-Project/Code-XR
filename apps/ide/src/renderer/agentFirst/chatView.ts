@@ -303,7 +303,8 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
                     return;
                 }
                 if (remote.error) {
-                    deps.onStatus(t('chat.shareFailed', { error: remote.error }));
+                    // #1053: a missing claude.ai sign-in (an API key) is said as what to do, not as the raw reason.
+                    deps.onStatus(remote.signIn ? t('chat.openIn.why.claudeWebSignIn') : t('chat.shareFailed', { error: remote.error }));
                 } else if (remote.url) {
                     open(remote.url);
                 } else {
