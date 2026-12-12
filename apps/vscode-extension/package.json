@@ -443,6 +443,10 @@
         "title": "Code-XR: Copy Scene Notes as Prompt"
       },
       {
+        "command": "codeXR.metrics.showUnsavedImpact",
+        "title": "Code-XR: Show Metric Impact of Unsaved Changes"
+      },
+      {
         "command": "codeXR.agents.askAboutFileRisk",
         "title": "Code-XR: Ask Agent About This File's Risk"
       },
@@ -453,6 +457,10 @@
       {
         "command": "codeXR.mcp.addServerFromCatalog",
         "title": "Code-XR: Add MCP Server from Catalog…"
+      },
+      {
+        "command": "codeXR.metrics.compareBranch",
+        "title": "Code-XR: Compare Branch Metrics Against..."
       },
       {
         "command": "codeXR.editor.riskLens.show",

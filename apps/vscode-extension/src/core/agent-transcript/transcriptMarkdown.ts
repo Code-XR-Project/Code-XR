@@ -7,10 +7,16 @@
  * list of files the agent edited. The agent's thinking is left out, as is any
  * tool output: an export is the conversation, not a log.
  *
- * Pure and host-neutral: no `vscode`, no Node, no DOM and no runtime imports.
+ * Pure and host-neutral: no `vscode`, no Node, no DOM.
  * The types are structural (the Code-XR IDE's `AgentSessionState` fits), the
  * labels come from the host's language, and the host writes the file.
+ *
+ * #952 (M12): each finished turn's agent heading is followed by its summary
+ * line ("_Worked for 2m 14s · 12 steps · 3 files_"), the same one the IDE's
+ * chat shows on the turn's header (`turnSummary.ts`).
  */
+
+import { DEFAULT_TURN_SUMMARY_LABELS, displayPath, editedFiles, turnSummaries, turnSummaryLine, type TurnSummary, type TurnSummaryLabels } from './turnSummary';
 
 /** What the export reads of a transcript item. */
 export interface ExportTranscriptItem {
@@ -61,6 +67,8 @@ export interface TranscriptMarkdownLabels {
     readonly turnEnded: string;
     readonly stopReasons: Readonly<Record<string, string>>;
     readonly exportedBy: string;
+    /** #952: the turn summary line's words. */
+    readonly turnSummary: TurnSummaryLabels;
 }
 
 export const DEFAULT_TRANSCRIPT_LABELS: TranscriptMarkdownLabels = {
@@ -85,6 +93,7 @@ export const DEFAULT_TRANSCRIPT_LABELS: TranscriptMarkdownLabels = {
         error: 'an error',
     },
     exportedBy: 'Exported from Code-XR.',
+    turnSummary: DEFAULT_TURN_SUMMARY_LABELS,
 };
 
 export interface TranscriptMarkdownOptions {
@@ -92,8 +101,6 @@ export interface TranscriptMarkdownOptions {
     /** How a time is written; ISO date and minutes, in UTC, by default. */
     readonly formatDate?: (iso: string) => string;
 }
-
-const EDIT_KINDS = new Set(['edit', 'delete', 'move']);
 
 function defaultDate(iso: string): string {
     const time = Date.parse(iso);
@@ -112,45 +119,6 @@ export function escapeInline(text: string): string {
 
 function isAbsolutePath(value: string): boolean {
     return value.startsWith('/') || /^[A-Za-z]:[\\/]/u.test(value) || value.startsWith('\\\\');
-}
-
-/**
- * A path as the document shows it: relative to the project (forward slashes)
- * when it is inside it, else as it came. Windows paths compare without case.
- */
-export function displayPath(filePath: string, root: string | null): string {
-    const slashed = filePath.replace(/\\/gu, '/');
-    if (!root) {
-        return slashed;
-    }
-    const base = root.replace(/\\/gu, '/').replace(/\/+$/u, '');
-    const windows = /^[A-Za-z]:\//u.test(base);
-    const same = (a: string, b: string): boolean => (windows ? a.toLowerCase() === b.toLowerCase() : a === b);
-    if (slashed.length > base.length + 1 && slashed[base.length] === '/' && same(slashed.slice(0, base.length), base)) {
-        return slashed.slice(base.length + 1);
-    }
-    return slashed;
-}
-
-/** The files one tool call changed: its diffs, and the locations of an edit, delete or move. */
-function toolPaths(item: ExportTranscriptItem): string[] {
-    const diffs = (item.content ?? []).filter((part) => part.type === 'diff' && typeof part.path === 'string').map((part) => part.path as string);
-    const locations = EDIT_KINDS.has(item.toolKind ?? '') ? (item.locations ?? []).map((location) => location.path) : [];
-    return [...diffs, ...locations].filter((filePath) => filePath.trim() !== '');
-}
-
-/** Every file the agent's edit, delete and move calls touched, relative to the project, in the order first touched. */
-export function editedFiles(items: readonly ExportTranscriptItem[], root: string | null): string[] {
-    const seen = new Set<string>();
-    for (const item of items) {
-        if (item.kind !== 'tool' || item.status === 'failed') {
-            continue;
-        }
-        for (const filePath of toolPaths(item)) {
-            seen.add(displayPath(filePath, root));
-        }
-    }
-    return [...seen];
 }
 
 /** Replaces the project folder inside a free text (a tool's title) by nothing, so it reads as a relative path. */
@@ -225,12 +193,16 @@ class TranscriptWriter {
     private readonly chat: ExportableChat;
     private readonly labels: TranscriptMarkdownLabels;
     private readonly formatDate: (iso: string) => string;
+    /** #952: the finished turns' summaries, by the index of their user item. */
+    private readonly summaries: Map<number, TurnSummary>;
+    private summary: TurnSummary | null = null;
 
     // No parameter properties: the IDE runs the core with type stripping only.
     constructor(chat: ExportableChat, labels: TranscriptMarkdownLabels, formatDate: (iso: string) => string) {
         this.chat = chat;
         this.labels = labels;
         this.formatDate = formatDate;
+        this.summaries = new Map(turnSummaries(chat.items, chat.workspaceRoot).filter((turn) => turn.finished).map((turn) => [turn.start, turn]));
     }
 
     header(): void {
@@ -252,15 +224,20 @@ class TranscriptWriter {
     private agentTurn(): void {
         if (!this.agentHeading) {
             this.lines.push('', `### ${escapeInline(this.chat.agentName)}`);
+            if (this.summary) {
+                this.lines.push('', `_${turnSummaryLine(this.summary, this.labels.turnSummary)}_`);
+                this.summary = null;
+            }
             this.agentHeading = true;
             this.inList = false;
         }
     }
 
-    item(item: ExportTranscriptItem): void {
+    item(item: ExportTranscriptItem, index: number): void {
         switch (item.kind) {
             case 'user':
                 this.user(item);
+                this.summary = this.summaries.get(index) ?? null;
                 break;
             case 'assistant':
                 this.assistant(item);
@@ -352,12 +329,11 @@ class TranscriptWriter {
 
 /** The chat as a Markdown document (LF line endings, a final newline). */
 export function renderTranscriptMarkdown(chat: ExportableChat, options: TranscriptMarkdownOptions = {}): string {
-    const labels: TranscriptMarkdownLabels = { ...DEFAULT_TRANSCRIPT_LABELS, ...options.labels, stopReasons: { ...DEFAULT_TRANSCRIPT_LABELS.stopReasons, ...options.labels?.stopReasons } };
+    const labels: TranscriptMarkdownLabels = { ...DEFAULT_TRANSCRIPT_LABELS, ...options.labels, stopReasons: { ...DEFAULT_TRANSCRIPT_LABELS.stopReasons, ...options.labels?.stopReasons },
+        turnSummary: { ...DEFAULT_TRANSCRIPT_LABELS.turnSummary, ...options.labels?.turnSummary } };
     const writer = new TranscriptWriter(chat, labels, options.formatDate ?? defaultDate);
     writer.header();
-    for (const item of chat.items) {
-        writer.item(item);
-    }
+    chat.items.forEach((item, index) => writer.item(item, index));
     writer.footer();
     return writer.lines.join('\n');
 }
