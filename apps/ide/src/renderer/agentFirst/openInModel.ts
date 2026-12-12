@@ -1,8 +1,9 @@
 /**
  * "Open in" on a chat (Adrián, 12-dic): the official apps of the chat's
- * agent, as the chat header's menu lists them. The apps, their links and the
- * reasons some cannot open a chat come from `openTargets` in the shared core
- * (main sends them with the agent); this module only words them. No DOM.
+ * agent that can open it here, as the chat header's menu lists them. The
+ * apps come from `openTargets` / `usableOpenTargets` in the shared core
+ * (main sends them with the agent, #984); this module only words them and
+ * adds the chat's own claude.ai state. No DOM.
  */
 
 import type { OpenInTargetView } from '../../shared/agentSession.ts';
@@ -12,22 +13,19 @@ const KEYS: Readonly<Record<string, { readonly label: MessageKey; readonly why: 
     'claude-cli': { label: 'chat.openIn.app.claudeCli', why: 'chat.openIn.why.claudeCli' },
     'claude-vscode': { label: 'chat.openIn.app.claudeVscode', why: 'chat.openIn.why.claudeVscode' },
     'claude-web': { label: 'chat.openIn.app.claudeWeb', why: 'chat.openIn.why.claudeWeb' },
-    'claude-desktop': { label: 'chat.openIn.app.claudeDesktop', why: 'chat.openIn.why.claudeDesktop' },
     'codex-cli': { label: 'chat.openIn.app.codexCli', why: 'chat.openIn.why.codexCli' },
     'codex-app': { label: 'chat.openIn.app.codexApp', why: 'chat.openIn.why.codexApp' },
-    'codex-vscode': { label: 'chat.openIn.app.codexVscode', why: 'chat.openIn.why.codexVscode' },
     'gemini-cli': { label: 'chat.openIn.app.geminiCli', why: 'chat.openIn.why.geminiCli' },
-    antigravity: { label: 'chat.openIn.app.antigravity', why: 'chat.openIn.why.antigravity' },
 };
 
-export type OpenInAction = 'terminal' | 'link' | 'share' | 'explain';
+export type OpenInAction = 'terminal' | 'link' | 'share' | 'open-shared' | 'sign-in';
 
 export interface OpenInEntry {
     readonly id: string;
     readonly action: OpenInAction;
     /** The app's name, translated when the IDE knows the target. */
     readonly label: string;
-    /** What it does, or why it cannot (said in the status bar when chosen). */
+    /** What it does (the entry's tooltip), or, for `sign-in`, what to do. */
     readonly why: string;
     /** False when it cannot run now (no session id yet, the agent is answering, no terminal). */
     readonly enabled: boolean;
@@ -40,28 +38,52 @@ export interface OpenInContext {
     readonly busy: boolean;
     /** The window can run a terminal in its panel. */
     readonly canRunTerminal: boolean;
-    /** Claude Code's Remote Control works for this chat (adapter 0.110+ and a claude.ai sign-in). */
-    readonly canShare: boolean;
+    /** The window can open web links (claude.ai). */
+    readonly canOpenLinks: boolean;
+    /**
+     * Claude Code's Remote Control for this chat: `ready`, `shared` (on now),
+     * `sign-in` (it failed for want of a claude.ai account) or `none` (the
+     * agent does not offer it: the entry is left out).
+     */
+    readonly claudeAi: 'ready' | 'shared' | 'sign-in' | 'none';
 }
 
-/** The menu entries, in the core's order; an app that cannot open the chat stays listed and explains why. */
+/**
+ * #984: the menu entries, in the core's order. Main already left out what
+ * cannot work on this computer; this leaves out claude.ai when the chat's
+ * agent does not offer Remote Control, and turns it into one disabled line
+ * when it needs a claude.ai sign-in.
+ */
 export function openInEntries(targets: readonly OpenInTargetView[], context: OpenInContext, translate: (key: MessageKey) => string): OpenInEntry[] {
-    return targets.map((target) => {
+    const entries: OpenInEntry[] = [];
+    const ready = context.hasSession && !context.busy;
+    for (const target of targets) {
         const keys = KEYS[target.id];
         const label = keys ? translate(keys.label) : target.label;
         const why = keys ? translate(keys.why) : target.why;
-        const ready = context.hasSession && !context.busy;
         switch (target.kind) {
             case 'terminal':
-                return { id: target.id, action: 'terminal', label, why, enabled: ready && context.canRunTerminal };
+                entries.push({ id: target.id, action: 'terminal', label, why, enabled: ready && context.canRunTerminal });
+                break;
             case 'link':
-                return { id: target.id, action: 'link', label, why, enabled: ready };
+                entries.push({ id: target.id, action: 'link', label, why, enabled: ready });
+                break;
             case 'share':
-                return context.canShare
-                    ? { id: target.id, action: 'share', label, why, enabled: context.hasSession }
-                    : { id: target.id, action: 'explain', label, why: translate('chat.openIn.why.claudeWebUnavailable'), enabled: true };
+            case 'unavailable':
+                if (target.id !== 'claude-web' || context.claudeAi === 'none' || !context.canOpenLinks) {
+                    break;
+                }
+                if (target.kind === 'unavailable' || context.claudeAi === 'sign-in') {
+                    entries.push({ id: target.id, action: 'sign-in', label: translate('chat.openIn.claudeWebSignIn'), why: translate('chat.openIn.why.claudeWebSignIn'), enabled: false });
+                } else if (context.claudeAi === 'shared') {
+                    entries.push({ id: target.id, action: 'open-shared', label: translate('chat.openIn.claudeWebShared'), why, enabled: true });
+                } else {
+                    entries.push({ id: target.id, action: 'share', label, why, enabled: context.hasSession && !context.busy });
+                }
+                break;
             default:
-                return { id: target.id, action: 'explain', label, why, enabled: true };
+                break;
         }
-    });
+    }
+    return entries;
 }

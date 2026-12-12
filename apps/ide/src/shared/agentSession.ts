@@ -594,6 +594,8 @@ export interface RemoteControlView {
     readonly url: string | null;
     /** Why the last attempt failed, if it did. */
     readonly error?: string;
+    /** #984: it failed because Claude Code is not signed in with a claude.ai account (an API key cannot use Remote Control). */
+    readonly signIn?: boolean;
 }
 
 export interface AgentSessionState extends SessionSummary {

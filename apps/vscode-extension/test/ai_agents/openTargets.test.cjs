@@ -9,34 +9,36 @@ const assert = require('node:assert/strict');
 const path = require('path');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const { openTargets, openTarget, isOpenTargetId } = require(path.join(projectRoot, 'out', 'core', 'chat-sync', 'openTargets.js'));
+const { openTargets, openTarget, isOpenTargetId, usableOpenTargets, isClaudeCodeExtensionFolder, codexAppPaths, CLAUDE_AI_SIGN_IN } = require(path.join(projectRoot, 'out', 'core', 'chat-sync', 'openTargets.js'));
 
 const UUID = '0f8b7c2e-1a2b-4c3d-9e8f-001122334455';
 
-test('Open in: each agent lists its official apps, with honest reasons for the ones that cannot open a chat', () => {
+test('Open in: each agent lists only the official apps that can open an existing chat (#984)', () => {
     const claude = openTargets('claude', UUID);
-    assert.deepEqual(claude.map((target) => target.id), ['claude-cli', 'claude-vscode', 'claude-web', 'claude-desktop']);
+    assert.deepEqual(claude.map((target) => target.id), ['claude-cli', 'claude-vscode', 'claude-web']);
     assert.equal(claude[0].kind, 'terminal');
     assert.equal(claude[0].command.line, `claude --resume ${UUID}`);
     assert.equal(claude[1].link, `vscode://anthropic.claude-code/open?session=${UUID}`);
     assert.equal(claude[2].kind, 'share');
-    assert.equal(claude[3].kind, 'unavailable');
-    assert.match(claude[3].why, /claude:\/\/code\/new/);
     assert.equal(openTarget('claude', 'claude-vscode', UUID, { uriScheme: 'cursor' }).link, `cursor://anthropic.claude-code/open?session=${UUID}`);
     assert.equal(openTarget('claude', 'claude-vscode', UUID, { uriScheme: 'bad scheme' }).link.startsWith('vscode://'), true);
 
     const codex = openTargets('codex', UUID);
-    assert.deepEqual(codex.map((target) => [target.id, target.kind]), [['codex-cli', 'terminal'], ['codex-app', 'link'], ['codex-vscode', 'unavailable']]);
+    assert.deepEqual(codex.map((target) => [target.id, target.kind]), [['codex-cli', 'terminal'], ['codex-app', 'link']]);
     assert.equal(codex[1].link, `codex://threads/${UUID}`);
 
     const gemini = openTargets('gemini', UUID);
-    assert.deepEqual(gemini.map((target) => [target.id, target.kind]), [['gemini-cli', 'terminal'], ['antigravity', 'unavailable']]);
+    assert.deepEqual(gemini.map((target) => [target.id, target.kind]), [['gemini-cli', 'terminal']]);
     assert.equal(gemini[0].command.line, `gemini --resume ${UUID}`);
 
     // A target of another agent is not one of this chat's apps.
     assert.equal(openTarget('codex', 'claude-vscode', UUID), null);
     assert.equal(isOpenTargetId('codex-app'), true);
     assert.equal(isOpenTargetId('file:///etc'), false);
+    // #984: apps that can never open a chat are not targets any more.
+    for (const gone of ['claude-desktop', 'codex-vscode', 'antigravity']) {
+        assert.equal(isOpenTargetId(gone), false, gone);
+    }
 });
 
 test('Open in: an unsafe or missing session id opens nothing', () => {
@@ -47,4 +49,31 @@ test('Open in: an unsafe or missing session id opens nothing', () => {
             assert.equal(target.command, null);
         }
     }
+});
+
+test('Open in: only what works on this computer is listed (#984)', () => {
+    const ids = (targets) => targets.map((target) => `${target.id}:${target.kind}`);
+    const claude = openTargets('claude', UUID);
+    // Nothing checked: everything stays.
+    assert.deepEqual(ids(usableOpenTargets(claude, {})), ['claude-cli:terminal', 'claude-vscode:link', 'claude-web:share']);
+    // No Claude Code extension in VS Code, Remote Control ready.
+    assert.deepEqual(ids(usableOpenTargets(claude, { apps: { 'claude-vscode': false }, claudeAi: 'ready', cli: { claude: true } })), ['claude-cli:terminal', 'claude-web:share']);
+    // Remote Control turned off by the person, or not offered: claude.ai is left out.
+    assert.deepEqual(ids(usableOpenTargets(claude, { claudeAi: 'off' })), ['claude-cli:terminal', 'claude-vscode:link']);
+    // An API-key sign-in: one actionable line instead of the entry.
+    const signIn = usableOpenTargets(claude, { claudeAi: 'sign-in' }).find((target) => target.id === 'claude-web');
+    assert.equal(signIn.kind, 'unavailable');
+    assert.equal(signIn.why, CLAUDE_AI_SIGN_IN);
+    // Codex without its CLI or app: nothing to show.
+    assert.deepEqual(ids(usableOpenTargets(openTargets('codex', UUID), { cli: { codex: false }, apps: { 'codex-app': false } })), []);
+    assert.deepEqual(ids(usableOpenTargets(openTargets('codex', UUID), { cli: { codex: true }, apps: { 'codex-app': false } })), ['codex-cli:terminal']);
+    assert.deepEqual(ids(usableOpenTargets(openTargets('gemini', UUID), { cli: { gemini: false } })), []);
+});
+
+test('Open in: how hosts find Claude Code for VS Code and the Codex app (#984)', () => {
+    assert.equal(isClaudeCodeExtensionFolder('anthropic.claude-code-2.1.30-win32-x64'), true);
+    assert.equal(isClaudeCodeExtensionFolder('anthropic.claude-code-1.0.0'), true);
+    assert.equal(isClaudeCodeExtensionFolder('anthropic.claude-codex-1.0.0'), false);
+    assert.equal(isClaudeCodeExtensionFolder('openai.chatgpt-0.4.0'), false);
+    assert.deepEqual(codexAppPaths('/Users/ada/'), ['/Applications/Codex.app', '/Users/ada/Applications/Codex.app']);
 });

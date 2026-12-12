@@ -293,13 +293,17 @@ interface FakeAgentLog {
     /** #456: the `_meta` of each session/new, and the client capabilities of initialize. */
     newSessionMeta?: unknown[];
     clientCapabilities?: unknown;
+    /** #987: `/remote-control` prompts refused while Remote Control was connecting. */
+    remoteRefused?: number;
     /** #824: the `mcpServers` of each session/new. */
     newSessionMcp?: unknown[];
 }
 
 /** A tiny ACP agent: its behaviour is chosen by the prompt's first word. */
-function fakeAgent(log: FakeAgentLog, options: { image?: boolean; mcpHttp?: boolean } = {}) {
+function fakeAgent(log: FakeAgentLog, options: { image?: boolean; mcpHttp?: boolean; autoRemote?: boolean } = {}) {
     let client: AgentContext | null = null;
+    // #987: as Claude Code's adapter connects Remote Control at startup, it refuses `/remote-control` until its notice is out.
+    let connectingRemote = false;
     const update = (sessionId: string, value: unknown): Promise<void> => (client as AgentContext).notify(methods.client.session.update, { sessionId, update: value as never });
     // #870: an update sent on a timer, after the request was answered, can land after the
     // IDE stopped the agent. Closing the client side cancels the in-memory stream with
@@ -326,10 +330,13 @@ function fakeAgent(log: FakeAgentLog, options: { image?: boolean; mcpHttp?: bool
             (log.newSessionMcp ??= []).push(params.mcpServers);
             // #456: as Claude Code's adapter when its settings start Remote Control with the session.
             const settings = (params._meta as { claudeCode?: { options?: { settings?: Record<string, unknown> } } } | undefined)?.claudeCode?.options?.settings;
-            if (settings?.['remoteControlAtStartup'] === true) {
+            if (settings?.['remoteControlAtStartup'] === true || options.autoRemote) {
+                connectingRemote = true;
                 setTimeout(() => {
-                    later(() => update('agent-1', { sessionUpdate: 'notice', severity: 'info', title: 'Remote Control connected', description: 'Continue this session from claude.ai/code or the Claude mobile app: https://claude.ai/code/session_01AutoFake42\nRun /remote-control off to disconnect.' }));
-                }, 5);
+                    later(() => update('agent-1', { sessionUpdate: 'notice', severity: 'info', title: 'Remote Control connected', description: 'Continue this session from claude.ai/code or the Claude mobile app: https://claude.ai/code/session_01AutoFake42\nRun /remote-control off to disconnect.' }).finally(() => {
+                        connectingRemote = false;
+                    }));
+                }, options.autoRemote ? 250 : 5);
             }
             return {
             sessionId: 'agent-1',
@@ -419,6 +426,10 @@ function fakeAgent(log: FakeAgentLog, options: { image?: boolean; mcpHttp?: bool
                 return { stopReason: 'end_turn' };
             }
             if (command === '/remote-control') {
+                if (connectingRemote) {
+                    log.remoteRefused = (log.remoteRefused ?? 0) + 1;
+                    throw RequestError.invalidRequest(undefined, 'Remote Control is already being changed. Try again in a moment.');
+                }
                 const reply = arg === 'off'
                     ? 'Remote Control is off. Run /remote-control to reconnect.'
                     : 'Remote Control is active. Continue this session from claude.ai/code or the Claude mobile app:\n\nhttps://claude.ai/code/session_01RemoteFake99\n\nRun /remote-control off to disconnect.';
@@ -437,7 +448,7 @@ function fakeAgent(log: FakeAgentLog, options: { image?: boolean; mcpHttp?: bool
         });
 }
 
-async function setup(name: string, options: { trusted?: boolean; afterTurn?: () => Promise<number | null>; changes?: SessionChanges; claude?: boolean; claudeRemoteControl?: AgentSessionServiceOptions['claudeRemoteControl']; recordCost?: AgentSessionServiceOptions['recordCost']; image?: boolean; contextSources?: AgentSessionServiceOptions['contextSources']; promptLibrary?: AgentSessionServiceOptions['promptLibrary']; rememberDecisions?: AgentSessionServiceOptions['rememberDecisions']; mcpServers?: AgentSessionServiceOptions['mcpServers']; mcpHttp?: boolean; branchCompare?: AgentSessionServiceOptions['branchCompare'] } = {}) {
+async function setup(name: string, options: { trusted?: boolean; afterTurn?: () => Promise<number | null>; changes?: SessionChanges; claude?: boolean; claudeRemoteControl?: AgentSessionServiceOptions['claudeRemoteControl']; recordCost?: AgentSessionServiceOptions['recordCost']; image?: boolean; contextSources?: AgentSessionServiceOptions['contextSources']; promptLibrary?: AgentSessionServiceOptions['promptLibrary']; rememberDecisions?: AgentSessionServiceOptions['rememberDecisions']; mcpServers?: AgentSessionServiceOptions['mcpServers']; mcpHttp?: boolean; autoRemote?: boolean; branchCompare?: AgentSessionServiceOptions['branchCompare'] } = {}) {
     const root = path.join(base, name, 'project');
     fs.mkdirSync(root, { recursive: true });
     fs.writeFileSync(path.join(root, 'a.txt'), 'one\ntwo\nthree\n');
@@ -470,7 +481,7 @@ async function setup(name: string, options: { trusted?: boolean; afterTurn?: () 
             await fs.promises.writeFile(file, content);
         },
         openTerminal: () => Promise.reject(new Error('no terminal in tests')),
-        connect: (_launch, _cwd, handlers) => AcpConnection.inProcess(fakeAgent(log, { image: options.image === true, mcpHttp: options.mcpHttp === true }), handlers),
+        connect: (_launch, _cwd, handlers) => AcpConnection.inProcess(fakeAgent(log, { image: options.image === true, mcpHttp: options.mcpHttp === true, autoRemote: options.autoRemote === true }), handlers),
         ...(options.mcpServers ? { mcpServers: options.mcpServers } : {}),
         ...(options.contextSources ? { contextSources: options.contextSources } : {}),
         ...(options.promptLibrary ? { promptLibrary: options.promptLibrary } : {}),
@@ -493,6 +504,11 @@ async function setup(name: string, options: { trusted?: boolean; afterTurn?: () 
         ...(options.branchCompare ? { branchCompare: options.branchCompare } : {}),
     });
     return { root, service, window, messages, log, written, store, ref: `acp:${custom.id}` };
+}
+
+/** #987: how many `/remote-control` prompts reached the fake agent. */
+function remoteCommands(log: FakeAgentLog): number {
+    return (log.prompts as { type?: string; text?: string }[][]).filter((prompt) => prompt[0]?.type === 'text' && (prompt[0].text ?? '').startsWith('/remote-control')).length;
 }
 
 function lastText(state: AgentSessionState): string {
@@ -1183,9 +1199,9 @@ describe('AcpConnection over a real child process', () => {
 
 describe('One Claude Code session everywhere (#431)', () => {
     it('shares a chat on claude.ai through the adapter\'s /remote-control, after consent, and stops sharing it', async () => {
-        const { service, window, ref } = await setup('remote-control');
+        const { service, window, ref, log } = await setup('remote-control');
         const created = await service.create(window, ref);
-        await assert.rejects(service.setRemoteControl(window, created.id, true, () => Promise.resolve(true)), /cannot share/);
+        await assert.rejects(service.setRemoteControl(window, created.id, true, () => Promise.resolve('once')), /cannot open this chat on claude\.ai/);
         await service.prompt(window, created.id, 'rcready', []);
         let state = await service.get(window, created.id);
         assert.deepEqual(state.remoteControl, { available: true, active: false, url: null });
@@ -1196,25 +1212,26 @@ describe('One Claude Code session everywhere (#431)', () => {
             return Promise.resolve(false);
         }), false);
         assert.equal(asked, 1);
-        state = await service.get(window, created.id);
-        assert.equal(state.items.filter((item) => item.kind === 'user' && item.text.startsWith('/remote-control')).length, 0, 'declined: nothing sent');
+        const sentCommands = (): number => remoteCommands(log);
+        assert.equal(sentCommands(), 0, 'declined: nothing sent');
 
-        const on = await service.setRemoteControl(window, created.id, true, () => Promise.resolve(true));
+        const on = await service.setRemoteControl(window, created.id, true, () => Promise.resolve('once'));
         assert.deepEqual(on, { available: true, active: true, url: 'https://claude.ai/code/session_01RemoteFake99' });
         const off = await service.setRemoteControl(window, created.id, false, () => Promise.reject(new Error('turning off never asks')));
         assert.deepEqual(off, { available: true, active: false, url: null });
+        assert.equal(sentCommands(), 2);
+        // #987: the commands and the adapter's answers are not the chat's messages.
+        state = await service.get(window, created.id);
+        assert.deepEqual(state.items.filter((item) => item.kind === 'user').map((item) => item.kind === 'user' && item.text), ['rcready']);
+        assert.equal(state.items.some((item) => item.kind === 'assistant' && /Remote Control/.test(item.text)), false);
+        assert.equal(state.status === 'error', false);
         await service.stopAll();
     });
 
-    it('#456: asks once, then starts every Claude Code chat on claude.ai and shows its link without a press', async () => {
+    it('#986: no question when chats start; the first Open on claude.ai asks once, and "every chat" starts the next ones shared', async () => {
         let mode: 'ask' | 'always' | 'never' = 'ask';
-        let asked = 0;
         const policy = {
             mode: () => Promise.resolve(mode),
-            ask: () => {
-                asked += 1;
-                return new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 5));
-            },
             remember: (next: 'always' | 'never') => {
                 mode = next;
                 return Promise.resolve();
@@ -1225,16 +1242,59 @@ describe('One Claude Code session everywhere (#431)', () => {
         const first = await service.create(window, ref);
         const second = await service.create(window, ref);
         await Promise.all([service.prompt(window, first.id, 'hello', []), service.prompt(window, second.id, 'hello', [])]);
-        assert.equal(asked, 1, 'two chats at once: one question');
-        assert.equal(mode, 'always', 'the answer is remembered');
+        assert.equal(mode, 'ask', 'starting chats asks nothing');
         assert.deepEqual((log.clientCapabilities as { session?: unknown }).session, { notices: {}, compaction: {} }, '#588: compactions are asked for too');
-        assert.deepEqual(log.newSessionMeta, [
-            { claudeCode: { options: { settings: { remoteControlAtStartup: true } } } },
-            { claudeCode: { options: { settings: { remoteControlAtStartup: true } } } },
-        ]);
-        await waitFor(() => messages.some((message) => message.kind === 'event' && message.sessionId === first.id && message.event.type === 'remote-control' && message.event.remote.active), 'the connected notice');
-        const state = await service.get(window, first.id);
+        assert.deepEqual(log.newSessionMeta, [null, null]);
+        let asked = 0;
+        const on = await service.setRemoteControl(window, first.id, true, () => {
+            asked += 1;
+            return Promise.resolve('always');
+        });
+        assert.equal(asked, 1);
+        assert.equal(on && on.url, 'https://claude.ai/code/session_01RemoteFake99');
+        assert.equal(mode, 'always', '"Every chat" is remembered');
+        // Later: no question, and a new chat starts already shared.
+        await service.setRemoteControl(window, second.id, true, () => Promise.reject(new Error('always never asks')));
+        const third = await service.create(window, ref);
+        await service.prompt(window, third.id, 'hello', []);
+        assert.deepEqual(log.newSessionMeta?.at(-1), { claudeCode: { options: { settings: { remoteControlAtStartup: true } } } });
+        await waitFor(() => messages.some((message) => message.kind === 'event' && message.sessionId === third.id && message.event.type === 'remote-control' && message.event.remote.active), 'the connected notice');
+        const state = await service.get(window, third.id);
         assert.equal(state.remoteControl?.url, 'https://claude.ai/code/session_01AutoFake42');
+        await service.stopAll();
+    });
+
+    it('#987: opening a stopped chat on claude.ai waits for Claude Code to connect Remote Control instead of failing', async () => {
+        const always = { mode: () => Promise.resolve('always' as const), remember: () => Promise.resolve() };
+        const { service, window, ref, log } = await setup('remote-reopen', { claude: true, claudeRemoteControl: always });
+        const chat = await service.create(window, ref);
+        // Its agent is not running: opening it on claude.ai starts it, and Claude Code connects by itself.
+        const on = await service.setRemoteControl(window, chat.id, true, () => Promise.reject(new Error('always never asks')));
+        assert.equal(on && on.active, true);
+        assert.equal(on && on.url, 'https://claude.ai/code/session_01AutoFake42');
+        assert.equal(log.prompts.length, 0, 'no /remote-control sent into the connection in flight');
+        const state = await service.get(window, chat.id);
+        assert.notEqual(state.status, 'error');
+        assert.equal(state.items.some((item) => item.kind === 'notice' && /already being changed/.test(item.text)), false);
+        await service.stopAll();
+    });
+
+    it('#987: a /remote-control refused because Remote Control is already being changed waits for that change, never a chat error', async () => {
+        // Claude Code itself starts Remote Control (a rollout or its own settings), though the IDE did not ask.
+        const { service, window, ref, log } = await setup('remote-inflight', { claude: true, autoRemote: true });
+        const chat = await service.create(window, ref);
+        await service.prompt(window, chat.id, 'rcready', []);
+        const [a, b] = await Promise.all([
+            service.setRemoteControl(window, chat.id, true, () => Promise.resolve('once')),
+            service.setRemoteControl(window, chat.id, true, () => Promise.resolve('once')),
+        ]);
+        assert.equal(a && a.active, true);
+        assert.deepEqual(a, b, 'a second click joins the first change');
+        assert.equal(log.remoteRefused, 1, 'the command met the connection in flight');
+        assert.equal(remoteCommands(log), 1, 'and was not sent again once Remote Control was on');
+        const state = await service.get(window, chat.id);
+        assert.notEqual(state.status, 'error');
+        assert.equal(state.items.some((item) => item.kind === 'notice' && /already being changed/.test(item.text)), false);
         await service.stopAll();
     });
 
@@ -1291,13 +1351,14 @@ describe('One Claude Code session everywhere (#431)', () => {
     });
 
     it('#456: never starts on claude.ai for "never", nor for an agent that is not Claude Code', async () => {
-        const never = { mode: () => Promise.resolve('never' as const), ask: () => Promise.reject(new Error('never asks')), remember: () => Promise.reject(new Error('never stores')) };
+        const never = { mode: () => Promise.resolve('never' as const), remember: () => Promise.reject(new Error('never stores')) };
         const a = await setup('remote-never', { claude: true, claudeRemoteControl: never });
         const chat = await a.service.create(a.window, a.ref);
         await a.service.prompt(a.window, chat.id, 'hello', []);
         assert.deepEqual(a.log.newSessionMeta, [null]);
+        await assert.rejects(a.service.setRemoteControl(a.window, chat.id, true, () => Promise.reject(new Error('never asks'))), /off\. Turn it on in Settings/);
         await a.service.stopAll();
-        const always = { mode: () => Promise.resolve('always' as const), ask: () => Promise.reject(new Error('never asks')), remember: () => Promise.resolve() };
+        const always = { mode: () => Promise.resolve('always' as const), remember: () => Promise.resolve() };
         const b = await setup('remote-other-agent', { claudeRemoteControl: always });
         const other = await b.service.create(b.window, b.ref);
         await b.service.prompt(b.window, other.id, 'hello', []);
