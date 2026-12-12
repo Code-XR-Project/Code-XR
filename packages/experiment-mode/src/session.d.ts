@@ -35,7 +35,7 @@ export interface TaskRecord {
     readonly order: number;
     readonly conditionId: string;
     readonly set: string;
-    readonly status: 'active' | 'answered' | 'skipped' | 'timeout';
+    readonly status: 'active' | 'answered' | 'skipped' | 'timeout' | 'aborted';
     /** Milliseconds since consent. */
     readonly shownAt: number;
     readonly endedAt: number | null;

@@ -48,7 +48,7 @@ import { getLocale, LOCALE_SETTING, t } from '../shared/i18n/i18n.ts';
 import { applyColorTheme, previewColorTheme } from './settings/theme.ts';
 import { applyScenePreferences, isScenePreference } from './settings/scenePreferences.ts';
 import { COLOR_THEME_SETTING, menuToggles } from '../shared/settings.ts';
-import type { KeybindingsReport, SettingsReport } from '../shared/api.ts';
+import type { AnalysisStartResult, KeybindingsReport, SettingsReport } from '../shared/api.ts';
 import { cancelSearch, replaceInFiles, startSearch } from './workspace/searchService.ts';
 import { setWorkspaceTrust, trustInfoOf } from './trust/workspaceTrust.ts';
 
@@ -291,7 +291,7 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
         const auto = typeof options === 'object' && options !== null && (options as { auto?: unknown }).auto === true;
         // #1027: an automatic start is skipped quietly in a condition without the views; one asked for is refused.
         if (auto && !experiment.sceneAllowed()) {
-            return undefined;
+            return { ok: false, reason: 'skipped', message: 'The study condition has the Code-XR views off.' } satisfies AnalysisStartResult;
         }
         if (!auto) {
             assertSceneAllowed();

@@ -7,6 +7,8 @@ import type { SessionAction, SessionPhase, SessionState } from './session';
 export interface ParticipantViewModel {
     readonly mode: 'session';
     readonly key: string;
+    /** The key without the pause: a rebuild at the same place keeps the answers being filled in. */
+    readonly place: string;
     readonly language: 'en' | 'es';
     readonly phase: SessionPhase;
     readonly recording: boolean;
@@ -48,6 +50,7 @@ export interface SessionSummary {
 export interface SetupViewModel {
     readonly mode: 'setup';
     readonly key: string;
+    readonly place: null;
     readonly language: 'en' | 'es';
     readonly protocol: { readonly id: string; readonly version: string; readonly title: string; readonly design: StudyDesign; readonly conditions: readonly string[]; readonly tasks: number; readonly language: 'en' | 'es' } | null;
     readonly protocolSource: string | null;
