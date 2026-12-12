@@ -24,7 +24,7 @@ export default {
     id: 'ide-team-ghosts',
     title: 'IDE: the team history is served next to the forecast, and "Show the Team Ghosts", "Replay the Team History" and "Newcomer Tour" drive the Team layer of the IDE\'s scene',
     layer: 'ide',
-    issues: [1009, 1010, 1011, 1013],
+    issues: [1009, 1010, 1011, 1013, 1067],
     manual: [
         { name: 'The replay reads well (buildings rising, ghosts gliding, the timeline HUD) and the tour\'s stops are useful to someone new', why: 'motion and usefulness are a person\'s judgement; the run checks the state and takes stills' },
         { name: 'The Team layer and the three commands in VS Code', why: 'this scenario drives the IDE; the extension shares the runtime and the core but registers its own commands' },
