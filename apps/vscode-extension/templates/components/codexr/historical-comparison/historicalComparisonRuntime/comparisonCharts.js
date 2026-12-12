@@ -280,7 +280,10 @@
       });
     });
 
-    return roots;
+    // Same as the scene's tree (babiaCompat): no empty terraces for the
+    // folders above the analysed one.
+    var reroot = root.CodeXRCommonRuntime?.rerootBoatsTree;
+    return typeof reroot === 'function' ? reroot(roots, normalizePayload(payload), pathField) : roots;
   }
 
   // Side nameplates are shared Git chrome (see codexrGitRefPickerRuntime): a
