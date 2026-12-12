@@ -1810,6 +1810,8 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .agents-message-error, .agents-usage { margin: 0; overflow-wrap: anywhere; }
 .agents-composer { display: grid; gap: 6px; padding: 8px 12px 10px; border-top: 1px solid var(--line); }
 .agents-chat-input { height: auto; min-height: 60px; max-height: 40vh; padding: 6px; resize: vertical; line-height: 1.4; }
+/* #857: Settings > Chat > Font Size applies to the built-in agents' chat too (unset: the body size, as before). */
+.agents-message-body, .agents-chat-input { font-size: var(--chat-font-size, var(--fs-md)); }
 .agents-composer-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .agents-chat-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

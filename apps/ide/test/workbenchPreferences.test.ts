@@ -5,7 +5,7 @@ import { resolveSettings, SETTINGS, settingDefinition, validSettingValue } from 
 import { localizedSetting } from '../src/shared/i18n/settingsText.ts';
 import {
     appearanceState, chatFontSizeValue, chatPreferences, composerKeyAction, DEFAULT_CHAT_PREFERENCES, interfaceFontValue, isDefaultAppearance,
-    parseAppearanceCache, preferredAgentRef, shouldPlayAgentSound, toolCardOpen, type ComposerKey,
+    parseAppearanceCache, parseChatFontCache, preferredAgentRef, shouldPlayAgentSound, toolCardOpen, type ComposerKey,
 } from '../src/shared/workbenchPreferences.ts';
 import { defaultAgent } from '../src/renderer/agentFirst/sessionsModel.ts';
 import { SCENE_PREFERENCES, scenePreferencesPayload } from '@codexr/user-preferences/scenePreferences.js';
@@ -98,6 +98,16 @@ describe('chat and agents (#713)', () => {
         assert.deepEqual(prefs, { fontSize: 16, sendKey: 'ctrlEnter', toolCalls: 'expanded', defaultAgent: 'Codex', sound: true, soundOnlyWhenUnfocused: false });
         assert.equal(chatPreferences((k) => (k === 'chat.fontSize' ? 99 : undefined)).fontSize, 13);
         assert.equal(chatFontSizeValue(16), 'calc(16px * var(--ui-scale, 1))');
+    });
+    it('#857: the early-paint chat font cache keeps only a valid non-default size', () => {
+        assert.equal(parseChatFontCache('16'), 16);
+        assert.equal(parseChatFontCache(null), null);
+        assert.equal(parseChatFontCache(''), null);
+        assert.equal(parseChatFontCache('13'), null);
+        assert.equal(parseChatFontCache('99'), null);
+        assert.equal(parseChatFontCache('1'), null);
+        assert.equal(parseChatFontCache('16px'), null);
+        assert.equal(parseChatFontCache('-16'), null);
     });
 
     it('sends with Enter, or with Ctrl/Cmd+Enter, as chat.sendKey says', () => {

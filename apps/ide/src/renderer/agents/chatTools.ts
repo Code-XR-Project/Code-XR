@@ -1,5 +1,6 @@
 import type { ApprovalDecision, ApprovalRequest, SubAgentView, ToolRunView } from '../../shared/agents.ts';
 import { formatUsage } from '../../shared/usageFormat.ts';
+import { toolCardOpen, type ChatToolCalls } from '../../shared/workbenchPreferences.ts';
 import { el } from '../dom.ts';
 import { renderMarkdown } from './chatMarkdown.ts';
 
@@ -22,6 +23,8 @@ export interface ToolRunActions {
     /** A11: cancels one running sub-agent. */
     cancelRun?(runId: string): void;
     copy?(text: string): void;
+    /** #857: the chat.toolCalls setting (absent: auto), read when a line is first drawn. */
+    toolCalls?(): ChatToolCalls;
 }
 
 const CHILD_STATUS: Readonly<Record<SubAgentView['status'], string>> = { running: 'Working', done: 'Done', error: 'Failed', stopped: 'Stopped' };
@@ -71,6 +74,10 @@ export function renderToolRun(run: ToolRunView, actions: ToolRunActions = {}): H
         }
     } else if (run.result) {
         details.append(el('pre', { className: 'chat-tool-result', text: run.result }));
+    }
+    // #857: as chat.toolCalls says; auto opens a failed call (a running sub-agent is open either way).
+    if (toolCardOpen(actions.toolCalls?.() ?? 'auto', run.status === 'error')) {
+        details.setAttribute('open', '');
     }
     if (actions.showScene && run.status === 'done' && ANALYSIS_TOOL.test(run.name)) {
         const show = el('button', { className: 'link-button small chat-tool-action', text: 'Open in XR', attrs: { type: 'button', title: 'Show the XR scene these numbers come from' } });

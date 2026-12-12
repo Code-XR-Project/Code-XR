@@ -154,6 +154,19 @@ export function chatPreferences(read: (key: string) => unknown): ChatPreferences
  * The value of `--chat-font-size`, the chat transcript's and composer's text
  * size. It scales with the interface size like every `--fs-*` step.
  */
+/**
+ * #857: the chat font size kept in the early-paint cache (localStorage), so a
+ * restart paints the chat at its size at once; null for the default or for
+ * anything unreadable.
+ */
+export function parseChatFontCache(text: string | null): number | null {
+    if (!text || !/^\d{1,3}$/.test(text)) {
+        return null;
+    }
+    const px = Number(text);
+    return px >= CHAT_FONT_SIZE_MIN && px <= CHAT_FONT_SIZE_MAX && px !== CHAT_FONT_SIZE_DEFAULT ? px : null;
+}
+
 export function chatFontSizeValue(px: number): string {
     return `calc(${px}px * var(--ui-scale, 1))`;
 }
