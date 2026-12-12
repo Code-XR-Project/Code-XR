@@ -42,6 +42,9 @@ export function registerAgentSessionHandlers(handle: Handle, runtime: AgentSessi
     handle(C.rename, (event, id, title) => service.rename(portOf(event.sender), id, title));
     handle(C.remove, (event, id, options) => service.remove(portOf(event.sender), id, options));
     handle(C.markRead, (event, id) => service.markRead(portOf(event.sender), id));
+    // #942: snoozes live beside the chat store; the time is computed in main from the kind.
+    handle(C.snooze, (event, id, kind) => service.snooze(portOf(event.sender), id, kind));
+    handle(C.unsnooze, (event, id) => service.unsnooze(portOf(event.sender), id));
     handle(C.listPrompts, (event, id) => service.listPrompts(portOf(event.sender), id));
     // #538: the query is bounded and the chats read in main; the export's text and path never come from the page.
     handle(C.searchChats, (event, query) => service.searchChats(portOf(event.sender), query));

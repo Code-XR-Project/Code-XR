@@ -16,6 +16,7 @@ export type { ContextMenuItem };
 /** How long the pointer rests on an item before its submenu opens (or another one closes). */
 const HOVER_DELAY_MS = 150;
 const CHEVRON = 'M9 6l6 6-6 6';
+const CHECK = 'M5 12.5l4.5 4.5L19 7.5';
 
 let current: { close(): void } | null = null;
 
@@ -84,14 +85,17 @@ export function showContextMenu(items: readonly ContextMenuItem[], x: number, y:
                 continue;
             }
             const hasSubmenu = 'submenu' in item;
+            const checked = !hasSubmenu && item.checked !== undefined ? item.checked : null;
             const button = el('button', {
-                className: 'context-menu-item',
+                className: `context-menu-item${checked === null ? '' : ' is-radio'}`,
                 attrs: {
-                    type: 'button', role: 'menuitem', tabindex: '-1',
+                    type: 'button', role: checked === null ? 'menuitem' : 'menuitemradio', tabindex: '-1',
+                    ...(checked === null ? {} : { 'aria-checked': String(checked) }),
                     ...(hasSubmenu ? { 'aria-haspopup': 'menu', 'aria-expanded': 'false' } : {}),
                     ...(item.testId ? { 'data-testid': item.testId } : {}),
                 },
             }, [
+                ...(checked === null ? [] : [el('span', { className: 'context-menu-check', attrs: { 'aria-hidden': 'true' } }, checked ? [icon(CHECK)] : [])]),
                 el('span', { className: 'context-menu-label', text: item.label }),
                 hasSubmenu
                     ? el('span', { className: 'context-menu-key context-menu-chevron', attrs: { 'aria-hidden': 'true' } }, [icon(CHEVRON)])

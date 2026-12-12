@@ -3,9 +3,12 @@ import type { AgentSessionMessage, AgentSessionsApi, AgentView, ProjectSessions,
 import type { TerminalCreated } from '../../shared/api.ts';
 import { el, icon } from '../dom.ts';
 import {
-    attentionCounts, availabilityLabel, defaultAgent, focusAfterRender, needsYou, nextAttention, parseCollapsed, rovingIndex, serializeCollapsed, shortTime, splitCommand, statusLabel,
+    attentionCounts, availabilityLabel, cycleChat, defaultAgent, filterLabel, focusAfterRender, INBOX_VIEW_KEY, needsYou, nextAttention, parseCollapsed, rovingIndex, serializeCollapsed, shortTime,
+    snoozedSessions, snoozeText, sortLabel, splitCommand, statusLabel, visibleSessions,
     type AttentionCounts,
 } from './sessionsModel.ts';
+import { INBOX_FILTERS, INBOX_SORTS, nextSnoozeWake, parseInboxView, serializeInboxView, SNOOZE_KINDS, type InboxView, type SnoozeKind } from '@codexr/core/agent-board/sessionInbox';
+import { showContextMenu, type ContextMenuItem } from '../contextMenu.ts';
 import { agentActions, type AgentSetupDeps } from './agentSetup.ts';
 import { branchLabel, branchTitle, parseWorktreeChoice } from './worktreeModel.ts';
 import { localModelForm } from './localModelForm.ts';
@@ -76,6 +79,11 @@ export interface SessionsView {
      * bar). False when there is none.
      */
     openNeedingAttention(which: 'next' | 'urgent'): boolean;
+    /**
+     * #942: opens the previous (-1) or next (1) chat of the window's project
+     * as the list shows it (filter, sort, snoozed out), wrapping round. False when there is none.
+     */
+    cycle(step: 1 | -1): boolean;
 }
 
 const LAST_AGENT_KEY = 'codexr.agentFirst.lastAgent';
@@ -83,6 +91,15 @@ const LAST_AGENT_KEY = 'codexr.agentFirst.lastAgent';
 const WORKTREE_CHOICE_KEY = 'codexr.agentFirst.separateWorktree';
 /** #508: the projects folded in the list, kept across restarts. */
 const COLLAPSED_KEY = 'codexr.agentFirst.collapsedProjects';
+/** #942: whether the "Snoozed" group is open (it starts folded). */
+const SNOOZED_OPEN_KEY = 'codexr.agentFirst.snoozedOpen';
+/** setTimeout's longest delay; a later snooze wake is checked again then. */
+const MAX_TIMER_MS = 2_147_000_000;
+const SNOOZE_LABELS: Readonly<Record<SnoozeKind, 'chats.snooze.hour' | 'chats.snooze.tomorrow' | 'chats.snooze.change'>> = {
+    hour: 'chats.snooze.hour',
+    tomorrow: 'chats.snooze.tomorrow',
+    change: 'chats.snooze.change',
+};
 const ICONS = {
     plus: 'M12 5v14M5 12h14',
     trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
@@ -92,6 +109,8 @@ const ICONS = {
     chevron: 'M9 6l6 6-6 6',
     search: 'M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4-4',
     board: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+    filter: 'M4 6h16M7 12h10M10 18h4',
+    snooze: 'M12 7v5l3 2M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z',
 } as const;
 
 /** The status dot of an agent row: the colour repeats the badge's words. */
@@ -108,6 +127,11 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
     let agents: readonly AgentView[] = [];
     let active: string | null = null;
     const collapsed = readCollapsed();
+    /** #942: the list's filter and sort, kept per user. */
+    let view: InboxView = readStored(INBOX_VIEW_KEY, parseInboxView);
+    let snoozedOpen = readStored(SNOOZED_OPEN_KEY, (raw) => raw === '1');
+    /** #942: wakes the list when the first timed snooze ends. */
+    let wakeTimer = 0;
     let refreshTimer = 0;
     /** #509: a rename field or a delete confirmation is open: drawing the list again would destroy it. */
     let editing = false;
@@ -265,7 +289,35 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         el('h3', { className: 'af-section-title', text: t('chats.needsYou') }),
         needsList,
     ]);
-    const lists = el('div', { className: 'af-lists' }, [needsSection, el('h3', { className: 'af-section-title', text: t('chats.projects') }), projectList]);
+    // #942: the filter and sort menu, beside the Projects title; a line under it says what is filtered.
+    const viewButton = el('button', {
+        className: 'icon-button af-view-button',
+        attrs: { type: 'button', title: t('chats.viewMenu'), 'aria-label': t('chats.viewMenu'), 'aria-haspopup': 'menu', 'data-testid': 'af-view-menu' },
+    }, [icon(ICONS.filter)]);
+    viewButton.addEventListener('click', () => {
+        const box = viewButton.getBoundingClientRect();
+        showContextMenu(viewMenuItems(), box.left, box.bottom + 2, { label: t('chats.viewMenu') });
+    });
+    const filterText = el('span', { className: 'af-filter-text' });
+    const filterClear = el('button', { className: 'link-button af-filter-clear', text: t('chats.filterClear'), attrs: { type: 'button', 'data-testid': 'af-filter-clear' } });
+    filterClear.addEventListener('click', () => setView({ ...view, filter: 'all' }));
+    const filterLine = el('p', { className: 'af-filter-line muted', attrs: { 'data-testid': 'af-filter-line', hidden: '' } }, [filterText, filterClear]);
+    // #942: the snoozed chats, folded at the bottom of the list.
+    const snoozedList = el('ul', { className: 'af-session-list' });
+    const snoozedHead = el('button', { className: 'af-project-head af-snoozed-head', attrs: { type: 'button', 'aria-expanded': 'false', 'data-testid': 'af-snoozed-head' } });
+    snoozedHead.addEventListener('click', () => {
+        snoozedOpen = !snoozedOpen;
+        writeStored(SNOOZED_OPEN_KEY, snoozedOpen ? '1' : '0');
+        renderProjects();
+    });
+    const snoozedSection = el('section', { className: 'af-project af-snoozed', attrs: { 'aria-label': t('chats.snoozed'), 'data-testid': 'af-snoozed', hidden: '' } }, [snoozedHead, snoozedList]);
+    const lists = el('div', { className: 'af-lists' }, [
+        needsSection,
+        el('h3', { className: 'af-section-title' }, [el('span', { text: t('chats.projects') }), viewButton]),
+        filterLine,
+        projectList,
+        snoozedSection,
+    ]);
     const agentList = el('ul', { className: 'af-agent-list', attrs: { 'data-testid': 'af-agents' } });
     const agentsRefresh = iconButton('Check the agents again', ICONS.refresh, () => void refreshAgents(true));
     // #313: local models are added below the list, in a form that opens in place.
@@ -453,6 +505,35 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         ]);
     }
 
+    function readStored<T>(key: string, parse: (raw: string | null) => T): T {
+        try {
+            return parse(localStorage.getItem(key));
+        } catch {
+            return parse(null);
+        }
+    }
+    function writeStored(key: string, value: string): void {
+        try {
+            localStorage.setItem(key, value);
+        } catch {
+            // Storage is a convenience only.
+        }
+    }
+
+    function setView(next: InboxView): void {
+        view = next;
+        writeStored(INBOX_VIEW_KEY, serializeInboxView(view));
+        renderProjects();
+    }
+
+    function viewMenuItems(): ContextMenuItem[] {
+        return [
+            ...INBOX_FILTERS.map((filter) => ({ label: filterLabel(filter), checked: view.filter === filter, run: () => setView({ ...view, filter }), testId: `af-filter-${filter}` })),
+            { separator: true } as const,
+            ...INBOX_SORTS.map((sort) => ({ label: sortLabel(sort), checked: view.sort === sort, run: () => setView({ ...view, sort }), testId: `af-sort-${sort}` })),
+        ];
+    }
+
     function readCollapsed(): Set<string> {
         try {
             return parseCollapsed(localStorage.getItem(COLLAPSED_KEY));
@@ -502,16 +583,23 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         const now = Date.now();
         const searchState = chatSearch.state();
         const query = searchState.query.trim();
-        const pinned = query ? [] : needsYou(projects);
+        // #942: the pinned group belongs to the unfiltered list; a filter shows its own chats only.
+        const pinned = query || view.filter !== 'all' ? [] : needsYou(projects);
         needsList.replaceChildren(...pinned.map((entry) => sessionRow(entry.project, entry.session, now, 'needs')));
         needsSection.hidden = pinned.length === 0;
-        const { projects: shown, matches } = searchProjects(projects, query, searchState.hits);
+        const { projects: found, matches } = searchProjects(projects, query, searchState.hits);
+        // #942: under a filter, a project with no chat to show is left out (the window's own stays, folded or not).
+        const shown = view.filter === 'all' ? found : found.filter((project) => visibleSessions(project, view).length > 0);
         if (shown.length === 0) {
-            projectList.replaceChildren(el('p', { className: 'muted side-note', text: query ? (searchState.pending ? t('chats.searching') : t('chats.noMatch')) : t('chats.empty') }));
+            projectList.replaceChildren(el('p', { className: 'muted side-note', text: query ? (searchState.pending ? t('chats.searching') : t('chats.noMatch')) : view.filter !== 'all' ? t('chats.filterEmpty') : t('chats.empty') }));
         } else {
             projectList.replaceChildren(...shown.map((project) => projectSection(project, now, query !== '', matches)));
         }
-        renderSearchStatus(shown.reduce((sum, project) => sum + project.sessions.length, 0));
+        filterLine.hidden = view.filter === 'all';
+        filterText.textContent = t('chats.filterShowing', { filter: filterLabel(view.filter) });
+        viewButton.classList.toggle('is-active', view.filter !== 'all' || view.sort !== 'activity');
+        renderSnoozed(found, now);
+        renderSearchStatus(found.reduce((sum, project) => sum + project.sessions.length, 0));
 
         const target = focusAfterRender(previous, rows().map((row) => row.dataset['key'] ?? ''));
         if (target) {
@@ -523,6 +611,61 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         } else if (focusedHead !== null) {
             [...projectList.querySelectorAll<HTMLElement>('.af-project')].find((section) => section.dataset['root'] === focusedHead)?.querySelector<HTMLElement>('.af-project-head')?.focus();
         }
+    }
+
+    function renderSnoozed(found: readonly ProjectSessions[], now: number): void {
+        const snoozed = snoozedSessions(found);
+        snoozedSection.hidden = snoozed.length === 0;
+        snoozedHead.setAttribute('aria-expanded', String(snoozedOpen));
+        snoozedHead.replaceChildren(
+            icon(ICONS.chevron, 'af-project-chevron'),
+            icon(ICONS.snooze, 'af-project-icon'),
+            el('span', { className: 'af-project-name', text: t('chats.snoozed') }),
+            el('span', { className: 'af-project-count muted', text: String(snoozed.length) }),
+        );
+        snoozedList.replaceChildren(...(snoozedOpen ? snoozed.map((entry) => sessionRow(entry.project, entry.session, now, 'snoozed')) : []));
+    }
+
+    /** #942: a refresh when the first timed snooze ends, so the chat comes back on time. */
+    function scheduleWake(): void {
+        window.clearTimeout(wakeTimer);
+        wakeTimer = 0;
+        const snoozes = projects.flatMap((project) => project.sessions.flatMap((session) => (session.snooze ? [session.snooze] : [])));
+        const wake = nextSnoozeWake(snoozes);
+        if (wake === null) {
+            return;
+        }
+        const delay = Math.min(MAX_TIMER_MS, Math.max(0, Date.parse(wake) - Date.now()) + 500);
+        wakeTimer = window.setTimeout(() => {
+            wakeTimer = 0;
+            refresh().catch(() => undefined);
+        }, delay);
+    }
+
+    function snooze(session: SessionSummary, kind: SnoozeKind): void {
+        deps.api.snooze(session.id, kind).then(async () => {
+            await refresh();
+            const snoozed = projects.flatMap((project) => project.sessions).find((candidate) => candidate.id === session.id)?.snooze;
+            deps.onStatus(t('chats.snooze.done', { title: session.title, when: snoozed ? snoozeText(snoozed, new Date()) : '' }));
+        }).catch((error: unknown) => deps.onStatus(errorText(error)));
+    }
+
+    function unsnooze(session: SessionSummary): void {
+        deps.api.unsnooze(session.id).then(() => refresh()).catch((error: unknown) => deps.onStatus(errorText(error)));
+    }
+
+    /** #942: the chat row's menu (right click, Shift+F10 or the menu key). */
+    function showRowMenu(row: HTMLElement, project: ProjectSessions, session: SessionSummary, x: number, y: number): void {
+        const items: ContextMenuItem[] = [
+            { label: t('chats.menu.open'), run: () => openSession(project, session.id), testId: 'af-session-menu-open' },
+            session.snooze
+                ? { label: t('chats.unsnooze'), run: () => unsnooze(session), testId: 'af-session-unsnooze' }
+                : { label: t('chats.snooze.menu'), testId: 'af-session-snooze', submenu: SNOOZE_KINDS.map((kind) => ({ label: t(SNOOZE_LABELS[kind]), run: () => snooze(session, kind), testId: `af-snooze-${kind}` })) },
+            { separator: true },
+            { label: t('contextMenu.rename'), keybinding: 'F2', run: () => rename(row, session), testId: 'af-session-menu-rename' },
+            { label: t('contextMenu.delete'), keybinding: 'Delete', run: () => remove(row, session), testId: 'af-session-menu-delete' },
+        ];
+        showContextMenu(items, x, y, { label: t('chats.menuLabel') });
     }
 
     function renderSearchStatus(shown: number): void {
@@ -541,11 +684,12 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
 
     function projectSection(project: ProjectSessions, now: number, searching: boolean, matches: ReadonlyMap<string, SessionMatch>): HTMLElement {
         const isCollapsed = collapsed.has(project.root) && !searching;
+        const sessions = visibleSessions(project, view);
         const head = el('button', { className: `af-project-head${project.current ? ' is-current' : ''}`, attrs: { type: 'button', 'aria-expanded': String(!isCollapsed), title: project.root } }, [
             icon(ICONS.chevron, 'af-project-chevron'),
             icon(ICONS.folder, 'af-project-icon'),
             el('span', { className: 'af-project-name', text: project.name }),
-            el('span', { className: 'af-project-count muted', text: String(project.sessions.length) }),
+            el('span', { className: 'af-project-count muted', text: String(sessions.length) }),
         ]);
         head.addEventListener('click', () => {
             if (collapsed.has(project.root)) {
@@ -563,7 +707,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
             children.push(open);
         }
         if (!isCollapsed) {
-            children.push(el('ul', { className: 'af-session-list' }, project.sessions.map((session) => sessionRow(project, session, now, project.root, matches.get(session.id)))));
+            children.push(el('ul', { className: 'af-session-list' }, sessions.map((session) => sessionRow(project, session, now, project.root, matches.get(session.id)))));
         }
         return el('section', { className: 'af-project', attrs: { 'data-root': project.root, 'data-current': String(project.current) } }, children);
     }
@@ -578,14 +722,17 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
 
     /** `group` tells the pinned copy of a chat (`needs`) from its row under its project (the project's folder). */
     function sessionRow(project: ProjectSessions, session: SessionSummary, now: number, group: string, match?: SessionMatch): HTMLElement {
-        const sub = [...(group === 'needs' ? [project.name] : []), session.agentName, statusLabel(session)];
+        const sub = group === 'snoozed'
+            ? [project.name, session.agentName, session.snooze ? snoozeText(session.snooze, new Date(now)) : '']
+            : [...(group === 'needs' ? [project.name] : []), session.agentName, statusLabel(session)];
         const when = shortTime(session.updatedAt, now);
         const row = el('li', {
             className: `af-session${session.id === active ? ' is-active' : ''}${session.unread ? ' is-unread' : ''}`,
             attrs: {
                 tabindex: '-1',
                 role: 'button',
-                'aria-keyshortcuts': 'F2 Delete',
+                'aria-keyshortcuts': 'F2 Delete Shift+F10',
+                'aria-haspopup': 'menu',
                 'data-session': session.id,
                 'data-key': `${group}\n${session.id}`,
                 'data-status': session.status,
@@ -613,6 +760,10 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         ]);
         const open = (): void => openSession(project, session.id);
         row.addEventListener('click', open);
+        row.addEventListener('contextmenu', (event) => {
+            event.preventDefault();
+            showRowMenu(row, project, session, event.clientX, event.clientY);
+        });
         row.addEventListener('focus', () => {
             focusKey = row.dataset['key'] ?? null;
             applyRoving();
@@ -635,6 +786,10 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
             } else if (event.key === 'Delete') {
                 event.preventDefault();
                 remove(row, session);
+            } else if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+                event.preventDefault();
+                const box = row.getBoundingClientRect();
+                showRowMenu(row, project, session, box.left + 24, box.bottom);
             }
         });
         return row;
@@ -744,6 +899,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
     async function refresh(): Promise<void> {
         projects = await deps.api.listProjects();
         renderProjects();
+        scheduleWake();
         // #538: a chat that changed may now match (or not): its transcript is searched again, a little later.
         chatSearch.refresh();
         void refreshWorktreeAvailability(projects.find((project) => project.current)?.root ?? null);
@@ -801,7 +957,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         newChat,
         setActive(sessionId: string | null): void {
             active = sessionId;
-            for (const row of projectList.querySelectorAll<HTMLElement>('.af-session')) {
+            for (const row of lists.querySelectorAll<HTMLElement>('.af-session')) {
                 row.classList.toggle('is-active', row.dataset['session'] === sessionId);
             }
             renderMode();
@@ -821,6 +977,15 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
                 return false;
             }
             openSession(entry.project, entry.session.id);
+            return true;
+        },
+        cycle(step): boolean {
+            const target = cycleChat(projects, view, active ?? deps.activeChat(), step);
+            const project = projects.find((candidate) => candidate.current);
+            if (!target || !project) {
+                return false;
+            }
+            openSession(project, target);
             return true;
         },
     };

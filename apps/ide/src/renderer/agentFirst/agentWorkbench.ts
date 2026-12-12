@@ -756,12 +756,22 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         openBoard().catch((error: unknown) => options.onStatus(errorText(error)));
     } });
     options.registry.register({ id: 'chat.showChats', category: 'Chat', title: t('command.chat.showChats'), run: () => workbench.showView('chats') });
-    // #508: walks the "Needs you" group, from the chat on screen.
-    options.registry.register({ id: 'chat.nextNeedingAttention', category: 'Chat', title: t('chats.nextNeedingAttention'), run: () => {
+    // #942: these keys (Ctrl/Cmd+Shift+J, Ctrl+[ and Ctrl+]) mean something to a shell, so the terminal keeps them.
+    const outsideTerminal = (): boolean => !(document.activeElement instanceof Element && document.activeElement.closest('.xterm') !== null);
+    // #508/#942: walks the "Needs you" group, from the chat on screen (approvals, then failures, then unread).
+    options.registry.register({ id: 'chat.nextNeedingAttention', category: 'Chat', title: t('chats.nextNeedingAttention'), enabled: outsideTerminal, run: () => {
         if (!sessions.openNeedingAttention('next')) {
             options.onStatus(t('chats.nothingNeedsYou'));
         }
     } });
+    // #942: the previous / next chat of this project's list, as it is filtered and sorted.
+    for (const [id, title, step] of [['chat.previousChat', t('chats.previousChat'), -1], ['chat.nextChat', t('chats.nextChat'), 1]] as const) {
+        options.registry.register({ id, category: 'Chat', title, enabled: outsideTerminal, run: () => {
+            if (!sessions.cycle(step)) {
+                options.onStatus(t('chats.noOtherChat'));
+            }
+        } });
+    }
     options.registry.register({ id: 'chat.searchChats', category: 'Chat', title: t('chats.searchCommand'), run: () => {
         workbench.showView('chats');
         sessions.focusSearch();
