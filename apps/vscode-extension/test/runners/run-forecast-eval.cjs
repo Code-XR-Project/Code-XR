@@ -307,4 +307,9 @@ async function main() {
     console.log(markdown(report).split('\n').filter((line) => line.startsWith('| **Mean') || line.startsWith('#')).join('\n'));
 }
 
-main().catch((error) => { console.error(error); process.exit(1); });
+if (require.main === module) {
+    main().catch((error) => { console.error(error); process.exit(1); });
+}
+
+// The failure-prediction export (run-failure-prediction-export.cjs) reads the same pinned repositories the same way.
+module.exports = { REPOSITORIES, HORIZONS, ensureRepository, readHistory };
