@@ -252,4 +252,9 @@ export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
         description: 'Cómo aparecen las personas de un proyecto en la ciudad del pronóstico del código (la capa Conocimiento, los fantasmas del equipo que reproducen la historia de Git y la visita guiada). Iniciales muestra iniciales y deja que la escena enseñe los nombres si se piden; Nombres muestra los nombres; Anónimo escribe seudónimos (Dev 1, Dev 2...) y ningún mensaje de commit en la carpeta del análisis, así que ningún nombre llega a la escena ni a un invitado de la colaboración. Los correos nunca se muestran. Se aplica desde el siguiente pronóstico.',
         optionLabels: ['Iniciales (nombres si se piden)', 'Nombres', 'Anónimo (seudónimos, no se escribe nada personal)'],
     },
+    // #1012: el narrador IA opcional de la visita guiada.
+    'team.aiNarrator': {
+        title: 'Equipo: narrador IA de la visita guiada',
+        description: 'Deja que tu agente de IA (Claude Code o el modelo del editor) reescriba la narración de la visita guiada después de cada pronóstico. Recibe los textos de la visita, rutas de archivos y números, nunca un nombre, un correo ni un mensaje de commit; una parada cuya versión diga algo que el guion no dice se queda con las palabras del guion. Desactivado (por defecto) usa solo el guion.',
+    },
 };

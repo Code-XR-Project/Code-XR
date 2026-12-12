@@ -163,6 +163,15 @@ export class ForecastService {
         this.setEntity({ briefingUrl });
     }
 
+    /**
+     * Points the entity at the AI-narrated team history of `revision` (#1012),
+     * under the same rule as the briefing: never onto a newer city.
+     */
+    public attachTeamNarration(revision: number, teamUrl: string): void {
+        if (this.disposed || this.entity.status !== 'ready' || this.entity.revision !== revision) { return; }
+        this.setEntity({ teamUrl });
+    }
+
     public dispose(): void {
         this.disposed = true;
         this.abort?.abort();

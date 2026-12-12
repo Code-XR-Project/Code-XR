@@ -26,6 +26,8 @@ export interface ScenePreferencesPayload {
     /** #1013: how authors appear in the forecast city (team ghosts, Knowledge layer, newcomer tour). */
     readonly team: {
         readonly authorNames: 'initials' | 'names' | 'anonymous';
+        /** #1012: the newcomer tour's AI narrator (opt-in). */
+        readonly aiNarrator: boolean;
     };
 }
 
