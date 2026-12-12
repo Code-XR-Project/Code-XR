@@ -25,6 +25,8 @@ import { createBoardView, type BoardView } from './boardView.ts';
 import { BOARD_TAB_ID } from './boardModel.ts';
 import { AUTOMATIONS_TAB_ID, type AutomationsApi } from '../../shared/automations.ts';
 import { createAutomationsView, type AutomationsView } from '../automations/automationsView.ts';
+import { FUTURES_TAB_ID, type FuturesApi } from '../../shared/futures.ts';
+import { createFuturesView, type FuturesView } from '../futures/futuresView.ts';
 import { askConfirm } from '../confirmDialog.ts';
 import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
 import type { FirstRunGuidePhase } from '../tour/firstRunGate.ts';
@@ -59,6 +61,10 @@ export interface AgentWorkbenchOptions {
     readonly api: AgentSessionsApi;
     /** #950: the open project's automations (absent: no Automations view). */
     readonly automations?: AutomationsApi;
+    /** #1004: alternative futures of the open project (absent: no Futures board). */
+    readonly futures?: FuturesApi;
+    /** #1004: "Open in XR" on the Futures board: the scene on its futures mode. */
+    openFuturesInXr?(): void;
     readonly registry: CommandRegistry;
     readonly notifications: NotificationCenter;
     readonly attachments: AttachmentSources;
@@ -377,6 +383,9 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         if (id === AUTOMATIONS_TAB_ID) {
             return automationsInput();
         }
+        if (id === FUTURES_TAB_ID) {
+            return futuresInput();
+        }
         const sessionId = chatIdOf(id);
         if (sessionId) {
             return chatInput(sessionId);
@@ -474,6 +483,57 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         if (input) {
             const group = await options.editorGroup();
             await group.openCustom(input, { preview: false });
+        }
+    }
+
+    // ---- Alternative futures (#1004) -------------------------------------------
+    const futuresViews = new Set<FuturesView>();
+    function futuresInput(): CustomEditorInput | null {
+        const futures = options.futures;
+        if (!futures) {
+            return null;
+        }
+        return {
+            id: FUTURES_TAB_ID,
+            title: t('futures.title'),
+            iconName: 'futures.md',
+            create() {
+                const view = createFuturesView({
+                    api: futures,
+                    openChat: (sessionId) => void openChat(sessionId).catch((error: unknown) => options.onStatus(errorText(error))),
+                    // The future's diff is its chat's Changes view, on the future's worktree.
+                    openDiff: (sessionId, title) => void openChanges(sessionId, title).catch((error: unknown) => options.onStatus(errorText(error))),
+                    openInXr: () => options.openFuturesInXr?.(),
+                    confirm: askConfirm,
+                    onStatus: options.onStatus,
+                });
+                futuresViews.add(view);
+                return {
+                    element: view.element,
+                    onShow: () => void view.refresh(),
+                    onHide: () => undefined,
+                    focus: () => view.focus(),
+                    dispose: () => {
+                        view.dispose();
+                        futuresViews.delete(view);
+                    },
+                };
+            },
+        };
+    }
+
+    /** Opens the Futures board; `explore` opens its start form too. */
+    async function openFutures(explore: boolean): Promise<void> {
+        const input = futuresInput();
+        if (!input) {
+            return;
+        }
+        const group = await options.editorGroup();
+        await group.openCustom(input, { preview: false });
+        if (explore) {
+            for (const view of futuresViews) {
+                view.showForm();
+            }
         }
     }
 
@@ -586,6 +646,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         onRemoved: (id) => tabClosers.get(id)?.(),
         openBoard: () => void openBoard().catch((error: unknown) => options.onStatus(errorText(error))),
         ...(options.automations ? { openAutomations: () => void openAutomations().catch((error: unknown) => options.onStatus(errorText(error))) } : {}),
+        ...(options.futures ? { openFutures: () => void openFutures(true).catch((error: unknown) => options.onStatus(errorText(error))) } : {}),
         onAttention: (counts) => {
             // #508: the status bar says what is going on, finished chats included; the Chats item counts the "Needs you" group.
             const text = attentionText(counts);
@@ -860,6 +921,14 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             openAutomations().catch((error: unknown) => options.onStatus(errorText(error)));
         } });
     }
+    if (options.futures) {
+        options.registry.register({ id: 'futures.explore', category: 'Chat', title: t('futures.command.explore'), run: () => {
+            openFutures(true).catch((error: unknown) => options.onStatus(errorText(error)));
+        } });
+        options.registry.register({ id: 'futures.show', category: 'Chat', title: t('futures.command.show'), run: () => {
+            openFutures(false).catch((error: unknown) => options.onStatus(errorText(error)));
+        } });
+    }
     options.registry.register({ id: 'chat.showChats', category: 'Chat', title: t('command.chat.showChats'), run: () => workbench.showView('chats') });
     // #942: these keys (Ctrl/Cmd+Shift+J, Ctrl+[ and Ctrl+]) mean something to a shell, so the terminal keeps them.
     const outsideTerminal = (): boolean => !(document.activeElement instanceof Element && document.activeElement.closest('.xterm') !== null);
@@ -964,6 +1033,9 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             workbench.showView('chats');
             sessions.refresh().catch(() => undefined);
             for (const view of automationViews) {
+                void view.refresh();
+            }
+            for (const view of futuresViews) {
                 void view.refresh();
             }
             for (const board of boards) {

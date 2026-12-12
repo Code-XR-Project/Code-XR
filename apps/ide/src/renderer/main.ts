@@ -89,6 +89,8 @@ import {
 import { themeChoices } from './settings/settingsModel.ts';
 import { createLanguageReloadTracker, displayLanguageChoices } from './settings/displayLanguageModel.ts';
 import { isLocaleSetting, LOCALE_NATIVE_NAMES, LOCALE_SETTING, resolveLocale, t } from '../shared/i18n/i18n.ts';
+import { FUTURES_SCENE_MODE } from '../shared/futures.ts';
+import { xrAction as futuresXrAction } from './futures/futuresBoardModel.ts';
 import { isMarkdownPath } from './editor/markdownPath.ts';
 import { installExtensions } from './extensions/extensionsWiring.ts';
 import { platformContext } from './extensions/contextKeys.ts';
@@ -1483,6 +1485,28 @@ const agentWorkbench = installAgentWorkbench({
     workbench,
     api: api.agentSessions,
     automations: api.automations,
+    // #1004: alternative futures; "Open in XR" switches the window's scene to its futures mode, or starts the project's XR analysis.
+    futures: api.futures,
+    openFuturesInXr: () => {
+        api.codexr.sceneModes().then((modes) => {
+            const action = futuresXrAction(modes);
+            if (action === 'analyse') {
+                if (!runView.analyse('project-xr-deep')) {
+                    showCodeXr('analyse');
+                }
+                workbench.setStatus(t('futures.xr.started'));
+                return;
+            }
+            showCodeXr('scene');
+            if (action === 'unavailable') {
+                workbench.setStatus(t('futures.xr.noMode'));
+                return;
+            }
+            api.codexr.switchSceneMode(FUTURES_SCENE_MODE).then((result) => {
+                workbench.setStatus(result.ok ? t('futures.xr.switched') : result.message);
+            }, (error: unknown) => workbench.setStatus(error instanceof Error ? error.message : String(error)));
+        }, (error: unknown) => workbench.setStatus(error instanceof Error ? error.message : String(error)));
+    },
     registry,
     notifications,
     // #523: operating-system notifications while the window is in the background.

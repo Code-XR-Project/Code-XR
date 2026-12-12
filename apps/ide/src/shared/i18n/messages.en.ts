@@ -8,6 +8,7 @@ import { mcpEn } from './mcp.en.ts';
 import { previewEn } from './preview.en.ts';
 import { dictationEn } from './dictation.en.ts';
 import { automationsEn } from './automations.en.ts';
+import { futuresEn } from './futures.en.ts';
 
 export const en = {
     // #709/#710: the MCP panel (its own module, mcp.en.ts).
@@ -17,6 +18,8 @@ export const en = {
     // #951: dictation in the chat composer (dictation.en.ts).
     ...dictationEn,
     ...automationsEn,
+    // #1004: the Futures board (futures.en.ts).
+    ...futuresEn,
     // Native application menu (main process).
     'menu.file': 'File',
     'menu.openFolder': 'Open Folder...',

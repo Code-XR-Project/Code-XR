@@ -3,6 +3,7 @@ import { mcpEs } from './mcp.es.ts';
 import { previewEs } from './preview.es.ts';
 import { dictationEs } from './dictation.es.ts';
 import { automationsEs } from './automations.es.ts';
+import { futuresEs } from './futures.es.ts';
 
 /**
  * CI13 (#405): the IDE's own messages in Spanish (Spain), with the words
@@ -19,6 +20,7 @@ export const es: Readonly<Record<MessageKey, string>> = {
     // #951: el dictado en el chat (dictation.es.ts).
     ...dictationEs,
     ...automationsEs,
+    ...futuresEs,
     // Menú de la aplicación (proceso principal).
     'menu.file': 'Archivo',
     'menu.openFolder': 'Abrir carpeta...',

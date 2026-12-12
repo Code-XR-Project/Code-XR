@@ -8,6 +8,7 @@ import type { SceneHighlightRequest } from '../shared/sceneHighlight.ts';
 import { IDE_COMMANDS, IPC_CHANNELS, IPC_EVENTS, type AnalysisKind, type AutoStartMode, type BenchReport, type CodeXRApi, type HostNotification, type IdeCommand, type KeybindingsReport, type OutputAppended, type ProgressEvent, type PythonEnvStatus, type SceneAddress, type SceneBounds, type SceneFilesEvent, type SceneInfo, type SceneLoadEvent, type SceneUpdatedEvent, type SceneOpenInEditorEvent, type SceneNoteEvent, type SceneShareEvent, type SearchDoneEvent, type SearchFileEvent, type SearchQuery, type SettingsReport, type TerminalDataEvent, type TerminalExitEvent, type Unsubscribe, type WatchedEntry, type WorkspaceInfo, type WorkspaceTrustInfo } from '../shared/api.ts';
 import { GIT_IPC_CHANNELS, GIT_IPC_EVENTS } from '../shared/git.ts';
 import { AUTOMATION_IPC_CHANNELS, AUTOMATION_IPC_EVENTS, type AutomationInput, type AutomationsSnapshot } from '../shared/automations.ts';
+import { FUTURES_IPC_CHANNELS, FUTURES_IPC_EVENTS, type FuturesBoardState, type FuturesStartInput } from '../shared/futures.ts';
 import { AGENT_IPC_CHANNELS, AGENT_IPC_EVENTS, type AgentChatEvent, type AgentProfileInput, type ApprovalDecision, type EditReviewResult, type ChatAttachment, type McpServerInput, type ModelPrice, type BudgetSettings, type ProviderInput } from '../shared/agents.ts';
 import { AGENT_SESSION_CHANNELS, AGENT_SESSION_EVENTS, type AcpAgentDefinition, type AgentSessionMessage, type ImportableSession, type LocalModelInput, type PromptAttachment, type SystemNoticeRequest } from '../shared/agentSession.ts';
 import { TASK_IPC_CHANNELS, TASK_IPC_EVENTS, type TaskFinished } from '../shared/tasks.ts';
@@ -226,6 +227,15 @@ export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
             setPaused: (id: string, paused: boolean) => ipc.invoke(AUTOMATION_IPC_CHANNELS.automationsSetPaused, id, paused),
             runNow: (id: string) => ipc.invoke(AUTOMATION_IPC_CHANNELS.automationsRunNow, id),
             onDidChange: (listener: (snapshot: AutomationsSnapshot) => void) => ipc.on(AUTOMATION_IPC_EVENTS.automationsChanged, listener),
+        }),
+        // #1004: alternative futures of the window's folder; a future by its letter, the form validated in main.
+        futures: Object.freeze({
+            state: () => ipc.invoke(FUTURES_IPC_CHANNELS.futuresState),
+            start: (input: FuturesStartInput) => ipc.invoke(FUTURES_IPC_CHANNELS.futuresStart, input),
+            cancel: () => ipc.invoke(FUTURES_IPC_CHANNELS.futuresCancel),
+            adopt: (futureId: string) => ipc.invoke(FUTURES_IPC_CHANNELS.futuresAdopt, futureId),
+            discard: () => ipc.invoke(FUTURES_IPC_CHANNELS.futuresDiscard),
+            onDidChange: (listener: (state: FuturesBoardState) => void) => ipc.on(FUTURES_IPC_EVENTS.futuresChanged, listener),
         }),
         // #176: a task by the id main listed, a file by its workspace path; never a command line.
         tasks: Object.freeze({
