@@ -353,6 +353,26 @@ export class AcpConnection {
         return this.explain(this.connection.agent.request(methods.agent.session.prompt, { sessionId, prompt: [...prompt] }));
     }
 
+    /**
+     * #943: the ACP steering extension (`_session/steering`, advertised as
+     * `InitializeResponse._meta.steering.supported`): the message goes into
+     * the turn that runs now, without stopping it. With `promptRequired` the
+     * agent never starts a turn of its own for it: when nothing runs it
+     * answers `promptRequired` and the message stays the IDE's to send.
+     */
+    async steer(sessionId: string, prompt: readonly ContentBlock[]): Promise<'injected' | 'promptRequired'> {
+        const response = await this.explain(this.connection.agent.request<unknown>('_session/steering', {
+            sessionId,
+            prompt: [...prompt],
+            _meta: { steering: { idleBehavior: 'promptRequired' } },
+        }));
+        const outcome = response && typeof response === 'object' ? (response as Record<string, unknown>)['outcome'] : undefined;
+        if (outcome === 'injected' || outcome === 'promptRequired') {
+            return outcome;
+        }
+        throw new Error('The agent answered the steering request in a way the IDE does not know.');
+    }
+
     cancel(sessionId: string): Promise<void> {
         return this.connection.agent.notify(methods.agent.session.cancel, { sessionId });
     }

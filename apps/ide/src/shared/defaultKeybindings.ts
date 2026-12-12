@@ -189,6 +189,8 @@ const DEFAULTS: Readonly<Record<string, DefaultKeybinding>> = {
     // them for Outdent / Indent Line while it has the focus (Cmd+[ / Cmd+] on macOS, so no clash there).
     'chat.previousChat': { keys: ['Ctrl+['], when: '!editorTextFocus' },
     'chat.nextChat': { keys: ['Ctrl+]'], when: '!editorTextFocus' },
+    // #592: a read-only side question about the chat on screen ("by the way"); a chord free on every OS and in Monaco.
+    'chat.askSide': { keys: ['CmdOrCtrl+K CmdOrCtrl+B'] },
     // #532: VS Code's Toggle Secondary Side Bar key (the live analysis column is the agent layout's right-hand bar); free on every OS and in Monaco.
     'layout.toggleLiveAnalysis': { keys: ['CmdOrCtrl+Alt+B'] },
     // #950: a chord free on every OS and in Monaco (VS Code leaves Ctrl/Cmd+K Ctrl/Cmd+A unbound too).

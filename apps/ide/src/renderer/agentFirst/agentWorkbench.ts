@@ -865,6 +865,16 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             options.onStatus(t('chats.nothingNeedsYou'));
         }
     } });
+    // #592: the side question box of the chat on screen (else the last one shown that is still open).
+    options.registry.register({ id: 'chat.askSide', category: 'Chat', title: t('command.chat.askSide'), run: () => {
+        const target = activeChatId ?? lastChatId;
+        const view = target ? viewOf(target) : undefined;
+        if (!view) {
+            options.onStatus(t('side.noChat'));
+            return;
+        }
+        view.askSide();
+    } });
     // #942: the previous / next chat of this project's list, as it is filtered and sorted.
     for (const [id, title, step] of [['chat.previousChat', t('chats.previousChat'), -1], ['chat.nextChat', t('chats.nextChat'), 1]] as const) {
         options.registry.register({ id, category: 'Chat', title, enabled: outsideTerminal, run: () => {

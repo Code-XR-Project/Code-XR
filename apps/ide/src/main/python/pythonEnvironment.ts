@@ -128,10 +128,15 @@ export class PythonEnvironmentService {
      * #173: per-function metrics from the backend's functions mode, for a
      * folder (every analysable file under it) or one file of it. Runs the
      * venv's Python only; resolves with the parsed JSON, or rejects.
-     * `signal` stops a run a newer one replaced.
+     * `signal` stops a run a newer one replaced. #946: `files` (absolute,
+     * under the `directory` target) measures exactly those files instead of
+     * scanning the folder.
      */
-    async functionMetrics(target: string, kind: 'directory' | 'file', root: string, signal?: AbortSignal): Promise<unknown> {
+    async functionMetrics(target: string, kind: 'directory' | 'file', root: string, signal?: AbortSignal, files?: readonly string[]): Promise<unknown> {
         const args = ['--mode', 'functions', '--type', kind, '--target', target, ...(kind === 'directory' ? ['--deep'] : ['--project-root', root])];
+        if (kind === 'directory' && files && files.length > 0) {
+            args.push('--files', ...files);
+        }
         return this.runBackend(args, kind === 'directory' ? 10 * 60_000 : 60_000, signal);
     }
 
