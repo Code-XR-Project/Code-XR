@@ -89,6 +89,8 @@ export function createPanelHost(panel: HTMLElement, hooks: { toggleMaximized?():
         center.replaceChildren(...(entry.view.center ? [entry.view.center] : []));
         viewActions.replaceChildren(...(entry.view.actions ?? []));
         panel.setAttribute('aria-label', entry.view.label);
+        // #850: in a narrow panel the view tabs scroll; keep the active one in sight.
+        entry.tab.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
         if (!panel.hidden) {
             entry.view.onShow?.();
         }
