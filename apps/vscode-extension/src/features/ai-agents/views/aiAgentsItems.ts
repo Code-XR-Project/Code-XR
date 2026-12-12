@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
  * (epic #189, stories #214-#216). No row makes a network call: the sessions
  * are read from the local agents' own history files.
  */
-export type AiAgentsItemType = 'coming-soon' | 'agent-flow-watch' | 'agent-flow-session' | 'agent-flow-empty' | 'ask-top-hotspot' | 'prompt-library' | 'suggest-next-prompts';
+export type AiAgentsItemType = 'coming-soon' | 'agent-flow-watch' | 'agent-flow-next' | 'agent-flow-session' | 'agent-flow-empty' | 'ask-top-hotspot' | 'prompt-library' | 'suggest-next-prompts';
 
 /** The positional arguments ModularTreeDataProvider's section adapter passes. */
 type AiAgentsItemArgs = [
@@ -53,16 +53,31 @@ export function createWatchAgentFlowItem(): AiAgentsTreeItem {
     );
 }
 
-/** One recent agent session of the workspace. */
-export function createAgentSessionItem(session: { id: string; label: string; agent: string; live: boolean }, age: string): AiAgentsTreeItem {
+/** #942 (M1): "Next session needing input", with how many there are. */
+export function createNextAgentSessionItem(count: number): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        'Next session needing input',
+        vscode.TreeItemCollapsibleState.None,
+        'agent-flow-next',
+        { command: 'codeXR.agentSessions.nextNeedingInput', title: 'Go to Next Agent Session Needing Input' },
+        new vscode.ThemeIcon('arrow-right'),
+        'Open the next agent session that finished since you last looked at it, in the same order as the Code-XR IDE.',
+        count === 0 ? 'none' : count === 1 ? '1 session' : `${count} sessions`,
+        'codeXR.aiAgents.agentFlow.next',
+    );
+}
+
+/** One recent agent session of the workspace; `unread`: it finished since the person last looked at it (#942). */
+export function createAgentSessionItem(session: { id: string; label: string; agent: string; live: boolean }, age: string, unread = false): AiAgentsTreeItem {
+    const state = session.live ? ' (running)' : unread ? ' (finished, not seen yet)' : '';
     return new AiAgentsTreeItem(
         session.label,
         vscode.TreeItemCollapsibleState.None,
         'agent-flow-session',
         { command: 'codeXR.agentFlow.watch', title: 'Watch in XR', arguments: [session.id] },
-        new vscode.ThemeIcon(session.live ? 'debug-start' : 'history'),
-        `${session.agent} session, ${age}${session.live ? ' (running)' : ''}. Click to watch it in XR.`,
-        session.live ? `${session.agent} - live` : `${session.agent} - ${age}`,
+        new vscode.ThemeIcon(session.live ? 'debug-start' : unread ? 'circle-filled' : 'history'),
+        `${session.agent} session, ${age}${state}. Click to watch it in XR.`,
+        session.live ? `${session.agent} - live` : `${session.agent} - ${age}${unread ? ' - new' : ''}`,
         'codeXR.aiAgents.agentFlow.session',
     );
 }

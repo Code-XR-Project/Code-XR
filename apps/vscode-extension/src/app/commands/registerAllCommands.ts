@@ -10,10 +10,13 @@ import { getLearnMoreCommandRegistrations } from '../../features/learn-more/comm
 import { getAgentFlowCommandRegistrations } from '../../features/ai-agents/commands/agentFlowCommands';
 import { getAskAgentCommandRegistrations } from '../../features/ai-agents/commands/askAgentCommands';
 import { getReviewGuidelinesCommandRegistrations } from '../../features/ai-agents/commands/reviewGuidelinesCommand';
+import { getAgentInstructionsCommandRegistrations } from '../../features/ai-agents/commands/agentInstructionsCommands';
 import { getRiskLensCommandRegistrations } from '../../features/ai-agents/commands/riskLensCommands';
 import { getBriefingCommandRegistrations } from '../../features/ai-agents/commands/briefingCommands';
 import { getDictatePromptCommandRegistrations } from '../../features/ai-agents/commands/dictatePromptCommand';
+import { getSceneNotesCommandRegistrations } from '../../features/ai-agents/commands/sceneNotesCommands';
 import { currentFunctionMetrics } from '../../features/metrics-in-editor/metricsInEditor';
+import { getCompareBranchCommandRegistrations } from '../../features/metrics-in-editor/compareBranchMetricsCommand';
 import { getGeneralCommandRegistrations } from './generalCommands';
 import { getCollaborationCommandRegistrations } from '../../features/collaboration/commands/collaborationCommands';
 import { ExtensionCommandRegistration, assertUniqueCommandIds } from '../../platform/commands/commandRegistry';
@@ -56,17 +59,22 @@ export function registerAllCommands(
         ...getVisualizationSettingsCommandRegistrations(context),
         ...getCollaborationCommandRegistrations(context, treeDataProvider),
         ...getLearnMoreCommandRegistrations(context),
-        ...getAgentFlowCommandRegistrations(),
+        ...getAgentFlowCommandRegistrations(context),
         // #536: "Ask agent" and the prompt library read the metric checks' measured functions.
         ...getAskAgentCommandRegistrations(currentFunctionMetrics),
         // #590: the REVIEW.md files that apply to the Git working tree changes.
         ...getReviewGuidelinesCommandRegistrations(),
+        ...getAgentInstructionsCommandRegistrations(context),
         // #637: the risk lens on line 1 of an analysed file, and its actions.
         ...getRiskLensCommandRegistrations(),
         // #646: the project briefing panel.
         ...getBriefingCommandRegistrations(context),
         // #951: dictate a prompt with the local speech model.
         ...getDictatePromptCommandRegistrations(context),
+        // #946: the per-file metric delta of the branch against a base.
+        ...getCompareBranchCommandRegistrations(context),
+        // #591: notes on scene nodes, copied as a prompt (no agent chat in the extension yet, #216).
+        ...getSceneNotesCommandRegistrations(context),
     ];
     assertUniqueCommandIds(registrations);
     CommandBuilder.registerAll(context, registrations);

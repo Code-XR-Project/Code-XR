@@ -29,3 +29,34 @@ export function compactionKey(status: CompactionStatusView): MessageKey {
             return 'chat.compaction.inProgress';
     }
 }
+
+/** #944: a token count as the inspector shows it: "850", "1.2k", "12k", "1.5M". */
+export function compactTokens(value: number): string {
+    if (value >= 1_000_000) {
+        return `${Math.round(value / 100_000) / 10}M`;
+    }
+    if (value >= 10_000) {
+        return `${Math.round(value / 1000)}k`;
+    }
+    if (value >= 1000) {
+        return `${Math.round(value / 100) / 10}k`;
+    }
+    return String(Math.max(0, Math.round(value)));
+}
+
+/** #944: what the person's last message carried: the labels of its attachments and how many images. */
+export function lastMessageAttachments(state: Pick<AgentSessionState, 'items'> | null): { readonly labels: readonly string[]; readonly images: number } | null {
+    const items = state?.items ?? [];
+    for (let index = items.length - 1; index >= 0; index -= 1) {
+        const item = items[index];
+        if (item?.kind === 'user') {
+            return { labels: item.attachments ?? [], images: item.images?.length ?? 0 };
+        }
+    }
+    return null;
+}
+
+/** #944: the inspector's files split by where they sit: the agent's own folder, then the folders above it. */
+export function contextFileGroups<T extends { readonly scope: 'folder' | 'parent' }>(files: readonly T[]): { readonly folder: readonly T[]; readonly parents: readonly T[] } {
+    return { folder: files.filter((file) => file.scope === 'folder'), parents: files.filter((file) => file.scope === 'parent') };
+}

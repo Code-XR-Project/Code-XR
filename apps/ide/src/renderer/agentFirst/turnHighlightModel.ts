@@ -1,4 +1,4 @@
-import type { AgentSessionState, ToolKind, TranscriptItem } from '../../shared/agentSession.ts';
+import { startsTurn, type AgentSessionState, type ToolKind, type TranscriptItem } from '../../shared/agentSession.ts';
 import { MAX_HIGHLIGHT_FILES, MAX_HIGHLIGHT_FUNCTIONS, type SceneHighlightFile } from '../../shared/sceneHighlight.ts';
 import { workspaceRelative } from '../chatFootprint.ts';
 
@@ -15,7 +15,7 @@ const EDIT_KINDS: ReadonlySet<ToolKind> = new Set<ToolKind>(['edit', 'delete', '
 /** Where the turn ending at `turnEndIndex` starts: the user message before it, or 0. */
 export function turnStartOf(items: readonly TranscriptItem[], turnEndIndex: number): number {
     for (let cursor = Math.min(turnEndIndex, items.length) - 1; cursor >= 0; cursor -= 1) {
-        if (items[cursor]?.kind === 'user') {
+        if (startsTurn(items[cursor])) {
             return cursor;
         }
     }

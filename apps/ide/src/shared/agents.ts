@@ -11,6 +11,8 @@
  * four characters.
  */
 
+import type { SceneNote } from '@codexr/core/agent-prompts/sceneNotes';
+
 /** The providers the IDE knows how to talk to. */
 export const PROVIDER_KINDS = ['anthropic', 'openai', 'gemini', 'openrouter', 'nous', 'openai-compatible'] as const;
 export type ProviderKind = (typeof PROVIDER_KINDS)[number];
@@ -412,7 +414,9 @@ export type ChatAttachment =
     /** #522: an analysis-aware mention chip of the agent-first composer (`@hotspots`, `@metrics:<file>`...). */
     | { readonly kind: 'context'; readonly context: 'hotspots' | 'problems' | 'diff' | 'terminal' | 'metrics'; readonly path?: string }
     /** #522: a pasted or dropped image of the agent-first composer (base64) and its small thumbnail (a data URL). */
-    | { readonly kind: 'image'; readonly mimeType: string; readonly data: string; readonly name: string; readonly thumbnail: string };
+    | { readonly kind: 'image'; readonly mimeType: string; readonly data: string; readonly name: string; readonly thumbnail: string }
+    /** #591: a note pinned on a scene node (core/agent-prompts/sceneNotes.ts); `note.path` is workspace-relative. */
+    | { readonly kind: 'scene-note'; readonly note: SceneNote };
 
 /** Main -> renderer events of the agent hub; api.ts merges them into IPC_EVENTS. */
 export const AGENT_IPC_EVENTS = {

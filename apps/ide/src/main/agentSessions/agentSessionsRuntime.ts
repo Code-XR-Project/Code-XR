@@ -2,7 +2,8 @@ import { agentProcesses, app, BrowserWindow, dialog, net, webContents, type WebC
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AGENT_SESSION_EVENTS, type ChatExportResult, type InstallDescription } from '../../shared/agentSession.ts';
+import { AGENT_SESSION_EVENTS, type ChatExportResult, type InstallDescription, type InstructionsDraftView } from '../../shared/agentSession.ts';
+import { instructionsDraft } from './instructionsDraft.ts';
 import { t } from '../../shared/i18n/i18n.ts';
 import { exportOptions, exportTarget } from './chatExport.ts';
 import { JsonKeyValueStore } from '../core/jsonStore.ts';
@@ -60,6 +61,8 @@ export interface AgentSessionsRuntime {
     systemNotify(contents: WebContents, sessionId: unknown, notice: unknown): Promise<boolean>;
     /** #538: writes the chat as Markdown where the person chooses in the system's save dialog; null when cancelled. */
     exportMarkdown(contents: WebContents, sessionId: unknown): Promise<ChatExportResult | null>;
+    /** #945: the drafting message for AGENTS.md / CLAUDE.md, from this window's folder and open analysis. */
+    instructionsDraft(contents: WebContents, file: unknown): Promise<InstructionsDraftView>;
 }
 
 const MAX_REGISTRY_RESPONSE = 32 * 1024 * 1024;
@@ -101,7 +104,7 @@ export interface AgentSessionsRuntimeOptions {
     /** AF9: the window's live analysis, measured before and after each turn. */
     readonly analysis?: Pick<AnalysisService, 'sceneMetrics' | 'turnMetricDelta'> & Partial<Pick<AnalysisService, 'onSceneState'>>;
     /** #520: the window's per-function metrics, snapshotted before each turn and re-measured after it; O22 (#524): also written beside the MCP state file for get_functions. */
-    readonly functionMetrics?: Pick<FunctionMetricsService, 'measured' | 'remeasure' | 'setTurnDeltas' | 'turnReviewed'> & {
+    readonly functionMetrics?: Pick<FunctionMetricsService, 'measured' | 'remeasure' | 'setTurnDeltas' | 'turnReviewed'> & Partial<Pick<FunctionMetricsService, 'measureFiles'>> & {
         onSnapshot(listener: (contents: WebContents, snapshot: FunctionMetricsInput | null) => void): () => void;
     };
     /** #523: the usage ledger (Agents > Usage and budget), where ACP chats' reported costs are recorded. */
@@ -300,6 +303,8 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
         // The smoke run may not download anything: no installer, so every install call is refused.
         ...(options.isSmoke ? {} : { installer: new AgentInstaller({ packagesDir, fetchJson: fetchRegistryJson, env: process.env, platform: process.platform, arch: process.arch }) }),
         store: new SessionStore(dir),
+        // #942 (M1): the snoozed chats, beside the chat store.
+        snoozes: new JsonKeyValueStore(path.join(dir, 'snoozes.json')),
         decisions: new JsonKeyValueStore(path.join(dir, 'permissions.json')),
         ...(options.rememberDecisions ? { rememberDecisions: options.rememberDecisions } : {}),
         ...(options.claudeRemoteControlSetting ? {
@@ -398,6 +403,8 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
             const owner = windowOf(root);
             return owner ? (options.analysisOutput?.(owner) ?? null) : null;
         }, runGit),
+        // #946: the Changes view's "Compare against": git in the chat's folder, both versions measured in one backend run.
+        ...(options.functionMetrics?.measureFiles ? { branchCompare: { git: runGit, measure: options.functionMetrics.measureFiles.bind(options.functionMetrics) } } : {}),
         // AF12: chats started in a worktree get it here, outside every project.
         worktreeStorageDir: path.join(userData, 'worktrees'),
         spawnAllowed: !options.isSmoke,
@@ -435,6 +442,13 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
                 log.warn(`[agent] Could not show a system notification: ${String(error)}`);
                 return false;
             }
+        },
+        async instructionsDraft(contents, file) {
+            const root = currentWorkspaceInfo(contents)?.root;
+            if (!root) {
+                throw new Error('Open a folder to draft its instructions.');
+            }
+            return instructionsDraft(root, options.analysisOutput?.(contents) ?? null, file);
         },
         async exportMarkdown(contents, sessionId) {
             // The text is rendered here from the stored chat, never taken from the page; the page only names the chat.

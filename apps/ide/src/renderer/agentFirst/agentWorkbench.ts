@@ -3,6 +3,7 @@ import { formatKeybinding } from '../commands/keybindings.ts';
 import type { MetricThresholds } from '../../shared/problems.ts';
 import type { TerminalCreated } from '../../shared/api.ts';
 import type { AttachmentSources } from '../agents/chatAttachments.ts';
+import type { ChatAttachment } from '../../shared/agents.ts';
 import type { CommandRegistry } from '../commands/commandRegistry.ts';
 import type { CustomEditorInput } from '../editor/customEditor.ts';
 import type { EditorGroup } from '../editor/editorGroup.ts';
@@ -73,7 +74,7 @@ export interface AgentWorkbenchOptions {
     /** Asks for a folder to open in this window (File > Open Folder). */
     openFolder(): void;
     /** The workspace calls the project instructions section needs (AF11). */
-    readonly instructions: Omit<InstructionsViewDeps, 'openFile' | 'hasFolder' | 'onStatus'>;
+    readonly instructions: Omit<InstructionsViewDeps, 'openFile' | 'hasFolder' | 'onStatus' | 'listAgents' | 'instructionsDraft' | 'draftInNewChat'>;
     /** #525: a chat tab came on screen / closed (the explorer's footprint follows the chat last shown). */
     onChatShown?(sessionId: string): void;
     onChatClosed?(sessionId: string): void;
@@ -107,6 +108,8 @@ export interface AgentWorkbench {
      * is none, and focuses it. Never sends it. False when no chat could be opened.
      */
     draftInChat(text: string): Promise<boolean>;
+    /** #591: like `draftInChat`, for a chip (a scene note): the active chat's composer, or a new chat's. */
+    attachInChat(item: ChatAttachment): Promise<boolean>;
     setMode(mode: LayoutMode): void;
     readonly mode: LayoutMode;
     /** Turns a saved tab id into a chat tab; main.ts registers it on the editor group. */
@@ -440,6 +443,25 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         return view !== undefined;
     }
 
+    /** #591: a chip waiting for the chat that `sessions.newChat` is about to open. */
+    let pendingAttachment: ChatAttachment | null = null;
+
+    async function attachInChat(item: ChatAttachment): Promise<boolean> {
+        const target = activeChatId ?? lastChatId;
+        if (target && viewOf(target)) {
+            await openChat(target);
+            viewOf(target)?.attach(item);
+            return true;
+        }
+        pendingAttachment = item;
+        try {
+            await sessions.newChat();
+            return pendingAttachment === null;
+        } finally {
+            pendingAttachment = null;
+        }
+    }
+
     async function draftInChat(text: string): Promise<boolean> {
         const target = activeChatId ?? lastChatId;
         if (target && viewOf(target)) {
@@ -447,11 +469,16 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             viewOf(target)?.insert(text);
             return true;
         }
+        return draftInNewChat(undefined, text);
+    }
+
+    /** #514/#945: a new chat (with `agentRef`, else the default agent) whose composer holds `text`, unsent. */
+    async function draftInNewChat(agentRef: string | undefined, text: string): Promise<boolean> {
         // The sessions view opens the chat it creates synchronously before
         // newChat resolves (openChat below takes the draft), or reports why not.
         pendingDraft = text;
         try {
-            await sessions.newChat();
+            await sessions.newChat(agentRef);
             return pendingDraft === null;
         } finally {
             pendingDraft = null;
@@ -459,15 +486,29 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     }
 
     // ---- Chats view (AF7) and project instructions (AF11) ------------------
-    const instructions = createInstructionsView({ ...options.instructions, openFile: (path) => options.openFile(path), hasFolder: options.hasFolder, onStatus: options.onStatus });
+    const instructions = createInstructionsView({
+        ...options.instructions,
+        openFile: (path) => options.openFile(path),
+        hasFolder: options.hasFolder,
+        onStatus: options.onStatus,
+        // #945: "Draft / Improve with agent": the message (with the Code-XR brief) waits in a new chat's composer.
+        listAgents: () => api.listAgents(),
+        instructionsDraft: (file) => api.instructionsDraft(file),
+        draftInNewChat: (agentRef, text) => draftInNewChat(agentRef, text),
+    });
     const sessions = createSessionsView(workbench.chatsView, {
         api,
         openChat: (id) => {
             const draft = pendingDraft;
+            const attachment = pendingAttachment;
             pendingDraft = null;
+            pendingAttachment = null;
             void openChat(id).then(() => {
                 if (draft !== null) {
                     viewOf(id)?.insert(draft);
+                }
+                if (attachment !== null) {
+                    viewOf(id)?.attach(attachment);
                 }
             });
         },
@@ -533,6 +574,10 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         sessions.handle(message);
         for (const board of boards) {
             board.handle(message);
+        }
+        // #945: an agent installed or removed changes which "Draft with agent" buttons show.
+        if (message.kind === 'agents-changed') {
+            instructions.refresh().catch(() => undefined);
         }
         notifyIfHidden(message);
         if (message.kind === 'sessions-changed') {
@@ -774,12 +819,32 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         view.toggleDictation();
     } });
     options.registry.register({ id: 'chat.showChats', category: 'Chat', title: t('command.chat.showChats'), run: () => workbench.showView('chats') });
-    // #508: walks the "Needs you" group, from the chat on screen.
-    options.registry.register({ id: 'chat.nextNeedingAttention', category: 'Chat', title: t('chats.nextNeedingAttention'), run: () => {
+    // #942: these keys (Ctrl/Cmd+Shift+J, Ctrl+[ and Ctrl+]) mean something to a shell, so the terminal keeps them.
+    const outsideTerminal = (): boolean => !(document.activeElement instanceof Element && document.activeElement.closest('.xterm') !== null);
+    // #508/#942: walks the "Needs you" group, from the chat on screen (approvals, then failures, then unread).
+    options.registry.register({ id: 'chat.nextNeedingAttention', category: 'Chat', title: t('chats.nextNeedingAttention'), enabled: outsideTerminal, run: () => {
         if (!sessions.openNeedingAttention('next')) {
             options.onStatus(t('chats.nothingNeedsYou'));
         }
     } });
+    // #592: the side question box of the chat on screen (else the last one shown that is still open).
+    options.registry.register({ id: 'chat.askSide', category: 'Chat', title: t('command.chat.askSide'), run: () => {
+        const target = activeChatId ?? lastChatId;
+        const view = target ? viewOf(target) : undefined;
+        if (!view) {
+            options.onStatus(t('side.noChat'));
+            return;
+        }
+        view.askSide();
+    } });
+    // #942: the previous / next chat of this project's list, as it is filtered and sorted.
+    for (const [id, title, step] of [['chat.previousChat', t('chats.previousChat'), -1], ['chat.nextChat', t('chats.nextChat'), 1]] as const) {
+        options.registry.register({ id, category: 'Chat', title, enabled: outsideTerminal, run: () => {
+            if (!sessions.cycle(step)) {
+                options.onStatus(t('chats.noOtherChat'));
+            }
+        } });
+    }
     options.registry.register({ id: 'chat.searchChats', category: 'Chat', title: t('chats.searchCommand'), run: () => {
         workbench.showView('chats');
         sessions.focusSearch();
@@ -836,6 +901,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         openChat,
         newChat: (agentRef?: string) => sessions.newChat(agentRef),
         draftInChat,
+        attachInChat,
         setMode,
         resolveCustomEditor,
         get mode() {
