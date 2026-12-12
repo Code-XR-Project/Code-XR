@@ -1941,9 +1941,101 @@
     return new Promise(function (resolve) { requestSceneFrame(scene, resolve, options); });
   }
 
-  /** The viewer asked the OS for reduced motion (false where matchMedia is missing or throws). */
+  // #934: the host's "Reduce motion" (the Code-XR IDE's Settings > Appearance;
+  // VS Code offers none, so its scenes follow the OS alone). The core writes it
+  // into the scene's preferences as `motion.reduce` (fresh on every load) and
+  // the IDE sends `scene-preferences` to the room when it changes. On, the
+  // scene behaves as if the OS asked for reduced motion; off or missing, the
+  // OS query decides, as before.
+  const SCENE_PREFERENCES_ID = 'codexr-scene-preferences';
+  const SCENE_PREFERENCES_MESSAGE = 'scene-preferences';
+  const REDUCE_MOTION_ATTRIBUTE = 'data-codexr-reduce-motion';
+  const motionState = { host: null, query: undefined, listeners: new Set(), last: null, registered: false };
+
+  function hostReducedMotionOf(payload) {
+    return !!(payload && typeof payload === 'object' && payload.motion && payload.motion.reduce === true);
+  }
+
+  function embeddedHostReducedMotion() {
+    try {
+      const node = doc()?.getElementById?.(SCENE_PREFERENCES_ID);
+      const text = node ? String(node.textContent || '').trim() : '';
+      return hostReducedMotionOf(text ? JSON.parse(text) : null);
+    } catch {
+      return false;
+    }
+  }
+
+  function osReducedMotion() {
+    try {
+      if (motionState.query === undefined) {
+        motionState.query = root.matchMedia?.('(prefers-reduced-motion: reduce)') || null;
+        motionState.query?.addEventListener?.('change', notifyReducedMotion);
+      }
+      return !!motionState.query?.matches;
+    } catch {
+      return false;
+    }
+  }
+
+  function hostReducedMotion() {
+    if (motionState.host === null) {
+      motionState.host = embeddedHostReducedMotion();
+      mirrorReducedMotionAttribute();
+    }
+    return motionState.host;
+  }
+
+  /** Reduced motion is in force: the host asked for it (#934), or the viewer's OS did. */
   function prefersReducedMotion() {
-    try { return !!root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches; } catch { return false; }
+    return hostReducedMotion() || osReducedMotion();
+  }
+
+  /** `html[data-codexr-reduce-motion]` while the host asks for it, for the scene's CSS (the OS has its media query). */
+  function mirrorReducedMotionAttribute() {
+    const element = doc()?.documentElement;
+    if (!element?.setAttribute) { return; }
+    if (motionState.host) { element.setAttribute(REDUCE_MOTION_ATTRIBUTE, ''); } else { element.removeAttribute?.(REDUCE_MOTION_ATTRIBUTE); }
+  }
+
+  function notifyReducedMotion() {
+    const reduced = prefersReducedMotion();
+    if (reduced === motionState.last) { return; }
+    motionState.last = reduced;
+    motionState.listeners.forEach(function (listener) {
+      try { listener(reduced); } catch (error) { root.console?.error?.('[CodeXR] A reduced-motion listener failed:', error); }
+    });
+  }
+
+  /** The host's preference changed (the room's `scene-preferences`, or a test). */
+  function setHostReducedMotion(reduce) {
+    hostReducedMotion();
+    motionState.host = reduce === true;
+    mirrorReducedMotionAttribute();
+    notifyReducedMotion();
+  }
+
+  /** Calls `listener(reduced)` whenever reduced motion turns on or off; returns the unsubscribe. */
+  function onReducedMotionChange(listener) {
+    if (typeof listener !== 'function') { return function () {}; }
+    if (motionState.last === null) { motionState.last = prefersReducedMotion(); }
+    motionState.listeners.add(listener);
+    registerScenePreferencesMessage(0);
+    return function () { motionState.listeners.delete(listener); };
+  }
+
+  // The collaboration client can load after this runtime, and an offline export never has one.
+  function registerScenePreferencesMessage(attempt) {
+    if (motionState.registered) { return; }
+    const client = root.CodeXRCollaborationRuntime?.getClient?.(root);
+    if (typeof client?.onMessage !== 'function') {
+      if (attempt < 60) { root.setTimeout?.(function () { registerScenePreferencesMessage(attempt + 1); }, attempt < 30 ? 100 : 1000)?.unref?.(); }
+      return;
+    }
+    motionState.registered = true;
+    client.onMessage(SCENE_PREFERENCES_MESSAGE, function (message) {
+      setHostReducedMotion(hostReducedMotionOf(message?.payload));
+    });
   }
 
   /** The camera entity, the entity a mover moves (its rig, or itself) and its look-controls when they drive it. */
@@ -2752,6 +2844,8 @@
     disposeTracked: disposeTracked,
     isEditableTarget: isEditableTarget,
     prefersReducedMotion: prefersReducedMotion,
+    onReducedMotionChange: onReducedMotionChange,
+    setHostReducedMotion: setHostReducedMotion,
     watchViewerTakeover: watchViewerTakeover,
     rerootBoatsTree: rerootBoatsTree,
     // Camera flight (#635): the shared desktop mover and the one-shot "fly to".
@@ -2784,6 +2878,11 @@
   };
 
   root.CodeXRCommonRuntime = root.CodeXRCommonRuntime || api;
+  // #934: in a scene page, the host's reduced motion is read (and mirrored on <html>) and followed from the start.
+  if (root.CodeXRCommonRuntime === api && doc()?.documentElement && doc()?.getElementById) {
+    motionState.last = prefersReducedMotion();
+    registerScenePreferencesMessage(0);
+  }
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
   }
