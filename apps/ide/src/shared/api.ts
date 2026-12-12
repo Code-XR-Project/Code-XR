@@ -277,10 +277,10 @@ export type { AnalysisKind } from './analysisKinds.ts';
 export const AUTO_START_MODES = ['off', 'xr-deep'] as const;
 export type AutoStartMode = (typeof AUTO_START_MODES)[number];
 
-/** Why an analysis did not start; `message` is for display. */
+/** Why an analysis did not start; `message` is for display. `skipped`: an automatic start the study condition left out (#1050), not a failure. */
 export type AnalysisStartResult =
     | { readonly ok: true }
-    | { readonly ok: false; readonly reason: 'no-workspace' | 'python-not-ready' | 'invalid-target' | 'failed'; readonly message: string };
+    | { readonly ok: false; readonly reason: 'no-workspace' | 'python-not-ready' | 'invalid-target' | 'failed' | 'skipped'; readonly message: string };
 
 /**
  * Whether a scene is shared beyond this machine through a Cloudflare quick

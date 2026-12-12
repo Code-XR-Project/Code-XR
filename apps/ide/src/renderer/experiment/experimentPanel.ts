@@ -30,6 +30,8 @@ export interface ExperimentPanel {
     open(): void;
     fileOpened(path: string): void;
     sceneVisible(visible: boolean): void;
+    /** #1050: false while the study's current condition has the Code-XR views off. */
+    sceneAllowed(): boolean;
     readonly element: HTMLElement;
 }
 
@@ -142,5 +144,6 @@ export function createExperimentPanel(deps: ExperimentPanelDeps): ExperimentPane
             sceneShown = visible;
             report(visible ? 'scene.shown' : 'scene.hidden');
         },
+        sceneAllowed: () => status?.sceneAllowed ?? true,
     };
 }

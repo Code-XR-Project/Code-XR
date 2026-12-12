@@ -60,7 +60,10 @@ export function createAnalysisRunView(
         onStatus(message: string): void;
         /** #153: an analysis started (shown as a progress notification until it ends). */
         onStarted?(title: string, automatic: boolean): void;
-        onFinished?(ok: boolean, message: string): void;
+        /** `quiet`: nothing went wrong, the start was skipped (#1050), so nothing is announced. */
+        onFinished?(ok: boolean, message: string, quiet?: boolean): void;
+        /** #1050: whether an automatic analysis may start now (not while a study condition has the views off). */
+        autoAllowed?(): boolean;
     },
 ): AnalysisRunView {
     // #851 (R8): one primary action (the extension's default, XR deep), the other
@@ -122,6 +125,11 @@ export function createAnalysisRunView(
     };
 
     function start(automatic: boolean, request: AnalysisRequest = { kind: 'project-xr-deep', path: '' }): void {
+        if (automatic && callbacks.autoAllowed?.() === false) {
+            // #1050: no city, no launch animation and no toast in a condition without the views.
+            autoRoot = null;
+            return;
+        }
         running = true;
         if (!automatic) {
             last = request.kind;
@@ -133,6 +141,11 @@ export function createAnalysisRunView(
         callbacks.onStatus(title);
         callbacks.onStarted?.(title, automatic);
         api.analyse(request.kind, request.path, { auto: automatic }).then((result: AnalysisStartResult) => {
+            if (!result.ok && result.reason === 'skipped') {
+                callbacks.onStatus('');
+                callbacks.onFinished?.(false, result.message, true);
+                return;
+            }
             callbacks.onStatus(result.ok ? t('analysis.done') : result.message);
             callbacks.onFinished?.(result.ok, result.ok ? t('analysis.readyBeside', { ready }) : result.message);
         }, (error: unknown) => {

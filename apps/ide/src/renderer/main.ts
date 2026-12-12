@@ -1722,16 +1722,17 @@ const runView = createAnalysisRunView(codexrView.section('analyse').body, api.an
         notifications.progress('analysis', { title });
         agentWorkbench.analysisProgress({ title });
     },
-    onFinished: (ok, message) => {
+    onFinished: (ok, message, quiet) => {
         runningAnalysis = null;
         startupAnimation.analysisFinished(ok);
         notifications.endProgress('analysis');
         agentWorkbench.analysisProgress(null);
         // A launched scene is announced by the core itself ("... Server running on port N").
-        if (!ok) {
+        if (!ok && !quiet) {
             notifications.notify('error', message, { actions: [showOutputAction('core')] });
         }
     },
+    autoAllowed: () => experimentPanel?.sceneAllowed() ?? true,
 });
 // #398: the editor's context menu offers "Run Last" and enables its analyses as this view allows.
 runView.onDidChange(() => editors?.refreshAnalysisMenu());
