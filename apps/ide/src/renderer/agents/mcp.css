@@ -49,12 +49,15 @@
   border-radius: var(--radius-md);
   background: var(--inset);
   color: var(--fg);
-  font-family: var(--font-mono);
+  /* A mark, not code: the interface face, like the app tiles of Zed and Claude Desktop. */
+  font-family: var(--font-ui);
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
-  letter-spacing: var(--tracking-caps);
+  letter-spacing: var(--tracking-tight);
   user-select: none;
 }
+/* The Code-XR logo drawn as a mask in the tile's own colour (agent picker). */
+.mcp-tile-logo { width: 18px; height: 18px; background: currentColor; -webkit-mask: var(--logo-url) center / contain no-repeat; mask: var(--logo-url) center / contain no-repeat; }
 .mcp-tile.is-large { width: 44px; height: 44px; border-radius: var(--radius-lg); font-size: var(--fs-lg); }
 
 .mcp-status { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--fg); white-space: nowrap; }
@@ -106,7 +109,17 @@
 }
 .mcp-strip.is-crit { background: var(--crit-soft); color: var(--crit); }
 .mcp-strip.is-ok { background: var(--ok-soft); }
-.mcp-strip-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mcp-strip-text {
+  /* The cause is the point of the strip: up to two lines, never cut to one. */
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
 .mcp-strip-actions { display: flex; flex: none; gap: var(--space-1); }
 .mcp-strip-spacer { flex: 1; }
 .mcp-strip .ui-button { color: var(--fg); }
@@ -162,6 +175,8 @@
 /* ---- Log ------------------------------------------------------------------ */
 .mcp-log { border-top: 1px solid var(--line); padding: var(--space-2) var(--space-3) var(--space-3) var(--space-4); }
 .mcp-log-head { display: flex; align-items: center; gap: var(--space-1); margin-bottom: var(--space-2); }
+.mcp-log-title,
+.mcp-detail-label { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .mcp-log-text {
   max-height: 260px;
   margin: 0;
@@ -272,6 +287,8 @@
 .mcp-switch-row { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--fs-md); cursor: pointer; }
 .mcp-form-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .mcp-form-error { margin: 0; color: var(--crit); font-size: var(--fs-sm); }
+.mcp-field-error { margin: 0; color: var(--crit); font-size: var(--fs-sm); }
+.mcp-panel .ui-input[aria-invalid='true'] { border-color: var(--crit); }
 
 .mcp-import-text { width: 100%; min-height: 160px; height: auto; padding: var(--space-2) var(--space-3); line-height: 1.5; resize: vertical; }
 .mcp-import > p { margin: 0; }
@@ -280,12 +297,21 @@
 .mcp-import-row { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
 .mcp-import-row + .mcp-import-row { border-top: 1px solid var(--line); }
 .mcp-import-row > input { margin-top: 3px; }
+/* A row that cannot be imported says why on its own line; a dead checkbox would only add noise. */
+.mcp-import-row > input:disabled { visibility: hidden; }
 .mcp-import-row[data-importable='false'] .mcp-card-name { color: var(--muted); }
 .mcp-import-body { display: grid; flex: 1; gap: var(--space-1); min-width: 0; }
 .mcp-import-body p { margin: 0; }
 .mcp-import-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); cursor: pointer; }
 
 .mcp-empty { border: 1px dashed var(--line-strong); border-radius: var(--radius-lg); }
+
+/* ---- Loading: placeholder cards in the shape of the real ones ------------- */
+.mcp-card-ghost { pointer-events: none; }
+.mcp-card-ghost .mcp-card-main { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'tile body'; }
+.mcp-tile-ghost { border-color: var(--line); background: var(--hover); }
+.mcp-ghost-name { width: 22%; min-width: 80px; height: 10px; }
+.mcp-ghost-target { width: 48%; min-width: 120px; height: 8px; }
 .mcp-empty .ui-empty-text { max-width: 440px; }
 
 /* ---- In the Agents side bar: the side bar's own insets and heading style. */
@@ -293,8 +319,6 @@
 .agents-home > .mcp-panel .mcp-title {
   font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
-  letter-spacing: var(--tracking-caps);
-  text-transform: uppercase;
   color: var(--muted);
 }
 .agents-home > .mcp-panel .mcp-subtitle { font-size: var(--fs-sm); }
@@ -313,7 +337,7 @@
   }
   .mcp-card-meta { display: flex; flex-wrap: wrap; justify-items: start; gap: var(--space-1) var(--space-3); }
   .mcp-strip { margin: 0 var(--space-3) var(--space-3); flex-wrap: wrap; }
-  .mcp-strip-text { flex-basis: calc(100% - var(--space-4)); white-space: normal; }
+  .mcp-strip-text { flex-basis: calc(100% - var(--space-4)); -webkit-line-clamp: 4; }
   .mcp-tool-text { flex-direction: column; align-items: stretch; gap: 0; }
   .mcp-tool-name, .mcp-tool-desc { max-width: 100%; }
   .mcp-server-info { display: none; }
@@ -324,7 +348,6 @@
   .mcp-detail-head { flex-wrap: wrap; }
   .mcp-head-buttons { flex-wrap: wrap; }
   .mcp-head-buttons .ui-button { flex: 1 1 auto; min-width: 0; }
-  .mcp-disclosure .mcp-muted { display: none; }
 }
 
 /* ---- Side bar width (about 300px and below) ---------------------------------- */

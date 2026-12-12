@@ -5,6 +5,8 @@ import { el } from '../dom.ts';
 import { monogramOf } from '../agents/mcpPanelModel.ts';
 import { badge, errorText, status, switchInput, tile } from '../agents/mcpUi.ts';
 import { switchUsable, unsupportedText } from './agentMcpPickerModel.ts';
+// The extension's own logo, for the Code-XR row (a "CX" monogram would read as Codex).
+import codeXrLogoUrl from '../../../../vscode-extension/resources/icon.svg?url';
 import '../agents/mcp.css';
 import './agentMcpPicker.css';
 
@@ -39,26 +41,28 @@ export function createAgentMcpPicker(api: PickerApi, agentRef: string): AgentMcp
     const list = el('ul', { className: 'agent-mcp-list', attrs: { 'data-testid': 'agent-mcp-list' } });
     const live = el('p', { className: 'sr-only', attrs: { role: 'status' } });
     const error = el('p', { className: 'mcp-form-error', attrs: { hidden: '', role: 'alert' } });
+    // One footnote, and only once there is a server of the person's to run (Code-XR is the IDE's own).
+    const permissions = el('p', { className: 'mcp-muted mcp-small agent-mcp-foot', text: t('mcp.agent.permissions'), attrs: { hidden: '' } });
     const element = el('section', { className: 'agent-mcp-picker', attrs: { 'aria-labelledby': `${id}-title`, 'data-testid': 'agent-mcp-picker', 'data-agent-ref': agentRef } }, [
         el('h4', { className: 'agent-mcp-title', text: t('mcp.agent.title'), attrs: { id: `${id}-title` } }),
         el('p', { className: 'mcp-muted mcp-small', text: t('mcp.agent.hint') }),
         list,
         error,
-        el('p', { className: 'mcp-note', text: t('mcp.agent.toolsNote') }),
-        el('p', { className: 'mcp-note', text: t('mcp.agent.permissions') }),
+        permissions,
         live,
     ]);
 
     const codexrRow = (): HTMLElement => {
-        const always = switchInput(t('mcp.agent.alwaysOn'), true);
-        always.disabled = true;
-        return el('li', { className: 'agent-mcp-row', attrs: { 'data-server': 'code-xr' } }, [
-            tile('CX'),
+        const logo = el('span', { className: 'mcp-tile-logo' });
+        logo.style.setProperty('--logo-url', `url("${codeXrLogoUrl}")`);
+        // Not a switch: nothing can turn it off, so it says so instead of drawing a dead control.
+        return el('li', { className: 'agent-mcp-row', attrs: { 'data-server': 'code-xr', 'data-always': 'true' } }, [
+            el('span', { className: 'mcp-tile', attrs: { 'aria-hidden': 'true' } }, [logo]),
             el('div', { className: 'agent-mcp-text' }, [
-                el('div', { className: 'mcp-card-title' }, [el('span', { className: 'mcp-card-name', text: t('mcp.agent.codexr') }), badge(t('mcp.agent.alwaysOn'))]),
+                el('span', { className: 'mcp-card-name', text: t('mcp.agent.codexr') }),
                 el('span', { className: 'mcp-muted mcp-small', text: t('mcp.agent.codexrText') }),
             ]),
-            always,
+            el('span', { className: 'agent-mcp-always', attrs: { 'data-testid': 'agent-mcp-always' } }, [badge(t('mcp.agent.alwaysOn'), 'ok')]),
         ]);
     };
 
@@ -69,7 +73,7 @@ export function createAgentMcpPicker(api: PickerApi, agentRef: string): AgentMcp
         const reason = unsupportedText(server.unsupported);
         const notes: HTMLElement[] = [];
         if (reason) {
-            notes.push(el('div', { className: 'mcp-small', attrs: { 'data-testid': 'agent-mcp-unsupported' } }, [status(server.unsupported === 'http-unsupported' ? 'idle' : 'warn', reason)]));
+            notes.push(el('div', { className: 'mcp-small', attrs: { 'data-testid': 'agent-mcp-unsupported' } }, [status('idle', reason)]));
         }
         if (server.disabledTools > 0) {
             notes.push(el('p', { className: 'mcp-muted mcp-small', attrs: { 'data-testid': 'agent-mcp-tools-note' }, text: server.disabledTools === 1 ? t('mcp.agent.disabledToolsOne') : t('mcp.agent.disabledTools', { count: server.disabledTools }) }));
@@ -107,7 +111,9 @@ export function createAgentMcpPicker(api: PickerApi, agentRef: string): AgentMcp
     const render = (view: AgentMcpView): void => {
         const active = element.ownerDocument.activeElement;
         const focused = active instanceof HTMLElement && list.contains(active) ? active.dataset['serverId'] : undefined;
+        list.removeAttribute('aria-busy');
         list.replaceChildren(codexrRow(), ...view.servers.map(row));
+        permissions.hidden = view.servers.length === 0;
         if (view.servers.length === 0) {
             list.append(el('li', { className: 'agent-mcp-empty mcp-muted mcp-small', text: t('mcp.agent.empty') }));
         }
@@ -126,6 +132,12 @@ export function createAgentMcpPicker(api: PickerApi, agentRef: string): AgentMcp
         }
     };
 
+    // Until the first answer: Code-XR (known without asking) and one loading row, not an empty box.
+    list.setAttribute('aria-busy', 'true');
+    list.replaceChildren(codexrRow(), el('li', { className: 'agent-mcp-empty agent-mcp-loading mcp-muted mcp-small', attrs: { 'data-testid': 'agent-mcp-loading' } }, [
+        el('span', { className: 'ui-spinner', attrs: { 'aria-hidden': 'true' } }),
+        el('span', { text: t('mcp.agent.loading') }),
+    ]));
     void refresh();
     return { element, refresh };
 }

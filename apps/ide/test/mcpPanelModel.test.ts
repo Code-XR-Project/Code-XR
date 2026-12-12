@@ -61,7 +61,7 @@ describe('MCP panel model', () => {
         assert.equal(focusKeyOf(node), 'tool:search');
         assert.equal(focusKeyOf({ closest: () => null }), null);
         assert.deepEqual(focusFallbacks('all-on'), ['all-off', 'more']);
-        assert.deepEqual(focusFallbacks('log-close'), ['open-log', 'more']);
+        assert.deepEqual(focusFallbacks('log-close'), ['view-log', 'more']);
         assert.deepEqual(focusFallbacks('switch'), ['more']);
     });
 });
