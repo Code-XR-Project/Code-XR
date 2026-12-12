@@ -39,7 +39,8 @@
         reasons: {
           change: Array.isArray(file.reasons?.change) ? file.reasons.change : [],
           fix: Array.isArray(file.reasons?.fix) ? file.reasons.fix : []
-        }
+        },
+        learned: normalizeLearnedFile(file.learned)
       };
     });
     var knowledge = normalizeKnowledge(raw.knowledge, raw.files, files);
@@ -55,7 +56,43 @@
       models: raw.models && raw.models.change && raw.models.fix ? raw.models : null,
       metricsSource: raw.metricsSource === 'analysis' ? 'analysis' : 'git',
       health: normalizeHealth(raw.health),
+      learned: normalizeLearned(raw.learned),
       files: files
+    };
+  }
+
+  /** The fine-tuned failure predictor's view of one file (#1038), or null. */
+  function normalizeLearnedFile(raw) {
+    if (!raw || typeof raw !== 'object') { return null; }
+    return {
+      pFix: Math.max(0, Math.min(1, finiteOr(raw.pFix, 0))),
+      pChange: Math.max(0, Math.min(1, finiteOr(raw.pChange, 0))),
+      rankFix: Math.max(1, finiteOr(raw.rankFix, 1)),
+      rankChange: Math.max(1, finiteOr(raw.rankChange, 1))
+    };
+  }
+
+  /** The learned model attached to a forecast (#1038), or null; its back-test rows keep nulls as nulls. */
+  function normalizeLearned(raw) {
+    if (!raw || typeof raw !== 'object' || !raw.model || typeof raw.model !== 'object') { return null; }
+    var scores = function (row) {
+      row = row && typeof row === 'object' ? row : {};
+      var num = function (value) { return Number.isFinite(Number(value)) && value !== null ? Number(value) : null; };
+      return { precisionAt10: num(row.precisionAt10), recallAt10: num(row.recallAt10), auc: num(row.auc), averagePrecision: num(row.averagePrecision) };
+    };
+    var bt = raw.backtest && typeof raw.backtest === 'object' ? raw.backtest : null;
+    return {
+      label: String(raw.model.label || 'fine-tuned language model'),
+      base: String(raw.model.base || ''),
+      examples: finiteOr(raw.model.examples, 0),
+      trainedAt: finiteOr(raw.model.trainedAt, 0),
+      commitsSince: Number.isFinite(Number(raw.commitsSince)) && raw.commitsSince !== null ? Number(raw.commitsSince) : null,
+      files: finiteOr(raw.files, 0),
+      backtest: bt ? {
+        folds: Array.isArray(bt.folds) ? bt.folds.length : 0,
+        fix: scores(bt.fix), change: scores(bt.change),
+        naive: { fix: scores(bt.naive?.fix), change: scores(bt.naive?.change) }
+      } : null
     };
   }
 
@@ -625,6 +662,8 @@
       tooltipModel: tooltipModel,
       buildingWorldBounds: function (index) { return buildingWorldBounds(view, index); },
       panelModel: panelModel,
+      learnedPanelModel: learnedPanelModel,
+      normalizeLearned: normalizeLearned,
       normalizeKnowledge: normalizeKnowledge,
       knowledgePanelModel: knowledgePanelModel,
       knowledgeTooltipModel: knowledgeTooltipModel,
