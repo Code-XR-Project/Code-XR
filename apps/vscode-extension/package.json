@@ -395,6 +395,10 @@
         "title": "Code-XR: Show Agent Context Files"
       },
       {
+        "command": "codeXR.agents.draftAgentsMd",
+        "title": "Code-XR: Draft AGENTS.md with an Agent"
+      },
+      {
         "command": "codeXR.agents.suggestNextPrompts",
         "title": "Code-XR: Suggest Next Prompts"
       },

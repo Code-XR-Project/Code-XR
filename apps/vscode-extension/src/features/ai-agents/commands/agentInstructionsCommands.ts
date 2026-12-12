@@ -1,4 +1,12 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import * as vscode from 'vscode';
+import { UnifiedSessionRegistry } from '../../../core/analysis/session/sessionRegistry';
+import { readProjectBriefSources } from '../../../core/agent-context/projectBriefSources';
+import { pickAnalysisState } from '../../../core/agent-context/sessionStatePicker';
+import { buildProjectBrief, instructionsDraftPrompt, projectBriefText } from '../../../core/agent-prompts/instructionsDraft';
+import { sessionSummaries } from '../services/codexrMcpProvider';
+import { deliverDraft } from './askAgentCommands';
 import { readInstructionFiles } from '../../../core/agent-context/instructionFilesFs';
 import { estimateText, oversizeReason, readersText, type InstructionFile, type InstructionFilesReport } from '../../../core/agent-context/instructionFiles';
 import { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
@@ -15,6 +23,7 @@ import { ExtensionCommandRegistration } from '../../../platform/commands/command
  */
 
 export const SHOW_AGENT_CONTEXT_FILES_COMMAND = 'codeXR.agents.showContextFiles';
+export const DRAFT_AGENTS_MD_COMMAND = 'codeXR.agents.draftAgentsMd';
 
 interface FilePickItem extends vscode.QuickPickItem {
     readonly file?: InstructionFile;
@@ -64,7 +73,32 @@ export async function showAgentContextFiles(): Promise<void> {
     }
 }
 
-export function getAgentInstructionsCommandRegistrations(): ExtensionCommandRegistration[] {
+/**
+ * #945 (M4): "Code-XR: Draft AGENTS.md with an Agent". The same first message
+ * the Code-XR IDE puts in a drafting chat (core/agent-prompts/instructionsDraft):
+ * write AGENTS.md (or improve it, when it exists) from a compact brief of the
+ * folder's open Code-XR analysis and its manifests. Opened in an editor tab
+ * and copied, to paste into Claude Code or any agent chat (this extension has
+ * no agent chat of its own yet).
+ */
+export async function draftAgentsMd(context: vscode.ExtensionContext): Promise<void> {
+    const folder = targetFolder();
+    if (!folder || folder.uri.scheme !== 'file') {
+        void vscode.window.showInformationMessage('Open a folder to draft its AGENTS.md.');
+        return;
+    }
+    const root = folder.uri.fsPath;
+    const sessions = sessionSummaries(UnifiedSessionRegistry.getInstance(context));
+    const analysisDir = pickAnalysisState(root, sessions, (dir) => fs.existsSync(path.join(dir, 'data.json')), 0).analysisDir ?? null;
+    const brief = buildProjectBrief(await readProjectBriefSources(root, analysisDir));
+    const exists = fs.existsSync(path.join(root, 'AGENTS.md'));
+    await deliverDraft(instructionsDraftPrompt({ file: 'AGENTS.md', exists, brief: projectBriefText(brief) }), exists ? 'improving AGENTS.md' : 'writing AGENTS.md');
+    if (!brief.analysed) {
+        void vscode.window.showInformationMessage('No Code-XR analysis of this folder is open, so the brief has no metrics. Run "Code-XR: Analyze Project (XR)" first for hotspots and central modules.');
+    }
+}
+
+export function getAgentInstructionsCommandRegistrations(context: vscode.ExtensionContext): ExtensionCommandRegistration[] {
     return [
         {
             id: SHOW_AGENT_CONTEXT_FILES_COMMAND,
@@ -72,6 +106,13 @@ export function getAgentInstructionsCommandRegistrations(): ExtensionCommandRegi
             description: 'List the instruction files a coding agent loads from the workspace folder, with their estimated size',
             handler: () => showAgentContextFiles(),
             errorMessage: 'The agent context files could not be listed',
+        },
+        {
+            id: DRAFT_AGENTS_MD_COMMAND,
+            module: 'AI_AGENTS',
+            description: 'Draft a prompt that asks a coding agent to write AGENTS.md from the Code-XR analysis and the package manifests',
+            handler: () => draftAgentsMd(context),
+            errorMessage: 'The AGENTS.md prompt could not be drafted',
         },
     ];
 }

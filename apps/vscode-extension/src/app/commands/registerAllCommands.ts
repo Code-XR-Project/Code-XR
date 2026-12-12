@@ -61,7 +61,7 @@ export function registerAllCommands(
         ...getAskAgentCommandRegistrations(currentFunctionMetrics),
         // #590: the REVIEW.md files that apply to the Git working tree changes.
         ...getReviewGuidelinesCommandRegistrations(),
-        ...getAgentInstructionsCommandRegistrations(),
+        ...getAgentInstructionsCommandRegistrations(context),
         // #637: the risk lens on line 1 of an analysed file, and its actions.
         ...getRiskLensCommandRegistrations(),
         // #646: the project briefing panel.
