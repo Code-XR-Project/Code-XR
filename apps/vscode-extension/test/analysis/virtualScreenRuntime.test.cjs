@@ -1054,6 +1054,32 @@ test('screen loops run on the XR session frames while a headset presents', () =>
     assert.ok(sessionFrames.length >= 1, 'still running after three session frames');
 });
 
+// Night audit r2: the loop's 50 ms fallback timer was a bare setTimeout, so
+// it ran on the host's clock instead of the window the runtime was created
+// for. In the unit gate (one process) the face-camera loop kept re-arming
+// itself after its test ended and later threw on another suite's partial
+// THREE stub ("THREE.Matrix4 is not a constructor"), failing `npm test` at
+// random. Every timer of the loop must come from the scene window.
+test('the screen loop timers come from the scene window, never the host clock', () => {
+    const windowTimers = [];
+    const hostSetTimeout = globalThis.setTimeout;
+    let hostTimers = 0;
+    globalThis.setTimeout = (...args) => { hostTimers += 1; return hostSetTimeout(...args); };
+    try {
+        screenChromeTranscript({ screenId: 'window-timers' }, [
+            ['look-at off', (screen) => screen.toggleLookAtCamera()],
+            ['look-at on', (screen) => screen.toggleLookAtCamera()],
+            ['follow on', (screen) => screen.toggleFollow()],
+        ], (win) => {
+            win.setTimeout = (callback, delay) => { windowTimers.push({ callback, delay }); return windowTimers.length; };
+        });
+    } finally {
+        globalThis.setTimeout = hostSetTimeout;
+    }
+    assert.equal(hostTimers, 0, 'no loop timer is armed on the host clock');
+    assert.ok(windowTimers.some((timer) => timer.delay === 50), 'the 50 ms fallback is armed on the scene window');
+});
+
 // #828 (VR review N10-3): the header buttons were labelled with geometric shapes
 // (U+25C8 U+25CE U+25A3 U+25B6 U+2212...) that the scene's MSDF atlas does
 // not hold, so three-bmfont-text drew nothing and look-at, follow, share,

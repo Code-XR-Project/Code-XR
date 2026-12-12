@@ -35,7 +35,9 @@
   // around z = -18), its top under the tabletop (y = 1) so it never hides the
   // chart from the rig (eye at y = 1.75, z = -10.75); it leans back a little
   // toward the viewer.
-  var BAR = { x: 0, y: 0.62, z: -15.6, tilt: -20, width: 5.4, height: 0.72, maxCrumbsWidth: 3.4 };
+  // `padding`: inner margin at each end; `crumbsOffset`: where the crumbs
+  // start, measured from the padded left edge (after Back, Forward and Home).
+  var BAR = { x: 0, y: 0.62, z: -15.6, tilt: -20, width: 5.4, height: 0.72, padding: 0.1, crumbsOffset: 1.62 };
   // `row`: height added per metric or note line.
   var CARD = { width: 2.2, height: 0.85, row: 0.17, lift: 0.55, previewPull: 0.35 };
   // Glyph advance of a button label (metres).
