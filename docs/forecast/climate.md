@@ -91,8 +91,14 @@ Per file, `score` in 0..1, then sun `clamp((score - 0.4) / 0.45)`:
    `target/site/jacoco/jacoco.xml`, `build/reports/jacoco/test/jacocoTestReport.xml`
    (LCOV, Istanbul, Cobertura, JaCoCo; `coverageParsers.ts`). Paths are matched
    on the longest unambiguous suffix. A report older than the newest commit is
-   used but marked **stale**.
-2. **History** (no report): a file has test evidence when a test file is
+   used but marked **stale**. A report speaks only for the **languages it
+   covers** (the extensions of the city files it lists, #1060): a file of such
+   a language that it does not list was loaded by no test (0%), while a file of
+   another language (TypeScript next to a coverage.py report) falls back to the
+   history below, and the label says so ("… (the Git history for the languages
+   it does not cover)"). A district speaks in line coverage only when all its
+   files come from the report.
+2. **History** (no report, or a language the report does not cover): a file has test evidence when a test file is
    *named after it* (`cart.ts` ↔ `cart.test.ts`, `test_cart.py`, `CartTest.java`,
    `index.ts` ↔ its folder name) or *names it* (an import, `require` or path
    string in a test file, `testReferences.ts`). Its score is then
