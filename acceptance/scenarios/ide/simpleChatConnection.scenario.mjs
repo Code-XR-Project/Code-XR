@@ -15,9 +15,10 @@ import { DemoProject, REPO_ROOT, scratchDir } from '../../lib/project.mjs';
 import { appendExchange, encodeProjectDir } from '../../lib/chatSyncAgent.mjs';
 import { clickEl, closeToasts, newChat, pressKeys, sendPrompt, setWindowSize, transcript, waitForAssistant } from '../../lib/agentchatHelpers.mjs';
 
+import { assertUnitTests, dialogWindows, keyOnWindow, launchIsolated, skipLaunchAnimation, sleep } from '../../lib/overnightHelpers.mjs';
+
 /** Menus fade in (overlay-in); a shot taken at once catches them half drawn. */
 const settleMenu = () => new Promise((resolve) => setTimeout(resolve, 400));
-import { assertUnitTests, dialogWindows, keyOnWindow, launchIsolated, skipLaunchAnimation, sleep } from '../../lib/overnightHelpers.mjs';
 
 const AGENT = path.join(REPO_ROOT, 'acceptance', 'lib', 'chatSyncAgent.mjs');
 const REF = 'acp:claude';
@@ -236,6 +237,27 @@ export default {
             await ide.exec(() => window.codexr.settings.update('user', 'workbench.colorTheme', 'light'));
             await sleep(1500);
             await evidence.shot(ide.screenTarget(), 'reopened-shared-light', 'The same in the light theme', { issues: [987] });
+
+            // ---- Stop sharing from the badge: the badge goes, nothing shows in the chat -------------
+            await closeToasts(ide);
+            await clickEl(ide, '[data-testid="af-chat-remote-link"]', 'the On claude.ai badge');
+            await ide.waitFor(() => (document.querySelector('.context-menu [data-testid="af-remote-stop"]') ? true : null), { timeout: 5000, what: 'Stop sharing' });
+            await clickEl(ide, '.context-menu [data-testid="af-remote-stop"]', 'Stop sharing');
+            await ide.waitFor(() => {
+                const node = document.querySelector('[data-testid="af-chat-remote-link"]');
+                return !node || node.hidden ? true : null;
+            }, { timeout: 15000, what: 'the badge to go' });
+            const stopped = await chatState(ide);
+            const stoppedItems = await transcript(ide);
+            const menuAfterStop = await openInMenu(ide);
+            await pressKeys(ide, 'Escape');
+            await evidence.check('#984: Stop sharing in the badge menu ends it quietly: no badge, no command in the chat, no error, and claude.ai is offered again', () => {
+                assert.equal(stopped.badge, null, JSON.stringify(stopped));
+                assert.notEqual(stopped.status, 'error', JSON.stringify(stopped));
+                assert.ok(!stoppedItems.some((item) => /\/remote-control|Remote Control is off/i.test(item.text)), JSON.stringify(stoppedItems));
+                assert.ok(menuAfterStop.some((entry) => entry.id === 'claude-web' && entry.enabled), JSON.stringify(menuAfterStop));
+                return { stopped, menuAfterStop };
+            }, { issues: [984] });
 
             await evidence.check('Unit tests of the IDE side pass (Open in, chat sync, Remote Control)', () => assertUnitTests(['openIn', 'chatSync', 'agentSessions']), { issues: [984, 985, 986, 987] });
         } finally {

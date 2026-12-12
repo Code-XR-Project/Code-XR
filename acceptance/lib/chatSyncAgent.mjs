@@ -16,6 +16,9 @@
 //   rollout) connects by itself REMOTE_CONTROL_CONNECT_MS after it opens, sends the
 //   "Remote Control connected" notice, and until then refuses `/remote-control` with the
 //   adapter's own in-flight error (adapter-command.js, connectAtStartup).
+//   A file `scripted-rc-fail` next to the projects folder (the IDE passes the agent only some
+//   variables, CLAUDE_CONFIG_DIR among them) makes `/remote-control` answer "Could not start
+//   Remote Control: <its text>", as for a person signed in with an API key.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -24,6 +27,13 @@ import readline from 'node:readline';
 
 export const encodeProjectDir = (cwd) => cwd.replace(/[^A-Za-z0-9]/g, '-');
 export const projectsDir = () => path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
+const remoteControlFailure = () => {
+    try {
+        return fs.readFileSync(path.join(projectsDir(), '..', 'scripted-rc-fail'), 'utf8').trim() || null;
+    } catch {
+        return null;
+    }
+};
 export const sessionFile = (cwd, id) => path.join(projectsDir(), encodeProjectDir(cwd), `${id}.jsonl`);
 
 /** Appends one exchange to a session file (the IDE's turn, or the "terminal" outside it). */
@@ -101,6 +111,13 @@ function serve() {
                     return;
                 }
                 const off = /\boff$/.test(prompt);
+                const failure = remoteControlFailure();
+                if (!off && failure) {
+                    // A person signed in with an API key: Remote Control cannot start.
+                    notify(sid, { sessionUpdate: 'agent_message_chunk', content: text(`Could not start Remote Control: ${failure}`) });
+                    setTimeout(() => send({ id, result: { stopReason: 'end_turn' } }), 50);
+                    return;
+                }
                 notify(sid, { sessionUpdate: 'agent_message_chunk', content: text(off ? 'Remote Control is off. Run /remote-control to reconnect.' : `Remote Control is active. Continue this session from claude.ai/code or the Claude mobile app:\n\n${remoteUrl(sid)}\n\nRun /remote-control off to disconnect.`) });
                 setTimeout(() => send({ id, result: { stopReason: 'end_turn' } }), 50);
                 return;
