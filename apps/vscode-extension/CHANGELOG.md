@@ -4,6 +4,7 @@
 
 #### Added
 
+- **Add MCP Server from Catalog…** (Command Palette, #709): pick a well-known MCP server (GitHub, Playwright, Context7, Postgres, Notion and a dozen more, grouped by category, each saying what it needs) and Code-XR puts its entry into your VS Code MCP configuration (`mcp.json`) for you to review and save. Secrets are declared as VS Code inputs, so VS Code asks for them when the server starts and keeps them in its secret storage; Code-XR never sees or writes them. Nothing is saved for you. On a VS Code without MCP, or when your `mcp.json` has comments, the entry opens in a new untitled document with a short explanation instead. The catalogue is shared with the Code-XR IDE (`packages/mcp-config`).
 - **Voice defaults in Settings** (`codeXR.voice.*`, shared with the Code-XR IDE, #714): turn voice commands off, pick the recognition language (auto, English, Spanish) and the speech engine (auto, the browser's service, the local engine), and turn AI interpretation of unknown commands off. They apply to scenes generated after the change; the scene's own switches still change language and engine until the page reloads.
 - **One Claude Code session everywhere.** Continue the same Claude Code chat from Code-XR, claude.ai/code, the Claude mobile app or the terminal.
   - **Import a chat from claude.ai** in the AI Agents section: paste the claude.ai/code link and Code-XR brings the session into the folder with `claude --teleport`, branch included.
@@ -122,6 +123,10 @@
 - **Avatar gallery.** **Code-XR: Choose Avatar** opens a gallery of the avatars instead of a list of colour names.
   - Each card shows the avatar robot in its colour, rendered from the same model and tint the XR room uses, so you see how the others will see you.
   - Automatic shows as a silhouette: each room still gives you a colour nobody else is using.
+- **Connectors in the AI Agents section** (#782), the same status the Code-XR IDE's Connectors page shows.
+  - One row each for Claude Code, Codex and Gemini CLI: **Signed in**, **Not signed in**, **Installed** or **Not installed**. Code-XR looks for the command on PATH and for evidence of a sign-in (the tool's credentials file exists, or one of its key variables is set). Nothing is run, opened, read or sent.
+  - One row for the Code-XR MCP server: available to VS Code chat, or needs VS Code 1.101 or later.
+  - Clicking an agent that is missing or signed out shows the vendor's own install or sign-in command and opens it in a terminal only after you confirm. Code-XR stores no key. **Check again** looks once more; closing a setup terminal does it too.
 
 #### Changed
 

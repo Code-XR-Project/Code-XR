@@ -220,6 +220,34 @@ async function runModeScenario(browser, server) {
     await page.keyboard.press('Escape');
     assert.equal((await page.evaluate(() => window.CodeXRVoiceRuntime.getState())).helpOpen, false);
 
+    // #707 N10: in a headset the help card is invisible. Entering VR closes an open
+    // one; "help" there opens none and puts example phrases on the VR caption.
+    await speak(page, 'what can I say');
+    await page.waitForSelector('[data-codexr-voice="help"][data-shown="true"]');
+    await page.evaluate(() => {
+        const scene = document.querySelector('a-scene');
+        scene.__isBeforeVr = scene.is;
+        scene.is = (state) => state === 'vr-mode' || scene.__isBeforeVr.call(scene, state);
+        scene.emit('enter-vr');
+    });
+    assert.equal((await page.evaluate(() => window.CodeXRVoiceRuntime.getState())).helpOpen, false, 'enter-vr closes the help card');
+    const vrHelp = await speak(page, 'help');
+    assert.equal(vrHelp.result.ok, true);
+    assert.equal((await page.evaluate(() => window.CodeXRVoiceRuntime.getState())).helpOpen, false, 'no help card in VR');
+    const vrCaption = await page.evaluate(() => document.querySelector('[data-codexr-voice="vr-caption"] a-text').getAttribute('value'));
+    assert.match(vrCaption, /Try saying: “show dependency graph”/, `the VR caption carries examples: ${vrCaption}`);
+    // (The glyph check is in test/analysis/vrVoiceHelp.test.cjs: this page does not load the Code-XR font.)
+    // "turn on AI interpretation" in VR: no DOM consent card, a VR notice instead.
+    await speak(page, 'turn on AI interpretation');
+    await sleep(50);
+    assert.notEqual(await page.evaluate(() => document.querySelector('[data-codexr-voice="consent"]').getAttribute('data-shown')), 'true', 'no AI consent card in VR');
+    assert.match(await page.evaluate(() => document.querySelector('[data-codexr-voice="vr-caption"] a-text').getAttribute('value')), /outside the headset/);
+    await page.evaluate(() => {
+        const scene = document.querySelector('a-scene');
+        scene.is = scene.__isBeforeVr;
+        scene.emit('exit-vr');
+    });
+
     assert.deepEqual(page.voiceErrors, [], 'no page errors');
     await page.close();
 }

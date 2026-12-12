@@ -138,8 +138,12 @@ const viewLifecycle = fs.readFileSync(
         'dependencyGraphRuntime', 'viewLifecycle.js'),
     'utf8',
 );
-assert.match(viewLifecycle, /setAttribute\?\.\('position', '0\.07 1\.75 -10\.75'\)/,
+assert.match(viewLifecycle, /var spot = \{ x: 0\.07, y: 1\.75, z: -10\.75 \};/,
     'dependency-graph resetView must return the rig to the eye-height desktop pose');
+// ...but never inside a session, where the rig's height is the adapter's (#707;
+// behaviour: test/analysis/immersiveResetView.test.cjs).
+assert.match(viewLifecycle, /scene\?\.xrSession/,
+    'dependency-graph resetView must keep the session height in a headset');
 
 // The mapping panel never opts into hiding on AR.
 const templateProcessor = fs.readFileSync(

@@ -4,6 +4,8 @@
 
 | Package | Contains | Used by |
 |---|---|---|
+| [`connectors`](connectors/) | Connection state (#708, #782): the status mapping and summary of the IDE's Connectors page, and the CLI-agent detection (PATH lookup, sign-in evidence) without network calls. Plain JavaScript + declarations, no host imports; each host supplies its own words. | Code-XR IDE (`@codexr/connectors/*`, workspace link); VS Code extension (AI AGENTS > Connectors, relative import) |
+| [`mcp-config`](mcp-config/) | MCP servers (#709): the curated catalogue of well-known servers, the parser for pasted `mcpServers` / `mcp.json` JSON, and the VS Code `mcp.json` snippet. Plain JavaScript + declarations, no host imports. | Code-XR IDE (`@codexr/mcp-config/*` alias); VS Code extension ("Add MCP Server from Catalog") |
 | [`user-preferences`](user-preferences/) | User preferences both hosts offer (#714): the XR scene's voice defaults, their validation and the payload the core writes into each scene. Plain JavaScript + declarations, no host imports. | VS Code extension (`codeXR.voice.*`); Code-XR IDE (`@codexr/user-preferences/*` alias) |
 
 The two larger extractions below are still planned.

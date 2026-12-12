@@ -42,10 +42,34 @@
     if (state.transitionLocked) { return; }
     refs.graph?.components?.[COMPONENT]?.resetView?.();
     var rig = doc()?.getElementById('rig');
-    // Eye height lives on the rig itself — never on the camera.
-    rig?.setAttribute?.('position', '0.07 1.75 -10.75');
+    var spot = resetSpot(rig);
+    rig?.setAttribute?.('position', spot.x + ' ' + spot.y + ' ' + spot.z);
     rig?.setAttribute?.('rotation', '0 0 0');
     setStatus('View reset.', false);
+  }
+
+  /**
+   * Where "reset view" puts the rig. On a desktop screen eye height lives on
+   * the rig itself (never on the camera): 1.75 m. Inside a headset session
+   * the rig's height is whatever codexr-immersive-rig gave it (0 for a real
+   * session, where the device pose supplies the eye height) and stays: the
+   * desktop 1.75 there lifted the viewer ~3.4 m over the floor (#707). In AR
+   * the spot is the rig's AR recenter spot (arX / arZ), not the desktop one
+   * several metres away, which lands the table across a real wall.
+   */
+  function resetSpot(rig) {
+    var spot = { x: 0.07, y: 1.75, z: -10.75 };
+    var scene = rig?.sceneEl || doc()?.querySelector?.('a-scene');
+    var inAR = scene?.is?.('ar-mode') === true;
+    if (!inAR && scene?.is?.('vr-mode') !== true && !scene?.xrSession) { return spot; }
+    var y = rig?.object3D?.position?.y;
+    if (Number.isFinite(y)) { spot.y = y; }
+    var adapter = rig?.components?.['codexr-immersive-rig']?.data;
+    if (inAR && adapter && adapter.arRecenter !== false && Number.isFinite(adapter.arX) && Number.isFinite(adapter.arZ)) {
+      spot.x = adapter.arX;
+      spot.z = adapter.arZ;
+    }
+    return spot;
   }
 
   function withSnapshotDefaults(snapshot) {
