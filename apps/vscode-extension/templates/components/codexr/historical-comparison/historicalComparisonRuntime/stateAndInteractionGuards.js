@@ -10,6 +10,10 @@
     // A comparison job is running for the room: Compare reads "Cancel".
     jobRunning: false,
     references: null,
+    // When the references were last asked for (ms): one entry into the mode
+    // reaches showSourceSelection up to four times (panel onShow, the mode's
+    // activate, and both again on the server echo), see REFERENCES_REFRESH_MS.
+    referencesRequestedAt: 0,
     activeSide: 'left',
     availability: 'loading',
     unavailableReason: 'Checking Git history availability...',
@@ -27,6 +31,9 @@
     loadGeneration: 0
   };
   var refs = {};
+  // A reference list asked for this recently is still fresh: entering the
+  // mode asks once, not once per route that shows the selector.
+  var REFERENCES_REFRESH_MS = 2000;
   var RAYCAST_CLASS = 'babiaxraycasterclass';
   var RAYCAST_SUSPENDED_ATTRIBUTE = 'data-codexr-raycast-suspended';
   var CHART_ID_BY_COMPONENT = {
