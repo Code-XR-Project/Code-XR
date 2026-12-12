@@ -609,6 +609,7 @@
       normalizeBriefing: normalizeBriefing,
       normalizeTeam: normalizeTeam,
       sameHistory: sameHistory,
+      stackGhostLabels: stackGhostLabels,
       teamTourStops: teamTourStops,
       teamTourCardModel: teamTourCardModel,
       teamNarrationText: teamNarrationText,

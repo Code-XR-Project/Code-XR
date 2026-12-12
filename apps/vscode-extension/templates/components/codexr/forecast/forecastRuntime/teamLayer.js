@@ -37,7 +37,10 @@
     hudEveryMs: 120,
     paintEveryMs: 60,
     beams: 96,
-    cluster: 0.8
+    cluster: 0.8,
+    // Ghost labels closer than this (scene units, on the table) stack one step apart.
+    labelGap: 0.34,
+    labelStep: 0.08
   };
   var DAY_MS = 86400000;
   var GHOST_SIZE = { height: 0.15, radius: 0.058 };
@@ -504,14 +507,17 @@
     var rising = false;
     for (var i = 0; i < v.files.length; i += 1) {
       var rise = t.rise[i];
+      var moved = false;
       if (t.riseStart[i] > 0) {
         var p = Math.min(1, (now - t.riseStart[i]) / TEAM.riseMs);
         rise = t.riseFrom[i] + (1 - t.riseFrom[i]) * (1 - Math.pow(1 - p, 3));
         if (p >= 1) { t.riseStart[i] = 0; rise = 1; } else { rising = true; }
         t.rise[i] = rise;
+        moved = true;
         changed = true;
       }
-      if (force || changed) { setBuildingHeight(v, i, rise); }
+      // Only the buildings that moved get a new matrix (not every one after the first).
+      if (force || moved) { setBuildingHeight(v, i, rise); }
     }
     if (force || changed) { v.buildings.instanceMatrix.needsUpdate = true; }
     t.raised = false;
@@ -535,6 +541,25 @@
 
   function ease(p) { return p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2; }
 
+  /**
+   * How far each ghost label rises above its default height (pure): a label
+   * whose ghost stands within `TEAM.labelGap` of an earlier one goes one step
+   * above the highest of them, so nearby names read as a stack, not a smudge.
+   */
+  function stackGhostLabels(entries) {
+    var lifts = [];
+    entries.forEach(function (entry, n) {
+      var lift = 0;
+      for (var m = 0; m < n; m += 1) {
+        var other = entries[m];
+        var near = Math.hypot(entry.x - other.x, entry.z - other.z) < TEAM.labelGap && Math.abs(entry.y - (other.y + lifts[m])) < TEAM.labelStep * 3;
+        if (near) { lift = Math.max(lift, other.y + lifts[m] - entry.y + TEAM.labelStep); }
+      }
+      lifts.push(Math.max(0, lift));
+    });
+    return lifts;
+  }
+
   function updateGhosts(v, now, clock) {
     var t = v.team;
     var data = team.data;
@@ -543,6 +568,7 @@
     var P = t.positions;
     var C = t.colors;
     var color = t.color;
+    var labels = [];
     var pushLine = function (a, b, hex, strength) {
       if (segment >= TEAM.beams + (TEAM.ghosts + 1) * TEAM.trail) { return; }
       color.set(hex);
@@ -595,9 +621,15 @@
         ghost.labelText = label;
         setText(ghost.label, sceneText(label));
       }
-      ghost.label.setAttribute('position', ghost.pos.x + ' ' + (y + GHOST_SIZE.height + 0.05 + (ghost.index % 3) * 0.045) + ' ' + (ghost.pos.z + CITY.z));
-      setNodeVisible(ghost.label, followed && !asleep);
-      if (followed && !asleep) { root.CodeXRCommonRuntime?.faceCameraYaw?.(ghost.label, sceneEl()); }
+      var labelled = followed && !asleep;
+      setNodeVisible(ghost.label, labelled);
+      if (labelled) { labels.push({ ghost: ghost, x: ghost.pos.x, z: ghost.pos.z, y: y + GHOST_SIZE.height + 0.05 }); }
+    });
+    // Labels of ghosts standing close together stack instead of overlapping.
+    var lifts = stackGhostLabels(labels);
+    labels.forEach(function (entry, n) {
+      entry.ghost.label.setAttribute('position', entry.x + ' ' + (entry.y + lifts[n]) + ' ' + (entry.z + CITY.z));
+      root.CodeXRCommonRuntime?.faceCameraYaw?.(entry.ghost.label, sceneEl());
     });
     t.beams = t.beams.filter(function (beam) { return beam.until > now; });
     t.beams.forEach(function (beam) {
