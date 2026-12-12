@@ -164,6 +164,38 @@ test('synthesized historical references keep the picker contract', () => {
     assert.equal(references.activeRequest, null);
 });
 
+function withClient(sendMessage) {
+    return { CodeXRCollaborationRuntime: { getClient: () => ({ sendMessage }) } };
+}
+
+test('entering the mode asks for the Git references once, not once per route that shows the selector (night 11-dic)', () => {
+    // A real scene sent historical-comparison-references-request four times per
+    // entry: the panel's onShow, the mode's activate, and both again on the
+    // server echo of analysis-mode-activate.
+    const sent = [];
+    const runtime = loadRuntime(withClient((type) => { sent.push(type); return true; }));
+    const state = runtime.__testing.state;
+    state.availability = 'enabled';
+    for (let route = 0; route < 4; route++) { runtime.__testing.showSourceSelection(); }
+    assert.deepEqual(sent, ['historical-comparison-references-request'], 'one request per entry');
+    // Two and a half seconds later (a new entry into the mode) the list is asked for again.
+    state.referencesRequestedAt -= 2500;
+    runtime.__testing.showSourceSelection();
+    assert.equal(sent.length, 2, 'a later entry refreshes the list');
+});
+
+test('a references request that could not be sent is retried on the next route', () => {
+    const sent = [];
+    let ready = false;
+    const runtime = loadRuntime(withClient((type) => { if (!ready) { return false; } sent.push(type); return true; }));
+    runtime.__testing.state.availability = 'enabled';
+    runtime.__testing.showSourceSelection();
+    assert.equal(runtime.__testing.state.status, 'Collaboration connection is not ready.');
+    ready = true;
+    runtime.__testing.showSourceSelection();
+    assert.deepEqual(sent, ['historical-comparison-references-request']);
+});
+
 test('the comparison boats start at the analysed folder too (night 11-dic)', () => {
     const sandboxExtra = {};
     const { installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
