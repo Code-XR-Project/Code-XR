@@ -3,11 +3,12 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { isExpectedCancellation } from '../src/shared/pageErrors.ts';
 import { ideScenePreferences, isScenePreference } from '../src/main/settings/scenePayload.ts';
 import { resolveSettings } from '../src/shared/settings.ts';
 
-const here = path.dirname(new URL(import.meta.url).pathname);
+const here = path.dirname(fileURLToPath(import.meta.url));
 const source = (relative: string): string => fs.readFileSync(path.join(here, '..', relative), 'utf8');
 
 describe('expected rejections (#935)', () => {
