@@ -139,6 +139,18 @@ export async function openIn(arg?: unknown): Promise<void> {
     }
 }
 
+/** Opens an app's link (#1053: a link nobody opens is said in words, not dropped silently). */
+async function openAppLink(target: OpenTarget): Promise<void> {
+    if (!target.link) {
+        return;
+    }
+    if (await vscode.env.openExternal(vscode.Uri.parse(target.link, true))) {
+        void vscode.window.showInformationMessage(`Opened in ${target.label}. Close the chat in its other app first, so only one writes it.`);
+        return;
+    }
+    void vscode.window.showWarningMessage(`${target.label} did not open the chat. Is it installed and up to date? The chat can still continue in a terminal from Open in.`);
+}
+
 async function openInTarget(target: OpenTarget, chat: ToolChat, root: string): Promise<void> {
     switch (target.kind) {
         case 'terminal': {
@@ -151,9 +163,7 @@ async function openInTarget(target: OpenTarget, chat: ToolChat, root: string): P
             return;
         }
         case 'link':
-            if (target.link && await vscode.env.openExternal(vscode.Uri.parse(target.link, true))) {
-                void vscode.window.showInformationMessage(`Opened in ${target.label}. Close the chat in its other app first, so only one writes it.`);
-            }
+            await openAppLink(target);
             return;
         case 'share':
             // #431: Claude Code's Remote Control (#986: asks only the first time, unless every chat is shared).
