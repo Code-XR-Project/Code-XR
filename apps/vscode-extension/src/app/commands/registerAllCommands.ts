@@ -11,6 +11,7 @@ import { getAgentFlowCommandRegistrations } from '../../features/ai-agents/comma
 import { getClaudeSessionCommandRegistrations } from '../../features/ai-agents/commands/claudeSessionCommands';
 import { getAgentChatsCommandRegistrations } from '../../features/ai-agents/commands/agentChatsCommands';
 import { getAskAgentCommandRegistrations } from '../../features/ai-agents/commands/askAgentCommands';
+import { getUnsavedImpactCommandRegistrations } from '../../features/metrics-in-editor/unsavedImpactCommand';
 import { getRiskLensCommandRegistrations } from '../../features/ai-agents/commands/riskLensCommands';
 import { getBriefingCommandRegistrations } from '../../features/ai-agents/commands/briefingCommands';
 import { getConnectorsCommandRegistrations } from '../../features/ai-agents/commands/connectorsCommands';
@@ -18,6 +19,7 @@ import { getDictatePromptCommandRegistrations } from '../../features/ai-agents/c
 import { getSceneNotesCommandRegistrations } from '../../features/ai-agents/commands/sceneNotesCommands';
 import { currentFunctionMetrics } from '../../features/metrics-in-editor/metricsInEditor';
 import { getMcpCatalogCommandRegistrations } from '../../features/mcp-catalog/commands/mcpCatalogCommands';
+import { getCompareBranchCommandRegistrations } from '../../features/metrics-in-editor/compareBranchMetricsCommand';
 import { getGeneralCommandRegistrations } from './generalCommands';
 import { getCollaborationCommandRegistrations } from '../../features/collaboration/commands/collaborationCommands';
 import { ExtensionCommandRegistration, assertUniqueCommandIds } from '../../platform/commands/commandRegistry';
@@ -67,6 +69,8 @@ export function registerAllCommands(
         ...getAskAgentCommandRegistrations(currentFunctionMetrics),
         // #637: the risk lens on line 1 of an analysed file, and its actions.
         ...getRiskLensCommandRegistrations(),
+        // #948: the metric impact of the active editor's unsaved changes (shared with the IDE's permission card).
+        ...getUnsavedImpactCommandRegistrations(context),
         // #646: the project briefing panel.
         ...getBriefingCommandRegistrations(context),
         // #782: the Connectors group of the AI AGENTS view.
@@ -77,6 +81,8 @@ export function registerAllCommands(
         ...getDictatePromptCommandRegistrations(context),
         // #591: notes on scene nodes, copied as a prompt (no agent chat in the extension yet, #216).
         ...getSceneNotesCommandRegistrations(context),
+        // #946: the per-file metric delta of the branch against a base.
+        ...getCompareBranchCommandRegistrations(context),
     ];
     assertUniqueCommandIds(registrations);
     CommandBuilder.registerAll(context, registrations);

@@ -40,6 +40,8 @@ def file_function_metrics(file_path: str, root: str) -> dict[str, Any]:
         'relativePath': _relative_path(file_path, root),
         'language': get_metric_language(file_path),
         'status': metrics_data.get('status', 'error'),
+        # #946: the file's lines of code, so a host can compare two versions of it.
+        'nloc': (metrics_data.get('file') or {}).get('nloc'),
         'functions': [{field: function.get(field) for field in FUNCTION_FIELDS} for function in functions],
     }
 
