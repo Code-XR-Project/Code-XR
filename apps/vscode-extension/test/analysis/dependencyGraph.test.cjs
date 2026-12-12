@@ -356,6 +356,17 @@ test('dependency metric axes use readable shared scales', () => {
   assert.equal(scales.z.maximum, 7);
   assert.equal(scales.y.maximum, 25);
 
+  // Whole-number metrics never get a tick between two whole values
+  // (the axis read 0, 0.5, 1, 1.5 for a fan-in of at most 3).
+  const counts = helpers.buildMetricScales([
+    { metrics: { fanIn: 3, fanOut: 2, ratio: 0.4 } },
+    { metrics: { fanIn: 1, fanOut: 0, ratio: 0.1 } },
+  ], { x: 'ratio', z: 'fanOut', height: 'fanIn' });
+  assert.deepEqual(Array.from(counts.y.ticks), [0, 1, 2, 3]);
+  assert.deepEqual(Array.from(counts.z.ticks), [0, 1, 2]);
+  assert.ok(counts.x.ticks.some((value) => !Number.isInteger(value)), 'fractional metrics keep fractional ticks');
+  assert.deepEqual(Array.from(helpers.computeNiceScale(3, 6, true).ticks), [0, 1, 2, 3]);
+
   const details = helpers.nodeDetailModel({
     label: 'service.ts',
     kind: 'file',
@@ -1481,4 +1492,17 @@ test('an analysis folder gets a project-evolution movie in the background when i
   assert.match(host, /this\.scheduleEvolutionSeed\(this\.config\.staticRoot\)/);
   assert.match(host, /service\.isBusy\(\) \|\| await hasEvolutionMovie\(staticRoot\)/, 'it yields to a movie being made and never replaces one');
   assert.match(host, /service\.generate\(\{ mode: 'auto' \}/);
+});
+
+test('the scope breadcrumb stands behind the graph, never over its back nodes', () => {
+  const source = readAssembledRuntime('dependency-graph', 'dependencyGraphRuntime.js');
+  const depth = Number(source.match(/var GRAPH_DEPTH = ([\d.]+);/)[1]);
+  const height = Number(source.match(/var GRAPH_HEIGHT = ([\d.]+);/)[1]);
+  const base = Number(source.match(/var GRAPH_BASE_Y = ([\d.]+);/)[1]);
+  const home = source.match(/var SCOPE_LABEL_HOME_VEC = \{ x: ([-\d.]+), y: ([-\d.]+), z: ([-\d.]+) \};/);
+  const chipHalfHeight = 0.17;
+  // Behind the back edge: the opaque chip sat over the middle of the volume
+  // and covered the back nodes from the default viewpoint.
+  assert.ok(Number(home[3]) < -depth / 2, 'HOME z is behind the graph back edge');
+  assert.ok(Number(home[2]) - chipHalfHeight > base + height, 'HOME clears the graph top');
 });

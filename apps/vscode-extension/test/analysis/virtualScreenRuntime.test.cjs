@@ -1031,12 +1031,14 @@ test('the screen chrome renders identically through every state (characterizatio
 test('screen loops run on the XR session frames while a headset presents', () => {
     const sessionFrames = [];
     const windowFrames = [];
+    const fallbackTimers = [];
     screenChromeTranscript({ screenId: 'headset-loop' }, [
         ['look-at off', (screen) => screen.toggleLookAtCamera()],
         ['look-at on', (screen) => screen.toggleLookAtCamera()],
     ], (win, scene) => {
         // Window frames are requested and never answered, as on a Quest.
         win.requestAnimationFrame = (callback) => { windowFrames.push(callback); return windowFrames.length; };
+        win.setTimeout = (callback, delay) => { fallbackTimers.push(delay); return fallbackTimers.length; };
         scene.xrSession = {
             requestAnimationFrame(callback) { sessionFrames.push(callback); return sessionFrames.length; },
             cancelAnimationFrame() {},
@@ -1052,6 +1054,10 @@ test('screen loops run on the XR session frames while a headset presents', () =>
         pending.forEach((callback) => callback(frame * 11));
     }
     assert.ok(sessionFrames.length >= 1, 'still running after three session frames');
+    // The 50 ms fallback runs on the scene window's clock, never on the host
+    // global: a bare setTimeout kept the loop alive after the test ended and
+    // later threw inside unrelated tests ("THREE.Matrix4 is not a constructor").
+    assert.ok(fallbackTimers.includes(50), 'the fallback timer goes through win.setTimeout');
 });
 
 // #828 (VR review N10-3): the header buttons were labelled with geometric shapes
