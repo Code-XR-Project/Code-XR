@@ -82,8 +82,8 @@
   },
   "informational": {
     "src.files": 444,
-    "src.lines": 76736,
-    "src.functions": 6068,
+    "src.lines": 76760,
+    "src.functions": 6071,
     "src.unreachableLines": 1794,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
