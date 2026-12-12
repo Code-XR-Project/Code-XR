@@ -98,6 +98,15 @@
         run: function () { beginNote(target, noteMetricLines); }
       });
     }
+    // #1000: talk to the building (buildingTalk.js), files of the project only.
+    if (target.type === 'file' && insideKnown && canTalk(target)) {
+      actions.push({
+        label: 'Ask',
+        color: TALK_COLORS.accentButton,
+        enabled: true,
+        run: function () { beginTalk(target, buildingOf(target.relativePath || target.filePath)?.element || null); }
+      });
+    }
     return { actions: actions, note: insideKnown ? '' : outsideReason };
   }
 
