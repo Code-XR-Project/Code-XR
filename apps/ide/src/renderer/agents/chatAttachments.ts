@@ -1,5 +1,6 @@
 import type { ChatAttachment } from '../../shared/agents.ts';
 import { contextMentionSuggestions, metricsFileQuery, type ContextMentionKind } from '@codexr/core/agent-prompts/contextMentions';
+import { sceneNoteLabel } from '@codexr/core/agent-prompts/sceneNotes';
 import { t } from '../../shared/i18n/i18n.ts';
 import { el, icon } from '../dom.ts';
 
@@ -24,6 +25,8 @@ export interface AttachmentSources {
     problems?(): string;
     /** #522: the active terminal's recent output, for `@terminal`. */
     terminalOutput?(): string;
+    /** #591: scene notes left the composer, removed with their chip or sent with the message (their scene markers go). */
+    releaseSceneNotes?(ids: readonly string[]): void;
 }
 
 export interface AttachmentBar {
@@ -54,7 +57,21 @@ export function labelOf(item: ChatAttachment): string {
             return item.context === 'metrics' ? `${METRICS_PREFIX}${item.path ?? ''}` : `@${item.context}`;
         case 'image':
             return item.name;
+        case 'scene-note':
+            return sceneNoteLabel(item.note);
     }
+}
+
+/** #591: the chip's tooltip: the label, then the note (or that it has none). */
+function chipTitle(item: ChatAttachment): string {
+    if (item.kind !== 'scene-note') {
+        return labelOf(item);
+    }
+    return `${labelOf(item)}\n${item.note.text || t('chat.sceneNote.noText')}`;
+}
+
+function sceneNoteIds(items: readonly ChatAttachment[]): string[] {
+    return items.flatMap((item) => (item.kind === 'scene-note' ? [item.note.id] : []));
 }
 
 /** #522: a popup row's text: the special entries are described, files are their paths. */
@@ -95,13 +112,29 @@ export function createAttachmentBar(input: HTMLTextAreaElement, sources: Attachm
             remove.addEventListener('click', () => {
                 items = items.filter((_, other) => other !== index);
                 renderChips();
+                releaseNotes([item]);
                 input.focus();
             });
             const thumbnail = item.kind === 'image' ? [el('img', { className: 'chat-chip-thumb', attrs: { src: item.thumbnail, alt: t('chat.image.alt', { name: item.name }) } })] : [];
-            return el('span', { className: item.kind === 'image' ? 'chat-chip is-image' : 'chat-chip', attrs: { title: labelOf(item) } }, [...thumbnail, el('span', { className: 'chat-chip-label', text: labelOf(item) }), remove]);
+            // #591: a scene note shows its words after the node, cut by CSS; the tooltip has them whole.
+            const noteText = item.kind === 'scene-note' && item.note.text ? [el('span', { className: 'chat-chip-note', text: item.note.text })] : [];
+            const className = item.kind === 'image' ? 'chat-chip is-image' : item.kind === 'scene-note' ? 'chat-chip is-scene-note' : 'chat-chip';
+            return el('span', { className, attrs: { title: chipTitle(item), ...(item.kind === 'scene-note' ? { 'data-testid': 'agents-scene-note-chip' } : {}) } }, [...thumbnail, el('span', { className: 'chat-chip-label', text: labelOf(item) }), ...noteText, remove]);
         }));
     };
+    const releaseNotes = (gone: readonly ChatAttachment[]): void => {
+        const ids = sceneNoteIds(gone);
+        if (ids.length) {
+            sources.releaseSceneNotes?.(ids);
+        }
+    };
     const add = (item: ChatAttachment): void => {
+        // #591: a newer note on the same node replaces the chip of the older one.
+        const replaced = item.kind === 'scene-note' ? items.filter((existing) => existing.kind === 'scene-note' && labelOf(existing) === labelOf(item)) : [];
+        if (replaced.length) {
+            items = items.filter((existing) => !replaced.includes(existing));
+            releaseNotes(replaced.filter((existing) => existing.kind === 'scene-note' && item.kind === 'scene-note' && existing.note.id !== item.note.id));
+        }
         if (!items.some((existing) => labelOf(existing) === labelOf(item))) {
             items = [...items, item];
             renderChips();
@@ -228,6 +261,8 @@ export function createAttachmentBar(input: HTMLTextAreaElement, sources: Attachm
         items: () => items,
         restore: add,
         clear: () => {
+            // Sent with the message (or the chat is reset): their scene markers go.
+            releaseNotes(items);
             items = [];
             files = null;
             renderChips();

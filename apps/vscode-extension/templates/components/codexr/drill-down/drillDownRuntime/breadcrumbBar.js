@@ -95,6 +95,7 @@
       return { text: 'Opening ' + state.pendingLabel + '...', color: COLORS.loading };
     }
     if (state.lastError) { return { text: state.lastError, color: COLORS.error }; }
+    if (state.notice && now() - state.noticeAt < 4000) { return { text: state.notice, color: COLORS.loading }; }
     if (!entityState) { return { text: 'Select a building or a district and choose Analyze to drill into it.', color: COLORS.muted }; }
     if (entityState.status === 'loading') {
       var label = entityState.pending?.relativePath || entityState.rootLabel || '';
