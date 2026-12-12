@@ -65,8 +65,20 @@ describe('the window sends a confirmed scene refactor in the active chat', () =>
         }
     });
 
+    it('a proposal the main process refused sends nothing and says why', async () => {
+        const fake = fakeApi();
+        const sent: string[] = [];
+        const status: string[] = [];
+        createSceneRefactorDelivery({ api: fake.api, sendInChat: async (text) => { sent.push(text); return 'sent'; }, onStatus: (message) => status.push(message) });
+        fake.propose({ refused: 'The file changed since the scene was drawn.', label: 'Move parseRows() to src/io/csv.ts' });
+        await flush();
+        assert.deepEqual(sent, []);
+        assert.match(status[0]!, /not sent: Move parseRows\(\) to src\/io\/csv.ts\. The file changed/);
+    });
+
     it('has every message in both languages', () => {
-        for (const key of ['chat.sceneRefactor.sent', 'chat.sceneRefactor.queued', 'chat.sceneRefactor.drafted', 'chat.sceneRefactor.noChat'] as const) {
+        assert.ok(en['chat.sceneRefactor.refused'].includes('{reason}') && es['chat.sceneRefactor.refused'].includes('{reason}'));
+        for (const key of ['chat.sceneRefactor.sent', 'chat.sceneRefactor.queued', 'chat.sceneRefactor.drafted', 'chat.sceneRefactor.noChat', 'chat.sceneRefactor.refused'] as const) {
             assert.ok(en[key].includes('{label}'), key);
             assert.ok(es[key].includes('{label}'), key);
         }

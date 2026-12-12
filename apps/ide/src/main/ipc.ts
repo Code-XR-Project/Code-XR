@@ -28,6 +28,7 @@ import { SCENE_NOTE_CHANNEL, SCENE_OPEN_IN_EDITOR_CHANNEL, SCENE_REFACTOR_CHANNE
 import { toSceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
 import { pendingSceneNotes } from '@codexr/core/server/analysis/sceneNotes';
 import { pendingRefactors, showRefactorMarkers } from '@codexr/core/server/analysis/handsRefactor';
+import { refactorLabel, refactorRefusalText, toRefactorProposalInput } from '@codexr/core/agent-prompts/handsRefactor';
 import { toSceneHighlightRequest } from '../shared/sceneHighlight.ts';
 import { toRevealOptions } from '../shared/riskLens.ts';
 import { RiskLensService } from './analysis/riskLensService.ts';
@@ -322,9 +323,15 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
             return;
         }
         void core.analysis.checkSceneRefactor(win, currentWorkspaceInfo(win.webContents)?.root, value).then((checked) => {
-            if (checked.ok && !win.isDestroyed()) {
-                win.webContents.send(IPC_EVENTS.analysisSceneRefactor, { proposal: checked.proposal, preview: checked.preview });
+            if (win.isDestroyed()) {
+                return;
             }
+            if (checked.ok) {
+                win.webContents.send(IPC_EVENTS.analysisSceneRefactor, { proposal: checked.proposal, preview: checked.preview });
+                return;
+            }
+            const asked = toRefactorProposalInput(value);
+            win.webContents.send(IPC_EVENTS.analysisSceneRefactor, { refused: refactorRefusalText(checked.reason), label: asked ? refactorLabel(asked) : 'Move a function' });
         });
     });
     routeRoomRefactors();

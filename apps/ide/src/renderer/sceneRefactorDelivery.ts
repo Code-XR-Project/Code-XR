@@ -21,6 +21,10 @@ export interface SceneRefactorDeps {
 
 export function createSceneRefactorDelivery(deps: SceneRefactorDeps): () => void {
     return deps.api.analysis.onDidProposeRefactor((event: SceneRefactorEvent) => {
+        if ('refused' in event) {
+            deps.onStatus(t('chat.sceneRefactor.refused', { label: event.label, reason: event.refused }));
+            return;
+        }
         const text = handsRefactorPrompt({ ...event.proposal, preview: event.preview });
         const label = refactorLabel(event.proposal);
         deps.sendInChat(text).then((outcome) => {

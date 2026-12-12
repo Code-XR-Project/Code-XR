@@ -877,6 +877,7 @@ export const en = {
     'chat.sceneRefactor.queued': 'Scene refactor queued for the agent: {label}. It goes when the current turn ends.',
     'chat.sceneRefactor.drafted': 'Scene refactor drafted in a new chat: {label}. Choose the agent and press Send.',
     'chat.sceneRefactor.noChat': 'Open a chat to send the scene refactor: {label}.',
+    'chat.sceneRefactor.refused': 'Scene refactor not sent: {label}. {reason}',
     'chat.attach.button': 'Attach a file or the selection',
     'chat.attach.buttonTitle': 'Attach a file or the selection (@)',
     'chat.attach.noSelection': 'Select some code in the editor first.',

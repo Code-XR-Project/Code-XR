@@ -879,6 +879,7 @@ export const es: Readonly<Record<MessageKey, string>> = {
     'chat.sceneRefactor.queued': 'Refactorización de la escena en cola para el agente: {label}. Se envía al terminar el turno actual.',
     'chat.sceneRefactor.drafted': 'Refactorización de la escena preparada en un chat nuevo: {label}. Elige el agente y pulsa Enviar.',
     'chat.sceneRefactor.noChat': 'Abre un chat para enviar la refactorización de la escena: {label}.',
+    'chat.sceneRefactor.refused': 'Refactorización de la escena no enviada: {label}. {reason}',
     'chat.attach.button': 'Adjuntar un archivo o la selección',
     'chat.attach.buttonTitle': 'Adjuntar un archivo o la selección (@)',
     'chat.attach.noSelection': 'Selecciona antes algo de código en el editor.',

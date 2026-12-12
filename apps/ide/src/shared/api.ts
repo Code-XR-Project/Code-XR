@@ -404,10 +404,14 @@ export type SceneNoteEvent = SceneNoteInput;
  * previewed by the main process (core handsRefactor.ts): paths are
  * workspace-relative. The window sends it in the active chat.
  */
-export interface SceneRefactorEvent {
+export type SceneRefactorEvent = {
     readonly proposal: RefactorProposalInput;
     readonly preview: RefactorPreview;
-}
+} | {
+    /** The main process refused it (the file changed, another language...): the scene already said "Sent", so the window says why it was not. */
+    readonly refused: string;
+    readonly label: string;
+};
 
 /** #16: the scene asked to open a file of the open folder in the editor. */
 export interface SceneOpenInEditorEvent {
