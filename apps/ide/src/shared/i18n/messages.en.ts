@@ -679,7 +679,7 @@ export const en = {
 
     // Workspace trust.
     'keybindings.title': 'Keyboard Shortcuts',
-    'keybindings.search': 'Search by name, command ID or key',
+    'keybindings.search': 'Search by name, ID or key',
     'keybindings.searchLabel': 'Search keybindings',
     'keybindings.recordKeysTitle': 'Record Keys: search by pressing a key',
     'keybindings.recordKeys': 'Record Keys',
@@ -703,8 +703,8 @@ export const en = {
     'keybindings.removeKeyFrom': 'Remove {key} from {name}',
     'keybindings.user': 'User',
     'keybindings.default': 'Default',
-    'keybindings.fileNote': 'Yours, in every folder. Stored in keybindings.json, in VS Code\'s format.',
-    'keybindings.fileNoteMemory': 'Yours, in every folder.',
+    'keybindings.fileNote': 'Stored in keybindings.json, in VS Code\'s format.',
+    'keybindings.fileNoteMemory': 'Kept in memory for this run.',
     'keybindings.countAll': '{total} commands',
     'keybindings.countSome': '{shown} of {total} commands',
     'keybindings.noMatch': 'No command matches.',
@@ -1136,6 +1136,7 @@ export const en = {
     // #711: the Settings editor tab.
     'settings.defaultAgent.auto': 'Automatic (the agent you used last)',
     'settings.defaultAgent.unavailable': '{agent} (not installed)',
+    'settings.defaultAgent.loading': 'Loading agents',
     'settings.manageConnectors': 'Manage connectors',
     'settings.manageConnectorsTitle': 'Agents: Open Connectors (MCP servers and integrations)',
     'settings.wholeNumber': 'A whole number from {min} to {max}.',

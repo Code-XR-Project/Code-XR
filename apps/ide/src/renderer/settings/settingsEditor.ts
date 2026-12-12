@@ -40,6 +40,7 @@ const CLEAR = 'M6 6l12 12M18 6L6 18';
 const KEYBOARD = 'M3 7h18v10H3zM6 10h1M9 10h1M12 10h1M15 10h1M18 10h0M7 14h10';
 const JSON_FILE = 'M8 4H6a2 2 0 0 0-2 2v4l-2 2 2 2v4a2 2 0 0 0 2 2h2M16 4h2a2 2 0 0 1 2 2v4l2 2-2 2v4a2 2 0 0 1-2 2h-2';
 const CONNECTORS = 'M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0zM12 16v5';
+const GEAR = 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1';
 const EMPTY = 'M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM15.5 15.5L21 21M8 10.5h5';
 
 export interface SettingsEditorDeps {
@@ -103,7 +104,11 @@ export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
             agents = list;
             agentsLoaded = true;
             for (const view of views) { view.redraw(); }
-        }, () => undefined);
+        }, () => {
+            // No list: the stored value and Automatic stay, without a "Loading" that never ends.
+            agentsLoaded = true;
+            for (const view of views) { view.redraw(); }
+        });
     }
     const views = new Set<{ redraw(): void; focusSearch(query?: string): void }>();
     let lastShown: { focusSearch(query?: string): void } | null = null;
@@ -146,7 +151,8 @@ export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
             tab.focus();
         });
         const linkButton = (label: string, path: string, testId: string, run: () => void): HTMLButtonElement => {
-            const button = el('button', { className: 'ui-button is-ghost is-sm se-link', attrs: { type: 'button', 'data-testid': testId } }, [icon(path), el('span', { text: label })]);
+            // The label hides in a narrow tab (CSS): it stays as the tooltip and the accessible name.
+            const button = el('button', { className: 'ui-button is-ghost is-sm se-link', attrs: { type: 'button', 'data-testid': testId, title: label, 'aria-label': label } }, [icon(path), el('span', { className: 'se-link-label', text: label })]);
             button.addEventListener('click', run);
             return button;
         };
@@ -306,7 +312,16 @@ export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
         // A narrow tab turns the column of categories into a strip above the settings (CSS container query); the strip is sticky.
         const resize = new ResizeObserver(() => {
             nav.classList.toggle('is-strip', element.getBoundingClientRect().width < 720);
+            updateStripFade();
         });
+        // #854: the strip scrolls sideways; a fade on the side with more categories says so.
+        function updateStripFade(): void {
+            const strip = nav.classList.contains('is-strip');
+            const more = nav.scrollWidth - nav.clientWidth;
+            nav.classList.toggle('has-more-start', strip && nav.scrollLeft > 1);
+            nav.classList.toggle('has-more-end', strip && nav.scrollLeft < more - 1);
+        }
+        nav.addEventListener('scroll', updateStripFade, { passive: true });
         resize.observe(element);
 
         function update(setting: SettingDefinition, value: SettingValue | null): void {
@@ -325,8 +340,11 @@ export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
             if (setting.key === DEFAULT_AGENT_SETTING && setting.type === 'string' && deps.listAgents) {
                 // #713: the agents a chat can start, not a free text field (a stored name keeps working).
                 const { options, selected } = defaultAgentOptions(agents, String(row.value));
-                const select = el('select', { className: 'ui-input se-select', attrs: { id, 'data-key': setting.key, 'aria-describedby': describedBy, 'aria-busy': String(!agentsLoaded) } },
-                    options.map((option) => el('option', { text: option.label, attrs: { value: option.value } })));
+                const select = el('select', { className: 'ui-input se-select', attrs: { id, 'data-key': setting.key, 'aria-describedby': describedBy, 'aria-busy': String(!agentsLoaded) } }, [
+                    ...options.map((option) => el('option', { text: option.label, attrs: { value: option.value } })),
+                    // While the list loads, say so rather than offer a list that is about to grow.
+                    ...(agentsLoaded ? [] : [el('option', { text: t('settings.defaultAgent.loading'), attrs: { disabled: '', value: '__loading' } })]),
+                ]);
                 select.value = selected;
                 select.disabled = row.readOnly;
                 select.addEventListener('change', () => update(setting, select.value === '' ? null : select.value));
@@ -450,10 +468,10 @@ export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
             }
             const { node, wide } = control(row, descriptionId);
             const text = el('div', { className: 'se-row-text' }, [
-                el('div', { className: 'se-row-head' }, [title, ...badges, reset]),
+                // The key sits on the title line, muted, and gives way first when the line is short.
+                el('div', { className: 'se-row-head' }, [title, ...badges, el('code', { className: 'se-key', attrs: { title: setting.key } }, marked(setting.key, terms)), reset]),
                 el('p', { className: 'se-description', attrs: { id: descriptionId } }, marked(setting.description, terms)),
                 ...(row.note ? [el('p', { className: 'se-note', text: row.note })] : []),
-                el('code', { className: 'se-key' }, marked(setting.key, terms)),
             ]);
             const classes = ['se-row'];
             if (row.modified) { classes.push('is-modified'); }
@@ -488,6 +506,7 @@ export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
             });
             navList.replaceChildren(...items);
             nav.hidden = items.length === 0;
+            updateStripFade();
         }
 
         /** Links beside a category's heading: the Agents category leads to the Connectors tab. */
@@ -503,7 +522,7 @@ export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
         function renderEmpty(searching: boolean): HTMLElement {
             const actions: HTMLElement[] = [];
             if (searching) {
-                const button = el('button', { className: 'ui-button is-primary', text: t('settings.clearSearch'), attrs: { type: 'button', 'data-testid': 'settings-clear-search' } });
+                const button = el('button', { className: 'ui-button', text: t('settings.clearSearch'), attrs: { type: 'button', 'data-testid': 'settings-clear-search' } });
                 button.addEventListener('click', () => { setQuery(''); search.focus(); });
                 actions.push(button);
             }
@@ -629,7 +648,7 @@ export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
     }
 
     return {
-        input: { id: SETTINGS_TAB_ID, title: t('view.settings'), iconName: 'settings.json', create: () => createView() },
+        input: { id: SETTINGS_TAB_ID, title: t('view.settings'), iconPath: GEAR, create: () => createView() },
         show,
         focusSearch: (text) => lastShown?.focusSearch(text),
     };
