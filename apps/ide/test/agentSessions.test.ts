@@ -417,7 +417,7 @@ function fakeAgent(log: FakeAgentLog, options: { image?: boolean; mcpHttp?: bool
         });
 }
 
-async function setup(name: string, options: { trusted?: boolean; afterTurn?: () => Promise<number | null>; changes?: SessionChanges; claude?: boolean; claudeRemoteControl?: AgentSessionServiceOptions['claudeRemoteControl']; recordCost?: AgentSessionServiceOptions['recordCost']; image?: boolean; contextSources?: AgentSessionServiceOptions['contextSources']; promptLibrary?: AgentSessionServiceOptions['promptLibrary']; mcpServers?: AgentSessionServiceOptions['mcpServers']; mcpHttp?: boolean; rememberDecisions?: AgentSessionServiceOptions['rememberDecisions'] } = {}) {
+async function setup(name: string, options: { trusted?: boolean; afterTurn?: () => Promise<number | null>; changes?: SessionChanges; claude?: boolean; claudeRemoteControl?: AgentSessionServiceOptions['claudeRemoteControl']; recordCost?: AgentSessionServiceOptions['recordCost']; image?: boolean; contextSources?: AgentSessionServiceOptions['contextSources']; promptLibrary?: AgentSessionServiceOptions['promptLibrary']; rememberDecisions?: AgentSessionServiceOptions['rememberDecisions']; mcpServers?: AgentSessionServiceOptions['mcpServers']; mcpHttp?: boolean } = {}) {
     const root = path.join(base, name, 'project');
     fs.mkdirSync(root, { recursive: true });
     fs.writeFileSync(path.join(root, 'a.txt'), 'one\ntwo\nthree\n');

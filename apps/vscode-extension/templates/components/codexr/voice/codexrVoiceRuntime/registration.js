@@ -356,6 +356,9 @@
     var list = Array.isArray(alternatives) ? alternatives : [alternatives];
     var command = pickCommand(list);
     if (!command) { return null; }
+    // A new command answers a still-open AI card for an earlier sentence: "not now".
+    // Left up, it sat over the scene and its "Use the AI" later sent the stale sentence.
+    if (voice.hud?.consentKind?.() === 'ai') { voice.hud.hideConsent(); }
     var typed = options?.typed === true;
     var executor = currentExecutor();
     var plan = interpreter.interpretLocal(command, list, { lang: voice.lang, files: viewFiles(executor) });
@@ -427,6 +430,8 @@
     }
     if (event.key === 'Escape') {
       if (voice.hud.isHelpOpen()) { voice.hud.hideHelp(); }
+      // The box stays open after a command; once a click took the focus out of it, Esc still closes it.
+      voice.hud.closeCommandBox();
       if (voice.hud.isConsentOpen()) { voice.hud.hideConsent(); voice.pendingStart = false; }
       voice.listener?.abort();
       return;
