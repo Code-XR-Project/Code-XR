@@ -42,6 +42,9 @@ import { installAgentWorkbench } from './agentFirst/agentWorkbench.ts';
 import { askAgentCommands, createAskAgent } from './agentFirst/askAgent.ts';
 import { openRiskPick, type RiskPickDeps } from './riskLensPick.ts';
 import { createBriefingInput } from './briefingView.ts';
+import { askFileAiStore, askFileInput } from './askFileView.ts';
+import { askFileLang, pathOfAskFileTab } from './askFileModel.ts';
+import { getLocale } from '../shared/i18n/i18n.ts';
 import { BRIEFING_TAB_ID } from '../shared/briefing.ts';
 import { createConnectorsInput } from './connectors/connectorsView.ts';
 import { CONNECTORS_TAB_ID } from './connectors/connectorsModel.ts';
@@ -274,6 +277,11 @@ function editorGroup(): Promise<EditorGroup> {
         editors.registerCustomEditor((id) => agentWorkbench.resolveCustomEditor(id));
         // #646: a restored Project Briefing tab reads the window's analysis again.
         editors.registerCustomEditor((id) => (id === BRIEFING_TAB_ID ? briefingInput : null));
+        // #1005: a restored "Ask" tab starts a new conversation with its file.
+        editors.registerCustomEditor((id) => {
+            const askPath = pathOfAskFileTab(id);
+            return askPath ? askFileInput(askPath, askFileDeps) : null;
+        });
         // #708: a restored Connectors tab reads every connector again.
         editors.registerCustomEditor((id) => (id === CONNECTORS_TAB_ID ? connectorsInput : null));
         // #711: a restored Settings tab.
@@ -504,6 +512,7 @@ function showTabMenu(path: string, x: number, y: number): void {
         { label: t('contextMenu.keepOpen'), keybinding: key('editor.keep'), run: () => editors?.keepActive(), testId: 'tab-menu-keep' },
         ...extensionMenuItems('editor/title/context', path),
         { label: t('contextMenu.revealInExplorer'), run: () => void revealInExplorer(path), testId: 'tab-menu-reveal' },
+        { label: t('contextMenu.askFile'), run: () => openAskFile(path), testId: 'tab-menu-ask-file' },
         ...(workbench.sceneArea.hidden ? [] : [
             { label: t('contextMenu.analyzeInXRScene'), run: () => analyzeInScene(path), testId: 'tab-menu-analyze-in-scene' },
             { label: t('contextMenu.revealInXRScene'), run: () => revealInScene(path), testId: 'tab-menu-reveal-in-scene' },
@@ -1312,6 +1321,7 @@ registerWorkbenchCommands(registry, {
     canAnalyse: (kind) => runView.canAnalyse() && paletteTarget(kind, activeFile) !== null,
     setUpPython: () => void api.python.setUp(),
     showProjectBriefing: () => openProjectBriefing(),
+    askActiveFile: () => { if (activeFile) { openAskFile(activeFile); } else { workbench.setStatus(t('askFile.noFile')); } },
     closeScene: () => {
         scenePanel.close();
         api.analysis.closeScene().catch((reason: unknown) => workbench.setStatus(String(reason)));
@@ -1579,6 +1589,17 @@ const connectorsInput = createConnectorsInput({
 });
 function openConnectors(): void {
     void editorGroup().then((group) => group.openCustom(connectorsInput, { preview: false }));
+}
+// #1005: "Ask This File" (talk to the buildings): one "Ask" tab per file, answered by main from the window's analysis.
+const askFileDeps = {
+    ask: (path: string, request: Parameters<typeof api.analysis.askFile>[1]) => api.analysis.askFile(path, request),
+    lang: () => askFileLang(getLocale()),
+    aiAllowed: askFileAiStore.get,
+    setAiAllowed: askFileAiStore.set,
+    onStatus: (message: string) => workbench.setStatus(message),
+};
+function openAskFile(path: string): void {
+    void editorGroup().then((group) => group.openCustom(askFileInput(path, askFileDeps), { preview: false }));
 }
 function openProjectBriefing(): void {
     void editorGroup().then((group) => group.openCustom(briefingInput, { preview: false }));
