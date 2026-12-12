@@ -158,6 +158,7 @@
     "codexr | codexrTree | Code-XR"
   ],
   "settings": [
+    "codeXR.automations.metricThresholds | array | []",
     "codeXR.debug.verboseLogs | boolean | false",
     "codeXR.editor.riskLens.enabled | boolean | true",
     "codeXR.problems.metrics.maxComplexity | integer | 10",

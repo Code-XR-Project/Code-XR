@@ -22,6 +22,7 @@ import type { SceneHighlightRequest, SceneHighlightResult } from './sceneHighlig
 import { AGENT_IPC_CHANNELS, AGENT_IPC_EVENTS, type AgentsApi } from './agents.ts';
 import { AGENT_SESSION_CHANNELS, AGENT_SESSION_EVENTS, type AgentSessionsApi } from './agentSession.ts';
 import { GIT_IPC_CHANNELS, GIT_IPC_EVENTS, type GitApi } from './git.ts';
+import { AUTOMATION_IPC_CHANNELS, AUTOMATION_IPC_EVENTS, type AutomationsApi } from './automations.ts';
 import { LSP_IPC_CHANNELS, LSP_IPC_EVENTS, type LspApi } from './lsp.ts';
 import { TASK_IPC_CHANNELS, TASK_IPC_EVENTS, type TasksApi } from './tasks.ts';
 import { EXTENSION_IPC_CHANNELS, EXTENSION_IPC_EVENTS, type ExtensionsApi } from './extensions.ts';
@@ -463,6 +464,8 @@ export interface CodeXRApi {
     readonly agentSessions: AgentSessionsApi;
     /** #17: Source Control for the open folder (contract in git.ts). */
     readonly git: GitApi;
+    /** #950: the open project's automations. */
+    readonly automations: AutomationsApi;
     /** #176: the folder's tasks and Run Current File; command lines are built in the main process. */
     readonly tasks: TasksApi;
     /** #180: the debugger; what runs is resolved in the main process, in trusted folders only. */
@@ -888,6 +891,8 @@ export const IPC_CHANNELS = {
     ...AGENT_SESSION_CHANNELS,
     // #17: Source Control keeps its own channel list in git.ts.
     ...GIT_IPC_CHANNELS,
+    // #950: automations keep their own channel list in automations.ts.
+    ...AUTOMATION_IPC_CHANNELS,
     // #21: the language client keeps its own channel list in lsp.ts.
     ...LSP_IPC_CHANNELS,
     // #176: tasks keep their own channel list in tasks.ts.
@@ -931,6 +936,7 @@ export const IPC_EVENTS = {
     ...AGENT_IPC_EVENTS,
     agentSessionMessage: AGENT_SESSION_EVENTS.message,
     ...GIT_IPC_EVENTS,
+    ...AUTOMATION_IPC_EVENTS,
     ...LSP_IPC_EVENTS,
     ...TASK_IPC_EVENTS,
     ...EXTENSION_IPC_EVENTS,
