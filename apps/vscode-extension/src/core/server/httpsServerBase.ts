@@ -145,6 +145,11 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
         return this.httpHandler.revealInScene(absolutePath, options);
     }
 
+    /** #934: same room as #178. */
+    public sendScenePreferences(payload: object): boolean {
+        return this.httpHandler.sendScenePreferences(payload);
+    }
+
     /** #339: the drill-down lives on the embedded HttpServer's analysis host. */
     public drillDownInScene(absolutePath: string, kind: 'file' | 'directory'): boolean {
         return this.httpHandler.drillDownInScene(absolutePath, kind);

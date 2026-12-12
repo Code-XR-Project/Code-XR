@@ -50,7 +50,6 @@
         this.pendingGraph = null;
         this.transition = null;
         this.transitionFrame = null;
-        this.transitionDuration = root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 0 : 600;
         this.smellOverlay = createSmellOverlay(this);
         this.ensureWorker();
         var self = this;
@@ -417,7 +416,7 @@
         this.metricScales = pending.metricScales;
         this.transition = {
           startedAt: null,
-          duration: this.transitionDuration,
+          duration: this.transitionDuration(),
           nodes: nodeTransitions,
           edgeIds: new Set(pending.edges.map(function (edge) { return edge.id; }))
         };
@@ -450,10 +449,18 @@
         this.updateFlowVisibility();
         this.smellOverlay?.rebuild();
       },
+      /** 600 ms, or none under reduced motion (#934: the host's preference or the OS, asked at each transition). */
+      transitionDuration: function () {
+        var common = root.CodeXRCommonRuntime;
+        var reduced = typeof common?.prefersReducedMotion === 'function'
+          ? common.prefersReducedMotion()
+          : !!root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+        return reduced ? 0 : 600;
+      },
       scheduleTransitionFrame: function () {
         if (!this.transition) { return; }
         var requestSceneFrame = root.CodeXRCommonRuntime?.requestSceneFrame;
-        if (this.transitionDuration === 0 || typeof requestSceneFrame !== 'function') {
+        if (this.transition.duration === 0 || typeof requestSceneFrame !== 'function') {
           this.updateTransition(root.performance?.now?.() || Date.now(), true);
           return;
         }
