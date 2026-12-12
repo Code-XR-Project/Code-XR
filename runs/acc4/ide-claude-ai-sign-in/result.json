@@ -1,0 +1,79 @@
+{
+  "scenario": {
+    "id": "ide-claude-ai-sign-in",
+    "title": "IDE: Open in > claude.ai with Claude Code signed in with an API key says to sign in with a claude.ai account, and does not offer it again",
+    "issues": [
+      984,
+      1053
+    ],
+    "layer": "ide",
+    "file": "acceptance/scenarios/ide/claudeAiSignIn.scenario.mjs"
+  },
+  "startedAt": "2026-12-12T23:09:19.559Z",
+  "durationMs": 7672,
+  "error": null,
+  "verdicts": {
+    "984": "needs-human",
+    "1053": "needs-human"
+  },
+  "checks": [
+    {
+      "name": "#1053: the failure says what to do (sign in with a claude.ai account), the chat is not shared, not in error, and nothing shows in the transcript",
+      "issues": [
+        1053
+      ],
+      "status": "pass",
+      "data": {
+        "status": "claude.ai needs Claude Code signed in with a claude.ai account (Pro, Max, Team or Enterprise), not an API key. Sign in from the agent setup (Chats > Agents), then try again.",
+        "state": {
+          "status": "idle",
+          "badge": null
+        }
+      }
+    },
+    {
+      "name": "#984: Open in then shows claude.ai as one disabled line asking for a claude.ai sign-in, and the terminal still works",
+      "issues": [
+        984,
+        1053
+      ],
+      "status": "pass",
+      "data": [
+        {
+          "title": "Resumes the chat with claude --resume in a terminal.",
+          "label": "Claude Code (terminal)",
+          "enabled": true,
+          "id": "claude-cli"
+        },
+        {
+          "title": "claude.ai needs Claude Code signed in with a claude.ai account (Pro, Max, Team or Enterprise), not an API key. Sign in from the agent setup (Chats > Agents), then try again.",
+          "label": "claude.ai: sign in with a claude.ai account",
+          "enabled": false,
+          "id": "claude-web"
+        }
+      ]
+    }
+  ],
+  "needsHuman": [
+    {
+      "name": "The real failure text of Remote Control with an API key is recognised (the line turns into \"sign in with a claude.ai account\")",
+      "issues": [
+        984,
+        1053
+      ],
+      "why": "the scripted adapter uses the usual wording; the real text was never observed without a claude.ai account"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "claude-ai-sign-in-dark",
+      "file": "01-claude-ai-sign-in-dark.png",
+      "caption": "Signed in with an API key: after one try, Open in shows claude.ai as a disabled line asking for a claude.ai account; the terminal entry still works",
+      "issues": [
+        984,
+        1053
+      ]
+    }
+  ],
+  "notes": []
+}
