@@ -660,6 +660,13 @@ test('AI interpretation: revoked consent, no AI in the host, an empty answer and
     assert.equal(entry.result.ok, false);
     assert.match(entry.result.message, /did not find an action/);
 
+    // Typed punctuation only (#912): the same answer as any sentence with no command, and no AI request.
+    scene = aiScene({ consent: 'granted', answer: { ok: true, actions: [] } });
+    result = scene.runtime.run('???');
+    assert.equal(scene.requests.length, 0, 'nothing to interpret: the AI is not asked');
+    assert.equal(result?.message, 'No command in "???". Say "help" for examples');
+    assert.equal(scene.runtime.getState().history.at(-1).heard, '???', 'and it is in the history like any other typed line');
+
     // "turn off AI interpretation" revokes it.
     scene = aiScene({ consent: 'granted', answer: { ok: true, actions: [] } });
     result = scene.runtime.run('turn off AI interpretation');
