@@ -1,0 +1,11 @@
+# Optional ML packages of the learned failure predictor (epic #1033,
+# docs/forecast/failure-prediction.md). Never part of the managed venv
+# (requirements.txt): the extension installs them, after asking, into a
+# separate environment (core/forecast/failurePredictorJob.ts keeps the same
+# pins; a unit test checks they agree). On Linux add
+#   --extra-index-url https://download.pytorch.org/whl/cpu
+# to get the CPU build of torch instead of the CUDA one.
+torch==2.15.0
+transformers==5.27.1
+peft==0.22.0
+safetensors==0.8.0
