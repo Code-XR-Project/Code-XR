@@ -49,6 +49,14 @@ textarea.xm-input { min-height: 96px; resize: vertical; }
 .xm-scale { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .xm-scale > :nth-child(2) { flex: 1 1 160px; min-width: 0; }
 .xm-scale input[type=range] { width: 100%; }
+/* In a narrow panel the scale takes the whole line and its two anchors sit under its two ends. */
+.xm-card { container-type: inline-size; }
+@container (max-width: 520px) {
+  .xm-scale { display: grid; grid-template-columns: 1fr 1fr; column-gap: 8px; row-gap: 2px; }
+  .xm-scale > :nth-child(2) { grid-column: 1 / -1; grid-row: 1; }
+  .xm-scale > :last-child { text-align: right; }
+  .xm-scale > .xm-likert { justify-content: space-between; }
+}
 .xm-likert { display: flex; gap: 4px; flex-wrap: nowrap; }
 .xm-likert label { display: inline-flex; flex-direction: column; align-items: center; min-width: 32px; }
 /* Fieldsets carry the host's default groove border (WebKitGTK draws it black): one line between items only,
@@ -161,7 +169,9 @@ export function mountExperimentView(root, host) {
             h(doc, 'span', { className: 'xm-rec-dot', attrs: { 'aria-hidden': 'true' } }),
             h(doc, 'span', { text: m.recording ? `${tx(lang, m.paused ? 'paused' : 'recording')} · ${m.participantId}` : tx(lang, 'notRecording') }),
         ]);
-        const progress = m.block ? h(doc, 'span', { className: 'xm-muted', text: `${tx(lang, 'blockOf', { n: m.block.n, total: m.block.total })}${m.task ? ` · ${tx(lang, 'taskOf', { n: m.task.n, total: m.task.total })}` : ''}` }) : null;
+        // The position means nothing once the session is over (ended early it would read "Part 2 of 2").
+        const over = m.phase === 'done' || m.phase === 'withdrawn' || m.phase === 'declined';
+        const progress = m.block && !over ? h(doc, 'span', { className: 'xm-muted', text: `${tx(lang, 'blockOf', { n: m.block.n, total: m.block.total })}${m.task ? ` · ${tx(lang, 'taskOf', { n: m.task.n, total: m.task.total })}` : ''}` }) : null;
         const controls = m.recording ? [
             button(tx(lang, m.paused ? 'resume' : 'pause'), () => host.post({ type: 'action', action: { type: m.paused ? 'resume' : 'pause' } }), { testId: 'experiment-pause' }),
             confirmButton(lang, tx(lang, 'endEarly'), tx(lang, 'endEarlyConfirm'), () => host.post({ type: 'action', action: { type: 'abort' } }), { testId: 'experiment-end' }),
