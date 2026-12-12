@@ -566,6 +566,8 @@
     "components/codexr/forecast/forecastRuntime/manifest.json",
     "components/codexr/forecast/forecastRuntime/modeLifecycle.js",
     "components/codexr/forecast/forecastRuntime/sceneOverlays.js",
+    "components/codexr/forecast/forecastRuntime/teamLayer.js",
+    "components/codexr/forecast/forecastRuntime/teamTour.js",
     "components/codexr/forecast/forecastRuntime/weather.js",
     "components/codexr/guide-screen/guideScreenRuntime/guideContent.js",
     "components/codexr/guide-screen/guideScreenRuntime/guideDomRenderer.js",

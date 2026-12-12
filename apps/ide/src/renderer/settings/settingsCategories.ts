@@ -8,7 +8,7 @@
 
 /** The navigation order, top to bottom. */
 export const CATEGORY_ORDER: readonly string[] = [
-    'Appearance', 'Workbench', 'Editor', 'Chat', 'Agents', 'XR Scene', 'Voice', 'Notifications',
+    'Appearance', 'Workbench', 'Editor', 'Chat', 'Agents', 'XR Scene', 'Voice', 'Team', 'Notifications',
     'Files', 'Problems', 'Git', 'Terminal', 'Run', 'Outline', 'Breadcrumbs', 'Extensions', 'Application',
 ];
 
@@ -21,6 +21,8 @@ const CATEGORY_ICONS: Readonly<Record<string, string>> = {
     Agents: 'M6 8h12v11H6zM12 4v4M9.5 13v1M14.5 13v1M3 12v3M21 12v3',
     'XR Scene': 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5',
     Voice: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3',
+    // #1013: the team ghosts (a ghost: rounded head, wavy hem, two eyes).
+    Team: 'M6 20V10a6 6 0 0 1 12 0v10l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5zM10 10v1M14 10v1',
     Notifications: 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0',
     Files: 'M6 3h8l4 4v14H6zM14 3v4h4',
     Problems: 'M12 4l9 16H3zM12 10v4M12 17v.5',

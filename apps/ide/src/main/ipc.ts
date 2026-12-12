@@ -329,7 +329,12 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     // #178: a workspace path only, resolved inside the calling window's folder.
     // #635: the IDE's scene pane is a desktop view, so every reveal from the IDE (the editor, the risk
     // lens, the Project Briefing) also flies its camera to the file; a headset keeps the mark alone.
-    handle(IPC_CHANNELS.analysisRevealInScene, (event, path, options) => core.analysis.revealInScene(event.sender, workspaceOf(event.sender).displayPath(path, 'absolute'), { ...toRevealOptions(options), fly: true }));
+    handle(IPC_CHANNELS.analysisRevealInScene, (event, path, options) => {
+        const reveal = toRevealOptions(options);
+        // #1013: a team action names no file (the window's scene is asked whatever it shows).
+        const target = reveal.team ? '' : workspaceOf(event.sender).displayPath(path, 'absolute');
+        return core.analysis.revealInScene(event.sender, target, { ...reveal, fly: true });
+    });
     // #641: the risk lens (#637), read from the calling window's analysis; its folder watcher says when to ask again.
     const riskSenders = new Map<number, WebContents>();
     const riskLens = new RiskLensService({

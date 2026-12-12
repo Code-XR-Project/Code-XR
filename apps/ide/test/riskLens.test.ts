@@ -117,6 +117,11 @@ describe('the risk lens quick pick (renderer)', () => {
         assert.deepEqual(toRevealOptions({ mode: 'forecast', tour: 'yes' }), { mode: 'forecast' });
         assert.deepEqual(toRevealOptions({ mode: 'evolution', tour: true }), { mode: 'evolution' });
         assert.deepEqual(toRevealOptions({ tour: true }), {});
+        // #1013: the team commands (Show the Team Ghosts, Replay the Team History, Newcomer Tour), forecast only.
+        assert.deepEqual(toRevealOptions({ mode: 'forecast', team: 'replay' }), { mode: 'forecast', team: 'replay' });
+        assert.deepEqual(toRevealOptions({ mode: 'forecast', team: 'tour', tour: true }), { mode: 'forecast', team: 'tour' });
+        assert.deepEqual(toRevealOptions({ mode: 'forecast', team: 'dance' }), { mode: 'forecast' });
+        assert.deepEqual(toRevealOptions({ mode: 'evolution', team: 'show' }), { mode: 'evolution' });
     });
 });
 
