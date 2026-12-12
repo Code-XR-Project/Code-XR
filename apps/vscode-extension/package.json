@@ -411,6 +411,10 @@
         "title": "Code-XR: Check AI Agent Connectors Again"
       },
       {
+        "command": "codeXR.agents.showContextFiles",
+        "title": "Code-XR: Show Agent Context Files"
+      },
+      {
         "command": "codeXR.agents.askAboutFileRisk",
         "title": "Code-XR: Ask Agent About This File's Risk"
       },
