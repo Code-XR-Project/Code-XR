@@ -12,6 +12,7 @@ import { createUsageSection } from '../agents/usageSection.ts';
 import { connectorCardElement, withOverflow } from './connectorCard.ts';
 import { createPermissionsSection } from './permissionsSection.ts';
 import { rememberedLabel } from './permissionsModel.ts';
+import { createAgentMcpPicker, type AgentMcpPicker } from './agentMcpPicker.ts';
 import {
     acpAgents, agentCard, CONNECTOR_FILTERS, CONNECTORS_TAB_ID, filterLabel, matchesFilter, mcpHealth, parseFilter, rememberedCounts, sortCards, summarize, summaryText,
     type ConnectorFilter, type ConnectorHealth,
@@ -67,6 +68,7 @@ const ICONS = {
     refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
     plus: 'M12 5v14M5 12h14',
     arrow: 'M5 12h14M13 6l6 6-6 6',
+    chevron: 'M9 6l6 6-6 6',
 } as const;
 
 /** The tab's glyph: a plug. */
@@ -103,6 +105,12 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
     let remembered: ReadonlyMap<string, number> = new Map();
     const checking = new Set<string>();
     let disposed = false;
+    /**
+     * #824: each coding agent's "MCP servers" disclosure, kept across redraws of
+     * the agent grid (a probe redraws every card) so an open picker, its focus
+     * and its switches stay where they are. The picker is built on first open.
+     */
+    const agentMcp = new Map<string, { details: HTMLDetailsElement; count: HTMLElement; picker: AgentMcpPicker | null }>();
 
     const button = (text: string, options: { title?: string; className?: string; icon?: string; testid?: string } = {}): HTMLButtonElement => el('button', {
         className: options.className ?? 'ui-button is-sm cn-action',
@@ -349,6 +357,70 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
         form.querySelector<HTMLElement>(editing ? 'input[data-testid="af-local-model"]' : 'button[data-testid="af-local-detect"]')?.focus();
     }
 
+    /** "2 on": Code-XR (always on) and the servers turned on for this agent. */
+    function setAgentMcpCount(entry: { count: HTMLElement }, chosen: number): void {
+        const total = chosen + 1;
+        entry.count.textContent = total === 1 ? t('connectors.agentMcp.countOne') : t('connectors.agentMcp.count', { count: total });
+    }
+
+    async function loadAgentMcpCount(ref: string): Promise<void> {
+        const entry = agentMcp.get(ref);
+        if (!entry || entry.picker) {
+            return;
+        }
+        try {
+            const view = await deps.agents.agentMcpServers(ref);
+            setAgentMcpCount(entry, view.servers.filter((server) => server.chosen).length);
+        } catch {
+            entry.count.textContent = '';
+        }
+    }
+
+    function agentMcpDetails(agent: AgentView): HTMLDetailsElement {
+        const existing = agentMcp.get(agent.ref);
+        if (existing) {
+            return existing.details;
+        }
+        const count = el('span', { className: 'cn-more-count', attrs: { 'data-testid': 'cn-agent-mcp-count' } });
+        const details = el('details', { className: 'cn-card-more', attrs: { 'data-testid': 'cn-agent-mcp' } }, [
+            el('summary', { className: 'cn-card-more-summary' }, [
+                icon(ICONS.chevron, 'cn-icon cn-chevron'),
+                el('span', { text: t('connectors.agentMcp.summary') }),
+                count,
+            ]),
+        ]);
+        const entry: { details: HTMLDetailsElement; count: HTMLElement; picker: AgentMcpPicker | null } = { details, count, picker: null };
+        agentMcp.set(agent.ref, entry);
+        details.addEventListener('toggle', () => {
+            if (!details.open) {
+                return;
+            }
+            if (entry.picker) {
+                void entry.picker.refresh();
+                return;
+            }
+            const picker = createAgentMcpPicker(deps.agents, agent.ref);
+            entry.picker = picker;
+            details.append(el('div', { className: 'cn-card-more-body' }, [picker.element]));
+            // The count follows the switches (the picker marks each row's data-chosen once the main process answers).
+            const recount = (): void => setAgentMcpCount(entry, picker.element.querySelectorAll('.agent-mcp-row[data-chosen="true"]').length);
+            new MutationObserver(recount).observe(picker.element, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-chosen'] });
+        });
+        void loadAgentMcpCount(agent.ref);
+        return details;
+    }
+
+    /** The MCP servers changed (the panel below): every agent's list and count is read again. */
+    function refreshAgentMcp(): void {
+        for (const [ref, entry] of agentMcp) {
+            if (entry.picker) {
+                void entry.picker.refresh();
+            } else {
+                void loadAgentMcpCount(ref);
+            }
+        }
+    }
+
     function renderAgents(): void {
         if (agentsError !== null) {
             const retry = button(t('connectors.error.retry'), { className: 'ui-button is-primary is-sm cn-action' });
@@ -359,6 +431,11 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
             return;
         }
         const acp = acpAgents(agents);
+        for (const ref of [...agentMcp.keys()]) {
+            if (!acp.some((agent) => agent.ref === ref)) {
+                agentMcp.delete(ref);
+            }
+        }
         const builtins = agents.filter((agent) => agent.kind === 'builtin');
         const cards = sortCards(acp.map((agent) => agentCard(agent, checking.has(agent.ref))));
         const byKey = new Map(acp.map((agent) => [`agent:${agent.ref}`, agent]));
@@ -369,6 +446,8 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
             const node = connectorCardElement(card, actions ? [actions] : []);
             if (agent) {
                 node.dataset['ref'] = agent.ref;
+                // #824: the MCP servers this coding agent gets in its chats.
+                node.append(agentMcpDetails(agent));
                 const label = rememberedLabel(remembered.get(agent.ref) ?? 0);
                 if (label) {
                     // #770: how many "always" answers this agent has, and the way to them.
@@ -451,6 +530,7 @@ function createConnectorsPage(deps: ConnectorsDeps): CustomEditorView {
         }
         if (!disposed) {
             applyFilter();
+            refreshAgentMcp();
         }
     }
 

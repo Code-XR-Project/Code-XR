@@ -216,6 +216,39 @@ export default {
                 return after;
             });
 
+            await evidence.check(`${theme}: a coding agent's card opens "MCP servers": Code-XR always on and the person's servers off, with a count (#824)`, async () => {
+                const opened = await ide.exec(() => {
+                    const card = [...document.querySelectorAll('[data-testid="connectors-view"] [data-testid="cn-card"]')].find((node) => node.querySelector('.cn-card-name')?.textContent.trim() === 'Mock coder');
+                    const details = card?.querySelector('[data-testid="cn-agent-mcp"]');
+                    if (!details) {
+                        return false;
+                    }
+                    details.open = true;
+                    return true;
+                });
+                assert.ok(opened, 'an MCP servers disclosure on the Mock coder card');
+                const picker = await ide.waitFor(() => {
+                    const card = [...document.querySelectorAll('[data-testid="connectors-view"] [data-testid="cn-card"]')].find((node) => node.querySelector('.cn-card-name')?.textContent.trim() === 'Mock coder');
+                    const rows = [...(card?.querySelectorAll('[data-testid="agent-mcp-picker"] .agent-mcp-row') ?? [])];
+                    if (rows.length < 3) {
+                        return null;
+                    }
+                    return {
+                        rows: rows.map((row) => `${row.dataset.server === 'code-xr' ? 'code-xr' : row.querySelector('.mcp-card-name')?.textContent.trim()}:${row.querySelector('input')?.checked}`),
+                        count: card.querySelector('[data-testid="cn-agent-mcp-count"]')?.textContent.trim() || '',
+                        builtinHasPicker: !![...document.querySelectorAll('[data-testid="connectors-view"] [data-testid="cn-card"]')].find((node) => node.dataset.connector === 'agent:builtin')?.querySelector('[data-testid="cn-agent-mcp"]'),
+                    };
+                }, { timeout: 10000, what: 'the picker in the Mock coder card' });
+                assert.ok(picker.rows.includes('code-xr:true'), picker.rows.join(', '));
+                assert.ok(picker.rows.some((row) => row.startsWith('Issue tracker:false')), picker.rows.join(', '));
+                assert.equal(picker.count, '1 on');
+                assert.equal(picker.builtinHasPicker, false, 'the built-in agents card has no picker');
+                await ide.exec(() => { document.querySelector('[data-testid="connectors-view"] [data-testid="cn-agent-mcp"][open]')?.closest('[data-testid="cn-card"]')?.scrollIntoView({ block: 'center' }); return true; });
+                await sleep(400);
+                await evidence.shot(ide.page(), `connectors-${theme}-agent-mcp`, `${theme}: the Mock coder card with "MCP servers" open: Code-XR always on, the two servers of the MCP panel off`, { issues: [708, 824] });
+                return picker;
+            });
+
             if (theme === 'dark') {
                 await evidence.check('A real 1280 px window with the Chats side bar and the scene open: the page fits the space left between them', async () => {
                     await ide.waitFor(() => /\d+ files/.test(document.querySelector('[data-testid="scene-files"]')?.textContent || ''), { timeout: 240000, what: 'the scene' }).catch(() => undefined);
