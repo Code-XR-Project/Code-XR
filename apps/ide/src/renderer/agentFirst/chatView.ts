@@ -2,7 +2,7 @@ import { autosizeTextarea } from '../fieldSizing.ts';
 import type { ChatAttachment } from '../../shared/agents.ts';
 import type { TerminalCreated } from '../../shared/api.ts';
 import {
-    applySessionEvent, configValueLabel, startsTurn, type AgentSessionMessage, type AgentSessionState, type AgentSessionsApi, type ConfigOptionView,
+    applySessionEvent, configValueLabel, startsTurn, type AgentSessionMessage, type AgentSessionState, type AgentSessionsApi, type ChatSyncAgentView, type ConfigOptionView,
     type PlanEntryView, type PromptAttachment, type PromptCommandView, type ToolContentView, type TranscriptItem, type TurnMetricDeltaView,
 } from '../../shared/agentSession.ts';
 import { metricDeltaFileLines, metricDeltaFunctionLines, metricDeltaHeadline, restorePrompt } from './changesModel.ts';
@@ -252,6 +252,13 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
                 remoteButton.disabled = false;
             });
     });
+    // #431, #953: "Continue in <tool>" (claude --resume, codex resume) for the agents whose own CLI resumes a session.
+    let agentSync: ChatSyncAgentView | null = null;
+    let agentSyncRef: string | null = null;
+    const continueLine = (current: AgentSessionState | null): string | null => {
+        const template = agentSync?.continueCommand;
+        return template && current?.agentSessionId ? template.replace('{id}', current.agentSessionId) : null;
+    };
     const terminalButton = headerButton(ICONS.terminal, t('chat.terminal'), t('chat.terminalTitle'), { hidden: '', 'data-testid': 'af-chat-terminal' });
     terminalButton.addEventListener('click', () => {
         const run = deps.runInTerminal;
@@ -259,7 +266,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             return;
         }
         terminalButton.disabled = true;
-        run(t('chat.terminalLabel', { title: state?.title ?? t('chat.title') }), (cols, rows) => deps.api.continueInTerminal(sessionId, cols, rows).then((opened) => ({ ...opened.terminal, command: opened.command })))
+        run(agentSync ? `${agentSync.tool}: ${state?.title ?? t('chat.title')}` : t('chat.terminalLabel', { title: state?.title ?? t('chat.title') }), (cols, rows) => deps.api.continueInTerminal(sessionId, cols, rows).then((opened) => ({ ...opened.terminal, command: opened.command })))
             .catch((error: unknown) => deps.onStatus(errorText(error)))
             .finally(() => {
                 terminalButton.disabled = false;
@@ -269,12 +276,18 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     const moreButton = headerButton(ICONS.more, t('chat.more'), t('chat.more'), { 'aria-haspopup': 'menu', 'data-testid': 'af-chat-more' });
     moreButton.addEventListener('click', () => {
         const rect = moreButton.getBoundingClientRect();
+        const line = continueLine(state);
         showContextMenu([
             { label: t('chat.exportMarkdown'), enabled: state !== null, testId: 'af-chat-export', run: () => {
                 if (state) {
                     deps.exportMarkdown?.(state);
                 }
             } },
+            // #953: the tool's own command, to run it anywhere.
+            ...(line && agentSync ? [{ label: t('chat.continueCopy', { tool: agentSync.tool }), enabled: true, testId: 'af-chat-copy-continue', run: () => {
+                deps.copy(line);
+                deps.onStatus(t('chat.continueCopied', { command: line }));
+            } }] : []),
         ], rect.left, rect.bottom + 2, { label: t('chat.more') });
     });
     const header = el('header', { className: 'af-chat-header' }, [
@@ -318,7 +331,9 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     ]);
     // #531: "Forked from ..." at the top of a forked chat.
     const forkNote = el('p', { className: 'af-fork-note muted', attrs: { hidden: '', 'data-testid': 'af-fork-note' } });
-    transcript.append(skeleton, loadErrorBox, forkNote, empty);
+    // #953: the tool changed the conversation outside Code-XR (it was read again from the tool).
+    const syncNote = el('p', { className: 'af-sync-banner', attrs: { hidden: '', role: 'status', 'data-testid': 'af-chat-sync-note' } });
+    transcript.append(skeleton, loadErrorBox, forkNote, syncNote, empty);
     let stickToBottom = true;
     // #510: when the reader scrolled up, new output raises this pill instead of arriving unseen.
     const newActivity = el('button', { className: 'af-new-activity', attrs: { type: 'button', hidden: '', title: t('chat.newActivityTitle'), 'data-testid': 'af-new-activity' } }, [
@@ -514,6 +529,9 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
 
     /** #531: the fork note, and "Fork from here" only on the messages main lists (rendered nodes are cached). */
     function renderFork(current: AgentSessionState): void {
+        const sync = current.sync;
+        syncNote.hidden = !sync?.updatedElsewhere;
+        syncNote.textContent = sync?.updatedElsewhere ? t(sync.conflict ? 'chat.syncConflict' : 'chat.syncUpdated', { tool: sync.tool }) : '';
         forkNote.hidden = !current.forkedFrom;
         forkNote.textContent = current.forkedFrom ? t('chat.forkedFrom', { title: current.forkedFrom.title }) : '';
         for (const button of transcript.querySelectorAll<HTMLButtonElement>('button[data-fork-id]')) {
@@ -585,7 +603,20 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         remoteBadge.hidden = !remote?.active;
         remoteBadge.textContent = t('chat.remoteBadge');
         remoteBadge.title = remote?.url ? t('chat.remoteBadgeUrlTitle', { url: remote.url }) : t('chat.remoteBadgeTitle');
-        terminalButton.hidden = !claude || !current.agentSessionId || !deps.runInTerminal || !!current.worktree?.removed;
+        if (agentSyncRef !== current.agentRef) {
+            agentSyncRef = current.agentRef;
+            void deps.api.listAgents().then((agents) => {
+                agentSync = agents.find((agent) => agent.ref === current.agentRef)?.chatSync ?? null;
+                if (state) {
+                    renderRemote(state);
+                }
+            }, () => undefined);
+        }
+        const line = continueLine(current);
+        terminalButton.hidden = !(claude || line) || !current.agentSessionId || !deps.runInTerminal || !!current.worktree?.removed;
+        if (agentSync && line) {
+            setHeaderLabel(terminalButton, t('chat.continueIn', { tool: agentSync.tool }), t('chat.continueInTitle', { tool: agentSync.tool, command: line }));
+        }
     }
 
     function renderItem(item: TranscriptItem, index: number, current: AgentSessionState): HTMLElement {

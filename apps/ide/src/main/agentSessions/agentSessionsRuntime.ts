@@ -24,6 +24,8 @@ import { AgentSessionService, type WindowPort } from './agentSessionService.ts';
 import { SessionStore } from './sessionStore.ts';
 import { parseSystemNotice } from './systemNotices.ts';
 import { AgentFlowFeed } from './agentFlowFeed.ts';
+import { ChatSyncWatcher } from './chatSyncWatcher.ts';
+import type { ChatSyncToolId } from '@codexr/core/chat-sync/chatSync';
 import type { McpServer } from '@agentclientprotocol/sdk';
 import { CODEXR_MCP_SERVER_NAME, codexrMcpServerSpec } from './codexrMcpSpec.ts';
 import { ideContextSources } from './promptContext.ts';
@@ -58,6 +60,8 @@ export interface AgentSessionsRuntime {
     confirmRemoteControl(contents: WebContents): Promise<boolean>;
     /** #431: the confirmation to run `claude --teleport` for a claude.ai session. */
     confirmImportFromWeb(contents: WebContents, commandLine: string): Promise<boolean>;
+    /** #953: the consent to sync the folder's chats with an agent's own tool. */
+    confirmChatSync(contents: WebContents, tool: string, folder: string): Promise<boolean>;
     /** #523: a system notification for a chat of this window, only while the window is not focused. */
     systemNotify(contents: WebContents, sessionId: unknown, notice: unknown): Promise<boolean>;
     /** #538: writes the chat as Markdown where the person chooses in the system's save dialog; null when cancelled. */
@@ -115,6 +119,11 @@ export interface AgentSessionsRuntimeOptions {
     /** #456: reads and stores the user's `agents.claude.remoteControl` setting. Absent (the smoke run), chats never start with it. */
     /** #770: the user's `agents.rememberDecisions` setting (absent: on). */
     readonly rememberDecisions?: () => Promise<boolean>;
+    /** #953: reads and stores the user's `agents.chatSync.<tool>` settings. Absent (the smoke run), nothing syncs. */
+    readonly chatSyncSetting?: {
+        get(tool: ChatSyncToolId): Promise<unknown>;
+        set(tool: ChatSyncToolId, on: boolean): Promise<void>;
+    };
     readonly claudeRemoteControlSetting?: {
         get(): Promise<unknown>;
         set(mode: 'always' | 'never'): Promise<void>;
@@ -282,6 +291,7 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
         mcpServers: (root) => (root ? [CODEXR_MCP_SERVER_NAME] : []),
     });
     const usage = options.usage;
+    let chatSyncWatcher: ChatSyncWatcher<{ readonly window: WindowPort; readonly root: string }> | null = null;
     const service: AgentSessionService = new AgentSessionService({
         review: changes,
         agentFlow,
@@ -312,6 +322,14 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
         snoozes: new JsonKeyValueStore(path.join(dir, 'snoozes.json')),
         decisions: new JsonKeyValueStore(path.join(dir, 'permissions.json')),
         ...(options.rememberDecisions ? { rememberDecisions: options.rememberDecisions } : {}),
+        ...(options.chatSyncSetting ? {
+            chatSync: {
+                enabled: async (tool: ChatSyncToolId) => (await options.chatSyncSetting?.get(tool)) === true,
+                set: (tool: ChatSyncToolId, on: boolean) => options.chatSyncSetting?.set(tool, on) ?? Promise.resolve(),
+                changed: () => chatSyncWatcher?.poke(),
+                dismissed: new JsonKeyValueStore(path.join(dir, 'chat-sync.json')),
+            },
+        } : {}),
         ...(options.claudeRemoteControlSetting ? {
             claudeRemoteControl: {
                 mode: async () => {
@@ -422,7 +440,22 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
     });
 
     // A window that opens another folder stops the agents of its previous folder's chats.
-    addFolderChangeListener((contents, root) => service.folderChanged(contents.id, root));
+    addFolderChangeListener((contents, root) => {
+        service.folderChanged(contents.id, root);
+        chatSyncWatcher?.poke();
+    });
+
+    // #953: sync with the agents' own tools, for the folders with sync on (timestamps only; the agent reads its files).
+    const chatSyncSetting = options.chatSyncSetting;
+    chatSyncWatcher = chatSyncSetting && !options.isSmoke
+        ? new ChatSyncWatcher({
+            targets: () => service.syncTargets(),
+            enabled: async (tool) => (await chatSyncSetting.get(tool)) === true,
+            sync: (target, tool) => service.syncChats(target.window, `acp:${tool}`),
+            log: (line) => log.info(`[agent] ${line}`),
+        })
+        : null;
+    chatSyncWatcher?.start();
 
     // #523: a click on a chat's system notification (the core focused the window): the window opens the chat.
     app.on('notification-click', (_event: unknown, win: BrowserWindow, chat: string | null) => {
@@ -517,6 +550,18 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
                 message: 'Share this chat with claude.ai and the Claude mobile app?',
                 detail: REMOTE_CONTROL_CONSENT,
                 buttons: ['Share', 'Cancel'],
+                defaultId: 1,
+                cancelId: 1,
+            });
+            return response === 0;
+        },
+        async confirmChatSync(contents, tool, folder) {
+            const response = await ask(contents, {
+                type: 'question',
+                title: t('chatSync.confirmTitle', { tool }),
+                message: t('chatSync.confirmMessage', { tool }),
+                detail: t('chatSync.consent', { tool, folder }),
+                buttons: [t('chatSync.confirmOn'), t('chatSync.confirmCancel')],
                 defaultId: 1,
                 cancelId: 1,
             });

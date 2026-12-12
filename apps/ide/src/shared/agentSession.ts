@@ -118,6 +118,26 @@ export interface AgentView {
     readonly local?: LocalModelSettings & { readonly hasKey: boolean };
     /** #297: an API key the person gave this agent is kept by the IDE (never sent to the page). */
     readonly keySaved?: boolean;
+    /** #953: chat sync with the agent's own tool (presets only); absent for other agents. */
+    readonly chatSync?: ChatSyncAgentView;
+}
+
+/**
+ * #953: two-way chat sync with an agent's own tool (Claude Code, Codex...),
+ * as the setup card and the chat header show it. Main fills it from the
+ * shared rules in `@codexr/core/chat-sync/chatSync`.
+ */
+export interface ChatSyncAgentView {
+    /** The tool's name ("Claude Code"). */
+    readonly tool: string;
+    /** `two-way`: can be turned on; `one-way` / `not-possible`: the card says what works instead. */
+    readonly verdict: 'two-way' | 'one-way' | 'not-possible';
+    /** The `agents.chatSync.<tool>` setting. */
+    readonly enabled: boolean;
+    /** The folder where the tool keeps its sessions (named when sync is turned on). */
+    readonly folder: string;
+    /** The tool's command that continues a session, with `{id}` for the session id; null when it has none. */
+    readonly continueCommand: string | null;
 }
 
 /**
@@ -463,12 +483,32 @@ export interface SessionSummary {
     readonly pendingChanges: number;
     /** AF12: the git worktree the chat's agent works in, when the chat was started in one. */
     readonly worktree?: SessionWorktree;
+    /** #953: the chat is synced with its agent's own tool (and whether the tool changed it since). */
+    readonly sync?: ChatSyncState;
     /**
      * #942 (M1): the chat is snoozed: out of the list and of "needs you" until
      * the time passes or its state changes. Kept by the IDE beside its chat
      * store (`snoozes.json`), never in the agent's session; set by main.
      */
     readonly snooze?: SessionSnooze;
+}
+
+/**
+ * #953: a chat synced with its agent's own tool. The tool's session is the
+ * source of truth: the IDE keeps only the tool's last updated time it has
+ * accounted for, never a second copy to reconcile.
+ */
+export interface ChatSyncState {
+    /** The tool's name ("Claude Code"). */
+    readonly tool: string;
+    /** The tool's updated time of the session the IDE has accounted for (ISO); null before the first sync. */
+    readonly baseline: string | null;
+    /** The tool wrote to the session since the IDE last read it: the chat reloads from the agent when opened. */
+    readonly updatedElsewhere?: boolean;
+    /** The tool wrote to the session while this IDE held it open too: the IDE stopped its agent rather than overwrite. */
+    readonly conflict?: boolean;
+    /** The session was started in the tool and appeared here by sync (not created by the IDE). */
+    readonly fromTool?: boolean;
 }
 
 /**
@@ -739,6 +779,12 @@ export type SessionEvent =
     | { readonly type: 'agent-session'; readonly agentSessionId: string }
     /** #298: the imported history was read (false) or is still to read (true). */
     | { readonly type: 'history'; readonly pending: boolean }
+    /**
+     * #953: the chat's sync with its tool changed (null: no longer synced).
+     * `reload`: the tool changed the session, so the transcript is dropped and
+     * read again from the agent when the chat next starts.
+     */
+    | { readonly type: 'sync'; readonly sync: ChatSyncState | null; readonly reload?: boolean }
     | { readonly type: 'pending-changes'; readonly count: number }
     /** AF9: attaches the metric delta of the turn that ended with `turnId`. */
     | { readonly type: 'metric-delta'; readonly turnId: string; readonly delta: TurnMetricDeltaView }
@@ -986,7 +1032,13 @@ export function applySessionEvent(state: AgentSessionState, event: SessionEvent,
             return touch({ agentSessionId: event.agentSessionId });
         case 'history': {
             const { historyPending: _dropped, ...rest } = state;
-            return event.pending ? { ...state, historyPending: true } : rest;
+            // #298, #953: the replayed messages are history, not a turn: the chat is idle once they are read.
+            return event.pending ? { ...state, historyPending: true } : { ...rest, status: rest.status === 'running' ? 'idle' : rest.status };
+        }
+        case 'sync': {
+            const { sync: _previous, ...rest } = state;
+            const next: AgentSessionState = event.sync ? { ...rest, sync: event.sync } : rest;
+            return event.reload ? { ...next, items: [], historyPending: true } : next;
         }
         case 'pending-changes':
             return touch({ pendingChanges: event.count });
@@ -1107,6 +1159,7 @@ export function summarize(state: AgentSessionState): SessionSummary {
         unread: state.unread,
         pendingChanges: state.pendingChanges,
         ...(state.worktree ? { worktree: state.worktree } : {}),
+        ...(state.sync ? { sync: state.sync } : {}),
     };
 }
 
@@ -1242,6 +1295,7 @@ export const AGENT_SESSION_CHANNELS = {
     setRemoteControl: 'codexr:agent-sessions:set-remote-control',
     importFromWeb: 'codexr:agent-sessions:import-from-web',
     continueInTerminal: 'codexr:agent-sessions:continue-in-terminal',
+    setChatSync: 'codexr:agent-sessions:set-chat-sync',
     describeInstall: 'codexr:agent-sessions:describe-install',
     install: 'codexr:agent-sessions:install',
     uninstall: 'codexr:agent-sessions:uninstall',
@@ -1418,6 +1472,12 @@ export interface AgentSessionsApi {
      * (`claude --resume`). The IDE lets go of the chat first, so one process writes it.
      */
     continueInTerminal(sessionId: string, cols?: number, rows?: number): Promise<LoginTerminal>;
+    /**
+     * #953: turns chat sync with the agent's own tool on (main asks natively
+     * first, saying which folder and that the tool stays the source of truth)
+     * or off. False when the person declined.
+     */
+    setChatSync(ref: string, on: boolean): Promise<AgentView | false>;
     /**
      * AF2: reads from the npm registry what installing a preset's adapter
      * would download (the only network call, made because the person asked).

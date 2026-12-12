@@ -111,6 +111,7 @@ const ICONS = {
     chevron: 'M9 6l6 6-6 6',
     search: 'M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20 20l-4-4',
     board: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+    sync: 'M4 12a8 8 0 0 1 14-5.3M20 4v5h-5M20 12a8 8 0 0 1-14 5.3M4 20v-5h5',
     automations: 'M13 3 4 14h7l-1 7 9-11h-7l1-7z',
     filter: 'M4 6h16M7 12h10M10 18h4',
     snooze: 'M12 7v5l3 2M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z',
@@ -756,10 +757,12 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
                     ...(when ? [el('span', { className: 'af-session-time', text: when })] : []),
                 ]),
                 el('span', { className: 'af-session-sub muted', text: sub.filter(Boolean).join(' · ') }),
+                ...syncUpdatedLine(session),
                 // #538: where the transcript matched, as one line.
                 ...(match?.snippet ? [highlighted('af-session-snippet', match.snippet.text, [match.snippet.match])] : []),
             ]),
             ...(session.worktree ? [el('span', { className: `af-badge af-branch${session.worktree.removed ? ' is-removed' : ''}`, text: branchLabel(session.worktree), attrs: { title: branchTitle(session.worktree), 'data-testid': 'af-session-branch' } })] : []),
+            ...syncBadges(session),
             ...(session.pendingChanges > 0 ? [el('span', { className: 'af-badge af-pending', text: String(session.pendingChanges), attrs: { title: `${session.pendingChanges} changed file(s) to review` } })] : []),
             el('span', { className: 'af-session-actions' }, [
                 // #509: one Tab stop per list; the row's F2 and Delete reach these from the keyboard.
@@ -802,6 +805,27 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
             }
         });
         return row;
+    }
+
+    /** #953: "Updated in <tool>", on a line of its own under the row's subtitle, when the tool changed the chat since. */
+    function syncUpdatedLine(session: SessionSummary): HTMLElement[] {
+        const sync = session.sync;
+        if (!sync?.updatedElsewhere) {
+            return [];
+        }
+        return [el('span', { className: 'af-session-sync-line' }, [
+            el('span', { className: 'af-badge af-sync-updated', text: t('chats.sync.updated', { tool: sync.tool }), attrs: { title: t(sync.conflict ? 'chats.sync.conflictTitle' : 'chats.sync.updatedTitle', { tool: sync.tool }), 'data-testid': 'af-session-sync-updated' } }),
+        ])];
+    }
+
+    /** #953: the mark of the tool a synced chat lives in. */
+    function syncBadges(session: SessionSummary): HTMLElement[] {
+        const sync = session.sync;
+        if (!sync) {
+            return [];
+        }
+        const title = t(sync.fromTool ? 'chats.sync.fromToolTitle' : 'chats.sync.badgeTitle', { tool: sync.tool });
+        return [el('span', { className: 'af-sync-mark', attrs: { title, role: 'img', 'aria-label': title, 'data-testid': 'af-session-sync', 'data-tool': sync.tool } }, [icon(ICONS.sync)])];
     }
 
     function outOfTabOrder(button: HTMLButtonElement): HTMLButtonElement {
@@ -859,11 +883,13 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         const hasWorktree = !!session.worktree && !session.worktree.removed;
         const alsoWorktree = el('input', { attrs: { type: 'checkbox', 'data-testid': 'af-delete-worktree' } });
         alsoWorktree.checked = true;
-        const confirm = el('li', { className: `af-confirm${hasWorktree ? ' has-worktree' : ''}`, attrs: { 'data-key': row.dataset['key'] ?? '' } }, [
+        const confirm = el('li', { className: `af-confirm${hasWorktree ? ' has-worktree' : ''}${session.sync ? ' has-sync' : ''}`, attrs: { 'data-key': row.dataset['key'] ?? '' } }, [
             el('span', { text: `Delete "${session.title}"?` }),
             ...(hasWorktree && session.worktree ? [el('label', { className: 'af-confirm-worktree', attrs: { title: `Remove the worktree folder and delete the branch ${session.worktree.branch}. Unchecked, both are kept.` } }, [alsoWorktree, el('span', { text: `Also remove its worktree and branch ${branchLabel(session.worktree)}` })])] : []),
             yes,
             no,
+            // #953: a synced chat stays in its tool.
+            ...(session.sync ? [el('span', { className: 'af-confirm-note', text: t('chats.sync.deleteNote', { tool: session.sync.tool }), attrs: { 'data-testid': 'af-delete-sync-note' } })] : []),
         ]);
         editing = true;
         row.replaceWith(confirm);

@@ -77,6 +77,7 @@
       "src/core/agent-transcript/turnNavigator.ts",
       "src/core/agent-transcript/turnSummary.ts",
       "src/core/analysis/session/activeAnalyses.ts",
+      "src/core/chat-sync/chatSync.ts",
       "src/core/claude-sessions/claudeSessionContinuity.ts"
     ],
     "templates.consoleLog": 31,
@@ -88,10 +89,10 @@
     }
   },
   "informational": {
-    "src.files": 466,
-    "src.lines": 80268,
-    "src.functions": 6444,
-    "src.unreachableLines": 2674,
+    "src.files": 467,
+    "src.lines": 80671,
+    "src.functions": 6473,
+    "src.unreachableLines": 3077,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -449,6 +450,13 @@
       "from": 13,
       "to": 15,
       "reason": "M8 permission impact + turn summary shared core; merge of night-11dic-ide",
+      "date": "2026-12-12"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 15,
+      "to": 16,
+      "reason": "core/chat-sync is shared core the IDE consumes (#953); the extension's Agent chats view that reaches it is in the extension PR (#967)",
       "date": "2026-12-12"
     }
   ]

@@ -85,7 +85,7 @@ import {
     type MappingContext,
     type ResolvedAttachment,
 } from './acpMapping.ts';
-import { loginProgram, nativeLoginProgram, type AgentCatalog } from './agentCatalog.ts';
+import { diskProbe, findOnPath, loginProgram, nativeLoginProgram, type AgentCatalog } from './agentCatalog.ts';
 import { checkPromptImage, findContextMentions, fitContextBlocks, isContextMentionKind, isImageThumbnail, MAX_PROMPT_IMAGES, normalizeMentionPath } from '@codexr/core/agent-prompts/contextMentions';
 import type { PromptTemplate } from '@codexr/core/agent-prompts/promptLibrary';
 import { expandLibraryCommand, promptCommandViews, readPromptLibrary, resolveContext, type ContextRequest, type ContextSources, type PlaceholderSnapshots } from './promptContext.ts';
@@ -102,6 +102,18 @@ import {
     teleportArgs,
     type RemoteControlReply,
 } from '@codexr/core/claude-sessions/claudeSessionContinuity';
+import {
+    CHAT_SYNC_TOOLS,
+    OWN_WRITE_GRACE_MS,
+    agentSupportsSync,
+    canSync,
+    chatSyncStoreFolder,
+    continueCommand,
+    isChatSyncTool,
+    planChatSync,
+    type ChatSyncToolId,
+    type ListedToolSession,
+} from '@codexr/core/chat-sync/chatSync';
 import { newAgentCost } from '@codexr/core/agent-prompts/agentActivity';
 import { readOnlyModeId, refusalOption, sideQuestionPrompt, validSideQuestion } from '@codexr/core/agent-prompts/sideQuestion';
 import { READER_NAMES, relativeTo } from '@codexr/core/agent-context/instructionFiles';
@@ -220,6 +232,18 @@ export interface AgentSessionServiceOptions {
      * first Claude Code chat, and the answer is remembered. Absent, chats
      * start without it.
      */
+    /**
+     * #953: sync with the agents' own tools: the `agents.chatSync.<tool>`
+     * settings (off by default), a nudge to the watcher when one changes, and
+     * where the sessions removed from the list are remembered. Absent (the
+     * smoke run), nothing syncs.
+     */
+    readonly chatSync?: {
+        enabled(tool: ChatSyncToolId): Promise<boolean>;
+        set(tool: ChatSyncToolId, on: boolean): Promise<void>;
+        changed?(): void;
+        readonly dismissed: { get<T>(key: string): T | undefined; update(key: string, value: unknown): Promise<void> };
+    };
     readonly claudeRemoteControl?: {
         mode(): Promise<AutoRemoteControlMode>;
         ask(window: WindowPort): Promise<boolean>;
@@ -379,6 +403,8 @@ interface Live {
     readonly foreignSessions: Set<string>;
     /** #587: the subagent sessions the running agent announced; their own updates stay out of this transcript. */
     readonly subagentSessions: Set<string>;
+    /** #953: until when (ms) the tool's updated time of this session may move because of this IDE (a turn, a reload, its agent exiting). */
+    ownWriteUntil: number;
     /** #944: the MCP servers passed when the agent's session last started (null until then). */
     mcpServers: readonly ContextMcpServerView[] | null;
     /** #943: the running turn is being stopped by "Send now": its end is marked interrupted. */
@@ -436,6 +462,9 @@ const AUTH_STATUS_ATTEMPTS = 4;
 const AUTH_STATUS_RETRY_MS = 750;
 /** #298: at most this many chats are offered for import, read in at most this many pages. */
 const MAX_IMPORT = 200;
+/** #953: where the sessions removed from the IDE's list are kept (per folder), so sync does not bring them back. */
+const DISMISSED_KEY = 'dismissed';
+const MAX_DISMISSED = 500;
 const MAX_IMPORT_PAGES = 20;
 
 /** #298: an imported chat's title: the agent's, cleaned, or a neutral one. */
@@ -522,9 +551,9 @@ export class AgentSessionService {
 
     // ---- Agents -------------------------------------------------------------
 
-    listAgents(window: WindowPort): Promise<readonly AgentView[]> {
+    async listAgents(window: WindowPort): Promise<readonly AgentView[]> {
         this.remember(window);
-        return this.options.catalog.list();
+        return Promise.all((await this.options.catalog.list()).map((view) => this.withChatSync(view)));
     }
 
     async probeAgent(window: WindowPort, ref: unknown): Promise<AgentView> {
@@ -540,7 +569,7 @@ export class AgentSessionService {
         }
         const resolution = await this.options.catalog.resolve(definition);
         if (!resolution.found || !this.options.spawnAllowed) {
-            return this.options.catalog.view(definition);
+            return this.withChatSync(await this.options.catalog.view(definition));
         }
         const connection = await this.openScratchConnection(resolution.launch);
         try {
@@ -549,7 +578,7 @@ export class AgentSessionService {
             connection.close();
         }
         this.broadcast({ kind: 'agents-changed' });
-        return this.options.catalog.view(definition);
+        return this.withChatSync(await this.options.catalog.view(definition));
     }
 
     async saveCustomAgent(window: WindowPort, input: unknown, id: unknown, confirm: (commandLine: string) => Promise<boolean>): Promise<AgentView> {
@@ -879,6 +908,21 @@ export class AgentSessionService {
         if (!this.options.isTrusted(window)) {
             throw new Error('This folder is in Restricted Mode. Trust it to start an agent.');
         }
+        const known = await this.linkedAgentSessions(root, agentRef);
+        const listed = await this.listAgentSessions(agentRef, root);
+        return listed
+            .filter((info) => !known.has(info.sessionId))
+            .map((info) => ({ agentSessionId: info.sessionId, title: importTitle(info.title), updatedAt: info.updatedAt ?? null }))
+            .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''))
+            .slice(0, MAX_IMPORT);
+    }
+
+    /**
+     * #298, #953: the sessions the agent keeps in its own history for `root`
+     * (ACP `session/list`, every page up to a bound), read by the agent itself:
+     * the IDE never opens the tool's files.
+     */
+    private async listAgentSessions(agentRef: string, root: string): Promise<ListedToolSession[]> {
         const definition = this.options.catalog.definition(agentRef);
         if (!definition) {
             throw new Error('Only an ACP agent keeps a history to import.');
@@ -891,30 +935,29 @@ export class AgentSessionService {
         const timeout = this.options.startTimeoutMs ?? 60_000;
         try {
             const init = await withTimeout(connection.initialize(), timeout, 'The agent did not answer initialize in time.');
-            if (!init.agentCapabilities?.sessionCapabilities?.list || !init.agentCapabilities.loadSession) {
+            if (!agentSupportsSync(init.agentCapabilities)) {
                 throw new Error(`${definition.name} cannot list or reopen its earlier chats, so there is nothing to import.`);
             }
-            const known = await this.linkedAgentSessions(root, agentRef);
-            const found: ImportableSession[] = [];
+            const found: ListedToolSession[] = [];
             let cursor: string | undefined;
             for (let page = 0; page < MAX_IMPORT_PAGES; page += 1) {
                 const response = await withTimeout(connection.listSessions(root, cursor), timeout, 'The agent did not list its chats in time.');
                 for (const info of response.sessions) {
-                    if (typeof info.sessionId !== 'string' || !info.sessionId || info.sessionId.length > 200 || known.has(info.sessionId)) {
+                    if (typeof info.sessionId !== 'string' || !info.sessionId || info.sessionId.length > 200) {
                         continue;
                     }
                     // Only the chats of this folder: an agent may ignore the filter.
                     if (typeof info.cwd === 'string' && !isSameOrInside(root, info.cwd, this.platform)) {
                         continue;
                     }
-                    found.push({ agentSessionId: info.sessionId, title: importTitle(info.title), updatedAt: typeof info.updatedAt === 'string' ? info.updatedAt : null });
+                    found.push({ sessionId: info.sessionId, cwd: typeof info.cwd === 'string' ? info.cwd : null, title: typeof info.title === 'string' ? info.title : null, updatedAt: typeof info.updatedAt === 'string' ? info.updatedAt : null });
                 }
                 cursor = typeof response.nextCursor === 'string' && response.nextCursor ? response.nextCursor : undefined;
                 if (!cursor || found.length >= MAX_IMPORT) {
                     break;
                 }
             }
-            return found.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')).slice(0, MAX_IMPORT);
+            return found;
         } catch (error) {
             if (isAuthRequiredError(error)) {
                 throw new Error(`${definition.name} needs you to sign in first.`);
@@ -960,6 +1003,219 @@ export class AgentSessionService {
             this.sessionsChanged();
         }
         return added;
+    }
+
+    // ---- #953: chat sync with the agents' own tools --------------------------
+
+    /** The tool behind an agent, when it is a preset Code-XR can sync with. */
+    private syncToolOf(agentRef: string): ChatSyncToolId | null {
+        const preset = this.options.catalog.definition(agentRef)?.preset;
+        return isChatSyncTool(preset) ? preset : null;
+    }
+
+    private async syncEnabled(tool: ChatSyncToolId): Promise<boolean> {
+        return canSync(tool) && (await this.options.chatSync?.enabled(tool)) === true;
+    }
+
+    /** #953: the agent's sync with its own tool, for the setup card and the chat header. */
+    private async withChatSync(view: AgentView): Promise<AgentView> {
+        const tool = isChatSyncTool(view.preset) ? view.preset : null;
+        if (!tool || !this.options.chatSync) {
+            return view;
+        }
+        const info = CHAT_SYNC_TOOLS[tool];
+        const command = continueCommand(tool, 'SESSION');
+        return {
+            ...view,
+            chatSync: {
+                tool: info.name,
+                verdict: info.verdict,
+                enabled: await this.syncEnabled(tool),
+                folder: chatSyncStoreFolder(tool, { home: this.options.homeDir, env: process.env }),
+                continueCommand: command ? command.line.replace('SESSION', '{id}') : null,
+            },
+        };
+    }
+
+    /**
+     * #953: turns sync with the agent's own tool on (after the person
+     * confirms what it does) or off. Off, the chats stay in the list as they
+     * are, without the sync marks.
+     */
+    async setChatSync(window: WindowPort, ref: unknown, on: unknown, confirm: (tool: string, folder: string) => Promise<boolean>): Promise<AgentView | false> {
+        this.remember(window);
+        const agentRef = requireString(ref, 'agent', 200);
+        const definition = this.options.catalog.definition(agentRef);
+        const tool = this.syncToolOf(agentRef);
+        if (!definition || !tool || !this.options.chatSync) {
+            throw new Error('Only Claude Code and Codex chats can be synced with their own tools.');
+        }
+        if (!canSync(tool)) {
+            throw new Error(CHAT_SYNC_TOOLS[tool].why);
+        }
+        const turnOn = on === true;
+        if (turnOn && !(await confirm(CHAT_SYNC_TOOLS[tool].name, chatSyncStoreFolder(tool, { home: this.options.homeDir, env: process.env })))) {
+            return false;
+        }
+        await this.options.chatSync.set(tool, turnOn);
+        const root = this.options.rootOf(window);
+        if (!turnOn && root) {
+            for (const live of await this.chatsOf(root, agentRef)) {
+                if (live.state.sync) {
+                    this.emit(live, { type: 'sync', sync: null });
+                    await this.options.store.saveNow(live.state);
+                }
+            }
+            this.sessionsChanged();
+        }
+        this.broadcast({ kind: 'agents-changed' });
+        this.options.chatSync.changed?.();
+        return this.withChatSync(await this.options.catalog.view(definition));
+    }
+
+    /** #953: the windows whose folder may sync now: open, with a folder, trusted. */
+    syncTargets(): { readonly window: WindowPort; readonly root: string }[] {
+        const targets: { window: WindowPort; root: string }[] = [];
+        const roots = new Set<string>();
+        for (const [id, port] of this.ports) {
+            if (port.isDestroyed()) {
+                this.ports.delete(id);
+                continue;
+            }
+            const root = this.options.rootOf(port);
+            if (root && !roots.has(root) && this.options.isTrusted(port)) {
+                roots.add(root);
+                targets.push({ window: port, root });
+            }
+        }
+        return targets;
+    }
+
+    /** The folder's chats with `agentRef`, loaded (tracked) so events reach their windows. */
+    private async chatsOf(root: string, agentRef: string): Promise<Live[]> {
+        const projects = await this.options.store.listProjects(root);
+        const chats: Live[] = [];
+        for (const summary of projects.find((project) => project.root === root)?.sessions ?? []) {
+            if (summary.agentRef !== agentRef) {
+                continue;
+            }
+            let live = this.live.get(summary.id);
+            if (!live) {
+                const state = await this.options.store.load(root, summary.id);
+                if (!state) {
+                    continue;
+                }
+                live = this.live.get(summary.id) ?? this.track(state, root, null);
+            }
+            chats.push(live);
+        }
+        return chats;
+    }
+
+    /**
+     * #953: one sync pass of the window's folder with the agent's own tool.
+     * The agent lists its sessions (ACP `session/list`); sessions started in
+     * the tool become chats here, marked as the tool's, and a chat the tool
+     * changed since the IDE last read it is marked "Updated in <tool>" and
+     * reads its history again from the agent (`session/load`). When the IDE
+     * holds that session open too, it stops its own agent and warns instead
+     * of writing over the tool's turn (one writer at a time).
+     */
+    async syncChats(window: WindowPort, ref: unknown): Promise<{ readonly added: number; readonly updated: number }> {
+        this.remember(window);
+        const agentRef = requireString(ref, 'agent', 200);
+        const tool = this.syncToolOf(agentRef);
+        const root = this.options.rootOf(window);
+        if (!tool || !root || !(await this.syncEnabled(tool)) || !this.options.isTrusted(window) || !this.options.spawnAllowed) {
+            return { added: 0, updated: 0 };
+        }
+        const definition = this.options.catalog.definition(agentRef);
+        if (!definition) {
+            return { added: 0, updated: 0 };
+        }
+        const name = CHAT_SYNC_TOOLS[tool].name;
+        const listed = await this.listAgentSessions(agentRef, root);
+        const chats = (await this.chatsOf(root, agentRef)).filter((live) => !!live.state.agentSessionId);
+        const byAgentSession = new Map(chats.map((live) => [live.state.agentSessionId ?? '', live]));
+        const plan = planChatSync(root, chats.map((live) => ({
+            agentSessionId: live.state.agentSessionId ?? '',
+            baseline: live.state.sync?.baseline ?? null,
+            ownWriteUntil: live.ownWriteUntil,
+            turnActive: live.turnActive,
+            connected: live.agent !== null || live.starting !== null,
+        })), listed, { dismissed: this.dismissedSessions(root), isInside: (parent, child) => isSameOrInside(parent, child, this.platform) });
+        for (const adopt of plan.adopt) {
+            const live = byAgentSession.get(adopt.agentSessionId);
+            if (live) {
+                this.emit(live, { type: 'sync', sync: { ...(live.state.sync ?? {}), tool: name, baseline: adopt.updatedAt } });
+                this.options.store.save(live.state);
+            }
+        }
+        let updated = 0;
+        for (const change of plan.updated) {
+            const live = byAgentSession.get(change.agentSessionId);
+            if (!live) {
+                continue;
+            }
+            updated += 1;
+            const fromTool = live.state.sync?.fromTool === true;
+            if (change.conflict) {
+                // One writer at a time: the tool wrote while this IDE holds the session open.
+                this.emit(live, { type: 'notice', id: randomUUID(), level: 'warning', text: `${name} also wrote to this session while it was open here. The IDE let go of it so it does not write over ${name}'s turn, and reads the conversation again from ${name}. Close it in one place before you continue in the other.` });
+                await this.stopAgent(live);
+                live.ownWriteUntil = Date.now() + OWN_WRITE_GRACE_MS;
+            }
+            this.emit(live, { type: 'sync', sync: { tool: name, baseline: change.updatedAt, updatedElsewhere: true, ...(change.conflict ? { conflict: true } : {}), ...(fromTool ? { fromTool: true } : {}) }, reload: true });
+            await this.options.store.saveNow(live.state);
+            this.reloadIfOpen(live, window);
+        }
+        let added = 0;
+        for (const session of plan.add) {
+            const updatedAt = session.updatedAt && !Number.isNaN(Date.parse(session.updatedAt)) ? new Date(session.updatedAt).toISOString() : this.now();
+            const base = emptySession({ id: randomUUID(), title: importTitle(session.title), agentRef, agentName: definition.name, workspaceRoot: root, createdAt: updatedAt, updatedAt });
+            const state: AgentSessionState = { ...base, agentSessionId: session.sessionId, historyPending: true, sync: { tool: name, baseline: updatedAt, fromTool: true } };
+            this.track(state, root, null);
+            await this.options.store.saveNow(state);
+            added += 1;
+        }
+        if (added > 0 || updated > 0) {
+            this.sessionsChanged();
+        }
+        return { added, updated };
+    }
+
+    /** #953: a chat the tool changed reads its history again now if a window shows it; its agent lets go after the replay. */
+    private reloadIfOpen(live: Live, window: WindowPort): void {
+        if (live.ownerId === null || live.agent || live.starting || this.options.rootOf(window) !== live.root) {
+            return;
+        }
+        void this.ensureAgent(live, window)
+            .then(() => {
+                if (!live.turnActive) {
+                    void this.stopAgent(live);
+                    live.ownWriteUntil = Date.now() + OWN_WRITE_GRACE_MS;
+                }
+            })
+            .catch((error: unknown) => this.reportStartFailure(live, error));
+    }
+
+    /** #953: sessions removed from the IDE's list, which sync never adds back (the tool keeps them). */
+    private dismissedSessions(root: string): Set<string> {
+        const stored = this.options.chatSync?.dismissed.get<Record<string, unknown>>(DISMISSED_KEY);
+        const list = stored && typeof stored === 'object' ? stored[root] : undefined;
+        return new Set(Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string') : []);
+    }
+
+    private async dismiss(root: string, agentSessionId: string): Promise<void> {
+        const store = this.options.chatSync?.dismissed;
+        if (!store) {
+            return;
+        }
+        const stored = store.get<Record<string, unknown>>(DISMISSED_KEY);
+        const all: Record<string, unknown> = stored && typeof stored === 'object' ? { ...stored } : {};
+        const ids = [...this.dismissedSessions(root)].filter((id) => id !== agentSessionId);
+        all[root] = [...ids, agentSessionId].slice(-MAX_DISMISSED);
+        await store.update(DISMISSED_KEY, all);
     }
 
     /**
@@ -1024,11 +1280,51 @@ export class AgentSessionService {
         if (live.turnActive) {
             throw new Error('The agent is still answering; wait for it or stop it first.');
         }
+        // #953: Codex continues in its own CLI (`codex resume <id>`), found on PATH.
+        if (this.syncToolOf(live.state.agentRef) === 'codex') {
+            const opened = await this.openToolCli(window, live, 'codex', agentSessionId, cols, rows);
+            this.stopAgent(live);
+            this.emit(live, { type: 'notice', id: randomUUID(), level: 'info', text: 'Continued in Codex in a terminal. The next message here picks up what was done there; close that Codex session first.' });
+            return opened;
+        }
         const args = resumeArgs(agentSessionId);
         const opened = await this.openClaudeCli(window, live.state.agentRef, args, `Claude Code: ${live.state.title}`, cols, rows, this.workRoot(live));
         this.stopAgent(live);
         this.emit(live, { type: 'notice', id: randomUUID(), level: 'info', text: 'Continued in a terminal. The next message here picks up what was done there; close that terminal session first.' });
         return opened;
+    }
+
+    /** #953: a tool's own CLI (found on PATH) continuing `agentSessionId`, in a new terminal of the window. */
+    private async openToolCli(window: WindowPort, live: Live, tool: ChatSyncToolId, agentSessionId: string, cols: unknown, rows: unknown): Promise<LoginTerminal> {
+        const command = continueCommand(tool, agentSessionId);
+        if (!command) {
+            throw new Error(`${CHAT_SYNC_TOOLS[tool].name} cannot continue a session from the command line.`);
+        }
+        if (!this.options.spawnAllowed) {
+            throw new Error('Agents cannot start in this mode.');
+        }
+        if (!this.options.isTrusted(window)) {
+            throw new Error('This folder is in Restricted Mode. Trust it to start an agent.');
+        }
+        const definition = this.options.catalog.definition(live.state.agentRef);
+        const resolution = definition ? await this.options.catalog.resolve(definition) : null;
+        const env: Record<string, string> = resolution?.found ? { ...resolution.launch.env } : {};
+        const found = await findOnPath(command.bin, { ...process.env, ...env }, this.platform, diskProbe);
+        if (!found) {
+            throw new Error(`${CHAT_SYNC_TOOLS[tool].name}'s own command line (${command.bin}) is not on PATH. Install it, or run this in a terminal: ${command.line}`);
+        }
+        const viaShell = this.platform === 'win32' && /\.(cmd|bat)$/i.test(found);
+        const size = (value: unknown, fallback: number): number => (typeof value === 'number' && Number.isInteger(value) && value >= 2 && value <= 1000 ? value : fallback);
+        const opened = await this.options.openTerminal(window, {
+            command: viaShell ? (process.env['ComSpec'] ?? 'cmd.exe') : found,
+            args: viaShell ? ['/d', '/c', found, ...command.args] : [...command.args],
+            cwd: this.workRoot(live),
+            env: { ...(process.env as Record<string, string>), ...env },
+            title: `${CHAT_SYNC_TOOLS[tool].name}: ${live.state.title}`,
+            cols: size(cols, 100),
+            rows: size(rows, 30),
+        });
+        return opened.terminal;
     }
 
     /** #431: the Claude CLI that Claude Code's ACP adapter wraps, with `args`, in a new terminal of the window. */
@@ -1260,7 +1556,10 @@ export class AgentSessionService {
             ({ worktree, dirty } = await this.newWorktree(window, root, id, definition.name));
         }
         const at = this.now();
-        const state = emptySession({ id, title: 'New chat', agentRef: ref, agentName: definition.name, workspaceRoot: root, createdAt: at, updatedAt: at, ...(worktree ? { worktree } : {}) });
+        // #953: a chat of a synced tool is that tool's own session from the start.
+        const syncTool = this.syncToolOf(ref);
+        const sync = syncTool && (await this.syncEnabled(syncTool)) ? { sync: { tool: CHAT_SYNC_TOOLS[syncTool].name, baseline: null } } : {};
+        const state = emptySession({ id, title: 'New chat', agentRef: ref, agentName: definition.name, workspaceRoot: root, createdAt: at, updatedAt: at, ...(worktree ? { worktree } : {}), ...sync });
         const live = this.track(state, root, window.id);
         if (worktree && dirty) {
             this.dirtyWorktreeNotice(live, worktree);
@@ -1469,6 +1768,13 @@ export class AgentSessionService {
         }
         const { resolved, labels } = message;
         try {
+            // #298, #953: a history still to read from the agent comes first, so the new message follows it.
+            if (live.state.historyPending) {
+                await this.ensureAgent(live, window);
+            }
+            if (live.state.sync?.updatedElsewhere) {
+                this.emit(live, { type: 'sync', sync: { ...live.state.sync, updatedElsewhere: false, conflict: false } });
+            }
             const checkpoint = await this.hook('beforePrompt', () => this.options.beforePrompt?.(live.state.id, this.workRoot(live))).then((result) => result?.checkpointId ?? null);
             const firstMessage = !live.state.items.some((item) => item.kind === 'user');
             this.emit(live, { type: 'user', id: randomUUID(), text, at: this.now(), ...(labels.length ? { attachments: [...labels] } : {}), ...(checkpoint ? { checkpoint } : {}), ...(message.imageViews.length ? { images: message.imageViews } : {}) });
@@ -1500,6 +1806,7 @@ export class AgentSessionService {
             await this.reportPendingChanges(live, turnId);
         } finally {
             live.turnActive = false;
+            live.ownWriteUntil = Date.now() + OWN_WRITE_GRACE_MS;
             live.cancelRequested = false;
             live.sendNowCancel = false;
             if (live.cancelTimer) {
@@ -1766,6 +2073,10 @@ export class AgentSessionService {
         }
         this.stopAgent(live);
         this.live.delete(live.state.id);
+        // #953: the tool keeps its session; sync must not bring the chat back into the list.
+        if (live.state.agentSessionId && this.syncToolOf(live.state.agentRef)) {
+            await this.dismiss(live.root, live.state.agentSessionId);
+        }
         this.options.agentFlow?.forget(live.state.id, live.state.agentSessionId);
         await this.options.store.remove(live.root, live.state.id);
         if (this.options.snoozes?.get<unknown>(live.state.id) !== undefined) {
@@ -2260,6 +2571,7 @@ export class AgentSessionService {
             forkWhole: null,
             foreignSessions: new Set(),
             subagentSessions: new Set(),
+            ownWriteUntil: 0,
             sendNowCancel: false,
             sides: new Map(),
             mcpServers: null,
@@ -2457,6 +2769,8 @@ export class AgentSessionService {
         const connection = this.connectAgent(resolution.launch, workRoot, this.handlersFor(live, terminals));
         connection.onClose((error) => {
             void terminals.disposeAll();
+            // #953: the agent may still write the session as it exits (Claude Code records its costs).
+            live.ownWriteUntil = Date.now() + OWN_WRITE_GRACE_MS;
             if (live.agent?.connection === connection) {
                 live.agent = null;
                 live.cursors = new Map();
@@ -2522,6 +2836,7 @@ export class AgentSessionService {
             }
             const runtime: AgentRuntime = { connection, sessionId, init, terminals };
             live.agent = runtime;
+            live.ownWriteUntil = Date.now() + OWN_WRITE_GRACE_MS;
             // #522: the composer offers images only to an agent that accepts them.
             this.emit(live, { type: 'prompt-capabilities', image: init.agentCapabilities?.promptCapabilities?.image === true, steer: supportsSteering(init), side: supportsFork(init) });
             live.forkWhole = supportsFork(init);

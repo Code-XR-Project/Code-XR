@@ -1,0 +1,94 @@
+// A scripted stand-in for Claude Code's ACP adapter, for the `ide-morning-chat-sync`
+// scenario (#953). Installed as the IDE's Claude Code preset package, it keeps its
+// sessions the way Claude Code does: one JSONL file per session in
+// `$CLAUDE_CONFIG_DIR/projects/<cwd with every non-alphanumeric as ->/<id>.jsonl`,
+// so the IDE's watcher sees real timestamps move and a "terminal" (the scenario)
+// can append to a session outside the IDE. Raw newline-delimited JSON-RPC, no model.
+//   initialize: loadSession + sessionCapabilities.list (as claude-agent-acp 0.117).
+//   session/list: the folder's files; title = first prompt, updatedAt = file mtime.
+//   session/load: replays the file's messages.
+//   session/new + session/prompt: writes the session's file (first prompt creates it).
+//   --cli --resume <id>: what "Continue in Claude Code" runs; prints the session and waits.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import readline from 'node:readline';
+
+export const encodeProjectDir = (cwd) => cwd.replace(/[^A-Za-z0-9]/g, '-');
+export const projectsDir = () => path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'projects');
+export const sessionFile = (cwd, id) => path.join(projectsDir(), encodeProjectDir(cwd), `${id}.jsonl`);
+
+/** Appends one exchange to a session file (the IDE's turn, or the "terminal" outside it). */
+export function appendExchange(file, cwd, id, prompt, answer) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const at = new Date().toISOString();
+    fs.appendFileSync(file, `${JSON.stringify({ type: 'user', sessionId: id, cwd, text: prompt, timestamp: at })}\n${JSON.stringify({ type: 'assistant', sessionId: id, cwd, text: answer, timestamp: at })}\n`);
+}
+
+function readSession(file) {
+    try {
+        return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line));
+    } catch {
+        return [];
+    }
+}
+
+function serve() {
+    const cwds = new Map();
+    const send = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+    const notify = (sessionId, update) => send({ method: 'session/update', params: { sessionId, update } });
+    const text = (value) => ({ type: 'text', text: value });
+    const rl = readline.createInterface({ input: process.stdin });
+    rl.on('line', (line) => {
+        let message;
+        try { message = JSON.parse(line); } catch { return; }
+        const { id, method, params } = message;
+        if (method === 'initialize') {
+            send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} }, promptCapabilities: { image: false, embeddedContext: true } }, agentInfo: { name: 'scripted-claude', title: 'Claude Agent (scripted)', version: '0.117.1' }, authMethods: [] } });
+        } else if (method === 'session/new') {
+            const sessionId = crypto.randomUUID();
+            cwds.set(sessionId, params.cwd);
+            send({ id, result: { sessionId } });
+        } else if (method === 'session/list') {
+            const dir = path.join(projectsDir(), encodeProjectDir(params.cwd));
+            let names = [];
+            try { names = fs.readdirSync(dir).filter((name) => name.endsWith('.jsonl')); } catch { names = []; }
+            const sessions = names.map((name) => {
+                const file = path.join(dir, name);
+                const lines = readSession(file);
+                return { sessionId: name.slice(0, -6), cwd: lines[0]?.cwd ?? params.cwd, title: lines.find((entry) => entry.type === 'user')?.text ?? 'Session', updatedAt: fs.statSync(file).mtime.toISOString() };
+            });
+            send({ id, result: { sessions } });
+        } else if (method === 'session/load') {
+            cwds.set(params.sessionId, params.cwd);
+            for (const entry of readSession(sessionFile(params.cwd, params.sessionId))) {
+                notify(params.sessionId, { sessionUpdate: entry.type === 'user' ? 'user_message_chunk' : 'agent_message_chunk', content: text(entry.text) });
+            }
+            send({ id, result: {} });
+        } else if (method === 'session/prompt') {
+            const sid = params.sessionId;
+            const cwd = cwds.get(sid) ?? process.cwd();
+            // The person's words are the first block; the IDE adds its context blocks after it.
+            const prompt = String((params.prompt ?? []).find((block) => block.type === 'text')?.text ?? '').trim();
+            const answer = `Answered in Code-XR: ${prompt.slice(0, 80)}`;
+            appendExchange(sessionFile(cwd, sid), cwd, sid, prompt, answer);
+            notify(sid, { sessionUpdate: 'agent_message_chunk', content: text(answer) });
+            setTimeout(() => send({ id, result: { stopReason: 'end_turn' } }), 150);
+        } else if (method === 'session/cancel' || id === undefined) {
+            // Notifications need no answer.
+        } else {
+            send({ id, error: { code: -32601, message: `Method not found: ${method}` } });
+        }
+    });
+}
+
+const cli = process.argv.indexOf('--cli');
+if (cli >= 0) {
+    // "Continue in Claude Code": `claude-agent-acp --cli --resume <id>`, as the real adapter runs the Claude CLI.
+    const args = process.argv.slice(cli + 1);
+    process.stdout.write(`Scripted Claude CLI: claude ${args.join(' ')}\nResuming session ${args[args.indexOf('--resume') + 1] ?? '?'} in ${process.cwd()}\n`);
+    setInterval(() => undefined, 60_000);
+} else if (process.argv[1] && fs.realpathSync(process.argv[1]).endsWith(path.join('claude-agent-acp', 'index.js'))) {
+    serve();
+}
