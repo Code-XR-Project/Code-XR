@@ -43,8 +43,11 @@ A short click keeps its meaning (pin the legend), so the hold is what tells a
 pick-up from a click. While carrying, a translucent copy of the floor (the
 *ghost*) follows the pointer, the target building is outlined, and a thin bar
 shows **where** the function will land between the target's floors (computed
-from the pointer height over the target, `floorAtHeight`). The source floor is
-drawn hollow while it is in the air.
+from the pointer height over the target, `refactorSlotAt`: the floor below
+and the floor above the pointer, so the prompt says "between a() and c()").
+The target is the building the ray hits (the footprint test is only the
+fallback when the ray is over open ground). The source floor is drawn with a
+dashed outline while it is in the air.
 
 ## The proposal and its preview
 
@@ -52,21 +55,24 @@ Dropping opens a card over the target building:
 
     Move parseRows() to src/io/csv.ts
     from src/app/table.ts (lines 40-88, 49 lines)
-    after loadFile()
-    [Checking impact...]  ->  4 files call it; same language; no name clash
+    between loadFile() and saveFile()
+    [Checking impact...]  ->  4 files mention it; same language; no name clash
     [ Send to agent ]  [ Cancel ]
 
 The preview is computed by the host (core `handsRefactorPreview`), never by
 the page, from the files on disk:
 
-- the function still is where the scene says (its name on its first line);
-  otherwise "the file changed since the scene was drawn";
+- the function still is where the scene says (a definition of its name, not a
+  call, within 4 lines of its first line); otherwise "the file changed since
+  the scene was drawn";
 - source and target languages (a cross-language move is refused);
 - a function of the same name already in the target (warning);
 - the files outside the source that mention the name (whole word), so the
-  person sees how many callers and imports the agent will touch (up to 200
-  files read, 8 named);
-- line counts before and after for both files, and the function count.
+  person sees how many callers and imports the agent will touch (at most
+  4,000 files of known languages read, 1 MB each, dot folders and build
+  folders skipped; 8 named, "at least" when the cap was hit);
+- line counts before and after for both files, and a warning for a function
+  over 150 lines.
 
 "Send to agent" sends the proposal. Nothing is ever sent without that press.
 
@@ -81,7 +87,7 @@ waiting, tell the scenes which are waiting). Room messages:
 | Message | Direction | Payload |
 |---|---|---|
 | `scene-refactor-preview` | scene to server | `{ requestId, proposal }` |
-| `scene-refactor-preview-result` | server to scene | `{ requestId, ok, preview?, reason? }` |
+| `scene-refactor-preview-result` | server to scene | `{ requestId, ok, preview?, reason?, message? }` |
 | `scene-refactor` | scene to server | `{ proposal }` |
 | `scene-refactor-added` / `scene-refactor-refused` | server to scene | `{ id? , reason? }` |
 | `scene-refactor-markers` | server to scene | `{ items: [{ source, name, target }] }` |
@@ -102,8 +108,9 @@ the LAN or a tunnel is not the owner of the code.
   **Discard**; commands `Code-XR: Copy Refactor Proposals as Prompt` and
   `Code-XR: Discard Refactor Proposals`. Undo is Claude Code's `/rewind` or git.
 
-Waiting proposals draw a dashed scaffold on the target building and a hollow
-source floor, until they are sent, copied or discarded.
+Waiting proposals draw a dashed amber frame round the target building and a
+dashed outline round the source floor, until they are sent, copied or
+discarded (the IDE clears them as soon as the chat takes the message).
 
 ## Prompt
 
@@ -130,3 +137,17 @@ English whatever the display language (addressed to the agent):
   another district).
 </content>
 </invoke>
+
+## Verification
+
+- Unit: `test/agent_prompts/handsRefactor.test.cjs` (validation, languages,
+  prompt, placing, preview, refusals, markers) and
+  `test/analysis/agentFlowHandsRefactor.test.cjs` (slot, proposal, gesture,
+  card, sink, markers); IDE `apps/ide/test/sceneRefactor.test.ts`.
+- Acceptance (`node acceptance/run.mjs --scenario agent-flow-hands-refactor`):
+  the real runtime in Chromium with the real mouse: a short click still pins
+  the legend, a hold picks the floor up, carrying over another building shows
+  the ghost, frame and bar, the drop asks only for a preview, the preview is
+  computed by the real core on the demo project, Send hands the proposal to
+  the host, markers show. Controllers, hands and legibility in the headset are
+  manual (see `test-guide.md`).

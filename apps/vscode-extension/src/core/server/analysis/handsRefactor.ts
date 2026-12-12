@@ -5,7 +5,7 @@ import { getActiveServerRegistry } from '../registry/activeServerRegistry';
 import { getLogger } from '../../../platform/logging/sink';
 import {
     REFACTOR_ADDED_MESSAGE, REFACTOR_MAX_NAMED_CALLERS, REFACTOR_PREVIEW_RESULT_MESSAGE, REFACTOR_REFUSED_MESSAGE,
-    RefactorProposalCollection, languageNameOf, normalizeRefactorPath, refactorRefusalText, sameLanguageFamily, toRefactorProposalInput,
+    RefactorProposalCollection, normalizeRefactorPath, refactorRefusalText, toRefactorProposalInput,
     type RefactorMarker, type RefactorPreview, type RefactorProposal, type RefactorProposalInput, type RefactorRefusal, type RefactorWarning,
 } from '../../agent-prompts/handsRefactor';
 import { placeSceneNote, type SceneNotePlace } from './sceneNotes';
@@ -59,6 +59,34 @@ export interface RefactorPlaces {
 
 function escapeRegExp(text: string): string {
     return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * The language family a file belongs to for a move: a JavaScript function may
+ * go to a TypeScript file (and into a Vue component), a C one to C++, else
+ * the language itself. Null for a file Code-XR does not know.
+ */
+export function languageFamilyOf(path: string): string | null {
+    const language = getLanguageForFile(path)?.name ?? null;
+    if (language === 'JavaScript' || language === 'TypeScript' || language === 'Vue') {
+        return 'JavaScript/TypeScript';
+    }
+    if (language === 'C' || language === 'C++' || language === 'Objective-C') {
+        return 'C/C++';
+    }
+    return language;
+}
+
+/** The language name the preview shows. */
+export function languageNameOf(path: string): string | null {
+    return getLanguageForFile(path)?.name ?? null;
+}
+
+/** True when a function of `sourcePath` may move to `targetPath` (same family, or a file Code-XR does not know on either side). */
+export function sameLanguageFamily(sourcePath: string, targetPath: string): boolean {
+    const a = languageFamilyOf(sourcePath);
+    const b = languageFamilyOf(targetPath);
+    return a === null || b === null || a === b;
 }
 
 /** A whole-word matcher for a function name (names may hold `$` or `.`, so not `\b` alone). */

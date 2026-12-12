@@ -60,12 +60,12 @@ test('a proposal from the scene is checked: operation, paths, name, lines, inser
 });
 
 test('languages: a function may move inside its family, never across', () => {
-    assert.equal(hr.sameLanguageFamily('a.js', 'b.ts'), true);
-    assert.equal(hr.sameLanguageFamily('a.c', 'b.cpp'), true);
-    assert.equal(hr.sameLanguageFamily('a.py', 'b.py'), true);
-    assert.equal(hr.sameLanguageFamily('a.py', 'b.ts'), false);
-    assert.equal(hr.sameLanguageFamily('a.py', 'README'), true, 'an unknown file does not block');
-    assert.equal(hr.languageNameOf('x.tsx'), 'TypeScript');
+    assert.equal(server.sameLanguageFamily('a.js', 'b.ts'), true);
+    assert.equal(server.sameLanguageFamily('a.c', 'b.cpp'), true);
+    assert.equal(server.sameLanguageFamily('a.py', 'b.py'), true);
+    assert.equal(server.sameLanguageFamily('a.py', 'b.ts'), false);
+    assert.equal(server.sameLanguageFamily('a.py', 'README'), true, 'an unknown file does not block');
+    assert.equal(server.languageNameOf('x.tsx'), 'TypeScript');
 });
 
 test('the prompt names the move, what Code-XR found and the limits of the request', () => {
