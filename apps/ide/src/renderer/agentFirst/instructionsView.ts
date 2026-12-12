@@ -88,9 +88,10 @@ export function createInstructionsView(deps: InstructionsViewDeps): Instructions
         showContextMenu(agents.map((agent) => ({ label: agent.name, testId: 'af-instr-agent', run: () => void startDraft(file, agent) })), rect.left, rect.bottom + 2, { label: t('instructions.pickAgent') });
     }
 
-    function draftButton(entry: InstructionEntry): HTMLButtonElement | null {
+    function draftButton(entry: InstructionEntry, agents: readonly AgentView[]): HTMLButtonElement | null {
         const action = draftAction(entry);
-        if (!action || !deps.listAgents || !deps.instructionsDraft || !deps.draftInNewChat) {
+        // CLAUDE.md is drafted with Claude Code alone: no button until it is installed.
+        if (!action || !deps.instructionsDraft || !deps.draftInNewChat || draftAgentsFor(action.file, agents).length === 0) {
             return null;
         }
         const label = action.kind === 'improve' ? t('instructions.improve') : t('instructions.draft');
@@ -120,6 +121,7 @@ export function createInstructionsView(deps: InstructionsViewDeps): Instructions
         } catch {
             files = [];
         }
+        const agents = deps.listAgents ? await deps.listAgents().catch(() => []) : [];
         if (mine !== generation) {
             return;
         }
@@ -136,7 +138,7 @@ export function createInstructionsView(deps: InstructionsViewDeps): Instructions
                     void create(entry);
                 }
             });
-            const draft = draftButton(entry);
+            const draft = draftButton(entry, agents);
             return el('li', { className: 'af-instr', attrs: { 'data-exists': String(entry.exists) } }, [
                 el('span', { className: 'af-instr-main' }, [
                     el('span', { className: 'af-instr-name', text: entry.label }),

@@ -80,7 +80,7 @@ export function createContextInspector(deps: ContextInspectorDeps): ContextInspe
         });
         const row = el('li', { className: 'af-context-row' }, [button]);
         if (file.oversize) {
-            row.append(el('p', { className: 'af-context-reason', attrs: { 'data-testid': 'af-context-oversize' }, text: t('chat.inspector.oversize', { threshold: compactTokens(threshold) }) }));
+            row.append(el('p', { className: 'af-context-reason', attrs: { 'data-testid': 'af-context-oversize' }, text: t('chat.inspector.oversize', { threshold: threshold.toLocaleString() }) }));
         }
         return row;
     }

@@ -541,6 +541,10 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         for (const board of boards) {
             board.handle(message);
         }
+        // #945: an agent installed or removed changes which "Draft with agent" buttons show.
+        if (message.kind === 'agents-changed') {
+            instructions.refresh().catch(() => undefined);
+        }
         notifyIfHidden(message);
         if (message.kind === 'sessions-changed') {
             refreshHasChat();
