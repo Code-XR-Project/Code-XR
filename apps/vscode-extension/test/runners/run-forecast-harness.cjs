@@ -455,6 +455,14 @@ async function runClimateScenario(browser, port) {
         return view.climate.fogPuffs.every((puff) => puff.y <= puff.cell.tops.max + 1e-6);
     });
     assert.equal(fogCheck, true, 'fog stays under the skyline');
+    // The district plates go through the shared label placer: none covers another as the viewer sees it (#1071).
+    const plates = await page.evaluate(() => {
+        const view = window.CodeXRForecastRuntime.__testing.getView();
+        view.placer.settle();
+        return view.placer.snapshot().filter((entry) => entry.id.startsWith('climate-plate-'));
+    });
+    assert.equal(plates.length, state.labels.length, `every plate shown is placed (${plates.length})`);
+    assert.ok(plates.every((entry) => entry.overlaps === 0), `no district plate covers another: ${JSON.stringify(plates)}`);
     if (stormy) {
         // Polled every frame: a soft stroke lasts 260 ms, a few frames in a software renderer.
         await page.waitForFunction(() => {
@@ -572,6 +580,8 @@ async function runClimateScenario(browser, port) {
     state = await snapshot(page);
     assert.equal(state.climate.visible, false);
     assert.equal(state.knowledge.weatherVisible, true);
+    const held = await page.evaluate(() => window.CodeXRForecastRuntime.__testing.getView().placer.snapshot().filter((entry) => entry.id.startsWith('climate-plate-')).length);
+    assert.equal(held, 0, 'the weather layer places its own plates again');
     await context.close();
     console.log('[forecast-harness] climate layer ok');
 }
