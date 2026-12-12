@@ -170,3 +170,36 @@ test('#1028 wiring: manifest command, webpack entry, gated analysis registration
     const source = read('src/features/experiment/experimentMode.ts');
     assert.doesNotMatch(source, /\bfetch\(|https?\.request|require\(['"]https?['"]\)/, 'no network code');
 });
+
+test('#1050 prompts to external agents count from their transcripts after recording starts, never their text', async () => {
+    const fsTmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'codexr-xm-agents-'));
+    try {
+        await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+            const { watchExternalAgentPrompts, promptEvents } = requireOut('core/experiment/externalAgentPrompts.js');
+            const since = 1_000_000;
+            assert.deepEqual(promptEvents([
+                { type: 'turn-start', at: since - 1, prompt: 'old question' },
+                { type: 'turn-start', at: since + 5, prompt: 'Which module is the hub?' },
+                { type: 'step', at: since + 6 },
+                { type: 'turn-end', at: since + 9, stopReason: 'end_turn' },
+            ], since), [
+                { kind: 'agent.prompt', data: { chars: 24 } },
+                { kind: 'agent.turnEnd', data: { failed: false } },
+            ]);
+
+            const recorded = [];
+            let deliver;
+            const source = { id: 'claude-code:s1', updatedAt: () => since + 1, follow: (on) => { deliver = on; return () => { deliver = null; }; } };
+            const stale = { id: 'codex:old', updatedAt: () => since - 60000, follow: () => { throw new Error('a session not written since recording started is not followed'); } };
+            const stop = watchExternalAgentPrompts({ roots: [fsTmp], since, record: (kind, data) => recorded.push({ kind, data }), discover: () => [source, stale], intervalMs: 10 });
+            deliver([{ type: 'turn-start', at: since + 100, prompt: 'secret prompt text' }]);
+            await new Promise((resolve) => setTimeout(resolve, 30));
+            assert.deepEqual(recorded, [{ kind: 'agent.prompt', data: { chars: 18 } }]);
+            assert.equal(JSON.stringify(recorded).includes('secret'), false);
+            stop();
+            assert.equal(deliver, null, 'stopping stops following');
+        });
+    } finally {
+        fs.rmSync(fsTmp, { recursive: true, force: true });
+    }
+});

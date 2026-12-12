@@ -21,7 +21,7 @@ Experiment mode (epic #1024): the shared core of the user-study tool that measur
 
 - Nothing is recorded before the participant ticks **every** consent statement; declining stores nothing.
 - Participants are identified by a researcher-chosen code (`P07`), never by name; the id must contain a digit so a name is not typed by accident.
-- Agent prompts are counted (number and length), their text is never stored. Opened files are logged by workspace-relative path.
+- Agent prompts are counted (number and length), their text is never stored. The IDE counts its own chats; VS Code reads the local Claude Code and Codex transcripts through Agent Flow's parsers (#1050). Opened files are logged by workspace-relative path.
 - Sessions live only on the researcher's machine (IDE user data folder, or VS Code global storage). There is no network code in this package.
 - A red **REC** indicator is visible in the host's status bar for the whole recording; *Withdraw* deletes the session file immediately.
 - CSV cells that start with `= + - @` are prefixed so spreadsheets do not run them as formulas.
@@ -29,6 +29,6 @@ Experiment mode (epic #1024): the shared core of the user-study tool that measur
 ## Hosts
 
 - Code-XR IDE: `apps/ide/src/main/experiment/experimentHost.ts` (sidecar) and `apps/ide/src/renderer/experiment/experimentPanel.ts`, through the `@codexr/experiment-mode/*` alias.
-- VS Code extension: `apps/vscode-extension/src/features/experiment/`, relative imports bundled by webpack.
+- VS Code extension: `apps/vscode-extension/src/features/experiment/` and `src/core/experiment/` (scene gate, external agent prompts), relative imports bundled by webpack.
 
 The study design behind it: [`docs/experiment-mode/study-protocol.md`](../../docs/experiment-mode/study-protocol.md). Tests: `apps/vscode-extension/test/experiment_mode/experimentModePackage.test.cjs` and `apps/ide/test/experimentMode.test.ts`.

@@ -243,7 +243,14 @@ test('the view model never carries the ground truth and its key ignores counters
     run.act({ type: 'env', kind: 'file.opened', data: { path: 'backend/app.py' } });
     assert.equal(participantViewModel(run.state, run.now).key, before.key);
     run.act({ type: 'pause' });
-    assert.notEqual(participantViewModel(run.state, run.now).key, before.key);
+    const paused = participantViewModel(run.state, run.now);
+    assert.notEqual(paused.key, before.key);
+    // #1050: the place ignores the pause, so the view keeps a half-typed answer across pause and resume.
+    assert.equal(paused.place, before.place);
+    run.act({ type: 'resume' });
+    assert.equal(participantViewModel(run.state, run.now).key, before.key);
+    run.act({ type: 'skip' });
+    assert.notEqual(participantViewModel(run.state, run.now).place, before.place);
 });
 
 test('environment data keeps only allowed fields', () => {
@@ -365,4 +372,164 @@ test('the controller resumes a session left mid-way, paused', async () => {
     } finally {
         fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
     }
+});
+
+// --- Edge cases (night round 2) ---
+
+const toTask = (run) => {
+    run.act({ type: 'consent', accepted: true, statementsAccepted: run.p.consent.statements.length });
+    run.act({ type: 'continue' });
+    run.act({ type: 'continue' });
+    assert.equal(run.state.phase, 'task');
+    return S.currentTask(run.state);
+};
+
+test('ending the session mid-task keeps that task as aborted, unscored, with its pause closed', () => {
+    const run = runSession();
+    const first = toTask(run);
+    run.act({ type: 'pause' }, 2000);
+    run.act({ type: 'abort' }, 5000);
+    const record = run.state.tasks[first.taskId];
+    assert.equal(run.state.phase, 'done');
+    assert.equal(record.status, 'aborted');
+    assert.equal(record.correct, null, 'not counted as wrong: nobody gave up');
+    assert.equal(record.score, null);
+    assert.equal(record.durationMs, 7000);
+    assert.equal(record.pausedMs, 5000);
+    assert.equal(record.activeMs, 2000);
+    assert.equal(run.state.paused, null);
+    assert.equal(run.state.pausedTotalMs, 5000);
+    assert.notEqual(run.state.blocks[0].endedAt, null, 'the block in progress gets an end time');
+    const files = exportBundle([run.state]);
+    const tasks = files['tasks.csv'].trim().split('\n');
+    assert.equal(tasks.length, 2, 'the aborted task is exported');
+    assert.match(tasks[1], /,aborted,/);
+    const blocks = files['blocks.csv'];
+    assert.match(blocks.split('\n')[0], /complete/);
+});
+
+test('a timeout only fires when the clock has run out, and never while paused', () => {
+    const run = runSession();
+    toTask(run);
+    const limit = run.p.tasks.find((t) => t.id === S.currentTask(run.state).taskId).timeLimitSec * 1000;
+    run.act({ type: 'timeout' }, 1000);
+    assert.equal(run.state.phase, 'task', 'an early timeout from the page is ignored');
+    run.act({ type: 'pause' }, 1000);
+    run.act({ type: 'timeout' }, limit);
+    assert.equal(S.currentTask(run.state).status, 'active', 'paused: the clock is stopped');
+    run.act({ type: 'resume' }, 0);
+    const id = S.currentTask(run.state).taskId;
+    run.act({ type: 'timeout' }, limit);
+    assert.equal(run.state.tasks[id].status, 'timeout');
+    assert.equal(run.state.tasks[id].correct, false, 'a task with ground truth that ran out counts as wrong');
+    assert.equal(run.state.tasks[id].score, 0);
+});
+
+test('skipping during a pause closes the pause on that task, not the next one', () => {
+    const run = runSession();
+    const first = toTask(run);
+    run.act({ type: 'pause' }, 1000);
+    run.act({ type: 'skip' }, 4000);
+    assert.equal(run.state.tasks[first.taskId].status, 'skipped');
+    assert.equal(run.state.tasks[first.taskId].pausedMs, 4000);
+    assert.equal(run.state.paused, null);
+    const second = S.currentTask(run.state);
+    run.act({ type: 'answer', value: 'x' }, 1000);
+    assert.equal(run.state.tasks[second.taskId].pausedMs, 0);
+});
+
+test('a between-subjects protocol gives one group per condition with every task set', () => {
+    const p = { ...exampleProtocol('en'), design: 'between' };
+    assert.equal(validateProtocol(p).ok, true);
+    const groups = studyGroups(p);
+    assert.equal(groups.length, 2);
+    for (const g of groups) {
+        assert.equal(g.blocks.length, 1);
+        assert.deepEqual(g.blocks[0].taskSetIds, ['A', 'B']);
+    }
+    let s = S.createSession({ id: 'b-P01-x', protocol: p, participantId: 'P01', group: groups[1], host: 'test', now: 0 });
+    s = S.reduceSession(s, { type: 'consent', accepted: true, statementsAccepted: p.consent.statements.length }, 1);
+    s = S.reduceSession(s, { type: 'continue' }, 2);
+    s = S.reduceSession(s, { type: 'continue' }, 3);
+    assert.equal(S.currentConditionId(s), groups[1].blocks[0].conditionId);
+    assert.equal(s.blocks[0].taskIds.length, 8);
+});
+
+test('group assignment fills the least used group, and three conditions get a 6-row Williams design', () => {
+    const p = exampleProtocol('en');
+    assert.equal(nextGroup(p, []).index, 0);
+    assert.equal(nextGroup(p, [0, 1, 2]).index, 3);
+    assert.equal(nextGroup(p, [0, 0, 1, 1, 2, 3]).index, 2);
+    const square = balancedLatinSquare(3);
+    assert.equal(square.length, 6);
+    const pairs = new Map();
+    for (const row of square) {
+        for (let i = 0; i + 1 < row.length; i++) {
+            const key = `${row[i]}>${row[i + 1]}`;
+            pairs.set(key, (pairs.get(key) ?? 0) + 1);
+        }
+    }
+    assert.equal(pairs.size, 6);
+    assert.ok([...pairs.values()].every((n) => n === 2), 'every ordered pair twice');
+});
+
+test('the seeded task order is stable per participant and differs between participants', () => {
+    const items = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6'];
+    assert.deepEqual(seededShuffle(items, 'P01'), seededShuffle(items, 'P01'));
+    assert.deepEqual([...seededShuffle(items, 'P01')].sort(), items);
+    const orders = new Set(['P01', 'P02', 'P03', 'P04', 'P05'].map((id) => seededShuffle(items, id).join()));
+    assert.ok(orders.size > 1);
+});
+
+test('the export of several participants keeps one row per task and quotes multi-line answers', () => {
+    const runs = [0, 1].map((ordinal) => {
+        const run = runSession({ ordinal });
+        toTask(run);
+        run.act({ type: 'answer', value: 'line one\nline two, with comma' });
+        run.act({ type: 'abort' });
+        return run.state;
+    });
+    const second = { ...runs[1], id: 'study-P02-y', participantId: 'P02' };
+    const files = exportBundle([runs[0], second]);
+    const tasks = files['tasks.csv'];
+    assert.match(tasks, /"line one\nline two, with comma"/);
+    const sessions = JSON.parse(files['sessions.json']);
+    assert.equal(sessions.sessions ? sessions.sessions.length : sessions.length, 2);
+    const summary = files['summary.md'];
+    assert.match(summary, /Sessions exported: 2 \(0 complete\)/);
+});
+
+test('saves are coalesced to the newest state, and a withdrawal is never lost to the next participant', async () => {
+    const writes = [];
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const files = new Map();
+    const storage = {
+        list: async () => [...files.values()],
+        save: async (state) => { await gate; writes.push(`save:${state.participantId}:${state.events.length}`); files.set(state.id, state); },
+        remove: async (id) => { writes.push(`remove:${id}`); files.delete(id); },
+    };
+    let ids = 0;
+    const controller = createExperimentController({
+        host: 'test', language: 'en', storage, random: () => (ids += 0.1),
+        pickers: { openProtocol: async () => null, saveProtocol: async () => {}, saveExport: async () => null },
+        onModel() {}, onStatus() {},
+    });
+    await controller.init();
+    await controller.handle({ type: 'useExample', language: 'en' });
+    await controller.handle({ type: 'start', participantId: 'P01', groupIndex: 0 });
+    const consent = controller.handle({ type: 'action', action: { type: 'consent', accepted: true, statementsAccepted: 3 } });
+    const burst = [1, 2, 3, 4, 5].map((n) => controller.record('file.opened', { path: `f${n}.py` }));
+    release();
+    await Promise.all([consent, ...burst]);
+    await controller.flush();
+    assert.ok(writes.length < 7, `fewer writes than actions (${writes.join(', ')})`);
+    const last = [...files.values()][0];
+    assert.equal(last.events.filter((e) => e.kind === 'file.opened').length, 5, 'the stored state is the newest one');
+    await controller.handle({ type: 'action', action: { type: 'withdraw' } });
+    await controller.handle({ type: 'close' });
+    await controller.handle({ type: 'start', participantId: 'P02', groupIndex: 1 });
+    await controller.flush();
+    assert.ok(writes.some((w) => w.startsWith('remove:')), 'the withdrawal reached storage');
+    assert.equal(files.size, 0);
 });
