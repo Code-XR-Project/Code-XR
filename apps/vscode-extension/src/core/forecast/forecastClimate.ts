@@ -65,7 +65,7 @@ export function attachCityClimate(dataset: ForecastDataset, input: ClimateHostIn
     const knowledge = dataset.knowledge;
     const { files, climate } = buildCityClimate({
         files: dataset.files.map((file) => ({ path: file.path, loc: file.loc, knowledge: knowledgeOf(file) })),
-        risk: chooseRiskSource(dataset.files, input.externalRiskText),
+        risk: chooseRiskSource(dataset.files, input.externalRiskText, dataset.learned),
         tests: evidence.byFile,
         testsInfo,
         authors: knowledge ? { initials: knowledge.authors.map((author) => author.initials), active: knowledge.authors.filter((author) => author.active).length } : null,

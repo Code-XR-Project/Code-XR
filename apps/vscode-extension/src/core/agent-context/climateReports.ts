@@ -31,10 +31,17 @@ function entryLine(label: string, entry: ClimateEntry): string {
     return `${label}: ${CONDITION_TEXT[entry.condition]} [${intensities(entry)}].${why}`;
 }
 
+function riskLine(risk: ForecastClimate['risk']): string {
+    if (risk.rejected) { return `Storms: ${risk.label} (the external predictions file was ignored: ${risk.rejected}).`; }
+    if (risk.id === 'lm-lora') {
+        const age = typeof risk.commitsSince === 'number' ? `, ${risk.commitsSince} commits ago` : '';
+        return `Storms: the fine-tuned failure predictor "${risk.label}", trained on this project${age}, for ${risk.files} files; the rest from Code Forecast.`;
+    }
+    return `Storms: ${risk.label}${risk.model ? ` (model "${risk.model}")` : ''}.`;
+}
+
 function sourcesLines(climate: ForecastClimate): string[] {
-    const risk = climate.risk.rejected
-        ? `Storms: ${climate.risk.label} (the external predictions file was ignored: ${climate.risk.rejected}).`
-        : `Storms: ${climate.risk.label}${climate.risk.model ? ` (model "${climate.risk.model}")` : ''}.`;
+    const risk = riskLine(climate.risk);
     const tests = `Sun: ${climate.tests.label}${climate.tests.stale ? ' (the coverage report is older than the newest commit)' : ''}; ${climate.tests.files} files with test evidence.`;
     const fog = !climate.knowledge.available
         ? 'Fog: no knowledge data.'
