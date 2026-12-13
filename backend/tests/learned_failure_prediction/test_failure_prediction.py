@@ -11,7 +11,7 @@ if str(PYTHON_ROOT) not in sys.path:
     sys.path.insert(0, str(PYTHON_ROOT))
 
 from failure_prediction.metrics import auc, average_precision, precision_at, recall_at  # noqa: E402
-from failure_prediction.project import balanced, naive_score, platt  # noqa: E402
+from failure_prediction.project import MODELS, Learner, balanced, naive_score, platt  # noqa: E402
 from failure_prediction.samples import FEATURES, F, to_text  # noqa: E402
 
 
@@ -70,6 +70,12 @@ class ProjectTest(unittest.TestCase):
         self.assertTrue(a > 0)
         p = [1 / (1 + math.exp(-(a * z + b))) for z in logits]
         self.assertTrue(all(0 < v < 1 for v in p))
+
+    def test_the_hybrid_is_the_default_and_standardises_with_training_statistics(self):
+        self.assertEqual(MODELS[0], 'hybrid')
+        learner = Learner('hybrid', Path('base'), epochs=1, seed=7, threads=1)
+        learner.scale = ([1.0, 0.0], [2.0, 1.0])
+        self.assertEqual(learner._features([{'x': [3.0, -1.0]}]), [[1.0, -1.0]])
 
 
 if __name__ == '__main__':

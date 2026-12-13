@@ -214,7 +214,7 @@
       metrics: metrics,
       backtestTitle: bt ? 'Back-test of the fine-tuned model: last ' + bt.folds + ' windows of the project held out'
         : 'Back-test: skipped when it was trained (Train only).',
-      modelLine: 'Model: ' + (learned.base ? learned.base + ' + LoRA' : learned.label),
+      modelLine: 'Model: ' + (learned.base ? learned.base + (learned.kind === 'hybrid' ? ' + LoRA + process features' : ' + LoRA') : learned.label),
       trained: 'Fine-tuned on ' + learned.examples + ' file-windows' + since + '.'
         + (weaker ? ' Ranks below the naive baseline here: prefer Forecast v2.' : ' Retrain with the command.'),
       subtitle: (target === 'change' ? 'Most likely to change' : 'Most likely to need a bug fix') + ' in the next ~'

@@ -28,7 +28,7 @@ interface RawScores { p10?: number; r10?: number; auc?: number | null; ap?: numb
 
 export interface FailurePredictionsFile {
     schema: 1;
-    model: { id: 'lm-lora'; label: string; base: string; adapter: string | null; examples: number; epochs: number; seconds: number; trainedAt: number };
+    model: { id: 'lm-lora'; kind?: 'hybrid' | 'lora'; label: string; base: string; adapter: string | null; examples: number; epochs: number; seconds: number; trainedAt: number };
     head: string | null;
     /** Repository-relative prefix of the analysed folder when the job ran ('' at the root). */
     scopePrefix?: string;

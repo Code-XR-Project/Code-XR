@@ -191,7 +191,7 @@ export interface ForecastLearnedScores {
  * unchanged; this is a second opinion shown beside them.
  */
 export interface ForecastLearned {
-    model: { id: 'lm-lora'; label: string; base: string; examples: number; epochs: number; trainedAt: number; seconds: number; adapter: string | null };
+    model: { id: 'lm-lora'; kind?: 'hybrid' | 'lora'; label: string; base: string; examples: number; epochs: number; trainedAt: number; seconds: number; adapter: string | null };
     /** The commit the model was trained at, and how many commits the project moved since (null when unknown). */
     head: string | null;
     /** Commits per window the model predicts over (its horizon); null when unknown. */
