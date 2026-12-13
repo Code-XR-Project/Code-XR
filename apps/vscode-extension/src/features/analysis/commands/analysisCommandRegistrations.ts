@@ -7,6 +7,7 @@ import { CodeAnalysisCommands } from './analysisCommands';
 import { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
 import { getRevealInSceneRegistrations } from './revealInSceneCommand';
 import { getAnalyzeInSceneRegistrations } from './analyzeInSceneCommand';
+import { getTrainFailurePredictorRegistrations } from './trainFailurePredictorCommand';
 
 const LAST_ANALYSIS_STORAGE_KEY = 'codeXR.analysis.lastKind';
 const LAST_ANALYSIS_CONTEXT_KEY = 'codeXR.analysis.lastKind';
@@ -82,6 +83,8 @@ export function getAnalysisCommandRegistrations(
         ...createRunLastRegistrations(context),
         ...getRevealInSceneRegistrations(context),
         ...getAnalyzeInSceneRegistrations(),
+        // #1037: fine-tune the failure predictor on the project's own history.
+        ...getTrainFailurePredictorRegistrations(context),
     ];
 }
 

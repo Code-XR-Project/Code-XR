@@ -52,6 +52,11 @@ export class PythonEnvironmentService {
         this.publish(describePythonEnv({ ...this.lastFacts(), busy: this.busy }));
     }
 
+    /** #1037: the managed venv's interpreter (the failure predictor creates its own environment from it), null when not set up. */
+    pythonExecutable(): string | null {
+        return this.busy ? null : this.venv.getPythonExecutablePath();
+    }
+
     async status(): Promise<PythonEnvStatus> {
         return this.publish(describePythonEnv(await this.facts()));
     }

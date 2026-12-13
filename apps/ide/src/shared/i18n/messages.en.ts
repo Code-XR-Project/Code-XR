@@ -10,6 +10,7 @@ import { dictationEn } from './dictation.en.ts';
 import { experimentEn } from './experiment.en.ts';
 import { automationsEn } from './automations.en.ts';
 import { futuresEn } from './futures.en.ts';
+import { failurePredictorEn } from './failurePredictor.en.ts';
 
 export const en = {
     // #709/#710: the MCP panel (its own module, mcp.en.ts).
@@ -23,6 +24,8 @@ export const en = {
     ...automationsEn,
     // #1004: the Futures board (futures.en.ts).
     ...futuresEn,
+    // #1037: training the failure predictor (failurePredictor.en.ts).
+    ...failurePredictorEn,
     // Native application menu (main process).
     'menu.file': 'File',
     'menu.openFolder': 'Open Folder...',

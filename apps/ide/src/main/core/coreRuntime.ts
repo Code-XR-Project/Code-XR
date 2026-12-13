@@ -5,6 +5,7 @@ import path from 'node:path';
 import { getHost, initializeHost } from '@codexr/core/host/hostRegistry';
 import { setServerBindHost } from '@codexr/core/server/serverBindHost';
 import { setLocalSceneLibraries } from '@codexr/core/server/http/localSceneLibraries';
+import { setFailurePredictorHome } from '@codexr/core/forecast/forecastService';
 import { IPC_EVENTS, type HostNotification, type ProgressEvent } from '../../shared/api.ts';
 import { createIdeHost } from './ideHost.ts';
 import { PythonEnvironmentService } from '../python/pythonEnvironment.ts';
@@ -72,6 +73,9 @@ export function startCore(options: { readonly isSmoke: boolean }): CoreServices 
             },
         },
     }));
+    // #1037: the learned failure predictor keeps its environment, base model and per-project
+    // files in the core's global storage, as the extension does in its globalStorageUri.
+    setFailurePredictorHome(path.join(storageDir, 'failure-predictor'));
     python = new PythonEnvironmentService(storageDir, (status) => broadcast(IPC_EVENTS.pythonStatusChanged, status));
     // The vendored copies of the scene's CDN libraries (analysis/sceneLibraries.ts); #20 packages them.
     // The analysis servers serve them to this machine's pages (#483: a system webview cannot

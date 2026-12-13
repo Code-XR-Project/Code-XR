@@ -33,6 +33,7 @@ import { EXPERIMENT_IPC_CHANNELS, EXPERIMENT_IPC_EVENTS, type ExperimentApi } fr
 import { EXTENSION_IPC_CHANNELS, EXTENSION_IPC_EVENTS, type ExtensionsApi } from './extensions.ts';
 import { DEBUG_IPC_CHANNELS, DEBUG_IPC_EVENTS, type DebugApi } from './debug.ts';
 import { CODEXR_IPC_CHANNELS, CODEXR_IPC_EVENTS, type CodeXrViewApi } from './codexr.ts';
+import { FAILURE_PREDICTOR_IPC_CHANNELS, FAILURE_PREDICTOR_IPC_EVENTS, type FailurePredictorProgressEvent, type FailurePredictorResult } from './failurePredictor.ts';
 
 /** Facts about the running IDE, shown on the welcome screen and in About. */
 /**
@@ -589,6 +590,16 @@ export interface CodeXRApi {
         /** #646: what to do for a message the briefing page posted; null when it is not a valid action about the briefing shown. */
         briefingAction(message: unknown): Promise<BriefingCommand | null>;
         /**
+         * #1037: fine-tunes the failure predictor on this window's project (its
+         * folder, or the project of a live Code Forecast). Consent is a native
+         * dialog in main; resolves when the job ends, refused or cancelled.
+         */
+        trainFailurePredictor(): Promise<FailurePredictorResult>;
+        /** #1037: cancels the training this window started (nothing happens otherwise). */
+        cancelFailurePredictor(): Promise<void>;
+        /** #1037: the progress of the training this window started. */
+        onFailurePredictorProgress(listener: (event: FailurePredictorProgressEvent) => void): Unsubscribe;
+        /**
          * #339: switches this window's scene to the analysis of a file or
          * folder of the open folder (a workspace path), in place (drill-down,
          * #333). Resolves false when the scene cannot reach it.
@@ -940,6 +951,8 @@ export const IPC_CHANNELS = {
     ...CODEXR_IPC_CHANNELS,
     // #949: the local preview keeps its own channel list in preview.ts.
     ...PREVIEW_IPC_CHANNELS,
+    // #1037: training the failure predictor keeps its own channel list in failurePredictor.ts.
+    ...FAILURE_PREDICTOR_IPC_CHANNELS,
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
@@ -985,6 +998,7 @@ export const IPC_EVENTS = {
     ...DEBUG_IPC_EVENTS,
     ...CODEXR_IPC_EVENTS,
     ...PREVIEW_IPC_EVENTS,
+    ...FAILURE_PREDICTOR_IPC_EVENTS,
 } as const;
 
 /** The error message a refused `writeFile` carries when the file changed on disk. */

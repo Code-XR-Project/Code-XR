@@ -30,6 +30,7 @@ import { createSettingsSection } from './codexr/settingsSection.ts';
 import { createSceneSection } from './codexr/sceneSection.ts';
 import { createAnalysesSection } from './codexr/analysesSection.ts';
 import { createNotificationCenter, type NotificationAction } from './notifications.ts';
+import { runFailurePredictorTraining } from './failurePredictorRun.ts';
 import { createWorkspaceTrustView } from './trustView.ts';
 import { createTaskRunner } from './taskRunner.ts';
 import { createDebugController, registerDebugCommands } from './debug/debugController.ts';
@@ -1330,6 +1331,13 @@ registerWorkbenchCommands(registry, {
     setUpPython: () => void api.python.setUp(),
     showProjectBriefing: () => openProjectBriefing(),
     showTeamInScene: (action) => showTeamInScene(action),
+    // #1037: main picks the project and asks for consent; the window shows progress and the outcome.
+    trainFailurePredictor: () => void runFailurePredictorTraining({
+        train: () => api.analysis.trainFailurePredictor(),
+        cancel: () => api.analysis.cancelFailurePredictor(),
+        onProgress: (listener) => api.analysis.onFailurePredictorProgress(listener),
+        notifications,
+    }),
     closeScene: () => {
         scenePanel.close();
         api.analysis.closeScene().catch((reason: unknown) => workbench.setStatus(String(reason)));

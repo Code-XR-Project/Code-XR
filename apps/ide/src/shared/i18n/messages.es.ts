@@ -5,6 +5,7 @@ import { dictationEs } from './dictation.es.ts';
 import { experimentEs } from './experiment.es.ts';
 import { automationsEs } from './automations.es.ts';
 import { futuresEs } from './futures.es.ts';
+import { failurePredictorEs } from './failurePredictor.es.ts';
 
 /**
  * CI13 (#405): the IDE's own messages in Spanish (Spain), with the words
@@ -24,6 +25,8 @@ export const es: Readonly<Record<MessageKey, string>> = {
     ...experimentEs,
     ...automationsEs,
     ...futuresEs,
+    // #1037: el entrenamiento del predictor de fallos (failurePredictor.es.ts).
+    ...failurePredictorEs,
     // Menú de la aplicación (proceso principal).
     'menu.file': 'Archivo',
     'menu.openFolder': 'Abrir carpeta...',
