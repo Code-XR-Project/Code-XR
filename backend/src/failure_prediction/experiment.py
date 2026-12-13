@@ -328,39 +328,49 @@ def hybrid_stages(args, stages, train, tests):
         log(f'hybrid-predict: {len(rows)} records in {time.time() - started:.0f}s')
 
 
-def seed_run_scores(args, scores) -> list[str]:
-    """Adds every seed's LoRA scores as `pooled:lm-lora@seed<n>`; returns the model names (this run's included)."""
-    names = []
-    if 'pooled:lm-lora' in scores:
-        name = f'pooled:lm-lora@seed{args.seed}'
-        scores[name] = scores['pooled:lm-lora']
-        names.append(name)
-    for folder in args.seed_runs:
-        lm_path, stats_path = folder / 'lm-scores.json', folder / 'lm-train.json'
-        if not lm_path.exists():
-            log(f'seed run {folder}: no lm-scores.json, skipped')
-            continue
-        seed = json.loads(stats_path.read_text()).get('seed', folder.name) if stats_path.exists() else folder.name
-        name = f'pooled:lm-lora@seed{seed}'
-        for row in json.loads(lm_path.read_text()):
-            for target in TARGETS:
-                scores.setdefault(name, defaultdict(dict))[target][row['key']] = row[target]
-        names.append(name)
-    return names
+SEED_FAMILIES = (('pooled:lm-lora', 'lm-scores.json', 'lm-train.json'), ('pooled:lm-lora+features', 'hybrid-scores.json', 'hybrid-train.json'))
 
 
-def seed_spread(summary, names) -> dict | None:
-    """Mean and standard deviation, across seeds, of the evaluation-repository means."""
-    if len(names) < 2:
-        return None
+def seed_run_scores(args, scores) -> dict:
+    """Adds every seed's scores as `<model>@seed<n>` for both fine-tuned families; returns {model: [names]} (this run's included)."""
+    families = {}
+    for model, scores_file, stats_file in SEED_FAMILIES:
+        names = []
+        if model in scores:
+            name = f'{model}@seed{args.seed}'
+            scores[name] = scores[model]
+            names.append(name)
+        for folder in args.seed_runs:
+            path = folder / scores_file
+            if not path.exists():
+                continue
+            stats = folder / stats_file
+            seed = json.loads(stats.read_text()).get('seed', folder.name) if stats.exists() else folder.name
+            name = f'{model}@seed{seed}'
+            for row in json.loads(path.read_text()):
+                for target in TARGETS:
+                    scores.setdefault(name, defaultdict(dict))[target][row['key']] = row[target]
+            names.append(name)
+        families[model] = names
+    return families
+
+
+def seed_spread(summary, families) -> dict | None:
+    """Per fine-tuned model: mean and standard deviation, across seeds, of the evaluation-repository means."""
     import statistics
-    out = {'models': names}
-    for target in TARGETS:
-        out[target] = {}
-        for metric in ('auc', 'ap', 'p10', 'r10'):
-            values = [summary['eval'][n][target][metric] for n in names if summary['eval'].get(n, {}).get(target, {}).get(metric) is not None]
-            out[target][metric] = {'mean': statistics.fmean(values), 'sd': statistics.stdev(values), 'min': min(values), 'max': max(values), 'n': len(values)} if len(values) > 1 else None
-    return out
+    out = {}
+    for model, names in families.items():
+        if len(names) < 2:
+            continue
+        entry = {'models': names}
+        for target in TARGETS:
+            entry[target] = {}
+            for metric in ('auc', 'ap', 'p10', 'r10'):
+                values = [summary['eval'][n][target][metric] for n in names if summary['eval'].get(n, {}).get(target, {}).get(metric) is not None]
+                entry[target][metric] = ({'mean': statistics.fmean(values), 'sd': statistics.stdev(values), 'min': min(values), 'max': max(values), 'n': len(values)}
+                                         if len(values) > 1 else None)
+        out[model] = entry
+    return out or None
 
 
 def report(args, manifest, repos, train, tests):
@@ -399,6 +409,7 @@ def report(args, manifest, repos, train, tests):
         ('pooled:tfidf-text+features', 'pooled:logistic-features'),
         ('pooled:lm-embeddings+features', 'pooled:logistic-features'), ('pooled:lm-lora+features', 'pooled:logistic-features'),
         ('pooled:lm-lora+features', 'ts:blend-v2:frozen'), ('pooled:lm-lora+features', 'pooled:lm-lora'),
+        ('pooled:lm-lora+features', 'ts:blend-v2:rolling'), ('pooled:lm-lora+features', 'pooled:tfidf-text+features'),
     ]
     for target in TARGETS:
         for a, b in pairs:
