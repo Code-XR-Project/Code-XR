@@ -88,7 +88,7 @@ def plots(results: dict, out: Path) -> list[str]:
     names = {m: label for m, label, _ in MODELS}
     for target in ('fix', 'change'):
         fig, axes = plt.subplots(1, 2, figsize=(12, 4.8))
-        for ax, (metric, label) in zip(axes, (('auc', 'AUC'), ('ap', 'Average precision'))):
+        for ax, (metric, label) in zip(axes, (('auc', 'AUC'), ('ap', 'AP'))):
             data, labels = [], []
             for m in shown:
                 vals = [v.get(metric) for v in results['per_repo'][m][target].values()]
@@ -97,7 +97,7 @@ def plots(results: dict, out: Path) -> list[str]:
                 data.append(evals)
                 labels.append(names[m])
             ax.boxplot(data, orientation='horizontal', tick_labels=labels, showmeans=True)
-            ax.set_xlabel(f'{label} per evaluation repository (mean of 3 folds)')
+            ax.set_xlabel(f'{label} per repository (mean of 3 folds; triangle = mean)')
             ax.grid(axis='x', alpha=0.3)
         fig.suptitle(f"{'Bug fix' if target == 'fix' else 'Change'} in the next 100 commits: 8 evaluation repositories")
         fig.tight_layout()
@@ -127,6 +127,10 @@ def main(argv=None):
         f"{(lm.get('train_seconds') or 0) / 60:.0f} min on 4 CPU cores.",
         '',
     ]
+    hybrid = results.get('hybrid_train')
+    if hybrid:
+        sections += [f"Hybrid (LoRA encoder, mean-pooled, + the 20 features): {hybrid['examples']} examples, {hybrid['epochs']} epoch(s), "
+                     f"lr {hybrid['lr']} (head {hybrid.get('head_lr', '-')}), {(hybrid.get('train_seconds') or 0) / 60:.0f} min.", '']
     for target, title in (('fix', 'Bug fix (primary)'), ('change', 'Change (secondary)')):
         sections += [f'## {title}', '', '### Mean of the 8 evaluation repositories', '', summary_table(results, target, 'eval'), '',
                      '### Mean of the 5 development repositories', '', summary_table(results, target, 'dev'), '',
@@ -135,11 +139,11 @@ def main(argv=None):
                      per_repo_table(results, target, 'auc', ['ts:naive', 'ts:blend-v2:rolling', 'pooled:gbdt-features', 'pooled:tfidf-text', 'pooled:lm-embeddings', 'pooled:lm-lora', 'pooled:lm-lora+features']), '',
                      '### Average precision per repository', '',
                      per_repo_table(results, target, 'ap', ['ts:naive', 'ts:blend-v2:rolling', 'pooled:gbdt-features', 'pooled:tfidf-text', 'pooled:lm-embeddings', 'pooled:lm-lora', 'pooled:lm-lora+features']), '']
-    seeds = results.get('seeds')
-    if seeds:
-        sections += ['## Seed variance of the fine-tuned model', '',
+    names = {m: label for m, label, _ in MODELS}
+    for model, seeds in (results.get('seeds') or {}).items():
+        sections += [f'## Seed variance: {names.get(model, model)}', '',
                      f"{len(seeds['models'])} runs ({', '.join(m.split('@')[1] for m in seeds['models'])}); each seed changes the pooled training sample and the "
-                     'LoRA initialisation. Mean (standard deviation) of the 8 evaluation-repository means, and the range.', '',
+                     'initialisation. Mean (standard deviation) of the 8 evaluation-repository means, and the range.', '',
                      '| Target | ' + ' | '.join(label for _, label in METRICS) + ' |', '|---|' + '---|' * len(METRICS)]
         for target in ('fix', 'change'):
             cells = []
