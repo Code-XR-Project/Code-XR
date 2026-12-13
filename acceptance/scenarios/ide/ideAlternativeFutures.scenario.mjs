@@ -312,28 +312,35 @@ export default {
             await sleep(600);
             await closeToasts(ide).catch(() => undefined);
             await evidence.shot(ide.page(), 'future-chat-a-readonly', 'Chat A after the adoption: the branch badge reads "(discarded)" and the Worktree bar says the chat is kept read-only', { issues: [1004] });
-            await evidence.check('A message typed in chat A\'s composer is refused, and the status bar says why', async () => {
+            await evidence.check('Chat A takes no new message: its composer is read-only and says why (or, if typed, the send is refused in the status bar)', async () => {
                 const sent = await ide.exec(() => {
                     const chat = [...document.querySelectorAll('[data-testid="af-chat"]')].find((node) => node.offsetParent);
                     const input = chat.querySelector('[data-testid="af-input"]');
-                    input.value = 'One more thing';
-                    input.dispatchEvent(new Event('input', { bubbles: true }));
-                    chat.querySelector('[data-testid="af-send"]').click();
-                    return { disabled: input.disabled, readOnly: input.readOnly };
+                    const locked = { disabled: input.disabled, readOnly: input.readOnly, placeholder: input.getAttribute('placeholder') ?? '' };
+                    if (!locked.disabled && !locked.readOnly) {
+                        input.value = 'One more thing';
+                        input.dispatchEvent(new Event('input', { bubbles: true }));
+                        chat.querySelector('[data-testid="af-send"]').click();
+                    }
+                    return locked;
                 });
-                const status = await ide.waitFor(() => {
-                    const text = document.querySelector('.status-message')?.textContent ?? '';
-                    return /discarded/.test(text) ? text : null;
-                }, { timeout: 10000, what: 'the refusal in the status bar' });
+                // Since the read-only composer (#1065) a discarded chat cannot even take the text; before it, the send was refused.
+                const status = sent.disabled || sent.readOnly
+                    ? (assert.match(sent.placeholder, /read-only/), null)
+                    : await ide.waitFor(() => {
+                        const text = document.querySelector('.status-message')?.textContent ?? '';
+                        return /discarded/.test(text) ? text : null;
+                    }, { timeout: 10000, what: 'the refusal in the status bar' });
                 const after = await ide.exec(() => {
                     const chat = [...document.querySelectorAll('[data-testid="af-chat"]')].find((node) => node.offsetParent);
                     return { composer: chat.querySelector('[data-testid="af-input"]').value, users: chat.querySelectorAll('[data-testid="af-user"]').length };
                 });
-                evidence.note(`Chat A composer before sending: ${JSON.stringify(sent)}; after the refusal: ${JSON.stringify(after)}`);
+                if (sent.disabled || sent.readOnly) { assert.equal(after.composer, '', 'nothing waits in the composer'); }
+                evidence.note(`Chat A composer: ${JSON.stringify(sent)}; after: ${JSON.stringify(after)}`);
                 return { status, sent, after };
             }, { issues: [1004] });
             await closeToasts(ide).catch(() => undefined);
-            await evidence.shot(ide.page(), 'future-chat-a-refused', 'Chat A: a new message is refused; the status bar says the worktree was discarded', { issues: [1004] });
+            await evidence.shot(ide.page(), 'future-chat-a-refused', 'Chat A: the composer is read-only and says the worktree was discarded or adopted', { issues: [1004] });
 
             await evidence.check('Board view-model, futures service and chat binding are unit-tested', () => assertUnitTests(['futures']));
             evidence.note(`Profile ${profile}; agent log ${agentLog}`);
