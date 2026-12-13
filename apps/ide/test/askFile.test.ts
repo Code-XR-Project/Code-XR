@@ -13,7 +13,6 @@ import { AskFileConversation, askFileLang, askFileSuggestions, askFileTabId, pat
 /** #1005: "Ask This File" in the IDE: the shared core's answer from the window's analysis, the tab's model. */
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-ask-file-'));
-after(() => fs.rmSync(base, { recursive: true, force: true }));
 const project = path.join(base, 'project');
 const analysis = path.join(base, 'analysis');
 
@@ -38,12 +37,18 @@ fs.writeFileSync(path.join(analysis, 'data.json'), JSON.stringify([
 ]));
 
 const service = new RiskLensService({ analysisDir: () => analysis, workspaceRoot: () => project, notify: () => undefined });
+// Its folder watcher keeps the process alive: closed (before the folder goes) even when an assertion fails first.
+after(() => {
+    service.dispose();
+    fs.rmSync(base, { recursive: true, force: true });
+});
 
 describe('#1005 Ask This File in the IDE', () => {
     it('locates the file in the window analysis like the risk lens, and nothing outside it', async () => {
-        assert.deepEqual(await service.fileOf(1, path.join(project, 'src', 'cart.ts')), { analysisDir: analysis, folder: project, relativePath: 'src/cart.ts' });
+        const found = await service.fileOf(1, path.join(project, 'src', 'cart.ts'));
+        // data.json spells the analysed folder with forward slashes on every platform.
+        assert.deepEqual(found && { ...found, folder: path.resolve(found.folder) }, { analysisDir: analysis, folder: path.resolve(project), relativePath: 'src/cart.ts' });
         assert.equal(await service.fileOf(1, path.join(base, 'elsewhere.ts')), null);
-        service.dispose();
     });
 
     it('answers locally from the analysis and Git, in the IDE language, with the cited facts first', async () => {
