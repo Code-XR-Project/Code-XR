@@ -205,14 +205,18 @@
       { label: 'v2 AUC', value: v2 ? fixed(v2.auc, 2) + '  (own windows)' : '-' },
       { label: 'Files scored', value: String(learned.files) }
     ] : [];
-    var since = learned.commitsSince === null ? '' : (learned.commitsSince === 0 ? ' at the current commit' : ', ' + learned.commitsSince + ' commits ago');
+    var since = learned.commitsSince === null ? '' : (learned.commitsSince === 0 ? ' at the current commit'
+      : ', ' + learned.commitsSince + (learned.commitsSince === 1 ? ' commit ago' : ' commits ago'));
+    // Honest by default: when its own back-test ranks worse than the naive baseline, say so.
+    var weaker = own && naive && own.averagePrecision !== null && naive.averagePrecision !== null && own.averagePrecision < naive.averagePrecision;
     return {
       rows: rows,
       metrics: metrics,
       backtestTitle: bt ? 'Back-test of the fine-tuned model: last ' + bt.folds + ' windows of the project held out'
         : 'Back-test: skipped when it was trained (Train only).',
       modelLine: 'Model: ' + (learned.base ? learned.base + ' + LoRA' : learned.label),
-      trained: 'Fine-tuned on ' + learned.examples + ' file-windows' + since + '. Retrain with the command.',
+      trained: 'Fine-tuned on ' + learned.examples + ' file-windows' + since + '.'
+        + (weaker ? ' Ranks below the naive baseline here: prefer Forecast v2.' : ' Retrain with the command.'),
       subtitle: (target === 'change' ? 'Most likely to change' : 'Most likely to need a bug fix') + ' in the next ~'
         + (learned.windowSize || (dataset.history || {}).windowSize || 0) + ' commits (fine-tuned)'
     };

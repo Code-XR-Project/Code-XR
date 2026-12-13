@@ -217,7 +217,11 @@ test('the panel lists the fine-tuned model with its own back-test, and a forecas
     assert.deepEqual(learned.rows.map((row) => row.path), ['a.ts', 'b.ts']);
     assert.equal(learned.metrics[1].value, '0.80  (naive 0.70)');
     assert.equal(learned.modelLine, 'Model: smollm2 + LoRA');
-    assert.match(learned.trained, /at the current commit/);
+    assert.match(learned.trained, /at the current commit\. Retrain/);
+    const weaker = JSON.parse(JSON.stringify(view));
+    weaker.learned.backtest.fix.averagePrecision = 0.1;
+    weaker.learned.commitsSince = 1;
+    assert.match(learnedPanelModel(weaker, 'fix').trained, /1 commit ago\. Ranks below the naive baseline here: prefer Forecast v2\.$/);
     assert.match(learned.subtitle, /next ~100 commits \(fine-tuned\)$/, 'the horizon is the job\'s window, not the forecast\'s');
     const plain = normalizeDataset(JSON.parse(JSON.stringify(dataset())));
     assert.equal(plain.learned, null);
