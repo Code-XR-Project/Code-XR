@@ -1,4 +1,5 @@
 import type { SceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
+import type { RefactorPreview, RefactorProposalInput } from '@codexr/core/agent-prompts/handsRefactor';
 import type { RevealInSceneRequestOptions, RiskLensInfo } from './riskLens.ts';
 import type { AskFileRequest, AskFileResult } from './askFile.ts';
 import type { BriefingCommand, BriefingTheme, ProjectBriefingResult } from './briefing.ts';
@@ -279,10 +280,10 @@ export type { AnalysisKind } from './analysisKinds.ts';
 export const AUTO_START_MODES = ['off', 'xr-deep'] as const;
 export type AutoStartMode = (typeof AUTO_START_MODES)[number];
 
-/** Why an analysis did not start; `message` is for display. */
+/** Why an analysis did not start; `message` is for display. `skipped`: an automatic start the study condition left out (#1050), not a failure. */
 export type AnalysisStartResult =
     | { readonly ok: true }
-    | { readonly ok: false; readonly reason: 'no-workspace' | 'python-not-ready' | 'invalid-target' | 'failed'; readonly message: string };
+    | { readonly ok: false; readonly reason: 'no-workspace' | 'python-not-ready' | 'invalid-target' | 'failed' | 'skipped'; readonly message: string };
 
 /**
  * Whether a scene is shared beyond this machine through a Cloudflare quick
@@ -399,6 +400,21 @@ export const SCENE_LOAD_TIMEOUT_MS = 45_000;
  * ('.' for the folder itself). It goes to the active chat's composer.
  */
 export type SceneNoteEvent = SceneNoteInput;
+
+/**
+ * #1021 (HR6): a refactor proposal the scene's person confirmed ("Send to
+ * agent" after dropping a function floor on another building), placed and
+ * previewed by the main process (core handsRefactor.ts): paths are
+ * workspace-relative. The window sends it in the active chat.
+ */
+export type SceneRefactorEvent = {
+    readonly proposal: RefactorProposalInput;
+    readonly preview: RefactorPreview;
+} | {
+    /** The main process refused it (the file changed, another language...): the scene already said "Sent", so the window says why it was not. */
+    readonly refused: string;
+    readonly label: string;
+};
 
 /** #16: the scene asked to open a file of the open folder in the editor. */
 export interface SceneOpenInEditorEvent {
@@ -594,6 +610,8 @@ export interface CodeXRApi {
         clearSceneHighlight(): Promise<void>;
         /** #591: the scene added a note on a building or district, for the active chat's composer. */
         onDidAddSceneNote(listener: (event: SceneNoteEvent) => void): Unsubscribe;
+        /** #1021: the scene proposed a refactor (a function dragged to another file), for the active chat. */
+        onDidProposeRefactor(listener: (event: SceneRefactorEvent) => void): Unsubscribe;
         /** #591: marks these files (workspace paths) of this window's scene as carrying a note not sent yet; [] clears. */
         setSceneNoteMarkers(paths: readonly string[]): Promise<void>;
         /** #16: the scene asked to open a file ("Open in editor", a LivePanel row). */
@@ -955,6 +973,7 @@ export const IPC_EVENTS = {
     analysisSceneLoad: 'codexr:analysis:scene-load',
     analysisOpenInEditor: 'codexr:analysis:open-in-editor',
     analysisSceneNote: 'codexr:analysis:scene-note',
+    analysisSceneRefactor: 'codexr:analysis:scene-refactor',
     terminalData: 'codexr:terminal:data',
     terminalExit: 'codexr:terminal:exit',
     settingsChanged: 'codexr:settings:changed',

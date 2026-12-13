@@ -89,7 +89,8 @@ export default {
         // ---- #514: the CodeLens ----------------------------------------------------------------
         await openFile(ide, FILE);
         await ide.waitFor(() => document.querySelectorAll('.codelens-decoration a').length > 0, { timeout: 30000, what: 'the metric lenses' });
-        const lenses = await codeLenses(ide);
+        // The file-level risk lens (#641) sits above the function lenses; this check is about the function ones.
+        const lenses = (await codeLenses(ide)).filter((lens) => /CCN \d+/.test(lens));
         await evidence.check(`The editor shows a metric lens with "Ask agent" over each measured function of ${FILE}`, () => {
             assert.ok(lenses.length >= 3, JSON.stringify(lenses));
             assert.ok(lenses.every((lens) => /CCN \d+.*Ask agent/s.test(lens)), JSON.stringify(lenses));

@@ -28,9 +28,11 @@ import { reportUnsaved } from './unsavedGuard.ts';
 import { isOpenableExternalLink, isTrustedIpcCall } from './security.ts';
 import { log } from './log.ts';
 import { setSceneBounds, windowOfScene } from './analysis/sceneView.ts';
-import { SCENE_NOTE_CHANNEL, SCENE_OPEN_IN_EDITOR_CHANNEL, toSceneEditorTarget } from '../shared/sceneBridge.ts';
+import { SCENE_NOTE_CHANNEL, SCENE_OPEN_IN_EDITOR_CHANNEL, SCENE_REFACTOR_CHANNEL, toSceneEditorTarget } from '../shared/sceneBridge.ts';
 import { toSceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
 import { pendingSceneNotes } from '@codexr/core/server/analysis/sceneNotes';
+import { pendingRefactors, showRefactorMarkers } from '@codexr/core/server/analysis/handsRefactor';
+import { refactorLabel, refactorRefusalText, toRefactorProposalInput } from '@codexr/core/agent-prompts/handsRefactor';
 import { toSceneHighlightRequest } from '../shared/sceneHighlight.ts';
 import { toRevealOptions } from '../shared/riskLens.ts';
 import { RiskLensService } from './analysis/riskLensService.ts';
@@ -51,7 +53,7 @@ import { getLocale, LOCALE_SETTING, t } from '../shared/i18n/i18n.ts';
 import { applyColorTheme, previewColorTheme } from './settings/theme.ts';
 import { applyScenePreferences, isScenePreference } from './settings/scenePreferences.ts';
 import { COLOR_THEME_SETTING, menuToggles } from '../shared/settings.ts';
-import type { KeybindingsReport, SettingsReport } from '../shared/api.ts';
+import type { AnalysisStartResult, KeybindingsReport, SettingsReport } from '../shared/api.ts';
 import { cancelSearch, replaceInFiles, startSearch } from './workspace/searchService.ts';
 import { setWorkspaceTrust, trustInfoOf } from './trust/workspaceTrust.ts';
 
@@ -294,7 +296,7 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
         const auto = typeof options === 'object' && options !== null && (options as { auto?: unknown }).auto === true;
         // #1027: an automatic start is skipped quietly in a condition without the views; one asked for is refused.
         if (auto && !experiment.sceneAllowed()) {
-            return undefined;
+            return { ok: false, reason: 'skipped', message: 'The study condition has the Code-XR views off.' } satisfies AnalysisStartResult;
         }
         if (!auto) {
             assertSceneAllowed();
@@ -339,6 +341,25 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
         }
     });
     routeRoomSceneNotes();
+    // #1021: a function floor dropped on another building and sent: to the window's active chat.
+    ipcMain.on(SCENE_REFACTOR_CHANNEL, (event, value) => {
+        const win = windowOfScene(event.sender);
+        if (!win || win.isDestroyed() || event.senderFrame !== event.sender.mainFrame) {
+            return;
+        }
+        void core.analysis.checkSceneRefactor(win, currentWorkspaceInfo(win.webContents)?.root, value).then((checked) => {
+            if (win.isDestroyed()) {
+                return;
+            }
+            if (checked.ok) {
+                win.webContents.send(IPC_EVENTS.analysisSceneRefactor, { proposal: checked.proposal, preview: checked.preview });
+                return;
+            }
+            const asked = toRefactorProposalInput(value);
+            win.webContents.send(IPC_EVENTS.analysisSceneRefactor, { refused: refactorRefusalText(checked.reason), label: asked ? refactorLabel(asked) : 'Move a function' });
+        });
+    });
+    routeRoomRefactors();
     handle(IPC_CHANNELS.analysisSetSceneNoteMarkers, (event, paths) => core.analysis.setSceneNoteMarkers(ownerOf(event), currentWorkspaceInfo(event.sender)?.root, paths));
     handle(IPC_CHANNELS.analysisSetSceneBounds, (event, bounds) => setSceneBounds(ownerOf(event), sanitizeBounds(bounds)));
     handle(IPC_CHANNELS.analysisCloseScene, (event) => core.analysis.closeScene(ownerOf(event)));
@@ -354,7 +375,12 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     // #178: a workspace path only, resolved inside the calling window's folder.
     // #635: the IDE's scene pane is a desktop view, so every reveal from the IDE (the editor, the risk
     // lens, the Project Briefing) also flies its camera to the file; a headset keeps the mark alone.
-    handle(IPC_CHANNELS.analysisRevealInScene, (event, path, options) => core.analysis.revealInScene(event.sender, workspaceOf(event.sender).displayPath(path, 'absolute'), { ...toRevealOptions(options), fly: true }));
+    handle(IPC_CHANNELS.analysisRevealInScene, (event, path, options) => {
+        const reveal = toRevealOptions(options);
+        // #1013: a team action names no file (the window's scene is asked whatever it shows).
+        const target = reveal.team ? '' : workspaceOf(event.sender).displayPath(path, 'absolute');
+        return core.analysis.revealInScene(event.sender, target, { ...reveal, fly: true });
+    });
     // #641: the risk lens (#637), read from the calling window's analysis; its folder watcher says when to ask again.
     const riskSenders = new Map<number, WebContents>();
     const riskLens = new RiskLensService({
@@ -585,6 +611,37 @@ function routeRoomSceneNotes(): void {
                     }
                 }
             }
+        });
+    });
+}
+
+/**
+ * #1021: a scene page on this machine outside a window's own view (opened in
+ * a browser) sends its refactor proposals over the room, and the core keeps
+ * them (core handsRefactor.ts, as VS Code does). In the IDE they go to a chat:
+ * each to the window whose folder holds the source file. The IDE delivers at
+ * once, so the scene's "waiting" frames are cleared again.
+ */
+function routeRoomRefactors(): void {
+    const pending = pendingRefactors();
+    pending.markersFollowProposals = false;
+    pending.proposals.onDidChange(() => {
+        setImmediate(() => {
+            if (pending.proposals.size === 0) {
+                return;
+            }
+            for (const { proposal, source } of pending.takeWithPlaces()) {
+                for (const win of BrowserWindow.getAllWindows()) {
+                    const root = win.isDestroyed() ? undefined : currentWorkspaceInfo(win.webContents)?.root;
+                    const relative = root ? path.relative(path.resolve(root), source) : '..';
+                    if (root && relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative) && proposal.preview) {
+                        const { id: _id, preview, ...input } = proposal;
+                        win.webContents.send(IPC_EVENTS.analysisSceneRefactor, { proposal: input, preview });
+                        break;
+                    }
+                }
+            }
+            showRefactorMarkers([]);
         });
     });
 }

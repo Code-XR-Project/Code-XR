@@ -21,6 +21,7 @@ import codeXrLogoUrl from '../../../vscode-extension/resources/icon.svg?url';
 import { createScenePanel } from './scenePanel.ts';
 import { createSceneHighlightStore } from './sceneHighlightStore.ts';
 import { createSceneNotesStore } from './sceneNotesStore.ts';
+import { createSceneRefactorDelivery } from './sceneRefactorDelivery.ts';
 import { createPreviewWiring } from './preview/previewWiring.ts';
 import { createCodeXrView } from './codexr/codexrView.ts';
 import type { CodeXrSectionId } from './codexr/codexrSections.ts';
@@ -473,6 +474,13 @@ function revealInScene(path: string): void {
     api.analysis.revealInScene(path).then(
         (shown) => workbench.setStatus(shown ? `Marked ${path} in the XR scene` : `The XR scene does not show ${path}.`),
         (error: unknown) => workbench.setStatus(`Could not reveal the file in the XR scene: ${String(error)}`),
+    );
+}
+/** #1013: the team ghosts, their replay or the newcomer tour in this window's scene (the Code forecast opens itself). */
+function showTeamInScene(action: 'show' | 'replay' | 'tour'): void {
+    api.analysis.revealInScene('', { mode: 'forecast', team: action }).then(
+        (asked) => { if (!asked) { workbench.setStatus(t('status.teamNoScene')); } },
+        (error: unknown) => workbench.setStatus(`${t('status.teamFailed')} ${String(error)}`),
     );
 }
 /** #288: the file picked with "Select for Compare", until "Compare with Selected" uses it. */
@@ -1331,6 +1339,7 @@ registerWorkbenchCommands(registry, {
     setUpPython: () => void api.python.setUp(),
     showProjectBriefing: () => openProjectBriefing(),
     askActiveFile: () => { if (activeFile) { openAskFile(activeFile); } else { workbench.setStatus(t('askFile.noFile')); } },
+    showTeamInScene: (action) => showTeamInScene(action),
     closeScene: () => {
         scenePanel.close();
         api.analysis.closeScene().catch((reason: unknown) => workbench.setStatus(String(reason)));
@@ -1584,6 +1593,12 @@ const sceneNotes = createSceneNotesStore({
     attach: (item) => agentWorkbench.attachInChat(item),
     onStatus: (message) => workbench.setStatus(message),
 });
+// #1021: a function floor dragged to another building and sent from the scene goes to the active chat.
+createSceneRefactorDelivery({
+    api,
+    sendInChat: (text) => agentWorkbench.sendInChat(text),
+    onStatus: (message) => workbench.setStatus(message),
+});
 // #641: the risk lens' quick pick: Show in XR (the Code forecast) and Ask agent (drafted, never sent).
 const riskPickDeps: RiskPickDeps = {
     openQuickInput: (provider) => quickInput.open('', provider),
@@ -1766,16 +1781,17 @@ const runView = createAnalysisRunView(codexrView.section('analyse').body, api.an
         notifications.progress('analysis', { title });
         agentWorkbench.analysisProgress({ title });
     },
-    onFinished: (ok, message) => {
+    onFinished: (ok, message, quiet) => {
         runningAnalysis = null;
         startupAnimation.analysisFinished(ok);
         notifications.endProgress('analysis');
         agentWorkbench.analysisProgress(null);
         // A launched scene is announced by the core itself ("... Server running on port N").
-        if (!ok) {
+        if (!ok && !quiet) {
             notifications.notify('error', message, { actions: [showOutputAction('core')] });
         }
     },
+    autoAllowed: () => experimentPanel?.sceneAllowed() ?? true,
 });
 // #398: the editor's context menu offers "Run Last" and enables its analyses as this view allows.
 runView.onDidChange(() => editors?.refreshAnalysisMenu());

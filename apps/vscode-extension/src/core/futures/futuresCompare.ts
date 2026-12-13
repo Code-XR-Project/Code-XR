@@ -1,6 +1,6 @@
 import type { BranchFileDelta } from '../metrics/branchMetricsDelta';
 import { signed } from '../metrics/branchMetricsDelta';
-import { isFutureAdoptable, type FutureRecord, type FuturesSession } from './futuresModels';
+import { isFutureComparable, type FutureRecord, type FuturesSession } from './futuresModels';
 
 /**
  * Comparing alternative futures (#997): what each finished future did to the
@@ -268,7 +268,7 @@ function suggestionOf(rows: readonly FutureRow[], criteria: readonly CriterionRe
 /** The comparison of a session's futures: every row, the measured ones compared. */
 export function compareFutures(session: Pick<FuturesSession, 'futures'>): FuturesComparison {
     const rows = session.futures.map(futureRow);
-    const ready = session.futures.filter((future) => isFutureAdoptable(future) || future.status === 'adopted').map(futureRow);
+    const ready = session.futures.filter(isFutureComparable).map(futureRow);
     const criteria = CRITERIA.map((criterion): CriterionResult => ({
         criterion,
         label: CRITERION_LABELS[criterion],

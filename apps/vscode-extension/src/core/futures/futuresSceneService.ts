@@ -91,6 +91,11 @@ export function readBaseFiles(staticRoot: string, root: string): FuturesBaseFile
     return [...byPath.values()];
 }
 
+/** The dataset as drawn: the revision and the session's save time left out. */
+export function sceneFingerprint(dataset: FuturesSceneDataset): string {
+    return JSON.stringify({ ...dataset, revision: 0, session: dataset.session ? { ...dataset.session, updatedAt: 0 } : null });
+}
+
 /** A report path (relative to the session's project folder) as a path relative to the analysed folder. */
 export function scenePathMapper(projectRoot: string, analysedRoot: string): (reportPath: string) => string | null {
     const project = path.resolve(projectRoot);
@@ -133,6 +138,8 @@ export class FuturesSceneService {
     private busy = false;
     private disposed = false;
     private dataset: FuturesSceneDataset | null = null;
+    /** What the last written dataset showed, without its revision and save time (see sameScene). */
+    private shown: string | null = null;
     private readonly options: FuturesSceneServiceOptions;
 
     // A plain field, not a parameter property: core/ stays erasable TypeScript for the IDE.
@@ -244,6 +251,12 @@ export class FuturesSceneService {
                 revision: this.revision + 1,
             });
             if (this.disposed) { return this.getEntity(); }
+            // Agents save the session on every tool call; a save that changes
+            // nothing drawn (its time stamp) is not worth a new dataset that
+            // every headset in the room would fetch again.
+            const shown = sceneFingerprint(dataset);
+            if (shown === this.shown && this.entity.status !== 'error') { return this.getEntity(); }
+            this.shown = shown;
             this.revision += 1;
             const url = await this.write(dataset);
             this.dataset = dataset;

@@ -1,6 +1,6 @@
 /** #714: declarations of scenePreferences.js (see the module comment there). */
 
-export type ScenePreferenceCategory = 'Voice';
+export type ScenePreferenceCategory = 'Voice' | 'Team';
 
 interface DefinitionBase<T> {
     /** Host-neutral key; the extension prefixes it with `codeXR.`. */
@@ -22,6 +22,12 @@ export interface ScenePreferencesPayload {
         readonly language: 'auto' | 'en' | 'es';
         readonly engine: 'auto' | 'browser' | 'local';
         readonly aiInterpretation: 'ask' | 'off';
+    };
+    /** #1013: how authors appear in the forecast city (team ghosts, Knowledge layer, newcomer tour). */
+    readonly team: {
+        readonly authorNames: 'initials' | 'names' | 'anonymous';
+        /** #1012: the newcomer tour's AI narrator (opt-in). */
+        readonly aiNarrator: boolean;
     };
 }
 

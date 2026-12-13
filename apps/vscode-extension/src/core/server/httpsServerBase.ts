@@ -1,5 +1,6 @@
 import * as https from 'https';
 import * as fs from 'fs';
+import type { AbsoluteRefactorMarker } from './analysis/handsRefactor';
 import type { HttpServer, HttpServerConfig, ParticipantRemovalOutcome } from './httpServer';
 import type { SceneModeResult, SceneModes } from './analysis/sceneModeControl';
 import type { SceneHighlightInput } from './analysis/sceneHighlight';
@@ -160,6 +161,10 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
     /** #591: same room as #178. */
     public showSceneNoteMarkers(absolutePaths: readonly string[]): boolean {
         return this.httpHandler.showSceneNoteMarkers(absolutePaths);
+    }
+
+    public showRefactorMarkers(entries: readonly AbsoluteRefactorMarker[]): boolean {
+        return this.httpHandler.showRefactorMarkers(entries);
     }
 
     /** #339: the drill-down lives on the embedded HttpServer's analysis host. */

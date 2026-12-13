@@ -123,6 +123,13 @@ export interface AgentWorkbench {
     draftInChat(text: string): Promise<boolean>;
     /** #591: like `draftInChat`, for a chip (a scene note): the active chat's composer, or a new chat's. */
     attachInChat(item: ChatAttachment, options?: { readonly reveal?: boolean }): Promise<boolean>;
+    /**
+     * #1021: sends `text` in the active chat (queued when a turn runs). With
+     * no chat open it is drafted in a new chat's composer instead, unsent,
+     * because the agent of a new chat is the person's choice. False when no
+     * chat could take it.
+     */
+    sendInChat(text: string): Promise<'sent' | 'queued' | 'drafted' | false>;
     /** Turns a saved tab id into a chat tab; main.ts registers it on the editor group. */
     resolveCustomEditor(id: string): CustomEditorInput | null;
     /** The folder of the window changed: chats of the old folder close, the list reloads. */
@@ -580,6 +587,21 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         }
     }
 
+    async function sendInChat(text: string): Promise<'sent' | 'queued' | 'drafted' | false> {
+        const target = activeChatId ?? lastChatId;
+        if (target && viewOf(target)) {
+            await openChat(target);
+            const outcome = viewOf(target)?.submitText(text) ?? null;
+            if (outcome) {
+                return outcome;
+            }
+            // Not loaded yet: the text waits in its composer for the person's Send.
+            viewOf(target)?.insert(text);
+            return 'drafted';
+        }
+        return (await draftInNewChat(undefined, text)) ? 'drafted' : false;
+    }
+
     async function draftInChat(text: string): Promise<boolean> {
         const target = activeChatId ?? lastChatId;
         if (target && viewOf(target)) {
@@ -1015,6 +1037,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         newChat: (agentRef?: string) => sessions.newChat(agentRef),
         draftInChat,
         attachInChat,
+        sendInChat,
         resolveCustomEditor,
         findInChats(): boolean {
             if (!sessions.hasFocus()) {

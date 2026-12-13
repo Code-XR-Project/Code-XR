@@ -124,6 +124,18 @@ export function isFutureAdoptable(future: FutureRecord): boolean {
     return future.status === 'ready' && future.branch !== null && future.commit !== null;
 }
 
+/**
+ * Whether a future's result belongs in the comparison: ready or adopted, or
+ * discarded after it was measured (#1063: adopting one future discards the
+ * others, and the comparison that led to the choice must stay readable).
+ */
+export function isFutureComparable(future: FutureRecord): boolean {
+    if (future.status === 'adopted' || isFutureAdoptable(future)) {
+        return true;
+    }
+    return future.status === 'discarded' && future.commit !== null && future.report !== null;
+}
+
 /** The session status that follows from its futures (an adopted or discarded session stays so). */
 export function deriveSessionStatus(session: Pick<FuturesSession, 'status' | 'futures'>): FuturesSessionStatus {
     if (session.status === 'adopted' || session.status === 'discarded') {

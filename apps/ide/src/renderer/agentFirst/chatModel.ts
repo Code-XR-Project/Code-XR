@@ -134,8 +134,12 @@ export function displayPath(path: string, root: string | null): string {
 }
 
 /** What the composer's send button does right now. */
-export function composerAction(state: Pick<AgentSessionState, 'status'>, text: string): 'send' | 'queue' | 'stop' | 'none' {
+export function composerAction(state: Pick<AgentSessionState, 'status'> & { readonly worktree?: { readonly removed?: boolean } | null }, text: string): 'send' | 'queue' | 'stop' | 'none' {
     const running = state.status === 'running' || state.status === 'awaiting';
+    // #1063: a chat whose worktree was discarded (or adopted by the Futures board) is read-only.
+    if (state.worktree?.removed) {
+        return running ? 'stop' : 'none';
+    }
     if (text.trim()) {
         return running ? 'queue' : 'send';
     }

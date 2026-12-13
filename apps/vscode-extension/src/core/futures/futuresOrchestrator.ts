@@ -33,6 +33,8 @@ export interface FutureAgentRun {
     readonly future: FutureRecord;
     readonly title: string;
     readonly prompt: string;
+    /** The person's test command, which the agent may run itself (#1003), or null. */
+    readonly testCommand: string | null;
     /** Where the agent works: the future's worktree (plus the project's sub-folder). */
     readonly cwd: string;
     readonly worktree: WorktreeInfo;
@@ -299,6 +301,7 @@ export class FuturesController {
                 future: this.futureOf(futureId),
                 title: futureTitle(future),
                 prompt,
+                testCommand: this.session.testCommand,
                 cwd: worktree.cwd,
                 worktree,
                 signal,

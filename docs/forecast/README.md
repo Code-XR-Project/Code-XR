@@ -41,6 +41,9 @@ be measured against.
 - **The Climate layer** (#988): one sky per district, fused from predicted
   failures (storm), knowledge held by one person (fog) and test evidence
   (sun); see [City climate](climate.md).
+- **The Team layer** (#1008): the people of the project replay its Git
+  history as ghosts over the city, with a timeline and a newcomer tour; see
+  [docs/team-ghosts/README.md](../team-ghosts/README.md).
 
 Reduced motion (`prefers-reduced-motion`) draws the same clouds standing still,
 the rain frozen and a steady, dim bolt instead of flashes. Draw calls stay flat whatever the city size: one

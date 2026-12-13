@@ -97,7 +97,9 @@ export default {
                     assert.ok(reached.length >= 8, `only ${reached.length} focus stops`);
                     const missing = reached.filter((stop) => !stop.drawn);
                     assert.deepEqual(missing.map((stop) => `${stop.what}: ${stop.outline}${stop.focused ? '' : ' (the page had lost the keyboard focus)'}`), [], 'no ring');
-                    const wrong = reached.filter((stop) => stop.drawn && ratio(stop.outline.split(' ').slice(2).join(' '), stop.accent) > 1.05);
+                    // #705: form fields show focus as an accent border plus a soft ring, with a transparent outline kept for forced-colours mode.
+                    const fieldFocus = (stop) => /rgba\(0, 0, 0, 0\)$/.test(stop.outline) && ratio(stop.border, stop.accent) <= 1.05;
+                    const wrong = reached.filter((stop) => stop.drawn && !fieldFocus(stop) && ratio(stop.outline.split(' ').slice(2).join(' '), stop.accent) > 1.05);
                     assert.deepEqual(wrong.map((stop) => `${stop.what}: ${stop.outline}`), [], 'ring not in the accent colour');
                     return reached.map((stop) => `${stop.what.trim()} [${stop.outline}]`);
                 });

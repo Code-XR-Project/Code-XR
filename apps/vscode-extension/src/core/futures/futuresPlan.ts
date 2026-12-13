@@ -125,7 +125,7 @@ function cleanStrategy(entry: Partial<FutureStrategy> | null | undefined, index:
  * was done at the end. The other approaches are named so the agent keeps to
  * its own lane instead of converging on the same answer.
  */
-export function futurePrompt(task: string, strategy: FutureStrategy, all: readonly FutureStrategy[], letter: string): string {
+export function futurePrompt(task: string, strategy: FutureStrategy, all: readonly FutureStrategy[], letter: string, testCommand: string | null = null): string {
     const others = all.filter((other) => other.id !== strategy.id).map((other) => `"${other.label}"`);
     return [
         task.trim(),
@@ -138,6 +138,7 @@ export function futurePrompt(task: string, strategy: FutureStrategy, all: readon
         '- Work only inside the current folder (this worktree). Do not touch other folders or the original checkout.',
         '- Do not commit, push, create branches or change git configuration: Code-XR commits and measures your work when you finish.',
         '- Do not start long-running servers or watchers.',
+        ...(testCommand ? [`- You may run the project's tests with exactly \`${testCommand}\`; Code-XR runs them again when you finish.`] : []),
         '- Finish with a short summary (3 to 6 lines) of what you changed and why this approach.',
     ].join('\n');
 }
@@ -213,9 +214,9 @@ export function createFuturesSession(input: NewSessionInput): FuturesSession {
 }
 
 /** The prompt of every future of a session, by future id. */
-export function sessionPrompts(session: Pick<FuturesSession, 'task' | 'futures'>): Map<string, string> {
+export function sessionPrompts(session: Pick<FuturesSession, 'task' | 'futures'> & { readonly testCommand?: string | null }): Map<string, string> {
     const strategies = session.futures.map((future) => future.strategy);
-    return new Map(session.futures.map((future) => [future.id, futurePrompt(session.task, future.strategy, strategies, future.id)]));
+    return new Map(session.futures.map((future) => [future.id, futurePrompt(session.task, future.strategy, strategies, future.id, session.testCommand ?? null)]));
 }
 
 /** A copy of the session with one future changed (and `updatedAt` moved). */

@@ -311,6 +311,21 @@
         "enablement": "codeXR.analysis.sceneRunning"
       },
       {
+        "command": "codeXR.analysis.showTeamGhosts",
+        "title": "Code-XR: Show the Team Ghosts",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
+        "command": "codeXR.analysis.replayTeamHistory",
+        "title": "Code-XR: Replay the Team History",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
+        "command": "codeXR.analysis.newcomerTour",
+        "title": "Code-XR: Newcomer Tour",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
         "command": "codeXR.analysis.analyzeInScene",
         "title": "Code-XR: Analyze in XR Scene",
         "enablement": "codeXR.analysis.sceneRunning"
@@ -410,6 +425,14 @@
       {
         "command": "codeXR.agents.copySceneNotesPrompt",
         "title": "Code-XR: Copy Scene Notes as Prompt"
+      },
+      {
+        "command": "codeXR.agents.copyRefactorProposalsPrompt",
+        "title": "Code-XR: Copy Refactor Proposals as Prompt"
+      },
+      {
+        "command": "codeXR.agents.discardRefactorProposals",
+        "title": "Code-XR: Discard Refactor Proposals"
       },
       {
         "command": "codeXR.agents.openLocalPreview",
@@ -976,7 +999,8 @@
     "test:xr-immersive-harness": "node test/runners/run-xr-immersive-harness.cjs",
     "test:project-evolution-harness": "node test/runners/run-project-evolution-harness.cjs",
     "test:xr-panel-placement-harness": "node test/runners/run-xr-panel-placement-harness.cjs",
-    "test:harnesses": "npm run test:xr-harness && npm run test:xr-chart-bounds-harness && npm run test:xr-mode-harness && npm run test:xr-immersive-harness && npm run test:project-evolution-harness && npm run test:xr-panel-placement-harness",
+    "test:futures-harness": "node test/runners/run-futures-harness.cjs",
+    "test:harnesses": "npm run test:xr-harness && npm run test:xr-chart-bounds-harness && npm run test:xr-mode-harness && npm run test:xr-immersive-harness && npm run test:project-evolution-harness && npm run test:futures-harness && npm run test:xr-panel-placement-harness",
     "bench:xr": "node test/runners/run-xr-perf-benchmark.cjs",
     "report:manual-metrics": "node ../../backend/scripts/run-analysis-tests.cjs --report-only",
     "guardrails:measure": "node test/tooling/measureGuardrails.cjs",

@@ -70,6 +70,20 @@ describe('experiment mode in the IDE (#1027)', () => {
         assert.match(main, /onSceneAllowed: \(allowed\) => \{\s*if \(!allowed && openScene\) \{\s*scenePanel\.close\(\);/);
     });
 
+    it('#1050: a condition without the views starts no automatic analysis, launch animation or toast', () => {
+        const runView = read('renderer/analysisRunView.ts');
+        // The check comes before anything the start shows.
+        const start = runView.indexOf('function start(automatic: boolean');
+        const gate = runView.indexOf("callbacks.autoAllowed?.() === false", start);
+        assert.ok(gate > start && gate < runView.indexOf('callbacks.onStarted?.(title, automatic)', start), 'auto start is gated before onStarted');
+        // A start main skips anyway (a race with the condition) ends quietly instead of leaving the overlay up.
+        assert.match(runView, /result\.reason === 'skipped'[\s\S]{0,120}callbacks\.onFinished\?\.\(false, result\.message, true\)/);
+        assert.match(read('main/ipc.ts'), /auto && !experiment\.sceneAllowed\(\)\) \{\s*return \{ ok: false, reason: 'skipped'/);
+        const main = read('renderer/main.ts');
+        assert.match(main, /autoAllowed: \(\) => experimentPanel\?\.sceneAllowed\(\) \?\? true/);
+        assert.match(main, /if \(!ok && !quiet\) \{\s*notifications\.notify\('error'/);
+    });
+
     it('speaks both languages', () => {
         const en = Object.keys(messagesEn).filter((key) => key.startsWith('experiment.'));
         assert.ok(en.length >= 8);

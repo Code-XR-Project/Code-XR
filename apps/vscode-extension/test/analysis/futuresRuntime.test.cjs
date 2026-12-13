@@ -74,11 +74,17 @@ test('a dataset is normalised defensively; a foreign one is refused', () => {
     const { normalizeDataset, normalizeEntity } = loadRuntime().__testing;
     assert.equal(normalizeDataset(null), null);
     assert.equal(normalizeDataset({ schemaVersion: 2, paths: [], lots: [], cities: [] }), null);
-    assert.equal(normalizeDataset({ schemaVersion: 1, paths: ['a'], lots: [], cities: [{ id: 'base' }] }), null, 'lots must match the paths');
-    const dataset = normalizeDataset({ schemaVersion: 1, paths: ['a.ts'], lots: [{ x: 0, z: 0, w: 1, d: 1, depth: 0 }], cities: [{ id: 'base', kind: 'base', buildings: [{ color: 'red', height: 7 }] }, null] });
+    assert.equal(normalizeDataset({ ...sample, schemaVersion: 1 }), null, 'schema 1 (no shorthand) is refused');
+    assert.equal(normalizeDataset({ schemaVersion: 2, paths: ['a'], lots: [], cities: [{ id: 'base' }] }), null, 'lots must match the paths');
+    const dataset = normalizeDataset({ schemaVersion: 2, paths: ['a.ts'], lots: [{ x: 0, z: 0, w: 1, d: 1, depth: 0 }], cities: [{ id: 'base', kind: 'base', buildings: [{ color: 'red', height: 7 }] }, null] });
     assert.equal(dataset.cities.length, 1);
     assert.equal(dataset.cities[0].buildings[0].color, '#3e4a5c', 'a colour that is not a hex falls back');
     assert.equal(dataset.cities[0].buildings[0].height, 1);
+    const lot = { x: 0, z: 0, w: 1, d: 1, depth: 0 };
+    const expanded = normalizeDataset({ schemaVersion: 2, paths: ['a.ts', 'b.ts'], lots: [lot, lot], shorthandColors: { unchanged: '#111111', pending: 'bad' },
+        cities: [{ id: 'A', kind: 'future', buildings: ['unchanged', 'pending'] }, { id: 'base', kind: 'base', buildings: [{ color: '#7b8ba3', height: 0.5, before: { loc: 9, complexity: 2 } }, null] }] });
+    assert.deepEqual(plain(expanded.cities[0].buildings[0]), { state: 'unchanged', tone: 'unchanged', color: '#111111', height: 0.5, ghost: false, before: { loc: 9, complexity: 2 }, after: { loc: 9, complexity: 2 }, additions: 0, deletions: 0, oldPath: null }, 'the shorthand stands for the base building, whatever the order of the cities');
+    assert.equal(expanded.cities[0].buildings[1], null, 'a shorthand with no base building draws nothing');
     const capped = normalizeDataset({ ...sample, cities: [...sample.cities, ...sample.cities] });
     assert.equal(capped.cities.length, 5, 'the base and at most four futures');
     assert.deepEqual(plain(normalizeEntity({ status: 'weird', datasetUrl: '' })), { status: 'idle', revision: 0, datasetUrl: null, sessionId: null, message: '' });

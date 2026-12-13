@@ -79,6 +79,8 @@ export interface WorkbenchCommandTargets {
     showProjectBriefing(): void;
     /** #1005: opens the "Ask" tab of the active file (talk to the buildings). */
     askActiveFile(): void;
+    /** #1013: the team ghosts of the Code forecast in this window's scene. */
+    showTeamInScene(action: 'show' | 'replay' | 'tour'): void;
     analyzeActiveFileInScene(): void;
     hasEditors(): boolean;
     /** #168: opens the active file in the other editor group, creating it on first use. */
@@ -210,6 +212,9 @@ export function workbenchCommands(targets: WorkbenchCommandTargets): CommandDefi
         { id: 'codexr.closeScene', category: t('category.codeXr'), title: t('command.codexr.closeScene'), enabled: targets.hasScene, run: targets.closeScene },
         { id: 'codexr.projectBriefing', category: t('category.codeXr'), title: t('command.codexr.projectBriefing'), run: targets.showProjectBriefing },
         { id: 'codexr.askFile', category: t('category.codeXr'), title: t('command.codexr.askFile'), enabled: targets.hasActiveEditor, run: targets.askActiveFile },
+        { id: 'codexr.showTeamGhosts', category: t('category.codeXr'), title: t('command.codexr.showTeamGhosts'), enabled: targets.hasScene, run: () => targets.showTeamInScene('show') },
+        { id: 'codexr.replayTeamHistory', category: t('category.codeXr'), title: t('command.codexr.replayTeamHistory'), enabled: targets.hasScene, run: () => targets.showTeamInScene('replay') },
+        { id: 'codexr.newcomerTour', category: t('category.codeXr'), title: t('command.codexr.newcomerTour'), enabled: targets.hasScene, run: () => targets.showTeamInScene('tour') },
         // CI14 (#406): VS Code's keys for the views and tabs, and keybindings.json as text.
         { id: 'view.showScm', category: t('category.view'), title: t('command.view.showScm'), run: () => targets.showView('scm') },
         ...EDITOR_INDEX_COMMANDS.map((id, index): CommandDefinition => ({

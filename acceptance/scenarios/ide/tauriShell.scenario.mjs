@@ -77,7 +77,8 @@ export default {
         });
         await evidence.check('The CSP header is served with the page: no eval, Monaco\'s inline styles allowed, frames only for extension webviews', () => {
             assert.ok(security.csp, 'a content-security-policy header');
-            assert.match(security.csp, /script-src 'self'( 'wasm-unsafe-eval')?;/);
+            // #646: the Project Briefing's inline scripts are allowed by their exact 'sha256-…' hashes, never 'unsafe-inline'.
+            assert.match(security.csp, /script-src 'self'( 'wasm-unsafe-eval')?( 'sha256-[A-Za-z0-9+/=]+')*;/);
             assert.doesNotMatch(security.csp, /'unsafe-eval'/);
             assert.match(security.csp, /style-src 'self' 'unsafe-inline'/);
             assert.match(security.csp, /default-src 'none'/);
@@ -199,7 +200,8 @@ export default {
             assert.ok(me, 'the codexr-ide process');
             const children = descendants(me.pid);
             const names = children.map((p) => p.comm);
-            assert.ok(children.some((p) => /node/.test(p.comm) && p.cmdline.some((a) => a.endsWith(path.join('out', 'sidecar', 'index.cjs')))), JSON.stringify(names));
+            // By its command line: Node 24 names its main thread "MainThread", so `comm` no longer says node.
+            assert.ok(children.some((p) => p.cmdline.some((a) => a.endsWith(path.join('out', 'sidecar', 'index.cjs')))), JSON.stringify(names));
             assert.ok(names.some((n) => /^WebKitWebProces/.test(n)), JSON.stringify(names));
             assert.ok(!children.some((p) => /electron/i.test(p.cmdline.join(' '))), 'no electron process');
             return [me.comm, ...names];

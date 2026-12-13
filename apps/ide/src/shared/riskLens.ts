@@ -42,18 +42,27 @@ export interface RevealInSceneRequestOptions {
     readonly mode?: RevealSceneMode;
     /** #646: with `mode: 'forecast'`, start the Briefing tour instead of focusing the file (the briefing's "Tour in XR"). */
     readonly tour?: true;
+    /** #1013: with `mode: 'forecast'`, the team ghosts: the Team layer, its replay or the newcomer tour (no file needed). */
+    readonly team?: TeamSceneAction;
 }
+
+export const TEAM_SCENE_ACTIONS = ['show', 'replay', 'tour'] as const;
+export type TeamSceneAction = (typeof TEAM_SCENE_ACTIONS)[number];
 
 export function isRevealSceneMode(value: unknown): value is RevealSceneMode {
     return typeof value === 'string' && (REVEAL_SCENE_MODES as readonly string[]).includes(value);
 }
 
-/** Validates the options of a reveal that came over IPC (anything else is dropped; `tour` only with the forecast). */
+/** Validates the options of a reveal that came over IPC (anything else is dropped; `tour` and `team` only with the forecast). */
 export function toRevealOptions(value: unknown): RevealInSceneRequestOptions {
-    const record = value && typeof value === 'object' ? value as { mode?: unknown; tour?: unknown } : {};
+    const record = value && typeof value === 'object' ? value as { mode?: unknown; tour?: unknown; team?: unknown } : {};
     const mode = record.mode;
     if (!isRevealSceneMode(mode)) {
         return {};
+    }
+    const team = TEAM_SCENE_ACTIONS.find((action) => action === record.team);
+    if (mode === 'forecast' && team) {
+        return { mode, team };
     }
     return mode === 'forecast' && record.tour === true ? { mode, tour: true } : { mode };
 }

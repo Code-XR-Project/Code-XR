@@ -164,15 +164,35 @@ describe('XR scene and voice defaults shared with the extension (#714)', () => {
             assert.ok(setting, definition.key);
             assert.equal(setting.type, definition.type);
             assert.equal(setting.default, definition.default);
-            assert.equal(setting.category, 'Voice');
+            assert.equal(setting.category, definition.category, 'the shared category (Voice, Team)');
             if (setting.type === 'enum' && definition.type === 'enum') {
                 assert.deepEqual(setting.options, definition.options);
             }
         }
     });
 
+    it('#1013: the team setting reads in Spanish and reaches the payload', () => {
+        const setting = settingDefinition('team.authorNames');
+        assert.ok(setting);
+        assert.equal(setting.category, 'Team');
+        assert.equal(setting.userOnly, true);
+        assert.notEqual(localizedSetting(setting, 'es').title, setting.title);
+        const { effective } = resolveSettings({ 'team.authorNames': 'anonymous' }, null);
+        assert.deepEqual(scenePreferencesPayload((key) => effective[key]).team, { authorNames: 'anonymous', aiNarrator: false });
+    });
+
+    it('#1012: the AI narrator of the newcomer tour is opt-in, reads in Spanish and reaches the payload', () => {
+        const setting = settingDefinition('team.aiNarrator');
+        assert.ok(setting);
+        assert.equal(setting.category, 'Team');
+        assert.equal(setting.default, false);
+        assert.notEqual(localizedSetting(setting, 'es').title, setting.title);
+        const { effective } = resolveSettings({ 'team.aiNarrator': true }, null);
+        assert.equal(scenePreferencesPayload((key) => effective[key]).team.aiNarrator, true);
+    });
+
     it('builds the scene payload from the settings in force', () => {
         const { effective } = resolveSettings({ 'voice.enabled': false, 'voice.language': 'es' }, null);
-        assert.deepEqual(scenePreferencesPayload((key) => effective[key]), { version: 1, voice: { enabled: false, language: 'es', engine: 'auto', aiInterpretation: 'ask' } });
+        assert.deepEqual(scenePreferencesPayload((key) => effective[key]), { version: 1, voice: { enabled: false, language: 'es', engine: 'auto', aiInterpretation: 'ask' }, team: { authorNames: 'initials', aiNarrator: false } });
     });
 });
