@@ -323,6 +323,11 @@ function covers(snapshot: FunctionsSnapshot | null, relative: string): boolean {
     return !!snapshot?.files.some((file) => normalize(file.path) === relative);
 }
 
+/** Function names: the host's snapshot when it covers the file, else one measuring run (beside Git). */
+function measuredUnlessCovered(functions: FunctionsSnapshot | null, measure: ReadDossierOptions['measureFunctions'], folder: string | null, relative: string): Promise<FunctionsSnapshot | null> {
+    return !covers(functions, relative) && measure && folder ? measureFileFunctions(measure, folder, relative) : Promise.resolve(null);
+}
+
 /** The functions of `relative` measured on demand, as a one-file snapshot; null on failure or timeout. */
 export async function measureFileFunctions(measure: (absolutePath: string, folder: string) => Promise<unknown>, folder: string, relative: string, timeoutMs = MEASURE_FUNCTIONS_TIMEOUT_MS): Promise<FunctionsSnapshot | null> {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -365,11 +370,7 @@ export async function readFileDossier(analysisRoot: string, file: string, option
             ? readFileHistory(folder, relative, { git: options.git, now })
             : emptyFileHistory('no-git', 'The analysed folder is not recorded in this analysis.');
     };
-    // Function names: the host's snapshot when it covers the file, else one measuring run beside Git.
-    const measured = !covers(functions, relative) && options.measureFunctions && folder
-        ? measureFileFunctions(options.measureFunctions, folder, relative)
-        : Promise.resolve(null);
-    const [history, oneFile] = await Promise.all([readHistory(), measured]);
+    const [history, oneFile] = await Promise.all([readHistory(), measuredUnlessCovered(functions, options.measureFunctions, folder, relative)]);
     return buildFileDossier({ path: relative, records, forecast, graph, movie, functions: oneFile ?? functions, history }, now);
 }
 
