@@ -201,6 +201,9 @@ async function runScenario(browser, port) {
     assert.equal(sky.workers.length, 3, 'three UFOs in the air');
     const legColours = await page.evaluate(() => new Set(window.CodeXRAgentFlowRuntime.__testing.getView().trail.hops.map((hop) => String(hop.color).toLowerCase())).size);
     assert.ok(legColours >= 2, `trail legs take the colour of their action (${legColours} colours)`);
+    // #1064: the hairline trail is light, not matter: the label placer never ray-tests its ~5,000 triangles.
+    assert.equal(await page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.getView().trail.mesh.userData.codexrLabelIgnore), true,
+        'the trail tube is not a label occluder');
     sky.workers.forEach((ufo) => {
         assert.ok(ufo.y > sky.skyline + 0.05, `UFO above the skyline (${ufo.y.toFixed(3)} vs ${sky.skyline.toFixed(3)})`);
         assert.ok(ufo.y < sky.skyline + sky.skyExtra + 0.45, `UFO below the legend layer (${ufo.y.toFixed(3)} vs ${(sky.skyline + sky.skyExtra).toFixed(3)})`);
