@@ -43,7 +43,7 @@
   function buildRow(panel, index) {
     var y = PANEL.rowsTopY - index * PANEL.rowGap;
     var row = panelButton('', 0, y, 5.9, function () {
-      if (state.layer === 'knowledge') { focusAuthorRow(index); } else if (state.layer === 'climate') { focusDistrictRow(index); } else { focusRow(index); }
+      if (state.layer === 'knowledge') { focusAuthorRow(index); } else if (state.layer === 'climate') { focusDistrictRow(index); } else if (state.layer === 'team') { focusGhostRow(index); } else { focusRow(index); }
     }, '#111c2d');
     row.label.setAttribute('visible', 'false');
     row.rank = text('', (PANEL.left + 0.05) + ' 0 0.02', 0.8, '#94a3b8', 'left', 6);
@@ -180,7 +180,8 @@
     var knowledgeLayer = state.layer === 'knowledge';
     var climateLayer = state.layer === 'climate';
     var model = knowledgeLayer ? knowledgePanelModel(state.dataset, state.showNames, state.focusAuthor)
-      : (climateLayer ? climatePanelModel(state.dataset, view?.climateCells || climateCells(null, null), state.focusDistrict) : panelModel(state.dataset, state.target));
+      : (climateLayer ? climatePanelModel(state.dataset, view?.climateCells || climateCells(null, null), state.focusDistrict)
+        : (state.layer === 'team' ? teamPanelModel() : panelModel(state.dataset, state.target)));
     renderLayerControls();
     renderTourControls();
     refs.tabFix.el.setAttribute('material', 'color', state.target === 'fix' ? BUTTON_ACTIVE : BUTTON_IDLE);

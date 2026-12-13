@@ -9,7 +9,8 @@
   // the dataset is local). One draw call more than the weather city.
   // The data comes from src/core/forecast/forecastKnowledge.ts.
 
-  var LAYERS = ['weather', 'knowledge', 'climate'];
+  // #988 adds the Climate layer (climateLayer.js), #1010 the Team layer (teamLayer.js).
+  var LAYERS = ['weather', 'knowledge', 'climate', 'team'];
   // Okabe & Ito, the order chosen so the first two owners never pair red with green.
   var OWNER_PALETTE = ['#E69F00', '#56B4E9', '#009E73', '#F0E442', '#CC79A7', '#0072B2', '#D55E00'];
   var OWNER_OTHER = '#7d8796';
@@ -273,7 +274,7 @@
     if (!v) { return; }
     var knowledge = state.layer === 'knowledge';
     var climate = state.layer === 'climate';
-    var weather = !knowledge && !climate;
+    var weather = state.layer === 'weather';
     setWeatherVisible(v, weather);
     if (weather && !state.motion) { settleWeather(v); }
     setClimateVisible(v, climate);
@@ -288,6 +289,7 @@
     setNodeVisible(v.banner, knowledge && !!v.dataset.knowledge && !state.touring);
     // The banner appearing or going changes where the card may sit (#651).
     v.placer?.refresh();
+    applyTeamLayer(v);
     paintCity(v);
     renderOverlays(v);
     var focus = state.focusPath ? v.files.findIndex(function (file) { return file.path === state.focusPath; }) : -1;
@@ -345,10 +347,16 @@
 
   function setShowNames(show) {
     state.showNames = !!show;
-    if (view && state.layer === 'knowledge') {
+    if (view && state.layer !== 'weather') {
       renderOverlays(view);
       if (view.cardIndex >= 0) { showTooltip(view, view.cardIndex); }
     }
+    // The ghosts' labels, the HUD's people and a running newcomer tour's card name people too (#1010).
+    if (tour.active && tour.source === 'team' && view?.tourCard) {
+      fillTourCard(view.tourCard, teamTourCardModel(tour.stops[tour.index], tour.index, tour.stops.length));
+      renderTourHud();
+    }
+    renderTeamHud();
     renderPanel();
   }
 
@@ -362,12 +370,14 @@
 
   function buildLayerControls(panel) {
     panel.appendChild(text('Layer', PANEL.left + ' ' + PANEL.layerY + ' 0.02', 1.6, '#94a3b8', 'left', 16));
-    // Three layers left of the Briefing tour button (#646, x 1.9..2.95).
-    refs.layerWeather = panelButton('Weather', -1.33, PANEL.layerY, 1.1, function () { setLayer('weather'); });
-    refs.layerKnowledge = panelButton('Knowledge', -0.08, PANEL.layerY, 1.3, function () { setLayer('knowledge'); });
-    refs.layerClimate = panelButton('Climate', 1.2, PANEL.layerY, 1.16, function () { setLayer('climate'); });
+    // Four layers since #988 and #1010: Weather / Knowledge / Climate / Team,
+    // left of the Briefing tour button (#646, x 1.9..2.95).
+    refs.layerWeather = panelButton('Weather', -1.66, PANEL.layerY, 0.98, function () { setLayer('weather'); });
+    refs.layerKnowledge = panelButton('Knowledge', -0.54, PANEL.layerY, 1.12, function () { setLayer('knowledge'); });
+    refs.layerClimate = panelButton('Climate', 0.58, PANEL.layerY, 0.98, function () { setLayer('climate'); });
     refs.names = panelButton('Show names', 0.2, PANEL.headerY, 1.9, function () { setShowNames(!state.showNames); });
     [refs.layerWeather, refs.layerKnowledge, refs.layerClimate, refs.names].forEach(function (button) { panel.appendChild(button.el); });
+    buildTeamControls(panel);
   }
 
   /** A hidden button must not catch the pointer either. */
@@ -385,6 +395,8 @@
     refs.layerClimate.el.setAttribute('material', 'color', state.layer === 'climate' ? BUTTON_ACTIVE : BUTTON_IDLE);
     setButtonShown(refs.tabFix, weather);
     setButtonShown(refs.tabChange, weather);
-    setButtonShown(refs.names, knowledge);
+    // Names on request, unless the host anonymised the history (pseudonyms only, #1009).
+    setButtonShown(refs.names, knowledge || (state.layer === 'team' && team.data?.authorNames !== 'anonymous'));
+    renderTeamControls();
     setText(refs.names.label, state.showNames ? 'Show initials' : 'Show names');
   }

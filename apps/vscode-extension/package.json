@@ -311,6 +311,21 @@
         "enablement": "codeXR.analysis.sceneRunning"
       },
       {
+        "command": "codeXR.analysis.showTeamGhosts",
+        "title": "Code-XR: Show the Team Ghosts",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
+        "command": "codeXR.analysis.replayTeamHistory",
+        "title": "Code-XR: Replay the Team History",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
+        "command": "codeXR.analysis.newcomerTour",
+        "title": "Code-XR: Newcomer Tour",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
         "command": "codeXR.analysis.analyzeInScene",
         "title": "Code-XR: Analyze in XR Scene",
         "enablement": "codeXR.analysis.sceneRunning"
@@ -733,6 +748,26 @@
           ],
           "default": "ask",
           "markdownDescription": "When a spoken or typed command is not understood, offer to ask an AI agent what it means (the scene asks before the first time). Off never sends a command to an agent."
+        },
+        "codeXR.team.authorNames": {
+          "type": "string",
+          "enum": [
+            "initials",
+            "names",
+            "anonymous"
+          ],
+          "enumItemLabels": [
+            "Initials (names on request)",
+            "Names",
+            "Anonymous (pseudonyms, nothing personal is written)"
+          ],
+          "default": "initials",
+          "markdownDescription": "How the people of a project appear in the Code forecast city (the Knowledge layer, the team ghosts replaying the Git history and the newcomer tour). Initials shows initials and lets the scene reveal names on request; Names shows names; Anonymous writes pseudonyms (Dev 1, Dev 2...) and no commit messages into the analysis folder, so no name reaches the scene or a collaboration guest. Emails are never shown. Applies from the next forecast."
+        },
+        "codeXR.team.aiNarrator": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Let your AI agent (Claude Code, or the editor's language model) reword the newcomer tour's narration after each forecast. It receives the tour's texts, file paths and numbers, never a name, an email or a commit message; a stop whose rewording states anything the script does not keep the script's words. Off (the default) uses the script alone."
         }
       }
     },

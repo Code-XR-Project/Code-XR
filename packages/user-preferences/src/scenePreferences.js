@@ -1,6 +1,7 @@
 // @ts-check
 /**
- * #714: the XR scene and voice defaults both hosts offer, defined once.
+ * #714: the XR scene and voice defaults both hosts offer, defined once
+ * (#1013 adds how the team's authors appear, #1012 the tour's AI narrator).
  *
  * The Code-XR IDE maps each entry into its settings schema (key as written
  * here, e.g. `voice.language`); the VS Code extension contributes each as
@@ -57,6 +58,24 @@ export const SCENE_PREFERENCES = Object.freeze([
         options: ['ask', 'off'],
         optionLabels: ['Ask before the first use', 'Off'],
         default: 'ask',
+    },
+    {
+        key: 'team.authorNames',
+        category: 'Team',
+        title: 'Team: Author Names',
+        description: 'How the people of a project appear in the Code forecast city (the Knowledge layer, the team ghosts replaying the Git history and the newcomer tour). Initials shows initials and lets the scene reveal names on request; Names shows names; Anonymous writes pseudonyms (Dev 1, Dev 2...) and no commit messages into the analysis folder, so no name reaches the scene or a collaboration guest. Emails are never shown. Applies from the next forecast.',
+        type: 'enum',
+        options: ['initials', 'names', 'anonymous'],
+        optionLabels: ['Initials (names on request)', 'Names', 'Anonymous (pseudonyms, nothing personal is written)'],
+        default: 'initials',
+    },
+    {
+        key: 'team.aiNarrator',
+        category: 'Team',
+        title: 'Team: AI Narrator For The Newcomer Tour',
+        description: 'Let your AI agent (Claude Code, or the editor\'s language model) reword the newcomer tour\'s narration after each forecast. It receives the tour\'s texts, file paths and numbers, never a name, an email or a commit message; a stop whose rewording states anything the script does not keep the script\'s words. Off (the default) uses the script alone.',
+        type: 'boolean',
+        default: false,
     },
 ]);
 
@@ -117,6 +136,10 @@ export function scenePreferencesPayload(read) {
             language: /** @type {'auto' | 'en' | 'es'} */ (valueOf('voice.language', read)),
             engine: /** @type {'auto' | 'browser' | 'local'} */ (valueOf('voice.engine', read)),
             aiInterpretation: /** @type {'ask' | 'off'} */ (valueOf('voice.aiInterpretation', read)),
+        },
+        team: {
+            authorNames: /** @type {'initials' | 'names' | 'anonymous'} */ (valueOf('team.authorNames', read)),
+            aiNarrator: /** @type {boolean} */ (valueOf('team.aiNarrator', read)),
         },
     };
 }

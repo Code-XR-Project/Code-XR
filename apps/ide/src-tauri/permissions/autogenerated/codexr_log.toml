@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-codexr-log"
+description = "Enables the codexr_log command without any pre-configured scope."
+commands.allow = ["codexr_log"]
+
+[[permission]]
+identifier = "deny-codexr-log"
+description = "Denies the codexr_log command without any pre-configured scope."
+commands.deny = ["codexr_log"]

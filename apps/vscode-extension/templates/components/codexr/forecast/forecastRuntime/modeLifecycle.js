@@ -17,6 +17,7 @@
       revision: finiteOr(payload.revision, 0),
       datasetUrl: typeof payload.datasetUrl === 'string' && payload.datasetUrl ? payload.datasetUrl : null,
       briefingUrl: typeof payload.briefingUrl === 'string' && payload.briefingUrl ? payload.briefingUrl : null,
+      teamUrl: typeof payload.teamUrl === 'string' && payload.teamUrl ? payload.teamUrl : null,
       message: typeof payload.message === 'string' ? payload.message : ''
     };
   }
@@ -82,6 +83,8 @@
     buildOverlays(v);
     buildKnowledge(v);
     buildClimate(v);
+    // #1010: the team history is bound to this city's files (a new forecast is a new city).
+    rebindTeam(v);
     applyLayer(v);
     // Clicks pin a file (same as a row of the panel).
     var onClick = function (event) {
@@ -109,6 +112,7 @@
     view.buildingsEl?.parentNode?.removeChild?.(view.buildingsEl);
     refs.root?.removeObject3D?.('forecastCity');
     disposeTracked(view);
+    team.positioned = false;
     view = null;
   }
 
@@ -129,6 +133,7 @@
       state.flyOnOpen = false;
       flyToFocusWhenSettled(view, 0, null, 0);
     }
+    maybeShowPendingTeam();
     maybeStartPendingTour();
   }
 
@@ -160,9 +165,10 @@
 
   function tickView(timeMs) {
     if (!view || !state.active) { return; }
-    // The Knowledge layer hides the weather: nothing to animate (#640).
+    // The Knowledge and Team layers hide the weather: nothing to animate (#640).
     if (state.layer === 'weather') { tickWeather(view, timeMs); }
     if (state.layer === 'climate') { tickClimate(view, timeMs); }
+    tickTeam(view, timeMs);
     pollHover(view, timeMs);
     tickOverlays(view, timeMs);
     tickTour(timeMs);
@@ -239,6 +245,7 @@
       return Promise.resolve(false);
     }
     syncBriefing(shared);
+    syncTeam(shared);
     if (shared.datasetUrl && state.loadedKey !== shared.datasetUrl + '#' + shared.revision) {
       return loadDataset(shared, options);
     }
@@ -338,9 +345,19 @@
     });
   }
 
+  /** How soon a re-activation must follow a deactivate to count as the same visit. */
+  var BOUNCE_MS = 4000;
+
   function activate(activation) {
     if (activation?.token?.isCurrent && !activation.token.isCurrent()) { return false; }
     state.active = true;
+    // A bounce (see deactivate): the request made just before still stands.
+    if (state.bounce && Date.now() - state.bounce.at < BOUNCE_MS) {
+      team.pendingLayer = state.bounce.layer;
+      team.pendingReplay = state.bounce.replay;
+      state.tourPending = state.bounce.tour;
+    }
+    state.bounce = null;
     parkOriginal();
     if (!ensureRoot()) { return false; }
     bindRenderBudget();
@@ -349,7 +366,17 @@
     return syncEntity({ signal: activation?.signal, rethrow: true });
   }
 
-  function deactivate() {
+  function deactivate(info) {
+    // What the host asked for on the way in (the Team layer, its replay, a
+    // tour), kept for a re-activation that follows at once (#1067): with two
+    // local views (the IDE's pane and a browser tab) a late echo of the room
+    // can bounce the mode forecast -> single -> forecast while it settles,
+    // and that bounce is not the person leaving. A leave of this view's own
+    // (the selector, a command) still cancels them.
+    var echo = info?.reason === 'authoritative-analysis-view';
+    state.bounce = echo && (team.pendingLayer || state.tourPending)
+      ? { at: Date.now(), layer: team.pendingLayer, replay: team.pendingReplay, tour: state.tourPending }
+      : null;
     state.active = false;
     state.loadGeneration += 1;
     // A tour or a flight asked for while the city was still loading belongs
@@ -357,8 +384,12 @@
     // nobody asked it for. (disposeCurrentView only ends a running tour.)
     stopTour('view');
     state.flyOnOpen = false;
+    team.playing = false;
+    team.pendingLayer = false;
+    team.pendingReplay = false;
     removeRoot();
     restoreOriginal();
+    renderTeamHud();
     renderPanel();
   }
 
@@ -479,7 +510,8 @@
       climate: climateSnapshot(view),
       labels: view ? view.labels.filter(function (label) { return label.el.getAttribute('visible') !== 'false'; }).map(function (label) { return label.text.getAttribute('value'); }) : [],
       hint: refs.hint?.el?.object3D?.visible ? refs.hint.title.getAttribute('value') : '',
-      tour: getTourState()
+      tour: getTourState(),
+      team: teamSnapshot(view)
     };
   }
 
@@ -559,6 +591,20 @@
     getTourState: getTourState,
     /** Reads each stop aloud with a local voice (persisted; ignored without one); returns whether it is on. */
     setNarration: setNarration,
+    /**
+     * Team ghosts (#1010, docs/team-ghosts/README.md): the Git history replayed
+     * as the authors' ghosts in the Team layer. playTeam() switches to the
+     * layer; seekTeam(ms) or seekTeam(0..1, true); followGhost(index | initials | null).
+     */
+    playTeam: playTeam,
+    pauseTeam: pauseTeam,
+    seekTeam: seekTeam,
+    setTeamSpeed: setTeamSpeed,
+    followGhost: followGhost,
+    getTeamState: function () { return teamSnapshot(view); },
+    /** The newcomer tour (#1011): the Briefing tour's engine over the team history's script; { started, reason, stops }. */
+    startNewcomerTour: startNewcomerTour,
+    showTeam: showTeam,
     __testing: {
       MODE: MODE,
       CITY: CITY,
@@ -599,6 +645,19 @@
       OWNER_PALETTE: OWNER_PALETTE,
       describeReason: describeReason,
       normalizeBriefing: normalizeBriefing,
+      normalizeTeam: normalizeTeam,
+      sameHistory: sameHistory,
+      stackGhostLabels: stackGhostLabels,
+      teamTourStops: teamTourStops,
+      teamTourCardModel: teamTourCardModel,
+      teamNarrationText: teamNarrationText,
+      teamPanelModel: teamPanelModel,
+      teamColor: function (index) { return view ? teamColor(view, index) : null; },
+      fillPeople: fillPeople,
+      TEAM: TEAM,
+      TEAM_TOUR_TEXT: TEAM_TOUR_TEXT,
+      TEAM_TEXT_UI: TEAM_TEXT_UI,
+      setTeamData: setTeamData,
       tourStops: tourStops,
       tourCardModel: tourCardModel,
       wrapText: wrapText,
@@ -645,6 +704,7 @@
       state.collaborationRegistered = false;
       removeRoot();
       removeTourHud();
+      removeTeamHud();
       refs.panel = null;
       state.initialized = false;
     }
