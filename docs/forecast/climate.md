@@ -45,11 +45,20 @@ Per folder: the concentration `conc = weighted mean p / m`, storm
 are at least 10% of the folder's files. A storm is therefore **relative**: it
 marks where failures concentrate, not that the project is buggy everywhere.
 
-**The risk source is swappable.** `riskSources.ts` offers two:
+**The risk source is swappable.** `riskSources.ts` offers three, the first
+usable one wins:
 
-- `forecast-fix`: Code Forecast's bug-fix model (`pFix`), always available;
 - `external`: `.codexr/predictions/failure-risk.json` in the analysed folder,
-  for the repo-fine-tuned failure predictor of the TFM's idea 4:
+  for any other predictor (a CI job, a research prototype), format below;
+- `lm-lora`: the fine-tuned failure predictor trained on the project itself
+  (#1033, `forecastLearned.ts`, "Train failure predictor"), read from the
+  forecast's `learned` block: its bug-fix probability for the files it scored,
+  with the file's rank as first reason; files it never saw keep the forecast's
+  number. The scene and the agents name the model, and say how many commits
+  came after it was trained (`commitsSince`);
+- `forecast-fix`: Code Forecast's bug-fix model (`pFix`), always available.
+
+The external file:
 
 ```json
 {

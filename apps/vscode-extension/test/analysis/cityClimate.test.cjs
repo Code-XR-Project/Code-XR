@@ -494,3 +494,43 @@ test('the climate of a mixed project names both sources and speaks per district'
     assert.equal(dataset.climate.tests.source, 'coverage');
     assert.ok(!dataset.climate.tests.label.includes('Git history'), 'a TypeScript report covers every TypeScript file');
 });
+
+test('the fine-tuned model (lm-lora) brings the storms for the files it scored, under an external file', () => {
+    const files = [
+        { path: 'src/a.ts', pFix: 0.4, reasons: { fix: [{ label: 'bug-fix commits ever', value: 7 }] }, learned: { pFix: 0.05, rankFix: 2 } },
+        { path: 'src/b.ts', pFix: 0.05, learned: { pFix: 0.9, rankFix: 1 } },
+        { path: 'src/c.ts', pFix: 0.3 },
+    ];
+    const learned = { model: { label: 'SmolLM2-135M + LoRA (hybrid)' }, commitsSince: 4, files: 2 };
+    const chosen = chooseRiskSource(files, null, learned);
+    assert.equal(chosen.info.id, 'lm-lora');
+    assert.equal(chosen.info.label, 'SmolLM2-135M + LoRA (hybrid)');
+    assert.equal(chosen.info.files, 2);
+    assert.equal(chosen.info.commitsSince, 4);
+    assert.equal(chosen.risk.get('src/b.ts').p, 0.9);
+    assert.equal(chosen.risk.get('src/a.ts').p, 0.05, 'the model\'s number, not the forecast\'s');
+    assert.deepEqual(chosen.risk.get('src/a.ts').reasons, ['#2 of 2 for the fine-tuned model', '7 bug-fix commits ever']);
+    assert.equal(chosen.risk.get('src/c.ts').p, 0.3, 'a file the model never saw keeps the forecast');
+    // A model that scored nothing, or none at all: the forecast.
+    assert.equal(chooseRiskSource(files.map(({ learned: _, ...rest }) => rest), null, learned).info.id, 'forecast-fix');
+    assert.equal(chooseRiskSource(files, null, null).info.id, 'forecast-fix');
+    // An external file still wins over the model for the files it names.
+    const external = chooseRiskSource(files, JSON.stringify({ schemaVersion: 1, model: 'ci', files: [{ path: 'src/c.ts', pFailure: 0.7 }] }), learned);
+    assert.equal(external.info.id, 'external');
+    assert.equal(external.risk.get('src/c.ts').p, 0.7);
+    assert.equal(external.risk.get('src/b.ts').p, 0.9, 'the rest keep the model');
+});
+
+test('attachCityClimate reads the forecast\'s learned block and names the model', () => {
+    const commits = history();
+    const tracked = new Set(commits.flatMap((c) => c.files.map((f) => f.path)));
+    const dataset = buildForecastDataset({ commits, rootName: 'demo', trackedFiles: tracked, now: 1_800_000_000_000 });
+    const target = dataset.files.find((file) => file.path === 'src/tools/build.ts');
+    target.learned = { pFix: 0.99, pChange: 0.5, rankFix: 1, rankChange: 1 };
+    dataset.learned = { model: { id: 'lm-lora', kind: 'hybrid', label: 'fine-tuned hybrid' }, commitsSince: 0, files: 1 };
+    attachCityClimate(dataset, { commits, trackedFiles: tracked });
+    assert.equal(dataset.climate.risk.id, 'lm-lora');
+    assert.equal(dataset.climate.risk.label, 'fine-tuned hybrid');
+    assert.equal(target.climate.riskRank, 1);
+    assert.equal(target.climate.risk, 0.99);
+});

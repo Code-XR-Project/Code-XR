@@ -3,6 +3,9 @@
  * a model: it reads a failure probability per file from a source.
  *
  *   forecast-fix  Code Forecast's bug-fix probability (#618/#626), the default.
+ *   lm-lora       The fine-tuned failure predictor trained on the project
+ *                 (#1033, forecastLearned.ts): replaces the forecast for the
+ *                 files it scored; the others keep the forecast.
  *   external      `.codexr/predictions/failure-risk.json` in the analysed
  *                 folder: what any other predictor writes (the repo-trained
  *                 model of the night's idea 4, a CI job, a research
@@ -24,6 +27,15 @@ export interface ForecastRiskFile {
     path: string;
     pFix: number;
     reasons?: { fix?: Array<{ label: string; value: number }> };
+    /** The fine-tuned model's numbers for this file (#1038), when it scored it. */
+    learned?: { pFix: number; rankFix: number };
+}
+
+/** The part of the forecast's `learned` block the lm-lora source reads. */
+export interface LearnedRiskModel {
+    model: { label: string };
+    commitsSince?: number | null;
+    files: number;
 }
 
 function describe(reason: { label: string; value: number }): string {
@@ -101,13 +113,33 @@ export function externalRiskSource(text: string, cityFiles: ReadonlyArray<string
 }
 
 /**
+ * The fine-tuned model's source: its bug-fix probability for the files it
+ * scored, the forecast's for the rest; null when it scored none of them.
+ */
+export function learnedRiskSource(forecastFiles: ReadonlyArray<ForecastRiskFile>, learned: LearnedRiskModel | null | undefined): RiskSource | null {
+    if (!learned) { return null; }
+    const forecast = forecastRiskSource(forecastFiles);
+    let scored = 0;
+    for (const file of forecastFiles) {
+        if (!file.learned) { continue; }
+        scored += 1;
+        const reasons = [`#${file.learned.rankFix} of ${learned.files} for the fine-tuned model`, ...(forecast.risk.get(file.path)?.reasons ?? []).slice(0, 2)];
+        forecast.risk.set(file.path, { p: clamp01(file.learned.pFix), reasons });
+    }
+    if (!scored) { return null; }
+    const label = String(learned.model.label || 'fine-tuned model').slice(0, 60);
+    return { info: { id: 'lm-lora', label, model: label, files: scored, commitsSince: learned.commitsSince ?? null }, risk: forecast.risk };
+}
+
+/**
  * The storms' source: the external file when it is usable, the forecast
  * otherwise (carrying the external file's rejection, if any). Files the
  * external file leaves out keep the forecast's probability, so a partial
  * prediction never leaves holes in the sky.
  */
-export function chooseRiskSource(forecastFiles: ReadonlyArray<ForecastRiskFile>, externalText: string | null | undefined): RiskSource {
-    const forecast = forecastRiskSource(forecastFiles);
+export function chooseRiskSource(forecastFiles: ReadonlyArray<ForecastRiskFile>, externalText: string | null | undefined, learned?: LearnedRiskModel | null): RiskSource {
+    // Under an external file: the fine-tuned model when it scored files, else the forecast.
+    const forecast = learnedRiskSource(forecastFiles, learned) ?? forecastRiskSource(forecastFiles);
     if (externalText === null || externalText === undefined) { return forecast; }
     const external = externalRiskSource(externalText, forecastFiles.map((file) => file.path));
     if ('rejected' in external) {
