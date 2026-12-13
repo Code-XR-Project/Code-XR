@@ -271,15 +271,25 @@ export async function assertHostNeutral(relativeFiles) {
 
 /** A real mouse click (WebDriver pointer) at the centre of the first visible element matching `selector` and `text`. */
 export async function realClick(ide, selector, { text, title, button = 0 } = {}) {
-    const box = await ide.exec((sel, wantedText, wantedTitle) => {
+    const locate = (scroll) => ide.exec((sel, wantedText, wantedTitle, scrollFirst) => {
         const node = [...document.querySelectorAll(sel)].find((candidate) => candidate.getClientRects().length > 0
             && (wantedText === null || candidate.textContent.trim() === wantedText)
             && (wantedTitle === null || (candidate.title || '').includes(wantedTitle)));
         if (!node) { return null; }
-        node.scrollIntoView({ block: 'nearest' });
+        if (scrollFirst) { node.scrollIntoView({ block: 'nearest' }); }
         const rect = node.getBoundingClientRect();
         return { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
-    }, selector, text ?? null, title ?? null);
+    }, selector, text ?? null, title ?? null, scroll);
+    // Aim only once the target holds still, as a person does: a scroll or a
+    // re-render (Monaco redraws its lens zones asynchronously, #1086) can move
+    // it between the read and the click, and the click lands on the line above.
+    let box = await locate(true);
+    for (let tries = 0; box && tries < 20; tries += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const again = await locate(false);
+        if (again && again.x === box.x && again.y === box.y) { break; }
+        box = again;
+    }
     if (!box) { throw new Error(`nothing to click: ${selector} ${text ?? ''} ${title ?? ''}`); }
     const at = { type: 'pointerMove', duration: 0, x: box.x, y: box.y, origin: 'viewport' };
     await ide.request('POST', ide.session('/actions'), { actions: [{ type: 'pointer', id: 'mouse', parameters: { pointerType: 'mouse' }, actions: [at, { type: 'pointerDown', button }, { type: 'pointerUp', button }] }] });
