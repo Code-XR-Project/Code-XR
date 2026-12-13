@@ -336,6 +336,25 @@ test('get_city_climate: the worst folders first, a path\'s sky and why, and the 
     }
 });
 
+test('get_city_climate names the fine-tuned predictor when its storms come from it (#1033)', async () => {
+    const { attachCityClimate } = require(path.join(projectRoot, 'out', 'core', 'forecast', 'forecastClimate.js'));
+    const dir = bareAnalysis();
+    try {
+        const dataset = JSON.parse(fs.readFileSync(path.join(FIXTURE, 'forecast', 'forecast.json'), 'utf8'));
+        const target = dataset.files.find((file) => file.path === 'core/pricing.ts');
+        target.learned = { pFix: 0.88, pChange: 0.4, rankFix: 1, rankChange: 1 };
+        dataset.learned = { model: { id: 'lm-lora', kind: 'hybrid', label: 'fixture hybrid' }, commitsSince: 3, files: 1 };
+        attachCityClimate(dataset, { commits: [] });
+        fs.mkdirSync(path.join(dir, 'forecast'));
+        fs.writeFileSync(path.join(dir, 'forecast', 'forecast.json'), JSON.stringify(dataset));
+        const city = await run('get_city_climate', {}, dir);
+        assert.match(city, /Storms: the fine-tuned failure predictor "fixture hybrid", trained on this project, 3 commits ago, for 1 files; the rest from Code Forecast\./);
+        assert.match(await run('get_city_climate', { path: 'core/pricing.ts' }, dir), /Failure probability 88%/);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
 test('get_city_climate on a forecast from before the city climate asks for a recompute', async () => {
     assert.match(await run('get_city_climate'), /predates the city climate/);
     assert.doesNotMatch(await run('get_file_risk', { path: 'app.ts' }), /City climate/);
