@@ -164,6 +164,44 @@ export interface ForecastFile {
     knowledge?: ForecastFileKnowledge;
     /** The file's city climate (#988); absent in datasets built before it. */
     climate?: ClimateFile;
+    /** The fine-tuned failure predictor's view of the file (#1038); absent unless one was trained on this project. */
+    learned?: ForecastFileLearned;
+}
+
+/** One file as the learned failure predictor sees it (forecastLearned.ts, #1038). */
+export interface ForecastFileLearned {
+    pFix: number;
+    pChange: number;
+    rankFix: number;
+    rankChange: number;
+}
+
+/** One metric row of the learned model's back-test (same folds as the product's). */
+export interface ForecastLearnedScores {
+    precisionAt10: number;
+    recallAt10: number;
+    auc: number | null;
+    averagePrecision: number | null;
+}
+
+/**
+ * The learned failure predictor attached to a forecast (#1037, #1038): a small
+ * language model fine-tuned with LoRA on this project's own history
+ * (docs/forecast/failure-prediction.md). The forecast's own models are
+ * unchanged; this is a second opinion shown beside them.
+ */
+export interface ForecastLearned {
+    model: { id: 'lm-lora'; kind?: 'hybrid' | 'lora'; label: string; base: string; examples: number; epochs: number; trainedAt: number; seconds: number; adapter: string | null };
+    /** The commit the model was trained at, and how many commits the project moved since (null when unknown). */
+    head: string | null;
+    /** Commits per window the model predicts over (its horizon); null when unknown. */
+    windowSize: number | null;
+    commitsSince: number | null;
+    /** Back-test on the project's last windows; null when it was skipped. */
+    backtest: { folds: number[]; fix: ForecastLearnedScores; change: ForecastLearnedScores; naive: { fix: ForecastLearnedScores; change: ForecastLearnedScores } } | null;
+    top: { fix: string[]; change: string[] };
+    /** Forecast files the model scored (files created after training are not). */
+    files: number;
 }
 
 /**
@@ -313,6 +351,8 @@ export interface ForecastDataset {
     health?: ForecastHealth;
     /** One sky per district from failure risk, knowledge and tests (#988); absent in older datasets. */
     climate?: ForecastClimate;
+    /** The fine-tuned failure predictor (#1038); absent unless one was trained on this project. */
+    learned?: ForecastLearned;
 }
 
 /** The room entity the runtime follows. */

@@ -65,6 +65,8 @@
     dataset: null,
     loadGeneration: 0,
     target: 'fix',
+    // #1038: whose ranking the panel lists, the forecast's ('v2') or the fine-tuned model's ('learned').
+    source: 'v2',
     focusPath: null,
     flyOnOpen: false,
     // The Knowledge layer (#640): which layer, names or initials, the highlighted author.

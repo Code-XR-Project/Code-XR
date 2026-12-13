@@ -511,6 +511,11 @@
         "title": "Code-XR: Ask This File..."
       },
       {
+        "command": "codeXR.forecast.trainFailurePredictor",
+        "title": "Code-XR: Train Failure Predictor on This Project",
+        "enablement": "!codeXR.pythonEnv.uiLocked"
+      },
+      {
         "command": "codeXR.editor.riskLens.showInXR",
         "title": "Code-XR: Show This File in the XR Code Forecast",
         "enablement": "codeXR.analysis.sceneRunning"
@@ -700,6 +705,11 @@
           "type": "boolean",
           "default": true,
           "markdownDescription": "While an XR analysis of a folder is open, show the risk of each of its files on line 1 (CodeLens): the Code Forecast weather and probability, dependency cycles and hubs, unusual history. It is the briefing AI agents get from the Code-XR MCP tool `get_file_risk`; click it for the reasons, the precautions, *Show in XR* and *Ask agent*. Also hidden while `#codeXR.problems.metrics.showInEditor#` is off."
+        },
+        "codeXR.forecast.failurePredictor.baseModelPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "A local folder holding the failure predictor's base model in Hugging Face layout (`config.json`, `model.safetensors`, tokenizer files). Empty: *Code-XR: Train Failure Predictor on This Project* downloads SmolLM2-135M-Instruct once, after asking, and checks every file's SHA-256."
         },
         "codeXR.voice.enabled": {
           "type": "boolean",

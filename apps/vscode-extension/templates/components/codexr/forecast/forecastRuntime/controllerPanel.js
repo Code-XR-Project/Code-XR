@@ -24,6 +24,7 @@
   var BUTTON_IDLE = '#334155';
   var BUTTON_ACTIVE = '#0369a1';
   var BAR = { x: 0.95, width: 1.42 };
+  var FOOTNOTE_NARROW = { width: 4.45, wrapCount: 52 };
 
   function panelButton(label, x, y, width, onClick, color) {
     var el = entity('a-plane', {
@@ -91,6 +92,9 @@
     }
     refs.modelLine = text('', PANEL.left + ' ' + PANEL.modelY + ' 0.02', 5.7, '#bae6fd', 'left', 66);
     panel.appendChild(refs.modelLine);
+    // #1038: shown only when a fine-tuned failure predictor left predictions for this project.
+    refs.sourceToggle = panelButton('Fine-tuned', 2.35, PANEL.modelY, 1.2, function () { setSource(state.source === 'learned' ? 'v2' : 'learned'); });
+    panel.appendChild(refs.sourceToggle.el);
     refs.trained = text('', PANEL.left + ' ' + PANEL.trainedY + ' 0.02', 5.7, '#94a3b8', 'left', 66);
     panel.appendChild(refs.trained);
     refs.panelStatus = text('', PANEL.left + ' ' + PANEL.statusY + ' 0.02', 5.7, '#fde68a', 'left', 62);
@@ -175,13 +179,76 @@
     return 'Model: ' + label + '. AUC ' + fixed(chosen.auc, 2) + ', ' + shortName + ' ' + fixed(other.auc, 2);
   }
 
+  /**
+   * The same panel, listing the fine-tuned failure predictor (#1038): its
+   * top 10, its back-test on the project's last windows beside the naive
+   * baseline, and what it is. Falls back to the forecast's panel when the
+   * dataset carries no learned predictions.
+   */
+  function learnedPanelModel(dataset, target) {
+    var learned = dataset && dataset.learned;
+    if (!learned) { return panelModel(dataset, target); }
+    var key = target === 'change' ? 'pChange' : 'pFix';
+    var rankKey = target === 'change' ? 'rankChange' : 'rankFix';
+    var rows = dataset.files.filter(function (file) { return file.learned; })
+      .sort(function (a, b) { return a.learned[rankKey] - b.learned[rankKey]; }).slice(0, TOP_LIST)
+      .map(function (file) { return { path: file.path, name: shortPath(file.path, 38), p: file.learned[key], weather: file.weather }; });
+    var bt = learned.backtest;
+    var own = bt ? bt[target] : null;
+    var naive = bt ? bt.naive[target] : null;
+    var v2 = dataset.models?.[target]?.backtest;
+    var metrics = own ? [
+      { label: 'Precision@10', value: fixed(own.precisionAt10, 2) + '  (naive ' + fixed(naive.precisionAt10, 2) + ')' },
+      { label: 'AUC', value: fixed(own.auc, 2) + '  (naive ' + fixed(naive.auc, 2) + ')' },
+      { label: 'Recall@10', value: fixed(own.recallAt10, 2) + '  (naive ' + fixed(naive.recallAt10, 2) + ')' },
+      { label: 'Avg precision', value: fixed(own.averagePrecision, 2) + '  (naive ' + fixed(naive.averagePrecision, 2) + ')' },
+      { label: 'v2 AUC', value: v2 ? fixed(v2.auc, 2) + '  (own windows)' : '-' },
+      { label: 'Files scored', value: String(learned.files) }
+    ] : [];
+    var since = learned.commitsSince === null ? '' : (learned.commitsSince === 0 ? ' at the current commit'
+      : ', ' + learned.commitsSince + (learned.commitsSince === 1 ? ' commit ago' : ' commits ago'));
+    // Honest by default: when its own back-test ranks worse than the naive baseline, say so.
+    var weaker = own && naive && own.averagePrecision !== null && naive.averagePrecision !== null && own.averagePrecision < naive.averagePrecision;
+    return {
+      rows: rows,
+      metrics: metrics,
+      backtestTitle: bt ? 'Back-test of the fine-tuned model: last ' + bt.folds + ' windows of the project held out'
+        : 'Back-test: skipped when it was trained (Train only).',
+      modelLine: 'Model: ' + (learned.base ? learned.base + (learned.kind === 'hybrid' ? ' + LoRA + process features' : ' + LoRA') : learned.label),
+      trained: 'Fine-tuned on ' + learned.examples + ' file-windows' + since + '.'
+        + (weaker ? ' Ranks below the naive baseline here: prefer Forecast v2.' : ' Retrain with the command.'),
+      subtitle: (target === 'change' ? 'Most likely to change' : 'Most likely to need a bug fix') + ' in the next ~'
+        + (learned.windowSize || (dataset.history || {}).windowSize || 0) + ' commits (fine-tuned)'
+    };
+  }
+
+  function setSource(source) {
+    state.source = source === 'learned' ? 'learned' : 'v2';
+    renderPanel();
+  }
+
   function renderPanel() {
     if (!refs.panel) { return; }
     var knowledgeLayer = state.layer === 'knowledge';
     var climateLayer = state.layer === 'climate';
+    // #1038: the fine-tuned predictor is a second opinion on the weather layer's ranking only.
+    var forecastLayer = !knowledgeLayer && !climateLayer && state.layer !== 'team';
+    var useLearned = forecastLayer && state.source === 'learned' && !!state.dataset?.learned;
     var model = knowledgeLayer ? knowledgePanelModel(state.dataset, state.showNames, state.focusAuthor)
       : (climateLayer ? climatePanelModel(state.dataset, view?.climateCells || climateCells(null, null), state.focusDistrict)
-        : (state.layer === 'team' ? teamPanelModel() : panelModel(state.dataset, state.target)));
+        : (state.layer === 'team' ? teamPanelModel()
+          : (useLearned ? learnedPanelModel(state.dataset, state.target) : panelModel(state.dataset, state.target))));
+    if (refs.sourceToggle) {
+      var toggleShown = forecastLayer && !!state.dataset?.learned;
+      setNodeVisible(refs.sourceToggle.el, toggleShown);
+      // The two footnote lines stop short of the button instead of running under it (same letter size).
+      [refs.modelLine, refs.trained].forEach(function (node) {
+        node.setAttribute('width', toggleShown ? FOOTNOTE_NARROW.width : 5.7);
+        node.setAttribute('wrap-count', toggleShown ? FOOTNOTE_NARROW.wrapCount : 66);
+      });
+      setText(refs.sourceToggle.label, useLearned ? 'Forecast v2' : 'Fine-tuned');
+      refs.sourceToggle.el.setAttribute('material', 'color', useLearned ? BUTTON_ACTIVE : BUTTON_IDLE);
+    }
     renderLayerControls();
     renderTourControls();
     refs.tabFix.el.setAttribute('material', 'color', state.target === 'fix' ? BUTTON_ACTIVE : BUTTON_IDLE);
