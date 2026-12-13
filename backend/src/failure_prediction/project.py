@@ -118,7 +118,7 @@ def run(job_path: Path, base: Path, out: Path, *, cap: int, epochs: float, threa
         train = balanced([r for r in labelled if r['t'] < folds[0]], cap, seed)
         emit('progress', phase='backtest', step=1, steps=steps, message=f'fine-tuning on {len(train)} past samples')
         model, tokenizer, _ = lm.fine_tune(str(base), [to_text(r) for r in train], [[float(r['yFix']), float(r['yChange'])] for r in train],
-                                           epochs=epochs, seed=seed, threads=threads, log=progress('backtest', 1))
+                                           epochs=epochs, seed=seed, threads=threads, log_every=5, log=progress('backtest', 1))
         test = [r for r in labelled if r['t'] in folds]
         logits = lm.predict(model, tokenizer, [to_text(r) for r in test])
         backtest = {'folds': folds, 'model': {}, 'naive': {}}
@@ -137,7 +137,7 @@ def run(job_path: Path, base: Path, out: Path, *, cap: int, epochs: float, threa
     train = balanced(labelled, cap, seed)
     emit('progress', phase='final', step=steps - 1, steps=steps, message=f'fine-tuning on {len(train)} samples')
     model, tokenizer, stats = lm.fine_tune(str(base), [to_text(r) for r in train], [[float(r['yFix']), float(r['yChange'])] for r in train],
-                                           epochs=epochs, seed=seed, threads=threads, log=progress('final', steps - 1))
+                                           epochs=epochs, seed=seed, threads=threads, log_every=5, log=progress('final', steps - 1))
     emit('progress', phase='predict', step=steps, steps=steps, message=f'scoring {len(present)} files')
     logits = lm.predict(model, tokenizer, [to_text(r) for r in present])
     files = []

@@ -129,6 +129,8 @@ def fit_pooled_classical(train, tests, emb_train=None, emb_tests=None, seed=7):
         }
         if emb_train is not None:
             models['pooled:lm-embeddings'] = (make_pipeline(StandardScaler(), LogisticRegression(C=0.1, max_iter=3000)), np.array(emb_train), np.array(emb_tests))
+            models['pooled:lm-embeddings+features'] = (make_pipeline(StandardScaler(), LogisticRegression(C=0.1, max_iter=3000)),
+                                                       np.hstack([np.array(emb_train), x_train]), np.hstack([np.array(emb_tests), x_test]))
         for name, (model, a, b) in models.items():
             model.fit(a, y)
             proba = model.decision_function(b) if hasattr(model, 'decision_function') else model.predict_proba(b)[:, 1]
@@ -253,7 +255,7 @@ def main(argv=None):
     parser.add_argument('--data', required=True, type=Path)
     parser.add_argument('--work', required=True, type=Path)
     parser.add_argument('--base', type=Path, help='local folder of the pretrained model (Hugging Face layout)')
-    parser.add_argument('--stage', default='all', choices=['all', 'lm-train', 'lm-predict', 'embed', 'report'])
+    parser.add_argument('--stage', default='all', choices=['all', 'lm-train', 'lm-predict', 'embed', 'hybrid-train', 'hybrid-predict', 'report'])
     parser.add_argument('--cap', type=int, default=700, help='training records per project')
     parser.add_argument('--epochs', type=float, default=1.0)
     parser.add_argument('--threads', type=int, default=4)
@@ -292,8 +294,38 @@ def main(argv=None):
         import numpy as np
         np.save(args.work / 'embeddings.npy', np.array(emb, dtype=np.float32))
         log(f'embed: {len(emb)} records in {time.time() - started:.0f}s')
+    if 'hybrid-train' in stages or 'hybrid-predict' in stages:
+        hybrid_stages(args, stages, train, tests)
     if 'report' in stages:
         report(args, manifest, repos, train, tests)
+
+
+def standardiser(train):
+    """Mean and spread of the 20 features over the pooled training set (fitted on training records only)."""
+    import statistics
+    columns = list(zip(*[r['x'] for _, r in train]))
+    return [statistics.fmean(c) for c in columns], [statistics.pstdev(c) or 1.0 for c in columns]
+
+
+def hybrid_stages(args, stages, train, tests):
+    from . import lm
+    mean, spread = standardiser(train)
+    scale = lambda r: [(v - m) / s for v, m, s in zip(r['x'], mean, spread)]  # noqa: E731
+    folder = args.work / 'hybrid'
+    if 'hybrid-train' in stages:
+        labels = [[float(r['yFix']), float(r['yChange'])] for _, r in train]
+        model, _, stats = lm.fine_tune_hybrid(str(args.base), [to_text(r) for _, r in train], [scale(r) for _, r in train], labels,
+                                              epochs=args.epochs, seed=args.seed, threads=args.threads, log=log)
+        folder.mkdir(parents=True, exist_ok=True)
+        lm.save_hybrid(model, str(folder))
+        (args.work / 'hybrid-train.json').write_text(json.dumps(stats, indent=2))
+    if 'hybrid-predict' in stages:
+        model, tokenizer = lm.load_hybrid(str(args.base), str(folder), len(mean))
+        started = time.time()
+        logits = lm.predict_hybrid(model, tokenizer, [to_text(r) for _, r in tests], [scale(r) for _, r in tests])
+        rows = [{'key': key(i, r), 'fix': lg[0], 'change': lg[1]} for (i, r), lg in zip(tests, logits)]
+        (args.work / 'hybrid-scores.json').write_text(json.dumps(rows))
+        log(f'hybrid-predict: {len(rows)} records in {time.time() - started:.0f}s')
 
 
 def seed_run_scores(args, scores) -> list[str]:
@@ -350,6 +382,11 @@ def report(args, manifest, repos, train, tests):
         for target in TARGETS:
             scores.setdefault('fusion:lm-lora+v2-frozen', {})[target] = fuse(scores['pooled:lm-lora'][target], scores['ts:blend-v2:frozen'][target], repos)
             scores.setdefault('fusion:lm-lora+v2-rolling', {})[target] = fuse(scores['pooled:lm-lora'][target], scores['ts:blend-v2:rolling'][target], repos)
+    hybrid_path = args.work / 'hybrid-scores.json'
+    if hybrid_path.exists():
+        for row in json.loads(hybrid_path.read_text()):
+            for target in TARGETS:
+                scores.setdefault('pooled:lm-lora+features', defaultdict(dict))[target][row['key']] = row[target]
     seed_models = seed_run_scores(args, scores)
     results = evaluate(repos, scores)
     summary = {role: summarise(results, repos, role) for role in ('eval', 'dev')}
@@ -360,6 +397,8 @@ def report(args, manifest, repos, train, tests):
         ('fusion:lm-lora+v2-rolling', 'ts:blend-v2:rolling'), ('fusion:lm-lora+v2-frozen', 'ts:blend-v2:frozen'),
         ('ts:blend-v2:rolling', 'ts:naive'), ('pooled:gbdt-features', 'ts:blend-v2:frozen'),
         ('pooled:tfidf-text+features', 'pooled:logistic-features'),
+        ('pooled:lm-embeddings+features', 'pooled:logistic-features'), ('pooled:lm-lora+features', 'pooled:logistic-features'),
+        ('pooled:lm-lora+features', 'ts:blend-v2:frozen'), ('pooled:lm-lora+features', 'pooled:lm-lora'),
     ]
     for target in TARGETS:
         for a, b in pairs:
@@ -371,6 +410,7 @@ def report(args, manifest, repos, train, tests):
                      'train_records': len(train), 'test_records': len(tests), 'fixLabels': manifest['fixLabels']},
         'repositories': [{k: repo[k] for k in ('id', 'url', 'sha', 'language', 'role', 'commits', 'windows', 'windowSize', 'folds')} for repo in repos],
         'lm_train': json.loads((args.work / 'lm-train.json').read_text()) if (args.work / 'lm-train.json').exists() else None,
+        'hybrid_train': json.loads((args.work / 'hybrid-train.json').read_text()) if (args.work / 'hybrid-train.json').exists() else None,
         'summary': summary,
         'per_repo': {name: {t: {r: v['mean'] for r, v in by_repo.items()} for t, by_repo in by_t.items()} for name, by_t in results.items()},
         'per_fold': {name: {t: {r: {str(f): m for f, m in v['folds'].items()} for r, v in by_repo.items()} for t, by_repo in by_t.items()} for name, by_t in results.items()},
