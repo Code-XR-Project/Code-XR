@@ -91,7 +91,64 @@ def platt(logits: list[float], labels: list[int]):
     return a, b
 
 
-def run(job_path: Path, base: Path, out: Path, *, cap: int, epochs: float, threads: int | None, seed: int, skip_backtest: bool) -> dict:
+MODELS = ('hybrid', 'lora')
+
+
+class Learner:
+    """The two fine-tuned models of the experiment behind one interface.
+
+    hybrid (default): the LoRA encoder reads the text and the 20 process
+    features go straight to the head; it ties the product's v2 in the pooled
+    experiment (docs/forecast/failure-prediction.md). lora: text only, the
+    first model of the experiment, kept for comparison.
+    """
+
+    def __init__(self, kind: str, base: Path, *, epochs: float, seed: int, threads: int | None):
+        self.kind, self.base, self.epochs, self.seed, self.threads = kind, str(base), epochs, seed, threads
+        self.model = self.tokenizer = None
+        self.scale = None
+
+    def _features(self, records):
+        mean, spread = self.scale
+        return [[(v - m) / s for v, m, s in zip(r['x'], mean, spread)] for r in records]
+
+    def fit(self, lm, records, log) -> dict:
+        texts = [to_text(r) for r in records]
+        labels = [[float(r['yFix']), float(r['yChange'])] for r in records]
+        if self.kind == 'lora':
+            self.model, self.tokenizer, stats = lm.fine_tune(self.base, texts, labels, epochs=self.epochs, seed=self.seed,
+                                                             threads=self.threads, log_every=5, log=log)
+            return stats
+        columns = list(zip(*[r['x'] for r in records]))
+        self.scale = ([sum(c) / len(c) for c in columns], [_spread(c) for c in columns])
+        self.model, self.tokenizer, stats = lm.fine_tune_hybrid(self.base, texts, self._features(records), labels, epochs=self.epochs,
+                                                                seed=self.seed, threads=self.threads, log_every=5, log=log)
+        return stats
+
+    def predict(self, lm, records):
+        texts = [to_text(r) for r in records]
+        if self.kind == 'lora':
+            return lm.predict(self.model, self.tokenizer, texts)
+        return lm.predict_hybrid(self.model, self.tokenizer, texts, self._features(records))
+
+    def save(self, lm, folder: Path) -> Path:
+        """Saves the adapter; returns the weights file (for the digest)."""
+        if self.kind == 'lora':
+            lm.save_adapter(self.model, self.tokenizer, str(folder))
+            return folder / 'adapter_model.safetensors'
+        folder.mkdir(parents=True, exist_ok=True)
+        lm.save_hybrid(self.model, str(folder))
+        (folder / 'feature_scale.json').write_text(json.dumps({'mean': self.scale[0], 'spread': self.scale[1]}), encoding='utf-8')
+        return folder / 'adapter_model.safetensors'
+
+
+def _spread(values) -> float:
+    mean = sum(values) / len(values)
+    return math.sqrt(sum((v - mean) ** 2 for v in values) / len(values)) or 1.0
+
+
+def run(job_path: Path, base: Path, out: Path, *, cap: int, epochs: float, threads: int | None, seed: int, skip_backtest: bool,
+        model_kind: str = 'hybrid') -> dict:
     from . import lm  # optional deps: imported only when a job runs
 
     job = json.loads(job_path.read_text(encoding='utf-8'))
@@ -117,10 +174,10 @@ def run(job_path: Path, base: Path, out: Path, *, cap: int, epochs: float, threa
     if not skip_backtest:
         train = balanced([r for r in labelled if r['t'] < folds[0]], cap, seed)
         emit('progress', phase='backtest', step=1, steps=steps, message=f'fine-tuning on {len(train)} past samples')
-        model, tokenizer, _ = lm.fine_tune(str(base), [to_text(r) for r in train], [[float(r['yFix']), float(r['yChange'])] for r in train],
-                                           epochs=epochs, seed=seed, threads=threads, log_every=5, log=progress('backtest', 1))
+        learner = Learner(model_kind, base, epochs=epochs, seed=seed, threads=threads)
+        learner.fit(lm, train, progress('backtest', 1))
         test = [r for r in labelled if r['t'] in folds]
-        logits = lm.predict(model, tokenizer, [to_text(r) for r in test])
+        logits = learner.predict(lm, test)
         backtest = {'folds': folds, 'model': {}, 'naive': {}}
         for ti, target in enumerate(TARGETS):
             per_fold, per_fold_naive = [], []
@@ -132,14 +189,14 @@ def run(job_path: Path, base: Path, out: Path, *, cap: int, epochs: float, threa
             backtest['model'][target] = _average(per_fold)
             backtest['naive'][target] = _average(per_fold_naive)
             calibration[target] = platt([lg[ti] for lg in logits], [int(r['yFix'] if target == 'fix' else r['yChange']) for r in test])
-        del model
+        del learner
 
     train = balanced(labelled, cap, seed)
     emit('progress', phase='final', step=steps - 1, steps=steps, message=f'fine-tuning on {len(train)} samples')
-    model, tokenizer, stats = lm.fine_tune(str(base), [to_text(r) for r in train], [[float(r['yFix']), float(r['yChange'])] for r in train],
-                                           epochs=epochs, seed=seed, threads=threads, log_every=5, log=progress('final', steps - 1))
+    learner = Learner(model_kind, base, epochs=epochs, seed=seed, threads=threads)
+    stats = learner.fit(lm, train, progress('final', steps - 1))
     emit('progress', phase='predict', step=steps, steps=steps, message=f'scoring {len(present)} files')
-    logits = lm.predict(model, tokenizer, [to_text(r) for r in present])
+    logits = learner.predict(lm, present)
     files = []
     for r, lg in zip(present, logits):
         entry = {'path': r['path']}
@@ -148,12 +205,14 @@ def run(job_path: Path, base: Path, out: Path, *, cap: int, epochs: float, threa
             entry['pFix' if target == 'fix' else 'pChange'] = round(1 / (1 + math.exp(-(a * lg[ti] + b))), 6)
         files.append(entry)
     adapter = out.parent / 'failure-predictor-adapter'
-    lm.save_adapter(model, tokenizer, str(adapter))
-    digest = hashlib.sha256((adapter / 'adapter_model.safetensors').read_bytes()).hexdigest()[:16] if (adapter / 'adapter_model.safetensors').exists() else None
+    weights = learner.save(lm, adapter)
+    digest = hashlib.sha256(weights.read_bytes()).hexdigest()[:16] if weights.exists() else None
     result = {
         'schema': PREDICTIONS_SCHEMA,
         'model': {
-            'id': 'lm-lora', 'label': f'{base.name} + LoRA, fine-tuned on this project',
+            # The id stays 'lm-lora' for both kinds: consumers key on it (learnedRiskFor); `kind` says which.
+            'id': 'lm-lora', 'kind': model_kind,
+            'label': f"{base.name} + LoRA{' + process features' if model_kind == 'hybrid' else ''}, fine-tuned on this project",
             'base': base.name, 'adapter': digest, 'examples': stats['examples'], 'epochs': epochs,
             'rank': stats['rank'], 'trainableParams': stats['trainable_params'], 'seconds': round(time.time() - started, 1),
             'trainedAt': int(time.time() * 1000), 'calibration': {k: list(v) for k, v in calibration.items()},
@@ -189,9 +248,11 @@ def main(argv=None) -> None:
     parser.add_argument('--threads', type=int, default=None)
     parser.add_argument('--seed', type=int, default=7)
     parser.add_argument('--skip-backtest', action='store_true')
+    parser.add_argument('--model', choices=MODELS, default='hybrid', help='hybrid (text + features, default) or lora (text only)')
     args = parser.parse_args(argv)
     try:
-        run(args.job, args.base, args.out, cap=args.cap, epochs=args.epochs, threads=args.threads, seed=args.seed, skip_backtest=args.skip_backtest)
+        run(args.job, args.base, args.out, cap=args.cap, epochs=args.epochs, threads=args.threads, seed=args.seed, skip_backtest=args.skip_backtest,
+            model_kind=args.model)
     except SystemExit as error:
         if isinstance(error.code, str):
             emit('error', message=error.code)
