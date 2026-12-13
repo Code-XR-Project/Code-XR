@@ -236,6 +236,7 @@ const SCENARIOS = [
     { id: 'replay-forecast', label: 'Agent Flow full replay, forecast weather on (#629)', query: 'dataset=forecast-dataset.json', toggles: {}, play: true, seconds: 30 },
     { id: 'replay-forecast-director', label: 'Agent Flow full replay, forecast weather + Director camera (#620)', query: 'dataset=forecast-dataset.json', toggles: {}, play: true, director: true, seconds: 30 },
     { id: 'forecast-weather', label: 'Code Forecast city, weather layer (clouds, rain, bolts)', page: 'forecast', layer: 'weather', seconds: 10 },
+    { id: 'forecast-climate', label: 'Code Forecast city, climate layer: storm, fog and sun per district (#988)', page: 'forecast', layer: 'climate', seconds: 10 },
     { id: 'forecast-knowledge', label: 'Code Forecast city, knowledge layer (#640)', page: 'forecast', layer: 'knowledge', seconds: 10 },
     { id: 'forecast-tour', label: 'Code Forecast city, weather layer + Briefing tour flying (#646)', page: 'forecast', layer: 'weather', tour: true, seconds: 15 },
     { id: 'dependency', label: 'Dependency graph (smells fixture), overlay off', page: 'dependency', smells: false, seconds: 10 },
