@@ -1,4 +1,4 @@
-import { EXPERIMENT_CSS, mountExperimentView } from '@codexr/experiment-mode/view.js';
+import type { mountExperimentView as MountExperimentView } from '@codexr/experiment-mode/view.js';
 import type { ExperimentApi, ExperimentStatus, ExperimentViewModel } from '../../shared/experiment.ts';
 import { t } from '../../shared/i18n/i18n.ts';
 import { el } from '../dom.ts';
@@ -35,7 +35,9 @@ export interface ExperimentPanel {
     readonly element: HTMLElement;
 }
 
-function injectStyles(): void {
+type MountedView = ReturnType<typeof MountExperimentView>;
+
+function injectStyles(EXPERIMENT_CSS: string): void {
     if (!document.getElementById('codexr-experiment-css')) {
         const style = document.createElement('style');
         style.id = 'codexr-experiment-css';
@@ -45,7 +47,6 @@ function injectStyles(): void {
 }
 
 export function createExperimentPanel(deps: ExperimentPanelDeps): ExperimentPanel {
-    injectStyles();
     const body = el('div', { className: 'xp-body' });
     const collapse = el('button', { className: 'ui-button ghost', text: '–', attrs: { type: 'button', title: t('experiment.collapse'), 'aria-label': t('experiment.collapse'), 'data-testid': 'experiment-collapse' } });
     const close = el('button', { className: 'ui-button ghost', text: '×', attrs: { type: 'button', title: t('experiment.close'), 'aria-label': t('experiment.close'), 'data-testid': 'experiment-panel-close' } });
@@ -61,11 +62,31 @@ export function createExperimentPanel(deps: ExperimentPanelDeps): ExperimentPane
     let status: ExperimentStatus | null = null;
     let collapsed = false;
     let sceneShown = false;
-    const view = mountExperimentView(body, {
-        post: (message) => {
-            deps.api.send(message).catch((error: unknown) => deps.onError(error instanceof Error ? error.message : String(error)));
-        },
-    });
+    // #1083: the study screens (the shared package's view and its CSS, ~50 KB) load the first
+    // time the panel is shown, not at start-up: most sessions never open experiment mode.
+    let view: MountedView | null = null;
+    let loading: Promise<void> | null = null;
+    const ensureView = (): Promise<void> => {
+        loading ??= import('@codexr/experiment-mode/view.js').then(({ EXPERIMENT_CSS, mountExperimentView }) => {
+            injectStyles(EXPERIMENT_CSS);
+            view = mountExperimentView(body, {
+                post: (message) => {
+                    deps.api.send(message).catch((error: unknown) => deps.onError(error instanceof Error ? error.message : String(error)));
+                },
+            });
+            if (model) {
+                view.update(model);
+            }
+        }).catch((error: unknown) => {
+            loading = null;
+            deps.onError(error instanceof Error ? error.message : String(error));
+        });
+        return loading;
+    };
+    const reveal = (): void => {
+        panel.hidden = false;
+        void ensureView();
+    };
 
     const layout = (): void => {
         const compact = model?.mode === 'session' && model.phase === 'task';
@@ -78,7 +99,7 @@ export function createExperimentPanel(deps: ExperimentPanelDeps): ExperimentPane
 
     const showModel = (next: ExperimentViewModel): void => {
         model = next;
-        view.update(next);
+        view?.update(next);
         layout();
     };
 
@@ -96,7 +117,7 @@ export function createExperimentPanel(deps: ExperimentPanelDeps): ExperimentPane
         indicator.textContent = `● ${t(next.paused ? 'experiment.recordingPaused' : 'experiment.recording', { participant })}`;
         indicator.title = t('experiment.recordingTitle', { participant });
         if (next.recording) {
-            panel.hidden = false;
+            reveal();
         }
         if (sceneWas !== next.sceneAllowed) {
             deps.onSceneAllowed(next.sceneAllowed);
@@ -115,7 +136,7 @@ export function createExperimentPanel(deps: ExperimentPanelDeps): ExperimentPane
         void deps.api.send({ type: 'close' });
     });
     indicator.addEventListener('click', () => {
-        panel.hidden = false;
+        reveal();
         collapsed = false;
         layout();
     });
@@ -135,7 +156,7 @@ export function createExperimentPanel(deps: ExperimentPanelDeps): ExperimentPane
     return {
         element: panel,
         open: () => {
-            panel.hidden = false;
+            reveal();
             collapsed = false;
             layout();
         },
