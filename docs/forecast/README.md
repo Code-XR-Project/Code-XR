@@ -84,6 +84,7 @@ classic data.json (loc, complexity) ──────────────�
 | Knowledge | `forecastKnowledge.ts` | Pure. Degree of authorship with recency, aliases, orphans, truck factor (#640) |
 | Builder | `forecastBuilder.ts` | Pure. Learners (v1, v2 and the evaluation ablations), back-test, model choice, final fit, prediction, explanations, weather, ranks |
 | Evaluation | `test/runners/run-forecast-eval.cjs` | `npm run forecast:eval`: the back-test over 8 pinned public repositories, results in `docs/forecast/eval/` (#626) |
+| Learned predictor | `forecastSamples.ts`, `forecastLearned.ts`, `failurePredictorJob.ts` | A small language model fine-tuned on the project's own history, merged into the dataset as `learned`; `learnedRiskFor` is the one accessor. Design and experiment: [failure-prediction.md](failure-prediction.md) (#1033) |
 | Service | `forecastService.ts` | One per scene. Runs git, joins the classic metrics, writes `forecast/forecast-<rev>.json` and `forecast/forecast.json`, publishes the entity |
 | Room bridge | `src/core/server/analysis/forecastBridge.ts` | `forecast-run` {force}, `forecast-state-request` → `forecast-state`, `forecast-error`. Any peer may start the first run; only this machine may force a recompute |
 | Host wiring | `src/core/server/analysis/forecastHostWiring.ts` (`wireForecast`, one slot in `AnalysisFeatureHost`) | Folder and project analyses only. A file analysis gets *Code forecast needs a folder or project analysis.* |
