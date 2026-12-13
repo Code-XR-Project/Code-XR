@@ -78,6 +78,8 @@
     briefingKey: '',
     briefingGeneration: 0,
     tourPending: false,
+    // The requests a deactivate kept for an immediate re-activation (modeLifecycle.js).
+    bounce: null,
     touring: false,
     motion: true,
     status: '',
