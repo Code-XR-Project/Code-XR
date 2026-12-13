@@ -154,7 +154,7 @@ def main(argv=None):
         sections.append('')
     sections += ['## Plots', ''] + [f'![{name}]({name})' for name in images] + ['']
     (args.out / 'results.md').write_text('\n'.join(sections), encoding='utf-8')
-    (args.out / 'results.json').write_text(json.dumps(results, indent=1), encoding='utf-8')
+    (args.out / 'results.json').write_text(json.dumps(results, separators=(',', ':')), encoding='utf-8')
     print(f'wrote {args.out}/results.md and {len(images)} plots')
 
 
