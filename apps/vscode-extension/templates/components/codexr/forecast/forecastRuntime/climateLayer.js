@@ -99,7 +99,7 @@
       folders: folders,
       project: normalizeClimateEntry(raw.project) || { storm: 0, fog: 0, sun: 0, condition: 'fair', reasons: [] },
       risk: {
-        id: risk.id === 'external' ? 'external' : 'forecast-fix',
+        id: ['external', 'lm-lora'].indexOf(risk.id) >= 0 ? risk.id : 'forecast-fix',
         label: typeof risk.label === 'string' && risk.label ? risk.label : 'Code Forecast bug-fix risk',
         path: typeof risk.path === 'string' ? risk.path : '',
         rejected: typeof risk.rejected === 'string' ? risk.rejected : ''
@@ -272,7 +272,7 @@
         { label: 'Districts drawn', value: String(known.length) }
       ],
       backtestTitle: 'Project: ' + climateName(project.condition) + (project.reasons[0] ? '. ' + project.reasons[0].replace(/^(Storm|Fog|Sun|Little sun|Fair): /, '') : ''),
-      modelLine: 'Storms: ' + climate.risk.label + (climate.risk.id === 'external' && climate.risk.path ? ' (' + climate.risk.path + ')' : '')
+      modelLine: 'Storms: ' + climate.risk.label + (climate.risk.id === 'external' && climate.risk.path ? ' (' + climate.risk.path + ')' : '') + (climate.risk.id === 'lm-lora' ? ' (fine-tuned on this project)' : '')
         + (climate.risk.rejected ? '. Ignored: ' + climate.risk.rejected : ''),
       trained: 'Sun: ' + climate.tests.label + (climate.tests.report ? ' (' + climate.tests.report + (climate.tests.stale ? ', older than the last commit' : '') + ')' : '')
         + (climate.solo ? '. Solo project: only orphaned code is foggy.' : '. Fog: one active person or nobody knows the code.'),

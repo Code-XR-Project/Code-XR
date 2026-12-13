@@ -66,7 +66,9 @@ export interface ClimateFolder extends ClimateEntry {
 
 /** Which source the storms come from (#992). */
 export interface ClimateRiskInfo {
-    id: 'forecast-fix' | 'external';
+    id: 'forecast-fix' | 'lm-lora' | 'external';
+    /** lm-lora: commits made after the model was trained (null when unknown). */
+    commitsSince?: number | null;
     label: string;
     /** For an external file: its path relative to the analysed root. */
     path?: string;
