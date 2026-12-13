@@ -36,6 +36,8 @@ const MENU_SURFACE = {
     // The editor has no folder under the cursor: no directory entries.
     'editor/context': [
         ...runLast([...RUN_LAST_FILE, ...RUN_LAST_PROJECT, 'visualizeDOM']),
+        // #1005: ask the file about itself (talk to the buildings), while an analysis server runs.
+        'codeXR.editor.askFile',
         // #536: "Ask agent" about the function under the cursor, once the metric checks measured something.
         'codeXR.agents.askAboutFunction',
         ANALYZE_IN_SCENE,
@@ -43,7 +45,7 @@ const MENU_SURFACE = {
         `submenu:${SUBMENU}`,
     ],
     // #178: the editor tab's own menu.
-    'editor/title/context': [REVEAL_IN_SCENE],
+    'editor/title/context': [REVEAL_IN_SCENE, 'codeXR.editor.askFile'],
     'view/item/context': [
         'codeXR.analysis.activeAnalyses.showDetails',
         'codeXR.analysis.activeAnalyses.viewInBrowser',

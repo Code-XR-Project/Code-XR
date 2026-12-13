@@ -1,6 +1,7 @@
 import type { SceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
 import type { RefactorPreview, RefactorProposalInput } from '@codexr/core/agent-prompts/handsRefactor';
 import type { RevealInSceneRequestOptions, RiskLensInfo } from './riskLens.ts';
+import type { AskFileRequest, AskFileResult } from './askFile.ts';
 import type { BriefingCommand, BriefingTheme, ProjectBriefingResult } from './briefing.ts';
 import type { ColorTheme, SettingScope, SettingsSnapshot, SettingValue } from './settings.ts';
 import type { UserKeybinding } from './keybindings.ts';
@@ -584,6 +585,12 @@ export interface CodeXRApi {
         riskOf(path: string): Promise<RiskLensInfo | null>;
         /** #641: the analysis files the risk lens reads changed (a forecast, a graph, a movie, a refresh). */
         onDidChangeRisk(listener: () => void): Unsubscribe;
+        /**
+         * #1005: asks a file of the open folder (a workspace path) about itself
+         * ("talk to the buildings"), answered from this window's analysis and
+         * the file's Git log, and by the IDE's AI only when `request.ai`.
+         */
+        askFile(path: string, request: AskFileRequest): Promise<AskFileResult>;
         /** #646: the Project Briefing page of this window's analysis (the shared core's) in `theme`, or why there is none. */
         projectBriefing(theme: BriefingTheme): Promise<ProjectBriefingResult>;
         /** #646: what to do for a message the briefing page posted; null when it is not a valid action about the briefing shown. */
@@ -895,6 +902,7 @@ export const IPC_CHANNELS = {
     analysisCopySceneAddress: 'codexr:analysis:copy-scene-address',
     analysisRevealInScene: 'codexr:analysis:reveal-in-scene',
     analysisRiskOf: 'codexr:analysis:risk-of',
+    analysisAskFile: 'codexr:analysis:ask-file',
     analysisProjectBriefing: 'codexr:analysis:project-briefing',
     analysisBriefingAction: 'codexr:analysis:briefing-action',
     analysisAnalyzeInScene: 'codexr:analysis:analyze-in-scene',

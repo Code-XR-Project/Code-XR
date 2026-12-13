@@ -52,7 +52,7 @@
     }
     if (next.status === 'error') { state.lastError = next.message; }
     var targetChanged = !previous || previous.target.kind !== next.target.kind || previous.target.relativePath !== next.target.relativePath;
-    if (targetChanged) { closeCard(); }
+    if (targetChanged) { closeCard(); closeAllBubbles(); }
     if (state.active && next.datasetUrl && next.status !== 'loading') { showDrilledView(); }
     renderBar();
   }
@@ -61,6 +61,7 @@
     if (activation?.token?.isCurrent && !activation.token.isCurrent()) { return false; }
     state.active = true;
     closeCard();
+    closeAllBubbles();
     if (state.entity?.datasetUrl) {
       showDrilledView();
     } else {
@@ -74,6 +75,7 @@
   function deactivate() {
     state.active = false;
     closeCard();
+    closeAllBubbles();
     removeView();
     releaseController();
     restoreClassic();
@@ -113,6 +115,7 @@
     state.collaborationRegistered = true;
     state.disposables.push(connection.onMessage?.('drilldown-error', handleError));
     registerNoteMessages(connection);
+    registerTalkMessages(connection);
     connection.registerEntityRuntime?.({
       entityKind: ENTITY_KIND,
       entityId: ENTITY_ID,
@@ -136,7 +139,7 @@
     if (!table || state.tableBound) { return !!state.tableBound; }
     var onChange = function (event) {
       if (event?.detail?.name && event.detail.name !== 'codexr-analysis-table') { return; }
-      if (!isNavigableMode()) { closeCard(); }
+      if (!isNavigableMode()) { closeCard(); closeAllBubbles(); }
       syncBabiaLegends();
       renderBar();
     };
@@ -195,6 +198,9 @@
     goto: function (relativePath, kind) { return send('drilldown-goto', { relativePath: String(relativePath || ''), kind: kind === 'file' ? 'file' : 'directory' }); },
     closeCard: closeCard,
     getState: debugSnapshot,
+    // #1000: talk to the buildings (buildingTalk.js).
+    askBuilding: askBuilding,
+    talk: talkApi,
     __testing: {
       MODE: MODE,
       state: state,
@@ -246,7 +252,13 @@
       setNoteMarkers: setNoteMarkers,
       noteMarkerTargets: noteMarkerTargets,
       notePathMatches: notePathMatches,
-      noteState: noteState
+      noteState: noteState,
+      talkState: talkState,
+      wrapLines: wrapLines,
+      bubbleRows: bubbleRows,
+      handleTalkAnswer: handleTalkAnswer,
+      beginTalk: beginTalk,
+      canTalk: canTalk
     },
     destroy: function () {
       stopLoadingTicker();
@@ -257,6 +269,7 @@
       state.collaborationRegistered = false;
       closeCard();
       closeNoteEditor();
+      closeAllBubbles();
       removeView();
       refs.bar?.el?.parentNode?.removeChild?.(refs.bar.el);
       refs.loading?.el?.parentNode?.removeChild?.(refs.loading.el);

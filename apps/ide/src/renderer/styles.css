@@ -1986,3 +1986,24 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
   box-shadow: var(--shadow-md);
   overflow: hidden;
 }
+
+/* #1005: "Ask This File" (talk to the buildings): one file's conversation, answers with the facts they cite. */
+.ask-file-view { display: flex; flex-direction: column; gap: var(--space-3); width: 100%; height: 100%; padding: var(--space-4) var(--space-5); background: var(--editor); color: var(--fg); overflow: hidden; }
+.ask-file-header { display: flex; flex-direction: column; gap: var(--space-1); max-width: 80ch; }
+.ask-file-title { margin: 0; font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+.ask-file-path { margin: 0; color: var(--muted); font-family: var(--font-mono); font-size: var(--fs-sm); }
+.ask-file-intro { margin: 0; color: var(--muted); font-size: var(--fs-md); line-height: 1.5; }
+.ask-file-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--space-3); max-width: 80ch; }
+.ask-file-entry { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--raised); }
+.ask-file-question { margin: 0; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.ask-file-answer { margin: 0; font-size: var(--fs-md); line-height: 1.55; }
+.ask-file-answer.is-pending { color: var(--muted); font-style: italic; }
+.ask-file-answer.is-error { color: var(--crit); }
+.ask-file-source { margin: 0; color: var(--fg-subtle); font-size: var(--fs-xs); }
+.ask-file-details summary { cursor: pointer; color: var(--muted); font-size: var(--fs-sm); }
+.ask-file-facts { margin: var(--space-1) 0 0; padding-left: var(--space-4); font-size: var(--fs-sm); line-height: 1.5; }
+.ask-file-fact-id { color: var(--accent); font-family: var(--font-mono); font-size: var(--fs-xs); }
+.ask-file-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); max-width: 80ch; }
+.ask-file-form { display: flex; align-items: center; gap: var(--space-2); max-width: 80ch; }
+.ask-file-input { flex: 1; min-width: 0; height: var(--control-h); }
+.ask-file-ai { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }

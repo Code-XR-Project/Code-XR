@@ -96,6 +96,22 @@ export class RiskLensService {
         return riskLensInfo(analysis.sources, path.relative(folder, path.resolve(absolutePath)).split(path.sep).join('/'));
     }
 
+    /**
+     * #1005: the window's analysis folder, the folder it analysed and the
+     * file's path in it (forward slashes), or null when no analysis holds the
+     * file. "Ask This File" answers from the same analysis as the lens.
+     */
+    async fileOf(key: number, absolutePath: string): Promise<{ readonly analysisDir: string; readonly folder: string; readonly relativePath: string } | null> {
+        const dir = this.deps.analysisDir(key);
+        this.watch(key, dir);
+        const analysis = dir ? await this.read(dir) : null;
+        const folder = analysis ? analysis.folder ?? this.deps.workspaceRoot(key) : null;
+        if (!dir || !folder || !isInside(folder, path.resolve(absolutePath))) {
+            return null;
+        }
+        return { analysisDir: dir, folder, relativePath: path.relative(folder, path.resolve(absolutePath)).split(path.sep).join('/') };
+    }
+
     /** A window closed: its watcher goes. */
     forget(key: number): void {
         this.watchers.get(key)?.close();

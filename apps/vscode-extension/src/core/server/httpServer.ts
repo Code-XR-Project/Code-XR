@@ -10,6 +10,7 @@ import { ConnectedParticipantSummary } from '../collaboration/connectedParticipa
 import { RemoteSessionAuthority } from '../remote-access/remoteSessionAuthority';
 import { handleOpenInEditorMessage, isLoopbackAddress, sessionAnalysisRoot } from './analysis/editorNavigation';
 import { handleVoiceInterpretMessage } from './analysis/voiceInterpretBridge';
+import { BUILDING_ASK_MESSAGE, handleBuildingAskMessage, pythonFunctionsMeasure } from './analysis/buildingTalkBridge';
 import { VOICE_INTERPRET_MESSAGE } from '../voice/voiceIntentCatalogue';
 import { handleVoicePartialMessage, handleVoiceSpeechMessage, handleVoiceTranscribeMessage } from './analysis/voiceSpeechBridge';
 import { VOICE_SPEECH_MESSAGE, VOICE_TRANSCRIBE_MESSAGE, VOICE_TRANSCRIBE_PARTIAL_MESSAGE } from '../voice/speechProtocol';
@@ -39,6 +40,9 @@ import { resolveTemplatePath } from '../../platform/templatePaths';
 import type { CoreContext } from '../host/hostPaths';
 
 const logger = getLogger('SERVER');
+
+/** One room message handler: answers the message and says it was its own. */
+type RoomMessageHandler = (context: CollaborationApplicationMessageContext, payload: unknown) => Promise<boolean> | boolean;
 
 /**
  * HTTP Server Configuration
@@ -720,36 +724,31 @@ export class HttpServer {
         return `${protocol}://${req.headers.host || `localhost:${this.config.port}`}`;
     }
 
-    /** Room messages for the analysis; #16 "Open in editor" and #682 "voice-interpret" are answered for every analysis and every host. */
+    /** Room messages for the analysis; #16 "Open in editor", #682 "voice-interpret" and #1000 "building-ask" are answered for every analysis and every host. */
     private handleRoomMessage(
         messageContext: CollaborationApplicationMessageContext,
         message: CollaborationMessage,
     ): Promise<boolean> | boolean {
-        if (message.type === 'open-in-editor') {
-            const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
-            return handleOpenInEditorMessage(messageContext, message.payload, root);
-        }
-        if (message.type === SCENE_NOTE_MESSAGE) {
-            const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
-            return handleSceneNoteMessage(messageContext, message.payload, root);
-        }
-        if (message.type === REFACTOR_PREVIEW_MESSAGE || message.type === REFACTOR_PROPOSE_MESSAGE) {
-            const handle = message.type === REFACTOR_PREVIEW_MESSAGE ? handleRefactorPreviewMessage : handleRefactorProposeMessage;
-            return handle(messageContext, message.payload, sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId));
-        }
-        if (message.type === VOICE_INTERPRET_MESSAGE) {
-            return handleVoiceInterpretMessage(messageContext, message.payload);
-        }
-        if (message.type === VOICE_SPEECH_MESSAGE) {
-            return handleVoiceSpeechMessage(messageContext, message.payload);
-        }
-        if (message.type === VOICE_TRANSCRIBE_MESSAGE) {
-            return handleVoiceTranscribeMessage(messageContext, message.payload);
-        }
-        if (message.type === VOICE_TRANSCRIBE_PARTIAL_MESSAGE) {
-            return handleVoicePartialMessage(messageContext, message.payload);
-        }
-        return this.analysisRouter.handleCollaborationMessage(messageContext, message);
+        const handler = this.roomMessageHandlers()[message.type];
+        return handler ? handler(messageContext, message.payload) : this.analysisRouter.handleCollaborationMessage(messageContext, message);
+    }
+
+    /** The room messages every host answers, by type (a table, so a new message adds a row, not a branch). */
+    private roomMessageHandlers(): Readonly<Partial<Record<string, RoomMessageHandler>>> {
+        const root = (): string | null => sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
+        return {
+            'open-in-editor': (context, payload) => handleOpenInEditorMessage(context, payload, root()),
+            [SCENE_NOTE_MESSAGE]: (context, payload) => handleSceneNoteMessage(context, payload, root()),
+            [REFACTOR_PREVIEW_MESSAGE]: (context, payload) => handleRefactorPreviewMessage(context, payload, root()),
+            [REFACTOR_PROPOSE_MESSAGE]: (context, payload) => handleRefactorProposeMessage(context, payload, root()),
+            [VOICE_INTERPRET_MESSAGE]: (context, payload) => handleVoiceInterpretMessage(context, payload),
+            [BUILDING_ASK_MESSAGE]: (context, payload) => handleBuildingAskMessage(context, payload, {
+                analysisRoot: this.config.staticRoot ?? null, folder: root(), measureFunctions: pythonFunctionsMeasure(this.config.extensionContext),
+            }),
+            [VOICE_SPEECH_MESSAGE]: (context, payload) => handleVoiceSpeechMessage(context, payload),
+            [VOICE_TRANSCRIBE_MESSAGE]: (context, payload) => handleVoiceTranscribeMessage(context, payload),
+            [VOICE_TRANSCRIBE_PARTIAL_MESSAGE]: (context, payload) => handleVoicePartialMessage(context, payload),
+        };
     }
 
     public attachToNodeServer(server: http.Server): void {

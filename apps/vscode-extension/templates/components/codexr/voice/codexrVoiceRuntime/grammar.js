@@ -241,6 +241,19 @@
     rule('mode', 'en', '^' + MODE_TRIGGER.en + '(?:' + modeAlternation('en') + ')' + MODE_SUFFIX + '$', function (match) { return { mode: modeFromGroups(match) }; }),
     rule('mode', 'es', '^' + MODE_TRIGGER.es + '(?:' + modeAlternation('es') + ')' + MODE_SUFFIX + '$', function (match) { return { mode: modeFromGroups(match) }; }),
 
+    // #1002: talk to the buildings. A question addressed to a building by
+    // name ("ask parser why it is so complex", "parser, why are you so
+    // complex?", "pregúntale a server quién lo conoce") or to "you" (the
+    // building pinned or asked last: "why are you so complex?", "¿quién te
+    // conoce?") goes to that building (drill-down runtime, buildingTalk.js).
+    // After every command rule above, so "what can you do" stays help.
+    rule('ask', 'en', '^(?:ask|question) (.+?) (?:(?:why|who|whom|what|when|where|how|which|whether|if|about) .+)$', function (match) { return askSlots(match[1], match[0].slice(match[0].indexOf(match[1]) + match[1].length + 1)); }),
+    rule('ask', 'es', '^(?:preguntale|pregunta|preguntemos|preguntar|preguntarle)(?: a| al)? (.+?) (?:(?:por que|porque|quien|quienes|que|cuando|como|cuantos|cuantas|cuanto|donde|si|sobre) .+)$', function (match) { return askSlots(match[1], match[0].slice(match[0].indexOf(match[1]) + match[1].length + 1)); }),
+    rule('ask', 'en', '^(?:why|who|whom|what|when|how|do|does|did|are|have|has|tell me|is it)\\b.*\\b(?:you|your|yours|yourself)\\b.*$', function (match) { return { query: null, question: match[0] }; }),
+    rule('ask', 'es', '^(?:por que|porque|quien|quienes|que|cuando|como|cuantos|cuantas|cuanto|hablame|cuentame|dime|tienes|eres|estas|has|es)\\b.*\\b(?:eres|estas|tienes|has|te|ti|tu|tus|contigo|cambiarte|tocarte|refactorizarte)\\b.*$', function (match) { return { query: null, question: match[0] }; }),
+    rule('ask', 'en', '^((?:[a-z0-9_.\\-/]+ ){0,3}?[a-z0-9_.\\-/]+?) ((?:why|who|whom|what|when|how|do|does|did|are|have|has|tell me|is it)\\b.*\\b(?:you|your|yours|yourself)\\b.*)$', function (match) { return askSlots(match[1], match[2]); }),
+    rule('ask', 'es', '^((?:[a-z0-9_.\\-/]+ ){0,3}?[a-z0-9_.\\-/]+?) ((?:por que|porque|quien|quienes|que|cuando|como|cuantos|cuantas|cuanto|hablame|cuentame|dime|tienes|eres|estas|has)\\b.*\\b(?:eres|estas|tienes|has|te|ti|tu|tus|contigo|cambiarte|tocarte|refactorizarte)\\b.*)$', function (match) { return askSlots(match[1], match[2]); }),
+
     // Focus / fly to a file or folder by name: the rest is the name.
     rule('focus', 'en', '^(?:focus(?: on)?|fly (?:to|over)|go to|take me to|show me|show|find|locate|where is|where s|look at|zoom (?:in )?(?:on|to|into)|reveal|highlight|select|point (?:at|to)|jump to|navigate to) (.+)$', function (match) { return focusSlots(match[1]); }),
     rule('focus', 'es', '^(?:enfoca|enfocar|enfocate en|centra en|centrate en|vuela a|vuela hasta|llevame a|ve a|ir a|vete a|busca|buscar|localiza|localizar|donde esta|donde estan|mira|mirar|resalta|resaltar|selecciona|seleccionar|ensename|muestrame|muestra|senala|salta a) (.+)$', function (match) { return focusSlots(match[1]); })
@@ -266,6 +279,16 @@
       .replace(/ (?:file|folder|directory|archivo|fichero|carpeta|directorio)$/, '')
       .trim();
   }
+
+  /** A question to a named building: the name cleaned like a focus name, the question as said. */
+  function askSlots(rawName, question) {
+    if (ASK_NOT_A_NAME.test(rawName)) { return null; }
+    var query = cleanFocusQuery(rawName);
+    return query && question ? { query: query, question: String(question).trim() } : null;
+  }
+
+  // Words that start a command, never a building's name: "show me why..." is no question to a file called "show me".
+  var ASK_NOT_A_NAME = /^(?:show|go|take|fly|focus|find|open|switch|play|pause|start|stop|turn|reset|hide|muestra|muestrame|ensename|ve|vuela|llevame|enfoca|busca|abre|pon|quita|activa|desactiva|para|y|and|so|pero|but)\b/;
 
   function focusSlots(raw) {
     var kind = /\b(?:folder|directory|carpeta|directorio)\b/.test(raw) ? 'folder'

@@ -36,6 +36,9 @@ import { refactorLabel, refactorRefusalText, toRefactorProposalInput } from '@co
 import { toSceneHighlightRequest } from '../shared/sceneHighlight.ts';
 import { toRevealOptions } from '../shared/riskLens.ts';
 import { RiskLensService } from './analysis/riskLensService.ts';
+import { askFile } from './analysis/askFileService.ts';
+import { toAskFileRequest } from '../shared/askFile.ts';
+import { getHost } from '@codexr/core/host/hostRegistry';
 import { BriefingPages } from './analysis/briefingService.ts';
 import { toBriefingTheme } from '../shared/briefing.ts';
 import { sanitizeBounds } from './analysis/sceneUrl.ts';
@@ -406,6 +409,33 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
             });
         }
         return riskLens.riskOf(contents.id, workspaceOf(contents).displayPath(path, 'absolute'));
+    });
+    // #1005: "Ask This File" ("talk to the buildings", epic #994): the same analysis as the risk lens,
+    // the shared core's answer, the IDE's AI only when the tab's "Use my AI" is on.
+    handle(IPC_CHANNELS.analysisAskFile, async (event, path, request) => {
+        const checked = toAskFileRequest(request);
+        if (typeof path !== 'string' || !checked) {
+            throw new Error('Ask This File needs a path and a question');
+        }
+        const contents = event.sender;
+        if (!riskSenders.has(contents.id)) {
+            riskSenders.set(contents.id, contents);
+            contents.once('destroyed', () => {
+                riskLens.forget(contents.id);
+                riskSenders.delete(contents.id);
+            });
+        }
+        const absolutePath = workspaceOf(contents).displayPath(path, 'absolute');
+        const location = await riskLens.fileOf(contents.id, absolutePath);
+        const host = getHost();
+        // The window's per-function metrics when they cover the file, else one run of the backend on it.
+        const functions = location
+            ? async () => {
+                const file = await core.metrics.fileFunctions(contents, location.folder, location.relativePath, absolutePath);
+                return file ? { files: [file] } : null;
+            }
+            : undefined;
+        return askFile(location, checked, host.interpretWithAi?.bind(host), functions);
     });
     // #646: the Project Briefing of the calling window's analysis.
     const briefingSenders = new Map<number, WebContents>();
