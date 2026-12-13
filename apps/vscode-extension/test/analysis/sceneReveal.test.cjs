@@ -196,6 +196,16 @@ test('#178 only a page on this machine listens for reveal-in-scene', () => {
     listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/a.py', mode: 'forecast' } });
     assert.deepEqual(calls, ['startTour', 'reveal:src/a.py']);
 
+    // #1013: the host's team commands carry no file.
+    Object.assign(local.sandbox.CodeXRForecastRuntime, {
+        showTeam: (options) => { calls.push(`showTeam:${options.replay}`); return { shown: true }; },
+        startNewcomerTour: () => { calls.push('startNewcomerTour'); return { started: true }; },
+    });
+    for (const team of ['show', 'replay', 'tour', 'dance']) {
+        listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: '', mode: 'forecast', team } });
+    }
+    assert.deepEqual(calls.slice(2), ['showTeam:false', 'showTeam:true', 'startNewcomerTour', 'reveal:']);
+
     const remoteListeners = {};
     loadScene({ hostname: 'abc.trycloudflare.com', client: { onMessage(type, listener) { remoteListeners[type] = listener; } } });
     assert.deepEqual(remoteListeners, {});

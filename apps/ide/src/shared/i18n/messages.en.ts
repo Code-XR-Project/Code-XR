@@ -1238,6 +1238,11 @@ export const en = {
     'command.codexr.revealInScene': 'Reveal Active File in XR Scene',
     'command.codexr.analyzeInScene': 'Analyze Active File in XR Scene',
     'command.codexr.closeScene': 'Close the XR Scene',
+    'command.codexr.showTeamGhosts': 'Show the Team Ghosts',
+    'command.codexr.replayTeamHistory': 'Replay the Team History',
+    'command.codexr.newcomerTour': 'Newcomer Tour',
+    'status.teamNoScene': 'Open an XR analysis of a Git folder to see the team ghosts.',
+    'status.teamFailed': 'Could not show the team ghosts:',
 
     // Context menus of the tabs and the explorer.
     'contextMenu.copyPath': 'Copy Path',

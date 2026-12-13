@@ -1239,6 +1239,11 @@ export const es: Readonly<Record<MessageKey, string>> = {
     'command.codexr.revealInScene': 'Mostrar el archivo activo en la escena XR',
     'command.codexr.analyzeInScene': 'Analizar el archivo activo en la escena XR',
     'command.codexr.closeScene': 'Cerrar la escena XR',
+    'command.codexr.showTeamGhosts': 'Mostrar los fantasmas del equipo',
+    'command.codexr.replayTeamHistory': 'Reproducir la historia del equipo',
+    'command.codexr.newcomerTour': 'Visita guiada para nuevos',
+    'status.teamNoScene': 'Abre un análisis XR de una carpeta Git para ver los fantasmas del equipo.',
+    'status.teamFailed': 'No se pudieron mostrar los fantasmas del equipo:',
 
     // Menús contextuales de las pestañas y del explorador.
     'contextMenu.copyPath': 'Copiar ruta de acceso',

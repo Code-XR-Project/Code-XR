@@ -16,7 +16,7 @@
       modeMissing: '{label} is not available in this scene',
       modeDisabled: '{label} is not available: {detail}',
       modeNoRuntime: 'The analysis selector is not ready yet',
-      noPlayback: 'Playback works in project evolution and agent flow',
+      noPlayback: 'Playback works in project evolution, agent flow and the Team layer of the Code forecast',
       noMovie: 'Generate a project evolution movie first',
       noSession: 'Open an agent session first',
       playing: 'Playing',
@@ -58,6 +58,20 @@
       tourStopped: 'Briefing tour stopped',
       tourNotRunning: 'No briefing tour is running. Say "start the briefing"',
       tourStop: 'Stop {n} of {count}: {title}',
+      teamUnavailable: 'The team ghosts need the Code forecast, which is not available in this scene',
+      teamOpening: 'Opening the Code forecast for the team ghosts',
+      teamMissing: 'There is no team history yet: run the forecast first',
+      teamShown: 'Team: who touched what, and when',
+      teamReplay: 'Replaying the team history',
+      teamFollow: 'Following {who}',
+      teamFollowNobody: 'Following everyone',
+      teamFollowUnknown: 'No ghost called {who}. Say "show the team" to see who is there',
+      newcomerStarted: 'Newcomer tour: {count} stops',
+      newcomerOpening: 'Opening the Code forecast for the newcomer tour',
+      newcomerWaiting: 'The newcomer tour starts as soon as the team history is ready',
+      tourStoppedTeam: 'Newcomer tour stopped',
+      tourPausedTeam: 'Newcomer tour paused',
+      tourResumedTeam: 'Newcomer tour resumed',
       tourPaused: 'Briefing tour paused',
       tourResumed: 'Briefing tour resumed',
       directorOn: 'Director camera on',
@@ -76,7 +90,7 @@
       modeMissing: '{label} no está disponible en esta escena',
       modeDisabled: '{label} no está disponible: {detail}',
       modeNoRuntime: 'El selector de análisis aún no está listo',
-      noPlayback: 'La reproducción funciona en la evolución del proyecto y en el flujo de agentes',
+      noPlayback: 'La reproducción funciona en la evolución del proyecto, el flujo de agentes y la capa Equipo del pronóstico',
       noMovie: 'Genera primero la película de la evolución',
       noSession: 'Abre primero una sesión de agente',
       playing: 'Reproduciendo',
@@ -118,6 +132,20 @@
       tourStopped: 'Recorrido del informe detenido',
       tourNotRunning: 'No hay ningún recorrido en marcha. Di "empieza el informe"',
       tourStop: 'Parada {n} de {count}: {title}',
+      teamUnavailable: 'Los fantasmas del equipo necesitan el pronóstico del código, que no está disponible en esta escena',
+      teamOpening: 'Abriendo el pronóstico del código para los fantasmas del equipo',
+      teamMissing: 'Todavía no hay historia del equipo: calcula antes el pronóstico',
+      teamShown: 'Equipo: quién tocó qué, y cuándo',
+      teamReplay: 'Reproduciendo la historia del equipo',
+      teamFollow: 'Siguiendo a {who}',
+      teamFollowNobody: 'Siguiendo a todos',
+      teamFollowUnknown: 'No hay ningún fantasma llamado {who}. Di "muestra el equipo" para ver quién está',
+      newcomerStarted: 'Visita guiada: {count} paradas',
+      newcomerOpening: 'Abriendo el pronóstico del código para la visita guiada',
+      newcomerWaiting: 'La visita guiada empieza en cuanto esté lista la historia del equipo',
+      tourStoppedTeam: 'Visita guiada detenida',
+      tourPausedTeam: 'Visita guiada en pausa',
+      tourResumedTeam: 'Visita guiada reanudada',
       tourPaused: 'Recorrido en pausa',
       tourResumed: 'Recorrido reanudado',
       directorOn: 'Cámara director activada',
@@ -221,7 +249,39 @@
         if (!agentState.steps) { return { error: done(intent, false, say(lang, 'noSession')) }; }
         return { kind: 'agent', runtime: agent, state: agentState };
       }
+      if (mode === 'forecast' && teamRuntime()?.getTeamState?.().layer) {
+        var teamState = teamRuntime().getTeamState();
+        return { kind: 'team', runtime: teamRuntime(), state: teamState };
+      }
       return { error: done(intent, false, say(lang, 'noPlayback')) };
+    }
+
+    var TEAM_SPEEDS = [0.25, 0.5, 1, 2, 4];
+
+    /** The Team layer's replay (#1010): play, pause, speed and the two ends; no real time, no single steps. */
+    function runTeamPlayback(command, runtime, state) {
+      var lang = command.lang;
+      var intent = command.intent;
+      if (intent === 'play' || intent === 'pause') {
+        var wantPlaying = intent === 'play';
+        if (!!state.playing === wantPlaying) { return done(intent, true, say(lang, wantPlaying ? 'alreadyPlaying' : 'alreadyPaused')); }
+        if (wantPlaying) { runtime.playTeam(); } else { runtime.pauseTeam(); }
+        return done(intent, true, say(lang, wantPlaying ? 'playing' : 'paused'));
+      }
+      if (intent === 'speed') {
+        var next = command.change ? stepSpeed(TEAM_SPEEDS, state.speed, command.change) : Number(command.value);
+        if (next === null) { return done(intent, true, say(lang, 'speedLimit', { value: state.speed })); }
+        next = TEAM_SPEEDS.reduce(function (best, speed) { return Math.abs(speed - next) < Math.abs(best - next) ? speed : best; }, 1);
+        runtime.setTeamSpeed(next);
+        return done(intent, true, say(lang, 'speed', { value: next }), { speed: next });
+      }
+      if (intent === 'seek') {
+        var toStart = command.to === 'start';
+        runtime.pauseTeam();
+        runtime.seekTeam(toStart ? 0 : 1, true);
+        return done(intent, true, say(lang, toStart ? 'toStart' : 'toEnd'));
+      }
+      return done(intent, false, say(lang, intent === 'real-time' ? 'realTimeMissing' : 'noPlayback'));
     }
 
     function runPlayback(command) {
@@ -229,6 +289,7 @@
       var intent = command.intent;
       var target = playbackTarget(lang, intent);
       if (target.error) { return target.error; }
+      if (target.kind === 'team') { return runTeamPlayback(command, target.runtime, target.state); }
       var runtime = target.runtime;
       var state = target.state;
       var evolution = target.kind === 'evolution';
@@ -415,6 +476,11 @@
       return forecastTour()?.getTourState?.()?.active === true;
     }
 
+    /** The newcomer tour (#1011) runs on the same engine: its own name in the messages. */
+    function tourWord(key) {
+      return forecastTour()?.getTourState?.()?.source === 'team' ? key + 'Team' : key;
+    }
+
     function tourStopMessage(lang) {
       var tourState = forecastTour().getTourState();
       return say(lang, 'tourStop', { n: tourState.index + 1, count: tourState.total, title: tourState.title });
@@ -433,8 +499,9 @@
       }
       if (!tourActive()) { return done('tour', false, say(lang, 'tourNotRunning'), { action: command.action }); }
       if (command.action === 'stop') {
+        var stoppedKey = tourWord('tourStopped');
         forecast.stopTour();
-        return done('tour', true, say(lang, 'tourStopped'), { action: 'stop' });
+        return done('tour', true, say(lang, stoppedKey), { action: 'stop' });
       }
       if (command.action === 'previous') { forecast.previousStop(); } else { forecast.nextStop(); }
       if (!tourActive()) { return done('tour', true, say(lang, 'tourStopped'), { action: command.action }); }
@@ -445,11 +512,48 @@
     function routeToTour(command) {
       if (['step', 'play', 'pause'].indexOf(command.intent) === -1 || !tourActive()) { return null; }
       var forecast = forecastTour();
-      if (command.intent === 'pause') { forecast.pauseTour(); return done('pause', true, say(command.lang, 'tourPaused'), { tour: true }); }
-      if (command.intent === 'play') { forecast.resumeTour(); return done('play', true, say(command.lang, 'tourResumed'), { tour: true }); }
+      if (command.intent === 'pause') { forecast.pauseTour(); return done('pause', true, say(command.lang, tourWord('tourPaused')), { tour: true }); }
+      if (command.intent === 'play') { forecast.resumeTour(); return done('play', true, say(command.lang, tourWord('tourResumed')), { tour: true }); }
       if (command.direction < 0) { forecast.previousStop(); } else { forecast.nextStop(); }
       if (!tourActive()) { return done('step', true, say(command.lang, 'tourStopped'), { tour: true }); }
       return done('step', true, tourStopMessage(command.lang), { tour: true });
+    }
+
+    // ---- Team ghosts (#1013) -------------------------------------------------
+    var NEWCOMER_REASONS = { opening: 'newcomerOpening', loading: 'newcomerWaiting', 'no-team': 'newcomerWaiting', unavailable: 'teamUnavailable', immersive: 'tourImmersive', empty: 'tourEmpty', 'no-camera': 'tourNoCamera' };
+
+    function teamRuntime() {
+      var forecast = root.CodeXRForecastRuntime;
+      return typeof forecast?.playTeam === 'function' ? forecast : null;
+    }
+
+    var TEAM_REASONS = { opening: 'teamOpening', loading: 'teamOpening', 'no-team': 'teamMissing', unavailable: 'teamUnavailable' };
+
+    function runTeam(command) {
+      var lang = command.lang;
+      var forecast = teamRuntime();
+      if (!forecast) { return done('team', false, say(lang, 'teamUnavailable')); }
+      if (command.action === 'tour') {
+        var result = forecast.startNewcomerTour() || {};
+        if (result.started) { return done('team', true, say(lang, 'newcomerStarted', { count: result.stops }), { action: 'tour' }); }
+        return done('team', !!result.pending, say(lang, NEWCOMER_REASONS[result.reason] || 'teamUnavailable'), { action: 'tour', reason: result.reason });
+      }
+      if (command.action === 'follow') {
+        if (activeMode() !== 'forecast' || !forecast.getTeamState?.().available) { return done('team', false, say(lang, 'teamMissing'), { action: 'follow' }); }
+        forecast.setLayer('team');
+        if (command.who === null || command.who === undefined) {
+          forecast.followGhost(null);
+          return done('team', true, say(lang, 'teamFollowNobody'), { action: 'follow' });
+        }
+        if (!forecast.followGhost(String(command.who))) { return done('team', false, say(lang, 'teamFollowUnknown', { who: command.who }), { action: 'follow' }); }
+        return done('team', true, say(lang, 'teamFollow', { who: command.who }), { action: 'follow' });
+      }
+      // show / replay: the runtime opens the forecast and waits for what is missing.
+      var replay = command.action === 'replay';
+      var shown = forecast.showTeam({ replay: replay }) || {};
+      if (shown.shown) { return done('team', true, say(lang, replay ? 'teamReplay' : 'teamShown'), { action: command.action }); }
+      var key = TEAM_REASONS[shown.reason] || 'teamUnavailable';
+      return done('team', key === 'teamOpening', say(lang, key), { action: command.action, reason: shown.reason });
     }
 
     function runHelp(command) {
@@ -490,6 +594,7 @@
       'overlay': runOverlay,
       'help': runHelp,
       'tour': runTour,
+      'team': runTeam,
       'director': runDirector,
       'ai': runAi
     };

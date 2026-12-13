@@ -468,6 +468,13 @@ function revealInScene(path: string): void {
         (error: unknown) => workbench.setStatus(`Could not reveal the file in the XR scene: ${String(error)}`),
     );
 }
+/** #1013: the team ghosts, their replay or the newcomer tour in this window's scene (the Code forecast opens itself). */
+function showTeamInScene(action: 'show' | 'replay' | 'tour'): void {
+    api.analysis.revealInScene('', { mode: 'forecast', team: action }).then(
+        (asked) => { if (!asked) { workbench.setStatus(t('status.teamNoScene')); } },
+        (error: unknown) => workbench.setStatus(`${t('status.teamFailed')} ${String(error)}`),
+    );
+}
 /** #288: the file picked with "Select for Compare", until "Compare with Selected" uses it. */
 let compareSelection: string | null = null;
 
@@ -1322,6 +1329,7 @@ registerWorkbenchCommands(registry, {
     canAnalyse: (kind) => runView.canAnalyse() && paletteTarget(kind, activeFile) !== null,
     setUpPython: () => void api.python.setUp(),
     showProjectBriefing: () => openProjectBriefing(),
+    showTeamInScene: (action) => showTeamInScene(action),
     closeScene: () => {
         scenePanel.close();
         api.analysis.closeScene().catch((reason: unknown) => workbench.setStatus(String(reason)));

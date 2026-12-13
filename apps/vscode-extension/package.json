@@ -311,6 +311,21 @@
         "enablement": "codeXR.analysis.sceneRunning"
       },
       {
+        "command": "codeXR.analysis.showTeamGhosts",
+        "title": "Code-XR: Show the Team Ghosts",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
+        "command": "codeXR.analysis.replayTeamHistory",
+        "title": "Code-XR: Replay the Team History",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
+        "command": "codeXR.analysis.newcomerTour",
+        "title": "Code-XR: Newcomer Tour",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
         "command": "codeXR.analysis.analyzeInScene",
         "title": "Code-XR: Analyze in XR Scene",
         "enablement": "codeXR.analysis.sceneRunning"
