@@ -58,6 +58,7 @@ def fine_tune(
     seed: int = 7,
     threads: int | None = None,
     log=print,
+    log_every: int = 25,
 ):
     """Fine-tunes LoRA adapters + a 2-logit head. labels[i] = [fix, change] in {0, 1}.
 
@@ -114,7 +115,7 @@ def fine_tune(
             optimizer.zero_grad()
             step += 1
             running = 0.98 * running + 0.02 * loss_value if step > 1 else loss_value
-            if step % 25 == 0 or step == total_steps:
+            if step % log_every == 0 or step == total_steps:
                 elapsed = time.time() - started
                 log(f'[lm] step {step}/{total_steps} loss {running:.4f} {elapsed / step:.2f}s/step eta {(total_steps - step) * elapsed / step / 60:.1f} min')
     stats = {'trainable_params': trainable, 'total_params': total, 'steps': total_steps, 'train_seconds': time.time() - started,
@@ -170,5 +171,135 @@ def load_adapter(base: str, folder: str):
     model = AutoModelForSequenceClassification.from_pretrained(base, num_labels=len(TARGETS), dtype=torch.float32)
     model.config.pad_token_id = tokenizer.pad_token_id
     model = PeftModel.from_pretrained(model, folder)
+    model.eval()
+    return model, tokenizer
+
+
+# ---------------------------------------------------------------- hybrid: LoRA text encoder + the 20 features
+
+
+class HybridClassifier(torch.nn.Module):
+    """LoRA-adapted base model, mean-pooled, concatenated with the standardised
+    process features, then one linear layer to the two logits. It asks whether
+    the language model adds anything once the features are given to it directly
+    rather than as numbers written in the text."""
+
+    def __init__(self, encoder, hidden: int, features: int):
+        super().__init__()
+        self.encoder = encoder
+        self.norm = torch.nn.LayerNorm(hidden)
+        self.head = torch.nn.Linear(hidden + features, len(TARGETS))
+
+    def forward(self, input_ids, attention_mask, features):
+        hidden = self.encoder(input_ids=input_ids, attention_mask=attention_mask).last_hidden_state
+        mask = attention_mask.unsqueeze(-1).float()
+        pooled = (hidden * mask).sum(dim=1) / mask.sum(dim=1).clamp(min=1)
+        return self.head(torch.cat([self.norm(pooled), features], dim=1))
+
+
+def _hybrid(base: str, features: int, rank: int):
+    encoder = AutoModel.from_pretrained(base, dtype=torch.float32)
+    config = LoraConfig(r=rank, lora_alpha=2 * rank, lora_dropout=0.05, target_modules=LORA_TARGETS)
+    encoder = get_peft_model(encoder, config)
+    return HybridClassifier(encoder, encoder.config.hidden_size, features)
+
+
+def fine_tune_hybrid(
+    base: str,
+    texts: list[str],
+    features: list[list[float]],
+    labels: list[list[float]],
+    *,
+    epochs: float = 1.0,
+    batch_size: int = 16,
+    micro_batch: int = 4,
+    lr: float = 3e-4,
+    head_lr: float = 3e-3,
+    rank: int = 16,
+    max_length: int = 256,
+    seed: int = 7,
+    threads: int | None = None,
+    log=print,
+):
+    """Like fine_tune, for HybridClassifier. `features` must already be standardised."""
+    if threads:
+        torch.set_num_threads(threads)
+    torch.manual_seed(seed)
+    random.seed(seed)
+    tokenizer = _tokenizer(base)
+    model = _hybrid(base, len(features[0]), rank)
+    trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
+    total = sum(p.numel() for p in model.parameters())
+    ids = tokenizer(texts, truncation=True, max_length=max_length)['input_ids']
+    x = torch.tensor(features, dtype=torch.float32)
+    y = torch.tensor(labels, dtype=torch.float32)
+    pos = y.mean(dim=0).clamp(min=1e-3)
+    pos_weight = ((1 - pos) / pos).sqrt()
+    loss_fn = torch.nn.BCEWithLogitsLoss(pos_weight=pos_weight)
+    total_steps = max(1, int(math.ceil(len(texts) / batch_size) * epochs))
+    head_params = list(model.norm.parameters()) + list(model.head.parameters())
+    lora_params = [p for p in model.encoder.parameters() if p.requires_grad]
+    optimizer = torch.optim.AdamW([{'params': lora_params, 'lr': lr}, {'params': head_params, 'lr': head_lr}], weight_decay=0.0)
+    warmup = max(1, total_steps // 20)
+    scheduler = torch.optim.lr_scheduler.LambdaLR(
+        optimizer, lambda step: min(1.0, (step + 1) / warmup) * max(0.0, (total_steps - step) / max(1, total_steps - warmup)))
+    model.train()
+    step, running, started = 0, 0.0, time.time()
+    order = list(range(len(texts)))
+    while step < total_steps:
+        random.shuffle(order)
+        for batch in _batches(order, batch_size):
+            if step >= total_steps:
+                break
+            loss_value = 0.0
+            for micro in _batches(batch, micro_batch):
+                padded = tokenizer.pad({'input_ids': [ids[i] for i in micro]}, return_tensors='pt')
+                logits = model(padded['input_ids'], padded['attention_mask'], x[micro])
+                loss = loss_fn(logits, y[micro]) * (len(micro) / len(batch))
+                loss.backward()
+                loss_value += loss.item()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            optimizer.step()
+            scheduler.step()
+            optimizer.zero_grad()
+            step += 1
+            running = 0.98 * running + 0.02 * loss_value if step > 1 else loss_value
+            if step % 25 == 0 or step == total_steps:
+                elapsed = time.time() - started
+                log(f'[hybrid] step {step}/{total_steps} loss {running:.4f} {elapsed / step:.2f}s/step eta {(total_steps - step) * elapsed / step / 60:.1f} min')
+    stats = {'trainable_params': trainable, 'total_params': total, 'steps': total_steps, 'train_seconds': time.time() - started,
+             'examples': len(texts), 'epochs': epochs, 'batch_size': batch_size, 'lr': lr, 'head_lr': head_lr, 'rank': rank,
+             'max_length': max_length, 'pos_weight': pos_weight.tolist(), 'final_loss': running, 'seed': seed, 'pooling': 'mean'}
+    model.eval()
+    return model, tokenizer, stats
+
+
+@torch.no_grad()
+def predict_hybrid(model, tokenizer, texts: list[str], features: list[list[float]], *, batch_size: int = 32, max_length: int = 256) -> list[list[float]]:
+    model.eval()
+    encoded = tokenizer(texts, truncation=True, max_length=max_length)['input_ids']
+    x = torch.tensor(features, dtype=torch.float32)
+    order = sorted(range(len(texts)), key=lambda i: len(encoded[i]))
+    out: list[list[float]] = [[0.0, 0.0]] * len(texts)
+    for batch in _batches(order, batch_size):
+        padded = tokenizer.pad({'input_ids': [encoded[i] for i in batch]}, return_tensors='pt')
+        logits = model(padded['input_ids'], padded['attention_mask'], x[batch])
+        for row, i in enumerate(batch):
+            out[i] = logits[row].tolist()
+    return out
+
+
+def save_hybrid(model, folder: str) -> None:
+    model.encoder.save_pretrained(folder)
+    torch.save({'norm': model.norm.state_dict(), 'head': model.head.state_dict()}, f'{folder}/hybrid_head.pt')
+
+
+def load_hybrid(base: str, folder: str, features: int):
+    tokenizer = _tokenizer(base)
+    encoder = PeftModel.from_pretrained(AutoModel.from_pretrained(base, dtype=torch.float32), folder)
+    model = HybridClassifier(encoder, encoder.config.hidden_size, features)
+    state = torch.load(f'{folder}/hybrid_head.pt', weights_only=True)
+    model.norm.load_state_dict(state['norm'])
+    model.head.load_state_dict(state['head'])
     model.eval()
     return model, tokenizer
