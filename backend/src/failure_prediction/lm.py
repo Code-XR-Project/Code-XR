@@ -220,6 +220,7 @@ def fine_tune_hybrid(
     seed: int = 7,
     threads: int | None = None,
     log=print,
+    log_every: int = 25,
 ):
     """Like fine_tune, for HybridClassifier. `features` must already be standardised."""
     if threads:
@@ -264,7 +265,7 @@ def fine_tune_hybrid(
             optimizer.zero_grad()
             step += 1
             running = 0.98 * running + 0.02 * loss_value if step > 1 else loss_value
-            if step % 25 == 0 or step == total_steps:
+            if step % log_every == 0 or step == total_steps:
                 elapsed = time.time() - started
                 log(f'[hybrid] step {step}/{total_steps} loss {running:.4f} {elapsed / step:.2f}s/step eta {(total_steps - step) * elapsed / step / 60:.1f} min')
     stats = {'trainable_params': trainable, 'total_params': total, 'steps': total_steps, 'train_seconds': time.time() - started,

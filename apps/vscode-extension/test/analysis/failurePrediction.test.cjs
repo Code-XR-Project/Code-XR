@@ -217,6 +217,9 @@ test('the panel lists the fine-tuned model with its own back-test, and a forecas
     assert.deepEqual(learned.rows.map((row) => row.path), ['a.ts', 'b.ts']);
     assert.equal(learned.metrics[1].value, '0.80  (naive 0.70)');
     assert.equal(learned.modelLine, 'Model: smollm2 + LoRA');
+    const hybrid = JSON.parse(JSON.stringify(merged));
+    hybrid.learned.model.kind = 'hybrid';
+    assert.equal(learnedPanelModel(normalizeDataset(hybrid), 'fix').modelLine, 'Model: smollm2 + LoRA + process features');
     assert.match(learned.trained, /at the current commit\. Retrain/);
     const weaker = JSON.parse(JSON.stringify(view));
     weaker.learned.backtest.fix.averagePrecision = 0.1;

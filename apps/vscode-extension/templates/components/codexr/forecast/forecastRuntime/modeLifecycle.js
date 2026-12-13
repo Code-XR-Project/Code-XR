@@ -84,6 +84,7 @@
     return {
       label: String(raw.model.label || 'fine-tuned language model'),
       base: String(raw.model.base || ''),
+      kind: raw.model.kind === 'lora' ? 'lora' : (raw.model.kind === 'hybrid' ? 'hybrid' : null),
       examples: finiteOr(raw.model.examples, 0),
       trainedAt: finiteOr(raw.model.trainedAt, 0),
       commitsSince: Number.isFinite(Number(raw.commitsSince)) && raw.commitsSince !== null ? Number(raw.commitsSince) : null,
