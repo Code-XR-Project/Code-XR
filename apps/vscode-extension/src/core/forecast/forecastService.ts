@@ -16,6 +16,18 @@ import { EXTERNAL_RISK_FILE } from './climateModels';
 import { FORECAST_FOLDER, type ForecastCommit, type ForecastDataset, type ForecastEntity } from './forecastModels';
 import { anonymiseTeam, buildTeamHistory } from './forecastTeam';
 import { teamFileName, type TeamAuthorNames, type TeamHistory } from './forecastTeamModels';
+import {
+    FAILURE_JOB_FILE,
+    FAILURE_PREDICTIONS_FILE,
+    FAILURE_SAMPLES_FILE,
+    commitsSinceHead,
+    mergeFailurePredictions,
+    parseFailurePredictions,
+    planFailureJob,
+    samplesToJsonl,
+    type FailureJob,
+} from './forecastLearned';
+import { failureProjectFolder } from './failurePredictorJob';
 
 /** The newest commits read; older history adds little and costs a full log pass. */
 export const FORECAST_MAX_COMMITS = 5000;
@@ -52,6 +64,12 @@ export interface ForecastServiceOptions {
      * a changed preference applies to the next forecast. Default `initials`.
      */
     authorNames?: () => TeamAuthorNames;
+    /**
+     * The failure predictor's host folder (#1037, failurePredictorJob.ts);
+     * each repository has its own job and predictions under it. Unset: the
+     * host-wide one (`setFailurePredictorHome`), else none are read.
+     */
+    learnedHome?: string;
 }
 
 /** The dataset and the history it was learned from (the team history, #1009, reads both). */
@@ -59,6 +77,15 @@ export interface ForecastBuild {
     dataset: ForecastDataset;
     commits: ForecastCommit[];
     scopePrefix: string;
+}
+
+/** What one pass over the repository yields: the history and where the analysed folder sits in it. */
+interface ForecastHistoryRead {
+    commits: ForecastCommit[];
+    repositoryRoot: string;
+    scopePrefix: string;
+    head: string | null;
+    tracked: Set<string>;
 }
 
 function readMetrics(staticRoot: string, root: string): Map<string, ForecastFileMetrics> {
@@ -115,6 +142,24 @@ function countLines(file: string): number | undefined {
     }
 }
 
+let failurePredictorHome: string | null = null;
+
+/** Each host sets its storage folder once at start-up (the extension's and the IDE's global storage). */
+export function setFailurePredictorHome(home: string | null): void {
+    failurePredictorHome = home;
+}
+
+export function getFailurePredictorHome(): string | null {
+    return failurePredictorHome;
+}
+
+/** Every live service, so a finished training can refresh the forecasts of its repository. */
+const liveServices = new Set<ForecastService>();
+
+export function liveForecastServices(): ForecastService[] {
+    return Array.from(liveServices);
+}
+
 export class ForecastService {
     private entity: ForecastEntity = { entityKind: 'forecast', entityId: 'main', status: 'idle', revision: 0, datasetUrl: null };
     private readonly listeners = new Set<(entity: ForecastEntity) => void>();
@@ -129,6 +174,17 @@ export class ForecastService {
     // A plain field, not a parameter property: core/ stays erasable TypeScript for the IDE.
     public constructor(options: ForecastServiceOptions) {
         this.options = options;
+        liveServices.add(this);
+    }
+
+    /** The analysed folder. */
+    public get root(): string {
+        return path.resolve(this.options.root);
+    }
+
+    private learnedFolderFor(repositoryRoot: string): string | null {
+        const home = this.options.learnedHome ?? failurePredictorHome;
+        return home ? failureProjectFolder(home, repositoryRoot) : null;
     }
 
     public getEntity(): ForecastEntity {
@@ -178,6 +234,7 @@ export class ForecastService {
 
     public dispose(): void {
         this.disposed = true;
+        liveServices.delete(this);
         this.abort?.abort();
         this.listeners.clear();
     }
@@ -263,21 +320,28 @@ export class ForecastService {
         return (await this.buildWithHistory(signal)).dataset;
     }
 
-    /** The dataset with the commits it learned from (#1009). */
-    public async buildWithHistory(signal?: AbortSignal): Promise<ForecastBuild> {
+    private async readHistory(signal: AbortSignal): Promise<ForecastHistoryRead> {
         const root = path.resolve(this.options.root);
         const git = this.options.git ?? SYSTEM_GIT;
-        const abortSignal = signal ?? new AbortController().signal;
-        const repositoryRoot = await this.repositoryRoot(root, abortSignal);
+        const repositoryRoot = await this.repositoryRoot(root, signal);
         const scopePrefix = path.relative(repositoryRoot, root).replace(/\\/g, '/');
-        const head = (await this.gitLines(root, ['rev-parse', 'HEAD'], abortSignal).catch(() => []))[0] ?? null;
+        const head = (await this.gitLines(root, ['rev-parse', 'HEAD'], signal).catch(() => []))[0] ?? null;
         const parser = new ForecastLogParser();
-        await git.lines(repositoryRoot, forecastGitArgs(FORECAST_MAX_COMMITS), (line) => parser.push(line), abortSignal);
+        await git.lines(repositoryRoot, forecastGitArgs(FORECAST_MAX_COMMITS), (line) => parser.push(line), signal);
         const commits: ForecastCommit[] = parser.finish();
-        const tracked = new Set(await this.gitLines(repositoryRoot, ['-c', 'core.quotePath=false', 'ls-files'], abortSignal));
+        const tracked = new Set(await this.gitLines(repositoryRoot, ['-c', 'core.quotePath=false', 'ls-files'], signal));
+        return { commits, repositoryRoot, scopePrefix, head, tracked };
+    }
+
+    /** The dataset with the commits it learned from (#1009), and the learned predictions when there are any (#1038). */
+    public async buildWithHistory(signal?: AbortSignal): Promise<ForecastBuild> {
+        const root = path.resolve(this.options.root);
+        const read = await this.readHistory(signal ?? new AbortController().signal);
+        const { commits, repositoryRoot, scopePrefix, head, tracked } = read;
         const metrics = readMetrics(this.options.staticRoot, root);
         const lineCounts = lineCountsFor(tracked, scopePrefix ? `${scopePrefix}/` : '', metrics, repositoryRoot);
-        const dataset = buildForecastDataset({
+        // Joined before the climate (#988), so it can read the learned risk through learnedRiskFor.
+        const dataset = this.withLearned(buildForecastDataset({
             commits,
             rootName: path.basename(root),
             scopePrefix,
@@ -286,7 +350,7 @@ export class ForecastService {
             lineCounts,
             head,
             now: (this.options.now ?? Date.now)(),
-        });
+        }), read);
         // The city climate (#988): storms, fog and sunshine per district, from
         // the forecast, the Knowledge layer, a coverage report or the history.
         const coverage = findCoverageReport(root === repositoryRoot ? [root] : [root, repositoryRoot]);
@@ -301,6 +365,39 @@ export class ForecastService {
             externalRiskText: readExternalRisk(root),
         });
         return { dataset: withClimate, commits, scopePrefix };
+    }
+
+    /** Joins this project's learned predictions (#1038) when a trained model left some. */
+    private withLearned(dataset: ForecastDataset, read: ForecastHistoryRead): ForecastDataset {
+        const folder = this.learnedFolderFor(read.repositoryRoot);
+        if (!folder || dataset.status !== 'ready') { return dataset; }
+        let text: string;
+        try {
+            text = fs.readFileSync(path.join(folder, FAILURE_PREDICTIONS_FILE), 'utf8');
+        } catch {
+            return dataset;
+        }
+        const predictions = parseFailurePredictions(text);
+        if (!predictions) { return dataset; }
+        return mergeFailurePredictions(dataset, predictions, { scopePrefix: read.scopePrefix, head: read.head, commitsSince: commitsSinceHead(read.commits, predictions.head) });
+    }
+
+    /**
+     * Writes the trainer's job (#1037): the whole repository's samples, mined
+     * the way the experiment mines them, into the repository's folder under
+     * the failure predictor's home. The trainer then runs out of process
+     * (failurePredictorJob.ts).
+     */
+    public async prepareFailureJob(signal?: AbortSignal): Promise<{ job: FailureJob; folder: string; repositoryRoot: string } | { error: string }> {
+        const read = await this.readHistory(signal ?? new AbortController().signal);
+        const folder = this.learnedFolderFor(read.repositoryRoot);
+        if (!folder) { return { error: 'This host has no storage for a failure predictor.' }; }
+        const planned = planFailureJob(read.commits, { include: isForecastCodePath, head: read.head, scopePrefix: read.scopePrefix });
+        if ('error' in planned) { return planned; }
+        await fs.promises.mkdir(folder, { recursive: true });
+        await fs.promises.writeFile(path.join(folder, FAILURE_SAMPLES_FILE), samplesToJsonl(planned.records));
+        await fs.promises.writeFile(path.join(folder, FAILURE_JOB_FILE), JSON.stringify(planned.job, null, 2));
+        return { job: planned.job, folder, repositoryRoot: read.repositoryRoot };
     }
 }
 
