@@ -325,7 +325,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         insertText(text);
         files.forEach((path) => bar.restore({ kind: 'file', path }));
     });
-    const element = el('section', { className: 'af-chat', attrs: { 'data-testid': 'af-chat', 'data-session': sessionId } }, [header.element, header.worktreeBar, transcriptArea, subagentStrip.element, plan, suggestions.element, sidePanel.element, queueCards.element, composer, announcer]);
+    const element = el('section', { className: 'af-chat', attrs: { 'data-testid': 'af-chat', 'data-session': sessionId } }, [header.element, header.worktreeBar, transcriptArea, subagentStrip.element, plan, suggestions.element, sidePanel.element, queueCards.element, header.connectionBanner, composer, announcer]);
 
     // ---- Rendering ---------------------------------------------------------
     function schedule(): void {

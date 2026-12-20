@@ -22,6 +22,10 @@ export interface AgentRuntime {
 
 export interface Live {
     state: AgentSessionState;
+    /** #1096: the next close of the agent was asked for (a stop of a hung turn): no reconnection. */
+    closeRequested: boolean;
+    /** #1096: automatic reconnection after an unexpected stop. */
+    readonly reconnect: { attempts: number; timer: ReturnType<typeof setTimeout> | null; connectedAt: number };
     readonly root: string;
     ownerId: number | null;
     agent: AgentRuntime | null;

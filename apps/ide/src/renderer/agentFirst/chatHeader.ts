@@ -8,6 +8,7 @@ import { branchLabel, branchTitle } from './worktreeModel.ts';
 import { formatTokens } from './chatModel.ts';
 import { contextWarning } from './contextModel.ts';
 import { createContextInspector } from './contextInspector.ts';
+import { chatConnectionBanner, chatConnectionLabel } from './agentHubModel.ts';
 import { openInEntries } from './openInModel.ts';
 import type { ChatViewDeps } from './chatView.ts';
 import { errorText } from '../../shared/errorText.ts';
@@ -55,6 +56,8 @@ export interface ChatHeader {
     readonly element: HTMLElement;
     /** AF12: the bar under the header of a chat with its own worktree. */
     readonly worktreeBar: HTMLElement;
+    /** #1096: the line above the composer while the chat's agent is not connected. */
+    readonly connectionBanner: HTMLElement;
     update(current: AgentSessionState): void;
     dispose(): void;
 }
@@ -68,6 +71,23 @@ export function createChatHeader(sessionId: string, deps: ChatViewDeps, state: (
     const title = el('h2', { className: 'af-chat-title', text: t('chat.title') });
     const agentLabel = el('span', { className: 'af-chat-agent muted' });
     const statusPill = el('span', { className: 'af-status-pill', attrs: { 'data-testid': 'af-chat-status' } });
+    // #1096: how the chat's agent is connected (nothing until it first starts).
+    const connectionChip = el('span', { className: 'af-conn-chip', attrs: { hidden: '', 'data-testid': 'af-chat-connection' } });
+    const connectionText = el('span', { className: 'af-conn-text' });
+    const reconnectButton = el('button', { className: 'ui-button is-sm', text: t('agentHub.conn.reconnect'), attrs: { type: 'button', 'data-testid': 'af-chat-reconnect' } });
+    const connectionBanner = el('div', { className: 'af-conn-banner', attrs: { role: 'status', hidden: '', 'data-testid': 'af-chat-connection-banner' } }, [
+        el('span', { className: 'ui-dot is-crit af-conn-banner-dot', attrs: { 'aria-hidden': 'true' } }),
+        connectionText,
+        reconnectButton,
+    ]);
+    reconnectButton.addEventListener('click', () => {
+        reconnectButton.disabled = true;
+        deps.api.reconnect(sessionId)
+            .catch((error: unknown) => deps.onStatus(t('agentHub.conn.failed', { reason: errorText(error) })))
+            .finally(() => {
+                reconnectButton.disabled = false;
+            });
+    });
     const changesButton = headerButton(ICONS.changes, t('chat.changes'), t('chat.changes'), { hidden: '', 'data-testid': 'af-chat-changes' }, false);
     changesButton.addEventListener('click', () => {
         const current = state();
@@ -248,7 +268,7 @@ export function createChatHeader(sessionId: string, deps: ChatViewDeps, state: (
         ], rect.left, rect.bottom + 2, { label: t('chat.more') });
     });
     const element = el('header', { className: 'af-chat-header' }, [
-        el('div', { className: 'af-chat-heading' }, [title, el('div', { className: 'af-chat-sub' }, [agentLabel, branchBadge, remoteBadge, statusPill])]),
+        el('div', { className: 'af-chat-heading' }, [title, el('div', { className: 'af-chat-sub' }, [agentLabel, connectionChip, branchBadge, remoteBadge, statusPill])]),
         usageMeter,
         worktreeButton,
         openInButton,
@@ -276,14 +296,32 @@ export function createChatHeader(sessionId: string, deps: ChatViewDeps, state: (
         openInButton.hidden = !agentSync || agentSync.openIn.length === 0 || !!current.worktree?.removed;
     }
 
+    /** #1096: the header chip and, while the agent is not connected, the line above the composer. */
+    function renderConnection(current: AgentSessionState): void {
+        // A chat whose worktree is gone is read-only: there is nothing to connect.
+        const connection = current.worktree?.removed ? undefined : current.connection;
+        const label = chatConnectionLabel(connection);
+        connectionChip.hidden = label === null;
+        connectionChip.textContent = label?.text ?? '';
+        connectionChip.dataset['tone'] = label?.tone ?? '';
+        const banner = chatConnectionBanner(connection, current.agentName);
+        connectionBanner.hidden = banner === null;
+        connectionText.textContent = banner?.text ?? '';
+        connectionBanner.dataset['state'] = connection?.state ?? '';
+        reconnectButton.hidden = banner?.reconnect !== true;
+        reconnectButton.title = t('agentHub.conn.reconnectTitle', { agent: current.agentName });
+    }
+
     return {
         element,
         worktreeBar: worktreeBar.element,
+        connectionBanner,
         update(current): void {
             title.textContent = current.title;
             agentLabel.textContent = current.agentName;
             statusPill.textContent = statusText(current);
             statusPill.dataset['status'] = current.status;
+            renderConnection(current);
             changesButton.hidden = current.pendingChanges === 0 || !deps.openChanges;
             setHeaderLabel(changesButton, t('chat.changesCount', { count: current.pendingChanges }), t('chat.changesTitle', { count: current.pendingChanges }));
             // #944: shown as soon as the chat is loaded, so the inspector is there before the first answer.

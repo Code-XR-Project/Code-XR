@@ -78,6 +78,7 @@ import { promptCommandViews } from './promptContext.ts';
 import { remoteControlSessionMeta } from '@codexr/core/claude-sessions/claudeSessionContinuity';
 import { CHAT_SYNC_TOOLS, OWN_WRITE_GRACE_MS } from '@codexr/core/chat-sync/chatSync';
 import { newAgentCost } from '@codexr/core/agent-prompts/agentActivity';
+import { RECONNECT_POLICY, reconnectDelay, shouldReconnect } from '@codexr/core/agent-connections/agentConnections';
 import { readOnlyModeId, refusalOption, sideQuestionPrompt, validSideQuestion } from '@codexr/core/agent-prompts/sideQuestion';
 import { READER_NAMES, relativeTo } from '@codexr/core/agent-context/instructionFiles';
 import { readInstructionFiles } from '@codexr/core/agent-context/instructionFilesFs';
@@ -798,6 +799,7 @@ export class AgentSessionService {
         live.cancelTimer ??= setTimeout(() => {
             live.cancelTimer = null;
             if (live.turnActive && live.agent === agent) {
+                live.closeRequested = true;
                 agent.connection.close();
             }
         }, this.options.cancelGraceMs ?? 15_000);
@@ -1381,6 +1383,8 @@ export class AgentSessionService {
             permissions: new Map(),
             terminalBuffer: new Map(),
             terminalTimer: null,
+            closeRequested: false,
+            reconnect: { attempts: 0, timer: null, connectedAt: 0 },
             cursors: new Map(),
             agentUserIds: new Map(),
             replayUserIds: [],
@@ -1634,6 +1638,9 @@ export class AgentSessionService {
         live.replayUserIds = [];
         this.resetSubagents(live);
         assertWanted();
+        if (live.state.connection?.state !== 'reconnecting') {
+            this.emit(live, { type: 'connection', connection: { state: 'connecting' } });
+        }
         const connection = this.connectAgent(resolution.launch, workRoot, this.handlersFor(live, terminals));
         live.connecting = connection;
         connection.onClose((error) => {
@@ -1648,8 +1655,15 @@ export class AgentSessionService {
                 this.cancelPermissions(live);
                 live.remoteUser = null;
                 this.remote.end(live);
-                if (error && !live.turnActive && !this.stopped) {
-                    this.emit(live, { type: 'notice', id: randomUUID(), level: 'warning', text: `${errorMessage(error)} It starts again with the next message.` });
+                // #1096: an unexpected stop reconnects on its own (with back-off); a requested one only says so.
+                const requested = live.closeRequested || this.stopped;
+                live.closeRequested = false;
+                if (!this.stopped) {
+                    if (shouldReconnect({ error: error !== null, requested })) {
+                        this.scheduleReconnect(live, errorMessage(error));
+                    } else {
+                        this.emit(live, { type: 'connection', connection: { state: 'disconnected' } });
+                    }
                 }
             }
         });
@@ -1713,15 +1727,99 @@ export class AgentSessionService {
             this.emit(live, { type: 'prompt-capabilities', image: init.agentCapabilities?.promptCapabilities?.image === true, steer: supportsSteering(init), side: supportsFork(init) });
             live.forkWhole = supportsFork(init);
             this.refreshForkSupport(live);
+            // #1096: connected; a reconnection says so in the transcript.
+            if (live.reconnect.attempts > 0 && live.state.connection?.state === 'reconnecting') {
+                this.emit(live, { type: 'notice', id: randomUUID(), level: 'info', text: `Reconnected to ${definition.name}.` });
+            }
+            live.reconnect.connectedAt = Date.now();
+            this.emit(live, { type: 'connection', connection: { state: 'connected' } });
             return runtime;
         } catch (error) {
             connection.close();
             assertWanted();
+            if (live.state.connection?.state !== 'reconnecting') {
+                this.emit(live, { type: 'connection', connection: { state: 'disconnected', reason: errorMessage(error) } });
+            }
             throw error;
         } finally {
             if (live.connecting === connection) {
                 live.connecting = null;
             }
+        }
+    }
+
+    /**
+     * #1096: the agent stopped while nobody asked: try again after the shared
+     * back-off (1 s, 2 s, 4 s), resuming the same agent session, then give up
+     * and leave Reconnect to the person. An agent that ran for a while counts
+     * as healthy, so its attempts start over.
+     */
+    private scheduleReconnect(live: Live, reason: string): void {
+        const retry = live.reconnect;
+        if (retry.timer) {
+            clearTimeout(retry.timer);
+            retry.timer = null;
+        }
+        if (Date.now() - retry.connectedAt > RECONNECT_POLICY.healthyAfterMs) {
+            retry.attempts = 0;
+        }
+        const policy = this.options.reconnectPolicy ?? RECONNECT_POLICY;
+        const attempt = retry.attempts + 1;
+        const delay = reconnectDelay(attempt, policy);
+        if (delay === null) {
+            this.emit(live, { type: 'connection', connection: { state: 'disconnected', reason } });
+            this.emit(live, { type: 'notice', id: randomUUID(), level: 'warning', text: `${live.state.agentName} stopped and did not come back after ${policy.maxAttempts} attempts (${reason}). Press Reconnect, or send a message to start it again.` });
+            return;
+        }
+        retry.attempts = attempt;
+        this.emit(live, { type: 'connection', connection: { state: 'reconnecting', attempt, of: policy.maxAttempts, reason } });
+        retry.timer = setTimeout(() => {
+            retry.timer = null;
+            const port = live.ownerId === null ? undefined : this.ports.get(live.ownerId);
+            if (!port || port.isDestroyed() || this.stopped || (live.agent && !live.agent.connection.isClosed)) {
+                if (!live.agent) {
+                    this.emit(live, { type: 'connection', connection: { state: 'disconnected', reason } });
+                }
+                return;
+            }
+            this.ensureAgent(live, port).catch((error: unknown) => {
+                if (this.stopped || live.agent || error instanceof AgentStoppedError) {
+                    return;
+                }
+                // Signing in is the person's to do: no more attempts then.
+                if (isAuthRequiredError(error)) {
+                    this.emit(live, { type: 'connection', connection: { state: 'disconnected', reason: errorMessage(error) } });
+                    return;
+                }
+                this.scheduleReconnect(live, errorMessage(error));
+            });
+        }, delay);
+        retry.timer.unref?.();
+    }
+
+    /** #1096: Reconnect: starts the chat's agent now, resuming its session. */
+    async reconnect(window: WindowPort, sessionId: unknown): Promise<void> {
+        this.remember(window);
+        const live = await this.open(window, sessionId);
+        this.assertContinuable(live, window);
+        if (live.reconnect.timer) {
+            clearTimeout(live.reconnect.timer);
+            live.reconnect.timer = null;
+        }
+        live.reconnect.attempts = 0;
+        if (live.agent && !live.agent.connection.isClosed) {
+            this.emit(live, { type: 'connection', connection: { state: 'connected' } });
+            return;
+        }
+        this.emit(live, { type: 'connection', connection: { state: 'connecting' } });
+        try {
+            await this.ensureAgent(live, window);
+        } catch (error) {
+            // A start refused before its process ran (no program, folder not trusted) said nothing yet.
+            if (live.state.connection?.state === 'connecting') {
+                this.emit(live, { type: 'connection', connection: { state: 'disconnected', reason: errorMessage(error) } });
+            }
+            throw error;
         }
     }
 
@@ -2047,6 +2145,12 @@ export class AgentSessionService {
     private stopAgent(live: Live): Promise<void> {
         this.cancelPermissions(live);
         live.stops++;
+        if (live.reconnect.timer) {
+            clearTimeout(live.reconnect.timer);
+            live.reconnect.timer = null;
+        }
+        // Opened again later, the chat is one whose agent has not started.
+        delete (live.state as { connection?: unknown }).connection;
         live.starting = null;
         live.connecting?.close();
         live.connecting = null;

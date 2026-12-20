@@ -155,6 +155,8 @@ export interface AgentSessionServiceOptions {
     readonly startTimeoutMs?: number;
     /** How long a cancelled turn may take to end before the agent is stopped, ms. */
     readonly cancelGraceMs?: number;
+    /** #1096: the reconnection back-off (tests shorten it); the shared RECONNECT_POLICY otherwise. */
+    readonly reconnectPolicy?: { readonly maxAttempts: number; readonly baseDelayMs: number; readonly maxDelayMs: number };
 }
 
 /** What the chat needs from the checkpoints (AF5, AF6): `SessionChanges` in the IDE. Paths are project-relative. */

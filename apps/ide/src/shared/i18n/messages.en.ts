@@ -10,6 +10,7 @@ import { dictationEn } from './dictation.en.ts';
 import { experimentEn } from './experiment.en.ts';
 import { automationsEn } from './automations.en.ts';
 import { futuresEn } from './futures.en.ts';
+import { agentHubEn } from './agentHub.en.ts';
 
 export const en = {
     // #709/#710: the MCP panel (its own module, mcp.en.ts).
@@ -23,6 +24,8 @@ export const en = {
     ...automationsEn,
     // #1004: the Futures board (futures.en.ts).
     ...futuresEn,
+    // #1093: the agent hub (agentHub.en.ts).
+    ...agentHubEn,
     // Native application menu (main process).
     'menu.file': 'File',
     'menu.openFolder': 'Open Folder...',
@@ -442,7 +445,7 @@ export const en = {
     'python.installFailed': 'The analysis dependencies could not be installed.',
 
     // Welcome page and the Get started guide.
-    'welcome.tagline': 'Edit, analyse and explore your code in extended reality.',
+    'welcome.tagline': 'Your coding agents from every company, working on your project while you watch it change in extended reality.',
     'welcome.aboutBuild': 'About this build',
     'welcome.connecting': 'Connecting to the main process…',
     'welcome.version': 'Version',

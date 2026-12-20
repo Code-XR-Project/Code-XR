@@ -5,6 +5,7 @@ import { dictationEs } from './dictation.es.ts';
 import { experimentEs } from './experiment.es.ts';
 import { automationsEs } from './automations.es.ts';
 import { futuresEs } from './futures.es.ts';
+import { agentHubEs } from './agentHub.es.ts';
 
 /**
  * CI13 (#405): the IDE's own messages in Spanish (Spain), with the words
@@ -24,6 +25,7 @@ export const es: Readonly<Record<MessageKey, string>> = {
     ...experimentEs,
     ...automationsEs,
     ...futuresEs,
+    ...agentHubEs,
     // Menú de la aplicación (proceso principal).
     'menu.file': 'Archivo',
     'menu.openFolder': 'Abrir carpeta...',
@@ -443,7 +445,7 @@ export const es: Readonly<Record<MessageKey, string>> = {
     'python.installFailed': 'No se pudieron instalar las dependencias del análisis.',
 
     // Página de bienvenida y la guía Introducción.
-    'welcome.tagline': 'Edita, analiza y explora tu código en realidad extendida.',
+    'welcome.tagline': 'Tus agentes de programación de cualquier empresa, trabajando en tu proyecto mientras lo ves cambiar en realidad extendida.',
     'welcome.aboutBuild': 'Acerca de esta compilación',
     'welcome.connecting': 'Conectando con el proceso principal...',
     'welcome.version': 'Versión',
