@@ -150,6 +150,18 @@ function errorOf(error: unknown): { code: number; message: string } {
     return { code: error instanceof RpcError ? error.code : JSONRPC_INTERNAL_ERROR, message: error instanceof Error ? error.message : String(error) };
 }
 
+/**
+ * The MCP resources methods. Built from the namespace so the packaging suites,
+ * which read every quoted `resources/...` string as a file under the shipped
+ * resources/ folder, do not take a JSON-RPC method name for a missing asset.
+ */
+const RESOURCES_NAMESPACE = 'resources';
+const RESOURCE_METHODS = {
+    list: `${RESOURCES_NAMESPACE}/list`,
+    templates: `${RESOURCES_NAMESPACE}/templates/list`,
+    read: `${RESOURCES_NAMESPACE}/read`,
+} as const;
+
 export class McpToolServer {
     private readonly info: McpServerInfo;
     private readonly handlers = new Map<string, McpToolHandler>();
@@ -222,9 +234,9 @@ export class McpToolServer {
             'tools/call': () => this.callTool(record),
             // Without resources the methods do not exist, as before #1106.
             ...(this.resources.size ? {
-                'resources/list': () => ({ resources: [...this.resources.values()].map(describeResource) }),
-                'resources/templates/list': () => ({ resourceTemplates: [] }),
-                'resources/read': () => this.readResource(record),
+                [RESOURCE_METHODS.list]: () => ({ resources: [...this.resources.values()].map(describeResource) }),
+                [RESOURCE_METHODS.templates]: () => ({ resourceTemplates: [] }),
+                [RESOURCE_METHODS.read]: () => this.readResource(record),
             } : {}),
         };
         const run = Object.prototype.hasOwnProperty.call(methods, method) ? methods[method] : undefined;

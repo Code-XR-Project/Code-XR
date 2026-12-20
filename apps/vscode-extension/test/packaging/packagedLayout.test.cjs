@@ -183,12 +183,6 @@ function extractPackagedReferences(source) {
     return references;
 }
 
-/**
- * Quoted strings that start with a packaged root but are not paths: the MCP
- * JSON-RPC methods of the resources capability (core/agent-context/mcpProtocol.ts, #1106).
- */
-const MCP_METHOD_NAMES = new Set(['resources/list', 'resources/templates/list', 'resources/read']);
-
 function collectSourceReferences() {
     const references = new Map();
     for (const file of collectFiles('src', { extensions: ['.ts'] })) {
@@ -226,7 +220,7 @@ test('every extension-relative path the source spells is in the packaged layout'
     }
 
     const missing = [...references]
-        .filter(([reference]) => !MCP_METHOD_NAMES.has(reference) && !resolvesIn(layout, reference))
+        .filter(([reference]) => !resolvesIn(layout, reference))
         .map(([reference, files]) => `${reference} (spelled in ${[...files].sort().join(', ')})`);
     assert.deepEqual(missing, [], `paths an installed extension will not have:\n  ${missing.join('\n  ')}`);
 });
