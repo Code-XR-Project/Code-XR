@@ -52,6 +52,7 @@
       "platform"
     ],
     "core/agent-board": [],
+    "core/agent-connections": [],
     "core/agent-context": [
       "core/briefing",
       "core/dependencies",

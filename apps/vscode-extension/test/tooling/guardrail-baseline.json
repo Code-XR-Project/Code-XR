@@ -64,6 +64,7 @@
     "complexity.over30": 0,
     "reachability.unreachable": [
       "src/core/agent-board/agentBoard.ts",
+      "src/core/agent-connections/agentConnections.ts",
       "src/core/agent-flow/acpSessionEvents.ts",
       "src/core/agent-prompts/agentActivity.ts",
       "src/core/agent-prompts/contextBudget.ts",
@@ -91,10 +92,10 @@
     }
   },
   "informational": {
-    "src.files": 487,
-    "src.lines": 84142,
-    "src.functions": 6830,
-    "src.unreachableLines": 3343,
+    "src.files": 536,
+    "src.lines": 94817,
+    "src.functions": 7934,
+    "src.unreachableLines": 3646,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -281,7 +282,7 @@
       },
       {
         "file": "src/core/server/httpServer.ts",
-        "lines": 783
+        "lines": 796
       },
       {
         "file": "src/core/export/exportManifest.ts",
@@ -474,6 +475,13 @@
       "to": 18,
       "reason": "core/chat-sync/openInEnvironment.ts is shared app detection for Open in (#984); on the IDE branch only the IDE imports it, the extension does on experimental/night-11dic",
       "date": "2026-12-12"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 18,
+      "to": 19,
+      "reason": "#1094: core/agent-connections is used by the IDE on this branch; the extension's AI agents section uses it on experimental/night-11dic (#1097)",
+      "date": "2026-12-20"
     }
   ]
 }
