@@ -22,7 +22,7 @@ import {
     createNoAgentChatsItem,
     createOpenInIdeItem,
 } from './aiAgentsItems';
-import { CHAT_SYNC_TOOL_IDS, CHAT_SYNC_TOOLS } from '../../../core/chat-sync/chatSync';
+import { CHAT_SYNC_TOOL_IDS, CHAT_SYNC_TOOLS, isChatSyncTool } from '../../../core/chat-sync/chatSync';
 import { chatSyncEnabled, syncedTools, workspaceToolChats } from '../commands/agentChatsCommands';
 import { detectConnectors, onDidChangeConnectors, type ConnectorsReport } from '../services/connectorsStatus';
 import { describeAge, listWorkspaceAgentSessions, workspaceInbox } from '../commands/agentFlowCommands';
@@ -33,6 +33,11 @@ import { autoRemoteControlEnabled } from '../commands/claudeSessionCommands';
 const RECENT_SESSIONS = 5;
 
 /** The AI AGENTS section: Agent Flow (watch an agent in XR), the connectors (#782) and the coming chat. */
+/** #1097: whether a CLI agent's chats sync with Code-XR (undefined: its tool cannot sync). */
+function syncStateOf(id: string): boolean | undefined {
+    return isChatSyncTool(id) && CHAT_SYNC_TOOLS[id].verdict !== 'not-possible' ? chatSyncEnabled(id) : undefined;
+}
+
 export class AiAgentsSectionProvider extends BaseSectionProvider<AiAgentsTreeItem> {
     /** #782: the last detection, so the group's summary and its rows agree. */
     private connectors: Promise<ConnectorsReport> | undefined;
@@ -96,7 +101,8 @@ export class AiAgentsSectionProvider extends BaseSectionProvider<AiAgentsTreeIte
         if (element?.aiAgentsItemType === 'connectors-group') {
             const report = await this.connectorsReport();
             return [
-                ...report.agents.map((agent) => createConnectorAgentItem(agent)),
+                // #1097: chat sync is shown only for the tools that can sync (two-way or one-way).
+                ...report.agents.map((agent) => createConnectorAgentItem(agent, syncStateOf(agent.spec.id))),
                 createConnectorMcpItem(report.mcp),
                 createConnectorsRefreshItem(),
             ];

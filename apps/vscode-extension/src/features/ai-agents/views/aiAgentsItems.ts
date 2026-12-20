@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import type { ConnectorTone } from '../../../../../../packages/connectors/src/connectorStatus.js';
 import { agentTooltip, type AgentConnector, type McpConnector } from '../services/connectorsStatus';
 import { CHAT_SYNC_TOOLS, type ChatSyncToolId, type ToolChat } from '../../../core/chat-sync/chatSync';
+import { AGENT_COMPANIES, agentConnectionView } from '../../../core/agent-connections/agentConnections';
 
 /**
  * Rows of the AI AGENTS section. Agent Flow (epic #319) lives here: watch an
@@ -204,9 +205,16 @@ export function createConnectorsGroupItem(summary: string | undefined): AiAgents
     );
 }
 
-/** One CLI agent: its status as a word, and the vendor's install or sign-in command on click. */
-export function createConnectorAgentItem(agent: AgentConnector): AiAgentsTreeItem {
+/**
+ * One CLI agent: its company and connection state in the words of the IDE's
+ * Agents home (#1097, `core/agent-connections`), chat sync when it can sync,
+ * and the vendor's install or sign-in command on click.
+ */
+export function createConnectorAgentItem(agent: AgentConnector, syncOn?: boolean): AiAgentsTreeItem {
     const { spec, step } = agent;
+    const view = agentConnectionView({ preset: spec.id, kind: 'tool', availability: agent.detection.availability, syncOn });
+    const company = AGENT_COMPANIES[view.company].label;
+    const sync = view.state === 'not-installed' || syncOn === undefined ? '' : syncOn ? ' · chats synced' : ' · chat sync off';
     return new AiAgentsTreeItem(
         spec.name,
         vscode.TreeItemCollapsibleState.None,
@@ -215,8 +223,8 @@ export function createConnectorAgentItem(agent: AgentConnector): AiAgentsTreeIte
             ? { command: 'codeXR.connectors.setUpAgent', title: step.kind === 'install' ? `Install ${spec.name}` : `Sign in to ${spec.name}`, arguments: [spec.id] }
             : undefined,
         toneIcon(agent.status.tone),
-        agentTooltip(agent),
-        agent.word,
+        `${company}: ${view.label}. ${agentTooltip(agent)}`,
+        `${company} · ${view.label}${sync}`,
         step ? `codeXR.aiAgents.connector.${step.kind}` : 'codeXR.aiAgents.connector.ready',
     );
 }

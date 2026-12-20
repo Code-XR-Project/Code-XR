@@ -179,6 +179,7 @@
     ],
     "features/ai-agents": [
       "core/agent-board",
+      "core/agent-connections",
       "core/agent-context",
       "core/agent-flow",
       "core/agent-prompts",
