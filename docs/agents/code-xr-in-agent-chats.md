@@ -1,6 +1,6 @@
 # Code-XR inside agent chats: feasibility study
 
-Status: study, no code yet. December 2026.
+Status: study approved on 2026-12-20 (section 8); implementation tracked in the Agent Kit epic.
 
 ## 1. The question
 
@@ -228,7 +228,7 @@ and the IDE keep working unchanged.
 | K0 | Spike: headless analysis + scene from a terminal | One script runs an XR analysis of a folder through `AnalysisOrchestrator` with a stub host and serves the scene on `127.0.0.1`; findings written down | S |
 | K1 | `HeadlessHost` and the `codexr` command | `codexr analyze <dir>`, `codexr serve`, `codexr open`, `codexr status`, `codexr export`, `codexr mcp`; Linux, Windows, macOS; venv created only after consent; unit tests for the host | M |
 | K2 | MCP action tools | `analyze_project`, `refresh_analysis`, `open_scene` (returns the URL and opens the browser unless told not to), `focus_file` (flies the scene to a file); read tools unchanged; tests with the official SDK client | S |
-| K3 | Claude Code plugin + marketplace | `.claude-plugin/plugin.json` with the MCP server, skills ("before editing ask Code-XR for the file risk", "show me the project in Code-XR"), `/codexr:analyze`, `/codexr:open`, `/codexr:briefing`; `bin/codexr` on PATH; `claude plugin validate` passes; install from the repo's marketplace | S |
+| K3 | Claude Code plugin (local install) | `.claude-plugin/plugin.json` with the MCP server, skills ("before editing ask Code-XR for the file risk", "show me the project in Code-XR"), `/codexr:analyze`, `/codexr:open`, `/codexr:briefing`; `bin/codexr` on PATH; `claude plugin validate` passes; installed from the repository folder, no published marketplace (decision 2026-12-20) | S |
 | K4 | Claude Code desktop Browser pane | `open_scene` works inside the Code tab (documented `.claude/launch.json` entry); verified by hand | S |
 | K5 | MCP App view | `ui://codexr/city` renders in Claude Desktop chat and VS Code Copilot; hover, click → risk in the chat, "Open in XR"; inline bundle, no CSP grants; text fallback unchanged in Claude Code | M-L |
 | K6 | Other tools' packaging | Codex plugin, Gemini/Antigravity extension (`gemini-extension.json` + `GEMINI.md` + commands), Claude Desktop `.mcpb`; one smoke test per manifest | S |
@@ -257,12 +257,20 @@ light up in Claude Code too, for free.
 5. **Spec churn.** MCP Apps moved fast in 2026 (deprecated flat
    `ui/resourceUri` key, new display modes); pin `@modelcontextprotocol/ext-apps`
    and test against the official client matrix.
-6. **Decisions for Adrián:** (a) should the kit be a new workspace
-   (`packages/agent-kit`) or an app (`apps/cli`)? (b) publish the Claude Code
-   plugin through a marketplace in the Code-XR-Project organization? (c) is
-   the in-chat MCP App view (K5) a TFM goal or a nice-to-have after K1-K4?
 
-## 8. Sources
+## 8. Decisions (Adrián, 2026-12-20)
+
+- **The epic is approved.**
+- **Code location: `apps/agent-kit/`.** The kit is a third host of the core,
+  next to the extension and the IDE, so it is an app, not a shared package.
+  What both other hosts also need (the MCP action tools) goes in the shared
+  core (`core/agent-context/`), so the extension and the IDE offer them too.
+- **No marketplace publishing for now.** The Claude Code plugin is installed
+  from the repository folder (`claude --plugin-dir`, or a local marketplace
+  entry); K3 drops "install from the repo's marketplace".
+- **The in-chat view (K5) is a TFM goal**, not a nice-to-have.
+
+## 9. Sources
 
 - MCP Apps announcement: https://blog.modelcontextprotocol.io/posts/2026-01-26-mcp-apps/
 - MCP Apps overview and client list: https://modelcontextprotocol.io/extensions/apps/overview
