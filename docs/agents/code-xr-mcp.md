@@ -199,3 +199,11 @@ tools use the same queries:
 ## Using it without VS Code or the IDE
 
 A study of how to bring this server, and the scene itself, into Claude Code, Codex and other agent tools without the extension or the IDE: [code-xr-in-agent-chats.md](code-xr-in-agent-chats.md).
+
+Implemented as the **Agent Kit** (`apps/agent-kit/`, epic #1100): `codexr mcp`
+serves the read tools above plus four action tools defined in the shared core
+(`core/agent-context/agentActions.ts`: `analyze_project`, `refresh_analysis`,
+`open_scene`, `focus_file`, all `readOnlyHint: false`) and `show_city`, whose
+result is drawn in the chat as an MCP App (`ui://codexr/city`) by clients that
+render them. The extension and the IDE servers do not register the action
+tools yet: there the person starts the analysis from the host itself.

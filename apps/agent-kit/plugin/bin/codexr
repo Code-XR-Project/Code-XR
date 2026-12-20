@@ -1,0 +1,3 @@
+#!/usr/bin/env node
+// The codexr command of the Code-XR plugin: Claude Code puts this folder on the Bash PATH.
+require('../lib/codexr.js');

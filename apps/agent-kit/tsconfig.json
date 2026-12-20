@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "module": "Node16",
+    "moduleResolution": "Node16",
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "types": ["node"],
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@codexr/core/*": ["../vscode-extension/src/core/*"],
+      "@codexr/platform/*": ["../vscode-extension/src/platform/*"]
+    }
+  },
+  "include": ["src/**/*"]
+}

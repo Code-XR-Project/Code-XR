@@ -1,0 +1,11 @@
+{
+  "name": "code-xr",
+  "displayName": "Code-XR",
+  "version": "0.1.0",
+  "description": "See your code as a city, from the chat: Code-XR measures the project (complexity, maintainability, dependencies, Git history), shows it as an interactive city and opens the full XR scene in the browser or a headset. Also gives Claude each file's risk before it edits it.",
+  "author": { "name": "Adrián Montes Linares" },
+  "homepage": "https://code-xr.adrianmonteslinares.com/",
+  "repository": "https://github.com/Code-XR-Project/Code-XR",
+  "license": "GPL-3.0-only",
+  "keywords": ["code visualization", "code metrics", "xr", "vr", "code city", "complexity", "dependency graph", "mcp"]
+}

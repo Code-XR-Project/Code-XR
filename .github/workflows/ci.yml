@@ -211,6 +211,15 @@ jobs:
       - name: Harnesses
         run: npm run test:harnesses
 
+      # The Agent Kit's in-chat city (#1106) in the official MCP Apps host
+      # bridge. The gate skips it (no browser there); here it must run.
+      - name: Agent Kit city view
+        env:
+          CODEXR_KIT_REQUIRE_BROWSER: '1'
+        run: |
+          npm run build --workspace=code-xr-agent-kit
+          node --test apps/agent-kit/test/cityView.test.cjs
+
   package:
     name: package the VSIX
     if: github.event_name != 'push'

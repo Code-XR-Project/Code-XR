@@ -18,6 +18,9 @@ const packages = {
 // are checked the same way.
 const ideDir = path.join(repoRoot, 'apps', 'ide');
 packages['code-xr-ide'] = { dir: ideDir, manifest: JSON.parse(fs.readFileSync(path.join(ideDir, 'package.json'), 'utf8')) };
+// The Agent Kit workspace (epic #1100): the root gate runs its test script.
+const kitDir = path.join(repoRoot, 'apps', 'agent-kit');
+packages['code-xr-agent-kit'] = { dir: kitDir, manifest: JSON.parse(fs.readFileSync(path.join(kitDir, 'package.json'), 'utf8')) };
 
 /** The `&&`-separated commands of a script, each split into words. */
 function commandsOf(script) {
