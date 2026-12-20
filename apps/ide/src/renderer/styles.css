@@ -1701,6 +1701,9 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 
 /* Settings (#18): filter, User / Folder tabs, one row per setting. */
 .activity-item.is-bottom { margin-top: auto; }
+/* #1095: the code tools (Explorer, Search, Source Control, Run and Debug) after the agents and the analysis. */
+.activity-item.is-group-start { position: relative; margin-top: var(--space-3); }
+.activity-item.is-group-start::after { content: ''; position: absolute; top: calc(-1 * var(--space-2)); left: 25%; width: 50%; height: 1px; background: var(--line-strong); pointer-events: none; }
 .settings-head { display: flex; flex-direction: column; gap: 6px; margin: 0 12px 8px; }
 .settings-filter { flex: none; width: 100%; box-sizing: border-box; }
 .settings-scopes { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }

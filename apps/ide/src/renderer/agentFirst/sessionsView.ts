@@ -1,4 +1,5 @@
 import { t } from '../../shared/i18n/i18n.ts';
+import { companyLabel, companyOf } from './agentHubModel.ts';
 import type { AgentSessionMessage, AgentSessionsApi, AgentView, ProjectSessions, SessionSummary } from '../../shared/agentSession.ts';
 import type { TerminalCreated } from '../../shared/api.ts';
 import { el, icon } from '../dom.ts';
@@ -72,6 +73,13 @@ export interface SessionsView {
     refreshAgents(probe?: boolean): Promise<void>;
     /** Called whenever the agents list changes (the first-run guide follows it). */
     onAgentsChange(listener: (agents: readonly AgentView[]) => void): void;
+    /** #1095: the projects and chats as the list read them last, and when they change (the Agents home follows them). */
+    projects(): readonly ProjectSessions[];
+    onProjectsChange(listener: (projects: readonly ProjectSessions[]) => void): void;
+    /** #1095: what an agent's setup actions need (the Agents home builds the same actions as the rows). */
+    readonly setupDeps: AgentSetupDeps;
+    /** #1095: opens the add-local-model form under the agents list. */
+    addLocalModel(): void;
     focusSearch(): void;
     /** #538: whether the keyboard focus is in the Chats view (Ctrl/Cmd+F then searches the chats). */
     hasFocus(): boolean;
@@ -367,6 +375,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
     ]));
 
     const agentListeners: ((list: readonly AgentView[]) => void)[] = [];
+    const projectListeners: ((list: readonly ProjectSessions[]) => void)[] = [];
     const setupDeps: AgentSetupDeps = {
         api: deps.api,
         onStatus: deps.onStatus,
@@ -429,6 +438,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
                 ref: agent.ref,
                 availability: agent.availability,
                 name: agent.name,
+                company: companyLabel(companyOf(agent)),
                 version: agent.installedVersion ?? null,
                 dot: AGENT_DOT[agent.availability],
                 badge: el('span', { className: 'af-badge', attrs: { 'data-availability': agent.availability }, text: availabilityLabel(agent) }),
@@ -452,6 +462,8 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         ref: string;
         availability: string;
         name: string;
+        /** #1095: the company behind the agent (Anthropic, OpenAI, Google, Local models...). */
+        company?: string;
         version?: string | null;
         dot: string;
         badge: HTMLElement;
@@ -468,6 +480,7 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
             icon(ICONS.chevron, 'af-agent-chevron'),
             el('span', { className: `ui-dot af-agent-dot ${row.dot}`, attrs: { 'aria-hidden': 'true' } }),
             el('span', { className: 'af-agent-name', text: row.name }),
+            ...(row.company ? [el('span', { className: 'af-agent-company', text: row.company })] : []),
             ...(row.version ? [el('span', { className: 'af-agent-version muted', text: row.version, attrs: { title: 'Installed by Code-XR IDE' } })] : []),
             // With a quick action in its place, the badge's words stay for a screen reader.
             ...(row.quick ? [el('span', { className: 'sr-only', text: row.badge.textContent ?? '' })] : []),
@@ -918,6 +931,9 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
     async function refresh(): Promise<void> {
         projects = await deps.api.listProjects();
         renderProjects();
+        for (const listener of projectListeners) {
+            listener(projects);
+        }
         scheduleWake();
         // #538: a chat that changed may now match (or not): its transcript is searched again, a little later.
         chatSearch.refresh();
@@ -984,6 +1000,14 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
         refreshAgents,
         onAgentsChange(listener): void {
             agentListeners.push(listener);
+        },
+        projects: () => projects,
+        onProjectsChange(listener): void {
+            projectListeners.push(listener);
+        },
+        setupDeps,
+        addLocalModel: () => {
+            openLocalForm(null);
         },
         focusSearch,
         hasFocus(): boolean {

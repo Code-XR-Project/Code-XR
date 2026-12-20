@@ -15,6 +15,7 @@
       "@codexr/core/agent-prompts/*": ["./.core-types/core/agent-prompts/*"],
       "@codexr/core/agent-review/*": ["./.core-types/core/agent-review/*"],
       "@codexr/core/agent-board/*": ["./.core-types/core/agent-board/*"],
+      "@codexr/core/agent-connections/*": ["./.core-types/core/agent-connections/*"],
       "@codexr/core/agent-transcript/*": ["./.core-types/core/agent-transcript/*"],
       "@codexr/core/automations/*": ["./.core-types/core/automations/*"],
       "@codexr/core/futures/futuresCompare": ["./.core-types/core/futures/futuresCompare"],

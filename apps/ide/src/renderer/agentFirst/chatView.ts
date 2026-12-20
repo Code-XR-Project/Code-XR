@@ -42,6 +42,7 @@ import type { DictationApi } from '../../shared/dictation.ts';
 import { createComposerDictation } from './composerDictation.ts';
 import { editQueued, enqueue, nextToSend, promoteForInterrupt, removeQueued, sendNowStrategy, takeQueued, type QueuedMessage } from '@codexr/core/agent-prompts/messageQueue';
 import { createQueueCards } from './queueCards.ts';
+import { chatConnectionBanner, chatConnectionLabel } from './agentHubModel.ts';
 import { createSidePanel } from './sidePanel.ts';
 
 /**
@@ -202,6 +203,23 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     const title = el('h2', { className: 'af-chat-title', text: t('chat.title') });
     const agentLabel = el('span', { className: 'af-chat-agent muted' });
     const statusPill = el('span', { className: 'af-status-pill', attrs: { 'data-testid': 'af-chat-status' } });
+    // #1096: how the chat's agent is connected (nothing until it first starts).
+    const connectionChip = el('span', { className: 'af-conn-chip', attrs: { hidden: '', 'data-testid': 'af-chat-connection' } });
+    const connectionText = el('span', { className: 'af-conn-text' });
+    const reconnectButton = el('button', { className: 'ui-button is-sm', text: t('agentHub.conn.reconnect'), attrs: { type: 'button', 'data-testid': 'af-chat-reconnect' } });
+    const connectionBanner = el('div', { className: 'af-conn-banner', attrs: { role: 'status', hidden: '', 'data-testid': 'af-chat-connection-banner' } }, [
+        el('span', { className: 'ui-dot is-crit af-conn-banner-dot', attrs: { 'aria-hidden': 'true' } }),
+        connectionText,
+        reconnectButton,
+    ]);
+    reconnectButton.addEventListener('click', () => {
+        reconnectButton.disabled = true;
+        deps.api.reconnect(sessionId)
+            .catch((error: unknown) => deps.onStatus(t('agentHub.conn.failed', { reason: error instanceof Error ? error.message : String(error) })))
+            .finally(() => {
+                reconnectButton.disabled = false;
+            });
+    });
     const changesButton = headerButton(ICONS.changes, t('chat.changes'), t('chat.changes'), { hidden: '', 'data-testid': 'af-chat-changes' }, false);
     changesButton.addEventListener('click', () => {
         if (state) {
@@ -379,7 +397,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         ], rect.left, rect.bottom + 2, { label: t('chat.more') });
     });
     const header = el('header', { className: 'af-chat-header' }, [
-        el('div', { className: 'af-chat-heading' }, [title, el('div', { className: 'af-chat-sub' }, [agentLabel, branchBadge, remoteBadge, statusPill])]),
+        el('div', { className: 'af-chat-heading' }, [title, el('div', { className: 'af-chat-sub' }, [agentLabel, connectionChip, branchBadge, remoteBadge, statusPill])]),
         usageMeter,
         worktreeButton,
         openInButton,
@@ -533,7 +551,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         insertText(text);
         files.forEach((path) => bar.restore({ kind: 'file', path }));
     });
-    const element = el('section', { className: 'af-chat', attrs: { 'data-testid': 'af-chat', 'data-session': sessionId } }, [header, worktreeBar.element, transcriptArea, subagentStrip.element, plan, suggestions.element, sidePanel.element, queueCards.element, composer, announcer]);
+    const element = el('section', { className: 'af-chat', attrs: { 'data-testid': 'af-chat', 'data-session': sessionId } }, [header, worktreeBar.element, transcriptArea, subagentStrip.element, plan, suggestions.element, sidePanel.element, queueCards.element, connectionBanner, composer, announcer]);
 
     // ---- Rendering ---------------------------------------------------------
     function schedule(): void {
@@ -555,6 +573,20 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         transcript.setAttribute('aria-busy', String(phase === 'loading' || state?.status === 'running'));
     }
 
+    /** #1096: the header chip and, while the agent is not connected, the line above the composer. */
+    function renderConnection(current: AgentSessionState): void {
+        const label = chatConnectionLabel(current.connection);
+        connectionChip.hidden = label === null;
+        connectionChip.textContent = label?.text ?? '';
+        connectionChip.dataset['tone'] = label?.tone ?? '';
+        const banner = chatConnectionBanner(current.connection, current.agentName);
+        connectionBanner.hidden = banner === null;
+        connectionText.textContent = banner?.text ?? '';
+        connectionBanner.dataset['state'] = current.connection?.state ?? '';
+        reconnectButton.hidden = banner?.reconnect !== true;
+        reconnectButton.title = t('agentHub.conn.reconnectTitle', { agent: current.agentName });
+    }
+
     function render(): void {
         updatePhase();
         if (!state) {
@@ -564,6 +596,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         agentLabel.textContent = state.agentName;
         statusPill.textContent = statusText(state);
         statusPill.dataset['status'] = state.status;
+        renderConnection(state);
         changesButton.hidden = state.pendingChanges === 0 || !deps.openChanges;
         setHeaderLabel(changesButton, t('chat.changesCount', { count: state.pendingChanges }), t('chat.changesTitle', { count: state.pendingChanges }));
         // #944: shown as soon as the chat is loaded, so the inspector is there before the first answer.

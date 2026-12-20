@@ -21,6 +21,8 @@ interface ActivityItem {
     /** SVG path data (24x24 viewBox), or `logo` for the Code-XR logo drawn as a mask. */
     readonly icon: string;
     readonly bottom?: boolean;
+    /** #1095: the first item of a group (the code tools): a hairline above it. */
+    readonly groupStart?: boolean;
 }
 
 /** The activity item drawn with the extension's own logo (#396). */
@@ -29,15 +31,16 @@ const LOGO_ICON = 'logo';
 const ACTIVITY: readonly ActivityItem[] = [
     // #272 (AF7): the agent-first workbench's chats, grouped by project (agentFirst/sessionsView.ts).
     { id: 'chats', label: 'view.chats', icon: 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5' },
-    { id: 'explorer', label: 'view.explorer', icon: 'M3 6h7l2 2h9v11H3z' },
+    // #396 (CI4): everything Code-XR does, in one view (codexr/codexrView.ts). #1095: right under
+    // the chats, the agents and the live analysis come first; the code tools follow a separator.
+    { id: 'codexr', label: 'view.codexr', icon: LOGO_ICON },
+    { id: 'explorer', label: 'view.explorer', icon: 'M3 6h7l2 2h9v11H3z', groupStart: true },
     // #165: search across the workspace (search/searchView.ts).
     { id: 'search', label: 'view.search', icon: 'M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM15.5 15.5L21 21' },
     // #17: Source Control (git/scmView.ts).
     { id: 'scm', label: 'view.scm', icon: 'M6 3v12M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM18 9a3 3 0 1 0 0-6a3 3 0 1 0 0 6zM18 9c0 6-12 3-12 6' },
     // #180: Run and Debug (debug/debugView.ts).
     { id: 'debug', label: 'view.debug', icon: 'M5 4l9 6-9 6zM16 13a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM16 13v-2M13 17h-2M21 17h-2' },
-    // #396 (CI4): everything Code-XR does, in one view (codexr/codexrView.ts).
-    { id: 'codexr', label: 'view.codexr', icon: LOGO_ICON },
     // #255: VS Code extensions from Open VSX (extensions/extensionsView.ts).
     { id: 'extensions', label: 'view.extensions', icon: 'M4 4h7v7H4zM4 13h7v7H4zM13 13h7v7h-7zM16.5 3l4.5 4.5L16.5 12 12 7.5z' },
     // #18: the Settings view, at the foot of the activity bar as in VS Code.
@@ -152,7 +155,7 @@ export function renderWorkbench(root: HTMLElement, storage: LayoutStorage | null
     const activityBar = el('nav', { className: 'activity-bar', attrs: { 'aria-label': t('workbench.views') } },
         ACTIVITY.map((item, index) => {
             const button = el('button', {
-                className: ['activity-item', index === 0 ? 'is-active' : '', item.bottom ? 'is-bottom' : ''].filter(Boolean).join(' '),
+                className: ['activity-item', index === 0 ? 'is-active' : '', item.bottom ? 'is-bottom' : '', item.groupStart ? 'is-group-start' : ''].filter(Boolean).join(' '),
                 attrs: { type: 'button', title: t(item.label), 'aria-label': t(item.label), 'aria-pressed': String(index === 0), 'data-view': item.id },
             }, [item.icon === LOGO_ICON ? logoIcon() : icon(item.icon)]);
             // #169: clicking the active view's item hides the side bar, as in VS Code; any click shows it again.

@@ -97,7 +97,7 @@ function syncOf(value: unknown): ChatSyncState | undefined {
 function normalize(state: AgentSessionState): AgentSessionState {
     // #587: subagents end with the agent's process, so a stored list is dropped.
     // #586: suggested prompts are never history (an older build may have stored some).
-    const { worktree: storedWorktree, sync: storedSync, historyPending: _history, forkable: storedForkableIds, forkedFrom: storedForkedFrom, subagents: _subagents, promptSuggestions: _suggestions, ...rest } = state;
+    const { worktree: storedWorktree, sync: storedSync, historyPending: _history, forkable: storedForkableIds, forkedFrom: storedForkedFrom, subagents: _subagents, promptSuggestions: _suggestions, connection: _connection, ...rest } = state;
     const worktree = worktreeOf(storedWorktree);
     const sync = syncOf(storedSync);
     // #531: cursors die with the agent, so only the latest message stays forkable.
@@ -192,7 +192,7 @@ export class SessionStore {
             return Promise.resolve();
         }
         // #586: the agent's suggested prompts are live only, never history.
-        const { promptSuggestions: _live, ...stored } = state;
+        const { promptSuggestions: _live, connection: _connection, ...stored } = state;
         const text = `${JSON.stringify(stored)}\n`;
         this.writing = this.writing.catch(() => undefined).then(async () => {
             await writeAtomic(this.fileOf(root, state.id), text);
