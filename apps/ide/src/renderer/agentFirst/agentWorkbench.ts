@@ -20,6 +20,8 @@ import { createGettingStartedView, type GettingStartedView } from './gettingStar
 import { ONBOARDED_KEY, progressTitle, shouldShowOnboarding } from './agentSetupModel.ts';
 import { errorText as setupErrorText } from './agentSetup.ts';
 import { attentionText } from './sessionsModel.ts';
+import { createAgentsHome, type AgentsHomeDeps } from './agentsHome.ts';
+import { hubSummary } from './agentHubModel.ts';
 import { createSessionNoticeTracker } from './sessionNotices.ts';
 import { createBoardView, type BoardView } from './boardView.ts';
 import { BOARD_TAB_ID } from './boardModel.ts';
@@ -37,6 +39,7 @@ import { playAgentChime } from '../preferences/agentSound.ts';
 import { lastTurnEndIndex, turnHighlightFiles } from './turnHighlightModel.ts';
 import type { TurnSceneHighlight } from '../sceneHighlightStore.ts';
 import './agentFirst.css';
+import './agentHub.css';
 
 /**
  * The agent-first workbench (epic #265), installed by main.ts on top of the
@@ -146,9 +149,13 @@ export interface AgentWorkbench {
 /** #523: the text of a system notification, by what happened. */
 const SYSTEM_NOTICE_KEYS = { approval: 'agents.notify.approval', finished: 'agents.notify.finished', failed: 'agents.notify.failed' } as const satisfies Record<AgentNoticeKind, MessageKey>;
 const GUIDE_TAB_ID = 'guide:getting-started';
+/** #1095: the Agents home as a tab. */
+const HOME_TAB_ID = 'agents:home';
 /** #509: how long a "finished" toast stays when nobody reads it. */
 const FINISHED_TOAST_MS = 10_000;
 const DOCK_ART = 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5';
+/** #1095: the Agents home tab's glyph (a house). */
+const HOME_ICON = 'M3 11l9-7 9 7M5 10v10h14V10M10 20v-6h4v6';
 
 export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWorkbench {
     const { workbench, api } = options;
@@ -383,6 +390,9 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     function resolveCustomEditor(id: string): CustomEditorInput | null {
         if (id === GUIDE_TAB_ID) {
             return guideInput();
+        }
+        if (id === HOME_TAB_ID) {
+            return homeInput();
         }
         if (id === BOARD_TAB_ID) {
             return boardInput();
@@ -678,6 +688,73 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
             workbench.setActivityBadge('chats', counts.needsYou, text);
         },
     });
+    // ---- Agents home (#1095) -------------------------------------------------
+    const homeDeps = (): AgentsHomeDeps => ({
+        api,
+        agents: () => sessions.agents(),
+        onAgentsChange: (listener) => sessions.onAgentsChange(listener),
+        projects: () => sessions.projects(),
+        onProjectsChange: (listener) => sessions.onProjectsChange(listener),
+        setup: sessions.setupDeps,
+        newChat: (ref) => void sessions.newChat(ref),
+        openChat: (chat) => {
+            if (chat.project.current) {
+                void openChat(chat.session.id);
+                return;
+            }
+            options.openProject(chat.project.root).then(() => openChat(chat.session.id)).catch((error: unknown) => options.onStatus(errorText(error)));
+        },
+        showChats: () => workbench.showView('chats'),
+        hasFolder: () => options.hasFolder(),
+        openFolder: () => options.openFolder(),
+        openBuiltinAgents: () => workbench.showView('agents'),
+        addLocalModel: () => {
+            workbench.showView('chats');
+            sessions.addLocalModel();
+        },
+        ...(options.openConnectors ? { openConnectors: options.openConnectors } : {}),
+    });
+    const inlineHome = createAgentsHome(homeDeps());
+    const welcomeSection = workbench.editorArea.querySelector<HTMLElement>('[data-testid="welcome"]');
+    if (welcomeSection) {
+        welcomeSection.classList.add('has-agents-home');
+        welcomeSection.insertBefore(inlineHome.element, welcomeSection.querySelector('.welcome-build'));
+    }
+    function homeInput(): CustomEditorInput {
+        return {
+            id: HOME_TAB_ID,
+            title: t('agentHub.home.tab'),
+            iconPath: HOME_ICON,
+            create() {
+                const home = createAgentsHome(homeDeps());
+                return {
+                    element: el('div', { className: 'agents-home-tab' }, [home.element]),
+                    onShow: () => home.render(),
+                    dispose: () => home.dispose(),
+                };
+            },
+        };
+    }
+    async function showHome(): Promise<void> {
+        const group = await options.editorGroup();
+        group.openCustom(homeInput(), { preview: false });
+    }
+    // The status bar's summary of the agents' connections; a click opens the home.
+    const agentsStatus = el('button', { className: 'status-item status-agents', attrs: { type: 'button', hidden: '', title: t('agentHub.status.title'), 'data-testid': 'ah-status' } }, [
+        el('span', { className: 'ui-dot', attrs: { 'aria-hidden': 'true' } }),
+        el('span', { className: 'status-agents-text' }),
+    ]);
+    agentsStatus.addEventListener('click', () => void showHome().catch((error: unknown) => options.onStatus(errorText(error))));
+    sessions.onAgentsChange((agents) => {
+        const summary = hubSummary(agents);
+        agentsStatus.hidden = summary === null;
+        const dot = agentsStatus.querySelector('.ui-dot');
+        if (dot) {
+            dot.className = `ui-dot is-${summary?.summary.tone ?? 'idle'}`;
+        }
+        agentsStatus.querySelector('.status-agents-text')?.replaceChildren(summary ? t('agentHub.status.text', { summary: summary.text }) : '');
+    });
+
     const attention = el('button', { className: 'status-item', attrs: { type: 'button', hidden: '', 'data-testid': 'af-attention', title: t('chats.attention.showChats') } });
     // #508: clicking opens the chat that needs the person most, or the list when none does.
     attention.addEventListener('click', () => {
@@ -686,6 +763,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
         }
     });
     workbench.editorStatus.parentElement?.prepend(attention);
+    workbench.editorStatus.parentElement?.prepend(agentsStatus);
 
     // ---- Messages from the main process -------------------------------------
     const lastSeen = new Map<string, AgentSessionState['status']>();
@@ -921,6 +999,11 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
     }
 
     options.registry.register({ id: 'chat.new', category: 'Chat', title: t('command.chat.new'), run: () => void sessions.newChat() });
+    // #1095: the Agents home and a check of every connection.
+    options.registry.register({ id: 'agents.showHome', category: 'Agents', title: t('agentHub.home.command'), run: () => {
+        showHome().catch((error: unknown) => options.onStatus(errorText(error)));
+    } });
+    options.registry.register({ id: 'agents.checkConnections', category: 'Agents', title: t('agentHub.home.checkCommand'), run: () => void inlineHome.checkAll() });
     options.registry.register({ id: 'chat.showGettingStarted', category: 'Chat', title: t('command.chat.showGettingStarted'), run: () => {
         showGettingStarted().catch((error: unknown) => options.onStatus(setupErrorText(error)));
     } });
