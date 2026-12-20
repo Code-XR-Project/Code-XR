@@ -60,3 +60,25 @@ test('reconnection backs off and stops; a requested stop never reconnects', () =
     assert.equal(core.shouldReconnect({ error: true, requested: true }), false);
     assert.equal(core.shouldReconnect({ error: false, requested: false }), false);
 });
+
+test('#1097 the extension\'s agent rows name the company and the shared state, with chat sync where it applies', async () => {
+    const { createFakeVscode, withFakeVscode } = require(path.join(projectRoot, 'test', 'helpers', 'fakeVscode.cjs'));
+    await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+        const { createConnectorAgentItem } = requireOut('features/ai-agents/views/aiAgentsItems.js');
+        const row = (id, name, availability, step = null) => ({
+            spec: { id, name, vendor: 'x', command: id, installCommand: `install ${id}`, loginCommand: `${id} login` },
+            detection: { id, availability, path: availability === 'missing' ? null : `/usr/bin/${id}`, signIn: availability === 'ready' ? 'file' : 'none', evidence: '~/.x' },
+            status: { tone: availability === 'ready' ? 'ok' : 'idle', word: 'ready', health: 'idle' },
+            word: 'x',
+            step,
+        });
+        const claude = createConnectorAgentItem(row('claude', 'Claude Code', 'ready'), true);
+        assert.equal(claude.description, 'Anthropic · Connected · chats synced');
+        assert.match(claude.tooltip, /^Anthropic: Connected\. /);
+        const codex = createConnectorAgentItem(row('codex', 'Codex', 'needs-login', { kind: 'login', command: 'codex login' }), false);
+        assert.equal(codex.description, 'OpenAI · Needs sign-in · chat sync off');
+        assert.equal(codex.command.command, 'codeXR.connectors.setUpAgent');
+        const gemini = createConnectorAgentItem(row('gemini', 'Gemini CLI', 'missing', { kind: 'install', command: 'npm i -g x' }), true);
+        assert.equal(gemini.description, 'Google · Not installed');
+    });
+});
