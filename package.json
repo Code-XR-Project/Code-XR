@@ -19,7 +19,7 @@
     "compile-tests": "npm run compile-tests --workspace=code-xr",
     "watch-tests": "npm run watch-tests --workspace=code-xr",
     "lint": "npm run lint --workspace=code-xr",
-    "test": "npm run test --workspace=code-xr && npm run test --workspace=code-xr-ide",
+    "test": "npm run test --workspace=code-xr && npm run test --workspace=code-xr-ide && npm run test --workspace=code-xr-agent-kit",
     "test:basic": "npm run test:basic --workspace=code-xr",
     "test:unit": "npm run test:unit --workspace=code-xr",
     "forecast:eval": "npm run forecast:eval --workspace=code-xr",

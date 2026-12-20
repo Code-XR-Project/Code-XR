@@ -1,0 +1,104 @@
+import * as path from 'node:path';
+
+/**
+ * The `codexr` command line (#1102). Pure: `parseCommandLine` turns argv
+ * into a command and its options, or an error to print with the usage.
+ */
+
+export type CommandName = 'analyze' | 'serve' | 'setup' | 'status' | 'open' | 'mcp' | 'help' | 'version';
+
+export interface CommandLine {
+    readonly command: CommandName;
+    /** The project folder (absolute). */
+    readonly root: string;
+    /** The folder to analyse inside it (absolute); the project when not given. */
+    readonly target: string | null;
+    readonly depth: 'deep' | 'quick';
+    readonly open: boolean;
+    readonly yes: boolean;
+    readonly lan: boolean;
+    readonly json: boolean;
+    readonly verbose: boolean;
+    /** `codexr mcp --read-only`: only the read tools and the city, no action tools. */
+    readonly readOnly: boolean;
+}
+
+export const USAGE = `Code-XR Agent Kit: the Code-XR analysis from a terminal or an AI agent, without VS Code or the IDE.
+
+Usage:
+  codexr analyze [folder]   Analyse the project (or one folder), serve its XR city and open it in the browser.
+                            Keeps serving until Ctrl+C. Options: --quick, --no-open, --lan, --yes
+  codexr serve [folder]     Same as analyze --no-open (for .claude/launch.json and other preview panes).
+  codexr setup              Create the Code-XR Python environment (asks first; --yes to agree in advance).
+  codexr status             Python environment and the scene served for this project, if any. --json
+  codexr open               Open the scene another codexr process serves for this project.
+  codexr mcp                MCP server over stdio for agents (Claude Code, Claude Desktop, Codex, Gemini…).
+                            --read-only leaves out the tools that start analyses and open the browser.
+
+Common options:
+  --root <folder>   The project (default: CLAUDE_PROJECT_DIR, else the current folder).
+  --verbose         Print the core's log on stderr (it always goes to codexr.log in the project storage).
+
+Environment: CODEXR_HOME (storage, default ~/.codexr), CODEXR_INSTALL_ROOT, CODEXR_NO_BROWSER=1.`;
+
+const isInside = (parent: string, child: string): boolean => {
+    const relative = path.relative(parent, child);
+    return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+};
+
+const COMMANDS: readonly CommandName[] = ['analyze', 'serve', 'setup', 'status', 'open', 'mcp', 'help', 'version'];
+
+export function parseCommandLine(argv: readonly string[], cwd: string, env: NodeJS.ProcessEnv = {}): CommandLine | { error: string } {
+    const args = [...argv];
+    let command: CommandName = 'help';
+    if (args[0] === '--help' || args[0] === '-h') {
+        args.shift();
+    } else if (args[0] === '--version' || args[0] === '-v') {
+        args.shift();
+        command = 'version';
+    } else if (args[0] !== undefined) {
+        const first = args.shift() as string;
+        if (!(COMMANDS as readonly string[]).includes(first)) {
+            return { error: `Unknown command: ${first}` };
+        }
+        command = first as CommandName;
+    }
+    let root: string | null = null;
+    let target: string | null = null;
+    const flags = new Set<string>();
+    while (args.length) {
+        const arg = args.shift() as string;
+        if (arg === '--root') {
+            const value = args.shift();
+            if (!value) {
+                return { error: '--root needs a folder.' };
+            }
+            root = path.resolve(cwd, value);
+        } else if (arg.startsWith('--')) {
+            const known = ['--quick', '--deep', '--no-open', '--yes', '--lan', '--json', '--verbose', '--read-only'];
+            if (!known.includes(arg)) {
+                return { error: `Unknown option: ${arg}` };
+            }
+            flags.add(arg);
+        } else if (target === null && (command === 'analyze' || command === 'serve')) {
+            target = path.resolve(cwd, arg);
+        } else {
+            return { error: `Unexpected argument: ${arg}` };
+        }
+    }
+    const defaultRoot = env['CLAUDE_PROJECT_DIR'] ? path.resolve(env['CLAUDE_PROJECT_DIR']) : path.resolve(cwd);
+    // A folder outside the default project is a project of its own (`codexr analyze ~/other`).
+    const projectRoot = root ?? (target && !isInside(defaultRoot, target) ? target : defaultRoot);
+    return {
+        command,
+        root: projectRoot,
+        target,
+        depth: flags.has('--quick') ? 'quick' : 'deep',
+        open: command === 'analyze' && !flags.has('--no-open') && env['CODEXR_NO_BROWSER'] !== '1',
+        yes: flags.has('--yes'),
+        lan: flags.has('--lan'),
+        json: flags.has('--json'),
+        verbose: flags.has('--verbose'),
+        readOnly: flags.has('--read-only'),
+    };
+}

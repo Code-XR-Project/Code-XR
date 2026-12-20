@@ -1,0 +1,34 @@
+{
+  "name": "code-xr-agent-kit",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Code-XR Agent Kit: the codexr command and MCP server that bring the Code-XR analysis into AI agent chats (Claude Code, Claude Desktop, Codex, Gemini/Antigravity CLI) without the VS Code extension or the IDE.",
+  "license": "GPL-3.0-only",
+  "bin": {
+    "codexr": "dist/codexr.js"
+  },
+  "scripts": {
+    "build": "node ../../node_modules/webpack/bin/webpack.js --config webpack.config.cjs && node scripts/stagePlugin.cjs",
+    "typecheck": "node ../../node_modules/typescript/bin/tsc --noEmit -p tsconfig.json",
+    "lint": "node ../../node_modules/eslint/bin/eslint.js src test scripts webpack.config.cjs eslint.config.mjs --max-warnings 0",
+    "test:unit": "node --test \"test/**/*.test.cjs\"",
+    "test": "npm run typecheck && npm run lint && npm run build && npm run test:unit"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "author": "Adrián Montes Linares",
+  "homepage": "https://github.com/Code-XR-Project/Code-XR",
+  "devDependencies": {
+    "@typescript-eslint/eslint-plugin": "^8.31.1",
+    "@typescript-eslint/parser": "^8.31.1",
+    "eslint": "^9.25.1",
+    "globals": "^14.0.0",
+    "playwright": "^1.61.1",
+    "ts-loader": "^9.5.2",
+    "typescript": "^5.8.3",
+    "webpack": "^5.100.2",
+    "webpack-cli": "^6.0.1",
+    "@types/node": "20.x"
+  }
+}
