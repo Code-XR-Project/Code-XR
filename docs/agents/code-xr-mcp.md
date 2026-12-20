@@ -195,3 +195,7 @@ tools use the same queries:
 7. Close the analysis server → the tools answer "No Code-XR analysis is open".
 8. VS Code < 1.101 (e.g. 1.98): the extension activates normally and no MCP
    server is offered.
+
+## Using it without VS Code or the IDE
+
+A study of how to bring this server, and the scene itself, into Claude Code, Codex and other agent tools without the extension or the IDE: [code-xr-in-agent-chats.md](code-xr-in-agent-chats.md).
