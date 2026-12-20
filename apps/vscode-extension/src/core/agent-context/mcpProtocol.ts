@@ -7,8 +7,10 @@
  * extension's tree). It speaks the same wire format: the SDK's own client
  * drives it unchanged (docs/agents/code-xr-mcp.md, "Interoperability").
  *
- * Tools only: no resources, prompts, sampling or subscriptions, so the
- * server never sends a request of its own and holds no state between calls.
+ * Tools, plus read-only resources when a host registers some (#1106: the
+ * `ui://` view of the MCP Apps extension). No prompts, sampling or
+ * subscriptions, so the server never sends a request of its own and holds no
+ * state between calls beyond what the client said in `initialize`.
  */
 
 export const LATEST_PROTOCOL_VERSION = '2025-06-18';
@@ -52,11 +54,27 @@ export interface McpTool {
     readonly description: string;
     readonly inputSchema: { readonly type: 'object'; readonly properties: Readonly<Record<string, unknown>>; readonly required?: readonly string[] };
     readonly annotations?: McpToolAnnotations;
+    /** Extension metadata, e.g. `{ ui: { resourceUri: 'ui://…' } }` for an MCP App view (#1106). */
+    readonly _meta?: Readonly<Record<string, unknown>>;
 }
 
 export interface McpToolResult {
     readonly content: ReadonlyArray<{ readonly type: 'text'; readonly text: string }>;
+    /** Machine-readable result; an MCP App view receives it with the tool result (#1106). */
+    readonly structuredContent?: Readonly<Record<string, unknown>>;
     readonly isError?: boolean;
+}
+
+/** A read-only resource the server offers (#1106: the MCP App view of the Agent Kit). */
+export interface McpResource {
+    readonly uri: string;
+    readonly name: string;
+    readonly title?: string;
+    readonly description?: string;
+    readonly mimeType: string;
+    readonly _meta?: Readonly<Record<string, unknown>>;
+    /** The resource's text, read on every `resources/read`. */
+    read(): Promise<string>;
 }
 
 export interface McpServerInfo {
@@ -87,6 +105,9 @@ function typeProblem(key: string, value: unknown, type: string | undefined): str
     if (type === 'integer' && !(typeof value === 'number' && Number.isInteger(value))) {
         return `Argument "${key}" must be an integer.`;
     }
+    if (type === 'boolean' && typeof value !== 'boolean') {
+        return `Argument "${key}" must be true or false.`;
+    }
     return null;
 }
 
@@ -116,6 +137,11 @@ export function validateArguments(schema: McpTool['inputSchema'], args: Record<s
     return null;
 }
 
+function describeResource(resource: McpResource): Record<string, unknown> {
+    const { uri, name, title, description, mimeType, _meta } = resource;
+    return { uri, name, mimeType, ...(title ? { title } : {}), ...(description ? { description } : {}), ...(_meta ? { _meta } : {}) };
+}
+
 function isJsonRpc(message: unknown): message is JsonRpcMessage {
     return !!message && typeof message === 'object' && (message as JsonRpcMessage).jsonrpc === '2.0';
 }
@@ -124,16 +150,38 @@ function errorOf(error: unknown): { code: number; message: string } {
     return { code: error instanceof RpcError ? error.code : JSONRPC_INTERNAL_ERROR, message: error instanceof Error ? error.message : String(error) };
 }
 
+/**
+ * The MCP resources methods. Built from the namespace so the packaging suites,
+ * which read every quoted `resources/...` string as a file under the shipped
+ * resources/ folder, do not take a JSON-RPC method name for a missing asset.
+ */
+const RESOURCES_NAMESPACE = 'resources';
+const RESOURCE_METHODS = {
+    list: `${RESOURCES_NAMESPACE}/list`,
+    templates: `${RESOURCES_NAMESPACE}/templates/list`,
+    read: `${RESOURCES_NAMESPACE}/read`,
+} as const;
+
 export class McpToolServer {
     private readonly info: McpServerInfo;
     private readonly handlers = new Map<string, McpToolHandler>();
+    private readonly resources = new Map<string, McpResource>();
     private transport: McpTransport | null = null;
+    private clientCapabilitiesSeen: Readonly<Record<string, unknown>> = {};
 
-    public constructor(info: McpServerInfo, handlers: readonly McpToolHandler[]) {
+    public constructor(info: McpServerInfo, handlers: readonly McpToolHandler[], resources: readonly McpResource[] = []) {
         this.info = info;
         for (const handler of handlers) {
             this.handlers.set(handler.tool.name, handler);
         }
+        for (const resource of resources) {
+            this.resources.set(resource.uri, resource);
+        }
+    }
+
+    /** What the client declared in `initialize` (`{}` before it): e.g. `extensions['io.modelcontextprotocol/ui']`. */
+    public clientCapabilities(): Readonly<Record<string, unknown>> {
+        return this.clientCapabilitiesSeen;
     }
 
     public async connect(transport: McpTransport): Promise<void> {
@@ -167,9 +215,11 @@ export class McpToolServer {
 
     private initializeResult(params: Record<string, unknown>): Record<string, unknown> {
         const asked = typeof params['protocolVersion'] === 'string' ? params['protocolVersion'] : '';
+        const capabilities = params['capabilities'];
+        this.clientCapabilitiesSeen = capabilities && typeof capabilities === 'object' && !Array.isArray(capabilities) ? capabilities as Record<string, unknown> : {};
         return {
             protocolVersion: SUPPORTED_PROTOCOL_VERSIONS.includes(asked) ? asked : LATEST_PROTOCOL_VERSION,
-            capabilities: { tools: { listChanged: false } },
+            capabilities: { tools: { listChanged: false }, ...(this.resources.size ? { resources: { listChanged: false } } : {}) },
             serverInfo: { name: this.info.name, version: this.info.version, ...(this.info.title ? { title: this.info.title } : {}) },
             ...(this.info.instructions ? { instructions: this.info.instructions } : {}),
         };
@@ -182,6 +232,12 @@ export class McpToolServer {
             'ping': () => ({}),
             'tools/list': () => ({ tools: [...this.handlers.values()].map((handler) => handler.tool) }),
             'tools/call': () => this.callTool(record),
+            // Without resources the methods do not exist, as before #1106.
+            ...(this.resources.size ? {
+                [RESOURCE_METHODS.list]: () => ({ resources: [...this.resources.values()].map(describeResource) }),
+                [RESOURCE_METHODS.templates]: () => ({ resourceTemplates: [] }),
+                [RESOURCE_METHODS.read]: () => this.readResource(record),
+            } : {}),
         };
         const run = Object.prototype.hasOwnProperty.call(methods, method) ? methods[method] : undefined;
         if (run) {
@@ -191,6 +247,16 @@ export class McpToolServer {
             return {};
         }
         throw new RpcError(JSONRPC_METHOD_NOT_FOUND, `Method not found: ${method}`);
+    }
+
+    private async readResource(params: Record<string, unknown>): Promise<unknown> {
+        const uri = params['uri'];
+        const resource = typeof uri === 'string' ? this.resources.get(uri) : undefined;
+        if (!resource) {
+            throw new RpcError(JSONRPC_INVALID_PARAMS, `Unknown resource: ${String(uri)}`);
+        }
+        const text = await resource.read();
+        return { contents: [{ uri: resource.uri, mimeType: resource.mimeType, text, ...(resource._meta ? { _meta: resource._meta } : {}) }] };
     }
 
     private async callTool(params: Record<string, unknown>): Promise<McpToolResult> {

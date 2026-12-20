@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Code-XR city</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f7f9; --panel: #ffffff; --ink: #1c2430; --muted: #5b6676; --line: rgba(28, 36, 48, 0.18);
+    --ground: #e3e7ec; --district: #cfd6df; --accent: #2f6fb3; --accent-ink: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #151a21; --panel: #1d242d; --ink: #e6ebf1; --muted: #9aa6b5; --line: rgba(230, 235, 241, 0.16);
+      --ground: #222a34; --district: #2d3743; --accent: #6aa5e6; --accent-ink: #0d1218;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #151a21; --panel: #1d242d; --ink: #e6ebf1; --muted: #9aa6b5; --line: rgba(230, 235, 241, 0.16);
+    --ground: #222a34; --district: #2d3743; --accent: #6aa5e6; --accent-ink: #0d1218;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px 6px; }
+  header .name { flex: 1 1 200px; min-width: 0; }
+  #title { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; }
+  #summary { color: var(--muted); font-size: 12px; }
+  label { color: var(--muted); font-size: 12px; display: inline-flex; gap: 4px; align-items: center; }
+  select, button { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; min-height: 28px; }
+  button { cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 600; }
+  button:disabled { opacity: 0.6; cursor: default; }
+  .stage { position: relative; margin: 0 12px; }
+  #city { display: block; width: 100%; height: 420px; border-radius: 8px; background: var(--bg); touch-action: none; cursor: grab; }
+  #status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); text-align: center; padding: 24px; pointer-events: none; white-space: pre-line; }
+  #tooltip { position: absolute; pointer-events: none; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 12px; max-width: 280px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); }
+  #tooltip strong { display: block; margin-bottom: 2px; word-break: break-all; }
+  #legend { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; padding: 6px 12px; }
+  .ramp { display: inline-block; width: 90px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, hsl(210, 45%, 52%), hsl(105, 57%, 52%), hsl(40, 62%, 52%), hsl(0, 70%, 52%)); }
+  #details { margin: 4px 12px 12px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  #details .head { display: flex; gap: 8px; align-items: center; }
+  #detailsTitle { flex: 1; font-weight: 600; word-break: break-all; }
+  #risk { white-space: pre-wrap; margin: 8px 0; max-height: 220px; overflow: auto; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); }
+  #details .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <div class="name"><span id="title">Code-XR city</span><span id="summary"></span></div>
+  <label>Height <select id="height">
+    <option value="cc" selected>Max complexity</option>
+    <option value="cog">Cognitive complexity</option>
+    <option value="loc">Lines of code</option>
+    <option value="fn">Functions</option>
+  </select></label>
+  <label>Colour <select id="colour">
+    <option value="mi" selected>Maintainability</option>
+    <option value="heat">Recent changes</option>
+    <option value="lang">Language</option>
+  </select></label>
+  <button id="rotate" type="button" title="Rotate the city a quarter turn">Rotate</button>
+  <button id="openXr" class="primary" type="button" hidden title="Open the full XR scene on this computer (browser or headset)">Open in XR</button>
+</header>
+<div class="stage">
+  <canvas id="city" aria-label="The project as a city: districts are folders, buildings are files. Drag to rotate, scroll to zoom, click a building for its risk."></canvas>
+  <div id="status"></div>
+  <div id="tooltip" hidden></div>
+</div>
+<div id="legend"></div>
+<section id="details" hidden>
+  <div class="head"><span id="detailsTitle"></span><button id="close" type="button" aria-label="Close">×</button></div>
+  <div id="risk"></div>
+  <div class="actions">
+    <button id="ask" class="primary" type="button">Ask the agent about this file</button>
+    <button id="focus" type="button" hidden>Show in the XR scene</button>
+  </div>
+</section>
+<!--CODEXR_CITY_SCRIPT-->
+</body>
+</html>
