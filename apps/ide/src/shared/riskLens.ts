@@ -4,6 +4,7 @@
  * (`@codexr/core/agent-context/riskLens`) and shown by the renderer as a
  * CodeLens on line 1 and a quick pick.
  */
+import { isFeaturePaused } from './pausedFeatures.ts';
 export interface RiskLensFinding {
     /** Codicon and a few words: "$(sync) In a dependency cycle". */
     readonly label: string;
@@ -58,6 +59,10 @@ export function toRevealOptions(value: unknown): RevealInSceneRequestOptions {
     const record = value && typeof value === 'object' ? value as { mode?: unknown; tour?: unknown; team?: unknown } : {};
     const mode = record.mode;
     if (!isRevealSceneMode(mode)) {
+        return {};
+    }
+    // #1113: Code Forecast is paused: the file is shown in the analysis that is open, and a tour or team request is dropped.
+    if (mode === 'forecast' && isFeaturePaused('forecast')) {
         return {};
     }
     const team = TEAM_SCENE_ACTIONS.find((action) => action === record.team);

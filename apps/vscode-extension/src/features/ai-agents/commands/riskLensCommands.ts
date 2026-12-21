@@ -3,7 +3,7 @@ import { findingLabel, riskAgentPrompt, riskBriefingMarkdown, weatherText } from
 import { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
 import { currentRiskLens, SHOW_RISK_COMMAND, type FileRisk } from '../services/riskLens';
 import { deliverDraft } from './askAgentCommands';
-import { isFeaturePaused } from '../../../core/analysis/launch/pausedFeatures';
+import { isFeaturePaused, pausedFeatureMessage } from '../../../core/analysis/launch/pausedFeatures';
 
 /**
  * #637: what the risk lens does when clicked. "Show the risk" lists the
@@ -39,6 +39,11 @@ function uriOf(value: unknown): vscode.Uri | undefined {
 }
 
 async function riskOf(value: unknown): Promise<FileRisk | null> {
+    // #1119: paused to focus on Agent Flow; the commands stay registered (hidden from the palette) and say so.
+    if (isFeaturePaused('fileRisk')) {
+        void vscode.window.showInformationMessage(pausedFeatureMessage('fileRisk'));
+        return null;
+    }
     const uri = uriOf(value);
     const lens = currentRiskLens();
     const found = uri && lens ? await lens.riskOf(uri) : null;

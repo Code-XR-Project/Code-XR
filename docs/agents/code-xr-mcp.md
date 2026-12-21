@@ -215,3 +215,10 @@ serves the read tools above plus four action tools defined in the shared core
 result is drawn in the chat as an MCP App (`ui://codexr/city`) by clients that
 render them. The extension and the IDE servers do not register the action
 tools yet: there the person starts the analysis from the host itself.
+
+**Paused (Adrián, 2026-12-21, #1120).** For now Code-XR gives agents no
+analysis data: the switch in `core/agent-context/agentDataTools.ts` makes
+every host offer only the launcher. The VS Code extension registers no MCP
+server, and the Agent Kit's `/code-xr` only analyses and opens the scene. The
+code and tests above stay; set the switch to false (or
+`CODEXR_AGENT_DATA_TOOLS=1` for one process) to bring the tools back.

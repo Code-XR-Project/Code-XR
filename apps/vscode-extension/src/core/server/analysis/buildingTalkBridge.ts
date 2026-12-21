@@ -3,6 +3,7 @@ import type { CodeXRHost } from '../../host/codeXRHost';
 import type { CoreContext } from '../../host/hostPaths';
 import { ExecutePython } from '../../analysis/python/executePython';
 import { getLogger } from '../../../platform/logging/sink';
+import { isFeaturePaused, pausedFeatureMessage } from '../../analysis/launch/pausedFeatures';
 import { BUILDING_ANSWER_MESSAGE, askBuilding, parseBuildingAskRequest, type BuildingAskRequest, type BuildingTalkResult } from '../../agent-context/building-talk/buildingTalk';
 
 /** The room message this bridge answers (re-exported for the server's dispatch). */
@@ -61,6 +62,9 @@ function refusalOf(sender: BuildingTalkSender, payload: unknown, roots: Building
     if (!sender.local) {
         logger.warn('building-ask refused: the sender is not on this machine');
         return { id: echoId, reply: { ok: false, reason: 'refused', detail: 'Only a scene on this computer can talk to the buildings.' } };
+    }
+    if (isFeaturePaused('buildingTalk')) {
+        return { id: echoId, reply: { ok: false, reason: 'paused', detail: pausedFeatureMessage('buildingTalk') } };
     }
     const request = parseBuildingAskRequest(payload);
     if (!request) {
