@@ -5,7 +5,7 @@
  * dist/claude-plugin, after webpack built dist/codexr.js:
  *
  *   dist/claude-plugin/
- *     .claude-plugin/plugin.json, .mcp.json, commands/, skills/, bin/   (from plugin/)
+ *     .claude-plugin/plugin.json, .mcp.json, commands/, bin/   (from plugin/)
  *     lib/codexr.js (+ lazy chunks)                                     (the kit's bundle)
  *     runtime/templates, runtime/resources                              (from apps/vscode-extension)
  *     runtime/dist/code_analysis/python                                 (from backend/src)

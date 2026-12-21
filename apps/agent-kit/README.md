@@ -13,7 +13,7 @@ plus a Claude Code plugin that wraps it.
 | Headless host | K0 #1101 | `src/host/`: the core's `CodeXRHost` for a terminal (files under `~/.codexr`, prompts on the TTY, the system browser). Findings: [docs/k0-spike.md](docs/k0-spike.md) |
 | `codexr` command | K1 #1102 | `analyze`, `serve`, `setup`, `status`, `open`, `mcp` (below) |
 | Action tools | K2 #1103 | `analyze_project`, `refresh_analysis`, `open_scene`, `focus_file`, defined in the shared core (`core/agent-context/agentActions.ts`) next to the 15 read tools of #632 |
-| Claude Code plugin | K3 #1104 | `plugin/`: the MCP server, four `/code-xr:` commands and a skill. Installed locally, not published |
+| Claude Code plugin | K3 #1104 | `plugin/`: the MCP server and one command, `/code-xr` (#1110). Installed locally, not published |
 | In-chat city | K5 #1106 | `show_city` + the `ui://codexr/city` MCP App: an interactive isometric city drawn in the chat by clients that render MCP Apps |
 
 ## Build and run
@@ -57,9 +57,13 @@ claude plugin marketplace add ./apps/agent-kit/dist
 claude plugin install code-xr@code-xr-local
 ```
 
-Then in any project: `/code-xr:analyze`, `/code-xr:city`, `/code-xr:briefing`,
-`/code-xr:open`, or just ask ("which file is riskiest?"). The plugin's MCP
-server follows `CLAUDE_PROJECT_DIR`.
+Then, in a chat working in a Git repository, type **`/code-xr`**: it does
+what the Code-XR IDE does when a project opens (a deep XR analysis of the
+whole project) and opens the scene in the browser; run again, it reopens the
+running scene. Outside a repository it says so and does nothing. The agent
+can still use the MCP tools when asked ("which file is riskiest?"). The plugin
+has deliberately only this command (Adrián, 2026-12-21): more are added when
+they prove necessary. Its MCP server follows `CLAUDE_PROJECT_DIR`.
 
 **Where the city shows.** MCP Apps render in Claude Desktop (local servers
 too), claude.ai (remote HTTPS servers only), VS Code Copilot Chat, Goose and
