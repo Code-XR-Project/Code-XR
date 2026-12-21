@@ -11,30 +11,50 @@ export const SCENE_OPEN_IN_EDITOR_CHANNEL = 'codexr:scene:open-in-editor';
 export const SCENE_NOTE_CHANNEL = 'codexr:scene:note';
 /** #1021 (HR6): a refactor proposal confirmed in the scene (`CodeXRHostBridge.proposeRefactor`); checked with the core's `checkSceneRefactor`. */
 export const SCENE_REFACTOR_CHANNEL = 'codexr:scene:refactor';
-/** #1129: a file the scene asks to save (Agent Flow's "Export metrics"); the main process asks where. */
+/** #1128/#1129: a file the scene made (an Agent Flow video, replay or metrics ZIP, `CodeXRHostBridge.saveFile`), saved where the person picks. */
 export const SCENE_SAVE_FILE_CHANNEL = 'codexr:scene:save-file';
 
-/** A file a scene offers to save: a plain name (no folder) and its bytes in base64. */
+/** The kinds of file a scene may offer to save, by extension, and the most each may weigh. */
+const SAVE_FILE_TYPES: Readonly<Record<string, { readonly label: string; readonly extensions: readonly string[] }>> = Object.freeze({
+    webm: { label: 'WebM video', extensions: ['webm'] },
+    mp4: { label: 'MP4 video', extensions: ['mp4'] },
+    json: { label: 'Code-XR replay', extensions: ['json'] },
+    // #1129: Agent Flow's "Export metrics" archive.
+    zip: { label: 'ZIP archive', extensions: ['zip'] },
+});
+/** Bytes of the decoded file (the scene side caps it at the same size). */
+export const SCENE_SAVE_FILE_MAX_BYTES = 256 * 1024 * 1024;
+
 export interface SceneSaveFile {
+    /** A bare file name (no folder), offered as the dialog's default. */
     readonly name: string;
-    readonly base64: string;
+    /** The file's bytes, base64. */
+    readonly data: string;
+    /** The save dialog's filter for it. */
+    readonly filter: { readonly name: string; readonly extensions: readonly string[] };
 }
 
-/** Names a scene may suggest: no folders, no hidden files, a known extension. */
-const SCENE_SAVE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.(zip|json|csv|md|txt)$/;
-/** 48 MB of base64 (36 MB of file): far above any metrics export. */
-const SCENE_SAVE_MAX_BASE64 = 48 * 1024 * 1024;
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
-/** The file if `value` is a well-formed save request, else null. */
+/**
+ * The file if `value` is a well-formed save request, else null: a plain file
+ * name (no separators, no leading dot, at most 120 characters) with a known
+ * extension (.webm, .mp4, .json, .zip) and base64 data within the size cap.
+ */
 export function toSceneSaveFile(value: unknown): SceneSaveFile | null {
-    if (typeof value !== 'object' || value === null) {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
         return null;
     }
-    const { name, base64 } = value as { name?: unknown; base64?: unknown };
-    if (typeof name !== 'string' || !SCENE_SAVE_NAME.test(name) || typeof base64 !== 'string' || base64.length === 0 || base64.length > SCENE_SAVE_MAX_BASE64) {
+    const { name, data } = value as { name?: unknown; data?: unknown };
+    if (typeof name !== 'string' || name.length === 0 || name.length > 120 || /[\\/\0:*?"<>|]/.test(name) || name.startsWith('.')) {
         return null;
     }
-    return /^[A-Za-z0-9+/]+={0,2}$/.test(base64) ? { name, base64 } : null;
+    const extension = /\.([A-Za-z0-9]+)$/.exec(name)?.[1]?.toLowerCase() ?? '';
+    const type = SAVE_FILE_TYPES[extension];
+    if (!type || typeof data !== 'string' || data.length === 0 || data.length % 4 !== 0 || data.length > Math.ceil(SCENE_SAVE_FILE_MAX_BYTES / 3) * 4 || !BASE64.test(data)) {
+        return null;
+    }
+    return { name, data, filter: { name: type.label, extensions: type.extensions } };
 }
 
 export interface SceneEditorTarget {
@@ -71,11 +91,12 @@ export function toSceneEditorTarget(value: unknown): SceneEditorTarget | null {
  *   (`sceneEvalScript`), since a Tauri webview's `eval` returns nothing;
  * - `scene-note` (#591): a note on a building or district, delivered to the
  *   listeners of `SCENE_NOTE_CHANNEL` (an object here, checked there).
+ * - `save-file` (#1128): a file the scene made (an Agent Flow video or
+ *   replay), saved where the person picks in a save dialog; delivered to the
+ *   listeners of `SCENE_SAVE_FILE_CHANNEL` (checked with `toSceneSaveFile`).
  * - `scene-refactor` (#1021): a function floor dropped on another building
  *   and sent ("Send to agent"), delivered to the listeners of
  *   `SCENE_REFACTOR_CHANNEL` (an object here, checked there).
- * - `save-file` (#1129): a file to save (Agent Flow's metrics ZIP), delivered
- *   to the listeners of `SCENE_SAVE_FILE_CHANNEL`, which ask where to put it.
  */
 export type SceneBridgeMessage =
     | { readonly type: 'open-in-editor'; readonly target: SceneEditorTarget }

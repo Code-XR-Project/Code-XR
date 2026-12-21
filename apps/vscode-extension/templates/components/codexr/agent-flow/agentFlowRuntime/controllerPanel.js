@@ -334,6 +334,8 @@
     setNodeVisible(refs.closeButton.el, !!state.entity?.sourceId || !!state.dataset);
     setStatus(state.status, state.statusError);
     renderDirectorControls(true);
+    // #1128: the Share group (record a video, export / open a replay), replayShare.js.
+    renderShareControls(false);
   }
 
   /** The forecast line under the step (#633): amber once the turn wrote into a storm file. */

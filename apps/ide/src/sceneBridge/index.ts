@@ -13,9 +13,9 @@
  *   analysed project in the editor (checked here, in the core, and in ipc.ts).
  * - `CodeXRHostBridge.addSceneNote(note)` (#591): a note on a building or
  *   district for the active agent chat (checked in the sidecar).
- * - `CodeXRHostBridge.saveFile({ name, base64 })` (#1129): a file the scene
- *   offers (Agent Flow's metrics ZIP); the IDE asks where to save it, since
- *   the scene webview may drop a browser download.
+ * - `CodeXRHostBridge.saveFile({ name, data })` (#1128): a file the scene made
+ *   (an Agent Flow video or replay, base64) in a save dialog: a system
+ *   webview has no download manager of its own.
  * - `__codexrSceneReply(id, ok, value)`: the answer of a script the IDE ran
  *   (`sceneEvalScript` in shared/sceneBridge.ts).
  * - `__codexrScene.offerEnterXr()`: Enter XR in the header. An immersive
@@ -118,18 +118,18 @@ function install(): void {
                 send({ type: 'scene-note', note: safe as Record<string, unknown> });
             }
         },
+        // #1128: an Agent Flow video or replay the person asked to save.
+        saveFile(file: unknown): void {
+            const checked = toSceneSaveFile(file);
+            if (checked) {
+                send({ type: 'save-file', file: checked });
+            }
+        },
         // #1021: the person dropped a function floor on another building and pressed "Send to agent".
         proposeRefactor(proposal: unknown): void {
             const safe = jsonSafe(proposal);
             if (typeof safe === 'object' && safe !== null && !Array.isArray(safe)) {
                 send({ type: 'scene-refactor', proposal: safe as Record<string, unknown> });
-            }
-        },
-        // #1129: a file to save; the IDE shows the save dialog.
-        saveFile(file: unknown): void {
-            const checked = toSceneSaveFile(file);
-            if (checked) {
-                send({ type: 'save-file', file: checked });
             }
         },
     }));

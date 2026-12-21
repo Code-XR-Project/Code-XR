@@ -82,7 +82,7 @@
     try {
       // The IDE's scene pane: the IDE shows a save dialog (a webview may drop downloads).
       if (typeof bridge?.saveFile === 'function') {
-        bridge.saveFile({ name: fileName, base64: base64, mime: 'application/zip' });
+        bridge.saveFile({ name: fileName, data: base64 });
         saved = true;
       } else {
         saved = downloadMetricsArchive(fileName, base64);

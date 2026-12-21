@@ -450,3 +450,29 @@ Automated: `test/analysis/agentFlowReport.test.cjs`, the Export metrics test
 in `test/analysis/agentFlowRuntime.test.cjs`, the attachments test in
 `test/experiment_mode/experimentModePackage.test.cjs` and
 `apps/ide/test/sceneSaveFile.test.ts`.
+
+## Record and share a replay (#1128)
+
+Design: [record-and-share.md](record-and-share.md). Desktop screen.
+
+1. Open a past session in Agent flow (a browser, or the IDE's scene view). A
+   **Share** group shows at the top right: `Record video`, `Export replay`,
+   `Open replay` and three ticked options.
+2. Press `Record video` with the defaults: the playhead goes to the start,
+   the Director turns on, a red `REC 0:01` badge counts and the button reads
+   `Stop`; after a moment the replay plays. At its end the recording stops by
+   itself and `agent-flow-<folder>-<date>.webm` is saved (browser: downloads
+   folder; IDE: a save dialog). It plays in a video player and shows the
+   scene only, without the page's buttons.
+3. Record again and press `Stop` halfway: the file holds what was recorded.
+4. `Export replay` with `Hide prompts and paths` ticked: a
+   `.codexr-replay.json` is saved. Open it in an editor: every `prompt` is
+   empty, the session label reads `<agent> session`, and no `/home/...` or
+   `C:\Users\...` path is left.
+5. `Open replay` and pick that file: the city of the file is drawn, the status
+   line says `Replay file ... (this screen only)`. In a second browser in the
+   same room nothing changes. `Close` goes back to the shared session.
+6. Pick any other `.json` (or a 60 MB one): it is refused with a clear
+   message and the scene stays as it was.
+7. A guest over the LAN or a tunnel sees no `Open replay`. Entering VR hides
+   the group (and stops a running recording, which is saved).

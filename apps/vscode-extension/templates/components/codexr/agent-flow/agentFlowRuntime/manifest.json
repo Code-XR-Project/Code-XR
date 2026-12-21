@@ -29,6 +29,7 @@
     "directorControls.js",
     "controllerPanel.js",
     "metricsExport.js",
+    "replayShare.js",
     "datasetAndProtocol.js",
     "highlightBoxes.js",
     "modeLifecycle.js"

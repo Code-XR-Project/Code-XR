@@ -45,6 +45,8 @@
       setStatus('Opening another session needs the live Code-XR session.', true);
       return false;
     }
+    // #1128: a replay file opened on this screen gives way to the chosen session.
+    leaveLocalReplay();
     connection.sendMessage('agent-flow-open', { sourceId: String(sourceId) });
     state.activeSourceId = String(sourceId);
     setStatus('Opening the agent session...', false);
@@ -59,6 +61,8 @@
 
   function closeSession() {
     state.playback?.pause();
+    // #1128: Close on a replay file opened here goes back to the shared session.
+    if (leaveLocalReplay()) { renderPanel(); return; }
     var connection = client();
     if (connection?.sendMessage && !connection.isOfflineExport?.()) {
       connection.sendMessage('agent-flow-close', {});
@@ -132,6 +136,12 @@
   }
 
   function syncEntity(options) {
+    // #1128: a replay file opened on this screen stays until it is closed.
+    if (state.localReplay) {
+      ensureView();
+      renderPanel();
+      return Promise.resolve(true);
+    }
     var shared = state.entity;
     if (!shared || shared.status === 'idle') {
       showIdle();
@@ -171,6 +181,8 @@
       if (!dataset) { throw new Error('The agent session data is not a valid Agent Flow dataset.'); }
       state.loadedUrl = shared.datasetUrl;
       state.loadError = null;
+      // #1128: kept as the server wrote it, for Export replay.
+      state.rawDataset = raw;
       applyDataset(dataset);
       return true;
     } catch (error) {
