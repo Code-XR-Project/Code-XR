@@ -26,6 +26,7 @@ Colours are the scene's own (`COLORS` in `configAndState.js`): green for created
 - **Replay**: when the playhead steps forward onto the last step of a turn (Play or Next). A seek, Back or a turn jump lands somewhere: it passes nothing and opens no card.
 - **Live**: when the turn under the playhead closes, that is, the turn gets its `endedAt` or the next prompt starts while the playhead waits on its last step (follow live).
 - **On demand**: click a turn's label (`T1`, `T2`...) under the timeline strip (the strip itself still seeks), click a turn ring on a building (with "Turn rings" on), or press **Turn card** in the controller. None of these moves the playhead.
+- **The turn labels read as buttons**: each is a chip (dark fill, grey border); the pointer over one (mouse or controller ray, read by the 90 ms hover poll, `setTurnChipHover`) lights its border and shows the hand cursor on a desktop, and the chip of the card that is open is green (`paintTurnChips`, called whenever the card opens or closes). A whole turn's width answers, not only its chip. Until the first click on a turn, a hint "Click a turn (T1, T2...) to see its summary" sits at the right of the legend row; the click stores `codexr:agentFlow:turnHintSeen` in localStorage so it does not come back. The label text keeps one colour: recolouring a text inside the lectern's text batch dropped it from the batch.
 
 It hides on the next step, after 12 s when it opened by itself, or with its **X**. A card opened on demand stays until the next step or the X.
 
