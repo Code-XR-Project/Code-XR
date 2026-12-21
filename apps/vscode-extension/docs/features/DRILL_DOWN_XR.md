@@ -122,8 +122,17 @@ the IDE imports it as `@codexr/core/drilldown/*`.
   does not catch the pointer, so the ray reaching for it used to land on the
   buildings behind and swap the preview for one further back. Buildings
   behind a card open nothing, the preview stays while the pointer is on it
-  (checked every 150 ms), a click on a card's face pins nothing, and a
-  building in front of a card still takes the pointer.
+  (checked every 150 ms), and a click on a card's face pins nothing.
+  **Drawn over the chart** (Adrián's second test, same day: the taller
+  neighbours in front cut through a card's lower half and its buttons):
+  every card is drawn over the scene (`drawCardOverScene` from the
+  face-viewer tick, `CodeXRCommonRuntime.drawOverScene`: no depth test,
+  after the chart, pinned cards by age and the preview on top), the placer
+  no longer moves it for buildings (`overScene`, so it stays on its
+  building), and the pointer goes with what is on top: a ray on a card
+  holds it even with a building in front, and a click the cursor hands to
+  that building goes to the card's button under the ray (`cardButtonOnRay`),
+  or to nothing on the card's face.
 
 The `drill-down` entity is passive (COMPONENTS.md): it carries data, never
 intent. The server switches the room's mode through `analysis-view`, and the

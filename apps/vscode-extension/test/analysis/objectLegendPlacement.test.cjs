@@ -186,7 +186,7 @@ test('drill-down: a card stands over its building\'s own top, not over the top o
     assert.ok(t.cardPlacer(), 'the cards go through the shared placer');
 });
 
-test('drill-down: reaching for a card does not swap it for the building behind; a building in front still takes the pointer', () => {
+test('drill-down: reaching for a card does not swap it for the building behind it', () => {
     const { sandbox, t } = loadDrillDown();
     sandbox.THREE = { Vector3, Raycaster: class { constructor() { this.ray = { origin: new Vector3(), direction: new Vector3() }; } } };
     const placer = t.cardPlacer();
@@ -197,9 +197,133 @@ test('drill-down: reaching for a card does not swap it for the building behind; 
     t.refs.preview = { key: 'file:a', labelId: 'preview:file:a', element: {} };
     const cursorEl = (direction) => ({ components: { raycaster: { raycaster: { ray: { origin: { x: 0, y: 1.75, z: -10.75 }, direction } } } } });
     const atCard = cursorEl({ x: 0, y: 0.25, z: -7.25 });
-    assert.equal(t.pointerOnCard(atCard, null), true, 'the pointer rests on the card');
-    assert.equal(t.pointerOnCard(atCard, { distance: 20 }), true, 'a building behind the card does not take the pointer');
-    assert.equal(t.pointerOnCard(atCard, { distance: 3 }), false, 'a building in front of the card does');
-    assert.equal(t.pointerOnCard(cursorEl({ x: 0, y: -0.5, z: -7.25 }), null), false, 'below the card');
+    assert.equal(t.pointerOnCard(atCard), true, 'the pointer rests on the card: the buildings behind it do not take it');
+    assert.equal(t.pointerOnCard(cursorEl({ x: 0, y: -0.5, z: -7.25 })), false, 'below the card');
+    t.refs.preview = null;
+});
+
+// -- Behind taller neighbours (#1140 follow-up): drawn over the scene --------
+// On its roof, a card had the neighbours between the viewer and it cut
+// through its lower half and its button (Adrian's test, 2026-12-21). An
+// object legend is drawn over the scene, keeps its spot (no building moves
+// it), and takes the pointer before any building.
+
+function material() { return { transparent: false, depthTest: true, depthWrite: true, needsUpdate: false }; }
+
+/** An A-Frame entity's object3D (el.object3D === itself), and a mesh it owns. */
+function entityNode(name) {
+    const object = { name, children: [], visible: true, parent: null };
+    object.el = { object3D: object };
+    return object;
+}
+function ownMesh(owner, name) { return { name, isMesh: true, material: material(), children: [], el: owner.el, parent: owner }; }
+function attach(parent, child) { child.parent = parent; parent.children.push(child); return child; }
+
+/** A card as A-Frame builds it: a button's plane mesh lands after its label entity (components init once children load). */
+function standInCard() {
+    const card = entityNode('card');
+    const panel = attach(card, entityNode('panel'));
+    attach(panel, ownMesh(panel, 'panel mesh'));
+    const button = attach(card, entityNode('button'));
+    const label = attach(button, entityNode('button label'));
+    attach(label, ownMesh(label, 'label mesh'));
+    attach(button, ownMesh(button, 'button mesh'));
+    return card;
+}
+
+function meshesOf(node, out = []) {
+    if (node.isMesh) { out.push(node); }
+    node.children.forEach((child) => meshesOf(child, out));
+    return out;
+}
+
+test('drawOverScene: every mesh of a card paints after the scene, with no depth test, back to front', () => {
+    const card = standInCard();
+    const next = runtime.drawOverScene(card);
+    const byName = Object.fromEntries(meshesOf(card).map((mesh) => [mesh.name, mesh]));
+    assert.equal(byName['panel mesh'].renderOrder, runtime.OBJECT_LEGEND.renderOrder, 'from OBJECT_LEGEND.renderOrder, far above the city (0-3)');
+    assert.ok(byName['panel mesh'].renderOrder < byName['button mesh'].renderOrder, 'the panel under the button');
+    assert.ok(byName['button mesh'].renderOrder < byName['label mesh'].renderOrder, 'the button\'s plane under its own label, though A-Frame added it last');
+    assert.equal(next, runtime.OBJECT_LEGEND.renderOrder + 3);
+    meshesOf(card).forEach((mesh) => {
+        assert.equal(mesh.material.depthTest, false, `${mesh.name}: no building in front cuts it`);
+        assert.equal(mesh.material.depthWrite, false, mesh.name);
+        assert.equal(mesh.material.transparent, true, `${mesh.name}: in the queue three.js draws after the opaque and see-through city`);
+        assert.equal(mesh.material.needsUpdate, true, mesh.name);
+        mesh.material.needsUpdate = false;
+    });
+    runtime.drawOverScene(card, 2000);
+    assert.equal(byName['panel mesh'].renderOrder, 2000, 'a base of its own (the hover card over the pinned one)');
+    assert.ok(meshesOf(card).every((mesh) => mesh.material.needsUpdate === false), 'applied again every frame, it recompiles nothing');
+    // A material component reset (a button enabled again) is undone on the next call.
+    byName['button mesh'].material.depthTest = true;
+    byName['button mesh'].material.transparent = false;
+    runtime.drawOverScene(card, 2000);
+    assert.equal(byName['button mesh'].material.depthTest, false);
+    assert.equal(byName['button mesh'].material.transparent, true);
+    assert.equal(runtime.drawOverScene(null, 5), 5);
+});
+
+test('a card drawn over the scene keeps its home behind a taller neighbour; another label still moves it', () => {
+    const home = runtime.objectLegendHome(SHORT_TOP);
+    const context = { eye: { x: 0, y: 1.5, z: 3 }, forward: { x: 0, y: 0, z: -1 }, isBlocked: boxBlocker([TALL]), view: { x: 0.6, y: 0.4 } };
+    const covered = runtime.solveLabelPlacements([{ id: 'legend', home, ...CARD, candidates: 'near' }], context)[0];
+    assert.ok(covered.dx || covered.dy, 'depth-tested, the neighbour covers it and it steps aside');
+    const anchored = runtime.solveLabelPlacements([{ id: 'legend', home, ...CARD, candidates: 'near', overScene: runtime.OBJECT_LEGEND.overScene }], context)[0];
+    assert.deepEqual([anchored.dx, anchored.dy, anchored.clear], [0, 0, true], 'drawn over it, it stays on its roof');
+    let rays = 0;
+    runtime.solveLabelPlacements([{ id: 'legend', home, ...CARD, candidates: 'near', overScene: true }], { ...context, isBlocked: () => { rays += 1; return true; } });
+    assert.equal(rays, 0, 'no ray is cast for it');
+    const clash = runtime.solveLabelPlacements([
+        { id: 'step', home, ...CARD, priority: 1 },
+        { id: 'legend', home, ...CARD, candidates: 'near', overScene: true, priority: 10 },
+    ], { ...context, isBlocked: () => false }).find((result) => result.id === 'legend');
+    assert.ok(clash.dx || clash.dy, 'two labels on one spot are still parted');
+});
+
+test('buttonOnRay: the first shown button a ray crosses, whatever stands in front of it', () => {
+    const button = (hit, visible = true) => {
+        const mesh = { hit, visible, parent: null, updateWorldMatrix() {} };
+        return { getObject3D: (name) => (name === 'mesh' ? mesh : null) };
+    };
+    const raycaster = { intersectObject: (mesh, recursive) => { assert.equal(recursive, false); return mesh.hit ? [{ distance: 4 }] : []; } };
+    const missed = button(false);
+    const hidden = button(true, false);
+    const pressed = button(true);
+    assert.equal(runtime.buttonOnRay(raycaster, [missed, hidden, pressed]), pressed);
+    assert.equal(runtime.buttonOnRay(raycaster, [missed, hidden]), null, 'a hidden button takes nothing');
+    assert.equal(runtime.buttonOnRay(null, [pressed]), null);
+    assert.equal(runtime.buttonOnRay(raycaster, [{ getObject3D: () => null }]), null, 'a button not built yet');
+});
+
+test('drill-down: the cards are drawn over the chart, the preview over the pinned ones; a click on a card\'s button is the button\'s', () => {
+    const { t } = loadDrillDown();
+    const older = { el: { object3D: standInCard() } };
+    const newer = { el: { object3D: standInCard() } };
+    const preview = { el: { object3D: standInCard() } };
+    t.refs.pinned = [older, newer];
+    t.refs.preview = preview;
+    [older, newer, preview].forEach((record) => t.drawCardOverScene(record.el));
+    const lowest = (record) => Math.min(...meshesOf(record.el.object3D).map((mesh) => mesh.renderOrder));
+    const highest = (record) => Math.max(...meshesOf(record.el.object3D).map((mesh) => mesh.renderOrder));
+    assert.ok(lowest(older) >= runtime.OBJECT_LEGEND.renderOrder);
+    assert.ok(highest(older) < lowest(newer) && highest(newer) < lowest(preview), 'older pinned, newer pinned, then the preview on top');
+    assert.ok(meshesOf(preview.el.object3D).every((mesh) => mesh.material.depthTest === false));
+    const stranger = { object3D: standInCard() };
+    t.drawCardOverScene(stranger);
+    assert.ok(meshesOf(stranger.object3D).every((mesh) => mesh.renderOrder === undefined), 'not a card of ours: left alone');
+
+    const button = (hit) => ({ getObject3D: () => ({ hit, visible: true, parent: null }) });
+    const close = button(false);
+    const open = button(true);
+    newer.el.querySelectorAll = (selector) => {
+        assert.match(selector, /codexr-drill-down-button/);
+        assert.match(selector, /babiaxraycasterclass/, 'only the enabled buttons');
+        return [close, open];
+    };
+    const cursorEl = { components: { raycaster: { raycaster: { intersectObject: (mesh) => (mesh.hit ? [{ distance: 9 }] : []) } } } };
+    assert.equal(t.cardButtonOnRay(cursorEl), open);
+    assert.equal(t.cardButtonOnRay({ components: {} }), null);
+    t.refs.pinned = [];
     t.refs.preview = null;
 });
