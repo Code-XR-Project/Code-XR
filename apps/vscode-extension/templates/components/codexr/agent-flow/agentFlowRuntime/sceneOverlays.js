@@ -662,6 +662,24 @@
     legend.floorIndex = !legend.station && Number.isInteger(floorIndex) ? floorIndex : -1;
     fillLegend(legend, legendCards(v, legend, role === 'pinned'));
     setNodeVisible(legend.wrap, true);
+    drawLegendOverScene(legend);
+  }
+
+  // -- Drawn over the city (#1140 follow-up) -----------------------------------
+  // On its roof, a card had the neighbours between the viewer and it cut
+  // through its lower half and its "Open in editor" button (Adrian's test,
+  // 2026-12-21). An object legend is drawn over the scene, as the common
+  // rules say (CodeXRCommonRuntime.drawOverScene): after the city, no depth
+  // test, the hover card over the pinned one. A card's materials are reset
+  // by their components on each refill, so faceLegends applies it again
+  // every frame (it writes only what changed).
+  var LEGEND_RENDER_ORDER = { pinned: 0, hover: 500 };
+
+  function drawLegendOverScene(legend) {
+    var common = root.CodeXRCommonRuntime;
+    var offset = legend ? LEGEND_RENDER_ORDER[legend.role] : undefined;
+    if (!common?.drawOverScene || offset === undefined || !legend.wrap?.object3D) { return; }
+    common.drawOverScene(legend.wrap.object3D, (common.OBJECT_LEGEND?.renderOrder || 1000) + offset);
   }
 
   /**
@@ -792,23 +810,53 @@
   var LEGEND_LABEL_IDS = ['legend:hover', 'legend:pinned'];
 
   /**
-   * True when an enabled pointer ray (mouse, gaze, controller) crosses a
-   * shown building card before any building: a roof in front of the card
-   * still takes the pointer.
+   * The raycaster component of an enabled pointer (mouse, gaze, controller)
+   * whose ray crosses a shown building card, or null. The card is drawn over
+   * the city, so it takes the pointer before any building, even one standing
+   * in front of it: what the viewer sees on top is what the pointer is on.
    */
-  function pointerOnLegend(v) {
+  function legendPointer(v) {
     var placer = v?.placer;
-    if (!placer?.labelOnRay) { return false; }
+    if (!placer?.labelOnRay) { return null; }
     var els = raycasterEls(v);
     for (var i = 0; i < els.length; i += 1) {
       var caster = els[i].components?.raycaster;
       var ray = caster && caster.data?.enabled !== false ? caster.raycaster?.ray : null;
-      var hit = ray ? placer.labelOnRay(ray.origin, ray.direction, LEGEND_LABEL_IDS) : null;
-      if (!hit) { continue; }
-      var building = v.buildingsEl ? caster.getIntersection?.(v.buildingsEl) : null;
-      if (!building || !(building.distance < hit.distance)) { return true; }
+      if (ray && placer.labelOnRay(ray.origin, ray.direction, LEGEND_LABEL_IDS)) { return caster; }
     }
-    return false;
+    return null;
+  }
+
+  function pointerOnLegend(v) { return !!legendPointer(v); }
+
+  /** The "Open in editor" buttons of the shown building cards that have one. */
+  function legendEditorButtons(v) {
+    var buttons = [];
+    ['pinned', 'hover'].forEach(function (role) {
+      var legend = v.legends?.[role];
+      if (!legendShown(legend)) { return; }
+      [legend.building, legend.floor].forEach(function (card) {
+        if (card?.editorButton?.target) { buttons.push(card.editorButton); }
+      });
+    });
+    return buttons;
+  }
+
+  /**
+   * A click the cursor delivered to the city while its ray was on a card: a
+   * building in front of the card is nearer, so the cursor hands it the
+   * click, but the card is drawn over it. The button under the ray (if any)
+   * takes it; anywhere else on the card the click does nothing.
+   */
+  function clickOnLegend(v, caster) {
+    var common = root.CodeXRCommonRuntime;
+    var buttons = legendEditorButtons(v);
+    var el = common?.buttonOnRay && buttons.length
+      ? common.buttonOnRay(caster.raycaster, buttons.map(function (button) { return button.el; }))
+      : null;
+    var button = el ? buttons.find(function (candidate) { return candidate.el === el; }) : null;
+    if (button?.target) { openInEditor(button.target); }
+    return button || null;
   }
 
   /**
@@ -893,6 +941,8 @@
         width: legend.width || LEGEND.width * LEGEND.scale, height: legend.height || 0.2,
         pivot: { x: 0.5, y: 0 }, priority: LABEL_PRIORITY[role],
         candidates: home ? objectLegendCandidates() : null,
+        // Drawn over the city: no building covers it, only another label moves it (#1140).
+        overScene: !!home && root.CodeXRCommonRuntime?.OBJECT_LEGEND?.overScene !== false,
         onPlace: function (spot) {
           var shown = v.legends?.[role];
           if (!shown) { return; }
@@ -975,7 +1025,10 @@
   function faceLegends(v, camera) {
     ['risk', 'pinned', 'hover'].forEach(function (role) {
       var legend = v.legends?.[role];
-      if (legendShown(legend)) { faceYaw(legend.wrap, camera); }
+      if (legendShown(legend)) {
+        faceYaw(legend.wrap, camera);
+        drawLegendOverScene(legend);
+      }
     });
   }
 
@@ -1015,8 +1068,10 @@
     var handler = function (event) {
       // A floor just picked up or dropped (handsRefactor.js): the cursor's click is part of that gesture.
       if (refactorSwallowsClick(v)) { event?.stopPropagation?.(); return; }
-      // A click on a card (not on its button) is not a click on the building behind it (#1140).
-      if (pointerOnLegend(v)) { event?.stopPropagation?.(); return; }
+      // A click on a card is not a click on the building behind (or in front of) it (#1140);
+      // on its button, it is the button's.
+      var onCard = legendPointer(v);
+      if (onCard) { event?.stopPropagation?.(); clickOnLegend(v, onCard); return; }
       var pick = event?.detail?.intersection ? pickFromIntersection(event.detail.intersection) : { file: v.hoverFile, floor: v.hoverFloor, station: v.hoverStation };
       if (pick.turn >= 0) {
         event.stopPropagation?.();

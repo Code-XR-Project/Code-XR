@@ -399,6 +399,8 @@
     placer.add(record.labelId, {
       el: card, width: CARD.width, height: record.height, pivot: { x: 0.5, y: 0.5 }, priority: record.pinned ? 10 : 11,
       candidates: common()?.OBJECT_LEGEND?.candidates || 'near',
+      // Drawn over the chart (drawCardOverScene): no building covers it, only another card moves it.
+      overScene: common()?.OBJECT_LEGEND?.overScene !== false,
       // The leader follows the card's bottom edge wherever the placer puts it.
       onPlace: function (at) {
         if (record.leader && record.anchor) { record.leader.setAttribute('line', leaderSpec(record.anchor, { x: at.x, y: at.y - record.height / 2, z: at.z })); }
@@ -421,16 +423,54 @@
   }
 
   /**
-   * True when the cursor's ray rests on a card (preview or pinned) before
-   * reaching `intersection` (the building it entered, when there is one).
+   * True when the cursor's ray rests on a card (preview or pinned). A card is
+   * drawn over the chart, so it takes the pointer before any building, the
+   * one in front of it included: what the viewer sees on top is what the
+   * pointer is on (the building the cursor entered no longer decides).
    */
-  function pointerOnCard(cursorEl, intersection) {
+  function pointerOnCard(cursorEl) {
     var placer = refs.placer;
     var ray = pointerRay(cursorEl);
     if (!placer?.labelOnRay || !ray) { return false; }
     var ids = (refs.pinned || []).concat(refs.preview ? [refs.preview] : []).map(function (record) { return record.labelId; }).filter(Boolean);
-    var hit = ids.length ? placer.labelOnRay(ray.origin, ray.direction, ids) : null;
-    return !!hit && !(intersection && intersection.distance < hit.distance);
+    return !!(ids.length && placer.labelOnRay(ray.origin, ray.direction, ids));
+  }
+
+  /**
+   * The enabled card button (X, Open in editor, Ask...) under the cursor's
+   * ray, or null. A building in front of a card is nearer, so the cursor
+   * hands it the click; the card is drawn over it, and the button the
+   * viewer sees under the pointer is the one that takes the click.
+   */
+  function cardButtonOnRay(cursorEl) {
+    var raycaster = cursorEl?.components?.raycaster?.raycaster;
+    var shared = common();
+    if (!raycaster || !shared?.buttonOnRay) { return null; }
+    var buttons = [];
+    (refs.pinned || []).concat(refs.preview ? [refs.preview] : []).forEach(function (record) {
+      var found = record.el?.querySelectorAll ? record.el.querySelectorAll('.codexr-drill-down-button.' + RAYCAST_CLASS) : [];
+      for (var i = 0; i < found.length; i += 1) { buttons.push(found[i]); }
+    });
+    return buttons.length ? shared.buttonOnRay(raycaster, buttons) : null;
+  }
+
+  // ── Drawn over the chart (#1140 follow-up) ────────────────────────
+  // On its building's top, a card had the taller neighbours between the
+  // viewer and it cut through its lower half and its buttons (Adrian's
+  // test, 2026-12-21). Like every object legend it is drawn over the scene
+  // (CodeXRCommonRuntime.drawOverScene): after the chart, no depth test.
+  // The preview goes over the pinned cards, a newer pinned card over an
+  // older one. Applied every frame by the face-viewer tick: a button's
+  // material component resets it when the button is enabled or disabled.
+  var CARD_RENDER_STEP = 100;
+
+  function drawCardOverScene(cardEl) {
+    var shared = common();
+    if (!shared?.drawOverScene || !cardEl?.object3D) { return; }
+    var pinned = refs.pinned || [];
+    var slot = refs.preview?.el === cardEl ? MAX_PINNED + 1 : pinned.findIndex(function (record) { return record.el === cardEl; });
+    if (slot < 0) { return; }
+    shared.drawOverScene(cardEl.object3D, (shared.OBJECT_LEGEND?.renderOrder || 1000) + slot * CARD_RENDER_STEP);
   }
 
   function buildCard(record, element, chart, raw) {
@@ -534,6 +574,7 @@
       },
       tick: function (time, delta) {
         tickCardPlacer(time, delta);
+        drawCardOverScene(this.el);
         var camera = this.el.sceneEl?.camera;
         var object = this.el.object3D;
         if (!camera?.getWorldPosition || !object || !this.eye) { return; }
@@ -661,7 +702,7 @@
     var pick = pickFromEvent(event);
     if (!pick) { return; }
     // Reaching for a card crosses the buildings behind it: they open nothing (#1140).
-    if (pointerOnCard(event?.detail?.cursorEl, event?.detail?.intersection)) { cancelHover(); return; }
+    if (pointerOnCard(event?.detail?.cursorEl)) { cancelHover(); return; }
     cancelHover();
     cancelClose();
     if (pinnedRecord(cardKeyOf(pick.target))) { closePreview(); return; }
@@ -686,7 +727,7 @@
       // The pointer left the building for its card: the preview stays while the pointer is on it (#1140).
       var check = function () {
         state.closeTimer = null;
-        if (refs.preview && pointerOnCard(cursorEl, null)) {
+        if (refs.preview && pointerOnCard(cursorEl)) {
           state.closeTimer = root.setTimeout?.(check, HOVER_HOLD_MS) || null;
           return;
         }
@@ -702,8 +743,13 @@
     if (isNavigableMode()) { dropAllBabiaPins(); }
     var pick = pickFromEvent(event);
     if (!pick) { return; }
-    // A click on a card's face is not a click on the building behind it (#1140).
-    if (pointerOnCard(event?.detail?.cursorEl, event?.detail?.intersection)) { return; }
+    // A click on a card's face is not a click on the building behind (or in
+    // front of) it (#1140); on one of its buttons, it is that button's.
+    if (pointerOnCard(event?.detail?.cursorEl)) {
+      var pressed = cardButtonOnRay(event?.detail?.cursorEl);
+      if (pressed?.emit) { pressed.emit('click', { cursorEl: event?.detail?.cursorEl || null, forwarded: true }); }
+      return;
+    }
     cancelHover();
     ensureState();
     togglePinned(pick);
