@@ -124,12 +124,26 @@ function installedFailures(runtime) {
     return failures;
 }
 
+/**
+ * Removes a scratch folder of the run. On Windows the WebView2 helper
+ * processes can outlive the IDE by a few seconds and keep the profile locked
+ * (EPERM); the folder is under the system temp folder, so a lock that never
+ * clears is reported and left behind instead of failing a run that passed.
+ */
+function removeScratch(target) {
+    try {
+        fs.rmSync(target, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    } catch (error) {
+        console.warn(`[smoke] could not remove ${target}: ${error.code ?? error.message}; left in the temp folder.`);
+    }
+}
+
 child.on('exit', (code) => {
     clearTimeout(timer);
     const traces = profileTraces();
-    fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    removeScratch(profile);
     if (folder !== IDE_ROOT) {
-        fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+        removeScratch(folder);
     }
     const line = stdout.split(/\r?\n/).find((l) => l.startsWith(PREFIX));
     if (!line) {

@@ -6,12 +6,28 @@
 import assert from 'node:assert/strict';
 import { demoSession } from './demoSession.mjs';
 
-/** Plays from `from` and returns the wall-clock ms between the next `count` step changes. */
+/**
+ * Plays from `from` and returns the wall-clock ms between the next `count`
+ * step changes, with the slow frame time of that run (90th percentile).
+ */
 async function measureGaps(scene, from, count) {
     await scene.seek(from);
     return scene.page.evaluate(async ({ count }) => {
         const runtime = window.CodeXRAgentFlowRuntime;
         const gaps = [];
+        // A step can only land on a frame (the transport waits for the hop,
+        // which lands in the frame tick), so a step is late by up to one
+        // frame. On a software-rendered runner a frame takes hundreds of ms
+        // (#1132): record how long frames take to judge the gaps fairly.
+        const frames = [];
+        let sampling = true;
+        let previousFrame = performance.now();
+        const onFrame = (at) => {
+            frames.push(at - previousFrame);
+            previousFrame = at;
+            if (sampling) { requestAnimationFrame(onFrame); }
+        };
+        requestAnimationFrame(onFrame);
         let last = runtime.getState().stepIndex;
         let lastAt = performance.now();
         runtime.play();
@@ -30,12 +46,20 @@ async function measureGaps(scene, from, count) {
             }
         }
         runtime.pause();
-        return gaps;
+        sampling = false;
+        const sorted = frames.slice(1).sort((a, b) => a - b);
+        const frameMs = Math.round(sorted[Math.floor(sorted.length * 0.9)] || 16);
+        return { gaps, frameMs };
     }, { count });
 }
 
-const close = (measured, expected) => measured.length === expected.length
-    && measured.every((gap, k) => Math.abs(gap - expected[k]) < Math.max(250, expected[k] * 0.12));
+/**
+ * Each gap is within 12 % (at least 250 ms) of the expected one, plus up to
+ * two slow frames: one for the step to land, one for the poll to see it.
+ */
+const close = ({ gaps, frameMs }, expected) => gaps.length === expected.length
+    && gaps.every((gap, k) => Math.abs(gap - expected[k]) < Math.max(250, expected[k] * 0.12) + 2 * frameMs);
+const describe = ({ gaps, frameMs }) => `measured ${gaps.join(', ')} ms, slow frames ${frameMs} ms`;
 
 export default {
     id: 'agent-flow-real-speed',
@@ -60,7 +84,7 @@ export default {
         await runtime(() => { const r = window.CodeXRAgentFlowRuntime; r.setRealTime(true); r.setSpeed(1); });
         const real = await measureGaps(scene, from, 3);
         await evidence.check(`Real time x1 waits the recorded gaps between steps (${recorded.join(', ')} ms)`, () => {
-            assert.ok(close(real, recorded), `measured ${real.join(', ')} ms`);
+            assert.ok(close(real, recorded), describe(real));
             return real;
         });
 
@@ -68,14 +92,14 @@ export default {
         const doubled = await measureGaps(scene, from, 3);
         const half = recorded.map((gap) => gap / 2);
         await evidence.check(`Real time x2 is twice as fast as the session ran (${half.join(', ')} ms)`, () => {
-            assert.ok(close(doubled, half), `measured ${doubled.join(', ')} ms`);
+            assert.ok(close(doubled, half), describe(doubled));
             return doubled;
         });
 
         await runtime(() => { const r = window.CodeXRAgentFlowRuntime; r.setRealTime(false); r.setSpeed(1); });
         const fixed = await measureGaps(scene, from, 3);
         await evidence.check('Real time off, 1x: every step takes the fixed 0.9 s, whatever the recorded gaps', () => {
-            assert.ok(close(fixed, [900, 900, 900]), `measured ${fixed.join(', ')} ms`);
+            assert.ok(close(fixed, [900, 900, 900]), describe(fixed));
             return fixed;
         });
 

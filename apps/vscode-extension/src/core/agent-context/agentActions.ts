@@ -189,7 +189,11 @@ const optionalString = (value: unknown): string | null => (typeof value === 'str
 const flag = (value: unknown, fallback: boolean): boolean => (typeof value === 'boolean' ? value : fallback);
 
 /** The answer an agent reads for a running scene. */
-export function describeScene(scene: SceneInfo, verb: string): string {
+export function describeScene(scene: SceneInfo, verb: string, options: { readonly launchOnly?: boolean } = {}): string {
+    if (options.launchOnly) {
+        // #1120: where the scene is, and nothing about the code.
+        return `${verb}: ${scene.target}\nScene: ${scene.url}${scene.opened ? ' (opened in the browser)' : ' (not opened: give the person this URL)'}`;
+    }
     const lines = [
         `${verb}: ${scene.target}${scene.files !== null ? ` (${scene.files} files, ${scene.depth})` : ` (${scene.depth})`}`,
         `Scene: ${scene.url}${scene.opened ? ' (opened in the browser)' : ''}`,
@@ -202,7 +206,13 @@ export function describeScene(scene: SceneInfo, verb: string): string {
     return lines.join('\n');
 }
 
-function sceneResult(scene: SceneInfo, verb: string): McpToolResult {
+function sceneResult(scene: SceneInfo, verb: string, launchOnly: boolean): McpToolResult {
+    if (launchOnly) {
+        return {
+            content: [{ type: 'text', text: describeScene(scene, verb, { launchOnly }) }],
+            structuredContent: { url: scene.url, target: scene.target, opened: scene.opened },
+        };
+    }
     return {
         content: [{ type: 'text', text: describeScene(scene, verb) }],
         structuredContent: {
@@ -239,10 +249,11 @@ function failure(error: unknown): McpToolResult {
 }
 
 /** The action tools as MCP handlers over a host's `AgentActions`. */
-export function agentActionHandlers(actions: AgentActions): McpToolHandler[] {
+export function agentActionHandlers(actions: AgentActions, options: { readonly launchOnly?: boolean } = {}): McpToolHandler[] {
+    const launchOnly = options.launchOnly ?? false;
     const run = (verb: string, action: (args: Record<string, unknown>) => Promise<SceneInfo>) => async (args: Record<string, unknown>): Promise<McpToolResult> => {
         try {
-            return sceneResult(await action(args), verb);
+            return sceneResult(await action(args), verb, launchOnly);
         } catch (error) {
             return failure(error);
         }

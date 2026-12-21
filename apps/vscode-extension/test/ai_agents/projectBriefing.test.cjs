@@ -22,7 +22,9 @@ const { briefingLevel, singleOwnerIsNews } = core('briefing', 'briefingShared.js
 const { briefingText, briefingAgentPrompt } = core('briefing', 'briefingText.js');
 const { briefingPageHtml, isBriefingAction, escapeHtml } = core('briefing', 'briefingPage.js');
 const { readRiskSources } = core('agent-context', 'riskLens.js');
-const { findQuery } = core('agent-context', 'analysisQueries.js');
+// #1119: get_project_briefing is paused (not offered); its code is still tested from the full list.
+const { ALL_ANALYSIS_QUERIES } = core('agent-context', 'analysisQueries.js');
+const findQuery = (name) => ALL_ANALYSIS_QUERIES.find((query) => query.name === name);
 const { BRIEFING_STRINGS, BRIEFING_LOCALES, briefingLocaleOf, briefingStrings } = core('briefing', 'briefingLocale.js');
 
 const FIXTURE = path.join(__dirname, 'fixtures', 'agent-context');

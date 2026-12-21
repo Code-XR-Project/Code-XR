@@ -217,7 +217,8 @@ describe('the Settings editor (#711)', () => {
         assert.equal(user.find((category) => category.id === 'Editor')?.modified, 1);
         assert.equal(user.find((category) => category.id === 'Files')?.modified, 1);
         assert.equal(user.find((category) => category.id === 'Git')?.modified, 0);
-        assert.equal(user.reduce((sum, category) => sum + category.total, 0), SETTINGS.length);
+        // #1113: the Team settings are hidden while Code Forecast is paused.
+        assert.equal(user.reduce((sum, category) => sum + category.total, 0), SETTINGS.filter((setting) => setting.category !== 'Team').length);
         const folder = settingCategories(snapshot, 'folder');
         assert.deepEqual(folder.filter((category) => category.modified > 0).map((category) => category.id), ['Editor']);
     });

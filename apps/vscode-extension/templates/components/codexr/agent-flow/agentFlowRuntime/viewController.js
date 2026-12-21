@@ -341,6 +341,12 @@
     time = viewClock(v, time);
     // Clamped: a tab that slept must not fast-forward every animation at once.
     var dt = Math.min(64, Math.max(0, Number(delta) || 16));
+    // The flights are the exception (#1132): the transport waits for each
+    // hop before the next step, so a hop on clamped time stretches the replay
+    // whenever frames are slower than 64 ms (a software-rendered runner, a
+    // busy laptop) and Real time stops being real. They follow the wall
+    // clock; after a long sleep a flight just lands.
+    var flightDt = Math.min(1000, Math.max(0, Number(delta) || 16));
     var camera = v.rootEl.sceneEl?.camera;
     var heightsMoving = v.city.tick(dt, time || 0);
     // What rides on the roofs (turn rings, delta caps, legend leaders, the
@@ -364,7 +370,7 @@
     guardTick(v, 'accordion', tickAccordionInto, dt, camera);
     guardTick(v, 'seeThrough', tickSeeThrough, now, camera);
     guardTick(v, 'refactor', tickRefactor);
-    guardTick(v, 'workers', tickWorkers, dt, now, camera);
+    guardTick(v, 'workers', tickWorkers, flightDt, now, camera);
     guardTick(v, 'airfield', tickAirfield, dt, now);
     guardTick(v, 'mcpSky', tickMcpSky, dt, now, camera);
     guardTick(v, 'forecast', tickForecastWeather, dt, now);

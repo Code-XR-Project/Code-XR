@@ -6,6 +6,7 @@ import { writeLiveState } from '../../../core/agent-context/analysisState';
 import { CODEXR_MCP_VERSION } from '../../../core/agent-context/codexrMcpServer';
 import { pickAnalysisState, type SessionSummary } from '../../../core/agent-context/sessionStatePicker';
 import { getLogger } from '../../../platform/logging/sink';
+import { agentDataToolsPaused } from '../../../core/agent-context/agentDataTools';
 
 /**
  * Code-XR context for AI agents in VS Code (#632): registers the Code-XR MCP
@@ -74,6 +75,11 @@ export function serverArguments(extensionPath: string, folder: string, stateFile
 }
 
 export function registerCodexrMcpProvider(context: vscode.ExtensionContext, api: unknown = vscode): void {
+    // #1120: the agents' data tools are paused, and this server offers nothing else.
+    if (agentDataToolsPaused()) {
+        logger.debug('Code-XR MCP server not offered: the agents\' data tools are paused (core/agent-context/agentDataTools.ts).');
+        return;
+    }
     const mcp = mcpApiOf(api);
     if (!mcp) {
         logger.debug('This VS Code has no MCP server definition API; the Code-XR MCP server is not offered.');

@@ -61,6 +61,14 @@ claude plugin marketplace add ./apps/agent-kit/dist
 claude plugin install code-xr@code-xr-local
 ```
 
+**For now `/code-xr` is only the launcher (Adrián, 2026-12-21, #1120):** the
+plugin's MCP server offers just `analyze_project` and `open_scene`, whose
+answers give the scene's URL and nothing about the code. The data tools
+(metrics, briefing, file risk, `show_city`) are paused by one switch,
+`core/agent-context/agentDataTools.ts`, not deleted; `CODEXR_AGENT_DATA_TOOLS=1`
+turns them on for one process. The rest of this README describes them as
+they are when the switch is off.
+
 Then, in a chat working in a Git repository, type **`/code-xr`**: it does
 what the Code-XR IDE does when a project opens (a deep XR analysis of the
 whole project) and opens the scene in the browser, in Agent Flow following
