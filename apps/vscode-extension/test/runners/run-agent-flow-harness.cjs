@@ -11,6 +11,7 @@
  *   node test/runners/run-agent-flow-harness.cjs --director only the Director camera section
  *   node test/runners/run-agent-flow-harness.cjs --forecast only the Code Forecast weather section
  *   node test/runners/run-agent-flow-harness.cjs --turn-summary only the turn summary card section
+ *   node test/runners/run-agent-flow-harness.cjs --share    only the record and share section
  *
  * Screenshots go to $AGENT_FLOW_SHOT_DIR when set, else
  * output/agent-flow-harness/screenshots.
@@ -1857,6 +1858,229 @@ async function runTurnSummaryScenario(browser, port) {
     await page.close();
 }
 
+/** The Duration (ms) a WebM's Segment Info declares, or null: the 0x4489 float in its first bytes. */
+function webmDurationMs(bytes) {
+    const head = bytes.subarray(0, Math.min(bytes.length, 4096));
+    let scale = 1e6;
+    for (let i = 0; i + 4 < head.length; i += 1) {
+        if (head[i] === 0x2a && head[i + 1] === 0xd7 && head[i + 2] === 0xb1) {
+            const size = head[i + 3] & 0x7f;
+            let value = 0;
+            for (let k = 0; k < size; k += 1) { value = value * 256 + head[i + 4 + k]; }
+            if (value > 0) { scale = value; }
+            break;
+        }
+    }
+    for (let i = 0; i + 11 <= head.length; i += 1) {
+        if (head[i] === 0x44 && head[i + 1] === 0x89 && head[i + 2] === 0x88) {
+            return Buffer.from(head.subarray(i + 3, i + 11)).readDoubleBE(0) * scale / 1e6;
+        }
+    }
+    return null;
+}
+
+/**
+ * Record and share (#1128, docs/agent-flow/record-and-share.md), driven as a
+ * person would: the Share group's states, a real MediaRecorder video (twice,
+ * stopped early, stopped in the lead-in), replay files exported with and
+ * without privacy and opened back, a bad file, a session picked over a
+ * replay, Export metrics from the menu, the keyboard, and a narrow window
+ * with the Director's HUD.
+ */
+/** True when the Share group's box and the Director HUD's overlap. */
+function shareMeetsHud(page) {
+    return page.evaluate(() => {
+        const a = document.querySelector('[data-testid="agent-flow-share"]').getBoundingClientRect();
+        const b = document.querySelector('[data-testid="agent-flow-director-hud"]').getBoundingClientRect();
+        return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    });
+}
+
+async function runShareScenario(browser, port) {
+    const shareDir = path.join(outputRoot, 'share');
+    fs.mkdirSync(shareDir, { recursive: true });
+    const sample = JSON.parse(fs.readFileSync(samplePath, 'utf8'));
+    const open = async (viewport) => {
+        const page = await browser.newPage({ viewport, acceptDownloads: true });
+        const errors = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        page.on('console', (message) => { if (message.type() === 'error') { errors.push(message.text()); } });
+        await routeFonts(page);
+        await page.goto(`http://127.0.0.1:${port}/test/manual/agent-flow-harness.html?bust=${Date.now()}`, { waitUntil: 'domcontentloaded' });
+        await waitFor(page, () => window.CodeXRAgentFlowRuntime?.getState?.().active === true && window.CodeXRAgentFlowRuntime.getState().sources > 0);
+        await page.evaluate(() => { window.CodeXRAgentFlowHarness.hideControls(); window.CodeXRAgentFlowHarness.openSample(); });
+        await waitFor(page, () => window.CodeXRAgentFlowRuntime.getState().steps > 0);
+        await page.evaluate(() => { const r = window.CodeXRAgentFlowRuntime; r.setRealTime(false); r.setSpeed(8); });
+        await sleep(600);
+        return { page, errors };
+    };
+    const share = (page) => page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.share.snapshot());
+    const download = async (page, action) => {
+        const pending = page.waitForEvent('download', { timeout: 180000 });
+        pending.catch(() => {});
+        await action();
+        const file = await pending;
+        const target = path.join(shareDir, file.suggestedFilename());
+        await file.saveAs(target);
+        return { name: file.suggestedFilename(), bytes: fs.readFileSync(target) };
+    };
+    const { page, errors } = await open({ width: 1280, height: 720 });
+
+    // Idle: one primary action and the Share menu; the menu by keyboard.
+    let s = await share(page);
+    assert.equal(s.visible, true);
+    assert.equal(s.buttons.record, 'Record video');
+    assert.equal(s.buttons.menu, true);
+    assert.equal(await page.locator('[data-testid="agent-flow-share-menu"]').isVisible(), false, 'the options are folded away');
+    await page.focus('[data-testid="agent-flow-share-menu-button"]');
+    await page.keyboard.press('Enter');
+    assert.equal((await share(page)).menuOpen, true);
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset?.option), 'fromStart', 'focus goes into the menu');
+    assert.equal(await page.getAttribute('[data-testid="agent-flow-share-menu-button"]', 'aria-expanded'), 'true');
+    await shot(page, '70-share-menu');
+    await page.keyboard.press('Escape');
+    assert.equal((await share(page)).menuOpen, false, 'Escape closes the menu');
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset?.testid), 'agent-flow-share-menu-button', 'and focus returns to its button');
+
+    // 1. A whole replay, from the start with the Director: it stops by itself and saves a WebM with a duration.
+    let video = await download(page, async () => {
+        await page.click('[data-testid="agent-flow-record"]');
+        await sleep(1500);
+        s = await share(page);
+        assert.equal(s.buttons.record, 'Stop');
+        assert.match(s.buttons.rec, /^REC \d:\d\d$/);
+        assert.equal(s.buttons.menu, false, 'no menu while recording');
+        assert.equal(await page.evaluate(() => window.CodeXRAgentFlowRuntime.getState().director.enabled), true, 'the Director films it');
+        assert.equal(await shareMeetsHud(page), false, 'the Share group never covers the Director HUD');
+        await shot(page, '71-share-recording');
+    });
+    assert.match(video.name, /^agent-flow-vscode-extension-\d{4}-\d{2}-\d{2}\.webm$/);
+    assert.deepEqual([...video.bytes.subarray(0, 4)], [0x1a, 0x45, 0xdf, 0xa3], 'a WebM (EBML) file');
+    assert.ok(video.bytes.length > 20000, `a real video: ${video.bytes.length} bytes`);
+    let duration = webmDurationMs(video.bytes);
+    assert.ok(duration > 3000, `its duration is written in: ${duration} ms`);
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.__testing.share.snapshot().notice?.kind === 'success');
+    s = await share(page);
+    assert.equal(s.recording.reason, 'end', 'it stopped at the end of the replay');
+    assert.ok(s.notice.text.includes(video.name), s.notice.text);
+    assert.equal(s.buttons.record, 'Record video');
+    assert.equal(await page.evaluate(() => window.CodeXRAgentFlowRuntime.getState().director.enabled), false, 'the camera is handed back');
+    await shot(page, '72-share-saved');
+
+    // 2. Again right away, from here without the Director, stopped early with the button.
+    await page.evaluate(() => { const o = window.CodeXRAgentFlowRuntime.__testing.share.options; o.fromStart = false; o.director = false; });
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.seek(3));
+    video = await download(page, async () => {
+        await page.click('[data-testid="agent-flow-record"]');
+        await page.evaluate(() => window.CodeXRAgentFlowRuntime.togglePlay());
+        await sleep(2500);
+        await page.click('[data-testid="agent-flow-record"]');
+    });
+    duration = webmDurationMs(video.bytes);
+    assert.ok(duration > 1500 && duration < 8000, `a short video: ${duration} ms`);
+    s = await share(page);
+    assert.equal(s.recording.reason, 'user');
+    assert.equal(await page.evaluate(() => window.CodeXRAgentFlowRuntime.getState().director.enabled), false, 'the Director stays off');
+
+    // 3. Stopped in the lead-in, before the replay starts: still a playable file.
+    await page.evaluate(() => { const o = window.CodeXRAgentFlowRuntime.__testing.share.options; o.fromStart = true; o.director = true; });
+    // (In the page: SwiftShader makes a click take longer than the 1.2 s lead-in.)
+    video = await download(page, () => page.evaluate(() => new Promise((resolve) => {
+        const api = window.CodeXRAgentFlowRuntime.__testing.share;
+        api.startRecording();
+        setTimeout(() => { api.stopRecording('user'); resolve(); }, 800);
+    })));
+    assert.deepEqual([...video.bytes.subarray(0, 4)], [0x1a, 0x45, 0xdf, 0xa3]);
+    assert.equal(await page.evaluate(() => window.CodeXRAgentFlowRuntime.getState().playing), false, 'the lead-in never starts the replay');
+    assert.equal(await page.evaluate(() => window.CodeXRAgentFlowRuntime.getState().director.enabled), false);
+
+    // 4. Another session taking the table ends the recording.
+    await page.evaluate(() => { const o = window.CodeXRAgentFlowRuntime.__testing.share.options; o.fromStart = false; o.director = false; });
+    video = await download(page, async () => {
+        await page.click('[data-testid="agent-flow-record"]');
+        await sleep(1200);
+        await page.evaluate(() => window.CodeXRAgentFlowRuntime.openSource('codex-1'));
+    });
+    assert.equal((await share(page)).recording.reason, 'session');
+
+    // 5. Export replay, privacy on and off; reopen it here: same steps and turns, no prompts.
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.getState().steps > 0 && !window.CodeXRAgentFlowRuntime.__testing.share.snapshot().saving);
+    await page.click('[data-testid="agent-flow-share-menu-button"]');
+    const redacted = await download(page, () => page.click('[data-testid="agent-flow-export-replay"]'));
+    assert.match(redacted.name, /\.codexr-replay\.json$/);
+    const replay = JSON.parse(redacted.bytes.toString('utf8'));
+    assert.equal(replay.kind, 'codexr-agent-flow-replay');
+    assert.equal(replay.privacy.redacted, true);
+    assert.equal(replay.dataset.steps.length, sample.steps.length);
+    assert.equal(replay.dataset.turns.length, sample.turns.length);
+    assert.ok(replay.dataset.turns.every((turn) => turn.prompt === ''), 'no prompts');
+    assert.ok(sample.turns.some((turn) => turn.prompt), 'the sample has prompts to remove');
+    await page.click('[data-testid="agent-flow-share-menu-button"]');
+    await page.click('[data-testid="agent-flow-share-menu"] [data-option="privacy"]');
+    const open1 = await download(page, () => page.click('[data-testid="agent-flow-export-replay"]'));
+    const withPrompts = JSON.parse(open1.bytes.toString('utf8'));
+    assert.equal(withPrompts.privacy.redacted, false);
+    assert.deepEqual(withPrompts.dataset.turns.map((turn) => turn.prompt), sample.turns.map((turn) => turn.prompt));
+    const redactedFile = path.join(shareDir, 'reopen.codexr-replay.json');
+    fs.writeFileSync(redactedFile, redacted.bytes);
+    await page.setInputFiles('[data-testid="agent-flow-replay-file"]', redactedFile);
+    await waitFor(page, () => !!window.CodeXRAgentFlowRuntime.__testing.share.snapshot().localReplay);
+    await sleep(400);
+    let state = await page.evaluate(() => window.CodeXRAgentFlowRuntime.getState());
+    assert.equal(state.steps, sample.steps.length, 'the replay reopens with every step');
+    assert.equal(state.turns, sample.turns.length, 'and every turn');
+    assert.equal(state.live, false);
+    assert.equal(await page.locator('[data-testid="agent-flow-replay-chip"]').isVisible(), true);
+    assert.match((await share(page)).notice.text, /33 steps, 4 turns/);
+    await shot(page, '73-share-replay-open');
+
+    // 6. A bad file: refused, said on the status line, the replay stays.
+    const badFile = path.join(shareDir, 'not-a-replay.json');
+    fs.writeFileSync(badFile, '{"kind":"something-else"}');
+    await page.setInputFiles('[data-testid="agent-flow-replay-file"]', badFile);
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.__testing.share.snapshot().notice?.kind === 'error');
+    s = await share(page);
+    assert.match(s.notice.text, /not a Code-XR Agent Flow replay/);
+    assert.equal(s.localReplay.name, 'reopen.codexr-replay.json', 'the open replay stays');
+    assert.equal(await page.getAttribute('[data-testid="agent-flow-share-status"]', 'role'), 'status');
+    await shot(page, '74-share-bad-file');
+    await page.click('[data-testid="agent-flow-share-dismiss"]');
+    assert.equal((await share(page)).notice, null);
+
+    // 7. Picking a session leaves the replay.
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.openSource('sample'));
+    await waitFor(page, () => !window.CodeXRAgentFlowRuntime.__testing.share.snapshot().localReplay && window.CodeXRAgentFlowRuntime.getState().sessionId === 'sample');
+    assert.equal(await page.locator('[data-testid="agent-flow-replay-chip"]').isVisible(), false);
+
+    // 8. Export metrics from the Share menu: the controller's request, the same status line.
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.getState().steps > 0);
+    await page.click('[data-testid="agent-flow-share-menu-button"]');
+    const zip = await download(page, () => page.click('[data-testid="agent-flow-share-export-metrics"]'));
+    assert.equal(zip.name, 'agent-flow-metrics-sample.zip');
+    await waitFor(page, () => /Exported agent-flow-metrics-sample\.zip/.test(window.CodeXRAgentFlowRuntime.__testing.share.snapshot().notice?.text || ''));
+    assert.deepEqual(errors, [], 'no page errors');
+    await page.close();
+
+    // 9. A narrow window with the Director on: the group moves under its HUD, nothing overlaps or overflows.
+    const narrow = await open({ width: 420, height: 760 });
+    await narrow.page.keyboard.press('c');
+    await sleep(600);
+    await narrow.page.click('[data-testid="agent-flow-share-menu-button"]');
+    await sleep(200);
+    const boxes = await narrow.page.evaluate(() => {
+        const rect = (selector) => document.querySelector(selector).getBoundingClientRect().toJSON();
+        return { hud: rect('[data-testid="agent-flow-director-controls"]'), share: rect('[data-testid="agent-flow-share"]'),
+            overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth };
+    });
+    assert.ok(boxes.share.top >= boxes.hud.bottom, `the Share group is under the HUD: ${JSON.stringify(boxes)}`);
+    assert.equal(await shareMeetsHud(narrow.page), false);
+    assert.ok(boxes.share.right <= 420 && boxes.share.left >= 0, 'inside the window');
+    assert.equal(boxes.overflow, false, 'no horizontal scroll');
+    await shot(narrow.page, '75-share-narrow-director');
+    assert.deepEqual(narrow.errors, [], 'no page errors (narrow)');
+    await narrow.page.close();
+}
+
 async function launchChromium(chromium) {
     try {
         return await launchHarnessChromium(chromium);
@@ -1900,12 +2124,13 @@ async function main() {
         try {
             // --mcp runs only the MCP planets section (#601); --director only the Director camera (#620);
             // --forecast only the Code Forecast weather (#633).
-            const only = ['--mcp', '--director', '--forecast', '--turn-summary'].find((flag) => process.argv.includes(flag));
+            const only = ['--mcp', '--director', '--forecast', '--turn-summary', '--share'].find((flag) => process.argv.includes(flag));
             if (!only) { await runScenario(browser, port); }
             if (!only || only === '--mcp') { await runMcpScenario(browser, port); }
             if (!only || only === '--director') { await runDirectorScenario(browser, port); }
             if (!only || only === '--forecast') { await runForecastScenario(browser, port); }
             if (!only || only === '--turn-summary') { await runTurnSummaryScenario(browser, port); }
+            if (!only || only === '--share') { await runShareScenario(browser, port); }
         } catch (error) {
             const logFile = path.join(outputRoot, 'browser-console.log');
             console.error(`[agent-flow-harness] failed; browser console in ${logFile}`);

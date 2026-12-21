@@ -70,27 +70,57 @@ export function replayRejectionText(reason: ReplayRejection): string {
     return REJECTION_TEXT[reason];
 }
 
-// A path that starts at a root: `/home/me/x`, `C:\Users\me`, `~/x`, `file:///x`.
-// It must start a word (so `src/a.ts` and the `//host` of a URL never match)
-// and is only taken out when it has two segments or more.
-const ABSOLUTE_PATH = /(^|[\s"'`(\[{<=,;:])((?:file:\/\/)?(?:~|[A-Za-z]:)?[\\/](?![\\/\s])[^\s"'`<>|]*)/g;
+// A path that starts at a root: `/home/me/x`, `C:\Users\me`, `~/x`,
+// `file:///x`, `\\server\share`. It must start a word (so `src/a.ts` and the
+// `//host` of a URL never match) and is only taken out when it has two
+// segments or more.
+const ABSOLUTE_PATH = /(^|[\s"'`(\[{<=,;:])((?:file:\/\/)?(?:\\\\(?=[^\\/\s])|(?:~|[A-Za-z]:)?[\\/](?![\\/\s]))[^\s"'`<>|]*)/g;
+// A folder name with a space in it (`C:\Users\Ana Lopez\Desktop`): the word
+// after the space carries on the path when a separator follows it.
+const PATH_CONTINUATION = /^ [^\s"'`<>|\\/]+[\\/][^\s"'`<>|]*/;
 const TRAILING_PUNCTUATION = /[.,;:)\]}]+$/;
 const FILE_NAME = /^[^.\s][^\s]*\.[A-Za-z0-9]{1,8}$/;
+
+function pathSegments(found: string): string[] {
+    const pathText = found.slice(0, found.length - ((TRAILING_PUNCTUATION.exec(found) ?? [''])[0].length));
+    return pathText.replace(/^file:\/\//, '').replace(/^(?:~|[A-Za-z]:)/, '').split(/[\\/]+/).filter(Boolean);
+}
 
 /**
  * `text` with every absolute path replaced by `<path>/name.ext` (a file name
  * is kept: it says what was read) or `<path>` (a folder could be a user name).
+ * A path whose folder names hold spaces is taken whole as long as each word
+ * after a space is followed by a separator; a last folder name with a space
+ * and nothing after it keeps its last word.
  */
 export function redactAbsolutePaths(text: string): string {
     if (typeof text !== 'string' || !text) { return typeof text === 'string' ? text : ''; }
-    return text.replace(ABSOLUTE_PATH, (whole: string, lead: string, found: string) => {
+    const pattern = new RegExp(ABSOLUTE_PATH.source, 'g');
+    let out = '';
+    let last = 0;
+    for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
+        const start = match.index + match[1].length;
+        const found = wholePath(text, start, match[2]);
+        const segments = pathSegments(found);
+        pattern.lastIndex = start + found.length;
+        if (segments.length < 2) { continue; }
         const trailing = (TRAILING_PUNCTUATION.exec(found) ?? [''])[0];
-        const pathText = trailing ? found.slice(0, found.length - trailing.length) : found;
-        const segments = pathText.replace(/^file:\/\//, '').replace(/^(?:~|[A-Za-z]:)/, '').split(/[\\/]+/).filter(Boolean);
-        if (segments.length < 2) { return whole; }
         const base = segments[segments.length - 1];
-        return lead + (FILE_NAME.test(base) ? `<path>/${base}` : '<path>') + trailing;
-    });
+        out += text.slice(last, start) + (FILE_NAME.test(base) ? `<path>/${base}` : '<path>') + trailing;
+        last = start + found.length;
+    }
+    return out + text.slice(last);
+}
+
+/** `found` (at `start` of `text`) carried on over the spaces inside its folder names, until a file name. */
+function wholePath(text: string, start: number, found: string): string {
+    let path = found;
+    while (!FILE_NAME.test(pathSegments(path).pop() ?? '')) {
+        const more = PATH_CONTINUATION.exec(text.slice(start + path.length));
+        if (!more) { break; }
+        path += more[0];
+    }
+    return path;
 }
 
 /** True for a path that starts at a root (never the case in a dataset Code-XR wrote). */
@@ -111,51 +141,45 @@ export function replayIdTag(value: string): string {
 
 type Json = Record<string, unknown>;
 
-function redactField(target: Json, key: string): void {
-    if (typeof target[key] === 'string') { target[key] = redactAbsolutePaths(target[key] as string); }
-}
-
-function each(list: unknown, visit: (item: Json) => void): void {
-    if (!Array.isArray(list)) { return; }
-    for (const item of list) {
-        if (item && typeof item === 'object') { visit(item as Json); }
+/** Every string in `value`, at any depth, with its absolute paths taken out (in place). */
+function redactDeep(value: unknown): unknown {
+    if (typeof value === 'string') { return redactAbsolutePaths(value); }
+    if (Array.isArray(value)) {
+        for (let i = 0; i < value.length; i += 1) { value[i] = redactDeep(value[i]); }
+        return value;
     }
+    if (value && typeof value === 'object') {
+        const record = value as Json;
+        for (const key of Object.keys(record)) { record[key] = redactDeep(record[key]); }
+    }
+    return value;
 }
 
 /**
  * A deep copy of `dataset` without what a shared replay should not carry:
  * the person's prompts (every turn's `prompt` emptied), the session's title
  * and transcript id (often the first prompt and a file name), and any
- * absolute path in a step title, a command, an agent's label, a warning or
- * the forecast. File and folder paths are root-relative already (the builder
- * drops anything outside the analysed folder); one that is not is redacted too.
+ * absolute path in any text of it (step titles, commands, agents' labels,
+ * test commands of a turn summary, warnings, the forecast, and whatever a
+ * later dataset adds). File and folder paths are root-relative already (the
+ * builder drops anything outside the analysed folder) and stay as they are.
  */
 export function sanitizeReplayDataset(dataset: AgentFlowDataset): AgentFlowDataset {
     const copy = JSON.parse(JSON.stringify(dataset)) as Json;
     const session = asRecord(copy['session']);
     if (session) { anonymizeSession(session); }
-    each(copy['turns'], (turn) => { turn['prompt'] = ''; });
-    each(copy['steps'], (step) => redactFields(step, ['title', 'command']));
-    each(copy['actors'], (actor) => redactFields(actor, ['label']));
-    each(copy['files'], (file) => redactFields(file, ['path', 'dir']));
-    each(copy['districts'], (district) => redactFields(district, ['path']));
-    if (Array.isArray(copy['warnings'])) {
-        copy['warnings'] = (copy['warnings'] as unknown[]).map((warning) => typeof warning === 'string' ? redactAbsolutePaths(warning) : warning);
+    if (Array.isArray(copy['turns'])) {
+        for (const turn of copy['turns'] as unknown[]) {
+            const record = asRecord(turn);
+            if (record) { record['prompt'] = ''; }
+        }
     }
-    const forecast = asRecord(copy['forecast']);
-    if (forecast) {
-        redactFields(forecast, ['message']);
-        each(forecast['files'], (file) => redactFields(file, ['forecastPath']));
-    }
+    redactDeep(copy);
     return copy as unknown as AgentFlowDataset;
 }
 
 function asRecord(value: unknown): Json | null {
     return value && typeof value === 'object' && !Array.isArray(value) ? value as Json : null;
-}
-
-function redactFields(target: Json, keys: readonly string[]): void {
-    for (const key of keys) { redactField(target, key); }
 }
 
 /** The session's title becomes `<agent> session`, its transcript id a hash. */
