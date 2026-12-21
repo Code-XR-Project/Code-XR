@@ -14,10 +14,17 @@ const projectRoot = path.resolve(__dirname, '..', '..');
 const requireOut = (relative) => require(path.join(projectRoot, 'out', ...relative.split('/')));
 const read = (relative) => fs.readFileSync(path.join(projectRoot, ...relative.split('/')), 'utf8');
 
-test('the core switch pauses Code Forecast and Alternative futures, nothing else', () => {
-    const { PAUSED_FEATURES, isFeaturePaused, pausedFeatureIds, pausedFeatureMessage } = requireOut('core/analysis/launch/pausedFeatures.js');
-    assert.deepEqual({ ...PAUSED_FEATURES }, { forecast: true, futures: true });
-    assert.deepEqual(pausedFeatureIds(), ['forecast', 'futures']);
+test('the core switch pauses everything but Agent Flow: Forecast, Futures, briefing, file risk, Ask This File', async () => {
+    const { PAUSED_FEATURES, PAUSABLE_FEATURES, isFeaturePaused, pausedFeatureIds, pausedFeatureMessage, withFeatureUnpaused } = requireOut('core/analysis/launch/pausedFeatures.js');
+    assert.deepEqual({ ...PAUSED_FEATURES }, { forecast: true, futures: true, briefing: true, fileRisk: true, buildingTalk: true });
+    assert.deepEqual(pausedFeatureIds(), ['briefing', 'buildingTalk', 'fileRisk', 'forecast', 'futures']);
+    assert.deepEqual([...PAUSABLE_FEATURES].sort(), pausedFeatureIds());
+    assert.match(pausedFeatureMessage('briefing'), /The project briefing is paused.*Agent Flow/);
+    assert.match(pausedFeatureMessage('fileRisk'), /The file risk lens is paused/);
+    assert.match(pausedFeatureMessage('buildingTalk'), /Ask This File is paused/);
+    // Tests of a paused feature switch it back on around their body, and only there.
+    assert.equal(await withFeatureUnpaused('fileRisk', () => isFeaturePaused('fileRisk')), false);
+    assert.equal(isFeaturePaused('fileRisk'), true);
     for (const kept of ['agent-flow', 'single', 'dependency-graph', 'historical-compare', 'project-evolution', 'drill-down', 'constructor', '']) {
         assert.equal(isFeaturePaused(kept), false, kept);
     }
@@ -47,15 +54,19 @@ test('a paused analysis attaches no server service (so Agent Flow gets no foreca
     assert.equal(capabilities.agentFlow, true);
 });
 
-test('the agents are not offered the forecast-only queries; the merged ones stay', () => {
-    const { ANALYSIS_QUERIES, FORECAST_ONLY_QUERIES } = requireOut('core/agent-context/analysisQueries.js');
+test('the agents are not offered the paused features\' queries; the analysis ones stay', async () => {
+    const { ANALYSIS_QUERIES, ALL_ANALYSIS_QUERIES, FORECAST_ONLY_QUERIES, PAUSABLE_QUERIES, analysisStatusReport } = requireOut('core/agent-context/analysisQueries.js');
     const names = ANALYSIS_QUERIES.map((query) => query.name);
-    for (const name of FORECAST_ONLY_QUERIES) {
+    for (const name of [...FORECAST_ONLY_QUERIES, ...Object.keys(PAUSABLE_QUERIES)]) {
         assert.equal(names.includes(name), false, name);
+        assert.ok(ALL_ANALYSIS_QUERIES.some((query) => query.name === name), `${name} keeps its code`);
     }
-    for (const kept of ['get_analysis_status', 'get_project_briefing', 'get_file_risk', 'get_file_story', 'get_metrics', 'get_dependencies']) {
+    assert.deepEqual(Object.keys(PAUSABLE_QUERIES).sort(), ['get_file_risk', 'get_file_story', 'get_project_briefing']);
+    for (const kept of ['get_analysis_status', 'get_metrics', 'get_hotspots', 'get_dependencies', 'get_architecture_smells', 'get_evolution', 'get_functions']) {
         assert.ok(names.includes(kept), kept);
     }
+    const status = await analysisStatusReport(path.join(projectRoot, 'test', 'ai_agents', 'fixtures', 'agent-context'));
+    assert.match(status, /^Metrics \(get_metrics, get_hotspots\): /);
 });
 
 test('the scene hides paused analyses, refuses entering them and drops Agent Flow\'s Forecast switch', () => {
@@ -74,8 +85,25 @@ test('the scene hides paused analyses, refuses entering them and drops Agent Flo
 test('the paused commands are hidden from the Command Palette and still registered', () => {
     const pkg = JSON.parse(read('package.json'));
     const hidden = new Map(pkg.contributes.menus.commandPalette.map((entry) => [entry.command, entry.when]));
-    for (const command of ['codeXR.futures.explore', 'codeXR.editor.riskLens.showInXR']) {
+    for (const command of ['codeXR.futures.explore', 'codeXR.editor.riskLens.showInXR',
+        'codeXR.agents.showProjectBriefing', 'codeXR.editor.riskLens.show', 'codeXR.agents.askAboutFileRisk', 'codeXR.editor.askFile']) {
         assert.equal(hidden.get(command), 'false', command);
         assert.ok(pkg.contributes.commands.some((entry) => entry.command === command), `${command} keeps its contribution`);
     }
+});
+
+test('#1119 the editor menus, the risk CodeLens, the scene\'s "Ask" and the voice question read the switch', () => {
+    const pkg = JSON.parse(read('package.json'));
+    for (const location of ['editor/context', 'editor/title/context']) {
+        const entry = pkg.contributes.menus[location].find((item) => item.command === 'codeXR.editor.askFile');
+        assert.match(entry.when, /^!codeXR\.paused\.buildingTalk && /, location);
+    }
+    const extension = read('src/extension.ts');
+    assert.match(extension, /if \(!isFeaturePaused\('fileRisk'\)\) \{\s+registerRiskLens\(context\);/);
+    assert.match(extension, /setContext', `codeXR\.paused\.\$\{feature\}`/);
+    const talk = read('templates/components/codexr/drill-down/drillDownRuntime/buildingTalk.js');
+    assert.match(talk, /return !talkPaused\(\) && !!target/);
+    assert.match(talk, /isModePaused\?\.\('buildingTalk'\)/);
+    const executor = read('templates/components/codexr/voice/codexrVoiceRuntime/executor.js');
+    assert.match(executor, /isModePaused\?\.\('buildingTalk'\) === true\) \{ return done\('ask', false, say\(lang, 'askPaused'\)/);
 });

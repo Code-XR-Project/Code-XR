@@ -65,6 +65,11 @@ const MENU_SURFACE = {
         // #1113: paused with Code Forecast and Alternative futures (registered, not offered).
         'codeXR.futures.explore',
         'codeXR.editor.riskLens.showInXR',
+        // #1119: paused too (the briefing, the file risk lens and Ask This File).
+        'codeXR.agents.showProjectBriefing',
+        'codeXR.editor.riskLens.show',
+        'codeXR.agents.askAboutFileRisk',
+        'codeXR.editor.askFile',
     ],
 };
 

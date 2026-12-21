@@ -5,6 +5,7 @@ import { PAUSED_FEATURES, isFeaturePaused } from '../src/shared/pausedFeatures.t
 import { toRevealOptions } from '../src/shared/riskLens.ts';
 import { SETTINGS, resolveSettings } from '../src/shared/settings.ts';
 import { settingCategories } from '../src/renderer/settings/settingsModel.ts';
+import { workbenchCommands, type WorkbenchCommandTargets } from '../src/renderer/commands/workbenchCommands.ts';
 
 /** #1113: Code Forecast and Alternative futures are paused to focus on Agent Flow. */
 describe('paused features in the IDE', () => {
@@ -12,6 +13,19 @@ describe('paused features in the IDE', () => {
         assert.deepEqual({ ...PAUSED_FEATURES }, { ...CORE_PAUSED });
         assert.equal(isFeaturePaused('forecast'), true);
         assert.equal(isFeaturePaused('futures'), true);
+        // #1119: only Agent Flow stays.
+        for (const feature of ['briefing', 'fileRisk', 'buildingTalk'] as const) {
+            assert.equal(isFeaturePaused(feature), true, feature);
+        }
+    });
+
+    it('#1119 the palette offers no Project Briefing, Ask This File or team commands', () => {
+        const targets = new Proxy({}, { get: () => () => true }) as WorkbenchCommandTargets;
+        const ids = workbenchCommands(targets).map((command) => command.id);
+        for (const id of ['codexr.projectBriefing', 'codexr.askFile', 'codexr.showTeamGhosts']) {
+            assert.equal(ids.includes(id), false, id);
+        }
+        assert.ok(ids.includes('codexr.revealInScene'), 'the scene commands stay');
     });
 
     it('a reveal never asks the scene for the paused Code Forecast; the other analyses still go through', () => {

@@ -85,7 +85,7 @@ describe('analysis queries (shared by the agent and the MCP server)', () => {
         await assert.rejects(query('get_dependencies').run({}, dir), /not ready yet[\s\S]*Dependency graph mode/);
         // #606: one call says which of the others can answer.
         const status = await query('get_analysis_status').run({}, dir);
-        assert.match(status, /Metrics \(get_metrics, get_hotspots, get_file_risk, get_project_briefing\): \d+ files/);
+        assert.match(status, /Metrics \(get_metrics, get_hotspots\): \d+ files/); // #1119: briefing and file risk paused
         assert.match(status, /Dependency graph and architecture smells: The dependency graph is not ready yet/);
         assert.match(status, /Project evolution \(get_evolution\): 3 snapshots; anomalies \(get_evolution_anomalies\): 0/);
         assert.match(status, /Per-function metrics \(get_functions\): not measured by this host/);
@@ -105,11 +105,13 @@ describe('Code-XR MCP server (AF10)', () => {
         assert.equal(client.getServerVersion()?.name, 'code-xr');
         const { tools } = await client.listTools();
         assert.deepEqual(tools.map((tool) => tool.name), ANALYSIS_QUERIES.map((query) => query.name));
-        for (const name of ['get_architecture_smells', 'get_evolution_anomalies', 'get_file_risk']) {
+        for (const name of ['get_architecture_smells', 'get_evolution_anomalies']) {
             assert.ok(tools.some((tool) => tool.name === name), name);
         }
-        // #1113: Code Forecast is paused; its own tools are not offered.
-        assert.equal(tools.some((tool) => tool.name === 'get_forecast'), false);
+        // #1113/#1119: paused features' tools are not offered.
+        for (const name of ['get_forecast', 'get_project_briefing', 'get_file_risk', 'get_file_story']) {
+            assert.equal(tools.some((tool) => tool.name === name), false, name);
+        }
         for (const tool of tools) {
             const query = ANALYSIS_QUERIES.find((candidate) => candidate.name === tool.name)!;
             assert.equal(tool.description, `[Code-XR] ${query.description}`);

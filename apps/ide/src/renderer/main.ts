@@ -266,14 +266,17 @@ function editorGroup(): Promise<EditorGroup> {
                 run: (kind, path) => { runView.analyse(kind, path); },
             },
             // #641: the risk lens (#637): read in main from the window's analysis, opened in the quick input.
-            riskLens: {
-                riskOf: (path) => api.analysis.riskOf(path),
-                open: (path, risk) => openRiskPick(riskPickDeps, path, risk),
-                onDidChange: (listener) => {
-                    const offs = [api.analysis.onDidChangeRisk(listener), api.analysis.onDidOpenScene(listener), api.analysis.onDidUpdateScene(listener), api.codexr.onDidCloseScene(listener)];
-                    return () => { for (const off of offs) { off(); } };
+            // #1119: paused to focus on Agent Flow (no lens at all).
+            ...(isFeaturePaused('fileRisk') ? {} : {
+                riskLens: {
+                    riskOf: (path: string) => api.analysis.riskOf(path),
+                    open: (path: string, risk: Parameters<typeof openRiskPick>[2]) => openRiskPick(riskPickDeps, path, risk),
+                    onDidChange: (listener: () => void) => {
+                        const offs = [api.analysis.onDidChangeRisk(listener), api.analysis.onDidOpenScene(listener), api.analysis.onDidUpdateScene(listener), api.codexr.onDidCloseScene(listener)];
+                        return () => { for (const off of offs) { off(); } };
+                    },
                 },
-            },
+            }),
             // #514: "Ask agent" from a function's lens and the editor's context menu.
             askAgent: {
                 functionAt: (path, line) => askAgent.functionAt(path, line),
@@ -286,11 +289,11 @@ function editorGroup(): Promise<EditorGroup> {
         editors.registerCustomEditor(fileViewerResolver(api.workspace));
         // Epic #265 (AF3): chats are editor tabs too.
         editors.registerCustomEditor((id) => agentWorkbench.resolveCustomEditor(id));
-        // #646: a restored Project Briefing tab reads the window's analysis again.
-        editors.registerCustomEditor((id) => (id === BRIEFING_TAB_ID ? briefingInput : null));
-        // #1005: a restored "Ask" tab starts a new conversation with its file.
+        // #646: a restored Project Briefing tab reads the window's analysis again (#1119: not while paused).
+        editors.registerCustomEditor((id) => (id === BRIEFING_TAB_ID && !isFeaturePaused('briefing') ? briefingInput : null));
+        // #1005: a restored "Ask" tab starts a new conversation with its file (#1119: not while paused).
         editors.registerCustomEditor((id) => {
-            const askPath = pathOfAskFileTab(id);
+            const askPath = isFeaturePaused('buildingTalk') ? null : pathOfAskFileTab(id);
             return askPath ? askFileInput(askPath, askFileDeps) : null;
         });
         // #708: a restored Connectors tab reads every connector again.
@@ -530,7 +533,8 @@ function showTabMenu(path: string, x: number, y: number): void {
         { label: t('contextMenu.keepOpen'), keybinding: key('editor.keep'), run: () => editors?.keepActive(), testId: 'tab-menu-keep' },
         ...extensionMenuItems('editor/title/context', path),
         { label: t('contextMenu.revealInExplorer'), run: () => void revealInExplorer(path), testId: 'tab-menu-reveal' },
-        { label: t('contextMenu.askFile'), run: () => openAskFile(path), testId: 'tab-menu-ask-file' },
+        // #1119: Ask This File is paused to focus on Agent Flow.
+        ...(isFeaturePaused('buildingTalk') ? [] : [{ label: t('contextMenu.askFile'), run: () => openAskFile(path), testId: 'tab-menu-ask-file' }]),
         ...(workbench.sceneArea.hidden ? [] : [
             { label: t('contextMenu.analyzeInXRScene'), run: () => analyzeInScene(path), testId: 'tab-menu-analyze-in-scene' },
             { label: t('contextMenu.revealInXRScene'), run: () => revealInScene(path), testId: 'tab-menu-reveal-in-scene' },

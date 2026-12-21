@@ -132,16 +132,19 @@ describe('the shared analysis tools reach the built-in agents (#641)', () => {
         for (const query of ANALYSIS_QUERIES) {
             assert.ok(READ_TOOLS.includes(query.name), query.name);
         }
-        for (const name of ['get_architecture_smells', 'get_evolution_anomalies', 'get_file_risk']) {
+        for (const name of ['get_architecture_smells', 'get_evolution_anomalies']) {
             assert.ok(READ_TOOLS.includes(name), name);
         }
-        assert.equal(READ_TOOLS.includes('get_forecast'), false, '#1113: Code Forecast is paused');
+        for (const name of ['get_forecast', 'get_file_risk', 'get_project_briefing']) {
+            assert.equal(READ_TOOLS.includes(name), false, `#1113/#1119: ${name} is paused`);
+        }
     });
     it('a stored profile that uses the analysis tools gets the new ones once; one that does not is left alone', async () => {
         const old = ['list_directory', 'get_metrics', 'get_hotspots'];
         const profile = (name: string, tools: string[]): AgentProfile => ({ id: name, name, providerId: '', model: '', instructions: '', tools });
         const upgraded = withNewAnalysisTools([profile('a', old), profile('b', ['read_file'])], ['get_metrics', 'get_hotspots', 'get_dependencies', 'get_evolution', 'get_functions', 'get_analysis_status']);
-        assert.ok(upgraded[0]!.tools.includes('get_file_risk') && upgraded[0]!.tools.includes('get_architecture_smells'));
+        assert.ok(upgraded[0]!.tools.includes('get_architecture_smells'));
+        assert.equal(upgraded[0]!.tools.includes('get_file_risk'), false, '#1119: paused, not given');
         assert.ok(!upgraded[0]!.tools.includes('get_dependencies'), 'a tool the person removed is not given back');
         assert.deepEqual(upgraded[1]!.tools, ['read_file']);
 

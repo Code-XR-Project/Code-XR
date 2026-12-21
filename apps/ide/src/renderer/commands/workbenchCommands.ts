@@ -211,8 +211,13 @@ export function workbenchCommands(targets: WorkbenchCommandTargets): CommandDefi
         { id: 'codexr.revealInScene', category: t('category.codeXr'), title: t('command.codexr.revealInScene'), enabled: () => targets.hasScene() && targets.hasActiveEditor(), run: targets.revealActiveFileInScene },
         { id: 'codexr.analyzeInScene', category: t('category.codeXr'), title: t('command.codexr.analyzeInScene'), enabled: () => targets.hasScene() && targets.hasActiveEditor(), run: targets.analyzeActiveFileInScene },
         { id: 'codexr.closeScene', category: t('category.codeXr'), title: t('command.codexr.closeScene'), enabled: targets.hasScene, run: targets.closeScene },
-        { id: 'codexr.projectBriefing', category: t('category.codeXr'), title: t('command.codexr.projectBriefing'), run: targets.showProjectBriefing },
-        { id: 'codexr.askFile', category: t('category.codeXr'), title: t('command.codexr.askFile'), enabled: targets.hasActiveEditor, run: targets.askActiveFile },
+        // #1119: the briefing and Ask This File are paused to focus on Agent Flow.
+        ...(isFeaturePaused('briefing') ? [] : [
+            { id: 'codexr.projectBriefing', category: t('category.codeXr'), title: t('command.codexr.projectBriefing'), run: targets.showProjectBriefing },
+        ] satisfies CommandDefinition[]),
+        ...(isFeaturePaused('buildingTalk') ? [] : [
+            { id: 'codexr.askFile', category: t('category.codeXr'), title: t('command.codexr.askFile'), enabled: targets.hasActiveEditor, run: targets.askActiveFile },
+        ] satisfies CommandDefinition[]),
         // #1113: the team ghosts live in the Code Forecast, paused to focus on Agent Flow.
         ...(isFeaturePaused('forecast') ? [] : [
             { id: 'codexr.showTeamGhosts', category: t('category.codeXr'), title: t('command.codexr.showTeamGhosts'), enabled: targets.hasScene, run: () => targets.showTeamInScene('show') },

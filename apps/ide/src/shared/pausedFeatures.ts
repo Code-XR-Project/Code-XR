@@ -6,13 +6,18 @@
  *
  * While a feature is paused the IDE offers nothing of it: no Futures board,
  * button or command; no team-ghost commands or Team settings; no reveal that
- * asks the scene for the Code Forecast. Its code stays.
+ * asks the scene for the Code Forecast. #1119 paused the Project Briefing
+ * (tab and command), the risk lens in the editor and "Ask This File" (command,
+ * tab menu, restored tabs) too, so only Agent Flow is left. Its code stays.
  */
-export type PausableFeature = 'forecast' | 'futures';
+export type PausableFeature = 'forecast' | 'futures' | 'briefing' | 'fileRisk' | 'buildingTalk';
 
 export const PAUSED_FEATURES: Readonly<Record<PausableFeature, boolean>> = Object.freeze({
     forecast: true,
     futures: true,
+    briefing: true,
+    fileRisk: true,
+    buildingTalk: true,
 });
 
 export function isFeaturePaused(feature: PausableFeature): boolean {

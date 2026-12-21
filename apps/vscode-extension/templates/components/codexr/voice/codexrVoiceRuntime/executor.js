@@ -43,6 +43,7 @@
       focusHidden: 'Found {path}, but it is not drawn in this view',
       askMode: 'You can talk to the buildings in the classic analysis and in a drilled folder',
       askUnavailable: 'Talking to the buildings is not available in this scene',
+      askPaused: 'Talking to the buildings is paused for now: Code-XR is focusing on Agent flow',
       askNoData: 'There are no buildings on the table yet',
       resetView: 'View reset',
       legendsHidden: 'Labels hidden',
@@ -121,6 +122,7 @@
       focusHidden: 'Encontrado {path}, pero no se dibuja en esta vista',
       askMode: 'Puedes hablar con los edificios en el análisis clásico y en una carpeta explorada',
       askUnavailable: 'Hablar con los edificios no está disponible en esta escena',
+      askPaused: 'Hablar con los edificios está en pausa por ahora: Code-XR se centra en el flujo de agentes',
       askNoData: 'Aún no hay edificios en la mesa',
       resetView: 'Vista restablecida',
       legendsHidden: 'Etiquetas ocultas',
@@ -428,6 +430,8 @@
     function runAsk(command) {
       var lang = command.lang;
       var drill = root.CodeXRDrillDownRuntime;
+      // #1119: paused to focus on Agent Flow.
+      if (root.CodeXRAnalysisModeRuntime?.isModePaused?.('buildingTalk') === true) { return done('ask', false, say(lang, 'askPaused'), { paused: true }); }
       if (typeof drill?.askBuilding !== 'function') { return done('ask', false, say(lang, 'askUnavailable')); }
       if (ASK_MODES.indexOf(activeMode()) === -1) { return done('ask', false, say(lang, 'askMode')); }
       var target = null;
