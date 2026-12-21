@@ -171,6 +171,12 @@ test('deleting Claude Code chats of a folder: one or all, never a running one, n
     let linked = true;
     try { fs.symlinkSync(outside, path.join(projectDir, 'link.jsonl')); } catch { linked = false; }
 
+    // A dry run names the same chats and removes nothing (the Agent Kit's count before it asks).
+    const preview = deleteClaudeCodeChats({ root, sessionIds: 'all', exceptSessionId: 'me', claudeDir: config, dryRun: true });
+    assert.deepEqual(preview.deleted.map((d) => d.sessionId).sort(), ['b']);
+    assert.ok(fs.existsSync(path.join(projectDir, 'b.jsonl')), 'a dry run deletes nothing');
+    if (linked) { assert.ok(preview.skipped.some((s) => s.sessionId === 'link' && s.reason === 'unsafe')); }
+
     const all = deleteClaudeCodeChats({ root, sessionIds: 'all', exceptSessionId: 'me', claudeDir: config });
     assert.deepEqual(all.deleted.map((d) => d.sessionId).sort(), ['b']);
     const reasons = Object.fromEntries(all.skipped.map((s) => [s.sessionId, s.reason]));

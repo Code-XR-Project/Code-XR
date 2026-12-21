@@ -34,6 +34,8 @@ export interface DeleteClaudeCodeChatsOptions {
     claudeDir?: string;
     /** Home folder used for the default config folder (tests). */
     home?: string;
+    /** Only say what would be deleted: `deleted` lists the chats, nothing is removed. */
+    dryRun?: boolean;
 }
 
 export type ClaudeCodeChatSkipReason = 'live' | 'excepted' | 'not-found' | 'unsafe' | 'failed';
@@ -93,12 +95,13 @@ function sideFolderOf(entry: string, projects: string): string | null | false {
 }
 
 /** Deletes one chat that passed the listing checks, after the path checks; returns what it removed or why not. */
-function deleteOne(sessionId: string, transcriptFile: string, projects: string): DeletedClaudeCodeChat | Skip {
+function deleteOne(sessionId: string, transcriptFile: string, projects: string, dryRun: boolean): DeletedClaudeCodeChat | Skip {
     const file = safeEntry(transcriptFile, projects, 'file');
     const projectDir = safeEntry(path.dirname(transcriptFile), projects, 'dir');
     if (!file || !projectDir || path.dirname(file) !== projectDir) { return { sessionId, reason: 'unsafe' }; }
     const folder = sideFolderOf(path.join(projectDir, sessionId), projects);
     if (folder === false) { return { sessionId, reason: 'unsafe', detail: 'its side folder is a link or not a folder' }; }
+    if (dryRun) { return { sessionId, file, folder }; }
     try {
         // The side folder first: a transcript without its folder is still a whole chat if this stops half way.
         // rmSync removes links inside it as links, it never follows them.
@@ -131,7 +134,7 @@ export function deleteClaudeCodeChats(options: DeleteClaudeCodeChatsOptions): De
             : sessionId === except ? { sessionId, reason: 'excepted' }
                 // Read fresh: a chat started a moment ago must not be deleted on a cached answer.
                 : claudeCodeTranscriptLive(file, discoveryOptions, true) ? { sessionId, reason: 'live' }
-                    : deleteOne(sessionId, file, projects);
+                    : deleteOne(sessionId, file, projects, options.dryRun === true);
         if ('reason' in outcome) { result.skipped.push(outcome); } else { result.deleted.push(outcome); }
     }
     return result;
