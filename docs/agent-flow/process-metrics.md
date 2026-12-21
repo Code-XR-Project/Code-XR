@@ -20,7 +20,9 @@ document defines every number the export contains.
   mode's files). Input: the Agent Flow dataset the scene draws, so the export
   always matches what the scene shows.
 - Scene: the **Export metrics** button of the Agent flow controller panel
-  (pager row, right). It sends `agent-flow-metrics-request` to the server,
+  (pager row, right), or `Share > Export metrics (.zip)` at the top right of
+  a desktop screen ([record-and-share.md](record-and-share.md)), whose status
+  line then says `Exported <file> (N steps, M turns)`. It sends `agent-flow-metrics-request` to the server,
   which answers this machine's viewers only (`agentFlowBridge.ts`), with a
   ZIP the scene saves:
   - in a browser (VS Code opens the scene in one): a normal download;

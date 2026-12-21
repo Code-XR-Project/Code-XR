@@ -201,6 +201,7 @@
     state.collaborationRegistered = true;
     state.disposables.push(connection.onMessage?.('agent-flow-sources', handleSources));
     state.disposables.push(connection.onMessage?.('agent-flow-error', handleError));
+    state.disposables.push(connection.onMessage?.('agent-flow-deleted', handleDeleted));
     registerRefactorMessages(connection);
     connection.registerEntityRuntime?.({
       entityKind: ENTITY_KIND,
@@ -349,6 +350,11 @@
       toggleTurnSummary: function (turnIndex) { return view ? toggleTurnSummary(view, turnIndex) : null; },
       focusSummaryFile: function (fileIndex) { return view ? focusSummaryFile(view, fileIndex) : null; },
       turnAtStep: turnAtStep,
+      TURN_CHIP: TURN_CHIP,
+      turnChipAt: turnChipAt,
+      paintTurnChips: paintTurnChips,
+      setTurnChipHover: setTurnChipHover,
+      dismissTurnHint: dismissTurnHint,
       handleMetricsExport: handleMetricsExport,
       settleView: settleView,
       sceneSnapshot: sceneSnapshot,
@@ -392,6 +398,12 @@
       accordionTargetAt: accordionTargetAt,
       accordionLayout: accordionLayout,
       accordionLabelSet: accordionLabelSet,
+      accordionTopY: accordionTopY,
+      writeAccordionOffsets: writeAccordionOffsets,
+      closeAccordionNow: closeAccordionNow,
+      leaderEndY: leaderEndY,
+      legendTarget: legendTarget,
+      cityFloorMidY: floorApi.getFloorMidY,
       focusFilesOf: focusFilesOf,
       legendFocusFiles: legendFocusFiles,
       mergeFocus: mergeFocus,
@@ -433,6 +445,11 @@
       districtTone: districtTone,
       mixHex: mixHex,
       normalizeEntity: normalizeEntity,
+      canDeleteSource: canDeleteSource,
+      askDeleteSourceAt: askDeleteSourceAt,
+      cancelDeleteSource: cancelDeleteSource,
+      deleteSource: deleteSource,
+      refs: refs,
       isAgentFlowActiveOrActivating: isAgentFlowActiveOrActivating,
       activate: activate,
       deactivate: deactivate,

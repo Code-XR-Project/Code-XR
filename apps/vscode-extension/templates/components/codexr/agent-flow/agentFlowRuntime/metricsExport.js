@@ -1,6 +1,6 @@
 // == agentFlowRuntime.js | metricsExport (assembled per manifest.json; see COMPONENTS.md) ==
   // "Export metrics" (#1129, docs/agent-flow/process-metrics.md): the
-  // controller asks the server for the open session's process metrics
+  // controller's button, or the Share menu's on a desktop screen (#1128), asks the server for the open session's process metrics
   // (steps.csv, turns.csv, session.json, the whole report as JSON and a
   // codebook, zipped) and saves the ZIP. The server answers this machine's
   // viewers only (agentFlowBridge.ts). In the Code-XR IDE the scene pane hands
@@ -74,7 +74,7 @@
     var fileName = typeof payload.fileName === 'string' ? payload.fileName : '';
     var base64 = typeof payload.base64 === 'string' ? payload.base64 : '';
     if (!METRICS_FILE_NAME.test(fileName) || !base64) {
-      setStatus('The metrics export came back empty.', true);
+      shareMetricsResult(false, 'The metrics export came back empty.');
       return false;
     }
     var bridge = root.CodeXRHostBridge;
@@ -92,6 +92,7 @@
       saved = false;
     }
     var counts = Number(payload.steps) >= 0 ? ' (' + Number(payload.steps) + ' steps, ' + Number(payload.turns) + ' turns)' : '';
-    setStatus(saved ? 'Exported ' + fileName + counts : 'This view cannot save files. Open the scene in a browser to export.', !saved);
+    // #1128: the Share group's status line says it too (it also sets the controller's status).
+    shareMetricsResult(saved, saved ? 'Exported ' + fileName + counts : 'This view cannot save files. Open the scene in a browser to export.');
     return saved;
   }

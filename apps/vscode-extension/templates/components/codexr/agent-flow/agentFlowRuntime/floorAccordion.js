@@ -160,13 +160,20 @@
     return !!target && target.file === fileIndex;
   }
 
+  /** Y of the opened stack's top as it stands now, or null when `fileIndex` is not open. Allocates nothing. */
+  function accordionTopY(v, fileIndex) {
+    var open = v?.accordion;
+    if (!open || open.file !== fileIndex || !open.layout || open.t <= 0) { return null; }
+    var eased = easeInOutCubic(Math.max(0, Math.min(1, open.t)));
+    return open.layout.top - (open.layout.lift + open.layout.spread) * (1 - eased);
+  }
+
   /** Top of the opened stack as it stands now (the UFO's beam ends there), or null. */
   function accordionTop(v, fileIndex) {
-    var open = v.accordion;
-    if (!open || open.file !== fileIndex || !open.layout || open.t <= 0) { return null; }
+    var y = accordionTopY(v, fileIndex);
+    if (y === null) { return null; }
     var file = v.files[fileIndex];
-    var eased = easeInOutCubic(Math.max(0, Math.min(1, open.t)));
-    return { x: file.x, y: open.layout.top - (open.layout.lift + open.layout.spread) * (1 - eased), z: file.z };
+    return { x: file.x, y: y, z: file.z };
   }
 
   // -- Scene side --------------------------------------------------------------
@@ -271,6 +278,9 @@
     // The scaffold wraps the folded building: hidden while the floors are out.
     v.city.setScaffoldVisible?.(open.file, eased < 0.05);
     v.city.setRoofVisible?.(open.file, eased < 0.05);
+    // The legend leaders end on the floors as they stand now: the frame loop
+    // re-lays the legends (throttled, see tickView) while the stack moves (#1137).
+    v.overlaysDirty = true;
   }
 
   function closeAccordionNow(v) {
@@ -283,6 +293,7 @@
     removeSpine(v, open);
     v.skyExtra = 0;
     v.accordion = null;
+    v.overlaysDirty = true;
   }
 
   /**

@@ -381,6 +381,7 @@
     placeLabel(v, 'turn-summary', ts.card.el, {
       width: SUMMARY.width * SUMMARY.scale, height: height * SUMMARY.scale, pivot: { x: 0.5, y: 0 }, priority: LABEL_PRIORITY.summary
     }, summaryHome(v));
+    paintTurnChips(v);
     renderPanel();
     return model;
   }
@@ -395,6 +396,7 @@
       ts.card.rows.forEach(function (row) { row.el.setAttribute('class', ''); });
     }
     forgetLabel(v, 'turn-summary');
+    paintTurnChips(v);
     renderPanel();
   }
 

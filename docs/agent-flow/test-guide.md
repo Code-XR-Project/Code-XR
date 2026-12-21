@@ -265,7 +265,8 @@ Design and the exploration behind it: [accordion.md](accordion.md).
 7. Seek backwards and forwards over an edit: the stack appears already open, without animation.
 8. Reduced motion (or a slow headset): opening and folding snap.
 9. Files without functions (Markdown, JSON) never open.
-10. Code-XR IDE: the same with a chat agent ("Watch in XR").
+10. Pin (click) a floor of the opened building: the card's leader line ends on that lifted floor, not down where the folded building stands, and it follows the floor while the stack folds (step to a command) and opens again (#1137).
+11. Code-XR IDE: the same with a chat agent ("Watch in XR").
 
 
 ## Build, demolish and read animations (#594)
@@ -436,6 +437,12 @@ Details: [turn-summary.md](turn-summary.md).
 5. Click a turn label (T1, T2...) under the timeline strip: that turn's card
    opens and the playhead does not move. Click it again, or the card's **X**:
    it closes. With **Turn rings** on, a click on a ring does the same.
+   The labels are drawn as chips: on a desktop the pointer turns into a hand
+   and the chip's border lights up over one (in a headset, the controller ray
+   does the same), and the chip of the open card is green. The first time,
+   "Click a turn (T1, T2...) to see its summary" shows at the right of the
+   legend row under the strip; after the first click on a turn it never
+   comes back on that computer.
 6. Controller panel, under the metrics: **Last turn** shows two lines for
    the latest turn finished at the playhead (never one still ahead), and
    **Turn card** opens it.
@@ -479,24 +486,48 @@ in `test/analysis/agentFlowRuntime.test.cjs`, the attachments test in
 
 Design: [record-and-share.md](record-and-share.md). Desktop screen.
 
-1. Open a past session in Agent flow (a browser, or the IDE's scene view). A
-   **Share** group shows at the top right: `Record video`, `Export replay`,
-   `Open replay` and three ticked options.
+1. Open a past session in Agent flow (a browser, or the IDE's scene view).
+   At the top right: a green `Record video` and a `Share` button. `Share`
+   opens a small menu (Video options, Export replay with `Hide prompts and
+   paths`, Open replay, Export metrics); `Escape` or a click outside closes
+   it. With the keyboard: `Tab` to `Share`, `Enter`, `Tab` through it.
 2. Press `Record video` with the defaults: the playhead goes to the start,
-   the Director turns on, a red `REC 0:01` badge counts and the button reads
-   `Stop`; after a moment the replay plays. At its end the recording stops by
-   itself and `agent-flow-<folder>-<date>.webm` is saved (browser: downloads
-   folder; IDE: a save dialog). It plays in a video player and shows the
-   scene only, without the page's buttons.
-3. Record again and press `Stop` halfway: the file holds what was recorded.
-4. `Export replay` with `Hide prompts and paths` ticked: a
-   `.codexr-replay.json` is saved. Open it in an editor: every `prompt` is
-   empty, the session label reads `<agent> session`, and no `/home/...` or
-   `C:\Users\...` path is left.
-5. `Open replay` and pick that file: the city of the file is drawn, the status
-   line says `Replay file ... (this screen only)`. In a second browser in the
-   same room nothing changes. `Close` goes back to the shared session.
-6. Pick any other `.json` (or a 60 MB one): it is refused with a clear
-   message and the scene stays as it was.
-7. A guest over the LAN or a tunnel sees no `Open replay`. Entering VR hides
-   the group (and stops a running recording, which is saved).
+   the Director turns on, the button turns into a red `Stop` next to
+   `REC 0:01`; after a moment the replay plays. At its end the recording stops
+   by itself, the button reads `Saving...`, then the status line says
+   `Video saved to your downloads (m:ss, N MB): agent-flow-<folder>-<date>.webm`
+   (IDE: a save dialog), and the camera comes back to where you were. The
+   video shows its length in a player and the scene only, without the
+   page's buttons.
+3. Record again right away and press `Stop` halfway: a second, shorter file.
+   Start one more and pick another session meanwhile: it stops and saves.
+4. `Share > Export replay` with `Hide prompts and paths` ticked: a
+   `.codexr-replay.json` is saved and the status line names it. Open it in an
+   editor: every `prompt` is empty, the session label reads `<agent> session`,
+   and no `/home/...`, `C:\Users\...` or `\\server\...` path is left
+   (also inside a turn's test commands).
+5. `Share > Open replay...` and pick that file: its city is drawn, a chip says
+   `Replay: <file> (this screen only)` and the status line gives its steps
+   and turns (the same as the session it came from). In a second browser in
+   the same room nothing changes. `Close replay` goes back to the shared
+   session; picking a session in the panel does the same.
+6. Open any other `.json` (or a 60 MB one): a red status line names the file
+   and the reason, and the scene stays as it was.
+7. Narrow the window to a phone's width and press `C`: the Share place sits
+   under the Director's bar, never over it.
+8. A guest over the LAN or a tunnel sees no `Open replay` and no `Export
+   metrics`. Entering VR hides the Share place (and stops a running
+   recording, which is saved).
+
+## Running sessions, titles and deleting a chat (#1138, #1139)
+
+How a Claude Code session is told running from ended, how sessions are
+titled, and the picker's Delete: [sessions.md](sessions.md).
+
+1. End a Claude Code chat with `/exit`, start a new `claude` in the same
+   folder and press **Refresh** in the Agent flow panel. Expected: only the
+   new chat is LIVE.
+2. A chat started with `/code-xr` and then a typed prompt is titled with
+   that prompt.
+3. On an ended Claude Code chat press **Delete**, then **Yes**. Expected: the
+   row disappears and the status says "Chat deleted.".
