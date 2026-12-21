@@ -113,7 +113,9 @@ they prove necessary. Its MCP server follows `CLAUDE_PROJECT_DIR`.
 too), claude.ai (remote HTTPS servers only), VS Code Copilot Chat, Goose and
 others. Claude Code in a terminal does not render them yet
 (anthropics/claude-code#116997): there `show_city` answers in text and offers
-the full scene in the browser. Codex and the Gemini CLI are text-only
+the full scene in the browser. Showing the scene inside the terminal was
+tried and left out (#1146,
+[docs/agents/scene-in-terminal.md](../../docs/agents/scene-in-terminal.md)). Codex and the Gemini CLI are text-only
 (below: the same `/code-xr` there).
 
 ## Agent Flow from the chat (KX1, #1124)
