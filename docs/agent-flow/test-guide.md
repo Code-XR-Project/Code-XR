@@ -389,3 +389,34 @@ Automated: `test/agent_prompts/handsRefactor.test.cjs`,
 `agent-flow-hands-refactor` (steps 2-8 with the real mouse in Chromium)
 and `agent-flow-hands-refactor-edges` (Escape, a drop on nothing, another
 language, a changed file, a pinch emitted as hand-tracking-controls does).
+
+## Turn summary card (#1127)
+
+When a turn of the agent ends, a card over the table says what it left
+behind: files created / edited / moved / deleted, functions added / removed /
+changed, lines, the tests it ran and their verdict, failures and duration.
+Details: [turn-summary.md](turn-summary.md).
+
+1. Open the sample (or any past session with edits and a test run), pause and
+   seek a few steps before the end of a turn that edits files. No card shows
+   after a seek.
+2. Press **Next** until the playhead reaches the turn's last step: the card
+   rises behind the city at the back of the table, titled "Turn N summary"
+   with the prompt under it. The files, lines, functions and tests lines
+   match what you watched (tests green when the last run passed, red when it
+   failed, grey "none run" otherwise). It never covers the buildings.
+3. Click a file row: the camera flies to that building and its legend is
+   pinned. In a headset the camera stays, the legend is still pinned.
+4. Press **Next** again: the card goes. Wait 12 s on a turn's last step with
+   **Play**: it also goes by itself.
+5. Click a turn label (T1, T2...) under the timeline strip: that turn's card
+   opens and the playhead does not move. Click it again, or the card's **X**:
+   it closes. With **Turn rings** on, a click on a ring does the same.
+6. Controller panel, under the metrics: **Last turn** shows two lines for
+   the latest turn finished at the playhead (never one still ahead), and
+   **Turn card** opens it.
+7. Live (VS Code with Claude Code, or a chat in the Code-XR IDE): follow
+   live while the agent works; when its turn ends, the card opens by itself.
+
+Automated: `test/analysis/agentFlowTurnSummary.test.cjs` and
+`node test/runners/run-agent-flow-harness.cjs --turn-summary`.

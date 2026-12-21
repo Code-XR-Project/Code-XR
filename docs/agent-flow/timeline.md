@@ -129,8 +129,10 @@ Harness section (h) checks the first three rules.
 
 - **Commands that change files without naming them** cannot be read from the
   command alone: formatters (`prettier --write`), `git checkout`, `git stash`
-  and code generators. Comparing with `git diff` when each turn closes is the
-  planned next step.
+  and code generators. The turn summary card (#1127,
+  [turn-summary.md](turn-summary.md)) reports what each turn changed from the
+  steps; comparing with a real `git diff` when the turn closes remains a
+  possible follow-up for these commands.
 - **A file deleted by the session** has no floors before its deletion,
   because its functions are not on disk any more. The exception is a moved
   file, which takes the floors of its new path.
