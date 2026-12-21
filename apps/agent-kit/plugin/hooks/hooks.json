@@ -1,0 +1,17 @@
+{
+  "description": "Code-XR: when a Claude Code session ends, stop the Code-XR scene it started (a safety net: the MCP server already stops its scene when Claude Code closes it).",
+  "hooks": {
+    "SessionEnd": [
+      {
+        "matcher": "logout|prompt_input_exit|other",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/lib/codexr.js\" stop --hook",
+            "timeout": 2
+          }
+        ]
+      }
+    ]
+  }
+}

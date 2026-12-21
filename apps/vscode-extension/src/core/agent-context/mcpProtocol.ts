@@ -162,12 +162,22 @@ const RESOURCE_METHODS = {
     read: `${RESOURCES_NAMESPACE}/read`,
 } as const;
 
+/** `initialize`'s clientInfo, when it names the client. */
+function clientInfoOf(value: unknown): { readonly name: string; readonly version: string | null } | null {
+    const info = value && typeof value === 'object' ? value as { name?: unknown; version?: unknown } : null;
+    if (!info || typeof info.name !== 'string') {
+        return null;
+    }
+    return { name: info.name, version: typeof info.version === 'string' ? info.version : null };
+}
+
 export class McpToolServer {
     private readonly info: McpServerInfo;
     private readonly handlers = new Map<string, McpToolHandler>();
     private readonly resources = new Map<string, McpResource>();
     private transport: McpTransport | null = null;
     private clientCapabilitiesSeen: Readonly<Record<string, unknown>> = {};
+    private clientInfoSeen: { readonly name: string; readonly version: string | null } | null = null;
 
     public constructor(info: McpServerInfo, handlers: readonly McpToolHandler[], resources: readonly McpResource[] = []) {
         this.info = info;
@@ -182,6 +192,11 @@ export class McpToolServer {
     /** What the client declared in `initialize` (`{}` before it): e.g. `extensions['io.modelcontextprotocol/ui']`. */
     public clientCapabilities(): Readonly<Record<string, unknown>> {
         return this.clientCapabilitiesSeen;
+    }
+
+    /** Who the client said it is in `initialize` (`claude-code`, `codex-mcp-client`…), null before it. */
+    public clientInfo(): { readonly name: string; readonly version: string | null } | null {
+        return this.clientInfoSeen;
     }
 
     public async connect(transport: McpTransport): Promise<void> {
@@ -217,6 +232,7 @@ export class McpToolServer {
         const asked = typeof params['protocolVersion'] === 'string' ? params['protocolVersion'] : '';
         const capabilities = params['capabilities'];
         this.clientCapabilitiesSeen = capabilities && typeof capabilities === 'object' && !Array.isArray(capabilities) ? capabilities as Record<string, unknown> : {};
+        this.clientInfoSeen = clientInfoOf(params['clientInfo']);
         return {
             protocolVersion: SUPPORTED_PROTOCOL_VERSIONS.includes(asked) ? asked : LATEST_PROTOCOL_VERSION,
             capabilities: { tools: { listChanged: false }, ...(this.resources.size ? { resources: { listChanged: false } } : {}) },

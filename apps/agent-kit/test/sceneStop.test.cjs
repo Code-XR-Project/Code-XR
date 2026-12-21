@@ -1,0 +1,106 @@
+'use strict';
+
+/**
+ * Stopping a scene served by another codexr process (#1126, KX3): SIGTERM,
+ * wait, kill only when it hangs; and the SessionEnd hook's ownership rule.
+ */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { loadTs } = require('./helpers/loadTs.cjs');
+
+const { stopSceneProcess, ownedBySession, processAncestors, parentPid, readRawSceneRecord } = loadTs('runtime/sceneStop.ts');
+
+const sceneFile = (record) => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-stop-')), 'scene.json');
+    if (record) {
+        fs.writeFileSync(file, JSON.stringify(record));
+    }
+    return file;
+};
+
+/** A fake process table: SIGTERM ends a process unless it is stubborn. */
+function fakeOps({ stubborn = false } = {}) {
+    const alive = new Set([4242]);
+    const signals = [];
+    return {
+        signals,
+        ops: {
+            alive: (pid) => alive.has(pid),
+            signal: (pid, signal) => { signals.push(signal); if (signal === 'SIGKILL' || !stubborn) { alive.delete(pid); } },
+            sleep: async () => undefined,
+        },
+    };
+}
+
+test('no record, or a record of this very process: nothing is signalled', async () => {
+    const { ops, signals } = fakeOps();
+    assert.equal((await stopSceneProcess(sceneFile(null), { ops })).stopped, false);
+    assert.equal((await stopSceneProcess(sceneFile({ url: 'u', pid: 4242 }), { ops, selfPid: 4242 })).stopped, false);
+    assert.deepEqual(signals, []);
+});
+
+test('a record whose process is gone is removed', async () => {
+    const file = sceneFile({ url: 'u', pid: 999999 });
+    const result = await stopSceneProcess(file, { ops: { alive: () => false, signal: () => assert.fail('no signal'), sleep: async () => undefined } });
+    assert.equal(result.stopped, false);
+    assert.equal(fs.existsSync(file), false);
+});
+
+test('SIGTERM stops a well-behaved server; a hanging one is killed, unless force is false', async () => {
+    let fake = fakeOps();
+    const file = sceneFile({ url: 'http://127.0.0.1:3000', pid: 4242 });
+    assert.deepEqual(await stopSceneProcess(file, { ops: fake.ops, timeoutMs: 300 }), { stopped: true, url: 'http://127.0.0.1:3000', pid: 4242, forced: false });
+    assert.deepEqual(fake.signals, ['SIGTERM']);
+    assert.equal(fs.existsSync(file), false);
+    fake = fakeOps({ stubborn: true });
+    const forced = await stopSceneProcess(sceneFile({ url: 'u', pid: 4242 }), { ops: fake.ops, timeoutMs: 300 });
+    assert.equal(forced.forced, true);
+    assert.deepEqual(fake.signals, ['SIGTERM', 'SIGKILL']);
+    fake = fakeOps({ stubborn: true });
+    const gentle = await stopSceneProcess(sceneFile({ url: 'u', pid: 4242 }), { ops: fake.ops, timeoutMs: 300, force: false });
+    assert.deepEqual([gentle.stopped, gentle.forced, fake.signals], [true, false, ['SIGTERM']]);
+});
+
+test('accept refuses a scene of another session', async () => {
+    const fake = fakeOps();
+    const result = await stopSceneProcess(sceneFile({ url: 'u', pid: 4242, owner: { sessionId: 'a', ancestors: [] } }), { ops: fake.ops, accept: (record) => ownedBySession(record.owner, 'b', []) });
+    assert.equal(result.stopped, false);
+    assert.deepEqual(fake.signals, []);
+});
+
+test('ownership: same session id; else the agent process shared at the top of both trees', () => {
+    assert.equal(ownedBySession(undefined, 's', [10]), false, 'an old record without an owner is never stopped by a hook');
+    assert.equal(ownedBySession({ sessionId: 's', ancestors: [] }, 's', []), true);
+    assert.equal(ownedBySession({ sessionId: 's', ancestors: [10] }, 'other', [10]), false, 'a known other session wins over the tree');
+    // MCP server: its parent is Claude Code (pid 10), the hook's grandparent is too.
+    assert.equal(ownedBySession({ sessionId: null, ancestors: [10, 5, 1] }, 's', [20, 10, 5]), true);
+    // codexr analyze in Claude's Bash: parent the shell (30), grandparent Claude (10).
+    assert.equal(ownedBySession({ sessionId: null, ancestors: [30, 10, 5] }, 's', [20, 10, 5]), true);
+    // Another Claude Code (11) in another terminal (6): only the login shell (5) is shared, three levels up.
+    assert.equal(ownedBySession({ sessionId: null, ancestors: [11, 6, 5] }, 's', [20, 10, 5]), false);
+});
+
+test('process ancestry: this process\' parent, a fake chain, and the real chain of a child', async () => {
+    assert.equal(parentPid(process.pid), process.ppid);
+    const chain = { 50: 40, 40: 30, 30: 1 };
+    assert.deepEqual(processAncestors(50, 6, (pid) => chain[pid] ?? null), [40, 30]);
+    assert.deepEqual(processAncestors(50, 1, (pid) => chain[pid] ?? null), [40]);
+    if (process.platform !== 'win32') {
+        const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)']);
+        try {
+            await new Promise((resolve) => child.once('spawn', resolve));
+            assert.equal(processAncestors(child.pid, 1)[0], process.pid);
+        } finally {
+            child.kill();
+        }
+    }
+});
+
+test('readRawSceneRecord ignores what is not a scene record', () => {
+    assert.equal(readRawSceneRecord(sceneFile({ url: 1, pid: 'x' })), null);
+    assert.equal(readRawSceneRecord(path.join(os.tmpdir(), 'nope', 'scene.json')), null);
+});

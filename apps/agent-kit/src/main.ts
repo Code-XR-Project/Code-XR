@@ -3,8 +3,10 @@ import { PythonEnvStorage } from '@codexr/core/python-env/pythonEnvStorage';
 import { parseCommandLine, USAGE, type CommandLine } from './cli/args';
 import { HeadlessHost, openWithSystem } from './host/headlessHost';
 import { projectPaths, resolveInstallRoot, storageDirOf } from './host/kitPaths';
+import { cleanChats, describeCleanChats } from './mcp/cleanChats';
 import { createKitMcpServer } from './mcp/kitMcp';
 import { KitRuntime, readSceneRecord } from './runtime/kitRuntime';
+import { ownedBySession, processAncestors, stopSceneProcess } from './runtime/sceneStop';
 
 /**
  * `codexr` (#1102, epic #1100): the Code-XR analysis from a terminal or from
@@ -14,6 +16,11 @@ import { KitRuntime, readSceneRecord } from './runtime/kitRuntime';
  */
 
 export const KIT_VERSION = '0.1.0';
+
+/** The session id Claude Code gives the processes it starts (its Bash tool, its MCP servers). */
+function envSessionId(env: NodeJS.ProcessEnv = process.env): string | null {
+    return env['CLAUDE_CODE_SESSION_ID'] || env['CLAUDE_SESSION_ID'] || null;
+}
 
 const log = (line: string): void => {
     process.stderr.write(`${line}\n`);
@@ -57,7 +64,11 @@ function waitForExit(runtime: KitRuntime): Promise<void> {
 async function analyze(line: CommandLine): Promise<number> {
     const interactive = !!process.stdin.isTTY && !!process.stderr.isTTY;
     const { host, paths } = createHost(line, interactive);
-    const runtime = new KitRuntime({ root: line.root, host, paths, lan: line.lan, verbose: line.verbose });
+    const runtime = new KitRuntime({
+        root: line.root, host, paths, lan: line.lan, verbose: line.verbose,
+        // Run from Claude Code's Bash tool, "current" is that session.
+        followContext: () => ({ clientName: process.env['CLAUDECODE'] === '1' ? 'claude-code' : null, envSessionId: envSessionId() }),
+    });
     if (!runtime.pythonReady()) {
         const agreed = line.yes || (interactive && await host.notifier.confirm(
             'Code-XR needs its Python environment. Creating it needs Python 3.9+ and downloads the analysis packages from PyPI (about 50 MB, once).',
@@ -70,8 +81,14 @@ async function analyze(line: CommandLine): Promise<number> {
         }
     }
     const started = Date.now();
-    const scene = await runtime.analyze({ path: line.target, depth: line.depth, setupPython: true, open: line.open });
+    const scene = await runtime.analyze({
+        path: line.target, depth: line.depth, setupPython: true, open: line.open,
+        ...(line.agentFlow ? { view: 'agent-flow' as const, follow: line.follow } : {}),
+    });
     log(`Analysed ${scene.target}: ${scene.files ?? '?'} files in ${((Date.now() - started) / 1000).toFixed(1)} s.`);
+    if (scene.agentFlow) {
+        log(scene.agentFlow.summary);
+    }
     process.stdout.write(`${scene.url}\n`);
     log(line.lan
         ? 'Serving on every network interface (--lan): a headset on this network can open it with this computer\'s address.'
@@ -132,17 +149,122 @@ async function open(line: CommandLine): Promise<number> {
     return 0;
 }
 
+/** The JSON a Claude Code hook gets on stdin; {} when there is none (a terminal) or it is not JSON. */
+async function readHookInput(timeoutMs = 300): Promise<{ session_id?: unknown; cwd?: unknown }> {
+    if (process.stdin.isTTY) {
+        return {};
+    }
+    const text = await new Promise<string>((resolve) => {
+        let data = '';
+        const done = (): void => resolve(data);
+        const timer = setTimeout(done, timeoutMs);
+        timer.unref();
+        process.stdin.setEncoding('utf8');
+        process.stdin.on('data', (chunk: string) => { data += chunk; });
+        process.stdin.once('end', () => { clearTimeout(timer); done(); });
+        process.stdin.once('error', () => { clearTimeout(timer); done(); });
+    });
+    try {
+        const parsed: unknown = JSON.parse(text);
+        return parsed && typeof parsed === 'object' ? parsed as { session_id?: unknown; cwd?: unknown } : {};
+    } catch {
+        return {};
+    }
+}
+
+async function stop(line: CommandLine): Promise<number> {
+    const sceneFile = projectPaths(storageDirOf(), line.root).sceneFile;
+    if (line.hook) {
+        // SessionEnd hooks share a 1.5 s budget: SIGTERM, a short wait, never a kill,
+        // and only the scene this session started (another chat may use the project's).
+        const input = await readHookInput();
+        const sessionId = typeof input.session_id === 'string' ? input.session_id : null;
+        const ancestors = processAncestors(process.pid, 8);
+        const result = await stopSceneProcess(sceneFile, {
+            selfPid: process.pid, timeoutMs: 700, force: false,
+            accept: (record) => ownedBySession(record.owner, sessionId, ancestors),
+        });
+        if (result.stopped) {
+            log(`Code-XR: stopped the scene ${result.url} of this session.`);
+        }
+        return 0;
+    }
+    const result = await stopSceneProcess(sceneFile, { selfPid: process.pid });
+    if (line.json) {
+        process.stdout.write(`${JSON.stringify({ project: line.root, ...result }, null, 2)}\n`);
+    } else if (result.stopped) {
+        process.stdout.write(`Stopped the Code-XR scene ${result.url} (process ${result.pid}${result.forced ? ', killed after it did not exit in time' : ''}).\n`);
+    } else {
+        process.stdout.write('No Code-XR scene is running for this project.\n');
+    }
+    return 0;
+}
+
+/** A y/N question on stderr; false unless the person types y or yes. */
+async function askYesNo(question: string): Promise<boolean> {
+    const readline = await import('node:readline/promises');
+    const prompt = readline.createInterface({ input: process.stdin, output: process.stderr });
+    try {
+        return /^(y|yes)$/i.test((await prompt.question(`${question} [y/N] `)).trim());
+    } finally {
+        prompt.close();
+    }
+}
+
+/** `codexr clean-chats` (#1139): counts, asks (unless --yes), deletes. */
+async function cleanChatsCommand(line: CommandLine): Promise<number> {
+    const exceptSessionId = envSessionId();
+    const preview = cleanChats({ root: line.root, exceptSessionId, confirm: false });
+    if (!preview.deleted.length) {
+        process.stdout.write(`${describeCleanChats(preview, line.root, false)}\n`);
+        return 0;
+    }
+    if (!line.yes) {
+        const interactive = !!process.stdin.isTTY && !!process.stderr.isTTY;
+        log(describeCleanChats(preview, line.root, false));
+        if (!interactive) {
+            log('Not deleted: run it in a terminal to answer, or pass --yes.');
+            return 2;
+        }
+        if (!await askYesNo(`Delete ${preview.deleted.length === 1 ? 'it' : `these ${preview.deleted.length}`}?`)) {
+            log('Nothing was deleted.');
+            return 2;
+        }
+    }
+    const result = cleanChats({ root: line.root, exceptSessionId, confirm: true });
+    if (line.json) {
+        process.stdout.write(`${JSON.stringify({ project: line.root, ...result }, null, 2)}\n`);
+    } else {
+        process.stdout.write(`${describeCleanChats(result, line.root, true)}\n`);
+    }
+    return result.skipped.some((skip) => skip.reason === 'failed' || skip.reason === 'unsafe') ? 1 : 0;
+}
+
+/** How long the MCP server may take to close its scene before it exits anyway (ms). */
+const MCP_SHUTDOWN_GRACE_MS = 5000;
+
 async function mcp(line: CommandLine): Promise<number> {
     const { host, paths } = createHost(line, false);
-    const runtime = line.readOnly ? null : new KitRuntime({ root: line.root, host, paths, verbose: line.verbose });
-    const server = createKitMcpServer({ root: line.root, stateFile: paths.stateFile, runtime });
+    let server: ReturnType<typeof createKitMcpServer> | null = null;
+    const runtime = line.readOnly ? null : new KitRuntime({
+        root: line.root, host, paths, verbose: line.verbose,
+        followContext: () => ({ clientName: server?.clientInfo()?.name ?? null, envSessionId: envSessionId() }),
+    });
+    server = createKitMcpServer({ root: line.root, stateFile: paths.stateFile, runtime, sessionId: () => envSessionId() });
     await server.connect(createStdioTransport());
+    // The client went away: it closed stdin, closed the terminal (SIGHUP),
+    // stopped us (SIGTERM/SIGINT), or stdout broke under a write (EPIPE).
+    // Every path stops the scene and its servers, so nothing outlives the chat (#1126).
     await new Promise<void>((resolve) => {
         process.stdin.once('end', resolve);
         process.stdin.once('close', resolve);
+        process.stdout.once('error', () => resolve());
         process.once('SIGTERM', resolve);
         process.once('SIGINT', resolve);
+        process.once('SIGHUP', resolve);
     });
+    const grace = setTimeout(() => process.exit(0), MCP_SHUTDOWN_GRACE_MS);
+    grace.unref();
     await runtime?.dispose();
     return 0;
 }
@@ -169,6 +291,10 @@ export async function main(argv: readonly string[]): Promise<number> {
             return status(line);
         case 'open':
             return open(line);
+        case 'stop':
+            return stop(line);
+        case 'clean-chats':
+            return cleanChatsCommand(line);
         case 'mcp':
             return mcp(line);
     }

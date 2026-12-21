@@ -65,6 +65,8 @@
     "reachability.unreachable": [
       "src/core/agent-board/agentBoard.ts",
       "src/core/agent-flow/acpSessionEvents.ts",
+      "src/core/agent-flow/agentFlowFollow.ts",
+      "src/core/agent-flow/claudeCodeChats.ts",
       "src/core/agent-prompts/agentActivity.ts",
       "src/core/agent-prompts/contextBudget.ts",
       "src/core/agent-prompts/messageQueue.ts",
@@ -87,10 +89,10 @@
     }
   },
   "informational": {
-    "src.files": 551,
-    "src.lines": 97442,
-    "src.functions": 8178,
-    "src.unreachableLines": 2477,
+    "src.files": 555,
+    "src.lines": 98149,
+    "src.functions": 8226,
+    "src.unreachableLines": 2823,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -399,6 +401,20 @@
       "from": 11,
       "to": 14,
       "reason": "Merge of experimental/night-11dic-ide into v1.3.0 (#1117): contextBudget.ts, turnNavigator.ts and activeAnalyses.ts are shared core imported only by the Code-XR IDE, now in the same branch",
+      "date": "2026-12-21"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 14,
+      "to": 15,
+      "reason": "#1124: core/agent-flow/agentFlowFollow.ts is used by the Agent Kit (apps/agent-kit), not by an extension entry, like acpSessionEvents.ts for the IDE",
+      "date": "2026-12-21"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 15,
+      "to": 16,
+      "reason": "#1139: core/agent-flow/claudeCodeChats.ts is imported only by the Agent Kit (clean_chats, codexr clean-chats), like agentFlowFollow.ts; no extension entry reaches it yet",
       "date": "2026-12-21"
     }
   ]

@@ -53,3 +53,28 @@ test('a target inside the root keeps the root; one outside becomes the root', ()
     const outside = parseCommandLine(['analyze', '/elsewhere/repo'], cwd);
     assert.equal(outside.root, path.resolve('/elsewhere/repo'));
 });
+
+test('clean-chats takes --yes and --json, nothing else (#1139)', () => {
+    const line = parseCommandLine(['clean-chats', '--yes'], '/work/shop');
+    assert.equal(line.command, 'clean-chats');
+    assert.equal(line.yes, true);
+    assert.ok('error' in parseCommandLine(['clean-chats', 'extra'], '/work/shop'));
+    assert.ok('error' in parseCommandLine(['clean-chats', '--hook'], '/work/shop'));
+});
+
+test('stop, --hook, --agent-flow and --follow (#1124, #1126)', () => {
+    const stop = parseCommandLine(['stop'], cwd);
+    assert.equal(stop.command, 'stop');
+    assert.equal(stop.hook, false);
+    assert.equal(parseCommandLine(['stop', '--hook'], cwd).hook, true);
+    assert.match(parseCommandLine(['analyze', '--hook'], cwd).error, /--hook goes with stop/);
+    const plain = parseCommandLine(['analyze'], cwd);
+    assert.deepEqual([plain.agentFlow, plain.follow], [false, null]);
+    const flow = parseCommandLine(['analyze', '--agent-flow'], cwd);
+    assert.deepEqual([flow.agentFlow, flow.follow], [true, null]);
+    const follow = parseCommandLine(['serve', '--follow', 'codex'], cwd);
+    assert.deepEqual([follow.agentFlow, follow.follow], [true, 'codex'], '--follow implies Agent Flow');
+    assert.match(parseCommandLine(['analyze', '--follow'], cwd).error, /--follow needs a session/);
+    assert.match(parseCommandLine(['analyze', '--follow', '--quick'], cwd).error, /--follow needs a session/);
+    assert.match(parseCommandLine(['status', '--agent-flow'], cwd).error, /go with analyze or serve/);
+});

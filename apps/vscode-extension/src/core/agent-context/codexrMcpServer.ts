@@ -200,9 +200,11 @@ export interface CodexrMcpExtras {
     readonly resources?: readonly McpResource[];
 }
 
-const ACTIONS_INSTRUCTIONS = ' This server can also bring the analysis up itself: analyze_project measures the project and serves its XR city on this computer (call it first when get_analysis_status says no analysis is open), refresh_analysis measures again after edits, open_scene opens the scene in the browser and focus_file flies the scene to the file you are discussing.';
+const ACTIONS_INSTRUCTIONS = ' This server can also bring the analysis up itself: analyze_project measures the project and serves its XR city on this computer (call it first when get_analysis_status says no analysis is open), refresh_analysis measures again after edits, open_scene opens the scene in the browser (view: agent-flow shows an agent session moving through the city live), focus_file flies the scene to the file you are discussing and stop_scene stops the scene and its servers.';
 
-const LAUNCHER_INSTRUCTIONS = 'Code-XR launcher for the project at {root}: analyze_project measures the project and opens its XR scene in the person\'s browser; open_scene opens a scene that is already running. Their answers say where the scene is; the analysis itself is for the person, in the scene.';
+const CLEAN_CHATS_INSTRUCTIONS = ' clean_chats deletes the Claude Code chats of this project only after the person confirms: call it first without confirm, tell them how many it would delete, and only if they agree call it with confirm: true.';
+
+const LAUNCHER_INSTRUCTIONS = 'Code-XR launcher for the project at {root}: analyze_project measures the project and opens its XR scene in the person\'s browser; open_scene opens a scene that is already running; stop_scene stops it. Their answers say where the scene is; the analysis itself is for the person, in the scene.';
 
 /**
  * The server a host offers agents (#1120): the launcher alone while the
@@ -212,11 +214,17 @@ const LAUNCHER_INSTRUCTIONS = 'Code-XR launcher for the project at {root}: analy
  */
 export function createAgentMcpServer(options: CodexrMcpOptions, queries: readonly AnalysisQuery[] = ANALYSIS_QUERIES, extras: CodexrMcpExtras = {}): McpToolServer {
     if (agentDataToolsPaused()) {
-        const launch = extras.actions
-            ? agentActionHandlers(extras.actions, { launchOnly: true }).filter((handler) => LAUNCH_ACTION_TOOLS.includes(handler.tool.name))
-            : [];
+        const launch = [
+            ...(extras.actions ? agentActionHandlers(extras.actions, { launchOnly: true }) : []),
+            // A host's own launcher tools (the Agent Kit's clean_chats, #1139): only those the switch names.
+            ...(extras.handlers ?? []),
+        ].filter((handler) => LAUNCH_ACTION_TOOLS.includes(handler.tool.name));
+        const cleans = launch.some((handler) => handler.tool.name === 'clean_chats');
         return new McpToolServer(
-            { name: CODEXR_MCP_NAME, title: 'Code-XR', version: CODEXR_MCP_VERSION, instructions: LAUNCHER_INSTRUCTIONS.replace('{root}', options.root) },
+            {
+                name: CODEXR_MCP_NAME, title: 'Code-XR', version: CODEXR_MCP_VERSION,
+                instructions: LAUNCHER_INSTRUCTIONS.replace('{root}', options.root) + (cleans ? CLEAN_CHATS_INSTRUCTIONS : ''),
+            },
             launch,
         );
     }

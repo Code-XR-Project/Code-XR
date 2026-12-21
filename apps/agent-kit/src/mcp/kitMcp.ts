@@ -9,6 +9,7 @@ import cityViewTemplate from '@codexr-kit-assets/cityView.html?raw';
 import type { KitRuntime } from '../runtime/kitRuntime';
 import { cityPayload, cityText } from './cityPayload';
 import { agentDataToolsPaused } from '@codexr/core/agent-context/agentDataTools';
+import { cleanChatsHandler } from './cleanChats';
 
 /**
  * The Agent Kit's MCP server (#1100): the shared read-only queries (#632),
@@ -48,6 +49,8 @@ export interface KitMcpOptions {
     readonly root: string;
     readonly stateFile: string;
     readonly runtime: KitRuntime | null;
+    /** The agent session the server runs in (Claude Code's), kept by clean_chats when the call names none. */
+    readonly sessionId?: () => string | null;
 }
 
 function showCityHandler(options: KitMcpOptions, server: () => McpToolServer | null): McpToolHandler {
@@ -101,8 +104,13 @@ export function createKitMcpServer(options: KitMcpOptions): McpToolServer {
         ANALYSIS_QUERIES,
         {
             ...(options.runtime ? { actions: options.runtime } : {}),
-            // #1120: no city (it is analysis data) while the agents' data tools are paused.
-            ...(agentDataToolsPaused() ? {} : { handlers: [showCityHandler(options, () => server)], resources: [CITY_VIEW_RESOURCE] }),
+            handlers: [
+                // #1139: an action like the scene's, left out of --read-only with them.
+                ...(options.runtime ? [cleanChatsHandler(options.root, options.sessionId ?? (() => null))] : []),
+                // #1120: no city (it is analysis data) while the agents' data tools are paused.
+                ...(agentDataToolsPaused() ? [] : [showCityHandler(options, () => server)]),
+            ],
+            ...(agentDataToolsPaused() ? {} : { resources: [CITY_VIEW_RESOURCE] }),
         },
     );
     return server;
