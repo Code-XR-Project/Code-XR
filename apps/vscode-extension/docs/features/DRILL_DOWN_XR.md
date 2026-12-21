@@ -110,6 +110,20 @@ the IDE imports it as `@codexr/core/drilldown/*`.
   local to each scene, so in a shared room every person sees the cards they
   opened facing them. `getState()` reports `preview` and `cards` (pinned,
   oldest first).
+- **Where a card stands (#1140).** Like every object legend
+  (`CodeXRCommonRuntime.OBJECT_LEGEND`, `docs/agent-flow/label-placement.md`),
+  a card's home is just over its building's own top (`topOf`: the entity's
+  geometry, so the tall highlight box Babia hangs on a district does not
+  count), no longer over the top of the whole chart. The cards go through the
+  shared label placer (`cardPlacer`, occluders: the two pickable charts) with
+  the near ring only: covered by a taller building, a card steps aside by
+  about its size and never walks away; the leader follows it. The pointer
+  resting on a card holds it (`pointerOnCard`, `placer.labelOnRay`): a card
+  does not catch the pointer, so the ray reaching for it used to land on the
+  buildings behind and swap the preview for one further back. Buildings
+  behind a card open nothing, the preview stays while the pointer is on it
+  (checked every 150 ms), a click on a card's face pins nothing, and a
+  building in front of a card still takes the pointer.
 
 The `drill-down` entity is passive (COMPONENTS.md): it carries data, never
 intent. The server switches the room's mode through `analysis-view`, and the
