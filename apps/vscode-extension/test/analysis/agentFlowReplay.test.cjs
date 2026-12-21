@@ -42,6 +42,8 @@ function privateDataset() {
     data.steps[1].command = 'cd /home/adrian/acme && npm test > C:\\Users\\adrian\\log.txt';
     data.actors[1].label = 'Inspect /Users/adrian/secret/notes';
     data.warnings = ['2 location(s) outside the analysed folder were left out: /home/adrian/other/x.ts'];
+    data.turns[1].summary = { ...(data.turns[1].summary || {}), tests: [{ seq: 3, command: 'cd C:\\Users\\adrian\\acme && npm test', result: 'pass' }] };
+    data.futureField = { note: 'written by a later Code-XR in /home/adrian/acme/x' };
     data.forecast = { status: 'unavailable', message: 'Not a Git repository: /home/adrian/acme', revision: 0, generatedAt: 0, files: [{ file: 0, forecastPath: '/home/adrian/acme/old.ts' }], storms: 0, riskyEdits: [], turns: [] };
     return data;
 }
@@ -61,6 +63,18 @@ test('absolute paths are taken out; relative paths, URLs and single segments sta
         ['rm /tmp', 'rm /tmp'],
         ['a/b /c', 'a/b /c'],
         ['', ''],
+        // Windows, with spaces in folder names (share-polish review).
+        ['cd "C:\\Users\\Ana Lopez\\Desktop\\Code-XR" && npm test', 'cd "<path>" && npm test'],
+        ['Read C:\\Users\\Ana Lopez\\My Projects\\app\\main.ts now', 'Read <path>/main.ts now'],
+        ['open /Users/Ana Lopez/Documents/notes.md', 'open <path>/notes.md'],
+        ['"C:\\Program Files\\nodejs\\node.exe" x.js', '"<path>/node.exe" x.js'],
+        ['C:/Users/admin/x.ts', '<path>/x.ts'],
+        ['node /c/Users/Admin/Desktop/Desarrollo/Code-XR/apps/agent-kit/dist/codexr.js status', 'node <path>/codexr.js status'],
+        // A UNC share names a server and a share.
+        ['copy \\\\fileserver\\team\\plan.docx', 'copy <path>/plan.docx'],
+        // A file name ends the path: the next word is not swallowed.
+        ['Read /home/a/x.ts src/y.ts', 'Read <path>/x.ts src/y.ts'],
+        ['cd /home/a/dir && ls src/y', 'cd <path> && ls src/y'],
     ];
     for (const [input, expected] of cases) {
         assert.equal(core.redactAbsolutePaths(input), expected, input);
@@ -82,6 +96,9 @@ test('the privacy pass empties the prompts and the title and redacts every path-
     assert.equal(clean.steps[1].command, 'cd <path> && npm test > <path>/log.txt');
     assert.equal(clean.actors[1].label, 'Inspect <path>');
     assert.equal(clean.forecast.files[0].forecastPath, '<path>/old.ts');
+    // Every text is covered, also the ones the pass does not name (#1127's test commands, later fields).
+    assert.equal(clean.turns[1].summary.tests[0].command, 'cd <path> && npm test');
+    assert.equal(clean.futureField.note, 'written by a later Code-XR in <path>');
     // Everything the scene draws is untouched.
     assert.deepEqual(clean.files, data.files);
     assert.deepEqual(clean.districts, data.districts);

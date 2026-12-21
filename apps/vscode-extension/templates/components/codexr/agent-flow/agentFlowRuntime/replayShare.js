@@ -59,20 +59,42 @@
 
   // ---- pure: the replay file (mirror of agentFlowReplay.ts) ---------------
 
-  var REPLAY_ABSOLUTE_PATH = /(^|[\s"'`(\[{<=,;:])((?:file:\/\/)?(?:~|[A-Za-z]:)?[\\/](?![\\/\s])[^\s"'`<>|]*)/g;
+  var REPLAY_ABSOLUTE_PATH = /(^|[\s"'`(\[{<=,;:])((?:file:\/\/)?(?:\\\\(?=[^\\/\s])|(?:~|[A-Za-z]:)?[\\/](?![\\/\s]))[^\s"'`<>|]*)/g;
+  var REPLAY_PATH_CONTINUATION = /^ [^\s"'`<>|\\/]+[\\/][^\s"'`<>|]*/;
   var REPLAY_TRAILING = /[.,;:)\]}]+$/;
   var REPLAY_FILE_NAME = /^[^.\s][^\s]*\.[A-Za-z0-9]{1,8}$/;
 
+  function replayPathSegments(found) {
+    var trailing = (REPLAY_TRAILING.exec(found) || [''])[0];
+    return found.slice(0, found.length - trailing.length).replace(/^file:\/\//, '').replace(/^(?:~|[A-Za-z]:)/, '')
+      .split(/[\\/]+/).filter(Boolean);
+  }
+
   function redactAbsolutePaths(text) {
     if (typeof text !== 'string' || !text) { return typeof text === 'string' ? text : ''; }
-    return text.replace(REPLAY_ABSOLUTE_PATH, function (whole, lead, found) {
+    var pattern = new RegExp(REPLAY_ABSOLUTE_PATH.source, 'g');
+    var out = '';
+    var last = 0;
+    for (var match = pattern.exec(text); match; match = pattern.exec(text)) {
+      var start = match.index + match[1].length;
+      var found = match[2];
+      var segments = replayPathSegments(found);
+      // A folder name with a space ("C:\Users\Ana Lopez\Desktop") carries on.
+      while (!REPLAY_FILE_NAME.test(segments[segments.length - 1] || '')) {
+        var more = REPLAY_PATH_CONTINUATION.exec(text.slice(start + found.length));
+        if (!more) { break; }
+        found += more[0];
+        segments = replayPathSegments(found);
+      }
+      var end = start + found.length;
+      pattern.lastIndex = end;
+      if (segments.length < 2) { continue; }
       var trailing = (REPLAY_TRAILING.exec(found) || [''])[0];
-      var pathText = trailing ? found.slice(0, found.length - trailing.length) : found;
-      var segments = pathText.replace(/^file:\/\//, '').replace(/^(?:~|[A-Za-z]:)/, '').split(/[\\/]+/).filter(Boolean);
-      if (segments.length < 2) { return whole; }
       var base = segments[segments.length - 1];
-      return lead + (REPLAY_FILE_NAME.test(base) ? '<path>/' + base : '<path>') + trailing;
-    });
+      out += text.slice(last, start) + (REPLAY_FILE_NAME.test(base) ? '<path>/' + base : '<path>') + trailing;
+      last = end;
+    }
+    return out + text.slice(last);
   }
 
   function isAbsolutePathLike(value) {
@@ -91,42 +113,31 @@
     return hex;
   }
 
-  function replayRedactField(target, key) {
-    if (typeof target[key] === 'string') { target[key] = redactAbsolutePaths(target[key]); }
-  }
-
-  function replayEach(list, visit) {
-    if (!Array.isArray(list)) { return; }
-    list.forEach(function (item) { if (item && typeof item === 'object') { visit(item); } });
+  /** Every string in `value`, at any depth, with its absolute paths taken out (in place). */
+  function replayRedactDeep(value) {
+    if (typeof value === 'string') { return redactAbsolutePaths(value); }
+    if (Array.isArray(value)) {
+      for (var i = 0; i < value.length; i += 1) { value[i] = replayRedactDeep(value[i]); }
+      return value;
+    }
+    if (value && typeof value === 'object') {
+      Object.keys(value).forEach(function (key) { value[key] = replayRedactDeep(value[key]); });
+    }
+    return value;
   }
 
   function sanitizeReplayDataset(dataset) {
     var copy = JSON.parse(JSON.stringify(dataset));
-    var session = copy.session && typeof copy.session === 'object' ? copy.session : null;
+    var session = copy.session && typeof copy.session === 'object' && !Array.isArray(copy.session) ? copy.session : null;
     if (session) {
       var agent = typeof session.agent === 'string' && session.agent ? session.agent : 'Agent';
       session.label = agent + ' session';
       session.id = 'replay-' + replayIdTag(String(session.id === undefined || session.id === null ? '' : session.id));
     }
-    replayEach(copy.turns, function (turn) { turn.prompt = ''; });
-    replayEach(copy.steps, function (step) {
-      replayRedactField(step, 'title');
-      replayRedactField(step, 'command');
-    });
-    replayEach(copy.actors, function (actor) { replayRedactField(actor, 'label'); });
-    replayEach(copy.files, function (file) {
-      replayRedactField(file, 'path');
-      replayRedactField(file, 'dir');
-    });
-    replayEach(copy.districts, function (district) { replayRedactField(district, 'path'); });
-    if (Array.isArray(copy.warnings)) {
-      copy.warnings = copy.warnings.map(function (warning) { return typeof warning === 'string' ? redactAbsolutePaths(warning) : warning; });
+    if (Array.isArray(copy.turns)) {
+      copy.turns.forEach(function (turn) { if (turn && typeof turn === 'object' && !Array.isArray(turn)) { turn.prompt = ''; } });
     }
-    var forecast = copy.forecast && typeof copy.forecast === 'object' ? copy.forecast : null;
-    if (forecast) {
-      replayRedactField(forecast, 'message');
-      replayEach(forecast.files, function (file) { replayRedactField(file, 'forecastPath'); });
-    }
+    replayRedactDeep(copy);
     return copy;
   }
 
