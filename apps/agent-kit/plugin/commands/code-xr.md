@@ -1,7 +1,8 @@
 ---
+name: code-xr
 description: Open the Code-XR visualization of this repository in Agent Flow, following this chat live (`/code-xr stop` stops it)
 argument-hint: "[stop]"
-allowed-tools: Bash(git rev-parse:*)
+allowed-tools: Bash(git rev-parse:*), mcp__plugin_code-xr_code-xr__open_scene, mcp__plugin_code-xr_code-xr__stop_scene
 ---
 The argument of this command is: "$ARGUMENTS".
 

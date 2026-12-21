@@ -4,6 +4,12 @@
  * The Claude Code plugin's surface (#1110): one slash command, /code-xr, and
  * no skill (Adrián, 2026-12-21: start with a single command, add more only
  * when they prove necessary). The command may only name tools the kit serves.
+ *
+ * Its frontmatter `name: code-xr` is load-bearing (#1126): a plugin command is
+ * `/<plugin>:<command>`, here `/code-xr:code-xr`, and Claude Code (2.1.353,
+ * checked) only answers to the bare `/code-xr` when the command declares a
+ * `name`. Without it, typing `/code-xr stop` at the prompt gives "Unknown
+ * command: /code-xr" and "Args from unknown skill: stop".
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -18,12 +24,19 @@ const COMMAND = fs.readFileSync(path.join(PLUGIN, 'commands', 'code-xr.md'), 'ut
 test('the plugin offers exactly one command, /code-xr, and no skill', () => {
     assert.deepEqual(fs.readdirSync(path.join(PLUGIN, 'commands')), ['code-xr.md']);
     assert.equal(fs.existsSync(path.join(PLUGIN, 'skills')), false);
-    assert.match(COMMAND, /^---\ndescription: .+\n/);
+    assert.match(COMMAND, /^---\nname: code-xr\ndescription: .+\n/);
 });
 
-test('/code-xr checks for a Git repository and may only run git rev-parse', () => {
+test('/code-xr declares its name, so the bare /code-xr (and /code-xr stop) resolves to /code-xr:code-xr (#1126)', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
+    assert.equal(manifest.name, 'code-xr');
+    assert.match(COMMAND, /^name: code-xr$/m);
+});
+
+test('/code-xr checks for a Git repository; it pre-approves git rev-parse, open_scene and stop_scene only', () => {
     assert.match(COMMAND, /git rev-parse --show-toplevel/);
-    assert.match(COMMAND, /^allowed-tools: Bash\(git rev-parse:\*\)$/m);
+    assert.match(COMMAND, /^allowed-tools: Bash\(git rev-parse:\*\), mcp__plugin_code-xr_code-xr__open_scene, mcp__plugin_code-xr_code-xr__stop_scene$/m);
+    assert.doesNotMatch(COMMAND, /^allowed-tools: .*analyze_project/m, 'the Python download keeps its permission prompt');
 });
 
 test('/code-xr names only the launcher tools the kit serves, and asks before the Python download', { skip: fs.existsSync(KIT_BIN) ? false : 'dist/codexr.js is not built' }, async () => {

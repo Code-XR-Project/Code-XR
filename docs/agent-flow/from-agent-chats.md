@@ -49,7 +49,8 @@ after the call (headless Chromium: `active: true`, the followed session id).
 
 ## Stopping
 
-`/code-xr stop` calls `stop_scene`: the MCP server stops its own scene, or,
+`/code-xr stop` (in full `/code-xr:code-xr stop`; the bare name resolves because
+the command declares `name: code-xr`, #1126) calls `stop_scene`: the MCP server stops its own scene, or,
 when another `codexr` process serves the project's scene (its record
 `scene.json` has the pid), sends it SIGTERM, waits up to 10 s and kills it
 only if it hangs. `codexr stop` does the same from a terminal. The MCP server
