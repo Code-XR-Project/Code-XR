@@ -250,7 +250,7 @@ async function mcp(line: CommandLine): Promise<number> {
         root: line.root, host, paths, verbose: line.verbose,
         followContext: () => ({ clientName: server?.clientInfo()?.name ?? null, envSessionId: envSessionId() }),
     });
-    server = createKitMcpServer({ root: line.root, stateFile: paths.stateFile, runtime, sessionId: () => envSessionId() });
+    server = createKitMcpServer({ root: line.root, stateFile: paths.stateFile, runtime, sessionId: () => envSessionId(), launcher: line.launcher });
     await server.connect(createStdioTransport());
     // The client went away: it closed stdin, closed the terminal (SIGHUP),
     // stopped us (SIGTERM/SIGINT), or stdout broke under a write (EPIPE).

@@ -21,6 +21,8 @@ export interface CommandLine {
     readonly verbose: boolean;
     /** `codexr mcp --read-only`: only the read tools and the city, no action tools. */
     readonly readOnly: boolean;
+    /** `codexr mcp --launcher`: also the tool the Claude Code plugin's hooks answer /code-xr with (#1144). */
+    readonly launcher: boolean;
     /** `--agent-flow` (or `--follow`): open the scene in Agent Flow (#1124). */
     readonly agentFlow: boolean;
     /** `--follow <session>`: which agent session Agent Flow follows; null means the current one. */
@@ -95,7 +97,7 @@ export function parseCommandLine(argv: readonly string[], cwd: string, env: Node
             }
             follow = value;
         } else if (arg.startsWith('--')) {
-            const known = ['--quick', '--deep', '--no-open', '--yes', '--lan', '--json', '--verbose', '--read-only', '--agent-flow', '--hook'];
+            const known = ['--quick', '--deep', '--no-open', '--yes', '--lan', '--json', '--verbose', '--read-only', '--launcher', '--agent-flow', '--hook'];
             if (!known.includes(arg)) {
                 return { error: `Unknown option: ${arg}` };
             }
@@ -108,6 +110,9 @@ export function parseCommandLine(argv: readonly string[], cwd: string, env: Node
     }
     if (flags.has('--hook') && command !== 'stop') {
         return { error: '--hook goes with stop.' };
+    }
+    if (flags.has('--launcher') && command !== 'mcp') {
+        return { error: '--launcher goes with mcp.' };
     }
     if ((flags.has('--agent-flow') || follow !== null) && command !== 'analyze' && command !== 'serve') {
         return { error: '--agent-flow and --follow go with analyze or serve.' };
@@ -126,6 +131,7 @@ export function parseCommandLine(argv: readonly string[], cwd: string, env: Node
         json: flags.has('--json'),
         verbose: flags.has('--verbose'),
         readOnly: flags.has('--read-only'),
+        launcher: flags.has('--launcher'),
         agentFlow: flags.has('--agent-flow') || follow !== null,
         follow,
         hook: flags.has('--hook'),

@@ -34,8 +34,11 @@ The answer is `{ url, path, function, opened, viewers }`, where `viewers` is
 how many pages showed the scene; with none, the text says nobody saw it. With no
 scene open from this chat the answer is not an error: Claude just answers.
 
-Claude learns when to call it from the MCP server's instructions and from step 4
-of the `/code-xr` command. The command pre-approves the tool only for its own
+Claude learns when to call it from the MCP server's instructions and from a
+short note the plugin leaves in the chat when `/code-xr` opens the scene
+(`POINTING_NOTE`, #1144; it is read with the person's next message). When
+Claude itself runs the command (the fallback), step 4 of it says the same. That
+fallback pre-approves the tool only for its own
 turn, so **the first time Claude points in a later turn, Claude Code asks for
 permission**; choose "don't ask again" to keep it allowed in that project.
 

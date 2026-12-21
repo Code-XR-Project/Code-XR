@@ -47,6 +47,15 @@ view last (`entitySync.js`), so it starts in Agent Flow on that session. No
 URL parameter or retry is needed; verified end to end with a page opened 2.5 s
 after the call (headless Chromium: `active: true`, the followed session id).
 
+## The command runs without Claude
+
+In Claude Code the plugin's hooks answer `/code-xr`, `/code-xr stop` and
+`/code-xr clean-chats` with no model turn (#1144), so they cost no tokens:
+[the kit's README](../../apps/agent-kit/README.md#claude-code-plugin-local-install).
+The hook knows the session id, and passes it as `follow`. A chat whose first
+input is `/code-xr` has no transcript yet; the scene switches to it as soon as
+Claude Code writes the file.
+
 ## Pointing at a building
 
 While the scene is open, Claude lights up the building its answer is about
@@ -55,7 +64,7 @@ While the scene is open, Claude lights up the building its answer is about
 ## Stopping
 
 `/code-xr stop` (in full `/code-xr:code-xr stop`; the bare name resolves because
-the command declares `name: code-xr`, #1126) calls `stop_scene`: the MCP server stops its own scene, or,
+the command declares `name: code-xr`, #1126): the MCP server stops its own scene, or,
 when another `codexr` process serves the project's scene (its record
 `scene.json` has the pid), sends it SIGTERM, waits up to 10 s and kills it
 only if it hangs. `codexr stop` does the same from a terminal. The MCP server
