@@ -16,6 +16,7 @@ plus a Claude Code plugin that wraps it.
 | Claude Code plugin | K3 #1104 | `plugin/`: the MCP server and one command, `/code-xr` (#1110). Installed locally, not published |
 | In-chat city | K5 #1106 | `show_city` + the `ui://codexr/city` MCP App: an interactive isometric city drawn in the chat by clients that render MCP Apps |
 | Agent Flow from the chat | KX1 #1124 | `/code-xr` opens the scene in Agent Flow, following the chat it was typed in, live |
+| Codex and Gemini CLI | KX2 #1125 | The same `/code-xr` from the same bundle: `dist/codex/` and `dist/gemini-extension/` |
 | Stop | KX3 #1126 | `/code-xr stop`, `stop_scene`, `codexr stop`, and a `SessionEnd` hook: no scene outlives the chat |
 
 ## Build and run
@@ -24,7 +25,7 @@ From the repository root:
 
 ```bash
 npm ci
-npm run build --workspace=code-xr-agent-kit   # dist/codexr.js, dist/view/, dist/claude-plugin/
+npm run build --workspace=code-xr-agent-kit   # dist/codexr.js, dist/view/, dist/claude-plugin/, dist/codex/, dist/gemini-extension/
 node apps/agent-kit/dist/codexr.js help
 ```
 
@@ -73,7 +74,8 @@ they prove necessary. Its MCP server follows `CLAUDE_PROJECT_DIR`.
 too), claude.ai (remote HTTPS servers only), VS Code Copilot Chat, Goose and
 others. Claude Code in a terminal does not render them yet
 (anthropics/claude-code#116997): there `show_city` answers in text and offers
-the full scene in the browser. Codex and the Gemini CLI are text-only.
+the full scene in the browser. Codex and the Gemini CLI are text-only
+(below: the same `/code-xr` there).
 
 ## Agent Flow from the chat (KX1, #1124)
 
@@ -103,6 +105,39 @@ inside Claude Code its own, else the newest live one of the project) or
 - The plugin's `hooks/hooks.json` runs `codexr stop --hook` on `SessionEnd`
   (not on `/clear` or resume): within the hook's 1.5 s budget it stops only
   the scene the ending session started, never another chat's.
+
+## Codex CLI and Gemini CLI (KX2, #1125)
+
+`npm run build` stages two more self-contained folders from the same bundle
+(each about 10 MB: `lib/codexr.js`, the scene templates, the Python backend).
+Neither is published. In both, the MCP server takes the project from the
+folder the CLI runs in (there is no `CLAUDE_PROJECT_DIR` outside Claude Code).
+
+**Codex CLI** (`dist/codex/`):
+
+```bash
+cat apps/agent-kit/dist/codex/config.toml >> ~/.codex/config.toml   # [mcp_servers.code-xr], absolute path to this folder
+mkdir -p ~/.codex/prompts
+cp apps/agent-kit/dist/codex/prompts/code-xr.md ~/.codex/prompts/
+```
+
+Restart Codex in a Git repository and type **`/prompts:code-xr`** (or
+`/prompts:code-xr stop`). The scene opens in Agent Flow following the newest
+live Codex session of the project, which is the one you are typing in while
+it works. Codex marks custom prompts as deprecated in favour of skills; they
+still work, and a skill can replace the prompt when they stop.
+
+**Gemini CLI** (`dist/gemini-extension/`):
+
+```bash
+gemini extensions link apps/agent-kit/dist/gemini-extension     # or: gemini extensions install <that folder> (copies it)
+```
+
+Restart Gemini in a Git repository and type **`/code-xr`** (or `/code-xr stop`).
+The Gemini CLI keeps no transcript Code-XR can read, so the scene opens in its
+default view and the answer says Agent Flow does not support Gemini sessions
+yet. The extension carries one command, `commands/code-xr.toml`, with `stop`
+as its argument (`{{args}}`), like the Claude Code plugin (#1110).
 
 ## Other MCP clients
 
@@ -134,8 +169,10 @@ src/runtime/           KitRuntime: the AgentActions over the core (analysis queu
                        sceneStop.ts stops another process' scene (codexr stop, the SessionEnd hook)
 src/mcp/               the MCP server: core tools + show_city + the view resource
 src/view/              the city view (Canvas2D, no network) and its HTML template
-plugin/                Claude Code plugin sources
-scripts/stagePlugin.cjs  stages dist/claude-plugin
+plugin/                Claude Code plugin sources (commands/, hooks/, .mcp.json)
+codex/                 Codex custom prompt source (prompts/code-xr.md)
+gemini/                Gemini CLI extension sources (gemini-extension.json, commands/code-xr.toml)
+scripts/stagePlugin.cjs  stages dist/claude-plugin, dist/codex and dist/gemini-extension
 vendor/ext-apps/       @modelcontextprotocol/ext-apps 2.2.0 App SDK (MIT), bundled into the view
 spike/                 the K0 spike, kept as the record of the first headless run
 ```

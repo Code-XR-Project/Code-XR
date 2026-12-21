@@ -16,6 +16,14 @@
  *   claude --plugin-dir apps/agent-kit/dist/claude-plugin           (one session)
  *   /plugin marketplace add ./apps/agent-kit/dist  then  /plugin install code-xr@code-xr-local
  *
+ * From the same bundle it also stages, for the other agent CLIs (#1125, KX2):
+ *
+ *   dist/codex/              lib/, runtime/, prompts/code-xr.md (the /prompts:code-xr custom
+ *                            prompt) and config.toml (the [mcp_servers.code-xr] block to add
+ *                            to ~/.codex/config.toml, pointing at this folder)
+ *   dist/gemini-extension/   gemini-extension.json, commands/code-xr.toml, lib/, runtime/
+ *                            (gemini extensions link|install apps/agent-kit/dist/gemini-extension)
+ *
  * Nothing is published anywhere (decision of 2026-12-20).
  */
 const fs = require('node:fs');
@@ -26,6 +34,8 @@ const repoRoot = path.resolve(kitRoot, '..', '..');
 const extensionRoot = path.join(repoRoot, 'apps', 'vscode-extension');
 const dist = path.join(kitRoot, 'dist');
 const plugin = path.join(dist, 'claude-plugin');
+const codex = path.join(dist, 'codex');
+const gemini = path.join(dist, 'gemini-extension');
 
 const SKIP = new Set(['__pycache__', '.pytest_cache', '.ruff_cache', 'node_modules']);
 
@@ -36,6 +46,78 @@ function copyTree(from, to) {
     });
 }
 
+/** The kit's bundle (lib/), the core's runtime files (runtime/) and the licenses, into one staged folder. */
+function stageBundle(target) {
+    fs.mkdirSync(path.join(target, 'lib'), { recursive: true });
+    for (const name of fs.readdirSync(dist)) {
+        if (name.endsWith('.js')) {
+            fs.copyFileSync(path.join(dist, name), path.join(target, 'lib', name));
+        }
+    }
+    const runtime = path.join(target, 'runtime');
+    copyTree(path.join(extensionRoot, 'templates'), path.join(runtime, 'templates'));
+    copyTree(path.join(extensionRoot, 'resources'), path.join(runtime, 'resources'));
+    copyTree(path.join(repoRoot, 'backend', 'src'), path.join(runtime, 'dist', 'code_analysis', 'python'));
+    for (const license of ['LICENSE', 'LICENSE.md']) {
+        const file = path.join(repoRoot, license);
+        if (fs.existsSync(file)) {
+            fs.copyFileSync(file, path.join(target, license));
+        }
+    }
+    fs.copyFileSync(path.join(kitRoot, 'vendor', 'ext-apps', 'LICENSE'), path.join(target, 'lib', 'ext-apps.LICENSE'));
+}
+
+/** A TOML basic string (JSON's escapes are valid TOML ones for paths and quotes). */
+const tomlString = (value) => JSON.stringify(value);
+
+/** What to add to ~/.codex/config.toml: the MCP server of this staged folder. */
+function codexConfig(codexDir) {
+    return [
+        '# Code-XR for the Codex CLI (#1125): add this block to ~/.codex/config.toml.',
+        '# The server takes the project from the folder Codex runs in.',
+        '[mcp_servers.code-xr]',
+        'command = "node"',
+        `args = [${tomlString(path.join(codexDir, 'lib', 'codexr.js'))}, "mcp"]`,
+        '# A deep analysis of a large project can take a few minutes.',
+        'tool_timeout_sec = 300',
+        '',
+    ].join('\n');
+}
+
+function stageCodex(version) {
+    fs.rmSync(codex, { recursive: true, force: true });
+    stageBundle(codex);
+    copyTree(path.join(kitRoot, 'codex', 'prompts'), path.join(codex, 'prompts'));
+    fs.writeFileSync(path.join(codex, 'config.toml'), codexConfig(codex));
+    fs.writeFileSync(path.join(codex, 'VERSION'), `${version}\n`);
+}
+
+function stageGemini(version) {
+    fs.rmSync(gemini, { recursive: true, force: true });
+    stageBundle(gemini);
+    copyTree(path.join(kitRoot, 'gemini', 'commands'), path.join(gemini, 'commands'));
+    const manifest = JSON.parse(fs.readFileSync(path.join(kitRoot, 'gemini', 'gemini-extension.json'), 'utf8'));
+    fs.writeFileSync(path.join(gemini, 'gemini-extension.json'), `${JSON.stringify({ ...manifest, version }, null, 2)}\n`);
+}
+
+function sizeOf(dir) {
+    let bytes = 0;
+    let files = 0;
+    const walk = (folder) => {
+        for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+            const full = path.join(folder, entry.name);
+            if (entry.isDirectory()) {
+                walk(full);
+            } else {
+                files++;
+                bytes += fs.statSync(full).size;
+            }
+        }
+    };
+    walk(dir);
+    return `${files} files, ${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
 function main() {
     const bundle = path.join(dist, 'codexr.js');
     if (!fs.existsSync(bundle)) {
@@ -43,23 +125,7 @@ function main() {
     }
     fs.rmSync(plugin, { recursive: true, force: true });
     copyTree(path.join(kitRoot, 'plugin'), plugin);
-    fs.mkdirSync(path.join(plugin, 'lib'), { recursive: true });
-    for (const name of fs.readdirSync(dist)) {
-        if (name.endsWith('.js')) {
-            fs.copyFileSync(path.join(dist, name), path.join(plugin, 'lib', name));
-        }
-    }
-    const runtime = path.join(plugin, 'runtime');
-    copyTree(path.join(extensionRoot, 'templates'), path.join(runtime, 'templates'));
-    copyTree(path.join(extensionRoot, 'resources'), path.join(runtime, 'resources'));
-    copyTree(path.join(repoRoot, 'backend', 'src'), path.join(runtime, 'dist', 'code_analysis', 'python'));
-    for (const license of ['LICENSE', 'LICENSE.md']) {
-        const file = path.join(repoRoot, license);
-        if (fs.existsSync(file)) {
-            fs.copyFileSync(file, path.join(plugin, license));
-        }
-    }
-    fs.copyFileSync(path.join(kitRoot, 'vendor', 'ext-apps', 'LICENSE'), path.join(plugin, 'lib', 'ext-apps.LICENSE'));
+    stageBundle(plugin);
 
     const manifest = JSON.parse(fs.readFileSync(path.join(plugin, '.claude-plugin', 'plugin.json'), 'utf8'));
     fs.mkdirSync(path.join(dist, '.claude-plugin'), { recursive: true });
@@ -70,21 +136,11 @@ function main() {
         plugins: [{ name: manifest.name, source: './claude-plugin', description: manifest.description, version: manifest.version }],
     }, null, 2)}\n`);
 
-    let bytes = 0;
-    let files = 0;
-    const walk = (dir) => {
-        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-            const full = path.join(dir, entry.name);
-            if (entry.isDirectory()) {
-                walk(full);
-            } else {
-                files++;
-                bytes += fs.statSync(full).size;
-            }
-        }
-    };
-    walk(plugin);
-    console.log(`[stage] dist/claude-plugin: ${files} files, ${(bytes / 1024 / 1024).toFixed(1)} MB`);
+    stageCodex(manifest.version);
+    stageGemini(manifest.version);
+    for (const [name, dir] of [['claude-plugin', plugin], ['codex', codex], ['gemini-extension', gemini]]) {
+        console.log(`[stage] dist/${name}: ${sizeOf(dir)}`);
+    }
 }
 
 main();
