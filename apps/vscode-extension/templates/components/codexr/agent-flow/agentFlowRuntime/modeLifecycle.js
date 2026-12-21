@@ -317,6 +317,7 @@
     requestSources: requestSources,
     openSource: openSource,
     closeSession: closeSession,
+    exportMetrics: requestMetricsExport, // #1129, metricsExport.js
     play: playbackCall('play'),
     pause: playbackCall('pause'),
     togglePlay: playbackCall('toggle'),
@@ -348,6 +349,7 @@
       toggleTurnSummary: function (turnIndex) { return view ? toggleTurnSummary(view, turnIndex) : null; },
       focusSummaryFile: function (fileIndex) { return view ? focusSummaryFile(view, fileIndex) : null; },
       turnAtStep: turnAtStep,
+      handleMetricsExport: handleMetricsExport,
       settleView: settleView,
       sceneSnapshot: sceneSnapshot,
       MODE: MODE,

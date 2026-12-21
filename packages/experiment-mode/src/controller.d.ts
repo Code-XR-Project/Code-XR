@@ -35,8 +35,14 @@ export interface ExperimentControllerOptions {
         openProtocol(): Promise<{ readonly text: string; readonly source: string } | null>;
         saveProtocol(json: string, suggestedName: string): Promise<void>;
         /** Writes the files (e.g. into a folder the researcher picks); returns where, or null if cancelled. */
-        saveExport(bundle: ExportBundle): Promise<string | null>;
+        saveExport(bundle: ExportBundle & Readonly<Record<string, string>>): Promise<string | null>;
     };
+    /**
+     * Extra files for the export (#1129): the host returns, by flat file name,
+     * the Agent Flow process metrics of the sessions open in its scenes
+     * (core `agentFlowExperimentFiles`). Names are checked; a throw attaches nothing.
+     */
+    readonly exportAttachments?: () => Readonly<Record<string, string>> | Promise<Readonly<Record<string, string>>>;
     onModel(model: ExperimentViewModel): void;
     onStatus(status: ExperimentStatus): void;
     onNotice?(kind: 'exported', detail: string): void;

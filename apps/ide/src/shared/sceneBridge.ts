@@ -11,6 +11,31 @@ export const SCENE_OPEN_IN_EDITOR_CHANNEL = 'codexr:scene:open-in-editor';
 export const SCENE_NOTE_CHANNEL = 'codexr:scene:note';
 /** #1021 (HR6): a refactor proposal confirmed in the scene (`CodeXRHostBridge.proposeRefactor`); checked with the core's `checkSceneRefactor`. */
 export const SCENE_REFACTOR_CHANNEL = 'codexr:scene:refactor';
+/** #1129: a file the scene asks to save (Agent Flow's "Export metrics"); the main process asks where. */
+export const SCENE_SAVE_FILE_CHANNEL = 'codexr:scene:save-file';
+
+/** A file a scene offers to save: a plain name (no folder) and its bytes in base64. */
+export interface SceneSaveFile {
+    readonly name: string;
+    readonly base64: string;
+}
+
+/** Names a scene may suggest: no folders, no hidden files, a known extension. */
+const SCENE_SAVE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.(zip|json|csv|md|txt)$/;
+/** 48 MB of base64 (36 MB of file): far above any metrics export. */
+const SCENE_SAVE_MAX_BASE64 = 48 * 1024 * 1024;
+
+/** The file if `value` is a well-formed save request, else null. */
+export function toSceneSaveFile(value: unknown): SceneSaveFile | null {
+    if (typeof value !== 'object' || value === null) {
+        return null;
+    }
+    const { name, base64 } = value as { name?: unknown; base64?: unknown };
+    if (typeof name !== 'string' || !SCENE_SAVE_NAME.test(name) || typeof base64 !== 'string' || base64.length === 0 || base64.length > SCENE_SAVE_MAX_BASE64) {
+        return null;
+    }
+    return /^[A-Za-z0-9+/]+={0,2}$/.test(base64) ? { name, base64 } : null;
+}
 
 export interface SceneEditorTarget {
     /** Relative to the analysed folder, or absolute (a LivePanel row carries the absolute path). */
@@ -49,11 +74,14 @@ export function toSceneEditorTarget(value: unknown): SceneEditorTarget | null {
  * - `scene-refactor` (#1021): a function floor dropped on another building
  *   and sent ("Send to agent"), delivered to the listeners of
  *   `SCENE_REFACTOR_CHANNEL` (an object here, checked there).
+ * - `save-file` (#1129): a file to save (Agent Flow's metrics ZIP), delivered
+ *   to the listeners of `SCENE_SAVE_FILE_CHANNEL`, which ask where to put it.
  */
 export type SceneBridgeMessage =
     | { readonly type: 'open-in-editor'; readonly target: SceneEditorTarget }
     | { readonly type: 'scene-note'; readonly note: Readonly<Record<string, unknown>> }
     | { readonly type: 'scene-refactor'; readonly proposal: Readonly<Record<string, unknown>> }
+    | { readonly type: 'save-file'; readonly file: SceneSaveFile }
     | { readonly type: 'eval-result'; readonly id: string; readonly ok: boolean; readonly value: unknown };
 
 /** The function the scene bridge defines for `sceneEvalScript`'s answers. */
@@ -78,6 +106,10 @@ export function toSceneBridgeMessage(value: unknown): SceneBridgeMessage | null 
     if (record['type'] === 'scene-refactor') {
         const proposal = record['proposal'];
         return typeof proposal === 'object' && proposal !== null && !Array.isArray(proposal) ? { type: 'scene-refactor', proposal: proposal as Record<string, unknown> } : null;
+    }
+    if (record['type'] === 'save-file') {
+        const file = toSceneSaveFile(record['file']);
+        return file ? { type: 'save-file', file } : null;
     }
     if (record['type'] === 'eval-result' && isEvalId(record['id']) && typeof record['ok'] === 'boolean') {
         return { type: 'eval-result', id: record['id'], ok: record['ok'], value: record['value'] ?? null };

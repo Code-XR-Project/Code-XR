@@ -420,3 +420,33 @@ Details: [turn-summary.md](turn-summary.md).
 
 Automated: `test/analysis/agentFlowTurnSummary.test.cjs` and
 `node test/runners/run-agent-flow-harness.cjs --turn-summary`.
+
+## Process metrics export (#1129)
+
+The agent's process as tables for the TFM study: steps, turns and session
+(durations, permission waits, time to first write, idle time, test results,
+sub-agents, MCP calls). Definitions: [process-metrics.md](process-metrics.md).
+
+1. Open a past session in Agent flow (VS Code: scene in the browser; IDE: the
+   scene pane). Before opening one, press **Export metrics** (pager row of the
+   controller, right): the status line says to open a session first.
+2. With the session open, press **Export metrics**. Browser: a file
+   `agent-flow-metrics-<date>-<key>.zip` downloads. IDE: a save dialog offers
+   that name; cancel writes nothing, Save writes it. The status line says
+   "Exported agent-flow-metrics-... (N steps, M turns)", the same counts as the timeline.
+3. Unzip it: one folder with `steps.csv`, `turns.csv`, `session.json`,
+   `agent-flow-report.json` and `codebook.md`. Open `steps.csv` in a
+   spreadsheet: one row per step, relative paths only, test runs marked
+   `is_test` 1 with `pass`/`fail`. Search the files for a word of your
+   prompt, your home folder or a command you ran: none is there.
+4. Experiment mode: with the session still open, start the experiment
+   panel and press **Export**. The export folder also holds
+   `agent-flow-<key>-steps.csv`, `-turns.csv`, `-session.json`,
+   `-report.json` and `-codebook.md`. Close the session and export again: those files are gone.
+5. A guest of a shared room (LAN or tunnel) presses Export metrics: the
+   status line refuses it; nothing is sent.
+
+Automated: `test/analysis/agentFlowReport.test.cjs`, the Export metrics test
+in `test/analysis/agentFlowRuntime.test.cjs`, the attachments test in
+`test/experiment_mode/experimentModePackage.test.cjs` and
+`apps/ide/test/sceneSaveFile.test.ts`.

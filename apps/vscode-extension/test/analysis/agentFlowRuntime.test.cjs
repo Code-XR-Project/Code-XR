@@ -63,7 +63,7 @@ function loadWired({ mode = 'single', capabilities = { agentFlow: true } } = {})
     sandbox.window = sandbox;
     installCommonRuntime(sandbox);
     vm.runInNewContext(runtimeSource, sandbox, { filename: 'agentFlowRuntime.js' });
-    return { runtime: sandbox.CodeXRAgentFlowRuntime, sent, handlers, entityRuntimes, fetches, modeOptions, changes, lifecycles, modeState };
+    return { runtime: sandbox.CodeXRAgentFlowRuntime, sandbox, sent, handlers, entityRuntimes, fetches, modeOptions, changes, lifecycles, modeState };
 }
 
 function fakeScheduler() {
@@ -888,4 +888,28 @@ test('3D labels go through the scene text font, so names outside its glyphs are 
     assert.match(runtimeSource, /value: sceneText\(value \|\| ''\)/);
     assert.match(runtimeSource, /node\.setAttribute\('value', sceneText\(next\)\)/);
     assert.match(runtimeSource, /value: sceneText\(name \+ '\(\)'\)/);
+});
+
+test('Export metrics (#1129): asks the server once a session is open, then saves the ZIP through the IDE bridge or a download', async () => {
+    const wired = loadWired();
+    const runtime = wired.runtime;
+    assert.equal(runtime.exportMetrics(), false, 'nothing open: no request');
+    assert.match(runtime.getState().status, /Open an agent session first/);
+    runtime.__testing.state.dataset = dataset;
+    assert.equal(runtime.exportMetrics(), true);
+    assert.deepEqual(wired.sent.at(-1), { type: 'agent-flow-metrics-request', payload: {} });
+    assert.equal(typeof wired.handlers['agent-flow-metrics'], 'function', 'the answer is listened for');
+    const saved = [];
+    // The IDE's scene pane: CodeXRHostBridge.saveFile gets the file.
+    const handle = wired.handlers['agent-flow-metrics'];
+    const zip = { fileName: 'agent-flow-metrics-2026-12-21-1a2b3c4d.zip', base64: 'UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==', steps: 33, turns: 4 };
+    wired.sandbox.CodeXRHostBridge = { saveFile: (file) => saved.push(file) };
+    assert.equal(handle({ type: 'agent-flow-metrics', payload: zip }), true);
+    assert.deepEqual(plain(saved), [{ name: zip.fileName, base64: zip.base64, mime: 'application/zip' }]);
+    assert.match(runtime.getState().status, /Exported agent-flow-metrics-2026-12-21-1a2b3c4d\.zip \(33 steps, 4 turns\)/);
+    assert.equal(handle({ payload: { fileName: '../x.zip', base64: 'AA==' } }), false, 'a strange name is refused');
+    // No bridge and no DOM: the status says it could not save.
+    delete wired.sandbox.CodeXRHostBridge;
+    assert.equal(handle({ payload: zip }), false);
+    assert.match(runtime.getState().status, /cannot save files/);
 });
