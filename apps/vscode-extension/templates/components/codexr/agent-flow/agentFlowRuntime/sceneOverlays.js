@@ -1003,6 +1003,13 @@
     var hovered = -1;
     var hoveredFloor = -1;
     var hoveredStation = null;
+    var hoveredTurn = -1;
+    raycasterEls(v).forEach(function (el) {
+      var caster = el.components?.raycaster;
+      // The turn chips under the timeline (#1127): mouse cursor or controller ray.
+      if (hoveredTurn < 0 && caster && caster.data?.enabled !== false) { hoveredTurn = turnChipUnder(v, caster); }
+    });
+    setTurnChipHover(v, hoveredTurn);
     raycasterEls(v).forEach(function (el) {
       var raycaster = el.components?.raycaster;
       if (hovered >= 0 || hoveredStation || !raycaster || raycaster.data?.enabled === false) { return; }

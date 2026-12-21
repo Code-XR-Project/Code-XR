@@ -741,6 +741,51 @@ test('accordion: legend leaders end on each floor as it stands, opening, open an
     assert.equal(t.leaderEndY(v, 0, -1), 0.34, 'closed: back on the roof');
 });
 
+test('turn chips (#1127): the T labels answer across their turn, light up on hover and show the open card as selected', () => {
+    const t = loadPure().__testing;
+    const C = t.TURN_CHIP;
+    const chips = [{ turn: 0, x0: -2.2, x1: -1 }, { turn: 1, x0: -1, x1: 0.5 }, { turn: 3, x0: 0.5, x1: 2.2 }];
+    // y is from the strip's centre: the chip row sits at TURN_CHIP.y on the lectern.
+    const rowY = C.y - (-0.07);
+    assert.equal(t.turnChipAt(chips, -1.5, rowY), 0);
+    assert.equal(t.turnChipAt(chips, 1, rowY), 3, 'the turn index, not the chip\'s order');
+    assert.equal(t.turnChipAt(chips, 0, rowY + 0.1), -1, 'the strip above the row seeks, it is no chip');
+    assert.equal(t.turnChipAt(chips, 3, rowY), -1);
+    const colors = [];
+    const mesh = (name) => ({ instanceColor: { needsUpdate: false }, setColorAt(i, c) { colors.push([name, i, c.value]); } });
+    const labels = chips.map((chip) => ({ codexrTextValue: 'T' + (chip.turn + 1), attrs: {}, setAttribute(k, val) { this.attrs[k] = val; } }));
+    const v = {
+        color: { value: null, set(c) { this.value = c; return this; } },
+        lectern: { chips: chips.map((chip, i) => ({ ...chip, label: labels[i], look: 'idle' })), chipFill: mesh('fill'), chipEdge: mesh('edge'), hoverTurn: -1 },
+        turnSummary: null,
+    };
+    t.paintTurnChips(v);
+    assert.equal(colors.length, 0, 'nothing changed: nothing repainted');
+    t.setTurnChipHover(v, 1);
+    assert.deepEqual(colors, [['fill', 1, C.fill.hover], ['edge', 1, C.edge.hover]]);
+    assert.equal(v.lectern.chipFill.instanceColor.needsUpdate, true);
+    assert.equal(labels[1].attrs.color, undefined, 'the label keeps its colour (the text batch): the chip carries the state');
+    colors.length = 0;
+    v.turnSummary = { turn: 3 };
+    t.paintTurnChips(v);
+    assert.deepEqual(colors, [['fill', 2, C.fill.selected], ['edge', 2, C.edge.selected]], 'the open card\'s turn is selected');
+    colors.length = 0;
+    t.setTurnChipHover(v, -1);
+    assert.deepEqual(colors, [['fill', 1, C.fill.idle], ['edge', 1, C.edge.idle]], 'leaving the chip puts it back');
+    assert.notEqual(C.fill.idle, C.fill.selected);
+    assert.notEqual(C.edge.hover, C.edge.idle);
+});
+
+test('turn hint (#1127): shown until the first click on a turn, remembered on this computer', () => {
+    const t = loadPure().__testing;
+    const node = { attrs: {}, object3D: { visible: true }, setAttribute(k, val) { this.attrs[k] = val; } };
+    const v = { lectern: { turnHint: node, turnHintSeen: false } };
+    t.dismissTurnHint(v);
+    assert.equal(v.lectern.turnHintSeen, true);
+    t.dismissTurnHint(v);
+    assert.equal(v.lectern.turnHintSeen, true, 'a second click changes nothing');
+});
+
 test('see-through: the focus is the active workers\' files, minus broad searches, commands and deleted files', () => {
     const { focusFilesOf } = loadPure().__testing;
     const cityState = { files: [{}, {}, { deleted: true }, {}, {}, {}], current: { kind: 'read', files: [5] } };

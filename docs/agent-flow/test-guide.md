@@ -413,6 +413,12 @@ Details: [turn-summary.md](turn-summary.md).
 5. Click a turn label (T1, T2...) under the timeline strip: that turn's card
    opens and the playhead does not move. Click it again, or the card's **X**:
    it closes. With **Turn rings** on, a click on a ring does the same.
+   The labels are drawn as chips: on a desktop the pointer turns into a hand
+   and the chip's border lights up over one (in a headset, the controller ray
+   does the same), and the chip of the open card is green. The first time,
+   "Click a turn (T1, T2...) to see its summary" shows at the right of the
+   legend row under the strip; after the first click on a turn it never
+   comes back on that computer.
 6. Controller panel, under the metrics: **Last turn** shows two lines for
    the latest turn finished at the playhead (never one still ahead), and
    **Turn card** opens it.
