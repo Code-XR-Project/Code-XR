@@ -54,6 +54,14 @@ test('a target inside the root keeps the root; one outside becomes the root', ()
     assert.equal(outside.root, path.resolve('/elsewhere/repo'));
 });
 
+test('clean-chats takes --yes and --json, nothing else (#1139)', () => {
+    const line = parseCommandLine(['clean-chats', '--yes'], '/work/shop');
+    assert.equal(line.command, 'clean-chats');
+    assert.equal(line.yes, true);
+    assert.ok('error' in parseCommandLine(['clean-chats', 'extra'], '/work/shop'));
+    assert.ok('error' in parseCommandLine(['clean-chats', '--hook'], '/work/shop'));
+});
+
 test('stop, --hook, --agent-flow and --follow (#1124, #1126)', () => {
     const stop = parseCommandLine(['stop'], cwd);
     assert.equal(stop.command, 'stop');

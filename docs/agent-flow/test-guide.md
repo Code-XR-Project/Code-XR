@@ -306,9 +306,15 @@ plugin first (`apps/agent-kit/README.md`).
    while the chat works.
 3. Open the scene's URL in a second tab a minute later: it also starts in
    Agent Flow on the same session.
-4. `/code-xr stop`: one line says the scene is stopped; the tabs lose the
-   server. Quit Claude Code with a scene running: `codexr status` in a
-   terminal says no scene runs.
+4. `/code-xr stop` (type it whole, with the space; the prompt shows it as
+   `/code-xr:code-xr stop`): no "Unknown command", no permission prompt, one
+   line says the scene is stopped; the tabs lose the server. Quit Claude Code
+   with a scene running: `codexr status` in a terminal says no scene runs.
+4b. `/code-xr clean-chats`: Claude says how many old chats of this repository
+   it would delete and that it keeps this chat and the live ones, and asks.
+   Answer yes (and allow the tool): the old chats disappear from the scene's
+   session picker; `claude --resume` no longer lists them. `codexr
+   clean-chats` in a terminal asks y/N the same way (#1139).
 5. Codex CLI (`/prompts:code-xr`): the scene follows the newest live Codex
    session of the project. Gemini CLI (`/code-xr`): the scene opens in its
    default view and the answer says Agent Flow does not support Gemini yet.
@@ -316,7 +322,8 @@ plugin first (`apps/agent-kit/README.md`).
 Automated: `test/analysis/agentFlowFollow.test.cjs`,
 `test/ai_agents/agentActions.test.cjs` and, in the kit,
 `test/lifecycle.test.cjs`, `test/sceneStop.test.cjs`,
-`test/plugin.test.cjs`, `test/manifests.test.cjs`.
+`test/plugin.test.cjs`, `test/manifests.test.cjs`, `test/cleanChats.test.cjs`;
+in the extension `test/analysis/claudeCodeChats.test.cjs`.
 
 ## Director camera (#620)
 

@@ -31,12 +31,18 @@ test('/code-xr declares its name, so the bare /code-xr (and /code-xr stop) resol
     const manifest = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
     assert.equal(manifest.name, 'code-xr');
     assert.match(COMMAND, /^name: code-xr$/m);
+    assert.match(COMMAND, /^argument-hint: "\[stop \| clean-chats\]"$/m);
 });
 
-test('/code-xr checks for a Git repository; it pre-approves git rev-parse, open_scene and stop_scene only', () => {
+test('/code-xr checks for a Git repository; it pre-approves git rev-parse, open_scene and stop_scene, never a deletion', () => {
     assert.match(COMMAND, /git rev-parse --show-toplevel/);
     assert.match(COMMAND, /^allowed-tools: Bash\(git rev-parse:\*\), mcp__plugin_code-xr_code-xr__open_scene, mcp__plugin_code-xr_code-xr__stop_scene$/m);
-    assert.doesNotMatch(COMMAND, /^allowed-tools: .*analyze_project/m, 'the Python download keeps its permission prompt');
+    assert.doesNotMatch(COMMAND, /^allowed-tools: .*(clean_chats|analyze_project)/m, 'deleting chats and the Python download keep their permission prompt');
+});
+
+test('/code-xr clean-chats counts first, asks, and deletes only with confirm, keeping this chat (#1139)', () => {
+    assert.match(COMMAND, /If the argument is `clean-chats`: call `clean_chats` of the code-xr MCP server with `except_session: "\$\{CLAUDE_SESSION_ID\}"` and nothing else/);
+    assert.match(COMMAND, /ask me whether to delete them, and stop\. Only if I agree, call `clean_chats` again with the same `except_session` and `confirm: true`/);
 });
 
 test('/code-xr names only the launcher tools the kit serves, and asks before the Python download', { skip: fs.existsSync(KIT_BIN) ? false : 'dist/codexr.js is not built' }, async () => {
@@ -45,8 +51,9 @@ test('/code-xr names only the launcher tools the kit serves, and asks before the
     try {
         await client.request('initialize', { protocolVersion: '2025-06-18', capabilities: {} });
         const served = new Set((await client.request('tools/list', {})).result.tools.map((tool) => tool.name));
-        const named = [...COMMAND.matchAll(/`([a-z]+_[a-z_]+)`/g)].map((match) => match[1]);
-        assert.deepEqual([...new Set(named)].sort(), ['analyze_project', 'open_scene', 'stop_scene']);
+        // The tools it calls (`except_session`, `setup_python` are arguments, not tools).
+        const named = [...COMMAND.matchAll(/[Cc]all `([a-z]+_[a-z_]+)`/g)].map((match) => match[1]);
+        assert.deepEqual([...new Set(named)].sort(), ['analyze_project', 'clean_chats', 'open_scene', 'stop_scene']);
         for (const name of named) {
             assert.ok(served.has(name), `/code-xr names ${name}, which the kit does not serve`);
         }
@@ -58,7 +65,6 @@ test('/code-xr names only the launcher tools the kit serves, and asks before the
 
 test('/code-xr opens Agent Flow on this chat\'s own session and handles the stop argument (#1124, #1126)', () => {
     assert.match(COMMAND, /\$ARGUMENTS/);
-    assert.match(COMMAND, /^argument-hint: "\[stop\]"$/m);
     assert.match(COMMAND, /If the argument is `stop`: call `stop_scene`/);
     assert.match(COMMAND, /`open_scene` of the code-xr MCP server with `view: "agent-flow"` and `follow: "\$\{CLAUDE_SESSION_ID\}"`/);
     assert.match(COMMAND, /`analyze_project` with `view: "agent-flow"` and `follow: "\$\{CLAUDE_SESSION_ID\}"`/);

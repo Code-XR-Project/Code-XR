@@ -1,12 +1,14 @@
 ---
 name: code-xr
-description: Open the Code-XR visualization of this repository in Agent Flow, following this chat live (`/code-xr stop` stops it)
-argument-hint: "[stop]"
+description: Open the Code-XR visualization of this repository in Agent Flow, following this chat live (`/code-xr stop` stops it, `/code-xr clean-chats` deletes this repository's old Claude Code chats)
+argument-hint: "[stop | clean-chats]"
 allowed-tools: Bash(git rev-parse:*), mcp__plugin_code-xr_code-xr__open_scene, mcp__plugin_code-xr_code-xr__stop_scene
 ---
 The argument of this command is: "$ARGUMENTS".
 
 If the argument is `stop`: call `stop_scene` of the code-xr MCP server, reply in one line with what it answered, and do nothing else.
+
+If the argument is `clean-chats`: call `clean_chats` of the code-xr MCP server with `except_session: "${CLAUDE_SESSION_ID}"` and nothing else. Tell me in one or two lines what it answered (how many chats of this repository it would delete, and which it keeps), ask me whether to delete them, and stop. Only if I agree, call `clean_chats` again with the same `except_session` and `confirm: true`, and reply in one line with what it answered. If it found nothing to delete, say so in one line and do nothing else.
 
 Otherwise, first run `git rev-parse --show-toplevel` in this chat's folder. If git says it is not a repository, answer in one line that `/code-xr` needs a chat working in a Git repository, and do nothing else.
 

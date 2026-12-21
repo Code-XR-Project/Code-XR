@@ -41,7 +41,7 @@ test('offers only the launcher while the agents\' data tools are paused (#1120)'
         assert.equal(init.capabilities.resources, undefined, 'no city view');
         assert.match(init.instructions, /^Code-XR launcher/);
         const tools = (await client.request('tools/list', {})).result.tools;
-        assert.deepEqual(tools.map((tool) => tool.name).sort(), ['analyze_project', 'open_scene', 'stop_scene']);
+        assert.deepEqual(tools.map((tool) => tool.name).sort(), ['analyze_project', 'clean_chats', 'open_scene', 'stop_scene']);
         assert.equal(tools.find((tool) => tool.name === 'analyze_project').annotations.readOnlyHint, false);
         const city = await client.call('show_city', {});
         assert.equal(city, undefined, 'show_city is not a tool');

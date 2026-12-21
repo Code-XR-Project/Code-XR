@@ -35,7 +35,7 @@ test('the switch pauses the data tools, and the environment can turn them on for
     assert.equal(AGENT_DATA_TOOLS_PAUSED, true);
     assert.equal(agentDataToolsPaused({}), true);
     assert.equal(agentDataToolsPaused({ CODEXR_AGENT_DATA_TOOLS: '1' }), false);
-    assert.deepEqual([...LAUNCH_ACTION_TOOLS], ['analyze_project', 'open_scene', 'stop_scene']);
+    assert.deepEqual([...LAUNCH_ACTION_TOOLS], ['analyze_project', 'open_scene', 'stop_scene', 'clean_chats']);
 });
 
 test('the agents\' server is the launcher: two tools, answers with the scene and nothing about the code', async () => {
@@ -53,6 +53,19 @@ test('the agents\' server is the launcher: two tools, answers with the scene and
     assert.deepEqual(log[0][1], { path: null, depth: 'deep', setupPython: false, open: true });
     const risk = await request('tools/call', { name: 'get_file_risk', arguments: { path: 'a.ts' } });
     assert.ok(risk.error || risk.result.isError, 'no data tool is offered');
+});
+
+test('a host\'s own launcher tool (the kit\'s clean_chats, #1139) is offered; any other handler is not', async () => {
+    const { createAgentMcpServer } = out('codexrMcpServer.js');
+    const handler = (name) => ({ tool: { name, description: name, inputSchema: { type: 'object', properties: {} } }, call: async () => ({ content: [{ type: 'text', text: name }] }) });
+    const server = createAgentMcpServer({ root: '/work/shop', analysisDir: null, stateFile: null }, undefined, {
+        actions: fakeActions([]), handlers: [handler('clean_chats'), handler('show_city')],
+    });
+    const { request } = rpc(server);
+    const init = await request('initialize', { protocolVersion: '2025-06-18', capabilities: {} });
+    assert.match(init.result.instructions, /clean_chats deletes the Claude Code chats of this project only after the person confirms/);
+    const tools = (await request('tools/list', {})).result.tools.map((tool) => tool.name).sort();
+    assert.deepEqual(tools, ['analyze_project', 'clean_chats', 'open_scene', 'stop_scene']);
 });
 
 test('without actions (the VS Code server) the agents\' server offers nothing', async () => {

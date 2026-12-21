@@ -5,7 +5,7 @@ import * as path from 'node:path';
  * into a command and its options, or an error to print with the usage.
  */
 
-export type CommandName = 'analyze' | 'serve' | 'setup' | 'status' | 'open' | 'stop' | 'mcp' | 'help' | 'version';
+export type CommandName = 'analyze' | 'serve' | 'setup' | 'status' | 'open' | 'stop' | 'clean-chats' | 'mcp' | 'help' | 'version';
 
 export interface CommandLine {
     readonly command: CommandName;
@@ -43,6 +43,8 @@ Usage:
   codexr open               Open the scene another codexr process serves for this project.
   codexr stop               Stop the scene another codexr process serves for this project (its servers too).
                             --hook: as a Claude Code SessionEnd hook, only the ending session's scene.
+  codexr clean-chats        Delete this project's Claude Code chats (their transcripts), except live ones and
+                            the chat running it. Says how many and asks first; --yes to agree in advance.
   codexr mcp                MCP server over stdio for agents (Claude Code, Claude Desktop, Codex, Gemini…).
                             --read-only leaves out the tools that start analyses and open the browser.
 
@@ -57,7 +59,7 @@ const isInside = (parent: string, child: string): boolean => {
     return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
 };
 
-const COMMANDS: readonly CommandName[] = ['analyze', 'serve', 'setup', 'status', 'open', 'stop', 'mcp', 'help', 'version'];
+const COMMANDS: readonly CommandName[] = ['analyze', 'serve', 'setup', 'status', 'open', 'stop', 'clean-chats', 'mcp', 'help', 'version'];
 
 export function parseCommandLine(argv: readonly string[], cwd: string, env: NodeJS.ProcessEnv = {}): CommandLine | { error: string } {
     const args = [...argv];
