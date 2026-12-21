@@ -37,15 +37,22 @@ test('startup coordinator runs deferred tasks sequentially by default', async ()
         },
     });
 
+    let secondRan;
+    const secondDone = new Promise((resolve) => {
+        secondRan = resolve;
+    });
     coordinator.schedule({
         id: 'second',
         run: () => {
             calls.push('second');
+            secondRan();
         },
     });
 
     coordinator.start();
-    await wait(40);
+    // Wait for the second task itself rather than a fixed delay: a slow
+    // runner (macOS CI) can take longer than any fixed budget.
+    await Promise.race([secondDone, wait(5000)]);
 
     assert.deepEqual(calls, ['first:start', 'first:end', 'second']);
     coordinator.dispose();
@@ -54,6 +61,10 @@ test('startup coordinator runs deferred tasks sequentially by default', async ()
 test('startup coordinator supports bounded parallelism for independent tasks', async () => {
     const calls = [];
     const coordinator = new StartupCoordinator(undefined, undefined, { maxConcurrent: 2 });
+    let firstEnded;
+    const firstDone = new Promise((resolve) => {
+        firstEnded = resolve;
+    });
 
     coordinator.schedule({
         id: 'first',
@@ -61,6 +72,7 @@ test('startup coordinator supports bounded parallelism for independent tasks', a
             calls.push('first:start');
             await wait(20);
             calls.push('first:end');
+            firstEnded();
         },
     });
 
@@ -74,7 +86,7 @@ test('startup coordinator supports bounded parallelism for independent tasks', a
     });
 
     coordinator.start();
-    await wait(50);
+    await Promise.race([firstDone, wait(5000)]);
 
     assert.equal(calls[0], 'first:start');
     assert.equal(calls[1], 'second:start');

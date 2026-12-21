@@ -1,4 +1,4 @@
-import { BrowserWindow, type WebContents } from 'electron';
+import { BrowserWindow, type WebContents } from '../host/desktop.ts';
 import path from 'node:path';
 import { IPC_EVENTS, type WorkspaceTrustInfo } from '../../shared/api.ts';
 import { log } from '../log.ts';

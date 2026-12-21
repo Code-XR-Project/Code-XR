@@ -331,6 +331,9 @@
     setDirector: function (enabled) { return setDirector(enabled, 'user'); },
     toggleDirector: toggleDirector,
     getState: debugSnapshot,
+    // #541: read by "Show in scene" (analysis-table sceneHighlight.js).
+    highlightEntities: function () { return highlightEntitiesOf(view); },
+    highlightBox: function (index, floor) { return highlightBoxOf(view, index, floor); },
     __testing: {
       settleView: settleView,
       sceneSnapshot: sceneSnapshot,

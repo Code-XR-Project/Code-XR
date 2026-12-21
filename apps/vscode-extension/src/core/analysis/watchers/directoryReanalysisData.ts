@@ -266,6 +266,27 @@ export function recalculateLivePanelSummary(data: LivePanelAnalysisData): void {
     data.summary = { ...data.summary, ...summary };
 }
 
+/**
+ * #577: the backend's file re-analysis is given absolute paths only, so it
+ * writes each entry's `relativePath` as the bare file name (`loans.py`). The
+ * full analysis writes it relative to the analysed folder
+ * (`backend/services/loans.py`), and that is the key every reader of
+ * data.json uses (the scene's layout, the IDE's metric queries and a turn's
+ * metric delta): an edited file seemed to move to the root, and its real path
+ * to be removed. Re-derives it from the path that was analysed, as
+ * `createEmptyFileEntry` does; `entries[i]` is the result for `files[i]`.
+ */
+export function withRootRelativePaths(entries: AnalysisFileEntry[], files: readonly string[], rootPath: string): AnalysisFileEntry[] {
+    return entries.map((entry, index) => {
+        const file = files[index];
+        if (!entry || typeof entry !== 'object' || typeof file !== 'string') {
+            return entry;
+        }
+        const relativePath = normalizeAnalysisPath(path.relative(rootPath, file));
+        return relativePath ? { ...entry, relativePath } : entry;
+    });
+}
+
 export function createEmptyFileEntry(filePath: string, rootPath?: string): AnalysisFileEntry {
     const fileName = path.basename(filePath);
     const extension = path.extname(filePath).toLowerCase();

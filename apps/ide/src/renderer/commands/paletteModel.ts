@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n/i18n.ts';
 import { commandLabel, type CommandDefinition } from './commandRegistry.ts';
 import { fuzzyMatch } from './fuzzy.ts';
 
@@ -6,6 +7,8 @@ import { fuzzyMatch } from './fuzzy.ts';
  * - `>` then a filter: the commands, recently used first while the filter is empty;
  * - `:` then `line[:column]`: go to that place in the active editor;
  * - `@`: the symbols of the active editor (handed to Monaco's own outline);
+ * - `#` then a name: the symbols of the whole workspace, from the language
+ *   servers' `workspace/symbol` (#287);
  * - anything else: quick open (#164), the workspace's files by fuzzy name,
  *   recently opened first while the text is empty.
  * Pure module, unit-tested in Node; quickInput.ts draws it.
@@ -14,6 +17,9 @@ import { fuzzyMatch } from './fuzzy.ts';
 export const COMMAND_PREFIX = '>';
 export const LINE_PREFIX = ':';
 export const SYMBOL_PREFIX = '@';
+export const WORKSPACE_SYMBOL_PREFIX = '#';
+/** #287: at most this many workspace symbols are listed. */
+export const MAX_SYMBOL_RESULTS = 200;
 /** Quick open shows at most this many matches; the box is not a file browser. */
 export const MAX_FILE_RESULTS = 200;
 
@@ -40,6 +46,8 @@ export type PaletteAction =
     | { readonly kind: 'pick'; readonly id: string }
     | { readonly kind: 'file'; readonly path: string }
     | { readonly kind: 'symbols' }
+    /** #287: a workspace symbol, 1-based, selecting its name. */
+    | { readonly kind: 'symbol'; readonly path: string; readonly line: number; readonly column: number; readonly length: number }
     | { readonly kind: 'none' };
 
 export interface PaletteContext {
@@ -60,6 +68,23 @@ export interface PaletteContext {
     /** The file of the active editor (left out of the recent list). */
     readonly activeFile?: string | null;
     readonly hasFolder?: boolean;
+    /** #287: what the language servers found for the "#" query; asked for by the caller as the text changes. */
+    readonly workspaceSymbols?: WorkspaceSymbolsState;
+}
+
+/** #287: one workspace symbol (renderer/lsp/lspConvert.ts `WorkspaceSymbolItem`). */
+export interface PaletteSymbol {
+    readonly name: string;
+    readonly container: string;
+    readonly path: string;
+    readonly line: number;
+    readonly column: number;
+}
+
+/** #287: the answer to a "#" query: null items while the servers are asked. */
+export interface WorkspaceSymbolsState {
+    readonly query: string;
+    readonly items: readonly PaletteSymbol[] | null;
 }
 
 export interface PaletteView {
@@ -83,14 +108,59 @@ export function paletteView(value: string, context: PaletteContext): PaletteView
             ? { entries: [], action: () => ({ kind: 'none' }), empty: 'Open a file first to see its symbols.' }
             : { entries: [], action: () => ({ kind: 'none' }), empty: '', immediate: { kind: 'symbols' } };
     }
+    if (value.startsWith(WORKSPACE_SYMBOL_PREFIX)) {
+        return workspaceSymbolView(value.slice(WORKSPACE_SYMBOL_PREFIX.length), context);
+    }
     return fileView(value, context);
 }
 
-const HINTS: readonly PaletteEntry[] = [
-    hint('help.commands', 'Show and run commands', COMMAND_PREFIX),
-    hint('help.line', 'Go to a line', LINE_PREFIX),
-    hint('help.symbols', 'Go to a symbol in the editor', SYMBOL_PREFIX),
+/** CI13 (#405): built when shown, in the display language. */
+const hints = (): readonly PaletteEntry[] => [
+    hint('help.commands', t('palette.hint.commands'), COMMAND_PREFIX),
+    hint('help.line', t('palette.hint.line'), LINE_PREFIX),
+    hint('help.symbols', t('palette.hint.symbols'), SYMBOL_PREFIX),
+    hint('help.workspaceSymbols', t('palette.hint.workspaceSymbols'), WORKSPACE_SYMBOL_PREFIX),
 ];
+
+/**
+ * #287: the workspace's symbols matching the query. The servers already
+ * filtered them by name; they are ranked again by the same fuzzy match as the
+ * rest of the box, so the highlights show why each one matched.
+ */
+function workspaceSymbolView(text: string, context: PaletteContext): PaletteView {
+    const query = text.trim();
+    const symbols = new Map<string, PaletteSymbol>();
+    const action = (entry: PaletteEntry): PaletteAction => {
+        const symbol = symbols.get(entry.id);
+        return symbol ? { kind: 'symbol', path: symbol.path, line: symbol.line, column: symbol.column, length: symbol.name.length } : { kind: 'none' };
+    };
+    if (!context.hasFolder) {
+        return { entries: [], action, empty: 'Open a folder to search its symbols.' };
+    }
+    if (query === '') {
+        return { entries: [], action, empty: 'Type the name of a function, class or variable to find it in the workspace.' };
+    }
+    const state = context.workspaceSymbols;
+    if (!state || state.items === null || state.query !== query) {
+        return { entries: [], action, empty: 'Searching the workspace for symbols…' };
+    }
+    // A symbol the server matched in its own way (a qualified name, a looser rule) stays, after the others.
+    const matches = state.items.map((symbol, order) => {
+        const match = fuzzyMatch(query, symbol.name);
+        return { symbol, order, score: match ? match.score : -1e9, highlights: match ? match.positions : [] };
+    });
+    matches.sort((a, b) => b.score - a.score || a.order - b.order);
+    const entries = matches.slice(0, MAX_SYMBOL_RESULTS).map(({ symbol, highlights }, index): PaletteEntry => {
+        const id = `${symbol.path}:${symbol.line}:${symbol.column}:${index}`;
+        symbols.set(id, symbol);
+        return { id, label: symbol.name, highlights, description: symbol.container ? `${symbol.container} · ${symbol.path}` : symbol.path, runnable: true };
+    });
+    return {
+        entries,
+        action,
+        empty: 'No matching symbols. The language servers start with the first file of their language: open one if none is open yet.',
+    };
+}
 
 function baseName(path: string): string {
     return path.slice(path.lastIndexOf('/') + 1);
@@ -144,12 +214,12 @@ function fileView(value: string, context: PaletteContext): PaletteView {
     const query = value.trim();
     const action = (entry: PaletteEntry): PaletteAction => (entry.runnable ? { kind: 'file', path: entry.id } : { kind: 'none' });
     if (!context.hasFolder) {
-        return { entries: query === '' ? HINTS : [], action, empty: 'Open a folder to search its files.' };
+        return { entries: query === '' ? hints() : [], action, empty: t('palette.openFolderForFiles') };
     }
     if (query === '') {
         const recent = (context.recentFiles ?? []).filter((path) => path !== context.activeFile);
-        const entries = recent.map((path, index) => fileEntry(path, [], index === 0 ? 'recently opened' : undefined));
-        return { entries: [...entries, ...HINTS], action, empty: '' };
+        const entries = recent.map((path, index) => fileEntry(path, [], index === 0 ? t('palette.recentlyOpened') : undefined));
+        return { entries: [...entries, ...hints()], action, empty: '' };
     }
     const files = context.files;
     if (!files) {
@@ -167,8 +237,7 @@ function fileView(value: string, context: PaletteContext): PaletteView {
     }
     matches.sort((a, b) => b.score - a.score || a.path.length - b.path.length || a.path.localeCompare(b.path));
     const entries = matches.slice(0, MAX_FILE_RESULTS).map((match) => fileEntry(match.path, match.highlights));
-    const note = context.filesTruncated ? ' (only the first files of this very large folder were searched)' : '';
-    return { entries, action, empty: `No matching files${note}` };
+    return { entries, action, empty: context.filesTruncated ? t('palette.noFilesTruncated') : t('palette.noFiles') };
 }
 
 function hint(id: string, label: string, prefix: string): PaletteEntry {
@@ -202,8 +271,8 @@ function commandView(filter: string, context: PaletteContext): PaletteView {
             .filter((command) => !recentIds.has(command.id))
             .sort((a, b) => commandLabel(a).localeCompare(commandLabel(b)));
         entries = [
-            ...recent.map((command, index) => toEntry(command, [], index === 0 ? 'recently used' : undefined)),
-            ...rest.map((command, index) => toEntry(command, [], index === 0 && recent.length > 0 ? 'other commands' : undefined)),
+            ...recent.map((command, index) => toEntry(command, [], index === 0 ? t('palette.recentlyUsed') : undefined)),
+            ...rest.map((command, index) => toEntry(command, [], index === 0 && recent.length > 0 ? t('palette.otherCommands') : undefined)),
         ];
     } else {
         entries = available
@@ -223,7 +292,7 @@ function commandView(filter: string, context: PaletteContext): PaletteView {
     return {
         entries,
         action: (entry) => (entry.runnable ? { kind: 'command', id: entry.id } : { kind: 'none' }),
-        empty: 'No matching commands',
+        empty: t('palette.noCommands'),
     };
 }
 
@@ -250,11 +319,11 @@ function lineView(text: string, lineCount: number | null): PaletteView {
         return {
             entries: [],
             action: () => ({ kind: 'none' }),
-            empty: `Type a line number between 1 and ${lineCount}, optionally followed by :column.`,
+            empty: t('palette.lineHelp', { count: lineCount }),
         };
     }
     const line = Math.min(position.line, lineCount);
-    const label = position.column !== undefined ? `Go to line ${line}, column ${position.column}` : `Go to line ${line}`;
+    const label = position.column !== undefined ? t('palette.goToLineColumn', { line, column: position.column }) : t('palette.goToLine', { line });
     return {
         entries: [{ id: 'goto.line', label, highlights: [], runnable: true }],
         action: () => (position.column !== undefined ? { kind: 'line', line, column: position.column } : { kind: 'line', line }),
@@ -273,7 +342,7 @@ export interface PickItem {
  * A picker's view: the items matching the text (fuzzy, best first), or all of
  * them in their own order while the text is empty. Enter picks the item.
  */
-export function pickListView(items: readonly PickItem[], value: string, empty = 'No matching items'): PaletteView {
+export function pickListView(items: readonly PickItem[], value: string, empty = t('palette.noItems')): PaletteView {
     const query = value.trim();
     const entries: PaletteEntry[] = query === ''
         ? items.map((item) => ({ id: item.id, label: item.label, highlights: [], ...(item.description ? { description: item.description } : {}), runnable: true }))

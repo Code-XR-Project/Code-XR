@@ -3,6 +3,9 @@
  * Type definitions for active server tracking
  */
 
+import type { SceneModeResult, SceneModes } from '../analysis/sceneModeControl';
+import type { SceneHighlightInput } from '../analysis/sceneHighlight';
+
 /**
  * Certificate mode used by the server
  */
@@ -77,12 +80,18 @@ export interface ActiveServerRuntime {
     /** #934: the host's scene preferences changed: tell the open scene (httpServer.ts). */
     sendScenePreferences?(payload: object): boolean;
     revealInScene?(absolutePath: string, options?: { readonly mode?: 'forecast' | 'dependency-graph' | 'evolution' | 'futures'; readonly fly?: boolean; readonly tour?: true; readonly team?: 'show' | 'replay' | 'tour' }): boolean;
+    /** #541: outlines files (and functions) of its analysed folder in the scene, or clears (null); false when none is in it. */
+    highlightInScene?(inputs: readonly SceneHighlightInput[] | null): boolean;
     /** #591: marks the files of its analysed folder that carry a scene note not sent yet (absolute paths; empty clears). */
     showSceneNoteMarkers?(absolutePaths: readonly string[]): boolean;
     /** #1015: the waiting refactor proposals (core/server/analysis/handsRefactor.ts). */
     showRefactorMarkers?(entries: readonly { readonly source: string; readonly name: string; readonly target: string }[]): boolean;
     /** #339: drills the scene's table into a file or folder; false when this server cannot reach it. */
     drillDownInScene?(absolutePath: string, kind: 'file' | 'directory'): boolean;
+    /** #399: the analyses the scene's menu offers, and the one it shows (sceneModeControl.ts). */
+    getAnalysisModes?(): Promise<SceneModes>;
+    /** #399: switches the scene's analysis for everyone in its room, as its menu would. */
+    activateAnalysisMode?(mode: string): Promise<SceneModeResult>;
 }
 
 /**

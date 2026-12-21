@@ -181,6 +181,7 @@
       "core/agent-context",
       "core/agent-flow",
       "core/agent-prompts",
+      "core/agent-review",
       "core/analysis",
       "core/briefing",
       "core/chat-sync",

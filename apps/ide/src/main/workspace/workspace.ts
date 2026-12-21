@@ -1,11 +1,13 @@
+import { constants as fsConstants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { MODIFIED_ON_DISK, type DirEntry, type ReplaceResult, type SearchMatch, type SearchQuery, type FileContent, type SaveResult, type WorkspaceInfo } from '../../shared/api.ts';
+import { MODIFIED_ON_DISK, type DirEntry, type ReplaceResult, type SearchMatch, type SearchQuery, type FileContent, type SaveAsResult, type SaveResult, type WorkspaceInfo } from '../../shared/api.ts';
 import { EXCLUDED_NAMES, isIgnored, parseGitignore, type IgnoreRule } from './ignoreRules.ts';
 import { childPath, isInside, parentPath, parseWorkspacePath, resolveInWorkspace, validateEntryName } from './workspacePath.ts';
 import { foldersToWatch, WorkspaceWatcher } from './watcher.ts';
 import { listWorkspaceFiles, type FileIndex } from './fileIndex.ts';
 import { searchWorkspace, type SearchStats } from './textSearch.ts';
+import { writeFileAtomic } from './atomicWrite.ts';
 import { replaceInText, type CompiledQuery } from '../../shared/searchText.ts';
 
 /** Files above this are not sent to the editor (Monaco slows down well before). */
@@ -18,14 +20,27 @@ export const MAX_PREVIEW_IMAGE_BYTES = 8 * 1024 * 1024;
  * Raster images only: an SVG is a document that can carry script and
  * external references, and the preview has no reason to take that on.
  */
-const IMAGE_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' };
+const IMAGE_TYPES: Record<string, string> = {
+    png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp',
+    ico: 'image/x-icon', avif: 'image/avif',
+};
+/** #256: the largest document the PDF viewer reads (pdf.js keeps it in memory). */
+export const MAX_DOCUMENT_BYTES = 64 * 1024 * 1024;
+/** #256: the documents a viewer tab may read whole, by extension. */
+const DOCUMENT_TYPES = new Set(['pdf']);
 
 export function imageMimeType(path: string): string | null {
     const dot = path.lastIndexOf('.');
     return dot > path.lastIndexOf('/') ? IMAGE_TYPES[path.slice(dot + 1).toLowerCase()] ?? null : null;
 }
 
-const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+/**
+ * The explorer's natural order (#14): digit runs by value, case and accents
+ * ignored, in the default locale. The Tauri build's Rust core sorts with the
+ * same options (src-tauri/src/collation.rs); test/rustParity.test.ts keeps them equal.
+ */
+export const NATURAL_SORT_OPTIONS: Intl.CollatorOptions = { numeric: true, sensitivity: 'base' };
+const collator = new Intl.Collator(undefined, NATURAL_SORT_OPTIONS);
 
 /**
  * One open project folder (#14). Every path it takes comes from the renderer
@@ -174,6 +189,24 @@ export class Workspace {
     }
 
     /**
+     * #256: a document of the folder (a PDF) as bytes, for a viewer tab. Null
+     * for another kind of file or one over `MAX_DOCUMENT_BYTES`.
+     */
+    async readDocument(relativePath: unknown): Promise<Uint8Array | null> {
+        const name = parseWorkspacePath(relativePath).join('/');
+        const dot = name.lastIndexOf('.');
+        if (dot <= name.lastIndexOf('/') || !DOCUMENT_TYPES.has(name.slice(dot + 1).toLowerCase())) {
+            return null;
+        }
+        const absolute = await this.realPathInside(relativePath);
+        const stat = await fs.stat(absolute);
+        if (!stat.isFile() || stat.size > MAX_DOCUMENT_BYTES) {
+            return null;
+        }
+        return new Uint8Array(await fs.readFile(absolute));
+    }
+
+    /**
      * Overwrites an existing file with `text` (UTF-8). Refuses a folder, a text
      * over the editor limit, and, when `expectedMtimeMs` is given, a file whose
      * modification time moved since it was read (`MODIFIED_ON_DISK`). Creating
@@ -197,8 +230,53 @@ export class Workspace {
         if (expectedMtimeMs !== undefined && before.mtimeMs !== expectedMtimeMs) {
             throw new Error(MODIFIED_ON_DISK);
         }
-        await fs.writeFile(absolute, text, 'utf8');
+        // #507: a temporary file renamed over it, so a full disk or a crash never leaves it truncated.
+        await writeFileAtomic(absolute, text);
         return { mtimeMs: (await fs.stat(absolute)).mtimeMs };
+    }
+
+    /**
+     * CI10 (#402): Save As. Writes `text` to `absolute`, the path the save
+     * dialog returned, which must be inside the folder (its parent folder
+     * really inside, by real path, as for any write): the file is created if
+     * it is new, else overwritten (the dialog already asked). Returns its
+     * workspace path.
+     */
+    async saveAs(absolute: unknown, text: unknown): Promise<SaveAsResult> {
+        if (typeof absolute !== 'string' || !path.isAbsolute(absolute)) {
+            throw new Error('Save As needs an absolute path.');
+        }
+        if (typeof text !== 'string' || Buffer.byteLength(text, 'utf8') > MAX_EDITOR_FILE_BYTES) {
+            throw new Error('File is too large to save from the editor.');
+        }
+        const relative = this.workspacePathOf(absolute);
+        if (relative === null) {
+            throw new Error(`Save As saves inside the open folder only (${this.root}).`);
+        }
+        const segments = parseWorkspacePath(relative);
+        const name = segments.at(-1);
+        if (name === undefined) {
+            throw new Error('Save As needs a file name.');
+        }
+        const parent = segments.slice(0, -1).join('/');
+        const folder = await this.folderInside(parent);
+        const exists = await fs.lstat(path.join(folder, name)).then(() => true, () => false);
+        if (!exists) {
+            await this.createEntry(parent, name, 'file');
+        }
+        const result = await this.writeFile(relative, text);
+        return { path: segments.join('/'), mtimeMs: result.mtimeMs };
+    }
+
+    /** The workspace path of an absolute path under the folder (as opened, or its real path); null outside. */
+    private workspacePathOf(absolute: string): string | null {
+        for (const base of [this.root, this.realRoot]) {
+            const relative = path.relative(base, path.resolve(absolute));
+            if (relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)) {
+                return relative.split(path.sep).join('/');
+            }
+        }
+        return null;
     }
 
     /**
@@ -246,11 +324,148 @@ export class Workspace {
 
     /**
      * Moves the entry at `relativePath` to the OS trash through `trashItem`
-     * (Electron's `shell.trashItem`; injected so this class stays Node-only).
+     * (the host's `shell.trashItem`; injected so this class stays Node-only).
      * Never deletes outright, and never the root.
      */
     async trash(relativePath: unknown, trashItem: (absolute: string) => Promise<void>): Promise<void> {
         await trashItem(await this.entryPathInside(relativePath));
+    }
+
+    /**
+     * #285: copies the entry at `from` (a file, or a folder with everything in
+     * it) into the folder `toFolder` and returns the copy's workspace path.
+     * Both ends are checked by real path; a folder is never pasted into itself
+     * or below itself. A name already taken gets " copy", then " copy 2"...
+     * before the extension, as VS Code does, so nothing is ever overwritten.
+     * The copy is planned whole first and refused over `limits`, so a refused
+     * copy writes nothing.
+     */
+    async copyEntry(from: unknown, toFolder: unknown, limits: CopyLimits = COPY_LIMITS): Promise<string> {
+        const entry = await this.entryPathInside(from);
+        const source = await fs.realpath(entry);
+        if (!isInside(this.realRoot, source)) {
+            throw new Error(`Path leaves the workspace: ${String(from)}`);
+        }
+        const name = path.basename(entry);
+        if (EXCLUDED_NAMES.has(name)) {
+            throw new Error(`${name} is hidden by the explorer; copy it outside the IDE.`);
+        }
+        const folder = await this.folderInside(toFolder);
+        const stat = await fs.stat(source);
+        if (stat.isDirectory() && isInside(source, folder)) {
+            throw new Error('A folder cannot be pasted into itself or a folder inside it.');
+        }
+        const plan = await this.planCopy(source, stat, limits);
+        const copyName = await freeCopyName(folder, name, stat.isDirectory());
+        await writeCopy(plan, path.join(folder, copyName));
+        return childPath(parseWorkspacePath(toFolder).join('/'), copyName);
+    }
+
+    /**
+     * #285: moves the entry at `from` into the folder `toFolder` (cut and
+     * paste) and returns its new workspace path. A symlink moves as a link,
+     * as in `rename`. Refuses the root, a folder moved into itself or below
+     * itself, and a name already taken in `toFolder` (never overwrites).
+     * Moving into the folder it is already in changes nothing.
+     */
+    async moveEntry(from: unknown, toFolder: unknown, limits: CopyLimits = COPY_LIMITS): Promise<string> {
+        const source = await this.entryPathInside(from);
+        const folder = await this.folderInside(toFolder);
+        const name = path.basename(source);
+        const destination = childPath(parseWorkspacePath(toFolder).join('/'), name);
+        if (path.dirname(source) === folder) {
+            return destination;
+        }
+        if (EXCLUDED_NAMES.has(name)) {
+            throw new Error(`${name} is hidden by the explorer; move it outside the IDE.`);
+        }
+        const stat = await fs.lstat(source);
+        if (stat.isDirectory() && isInside(await fs.realpath(source), folder)) {
+            throw new Error('A folder cannot be moved into itself or a folder inside it.');
+        }
+        const target = path.join(folder, name);
+        if (await fs.lstat(target).catch(() => null)) {
+            throw new Error(`${name} already exists in ${parseWorkspacePath(toFolder).join('/') || 'the top folder'}.`);
+        }
+        try {
+            await fs.rename(source, target);
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'EXDEV') {
+                throw error;
+            }
+            // Another disk (behind a symlinked folder): copy, then remove the original.
+            const real = await fs.realpath(source);
+            await writeCopy(await this.planCopy(real, await fs.stat(real), limits), target);
+            await fs.rm(source, { recursive: true });
+        }
+        return destination;
+    }
+
+    /**
+     * #285: the real, absolute path of an entry for the OS file manager
+     * (`shell.showItemInFolder`); refuses anything that leads outside.
+     */
+    revealablePath(relativePath: unknown): Promise<string> {
+        return this.realPathInside(relativePath);
+    }
+
+    /**
+     * #285: the folder a terminal opened on an entry starts in: the folder
+     * itself, or a file's folder. Real path, checked inside the workspace.
+     */
+    async terminalFolder(relativePath: unknown): Promise<string> {
+        const real = await this.realPathInside(relativePath);
+        return (await fs.stat(real)).isDirectory() ? real : path.dirname(real);
+    }
+
+    /**
+     * Walks what a copy will write, before anything is written: every entry
+     * and its size, refused over `limits`. A symlink inside a copied folder is
+     * copied as what it points to when that stays inside the workspace (as the
+     * explorer shows it) and is not a folder above it (a loop); any other link
+     * is left out.
+     */
+    private async planCopy(source: string, stat: { isDirectory(): boolean; isFile(): boolean; size: number }, limits: CopyLimits): Promise<CopyPlan> {
+        const plan: CopyPlan = { items: [], bytes: 0 };
+        const add = (item: CopyItem, size: number): void => {
+            plan.items.push(item);
+            plan.bytes += size;
+            if (plan.items.length > limits.maxEntries) {
+                throw new Error(`The copy would hold more than ${limits.maxEntries} files and folders; copy it outside the IDE.`);
+            }
+            if (plan.bytes > limits.maxBytes) {
+                throw new Error(`The copy would be larger than ${Math.round(limits.maxBytes / (1024 * 1024))} MB; copy it outside the IDE.`);
+            }
+        };
+        if (!stat.isDirectory()) {
+            if (!stat.isFile()) {
+                throw new Error('Only files and folders can be copied.');
+            }
+            add({ relative: [], kind: 'file', source }, stat.size);
+            return plan;
+        }
+        add({ relative: [], kind: 'directory', source }, 0);
+        const walk = async (folder: string, relative: readonly string[], ancestors: readonly string[]): Promise<void> => {
+            for (const dirent of await fs.readdir(folder, { withFileTypes: true })) {
+                let real = path.join(folder, dirent.name);
+                if (dirent.isSymbolicLink()) {
+                    real = await fs.realpath(real).catch(() => '');
+                    if (!real || !isInside(this.realRoot, real) || ancestors.some((ancestor) => isInside(real, ancestor))) {
+                        continue;
+                    }
+                }
+                const entryStat = await fs.stat(real).catch(() => null);
+                const childRelative = [...relative, dirent.name];
+                if (entryStat?.isDirectory()) {
+                    add({ relative: childRelative, kind: 'directory', source: real }, 0);
+                    await walk(real, childRelative, [...ancestors, real]);
+                } else if (entryStat?.isFile()) {
+                    add({ relative: childRelative, kind: 'file', source: real }, entryStat.size);
+                }
+            }
+        };
+        await walk(source, [], [source]);
+        return plan;
     }
 
     /**
@@ -287,11 +502,20 @@ export class Workspace {
         const segments = parseWorkspacePath(relativePath);
         const name = segments.at(-1);
         if (name === undefined) {
-            throw new Error('The workspace folder itself cannot be renamed or deleted here.');
+            throw new Error('The workspace folder itself cannot be renamed, moved, copied or deleted here.');
         }
         const entry = path.join(await this.realPathInside(parentPath(relativePath)), name);
         await fs.lstat(entry);
         return entry;
+    }
+
+    /** The real path of a workspace folder; refused when it is not a folder. */
+    private async folderInside(relativePath: unknown): Promise<string> {
+        const folder = await this.realPathInside(relativePath);
+        if (!(await fs.stat(folder)).isDirectory()) {
+            throw new Error(`Not a folder: ${String(relativePath)}`);
+        }
+        return folder;
     }
 
     private checkCreatableName(name: unknown): string {
@@ -333,6 +557,63 @@ export class Workspace {
             return null;
         }
     }
+}
+
+/** #285: the most one copy may write, so a paste cannot fill the disk by mistake. */
+export interface CopyLimits {
+    readonly maxEntries: number;
+    readonly maxBytes: number;
+}
+export const COPY_LIMITS: CopyLimits = { maxEntries: 10_000, maxBytes: 512 * 1024 * 1024 };
+
+interface CopyItem {
+    /** Segments below the copied entry (empty for the entry itself). */
+    readonly relative: readonly string[];
+    readonly kind: 'file' | 'directory';
+    /** The real path to read from. */
+    readonly source: string;
+}
+
+interface CopyPlan {
+    readonly items: CopyItem[];
+    bytes: number;
+}
+
+/** Writes a planned copy at `target`, each folder before its contents, never over an existing entry. */
+async function writeCopy(plan: CopyPlan, target: string): Promise<void> {
+    for (const item of plan.items) {
+        const destination = path.join(target, ...item.relative);
+        if (item.kind === 'directory') {
+            await fs.mkdir(destination);
+        } else {
+            await fs.copyFile(item.source, destination, fsConstants.COPYFILE_EXCL);
+        }
+    }
+}
+
+/**
+ * #285: a free name for a copy in `folder`: the name itself, then " copy",
+ * " copy 2", " copy 3"... before a file's extension (`a.txt`, `a copy.txt`,
+ * `a copy 2.txt`), as VS Code names them; a name that already ends in
+ * " copy" or " copy N" counts on from there. A dotfile (`.env`) and a folder
+ * have no extension.
+ */
+export async function freeCopyName(folder: string, name: string, isDirectory: boolean): Promise<string> {
+    const dot = isDirectory ? -1 : name.lastIndexOf('.');
+    const extension = dot > 0 ? name.slice(dot) : '';
+    const base = dot > 0 ? name.slice(0, dot) : name;
+    const counted = /^(.+) copy(?: (\d+))?$/.exec(base);
+    const stem = counted?.[1] ?? base;
+    let next = counted ? Number(counted[2] ?? '1') + 1 : 1;
+    let candidate = name;
+    for (let attempt = 0; attempt < 10_000; attempt++) {
+        if (!(await fs.lstat(path.join(folder, candidate)).catch(() => null))) {
+            return candidate === name ? name : validateEntryName(candidate);
+        }
+        candidate = `${stem} copy${next >= 2 ? ` ${next}` : ''}${extension}`;
+        next++;
+    }
+    throw new Error(`No free name for a copy of ${name}.`);
 }
 
 function existsError(error: NodeJS.ErrnoException, name: string): Error {

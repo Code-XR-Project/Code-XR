@@ -106,6 +106,40 @@ describe('KeyVault', () => {
         assert.equal(await vault.set('p', '   '), 'none');
         assert.equal(vault.storageOf('p'), 'none');
     });
+
+    it('waits for a key that arrives late (#498): reads nothing, writes nothing, then reads the file again', async () => {
+        const file = path.join(base, 'vault-late.json');
+        const real = fakeCipher();
+        // The key is not there yet: what the earlier build sealed is still on disk.
+        fs.writeFileSync(file, JSON.stringify({ version: 1, keys: { old: Buffer.from('v10-earlier-build').toString('base64') } }));
+        let ready = false;
+        let release: () => void = () => undefined;
+        const whenReady = new Promise<void>((resolve) => {
+            release = () => {
+                ready = true;
+                resolve();
+            };
+        });
+        const late: SecretCipher = { ...real, isAvailable: () => ready, isReady: () => ready, whenReady: () => whenReady };
+        const vault = new KeyVault(file, late);
+        assert.equal(vault.get('old'), undefined, 'nothing is decrypted before the key');
+        let saved: string | null = null;
+        const saving = vault.set('new', SECRET).then((storage) => {
+            saved = storage;
+        });
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.equal(saved, null, 'a write waits for the key');
+        assert.ok(!fs.readFileSync(file, 'utf8').includes('"new"'), 'and nothing is written meanwhile');
+        // The profile migration seals the old entry again before the store is ready (#488).
+        fs.writeFileSync(file, JSON.stringify({ version: 1, keys: { old: real.encrypt('moved-key-123456').toString('base64') } }));
+        release();
+        await saving;
+        assert.equal(saved, 'os-encrypted');
+        assert.equal(vault.get('old'), 'moved-key-123456', 'the file was read again once the store was ready');
+        assert.equal(vault.get('new'), SECRET);
+        const onDisk = JSON.parse(fs.readFileSync(file, 'utf8')) as { keys: Record<string, string> };
+        assert.deepEqual(Object.keys(onDisk.keys).sort(), ['new', 'old'], 'the migrated entry was kept, not overwritten with the stale one');
+    });
 });
 
 describe('normalizeBaseUrl', () => {

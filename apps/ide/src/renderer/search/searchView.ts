@@ -1,6 +1,8 @@
+import { t } from '../../shared/i18n/i18n.ts';
 import type { CodeXRApi, SearchDoneEvent, SearchFileEvent, SearchMatch, SearchQuery } from '../../shared/api.ts';
 import { compileQuery, replaceInText } from '../../shared/searchText.ts';
 import { el, fileIcon, icon } from '../dom.ts';
+import { installTreeKeyboard } from '../treeKeyboard.ts';
 import { searchSummary } from './searchModel.ts';
 
 /**
@@ -22,7 +24,7 @@ export interface SearchViewHooks {
     openMatch(path: string, match: SearchMatch): void;
     /** Open editors: replace there and report the paths handled. */
     replaceInOpenFiles(paths: readonly string[], replace: (text: string) => { text: string; count: number }): { handled: string[]; replacements: number };
-    confirm(message: string): boolean;
+    confirm(message: string): Promise<boolean>;
     onStatus(message: string): void;
 }
 
@@ -37,6 +39,8 @@ const ICONS = {
 };
 
 const DEBOUNCE_MS = 300;
+/** #720: the no-results tile: a magnifier. */
+const SEARCH_EMPTY_ICON = 'M11 4.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM20 20l-4.4-4.4';
 
 export function createSearchView(container: HTMLElement, api: CodeXRApi['workspace'], hooks: SearchViewHooks): SearchView {
     const toggle = (label: string, path: string, testId: string): HTMLButtonElement => {
@@ -53,15 +57,15 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
         return button;
     };
 
-    const queryField = el('input', { className: 'search-input', attrs: { type: 'text', placeholder: 'Search', 'aria-label': 'Search', spellcheck: 'false', 'data-testid': 'search-query' } });
+    const queryField = el('input', { className: 'search-input', attrs: { type: 'text', placeholder: t('view.search'), 'aria-label': t('view.search'), spellcheck: 'false', 'data-testid': 'search-query' } });
     const matchCase = toggle('Match Case', ICONS.caseSensitive, 'search-match-case');
     const wholeWord = toggle('Match Whole Word', ICONS.wholeWord, 'search-whole-word');
     const isRegex = toggle('Use Regular Expression', ICONS.regex, 'search-regex');
-    const replaceField = el('input', { className: 'search-input', attrs: { type: 'text', placeholder: 'Replace', 'aria-label': 'Replace', spellcheck: 'false', 'data-testid': 'search-replace' } });
+    const replaceField = el('input', { className: 'search-input', attrs: { type: 'text', placeholder: t('search.replace'), 'aria-label': t('search.replace'), spellcheck: 'false', 'data-testid': 'search-replace' } });
     const replaceAll = iconButton('Replace All', ICONS.replaceAll, 'search-replace-all', () => void runReplaceAll());
-    const includeField = el('input', { className: 'search-input', attrs: { type: 'text', placeholder: 'e.g. src, *.ts', 'aria-label': 'Files to include', spellcheck: 'false', 'data-testid': 'search-include' } });
-    const excludeField = el('input', { className: 'search-input', attrs: { type: 'text', placeholder: 'e.g. *.test.ts, docs', 'aria-label': 'Files to exclude', spellcheck: 'false', 'data-testid': 'search-exclude' } });
-    const replaceToggle = el('button', { className: 'icon-button search-replace-toggle', attrs: { type: 'button', title: 'Toggle Replace', 'aria-label': 'Toggle Replace', 'aria-expanded': 'false' } }, [icon(ICONS.chevron)]);
+    const includeField = el('input', { className: 'search-input', attrs: { type: 'text', placeholder: t('search.includeExample'), 'aria-label': t('search.include'), spellcheck: 'false', 'data-testid': 'search-include' } });
+    const excludeField = el('input', { className: 'search-input', attrs: { type: 'text', placeholder: t('search.excludeExample'), 'aria-label': t('search.exclude'), spellcheck: 'false', 'data-testid': 'search-exclude' } });
+    const replaceToggle = el('button', { className: 'icon-button search-replace-toggle', attrs: { type: 'button', title: t('search.toggleReplace'), 'aria-label': t('search.toggleReplace'), 'aria-expanded': 'false' } }, [icon(ICONS.chevron)]);
     const replaceRow = el('div', { className: 'search-row' }, [replaceField, replaceAll]);
     replaceRow.hidden = true;
     replaceToggle.addEventListener('click', () => {
@@ -71,9 +75,27 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
     });
 
     const summary = el('p', { className: 'search-summary muted', attrs: { 'aria-live': 'polite', 'data-testid': 'search-summary' } });
-    const results = el('div', { className: 'search-results', attrs: { role: 'tree', 'aria-label': 'Search results', 'data-testid': 'search-results' } });
+    // #720: no results, or a failed search, as the shared empty state under the (then visually hidden) summary.
+    const emptyTitle = el('p', { className: 'ui-empty-title' });
+    const emptyText = el('p', { className: 'ui-empty-text' });
+    const emptyState = el('div', { className: 'ui-empty search-empty', attrs: { hidden: '', 'aria-hidden': 'true', 'data-testid': 'search-empty' } }, [
+        el('span', { className: 'ui-empty-icon' }, [icon(SEARCH_EMPTY_ICON)]),
+        emptyTitle,
+        emptyText,
+    ]);
+    const results = el('div', { className: 'search-results', attrs: { role: 'tree', 'aria-label': t('search.results'), 'data-testid': 'search-results' } });
+    // #525: arrows move between files and matches; Left/Right close and open a file's matches.
+    const keyboard = installTreeKeyboard(results, {
+        setExpanded: (row, expanded) => {
+            const file = files.get(row.dataset['path'] ?? '');
+            if (file && file.collapsed === expanded) {
+                file.collapsed = !expanded;
+                renderResults();
+            }
+        },
+    });
     const header = el('div', { className: 'side-bar-header' }, [
-        el('h2', { className: 'side-bar-title', text: 'Search' }),
+        el('h2', { className: 'side-bar-title', text: t('view.search') }),
         el('div', { className: 'side-bar-actions' }, [
             iconButton('Collapse All', ICONS.collapse, 'search-collapse', () => { for (const file of files.values()) { file.collapsed = true; } renderResults(); }),
             iconButton('Clear Search Results', ICONS.clear, 'search-clear', () => clear()),
@@ -87,9 +109,9 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
                 replaceRow,
             ]),
         ]),
-        el('label', { className: 'search-label small muted', text: 'files to include' }, [includeField]),
-        el('label', { className: 'search-label small muted', text: 'files to exclude' }, [excludeField]),
-    ]), summary, results);
+        el('label', { className: 'search-label' }, [el('span', { text: t('search.include') }), includeField]),
+        el('label', { className: 'search-label' }, [el('span', { text: t('search.exclude') }), excludeField]),
+    ]), summary, emptyState, results);
 
     interface FileState { readonly path: string; readonly matches: readonly SearchMatch[]; readonly total: number; collapsed: boolean }
     const files = new Map<string, FileState>();
@@ -192,14 +214,25 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
     }
 
     function renderResults(): void {
+        const matches = matchCount();
         summary.textContent = searchSummary({
             hasQuery: lastQuery !== null,
             files: files.size,
-            matches: matchCount(),
+            matches,
             done: done !== null,
             limitHit: done?.limitHit ?? false,
             error: done?.error ?? null,
         });
+        const failed = Boolean(done?.error);
+        const nothing = !failed && lastQuery !== null && done !== null && matches === 0;
+        emptyState.hidden = !failed && !nothing;
+        emptyState.classList.toggle('is-error', failed);
+        emptyTitle.textContent = failed ? t('search.failed') : t('search.noResults');
+        // The title already says there are none: the text keeps only the advice.
+        emptyText.textContent = (summary.textContent ?? '').replace(/^No results found\.\s*/, '');
+        // The summary stays the live region a screen reader hears; the empty state only draws it.
+        summary.classList.toggle('sr-only', failed || nothing);
+        summary.toggleAttribute('data-busy', lastQuery !== null && done === null);
         replaceAll.disabled = files.size === 0;
         const replacement = replaceRow.hidden ? null : replaceField.value;
         const rows: HTMLElement[] = [];
@@ -214,7 +247,7 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
                 }
             }
         }
-        results.replaceChildren(...rows);
+        keyboard.render(() => results.replaceChildren(...rows));
     }
 
     function fileRow(file: FileState): HTMLElement {
@@ -222,7 +255,10 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
         const folder = file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : '';
         const row = el('div', {
             className: file.collapsed ? 'search-file is-collapsed' : 'search-file',
-            attrs: { role: 'treeitem', 'aria-expanded': String(!file.collapsed), tabindex: '0', title: file.path, 'data-path': file.path },
+            attrs: {
+                role: 'treeitem', 'aria-level': '1', 'aria-expanded': String(!file.collapsed), 'aria-selected': 'false', tabindex: '-1',
+                title: file.path, 'data-path': file.path, 'data-tree-key': `file:${file.path}`,
+            },
         }, [
             icon(ICONS.chevron, 'search-chevron'),
             fileIcon(name, 'file'),
@@ -252,7 +288,10 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
         parts.push(document.createTextNode(after));
         const row = el('div', {
             className: 'search-match',
-            attrs: { role: 'treeitem', tabindex: '0', title: `Line ${match.line}, column ${match.column}`, 'data-line': String(match.line) },
+            attrs: {
+                role: 'treeitem', 'aria-level': '2', 'aria-selected': 'false', tabindex: '-1', title: `Line ${match.line}, column ${match.column}`,
+                'data-line': String(match.line), 'data-tree-key': `match:${path}:${match.line}:${match.column}`,
+            },
         }, [el('span', { className: 'search-line-number muted', text: String(match.line) }), el('span', { className: 'search-preview' }, parts)]);
         const open = (): void => hooks.openMatch(path, match);
         row.addEventListener('click', open);
@@ -278,7 +317,7 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
         const count = matchCount();
         const paths = [...files.keys()];
         const noun = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
-        if (!hooks.confirm(`Replace ${noun(count, 'occurrence')} across ${noun(paths.length, 'file')} with "${replacement}"?\n\nOpen files are changed in their editors (save them afterwards); the others are written to disk.`)) {
+        if (!await hooks.confirm(`Replace ${noun(count, 'occurrence')} across ${noun(paths.length, 'file')} with "${replacement}"?\n\nOpen files are changed in their editors (save them afterwards); the others are written to disk.`)) {
             return;
         }
         const compiled = compileQuery(current);

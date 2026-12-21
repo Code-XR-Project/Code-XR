@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, type WebContents } from 'electron';
+import { app, BrowserWindow, dialog, type WebContents } from '../host/desktop.ts';
 import type * as NodePty from 'node-pty';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -14,7 +14,7 @@ import { ptyCommandRunner, shellInvocation, type CommandRunner } from '../agents
 import { TerminalService, type CommandHooks, type PtyProcess, type SpawnOptions } from './terminalService.ts';
 
 /**
- * Wires the terminal (#137) into Electron: node-pty, the settings file, the
+ * Wires the terminal (#137) into the IDE: the pty host, the settings file, the
  * Windows registry, native dialogs, and the lifetime of each window's ptys.
  * The logic it wires is in `shellProfiles.ts`, `profileRegistry.ts` and
  * `terminalService.ts`, which are unit-tested.
@@ -24,13 +24,16 @@ export interface TerminalHost {
     setDefaultProfile(id: unknown): Promise<TerminalProfileList>;
     addCustomProfile(contents: WebContents, args: unknown): Promise<TerminalProfileList>;
     removeCustomProfile(id: unknown): Promise<TerminalProfileList>;
-    create(contents: WebContents, profileId: unknown, cols: unknown, rows: unknown): Promise<TerminalCreated>;
+    /** In the open folder (or the home folder without one), or in `cwd`, a folder already checked inside it (#285). */
+    create(contents: WebContents, profileId: unknown, cols: unknown, rows: unknown, cwd?: string): Promise<TerminalCreated>;
     input(contents: WebContents, id: unknown, data: unknown): void;
     resize(contents: WebContents, id: unknown, cols: unknown, rows: unknown): void;
     kill(contents: WebContents, id: unknown): void;
     killAll(): Promise<void>;
     /** #176: a terminal of this window that runs one command line in `cwd`, with the default profile's shell. */
     runCommand(contents: WebContents, command: string, cwd: string, cols: unknown, rows: unknown, hooks: CommandHooks): Promise<TerminalCreated>;
+    /** #297: a terminal of this window that runs one program directly (no shell), with `env` as its whole environment. */
+    runProgram(contents: WebContents, program: { readonly file: string; readonly args: readonly string[]; readonly env: Readonly<Record<string, string>>; readonly name: string }, cwd: string, cols: unknown, rows: unknown, hooks: CommandHooks): Promise<TerminalCreated>;
     /** The default profile's shell, which task command lines are quoted for. */
     defaultShellPath(): Promise<string>;
     /** Runs agents' commands (epic #189, A9) with the default profile's shell. */
@@ -142,7 +145,6 @@ export function createTerminalHost(options: { readonly isSmoke: boolean }): Term
                 buttons: ['Save Profile', 'Cancel'],
                 defaultId: 0,
                 cancelId: 1,
-                noLink: true,
             };
             const { response } = owner ? await dialog.showMessageBox(owner, confirm) : await dialog.showMessageBox(confirm);
             if (response !== 0) {
@@ -151,9 +153,9 @@ export function createTerminalHost(options: { readonly isSmoke: boolean }): Term
             log.info(`Saved terminal profile ${commandLine}`);
             return registry.addCustom(file, args);
         },
-        async create(contents, profileId, cols, rows) {
+        async create(contents, profileId, cols, rows, folder) {
             track(contents);
-            const cwd = currentWorkspaceInfo(contents)?.root ?? os.homedir();
+            const cwd = folder ?? currentWorkspaceInfo(contents)?.root ?? os.homedir();
             const created = await service.create(contents, profileId, cols, rows, cwd);
             log.info(`Terminal ${created.id}: ${created.profile.name} in ${cwd}`);
             return created;
@@ -162,6 +164,12 @@ export function createTerminalHost(options: { readonly isSmoke: boolean }): Term
             track(contents);
             const created = await service.createCommand(contents, cols, rows, cwd, (profile) => shellInvocation(profile.path, command), hooks);
             log.info(`Terminal ${created.id}: task with ${created.profile.name} in ${cwd}`);
+            return created;
+        },
+        async runProgram(contents, program, cwd, cols, rows, hooks) {
+            track(contents);
+            const created = await service.createProgram(contents, program, cols, rows, cwd, hooks);
+            log.info(`Terminal ${created.id}: ${program.name} in ${cwd}`);
             return created;
         },
         defaultShellPath: async () => (await registry.resolve(null)).path,

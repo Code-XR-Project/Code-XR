@@ -13,7 +13,7 @@ import {
     type AgentTraceEvent,
     type AgentTraceLineTouch,
 } from './agentFlowModels';
-import { relativeToRoot } from './agentFlowPaths';
+import { relativeToRoot, titleRelativeToRoot } from './agentFlowPaths';
 import { mcpServerKey, mcpServerLabel } from './mcpServers';
 
 export interface MutableStep extends AgentFlowStep {
@@ -192,7 +192,7 @@ function appendUnique(target: string[], values: string[]): void {
 /** A second event with the same id updates the step instead of adding one. */
 function updateStep(state: FoldState, existing: MutableStep, event: StepEvent): void {
     if (event.status) { existing.status = event.status; }
-    if (event.title) { existing.title = event.title; }
+    if (event.title) { existing.title = titleRelativeToRoot(state.root, event.title); }
     if (event.exitCode !== undefined) { existing.exitCode = event.exitCode; }
     if (event.command) { existing.command = event.command; }
     if (event.added !== undefined) { existing.added = event.added; }
@@ -233,7 +233,7 @@ function addStep(state: FoldState, event: StepEvent): void {
         at: event.at,
         kind: event.kind,
         tool: event.tool ?? event.kind,
-        title: event.title ?? event.tool ?? event.kind,
+        title: event.title ? titleRelativeToRoot(state.root, event.title) : (event.tool ?? event.kind),
         status: event.status ?? 'running',
         files: [],
         paths: resolvePaths(state, event.locations),

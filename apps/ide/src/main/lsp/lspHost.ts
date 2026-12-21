@@ -1,19 +1,21 @@
-import type { WebContents } from 'electron';
+import type { WebContents } from '../host/desktop.ts';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { LSP_IPC_EVENTS, serverIdOf, type LspDiagnosticsEvent, type LspServerId } from '../../shared/lsp.ts';
+import { bundleAppDir } from '../installRoot.ts';
 import { channelLog } from '../log.ts';
 import { addFolderChangeListener, currentWorkspaceInfo } from '../workspace/workspaceWindows.ts';
 import { addTrustChangeListener, isWorkspaceTrusted } from '../trust/workspaceTrust.ts';
 import { LanguageServer, type DiagnosticsParams } from './languageServer.ts';
-import { assertLanguage, assertRequestMethod, assertText, assertVersion, buildDocumentRequest, CompletionDataStore, lspLanguageId } from './lspProtocol.ts';
+import { assertLanguage, assertRequestMethod, assertText, assertVersion, buildDocumentRequest, buildWorkspaceSymbolRequest, CompletionDataStore, lspLanguageId } from './lspProtocol.ts';
+import { mapDocumentResult, mapWorkspaceSymbols } from './lspResults.ts';
 import { findPythonServer, typescriptServerCommand, type ServerCommand } from './lspServers.ts';
 import { clientUriToWorkspacePath, mapServerUris, toClientUri, toServerUri, type WorkspaceRoots } from './lspUri.ts';
 
 /**
- * Wires the language client (#21) into Electron: one set of servers per
+ * Wires the language client (#21) into the IDE: one set of servers per
  * window, for the folder it has open, started on the first document of their
  * language and stopped when the folder changes, the page reloads, the window
  * closes or the IDE quits. The logic it wires (URI mapping, request checks,
@@ -39,8 +41,8 @@ interface Session {
 
 const lspLog = channelLog('lsp');
 
-/** out/main/index.cjs -> apps/ide, whose node_modules hold the shipped server. */
-const IDE_ROOT = path.resolve(__dirname, '..', '..');
+/** The folder above out/ (apps/ide), whose node_modules hold the shipped server; the bundle may be a chunk deeper in out/ (#543). */
+const IDE_ROOT = bundleAppDir(__dirname);
 
 function isExecutableFile(file: string): Promise<boolean> {
     return fs.promises.stat(file).then(
@@ -239,12 +241,21 @@ export function createLspHost(): LspHost {
                 }
                 return resolved ?? params;
             }
+            if (checked === 'workspace/symbol') {
+                // #287: every server of the window answers for its languages; a server that fails leaves its part out.
+                const query = buildWorkspaceSymbolRequest(params);
+                const answers = await Promise.all([...session.servers.values()].map((server) => server.request(checked, query).catch((error: unknown) => {
+                    lspLog.warn(`workspace/symbol failed: ${String(error)}`);
+                    return null;
+                })));
+                return answers.flatMap((answer) => mapWorkspaceSymbols(answer, toClient));
+            }
             const request = buildDocumentRequest(checked, params, (u) => toServerUri(u, session.roots));
             const server = serverHolding(session, request.serverUri);
             if (!server) {
                 return null;
             }
-            const result = mapServerUris(await server.request(request.method, request.params), toClient);
+            const result = mapDocumentResult(request.method, await server.request(request.method, request.params), toClient);
             if (request.method === 'textDocument/completion') {
                 const id = [...session.servers.entries()].find(([, candidate]) => candidate === server)?.[0];
                 return id ? session.completions.tokenize(result, id) : result;

@@ -61,7 +61,7 @@ export function createUsageSection(api: AgentsApi, callbacks: { onStatus(message
                 el('dt', { text: 'Estimated' }),
                 el('dd', { text: usd(total.estimatedCost), attrs: { title: 'Tokens × your price table' } }),
                 el('dt', { text: 'Reported by providers' }),
-                el('dd', { text: usd(total.reportedCost), attrs: { title: 'What providers such as OpenRouter said they billed' } }),
+                el('dd', { text: usd(total.reportedCost), attrs: { title: 'What providers such as OpenRouter, and agents chatting over ACP, said they billed. An agent on a subscription reports nothing.' } }),
                 ...(total.unpricedCalls > 0 ? [el('dt', { text: 'Unknown cost' }), el('dd', { text: `${total.unpricedCalls} call${total.unpricedCalls === 1 ? '' : 's'}: add the model to the price table` })] : []),
             ]),
             ...(summary.budget.monthlyUsd > 0 ? [el('p', {

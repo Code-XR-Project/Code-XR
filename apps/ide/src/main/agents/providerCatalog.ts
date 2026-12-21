@@ -3,7 +3,7 @@ import { PROVIDER_DESCRIPTORS, type ProviderApiFamily, type ProviderDescriptor, 
 /**
  * What the main process knows about each provider kind: the shared
  * descriptor (label, endpoint, key rules) plus the wire protocol it speaks.
- * Pure data, no Electron.
+ * Pure data, no host.
  */
 export interface ProviderSpec extends ProviderDescriptor {
     readonly kind: ProviderKind;

@@ -298,19 +298,25 @@
     };
   }
 
+  /** Runs one part of the frame; an exception is reported once per part, not every frame. */
   /** Runs one part of the frame; a part that throws is logged once and the others still run. */
   function guardTick(v, part, run, a, b, c) {
     // Arguments passed through, not captured: a closure per part per frame was garbage (#475).
     try {
-      return run(v, a, b, c);
+      run(v, a, b, c);
     } catch (error) {
       v.tickErrors = v.tickErrors || {};
       if (!v.tickErrors[part]) {
         v.tickErrors[part] = true;
         root.console?.error?.('[CodeXR][AgentFlow] ' + part + ' tick failed', error);
       }
-      return undefined;
     }
+  }
+
+  // The accordion reports whether it moved; kept as a named function so the
+  // frame loop allocates no closure for it (#475).
+  function tickAccordionInto(v, dt, camera) {
+    v.accordionMoving = tickAccordion(v, dt, camera) === true;
   }
 
   /**
@@ -354,7 +360,8 @@
     // One part that throws must not stop the others: a UFO that is never
     // ticked never lands, and the transport waits on it forever (#465).
     var now = time || 0;
-    var accordionMoving = !!guardTick(v, 'accordion', tickAccordion, dt, camera);
+    v.accordionMoving = false;
+    guardTick(v, 'accordion', tickAccordionInto, dt, camera);
     guardTick(v, 'seeThrough', tickSeeThrough, now, camera);
     guardTick(v, 'refactor', tickRefactor);
     guardTick(v, 'workers', tickWorkers, dt, now, camera);
@@ -366,7 +373,7 @@
     guardTick(v, 'tower', tickTower, dt);
     if (v.label?.el?.object3D?.visible) {
       faceYaw(v.label.el, camera);
-      if ((followRoofs || accordionMoving) && v.cityState) { updateFloatingLabel(v, v.cityState); }
+      if ((followRoofs || v.accordionMoving) && v.cityState) { updateFloatingLabel(v, v.cityState); }
     }
     // Before the camera-facing passes: they turn to where the director put the camera this frame.
     guardTick(v, 'director', tickDirector, dt, now);

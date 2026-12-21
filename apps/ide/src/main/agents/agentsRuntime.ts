@@ -1,13 +1,15 @@
-import { app, BrowserWindow, dialog } from 'electron';
+import { app, BrowserWindow, dialog, type MessageBoxOptions } from '../host/desktop.ts';
 import os from 'node:os';
 import path from 'node:path';
 import { JsonKeyValueStore } from '../core/jsonStore.ts';
 import { AgentChat } from './agentChat.ts';
 import { AgentProfiles } from './agentProfiles.ts';
 import { ChatSessions } from './chatSessions.ts';
-import { electronCipher } from './electronCipher.ts';
+import { safeStorageCipher } from './safeStorageCipher.ts';
 import { KeyVault } from './keyVault.ts';
-import { McpRegistry } from './mcp/mcpRegistry.ts';
+import { AgentMcpSelection } from './mcp/agentMcpSelection.ts';
+import { McpRegistry, type CommandToConfirm } from './mcp/mcpRegistry.ts';
+import { t } from '../../shared/i18n/i18n.ts';
 import { terminalEnvironment } from '../terminal/terminalService.ts';
 import { ProviderRegistry } from './providerRegistry.ts';
 import type { CommandRunner } from './tools/commandTool.ts';
@@ -21,6 +23,8 @@ export interface AgentServices {
     readonly chat: AgentChat;
     readonly tools: ToolCatalog;
     readonly mcp: McpRegistry;
+    /** #824: the MCP servers each coding agent gets in its chats. */
+    readonly mcpSelection: AgentMcpSelection;
     readonly usage: UsageLedger;
 }
 
@@ -34,7 +38,7 @@ export function startAgents(options: { readonly isSmoke: boolean; readonly comma
         ? path.join(os.tmpdir(), `codexr-ide-smoke-agents-${process.pid}`)
         : path.join(app.getPath('userData'), 'agents');
     const store = new JsonKeyValueStore(path.join(dir, 'providers.json'));
-    const vault = new KeyVault(path.join(dir, 'keys.json'), electronCipher());
+    const vault = new KeyVault(path.join(dir, 'keys.json'), safeStorageCipher());
     const providers = new ProviderRegistry(store, vault);
     const profiles = new AgentProfiles(new JsonKeyValueStore(path.join(dir, 'agents.json')));
     const sessions = new ChatSessions(path.join(dir, 'sessions'));
@@ -44,24 +48,37 @@ export function startAgents(options: { readonly isSmoke: boolean; readonly comma
         vault,
         cwd: os.homedir(),
         env: terminalEnvironment(process.env),
-        confirmCommand: options.isSmoke ? () => Promise.resolve(false) : confirmCommand,
+        confirmCommands: options.isSmoke ? () => Promise.resolve(false) : confirmCommands,
     });
     tools.addSource(() => mcp.tools());
     const usage = new UsageLedger(new JsonKeyValueStore(path.join(dir, 'usage.json')));
-    return { providers, profiles, sessions, tools, mcp, usage, chat: new AgentChat(providers, profiles, sessions, tools, usage) };
+    const mcpSelection = new AgentMcpSelection(new JsonKeyValueStore(path.join(dir, 'agent-mcp.json')));
+    return { providers, profiles, sessions, tools, mcp, mcpSelection, usage, chat: new AgentChat(providers, profiles, sessions, tools, usage) };
 }
 
-/** A native dialog, outside the renderer's reach: a local MCP server runs with the person's permissions. */
-async function confirmCommand(server: { readonly name: string; readonly commandLine: string }): Promise<boolean> {
-    const options: Electron.MessageBoxOptions = {
+/**
+ * A native dialog, outside the renderer's reach: a local MCP server runs with
+ * the person's permissions. One dialog for one server or for a whole import
+ * (#709); it shows each exact command line and the names of its environment
+ * variables (#710), never their values.
+ */
+async function confirmCommands(servers: readonly CommandToConfirm[]): Promise<boolean> {
+    const first = servers[0];
+    if (!first) {
+        return true;
+    }
+    const commands = servers.map((server) => {
+        const env = server.envNames.length > 0 ? `\n  ${t('mcp.confirm.env', { names: server.envNames.join(', ') })}` : '';
+        return `${servers.length > 1 ? `${server.name}:\n  ` : ''}${server.commandLine}${env}`;
+    }).join('\n\n');
+    const options: MessageBoxOptions = {
         type: 'warning',
-        buttons: ['Allow this command', 'Cancel'],
+        buttons: [servers.length > 1 ? t('mcp.confirm.allowMany') : t('mcp.confirm.allowOne'), t('mcp.confirm.cancel')],
         defaultId: 1,
         cancelId: 1,
-        noLink: true,
-        title: 'Add MCP server',
-        message: `Run the MCP server "${server.name}"?`,
-        detail: `Code-XR IDE will start this command on your computer, with your permissions, when an agent uses one of its tools (each call still asks first):\n\n${server.commandLine}\n\nOnly add servers you trust.`,
+        title: t('mcp.confirm.title'),
+        message: servers.length > 1 ? t('mcp.confirm.messageMany', { count: servers.length }) : t('mcp.confirm.messageOne', { name: first.name }),
+        detail: t('mcp.confirm.detail', { commands }),
     };
     const parent = BrowserWindow.getFocusedWindow();
     const { response } = parent ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);

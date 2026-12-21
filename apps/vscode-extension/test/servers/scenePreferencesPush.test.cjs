@@ -36,5 +36,5 @@ test('#934 every running server is told the payload; the server sends it to its 
     }
     const server = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'core', 'server', 'httpServer.ts'), 'utf8');
     assert.match(server, /type: SCENE_PREFERENCES_MESSAGE,\s*payload: \{ \.\.\.payload \},/);
-    assert.match(server, /const rewriteHtml = \(html: string\): string => withCurrentScenePreferences\(/);
+    assert.match(server, /const rewriteHtml = \(html: string\): string => withCurrentScenePreferences\(localLibraries \? rewriteSceneLibraryUrls\(html\) : html\);/);
 });

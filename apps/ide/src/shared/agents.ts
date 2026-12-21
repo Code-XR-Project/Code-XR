@@ -3,13 +3,16 @@
  *
  * Kept apart from api.ts so the agent work and the rest of the IDE do not
  * edit the same file: api.ts only spreads these channels into its own lists.
- * Like api.ts, this module is shared by main, preload and renderer and must
- * stay free of any Node, Electron or DOM import.
+ * Like api.ts, this module is shared by main, bridge and renderer and must
+ * stay free of any Node or DOM import.
  *
  * Secrets never cross this contract towards the renderer: once an API key is
  * saved, the renderer only ever learns that one is configured and its last
  * four characters.
  */
+
+import type { SceneNote } from '@codexr/core/agent-prompts/sceneNotes';
+import type { PageElementInput } from '@codexr/core/agent-prompts/pageElements';
 
 /** The providers the IDE knows how to talk to. */
 export const PROVIDER_KINDS = ['anthropic', 'openai', 'gemini', 'openrouter', 'nous', 'openai-compatible'] as const;
@@ -72,7 +75,7 @@ export interface ProviderInput {
 /** How safe key storage is on this machine, shown in the providers settings. */
 export interface SecretStoreStatus {
     readonly available: boolean;
-    /** Electron's Linux backend name (`gnome_libsecret`, `kwallet6`, `basic_text`…), or the OS store elsewhere. */
+    /** The secret store's backend (`keyring`, or `basic_text` without an OS keyring). */
     readonly backend: string;
 }
 
@@ -111,6 +114,13 @@ export const AGENT_IPC_CHANNELS = {
     agentsSaveMcpServer: 'codexr:agents:save-mcp-server',
     agentsRemoveMcpServer: 'codexr:agents:remove-mcp-server',
     agentsRefreshMcpServer: 'codexr:agents:refresh-mcp-server',
+    agentsSetMcpToolEnabled: 'codexr:agents:set-mcp-tool-enabled',
+    agentsTestMcpServer: 'codexr:agents:test-mcp-server',
+    agentsMcpServerLog: 'codexr:agents:mcp-server-log',
+    agentsPreviewMcpImport: 'codexr:agents:preview-mcp-import',
+    agentsImportMcpServers: 'codexr:agents:import-mcp-servers',
+    agentsAgentMcpServers: 'codexr:agents:agent-mcp-servers',
+    agentsSetAgentMcpServer: 'codexr:agents:set-agent-mcp-server',
     agentsUsage: 'codexr:agents:usage',
     agentsSavePrices: 'codexr:agents:save-prices',
     agentsSaveBudget: 'codexr:agents:save-budget',
@@ -141,7 +151,113 @@ export interface McpServerInput {
     readonly url?: string;
     /** http: a bearer token, kept in the OS secret store; absent keeps the stored one, '' removes it. */
     readonly token?: string;
+    /**
+     * stdio (#710): environment variables by name. A string is a new value
+     * (kept in the OS secret store, never sent back; '' leaves it unset), null
+     * keeps the stored value. A name left out is removed. Absent keeps them all.
+     */
+    readonly env?: Readonly<Record<string, string | null>>;
+    /** #709: the catalogue entry it was added from, for its tile. */
+    readonly catalogId?: string;
     readonly enabled: boolean;
+}
+
+/** An environment variable of a stdio server (#710): its name and whether a value is stored, never the value. */
+export interface McpEnvView {
+    readonly name: string;
+    readonly set: boolean;
+}
+
+/** A tool of an MCP server (#710), with the person's switch. */
+export interface McpToolView extends ToolInfo {
+    /** The name the server gives it (what `setMcpToolEnabled` takes). */
+    readonly toolName: string;
+    /** Off: listed here, never offered to agents. */
+    readonly enabled: boolean;
+}
+
+/** What "Test connection" found (#710). */
+export interface McpTestResult {
+    readonly ok: boolean;
+    readonly toolCount: number;
+    /** Time to connect and list the tools. */
+    readonly ms: number;
+    /** The server's own name and version, from the handshake. */
+    readonly serverInfo?: string;
+    readonly error?: string;
+    readonly server: McpServerView;
+}
+
+/** The recent log of a server (#710): its stderr (stdio) and the IDE's connection notes, bounded. */
+export interface McpServerLog {
+    readonly text: string;
+    readonly lineCount: number;
+    /** Older lines were dropped to stay within the bound. */
+    readonly truncated: boolean;
+}
+
+/** One server of a pasted configuration, as the import dialog previews it (#709): never an env value or token. */
+export interface McpImportPreviewEntry {
+    /** Its key in the pasted JSON: what `importMcpServers` takes. */
+    readonly key: string;
+    readonly name: string;
+    readonly transport: McpTransport | null;
+    /** The command line, or the URL. */
+    readonly target: string;
+    readonly envNames: readonly string[];
+    readonly hasToken: boolean;
+    readonly enabled: boolean;
+    readonly importable: boolean;
+    readonly duplicateOf?: string;
+    readonly problems: readonly { readonly code: string; readonly severity: 'error' | 'warning'; readonly message: string; readonly subject?: string }[];
+}
+
+export interface McpImportPreview {
+    /** `mcpServers`, `servers`, `bare` or `single`; null when nothing could be read. */
+    readonly format: string | null;
+    readonly error?: string;
+    readonly entries: readonly McpImportPreviewEntry[];
+}
+
+/**
+ * #824: one of the person's MCP servers as a coding agent's picker shows it.
+ * Never carries a value: the main process resolves secrets when a chat starts.
+ */
+export interface AgentMcpServerView {
+    readonly id: string;
+    readonly name: string;
+    readonly transport: McpTransport;
+    /** The command line, or the URL. */
+    readonly target: string;
+    readonly catalogId?: string;
+    /** Turned on for this agent. */
+    readonly chosen: boolean;
+    /** Why the agent cannot take it; absent when it can. */
+    readonly unsupported?: 'http-unsupported' | 'http-unknown';
+    /** Tools turned off in the MCP panel: ACP passes the whole server, so the agent still sees them. */
+    readonly disabledTools: number;
+}
+
+export interface AgentMcpView {
+    readonly agentRef: string;
+    /** What the agent advertised in its last `initialize`; null before its first chat. */
+    readonly capabilities: { readonly http: boolean; readonly sse: boolean } | null;
+    readonly servers: readonly AgentMcpServerView[];
+}
+
+/** A chosen entry that was not imported: `code` is what the page translates, `reason` the English fallback. */
+export interface McpImportSkip {
+    readonly key: string;
+    readonly code: string;
+    readonly reason: string;
+    readonly subject?: string;
+}
+
+export interface McpImportOutcome {
+    readonly imported: readonly McpServerView[];
+    readonly skipped: readonly McpImportSkip[];
+    /** True when the person declined the native confirmation: nothing was added. */
+    readonly cancelled?: boolean;
 }
 
 export type McpServerStatus = 'stopped' | 'connecting' | 'ready' | 'error';
@@ -155,11 +271,16 @@ export interface McpServerView {
     readonly args: readonly string[];
     readonly url: string;
     readonly hasToken: boolean;
+    /** stdio (#710): its environment variables, names only. */
+    readonly env: readonly McpEnvView[];
+    readonly catalogId?: string;
     readonly enabled: boolean;
     readonly status: McpServerStatus;
     readonly error?: string;
-    /** The tools as last listed, under the names agents see (mcp__server__tool). */
-    readonly tools: readonly ToolInfo[];
+    /** The server's name and version from its last handshake. */
+    readonly serverInfo?: string;
+    /** The tools as last listed, under the names agents see (mcp__server__tool), turned-off ones included. */
+    readonly tools: readonly McpToolView[];
 }
 
 /** One tool call inside an answer, as the chat shows it. */
@@ -290,7 +411,15 @@ export interface EditReviewResult {
 /** Context attached to a message (A6). The main process reads files itself; only the selection's text crosses. */
 export type ChatAttachment =
     | { readonly kind: 'file'; readonly path: string }
-    | { readonly kind: 'selection'; readonly path: string; readonly startLine: number; readonly endLine: number; readonly text: string };
+    | { readonly kind: 'selection'; readonly path: string; readonly startLine: number; readonly endLine: number; readonly text: string }
+    /** #522: an analysis-aware mention chip of the agent-first composer (`@hotspots`, `@metrics:<file>`...). */
+    | { readonly kind: 'context'; readonly context: 'hotspots' | 'problems' | 'diff' | 'terminal' | 'metrics'; readonly path?: string }
+    /** #522: a pasted or dropped image of the agent-first composer (base64) and its small thumbnail (a data URL). */
+    | { readonly kind: 'image'; readonly mimeType: string; readonly data: string; readonly name: string; readonly thumbnail: string }
+    /** #591: a note pinned on a scene node (core/agent-prompts/sceneNotes.ts); `note.path` is workspace-relative. */
+    | { readonly kind: 'scene-note'; readonly note: SceneNote }
+    /** #949: an element picked in the local preview (core/agent-prompts/pageElements.ts), with its screenshot (base64 PNG) and thumbnail (a data URL) when the webview took one. */
+    | { readonly kind: 'page-element'; readonly element: PageElementInput; readonly screenshot?: { readonly mimeType: 'image/png'; readonly data: string; readonly thumbnail: string } };
 
 /** Main -> renderer events of the agent hub; api.ts merges them into IPC_EVENTS. */
 export const AGENT_IPC_EVENTS = {
@@ -405,6 +534,20 @@ export interface AgentsApi {
     removeMcpServer(id: string): Promise<void>;
     /** Reconnects and lists the server's tools again. */
     refreshMcpServer(id: string): Promise<McpServerView>;
+    /** #710: turns one tool (or every tool, with null) of a server on or off for agents. */
+    setMcpToolEnabled(id: string, tool: string | null, enabled: boolean): Promise<McpServerView>;
+    /** #710: connects afresh, lists the tools and says how long it took, or why it failed. */
+    testMcpServer(id: string): Promise<McpTestResult>;
+    /** #710: the server's recent stderr and connection notes. */
+    mcpServerLog(id: string): Promise<McpServerLog>;
+    /** #709: what a pasted mcpServers / mcp.json configuration would add. */
+    previewMcpImport(json: string): Promise<McpImportPreview>;
+    /** #709: adds the chosen servers of a pasted configuration; local commands are confirmed natively first, in one dialog. */
+    importMcpServers(json: string, keys: readonly string[]): Promise<McpImportOutcome>;
+    /** #824: the person's MCP servers as a coding agent (ACP ref) gets them, and which are on for it. */
+    agentMcpServers(agentRef: string): Promise<AgentMcpView>;
+    /** #824: turns one server on or off for a coding agent; applies when a chat of that agent next starts or reopens. */
+    setAgentMcpServer(agentRef: string, serverId: string, enabled: boolean): Promise<AgentMcpView>;
     /** This month's tokens and costs, the price table and the budget (A13). */
     usage(): Promise<UsageSummary>;
     savePrices(prices: readonly ModelPrice[]): Promise<UsageSummary>;

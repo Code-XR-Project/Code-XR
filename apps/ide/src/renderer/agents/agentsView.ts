@@ -1,12 +1,17 @@
+import { t } from '../../shared/i18n/i18n.ts';
 import type { AgentChatEvent, AgentProfile, ApprovalRequest, EditReviewRequest, EditReviewResult, AgentsApi, ChatMessageView, ChatSession, ChatSessionSummary, ModelInfo, ProviderView, TokenUsage, ToolInfo } from '../../shared/agents.ts';
 import { el, icon } from '../dom.ts';
 import { createAttachmentBar, labelOf, type AttachmentSources } from './chatAttachments.ts';
 import { renderMarkdown } from './chatMarkdown.ts';
 import { renderApproval, renderToolRuns, upsertToolRun } from './chatTools.ts';
+import { currentChatPreferences, onChatPreferences } from '../preferences/applyPreferences.ts';
+import { playAgentChime } from '../preferences/agentSound.ts';
+import { composerKeyAction, shouldPlayAgentSound, type ChatSendKey } from '../../shared/workbenchPreferences.ts';
 import { createMcpSection } from './mcpSection.ts';
 import { budgetNote, createUsageSection } from './usageSection.ts';
 import { addUsage, formatUsage } from '../../shared/usageFormat.ts';
 import { createProvidersSection } from './providersSection.ts';
+import { askConfirm } from '../confirmDialog.ts';
 
 /**
  * The Agents view of the side bar (epic #189). Two faces in one pane:
@@ -34,18 +39,22 @@ export interface AgentsView {
     newChat(): Promise<void>;
 }
 
-export function createAgentsView(container: HTMLElement, api: AgentsApi, callbacks: { onStatus(message: string): void; reviewEdit(request: EditReviewRequest): Promise<EditReviewResult>; showScene(): void } & Omit<AttachmentSources, 'onStatus'>): AgentsView {
+export function createAgentsView(container: HTMLElement, api: AgentsApi, callbacks: { onStatus(message: string): void; writeClipboard(text: string): Promise<void>; reviewEdit(request: EditReviewRequest): Promise<EditReviewResult>; showScene(): void; openConnectors?(): void } & Omit<AttachmentSources, 'onStatus'>): AgentsView {
     let agents: readonly AgentProfile[] = [];
     let toolCatalog: readonly ToolInfo[] | null = null;
     let providers: readonly ProviderView[] = [];
+    /** #857: the open chat's listener of the chat settings (its placeholder). */
+    let offChatPreferences: (() => void) | null = null;
     let open: { session: ChatSession; transcript: HTMLElement; streaming: HTMLElement | null; streamTools: HTMLElement | null; streamText: string; render(): void } | null = null;
 
     const copy = (text: string): void => {
-        navigator.clipboard.writeText(text).then(() => callbacks.onStatus('Copied to the clipboard.'), () => callbacks.onStatus('Could not copy.'));
+        callbacks.writeClipboard(text).then(() => callbacks.onStatus('Copied to the clipboard.'), () => callbacks.onStatus('Could not copy.'));
     };
     const toolActions = {
         showScene: callbacks.showScene,
         copy,
+        // #857: the chat settings apply to this chat too.
+        toolCalls: () => currentChatPreferences().toolCalls,
         cancelRun: (runId: string): void => {
             if (open) {
                 api.cancelRun(open.session.id, runId).catch((error: unknown) => callbacks.onStatus(errorText(error)));
@@ -65,7 +74,7 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
     // ---- Home --------------------------------------------------------------
     const providersSection = createProvidersSection(api, { onStatus: callbacks.onStatus, onChanged: () => void refresh() });
     // A12: a server's tools change the catalogue the agent form offers.
-    const mcpSection = createMcpSection(api, { onStatus: callbacks.onStatus, onChanged: () => { toolCatalog = null; } });
+    const mcpSection = createMcpSection(api, { onStatus: callbacks.onStatus, onChanged: () => { toolCatalog = null; }, writeClipboard: callbacks.writeClipboard });
     const usageSection = createUsageSection(api, { onStatus: callbacks.onStatus });
     const agentSelect = el('select', { className: 'agents-input', attrs: { 'aria-label': 'Agent for a new chat', 'data-testid': 'agents-new-chat-agent' } });
     const newChatButton = el('button', { className: 'primary-button agents-inline-button', text: 'New chat', attrs: { type: 'button', 'data-action': 'new-chat' } });
@@ -77,16 +86,21 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
     const newAgentButton = el('button', { className: 'secondary-button agents-block-button', text: 'New agent', attrs: { type: 'button', 'data-action': 'new-agent' } });
     newAgentButton.addEventListener('click', () => openAgentForm(null));
 
+    // #708: agents, providers and MCP servers are managed on one page too.
+    const connectorsLink = el('button', { className: 'secondary-button agents-block-button agents-connectors-link', text: t('connectors.manage'), attrs: { type: 'button', title: t('connectors.manageTitle'), 'data-testid': 'agents-open-connectors' } });
+    connectorsLink.addEventListener('click', () => callbacks.openConnectors?.());
+    connectorsLink.hidden = !callbacks.openConnectors;
     const home = el('div', { className: 'agents-home' }, [
-        el('h2', { className: 'side-bar-title', text: 'Agents' }),
+        el('h2', { className: 'side-bar-title', text: t('view.agents') }),
+        connectorsLink,
         el('section', { className: 'agents-section', attrs: { 'aria-labelledby': 'agents-chats-heading' } }, [
-            el('h3', { className: 'side-bar-subtitle', text: 'Chats', attrs: { id: 'agents-chats-heading' } }),
+            el('h3', { className: 'side-bar-subtitle', text: t('view.chats'), attrs: { id: 'agents-chats-heading' } }),
             el('div', { className: 'agents-new-chat' }, [agentSelect, newChatButton]),
             sessionList,
             sessionEmpty,
         ]),
         el('section', { className: 'agents-section', attrs: { 'aria-labelledby': 'agents-agents-heading' } }, [
-            el('h3', { className: 'side-bar-subtitle', text: 'Agents', attrs: { id: 'agents-agents-heading' } }),
+            el('h3', { className: 'side-bar-subtitle', text: t('view.agents'), attrs: { id: 'agents-agents-heading' } }),
             agentList,
             agentFormSlot,
             newAgentButton,
@@ -132,9 +146,11 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
                 el('span', { className: 'agents-row-actions' }, [
                     iconButton('Rename chat', ICONS.edit, () => renameInline(row, session)),
                     iconButton('Delete chat', ICONS.trash, () => {
-                        if (window.confirm(`Delete the chat "${session.title}"?`)) {
-                            api.deleteSession(session.id).then(() => refresh(), (error: unknown) => callbacks.onStatus(errorText(error)));
-                        }
+                        void askConfirm(`Delete the chat "${session.title}"?`).then((yes) => {
+                            if (yes) {
+                                api.deleteSession(session.id).then(() => refresh(), (error: unknown) => callbacks.onStatus(errorText(error)));
+                            }
+                        });
                     }),
                 ]),
             ]);
@@ -150,7 +166,7 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
         }));
     }
 
-    /** Rename in place (Electron has no window.prompt): Enter saves, Escape cancels. */
+    /** Rename in place (the system webviews have no usable window.prompt): Enter saves, Escape cancels. */
     function renameInline(row: HTMLElement, session: ChatSessionSummary): void {
         const titleNode = row.querySelector('.agents-row-title');
         if (!titleNode) {
@@ -197,9 +213,11 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
                     api.saveAgent({ ...rest, name: `${agent.name} copy`.slice(0, 60) }).then(() => refresh(), (error: unknown) => callbacks.onStatus(errorText(error)));
                 }),
                 iconButton(`Delete ${agent.name}`, ICONS.trash, () => {
-                    if (window.confirm(`Delete the agent "${agent.name}"? Its chats stay, but cannot continue.`)) {
-                        api.removeAgent(agent.id).then(() => refresh(), (error: unknown) => callbacks.onStatus(errorText(error)));
-                    }
+                    void askConfirm(`Delete the agent "${agent.name}"? Its chats stay, but cannot continue.`).then((yes) => {
+                        if (yes) {
+                            api.removeAgent(agent.id).then(() => refresh(), (error: unknown) => callbacks.onStatus(errorText(error)));
+                        }
+                    });
                 }),
             ]),
         ])));
@@ -355,6 +373,8 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
 
     function showHome(): void {
         open = null;
+        offChatPreferences?.();
+        offChatPreferences = null;
         chatPane.hidden = true;
         home.hidden = false;
         void refresh();
@@ -364,7 +384,14 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
         const agent = agents.find((candidate) => candidate.id === initial.agentId);
         const title = el('span', { className: 'agents-chat-title', text: initial.title });
         const transcript = el('div', { className: 'agents-transcript', attrs: { role: 'log', 'aria-live': 'polite', 'aria-label': 'Conversation', 'data-testid': 'agents-transcript' } });
-        const input = el('textarea', { className: 'agents-input agents-chat-input', attrs: { rows: '3', placeholder: `Message ${agent?.name ?? 'the agent'} (Enter to send, Shift+Enter for a new line)`, 'aria-label': 'Message', 'data-testid': 'agents-chat-input' } });
+        const input = el('textarea', { className: 'agents-input agents-chat-input', attrs: { rows: '3', 'aria-label': 'Message', 'data-testid': 'agents-chat-input' } });
+        // #857: the placeholder names the key chat.sendKey picked, and follows a change.
+        const placeholder = (key: ChatSendKey): void => {
+            input.placeholder = t(key === 'ctrlEnter' ? 'agents.chat.placeholderCtrl' : 'agents.chat.placeholderEnter', { name: agent?.name ?? t('agents.chat.theAgent') });
+        };
+        placeholder(currentChatPreferences().sendKey);
+        offChatPreferences?.();
+        offChatPreferences = onChatPreferences((prefs) => placeholder(prefs.sendKey));
         const send = el('button', { className: 'primary-button agents-inline-button', text: 'Send', attrs: { type: 'button', 'data-action': 'send' } });
         const meta = el('span', { className: 'muted small agents-chat-meta', text: agent ? agentSummary(agent) : 'Deleted agent' });
         const chatTotal = el('span', { className: 'muted small agents-chat-total', attrs: { 'data-testid': 'agents-chat-total' } });
@@ -404,11 +431,15 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
             send.dataset['action'] = busy ? 'stop' : 'send';
             chatPane.setAttribute('aria-busy', String(busy));
         };
+        let stopped = false;
         const submit = (): void => {
             if (send.dataset['action'] === 'stop') {
+                stopped = true;
                 void api.stop(state.session.id);
                 return;
             }
+            stopped = false;
+            let failed = false;
             const text = input.value;
             if (!text.trim()) {
                 return;
@@ -421,6 +452,7 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
             state.render();
             running(true);
             api.send(state.session.id, text, attached).catch((error: unknown) => {
+                failed = true;
                 input.value = text;
                 for (const item of attached) {
                     attachments.restore(item);
@@ -430,6 +462,10 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
                 state.render();
             }).finally(() => {
                 running(false);
+                // #857: notifications.agentSound applies to this chat too (not after Stop).
+                if (!stopped && shouldPlayAgentSound(failed ? 'failed' : 'finished', document.hasFocus(), currentChatPreferences())) {
+                    playAgentChime(failed ? 'down' : 'up');
+                }
                 void api.getSession(state.session.id).then((fresh) => {
                     if (open === state) {
                         state.session = fresh;
@@ -447,7 +483,9 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
             if (attachments.handleKey(event)) {
                 return;
             }
-            if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+            // #857: Enter or Ctrl/Cmd+Enter sends, as the chat.sendKey setting says (the ACP chat's rule).
+            const action = composerKeyAction(event, currentChatPreferences().sendKey);
+            if (action === 'send') {
                 event.preventDefault();
                 submit();
             }

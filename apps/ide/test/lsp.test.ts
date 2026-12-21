@@ -84,7 +84,7 @@ describe('LSP method allowlist (#21)', () => {
         for (const method of LSP_REQUEST_METHODS) {
             assert.equal(assertRequestMethod(method), method);
         }
-        for (const method of ['workspace/executeCommand', 'workspace/applyEdit', 'textDocument/rename', 'textDocument/formatting', 'shutdown', 'exit', 'initialize', '$/cancelRequest', 'textDocument/hover ', '', null, 7, {}]) {
+        for (const method of ['workspace/executeCommand', 'workspace/applyEdit', 'codeAction/resolve', 'workspace/willRenameFiles', 'textDocument/formatting', 'shutdown', 'exit', 'initialize', '$/cancelRequest', 'textDocument/hover ', '', null, 7, {}]) {
             assert.throws(() => assertRequestMethod(method), /Refused language server request/);
         }
     });
@@ -149,15 +149,14 @@ describe('LSP method allowlist (#21)', () => {
 });
 
 describe('LSP servers (#21)', () => {
-    it('runs typescript-language-server on Electron\'s Node, with the IDE\'s TypeScript and no type acquisition', () => {
-        const command = typescriptServerCommand({ execPath: '/app/electron', cliPath: '/ide/cli.mjs', tsserverPath: '/ide/ts/tsserver.js' }, { PATH: '/bin', NODE_OPTIONS: '--inspect', ELECTRON_RUN_AS_NODE: '0' });
-        assert.equal(command.command, '/app/electron');
+    it('runs typescript-language-server on the sidecar\'s Node, with the IDE\'s TypeScript and no type acquisition', () => {
+        const command = typescriptServerCommand({ execPath: '/app/node', cliPath: '/ide/cli.mjs', tsserverPath: '/ide/ts/tsserver.js' }, { PATH: '/bin', NODE_OPTIONS: '--inspect' });
+        assert.equal(command.command, '/app/node');
         assert.deepEqual(command.args.slice(0, 2), ['/ide/cli.mjs', '--stdio']);
-        assert.equal(command.env['ELECTRON_RUN_AS_NODE'], '1');
         assert.equal(command.env['NODE_OPTIONS'], undefined);
         assert.deepEqual((command.initializationOptions?.['tsserver'] as { path: string }).path, '/ide/ts/tsserver.js');
         assert.equal(command.initializationOptions?.['disableAutomaticTypingAcquisition'], true);
-        assert.deepEqual(serverEnvironment({ A: '1', CODEXR_IDE_DEV_SERVER_URL: 'x' }), { A: '1' });
+        assert.deepEqual(serverEnvironment({ A: '1', NODE_OPTIONS: 'x' }), { A: '1' });
     });
 
     it('finds a Python server on PATH, pyright first, ignoring relative entries', async () => {

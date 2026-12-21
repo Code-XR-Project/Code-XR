@@ -1,0 +1,43 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Code-XR IDE",
+  "mainBinaryName": "code-xr-ide",
+  "version": "../package.json",
+  "identifier": "org.codexr.ide",
+  "app": {
+    "windows": [],
+    "withGlobalTauri": false,
+    "security": {
+      "csp": null,
+      "dangerousDisableAssetCspModification": true,
+      "freezePrototype": false
+    }
+  },
+  "bundle": {
+    "active": false,
+    "targets": ["appimage", "deb", "nsis", "dmg"],
+    "icon": ["icons/icon.png", "icons/icon.ico"],
+    "publisher": "Code-XR Project",
+    "homepage": "https://github.com/Code-XR-Project/Code-XR",
+    "copyright": "Copyright (C) Adrián Montes Linares",
+    "license": "GPL-3.0-only",
+    "category": "DeveloperTool",
+    "shortDescription": "Code-XR IDE",
+    "longDescription": "A desktop environment to edit, analyse and explore code in XR.",
+    "linux": {
+      "deb": {
+        "section": "devel"
+      }
+    },
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    },
+    "macOS": {
+      "signingIdentity": "-",
+      "minimumSystemVersion": "11.0"
+    }
+  }
+}

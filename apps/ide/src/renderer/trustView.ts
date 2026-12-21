@@ -7,7 +7,8 @@
  * and shows.
  */
 import type { CodeXRApi, WorkspaceTrustInfo } from '../shared/api.ts';
-import { lastSegment, RESTRICTED_SUMMARY, trustChoices, trustTooltip, type TrustChoice, type TrustPickItem } from './trustChoices.ts';
+import { t } from '../shared/i18n/i18n.ts';
+import { lastSegment, restrictedSummary, trustChoices, trustTooltip, type TrustChoice, type TrustPickItem } from './trustChoices.ts';
 import { icon } from './dom.ts';
 import type { NotificationCenter, NotificationHandle } from './notifications.ts';
 
@@ -34,7 +35,7 @@ export function createWorkspaceTrustView(options: {
     let question: NotificationHandle | null = null;
     let askedFor: string | null = null;
 
-    statusItem.replaceChildren(icon(SHIELD, 'status-trust-icon'), document.createTextNode('Restricted Mode'));
+    statusItem.replaceChildren(icon(SHIELD, 'status-trust-icon'), document.createTextNode(t('trust.restrictedMode')));
     statusItem.addEventListener('click', () => manage());
 
     function show(next: WorkspaceTrustInfo): void {
@@ -58,27 +59,27 @@ export function createWorkspaceTrustView(options: {
     function ask(target: WorkspaceTrustInfo): void {
         askedFor = target.folder;
         question?.close();
-        question = notifications.notify('warning', `Do you trust the authors of the files in ${lastSegment(target.folder ?? '')}?`, {
-            detail: RESTRICTED_SUMMARY,
+        question = notifications.notify('warning', t('trust.question', { name: lastSegment(target.folder ?? '') }), {
+            detail: restrictedSummary(),
             timeoutMs: 0,
             actions: [
-                { label: 'Trust Folder', run: () => choose('folder') },
-                ...(target.parent ? [{ label: `Trust All in ${lastSegment(target.parent)}`, run: () => choose('parent') }] : []),
-                { label: 'Restricted Mode', run: () => choose('restrict') },
+                { label: t('trust.trustFolder'), run: () => choose('folder') },
+                ...(target.parent ? [{ label: t('trust.trustAllIn', { name: lastSegment(target.parent) }), run: () => choose('parent') }] : []),
+                { label: t('trust.restrictedMode'), run: () => choose('restrict') },
             ],
         });
     }
 
     function choose(choice: TrustChoice): void {
-        api.setTrust(choice).then(show, (error: unknown) => options.onError(`Could not change the workspace trust: ${String(error)}`));
+        api.setTrust(choice).then(show, (error: unknown) => options.onError(t('trust.couldNotChange', { error: String(error) })));
     }
 
     function manage(): void {
         if (!info?.folder) {
-            options.onError('Open a folder to manage its trust.');
+            options.onError(t('trust.openFolder'));
             return;
         }
-        options.pick(`Workspace trust: ${trustTooltip(info).split('.')[0] ?? ''}`, trustChoices(info), choose);
+        options.pick(t('trust.pickTitle', { state: trustTooltip(info).split('.')[0] ?? '' }), trustChoices(info), choose);
     }
 
     api.onDidChangeTrust(show);
@@ -88,7 +89,7 @@ export function createWorkspaceTrustView(options: {
             try {
                 show(await api.trust());
             } catch (error) {
-                options.onError(`Could not read the workspace trust: ${String(error)}`);
+                options.onError(t('trust.couldNotRead', { error: String(error) }));
             }
         },
         manage,

@@ -15,6 +15,7 @@
     "tableDefinition.js",
     "diagnosticsSurface.js",
     "sceneReveal.js",
+    "sceneHighlight.js",
     "policyAndRegistration.js"
   ]
 }

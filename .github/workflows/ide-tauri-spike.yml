@@ -1,0 +1,96 @@
+name: IDE Tauri spike
+
+# Story R1 of the move to Tauri 2 (docs/ide/tauri-migration.md):
+# can the IDE's web stack (Monaco and its workers, xterm, pdf.js, A-Frame scenes
+# over WebGL) run in each OS webview? apps/ide/spike/tauri-engines builds a tiny
+# Tauri 2 app that runs the probes and prints one result line; run.mjs builds it,
+# runs it and records the binary size, the time to the result and the JSON.
+# Not a gate: it reports (job summary + JSON artifact).
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'claude/project-thread-urap9o'
+    paths:
+      - '.github/workflows/ide-tauri-spike.yml'
+      - 'apps/ide/spike/tauri-engines/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ide-tauri-spike-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DO_NOT_TRACK: '1'
+  npm_config_audit: 'false'
+  npm_config_fund: 'false'
+  npm_config_update_notifier: 'false'
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+  CARGO_TERM_COLOR: never
+
+jobs:
+  spike:
+    name: tauri spike (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # rustup is preinstalled on the hosted runners; no third-party action.
+      - name: Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustc --version
+          cargo --version
+
+      - name: Tauri system dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev xvfb
+
+      - name: Spike (Linux, virtual display)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" node apps/ide/spike/tauri-engines/run.mjs --out=apps/ide/spike/tauri-engines/spike-result-${{ runner.os }}.json
+
+      - name: Spike
+        if: runner.os != 'Linux'
+        run: node apps/ide/spike/tauri-engines/run.mjs --out=apps/ide/spike/tauri-engines/spike-result-${{ runner.os }}.json
+
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Tauri spike on ${{ runner.os }}"
+            echo '```json'
+            cat apps/ide/spike/tauri-engines/spike-result-${{ runner.os }}.json || echo 'no result file'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ide-tauri-spike-${{ runner.os }}
+          if-no-files-found: warn
+          path: apps/ide/spike/tauri-engines/spike-result-*.json

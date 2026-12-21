@@ -11,6 +11,7 @@ import {
     createNoAgentSessionsItem,
     createAskTopHotspotItem,
     createPromptLibraryItem,
+    createSuggestNextPromptsItem,
     createWatchAgentFlowItem,
     createConnectorsGroupItem,
     createConnectorAgentItem,
@@ -137,6 +138,7 @@ export class AiAgentsSectionProvider extends BaseSectionProvider<AiAgentsTreeIte
             createAutoRemoteControlItem(autoRemoteControlEnabled()),
             createAskTopHotspotItem(),
             createPromptLibraryItem(),
+            createSuggestNextPromptsItem(),
             createComingSoonItem(),
         ];
     }

@@ -1,0 +1,294 @@
+/*
+ * #851 (R8): the Code-XR side view and the scene column's header, on the
+ * shared tokens and controls. Colours, sizes, radii and motion come from the
+ * tokens in styles.css only.
+ */
+
+/* ---- Side view: shared pieces ------------------------------------------- */
+.codexr-hint { margin: 0; }
+.codexr-hint[hidden], .codexr-notice[hidden], .codexr-action[hidden], .codexr-scene-enter[hidden],
+.codexr-scene[hidden], .codexr-field[hidden], .codexr-headset[hidden], .codexr-scene .codexr-address[hidden],
+.codexr-scene-files[hidden] { display: none; }
+
+/* A small label with an info mark whose tooltip holds the explanation. */
+.codexr-subhead { display: flex; align-items: center; gap: var(--space-1); min-width: 0; margin-top: var(--space-2); }
+.codexr-info {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  cursor: help;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.codexr-info:hover, .codexr-info:focus-visible { color: var(--fg); }
+.codexr-info svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Quiet action rows: icon, label, an optional detail at the right. */
+.codexr-actions { display: grid; gap: 1px; margin: 0 calc(-1 * var(--space-2)); }
+.codexr-action {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  height: var(--row-h);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--fs-md);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.codexr-action:hover:not(:disabled) { background: var(--hover); }
+.codexr-action:active:not(:disabled), .codexr-action[aria-expanded='true'] { background: var(--active); }
+.codexr-action:disabled { opacity: 0.5; cursor: default; }
+.codexr-action svg { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; transition: stroke var(--dur-fast) var(--ease-out); }
+.codexr-action:hover:not(:disabled) svg { stroke: var(--fg); }
+.codexr-action-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.codexr-action-detail { flex: none; color: var(--muted); font-size: var(--fs-xs); }
+
+/* A setting as a row: its label, then a switch at the right. */
+.codexr-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--row-h);
+  margin-top: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--line);
+  color: var(--fg);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+/* ---- Analyse ------------------------------------------------------------ */
+.codexr-analyse { gap: var(--space-2); }
+.codexr-analyse-primary { width: 100%; }
+
+/* ---- Scene: card, analysis picker, actions ------------------------------ */
+.codexr-scene { gap: var(--space-2); }
+.codexr-scene-card {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--raised);
+}
+.codexr-scene-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-width: 0; }
+.codexr-scene-kind { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.codexr-scene-files { flex: none; color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The project's name in full, on up to two lines: the narrow column used to cut it to "codexr-de...". */
+.codexr-scene-name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semibold);
+  line-height: 1.35;
+  color: var(--fg);
+}
+.codexr-scene .codexr-address { color: var(--muted); }
+.codexr-scene .codexr-address-label { width: auto; }
+.codexr-scene .codexr-address-value { color: var(--muted); }
+
+.codexr-scene .codexr-field { gap: var(--space-1); }
+.codexr-scene .codexr-field .codexr-subhead { margin-top: var(--space-1); }
+.codexr-select-wrap { position: relative; display: flex; min-width: 0; }
+.codexr-select {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  height: var(--control-h);
+  padding: 0 28px 0 var(--space-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--editor);
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--fs-md);
+  text-overflow: ellipsis;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+.codexr-select:hover:not(:disabled) { border-color: var(--fg-subtle); }
+.codexr-select:focus { border-color: var(--accent); outline: 1px solid transparent; box-shadow: 0 0 0 3px var(--accent-soft); }
+.codexr-select:disabled { opacity: 0.6; cursor: default; }
+.codexr-select-chevron {
+  position: absolute;
+  top: 50%;
+  right: var(--space-2);
+  width: 14px;
+  height: 14px;
+  transform: translateY(-50%);
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.codexr-scene-enter { width: 100%; }
+
+/* A note (why XR cannot start here, an answer of Enter XR): three lines at most, the whole on hover. */
+.codexr-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--inset);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+.codexr-notice > svg { flex: none; width: 14px; height: 14px; margin-top: 1px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.codexr-notice-text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; text-wrap: pretty; }
+
+.codexr-headset { display: grid; justify-items: start; gap: var(--space-2); min-width: 0; }
+.codexr-headset p { margin: 0; }
+.codexr-headset .codexr-address-value { max-width: 100%; }
+.codexr-headset .scene-qr { width: 132px; height: 132px; border-radius: var(--radius-sm); }
+
+/* ---- Servers and active analyses: lighter detail lines ------------------ */
+.codexr-server-lines { gap: 1px; }
+.codexr-server-lines .codexr-address { color: var(--muted); }
+.codexr-server-lines .codexr-address-value { color: var(--muted); }
+
+/* ---- The scene column's header ------------------------------------------ */
+/* The column is a container: its toolbar folds its labels as it narrows, never wraps. */
+.scene-area { container: scene-col / inline-size; }
+.scene-header {
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  font-size: var(--fs-sm);
+}
+.scene-header-row { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.scene-header-row[hidden], .scene-share-error[hidden], .scene-share[hidden], .scene-status[hidden], .scene-follow[hidden],
+.scene-files[hidden], .scene-xr-button[hidden], .scene-xr-note[hidden], .scene-headset[hidden] { display: none; }
+.scene-title-row { flex-wrap: nowrap; height: var(--header-h); }
+.scene-kind { flex: none; }
+.scene-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); font-size: var(--fs-md); font-weight: var(--fw-semibold); }
+.scene-files { flex: none; color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.scene-status { flex: none; padding: 0 var(--space-1); border-radius: var(--radius-sm); color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.scene-status[data-state='updating'] { color: var(--accent); }
+.scene-status[data-state='paused'], .scene-status[data-state='not-following'] { color: var(--warn); }
+.scene-follow { flex: none; }
+
+/* The toolbar: the address as one field with its copy button, then ghost buttons. */
+.scene-actions-row { flex-wrap: nowrap; gap: 2px; height: 32px; padding-bottom: var(--space-1); }
+.scene-address-field {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 72px;
+  max-width: 240px;
+  height: var(--control-h-sm);
+  padding-left: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--inset);
+}
+.scene-address {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  user-select: text;
+}
+.scene-address-label { flex: none; color: var(--muted); font-size: var(--fs-xs); }
+.scene-copy { flex: none; width: 22px; height: 22px; }
+.scene-copy svg { width: 14px; height: 14px; }
+.scene-copy.is-copied { color: var(--accent); }
+.scene-xr-group { display: inline-flex; flex: none; align-items: center; gap: 2px; margin-left: var(--space-1); padding-left: var(--space-1); border-left: 1px solid var(--line); }
+.scene-header-spacer { flex: 1; min-width: 0; }
+.scene-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 6px;
+  height: var(--control-h-sm);
+  min-width: var(--control-h-sm);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.scene-tool:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
+.scene-tool:active:not(:disabled), .scene-tool[aria-expanded='true'] { background: var(--active); color: var(--fg); }
+.scene-tool:disabled { opacity: 0.5; cursor: default; }
+.scene-tool svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.scene-xr-info { padding: 0; }
+.scene-share[aria-busy='true'] { color: var(--accent); }
+
+/* The Cloudflare row, only while the scene is shared. */
+.scene-header > .scene-header-row:not(.scene-title-row):not(.scene-actions-row) { height: 28px; }
+.scene-share-error { padding-bottom: var(--space-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--crit); font-size: var(--fs-xs); }
+
+/* Why XR cannot start here: folded behind the info button, opened by it or by an Enter XR answer. */
+.scene-xr-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  padding: 6px var(--space-1) 6px var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--inset);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+.scene-xr-note > svg { flex: none; width: 14px; height: 14px; margin-top: 1px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.scene-xr-note-text { flex: 1; min-width: 0; text-wrap: pretty; }
+.scene-xr-note-close { flex: none; width: 20px; height: 20px; margin-top: -2px; }
+
+.scene-headset { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-1) 0 var(--space-3); }
+.scene-qr { flex: none; width: 132px; height: 132px; border-radius: var(--radius-sm); }
+.scene-headset-text { min-width: 0; margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; white-space: normal; }
+.scene-headset-text p { margin: 0 0 var(--space-1); }
+.scene-headset-text .scene-address { display: block; color: var(--fg); }
+
+/* Narrower columns: the share label goes first, then the XR labels, then the file count. */
+@container scene-col (max-width: 700px) {
+  .scene-share .scene-tool-label { display: none; }
+  .scene-share { padding: 0; }
+}
+@container scene-col (max-width: 560px) {
+  .scene-xr-group .scene-tool-label { display: none; }
+  .scene-xr-group .scene-tool { padding: 0; }
+}
+@container scene-col (max-width: 400px) {
+  .scene-files { display: none; }
+  .scene-address-field { max-width: none; }
+}
+@container scene-col (max-width: 300px) {
+  .scene-status { display: none; }
+}

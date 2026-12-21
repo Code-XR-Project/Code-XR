@@ -447,16 +447,20 @@
         "title": "Code-XR: Check AI Agent Connectors Again"
       },
       {
+        "command": "codeXR.agents.openReviewGuidelines",
+        "title": "Code-XR: Open Review Guidelines for Changed Files"
+      },
+      {
+        "command": "codeXR.agents.dictatePrompt",
+        "title": "Code-XR: Dictate Prompt"
+      },
+      {
         "command": "codeXR.agents.showContextFiles",
         "title": "Code-XR: Show Agent Context Files"
       },
       {
         "command": "codeXR.agents.draftAgentsMd",
         "title": "Code-XR: Draft AGENTS.md with an Agent"
-      },
-      {
-        "command": "codeXR.agents.dictatePrompt",
-        "title": "Code-XR: Dictate Prompt"
       },
       {
         "command": "codeXR.experiment.open",
@@ -481,6 +485,10 @@
       {
         "command": "codeXR.agents.openLocalPreview",
         "title": "Code-XR: Open Local Preview with Element Picker"
+      },
+      {
+        "command": "codeXR.agents.suggestNextPrompts",
+        "title": "Code-XR: Suggest Next Prompts"
       },
       {
         "command": "codeXR.agents.askAboutFileRisk",

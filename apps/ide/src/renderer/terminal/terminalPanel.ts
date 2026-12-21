@@ -1,7 +1,11 @@
 import type { CodeXRApi, TerminalCreated, TerminalProfile, TerminalProfileList } from '../../shared/api.ts';
 import { el, icon } from '../dom.ts';
 import type { PanelHost } from '../panel/panelHost.ts';
+import { createTerminalFind } from './terminalFind.ts';
+import { createWorkspaceFileChecker, type ListDirectory } from './terminalLinks.ts';
 import type * as XtermModule from './xtermView.ts';
+import { startupMark } from '../startup/startupMarks.ts';
+import { tablistKeyTarget } from '../tablistKeyModel.ts';
 import type { XtermView } from './xtermView.ts';
 
 /**
@@ -29,16 +33,40 @@ export interface TerminalPanel {
     toggle(): void;
     show(): void;
     hide(): void;
-    /** Starts a terminal from a profile (null: the default) and shows it. */
-    newTerminal(profileId?: string | null): Promise<void>;
+    /** Starts a terminal from a profile (null: the default) and shows it; #285: in `folder` (a workspace path) when given. */
+    newTerminal(profileId?: string | null, folder?: string): Promise<void>;
     /** #176: a task in a terminal of its own; resolves with its terminal id, or null when it did not start. */
     runTask(label: string, start: (cols: number, rows: number) => Promise<TerminalCreated>): Promise<number | null>;
     /** #18: the terminals' font size, for the open ones and the next. */
     setFontSize(size: number): void;
+    /** #535 (O32): xterm's screen-reader mode, for the open terminals and the next. */
+    setScreenReaderMode(on: boolean): void;
+    /** #286: the focus is in a terminal (or its find widget): the scope of the terminal's Ctrl+F. */
+    hasFocus(): boolean;
+    /** #286: opens the find widget on the active terminal. */
+    find(): void;
+    /** #499: loads xterm.js now (at idle), so the first terminal does not wait for it; starts nothing. */
+    preload(): Promise<void>;
+    /** #522: the active terminal's last `maxLines` lines, '' without one (for `@terminal`). */
+    recentOutput(maxLines?: number): string;
+    /** #949: every open terminal's last `maxLines` lines, newest terminal last (the preview's dev-server suggestions). */
+    allRecentOutput(maxLines?: number): string;
 }
 
 export interface TerminalPanelHooks {
     onError(message: string): void;
+    /** #286: links in the terminal's output. */
+    readonly links: TerminalLinkTargets;
+}
+
+export interface TerminalLinkTargets {
+    /** The open folder (absolute), or null: file links need one. */
+    workspaceRoot(): string | null;
+    /** `workspace.listDirectory`: how a file link is checked (the main process keeps it inside the folder). */
+    listDirectory: ListDirectory;
+    openFile(path: string, line?: number, column?: number): void;
+    /** `workspace.openExternalLink`: the main process opens http(s) only. */
+    openUrl(url: string): void;
 }
 
 interface TerminalTab {
@@ -55,7 +83,17 @@ interface TerminalTab {
 export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'], platform: Promise<string>, hooks: TerminalPanelHooks): TerminalPanel {
     let activeId: number | null = null;
     let fontSize = 13;
+    let screenReaderMode = false;
     let loadingView: Promise<typeof XtermModule> | null = null;
+    let firstOpened = false;
+    /** xterm.js and its add-ons, in their own chunk: loaded once, by the first terminal or a preload. */
+    function xterm(): Promise<typeof XtermModule> {
+        loadingView ??= import('./xtermView.ts').then((module) => {
+            startupMark('terminal-modules-loaded');
+            return module;
+        });
+        return loadingView;
+    }
     let profiles: TerminalProfileList = { profiles: [], defaultProfileId: null };
     const tabs = new Map<number, TerminalTab>();
     // Output that arrived before `create` resolved in this page (the two travel separately).
@@ -85,6 +123,9 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         onHide: () => closeMenu(),
     });
     host.element.append(menu);
+    // #286: one find widget for the panel, on the active terminal.
+    const find = createTerminalFind(body);
+    let fileChecker: ((path: string) => Promise<string | null>) | null = null;
 
     // Fitting follows the body's size (panel resize, window resize, tab switch).
     let fitFrame = 0;
@@ -100,7 +141,8 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
     new ResizeObserver(scheduleFit).observe(body);
 
 
-    function activate(id: number | null): void {
+    /** `focusView` false: the tab keeps the focus (#535: arrow keys in the tab list). */
+    function activate(id: number | null, focusView = true): void {
         activeId = id;
         for (const entry of tabs.values()) {
             const selected = entry.id === id;
@@ -111,11 +153,32 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         empty.hidden = tabs.size > 0;
         killButton.disabled = id === null;
         const active = id === null ? undefined : tabs.get(id);
+        find.setTarget(active?.view ?? null);
         if (active) {
             scheduleFit();
-            active.view.focus();
+            if (focusView) {
+                active.view.focus();
+            }
         }
     }
+
+    // #535 (O32): Left/Right/Home/End move between the terminal tabs and show the one reached.
+    tabList.addEventListener('keydown', (event) => {
+        const byTab = new Map([...tabs.values()].map((entry) => [entry.tab as Element, entry]));
+        const order = [...tabList.children].flatMap((child) => byTab.get(child) ?? []);
+        const index = order.findIndex((entry) => entry.tab === event.target);
+        if (index < 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+            return;
+        }
+        const target = tablistKeyTarget(event.key, order.length, index);
+        const entry = target === null ? undefined : order[target];
+        if (!entry) {
+            return;
+        }
+        event.preventDefault();
+        activate(entry.id, false);
+        entry.tab.focus();
+    });
 
     function uniqueTitle(base: string): string {
         const titles = new Set([...tabs.values()].map((entry) => entry.label.textContent));
@@ -179,8 +242,8 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         removeTab(id);
     }
 
-    async function newTerminal(profileId: string | null = null): Promise<void> {
-        await openTerminal((cols, rows) => api.create(profileId, cols, rows), null);
+    async function newTerminal(profileId: string | null = null, folder?: string): Promise<void> {
+        await openTerminal((cols, rows) => (folder === undefined ? api.create(profileId, cols, rows) : api.create(profileId, cols, rows, folder)), null);
     }
 
     /**
@@ -191,18 +254,34 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
      */
     async function openTerminal(create: (cols: number, rows: number) => Promise<TerminalCreated>, task: string | null): Promise<number | null> {
         show(false);
-        const [{ createXtermView }, os] = await Promise.all([loadingView ??= import('./xtermView.ts'), platform]);
+        if (!firstOpened) {
+            firstOpened = true;
+            startupMark('terminal-requested');
+        }
+        const [{ createXtermView }, os] = await Promise.all([xterm(), platform]);
         const host = el('div', { className: 'terminal-host' });
         body.append(host);
         let id: number | null = null;
         let profileName = 'Terminal';
-        const view = createXtermView(host, {
+        const checkFile = fileChecker ??= createWorkspaceFileChecker(hooks.links.listDirectory, os);
+        const view: XtermView = createXtermView(host, {
             platform: os,
             fontSize,
+            screenReaderMode,
             onInput: (data) => {
                 if (id !== null && !tabs.get(id)?.exited) {
                     void api.input(id, data).catch(() => undefined);
                 }
+            },
+            onFindResults: (index, count) => find.setResults(view, index, count),
+            links: {
+                context: () => {
+                    const root = hooks.links.workspaceRoot();
+                    return root === null ? null : { root, platform: os };
+                },
+                resolveFile: checkFile,
+                openFile: (path, line, column) => hooks.links.openFile(path, line, column),
+                openUrl: (url) => hooks.links.openUrl(url),
             },
         });
         view.fit();
@@ -227,7 +306,7 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         const terminalId = id;
         const label = el('span', { className: 'tab-label' });
         const close = el('button', { className: 'tab-close', attrs: { type: 'button', 'aria-label': 'Kill terminal', title: 'Kill terminal', tabindex: '-1' } }, [icon(ICONS.close)]);
-        const tab = el('div', { className: 'terminal-tab', attrs: { role: 'tab', 'data-terminal-id': String(terminalId) } }, [icon(task === null ? ICONS.terminal : ICONS.task, 'terminal-tab-icon'), label, close]);
+        const tab = el('div', { className: 'terminal-tab', attrs: { role: 'tab', tabindex: '-1', 'aria-selected': 'false', 'data-terminal-id': String(terminalId) } }, [icon(task === null ? ICONS.terminal : ICONS.task, 'terminal-tab-icon'), label, close]);
         label.textContent = uniqueTitle(task === null ? profileName : `Task - ${task}`);
         tab.title = `${label.textContent} (double-click to rename)`;
         host.dataset['terminalId'] = String(terminalId);
@@ -396,11 +475,35 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
 
     return {
         get visible() { return host.isShowing('terminal'); },
+        hasFocus: () => activeId !== null && body.contains(document.activeElement),
+        find(): void {
+            const active = activeId === null ? undefined : tabs.get(activeId);
+            if (active) {
+                find.open(active.view);
+            }
+        },
         toggle: () => (host.isShowing('terminal') ? hide() : show()),
         show: () => show(),
         hide,
         newTerminal,
         runTask: (label, start) => openTerminal(start, label),
+        preload: () => xterm().then(() => undefined),
+        recentOutput(maxLines = 200): string {
+            const active = activeId === null ? undefined : tabs.get(activeId);
+            return active ? active.view.recentText(maxLines) : '';
+        },
+        allRecentOutput(maxLines = 200): string {
+            return [...tabs.values()].map((entry) => entry.view.recentText(maxLines)).join('\n');
+        },
+        setScreenReaderMode(on: boolean): void {
+            if (on === screenReaderMode) {
+                return;
+            }
+            screenReaderMode = on;
+            for (const entry of tabs.values()) {
+                entry.view.setScreenReaderMode(on);
+            }
+        },
         setFontSize(size: number): void {
             if (size === fontSize) {
                 return;

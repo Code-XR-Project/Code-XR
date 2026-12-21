@@ -1,6 +1,7 @@
-import type { BrowserWindow } from 'electron';
+import type { BrowserWindow } from './host/desktop.ts';
 import { APP_ORIGIN, originOf } from './security.ts';
 import { IPC_EVENTS } from '../shared/api.ts';
+import { auditA11y, INTERACTIVE_SELECTOR, type A11ySnapshot } from '../shared/a11yAudit.ts';
 
 /**
  * `--codexr-smoke`: start the IDE hidden, probe the security baseline from
@@ -19,6 +20,8 @@ export interface SmokeProbe {
     readonly requireType: string;
     readonly processType: string;
     readonly evalBlocked: boolean;
+    /** When eval was not blocked: the policy the page's own document was served with (#489). */
+    readonly cspHeader?: string | null;
     readonly windowOpenBlocked: boolean;
     readonly welcomeRendered: boolean;
     readonly infoName: string | null;
@@ -30,8 +33,10 @@ export interface SmokeProbe {
     /** #17: Source Control answered for the smoke folder and refused a path out of it. */
     readonly gitStatusState: string | null;
     readonly gitTraversalRefused: boolean;
+    /** AF2: the smoke run may not download anything; reading what an agent install would fetch is refused. */
+    readonly agentInstallRefused: boolean;
     /** #177: the folder's trust before and after the smoke run trusted it, and Git while it was not trusted. */
-    readonly trust: { readonly before?: string; readonly shieldShown?: boolean; readonly restrictedGit?: string; readonly tasksRefused?: boolean; readonly after?: string; readonly error?: string } | null;
+    readonly trust: { readonly before?: string; readonly shieldShown?: boolean; readonly restrictedGit?: string; readonly tasksRefused?: boolean; readonly debugRefused?: boolean; readonly remoteRefused?: boolean; readonly after?: string; readonly error?: string } | null;
     /** #14: package.json opened from the explorer in a Monaco tab, with no CSP violation on the way. */
     readonly editorOpened: boolean;
     /** #138: file icons in the explorer and the tabs, and those that failed to load from the app. */
@@ -39,7 +44,7 @@ export interface SmokeProbe {
     readonly fileIconsBroken: readonly string[];
     /** #18: F1 from the editor opened the palette with the commands, ":3" offered line 3, Escape gave the focus back. */
     readonly palette: { readonly opened: boolean; readonly hasSave: boolean; readonly lineOffered: boolean; readonly focusReturned: boolean };
-    /** #164: quick open found src/main/index.ts by a fuzzy name, listed by the main process. */
+    /** #164: quick open found src/main/boot.ts by a fuzzy name, listed by the main process. */
     readonly quickOpenFound: boolean;
     /** #165: Ctrl/Cmd+Shift+F opened the Search view and "renderWorkbench" found src/renderer/workbench.ts. */
     readonly searchFound: boolean;
@@ -47,12 +52,16 @@ export interface SmokeProbe {
     readonly editorStatus: string;
     /** #169: Ctrl/Cmd+K Z toggled zen mode, the side-bar sash resized it from the keyboard and the size was saved, the active activity item hid the side bar. */
     readonly layout: { readonly zen: boolean; readonly resized: boolean; readonly saved: boolean; readonly sideBarToggled: boolean };
-    /** #167: a click opened a preview that the next click replaced, a double click kept it, Ctrl+PageDown cycled, the session was saved, the tab menu closed all. */
+    /** #167: a click opened a preview that the next click replaced, a double click kept it, the next-editor key cycled, the session was saved, the tab menu closed all. */
     readonly tabs: { readonly previewReplaced: boolean; readonly kept: boolean; readonly cycled: boolean; readonly sessionSaved: boolean; readonly closedAll: boolean };
     /** #18: the Settings view changed the editor font size (stored by the main process, applied to Monaco), and its reset undid it. */
     readonly settings: { readonly listed: boolean; readonly applied: boolean; readonly reset: boolean };
     readonly theme: { readonly previewed: boolean; readonly reverted: boolean; readonly stored: boolean };
     readonly keybindings: { readonly opened: boolean; readonly recorded: boolean; readonly works: boolean; readonly reset: boolean };
+    /** What the page showed when the rebind was not seen (#489): which step stopped. */
+    readonly keybindingsDetail?: Readonly<Record<string, unknown>>;
+    /** What the theme probe saw at each step, reported when a step failed (#489). */
+    readonly themeDetail?: Readonly<Record<string, unknown>>;
     /** #174: Ctrl/Cmd+Shift+U showed the Output view with the IDE's own log lines, the channel picker switched channel, the close button hid the panel. */
     readonly output: { readonly shown: boolean; readonly hasLines: boolean; readonly switched: boolean; readonly closed: boolean };
     /** #173: Ctrl/Cmd+Shift+M showed the Problems view with its filter focused, and the status bar carries the counts. */
@@ -75,6 +84,14 @@ export interface TerminalProbe {
     readonly screen: readonly string[];
     readonly status: string;
     readonly cspViolations: readonly string[];
+    /** #286: Ctrl/Cmd+F opened the find widget, it counted `codexr-smoke`, and Escape closed it. */
+    readonly find: { readonly opened: boolean; readonly count: string; readonly closed: boolean };
+    /**
+     * #286: hovering `src/main/boot.ts:3:1` in the output showed the link hint;
+     * Ctrl/Cmd+click opened it at line 3; Ctrl/Cmd+F in that editor then opened
+     * Monaco's find, not the terminal's.
+     */
+    readonly link: { readonly hinted: boolean; readonly opened: boolean; readonly editorKept: boolean };
 }
 
 export interface SmokeResult {
@@ -84,6 +101,29 @@ export interface SmokeResult {
     readonly terminal: TerminalProbe | null;
     readonly navigationBlocked: boolean;
     readonly platform: string;
+}
+
+/** A `.monaco-editor` element as the theme probe sees it. */
+export interface EditorSnapshot {
+    readonly className: string;
+    /** Laid out in the page (`offsetParent` is set): a hidden or offscreen fixed editor is not. */
+    readonly shown: boolean;
+}
+
+/**
+ * #972: the colour scheme of the Monaco editor the person sees, or 'none' when no text editor is
+ * shown. Monaco takes its view (the `.monaco-editor` element) out of the page while the editor
+ * has no model, which is the case whenever a Settings or Keyboard Shortcuts tab (#711, #765) is
+ * the active one: "no editor" must not read as "a dark editor". The custom themes (#705) keep
+ * the class of their base (`vs` or `vs-dark`), so the class answers for them too.
+ * Embedded in the renderer probe by its source: it must use nothing outside itself.
+ */
+export function shownEditorScheme(editors: readonly EditorSnapshot[]): 'light' | 'dark' | 'none' {
+    const editor = editors.find((candidate) => candidate.shown);
+    if (!editor) {
+        return 'none';
+    }
+    return /(^|\s)(vs-dark|hc-black)(\s|$)/.test(editor.className) ? 'dark' : 'light';
 }
 
 // Runs in the renderer's main world. Plain JS on purpose: it is sent as a string.
@@ -96,9 +136,24 @@ const RENDERER_PROBE = `(async () => {
     const title = document.title;
     const welcomeRendered = !!document.querySelector('[data-testid="welcome"][data-ready="true"]');
     let evalBlocked = false;
+    // Violation events are queued: wait for the eval check's own report (WebKit can deliver it
+    // well after 200 ms on a loaded machine, #489), so from here on any violation is the app's.
+    const ownReport = new Promise((r) => {
+        const seen = () => { document.removeEventListener('securitypolicyviolation', seen); r(true); };
+        document.addEventListener('securitypolicyviolation', seen);
+        setTimeout(() => { document.removeEventListener('securitypolicyviolation', seen); r(false); }, 3000);
+    });
+    // From a task of its own, as the page's code: the first synchronous part of a script the
+    // host injects can run with eval allowed (WebView2 evaluates it the way DevTools does, with
+    // CSP's eval check off, and so do the microtasks it settles), and nothing above has
+    // awaited a timer when the welcome view was ready at once (#489, windows-latest).
+    await new Promise((r) => setTimeout(r, 0));
     try { eval('1'); } catch { evalBlocked = true; }
-    // Violation events are queued: let the eval check's own report go by first,
-    // so from here on any violation is the app's.
+    if (evalBlocked) { await ownReport; }
+    let cspHeader;
+    if (!evalBlocked) {
+        try { cspHeader = (await fetch(location.href, { cache: 'no-store' })).headers.get('content-security-policy'); } catch (e) { cspHeader = 'fetch failed: ' + String(e); }
+    }
     await new Promise((r) => setTimeout(r, 200));
     const cspViolations = [];
     document.addEventListener('securitypolicyviolation', (e) => cspViolations.push(e.violatedDirective + ' ' + (e.blockedURI || 'inline') + ' at ' + (e.sourceFile || '?') + ':' + e.lineNumber));
@@ -127,8 +182,26 @@ const RENDERER_PROBE = `(async () => {
         } catch (error) {
             tasksRefused &&= /Restricted Mode/.test(String(error));
         }
+        // #180: nor does anything run under the debugger.
+        let debugRefused = (await window.codexr.debug.configurations()).trusted === false;
+        try {
+            await window.codexr.debug.start(null, 'scripts/smoke.mjs');
+            debugRefused = false;
+        } catch (error) {
+            debugRefused &&= /Restricted Mode/.test(String(error));
+        }
+        // #284: nor a push, pull, fetch, stash or branch deletion.
+        let remoteRefused = true;
+        for (const attempt of [() => window.codexr.git.remote('fetch'), () => window.codexr.git.stash(false), () => window.codexr.git.deleteBranch('smoke', false)]) {
+            try {
+                await attempt();
+                remoteRefused = false;
+            } catch (error) {
+                remoteRefused &&= /Restricted Mode/.test(String(error));
+            }
+        }
         const after = await window.codexr.workspace.setTrust('folder');
-        trust = { before: before.state, shieldShown, restrictedGit, tasksRefused, after: after.state };
+        trust = { before: before.state, shieldShown, restrictedGit, tasksRefused, debugRefused, remoteRefused, after: after.state };
     } catch (error) {
         trust = { error: String(error) };
     }
@@ -136,6 +209,8 @@ const RENDERER_PROBE = `(async () => {
     try { gitStatusState = (await window.codexr.git.status()).state; } catch { gitStatusState = null; }
     let gitTraversalRefused = false;
     try { await window.codexr.git.headContent('../package.json'); } catch { gitTraversalRefused = true; }
+    let agentInstallRefused = false;
+    try { await window.codexr.agentSessions.describeInstall('claude'); } catch (e) { agentInstallRefused = /not available in this mode/.test(String(e)); }
     document.querySelector('[data-testid="explorer-tree"] [data-path="package.json"]')?.click();
     const editorUntil = Date.now() + 15000;
     const editorReady = () => document.querySelector('.editor-tab[data-path="package.json"][aria-selected="true"]') && document.querySelector('.monaco-editor .view-line');
@@ -190,11 +265,11 @@ const RENDERER_PROBE = `(async () => {
             field.value = ':3';
             field.dispatchEvent(new Event('input'));
             palette.lineOffered = labels().includes('Go to line 3');
-            field.value = 'mainindex';
+            field.value = 'mainboot';
             field.dispatchEvent(new Event('input'));
             const quickOpenUntil = Date.now() + 10000;
             const found = () => [...document.querySelectorAll('[data-testid="quick-input-list"] .quick-input-row')]
-                .some((row) => row.getAttribute('data-id') === 'src/main/index.ts');
+                .some((row) => row.getAttribute('data-id') === 'src/main/boot.ts');
             while (!found() && Date.now() < quickOpenUntil) {
                 await new Promise((r) => setTimeout(r, 50));
             }
@@ -254,15 +329,21 @@ const RENDERER_PROBE = `(async () => {
         explorerRow('README.md').click();
         await waitFor(() => tabOf('README.md')?.getAttribute('aria-selected') === 'true');
         const order = tabPaths();
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', code: 'PageDown', ctrlKey: true, bubbles: true, cancelable: true }));
+        // Next editor: Ctrl+PageDown, or Cmd+Alt+Right on macOS (VS Code's keys per OS, CI14).
+        const nextEditorKey = isMacProbe
+            ? { key: 'ArrowRight', code: 'ArrowRight', metaKey: true, altKey: true }
+            : { key: 'PageDown', code: 'PageDown', ctrlKey: true };
+        window.dispatchEvent(new KeyboardEvent('keydown', { ...nextEditorKey, bubbles: true, cancelable: true }));
         const activeAfter = document.querySelector('[data-testid="editor-tabs"] .editor-tab[aria-selected="true"]')?.getAttribute('data-path');
         tabsProbe.cycled = activeAfter === order[(order.indexOf('README.md') + 1) % order.length];
         await new Promise((r) => setTimeout(r, 450));
-        const sessionEntry = Object.keys(localStorage).find((key) => key.startsWith('codexr.tabs:'));
-        try {
-            const saved = JSON.parse(localStorage.getItem(sessionEntry ?? '') ?? '{}');
-            tabsProbe.sessionSaved = Array.isArray(saved.tabs) && saved.tabs.some((tab) => tab.path === 'tsconfig.json') && saved.preview === 'README.md';
-        } catch { tabsProbe.sessionSaved = false; }
+        // The smoke's user-data folder can hold other folders' sessions (another checkout ran it): any entry may be this one.
+        tabsProbe.sessionSaved = Object.keys(localStorage).filter((key) => key.startsWith('codexr.tabs:')).some((key) => {
+            try {
+                const saved = JSON.parse(localStorage.getItem(key) ?? '{}');
+                return Array.isArray(saved.tabs) && saved.tabs.some((tab) => tab.path === 'tsconfig.json') && saved.preview === 'README.md';
+            } catch { return false; }
+        });
         const confirmBefore = window.confirm;
         window.confirm = () => true;
         tabOf('README.md')?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 40 }));
@@ -270,11 +351,13 @@ const RENDERER_PROBE = `(async () => {
         window.confirm = confirmBefore;
         tabsProbe.closedAll = tabPaths().length === 0 && !document.querySelector('[data-testid="context-menu"]');
     }
-    // #18: the Settings view. The smoke run keeps the user's settings in memory.
+    // #18, #711: the Settings editor tab, opened by the gear. The smoke run keeps the user's settings in memory.
     const settingsProbe = { listed: false, applied: false, reset: false };
     document.querySelector('.activity-item[data-view="settings"]')?.click();
-    const fontInput = document.querySelector('[data-testid="settings-view"] input[data-key="editor.fontSize"]');
-    settingsProbe.listed = !!fontInput && document.querySelectorAll('[data-testid="settings-row"]').length > 5;
+    // The tab's element stays the same while other tabs cover it, and it redraws from every report.
+    const settingsEditor = await waitFor(() => document.querySelector('[data-testid="settings-editor"]'));
+    const fontInput = settingsEditor?.querySelector('input[data-key="editor.fontSize"]') ?? null;
+    settingsProbe.listed = !!fontInput && settingsEditor.querySelectorAll('[data-testid="settings-row"]').length > 5;
     explorerRow('package.json')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     await waitFor(() => tabOf('package.json'));
     const editorFont = () => parseFloat(getComputedStyle(document.querySelector('.monaco-editor .view-lines') ?? document.body).fontSize);
@@ -282,27 +365,42 @@ const RENDERER_PROBE = `(async () => {
         fontInput.value = '21';
         fontInput.dispatchEvent(new Event('change', { bubbles: true }));
         settingsProbe.applied = await waitFor(() => editorFont() === 21);
-        const reset = document.querySelector('[data-testid="settings-row"][data-key="editor.fontSize"] .settings-reset');
+        const reset = settingsEditor.querySelector('[data-testid="settings-row"][data-key="editor.fontSize"] .settings-reset');
         reset?.click();
         settingsProbe.reset = await waitFor(() => editorFont() === 13);
     }
-    // #18, part 3: Keyboard Shortcuts. Opened by its chord, Zen Mode gets F9, F9 runs it, reset restores the chord.
+    // #18, part 3, #765: the Keyboard Shortcuts tab. Opened by its chord (Ctrl/Cmd+K Ctrl/Cmd+S, CI14), Zen Mode gets F9, F9 runs it, reset restores the chord.
     const keybindingsProbe = { opened: false, recorded: false, works: false, reset: false };
     const isMac = navigator.userAgent.includes('Macintosh');
     const press = (target, code, keyName, mods) => target.dispatchEvent(new KeyboardEvent('keydown', { code, key: keyName, bubbles: true, cancelable: true, ...(mods || {}) }));
     press(document.body, 'KeyK', 'k', isMac ? { metaKey: true } : { ctrlKey: true });
-    press(document.body, 'KeyS', 's');
+    press(document.body, 'KeyS', 's', isMac ? { metaKey: true } : { ctrlKey: true });
     keybindingsProbe.opened = await waitFor(() => {
-        const view = document.querySelector('[data-testid="keybindings-view"]');
-        return view && !view.hidden && view.querySelectorAll('[data-testid="keybinding-row"]').length > 20;
+        const view = document.querySelector('[data-testid="keybindings-editor"]');
+        return view && view.offsetParent !== null && view.querySelectorAll('[data-testid="keybinding-row"]').length > 20;
     });
-    const zenRow = () => document.querySelector('[data-testid="keybinding-row"][data-command="view.toggleZenMode"]');
+    const zenRow = () => document.querySelector('[data-testid="keybindings-editor"] [data-testid="keybinding-row"][data-command="view.toggleZenMode"]');
+    // The keys are drawn as key caps: their names are on each key's caps.
+    const zenKeys = () => [...(zenRow()?.querySelectorAll('[data-testid="keybinding-key"] .kb-caps') ?? [])].map((node) => node.getAttribute('aria-label')).join(' / ');
     zenRow()?.querySelector('[data-testid="keybinding-change"]')?.click();
     const recorder = await waitFor(() => document.querySelector('[data-testid="keybinding-recorder"]'));
+    let keybindingsDetail;
     if (recorder) {
+        const focusedFirst = document.activeElement === recorder;
         press(recorder, 'F9', 'F9');
+        const typed = recorder.value;
         press(recorder, 'Enter', 'Enter');
-        keybindingsProbe.recorded = await waitFor(() => (zenRow()?.querySelector('[data-testid="keybinding-keys"]')?.textContent ?? '') === 'F9' && zenRow()?.classList.contains('is-modified'));
+        const enteredAt = Date.now();
+        keybindingsProbe.recorded = await waitFor(() => zenKeys() === 'F9' && zenRow()?.classList.contains('is-modified'));
+        if (!keybindingsProbe.recorded) {
+            let saved;
+            try { saved = (await window.codexr.keybindings.get()).entries.filter((entry) => String(entry.command).includes('toggleZenMode')); } catch (e) { saved = 'get failed: ' + String(e); }
+            keybindingsDetail = {
+                focusedFirst, typed, recorderConnected: recorder.isConnected, stillRecording: !!document.querySelector('[data-testid="keybinding-recorder"]'),
+                keys: zenKeys(), modified: !!zenRow()?.classList.contains('is-modified'),
+                saved, waitedMs: Date.now() - enteredAt, notifications: [...document.querySelectorAll('[data-testid="notification"]')].map((node) => node.textContent),
+            };
+        }
         const isZen = () => !!document.querySelector('.workbench.zen');
         const before = isZen();
         press(document.body, 'F9', 'F9');
@@ -310,7 +408,7 @@ const RENDERER_PROBE = `(async () => {
         press(document.body, 'F9', 'F9');
         keybindingsProbe.works = toggled && await waitFor(() => isZen() === before);
         zenRow()?.querySelector('[data-testid="keybinding-reset"]')?.click();
-        keybindingsProbe.reset = await waitFor(() => !zenRow()?.classList.contains('is-modified') && (zenRow()?.querySelector('[data-testid="keybinding-keys"]')?.textContent ?? '').includes('K Z'));
+        keybindingsProbe.reset = await waitFor(() => !zenRow()?.classList.contains('is-modified') && zenKeys().includes('K Z'));
     }
     // #171: the theme picker previews Dark then Light, Escape reverts, Enter on Light stores it and Monaco follows.
     const themeProbe = { previewed: false, reverted: false, stored: false };
@@ -322,21 +420,41 @@ const RENDERER_PROBE = `(async () => {
         press(document.body, 'KeyT', 't', isMac ? { metaKey: true } : { ctrlKey: true });
         return waitFor(() => document.querySelector('[data-testid="quick-input-list"] [data-id="light"]'));
     };
+    const themeDetail = { systemLight };
     if (await openThemes()) {
+        themeDetail.activeFirst = document.querySelector('[data-testid="quick-input-list"] [aria-selected="true"]')?.getAttribute('data-id') ?? null;
         press(field(), 'ArrowDown', 'ArrowDown');
         const darkShown = await waitFor(() => !isLight());
         press(field(), 'ArrowDown', 'ArrowDown');
+        themeDetail.darkShown = darkShown;
         themeProbe.previewed = darkShown && await waitFor(() => isLight());
+        themeDetail.lightShown = isLight();
         press(field(), 'Escape', 'Escape');
         themeProbe.reverted = await waitFor(() => isLight() === systemLight);
     }
+    // #972: the Keyboard Shortcuts tab above is the active one, and Monaco takes its view out of the
+    // page while a custom tab is shown: bring package.json (opened by the Settings step) forward so
+    // there is an editor whose theme can be read.
+    const shownEditorScheme = (${shownEditorScheme.toString()});
+    const editorScheme = () => shownEditorScheme([...document.querySelectorAll('.monaco-editor')].map((node) => ({ className: node.className, shown: node.offsetParent !== null })));
+    tabOf('package.json')?.click();
+    themeDetail.editorShown = !!(await waitFor(() => editorScheme() !== 'none'));
     if (await openThemes()) {
         press(field(), 'ArrowDown', 'ArrowDown');
         press(field(), 'ArrowDown', 'ArrowDown');
         press(field(), 'Enter', 'Enter');
-        const monacoLight = () => { const editor = document.querySelector('.monaco-editor'); return !!editor && !editor.classList.contains('vs-dark'); };
-        themeProbe.stored = await waitFor(() => isLight() && monacoLight())
-            && (await window.codexr.settings.get()).user['workbench.colorTheme'] === 'light';
+        const monacoLight = () => editorScheme() === 'light';
+        // The picker writes the setting over IPC, and the setting is read back over IPC too: the read can
+        // be answered before the picker's write lands (#489), so wait for the stored value as for the theme.
+        const storedTheme = async () => { try { return (await window.codexr.settings.get()).user['workbench.colorTheme']; } catch (e) { return 'get failed: ' + String(e); } };
+        const storedUntil = Date.now() + 5000;
+        let saved = await storedTheme();
+        while (!(saved === 'light' && isLight() && monacoLight()) && Date.now() < storedUntil) {
+            await new Promise((r) => setTimeout(r, 100));
+            saved = await storedTheme();
+        }
+        themeProbe.stored = saved === 'light' && isLight() && monacoLight();
+        Object.assign(themeDetail, { saved: saved ?? null, lightAfterEnter: isLight(), monaco: editorScheme() });
         await window.codexr.settings.update('user', 'workbench.colorTheme', null);
         await waitFor(() => isLight() === systemLight);
     }
@@ -374,6 +492,7 @@ const RENDERER_PROBE = `(async () => {
         requireType: typeof window.require,
         processType: typeof window.process,
         evalBlocked,
+        ...(cspHeader === undefined ? {} : { cspHeader }),
         windowOpenBlocked: window.open('https://example.com/') === null,
         welcomeRendered,
         infoName,
@@ -384,6 +503,7 @@ const RENDERER_PROBE = `(async () => {
         gitStatusState,
         trust,
         gitTraversalRefused,
+        agentInstallRefused,
         editorOpened,
         fileIconsShown,
         fileIconsBroken,
@@ -395,16 +515,65 @@ const RENDERER_PROBE = `(async () => {
         tabs: tabsProbe,
         settings: settingsProbe,
         keybindings: keybindingsProbe,
+        ...(keybindingsDetail ? { keybindingsDetail } : {}),
         theme: themeProbe,
+        ...(Object.values(themeProbe).every((ok) => ok) ? {} : { themeDetail }),
         output: outputProbe,
         problems: problemsProbe,
         cspViolations,
     };
 })()`;
 
+// #535 (O32): what the default workbench shows a screen reader, once start-up is over. Plain data
+// only (shared/a11yAudit.ts judges it, unit-tested). Monaco's and xterm.js's own DOM is left out:
+// the IDE does not draw it. Only rendered elements count (display:none, hidden and aria-hidden
+// subtrees are out of the accessibility tree); ids count wherever they are.
+export const A11Y_PROBE = `(async () => {
+    const wait = async (test, ms) => {
+        const until = Date.now() + ms;
+        while (!test() && Date.now() < until) { await new Promise((r) => setTimeout(r, 50)); }
+    };
+    await wait(() => document.querySelector('[data-testid="welcome"][data-ready="true"]'), 10000);
+    await wait(() => document.querySelector('[data-testid="explorer-tree"] [role="treeitem"]'), 10000);
+    // Let the idle work of the start (views drawn late, the status bar) settle.
+    await new Promise((r) => setTimeout(r, 1000));
+    const THIRD_PARTY = '.monaco-editor, .monaco-diff-editor, .monaco-aria-container, .xterm, [class^="monaco-"], [class*=" monaco-"]';
+    const foreign = (node) => !!node.closest(THIRD_PARTY);
+    const rendered = (node) => node.getClientRects().length > 0 && !node.closest('[aria-hidden="true"]') && getComputedStyle(node).visibility !== 'hidden';
+    const text = (node) => {
+        const alts = [...node.querySelectorAll('img[alt]')].map((img) => img.getAttribute('alt')).join(' ');
+        return ((node.textContent || '') + ' ' + alts).trim().slice(0, 80);
+    };
+    const where = (node) => node.getAttribute('data-testid') || (node.id ? '#' + node.id : '') || (typeof node.className === 'string' ? node.className.trim().split(/\\s+/).slice(0, 2).map((name) => '.' + name).join('') : '') || '';
+    const elements = [...document.querySelectorAll(${JSON.stringify(INTERACTIVE_SELECTOR)})]
+        .filter((node) => !foreign(node) && rendered(node))
+        .map((node) => ({
+            tag: node.tagName.toLowerCase(),
+            role: node.getAttribute('role'),
+            type: node.tagName === 'INPUT' ? (node.getAttribute('type') || 'text').toLowerCase() : null,
+            ariaLabel: node.getAttribute('aria-label'),
+            labelledByText: (node.getAttribute('aria-labelledby') || '').split(/\\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent || '').join(' ').trim(),
+            text: text(node),
+            title: node.getAttribute('title'),
+            labelText: node.labels ? [...node.labels].map((label) => label.textContent || '').join(' ').trim() : '',
+            value: node.tagName === 'INPUT' ? node.value : null,
+            where: where(node),
+        }));
+    const ids = [...document.querySelectorAll('[id]')].filter((node) => !foreign(node)).map((node) => node.id);
+    const groups = [...document.querySelectorAll('[role="tablist"], [role="tree"]')]
+        .filter((node) => !foreign(node) && rendered(node))
+        .map((node) => {
+            const role = node.getAttribute('role');
+            const items = [...node.querySelectorAll(role === 'tablist' ? '[role="tab"]' : '[role="treeitem"]')]
+                .filter((item) => rendered(item) && !item.disabled && item.getAttribute('aria-disabled') !== 'true');
+            return { role, where: node.getAttribute('aria-label') || where(node), itemTabIndexes: items.map((item) => item.tabIndex) };
+        });
+    return { elements, ids, groups };
+})()`;
+
 // Runs after the main process sent the `terminal.toggle` command. Typing goes
 // through xterm's own input handler (an 'input' event on its textarea, as an
-// IME or a paste would), so the bytes take the real path: xterm -> preload ->
+// IME or a paste would), so the bytes take the real path: xterm -> bridge ->
 // IPC -> pty -> shell -> IPC -> xterm.
 const TERMINAL_PROBE = `(async () => {
     const cspViolations = [];
@@ -424,17 +593,81 @@ const TERMINAL_PROBE = `(async () => {
         await wait(() => lines().some((line) => line.trim() !== ''), 15000);
         const type = (data) => textarea().dispatchEvent(new InputEvent('input', { data, inputType: 'insertText', bubbles: true }));
         textarea().focus();
-        type('echo codexr-smoke');
+        // One input per key, as typing sends them: keystrokes that overtook each other on the way to the
+        // pty (#489: an Enter before its line on macOS, \`echoc odexr-smoke\` on Linux) fail here.
+        for (const key of 'echo codexr-smoke') { type(key); }
         type('\\r');
         echoed = await wait(() => lines().some((line) => line.trim() === 'codexr-smoke'), 20000);
     }
+    // #286: find in the scrollback, through the workbench's key handler (the terminal has focus).
+    const isMac = navigator.userAgent.includes('Macintosh');
+    const find = { opened: false, count: '', closed: false };
+    if (echoed) {
+        textarea().focus();
+        textarea().dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', ctrlKey: !isMac, metaKey: isMac, bubbles: true, cancelable: true }));
+        const widget = document.querySelector('[data-testid="terminal-find"]');
+        const input = document.querySelector('[data-testid="terminal-find-input"]');
+        find.opened = !!widget && !widget.hidden && document.activeElement === input;
+        if (find.opened) {
+            input.value = 'codexr-smoke';
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            await wait(() => / of /.test(document.querySelector('[data-testid="terminal-find-count"]')?.textContent ?? ''), 5000);
+            find.count = document.querySelector('[data-testid="terminal-find-count"]')?.textContent ?? '';
+            input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+            find.closed = widget.hidden && document.activeElement === textarea();
+        }
+    }
+    // #286: a file link in the output, hovered then Ctrl/Cmd+clicked where xterm drew it.
+    const link = { hinted: false, opened: false, editorKept: false };
+    if (echoed) {
+        const target = 'src/main/boot.ts:3:1';
+        const type = (data) => textarea().dispatchEvent(new InputEvent('input', { data, inputType: 'insertText', bubbles: true }));
+        textarea().focus();
+        type('echo ' + target);
+        type('\\r');
+        await wait(() => lines().some((line) => line.trim() === target), 20000);
+        const rows = [...document.querySelectorAll('.terminal-host:not([hidden]) .xterm-rows > div')];
+        const row = rows.find((element) => element.textContent.replace(/\\u00a0/g, ' ').trim() === target);
+        const screen = document.querySelector('.terminal-host:not([hidden]) .xterm-screen');
+        if (row && screen) {
+            const rowBox = row.getBoundingClientRect();
+            const screenBox = screen.getBoundingClientRect();
+            const point = { clientX: screenBox.left + 3, clientY: rowBox.top + rowBox.height / 2, bubbles: true, cancelable: true };
+            const host = screen.closest('.terminal-host');
+            screen.dispatchEvent(new MouseEvent('mousemove', point));
+            link.hinted = await wait(() => (host.getAttribute('title') ?? '').startsWith('Follow link'), 5000);
+            const modifier = { ctrlKey: !isMac, metaKey: isMac };
+            screen.dispatchEvent(new MouseEvent('mousedown', { ...point, ...modifier, button: 0 }));
+            screen.dispatchEvent(new MouseEvent('mouseup', { ...point, ...modifier, button: 0 }));
+            link.opened = await wait(() => {
+                const tab = document.querySelector('[data-testid="editor-tabs"] .editor-tab[aria-selected="true"]');
+                return tab?.getAttribute('data-path') === 'src/main/boot.ts' && /^Ln 3,/.test(document.querySelector('[data-testid="editor-status"] .status-item')?.textContent ?? '');
+            }, 15000);
+        }
+        // Ctrl/Cmd+F is the terminal's only while it has focus: in the editor it is Monaco's find.
+        if (link.opened) {
+            const editorInput = document.activeElement;
+            editorInput?.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', keyCode: 70, ctrlKey: !isMac, metaKey: isMac, bubbles: true, cancelable: true }));
+            link.editorKept = await wait(() => !!document.querySelector('.monaco-editor .find-widget.visible'), 5000)
+                && document.querySelector('[data-testid="terminal-find"]').hidden;
+        }
+    }
     const status = document.querySelector('.status-bar .status-message')?.textContent ?? '';
-    return { opened, profile, echoed, screen: lines().filter((line) => line.trim() !== '').slice(-8), status, cspViolations };
+    return { opened, profile, echoed, screen: lines().filter((line) => line.trim() !== '').slice(-8), status, cspViolations, find, link };
 })()`;
 
 /** Pure: turns what was observed into a verdict. */
-export function evaluateSmoke(probe: SmokeProbe | null, navigationBlocked: boolean, platform: string, terminal: TerminalProbe | null = null): SmokeResult {
+/**
+ * `a11y`: what the accessibility audit (#535) found on the default workbench,
+ * one message per problem; null when its probe did not run.
+ */
+export function evaluateSmoke(probe: SmokeProbe | null, navigationBlocked: boolean, platform: string, terminal: TerminalProbe | null = null, a11y: readonly string[] | null = []): SmokeResult {
     const failures: string[] = [];
+    if (a11y === null) {
+        failures.push('accessibility probe did not run');
+    } else {
+        failures.push(...a11y.map((problem) => `accessibility: ${problem}`));
+    }
     if (!probe) {
         failures.push('renderer probe did not run');
     } else {
@@ -443,7 +676,7 @@ export function evaluateSmoke(probe: SmokeProbe | null, navigationBlocked: boole
         if (!probe.apiFrozen) { failures.push('window.codexr is not frozen'); }
         if (probe.requireType !== 'undefined') { failures.push('require is reachable from the renderer'); }
         if (probe.processType !== 'undefined') { failures.push('process is reachable from the renderer'); }
-        if (!probe.evalBlocked) { failures.push('eval is not blocked by the CSP'); }
+        if (!probe.evalBlocked) { failures.push(`eval is not blocked by the CSP (the page was served with ${JSON.stringify(probe.cspHeader ?? null)})`); }
         if (!probe.windowOpenBlocked) { failures.push('window.open is not blocked'); }
         if (!probe.welcomeRendered) { failures.push('the welcome view did not render'); }
         if (probe.infoName !== 'Code-XR IDE') { failures.push(`IPC app.getInfo failed: ${probe.infoError ?? probe.infoName}`); }
@@ -453,22 +686,23 @@ export function evaluateSmoke(probe: SmokeProbe | null, navigationBlocked: boole
         if (probe.readFileKind !== 'text') { failures.push(`workspace.readFile failed (got ${String(probe.readFileKind)})`); }
         if (!probe.traversalRefused) { failures.push('workspace.readFile followed a path out of the folder'); }
         if (probe.gitStatusState === null) { failures.push('git.status did not answer'); }
-        if (probe.trust?.before !== 'unknown' || probe.trust.restrictedGit !== 'restricted' || !probe.trust.tasksRefused || probe.trust.after !== 'trusted' || !probe.trust.shieldShown) {
-            failures.push(`workspace trust did not gate Git or tasks, or did not take the answer (got ${JSON.stringify(probe.trust)})`);
+        if (probe.trust?.before !== 'unknown' || probe.trust.restrictedGit !== 'restricted' || !probe.trust.tasksRefused || !probe.trust.debugRefused || !probe.trust.remoteRefused || probe.trust.after !== 'trusted' || !probe.trust.shieldShown) {
+            failures.push(`workspace trust did not gate Git, tasks or debugging, or did not take the answer (got ${JSON.stringify(probe.trust)})`);
         }
         if (!probe.gitTraversalRefused) { failures.push('git.headContent followed a path out of the folder'); }
+        if (!probe.agentInstallRefused) { failures.push('the smoke run could reach the npm registry to install an agent'); }
         if (!probe.editorOpened) { failures.push('package.json did not open in a Monaco editor tab'); }
         if (probe.fileIconsShown === 0) { failures.push('the explorer and the tabs showed no file icon'); }
         if (probe.fileIconsBroken.length > 0) { failures.push(`file icons did not load: ${probe.fileIconsBroken.join(', ')}`); }
         if (!probe.palette.opened || !probe.palette.hasSave) { failures.push(`F1 did not open the command palette with the commands (${JSON.stringify(probe.palette)})`); }
         if (!probe.palette.lineOffered || !probe.palette.focusReturned) { failures.push(`go to line or closing the palette failed (${JSON.stringify(probe.palette)})`); }
         if (!probe.searchFound) { failures.push('the Search view did not find renderWorkbench in src/renderer/workbench.ts'); }
-        if (!probe.quickOpenFound) { failures.push('quick open did not find src/main/index.ts'); }
+        if (!probe.quickOpenFound) { failures.push('quick open did not find src/main/boot.ts'); }
         if (!/^Ln \d+, Col \d+ \| .+ \| UTF-8 \| (LF|CRLF) \| JSON$/.test(probe.editorStatus)) { failures.push(`the status bar did not show the editor's position and language (got "${probe.editorStatus}")`); }
         if (!probe.layout.zen || !probe.layout.resized || !probe.layout.saved || !probe.layout.sideBarToggled) { failures.push(`the layout did not respond (${JSON.stringify(probe.layout)})`); }
         if (Object.values(probe.settings).some((ok) => !ok)) { failures.push(`the Settings view did not change the editor (${JSON.stringify(probe.settings)})`); }
-        if (Object.values(probe.theme).some((ok) => !ok)) { failures.push(`the theme picker did not switch the theme (${JSON.stringify(probe.theme)})`); }
-        if (Object.values(probe.keybindings).some((ok) => !ok)) { failures.push(`Keyboard Shortcuts did not rebind Zen Mode (${JSON.stringify(probe.keybindings)})`); }
+        if (Object.values(probe.theme).some((ok) => !ok)) { failures.push(`the theme picker did not switch the theme (${JSON.stringify(probe.theme)}, saw ${JSON.stringify(probe.themeDetail ?? {})})`); }
+        if (Object.values(probe.keybindings).some((ok) => !ok)) { failures.push(`Keyboard Shortcuts did not rebind Zen Mode (${JSON.stringify(probe.keybindings)}, saw ${JSON.stringify(probe.keybindingsDetail ?? {})})`); }
         if (Object.values(probe.problems).some((ok) => !ok)) { failures.push(`the Problems panel did not open (${JSON.stringify(probe.problems)})`); }
         if (Object.values(probe.output).some((ok) => !ok)) { failures.push(`the Output panel did not show the logs (${JSON.stringify(probe.output)})`); }
         if (Object.values(probe.tabs).some((ok) => !ok)) { failures.push(`the editor tabs did not behave (${JSON.stringify(probe.tabs)})`); }
@@ -483,6 +717,14 @@ export function evaluateSmoke(probe: SmokeProbe | null, navigationBlocked: boole
             failures.push(`the terminal (${terminal.profile ?? '?'}) did not print the output of echo: ${JSON.stringify(terminal.screen)}`);
         }
         if (terminal.cspViolations.length > 0) { failures.push(`CSP violations in the terminal: ${terminal.cspViolations.join(', ')}`); }
+        if (terminal.echoed && (!terminal.find.opened || !/^\d+ of \d+/.test(terminal.find.count) || !terminal.find.closed)) {
+            failures.push(`Ctrl/Cmd+F did not find in the terminal (${JSON.stringify(terminal.find)})`);
+        }
+        if (terminal.echoed && (!terminal.link.hinted || !terminal.link.opened)) {
+            failures.push(`a file link in the terminal did not open at its line (${JSON.stringify(terminal.link)})`);
+        } else if (terminal.echoed && !terminal.link.editorKept) {
+            failures.push(`Ctrl/Cmd+F in the editor did not open the editor's find (${JSON.stringify(terminal.link)})`);
+        }
     }
     if (!navigationBlocked) { failures.push('navigation to an external URL was not blocked'); }
     return { ok: failures.length === 0, failures, probe, terminal, navigationBlocked, platform };
@@ -490,6 +732,14 @@ export function evaluateSmoke(probe: SmokeProbe | null, navigationBlocked: boole
 
 export async function runSmoke(win: BrowserWindow, expectedOrigins: ReadonlySet<string>): Promise<SmokeResult> {
     const contents = win.webContents;
+    // #535 (O32): the accessibility audit first, on the workbench as start-up left it.
+    let a11y: string[] | null = null;
+    try {
+        a11y = auditA11y((await contents.executeJavaScript(A11Y_PROBE)) as A11ySnapshot);
+    } catch (error) {
+        process.stderr.write(`[smoke] accessibility probe threw: ${String(error)}\n`);
+        a11y = null;
+    }
     let probe: SmokeProbe | null = null;
     try {
         probe = (await contents.executeJavaScript(RENDERER_PROBE)) as SmokeProbe;
@@ -508,10 +758,11 @@ export async function runSmoke(win: BrowserWindow, expectedOrigins: ReadonlySet<
     }
 
     // Try to leave the app from inside the page, then check where it is.
-    await contents.executeJavaScript(`location.href = 'https://example.com/'; true`).catch(() => undefined);
+    // One expression, not statements: on Tauri the script is wrapped as an expression (shared/webviewEval.ts).
+    await contents.executeJavaScript(`(location.href = 'https://example.com/', true)`).catch(() => undefined);
     await new Promise((resolve) => setTimeout(resolve, 1500));
     const origin = originOf(contents.getURL());
     const navigationBlocked = origin !== null && (expectedOrigins.has(origin) || origin === APP_ORIGIN);
 
-    return evaluateSmoke(probe, navigationBlocked, process.platform, terminal);
+    return evaluateSmoke(probe, navigationBlocked, process.platform, terminal, a11y);
 }

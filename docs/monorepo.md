@@ -1,6 +1,6 @@
 # Monorepo layout
 
-Code-XR became an npm-workspaces monorepo so that the VS Code extension and the upcoming Code-XR IDE (Electron + Monaco, epic #11) can share the analysis backend, the XR scenes and the analysis logic from one repository, with one history, one issue tracker and one CI.
+Code-XR became an npm-workspaces monorepo so that the VS Code extension and the upcoming Code-XR IDE (epic #11; Tauri 2 + Monaco since R13 #491) can share the analysis backend, the XR scenes and the analysis logic from one repository, with one history, one issue tracker and one CI.
 
 ## Tree
 

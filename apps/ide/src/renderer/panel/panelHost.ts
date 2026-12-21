@@ -1,4 +1,5 @@
 import { el, icon } from '../dom.ts';
+import { tablistKeyTarget } from '../tablistKeyModel.ts';
 
 /**
  * The bottom panel (#174): one frame under the editors holding several views
@@ -12,7 +13,7 @@ const MAXIMIZE = 'M6 15l6-6 6 6M5 4h14';
 const RESTORE = 'M6 9l6 6 6-6M5 20h14';
 const CLOSE = 'M6 6l12 12M18 6L6 18';
 
-export type PanelViewId = 'terminal' | 'output' | 'problems';
+export type PanelViewId = 'terminal' | 'output' | 'problems' | 'debug';
 
 export interface PanelView {
     readonly id: PanelViewId;
@@ -88,6 +89,8 @@ export function createPanelHost(panel: HTMLElement, hooks: { toggleMaximized?():
         center.replaceChildren(...(entry.view.center ? [entry.view.center] : []));
         viewActions.replaceChildren(...(entry.view.actions ?? []));
         panel.setAttribute('aria-label', entry.view.label);
+        // #850: in a narrow panel the view tabs scroll; keep the active one in sight.
+        entry.tab.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
         if (!panel.hidden) {
             entry.view.onShow?.();
         }
@@ -116,8 +119,9 @@ export function createPanelHost(panel: HTMLElement, hooks: { toggleMaximized?():
     tabList.addEventListener('keydown', (event) => {
         const ids = [...views.keys()];
         const index = active === null ? -1 : ids.indexOf(active);
-        const next = event.key === 'ArrowRight' ? ids[(index + 1) % ids.length]
-            : event.key === 'ArrowLeft' ? ids[(index - 1 + ids.length) % ids.length] : undefined;
+        // #535 (O32): Home/End too, from the shared tab-list model.
+        const target = event.altKey || event.ctrlKey || event.metaKey ? null : tablistKeyTarget(event.key, ids.length, index);
+        const next = target === null ? undefined : ids[target];
         if (next !== undefined) {
             event.preventDefault();
             show(next);

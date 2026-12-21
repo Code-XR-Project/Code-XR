@@ -10,9 +10,10 @@
 
 import * as path from 'path';
 import {
-    DEFAULT_HOTSPOT_INTENT, codeSpan, functionAtLine, hotspotPrompt, hotspotTarget, isHotspotIntent, topHotspot,
+    DEFAULT_HOTSPOT_INTENT, codeSpan, functionAtLine, hotspotPrompt, hotspotTarget, isHotspotIntent, topHotspot, topHotspots,
     type HotspotIntent, type HotspotTarget,
 } from '../../../core/agent-prompts/hotspotPrompt';
+import { MAX_NEXT_PROMPTS, nextPromptLabel, nextPromptSuggestions } from '../../../core/agent-prompts/nextPrompts';
 import { CONTEXT_BUDGET_CHARS } from '../../../core/agent-prompts/contextMentions';
 import {
     MAX_PROMPT_FILES, PROMPT_LIBRARY_DIR, expandPrompt, mergePromptLibrary, parsePromptFile,
@@ -83,6 +84,33 @@ export function draftForLine(measured: MeasuredFunctions, relativePath: string, 
 export function draftForTopHotspot(measured: MeasuredFunctions, intent: HotspotIntent = DEFAULT_HOTSPOT_INTENT): AskAgentDraft | null {
     const target = topHotspot(filesOf(measured));
     return target ? { target, text: hotspotPrompt(target, intent, measured.thresholds) } : null;
+}
+
+/** #586: one entry of "Suggest next prompts": what the QuickPick shows and the draft it opens. */
+export interface NextPromptDraft {
+    readonly label: string;
+    readonly target: HotspotTarget;
+    /** True when the function is in the active editor's file. */
+    readonly inActiveFile: boolean;
+    readonly text: string;
+}
+
+/**
+ * #586 (D2): the core's next-prompt suggestions for this window. The
+ * extension sees no agent turns, so they come from the measured hotspots:
+ * the active file's first (`activeRelative`, relative to the analysed root),
+ * then the project's. Empty before any measurement.
+ */
+export function nextPromptDrafts(measured: MeasuredFunctions, activeRelative: string | null = null, limit = MAX_NEXT_PROMPTS + 1): NextPromptDraft[] {
+    const files = filesOf(measured);
+    const active = activeRelative === null ? [] : topHotspots(files.filter((file) => file.path === activeRelative), limit);
+    const hotspots = [...active, ...topHotspots(files, limit)];
+    return nextPromptSuggestions({ kind: 'hotspots', hotspots, thresholds: measured.thresholds }, limit).map((suggestion) => ({
+        label: nextPromptLabel(suggestion),
+        target: suggestion.target,
+        inActiveFile: suggestion.target.path === activeRelative,
+        text: suggestion.prompt,
+    }));
 }
 
 /** The `.md` entries of the library folder to read, by name, at most MAX_PROMPT_FILES. */

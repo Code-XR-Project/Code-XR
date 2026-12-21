@@ -60,8 +60,8 @@ describe('childPath and folderArgument', () => {
         assert.equal(childPath('src', 'main'), 'src/main');
     });
     it('reads the last --folder= flag', () => {
-        assert.equal(folderArgument(['electron', '.', '--folder=/a', '--folder=/b']), '/b');
-        assert.equal(folderArgument(['electron', '.']), undefined);
+        assert.equal(folderArgument(['code-xr-ide', '.', '--folder=/a', '--folder=/b']), '/b');
+        assert.equal(folderArgument(['code-xr-ide', '.']), undefined);
         assert.equal(folderArgument(['--folder=']), undefined);
     });
 });

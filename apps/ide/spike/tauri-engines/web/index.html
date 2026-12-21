@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Code-XR Tauri spike</title>
+<style>
+  body { margin: 0; font: 13px sans-serif; display: grid; grid-template-columns: 640px 640px; }
+  #left { display: flex; flex-direction: column; gap: 8px; padding: 8px; }
+  #editor { width: 600px; height: 220px; border: 1px solid #888; }
+  #terminal { width: 600px; height: 180px; }
+  #pdf { border: 1px solid #888; max-width: 600px; }
+  #scene-frame { width: 640px; height: 800px; border: 0; }
+</style>
+</head>
+<body>
+<div id="left">
+  <div id="status">running</div>
+  <div id="editor"></div>
+  <div id="terminal"></div>
+  <canvas id="pdf"></canvas>
+</div>
+<div id="right"></div>
+<script type="module" src="./main.js"></script>
+</body>
+</html>

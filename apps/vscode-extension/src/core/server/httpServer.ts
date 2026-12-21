@@ -15,14 +15,17 @@ import { VOICE_INTERPRET_MESSAGE } from '../voice/voiceIntentCatalogue';
 import { handleVoicePartialMessage, handleVoiceSpeechMessage, handleVoiceTranscribeMessage } from './analysis/voiceSpeechBridge';
 import { VOICE_SPEECH_MESSAGE, VOICE_TRANSCRIBE_MESSAGE, VOICE_TRANSCRIBE_PARTIAL_MESSAGE } from '../voice/speechProtocol';
 import { REVEAL_IN_SCENE_MESSAGE, revealPayloadOptions, scenePathOf, type RevealInSceneOptions } from './analysis/sceneReveal';
+import { buildSceneHighlightPayload, clearSceneHighlightPayload, HIGHLIGHT_IN_SCENE_MESSAGE, type SceneHighlightInput } from './analysis/sceneHighlight';
 import { handleSceneNoteMessage, sceneNoteMarkersPayload } from './analysis/sceneNotes';
 import { SCENE_NOTE_MARKERS_MESSAGE, SCENE_NOTE_MESSAGE } from '../agent-prompts/sceneNotes';
+import { hostMessageContext, sceneModeOptions, switchSceneMode, type SceneModeResult, type SceneModes } from './analysis/sceneModeControl';
 import { handleRefactorPreviewMessage, handleRefactorProposeMessage, refactorMarkersPayload, type AbsoluteRefactorMarker } from './analysis/handsRefactor';
 import { REFACTOR_MARKERS_MESSAGE, REFACTOR_PREVIEW_MESSAGE, REFACTOR_PROPOSE_MESSAGE } from '../agent-prompts/handsRefactor';
 import { addCorsHeaders, sendErrorResponse, sendJsonResponse } from './http/httpRespond';
 import { StaticAssetServer } from './http/staticAssets';
 import { withCurrentScenePreferences } from '../charts/scenePreferences';
 import { SCENE_PREFERENCES_MESSAGE } from './analysis/scenePreferencesPush';
+import { contentTypeOf, localLibraryFileOf, localSceneLibrariesEnabled, readLocalLibrary, rewriteSceneLibraryUrls } from './http/localSceneLibraries';
 import { RemoteAccessPolicy } from './remote/remoteAccessPolicy';
 import { RemotePairingApi } from './remote/remotePairingApi';
 import { CollaborationSessionApi } from './collaboration/collaborationSessionApi';
@@ -413,6 +416,31 @@ export class HttpServer {
     }
 
     /**
+     * #541: sends `highlight-in-scene` to the room: the files of `inputs`
+     * under the analysed folder (relative paths), or a clear for null. False
+     * when no file is under it (nothing is sent then) or there is no room.
+     */
+    public highlightInScene(inputs: readonly SceneHighlightInput[] | null): boolean {
+        if (!this.collaborationRoomServer) {
+            return false;
+        }
+        let payload = clearSceneHighlightPayload();
+        if (inputs !== null) {
+            const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
+            const built = root === null ? null : buildSceneHighlightPayload(root, inputs);
+            if (built === null) {
+                return false;
+            }
+            payload = built;
+        }
+        this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), {
+            type: HIGHLIGHT_IN_SCENE_MESSAGE,
+            payload,
+        });
+        return true;
+    }
+
+    /**
      * #591: tells the room which files of its analysed folder carry a scene
      * note not sent yet (`scene-note-markers`); an empty list clears them.
      * False without a room.
@@ -454,6 +482,35 @@ export class HttpServer {
             logger.warn('[CodeXR][DrillDown] Host request failed:', error);
         });
         return true;
+    }
+
+    /** #399: the analyses this scene's menu offers, and the one it shows. */
+    public async getAnalysisModes(): Promise<SceneModes> {
+        return {
+            active: this.analysisHost.getAnalysisViewState()?.mode ?? null,
+            modes: sceneModeOptions(this.analysisHost.analysisMode, await this.analysisHost.getAnalysisAvailability()),
+        };
+    }
+
+    /**
+     * #399: switches the scene's analysis on the host's behalf, through the
+     * same room message the in-scene menu sends (sceneModeControl.ts), so
+     * every participant follows the room's analysis view.
+     */
+    public async activateAnalysisMode(mode: string): Promise<SceneModeResult> {
+        const room = this.collaborationRoomServer;
+        if (!room || !this.config.analysisSessionId) {
+            return { ok: false, message: 'This server shows no analysis scene.' };
+        }
+        const roomId = this.sessionApi.getCollaborationRoomId();
+        return switchSceneMode({
+            modes: () => this.getAnalysisModes(),
+            dependencyDatasetReady: () => {
+                const datasetUrl = room.getServerEntity(roomId, 'dependency-graph', 'main')?.datasetUrl;
+                return typeof datasetUrl === 'string' && datasetUrl.length > 0;
+            },
+            dispatch: async (message, replies) => this.handleRoomMessage(hostMessageContext(room, roomId, replies), message),
+        }, mode);
     }
 
     public createAuthenticatedBrowserUrl(baseUrl: string): string {
@@ -536,8 +593,15 @@ export class HttpServer {
         res: http.ServerResponse,
         url: string
     ): Promise<void> {
+        // A host that serves the scene libraries itself (the Code-XR IDE):
+        // pages sent to this machine load them from here, not from the CDNs.
+        const localLibraries = localSceneLibrariesEnabled() && !this.policy.isRemoteRequest(req);
         // #934: every page gets the scene preferences in force now, so a scene reloaded after a change follows it.
-        const rewriteHtml = (html: string): string => withCurrentScenePreferences(html);
+        const rewriteHtml = (html: string): string => withCurrentScenePreferences(localLibraries ? rewriteSceneLibraryUrls(html) : html);
+        if (localLibraries && url.startsWith('/__codexr/')) {
+            await this.serveLocalLibrary(res, url);
+            return;
+        }
 
         // Root path - serve main page
         if (url === '/' || url === '/index.html') {
@@ -568,6 +632,18 @@ export class HttpServer {
 
         // Static files
         await this.staticAssets.serveStaticFile(req, res, url, rewriteHtml);
+    }
+
+    /** A vendored scene library (localSceneLibraries.ts); anything else under the route is not found. */
+    private async serveLocalLibrary(res: http.ServerResponse, url: string): Promise<void> {
+        const file = localLibraryFileOf(new URL(url, 'http://codexr.local').pathname);
+        const body = file ? await readLocalLibrary(file) : null;
+        if (!file || !body) {
+            sendErrorResponse(res, 404, 'File not found');
+            return;
+        }
+        res.writeHead(200, { 'Content-Type': contentTypeOf(file), 'Cache-Control': 'public, max-age=86400' });
+        res.end(body);
     }
 
     /**

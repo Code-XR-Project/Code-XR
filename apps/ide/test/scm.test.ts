@@ -219,9 +219,8 @@ describe('validateBranchName and validateCommitMessage', () => {
 });
 
 describe('gitEnvironment', () => {
-    it('keeps Electron switches away from git and disables prompts', () => {
-        const env = gitEnvironment({ PATH: '/bin', ELECTRON_RUN_AS_NODE: '1', NODE_OPTIONS: '--inspect' });
-        assert.equal(env['ELECTRON_RUN_AS_NODE'], undefined);
+    it('keeps the sidecar\'s Node options away from git and disables prompts', () => {
+        const env = gitEnvironment({ PATH: '/bin', NODE_OPTIONS: '--inspect' });
         assert.equal(env['NODE_OPTIONS'], undefined);
         assert.equal(env['GIT_TERMINAL_PROMPT'], '0');
         assert.equal(env['PATH'], '/bin');
@@ -429,7 +428,7 @@ describe('Source Control view model', () => {
     });
 
     it('labels the branch, a detached HEAD and no repository', () => {
-        assert.equal(branchLabel(status), 'main 2\u2193 1\u2191');
+        assert.equal(branchLabel(status), 'main', '#284: the counts moved to the sync item');
         assert.equal(branchLabel({ ...status, branch: null, upstream: null }), 'abc1234 (detached)');
         assert.equal(branchLabel(emptyGitStatus('not-repo')), null);
     });

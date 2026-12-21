@@ -11,6 +11,7 @@ import { getAgentFlowCommandRegistrations } from '../../features/ai-agents/comma
 import { getClaudeSessionCommandRegistrations } from '../../features/ai-agents/commands/claudeSessionCommands';
 import { getAgentChatsCommandRegistrations } from '../../features/ai-agents/commands/agentChatsCommands';
 import { getAskAgentCommandRegistrations } from '../../features/ai-agents/commands/askAgentCommands';
+import { getReviewGuidelinesCommandRegistrations } from '../../features/ai-agents/commands/reviewGuidelinesCommand';
 import { getAgentInstructionsCommandRegistrations } from '../../features/ai-agents/commands/agentInstructionsCommands';
 import { getUnsavedImpactCommandRegistrations } from '../../features/metrics-in-editor/unsavedImpactCommand';
 import { getRiskLensCommandRegistrations } from '../../features/ai-agents/commands/riskLensCommands';
@@ -73,6 +74,8 @@ export function registerAllCommands(
         ...getAgentChatsCommandRegistrations(),
         // #536: "Ask agent" and the prompt library read the metric checks' measured functions.
         ...getAskAgentCommandRegistrations(currentFunctionMetrics),
+        // #590: the REVIEW.md files that apply to the Git working tree changes.
+        ...getReviewGuidelinesCommandRegistrations(),
         ...getAgentInstructionsCommandRegistrations(context),
         // #637: the risk lens on line 1 of an analysed file, and its actions.
         ...getRiskLensCommandRegistrations(),

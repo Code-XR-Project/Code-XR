@@ -1,6 +1,6 @@
 import { el } from '../dom.ts';
 import {
-    clampPanel, clampScene, clampSideBar, DEFAULT_LAYOUT, LAYOUT_STORAGE_KEY, LIMITS, parseLayout, SASH_KEY_STEP, serializeLayout,
+    clampPanel, clampScene, clampSideBar, DEFAULT_LAYOUT, LAYOUT_STORAGE_KEY, LIMITS, parseLayout, SASH_KEY_STEP, serializeLayout, sideBarShownWidth,
     type SavedLayout, type Viewport,
 } from './layoutModel.ts';
 
@@ -74,9 +74,8 @@ export function createLayout(parts: LayoutParts, storage: LayoutStorage | null):
     let zen = false;
 
     const viewport = (): Viewport => ({ width: window.innerWidth, height: window.innerHeight });
-    const sideShown = (): number => (saved.sideBarVisible && !zen && !sideBar.hidden && sideBar.getBoundingClientRect().width > 0
-        ? clampSideBar(saved.sideBarWidth, viewport())
-        : 0);
+    // O30 (#533): derived from the state, never measured: apply() runs while the workbench is built.
+    const sideShown = (): number => sideBarShownWidth(saved, { zen, hidden: sideBar.hidden }, viewport());
 
     const save = (): void => {
         try {

@@ -66,6 +66,7 @@
       "src/core/agent-board/agentBoard.ts",
       "src/core/agent-flow/acpSessionEvents.ts",
       "src/core/agent-prompts/agentActivity.ts",
+      "src/core/agent-prompts/contextBudget.ts",
       "src/core/agent-prompts/messageQueue.ts",
       "src/core/agent-prompts/regressionPrompt.ts",
       "src/core/agent-prompts/sideQuestion.ts",
@@ -73,7 +74,9 @@
       "src/core/agent-review/reviewComments.ts",
       "src/core/agent-transcript/transcriptMarkdown.ts",
       "src/core/agent-transcript/transcriptSearch.ts",
-      "src/core/agent-transcript/turnSummary.ts"
+      "src/core/agent-transcript/turnNavigator.ts",
+      "src/core/agent-transcript/turnSummary.ts",
+      "src/core/analysis/session/activeAnalyses.ts"
     ],
     "templates.consoleLog": 31,
     "eslint.maxWarnings": 151,
@@ -84,10 +87,10 @@
     }
   },
   "informational": {
-    "src.files": 479,
-    "src.lines": 82757,
-    "src.functions": 6693,
-    "src.unreachableLines": 2168,
+    "src.files": 551,
+    "src.lines": 97442,
+    "src.functions": 8178,
+    "src.unreachableLines": 2477,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -269,16 +272,16 @@
         "lines": 887
       },
       {
+        "file": "src/core/server/httpServer.ts",
+        "lines": 808
+      },
+      {
         "file": "src/features/analysis/sections/active-analyses/activeAnalysesCommands.ts",
         "lines": 803
       },
       {
         "file": "src/core/export/exportManifest.ts",
         "lines": 766
-      },
-      {
-        "file": "src/core/server/httpServer.ts",
-        "lines": 707
       },
       {
         "file": "src/core/server/collaboration/collaborationRoomServer.ts",
@@ -390,6 +393,13 @@
       "to": 11,
       "reason": "turnSummary.ts is shared core used by the IDE's chat and the Markdown export (#952), like transcriptMarkdown.ts",
       "date": "2026-12-12"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 11,
+      "to": 14,
+      "reason": "Merge of experimental/night-11dic-ide into v1.3.0 (#1117): contextBudget.ts, turnNavigator.ts and activeAnalyses.ts are shared core imported only by the Code-XR IDE, now in the same branch",
+      "date": "2026-12-21"
     }
   ]
 }
