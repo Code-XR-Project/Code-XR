@@ -8,9 +8,10 @@
  *   the Code-XR IDE, Claude Code transcripts, Codex rollouts);
  * - the dataset the browser runtime draws (`agent-flow/agent-flow-<rev>.json`).
  *
- * Pure types and constants, zero imports: the IDE reads it through
+ * Pure types and constants, no runtime imports: the IDE reads it through
  * `@codexr/core/agent-flow/agentFlowModels` and the tests from `out/`.
  */
+import type { AgentFlowTurnSummary } from './agentFlowTurnSummaryTypes';
 
 /**
  * What an agent step did to the code, the visual verb of the scene.
@@ -341,6 +342,7 @@ export interface AgentFlowTurn {
     filesTouched: number;
     delta: AgentFlowMetricDelta | null;
     stopReason?: string;
+    summary?: AgentFlowTurnSummary; // What the turn left behind (#1127, turn-summary.md); absent in older datasets.
 }
 
 /** A move of the agent from one file to the next (consecutive touched steps). */
@@ -388,7 +390,6 @@ export interface AgentFlowSessionInfo {
 
 export const AGENT_FLOW_SCHEMA_VERSION = 1;
 
-/** The table box the city is laid out in (metres), the dependency graph's box. */
 /** Table size in metres; maxHeight keeps the skyline under a standing viewer's eye line (runtime CITY mirrors it). */
 export const AGENT_FLOW_TABLE = Object.freeze({ width: 4.7, depth: 2.35, maxHeight: 0.55, minHeight: 0.04 });
 
