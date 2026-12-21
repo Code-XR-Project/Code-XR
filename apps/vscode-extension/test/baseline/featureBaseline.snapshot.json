@@ -550,6 +550,7 @@
     "components/codexr/agent-flow/agentFlowRuntime/highlightBoxes.js",
     "components/codexr/agent-flow/agentFlowRuntime/manifest.json",
     "components/codexr/agent-flow/agentFlowRuntime/mcpSky.js",
+    "components/codexr/agent-flow/agentFlowRuntime/metricsExport.js",
     "components/codexr/agent-flow/agentFlowRuntime/modeLifecycle.js",
     "components/codexr/agent-flow/agentFlowRuntime/planets.js",
     "components/codexr/agent-flow/agentFlowRuntime/playbackMachine.js",

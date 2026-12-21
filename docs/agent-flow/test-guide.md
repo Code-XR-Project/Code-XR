@@ -402,7 +402,7 @@ sub-agents, MCP calls). Definitions: [process-metrics.md](process-metrics.md).
 2. With the session open, press **Export metrics**. Browser: a file
    `agent-flow-metrics-<date>-<key>.zip` downloads. IDE: a save dialog offers
    that name; cancel writes nothing, Save writes it. The status line says
-   "Metrics exported: ... (N steps, M turns)", the same counts as the timeline.
+   "Exported agent-flow-metrics-... (N steps, M turns)", the same counts as the timeline.
 3. Unzip it: one folder with `steps.csv`, `turns.csv`, `session.json`,
    `agent-flow-report.json` and `codebook.md`. Open `steps.csv` in a
    spreadsheet: one row per step, relative paths only, test runs marked

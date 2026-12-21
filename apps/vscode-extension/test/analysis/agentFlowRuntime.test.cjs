@@ -906,7 +906,7 @@ test('Export metrics (#1129): asks the server once a session is open, then saves
     wired.sandbox.CodeXRHostBridge = { saveFile: (file) => saved.push(file) };
     assert.equal(handle({ type: 'agent-flow-metrics', payload: zip }), true);
     assert.deepEqual(plain(saved), [{ name: zip.fileName, base64: zip.base64, mime: 'application/zip' }]);
-    assert.match(runtime.getState().status, /Metrics exported: agent-flow-metrics-2026-12-21-1a2b3c4d\.zip \(33 steps, 4 turns\)/);
+    assert.match(runtime.getState().status, /Exported agent-flow-metrics-2026-12-21-1a2b3c4d\.zip \(33 steps, 4 turns\)/);
     assert.equal(handle({ payload: { fileName: '../x.zip', base64: 'AA==' } }), false, 'a strange name is refused');
     // No bridge and no DOM: the status says it could not save.
     delete wired.sandbox.CodeXRHostBridge;

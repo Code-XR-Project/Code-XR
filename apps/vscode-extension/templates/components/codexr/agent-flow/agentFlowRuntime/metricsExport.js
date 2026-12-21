@@ -92,6 +92,6 @@
       saved = false;
     }
     var counts = Number(payload.steps) >= 0 ? ' (' + Number(payload.steps) + ' steps, ' + Number(payload.turns) + ' turns)' : '';
-    setStatus(saved ? 'Metrics exported: ' + fileName + counts : 'This view cannot save files. Open the scene in a browser to export.', !saved);
+    setStatus(saved ? 'Exported ' + fileName + counts : 'This view cannot save files. Open the scene in a browser to export.', !saved);
     return saved;
   }
