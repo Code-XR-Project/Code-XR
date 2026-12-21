@@ -27,6 +27,7 @@
     "directorCamera.js",
     "directorControls.js",
     "controllerPanel.js",
+    "replayShare.js",
     "datasetAndProtocol.js",
     "highlightBoxes.js",
     "modeLifecycle.js"

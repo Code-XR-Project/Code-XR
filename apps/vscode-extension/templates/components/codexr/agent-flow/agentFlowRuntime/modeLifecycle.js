@@ -465,6 +465,7 @@
       mcpSkySnapshot: function () { return mcpSkySnapshot(view); },
       labelPlacements: function () { return view?.placer?.snapshot() || []; },
       MCP_SKY: MCP_SKY,
+      share: shareApi,
       getView: function () { return view; }
     },
     destroy: function () {
