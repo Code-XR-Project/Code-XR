@@ -13,6 +13,7 @@
  *
  * Pure apart from `readFileDossier`. Shared by both hosts.
  */
+import { isFeaturePaused } from '../../analysis/launch/pausedFeatures';
 import * as path from 'path';
 import { analysedFolderOf, normalize, type FileMetrics } from '../analysisFiles';
 import { readAnalysisInputs } from './analysisInputs';
@@ -247,7 +248,7 @@ function missingOf(inputs: DossierInputs, record: FileMetrics | undefined): stri
     return [
         record ? '' : 'metrics (the file is not in this analysis)',
         !history ? 'Git history (not read)' : history.status === 'ok' ? '' : `Git history (${history.detail ?? history.status})`,
-        inputs.forecast?.status === 'ready' ? '' : 'Code Forecast (open the Forecast mode once)',
+        inputs.forecast?.status === 'ready' || isFeaturePaused('forecast') ? '' : 'Code Forecast (open the Forecast mode once)', // #1113
         inputs.graph ? '' : 'dependency graph (still computing)',
     ].filter(Boolean);
 }

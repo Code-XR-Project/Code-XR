@@ -48,7 +48,8 @@ describe('the risk lens service (main)', () => {
         const risk = await service.riskOf(1, path.join(project, 'pkg', 'billing.py'));
         assert.ok(risk && isRiskLensInfo(risk));
         assert.equal(risk.path, 'pkg/billing.py');
-        assert.match(risk.title, /risk · no forecast yet · .*in a dependency cycle.* · why\?$/);
+        assert.match(risk.title, /risk · .*in a dependency cycle.* · why\?$/); // #1113: no "no forecast yet" while the forecast is paused
+        assert.doesNotMatch(risk.title, /forecast/);
         assert.ok(risk.findings.some((finding) => /dependency cycle/i.test(finding.label)), JSON.stringify(risk.findings));
         assert.match(risk.prompt, /I am about to edit `pkg\/billing\.py`/);
         assert.match(risk.markdown, /## Be careful because/);
@@ -106,21 +107,22 @@ describe('the risk lens quick pick (renderer)', () => {
         assert.equal(calls.filter((call) => call.startsWith('status')).length, 2);
     });
     it('accepts only the analysis modes a reveal may open (forecast, dependency graph, evolution) from the renderer', () => {
-        assert.deepEqual(toRevealOptions({ mode: 'forecast' }), { mode: 'forecast' });
+        // #1113: Code Forecast is paused: a forecast reveal (and its tour and team options) shows the file in the open analysis.
+        assert.deepEqual(toRevealOptions({ mode: 'forecast' }), {});
         assert.deepEqual(toRevealOptions({ mode: 'agent-flow' }), {});
         // #646: the briefing's cycle items and history events open those analyses first.
         assert.deepEqual(toRevealOptions({ mode: 'dependency-graph' }), { mode: 'dependency-graph' });
         assert.deepEqual(toRevealOptions({ mode: 'evolution' }), { mode: 'evolution' });
         assert.deepEqual(toRevealOptions('forecast'), {});
         // #646: "Tour in XR" passes `tour` through, with the forecast only.
-        assert.deepEqual(toRevealOptions({ mode: 'forecast', tour: true }), { mode: 'forecast', tour: true });
-        assert.deepEqual(toRevealOptions({ mode: 'forecast', tour: 'yes' }), { mode: 'forecast' });
+        assert.deepEqual(toRevealOptions({ mode: 'forecast', tour: true }), {});
+        assert.deepEqual(toRevealOptions({ mode: 'forecast', tour: 'yes' }), {});
         assert.deepEqual(toRevealOptions({ mode: 'evolution', tour: true }), { mode: 'evolution' });
         assert.deepEqual(toRevealOptions({ tour: true }), {});
         // #1013: the team commands (Show the Team Ghosts, Replay the Team History, Newcomer Tour), forecast only.
-        assert.deepEqual(toRevealOptions({ mode: 'forecast', team: 'replay' }), { mode: 'forecast', team: 'replay' });
-        assert.deepEqual(toRevealOptions({ mode: 'forecast', team: 'tour', tour: true }), { mode: 'forecast', team: 'tour' });
-        assert.deepEqual(toRevealOptions({ mode: 'forecast', team: 'dance' }), { mode: 'forecast' });
+        assert.deepEqual(toRevealOptions({ mode: 'forecast', team: 'replay' }), {});
+        assert.deepEqual(toRevealOptions({ mode: 'forecast', team: 'tour', tour: true }), {});
+        assert.deepEqual(toRevealOptions({ mode: 'forecast', team: 'dance' }), {});
         assert.deepEqual(toRevealOptions({ mode: 'evolution', team: 'show' }), { mode: 'evolution' });
     });
 });
@@ -130,15 +132,19 @@ describe('the shared analysis tools reach the built-in agents (#641)', () => {
         for (const query of ANALYSIS_QUERIES) {
             assert.ok(READ_TOOLS.includes(query.name), query.name);
         }
-        for (const name of ['get_forecast', 'get_architecture_smells', 'get_evolution_anomalies', 'get_file_risk']) {
+        for (const name of ['get_architecture_smells', 'get_evolution_anomalies']) {
             assert.ok(READ_TOOLS.includes(name), name);
+        }
+        for (const name of ['get_forecast', 'get_file_risk', 'get_project_briefing']) {
+            assert.equal(READ_TOOLS.includes(name), false, `#1113/#1119: ${name} is paused`);
         }
     });
     it('a stored profile that uses the analysis tools gets the new ones once; one that does not is left alone', async () => {
         const old = ['list_directory', 'get_metrics', 'get_hotspots'];
         const profile = (name: string, tools: string[]): AgentProfile => ({ id: name, name, providerId: '', model: '', instructions: '', tools });
         const upgraded = withNewAnalysisTools([profile('a', old), profile('b', ['read_file'])], ['get_metrics', 'get_hotspots', 'get_dependencies', 'get_evolution', 'get_functions', 'get_analysis_status']);
-        assert.ok(upgraded[0]!.tools.includes('get_file_risk') && upgraded[0]!.tools.includes('get_forecast'));
+        assert.ok(upgraded[0]!.tools.includes('get_architecture_smells'));
+        assert.equal(upgraded[0]!.tools.includes('get_file_risk'), false, '#1119: paused, not given');
         assert.ok(!upgraded[0]!.tools.includes('get_dependencies'), 'a tool the person removed is not given back');
         assert.deepEqual(upgraded[1]!.tools, ['read_file']);
 
@@ -149,7 +155,7 @@ describe('the shared analysis tools reach the built-in agents (#641)', () => {
         const listed = await profiles.list();
         assert.ok(listed[0]!.tools.includes('get_evolution_anomalies'));
         // Removing a new tool afterwards sticks: it was already offered.
-        await profiles.save({ ...listed[0]!, tools: listed[0]!.tools.filter((name) => name !== 'get_forecast') }, 'a');
-        assert.ok(!(await new AgentProfiles(new JsonKeyValueStore(file)).list())[0]!.tools.includes('get_forecast'));
+        await profiles.save({ ...listed[0]!, tools: listed[0]!.tools.filter((name) => name !== 'get_evolution_anomalies') }, 'a');
+        assert.ok(!(await new AgentProfiles(new JsonKeyValueStore(file)).list())[0]!.tools.includes('get_evolution_anomalies'));
     });
 });

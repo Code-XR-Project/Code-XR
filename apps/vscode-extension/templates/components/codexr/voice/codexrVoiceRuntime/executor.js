@@ -15,6 +15,7 @@
       modeAlready: 'Already showing {label}',
       modeMissing: '{label} is not available in this scene',
       modeDisabled: '{label} is not available: {detail}',
+      modePaused: '{label} is paused for now: Code-XR is focusing on Agent flow',
       modeNoRuntime: 'The analysis selector is not ready yet',
       noPlayback: 'Playback works in project evolution, agent flow and the Team layer of the Code forecast',
       noMovie: 'Generate a project evolution movie first',
@@ -42,6 +43,7 @@
       focusHidden: 'Found {path}, but it is not drawn in this view',
       askMode: 'You can talk to the buildings in the classic analysis and in a drilled folder',
       askUnavailable: 'Talking to the buildings is not available in this scene',
+      askPaused: 'Talking to the buildings is paused for now: Code-XR is focusing on Agent flow',
       askNoData: 'There are no buildings on the table yet',
       resetView: 'View reset',
       legendsHidden: 'Labels hidden',
@@ -92,6 +94,7 @@
       modeAlready: 'Ya se muestra {label}',
       modeMissing: '{label} no está disponible en esta escena',
       modeDisabled: '{label} no está disponible: {detail}',
+      modePaused: '{label} está en pausa por ahora: Code-XR se centra en el flujo de agentes',
       modeNoRuntime: 'El selector de análisis aún no está listo',
       noPlayback: 'La reproducción funciona en la evolución del proyecto, el flujo de agentes y la capa Equipo del pronóstico',
       noMovie: 'Genera primero la película de la evolución',
@@ -119,6 +122,7 @@
       focusHidden: 'Encontrado {path}, pero no se dibuja en esta vista',
       askMode: 'Puedes hablar con los edificios en el análisis clásico y en una carpeta explorada',
       askUnavailable: 'Hablar con los edificios no está disponible en esta escena',
+      askPaused: 'Hablar con los edificios está en pausa por ahora: Code-XR se centra en el flujo de agentes',
       askNoData: 'Aún no hay edificios en la mesa',
       resetView: 'Vista restablecida',
       legendsHidden: 'Etiquetas ocultas',
@@ -230,6 +234,7 @@
       var label = MODE_LABELS[command.mode]?.[lang] || command.mode;
       var runtime = root.CodeXRAnalysisModeRuntime;
       if (typeof runtime?.selectModeOption !== 'function') { return done('mode', false, say(lang, 'modeNoRuntime')); }
+      if (runtime.isModePaused?.(command.mode) === true) { return pausedResult('mode', lang, command.mode); }
       var state = runtime.getState?.() || {};
       if (state.mode === command.mode && !state.transitioning) {
         return done('mode', true, say(lang, 'modeAlready', { label: label }), { mode: command.mode });
@@ -425,6 +430,8 @@
     function runAsk(command) {
       var lang = command.lang;
       var drill = root.CodeXRDrillDownRuntime;
+      // #1119: paused to focus on Agent Flow.
+      if (root.CodeXRAnalysisModeRuntime?.isModePaused?.('buildingTalk') === true) { return done('ask', false, say(lang, 'askPaused'), { paused: true }); }
       if (typeof drill?.askBuilding !== 'function') { return done('ask', false, say(lang, 'askUnavailable')); }
       if (ASK_MODES.indexOf(activeMode()) === -1) { return done('ask', false, say(lang, 'askMode')); }
       var target = null;
@@ -497,6 +504,16 @@
     }
 
     // ---- Briefing tour (#646) ------------------------------------------------
+    /** #1113: an analysis paused to focus on Agent Flow says so instead of "not available". */
+    function pausedResult(intent, lang, mode) {
+      var label = MODE_LABELS[mode]?.[lang] || mode;
+      return done(intent, false, say(lang, 'modePaused', { label: label }), { mode: mode, paused: true });
+    }
+
+    function forecastPaused() {
+      return root.CodeXRAnalysisModeRuntime?.isModePaused?.('forecast') === true;
+    }
+
     function forecastTour() {
       var forecast = root.CodeXRForecastRuntime;
       return typeof forecast?.startTour === 'function' ? forecast : null;
@@ -520,6 +537,7 @@
 
     function runTour(command) {
       var lang = command.lang;
+      if (forecastPaused()) { return pausedResult('tour', lang, 'forecast'); }
       var forecast = forecastTour();
       if (!forecast) { return done('tour', false, say(lang, 'tourUnavailable')); }
       if (command.action === 'start') {
@@ -561,6 +579,7 @@
 
     function runTeam(command) {
       var lang = command.lang;
+      if (forecastPaused()) { return pausedResult('team', lang, 'forecast'); }
       var forecast = teamRuntime();
       if (!forecast) { return done('team', false, say(lang, 'teamUnavailable')); }
       if (command.action === 'tour') {

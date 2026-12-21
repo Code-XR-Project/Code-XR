@@ -1,4 +1,5 @@
-import type * as vscode from 'vscode';
+import * as vscode from 'vscode';
+import { isFeaturePaused, pausedFeatureMessage } from '../../../core/analysis/launch/pausedFeatures';
 import { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
 import { briefingPanelHost, showProjectBriefing } from '../services/briefingPanel';
 import { deliverDraft } from './askAgentCommands';
@@ -16,7 +17,10 @@ export function getBriefingCommandRegistrations(context: vscode.ExtensionContext
         id: SHOW_PROJECT_BRIEFING_COMMAND,
         module: 'AI_AGENTS',
         description: 'Show the Code-XR project briefing: what to look at today, merged from every analysis',
-        handler: () => showProjectBriefing(briefingPanelHost(context, deliverDraft)),
+        // #1119: paused to focus on Agent Flow; registered (hidden from the palette) and says so.
+        handler: () => isFeaturePaused('briefing')
+            ? void vscode.window.showInformationMessage(pausedFeatureMessage('briefing'))
+            : showProjectBriefing(briefingPanelHost(context, deliverDraft)),
         errorMessage: 'The project briefing could not be shown',
     }];
 }

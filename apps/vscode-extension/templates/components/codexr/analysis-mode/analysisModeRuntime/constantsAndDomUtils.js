@@ -3,6 +3,16 @@
   'use strict';
 
   var VALID_MODES = new Set(['selection', 'single', 'historical-compare', 'project-evolution', 'dependency-graph', 'agent-flow', 'drill-down', 'forecast', 'futures']);
+  // #1113/#1119: features paused to focus on Agent Flow (analyses and the
+  // other features, such as talking to the buildings). Their runtimes still
+  // load, but the menu never lists a paused analysis, no transition enters it
+  // and the other runtimes ask isModePaused(id). Browser mirror of
+  // PAUSED_FEATURES in src/core/analysis/launch/pausedFeatures.ts
+  // (test/analysis/pausedFeatures.test.cjs keeps the two equal).
+  var PAUSED_MODES = new Set(['forecast', 'futures', 'briefing', 'fileRisk', 'buildingTalk']);
+  function isModePaused(mode) {
+    return PAUSED_MODES.has(String(mode || ''));
+  }
   var MODE_PANEL_VIEW_BY_ID = {
     selection: 'visualization-mode',
     single: 'mapping',

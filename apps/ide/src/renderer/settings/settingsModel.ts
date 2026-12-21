@@ -1,3 +1,4 @@
+import { isFeaturePaused } from '../../shared/pausedFeatures.ts';
 import { COLOR_THEMES, SETTINGS, type ColorTheme, type SettingDefinition, type SettingScope, type SettingsSnapshot, type SettingValue } from '../../shared/settings.ts';
 import { t } from '../../shared/i18n/i18n.ts';
 import { localizedSetting } from '../../shared/i18n/settingsText.ts';
@@ -120,6 +121,11 @@ function settingRow(snapshot: SettingsSnapshot, scope: SettingScope, setting: Se
     return { setting, value: own ?? inherited, modified: own !== undefined, note, readOnly };
 }
 
+/** #1113: the settings the editor shows: the Team ones belong to the Code Forecast, paused to focus on Agent Flow. */
+function shownSettings(): readonly SettingDefinition[] {
+    return isFeaturePaused('forecast') ? SETTINGS.filter((definition) => definition.category !== 'Team') : SETTINGS;
+}
+
 /**
  * The rows a filter shows, grouped by category in the navigation's order
  * (settingsCategories.ts). While searching, a group's rows come best match
@@ -128,7 +134,7 @@ function settingRow(snapshot: SettingsSnapshot, scope: SettingScope, setting: Se
 export function settingRows(snapshot: SettingsSnapshot, scope: SettingScope, filter: string, options: { readonly modifiedOnly?: boolean } = {}): SettingGroup[] {
     const query = parseSettingsQuery(filter, options.modifiedOnly);
     const groups = new Map<string, { category: string; rows: { row: SettingRow; score: number }[] }>();
-    for (const definition of SETTINGS) {
+    for (const definition of shownSettings()) {
         const english = withHints(definition);
         // CI13 (#405): titles, descriptions and categories in the display language; the search also matches the English.
         const setting = localizedSetting(english);
@@ -155,7 +161,7 @@ export function settingRows(snapshot: SettingsSnapshot, scope: SettingScope, fil
 /** #711: every category of the schema, in the navigation's order, with its label and how many settings this scope sets itself. */
 export function settingCategories(snapshot: SettingsSnapshot, scope: SettingScope): { readonly id: string; readonly label: string; readonly total: number; readonly modified: number }[] {
     const counts = new Map<string, { label: string; total: number; modified: number }>();
-    for (const definition of SETTINGS) {
+    for (const definition of shownSettings()) {
         const entry = counts.get(definition.category) ?? { label: localizedSetting(definition).category, total: 0, modified: 0 };
         entry.total += 1;
         if (settingRow(snapshot, scope, definition).modified) {

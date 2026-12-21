@@ -62,6 +62,14 @@ const MENU_SURFACE = {
     commandPalette: [
         ...runLast([...RUN_LAST_FILE, ...RUN_LAST_DIRECTORY, ...RUN_LAST_PROJECT, 'visualizeDOM']),
         'codeXR.pythonEnv.debugFailInstallation',
+        // #1113: paused with Code Forecast and Alternative futures (registered, not offered).
+        'codeXR.futures.explore',
+        'codeXR.editor.riskLens.showInXR',
+        // #1119: paused too (the briefing, the file risk lens and Ask This File).
+        'codeXR.agents.showProjectBriefing',
+        'codeXR.editor.riskLens.show',
+        'codeXR.agents.askAboutFileRisk',
+        'codeXR.editor.askFile',
     ],
 };
 

@@ -60,6 +60,12 @@ const AUTHORIZED_REMOVALS = {
         // R9: the empty integration-test lane (ROADMAP B.4, W2-68).
         'test:integration',
     ],
+    menus: [
+        // #1119 (Adrián, 21 Dec 2026: only Agent Flow stays): Ask This File is paused, not removed.
+        // The two editor entries stay; their `when` gained `!codeXR.paused.buildingTalk`.
+        'editor/context | codeXR.editor.askFile | codexr@95 | codeXR.analysis.sceneRunning && resourceScheme == file && !codeXR.pythonEnv.uiLocked',
+        'editor/title/context | codeXR.editor.askFile | codexr@2 | codeXR.analysis.sceneRunning && resourceScheme == file && !codeXR.pythonEnv.uiLocked',
+    ],
 };
 
 module.exports = { AUTHORIZED_REMOVALS, UNREACHABLE_COMMANDS };

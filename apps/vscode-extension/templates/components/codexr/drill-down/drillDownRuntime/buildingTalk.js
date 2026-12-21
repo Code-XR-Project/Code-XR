@@ -39,7 +39,7 @@
       allow: 'Allow', notNow: 'Not now', noLocalVoice: 'No voice for this language is installed on this device, so the answer is not read aloud.',
       failed: 'The building could not answer: {detail}', timeout: 'No answer within 40 seconds.', refused: 'Only a scene on this computer can talk to the buildings.',
       notConnected: 'Not connected to the Code-XR server yet. Try again in a moment.', noTarget: 'Pin a building first (click it), then ask it.', notFound: 'No building here is called "{name}".',
-      asking: 'Asking {name}...', you: 'You'
+      asking: 'Asking {name}...', you: 'You', paused: 'Ask This File is paused for now: Code-XR is focusing on Agent Flow.'
     },
     es: {
       ask: 'Preguntar', askTitle: 'Pregunta a {name}', thinking: 'Pensando...', refining: 'Mejorando la respuesta con tu IA...', basedOn: 'Se basa en:',
@@ -50,7 +50,7 @@
       allow: 'Permitir', notNow: 'Ahora no', noLocalVoice: 'Este equipo no tiene instalada una voz para este idioma, así que la respuesta no se lee en voz alta.',
       failed: 'El edificio no ha podido responder: {detail}', timeout: 'Sin respuesta en 40 segundos.', refused: 'Solo una escena de este equipo puede hablar con los edificios.',
       notConnected: 'Aún no hay conexión con el servidor de Code-XR. Inténtalo en un momento.', noTarget: 'Fija primero un edificio (haz clic en él) y luego pregúntale.', notFound: 'Aquí no hay ningún edificio que se llame "{name}".',
-      asking: 'Preguntando a {name}...', you: 'Tú'
+      asking: 'Preguntando a {name}...', you: 'Tú', paused: 'Preguntar a un fichero está en pausa: Code-XR se centra en Agent Flow.'
     }
   };
   var TALK_SUGGESTIONS = {
@@ -81,10 +81,15 @@
   function aiAllowed() { return talkStorage(TALK_AI_KEY) === 'granted'; }
   function speakOn() { return talkStorage(TALK_SPEAK_KEY) === 'on'; }
 
-  /** Only files of the analysed folder, from a scene on this computer with a live connection. */
+  /** #1119: talking to the buildings is paused (the analysis-mode runtime mirrors the core switch). */
+  function talkPaused() {
+    return root.CodeXRAnalysisModeRuntime?.isModePaused?.('buildingTalk') === true;
+  }
+
+  /** Only files of the analysed folder, from a scene on this computer with a live connection, while not paused. */
   function canTalk(target) {
     var connection = client();
-    return !!target && target.type === 'file' && !!target.filePath && isLocalScenePage()
+    return !talkPaused() && !!target && target.type === 'file' && !!target.filePath && isLocalScenePage()
       && typeof connection?.sendMessage === 'function' && !connection.isOfflineExport?.();
   }
 
@@ -341,6 +346,9 @@
     var settings = options || {};
     var lang = settings.lang === 'es' || settings.lang === 'en' ? settings.lang : talkLang();
     var asked = String(question || '').trim().slice(0, 300);
+    if (talkPaused()) {
+      return { ok: false, message: talkSay(lang, 'paused') };
+    }
     if (!canTalk(target) || !asked) {
       return { ok: false, message: talkSay(lang, canTalk(target) ? 'noTarget' : 'notConnected') };
     }
@@ -386,7 +394,7 @@
     if (!bubble || bubble.requestId !== payload.requestId) { return; }
     var lang = pending.lang;
     if (payload.ok === false) {
-      bubble.view.error = payload.reason === 'refused' ? talkSay(lang, 'refused') : talkSay(lang, 'failed', { detail: payload.detail || payload.reason || 'unknown' });
+      bubble.view.error = payload.reason === 'refused' || payload.reason === 'paused' ? talkSay(lang, payload.reason) : talkSay(lang, 'failed', { detail: payload.detail || payload.reason || 'unknown' });
       drawBubble(bubble);
       return;
     }

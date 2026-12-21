@@ -22,7 +22,9 @@ const local = out('agent-context', 'building-talk', 'localAnswer.js');
 const ai = out('agent-context', 'building-talk', 'aiAnswer.js');
 const talk = out('agent-context', 'building-talk', 'buildingTalk.js');
 const bridge = out('server', 'analysis', 'buildingTalkBridge.js');
-const { ANALYSIS_QUERIES } = out('agent-context', 'analysisQueries.js');
+const { ALL_ANALYSIS_QUERIES, ANALYSIS_QUERIES } = out('agent-context', 'analysisQueries.js');
+// #1119: Ask This File is paused; its tests switch it back on (or read the full query list).
+const { withFeatureUnpaused } = out('analysis', 'launch', 'pausedFeatures.js');
 
 const FIXTURE = path.join(__dirname, '..', 'ai_agents', 'fixtures', 'agent-context');
 const DAY = 24 * 60 * 60 * 1000;
@@ -125,7 +127,7 @@ test('#995 dossier: numbered facts from metrics and Git, the analysed folder tak
     assert.deepEqual(dossier.facts.map((fact) => fact.topic), ['size', 'complexity', 'maintainability', 'history', 'authors', 'fixes', 'recent', 'renames', 'risk']);
     assert.match(dossiers.dossierText(dossier), /F4 \[history\] History: 6 commits; created 2025-11-07 by Ana López; last changed 2026-12-02 by Ana López/);
     assert.match(dossiers.dossierText(dossier), /Bug fixes: 2 of 6 commits look like fixes \(33%\)/);
-    assert.match(dossiers.dossierText(dossier), /Not available: Code Forecast/);
+    assert.doesNotMatch(dossiers.dossierText(dossier), /Code Forecast \(open the Forecast mode once\)/); // #1113: paused, not missing
     // An absolute path is mapped onto the analysed folder; a file outside the analysis is refused.
     const absolute = await dossiers.readFileDossier(analysis, path.join(repo, 'core', 'parser.ts'), { now: NOW, withHistory: false });
     assert.equal(absolute.path, 'core/parser.ts');
@@ -142,7 +144,8 @@ test('#995 dossier over the full fixture: forecast, knowledge, dependencies and 
 });
 
 test('#995 get_file_story: the MCP query returns the dossier as text', async () => {
-    const query = ANALYSIS_QUERIES.find((candidate) => candidate.name === 'get_file_story');
+    assert.equal(ANALYSIS_QUERIES.some((candidate) => candidate.name === 'get_file_story'), false, '#1119: paused, not offered');
+    const query = ALL_ANALYSIS_QUERIES.find((candidate) => candidate.name === 'get_file_story');
     assert.ok(query);
     assert.deepEqual(query.parameters.required, ['path']);
     const text = await query.run({ path: 'core/parser.ts' }, analysis);
@@ -306,7 +309,15 @@ function sender(local = true, peerId = 'p1') {
     return { sent, peerId, local, send: (message) => sent.push(message) };
 }
 
-test('#1000 building-ask: local peers only, answers that peer, local stage before the AI', async () => {
+test('#1119 building-ask while paused: refused with reason "paused", nothing asked', async () => {
+    talk.clearBuildingTalkCache();
+    const me = sender();
+    await bridge.handleBuildingAskMessage(me, { requestId: 'p', path: 'core/parser.ts', question: 'hi' }, { analysisRoot: analysis, folder: repo }, {});
+    assert.deepEqual(me.sent.map((m) => [m.payload.requestId, m.payload.ok, m.payload.reason]), [['p', false, 'paused']]);
+    assert.match(me.sent[0].payload.detail, /Ask This File is paused/);
+});
+
+test('#1000 building-ask: local peers only, answers that peer, local stage before the AI', () => withFeatureUnpaused('buildingTalk', async () => {
     talk.clearBuildingTalkCache();
     const roots = { analysisRoot: analysis, folder: repo };
     const guest = sender(false);
@@ -336,7 +347,7 @@ test('#1000 building-ask: local peers only, answers that peer, local stage befor
     release();
     await first;
     assert.ok(busy.sent.some((m) => m.payload.requestId === 'b' && m.payload.reason === 'busy'));
-});
+}));
 
 // ------------------------------------------------------------------ performance and edge cases
 
