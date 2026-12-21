@@ -42,7 +42,7 @@ test('lists the read tools, the action tools and the city, with the view resourc
         assert.match(init.instructions, /^Code-XR context/);
         const tools = (await client.request('tools/list', {})).result.tools;
         const names = tools.map((tool) => tool.name);
-        for (const name of ['get_analysis_status', 'get_hotspots', 'get_file_risk', 'analyze_project', 'refresh_analysis', 'open_scene', 'focus_file', 'show_city']) {
+        for (const name of ['get_analysis_status', 'get_hotspots', 'analyze_project', 'refresh_analysis', 'open_scene', 'focus_file', 'show_city']) {
             assert.ok(names.includes(name), `missing ${name}`);
         }
         const analyze = tools.find((tool) => tool.name === 'analyze_project');
@@ -106,7 +106,7 @@ test('end to end: analyse, query, show the city, focus a file', { skip: skip || 
         const city = await client.call('show_city', {});
         assert.deepEqual(city.structuredContent.files.map((file) => file.p).sort(), ['branchy.py', 'main.py']);
         assert.match(textOf(city), /interactive city is shown/);
-        const risk = await client.call('get_file_risk', { path: 'branchy.py' });
+        const risk = await client.call('get_metrics', { path: 'branchy.py' });
         assert.ok(!risk.isError, textOf(risk));
         const focus = await client.call('focus_file', { path: 'branchy.py', open: false });
         assert.ok(!focus.isError, textOf(focus));

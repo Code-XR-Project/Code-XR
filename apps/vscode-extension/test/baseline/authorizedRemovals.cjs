@@ -66,6 +66,12 @@ const AUTHORIZED_REMOVALS = {
         'codeXR.agents.chatSync.claude | boolean | false',
         'codeXR.agents.chatSync.codex | boolean | false',
     ],
+    menus: [
+        // #1119 (Adrián, 21 Dec 2026: only Agent Flow stays): Ask This File is paused, not removed.
+        // The two editor entries stay; their `when` gained `!codeXR.paused.buildingTalk`.
+        'editor/context | codeXR.editor.askFile | codexr@95 | codeXR.analysis.sceneRunning && resourceScheme == file && !codeXR.pythonEnv.uiLocked',
+        'editor/title/context | codeXR.editor.askFile | codexr@2 | codeXR.analysis.sceneRunning && resourceScheme == file && !codeXR.pythonEnv.uiLocked',
+    ],
 };
 
 module.exports = { AUTHORIZED_REMOVALS, UNREACHABLE_COMMANDS };
