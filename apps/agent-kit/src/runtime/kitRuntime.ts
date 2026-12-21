@@ -2,16 +2,24 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { AgentActionError, type AgentActions, type AgentFlowFollowInfo, type AnalysisDepth, type AnalyzeRequest, type FocusFileOptions, type OpenSceneRequest, type PointInfo, type SceneInfo, type StopInfo } from '@codexr/core/agent-context/agentActions';
 import { agentOfClient, describeFollow, resolveFollow, type FollowContext } from '@codexr/core/agent-flow/agentFlowFollow';
-import { openAgentFlowInScenes, waitForAgentFlowScene } from '@codexr/core/agent-flow/agentFlowService';
-import { claudeConfigDir, listAgentTraceSources, summarizeSource } from '@codexr/core/agent-flow/agentTraceSources';
+import { openAgentFlowInScenes, replayAgentFlowInScenes, waitForAgentFlowScene } from '@codexr/core/agent-flow/agentFlowService';
+import { listAgentTraceSources, summarizeSource } from '@codexr/core/agent-flow/agentTraceSources';
+import { readMetrics, type FileMetrics } from '@codexr/core/agent-context/analysisFiles';
 import { NO_SCENE_STATE, writeLiveState } from '@codexr/core/agent-context/analysisState';
 import { AnalysisOrchestrator } from '@codexr/core/analysis/analysisOrchestrator';
 import { AnalysisConfigurationStorage } from '@codexr/core/analysis/configuration/analysisConfigurationStorage';
+import { ExecutePython } from '@codexr/core/analysis/python/executePython';
+import { analysisRefreshCoordinator } from '@codexr/core/analysis/refresh/analysisRefreshCoordinator';
+import type { UnifiedAnalysisSession } from '@codexr/core/analysis/session/analysisSession';
 import { UnifiedSessionRegistry } from '@codexr/core/analysis/session/sessionRegistry';
+import { SessionWatcherManager } from '@codexr/core/analysis/watchers/sessionWatcherManager';
 import { initializeSettingsAccessors } from '@codexr/core/charts/settings/settingsAccessors';
 import { CollaborationProfileManager } from '@codexr/core/collaboration/collaborationProfileManager';
 import { EXTENSION_MODE, type CoreContext } from '@codexr/core/host/hostPaths';
 import { initializeHost } from '@codexr/core/host/hostRegistry';
+import { measureFileVersions } from '@codexr/core/metrics/fileVersionMeasure';
+import type { FileVersionDelta } from '@codexr/core/metrics/fileVersionMetrics';
+import { parseFunctionMetrics, type FunctionMetric } from '@codexr/core/metrics/functionMetrics';
 import { PythonEnvStorage } from '@codexr/core/python-env/pythonEnvStorage';
 import { VenvManager } from '@codexr/core/python-env/venvManager';
 import { revealInScene, scenePathOf, sceneViewerCount } from '@codexr/core/server/analysis/sceneReveal';
@@ -22,6 +30,9 @@ import { ServerSettingsManager } from '@codexr/core/server/serverSettingsManager
 import { attachLogTarget, setVerboseLogging } from '@codexr/platform/logging/sink';
 import type { HeadlessHost } from '../host/headlessHost';
 import type { ProjectPaths } from '../host/kitPaths';
+import { claudeCodeTranscriptFile, readLastTurn, type LastTurn } from './lastTurn';
+import { lanAddresses, type LanAddress } from './lanAddress';
+import { exportSession } from './sceneExport';
 import { isProcessAlive, processAncestors, stopSceneProcess, type SceneOwner } from './sceneStop';
 
 /**
@@ -73,7 +84,49 @@ export interface SceneRecord {
 
 interface RunningScene extends SceneRecord {
     readonly request: AnalyzeRequest;
+    /** The core's analysis session, for refreshing and exporting it. */
+    readonly sessionId: string | null;
+    /** Its addresses for a headset, when it is served to the network (`/code-xr vr`). */
+    readonly headset: HeadsetAccess | null;
 }
+
+/** Where a headset opens the scene (#1148). */
+export interface HeadsetAccess {
+    /** The likeliest address of this computer. */
+    readonly url: string;
+    /** The same scene at its other networks' addresses. */
+    readonly others: readonly (LanAddress & { readonly url: string })[];
+}
+
+/** What `/code-xr status` tells (#1148). */
+export interface RuntimeStatus {
+    readonly pythonReady: boolean;
+    /** The project's scene, served by this process or (`servedHere: false`) by another one. */
+    readonly scene: SceneRecord | null;
+    readonly servedHere: boolean;
+    /** Pages showing it now; null when another process serves it. */
+    readonly viewers: number | null;
+    readonly agentFlow: AgentFlowFollowInfo | null;
+    readonly headset: HeadsetAccess | null;
+}
+
+/** A chat's last turn with what it did to each file (#1148). */
+export interface MeasuredTurn {
+    readonly turn: LastTurn;
+    readonly deltas: readonly FileVersionDelta[];
+}
+
+/** Where a command that acts on the scene's pages was seen. */
+export interface ShownInPages {
+    readonly opened: boolean;
+    /** Pages that were showing the scene. */
+    readonly viewers: number;
+    /** The scene is open to the network: some of them may be a headset, which these commands never move. */
+    readonly headset: boolean;
+}
+
+/** A page opened by a command joins the scene's room some seconds later: what it has to see is sent again then. */
+const PAGE_JOIN_RETRIES_MS = [3000, 7000] as const;
 
 /** Resolves an agent's path argument against the project; refuses what does not exist. */
 export function resolveTarget(root: string, value: string | null, kind: 'directory' | 'file'): string {
@@ -103,16 +156,6 @@ export function countAnalysedFiles(analysisDir: string | null): number | null {
         return Array.isArray(rows) ? rows.length : null;
     } catch {
         return null;
-    }
-}
-
-/** Whether Claude Code has written a chat's transcript (`<config>/projects/<folder>/<id>.jsonl`), without reading any. */
-export function claudeCodeTranscriptExists(sessionId: string, configDir: string = claudeConfigDir()): boolean {
-    const projects = path.join(configDir, 'projects');
-    try {
-        return fs.readdirSync(projects).some((folder) => fs.existsSync(path.join(projects, folder, `${sessionId}.jsonl`)));
-    } catch {
-        return false;
     }
 }
 
@@ -207,12 +250,17 @@ export class KitRuntime implements AgentActions {
     }
 
     public analyze(request: AnalyzeRequest): Promise<SceneInfo> {
-        const run = this.queue.then(() => this.runAnalysis(request));
+        return this.enqueue(() => this.runAnalysis(request));
+    }
+
+    private enqueue<T>(work: () => Promise<T>): Promise<T> {
+        const run = this.queue.then(work);
         this.queue = run.catch(() => undefined);
         return run;
     }
 
-    private async runAnalysis(request: AnalyzeRequest): Promise<SceneInfo> {
+    /** Analyses and serves; with `headset`, to the network over HTTPS instead of to this computer over HTTP. */
+    private async runAnalysis(request: AnalyzeRequest, headset = false): Promise<SceneInfo> {
         await this.ready;
         const target = resolveTarget(this.options.root, request.path, 'directory');
         if (!this.pythonReady()) {
@@ -235,12 +283,18 @@ export class KitRuntime implements AgentActions {
         });
         const deep = request.depth === 'deep';
         try {
+            if (headset) {
+                await this.serveToNetwork(true);
+            }
             await AnalysisOrchestrator.orchestrateAnalysis(target, 'XR', 'directory', this.context, deep);
         } catch (error) {
             this.pendingLaunch = null;
+            if (headset) {
+                await this.serveToNetwork(false);
+            }
             throw new AgentActionError(`The analysis failed: ${error instanceof Error ? error.message : String(error)}`);
         }
-        const { url, serverId } = await launched;
+        const { url, serverId } = await launched.finally(() => (headset ? this.serveToNetwork(false) : undefined));
         const session = UnifiedSessionRegistry.getInstance(this.context).getAllSessions()
             .filter((candidate) => candidate.serverId === serverId || (path.resolve(candidate.targetPath) === target && candidate.analysisMode === 'XR'))
             .sort((a, b) => b.startTime.getTime() - a.startTime.getTime())[0];
@@ -255,6 +309,8 @@ export class KitRuntime implements AgentActions {
             pid: process.pid,
             startedAt: new Date().toISOString(),
             request,
+            sessionId: session?.id ?? null,
+            headset: headset ? headsetAccess(url) : null,
         };
         await this.publish();
         // The view is set before a browser opens, so the page lands in it.
@@ -315,7 +371,7 @@ export class KitRuntime implements AgentActions {
                 this.stopWaitingForChat();
                 return;
             }
-            if (!claudeCodeTranscriptExists(sessionId)) {
+            if (!claudeCodeTranscriptFile(sessionId)) {
                 return;
             }
             const sources = listAgentTraceSources(scene.target).map(summarizeSource);
@@ -353,6 +409,171 @@ export class KitRuntime implements AgentActions {
         return this.info(options.open ? await this.options.host.openExternal(this.scene.url) : false);
     }
 
+    /** The running scene, or the expected "none is open" answer. */
+    private sceneOrExplain(): RunningScene {
+        if (!this.scene) {
+            throw new AgentActionError('No Code-XR scene is open from this chat. Open it with /code-xr.', { expected: true });
+        }
+        return this.scene;
+    }
+
+    private sessionOf(scene: RunningScene): UnifiedAnalysisSession {
+        const session = scene.sessionId ? UnifiedSessionRegistry.getInstance(this.context).getSession(scene.sessionId) : undefined;
+        if (!session) {
+            throw new AgentActionError('The analysis of this scene is gone. Run /code-xr stop and /code-xr again.');
+        }
+        return session;
+    }
+
+    /** `/code-xr status` (#1148). */
+    public async status(): Promise<RuntimeStatus> {
+        await this.ready;
+        const own = this.scene;
+        return {
+            pythonReady: this.pythonReady(),
+            scene: own ?? readSceneRecord(this.options.paths.sceneFile),
+            servedHere: !!own,
+            viewers: own ? sceneViewerCount([own.serverId]) : null,
+            agentFlow: own ? this.agentFlow : null,
+            headset: own?.headset ?? null,
+        };
+    }
+
+    /** Measures what changed on disk since the last time; `force` even when nothing seems to have. */
+    private async remeasure(scene: RunningScene, force: boolean): Promise<void> {
+        const { id } = this.sessionOf(scene);
+        await SessionWatcherManager.reconcileSession(id);
+        if (force) {
+            await analysisRefreshCoordinator.forceRefreshModeAndWait(id, 'single', this.options.launchTimeoutMs ?? 300_000);
+        } else {
+            await analysisRefreshCoordinator.refreshMode(id, 'single');
+        }
+    }
+
+    /**
+     * `/code-xr refresh` (#1148): measures the project again now, without
+     * waiting for the watcher, in the scene that is open: same address, and
+     * its pages update in place. (`refresh_analysis` starts another scene.)
+     */
+    public refreshInPlace(): Promise<SceneInfo> {
+        return this.enqueue(async () => {
+            const scene = this.sceneOrExplain();
+            await this.remeasure(scene, true);
+            // Agent Flow's city is laid out from the same measurements.
+            await analysisRefreshCoordinator.forceRefreshMode(scene.sessionId as string, 'agent-flow').catch(() => undefined);
+            if (this.scene === scene) {
+                this.scene = { ...scene, files: countAnalysedFiles(scene.analysisDir) };
+                await this.publish();
+            }
+            return this.info(false);
+        });
+    }
+
+    /** The analysed files with their metrics, measured again first when `fresh` (#1148). */
+    public async fileMetrics(options: { readonly fresh: boolean }): Promise<FileMetrics[]> {
+        await this.ready;
+        const scene = this.sceneOrExplain();
+        if (options.fresh) {
+            await this.remeasure(scene, false).catch(() => undefined);
+        }
+        return scene.analysisDir ? readMetrics(scene.analysisDir) : [];
+    }
+
+    /** The functions of one analysed file, as the backend measures them now (#1148). */
+    public async functionsOf(relativePath: string): Promise<readonly FunctionMetric[]> {
+        const { target } = this.sceneOrExplain();
+        const payload = await new ExecutePython(this.context).executeFunctionMetrics(path.join(target, relativePath), 'file', target);
+        return parseFunctionMetrics(payload)[0]?.functions ?? [];
+    }
+
+    /** What a Claude Code chat's last turn did to the files it wrote (#1148); null when it has no turn yet. Needs no scene. */
+    public async lastTurn(sessionId: string): Promise<MeasuredTurn | null> {
+        await this.ready;
+        const turn = readLastTurn(this.options.root, sessionId);
+        if (!turn?.files.length) {
+            return turn && { turn, deltas: [] };
+        }
+        if (!this.pythonReady()) {
+            throw new AgentActionError('Measuring the turn needs the Code-XR Python environment. /code-xr creates it, asking first.', { expected: true });
+        }
+        const python = new ExecutePython(this.context);
+        return { turn, deltas: await measureFileVersions(turn.files, (target, files) => python.executeFunctionMetricsForFiles(target, files)) };
+    }
+
+    /** `/code-xr focus` (#1148): the person's own camera goes to the building; a page is opened when none shows the scene. */
+    public async showFile(relativePath: string): Promise<ShownInPages> {
+        await this.ready;
+        const scene = this.sceneOrExplain();
+        const absolute = path.join(scene.target, relativePath);
+        return this.showInPages(scene, () => revealInScene(absolute, [scene.serverId], { moveCamera: true }));
+    }
+
+    /** `/code-xr replay [n]` (#1148): Agent Flow plays the chat's last `turns` turns again. */
+    public async replayTurns(sessionId: string, turns: number): Promise<ShownInPages> {
+        await this.ready;
+        const scene = this.sceneOrExplain();
+        const sourceId = `claude-code:${sessionId}`;
+        if (!listAgentTraceSources(scene.target).some((source) => source.id === sourceId)) {
+            throw new AgentActionError('This chat has no turn to replay yet.', { expected: true });
+        }
+        if (replayAgentFlowInScenes(scene.target, sourceId, turns) === 0) {
+            throw new AgentActionError('Agent Flow could not be opened in this scene.');
+        }
+        // The request waits in the scene's state: a page that opens now finds it.
+        return this.showInPages(scene, null);
+    }
+
+    private async showInPages(scene: RunningScene, send: (() => unknown) | null): Promise<ShownInPages> {
+        const viewers = sceneViewerCount([scene.serverId]);
+        const opened = viewers === 0 && await this.options.host.openExternal(scene.url);
+        send?.();
+        for (const delay of opened && send ? PAGE_JOIN_RETRIES_MS : []) {
+            setTimeout(send as () => unknown, delay).unref();
+        }
+        return { opened, viewers, headset: scene.headset !== null };
+    }
+
+    /**
+     * `/code-xr vr` (#1148), after the person agreed: serves the scene to the
+     * network. WebXR needs a secure page and 127.0.0.1 is only one on this
+     * computer, so it is served over HTTPS with a certificate made here; that
+     * takes a new server, and the pages open now have to be opened again.
+     */
+    public openForHeadset(sessionId: string | null): Promise<HeadsetAccess> {
+        return this.enqueue(async () => {
+            const scene = this.sceneOrExplain();
+            if (scene.headset) {
+                return scene.headset;
+            }
+            if (lanAddresses().length === 0) {
+                throw new AgentActionError('This computer is not on any network, so a headset cannot reach it.');
+            }
+            await this.runAnalysis({ ...scene.request, view: 'agent-flow', follow: sessionId ?? scene.request.follow ?? null, open: false, setupPython: false }, true);
+            return (this.scene as RunningScene | null)?.headset as HeadsetAccess;
+        });
+    }
+
+    /** Switches what the next launch does; the running server is not touched. */
+    private async serveToNetwork(on: boolean): Promise<void> {
+        const settings = ServerSettingsManager.getInstance(this.context);
+        const current = settings.getServerSettings();
+        await settings.updateServerSettings({
+            ...(on ? { mode: 'HTTPS', https: { ...current.https, certSource: 'default' } } : {}),
+            // The core serves a "lateral panel" over plain HTTP, whatever the mode.
+            launch: { ...current.launch, openMode: on ? 'browser' : 'lateralPanel' },
+        });
+        setServerBindHost(on || this.options.lan ? '0.0.0.0' : '127.0.0.1');
+    }
+
+    /** `/code-xr export` and `codexr export` (#1148, #1108): the scene as a folder that opens without Code-XR. */
+    public exportScene(destination: string): Promise<string> {
+        return this.enqueue(async () => {
+            const scene = this.sceneOrExplain();
+            await this.remeasure(scene, false).catch(() => undefined);
+            return exportSession(this.sessionOf(scene), destination, this.options.host.paths.installRoot);
+        });
+    }
+
     /**
      * `focus_file` (#1141): the open scene marks the file's building and flies
      * to it (sceneReveal.js; Agent Flow's pointer.js). Nothing about the code
@@ -378,7 +599,7 @@ export class KitRuntime implements AgentActions {
         reveal();
         // A page opened just now joins the scene's room a moment later; ask it again then.
         if (opened) {
-            for (const delay of [3000, 7000]) {
+            for (const delay of PAGE_JOIN_RETRIES_MS) {
                 setTimeout(reveal, delay).unref();
             }
         }
@@ -436,7 +657,7 @@ export class KitRuntime implements AgentActions {
             ? { analysisDir: scene.analysisDir, targetRoot: scene.target, refreshState: 'settled', revision: this.revision, following: true }
             : { ...NO_SCENE_STATE, revision: this.revision });
         if (scene) {
-            const { request: _request, ...record } = scene;
+            const { request: _request, sessionId: _sessionId, headset: _headset, ...record } = scene;
             const owner: SceneOwner = {
                 sessionId: this.ownerSessionId ?? this.options.followContext?.().envSessionId ?? null,
                 ancestors: processAncestors(process.pid, 3),
@@ -446,6 +667,16 @@ export class KitRuntime implements AgentActions {
             await fs.promises.rm(sceneFile, { force: true });
         }
     }
+}
+
+/** The scene's address for each network of this computer. */
+function headsetAccess(localUrl: string): HeadsetAccess {
+    const [best, ...others] = lanAddresses().map((entry) => {
+        const url = new URL(localUrl);
+        url.hostname = entry.address;
+        return { ...entry, url: url.toString() };
+    });
+    return { url: best?.url ?? localUrl, others };
 }
 
 /** The scene another `codexr` process serves for a project, when it is still alive. */

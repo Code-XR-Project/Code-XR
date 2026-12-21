@@ -1,4 +1,4 @@
-// /code-xr, /code-xr stop and /code-xr clean-chats without a model turn (#1144).
+// /code-xr and its arguments without a model turn (#1144, #1148).
 //
 // A Claude Code hooks module (a "mod"; no Node here, everything goes through
 // `$`). It answers the command itself, so commands/code-xr.md is never sent to

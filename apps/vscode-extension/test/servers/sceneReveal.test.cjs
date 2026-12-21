@@ -100,6 +100,8 @@ test('#1141 an agent\'s pointing carries who points and the function; viewers ar
     const { revealOptionsOf, revealPayloadOptions, sceneViewerCount } = require('../../out/core/server/analysis/sceneReveal.js');
     assert.deepEqual(revealPayloadOptions({ fly: true, by: 'Claude', function: 'parse' }), { fly: true, by: 'Claude', function: 'parse' });
     assert.deepEqual(revealPayloadOptions({ fly: true }), { fly: true });
+    assert.deepEqual(revealPayloadOptions({ moveCamera: true }), { moveCamera: true });
+    assert.deepEqual(revealOptionsOf({ fly: true, moveCamera: true }), { fly: true }, 'only /code-xr focus moves the camera in Agent Flow (#1148)');
     assert.deepEqual(revealOptionsOf({ fly: true, by: 'someone' }), { fly: true }, 'an editor command does not name an agent');
     const registry = getActiveServerRegistry();
     const original = registry.getServersByStatus;

@@ -113,7 +113,9 @@
     originalRoots: [],
     playback: null,
     // #1141: what the chat's agent or the editor points at (pointer.js).
-    pointer: null
+    pointer: null,
+    // #1148: the last replay request this page answered (its time).
+    replayedAt: 0
   };
   var refs = {};
 

@@ -1,3 +1,4 @@
+import type { SceneInfo } from '@codexr/core/agent-context/agentActions';
 import { createStdioTransport } from '@codexr/core/agent-context/mcpStdioTransport';
 import { PythonEnvStorage } from '@codexr/core/python-env/pythonEnvStorage';
 import { parseCommandLine, USAGE, type CommandLine } from './cli/args';
@@ -6,6 +7,7 @@ import { projectPaths, resolveInstallRoot, storageDirOf } from './host/kitPaths'
 import { cleanChats, describeCleanChats } from './mcp/cleanChats';
 import { createKitMcpServer } from './mcp/kitMcp';
 import { KitRuntime, readSceneRecord } from './runtime/kitRuntime';
+import { defaultExportFolder } from './runtime/sceneExport';
 import { ownedBySession, processAncestors, stopSceneProcess } from './runtime/sceneStop';
 
 /**
@@ -61,7 +63,8 @@ function waitForExit(runtime: KitRuntime): Promise<void> {
     });
 }
 
-async function analyze(line: CommandLine): Promise<number> {
+/** A runtime for a terminal command that analyses; null when the Python environment is missing and nobody agreed to create it. */
+async function analysisRuntime(line: CommandLine): Promise<KitRuntime | null> {
     const interactive = !!process.stdin.isTTY && !!process.stderr.isTTY;
     const { host, paths } = createHost(line, interactive);
     const runtime = new KitRuntime({
@@ -77,15 +80,44 @@ async function analyze(line: CommandLine): Promise<number> {
         if (!agreed) {
             log('Not created. Run `codexr setup` (or pass --yes) to create the Python environment.');
             await runtime.dispose();
-            return 2;
+            return null;
         }
     }
+    return runtime;
+}
+
+async function runAnalysis(line: CommandLine, runtime: KitRuntime): Promise<SceneInfo> {
     const started = Date.now();
     const scene = await runtime.analyze({
         path: line.target, depth: line.depth, setupPython: true, open: line.open,
         ...(line.agentFlow ? { view: 'agent-flow' as const, follow: line.follow } : {}),
     });
     log(`Analysed ${scene.target}: ${scene.files ?? '?'} files in ${((Date.now() - started) / 1000).toFixed(1)} s.`);
+    return scene;
+}
+
+/** `codexr export` (#1148, #1108): analyses, saves the scene and exits. */
+async function exportCommand(line: CommandLine): Promise<number> {
+    const runtime = await analysisRuntime(line);
+    if (!runtime) {
+        return 2;
+    }
+    try {
+        const scene = await runAnalysis(line, runtime);
+        process.stdout.write(`${await runtime.exportScene(line.out ?? defaultExportFolder(scene.target))}\n`);
+        log('Open it through any static web server (README-EXPORT.md inside says how).');
+        return 0;
+    } finally {
+        await runtime.dispose();
+    }
+}
+
+async function analyze(line: CommandLine): Promise<number> {
+    const runtime = await analysisRuntime(line);
+    if (!runtime) {
+        return 2;
+    }
+    const scene = await runAnalysis(line, runtime);
     if (scene.agentFlow) {
         log(scene.agentFlow.summary);
     }
@@ -293,6 +325,8 @@ export async function main(argv: readonly string[]): Promise<number> {
             return open(line);
         case 'stop':
             return stop(line);
+        case 'export':
+            return exportCommand(line);
         case 'clean-chats':
             return cleanChatsCommand(line);
         case 'mcp':

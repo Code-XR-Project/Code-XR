@@ -49,12 +49,20 @@ after the call (headless Chromium: `active: true`, the followed session id).
 
 ## The command runs without Claude
 
-In Claude Code the plugin's hooks answer `/code-xr`, `/code-xr stop` and
-`/code-xr clean-chats` with no model turn (#1144), so they cost no tokens:
+In Claude Code the plugin's hooks answer `/code-xr` and its arguments
+(`/code-xr help` lists them, #1148) with no model turn (#1144), so they cost no tokens:
 [the kit's README](../../apps/agent-kit/README.md#claude-code-plugin-local-install).
 The hook knows the session id, and passes it as `follow`. A chat whose first
 input is `/code-xr` has no transcript yet; the scene switches to it as soon as
 Claude Code writes the file.
+
+## Playing a turn again
+
+`/code-xr replay [n]` (#1148) plays the chat's last `n` turns that have steps. The
+request is part of the room's `agent-flow` entity (`replay: { turns, at }`), not a
+message, so a page the command itself opens finds it once its city is drawn. Each page
+answers a request once, only within a minute of it, and only on this computer
+(`startAskedReplay` in `datasetAndProtocol.js`): a guest or a headset keeps its own view.
 
 ## Pointing at a building
 

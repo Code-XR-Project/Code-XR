@@ -1,15 +1,26 @@
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { AgentActionError, type AgentActions, type SceneInfo } from '@codexr/core/agent-context/agentActions';
 import type { McpToolHandler, McpToolResult } from '@codexr/core/agent-context/mcpProtocol';
+import type { FileMetrics } from '@codexr/core/agent-context/analysisFiles';
+import { qrTerminalText } from '@codexr/core/xr/headsetQr';
+import type { FunctionMetric } from '@codexr/core/metrics/functionMetrics';
+import type { HeadsetAccess, KitRuntime, MeasuredTurn, RuntimeStatus } from '../runtime/kitRuntime';
+import { defaultExportFolder } from '../runtime/sceneExport';
 import { cleanChats, chatsOf, failedClause, keptClause } from './cleanChats';
+import { helpText, hotspotsText, matchFile, metricsText, turnText } from './launcherReports';
 
 /**
- * `/code-xr`, `/code-xr stop` and `/code-xr clean-chats` in Claude Code,
- * answered without a model turn (#1144): the plugin's hooks catch the command
+ * `/code-xr` and its arguments (launcherReports.ts lists them) in Claude Code,
+ * answered without a model turn (#1144, #1148): the plugin's hooks catch the command
  * before it reaches Claude and call this tool, which does the work and gives
  * the text to print. The tool is served only with `codexr mcp --launcher` and
  * marked as an app's (`_meta.ui.visibility`), so Claude is not offered it.
+ *
+ * What a command prints is for the person: some of it is analysis data, which
+ * agents are not given (#1120). Only `note` ever reaches Claude; it never
+ * carries any.
  *
  * Two callers (plugin/hooks/):
  * - `launcher.js`, a hooks module (Claude Code with mods): reads the answer
@@ -49,9 +60,22 @@ export interface LauncherRequest {
     readonly confirmed: boolean;
 }
 
-/** The runtime's actions, and following a chat whose transcript does not exist yet. */
+/** Whether a page shows what a command did: one opened now, or the ones already open; `headset` when the network can open it too. */
+type PageAnswer = Awaited<ReturnType<KitRuntime['showFile']>>;
+
+/** The runtime's actions, and what only the person's own commands do (KitRuntime). */
 export interface LauncherActions extends AgentActions {
+    /** Follows a chat whose transcript does not exist yet. */
     followWhenStarted(sessionId: string): void;
+    status(): Promise<RuntimeStatus>;
+    refreshInPlace(): Promise<SceneInfo>;
+    fileMetrics(options: { readonly fresh: boolean }): Promise<FileMetrics[]>;
+    functionsOf(relativePath: string): Promise<readonly FunctionMetric[]>;
+    lastTurn(sessionId: string): Promise<MeasuredTurn | null>;
+    showFile(relativePath: string): Promise<PageAnswer>;
+    replayTurns(sessionId: string, turns: number): Promise<PageAnswer>;
+    openForHeadset(sessionId: string | null): Promise<HeadsetAccess>;
+    exportScene(destination: string): Promise<string>;
 }
 
 export interface LauncherOptions {
@@ -60,7 +84,7 @@ export interface LauncherOptions {
     readonly claudeDir?: string;
 }
 
-const USAGE = 'Usage: /code-xr opens the scene, /code-xr stop stops it, /code-xr clean-chats deletes this repository\'s old Claude Code chats.';
+const MAX_REPLAY_TURNS = 50;
 
 /** Whether a folder is inside a Git repository (`.git` is a file in a worktree or a submodule). */
 export function insideGitRepository(folder: string): boolean {
@@ -83,6 +107,55 @@ function describeOpened(scene: SceneInfo, waiting: boolean): string {
         return `${where}\nAgent Flow: it switches to this chat in a moment.`;
     }
     return scene.agentFlow ? `${where}\n${scene.agentFlow.summary}` : where;
+}
+
+const seconds = (since: number): string => `${((Date.now() - since) / 1000).toFixed(1)} s`;
+
+/** Where the person sees what a command did in the scene. */
+function inPages({ opened, viewers, headset }: PageAnswer): string {
+    if (opened) {
+        return ' The scene opened in the browser.';
+    }
+    if (!viewers) {
+        return ' No page shows the scene: open it with /code-xr.';
+    }
+    return headset ? ' On the pages of this computer: a headset keeps its own view.' : '';
+}
+
+function describeStatus(status: RuntimeStatus): string {
+    const { scene } = status;
+    if (!scene) {
+        return `No Code-XR scene is running for this project. /code-xr opens it.${status.pythonReady ? '' : '\nThe Python environment does not exist yet: /code-xr asks before creating it.'}`;
+    }
+    const started = new Date(scene.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return [
+        `Scene of ${path.basename(scene.target)}: ${scene.url} (${scene.files ?? '?'} files, since ${started})`,
+        status.servedHere ? `Watching: ${status.viewers === 0 ? 'no page open' : `${status.viewers} ${status.viewers === 1 ? 'page' : 'pages'}`}` : `Served by another chat or terminal (process ${scene.pid})`,
+        ...(status.agentFlow ? [status.agentFlow.summary] : []),
+        ...(status.headset ? [`Open to this network, for a headset: ${status.headset.url}`] : status.servedHere ? ['Only this computer can open it.'] : []),
+    ].join('\n');
+}
+
+function describeHeadset(access: HeadsetAccess): string {
+    return [
+        `Open this in the headset's browser, on the same network: ${access.url}`,
+        qrTerminalText(access.url),
+        ...(access.others.length ? [`If it does not load, try: ${access.others.map((other) => `${other.url} (${other.name})`).join(', ')}`] : []),
+        'The first time the browser warns about the certificate, which this computer made: choose Advanced, then Proceed.',
+        'If this computer\'s firewall asks, allow it on private networks. The pages open on this computer lost the scene: /code-xr opens it again.',
+        'Anyone on this network can open it until /code-xr stop.',
+    ].join('\n');
+}
+
+/** The folder an export goes to: a new one, or a dated one inside a folder that exists. */
+export function exportDestination(typed: string, root: string, target: string): string {
+    const bare = typed.replace(/^@/, '').replace(/^(["'])(.*)\1$/, '$2');
+    const dated = defaultExportFolder(target);
+    if (!bare) {
+        return dated;
+    }
+    const folder = path.resolve(root, bare.replace(/^~(?=$|[\\/])/, os.homedir()));
+    return fs.existsSync(folder) ? path.join(folder, path.basename(dated)) : folder;
 }
 
 /** Runs one command. One per server: it remembers which chats already got the pointing note. */
@@ -147,27 +220,121 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
         };
     };
 
-    return async (request) => {
-        const command = request.args.trim().toLowerCase().split(/\s+/).join(' ');
-        try {
-            switch (command) {
-                case '':
-                    return await open(request, request.confirmed);
-                case 'setup':
-                    return await open(request, true);
-                case 'stop': {
-                    const stop = await options.runtime.stopScene();
-                    return { text: stop.stopped ? `Code-XR scene stopped${stop.url ? ` (${stop.url})` : ''}.` : 'No Code-XR scene is running for this project.' };
-                }
-                case 'clean-chats':
-                    return clean(request, request.confirmed);
-                case 'clean-chats confirm':
-                    return clean(request, true);
-                default:
-                    return { text: `Unknown argument "${request.args.trim()}". ${USAGE}` };
+    /** The analysed file a command names, or what to answer instead. */
+    const withFile = async (typed: string, usage: string, fresh: boolean, run: (record: FileMetrics) => Promise<LauncherAnswer>): Promise<LauncherAnswer> => {
+        if (!typed) {
+            return { text: `Which file? ${usage}` };
+        }
+        const records = await options.runtime.fileMetrics({ fresh });
+        const { scene } = await options.runtime.status();
+        const match = matchFile(records, typed, scene?.target ?? options.root);
+        return 'error' in match ? { text: match.error } : run(match.record);
+    };
+
+    const replay = async (request: LauncherRequest, typed: string): Promise<LauncherAnswer> => {
+        const turns = typed ? Number(typed) : 1;
+        if (!Number.isInteger(turns) || turns < 1 || turns > MAX_REPLAY_TURNS) {
+            return { text: `How many turns? /code-xr replay, or /code-xr replay 3 (up to ${MAX_REPLAY_TURNS}).` };
+        }
+        if (!request.sessionId) {
+            return { text: 'Claude Code did not say which chat this is, so there is nothing to replay.' };
+        }
+        const shown = await options.runtime.replayTurns(request.sessionId, turns);
+        return { text: `Agent Flow plays the last ${turns === 1 ? 'turn' : `${turns} turns`} of this chat again.${inPages(shown)}` };
+    };
+
+    const turn = async (request: LauncherRequest): Promise<LauncherAnswer> => {
+        const last = request.sessionId ? await options.runtime.lastTurn(request.sessionId) : null;
+        return { text: last ? turnText(last.turn.prompt, last.deltas, last.turn.unmeasured) : 'This chat has no turn yet.' };
+    };
+
+    const headset = async (request: LauncherRequest, agreed: boolean): Promise<LauncherAnswer> => {
+        const status = await options.runtime.status();
+        if (!status.scene || !status.servedHere) {
+            return { text: 'No Code-XR scene is open from this chat. Open it with /code-xr first.' };
+        }
+        if (!status.headset && !agreed) {
+            return {
+                text: 'A headset opens the scene over this network. The scene shows this project\'s files and this chat\'s activity.',
+                confirm: {
+                    question: 'Open the scene to this network, so a headset can load it? Anyone on the network can open it too, with this project\'s file names and this chat\'s activity, until /code-xr stop.',
+                    yes: 'Open it', destructive: true, typed: '/code-xr vr confirm',
+                },
+            };
+        }
+        return { text: describeHeadset(status.headset ?? await options.runtime.openForHeadset(request.sessionId)) };
+    };
+
+    const refresh = async (): Promise<LauncherAnswer> => {
+        const started = Date.now();
+        const scene = await options.runtime.refreshInPlace();
+        return { text: `Measured ${path.basename(scene.target)} again: ${scene.files ?? '?'} files in ${seconds(started)}. The open scene updates in place.` };
+    };
+
+    const save = async (typed: string): Promise<LauncherAnswer> => {
+        const { scene } = await options.runtime.status();
+        const folder = await options.runtime.exportScene(exportDestination(typed, options.root, scene?.target ?? options.root));
+        return { text: `Scene saved in ${folder}\nIt has the city and the dependency graph, without this chat. Open it through any static web server (README-EXPORT.md inside says how).` };
+    };
+
+    const run = async (request: LauncherRequest, command: string, rest: string): Promise<LauncherAnswer | null> => {
+        const { runtime } = options;
+        const agreed = request.confirmed || rest.toLowerCase() === 'confirm';
+        switch (command) {
+            case 'focus':
+                return withFile(rest, '/code-xr focus <file>', false, async (record) => ({
+                    text: `The camera goes to ${record.relativePath}.${inPages(await runtime.showFile(record.relativePath))}`,
+                }));
+            case 'metrics':
+                return withFile(rest, '/code-xr metrics <file>', true, async (record) => ({
+                    text: metricsText(record, await runtime.functionsOf(record.relativePath)),
+                }));
+            case 'replay':
+                return replay(request, rest);
+            case 'export':
+                return save(rest);
+            case 'clean-chats':
+                return rest && !agreed ? null : clean(request, agreed);
+            case 'vr':
+                return rest && !agreed ? null : headset(request, agreed);
+        }
+        // The rest take no argument: a word more is a mistake, not something to ignore.
+        if (rest) {
+            return null;
+        }
+        switch (command) {
+            case '':
+                return open(request, request.confirmed);
+            case 'setup':
+                return open(request, true);
+            case 'help':
+                return { text: helpText() };
+            case 'status':
+                return { text: describeStatus(await runtime.status()) };
+            case 'refresh':
+                return refresh();
+            case 'turn':
+                return turn(request);
+            case 'hotspots':
+                return { text: hotspotsText(await runtime.fileMetrics({ fresh: true })) };
+            case 'stop': {
+                const stop = await runtime.stopScene();
+                return { text: stop.stopped ? `Code-XR scene stopped${stop.url ? ` (${stop.url})` : ''}.` : 'No Code-XR scene is running for this project.' };
             }
+            default:
+                return null;
+        }
+    };
+
+    return async (request) => {
+        const typed = request.args.trim();
+        const [word = ''] = typed.split(/\s/, 1);
+        try {
+            return await run(request, word.toLowerCase(), typed.slice(word.length).trim())
+                ?? { text: `Unknown argument "${typed}".\n${helpText()}` };
         } catch (error) {
-            return { text: `Code-XR: ${error instanceof Error ? error.message : String(error)}` };
+            const message = error instanceof Error ? error.message : String(error);
+            return { text: error instanceof AgentActionError && error.expected ? message : `Code-XR: ${message}` };
         }
     };
 }

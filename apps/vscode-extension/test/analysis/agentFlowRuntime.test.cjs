@@ -671,8 +671,17 @@ test('passive entity contract: a ready entity never fetches nor changes the mode
     assert.equal(stored.revision, 3);
     assert.equal(stored.datasetUrl, '/agent-flow/agent-flow-3.json');
     assert.deepEqual(plain(wired.runtime.__testing.normalizeEntity({ status: 'weird' })), {
-        status: 'idle', revision: 0, datasetUrl: null, sourceId: null, live: false, message: '', sourcesRevision: 0,
+        status: 'idle', revision: 0, datasetUrl: null, sourceId: null, live: false, message: '', sourcesRevision: 0, replay: null,
     });
+    assert.deepEqual(plain(wired.runtime.__testing.normalizeEntity({ replay: { turns: '2', at: 7 } }).replay), { turns: 2, at: 7 });
+    assert.equal(wired.runtime.__testing.normalizeEntity({ replay: { turns: 0, at: 7 } }).replay, null);
+});
+
+test('#1148 a replay starts at the first step of the last turns that have steps', () => {
+    const { replayStart } = loadPure().__testing;
+    const timeline = { turnStarts: [0, 4, 9] };
+    assert.deepEqual([1, 2, 3, 50].map((turns) => replayStart(timeline, turns)), [9, 4, 0, 0]);
+    assert.equal(replayStart({ turnStarts: [] }, 1), -1);
 });
 
 test('accordion: only a read/write/search on one file with two or more floors opens it, with the step\'s floors as active', () => {
