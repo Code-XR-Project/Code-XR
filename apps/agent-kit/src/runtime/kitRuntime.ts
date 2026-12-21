@@ -246,7 +246,7 @@ export class KitRuntime implements AgentActions {
     public async openScene(options: { readonly open: boolean }): Promise<SceneInfo> {
         await this.ready;
         if (!this.scene) {
-            throw new AgentActionError('No Code-XR scene is running yet. Call analyze_project first.');
+            throw new AgentActionError('No Code-XR scene is running yet. Call analyze_project first.', { expected: true });
         }
         return this.info(options.open ? await this.options.host.openExternal(this.scene.url) : false);
     }
@@ -255,7 +255,7 @@ export class KitRuntime implements AgentActions {
         await this.ready;
         const scene = this.scene;
         if (!scene) {
-            throw new AgentActionError('No Code-XR scene is running yet. Call analyze_project first.');
+            throw new AgentActionError('No Code-XR scene is running yet. Call analyze_project first.', { expected: true });
         }
         const absolute = resolveTarget(this.options.root, file, 'file');
         if (!isInside(scene.target, absolute)) {

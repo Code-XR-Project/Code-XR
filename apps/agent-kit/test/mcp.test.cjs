@@ -73,7 +73,7 @@ test('analyze_project asks for consent before creating the Python environment', 
     const home = freshHome();
     await withServer({ home }, async (client) => {
         const result = await client.call('analyze_project', { open: false });
-        assert.equal(result.isError, true);
+        assert.equal(result.isError, undefined, 'a question for the person, not a failed step (#1110)');
         assert.match(textOf(result), /Ask the person whether to create it/);
         assert.match(textOf(result), /setup_python: true/);
         const env = path.join(home, 'python-env');
@@ -86,7 +86,8 @@ test('before any analysis the city and the scene say how to start', { skip }, as
         const city = await client.call('show_city', {});
         assert.match(textOf(city), /analy[sz]e/i);
         const open = await client.call('open_scene', {});
-        assert.equal(open.isError, true);
+        assert.equal(open.isError, undefined, '/code-xr asks this first: no scene yet is not a failure');
+        assert.match(textOf(open), /Call analyze_project first/);
         const bad = await client.call('analyze_project', { depth: 'huge' });
         assert.equal(bad.isError, true);
     });

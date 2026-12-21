@@ -114,10 +114,11 @@ test('a missing Python environment asks the agent to get the person\'s consent f
     };
     const { request } = connect({ actions });
     const answer = await request('tools/call', { name: 'analyze_project', arguments: {} });
-    assert.equal(answer.result.isError, true);
+    assert.equal(answer.result.isError, undefined, 'a question for the person, not a failed step (#1110)');
     assert.match(answer.result.content[0].text, /does not exist yet\.\nAsk the person whether to create it/);
     const plain = await request('tools/call', { name: 'refresh_analysis', arguments: {} });
     assert.equal(plain.result.content[0].text, 'No analysis yet.');
+    assert.equal(plain.result.isError, true);
 });
 
 test('resources: listed with their metadata, read by uri, unknown uris refused; the client capabilities are kept', async () => {

@@ -86,8 +86,10 @@ export function openerFor(platform: NodeJS.Platform, url: string): { command: st
         return { command: 'open', args: [url] };
     }
     if (platform === 'win32') {
-        // `start` is a cmd built-in; the empty title keeps a quoted URL from being read as one.
-        return { command: 'cmd', args: ['/c', 'start', '""', url.replace(/&/g, '^&')] };
+        // Not `cmd /c start "" <url>`: Node re-quotes the empty title as "\"\"", and
+        // start then takes the URL for the title and opens nothing (#1110). The
+        // URL protocol handler takes the URL as one argument, with no shell.
+        return { command: 'rundll32', args: ['url.dll,FileProtocolHandler', url] };
     }
     return { command: 'xdg-open', args: [url] };
 }
