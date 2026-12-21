@@ -11,7 +11,7 @@ const os = require('os');
 const path = require('path');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const { listClaudeCodeChats, deleteClaudeCodeChats } = require(path.join(projectRoot, 'out', 'core', 'agent-flow', 'claudeCodeChats.js'));
+const { deleteClaudeCodeChats } = require(path.join(projectRoot, 'out', 'core', 'agent-flow', 'claudeCodeChats.js'));
 const { encodeClaudeProjectDir } = require(path.join(projectRoot, 'out', 'core', 'agent-flow', 'claudeCodeTranscript.js'));
 
 const HOUR = 60 * 60 * 1000;
@@ -43,17 +43,14 @@ function fixture() {
     return { root, claudeDir, files };
 }
 
-test('the chats of a repository are those whose cwd is the root or inside it', () => {
-    const { root, claudeDir } = fixture();
-    const chats = listClaudeCodeChats({ root, claudeDir });
-    assert.deepEqual(chats.map((chat) => chat.sessionId), ['self-1', 'live-1', 'old-1', 'sub-1']);
-    assert.deepEqual(chats.map((chat) => chat.live), [true, true, false, false]);
-});
+const ids = (entries) => entries.map((entry) => entry.sessionId);
+const reasons = (result) => Object.fromEntries(result.skipped.map((skip) => [skip.sessionId, skip.reason]));
 
-test('a dry run deletes nothing and says what would go', () => {
+test('a dry run deletes nothing and says what would go: the chats whose cwd is the root or inside it', () => {
     const { root, claudeDir, files } = fixture();
     const result = deleteClaudeCodeChats({ root, claudeDir, sessionIds: 'all', exceptSessionId: 'self-1', dryRun: true });
-    assert.deepEqual(result, { deleted: ['old-1', 'sub-1'], keptLive: ['live-1'], keptSelf: 'self-1', failed: [] });
+    assert.deepEqual(ids(result.deleted).sort(), ['old-1', 'sub-1']);
+    assert.deepEqual(reasons(result), { 'live-1': 'live', 'self-1': 'excepted' });
     for (const file of Object.values(files)) {
         assert.ok(fs.existsSync(file));
     }
@@ -62,7 +59,7 @@ test('a dry run deletes nothing and says what would go', () => {
 test('deleting removes the transcript and its folder, never the asking chat, a live one or another project\'s', () => {
     const { root, claudeDir, files } = fixture();
     const result = deleteClaudeCodeChats({ root, claudeDir, sessionIds: 'all', exceptSessionId: 'self-1' });
-    assert.deepEqual(result.deleted, ['old-1', 'sub-1']);
+    assert.deepEqual(ids(result.deleted).sort(), ['old-1', 'sub-1']);
     assert.equal(fs.existsSync(files.old), false);
     assert.equal(fs.existsSync(files.old.replace(/\.jsonl$/, '')), false, 'the sub-agents folder goes with it');
     assert.equal(fs.existsSync(files.older), false);
@@ -74,12 +71,13 @@ test('deleting removes the transcript and its folder, never the asking chat, a l
 test('a list of session ids deletes only those', () => {
     const { root, claudeDir, files } = fixture();
     const result = deleteClaudeCodeChats({ root, claudeDir, sessionIds: ['sub-1', 'other-1', 'live-1'] });
-    assert.deepEqual(result, { deleted: ['sub-1'], keptLive: ['live-1'], keptSelf: null, failed: [] });
+    assert.deepEqual(ids(result.deleted), ['sub-1']);
+    assert.deepEqual(reasons(result), { 'other-1': 'not-found', 'live-1': 'live' });
     assert.ok(fs.existsSync(files.old));
     assert.ok(fs.existsSync(files.other));
 });
 
-test('no Claude Code folder means no chats', () => {
+test('no Claude Code folder means nothing to delete', () => {
     const base = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-chats-none-'));
-    assert.deepEqual(listClaudeCodeChats({ root: base, claudeDir: path.join(base, 'missing') }), []);
+    assert.deepEqual(deleteClaudeCodeChats({ root: base, claudeDir: path.join(base, 'missing') }), { deleted: [], skipped: [] });
 });

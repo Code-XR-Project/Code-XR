@@ -1,161 +1,170 @@
-import * as fs from 'fs';
-import * as os from 'os';
-import * as path from 'path';
-import { encodeClaudeProjectDir } from './claudeCodeTranscript';
-import { isWithinRoot, LIVE_WINDOW_MS } from './agentTraceSources';
-
 /**
- * The Claude Code chats of a repository, and deleting them (#1139).
+ * Deleting the Claude Code chats of an analysed folder (#1139): the
+ * transcripts Claude Code keeps in `<config dir>/projects/<encoded cwd>/<id>.jsonl`
+ * and each one's side folder `<id>/` (its sub-agents' transcripts and tool
+ * results). Used by the Agent Flow session picker (one chat) and by the Agent
+ * Kit's `/code-xr clean-chats` (all of them).
  *
- * Claude Code keeps each chat as `<config>/projects/<encoded cwd>/<session>.jsonl`,
- * with a `<session>/` folder beside it for the sub-agents' transcripts and
- * large tool results. A chat belongs to the repository when its working
- * directory is the root or a folder inside it (the same rule Agent Flow uses
- * to list them). Deleting never touches the chat that asks for it nor a live
- * one (written to in the last LIVE_WINDOW_MS), and nothing outside the
- * projects folder.
+ * Safe by construction:
+ * - only transcripts the listing finds for this root, with a recorded cwd
+ *   inside it (the encoded folder name alone is lossy);
+ * - never a running session (Claude Code's process registry, else a
+ *   transcript written in the last minutes), never `exceptSessionId`;
+ * - never anything outside `<config dir>/projects`: real paths are resolved,
+ *   and a symbolic link (file, side folder or project folder) is refused,
+ *   not followed.
+ *
+ * Plain Node (fs, path): shared by the extension, the IDE and the Agent Kit.
  */
+import * as fs from 'fs';
+import * as path from 'path';
+import { type AgentTraceSource, claudeCodeTranscriptFiles, claudeCodeTranscriptLive, claudeConfigDir, type DiscoveryOptions, isWithinRoot } from './agentTraceSources';
 
-export interface ClaudeCodeChat {
-    readonly sessionId: string;
-    readonly file: string;
-    readonly updatedAt: number;
-    readonly live: boolean;
+export interface DeleteClaudeCodeChatsOptions {
+    /** The analysed folder: chats whose working directory is it or a folder inside it. */
+    root: string;
+    /**
+     * Which chats: Claude Code session ids (a `claude-code:` prefix, as the
+     * session picker names them, is accepted), or 'all'. Default 'all'.
+     */
+    sessionIds?: readonly string[] | 'all';
+    /** A session never deleted (the chat that asked for the clean-up). */
+    exceptSessionId?: string | null;
+    /** Claude Code's config folder; default `CLAUDE_CONFIG_DIR`, else `~/.claude`. */
+    claudeDir?: string;
+    /** Home folder used for the default config folder (tests). */
+    home?: string;
+    /** Only say what would be deleted: `deleted` lists the chats, nothing is removed. */
+    dryRun?: boolean;
 }
 
-export interface ClaudeCodeChatsOptions {
-    /** The repository root. */
-    readonly root: string;
-    /** Claude Code's config folder; default CLAUDE_CONFIG_DIR, else ~/.claude. */
-    readonly claudeDir?: string;
-    /** For tests: the clock. */
-    readonly now?: number;
-}
+export type ClaudeCodeChatSkipReason = 'live' | 'excepted' | 'not-found' | 'unsafe' | 'failed';
 
-export interface DeleteClaudeCodeChatsOptions extends ClaudeCodeChatsOptions {
-    /** Which chats: their session ids, or every chat of the repository. */
-    readonly sessionIds: readonly string[] | 'all';
-    /** The chat running the deletion: always kept. */
-    readonly exceptSessionId?: string | null;
-    /** Only say what would be deleted. */
-    readonly dryRun?: boolean;
+export interface DeletedClaudeCodeChat {
+    sessionId: string;
+    /** The transcript removed. */
+    file: string;
+    /** The side folder removed with it (sub-agents, tool results), when there was one. */
+    folder: string | null;
 }
 
 export interface DeleteClaudeCodeChatsResult {
-    /** Deleted (or, with dryRun, to delete) session ids. */
-    readonly deleted: string[];
-    /** Kept because they are live. */
-    readonly keptLive: string[];
-    /** The excepted chat, when it is one of the repository's. */
-    readonly keptSelf: string | null;
-    /** Could not be deleted, with why. */
-    readonly failed: { sessionId: string; error: string }[];
+    deleted: DeletedClaudeCodeChat[];
+    skipped: Array<{ sessionId: string; reason: ClaudeCodeChatSkipReason; detail?: string }>;
 }
 
-const SESSION_ID = /^[A-Za-z0-9._-]+$/;
+/** No limit on how many transcripts a clean-up considers. */
+const ALL = Number.MAX_SAFE_INTEGER;
+const SESSION_ID = /^[A-Za-z0-9][\w-]*$/;
 
-export function claudeConfigDir(claudeDir?: string): string {
-    return claudeDir ?? process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude');
+function normalizeId(id: string): string {
+    return id.startsWith('claude-code:') ? id.slice('claude-code:'.length) : id;
 }
 
-/** The first `cwd` a transcript records, from its first 64 KB; null when none. */
-function recordedCwd(file: string): string | null {
-    let text: string;
+/** The entry's real path when it is a plain file / folder (not a link) inside `projects`; null otherwise. */
+function safeEntry(entry: string, projects: string, kind: 'file' | 'dir'): string | null {
+    let stat: fs.Stats;
+    try { stat = fs.lstatSync(entry); } catch { return null; }
+    if (stat.isSymbolicLink() || (kind === 'file' ? !stat.isFile() : !stat.isDirectory())) { return null; }
+    let real: string;
+    try { real = fs.realpathSync(entry); } catch { return null; }
+    return real !== projects && isWithinRoot(projects, real) ? real : null;
+}
+
+type Skip = DeleteClaudeCodeChatsResult['skipped'][number];
+
+/** `<config dir>/projects` as a real path, or null when it is missing or a link. */
+function realProjectsDir(configDir: string): string | null {
+    const dir = path.join(configDir, 'projects');
     try {
-        const fd = fs.openSync(file, 'r');
-        try {
-            const buffer = Buffer.alloc(64 * 1024);
-            const read = fs.readSync(fd, buffer, 0, buffer.length, 0);
-            text = buffer.subarray(0, read).toString('utf8');
-        } finally {
-            fs.closeSync(fd);
-        }
+        const stat = fs.lstatSync(dir);
+        return stat.isSymbolicLink() || !stat.isDirectory() ? null : fs.realpathSync(dir);
     } catch {
         return null;
     }
-    for (const line of text.split('\n')) {
-        try {
-            const entry: unknown = JSON.parse(line);
-            const cwd = entry && typeof entry === 'object' ? (entry as { cwd?: unknown }).cwd : undefined;
-            if (typeof cwd === 'string' && cwd) {
-                return cwd;
-            }
-        } catch {
-            // A partial last line, or not JSON.
-        }
-    }
-    return null;
 }
 
-/** A `<session>.jsonl` file of a project folder as a chat of `root`, or null when it is not one. */
-function chatOf(projectDir: string, ownFolder: boolean, name: string, root: string, now: number): ClaudeCodeChat | null {
-    const sessionId = name.slice(0, -'.jsonl'.length);
-    if (!name.endsWith('.jsonl') || !SESSION_ID.test(sessionId)) {
-        return null;
-    }
-    const file = path.join(projectDir, name);
-    const stat = (() => { try { return fs.statSync(file); } catch { return null; } })();
-    if (!stat?.isFile()) {
-        return null;
-    }
-    // The encoded name is lossy (`a-b` and `a/b` collide): the recorded cwd decides;
-    // a transcript with none belongs only to the root's own folder.
-    const cwd = recordedCwd(file);
-    const ours = cwd ? isWithinRoot(root, cwd) : ownFolder;
-    return ours ? { sessionId, file, updatedAt: stat.mtimeMs, live: now - stat.mtimeMs < LIVE_WINDOW_MS } : null;
+function requestedIds(sessionIds: DeleteClaudeCodeChatsOptions['sessionIds'], all: () => string[]): string[] {
+    return sessionIds === undefined || sessionIds === 'all' ? all() : [...new Set(sessionIds.map(normalizeId))];
 }
 
-const readDir = (dir: string): string[] => {
-    try { return fs.readdirSync(dir); } catch { return []; }
-};
-
-/** Every Claude Code chat of the repository, newest first. */
-export function listClaudeCodeChats(options: ClaudeCodeChatsOptions): ClaudeCodeChat[] {
-    const projectsDir = path.join(claudeConfigDir(options.claudeDir), 'projects');
-    const root = path.resolve(options.root);
-    const encodedRoot = encodeClaudeProjectDir(root);
-    const now = options.now ?? Date.now();
-    const chats: ClaudeCodeChat[] = [];
-    for (const dir of readDir(projectsDir).filter((name) => name === encodedRoot || name.startsWith(`${encodedRoot}-`))) {
-        const projectDir = path.join(projectsDir, dir);
-        for (const name of readDir(projectDir)) {
-            const chat = chatOf(projectDir, dir === encodedRoot, name, root, now);
-            if (chat) {
-                chats.push(chat);
-            }
-        }
-    }
-    return chats.sort((a, b) => b.updatedAt - a.updatedAt);
+/** A chat's side folder: its real path, null when there is none, false when it is a link or not a folder. */
+function sideFolderOf(entry: string, projects: string): string | null | false {
+    if (!fs.existsSync(entry) && !isLink(entry)) { return null; }
+    return safeEntry(entry, projects, 'dir') ?? false;
 }
 
-/** Removes a chat's transcript and its `<session>/` folder; the error message, or null. */
-function removeChat(chat: ClaudeCodeChat): string | null {
+/** Deletes one chat that passed the listing checks, after the path checks; returns what it removed or why not. */
+function deleteOne(sessionId: string, transcriptFile: string, projects: string, dryRun: boolean): DeletedClaudeCodeChat | Skip {
+    const file = safeEntry(transcriptFile, projects, 'file');
+    const projectDir = safeEntry(path.dirname(transcriptFile), projects, 'dir');
+    if (!file || !projectDir || path.dirname(file) !== projectDir) { return { sessionId, reason: 'unsafe' }; }
+    const folder = sideFolderOf(path.join(projectDir, sessionId), projects);
+    if (folder === false) { return { sessionId, reason: 'unsafe', detail: 'its side folder is a link or not a folder' }; }
+    if (dryRun) { return { sessionId, file, folder }; }
     try {
-        fs.rmSync(chat.file, { force: true });
-        fs.rmSync(chat.file.slice(0, -'.jsonl'.length), { recursive: true, force: true });
-        return null;
+        // The side folder first: a transcript without its folder is still a whole chat if this stops half way.
+        // rmSync removes links inside it as links, it never follows them.
+        if (folder) { fs.rmSync(folder, { recursive: true, force: true }); }
+        fs.unlinkSync(file);
+        return { sessionId, file, folder };
     } catch (error) {
-        return error instanceof Error ? error.message : String(error);
+        return { sessionId, reason: 'failed', detail: (error as Error)?.message ?? String(error) };
     }
 }
 
-/** Deletes Claude Code chats of the repository: the transcript and its `<session>/` folder. */
+/** Deletes Claude Code chats of a folder; returns what was deleted and what was left, and why. */
 export function deleteClaudeCodeChats(options: DeleteClaudeCodeChatsOptions): DeleteClaudeCodeChatsResult {
-    const wanted = options.sessionIds === 'all' ? null : new Set(options.sessionIds);
-    const result = { deleted: [] as string[], keptLive: [] as string[], keptSelf: null as string | null, failed: [] as { sessionId: string; error: string }[] };
-    for (const chat of listClaudeCodeChats(options).filter((entry) => !wanted || wanted.has(entry.sessionId))) {
-        if (options.exceptSessionId && chat.sessionId === options.exceptSessionId) {
-            result.keptSelf = chat.sessionId;
-        } else if (chat.live) {
-            result.keptLive.push(chat.sessionId);
-        } else {
-            const error = options.dryRun ? null : removeChat(chat);
-            if (error) {
-                result.failed.push({ sessionId: chat.sessionId, error });
-            } else {
-                result.deleted.push(chat.sessionId);
-            }
-        }
+    const result: DeleteClaudeCodeChatsResult = { deleted: [], skipped: [] };
+    const configDir = options.claudeDir ?? claudeConfigDir({ home: options.home });
+    const projects = realProjectsDir(configDir);
+    if (!projects) {
+        result.skipped.push(...requestedIds(options.sessionIds, () => []).map((sessionId) => ({ sessionId, reason: 'not-found' as const })));
+        return result;
+    }
+    const discoveryOptions = { claudeConfigDir: configDir, limit: ALL };
+    const transcripts = claudeCodeTranscriptFiles(options.root, discoveryOptions)
+        // Only a transcript that says where it ran: the folder name alone is lossy.
+        .filter((transcript) => transcript.cwd !== null && isWithinRoot(options.root, transcript.cwd) && SESSION_ID.test(transcript.sessionId));
+    const byId = new Map(transcripts.map((transcript) => [transcript.sessionId, transcript.file]));
+    const except = options.exceptSessionId ? normalizeId(options.exceptSessionId) : null;
+    for (const sessionId of requestedIds(options.sessionIds, () => [...byId.keys()])) {
+        const file = byId.get(sessionId);
+        const outcome: DeletedClaudeCodeChat | Skip = !file ? { sessionId, reason: 'not-found' }
+            : sessionId === except ? { sessionId, reason: 'excepted' }
+                // Read fresh: a chat started a moment ago must not be deleted on a cached answer.
+                : claudeCodeTranscriptLive(file, discoveryOptions, true) ? { sessionId, reason: 'live' }
+                    : deleteOne(sessionId, file, projects, options.dryRun === true);
+        if ('reason' in outcome) { result.skipped.push(outcome); } else { result.deleted.push(outcome); }
     }
     return result;
+}
+
+function isLink(entry: string): boolean {
+    try { return fs.lstatSync(entry).isSymbolicLink(); } catch { return false; }
+}
+
+const RUNNING_MESSAGE = 'This chat is still running: end it in Claude Code (/exit) before deleting it.';
+
+function skipMessage(skip: Skip | undefined): string {
+    switch (skip?.reason) {
+        case 'live': return RUNNING_MESSAGE;
+        case 'unsafe': return 'This chat was not deleted: its files are not plain files inside Claude Code\'s projects folder.';
+        case 'not-found': return 'That agent session is no longer available. Refresh the list.';
+        default: return `This chat could not be deleted${skip?.detail ? `: ${skip.detail}` : '.'}`;
+    }
+}
+
+/**
+ * The session picker's Delete (#1139): deletes the Claude Code chat behind a
+ * listed source, or throws an Error the scene can show.
+ */
+export function deleteClaudeCodeChatOrExplain(root: string, source: AgentTraceSource | undefined, discovery: DiscoveryOptions = {}): DeletedClaudeCodeChat {
+    if (!source) { throw new Error(skipMessage({ sessionId: '', reason: 'not-found' })); }
+    if (source.kind !== 'claude-code') { throw new Error('Only Claude Code chats can be deleted from here.'); }
+    if (source.isLive()) { throw new Error(RUNNING_MESSAGE); }
+    const result = deleteClaudeCodeChats({ root, sessionIds: [source.id], claudeDir: discovery.claudeConfigDir, home: discovery.home });
+    const [deleted] = result.deleted;
+    if (!deleted) { throw new Error(skipMessage(result.skipped[0])); }
+    return deleted;
 }

@@ -46,7 +46,9 @@ test('clean_chats counts first and deletes only with confirm: true, keeping this
         assert.equal(tool.annotations.destructiveHint, true);
         const preview = await client.call('clean_chats', { except_session: 'self-1' });
         assert.match(textOf(preview), /^1 Claude Code chat of .+ would be deleted .* Kept: this chat and 1 live one\. Nothing is deleted until the person confirms\.$/);
-        assert.deepEqual(preview.structuredContent, { confirmed: false, toDelete: ['old-1'], keptLive: ['live-1'], keptSelf: 'self-1' });
+        assert.equal(preview.structuredContent.confirmed, false);
+        assert.deepEqual(preview.structuredContent.toDelete.map((chat) => chat.sessionId), ['old-1']);
+        assert.deepEqual(preview.structuredContent.skipped.map((skip) => [skip.sessionId, skip.reason]).sort(), [['live-1', 'live'], ['self-1', 'excepted']]);
         assert.ok(fs.existsSync(f.old), 'nothing deleted without confirm');
         const done = await client.call('clean_chats', { except_session: 'self-1', confirm: true });
         assert.match(textOf(done), /^Deleted 1 Claude Code chat of /);

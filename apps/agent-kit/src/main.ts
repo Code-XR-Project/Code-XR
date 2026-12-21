@@ -237,7 +237,7 @@ async function cleanChatsCommand(line: CommandLine): Promise<number> {
     } else {
         process.stdout.write(`${describeCleanChats(result, line.root, true)}\n`);
     }
-    return result.failed.length ? 1 : 0;
+    return result.skipped.some((skip) => skip.reason === 'failed' || skip.reason === 'unsafe') ? 1 : 0;
 }
 
 /** How long the MCP server may take to close its scene before it exits anyway (ms). */

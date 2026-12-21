@@ -31,16 +31,23 @@ const chats = (count: number): string => `${count} Claude Code chat${count === 1
 
 /** What was kept, in one clause; empty when nothing was. */
 function kept(result: DeleteClaudeCodeChatsResult): string {
+    const live = result.skipped.filter((skip) => skip.reason === 'live').length;
     const parts = [
-        ...(result.keptSelf ? ['this chat'] : []),
-        ...(result.keptLive.length ? [`${result.keptLive.length} live one${result.keptLive.length === 1 ? '' : 's'}`] : []),
+        ...(result.skipped.some((skip) => skip.reason === 'excepted') ? ['this chat'] : []),
+        ...(live ? [`${live} live one${live === 1 ? '' : 's'}`] : []),
     ];
     return parts.length ? ` Kept: ${parts.join(' and ')}.` : '';
 }
 
+/** The chats that could not be deleted (not live, not this one), with why. */
+function failures(result: DeleteClaudeCodeChatsResult): DeleteClaudeCodeChatsResult['skipped'] {
+    return result.skipped.filter((skip) => skip.reason === 'failed' || skip.reason === 'unsafe');
+}
+
 /** The answer after a dry run (confirmed: false) or a deletion (confirmed: true). */
 export function describeCleanChats(result: DeleteClaudeCodeChatsResult, root: string, confirmed: boolean): string {
-    const failed = result.failed.length ? ` ${result.failed.length} could not be deleted: ${result.failed.map((entry) => `${entry.sessionId} (${entry.error})`).join(', ')}.` : '';
+    const failedList = failures(result);
+    const failed = failedList.length ? ` ${failedList.length} could not be deleted: ${failedList.map((entry) => `${entry.sessionId} (${entry.detail ?? entry.reason})`).join(', ')}.` : '';
     if (!confirmed) {
         return result.deleted.length
             ? `${chats(result.deleted.length)} of ${root} would be deleted (their transcripts, which Agent Flow and claude --resume read).${kept(result)} Nothing is deleted until the person confirms.`
@@ -76,8 +83,8 @@ export function cleanChatsHandler(root: string, envSessionId: () => string | nul
                     // A count is not a deletion: before confirm the ids are `toDelete`, not `deleted`.
                     structuredContent: confirm
                         ? { confirmed: true, ...result }
-                        : { confirmed: false, toDelete: result.deleted, keptLive: result.keptLive, keptSelf: result.keptSelf },
-                    ...(result.failed.length ? { isError: true } : {}),
+                        : { confirmed: false, toDelete: result.deleted, skipped: result.skipped },
+                    ...(confirm && failures(result).length ? { isError: true } : {}),
                 };
             } catch (error) {
                 return { content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }], isError: true };
