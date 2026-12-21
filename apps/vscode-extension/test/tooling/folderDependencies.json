@@ -220,6 +220,7 @@
       "platform"
     ],
     "features/experiment": [
+      "core/agent-flow",
       "core/experiment",
       "platform"
     ],

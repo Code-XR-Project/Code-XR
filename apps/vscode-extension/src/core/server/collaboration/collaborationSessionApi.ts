@@ -1,5 +1,7 @@
 import * as http from 'http';
 import * as fs from 'fs';
+import * as path from 'path';
+import { getHost, hasHost } from '../../host/hostRegistry';
 import { fileToServerMap, type ServerInfo } from '../fileToServerMap';
 import { getActiveServerRegistry } from '../registry/activeServerRegistry';
 import { DEFAULT_COLLABORATION_PROFILE } from '../../collaboration/collaborationProfile';
@@ -24,6 +26,31 @@ export interface AnalysisAvailabilitySnapshot {
     drillDown: FeatureAvailability;
     forecast: FeatureAvailability;
     futures: FeatureAvailability;
+}
+
+let cachedAppIdentity: { appName: string; appVersion: string | null } | null = null;
+
+/**
+ * The app serving the scene and its version (#1128: stamped into an Agent
+ * Flow replay file), read once from the install root's package.json: the
+ * extension's in VS Code, the IDE's in the Code-XR IDE. Null when unknown.
+ */
+export function appIdentity(): { appName: string; appVersion: string | null } {
+    if (cachedAppIdentity) { return cachedAppIdentity; }
+    let identity: { appName: string; appVersion: string | null } = { appName: 'Code-XR', appVersion: null };
+    try {
+        if (hasHost()) {
+            const manifest = JSON.parse(fs.readFileSync(path.join(getHost().paths.installRoot, 'package.json'), 'utf8')) as { name?: unknown; version?: unknown };
+            identity = {
+                appName: manifest.name === 'code-xr-ide' ? 'Code-XR IDE' : 'Code-XR',
+                appVersion: typeof manifest.version === 'string' && /^\d+\.\d+\.\d+[\w.+-]*$/.test(manifest.version) ? manifest.version : null,
+            };
+        }
+    } catch {
+        // No readable manifest: the version stays unknown.
+    }
+    if (hasHost()) { cachedAppIdentity = identity; }
+    return identity;
 }
 
 /** What the collaboration session endpoints need from their host server. */
@@ -134,6 +161,7 @@ export class CollaborationSessionApi {
                 futures: futures.enabled,
                 futuresReason: futures.reason,
             },
+            ...appIdentity(),
             roomSocketPath: '/codexr-room',
             broadcastSocketPath: '/codexr-broadcast',
             collaborationProfile: profile,

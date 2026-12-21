@@ -24,6 +24,7 @@ import { relativeToRoot } from './agentFlowPaths';
 import { foldTraceEvents, type MutableStep } from './agentFlowSteps';
 import { buildLifecycle, type LifecycleResult } from './agentFlowLifecycle';
 import { buildFloors } from './agentFlowFloors';
+import { attachTurnSummaries } from './agentFlowTurnSummary';
 import { applyMetricDeltas, computeBlastRadius, foldTouches, round, sessionMetrics, TOUCHING_KINDS } from './agentFlowMetrics';
 
 export { relativeToRoot } from './agentFlowPaths';
@@ -300,5 +301,7 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
         mcpServers,
         warnings,
     };
+    // ---- 9. Turn summaries (#1127): read from the finished steps and floors --
+    attachTurnSummaries(dataset);
     return { dataset, layout };
 }

@@ -1,9 +1,9 @@
 // == agentFlowRuntime.js | datasetAndProtocol (assembled per manifest.json; see COMPONENTS.md) ==
   // Room protocol and the shared 'agent-flow' entity.
   //   client -> server: agent-flow-sources-request {}, agent-flow-open { sourceId },
-  //                     agent-flow-close {}
+  //                     agent-flow-close {}, agent-flow-delete { sourceId } (#1139)
   //   server -> client: agent-flow-sources { sources, activeSourceId },
-  //                     agent-flow-error { message }
+  //                     agent-flow-error { message }, agent-flow-deleted { sourceId }
   //   entity (agent-flow/main): { status, revision, datasetUrl, sourceId, live, message?, sourcesRevision? }
   // Passive mode-entity contract (COMPONENTS.md): the entity carries data,
   // never intent. It renders only while this mode is active or activating and
@@ -45,11 +45,55 @@
       setStatus('Opening another session needs the live Code-XR session.', true);
       return false;
     }
+    // #1128: a replay file opened on this screen gives way to the chosen session.
+    leaveLocalReplay();
     connection.sendMessage('agent-flow-open', { sourceId: String(sourceId) });
     state.activeSourceId = String(sourceId);
     setStatus('Opening the agent session...', false);
     renderPanel();
     return true;
+  }
+
+  /** True when a session row may offer Delete (#1139): a Claude Code chat that has ended, on this machine's own page. */
+  function canDeleteSource(source) {
+    return !!source && source.kind === 'claude-code' && !source.live && isLocalViewer();
+  }
+
+  /** First click on a row's Delete: the row asks for confirmation. */
+  function askDeleteSourceAt(rowIndex) {
+    var source = refs.pageSources?.[rowIndex];
+    if (!canDeleteSource(source)) { return false; }
+    state.confirmDeleteId = source.id;
+    renderPanel();
+    return true;
+  }
+
+  function cancelDeleteSource() {
+    state.confirmDeleteId = null;
+    renderPanel();
+  }
+
+  /** "Yes" on the confirmation: the host deletes the chat's files and sends the fresh list. */
+  function deleteSource(sourceId) {
+    state.confirmDeleteId = null;
+    var connection = client();
+    if (!sourceId || !connection?.sendMessage || connection.isOfflineExport?.()) {
+      setStatus('Deleting a chat needs the live Code-XR session.', true);
+      renderPanel();
+      return false;
+    }
+    connection.sendMessage('agent-flow-delete', { sourceId: String(sourceId) });
+    setStatus('Deleting the chat...', false);
+    renderPanel();
+    return true;
+  }
+
+  function handleDeleted(message) {
+    var sourceId = unwrapPayload(message).sourceId;
+    state.sources = state.sources.filter(function (source) { return source.id !== sourceId; });
+    if (state.activeSourceId === sourceId) { state.activeSourceId = null; }
+    setStatus('Chat deleted.', false);
+    renderPanel();
   }
 
   function openSourceAt(rowIndex) {
@@ -59,6 +103,8 @@
 
   function closeSession() {
     state.playback?.pause();
+    // #1128: Close on a replay file opened here goes back to the shared session.
+    if (leaveLocalReplay()) { renderPanel(); return; }
     var connection = client();
     if (connection?.sendMessage && !connection.isOfflineExport?.()) {
       connection.sendMessage('agent-flow-close', {});
@@ -72,12 +118,15 @@
     state.sources = Array.isArray(payload.sources) ? payload.sources.filter(function (source) { return source && source.id; }) : [];
     if (payload.activeSourceId !== undefined) { state.activeSourceId = payload.activeSourceId || null; }
     state.sourcesRequested = true;
-    setStatus(state.sources.length ? '' : 'No agent sessions found for this folder yet.', false);
+    if (state.confirmDeleteId && !state.sources.some(function (source) { return source.id === state.confirmDeleteId && canDeleteSource(source); })) { state.confirmDeleteId = null; }
+    // A refreshed list keeps the "Chat deleted." note; any other status is cleared.
+    if (state.status !== 'Chat deleted.' || !state.sources.length) { setStatus(state.sources.length ? '' : 'No agent sessions found for this folder yet.', false); }
     if (!state.dataset && state.active) { showIdleHint(); }
     renderPanel();
   }
 
   function handleError(message) {
+    state.confirmDeleteId = null;
     var failure = unwrapPayload(message).message || 'The agent session could not be opened.';
     setStatus(failure, true);
     if (!state.dataset && state.active) { showHint('Agent flow', failure, true); }
@@ -132,6 +181,12 @@
   }
 
   function syncEntity(options) {
+    // #1128: a replay file opened on this screen stays until it is closed.
+    if (state.localReplay) {
+      ensureView();
+      renderPanel();
+      return Promise.resolve(true);
+    }
     var shared = state.entity;
     if (!shared || shared.status === 'idle') {
       showIdle();
@@ -171,6 +226,8 @@
       if (!dataset) { throw new Error('The agent session data is not a valid Agent Flow dataset.'); }
       state.loadedUrl = shared.datasetUrl;
       state.loadError = null;
+      // #1128: kept as the server wrote it, for Export replay.
+      state.rawDataset = raw;
       applyDataset(dataset);
       return true;
     } catch (error) {

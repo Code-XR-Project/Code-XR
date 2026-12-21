@@ -67,6 +67,27 @@ function promptText(content: unknown): string | null {
     return text || null;
 }
 
+/**
+ * Context Claude Code wraps around what the person typed (`<system-reminder>`,
+ * the editor's `<ide_selection>` / `<ide_opened_file>`): not part of the prompt.
+ */
+const WRAPPED_CONTEXT = /<(system-reminder|ide_[a-z_]+)>[\s\S]*?<\/\1>/g;
+
+/**
+ * A slash command as Claude Code records it: `<command-name>/code-xr:code-xr</command-name>`
+ * and `<command-args>stop</command-args>` (the command's body follows as a meta
+ * message). Returns how the person typed it (`/code-xr stop`); a plugin
+ * command named after its plugin (`/code-xr:code-xr`) is typed `/code-xr`.
+ */
+export function slashCommandLabel(text: string): string | null {
+    const name = /<command-name>\s*([^<]*?)\s*<\/command-name>/.exec(text)?.[1];
+    if (!name) { return null; }
+    const pair = /^\/([^:\s]+):([^:\s]+)$/.exec(name);
+    const typed = pair && pair[1] === pair[2] ? `/${pair[1]}` : (name.startsWith('/') ? name : `/${name}`);
+    const args = /<command-args>([\s\S]*?)<\/command-args>/.exec(text)?.[1]?.replace(/\s+/g, ' ').trim();
+    return args ? `${typed} ${args}` : typed;
+}
+
 function isSyntheticPrompt(text: string): boolean {
     const trimmed = text.trimStart();
     return trimmed.startsWith('<local-command')
@@ -248,6 +269,12 @@ export class ClaudeCodeTranscriptParser {
     private readonly mcpServers = new Set<string>();
     public sessionId: string | null = null;
     public cwd: string | null = null;
+    /** The first prompt the person typed (null until one is read): the session's title. */
+    public firstPrompt: string | null = null;
+    /** The first slash command run (`/code-xr`): the title while no prompt was typed yet. */
+    public firstCommand: string | null = null;
+    /** A slash command whose turn has not opened yet: it names that turn. */
+    private pendingCommand: string | null = null;
 
     constructor(options: ClaudeCodeParserOptions = {}) {
         this.actor = options.actor;
@@ -348,7 +375,20 @@ export class ClaudeCodeTranscriptParser {
 
     /** A prompt the person typed opens a turn (closing the open one); anything else is skipped. */
     private promptEntry(entry: Json, text: string, at: number, subagent: boolean): AgentTraceEvent[] {
-        if (entry.isMeta === true || subagent || isSyntheticPrompt(text)) {
+        if (entry.isMeta === true || subagent) {
+            return [];
+        }
+        const command = slashCommandLabel(text);
+        if (command) {
+            // The command's turn opens when the agent answers (a local command such as /exit gets no answer).
+            this.pendingCommand = command.slice(0, PROMPT_LABEL_MAX);
+            this.firstCommand ??= this.pendingCommand;
+            if (!this.turnOpen) { return []; }
+            this.turnOpen = false;
+            return [{ type: 'turn-end', at }];
+        }
+        const typed = text.replace(WRAPPED_CONTEXT, ' ').replace(/\s+/g, ' ').trim();
+        if (!typed || isSyntheticPrompt(typed)) {
             return [];
         }
         const events: AgentTraceEvent[] = [];
@@ -356,7 +396,10 @@ export class ClaudeCodeTranscriptParser {
             events.push({ type: 'turn-end', at });
         }
         this.turnOpen = true;
-        events.push({ type: 'turn-start', at, prompt: text.replace(/\s+/g, ' ').trim().slice(0, PROMPT_LABEL_MAX) });
+        this.pendingCommand = null;
+        const prompt = typed.slice(0, PROMPT_LABEL_MAX);
+        this.firstPrompt ??= prompt;
+        events.push({ type: 'turn-start', at, prompt });
         return events;
     }
 
@@ -383,11 +426,7 @@ export class ClaudeCodeTranscriptParser {
 
     private assistantEntry(message: Json, at: number, subagent: boolean): AgentTraceEvent[] {
         const events: AgentTraceEvent[] = [];
-        if (!this.turnOpen && !subagent) {
-            // A transcript picked up mid-session (or resumed): open an unnamed turn.
-            this.turnOpen = true;
-            events.push({ type: 'turn-start', at, prompt: '' });
-        }
+        if (!this.turnOpen && !subagent) { events.push(this.openAnsweredTurn(at)); }
         for (const block of blocksOf(message, 'tool_use')) {
             const id = str(block.id);
             const name = str(block.name) ?? 'tool';
@@ -402,6 +441,14 @@ export class ClaudeCodeTranscriptParser {
             events.push({ type: 'turn-end', at, stopReason: 'end_turn' });
         }
         return events;
+    }
+
+    /** The answer to a slash command opens its turn; a transcript picked up mid-session (or resumed) opens an unnamed one. */
+    private openAnsweredTurn(at: number): AgentTraceEvent {
+        this.turnOpen = true;
+        const prompt = this.pendingCommand ?? '';
+        this.pendingCommand = null;
+        return { type: 'turn-start', at, prompt };
     }
 
     private toolStep(id: string, name: string, input: Json, at: number, subagent: boolean): AgentTraceEvent {

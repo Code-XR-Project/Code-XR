@@ -18,6 +18,7 @@ import { buildAgentFlowDataset } from './agentFlowBuilder';
 import { buildAgentFlowForecast, type AgentFlowForecastState } from './agentFlowForecast';
 import type { CityLayout } from './agentFlowLayout';
 import { type AgentTraceSource, type DiscoveryOptions, listAgentTraceSources, onLiveAgentTraceSourcesChanged, summarizeSource } from './agentTraceSources';
+import { deleteClaudeCodeChatOrExplain, type DeletedClaudeCodeChat } from './claudeCodeChats';
 
 export const AGENT_FLOW_FOLDER = 'agent-flow';
 const REBUILD_THROTTLE_MS = 600;
@@ -217,6 +218,15 @@ export class AgentFlowService {
             throw new Error('That agent session is no longer available. Refresh the list.');
         }
         return this.openSource(source);
+    }
+
+    /** Deletes an ended Claude Code chat of this folder (#1139, claudeCodeChats.ts); closes it first when open. */
+    public deleteSource(sourceId: string): DeletedClaudeCodeChat {
+        const source = listAgentTraceSources(this.options.root, this.options.discovery).find((candidate) => candidate.id === sourceId);
+        if (source && this.entity.sourceId === sourceId && !source.isLive()) { this.close(); }
+        const deleted = deleteClaudeCodeChatOrExplain(this.options.root, source, this.options.discovery);
+        this.setEntity({ sourcesRevision: (this.entity.sourcesRevision ?? 0) + 1 });
+        return deleted;
     }
 
     /** Opens a source object directly (the IDE's live chats, tests). */
@@ -425,6 +435,20 @@ export function registerAgentFlowController(controller: AgentFlowController): ()
 }
 
 const controllerListeners = new Set<() => void>();
+
+/** The datasets of the sessions open in the scenes of this process, one per session (the experiment export, #1129). */
+export function openAgentFlowDatasets(): AgentFlowDataset[] {
+    const seen = new Set<string>();
+    const out: AgentFlowDataset[] = [];
+    for (const controller of controllers) {
+        const dataset = controller.service.getDataset();
+        if (dataset && !seen.has(dataset.session.id)) {
+            seen.add(dataset.session.id);
+            out.push(dataset);
+        }
+    }
+    return out;
+}
 
 /** True when an XR scene of `root` can show Agent Flow right now. */
 export function hasAgentFlowScene(root: string): boolean {

@@ -4,6 +4,7 @@ import {
 } from '../collaboration/collaborationRoomServer';
 import { AnalysisFeatureHost } from './analysisFeatureHost';
 import type { AgentFlowService } from '../../agent-flow/agentFlowService';
+import { agentFlowReportArchive } from '../../agent-flow/agentFlowReportArchive';
 import { getLogger } from '../../../platform/logging/sink';
 
 const logger = getLogger('AGENT_FLOW_BRIDGE');
@@ -17,8 +18,12 @@ const LOCAL_ONLY_MESSAGE = 'Only the person hosting this analysis can choose whi
  * the shared `agent-flow` entity current) and close it.
  *
  * Protocol (client -> server): `agent-flow-sources-request` {},
- * `agent-flow-open` {sourceId}, `agent-flow-close` {}.
- * Replies: `agent-flow-sources` {sources, activeSourceId}, `agent-flow-error` {message}.
+ * `agent-flow-open` {sourceId}, `agent-flow-close` {},
+ * `agent-flow-delete` {sourceId} (#1139: a Claude Code chat's files, never a running one),
+ * `agent-flow-metrics-request` {} (#1129, local viewers only like every message but the list).
+ * Replies: `agent-flow-sources` {sources, activeSourceId}, `agent-flow-error` {message},
+ * `agent-flow-deleted` {sourceId} (then the fresh list),
+ * `agent-flow-metrics` {fileName, base64, bytes, steps, turns} (a ZIP of the process metrics).
  */
 export class AgentFlowBridge {
     constructor(private readonly host: AnalysisFeatureHost) {}
@@ -74,5 +79,26 @@ const HANDLERS: ReadonlyMap<string, Handler> = new Map<string, Handler>([
     }],
     ['agent-flow-close', (service) => {
         service.close();
+    }],
+    // #1139: deletes a Claude Code chat of this folder (local viewers only, like every message but the list).
+    ['agent-flow-delete', (service, messageContext, message) => {
+        const sourceId = String(message.payload?.sourceId ?? '');
+        if (!sourceId) {
+            sendError(messageContext, 'Pick a chat to delete first.');
+            return;
+        }
+        service.deleteSource(sourceId);
+        messageContext.send({ type: 'agent-flow-deleted', payload: { sourceId } });
+        messageContext.send({ type: 'agent-flow-sources', payload: { sources: service.listSources(), activeSourceId: service.getEntity().sourceId } });
+    }],
+    // #1129: the open session's process metrics (docs/agent-flow/process-metrics.md), as a ZIP the scene downloads.
+    ['agent-flow-metrics-request', (service, messageContext) => {
+        const dataset = service.getDataset();
+        if (!dataset) {
+            sendError(messageContext, 'Open an agent session first: there are no metrics to export yet.');
+            return;
+        }
+        const archive = agentFlowReportArchive(dataset);
+        messageContext.send({ type: 'agent-flow-metrics', payload: { ...archive, steps: dataset.steps.length, turns: dataset.turns.length } });
     }],
 ]);

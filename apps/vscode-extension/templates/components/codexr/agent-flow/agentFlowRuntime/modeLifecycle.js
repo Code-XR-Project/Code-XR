@@ -201,6 +201,7 @@
     state.collaborationRegistered = true;
     state.disposables.push(connection.onMessage?.('agent-flow-sources', handleSources));
     state.disposables.push(connection.onMessage?.('agent-flow-error', handleError));
+    state.disposables.push(connection.onMessage?.('agent-flow-deleted', handleDeleted));
     registerRefactorMessages(connection);
     connection.registerEntityRuntime?.({
       entityKind: ENTITY_KIND,
@@ -291,6 +292,7 @@
       trailPoints: view?.trail ? view.trail.points || 0 : 0,
       activeEffects: view ? view.effects.length : 0,
       turnRings: view ? view.rings.mesh.count : 0,
+      turnSummary: view ? turnSummarySnapshot(view) : null,
       deltaCaps: view ? view.caps.mesh.count : 0,
       unreadDependents: view ? view.unreadCount || 0 : 0,
       timelineTicks: view?.lectern ? view.lectern.meshes.reduce(function (sum, mesh) { return sum + mesh.count; }, 0) : 0,
@@ -316,6 +318,7 @@
     requestSources: requestSources,
     openSource: openSource,
     closeSession: closeSession,
+    exportMetrics: requestMetricsExport, // #1129, metricsExport.js
     play: playbackCall('play'),
     pause: playbackCall('pause'),
     togglePlay: playbackCall('toggle'),
@@ -334,7 +337,25 @@
     // #541: read by "Show in scene" (analysis-table sceneHighlight.js).
     highlightEntities: function () { return highlightEntitiesOf(view); },
     highlightBox: function (index, floor) { return highlightBoxOf(view, index, floor); },
+    // #1127: a turn's summary card (null when the dataset has none for it), closed with hideTurnSummary.
+    showTurnSummary: function (turnIndex) { return view ? showTurnSummary(view, Number(turnIndex), 'manual') : null; },
+    hideTurnSummary: function () { if (view) { hideTurnSummary(view); } },
     __testing: {
+      turnSummaryModel: turnSummaryModel,
+      turnSummaryTrigger: turnSummaryTrigger,
+      turnSummaryPanelLines: turnSummaryPanelLines,
+      formatDuration: formatDuration,
+      SUMMARY: SUMMARY,
+      turnSummarySnapshot: function () { return turnSummarySnapshot(view); },
+      toggleTurnSummary: function (turnIndex) { return view ? toggleTurnSummary(view, turnIndex) : null; },
+      focusSummaryFile: function (fileIndex) { return view ? focusSummaryFile(view, fileIndex) : null; },
+      turnAtStep: turnAtStep,
+      TURN_CHIP: TURN_CHIP,
+      turnChipAt: turnChipAt,
+      paintTurnChips: paintTurnChips,
+      setTurnChipHover: setTurnChipHover,
+      dismissTurnHint: dismissTurnHint,
+      handleMetricsExport: handleMetricsExport,
       settleView: settleView,
       sceneSnapshot: sceneSnapshot,
       MODE: MODE,
@@ -377,6 +398,12 @@
       accordionTargetAt: accordionTargetAt,
       accordionLayout: accordionLayout,
       accordionLabelSet: accordionLabelSet,
+      accordionTopY: accordionTopY,
+      writeAccordionOffsets: writeAccordionOffsets,
+      closeAccordionNow: closeAccordionNow,
+      leaderEndY: leaderEndY,
+      legendTarget: legendTarget,
+      cityFloorMidY: floorApi.getFloorMidY,
       focusFilesOf: focusFilesOf,
       legendFocusFiles: legendFocusFiles,
       mergeFocus: mergeFocus,
@@ -418,6 +445,11 @@
       districtTone: districtTone,
       mixHex: mixHex,
       normalizeEntity: normalizeEntity,
+      canDeleteSource: canDeleteSource,
+      askDeleteSourceAt: askDeleteSourceAt,
+      cancelDeleteSource: cancelDeleteSource,
+      deleteSource: deleteSource,
+      refs: refs,
       isAgentFlowActiveOrActivating: isAgentFlowActiveOrActivating,
       activate: activate,
       deactivate: deactivate,
@@ -465,6 +497,7 @@
       mcpSkySnapshot: function () { return mcpSkySnapshot(view); },
       labelPlacements: function () { return view?.placer?.snapshot() || []; },
       MCP_SKY: MCP_SKY,
+      share: shareApi,
       getView: function () { return view; }
     },
     destroy: function () {

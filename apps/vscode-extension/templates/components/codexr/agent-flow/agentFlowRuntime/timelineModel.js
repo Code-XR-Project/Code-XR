@@ -298,7 +298,7 @@
     var turnMap = {};
     (data.turns || []).forEach(function (turn, order) {
       var index = toNumber(turn?.index, order);
-      turnMap[index] = { index: index, prompt: String(turn?.prompt || ''), start: -1, end: -1, counts: emptyCounts() };
+      turnMap[index] = { index: index, prompt: String(turn?.prompt || ''), endedAt: turn?.endedAt ?? null, start: -1, end: -1, counts: emptyCounts() };
     });
     steps.forEach(function (step) {
       var turn = turnMap[step.turn] || (turnMap[step.turn] = { index: step.turn, prompt: '', start: -1, end: -1, counts: emptyCounts() });
@@ -308,7 +308,12 @@
     });
     var turns = Object.keys(turnMap).map(function (key) { return turnMap[key]; })
       .sort(function (a, b) { return a.index - b.index; });
-    turns.forEach(function (turn, order) { turn.order = order; turn.label = 'T' + (turn.index + 1); });
+    turns.forEach(function (turn, order) {
+      turn.order = order;
+      turn.label = 'T' + (turn.index + 1);
+      // Ended (turn-end seen) or followed by another turn: the turn summary may open (#1127).
+      turn.closed = (turn.endedAt !== null && turn.endedAt !== undefined) || order < turns.length - 1;
+    });
     return {
       steps: steps,
       turns: turns,

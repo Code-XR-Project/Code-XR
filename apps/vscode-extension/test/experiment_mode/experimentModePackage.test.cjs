@@ -533,3 +533,29 @@ test('saves are coalesced to the newest state, and a withdrawal is never lost to
     assert.ok(writes.some((w) => w.startsWith('remove:')), 'the withdrawal reached storage');
     assert.equal(files.size, 0);
 });
+
+test('the export carries the host\'s attachments (#1129: Agent Flow metrics), checked, and never fails because of them', async () => {
+    const run = async (exportAttachments) => {
+        let saved = null;
+        const errors = [];
+        const controller = createExperimentController({
+            host: 'test', language: 'en', exportAttachments,
+            storage: { list: async () => [], save: async () => {}, remove: async () => {} },
+            pickers: { openProtocol: async () => null, saveProtocol: async () => {}, saveExport: async (bundle) => { saved = bundle; return 'out'; } },
+            onModel() {}, onStatus() {}, onError: (error) => errors.push(error),
+        });
+        await controller.init();
+        await controller.handle({ type: 'export' });
+        return { saved, errors };
+    };
+    const ok = await run(async () => ({ 'agent-flow-1a2b3c4d-steps.csv': 'session_key,step\n', '../escape.csv': 'x', 'tasks.csv': 'overridden?', 'bad.json': 42 }));
+    assert.equal(ok.saved['agent-flow-1a2b3c4d-steps.csv'], 'session_key,step\n');
+    assert.equal(ok.saved['../escape.csv'], undefined, 'a name with a folder is dropped');
+    assert.equal(ok.saved['bad.json'], undefined, 'only text content');
+    assert.ok(ok.saved['tasks.csv'].startsWith('study_id,'), 'the study\'s own files win');
+    const failing = await run(() => { throw new Error('no scene'); });
+    assert.ok(failing.saved['sessions.json'], 'the study is exported anyway');
+    assert.equal(failing.errors.length, 1);
+    const none = await run(undefined);
+    assert.deepEqual(Object.keys(none.saved).sort(), Object.keys(exportBundle([])).sort());
+});

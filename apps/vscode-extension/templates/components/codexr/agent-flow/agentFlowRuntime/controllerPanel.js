@@ -1,10 +1,13 @@
 // == agentFlowRuntime.js | controllerPanel (assembled per manifest.json; see COMPONENTS.md) ==
   // The controller view 'agent-flow': session picker, transport, view toggles,
-  // the session metrics and the current step. Built once with a fixed layout;
+  // the session metrics, the current step and the last finished turn's
+  // summary (#1127). Built once with a fixed layout;
   // renderPanel() only rewrites labels and colours.
 
   var PANEL = {
-    height: 7.6,
+    // 1.0 taller than before #1127 for the turn block; the content rides
+    // CONTENT_LIFT up so the top keeps its margin and the block fits below.
+    height: 8.6,
     left: -2.85,
     sectionY: 3.18,
     rowsTopY: 2.72,
@@ -18,8 +21,12 @@
     agentsY: -1.48,
     metricsTopY: -1.98,
     metricsGap: 0.3,
-    statusY: -3.58
+    summaryY: -3.62,
+    summaryHeadY: -3.94,
+    summaryTestsY: -4.22,
+    statusY: -4.6
   };
+  var CONTENT_LIFT = 0.5;
   var BUTTON_IDLE = '#334155';
   var BUTTON_ACTIVE = '#047857';
   var BUTTON_DISABLED = '#1e293b';
@@ -50,7 +57,11 @@
 
   function buildSourceRow(index) {
     var y = PANEL.rowsTopY - index * PANEL.rowGap;
-    var row = panelButton('', 0, y, 5.7, function () { openSourceAt(index); }, '#1e293b', 4.4);
+    var row = panelButton('', 0, y, 5.7, function () {
+      // While the row asks "Delete this chat?", only Yes / No answer it.
+      if (refs.pageSources?.[index]?.id === state.confirmDeleteId) { return; }
+      openSourceAt(index);
+    }, '#1e293b', 4.4);
     row.label.setAttribute('visible', 'false');
     row.title = text('', '-2.7 0 0.02', 4.2, '#f1f5f9', 'left', 52);
     row.time = text('', '2.7 0 0.02', 1.6, '#94a3b8', 'right', 20);
@@ -60,7 +71,36 @@
     row.el.appendChild(row.title);
     row.el.appendChild(row.time);
     row.el.appendChild(row.badge);
+    // #1139: Delete on an ended Claude Code chat (same slot as LIVE, which never shows with it), then Yes / No.
+    row.deleteButton = rowButton('Delete', 1.45, 0.78, function () { askDeleteSourceAt(index); }, '#7f1d1d');
+    row.confirmYes = rowButton('Yes', 1.3, 0.62, function () {
+      var source = refs.pageSources?.[index];
+      if (source && source.id === state.confirmDeleteId) { deleteSource(source.id); }
+    }, '#b91c1c');
+    row.confirmNo = rowButton('No', 2.1, 0.62, cancelDeleteSource, BUTTON_IDLE);
+    [row.deleteButton, row.confirmYes, row.confirmNo].forEach(function (button) {
+      showRowButton(button, false);
+      row.el.appendChild(button.el);
+    });
     return row;
+  }
+
+  /** A button inside a session row: a little lower than the row, in front of it, same glyph size as every button. */
+  function rowButton(label, x, width, onClick, color) {
+    var button = panelButton(label, x, 0, width, onClick, color, width * 1.6);
+    button.el.setAttribute('height', 0.3);
+    button.el.setAttribute('position', x + ' 0 0.03');
+    return button;
+  }
+
+  /**
+   * Shows or hides a row button. A-Frame's pointer rays hit hidden entities
+   * too, so a hidden one also leaves the raycaster's class: a click on the
+   * row there opens the session, it never reaches a hidden Yes.
+   */
+  function showRowButton(button, shown) {
+    setNodeVisible(button.el, shown);
+    if (shown) { button.el.classList?.add(RAYCAST_CLASS); } else { button.el.classList?.remove(RAYCAST_CLASS); }
   }
 
   function buildMetricCells(panel) {
@@ -169,7 +209,7 @@
 
   function buildPanelContent() {
     // Every label of the panel in one draw call (#473).
-    var panel = entity('a-entity', { position: '0 0 0.04', 'codexr-text-batch': '' });
+    var panel = entity('a-entity', { position: '0 ' + CONTENT_LIFT + ' 0.04', 'codexr-text-batch': '' });
     panel.appendChild(text('Agent sessions', PANEL.left + ' ' + PANEL.sectionY + ' 0.02', 2.6, '#a7f3d0', 'left', 30));
     refs.refreshButton = panelButton('Refresh', 1.55, PANEL.sectionY, 1.2, requestSources);
     refs.closeButton = panelButton('Close', 2.5, PANEL.sectionY, 0.62, closeSession, '#7f1d1d');
@@ -191,6 +231,7 @@
     panel.appendChild(refs.pagePrev.el);
     panel.appendChild(refs.pageNext.el);
     panel.appendChild(refs.pageText);
+    buildMetricsExportButton(panel); // #1129, metricsExport.js
     panel.appendChild(entity('a-plane', {
       position: '0 ' + (PANEL.stepY + 0.27) + ' 0.015', width: 5.8, height: 0.012,
       material: 'color: ' + ACCENT + '; opacity: 0.6; transparent: true; shader: flat'
@@ -203,6 +244,7 @@
     buildToggles(panel);
     buildAgentChips(panel);
     buildMetricCells(panel);
+    buildTurnBlock(panel);
     refs.panelStatus = text('', PANEL.left + ' ' + PANEL.statusY + ' 0.02', 5.7, '#fde68a', 'left', 58);
     panel.appendChild(refs.panelStatus);
     return panel;
@@ -238,7 +280,8 @@
   }
 
   function sourceRowTitle(source) {
-    return compact((source.agent || 'Agent') + '  -  ' + (source.label || source.id), 48);
+    // Shorter beside a Delete button, so the two never overlap.
+    return compact((source.agent || 'Agent') + '  -  ' + (source.label || source.id), canDeleteSource(source) ? 42 : 48);
   }
 
   function renderSources() {
@@ -248,11 +291,19 @@
     refs.sourceRows.forEach(function (row, index) {
       var source = page.items[index];
       setNodeVisible(row.el, !!source);
-      if (!source) { return; }
-      setText(row.title, sourceRowTitle(source));
-      setText(row.time, relativeTime(source.updatedAt, Date.now()));
+      if (!source) {
+        [row.deleteButton, row.confirmYes, row.confirmNo].forEach(function (button) { showRowButton(button, false); });
+        return;
+      }
+      var deletable = canDeleteSource(source);
+      var confirming = deletable && source.id === state.confirmDeleteId;
+      setText(row.title, confirming ? 'Delete this chat from disk?' : sourceRowTitle(source), confirming ? '#fecaca' : '#f1f5f9');
+      setText(row.time, confirming ? '' : relativeTime(source.updatedAt, Date.now()));
       setNodeVisible(row.badge, !!source.live);
-      paintButton(row, source.id === state.activeSourceId ? '#065f46' : '#1e293b');
+      showRowButton(row.deleteButton, deletable && !confirming);
+      showRowButton(row.confirmYes, confirming);
+      showRowButton(row.confirmNo, confirming);
+      paintButton(row, confirming ? '#450a0a' : source.id === state.activeSourceId ? '#065f46' : '#1e293b');
     });
     setText(refs.sourcesEmpty, page.total ? '' : (state.sourcesRequested ? 'No agent sessions found for this folder yet.' : 'Press Refresh to list agent sessions.'));
     setText(refs.pageText, page.pages > 1 ? (page.page + 1) + ' / ' + page.pages : '');
@@ -281,6 +332,33 @@
     paintButton(refs.directorButton, director.enabled ? BUTTON_ACTIVE : BUTTON_IDLE);
   }
 
+  /** The last finished turn, in two lines, and a button for its card (#1127). */
+  function buildTurnBlock(panel) {
+    panel.appendChild(entity('a-plane', {
+      position: '0 ' + (PANEL.summaryY + 0.24) + ' 0.015', width: 5.8, height: 0.012,
+      material: 'color: ' + ACCENT + '; opacity: 0.6; transparent: true; shader: flat'
+    }));
+    panel.appendChild(text('Last turn', PANEL.left + ' ' + PANEL.summaryY + ' 0.02', 1.6, '#94a3b8', 'left', 18));
+    refs.turnCardButton = panelButton('Turn card', 2.2, PANEL.summaryY, 1.3, function () {
+      if (view && refs.turnBlockTurn >= 0) { toggleTurnSummary(view, refs.turnBlockTurn); }
+    });
+    panel.appendChild(refs.turnCardButton.el);
+    refs.turnHead = text('', PANEL.left + ' ' + PANEL.summaryHeadY + ' 0.02', 5.7, '#f1f5f9', 'left', 70);
+    refs.turnTests = text('', PANEL.left + ' ' + PANEL.summaryTestsY + ' 0.02', 5.7, '#cbd5e1', 'left', 70);
+    panel.appendChild(refs.turnHead);
+    panel.appendChild(refs.turnTests);
+  }
+
+  function renderTurnBlock() {
+    if (!refs.turnHead) { return; }
+    var block = view ? turnSummaryPanelLines(view.dataset, view.timeline, view.cityState ? view.cityState.stepIndex : -1) : null;
+    refs.turnBlockTurn = block ? block.turn : -1;
+    setText(refs.turnHead, block ? block.head : (view ? 'No turn finished at this step yet' : ''), block ? '#f1f5f9' : '#94a3b8');
+    setText(refs.turnTests, block ? block.tests : '', block ? block.color : '#cbd5e1');
+    setNodeVisible(refs.turnCardButton.el, !!block);
+    paintButton(refs.turnCardButton, block && view?.turnSummary?.turn === block.turn ? BUTTON_ACTIVE : BUTTON_IDLE);
+  }
+
   function renderPanel() {
     if (!refs.panel) { return; }
     renderSources();
@@ -294,9 +372,12 @@
     var stepText = view ? stepLine(view.timeline, view.cityState ? view.cityState.stepIndex : -1) : 'No session open';
     setText(refs.panelStep, stepText);
     renderForecastLine();
+    renderTurnBlock();
     setNodeVisible(refs.closeButton.el, !!state.entity?.sourceId || !!state.dataset);
     setStatus(state.status, state.statusError);
     renderDirectorControls(true);
+    // #1128: the Share group (record a video, export / open a replay), replayShare.js.
+    renderShareControls(false);
   }
 
   /** The forecast line under the step (#633): amber once the turn wrote into a storm file. */
