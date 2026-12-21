@@ -123,7 +123,6 @@
     "commandPalette | codeXR.analysis.runLast.analyzeProjectXRDeep |  | false",
     "commandPalette | codeXR.analysis.runLast.visualizeDOM |  | false",
     "commandPalette | codeXR.editor.riskLens.showInXR |  | false",
-    "commandPalette | codeXR.forecast.trainFailurePredictor |  | false",
     "commandPalette | codeXR.futures.explore |  | false",
     "commandPalette | codeXR.pythonEnv.debugFailInstallation |  | false",
     "editor/context | codeXR.agents.askAboutFunction | codexr@96 | codeXR.metrics.measured && resourceScheme == file && !codeXR.pythonEnv.uiLocked",

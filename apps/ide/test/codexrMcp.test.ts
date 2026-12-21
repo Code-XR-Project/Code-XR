@@ -89,7 +89,7 @@ describe('analysis queries (shared by the agent and the MCP server)', () => {
         assert.match(status, /Dependency graph and architecture smells: The dependency graph is not ready yet/);
         assert.match(status, /Project evolution \(get_evolution\): 3 snapshots; anomalies \(get_evolution_anomalies\): 0/);
         assert.match(status, /Per-function metrics \(get_functions\): not measured by this host/);
-        assert.match(status, /No Code Forecast yet/);
+        assert.match(status, /Code Forecast: paused for now/); // #1113
         assert.match(await query('get_evolution').run({ path: 'src/a.ts' }, dir), /2026-01-01: codeLines=100\n- 2026-02-01: codeLines=100/);
     });
     it('are exactly the built-in agent\'s analysis tools', () => {
@@ -105,9 +105,11 @@ describe('Code-XR MCP server (AF10)', () => {
         assert.equal(client.getServerVersion()?.name, 'code-xr');
         const { tools } = await client.listTools();
         assert.deepEqual(tools.map((tool) => tool.name), ANALYSIS_QUERIES.map((query) => query.name));
-        for (const name of ['get_forecast', 'get_architecture_smells', 'get_evolution_anomalies', 'get_file_risk']) {
+        for (const name of ['get_architecture_smells', 'get_evolution_anomalies', 'get_file_risk']) {
             assert.ok(tools.some((tool) => tool.name === name), name);
         }
+        // #1113: Code Forecast is paused; its own tools are not offered.
+        assert.equal(tools.some((tool) => tool.name === 'get_forecast'), false);
         for (const tool of tools) {
             const query = ANALYSIS_QUERIES.find((candidate) => candidate.name === tool.name)!;
             assert.equal(tool.description, `[Code-XR] ${query.description}`);

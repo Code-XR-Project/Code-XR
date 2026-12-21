@@ -94,6 +94,7 @@ import { themeChoices } from './settings/settingsModel.ts';
 import { createLanguageReloadTracker, displayLanguageChoices } from './settings/displayLanguageModel.ts';
 import { isLocaleSetting, LOCALE_NATIVE_NAMES, LOCALE_SETTING, resolveLocale, t } from '../shared/i18n/i18n.ts';
 import { FUTURES_SCENE_MODE } from '../shared/futures.ts';
+import { isFeaturePaused } from '../shared/pausedFeatures.ts';
 import { xrAction as futuresXrAction } from './futures/futuresBoardModel.ts';
 import { isMarkdownPath } from './editor/markdownPath.ts';
 import { installExtensions } from './extensions/extensionsWiring.ts';
@@ -1512,7 +1513,8 @@ const agentWorkbench = installAgentWorkbench({
     api: api.agentSessions,
     automations: api.automations,
     // #1004: alternative futures; "Open in XR" switches the window's scene to its futures mode, or starts the project's XR analysis.
-    futures: api.futures,
+    // #1113: paused to focus on Agent Flow: without `futures` there is no board, button or command.
+    ...(isFeaturePaused('futures') ? {} : { futures: api.futures }),
     openFuturesInXr: () => {
         api.codexr.sceneModes().then((modes) => {
             const action = futuresXrAction(modes);
