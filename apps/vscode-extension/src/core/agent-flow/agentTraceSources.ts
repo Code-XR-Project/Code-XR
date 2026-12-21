@@ -17,6 +17,7 @@ import * as os from 'os';
 import * as path from 'path';
 import type { AgentTraceEvent, AgentTraceSourceKind, AgentTraceSourceSummary } from './agentFlowModels';
 import { ClaudeCodeTranscriptParser, encodeClaudeProjectDir } from './claudeCodeTranscript';
+import { claudeCodeSessionRunning } from './claudeCodeSessionRegistry';
 import { CodexRolloutParser } from './codexRollout';
 
 /** A session that can be opened and followed. */
@@ -42,12 +43,19 @@ export interface AgentTraceSource {
     agentSessionId?(): string | null;
 }
 
-/** A transcript written in the last few minutes is treated as a running session. */
+/**
+ * Without a better signal, a transcript written in the last few minutes is
+ * treated as a running session. Claude Code sessions ask Claude Code's process
+ * registry first (claudeCodeSessionRegistry.ts): an ended chat is not live
+ * even if it was written a minute ago, and an idle one stays live.
+ */
 export const LIVE_WINDOW_MS = 3 * 60 * 1000;
 const POLL_MS = 900;
 const MAX_LIST = 25;
-/** Lines of a transcript read to find its cwd / first prompt when listing. */
+/** Bytes of a transcript read per listing to find its cwd / first prompt. */
 const PEEK_BYTES = 64 * 1024;
+/** A Claude Code transcript can hold its first typed prompt deeper (see peek): read up to this much per listing. */
+const CLAUDE_PEEK_BYTES = 2 * 1024 * 1024;
 
 // ---- Live sources registered by a host ------------------------------------
 
@@ -199,6 +207,8 @@ export interface JsonlFileSourceOptions {
     pollMs?: number;
     /** Other transcripts of the session to follow too (Claude Code's sub-agents). */
     companions?: () => Companion[];
+    /** Whether the session is running, when the agent says so; null falls back to the transcript's age. */
+    liveness?: () => boolean | null;
 }
 
 /** Follows a JSONL file: reads it whole, then only what is appended. */
@@ -211,6 +221,7 @@ export class JsonlFileAgentTraceSource implements AgentTraceSource {
     private readonly createParser: () => LineParser;
     private readonly pollMs: number;
     private readonly companions: (() => Companion[]) | undefined;
+    private readonly liveness: (() => boolean | null) | undefined;
 
     constructor(options: JsonlFileSourceOptions) {
         this.id = options.id;
@@ -221,6 +232,7 @@ export class JsonlFileAgentTraceSource implements AgentTraceSource {
         this.createParser = options.createParser;
         this.pollMs = options.pollMs ?? POLL_MS;
         this.companions = options.companions;
+        this.liveness = options.liveness;
     }
 
     public label(): string { return this.title; }
@@ -230,6 +242,8 @@ export class JsonlFileAgentTraceSource implements AgentTraceSource {
     }
 
     public isLive(): boolean {
+        const known = this.liveness?.() ?? null;
+        if (known !== null) { return known; }
         return Date.now() - this.updatedAt() < LIVE_WINDOW_MS;
     }
 
@@ -296,39 +310,70 @@ class JsonlTail {
 }
 
 
-function readHead(file: string): string {
-    try {
-        const fd = fs.openSync(file, 'r');
-        try {
-            const buffer = Buffer.alloc(PEEK_BYTES);
-            const read = fs.readSync(fd, buffer, 0, PEEK_BYTES, 0);
-            return buffer.subarray(0, read).toString('utf8');
-        } finally {
-            fs.closeSync(fd);
-        }
-    } catch {
-        return '';
-    }
-}
-
-function firstPrompt(events: AgentTraceEvent[]): string {
-    for (const event of events) {
-        if (event.type === 'turn-start' && event.prompt) { return event.prompt; }
-    }
-    return '';
-}
-
 function titleFrom(prompt: string, fallback: string): string {
     if (!prompt) { return fallback; }
     return prompt.length > 60 ? `${prompt.slice(0, 57)}...` : prompt;
 }
 
-/** Peeks a transcript: its cwd and first prompt. */
-function peek(file: string, createParser: () => ClaudeCodeTranscriptParser | CodexRolloutParser): { cwd: string | null; prompt: string } {
-    const parser = createParser();
-    const events: AgentTraceEvent[] = [];
-    for (const line of readHead(file).split('\n')) { events.push(...parser.pushLine(line)); }
-    return { cwd: parser.cwd, prompt: firstPrompt(events) };
+interface PeekState {
+    offset: number;
+    remainder: string;
+    parser: ClaudeCodeTranscriptParser | CodexRolloutParser;
+    prompt: string;
+}
+
+/**
+ * What the listing has read of each transcript so far. The title can sit far
+ * from the top (a chat opened with a slash command whose tool results run to
+ * megabytes before the first typed prompt), so each listing reads on from
+ * where the last one stopped instead of from the start.
+ */
+const peeks = new Map<string, PeekState>();
+const MAX_PEEKS = 200;
+
+function isWholeJson(text: string): boolean {
+    if (!text.trim()) { return false; }
+    try { JSON.parse(text); return true; } catch { return false; }
+}
+
+/** Peeks a transcript: its cwd and title prompt (the first typed prompt, else the first slash command). */
+function peek(file: string, createParser: () => ClaudeCodeTranscriptParser | CodexRolloutParser, maxBytes = PEEK_BYTES): { cwd: string | null; prompt: string } {
+    let state = peeks.get(file);
+    let size = 0;
+    try { size = fs.statSync(file).size; } catch { /* vanished: whatever was read stays */ }
+    if (!state || size < state.offset) {
+        state = { offset: 0, remainder: '', parser: createParser(), prompt: '' };
+        if (peeks.size >= MAX_PEEKS) { peeks.delete(peeks.keys().next().value as string); }
+        peeks.set(file, state);
+    }
+    const settled = () => state.parser instanceof ClaudeCodeTranscriptParser ? state.parser.firstPrompt !== null : state.prompt !== '';
+    if (!settled() && size > state.offset) {
+        try {
+            const fd = fs.openSync(file, 'r');
+            try {
+                const buffer = Buffer.alloc(Math.min(maxBytes, size - state.offset));
+                const read = fs.readSync(fd, buffer, 0, buffer.length, state.offset);
+                state.offset += read;
+                const lines = (state.remainder + buffer.subarray(0, read).toString('utf8')).split('\n');
+                state.remainder = lines.pop() ?? '';
+                // A last line without its newline is read now if it is whole (it is JSON), else on the next listing.
+                if (state.offset >= size && isWholeJson(state.remainder)) { lines.push(state.remainder); state.remainder = ''; }
+                for (const line of lines) {
+                    for (const event of state.parser.pushLine(line)) {
+                        if (!state.prompt && event.type === 'turn-start' && event.prompt) { state.prompt = event.prompt; }
+                    }
+                    if (settled()) { break; }
+                }
+            } finally {
+                fs.closeSync(fd);
+            }
+        } catch {
+            // Locked or vanished for a moment: the next listing reads on.
+        }
+    }
+    const parser = state.parser;
+    const prompt = parser instanceof ClaudeCodeTranscriptParser ? (parser.firstPrompt ?? parser.firstCommand ?? '') : state.prompt;
+    return { cwd: parser.cwd, prompt };
 }
 
 function listJsonl(dir: string): string[] {
@@ -357,11 +402,24 @@ export interface DiscoveryOptions {
     limit?: number;
 }
 
-/** Claude Code sessions whose working directory is the root or a folder inside it. */
-export function discoverClaudeCodeSessions(root: string, options: DiscoveryOptions = {}): AgentTraceSource[] {
-    const home = options.home ?? os.homedir();
-    const configDir = options.claudeConfigDir ?? process.env.CLAUDE_CONFIG_DIR ?? path.join(home, '.claude');
-    const projectsDir = path.join(configDir, 'projects');
+/** Claude Code's config folder: `CLAUDE_CONFIG_DIR`, else `~/.claude`. */
+export function claudeConfigDir(options: DiscoveryOptions = {}): string {
+    return options.claudeConfigDir ?? process.env.CLAUDE_CONFIG_DIR ?? path.join(options.home ?? os.homedir(), '.claude');
+}
+
+/** A Claude Code transcript of a root, as the listing found it. */
+export interface ClaudeCodeTranscriptFile {
+    file: string;
+    /** The file name without `.jsonl`: Claude Code's session id. */
+    sessionId: string;
+    /** The working directory the transcript records (null when none was read yet). */
+    cwd: string | null;
+    prompt: string;
+}
+
+/** Claude Code transcripts whose working directory is the root or a folder inside it, newest first. */
+export function claudeCodeTranscriptFiles(root: string, options: DiscoveryOptions = {}): ClaudeCodeTranscriptFile[] {
+    const projectsDir = path.join(claudeConfigDir(options), 'projects');
     const encodedRoot = encodeClaudeProjectDir(path.resolve(root));
     let dirs: string[];
     try {
@@ -371,19 +429,34 @@ export function discoverClaudeCodeSessions(root: string, options: DiscoveryOptio
     } catch {
         return [];
     }
-    const files = newestFirst(dirs.flatMap(listJsonl), options.limit ?? MAX_LIST);
-    const sources: AgentTraceSource[] = [];
-    for (const file of files) {
-        const { cwd, prompt } = peek(file, () => new ClaudeCodeTranscriptParser());
+    const found: ClaudeCodeTranscriptFile[] = [];
+    for (const file of newestFirst(dirs.flatMap(listJsonl), options.limit ?? MAX_LIST)) {
+        const { cwd, prompt } = peek(file, () => new ClaudeCodeTranscriptParser(), CLAUDE_PEEK_BYTES);
         // The encoded name is lossy (`a-b` and `a/b` collide): confirm with the recorded cwd.
         if (cwd && !isWithinRoot(root, cwd)) { continue; }
-        const id = `claude-code:${path.basename(file, '.jsonl')}`;
-        sources.push(new JsonlFileAgentTraceSource({
-            id, kind: 'claude-code', agent: 'Claude Code', file, title: titleFrom(prompt, 'Claude Code session'),
-            createParser: () => new ClaudeCodeTranscriptParser(), companions: () => claudeSubagentTranscripts(file),
-        }));
+        found.push({ file, sessionId: path.basename(file, '.jsonl'), cwd, prompt });
     }
-    return sources;
+    return found;
+}
+
+/**
+ * Is a Claude Code transcript's session running? Claude Code's process
+ * registry when it keeps one, else a transcript written in the last minutes.
+ */
+export function claudeCodeTranscriptLive(file: string, options: DiscoveryOptions = {}, fresh = false): boolean {
+    const known = claudeCodeSessionRunning(claudeConfigDir(options), path.basename(file, '.jsonl'), { fresh });
+    if (known !== null) { return known; }
+    try { return Date.now() - fs.statSync(file).mtimeMs < LIVE_WINDOW_MS; } catch { return false; }
+}
+
+/** Claude Code sessions whose working directory is the root or a folder inside it. */
+export function discoverClaudeCodeSessions(root: string, options: DiscoveryOptions = {}): AgentTraceSource[] {
+    const configDir = claudeConfigDir(options);
+    return claudeCodeTranscriptFiles(root, options).map(({ file, sessionId, prompt }) => new JsonlFileAgentTraceSource({
+        id: `claude-code:${sessionId}`, kind: 'claude-code', agent: 'Claude Code', file, title: titleFrom(prompt, 'Claude Code session'),
+        createParser: () => new ClaudeCodeTranscriptParser(), companions: () => claudeSubagentTranscripts(file),
+        liveness: () => claudeCodeSessionRunning(configDir, sessionId),
+    }));
 }
 
 /** Numeric sub-folders of `dir` (YYYY, MM or DD), highest first; none when unreadable. */
