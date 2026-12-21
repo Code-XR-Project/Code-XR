@@ -26,14 +26,14 @@ test('/code-xr checks for a Git repository and may only run git rev-parse', () =
     assert.match(COMMAND, /^allowed-tools: Bash\(git rev-parse:\*\)$/m);
 });
 
-test('/code-xr names only tools the kit serves, and asks before the Python download', { skip: fs.existsSync(KIT_BIN) ? false : 'dist/codexr.js is not built' }, async () => {
+test('/code-xr names only the launcher tools the kit serves, and asks before the Python download', { skip: fs.existsSync(KIT_BIN) ? false : 'dist/codexr.js is not built' }, async () => {
     const os = require('node:os');
     const client = startMcp({ root: fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-kit-plugin-')), env: { CODEXR_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-kit-home-')) } });
     try {
         await client.request('initialize', { protocolVersion: '2025-06-18', capabilities: {} });
         const served = new Set((await client.request('tools/list', {})).result.tools.map((tool) => tool.name));
         const named = [...COMMAND.matchAll(/`([a-z]+_[a-z_]+)`/g)].map((match) => match[1]);
-        assert.ok(named.length >= 3);
+        assert.deepEqual([...new Set(named)].sort(), ['analyze_project', 'open_scene']);
         for (const name of named) {
             assert.ok(served.has(name), `/code-xr names ${name}, which the kit does not serve`);
         }
