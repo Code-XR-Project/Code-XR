@@ -13,6 +13,9 @@
  *   analysed project in the editor (checked here, in the core, and in ipc.ts).
  * - `CodeXRHostBridge.addSceneNote(note)` (#591): a note on a building or
  *   district for the active agent chat (checked in the sidecar).
+ * - `CodeXRHostBridge.saveFile({ name, data })` (#1128): a file the scene made
+ *   (an Agent Flow video or replay, base64) in a save dialog: a system
+ *   webview has no download manager of its own.
  * - `__codexrSceneReply(id, ok, value)`: the answer of a script the IDE ran
  *   (`sceneEvalScript` in shared/sceneBridge.ts).
  * - `__codexrScene.offerEnterXr()`: Enter XR in the header. An immersive
@@ -20,7 +23,7 @@
  *   simulate here, so the scene shows its own Enter XR button for the person
  *   to press, where the webview exposes WebXR and a headset is there.
  */
-import { SCENE_BRIDGE_INTERNALS, SCENE_EVAL_REPLY, toSceneEditorTarget, type SceneBridgeMessage } from '../shared/sceneBridge.ts';
+import { SCENE_BRIDGE_INTERNALS, SCENE_EVAL_REPLY, toSceneEditorTarget, toSceneSaveFile, type SceneBridgeMessage } from '../shared/sceneBridge.ts';
 import { jsonSafe } from '../shared/webviewEval.ts';
 
 interface TauriInternals {
@@ -113,6 +116,13 @@ function install(): void {
             const safe = jsonSafe(note);
             if (typeof safe === 'object' && safe !== null && !Array.isArray(safe)) {
                 send({ type: 'scene-note', note: safe as Record<string, unknown> });
+            }
+        },
+        // #1128: an Agent Flow video or replay the person asked to save.
+        saveFile(file: unknown): void {
+            const checked = toSceneSaveFile(file);
+            if (checked) {
+                send({ type: 'save-file', file: checked });
             }
         },
         // #1021: the person dropped a function floor on another building and pressed "Send to agent".
