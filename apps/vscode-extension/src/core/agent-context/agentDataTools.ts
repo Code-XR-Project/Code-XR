@@ -1,0 +1,28 @@
+/**
+ * The switch for the analysis data Code-XR gives AI agents (#1120).
+ *
+ * Adrián, 2026-12-21: for now Code-XR offers agents one thing only, the
+ * launcher. `/code-xr` (the Agent Kit) analyses the project and opens the
+ * scene in the browser, and gives the agent nothing to read: no metrics,
+ * briefing, file risk, hot spots, city or dependency queries. Every host
+ * asks this switch, and none of that code is deleted:
+ *
+ * - createCodexrMcpServer (codexrMcpServer.ts) offers no analysis query and
+ *   only the launch actions (analyze_project, open_scene), whose answers say
+ *   where the scene is and nothing about the code;
+ * - the VS Code extension registers no MCP server (codexrMcpProvider.ts), so
+ *   Copilot and other chats in VS Code get no Code-XR tools;
+ * - the Agent Kit offers no show_city and no ui:// view.
+ *
+ * To give the agents the data again, set it to false. CODEXR_AGENT_DATA_TOOLS=1
+ * in the environment turns them on for one process (the tests of the paused
+ * code, a developer trying them).
+ */
+export const AGENT_DATA_TOOLS_PAUSED = true;
+
+/** The action tools a launcher-only server offers while the data tools are paused. */
+export const LAUNCH_ACTION_TOOLS: readonly string[] = Object.freeze(['analyze_project', 'open_scene']);
+
+export function agentDataToolsPaused(env: NodeJS.ProcessEnv = process.env): boolean {
+    return AGENT_DATA_TOOLS_PAUSED && env['CODEXR_AGENT_DATA_TOOLS'] !== '1';
+}

@@ -1,4 +1,4 @@
-import { createCodexrMcpServer, parseArgs } from '../../core/agent-context/codexrMcpServer';
+import { createAgentMcpServer, parseArgs } from '../../core/agent-context/codexrMcpServer';
 import { createStdioTransport } from '../../core/agent-context/mcpStdioTransport';
 
 /**
@@ -14,7 +14,7 @@ import { createStdioTransport } from '../../core/agent-context/mcpStdioTransport
  */
 
 async function main(): Promise<void> {
-    const server = createCodexrMcpServer(parseArgs(process.argv.slice(2)));
+    const server = createAgentMcpServer(parseArgs(process.argv.slice(2)));
     await server.connect(createStdioTransport());
     process.stdin.on('end', () => process.exit(0));
 }

@@ -7,6 +7,7 @@ import type { ExtensionContextPaths } from '../../../core/host/hostPaths';
 import { getHost } from '../../../core/host/hostRegistry';
 import { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
 import { currentRiskLens } from '../services/riskLens';
+import { isFeaturePaused, pausedFeatureMessage } from '../../../core/analysis/launch/pausedFeatures';
 
 /**
  * #1005: "Code-XR: Ask This File..." — the editor half of "talk to the
@@ -171,6 +172,11 @@ export function getAskFileCommandRegistrations(context?: ExtensionContextPaths):
             module: 'AI_AGENTS',
             description: 'Ask a file about itself (talk to the buildings): answered from its metrics and Git history',
             handler: async (value?: unknown, question?: unknown) => {
+                // #1119: paused to focus on Agent Flow; registered (hidden from the palette and the menus) and says so.
+                if (isFeaturePaused('buildingTalk')) {
+                    void vscode.window.showInformationMessage(pausedFeatureMessage('buildingTalk'));
+                    return;
+                }
                 await askFile(value, question);
             },
             errorMessage: 'The file could not be asked',

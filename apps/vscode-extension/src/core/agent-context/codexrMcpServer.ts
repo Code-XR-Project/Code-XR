@@ -4,6 +4,7 @@ import { ANALYSIS_QUERIES, type AnalysisQuery } from './analysisQueries';
 import { analysedFolderOf, NO_ANALYSIS, normalize, readMetrics } from './analysisFiles';
 import { analysisPreamble, functionsFileOf, readFunctionsSnapshot, readLiveState, staleFileWarning, type AnalysisLiveState } from './analysisState';
 import { agentActionHandlers, type AgentActions } from './agentActions';
+import { agentDataToolsPaused, LAUNCH_ACTION_TOOLS } from './agentDataTools';
 import { McpToolServer, type McpResource, type McpTool, type McpToolHandler } from './mcpProtocol';
 
 /**
@@ -200,6 +201,27 @@ export interface CodexrMcpExtras {
 }
 
 const ACTIONS_INSTRUCTIONS = ' This server can also bring the analysis up itself: analyze_project measures the project and serves its XR city on this computer (call it first when get_analysis_status says no analysis is open), refresh_analysis measures again after edits, open_scene opens the scene in the browser and focus_file flies the scene to the file you are discussing.';
+
+const LAUNCHER_INSTRUCTIONS = 'Code-XR launcher for the project at {root}: analyze_project measures the project and opens its XR scene in the person\'s browser; open_scene opens a scene that is already running. Their answers say where the scene is; the analysis itself is for the person, in the scene.';
+
+/**
+ * The server a host offers agents (#1120): the launcher alone while the
+ * agents' data tools are paused (agentDataTools.ts), else the full server
+ * below. Hosts call this; the full server stays for its tests and for when
+ * the switch is turned back.
+ */
+export function createAgentMcpServer(options: CodexrMcpOptions, queries: readonly AnalysisQuery[] = ANALYSIS_QUERIES, extras: CodexrMcpExtras = {}): McpToolServer {
+    if (agentDataToolsPaused()) {
+        const launch = extras.actions
+            ? agentActionHandlers(extras.actions, { launchOnly: true }).filter((handler) => LAUNCH_ACTION_TOOLS.includes(handler.tool.name))
+            : [];
+        return new McpToolServer(
+            { name: CODEXR_MCP_NAME, title: 'Code-XR', version: CODEXR_MCP_VERSION, instructions: LAUNCHER_INSTRUCTIONS.replace('{root}', options.root) },
+            launch,
+        );
+    }
+    return createCodexrMcpServer(options, queries, extras);
+}
 
 export function createCodexrMcpServer(options: CodexrMcpOptions, queries: readonly AnalysisQuery[] = ANALYSIS_QUERIES, extras: CodexrMcpExtras = {}): McpToolServer {
     const acting = extras.actions ? agentActionHandlers(extras.actions) : [];

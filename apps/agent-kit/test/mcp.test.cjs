@@ -35,37 +35,22 @@ async function withServer(options, run) {
     }
 }
 
-test('lists the read tools, the action tools and the city, with the view resource', { skip }, async () => {
-    await withServer({}, async (client, init) => {
+test('offers only the launcher while the agents\' data tools are paused (#1120)', { skip }, async () => {
+    await withServer({ capabilities: { extensions: { [UI]: {} } } }, async (client, init) => {
         assert.ok(init.capabilities.tools);
-        assert.ok(init.capabilities.resources, 'resources capability for the city view');
-        assert.match(init.instructions, /^Code-XR context/);
+        assert.equal(init.capabilities.resources, undefined, 'no city view');
+        assert.match(init.instructions, /^Code-XR launcher/);
         const tools = (await client.request('tools/list', {})).result.tools;
-        const names = tools.map((tool) => tool.name);
-        for (const name of ['get_analysis_status', 'get_hotspots', 'get_file_risk', 'analyze_project', 'refresh_analysis', 'open_scene', 'focus_file', 'show_city']) {
-            assert.ok(names.includes(name), `missing ${name}`);
-        }
-        const analyze = tools.find((tool) => tool.name === 'analyze_project');
-        assert.equal(analyze.annotations.readOnlyHint, false);
-        const city = tools.find((tool) => tool.name === 'show_city');
-        assert.equal(city._meta.ui.resourceUri, 'ui://codexr/city');
-        assert.equal(city._meta['ui/resourceUri'], 'ui://codexr/city');
-        const resources = (await client.request('resources/list', {})).result.resources;
-        assert.deepEqual(resources.map((r) => [r.uri, r.mimeType]), [['ui://codexr/city', 'text/html;profile=mcp-app']]);
-        const read = (await client.request('resources/read', { uri: 'ui://codexr/city' })).result.contents[0];
-        assert.equal(read.mimeType, 'text/html;profile=mcp-app');
-        assert.match(read.text, /<!DOCTYPE html>/i);
-        assert.doesNotMatch(read.text, /CODEXR_CITY_SCRIPT/, 'the view script is inlined');
-        assert.doesNotMatch(read.text, /<script[^>]+src=/i, 'no external scripts: the default MCP App CSP allows no network');
+        assert.deepEqual(tools.map((tool) => tool.name).sort(), ['analyze_project', 'open_scene']);
+        assert.equal(tools.find((tool) => tool.name === 'analyze_project').annotations.readOnlyHint, false);
+        const city = await client.call('show_city', {});
+        assert.equal(city, undefined, 'show_city is not a tool');
     });
 });
 
-test('--read-only exposes no action tools', { skip }, async () => {
-    await withServer({ args: ['--read-only'] }, async (client, init) => {
-        assert.match(init.instructions, /^Read-only Code-XR context/);
-        const names = (await client.request('tools/list', {})).result.tools.map((tool) => tool.name);
-        assert.ok(!names.includes('analyze_project'));
-        assert.ok(names.includes('show_city'));
+test('--read-only offers nothing to call while the data tools are paused', { skip }, async () => {
+    await withServer({ args: ['--read-only'] }, async (client) => {
+        assert.deepEqual((await client.request('tools/list', {})).result.tools, []);
     });
 });
 
@@ -81,10 +66,8 @@ test('analyze_project asks for consent before creating the Python environment', 
     });
 });
 
-test('before any analysis the city and the scene say how to start', { skip }, async () => {
-    await withServer({ capabilities: { extensions: { [UI]: {} } } }, async (client) => {
-        const city = await client.call('show_city', {});
-        assert.match(textOf(city), /analy[sz]e/i);
+test('before any analysis open_scene says to analyse, and bad arguments are refused', { skip }, async () => {
+    await withServer({}, async (client) => {
         const open = await client.call('open_scene', {});
         assert.equal(open.isError, undefined, '/code-xr asks this first: no scene yet is not a failure');
         assert.match(textOf(open), /Call analyze_project first/);
@@ -95,21 +78,18 @@ test('before any analysis the city and the scene say how to start', { skip }, as
 
 const e2e = process.env.CODEXR_KIT_E2E === '1' ? false : 'set CODEXR_KIT_E2E=1 (needs a ready Python environment under CODEXR_HOME)';
 
-test('end to end: analyse, query, show the city, focus a file', { skip: skip || e2e, timeout: 300_000 }, async () => {
+test('end to end: analyse, open again; the answers carry the scene, not the code', { skip: skip || e2e, timeout: 300_000 }, async () => {
     const root = project();
-    fs.writeFileSync(path.join(root, 'branchy.py'), 'def f(x):\n    if x > 1:\n        return 1\n    elif x < 0:\n        return 2\n    return 3\n');
-    await withServer({ root, home: process.env.CODEXR_HOME, capabilities: { extensions: { [UI]: {} } } }, async (client) => {
+    fs.writeFileSync(path.join(root, 'branchy.py'), 'def f(x):\n    if x > 1:\n        return 1\n    return 3\n');
+    await withServer({ root, home: process.env.CODEXR_HOME }, async (client) => {
         const analyzed = await client.call('analyze_project', { open: false, depth: 'quick' });
         assert.ok(!analyzed.isError, textOf(analyzed));
         assert.match(analyzed.structuredContent.url, /^http:\/\/127\.0\.0\.1:\d+/);
-        assert.equal(analyzed.structuredContent.files, 2);
-        const city = await client.call('show_city', {});
-        assert.deepEqual(city.structuredContent.files.map((file) => file.p).sort(), ['branchy.py', 'main.py']);
-        assert.match(textOf(city), /interactive city is shown/);
-        const risk = await client.call('get_file_risk', { path: 'branchy.py' });
-        assert.ok(!risk.isError, textOf(risk));
-        const focus = await client.call('focus_file', { path: 'branchy.py', open: false });
-        assert.ok(!focus.isError, textOf(focus));
+        assert.deepEqual(Object.keys(analyzed.structuredContent).sort(), ['opened', 'target', 'url']);
+        assert.equal(textOf(analyzed).split('\n').length, 2);
+        assert.doesNotMatch(textOf(analyzed), /files|complexity|get_/);
+        const open = await client.call('open_scene', { open: false });
+        assert.equal(open.structuredContent.url, analyzed.structuredContent.url);
         const response = await fetch(analyzed.structuredContent.url);
         assert.equal(response.status, 200);
     });

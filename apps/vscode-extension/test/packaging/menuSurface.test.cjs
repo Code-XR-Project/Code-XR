@@ -73,6 +73,11 @@ const MENU_SURFACE = {
         'codeXR.futures.explore',
         'codeXR.forecast.trainFailurePredictor',
         'codeXR.editor.riskLens.showInXR',
+        // #1119: paused too (the briefing, the file risk lens and Ask This File).
+        'codeXR.agents.showProjectBriefing',
+        'codeXR.editor.riskLens.show',
+        'codeXR.agents.askAboutFileRisk',
+        'codeXR.editor.askFile',
     ],
 };
 

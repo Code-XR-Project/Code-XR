@@ -18,6 +18,8 @@ const out = (name) => require(path.join(projectRoot, 'out', 'core', 'agent-conte
 const lens = out('riskLens.js');
 const { fileRiskReport, fileRiskText, assessFileRisk } = out('riskReports.js');
 const { pickAnalysisForFile } = out('sessionStatePicker.js');
+// #1119: the risk lens is paused; its tests switch it back on around their body.
+const { withFeatureUnpaused } = require(path.join(projectRoot, 'out', 'core', 'analysis', 'launch', 'pausedFeatures.js'));
 
 const FIXTURE = path.join(__dirname, 'fixtures', 'agent-context');
 const sourcesPromise = lens.readRiskSources(FIXTURE);
@@ -216,7 +218,7 @@ test('#637 in VS Code: no analysis, no lens; the lens follows the sessions and t
 
 test('#637 clicking the lens: reasons, precautions and the actions (Show in XR, Ask agent, briefing)', async () => {
     const { fake, state } = fakeEditorApi();
-    await withFakeVscode(fake, async ({ requireOut }) => {
+    await withFeatureUnpaused('fileRisk', () => withFakeVscode(fake, async ({ requireOut }) => {
         const vscode = fake.vscode;
         const { registerRiskLens } = requireOut('features/ai-agents/services/riskLens.js');
         const { getRiskLensCommandRegistrations, SHOW_RISK_IN_XR_COMMAND, ASK_ABOUT_FILE_RISK_COMMAND, NO_RISK_MESSAGE } = requireOut('features/ai-agents/commands/riskLensCommands.js');
@@ -269,7 +271,7 @@ test('#637 clicking the lens: reasons, precautions and the actions (Show in XR, 
         await commands[SHOW_RISK_IN_XR_COMMAND](uri);
         assert.deepEqual(fake.executedCommands.at(-1).args[1], {}); // #1113: forecast paused
         context.subscriptions.forEach((item) => item.dispose());
-    });
+    }));
 });
 
 test('#637 the manifest contributes the setting and the three commands', () => {
