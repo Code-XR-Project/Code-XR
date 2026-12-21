@@ -20,6 +20,8 @@ import { listFuturesSessions, resolveFuturesDir } from './futuresStore';
 const MAX_DATA_JSON_BYTES = 64 * 1024 * 1024;
 /** Session writes come in bursts (one per status change of every future): rebuild once they settle. */
 export const FUTURES_WATCH_DEBOUNCE_MS = 300;
+/** How long after a watch starts it is trusted (FSEvents on macOS starts late). */
+const FUTURES_WATCH_SETTLE_MS = 1000;
 export const FUTURES_NO_GIT_MESSAGE = 'Alternative futures compare versions of a Git repository, and this folder is not inside one. Start Alternative futures from the IDE or VS Code in a Git project.';
 export const FUTURES_RUNNING_MESSAGE = 'Futures are still running: wait for them to finish (or cancel them in the host that runs them) before adopting or discarding.';
 
@@ -293,6 +295,10 @@ export class FuturesSceneService {
                 this.watcher?.close();
                 this.watcher = null;
             });
+            // macOS (FSEvents) starts a watch asynchronously: a session saved in the first moments is never
+            // reported. A read once the watch is up, and one a second later, catch anything written meanwhile.
+            this.schedule();
+            setTimeout(() => this.schedule(), FUTURES_WATCH_SETTLE_MS).unref?.();
         } catch {
             this.watcher = null;
         }
