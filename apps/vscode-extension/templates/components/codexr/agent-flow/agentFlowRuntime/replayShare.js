@@ -1,24 +1,28 @@
 // == agentFlowRuntime.js | replayShare (assembled per manifest.json; see COMPONENTS.md) ==
   // Record and share a replay (#1128, docs/agent-flow/record-and-share.md).
   //
-  // A small "Share" group at the top right of a desktop screen, while Agent
-  // Flow is showing:
+  // One place at the top right of a desktop screen, while Agent Flow is
+  // showing: the primary action, Record video (it turns into REC m:ss and
+  // Stop), and a Share menu with the rest:
   //
-  //   Record video   the scene's canvas (canvas.captureStream + MediaRecorder,
+  //   Video          the scene's canvas (canvas.captureStream + MediaRecorder,
   //                  WebM VP9, else VP8, else what the browser records), from
   //                  the first step with the Director camera on by default;
-  //                  stops at the end of the replay or on a click, then saves
-  //                  agent-flow-<root>-<date>.webm. A red REC badge counts the time.
+  //                  stops after the last step or on Stop, then saves
+  //                  agent-flow-<root>-<date>.webm with its duration written in.
   //   Export replay  the session as one .codexr-replay.json (privacy on by
   //                  default: no prompts, no absolute paths).
   //   Open replay    such a file, drawn on this screen only (this machine's
   //                  own page or the IDE's scene view; never offered to a
   //                  guest). It never reaches the room or the server.
+  //   Export metrics the process metrics ZIP (#1129, metricsExport.js).
   //
-  // Nothing leaves the computer: a browser saves through its own download, the
-  // Code-XR IDE's scene view through CodeXRHostBridge.saveFile (a save
-  // dialog), because its webview has no download manager. The group is DOM
-  // outside the scene, so it is never in the video, and it is hidden in VR/AR.
+  // A status line under it says what happened (saved, with the file name, or
+  // what failed). Nothing leaves the computer: a browser saves through its
+  // own download, the Code-XR IDE's scene view through
+  // CodeXRHostBridge.saveFile (a save dialog), because its webview has no
+  // download manager. The group is DOM outside the scene, so it is never in
+  // the video, and it is hidden in VR/AR.
   //
   // The pure half mirrors core/agent-flow/agentFlowReplay.ts (the canonical
   // definition); test/analysis/agentFlowReplay.test.cjs requires both to
@@ -289,7 +293,7 @@
       if (r.error) {
         o.onError?.(r.error);
       } else if (!chunks.length) {
-        r.error = 'Nothing was recorded.';
+        r.error = 'Nothing was recorded: it was stopped before the first frame.';
         o.onError?.(r.error);
       } else {
         var BlobCtor = o.Blob || root.Blob;
@@ -390,7 +394,125 @@
     return hours ? hours + ':' + two(minutes) + ':' + two(seconds) : minutes + ':' + two(seconds);
   }
 
+  // ---- pure: a WebM's duration ----------------------------------------------
+  //
+  // MediaRecorder writes a live WebM: its Segment Info has no Duration, so a
+  // player shows no length and some cannot seek. withWebmDuration() adds the
+  // Duration element the recorder could not know (the bytes are otherwise
+  // untouched); anything it does not recognise comes back unchanged.
+
+  var EBML = { header: 0x1A45DFA3, segment: 0x18538067, info: 0x1549A966, cluster: 0x1F43B675, timecodeScale: 0x2AD7B1, duration: 0x4489 };
+
+  function ebmlElement(bytes, pos) {
+    var first = bytes[pos];
+    var idLength = first >= 0x80 ? 1 : first >= 0x40 ? 2 : first >= 0x20 ? 3 : first >= 0x10 ? 4 : 0;
+    if (!idLength || pos + idLength >= bytes.length) { return null; }
+    var id = 0;
+    for (var i = 0; i < idLength; i += 1) { id = id * 256 + bytes[pos + i]; }
+    var at = pos + idLength;
+    var lead = bytes[at];
+    if (!lead) { return null; }
+    var sizeLength = 1;
+    var mask = 0x80;
+    while (!(lead & mask)) { sizeLength += 1; mask >>= 1; }
+    if (at + sizeLength > bytes.length) { return null; }
+    var size = lead & (mask - 1);
+    var unknown = size === mask - 1;
+    for (var k = 1; k < sizeLength; k += 1) {
+      size = size * 256 + bytes[at + k];
+      if (bytes[at + k] !== 0xff) { unknown = false; }
+    }
+    var dataStart = at + sizeLength;
+    return { id: id, start: pos, idLength: idLength, sizeLength: sizeLength, dataStart: dataStart, size: size, unknown: unknown, end: dataStart + size };
+  }
+
+  /** `value` as an EBML size of `length` bytes, null when it does not fit. */
+  function ebmlSizeBytes(value, length) {
+    if (value >= Math.pow(2, 7 * length) - 1) { return null; }
+    var out = new Uint8Array(length);
+    var rest = value;
+    for (var i = length - 1; i >= 0; i -= 1) { out[i] = rest % 256; rest = Math.floor(rest / 256); }
+    out[0] |= 0x80 >> (length - 1);
+    return out;
+  }
+
+  function webmInfoWithDuration(bytes, segment, info, durationMs) {
+    var scale = 1000000;
+    var existing = null;
+    for (var pos = info.dataStart; pos < info.end;) {
+      var child = ebmlElement(bytes, pos);
+      if (!child || child.unknown || child.end > info.end) { return bytes; }
+      if (child.id === EBML.timecodeScale && child.size > 0 && child.size <= 6) {
+        var value = 0;
+        for (var i = 0; i < child.size; i += 1) { value = value * 256 + bytes[child.dataStart + i]; }
+        if (value > 0) { scale = value; }
+      }
+      if (child.id === EBML.duration) { existing = child; }
+      pos = child.end;
+    }
+    var duration = durationMs * 1e6 / scale;
+    var out;
+    if (existing) {
+      if (existing.size !== 8 && existing.size !== 4) { return bytes; }
+      out = bytes.slice();
+      var view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+      if (existing.size === 8) { view.setFloat64(existing.dataStart, duration); } else { view.setFloat32(existing.dataStart, duration); }
+      return out;
+    }
+    // Duration (0x4489), 8 bytes, a float64: 11 bytes at the end of Info.
+    var element = new Uint8Array(11);
+    element[0] = 0x44; element[1] = 0x89; element[2] = 0x88;
+    new DataView(element.buffer).setFloat64(3, duration);
+    var infoSize = ebmlSizeBytes(info.size + element.length, info.sizeLength);
+    var segmentSize = segment.unknown ? null : ebmlSizeBytes(segment.size + element.length, segment.sizeLength);
+    if (!infoSize || (!segment.unknown && !segmentSize)) { return bytes; }
+    out = new Uint8Array(bytes.length + element.length);
+    out.set(bytes.subarray(0, info.end), 0);
+    out.set(infoSize, info.start + info.idLength);
+    if (segmentSize) { out.set(segmentSize, segment.start + segment.idLength); }
+    out.set(element, info.end);
+    out.set(bytes.subarray(info.end), info.end + element.length);
+    return out;
+  }
+
+  /** The WebM `bytes` (a Uint8Array) with its Duration set to `durationMs`; unchanged when it cannot tell. */
+  function withWebmDuration(bytes, durationMs) {
+    if (!bytes || typeof bytes.length !== 'number' || !(Number(durationMs) > 0)) { return bytes; }
+    var header = ebmlElement(bytes, 0);
+    if (!header || header.id !== EBML.header || header.unknown) { return bytes; }
+    var segment = ebmlElement(bytes, header.end);
+    if (!segment || segment.id !== EBML.segment) { return bytes; }
+    var end = segment.unknown ? bytes.length : Math.min(bytes.length, segment.end);
+    for (var pos = segment.dataStart; pos < end;) {
+      var child = ebmlElement(bytes, pos);
+      if (!child || child.unknown || child.id === EBML.cluster) { return bytes; }
+      if (child.id === EBML.info) { return child.end <= bytes.length ? webmInfoWithDuration(bytes, segment, child, Number(durationMs)) : bytes; }
+      pos = child.end;
+    }
+    return bytes;
+  }
+
+  /** "12.3 MB", "820 KB": the size in the saved notice. */
+  function formatBytes(bytes) {
+    var value = Math.max(0, Number(bytes) || 0);
+    if (value >= 1024 * 1024) { return (value / (1024 * 1024)).toFixed(value >= 100 * 1024 * 1024 ? 0 : 1) + ' MB'; }
+    return Math.max(1, Math.round(value / 1024)) + ' KB';
+  }
+
   // ---- scene glue ------------------------------------------------------------
+  //
+  // One place on a desktop screen, at the top right: the primary action
+  // (Record video, which turns into REC m:ss + Stop), and a Share menu with
+  // the rest: the video's two options, Export replay (with the privacy
+  // switch), Open replay, and Export metrics (#1129, the same request as the
+  // controller's button). Under it, one status line (role=status) says what
+  // happened: recording, saving, saved with the file name, or what failed.
+  // A replay file opened here shows a chip with Close replay.
+
+  var SHARE_NOTICE_MS = 12000;
+  var SHARE_STYLE_ID = 'codexr-agent-flow-share-style';
+  var SHARE_MENU_ID = 'codexr-agent-flow-share-menu';
+  var SHARE_GAP_PX = 12;
 
   var share = {
     root: null,
@@ -403,7 +525,16 @@
     endSince: 0,
     signature: '',
     sceneBound: false,
-    lastSaved: ''
+    lastSaved: '',
+    saving: false,
+    // The recording under way: whether it turned the Director on, the session it films.
+    take: null,
+    menuOpen: false,
+    notice: null,
+    noticeVersion: 0,
+    noticeTimer: null,
+    placedTop: SHARE_GAP_PX,
+    unbind: []
   };
 
   /** This machine's own page (loopback) or the IDE's scene view: may open a replay file. */
@@ -420,15 +551,12 @@
       share.recorder = createReplayRecorder({
         MediaRecorder: root.MediaRecorder,
         Blob: root.Blob,
-        onChange: function () { renderShareControls(true); },
-        onFile: function (video) {
-          var name = replayFileStem(state.dataset?.rootName, new Date()) + '.' + video.extension;
-          saveShareFile(video.blob, name, video.mimeType.split(';')[0], 'Video');
-        },
-        onError: function (message) {
-          setStatus(message, true);
+        onChange: function (snapshot) {
+          if (snapshot.status === 'idle') { endTake(snapshot.reason); }
           renderShareControls(true);
-        }
+        },
+        onFile: function (video) { void saveRecording(video); },
+        onError: function (message) { shareNotice('error', message); }
       });
     }
     return share.recorder;
@@ -445,12 +573,29 @@
     if (share.leadIn !== null) { root.clearTimeout?.(share.leadIn); share.leadIn = null; }
   }
 
+  /** What the recording films: the session picked (and its id), or the replay file opened here. */
+  function filmedSession() {
+    return [state.activeSourceId || '', state.dataset?.session?.id || '', state.localReplay ? state.localReplay.name : ''].join('|');
+  }
+
   function startRecording() {
-    if (isRecording() || !view || isImmersiveScene()) { return false; }
+    if (isRecording() || share.saving || !view || isImmersiveScene()) { return false; }
+    setShareMenu(false);
     var playback = state.playback;
+    var directorWasOn = !!director.enabled;
     if (share.options.fromStart) { playback?.seek(-1); }
     if (share.options.director && !director.enabled) { setDirector(true, 'user'); }
-    if (!shareRecorder().start(sceneCanvas())) { return false; }
+    if (!shareRecorder().start(sceneCanvas())) {
+      if (!directorWasOn && director.enabled) { setDirector(false, 'user'); }
+      return false;
+    }
+    var live = !!playback?.getState().live;
+    share.take = {
+      directorOn: !directorWasOn && !!director.enabled,
+      session: filmedSession(),
+      // A live session recorded from where it is: the agent at work, until Stop.
+      untilStop: live && !share.options.fromStart
+    };
     share.sawPlaying = !!playback?.getState().playing;
     share.endSince = 0;
     if (share.options.fromStart) {
@@ -460,8 +605,7 @@
       }, REPLAY.leadInMs);
     }
     share.ticker = root.setInterval(shareTick, REPLAY.tickMs);
-    setStatus('Recording the scene. It stops at the end of the replay, or press Stop.', false);
-    renderShareControls(true);
+    shareNotice('info', share.take.untilStop ? 'Recording the live session until you press Stop.' : 'Recording: it stops after the last step.');
     return true;
   }
 
@@ -470,15 +614,27 @@
     return !!share.recorder && share.recorder.stop(reason || 'user');
   }
 
+  /** The recorder went idle: hand the camera back if the recording took it. */
+  function endTake(reason) {
+    var take = share.take;
+    share.take = null;
+    clearShareTimers();
+    if (!take) { return; }
+    if (take.directorOn && director.enabled && reason !== 'immersive' && reason !== 'closed') { setDirector(false, 'user'); }
+  }
+
   /** While recording: the REC time, and the stop at the end of a replay that played. */
   function shareTick() {
     if (!isRecording()) { clearShareTimers(); return; }
     if (!state.active) { stopRecording('closed'); return; }
     if (isImmersiveScene()) { stopRecording('immersive'); return; }
+    // Another session (or a replay file) took the table: the video ends with the old one.
+    if (share.take && filmedSession() !== share.take.session) { stopRecording('session'); return; }
     var playback = state.playback?.getState();
     if (playback?.playing) { share.sawPlaying = true; }
-    var atEnd = !!playback && playback.count > 0 && !playback.playing && playback.index >= playback.count - 1;
-    if (share.sawPlaying && atEnd) {
+    var resting = !!playback && (!playback.playing || (playback.live && playback.followLive));
+    var atEnd = !!playback && playback.count > 0 && resting && playback.index >= playback.count - 1;
+    if (share.sawPlaying && atEnd && !share.take?.untilStop && share.leadIn === null) {
       if (!share.endSince) { share.endSince = now(); }
       else if (now() - share.endSince >= REPLAY.tailMs) { stopRecording('end'); return; }
     } else {
@@ -496,31 +652,52 @@
     return root.btoa(parts.join(''));
   }
 
+  /** A finished recording: its duration written in, then saved. */
+  async function saveRecording(video) {
+    share.saving = true;
+    shareNotice('progress', 'Saving the video...');
+    var blob = video.blob;
+    try {
+      if (video.extension === 'webm' && typeof blob?.arrayBuffer === 'function') {
+        var bytes = new Uint8Array(await blob.arrayBuffer());
+        var fixed = withWebmDuration(bytes, video.durationMs);
+        if (fixed !== bytes) { blob = new root.Blob([fixed], { type: blob.type || 'video/webm' }); }
+      }
+    } catch (error) {
+      root.console?.warn?.('[CodeXR][AgentFlow] The video keeps no duration:', error);
+    }
+    var name = replayFileStem(state.dataset?.rootName, new Date()) + '.' + video.extension;
+    var detail = formatElapsed(video.durationMs) + ', ' + formatBytes(blob.size);
+    try {
+      return await saveShareFile(blob, name, video.mimeType.split(';')[0], 'Video', detail);
+    } finally {
+      share.saving = false;
+      renderShareControls(true);
+    }
+  }
+
   /** Saves a file on this computer: the IDE's save dialog, or the browser's download. */
-  function saveShareFile(blob, name, mimeType, what) {
+  function saveShareFile(blob, name, mimeType, what, detail) {
     var bridge = root.CodeXRHostBridge;
+    var extra = detail ? ' (' + detail + ')' : '';
     if (typeof bridge?.saveFile === 'function') {
       if (blob.size > REPLAY.bridgeMaxBytes) {
-        setStatus(what + ' too large to save through Code-XR IDE (256 MB at most): record a shorter part.', true);
-        renderPanel();
+        shareNotice('error', what + ' too large to save through Code-XR IDE (256 MB at most): record a shorter part.');
         return Promise.resolve(false);
       }
       return blob.arrayBuffer().then(function (buffer) {
         bridge.saveFile({ name: name, mimeType: mimeType, data: arrayBufferToBase64(buffer) });
         share.lastSaved = name;
-        setStatus(what + ' ready: choose where to save ' + name + '.', false);
-        renderPanel();
+        shareNotice('success', what + ' ready' + extra + ': choose where to save ' + name + '.', name);
         return true;
       }).catch(function (error) {
-        setStatus(what + ' could not be saved: ' + (error && error.message ? error.message : String(error)), true);
-        renderPanel();
+        shareNotice('error', what + ' could not be saved: ' + (error && error.message ? error.message : String(error)));
         return false;
       });
     }
     var url = root.URL?.createObjectURL?.(blob);
     if (!url || !doc()?.body) {
-      setStatus(what + ' could not be saved: this page cannot download files.', true);
-      renderPanel();
+      shareNotice('error', what + ' could not be saved: this page cannot download files. Open the scene in a browser.');
       return Promise.resolve(false);
     }
     var link = doc().createElement('a');
@@ -532,8 +709,7 @@
     link.parentNode?.removeChild?.(link);
     root.setTimeout(function () { root.URL.revokeObjectURL?.(url); }, 60000);
     share.lastSaved = name;
-    setStatus(what + ' saved as ' + name + ' (your downloads folder).', false);
-    renderPanel();
+    shareNotice('success', what + ' saved to your downloads' + extra + ': ' + name, name);
     return Promise.resolve(true);
   }
 
@@ -549,10 +725,10 @@
   async function exportReplay() {
     var dataset = exportableDataset();
     if (!dataset) {
-      setStatus('Open an agent session first: there is nothing to export.', true);
-      renderPanel();
+      shareNotice('error', 'Open an agent session first: there is nothing to export.');
       return false;
     }
+    setShareMenu(false);
     var info = null;
     try { info = await client()?.getSessionInfoAsync?.(); } catch { info = null; }
     var file = buildReplayFile(dataset, {
@@ -561,13 +737,34 @@
       appVersion: typeof info?.appVersion === 'string' ? info.appVersion : null
     });
     var name = replayFileStem(dataset.rootName, new Date()) + REPLAY.extension;
-    return saveShareFile(new root.Blob([JSON.stringify(file)], { type: 'application/json' }), name, 'application/json', 'Replay');
+    var steps = Array.isArray(file.dataset.steps) ? file.dataset.steps.length : 0;
+    var detail = steps + ' step' + (steps === 1 ? '' : 's') + (share.options.privacy ? ', no prompts or paths' : ', with prompts and paths');
+    return saveShareFile(new root.Blob([JSON.stringify(file)], { type: 'application/json' }), name, 'application/json', 'Replay', detail);
+  }
+
+  /** Export metrics (#1129) from the Share menu: the controller button's request. */
+  function exportMetricsFromShare() {
+    setShareMenu(false);
+    var asked = requestMetricsExport();
+    if (asked) { shareNotice('progress', 'Preparing the metrics export...'); } else { shareNotice('error', state.status); }
+    return asked;
+  }
+
+  /** The metrics archive came back (metricsExport.js, either button): the same line says so. */
+  function shareMetricsResult(saved, message) {
+    shareNotice(saved ? 'success' : 'error', message);
+  }
+
+  function canExportMetrics() {
+    var connection = client();
+    return !!state.dataset && !state.localReplay && isLocalViewer() && !!connection?.sendMessage && !connection.isOfflineExport?.();
   }
 
   function openReplayPicker() {
     if (!isLocalViewer() || !doc()?.body) { return false; }
     var input = share.els?.fileInput;
     if (!input) { return false; }
+    setShareMenu(false);
     input.value = '';
     input.click();
     return true;
@@ -577,33 +774,29 @@
   function openReplayFile(file) {
     if (!file) { return Promise.resolve(false); }
     if (!isLocalViewer()) {
-      setStatus('Replay files can only be opened on the computer that runs Code-XR.', true);
-      renderPanel();
+      shareNotice('error', 'Replay files can only be opened on the computer that runs Code-XR.');
       return Promise.resolve(false);
     }
     if (Number(file.size) > REPLAY.maxBytes) {
-      setStatus(REPLAY_REJECTIONS['too-large'], true);
-      renderPanel();
+      shareNotice('error', REPLAY_REJECTIONS['too-large']);
       return Promise.resolve(false);
     }
     return Promise.resolve(file.text()).then(function (textValue) {
       var verdict = parseReplayText(textValue);
       if (!verdict.ok) {
-        setStatus(verdict.message, true);
-        renderPanel();
+        shareNotice('error', compact(String(file.name || 'The file'), 48) + ': ' + verdict.message);
         return false;
       }
       return loadLocalReplay(verdict.replay, String(file.name || 'replay'));
     }).catch(function (error) {
-      setStatus('The replay could not be read: ' + (error && error.message ? error.message : String(error)), true);
-      renderPanel();
+      shareNotice('error', 'The replay could not be read: ' + (error && error.message ? error.message : String(error)));
       return false;
     });
   }
 
   /** Draws a checked replay here, without the room: the shared session waits behind it. */
   function loadLocalReplay(replay, name) {
-    if (isRecording()) { stopRecording('closed'); }
+    if (isRecording()) { stopRecording('session'); }
     var dataset = JSON.parse(JSON.stringify(replay.dataset));
     dataset.session = Object.assign({ id: 'replay', agent: 'Agent', label: 'Replay' }, dataset.session || {}, { live: false });
     state.loadGeneration += 1;
@@ -613,12 +806,12 @@
     state.rawDataset = dataset;
     if (!applyDataset(dataset)) {
       state.localReplay = null;
-      setStatus('The replay could not be drawn.', true);
-      renderPanel();
+      shareNotice('error', 'The replay could not be drawn.');
       return false;
     }
-    setStatus('Replay file ' + compact(name, 40) + ' (this screen only). Close returns to the live session.', false);
-    renderPanel();
+    var steps = Array.isArray(dataset.steps) ? dataset.steps.length : 0;
+    var turns = Array.isArray(dataset.turns) ? dataset.turns.length : 0;
+    shareNotice('success', 'Replay opened on this screen only: ' + steps + ' steps, ' + turns + ' turns. Close replay returns to the live session.');
     return true;
   }
 
@@ -629,102 +822,265 @@
     state.loadedUrl = null;
     state.rawDataset = null;
     setStatus('', false);
+    clearShareNotice();
     if (!state.active) { return true; }
     if (state.entity && state.entity.status !== 'idle') { void syncEntity(); }
     else { showIdle(); }
     return true;
   }
 
-  // ---- the DOM group ------------------------------------------------------
+  // ---- the status line ------------------------------------------------------
 
-  function shareButton(label, title, onClick) {
-    var button = doc().createElement('button');
+  /** One line under the bar (and the controller's status): `kind` is info, progress, success or error. */
+  function shareNotice(kind, text, file) {
+    var message = String(text || '');
+    if (share.noticeTimer !== null) { root.clearTimeout?.(share.noticeTimer); share.noticeTimer = null; }
+    share.notice = message ? { kind: kind, text: message, file: file || '' } : null;
+    share.noticeVersion += 1;
+    setStatus(message, kind === 'error');
+    if (kind === 'success' && message) {
+      var version = share.noticeVersion;
+      share.noticeTimer = root.setTimeout(function () {
+        share.noticeTimer = null;
+        if (share.noticeVersion === version) { clearShareNotice(); }
+      }, SHARE_NOTICE_MS);
+    }
+    renderPanel();
+    renderShareControls(true);
+  }
+
+  function clearShareNotice() {
+    if (share.noticeTimer !== null) { root.clearTimeout?.(share.noticeTimer); share.noticeTimer = null; }
+    if (!share.notice) { return; }
+    share.notice = null;
+    share.noticeVersion += 1;
+    renderShareControls(true);
+  }
+
+  // ---- the DOM ------------------------------------------------------------------
+
+  // Director HUD tokens (directorControls.js): the same panel, buttons and greens.
+  var SHARE_CSS = [
+    '.cxaf-share{position:fixed;right:' + SHARE_GAP_PX + 'px;top:' + SHARE_GAP_PX + 'px;z-index:30;display:none;flex-direction:column;align-items:flex-end;gap:6px;',
+    'max-width:calc(100vw - ' + (2 * SHARE_GAP_PX) + 'px);font:600 12px/1.25 system-ui,-apple-system,"Segoe UI",sans-serif;color:#e2e8f0;pointer-events:none}',
+    '.cxaf-share>*{pointer-events:auto}',
+    '.cxaf-share [hidden]{display:none!important}',
+    '.cxaf-bar{display:flex;align-items:center;gap:4px;padding:6px;border-radius:12px;background:rgba(8,15,30,.86);border:1px solid rgba(148,163,184,.35)}',
+    '.cxaf-btn{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 10px;border-radius:8px;border:1px solid rgba(148,163,184,.35);',
+    'background:#334155;color:#f8fafc;font:inherit;cursor:pointer;white-space:nowrap}',
+    '.cxaf-btn:hover:not(:disabled){background:#475569}',
+    '.cxaf-btn:focus-visible,.cxaf-check input:focus-visible{outline:2px solid #6ee7b7;outline-offset:2px}',
+    '.cxaf-btn:disabled{opacity:.6;cursor:default}',
+    '.cxaf-primary{background:#047857;border-color:rgba(110,231,183,.45)}',
+    '.cxaf-primary:hover:not(:disabled){background:#059669}',
+    '.cxaf-stop{background:#b91c1c;border-color:rgba(252,165,165,.5)}',
+    '.cxaf-stop:hover:not(:disabled){background:#dc2626}',
+    '.cxaf-dot{width:9px;height:9px;border-radius:50%;background:#f87171;flex:none}',
+    '.cxaf-square{width:9px;height:9px;border-radius:2px;background:#fef2f2;flex:none}',
+    '.cxaf-rec{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border-radius:8px;background:#450a0a;color:#fecaca;font-variant-numeric:tabular-nums}',
+    '.cxaf-rec .cxaf-dot{background:#ef4444}',
+    '.cxaf-chevron{width:0;height:0;border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid currentColor;transition:transform .15s}',
+    '.cxaf-btn[aria-expanded="true"] .cxaf-chevron{transform:rotate(180deg)}',
+    '.cxaf-menu{width:min(300px,calc(100vw - ' + (2 * SHARE_GAP_PX) + 'px));box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:10px;',
+    'border-radius:12px;background:rgba(8,15,30,.94);border:1px solid rgba(148,163,184,.35);max-height:calc(100vh - 80px);overflow:auto}',
+    '.cxaf-section{margin:4px 0 0;color:#a7f3d0;font-size:11px;letter-spacing:.04em;text-transform:uppercase}',
+    '.cxaf-section:first-child{margin-top:0}',
+    '.cxaf-menu .cxaf-btn{justify-content:flex-start;width:100%}',
+    '.cxaf-hint{color:#94a3b8;font-weight:500;font-size:11px}',
+    '.cxaf-check{display:flex;align-items:center;gap:8px;min-height:28px;color:#cbd5e1;font-weight:500;cursor:pointer}',
+    '.cxaf-check input{width:16px;height:16px;margin:0;accent-color:#10b981;cursor:pointer}',
+    '.cxaf-chip,.cxaf-status{display:flex;align-items:center;gap:8px;max-width:min(420px,100%);box-sizing:border-box;',
+    'padding:6px 6px 6px 10px;border-radius:10px;background:rgba(8,15,30,.9);border:1px solid rgba(148,163,184,.35);font-weight:500}',
+    '.cxaf-chip span,.cxaf-status span{overflow-wrap:anywhere}',
+    '.cxaf-status[data-kind="success"]{border-color:rgba(16,185,129,.7);color:#d1fae5}',
+    '.cxaf-status[data-kind="error"]{border-color:rgba(248,113,113,.75);color:#fecaca}',
+    '.cxaf-status[data-kind="progress"]{color:#fde68a}',
+    '.cxaf-x{min-height:28px;min-width:28px;padding:0 8px;justify-content:center;background:transparent}',
+    '.cxaf-chip .cxaf-btn{min-height:28px}'
+  ].join('');
+
+  function shareEl(tag, className, textValue) {
+    var node = doc().createElement(tag);
+    if (className) { node.className = className; }
+    if (textValue) { node.textContent = textValue; }
+    return node;
+  }
+
+  function shareButton(label, className, onClick, testId) {
+    var button = shareEl('button', 'cxaf-btn' + (className ? ' ' + className : ''));
     button.type = 'button';
-    button.textContent = label;
-    button.title = title;
-    button.setAttribute('aria-label', title);
-    button.style.cssText = 'min-height:32px;padding:4px 10px;border-radius:8px;border:1px solid rgba(148,163,184,.35);'
-      + 'background:#334155;color:#f8fafc;font:600 12px/1.2 system-ui,-apple-system,Segoe UI,sans-serif;cursor:pointer;white-space:nowrap';
+    var labelEl = shareEl('span', '', label);
+    button.appendChild(labelEl);
+    button.labelEl = labelEl;
+    if (testId) { button.setAttribute('data-testid', testId); }
     button.addEventListener('click', function (event) {
       event.stopPropagation();
-      onClick();
+      onClick(event);
     });
     return button;
   }
 
-  function shareOption(key, label, title) {
-    var wrap = doc().createElement('label');
-    wrap.title = title;
-    wrap.style.cssText = 'display:inline-flex;align-items:center;gap:4px;cursor:pointer;white-space:nowrap';
-    var box = doc().createElement('input');
+  function shareOption(key, label, hint) {
+    var wrap = shareEl('label', 'cxaf-check');
+    var box = shareEl('input');
     box.type = 'checkbox';
     box.checked = !!share.options[key];
     box.dataset.option = key;
     box.addEventListener('change', function () { share.options[key] = !!box.checked; });
-    var caption = doc().createElement('span');
-    caption.textContent = label;
     wrap.appendChild(box);
+    var caption = shareEl('span', '', label);
+    if (hint) { wrap.title = hint; }
     wrap.appendChild(caption);
     return wrap;
   }
 
+  function ensureShareStyle() {
+    if (doc().getElementById?.(SHARE_STYLE_ID)) { return; }
+    var style = shareEl('style');
+    style.id = SHARE_STYLE_ID;
+    style.textContent = SHARE_CSS;
+    (doc().head || doc().body).appendChild(style);
+  }
+
   function ensureShareGroup() {
     if (share.root || !doc()?.body) { return share.root; }
-    var group = doc().createElement('div');
+    ensureShareStyle();
+    var group = shareEl('div', 'cxaf-share');
     group.setAttribute('data-testid', 'agent-flow-share');
-    group.setAttribute('role', 'group');
-    group.setAttribute('aria-label', 'Share this replay');
-    group.style.cssText = 'position:fixed;right:12px;top:12px;z-index:30;display:none;flex-direction:column;align-items:flex-end;gap:6px;'
-      + 'padding:6px 8px;border-radius:12px;background:rgba(8,15,30,.86);border:1px solid rgba(148,163,184,.35);'
-      + 'color:#cbd5e1;font:500 11px/1.3 system-ui,-apple-system,Segoe UI,sans-serif;max-width:min(96vw,460px)';
-    var row = doc().createElement('div');
-    row.style.cssText = 'display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px';
-    var title = doc().createElement('span');
-    title.textContent = 'Share';
-    title.style.cssText = 'font-weight:700;color:#a7f3d0;margin-right:4px';
-    var rec = doc().createElement('span');
+    group.setAttribute('role', 'region');
+    group.setAttribute('aria-label', 'Record and share this session');
+
+    var bar = shareEl('div', 'cxaf-bar');
+    var rec = shareEl('span', 'cxaf-rec');
     rec.setAttribute('data-testid', 'agent-flow-recording');
-    rec.setAttribute('role', 'status');
-    rec.style.cssText = 'display:none;align-items:center;gap:5px;padding:4px 8px;border-radius:8px;background:#450a0a;color:#fecaca;font-weight:700;font-variant-numeric:tabular-nums';
-    var dot = doc().createElement('span');
-    dot.setAttribute('aria-hidden', 'true');
-    dot.style.cssText = 'width:9px;height:9px;border-radius:50%;background:#ef4444;display:inline-block';
-    var recText = doc().createElement('span');
-    rec.appendChild(dot);
+    rec.hidden = true;
+    rec.appendChild(shareEl('span', 'cxaf-dot'));
+    var recText = shareEl('span', '', 'REC 0:00');
     rec.appendChild(recText);
-    var els = {
-      record: shareButton('Record video', 'Record the scene as a video file on this computer', function () {
-        if (isRecording()) { stopRecording('user'); } else { startRecording(); }
-        renderShareControls(true);
-      }),
-      exportReplay: shareButton('Export replay', 'Save this session as a .codexr-replay.json file', function () { void exportReplay(); }),
-      openReplay: shareButton('Open replay', 'Open a .codexr-replay.json file on this screen', openReplayPicker),
-      rec: rec,
-      recText: recText,
-      options: doc().createElement('div'),
-      fileInput: doc().createElement('input')
-    };
-    els.record.setAttribute('data-testid', 'agent-flow-record');
-    els.exportReplay.setAttribute('data-testid', 'agent-flow-export-replay');
-    els.openReplay.setAttribute('data-testid', 'agent-flow-open-replay');
-    els.options.style.cssText = 'display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px';
-    els.options.appendChild(shareOption('fromStart', 'From the start', 'Start the recording at the first step and play the replay'));
-    els.options.appendChild(shareOption('director', 'Director camera', 'Let the Director camera film the replay'));
-    els.options.appendChild(shareOption('privacy', 'Hide prompts and paths', 'Export without your prompts, the session title or absolute paths'));
-    els.fileInput.type = 'file';
-    els.fileInput.accept = '.json,application/json';
-    els.fileInput.style.display = 'none';
-    els.fileInput.setAttribute('data-testid', 'agent-flow-replay-file');
-    els.fileInput.addEventListener('change', function () { void openReplayFile(els.fileInput.files && els.fileInput.files[0]); });
-    [title, rec, els.record, els.exportReplay, els.openReplay].forEach(function (node) { row.appendChild(node); });
-    group.appendChild(row);
-    group.appendChild(els.options);
-    group.appendChild(els.fileInput);
+    var record = shareButton('Record video', 'cxaf-primary', function () {
+      if (isRecording()) { stopRecording('user'); } else { startRecording(); }
+      renderShareControls(true);
+    }, 'agent-flow-record');
+    var recordIcon = shareEl('span', 'cxaf-dot');
+    recordIcon.setAttribute('aria-hidden', 'true');
+    record.insertBefore(recordIcon, record.firstChild);
+    var menuButton = shareButton('Share', '', function () { setShareMenu(!share.menuOpen, true); }, 'agent-flow-share-menu-button');
+    menuButton.setAttribute('aria-haspopup', 'true');
+    menuButton.setAttribute('aria-expanded', 'false');
+    menuButton.setAttribute('aria-controls', SHARE_MENU_ID);
+    var chevron = shareEl('span', 'cxaf-chevron');
+    chevron.setAttribute('aria-hidden', 'true');
+    menuButton.appendChild(chevron);
+    [rec, record, menuButton].forEach(function (node) { bar.appendChild(node); });
+
+    var menu = shareEl('div', 'cxaf-menu');
+    menu.id = SHARE_MENU_ID;
+    menu.setAttribute('data-testid', 'agent-flow-share-menu');
+    menu.setAttribute('role', 'group');
+    menu.setAttribute('aria-label', 'Share options');
+    menu.hidden = true;
+    var videoSection = shareEl('div', 'cxaf-section', 'Video');
+    var replaySection = shareEl('div', 'cxaf-section', 'Replay file');
+    var exportReplayButton = shareButton('Export replay', '', function () { void exportReplay(); }, 'agent-flow-export-replay');
+    var openReplayButton = shareButton('Open replay...', '', openReplayPicker, 'agent-flow-open-replay');
+    var metricsSection = shareEl('div', 'cxaf-section', 'Process metrics');
+    var metricsButton = shareButton('Export metrics (.zip)', '', exportMetricsFromShare, 'agent-flow-share-export-metrics');
+    var openHint = shareEl('div', 'cxaf-hint', 'Opens on this screen only; the shared session is untouched.');
+    var fromStartOption = shareOption('fromStart', 'Start from the first step', 'Rewind, then play the whole session while recording');
+    var directorOption = shareOption('director', 'Film with the Director camera', 'The Director picks the shots; your camera comes back after');
+    var privacyOption = shareOption('privacy', 'Hide prompts and paths', 'Leave out your prompts, the session title and absolute paths');
+    [videoSection, fromStartOption, directorOption, replaySection, exportReplayButton, privacyOption,
+      openReplayButton, openHint, metricsSection, metricsButton
+    ].forEach(function (node) { menu.appendChild(node); });
+
+    var chip = shareEl('div', 'cxaf-chip');
+    chip.setAttribute('data-testid', 'agent-flow-replay-chip');
+    chip.hidden = true;
+    var chipText = shareEl('span');
+    var closeReplay = shareButton('Close replay', '', function () { closeSession(); }, 'agent-flow-close-replay');
+    chip.appendChild(chipText);
+    chip.appendChild(closeReplay);
+
+    var status = shareEl('div', 'cxaf-status');
+    status.setAttribute('data-testid', 'agent-flow-share-status');
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    var statusText = shareEl('span');
+    var dismiss = shareButton('', 'cxaf-x', function () { clearShareNotice(); }, 'agent-flow-share-dismiss');
+    dismiss.labelEl.textContent = '\u00d7';
+    dismiss.setAttribute('aria-label', 'Dismiss');
+    status.appendChild(statusText);
+    status.appendChild(dismiss);
+
+    var fileInput = shareEl('input');
+    fileInput.type = 'file';
+    fileInput.accept = '.json,application/json';
+    fileInput.hidden = true;
+    fileInput.setAttribute('data-testid', 'agent-flow-replay-file');
+    fileInput.addEventListener('change', function () { void openReplayFile(fileInput.files && fileInput.files[0]); });
+
+    [bar, menu, chip, status, fileInput].forEach(function (node) { group.appendChild(node); });
     doc().body.appendChild(group);
     share.root = group;
-    share.els = els;
+    share.els = {
+      bar: bar, rec: rec, recText: recText, record: record, recordIcon: recordIcon, menuButton: menuButton, menu: menu,
+      videoSection: videoSection, fromStartOption: fromStartOption, directorOption: directorOption, replaySection: replaySection,
+      privacyOption: privacyOption, exportReplay: exportReplayButton, openReplay: openReplayButton, openHint: openHint,
+      metricsSection: metricsSection, exportMetrics: metricsButton, chip: chip, chipText: chipText, closeReplay: closeReplay,
+      status: status, statusText: statusText, dismiss: dismiss, fileInput: fileInput
+    };
+    bindShareDocument();
     state.disposables.push(disposeShare);
     return group;
+  }
+
+  /** Escape closes the menu (focus back on its button), a click elsewhere too; the window size moves the group. */
+  function bindShareDocument() {
+    var page = doc();
+    var onKey = function (event) {
+      if (share.menuOpen && event.key === 'Escape') {
+        event.stopPropagation();
+        setShareMenu(false);
+        share.els?.menuButton.focus?.();
+      }
+    };
+    var onPointer = function (event) {
+      if (share.menuOpen && share.root && !share.root.contains(event.target)) { setShareMenu(false); }
+    };
+    var onResize = function () { placeShareGroup(); };
+    page.addEventListener?.('keydown', onKey, true);
+    page.addEventListener?.('pointerdown', onPointer, true);
+    root.addEventListener?.('resize', onResize);
+    share.unbind = [function () {
+      page.removeEventListener?.('keydown', onKey, true);
+      page.removeEventListener?.('pointerdown', onPointer, true);
+      root.removeEventListener?.('resize', onResize);
+    }];
+  }
+
+  function setShareMenu(open, focusFirst) {
+    var want = !!open && !!share.els && !isRecording();
+    if (share.menuOpen === want) { return; }
+    share.menuOpen = want;
+    if (!share.els) { return; }
+    share.els.menu.hidden = !want;
+    share.els.menuButton.setAttribute('aria-expanded', want ? 'true' : 'false');
+    if (want) {
+      renderShareControls(true);
+      if (focusFirst) { firstShareControl()?.focus?.(); }
+    }
+  }
+
+  /** The menu's first control that is showing (keyboard focus lands there when it opens). */
+  function firstShareControl() {
+    var controls = share.els?.menu.querySelectorAll?.('input,button') || [];
+    for (var i = 0; i < controls.length; i += 1) {
+      var node = controls[i];
+      var hidden = false;
+      for (var up = node; up && up !== share.els.menu; up = up.parentNode) { if (up.hidden) { hidden = true; } }
+      if (!hidden) { return node; }
+    }
+    return null;
   }
 
   function bindShareScene() {
@@ -739,9 +1095,33 @@
     scene.addEventListener('exit-vr', refresh);
   }
 
-  function setShown(node, shown, display) {
-    var want = shown ? (display || 'inline-block') : 'none';
-    if (node.style.display !== want) { node.style.display = want; }
+  /**
+   * Beside the Director's HUD while the bar (and an open menu) fit between it
+   * and the window's edge, the status line wrapping to that room; below the
+   * HUD when they do not (a narrow window). Without the HUD: the top right.
+   */
+  function placeShareGroup() {
+    var group = share.root;
+    if (!group || group.style.display === 'none' || typeof group.getBoundingClientRect !== 'function') { return; }
+    var top = SHARE_GAP_PX;
+    var maxWidth = '';
+    var hud = directorHud.root;
+    var hudBox = hud && typeof hud.getBoundingClientRect === 'function' ? hud.getBoundingClientRect() : null;
+    if (hudBox && hudBox.height > 0 && hudBox.width > 0) {
+      var right = (root.innerWidth || doc().documentElement?.clientWidth || 0) - SHARE_GAP_PX;
+      var room = right - (hudBox.right + 8);
+      var needed = Math.max(share.els.bar.getBoundingClientRect().width, share.menuOpen ? share.els.menu.getBoundingClientRect().width : 0);
+      if (needed > room) { top = Math.round(hudBox.bottom + 8); } else { maxWidth = Math.floor(room) + 'px'; }
+    }
+    if (top !== share.placedTop) {
+      share.placedTop = top;
+      group.style.top = top + 'px';
+    }
+    if (group.style.maxWidth !== maxWidth) { group.style.maxWidth = maxWidth; }
+  }
+
+  function setShown(node, shown) {
+    if (node && node.hidden === !!shown) { node.hidden = !shown; }
   }
 
   /** Repaints the group; `force` skips the unchanged-state shortcut. Called from renderPanel. */
@@ -751,6 +1131,7 @@
     if (!visible && recording) { stopRecording(state.active ? 'immersive' : 'closed'); recording = false; }
     if (!visible) {
       if (share.root && share.root.style.display !== 'none') { share.root.style.display = 'none'; }
+      setShareMenu(false);
       share.signature = '';
       return;
     }
@@ -758,39 +1139,89 @@
     bindShareScene();
     var recordable = !!view && canRecord();
     var stateNow = recording ? share.recorder.getState() : null;
-    var signature = [recordable, recording, stateNow ? stateNow.status : '', stateNow ? formatElapsed(stateNow.elapsedMs) : '',
-      !!exportableDataset(), isLocalViewer()].join('|');
-    if (!force && signature === share.signature) { return; }
+    var stopping = !!stateNow && stateNow.status === 'stopping';
+    var exportable = !!exportableDataset();
+    var local = isLocalViewer();
+    var metrics = canExportMetrics();
+    var signature = [recordable, recording, stopping, stateNow ? formatElapsed(stateNow.elapsedMs) : '', share.saving, exportable, local, metrics,
+      share.menuOpen, share.noticeVersion, state.localReplay ? state.localReplay.name : ''].join('|');
+    if (!force && signature === share.signature) { placeShareGroup(); return; }
     share.signature = signature;
     var els = share.els;
-    setShown(share.root, true, 'flex');
-    setShown(els.record, recordable || recording);
-    els.record.textContent = recording ? (stateNow.status === 'stopping' ? 'Saving...' : 'Stop') : 'Record video';
-    els.record.style.background = recording ? '#b91c1c' : '#334155';
-    els.record.setAttribute('aria-pressed', recording ? 'true' : 'false');
-    setShown(els.rec, recording, 'inline-flex');
+    if (share.root.style.display !== 'flex') { share.root.style.display = 'flex'; }
+    if (recording) { setShareMenu(false); }
+    // The primary action: Record video, or Stop while recording, or Saving... after.
+    setShown(els.record, recordable || recording || share.saving);
+    var busy = stopping || share.saving;
+    els.record.disabled = busy;
+    els.record.labelEl.textContent = busy ? 'Saving...' : (recording ? 'Stop' : 'Record video');
+    els.record.className = 'cxaf-btn ' + (recording && !busy ? 'cxaf-stop' : 'cxaf-primary');
+    els.recordIcon.className = recording && !busy ? 'cxaf-square' : 'cxaf-dot';
+    els.recordIcon.hidden = busy;
+    els.record.setAttribute('aria-label', busy ? 'Saving the video' : (recording ? 'Stop recording and save the video' : 'Record the scene as a video'));
+    els.record.title = recording ? 'Stop and save the video now' : 'Record the scene as a video file on this computer';
+    setShown(els.rec, recording && !stopping);
     els.recText.textContent = recording ? 'REC ' + formatElapsed(stateNow.elapsedMs) : '';
-    setShown(els.exportReplay, !recording && !!exportableDataset());
-    setShown(els.openReplay, !recording && isLocalViewer());
-    setShown(els.options, !recording, 'flex');
+    // The menu: hidden while recording or saving, its items only when they can work.
+    setShown(els.menuButton, !recording && !share.saving && (exportable || local || metrics || recordable));
+    [els.videoSection, els.fromStartOption, els.directorOption].forEach(function (node) { setShown(node, recordable); });
+    setShown(els.replaySection, exportable || local);
+    setShown(els.exportReplay, exportable);
+    setShown(els.privacyOption, exportable);
+    setShown(els.openReplay, local);
+    setShown(els.openHint, local);
+    setShown(els.metricsSection, metrics);
+    setShown(els.exportMetrics, metrics);
+    // A replay file opened here.
+    setShown(els.chip, !!state.localReplay);
+    if (state.localReplay) {
+      els.chipText.textContent = 'Replay: ' + compact(state.localReplay.name, 40) + ' (this screen only)';
+    }
+    // The status line.
+    var notice = share.notice;
+    setShown(els.status, !!notice);
+    if (notice) {
+      els.status.setAttribute('data-kind', notice.kind);
+      if (els.statusText.textContent !== notice.text) { els.statusText.textContent = notice.text; }
+    }
+    placeShareGroup();
   }
 
   function disposeShare() {
     if (isRecording()) { stopRecording('closed'); }
     clearShareTimers();
+    if (share.noticeTimer !== null) { root.clearTimeout?.(share.noticeTimer); share.noticeTimer = null; }
+    share.unbind.forEach(function (off) { off(); });
+    share.unbind = [];
     share.root?.parentNode?.removeChild?.(share.root);
     share.root = null;
     share.els = null;
+    share.menuOpen = false;
+    share.notice = null;
     share.signature = '';
+    share.placedTop = SHARE_GAP_PX;
   }
 
   function shareSnapshot() {
+    var els = share.els;
     return {
       visible: !!share.root && share.root.style.display !== 'none',
       recording: share.recorder ? share.recorder.getState() : { status: 'idle', elapsedMs: 0 },
+      saving: share.saving,
       localReplay: state.localReplay ? Object.assign({}, state.localReplay) : null,
       options: Object.assign({}, share.options),
-      lastSaved: share.lastSaved
+      lastSaved: share.lastSaved,
+      menuOpen: share.menuOpen,
+      notice: share.notice ? Object.assign({}, share.notice) : null,
+      top: share.placedTop,
+      buttons: els ? {
+        record: els.record.hidden ? '' : els.record.labelEl.textContent,
+        menu: !els.menuButton.hidden,
+        exportReplay: !els.exportReplay.hidden,
+        openReplay: !els.openReplay.hidden,
+        exportMetrics: !els.exportMetrics.hidden,
+        rec: els.rec.hidden ? '' : els.recText.textContent
+      } : null
     };
   }
 
@@ -807,13 +1238,18 @@
     recordingFormat: recordingFormat,
     createReplayRecorder: createReplayRecorder,
     formatElapsed: formatElapsed,
+    formatBytes: formatBytes,
+    withWebmDuration: withWebmDuration,
     isLocalViewer: isLocalViewer,
     startRecording: startRecording,
     stopRecording: stopRecording,
     exportReplay: exportReplay,
+    exportMetrics: exportMetricsFromShare,
     openReplayFile: openReplayFile,
     loadLocalReplay: loadLocalReplay,
     leaveLocalReplay: leaveLocalReplay,
+    setMenu: setShareMenu,
+    notice: shareNotice,
     snapshot: shareSnapshot,
     options: share.options
   };

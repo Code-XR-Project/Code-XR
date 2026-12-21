@@ -315,6 +315,54 @@ test('the REC badge time reads m:ss, then h:mm:ss', () => {
     assert.equal(share.formatElapsed(3_725_000), '1:02:05');
 });
 
+// ---- the video's duration ---------------------------------------------------------
+
+/** A WebM as MediaRecorder writes it: EBML header, a Segment of unknown size, Info without Duration, a Cluster. */
+function liveWebm({ segmentSize = null, duration = null } = {}) {
+    const info = [0x2a, 0xd7, 0xb1, 0x83, 0x0f, 0x42, 0x40, 0x4d, 0x80, 0x82, 0x43, 0x58];
+    if (duration !== null) {
+        const value = Buffer.alloc(8);
+        value.writeDoubleBE(duration);
+        info.push(0x44, 0x89, 0x88, ...value);
+    }
+    const cluster = [0x1f, 0x43, 0xb6, 0x75, 0x84, 1, 2, 3, 4];
+    const body = [0x15, 0x49, 0xa9, 0x66, 0x80 | info.length, ...info, ...cluster];
+    const size = segmentSize === null ? [0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff] : [0x40 | (body.length >> 8), body.length & 0xff];
+    return Uint8Array.from([0x1a, 0x45, 0xdf, 0xa3, 0x84, 0x42, 0x86, 0x81, 0x01, 0x18, 0x53, 0x80, 0x67, ...size, ...body]);
+}
+
+function readDuration(bytes) {
+    const at = Buffer.from(bytes).indexOf(Buffer.from([0x44, 0x89, 0x88]));
+    return at < 0 ? null : Buffer.from(bytes).readDoubleBE(at + 3);
+}
+
+test('a recorded WebM gets its duration written into the Segment Info, everything else unchanged', () => {
+    const input = liveWebm();
+    const out = share.withWebmDuration(input, 12_345);
+    assert.equal(out.length, input.length + 11);
+    assert.equal(readDuration(out), 12_345, 'milliseconds at the default 1 ms timecode scale');
+    const infoAt = 21;
+    assert.equal(out[infoAt + 4], 0x80 | (12 + 11), 'the Info size grows by the element');
+    assert.deepEqual([...out.subarray(out.length - 9)], [...input.subarray(input.length - 9)], 'the cluster is untouched');
+    assert.equal(readDuration(input), null, 'the input is not modified');
+
+    // A Segment of known size grows with it; a Duration already there is overwritten in place.
+    const sized = liveWebm({ segmentSize: true });
+    const sizedOut = share.withWebmDuration(sized, 2_000);
+    assert.equal(((sizedOut[13] & 0x3f) << 8) | sizedOut[14], (((sized[13] & 0x3f) << 8) | sized[14]) + 11);
+    const existing = share.withWebmDuration(liveWebm({ duration: 0 }), 4_000);
+    assert.equal(existing.length, liveWebm({ duration: 0 }).length);
+    assert.equal(readDuration(existing), 4_000);
+
+    // Anything else comes back as it was.
+    const notWebm = Uint8Array.from([0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70]);
+    assert.equal(share.withWebmDuration(notWebm, 1000), notWebm);
+    assert.equal(share.withWebmDuration(input, 0), input);
+    assert.equal(share.withWebmDuration(input.subarray(0, 18), 1000).length, 18, 'a truncated file');
+    assert.equal(share.formatBytes(1_900_000), '1.8 MB');
+    assert.equal(share.formatBytes(17_000), '17 KB');
+});
+
 // ---- the scene glue (no DOM: the runtime's state only) ----------------------------
 
 function wired({ hostname = '127.0.0.1', bridge = null, appVersion = '1.3.0' } = {}) {
