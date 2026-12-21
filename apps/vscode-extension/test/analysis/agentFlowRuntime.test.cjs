@@ -456,6 +456,34 @@ test('playback: real time x1 is the default and waits the real gaps between step
     assert.equal(bare.interval(), 900);
 });
 
+test('playback: a step shown late does not push the later ones back (#1132)', () => {
+    const clock = fakeScheduler();
+    let now = 0;
+    let drawing = 0;
+    const steps = Array.from({ length: 8 }, (_, i) => ({ at: 1000 + i * 2000, turn: 0 }));
+    const playback = api.createPlayback({
+        schedule: clock.schedule, cancel: clock.cancel, now: () => now,
+        getCount: () => steps.length, getStepTiming: (index) => steps[index],
+        onPosition: () => { now += drawing; },
+    });
+    // The timer fires `late` ms after it was due; drawing the step takes `drawing` ms.
+    const fire = (late) => { now += clock.pending()[0].ms + late; clock.fire(); };
+    playback.reset(0);
+    playback.play();
+    fire(0);
+    assert.equal(clock.pending()[0].ms, 2000, 'on time: the whole gap');
+    drawing = 40;
+    fire(300);
+    assert.equal(clock.pending()[0].ms, 1660, 'the delay and the drawing time are made up');
+    drawing = 0;
+    fire(0);
+    assert.equal(clock.pending()[0].ms, 2000, 'back on the pace of the session');
+    fire(60_000);
+    assert.equal(clock.pending()[0].ms, 1000, 'after a sleep: never less than half the gap');
+    fire(0);
+    assert.equal(clock.pending()[0].ms, 2000);
+});
+
 test('playback: real time catches up on live steps at no more than the fixed step', () => {
     const clock = fakeScheduler();
     let count = 2;

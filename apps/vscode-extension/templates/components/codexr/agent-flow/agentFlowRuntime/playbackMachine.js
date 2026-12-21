@@ -9,11 +9,21 @@
   // -> { at, turn }, divided by the speed multiplier; a step without a usable
   // timestamp takes BASE_STEP_MS / speed.
 
+  // Each step counts from when the previous one was DUE, not from when it was
+  // drawn: a timer that fires late (heavy frames) would otherwise push every
+  // later step back and the replay would fall behind the session. A delay over
+  // PLAYBACK_MAX_LATE_MS (a sleeping tab) is not made up, and a wait is never
+  // cut below half, so catching up is not seen as a rush.
+  var PLAYBACK_MAX_LATE_MS = 1000;
+
   function createPlayback(options) {
     var o = options || {};
     var schedule = o.schedule || function (fn, ms) { return root.setTimeout(fn, ms); };
     var cancel = o.cancel || function (handle) { root.clearTimeout(handle); };
+    // A test with its own scheduler and no clock keeps the plain waits.
+    var now = o.now || (o.schedule ? function () { return 0; } : function () { return root.performance?.now?.() ?? Date.now(); });
     var p = {
+      dueAt: 0,
       index: -1, playing: false, speed: 1, realTime: true, followLive: true, live: false,
       hopBusy: false, waitingForHop: false, timer: null, generation: 0, catchingUp: false
     };
@@ -58,11 +68,13 @@
     function scheduleNext(delay) {
       clearTimer();
       var generation = p.generation;
+      var wait = delay === undefined ? interval() : delay;
+      p.dueAt = now() + wait;
       p.timer = schedule(function () {
         p.timer = null;
         if (generation !== p.generation || !p.playing) { return; }
         advance();
-      }, delay === undefined ? interval() : delay);
+      }, wait);
     }
     function advance() {
       if (p.hopBusy) {
@@ -77,8 +89,11 @@
         changed();
         return;
       }
+      var shownAt = now();
+      var late = Math.max(0, Math.min(PLAYBACK_MAX_LATE_MS, shownAt - p.dueAt));
       emit(p.index + 1, true, 'play');
-      scheduleNext();
+      var full = interval();
+      scheduleNext(Math.max(full / 2, full - late - (now() - shownAt)));
       changed();
     }
     function play() {

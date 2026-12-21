@@ -61,12 +61,17 @@ async function measureGaps(scene, from, count) {
 }
 
 /**
- * Each gap is within 12 % (at least 250 ms) of the expected one, plus up to
- * its own two slowest frames: one for the step to land, one for the poll to see it.
+ * The steps together take the expected time: within 12 % (at least 250 ms),
+ * plus the two slowest frames of the last gap (one for the step to land, one
+ * for the poll to see it). The sum, not each gap: on a software-rendered runner
+ * one step can show hundreds of ms late, but the next ones must make it up, so
+ * a replay that drifts still fails. The exact waits are pinned by the unit
+ * tests of the playback machine.
  */
+const sum = (values) => values.reduce((total, value) => total + value, 0);
 const close = ({ gaps, slow }, expected) => gaps.length === expected.length
-    && gaps.every((gap, k) => Math.abs(gap - expected[k]) < Math.max(250, expected[k] * 0.12) + slow[k]);
-const describe = ({ gaps, slow }) => `measured ${gaps.join(', ')} ms, two slowest frames of each ${slow.join(', ')} ms`;
+    && Math.abs(sum(gaps) - sum(expected)) < Math.max(250, sum(expected) * 0.12) + slow.at(-1);
+const describe = ({ gaps, slow }) => `measured ${gaps.join(', ')} ms, slowest frames ${slow.join(', ')} ms`;
 
 export default {
     id: 'agent-flow-real-speed',
