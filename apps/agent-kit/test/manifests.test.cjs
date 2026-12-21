@@ -92,7 +92,9 @@ test('Claude Code plugin: plugin.json, .mcp.json, hooks.json and the marketplace
     const manifest = JSON.parse(fs.readFileSync(path.join(CLAUDE, '.claude-plugin', 'plugin.json'), 'utf8'));
     assert.equal(manifest.name, 'code-xr');
     const mcp = JSON.parse(fs.readFileSync(path.join(CLAUDE, '.mcp.json'), 'utf8'));
-    assert.equal(mcp.mcpServers['code-xr'].args[0].replace('${CLAUDE_PLUGIN_ROOT}', CLAUDE), path.join(CLAUDE, 'lib', 'codexr.js').split(path.sep).join('/'));
+    // The plugin root is a placeholder Claude Code fills in, with forward slashes on every OS.
+    assert.equal(mcp.mcpServers['code-xr'].args[0], '${CLAUDE_PLUGIN_ROOT}/lib/codexr.js');
+    assert.ok(fs.existsSync(path.join(CLAUDE, 'lib', 'codexr.js')));
     const hooks = JSON.parse(fs.readFileSync(path.join(CLAUDE, 'hooks', 'hooks.json'), 'utf8'));
     assert.match(hooks.hooks.SessionEnd[0].hooks[0].command, /\$\{CLAUDE_PLUGIN_ROOT\}\/lib\/codexr\.js" stop --hook$/);
     const market = JSON.parse(fs.readFileSync(path.join(DIST, '.claude-plugin', 'marketplace.json'), 'utf8'));
