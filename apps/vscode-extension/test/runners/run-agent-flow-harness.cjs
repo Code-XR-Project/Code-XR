@@ -2272,17 +2272,23 @@ async function main() {
             return;
         }
         const browser = await launchChromium(chromium);
+        if (process.argv.includes('--legend-approach')) {
+            try { await runLegendApproachScenario(browser, port); } finally { await browser.close(); }
+            return;
+        }
         try {
             // --mcp runs only the MCP planets section (#601); --director only the Director camera (#620);
             // --forecast only the Code Forecast weather (#633).
-            const only = ['--mcp', '--director', '--forecast', '--turn-summary', '--share', '--legend-approach'].find((flag) => process.argv.includes(flag));
+            const only = ['--mcp', '--director', '--forecast', '--turn-summary', '--share'].find((flag) => process.argv.includes(flag));
             if (!only) { await runScenario(browser, port); }
             if (!only || only === '--mcp') { await runMcpScenario(browser, port); }
             if (!only || only === '--director') { await runDirectorScenario(browser, port); }
             if (!only || only === '--forecast') { await runForecastScenario(browser, port); }
             if (!only || only === '--turn-summary') { await runTurnSummaryScenario(browser, port); }
             if (!only || only === '--share') { await runShareScenario(browser, port); }
-            if (!only || only === '--legend-approach') { await runLegendApproachScenario(browser, port); }
+
+            // #1140: also alone with --legend-approach (handled before the other flags).
+            if (!only) { await runLegendApproachScenario(browser, port); }
         } catch (error) {
             const logFile = path.join(outputRoot, 'browser-console.log');
             console.error(`[agent-flow-harness] failed; browser console in ${logFile}`);
