@@ -93,8 +93,9 @@
     notice: '',
     noticeAt: 0
   };
-  // preview: the hover card ({ key, target, el, ... }) or null; pinned: the clicked cards, oldest first.
-  var refs = { preview: null, pinned: [] };
+  // preview: the hover card ({ key, target, el, ... }) or null; pinned: the clicked cards, oldest first;
+  // placer: the shared label placer the cards go through (inspectorCard, #1140), made on first use.
+  var refs = { preview: null, pinned: [], placer: null };
 
   function doc() { return root.document || null; }
   function client() { return root.CodeXRCollaborationRuntime?.getClient?.(root) || null; }

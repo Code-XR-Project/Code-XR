@@ -1279,6 +1279,62 @@
     });
   }
 
+  // -- Object legends (#1140) ---------------------------------------------------
+  // The card a picked object (a building, a district, a station) shows on
+  // hover or click is placed by the same rules in every analysis:
+  //  - home just above the object's own top (objectLegendHome), not over the
+  //    whole skyline or chart: it sits beside what it describes, and the
+  //    viewer walking up to the object walks up to the card;
+  //  - the placer's near ring only (OBJECT_LEGEND.candidates): covered, it
+  //    steps aside by about its own size and never walks away to a far spot;
+  //  - the pointer on the card holds it (placer.labelOnRay): a card does not
+  //    catch the pointer, so a mouse, gaze or controller ray moving from the
+  //    object up to its card would land on whatever stands behind and swap
+  //    the card for one further back, or close it, as the viewer reached for it.
+  const OBJECT_LEGEND = Object.freeze({ gap: 0.05, candidates: 'near', rayMargin: 0.02 });
+
+  /**
+   * Home of an object's legend: over `top` (the object's top centre, in the
+   * label's parent coordinates) by OBJECT_LEGEND.gap. options.lift adds to it
+   * (half the card's height for a card whose origin is its centre); null
+   * without a usable top.
+   */
+  function objectLegendHome(top, options) {
+    if (!top || !Number.isFinite(top.x) || !Number.isFinite(top.y) || !Number.isFinite(top.z)) {
+      return null;
+    }
+    const gap = options && Number.isFinite(options.gap) ? options.gap : OBJECT_LEGEND.gap;
+    const lift = options && Number.isFinite(options.lift) ? options.lift : 0;
+    return { x: top.x, y: top.y + gap + lift, z: top.z };
+  }
+
+  /**
+   * Where a ray (origin, direction) crosses a label's rectangle (labelWorldRect
+   * of `width` x `height`), as a distance along the ray, or null when it
+   * misses (grown by `margin` on each side). The rectangle stands upright
+   * across its own right axis.
+   */
+  function labelRayHit(origin, direction, rect, width, height, margin) {
+    const length = vlen(direction);
+    if (!rect || !(length > 1e-9)) {
+      return null;
+    }
+    const d = { x: direction.x / length, y: direction.y / length, z: direction.z / length };
+    const normal = { x: -rect.right.z, y: 0, z: rect.right.x };
+    const denom = vdot(d, normal);
+    if (Math.abs(denom) < 1e-6) {
+      return null;
+    }
+    const t = vdot(vsub(rect.center, origin), normal) / denom;
+    if (!(t > 0)) {
+      return null;
+    }
+    const offset = vsub({ x: origin.x + d.x * t, y: origin.y + d.y * t, z: origin.z + d.z * t }, rect.center);
+    const pad = Number.isFinite(margin) ? margin : OBJECT_LEGEND.rayMargin;
+    const across = Math.abs(offset.x * rect.right.x + offset.z * rect.right.z);
+    return across <= width / 2 + pad && Math.abs(offset.y) <= height / 2 + pad ? t : null;
+  }
+
   /**
    * createLabelPlacer(options) -> placer
    * options.camera(): the camera (default: the scene's), options.occluders():
@@ -1303,7 +1359,10 @@
    * placer.remove(id); placer.tick(timeMs, dtMs) every frame (cheap: eases;
    *   a check every intervalMs); placer.refresh() checks on the next tick;
    * placer.settle() runs a whole check now (harnesses); placer.stats();
-   * placer.snapshot() -> [{ id, dx, dy, clear, blocked, overlaps }].
+   * placer.snapshot() -> [{ id, dx, dy, clear, blocked, overlaps }];
+   * placer.labelOnRay(origin, direction, ids) -> { id, distance } of the
+   *   nearest shown label (among `ids` when given) whose drawn rectangle a
+   *   world-space ray crosses, or null: a pointer on a card (#1140).
    */
   function createLabelPlacer(options) {
     const opts = options || {};
@@ -1486,6 +1545,17 @@
       return (Math.abs(s.x) + Math.abs(s.y)) / 2 || 1;
     }
 
+    /** A 'fixed' label's own right axis, flat, from its world matrix; null for a label that faces the viewer. */
+    function fixedRightOf(entry) {
+      if (entry.facing !== 'fixed' || !entry.object3D?.matrixWorld) {
+        return null;
+      }
+      entry.object3D.updateWorldMatrix?.(true, false);
+      const axis = new T.Vector3().setFromMatrixColumn(entry.object3D.matrixWorld, 0);
+      const flat = Math.hypot(axis.x, axis.z);
+      return flat > 1e-6 ? { x: axis.x / flat, y: 0, z: axis.z / flat } : null;
+    }
+
     function apply(entry) {
       if (!entry.home || !entry.object3D) {
         return;
@@ -1528,13 +1598,7 @@
         const home = parent.localToWorld(new T.Vector3(entry.home.x, entry.home.y, entry.home.z));
         const scale = worldScale(entry);
         const current = entry.placed || { dx: 0, dy: 0 };
-        let right = null;
-        if (entry.facing === 'fixed' && entry.object3D.matrixWorld) {
-          entry.object3D.updateWorldMatrix?.(true, false);
-          const axis = new T.Vector3().setFromMatrixColumn(entry.object3D.matrixWorld, 0);
-          const flat = Math.hypot(axis.x, axis.z);
-          right = flat > 1e-6 ? { x: axis.x / flat, y: 0, z: axis.z / flat } : null;
-        }
+        const right = fixedRightOf(entry);
         parentItems.push({
           id: id, home: home, width: entry.width * scale, height: entry.height * scale, pivot: entry.pivot, right: right,
           priority: entry.priority, allowBelow: entry.allowBelow, candidates: entry.candidates,
@@ -1666,6 +1730,8 @@
         return placer;
       },
       has(id) { return entries.has(id); },
+      /** The candidates a label was added with (null: the default ring). */
+      candidatesOf(id) { return entries.get(id)?.candidates || null; },
       remove(id) {
         const entry = entries.get(id);
         if (entry?.object3D) {
@@ -1740,6 +1806,31 @@
           ease(entry, dt);
           apply(entry);
         });
+      },
+      labelOnRay(origin, direction, ids) {
+        if (!T?.Vector3 || !origin || !direction) {
+          return null;
+        }
+        scratch = scratch || { scale: new T.Vector3() };
+        // Labels turn to the camera: their rectangles are measured from it (the ray may leave a hand).
+        const cam = camera();
+        const eye = cam?.getWorldPosition ? cam.getWorldPosition(new T.Vector3()) : origin;
+        let best = null;
+        entries.forEach(function (entry, id) {
+          const parent = parentOf(entry);
+          if ((ids && ids.indexOf(id) === -1) || !entry.applied || !parent || !isShownInScene(entry.object3D)) {
+            return;
+          }
+          parent.updateWorldMatrix?.(true, false);
+          const at = parent.localToWorld(new T.Vector3(entry.applied.x, entry.applied.y, entry.applied.z));
+          const scale = worldScale(entry);
+          const rect = labelWorldRect(eye, at, entry.width * scale, entry.height * scale, entry.pivot, fixedRightOf(entry));
+          const t = labelRayHit(origin, direction, rect, entry.width * scale, entry.height * scale);
+          if (t !== null && (!best || t < best.distance)) {
+            best = { id: id, distance: t };
+          }
+        });
+        return best;
       },
       snapshot() {
         const out = [];
@@ -2826,6 +2917,10 @@
     createLabelPlacer: createLabelPlacer,
     solveLabelPlacements: solveLabelPlacements,
     createLabelSolve: createLabelSolve,
+    // Object legends (#1140): the hover/click card of a building, district or station.
+    OBJECT_LEGEND: OBJECT_LEGEND,
+    objectLegendHome: objectLegendHome,
+    labelRayHit: labelRayHit,
     labelViewFromProjection: labelViewFromProjection,
     resolvePanelPlacement: resolvePanelPlacement,
     createTooltip: createTooltip,
