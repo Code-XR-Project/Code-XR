@@ -11,7 +11,7 @@ paused, #1120).
 
 ## What the person sees
 
-- A yellow column of light over the building and a ring at its foot. When
+- A slim yellow beam of light over the building and a ring at its foot. When
   Claude names a function, the ring is around that function's floor.
 - The building's legend, pinned, as if they had clicked it.
 - The mark ends when Claude points at something else, on their next prompt, on
