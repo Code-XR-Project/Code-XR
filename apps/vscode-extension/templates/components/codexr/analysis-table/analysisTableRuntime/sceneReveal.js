@@ -152,11 +152,22 @@
     return true;
   }
 
+  /**
+   * #1141: Agent Flow marks with its own beacon and legend (pointer.js).
+   * `by` is the chat's agent that points, `functionName` the floor to mark.
+   */
+  function pointInAgentFlow(relativePath, fly, details) {
+    var runtime = root.CodeXRAgentFlowRuntime;
+    if (typeof runtime?.pointAt !== 'function') { return { shown: false, flight: null }; }
+    return runtime.pointAt({ path: relativePath, fly: fly, by: details?.by, functionName: details?.function });
+  }
+
   /** Marks the file in the analysis on show; false when the scene does not show it. */
   function revealInScene(path) {
     var relativePath = normalizeRevealPath(path);
     if (!relativePath) { return false; }
     var mode = revealMode();
+    if (mode === 'agent-flow') { return pointInAgentFlow(relativePath, false).shown; }
     var target = mode === 'dependency-graph' ? dependencyElementForPath(relativePath)
       : mode === 'single' ? chartElementForPath(relativePath)
         : null;
@@ -185,12 +196,14 @@
    * pin + flight in the forecast city and the evolution movie. In a headset
    * the flight declines and the mark alone stays. { mode, shown, flight }.
    */
-  function flyToFileInScene(path) {
+  function flyToFileInScene(path, details) {
     var relativePath = normalizeRevealPath(path);
     var mode = revealMode();
     var outcome;
     if (!relativePath) {
       outcome = { shown: false, flight: null };
+    } else if (mode === 'agent-flow') {
+      outcome = pointInAgentFlow(relativePath, true, details);
     } else if (mode === 'forecast' && root.CodeXRForecastRuntime?.flyToFile) {
       outcome = root.CodeXRForecastRuntime.flyToFile(relativePath);
     } else if (mode === 'project-evolution' && root.CodeXRProjectEvolutionRuntime?.flyToFiles) {
@@ -277,7 +290,7 @@
     }
     // #635: the host asked to fly there too (the Code-XR IDE).
     if (fly) {
-      flyToFileInScene(payload.path);
+      flyToFileInScene(payload.path, payload);
       return;
     }
     var shown = revealInScene(payload.path);

@@ -2,7 +2,7 @@
 name: code-xr
 description: Open the Code-XR visualization of this repository in Agent Flow, following this chat live (`/code-xr stop` stops it, `/code-xr clean-chats` deletes this repository's old Claude Code chats)
 argument-hint: "[stop | clean-chats]"
-allowed-tools: Bash(git rev-parse:*), mcp__plugin_code-xr_code-xr__open_scene, mcp__plugin_code-xr_code-xr__stop_scene
+allowed-tools: Bash(git rev-parse:*), mcp__plugin_code-xr_code-xr__open_scene, mcp__plugin_code-xr_code-xr__focus_file, mcp__plugin_code-xr_code-xr__stop_scene
 ---
 The argument of this command is: "$ARGUMENTS".
 
@@ -18,3 +18,4 @@ Otherwise open the Code-XR visualization of that repository in my browser, in Ag
 2. If no scene runs, call `analyze_project` with `view: "agent-flow"` and `follow: "${CLAUDE_SESSION_ID}"` and nothing else: the whole project, deep analysis, opened in my browser. Never pass `open: false`: opening the scene is the point of this command.
    - If its answer says the Code-XR Python environment does not exist yet, ask me whether to create it (it downloads the analysis packages from PyPI, once), and stop. Only if I agree, call `analyze_project` again with the same arguments and `setup_python: true`.
 3. Reply in at most two lines: the scene's URL and whether it opened in the browser, and the "Agent Flow:" line of the answer as it is (which session it follows, or why not this one). Do not describe or comment on the code: the analysis is for me, in the scene.
+4. From then on in this chat, while the scene is open: when an answer of yours is mainly about one file of this repository, call `focus_file` once with that `path` (and `function`, if it is about one function), so its building lights up in my scene. Do not announce it, do not call it for every file you read or edit, and if it says no scene is open, just answer.

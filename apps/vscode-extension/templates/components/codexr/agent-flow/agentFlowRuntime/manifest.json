@@ -27,6 +27,7 @@
     "viewController.js",
     "directorCamera.js",
     "directorControls.js",
+    "pointer.js",
     "controllerPanel.js",
     "metricsExport.js",
     "replayShare.js",

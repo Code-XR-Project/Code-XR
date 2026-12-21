@@ -108,6 +108,7 @@
   function deactivate() {
     state.active = false;
     setDirector(false, 'closed');
+    clearPointer();
     setBadge('');
     state.viewGeneration += 1;
     state.loadGeneration += 1;
@@ -247,6 +248,7 @@
     state.playback = createRuntimePlayback();
     registerComponent();
     bindDirectorInput();
+    bindPointerInput();
     mount(0);
     void configureAvailability();
   }
@@ -297,6 +299,7 @@
       unreadDependents: view ? view.unreadCount || 0 : 0,
       timelineTicks: view?.lectern ? view.lectern.meshes.reduce(function (sum, mesh) { return sum + mesh.count; }, 0) : 0,
       director: directorSnapshot(),
+      pointer: pointerSnapshot(),
       forecast: view ? forecastSnapshot(view) : null,
       hint: refs.hint?.el?.object3D?.visible ? refs.hint.title.getAttribute('value') : '',
       sources: state.sources.length,
@@ -337,6 +340,9 @@
     // #541: read by "Show in scene" (analysis-table sceneHighlight.js).
     highlightEntities: function () { return highlightEntitiesOf(view); },
     highlightBox: function (index, floor) { return highlightBoxOf(view, index, floor); },
+    // #1141: the chat's agent or the editor points at a file (sceneReveal.js); clearPointer ends it.
+    pointAt: pointAt,
+    clearPointer: clearPointer,
     // #1127: a turn's summary card (null when the dataset has none for it), closed with hideTurnSummary.
     showTurnSummary: function (turnIndex) { return view ? showTurnSummary(view, Number(turnIndex), 'manual') : null; },
     hideTurnSummary: function () { if (view) { hideTurnSummary(view); } },
@@ -356,6 +362,9 @@
       setTurnChipHover: setTurnChipHover,
       dismissTurnHint: dismissTurnHint,
       handleMetricsExport: handleMetricsExport,
+      POINTER: POINTER,
+      pointerFileIndex: pointerFileIndex,
+      pointerFloorIndex: pointerFloorIndex,
       settleView: settleView,
       sceneSnapshot: sceneSnapshot,
       MODE: MODE,

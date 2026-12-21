@@ -47,7 +47,10 @@
     // headset session puts the rig back there at once (#707).
     home: null,
     homeRig: null,
-    homing: ''
+    homing: '',
+    // #1141: until when (now()) the camera is lent to what an agent points at, and what the badge says meanwhile.
+    heldUntil: 0,
+    heldLabel: ''
   };
 
   /** The shared camera mover (CodeXRCommonRuntime), created on first use with the Director's own pacing; null without the common runtime. */
@@ -168,6 +171,7 @@
     }
     if (want === director.enabled) { return want; }
     director.enabled = want;
+    director.heldUntil = 0;
     director.reason = want ? '' : (reason || 'user');
     if (want) {
       // #679: remember where the viewer was, to take them back there.
@@ -309,6 +313,26 @@
     return false;
   }
 
+  /** Lends the camera for `ms` (pointer.js flies it meanwhile); the Director then goes on from where it is. */
+  function holdDirector(ms, label) {
+    if (!director.enabled) { return; }
+    director.heldUntil = now() + ms;
+    director.heldLabel = label || '';
+  }
+
+  /** True while the camera is lent; on the way back the next frame reads the pose it was left in. */
+  function directorOnHold() {
+    if (!director.heldUntil) { return false; }
+    if (now() < director.heldUntil) {
+      setBadge('Director \u00b7 ' + director.heldLabel);
+      return true;
+    }
+    director.heldUntil = 0;
+    director.placed = false;
+    director.written.valid = false;
+    return false;
+  }
+
   /** One frame of the director (from tickView). */
   function tickDirector(v, dt, time) {
     if (!director.enabled) {
@@ -316,6 +340,7 @@
       return;
     }
     if (isImmersiveScene()) { setDirector(false, 'immersive'); return; }
+    if (directorOnHold()) { return; }
     var rig = directorRig();
     var mover = directorMover();
     if (!rig || !mover) { return; }

@@ -560,6 +560,7 @@
     "components/codexr/agent-flow/agentFlowRuntime/modeLifecycle.js",
     "components/codexr/agent-flow/agentFlowRuntime/planets.js",
     "components/codexr/agent-flow/agentFlowRuntime/playbackMachine.js",
+    "components/codexr/agent-flow/agentFlowRuntime/pointer.js",
     "components/codexr/agent-flow/agentFlowRuntime/replayShare.js",
     "components/codexr/agent-flow/agentFlowRuntime/sceneOverlays.js",
     "components/codexr/agent-flow/agentFlowRuntime/seeThrough.js",

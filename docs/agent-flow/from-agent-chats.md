@@ -47,6 +47,11 @@ view last (`entitySync.js`), so it starts in Agent Flow on that session. No
 URL parameter or retry is needed; verified end to end with a page opened 2.5 s
 after the call (headless Chromium: `active: true`, the followed session id).
 
+## Pointing at a building
+
+While the scene is open, Claude lights up the building its answer is about
+(`focus_file`, #1141): [pointing.md](pointing.md).
+
 ## Stopping
 
 `/code-xr stop` (in full `/code-xr:code-xr stop`; the bare name resolves because
