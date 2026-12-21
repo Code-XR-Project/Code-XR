@@ -484,8 +484,7 @@ export interface AgentFlowEntity {
     sourceId: string | null;
     live: boolean;
     message?: string;
-    /** Bumped when the session list changes (a chat started or deleted): the picker asks again. */
-    sourcesRevision?: number;
+    sourcesRevision?: number; // Bumped when the session list changes (a chat started or deleted): the picker asks again.
     replay?: { turns: number; at: number }; // #1148: play the last turns again, asked at `at` (epoch ms); each page answers once, while recent.
 }
 
