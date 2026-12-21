@@ -12,6 +12,7 @@ import { buildProjectBriefing } from '../briefing/projectBriefing';
 import { briefingText } from '../briefing/briefingText';
 import { briefingLocaleOf } from '../briefing/briefingLocale';
 import { dossierText, readFileDossier } from './building-talk/fileDossier';
+import { isFeaturePaused } from '../analysis/launch/pausedFeatures';
 
 /**
  * Code-XR's analysis queries for AI agents (#632): one definition per query
@@ -66,7 +67,8 @@ async function functionsOf(sources: QuerySources | undefined): Promise<Functions
     return (await sources?.functions?.().catch(() => null)) ?? null;
 }
 
-export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
+/** Every query, paused or not (#1113): the paused ones keep their code and their tests. */
+export const ALL_ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
     {
         name: 'get_analysis_status',
         title: 'Check what the analysis holds',
@@ -335,6 +337,19 @@ export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
     },
 ];
 
+/**
+ * #1113: the queries that only read the Code Forecast (its dataset and the
+ * Knowledge, Climate and Health layers drawn from it). While the forecast is
+ * paused no analysis writes one, so they are not offered at all. The queries
+ * that merge several analyses (briefing, file risk, file story) stay: they
+ * answer from whatever exists.
+ */
+export const FORECAST_ONLY_QUERIES: ReadonlySet<string> = new Set(['get_forecast', 'get_knowledge', 'get_city_climate', 'get_health_timeline']);
+
+/** The queries every surface offers: all of them, minus those of a paused feature. */
+export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = ALL_ANALYSIS_QUERIES
+    .filter((query) => !(isFeaturePaused('forecast') && FORECAST_ONLY_QUERIES.has(query.name)));
+
 function graphStatus(graph: Awaited<ReturnType<typeof readDependencyGraph>>): string {
     if (!graph) {
         return `Dependency graph and architecture smells: ${NO_GRAPH}`;
@@ -344,6 +359,9 @@ function graphStatus(graph: Awaited<ReturnType<typeof readDependencyGraph>>): st
 }
 
 function forecastStatus(forecast: Awaited<ReturnType<typeof readForecast>>): string {
+    if (isFeaturePaused('forecast')) {
+        return 'Code Forecast: paused for now (Code-XR is focusing on Agent Flow); its tools are not offered.';
+    }
     if (!forecast) {
         return `Code Forecast: ${NO_FORECAST}`;
     }

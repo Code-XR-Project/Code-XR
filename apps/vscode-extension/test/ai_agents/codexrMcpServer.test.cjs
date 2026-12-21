@@ -68,8 +68,12 @@ test('tools/list offers every query as a read-only tool with its JSON Schema', a
     const { client } = await initialized({ root: '/work/shop', analysisDir: FIXTURE });
     const { result } = await client.request('tools/list');
     const names = result.tools.map((tool) => tool.name);
-    for (const name of ['get_project_briefing', 'get_health_timeline', 'get_file_risk', 'get_knowledge', 'get_forecast', 'get_architecture_smells', 'get_evolution_anomalies', 'get_city_climate', 'get_metrics', 'get_hotspots', 'get_dependencies', 'get_evolution', 'get_functions', 'get_analysis_status']) {
+    for (const name of ['get_project_briefing', 'get_file_risk', 'get_architecture_smells', 'get_evolution_anomalies', 'get_metrics', 'get_hotspots', 'get_dependencies', 'get_evolution', 'get_functions', 'get_analysis_status']) {
         assert.ok(names.includes(name), name);
+    }
+    // #1113: Code Forecast is paused; its own tools are not offered.
+    for (const name of ['get_forecast', 'get_knowledge', 'get_city_climate', 'get_health_timeline']) {
+        assert.equal(names.includes(name), false, name);
     }
     const risk = result.tools.find((tool) => tool.name === 'get_file_risk');
     assert.match(risk.description, /^\[Code-XR\] /);
@@ -105,10 +109,12 @@ test('tool errors come back as isError results, protocol errors as JSON-RPC erro
     const missing = await client.request('tools/call', { name: 'get_file_risk', arguments: {} });
     assert.equal(missing.result.isError, true);
     assert.equal(textOf(missing), 'Missing argument "path".');
-    const badType = await client.request('tools/call', { name: 'get_forecast', arguments: { limit: 'many' } });
+    const badType = await client.request('tools/call', { name: 'get_hotspots', arguments: { limit: 'many' } });
     assert.match(textOf(badType), /"limit" must be an integer/);
-    const badEnum = await client.request('tools/call', { name: 'get_forecast', arguments: { target: 'bugs' } });
-    assert.match(textOf(badEnum), /"target" must be one of fix, change/);
+    const badEnum = await client.request('tools/call', { name: 'get_project_briefing', arguments: { locale: 'fr' } });
+    assert.match(textOf(badEnum), /"locale" must be one of en, es/);
+    // #1113: a paused tool is unknown, like any other name the server does not offer.
+    assert.equal((await client.request('tools/call', { name: 'get_forecast', arguments: {} })).error.code, -32602);
 
     assert.equal((await client.request('tools/call', { name: 'rm_rf' })).error.code, -32602);
     assert.equal((await client.request('resources/list')).error.code, -32601);

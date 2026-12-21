@@ -415,7 +415,8 @@ test('the host tables derived from the analysis types are unchanged', async () =
         assert.equal(defaultControllerView('constructor'), 'single.mapping');
 
         const { getServerFeaturesForSurface, ANALYSIS_TYPES } = requireOut('core/analysis/launch/analysisTypes.js');
-        assert.deepEqual([...getServerFeaturesForSurface('XR')].sort(), ['agentFlow', 'dependencyGraph', 'drillDown', 'forecast', 'futures', 'historicalComparison', 'projectEvolution']);
+        // #1113: forecast and futures are paused, so XR attaches neither.
+        assert.deepEqual([...getServerFeaturesForSurface('XR')].sort(), ['agentFlow', 'dependencyGraph', 'drillDown', 'historicalComparison', 'projectEvolution']);
         assert.deepEqual([...getServerFeaturesForSurface('LivePanel')].sort(), ['dependencyGraph', 'historicalComparison']);
         assert.deepEqual([...getServerFeaturesForSurface('VisualizeDOM')], []);
         assert.deepEqual([...getServerFeaturesForSurface(undefined)], []);
