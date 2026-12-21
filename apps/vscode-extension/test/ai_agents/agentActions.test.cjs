@@ -45,7 +45,7 @@ function fakeActions(log) {
         analyze: async (request) => { log.push(['analyze', request]); return scene({ depth: request.depth, opened: request.open }); },
         refresh: async () => { log.push(['refresh']); return scene(); },
         openScene: async (options) => { log.push(['open', options]); return scene({ opened: options.open }); },
-        focusFile: async (file, options) => { log.push(['focus', file, options]); return scene({ opened: options.open }); },
+        focusFile: async (file, options) => { log.push(['focus', file, options]); return { url: 'http://127.0.0.1:3000', path: file, function: options.function, opened: options.open, viewers: 1 }; },
         stopScene: async () => { log.push(['stop']); return { stopped: true, url: 'http://127.0.0.1:3000', servedBy: 'this' }; },
     };
 }
@@ -103,7 +103,7 @@ test('arguments are validated: booleans, enums and the required path of focus_fi
     assert.equal(noPath.result.isError, true);
     assert.equal(log.length, 0, 'nothing ran on invalid arguments');
     await request('tools/call', { name: 'focus_file', arguments: { path: 'src/a.ts', open: false } });
-    assert.deepEqual(log[0], ['focus', 'src/a.ts', { open: false }]);
+    assert.deepEqual(log[0], ['focus', 'src/a.ts', { open: false, function: null }]);
     assert.equal(validateArguments({ type: 'object', properties: { b: { type: 'boolean' } } }, { b: false }), null);
 });
 
@@ -195,4 +195,16 @@ test('the server remembers who the client said it is', async () => {
     assert.equal(server.clientInfo(), null);
     await request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-code', version: '2.1.0' } });
     assert.deepEqual(server.clientInfo(), { name: 'claude-code', version: '2.1.0' });
+});
+
+test('#1141 focus_file points without opening the browser, and says when nobody sees the scene', async () => {
+    const log = [];
+    const { request } = connect({ actions: fakeActions(log) });
+    const answer = await request('tools/call', { name: 'focus_file', arguments: { path: 'src/a.ts', function: ' parse ' } });
+    assert.deepEqual(log[0], ['focus', 'src/a.ts', { open: false, function: 'parse' }]);
+    assert.equal(answer.result.content[0].text, 'Pointing at parse in src/a.ts in the scene.');
+    const { describePoint } = out('agentActions.js');
+    const point = { url: 'http://127.0.0.1:3000', path: 'src/a.ts', function: null, opened: false, viewers: 0 };
+    assert.match(describePoint(point), /no page shows it, so nobody saw src\/a\.ts marked\. The person can open http/);
+    assert.equal(describePoint({ ...point, opened: true }), 'Pointing at src/a.ts in the scene.');
 });

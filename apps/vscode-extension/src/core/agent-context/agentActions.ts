@@ -81,6 +81,25 @@ export interface SceneInfo {
     readonly agentFlow?: AgentFlowFollowInfo | null;
 }
 
+/** What `focus_file` points at (#1141). */
+export interface FocusFileOptions {
+    /** Also ask a browser to open the scene. */
+    readonly open: boolean;
+    /** The function talked about: Agent Flow marks its floor. */
+    readonly function?: string | null;
+}
+
+/** What `focus_file` did: where the scene is and whether anyone sees it, nothing about the code. */
+export interface PointInfo {
+    readonly url: string;
+    /** The file pointed at, relative to the analysed folder. */
+    readonly path: string;
+    readonly function: string | null;
+    readonly opened: boolean;
+    /** Pages showing the scene when it was asked. */
+    readonly viewers: number;
+}
+
 /** What went wrong, in words an agent can relay; `needsPythonSetup` asks for consent first. */
 export class AgentActionError extends Error {
     public readonly needsPythonSetup: boolean;
@@ -106,8 +125,8 @@ export interface AgentActions {
     refresh(): Promise<SceneInfo>;
     /** The running scene; `open` asks a browser to show it. Rejects when none runs. */
     openScene(options: OpenSceneRequest): Promise<SceneInfo>;
-    /** Flies the running scene to a file (absolute or project-relative); returns the scene. */
-    focusFile(path: string, options: { readonly open: boolean }): Promise<SceneInfo>;
+    /** Points the running scene at a file (absolute or project-relative): marks it, without moving the camera. */
+    focusFile(path: string, options: FocusFileOptions): Promise<PointInfo>;
     /** Stops the project's scene and its servers (#1126); resolves with stopped: false when none runs. */
     stopScene(): Promise<StopInfo>;
 }
@@ -164,13 +183,14 @@ export const AGENT_ACTION_TOOLS: readonly McpTool[] = [
     },
     {
         name: 'focus_file',
-        title: 'Show a file in the Code-XR scene',
-        description: '[Code-XR] Opens the running XR scene on one file: the camera flies to its building and highlights it. Use it to show the person the file you are talking about.',
+        title: 'Point at a file in the Code-XR scene',
+        description: '[Code-XR] Points at one file in the XR scene the person has open: its building lights up (their camera does not move), so they see which file you are talking about. Call it when your answer is mainly about one file (or one function of it). It only points: it returns no metrics, never starts an analysis and does not open the browser unless open is true.',
         inputSchema: {
             type: 'object',
             properties: {
                 path: { type: 'string', description: 'The file, absolute or relative to the project root.' },
-                open: OPEN_PARAMETER,
+                function: { type: 'string', description: 'The function of the file you are talking about, by name. Agent Flow marks its floor of the building.' },
+                open: { type: 'boolean', description: 'Also open the scene in the browser (default false). Only when the person asks to see it and has no page open.' },
             },
             required: ['path'],
         },
@@ -226,6 +246,15 @@ function sceneResult(scene: SceneInfo, verb: string, launchOnly: boolean): McpTo
     };
 }
 
+/** The answer an agent reads after focus_file (#1141). */
+export function describePoint(point: PointInfo): string {
+    const what = point.function ? `${point.function} in ${point.path}` : point.path;
+    if (point.viewers === 0 && !point.opened) {
+        return `The scene is running but no page shows it, so nobody saw ${what} marked. The person can open ${point.url}`;
+    }
+    return `Pointing at ${what} in the scene.`;
+}
+
 /** The answer an agent reads after stop_scene. */
 export function describeStop(stop: StopInfo): string {
     if (!stop.stopped) {
@@ -272,7 +301,14 @@ export function agentActionHandlers(actions: AgentActions, options: { readonly l
         })),
         refresh_analysis: run('Refreshed', () => actions.refresh()),
         open_scene: run('Scene of', (args) => actions.openScene({ open: flag(args['open'], true), ...viewArgs(args) })),
-        focus_file: run('Showing a file of', (args) => actions.focusFile(String(args['path']), { open: flag(args['open'], true) })),
+        focus_file: async (args) => {
+            try {
+                const point = await actions.focusFile(String(args['path']), { open: flag(args['open'], false), function: optionalString(args['function']) });
+                return { content: [{ type: 'text', text: describePoint(point) }], structuredContent: { ...point } };
+            } catch (error) {
+                return failure(error);
+            }
+        },
         stop_scene: async () => {
             try {
                 const stop = await actions.stopScene();

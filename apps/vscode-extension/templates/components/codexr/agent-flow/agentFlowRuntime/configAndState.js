@@ -111,7 +111,9 @@
     unregisterPanel: null,
     unsubscribeBudget: null,
     originalRoots: [],
-    playback: null
+    playback: null,
+    // #1141: what the chat's agent or the editor points at (pointer.js).
+    pointer: null
   };
   var refs = {};
 

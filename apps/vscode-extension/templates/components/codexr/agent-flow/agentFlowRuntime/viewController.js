@@ -66,6 +66,7 @@
     destroyWorkers(v);
     destroyAirfield(v);
     destroyMcpSky(v);
+    removeBeacon(v);
     replaceArcTubes(v, 'blastLines', [], 0);
     replaceArcLines(v, 'pathLines', []);
     updateUnreadHalos(v, []);
@@ -383,6 +384,7 @@
     }
     // Before the camera-facing passes: they turn to where the director put the camera this frame.
     guardTick(v, 'director', tickDirector, dt, now);
+    guardTick(v, 'pointer', tickPointer, now);
     faceLegends(v, camera);
     faceRefactorCard(v, camera);
     followViewer(v);

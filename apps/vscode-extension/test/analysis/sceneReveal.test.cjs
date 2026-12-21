@@ -392,3 +392,21 @@ test('#635 + #646 mode "dependency-graph" with fly flies to the node once the gr
     assert.deepEqual(flights, ['src/a.ts']);
     assert.deepEqual({ ...local.sandbox.CodeXRSceneReveal.lastReveal() }, { path: 'src/a.ts', mode: 'dependency-graph', fly: true, shown: true, flown: true });
 });
+
+test('#1141 in Agent Flow a reveal is the runtime\'s own beacon, with who points and the function', () => {
+    const listeners = {};
+    const flow = loadScene({ mode: 'agent-flow', client: { onMessage(type, listener) { listeners[type] = listener; } } });
+    const calls = [];
+    flow.sandbox.CodeXRAgentFlowRuntime = { pointAt: (request) => { calls.push({ ...request }); return { shown: true, reason: '' }; } };
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: './src/a.py', fly: true, by: 'Claude', function: 'parse' } });
+    assert.equal(flow.sandbox.CodeXRSceneReveal.lastReveal().flown, false, 'fly: true (the IDE) only marks here');
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/c.py', by: 'Claude' } });
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/b.py' } });
+    assert.deepEqual(calls, [
+        { path: 'src/a.py', by: 'Claude', functionName: 'parse' },
+        { path: 'src/c.py', by: 'Claude', functionName: undefined },
+        { path: 'src/b.py', by: undefined, functionName: undefined },
+    ]);
+    assert.equal(flow.sandbox.CodeXRSceneReveal.lastReveal().shown, true);
+    assert.equal(flow.scene.children.length, 0, 'the chart marker stays out of Agent Flow');
+});
