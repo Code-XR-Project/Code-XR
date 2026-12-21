@@ -12,7 +12,8 @@ const path = require('node:path');
 const { startMcp, KIT_BIN } = require('./helpers/mcpClient.cjs');
 
 const PLUGIN = path.resolve(__dirname, '..', 'plugin');
-const COMMAND = fs.readFileSync(path.join(PLUGIN, 'commands', 'code-xr.md'), 'utf8');
+// Windows checkouts are CRLF.
+const COMMAND = fs.readFileSync(path.join(PLUGIN, 'commands', 'code-xr.md'), 'utf8').replace(/\r\n/g, '\n');
 
 test('the plugin offers exactly one command, /code-xr, and no skill', () => {
     assert.deepEqual(fs.readdirSync(path.join(PLUGIN, 'commands')), ['code-xr.md']);
