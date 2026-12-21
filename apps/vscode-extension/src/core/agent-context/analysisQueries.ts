@@ -341,14 +341,28 @@ export const ALL_ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
  * #1113: the queries that only read the Code Forecast (its dataset and the
  * Knowledge, Climate and Health layers drawn from it). While the forecast is
  * paused no analysis writes one, so they are not offered at all. The queries
- * that merge several analyses (briefing, file risk, file story) stay: they
- * answer from whatever exists.
+ * that merge several analyses (briefing, file risk, file story) answer from
+ * whatever exists; they have switches of their own (PAUSABLE_QUERIES).
  */
 export const FORECAST_ONLY_QUERIES: ReadonlySet<string> = new Set(['get_forecast', 'get_knowledge', 'get_city_climate', 'get_health_timeline']);
 
+/**
+ * #1119: the query of each feature paused later (the briefing, the file risk
+ * lens and "Ask This File", whose dossier get_file_story is).
+ */
+export const PAUSABLE_QUERIES: Readonly<Record<string, string>> = Object.freeze({
+    get_project_briefing: 'briefing',
+    get_file_risk: 'fileRisk',
+    get_file_story: 'buildingTalk',
+});
+
+function queryPaused(name: string): boolean {
+    return (isFeaturePaused('forecast') && FORECAST_ONLY_QUERIES.has(name))
+        || (Object.prototype.hasOwnProperty.call(PAUSABLE_QUERIES, name) && isFeaturePaused(PAUSABLE_QUERIES[name]));
+}
+
 /** The queries every surface offers: all of them, minus those of a paused feature. */
-export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = ALL_ANALYSIS_QUERIES
-    .filter((query) => !(isFeaturePaused('forecast') && FORECAST_ONLY_QUERIES.has(query.name)));
+export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = ALL_ANALYSIS_QUERIES.filter((query) => !queryPaused(query.name));
 
 function graphStatus(graph: Awaited<ReturnType<typeof readDependencyGraph>>): string {
     if (!graph) {
@@ -390,7 +404,7 @@ export async function analysisStatusReport(root: string, sources?: QuerySources)
         readDependencyGraph(root), readForecast(root), readEvolutionManifest(root), functionsOf(sources),
     ]);
     return [
-        `Metrics (get_metrics, get_hotspots, get_file_risk, get_project_briefing): ${records.length} files${languages.length ? ` in ${languages.join(', ')}` : ''}.`,
+        `Metrics (${['get_metrics', 'get_hotspots', 'get_file_risk', 'get_project_briefing'].filter((name) => !queryPaused(name)).join(', ')}): ${records.length} files${languages.length ? ` in ${languages.join(', ')}` : ''}.`,
         graphStatus(graph),
         forecastStatus(forecast),
         evolutionStatus(movie),
