@@ -2,7 +2,8 @@
 
 Story #1141 (epic #1100). In a chat that opened the scene with `/code-xr`, when
 an answer is mainly about one file, Claude lights up that file's building in
-Agent Flow and the camera flies to it.
+Agent Flow. It only points: the camera never moves (Adrián's choice after
+trying it, 21 December 2026).
 
 It goes one way only. The chat sends the scene **which file** to point at; no
 metric or other analysis data goes back to the agent (the data tools stay
@@ -13,13 +14,11 @@ paused, #1120).
 - A yellow column of light over the building and a ring at its foot. When
   Claude names a function, the ring is around that function's floor.
 - The building's legend, pinned, as if they had clicked it.
-- On a desktop screen the camera flies there, framing the building and its
-  legend. In a headset the light and the legend show and the camera stays.
 - The mark ends when Claude points at something else, on their next prompt, on
   Escape, or when they click the building (or pin another one).
 
-Any camera input of theirs takes the camera back at once; the mark stays. With
-the Director on, it lends the camera for 9 s and then goes on.
+Their camera stays where it is, on a desktop screen and in a headset; with the
+Director on, the Director keeps it.
 
 ## The chat's side
 
@@ -43,7 +42,7 @@ permission**; choose "don't ask again" to keep it allowed in that project.
 ## The way to the scene
 
 1. `KitRuntime.focusFile` checks that the file is in the analysed folder and
-   calls `revealInScene(file, [server], { fly: true, by: 'Claude', function })`.
+   calls `revealInScene(file, [server], { by: 'Claude', function })`.
 2. The server sends `reveal-in-scene` to the scene's room.
 3. `sceneReveal.js` (analysis-table runtime) routes it by the analysis on show;
    only pages on this computer act on it. The other analyses keep the reveal
@@ -58,12 +57,12 @@ after the request.
 
 **VS Code and the Code-XR IDE** share all of the scene side: "Reveal in XR
 scene" now marks the building in Agent Flow too (before, it did nothing there).
-VS Code's only marks, the IDE's also flies. An editor's mark ends after 8 s.
+It never flies here, also when the IDE asks for it (`fly: true`). An editor's mark ends after 8 s.
 
 ## Tests
 
 - `test/analysis/agentFlowRuntime.test.cjs`, `test/analysis/sceneReveal.test.cjs`,
   `test/servers/sceneReveal.test.cjs`, `test/ai_agents/agentActions.test.cjs`,
   `test/ai_agents/agentDataTools.test.cjs`, `apps/agent-kit/test/`.
-- `node test/runners/run-agent-flow-harness.cjs --pointing`: framing, floors,
-  one beacon at a time, hand-back, refresh, next prompt, Escape, the Director.
+- `node test/runners/run-agent-flow-harness.cjs --pointing`: the camera stays, floors,
+  one beacon at a time, refresh, next prompt, Escape.

@@ -59,7 +59,7 @@ Entry points:
 - `CodeXRForecastRuntime.flyToFile(path)` / `listFiles()` and the top-10 row click (`controllerPanel.js` `focusRow`; unpinning a row does not fly). A click on a building does not fly: the building is already under the pointer.
 - `CodeXRProjectEvolutionRuntime.focusAnomaly(anomalyOrRank)` (the row click), `flyToFiles(paths, label)`, `listFiles()`; `getAnomalyState().lastFlight`.
 - Voice `runFocus` (`executor.js`) routes by mode to the three above; the toast says "Flying to <path>" when the camera flies, "Focused on <path>" when it only marks (a headset).
-- `CodeXRAgentFlowRuntime.pointAt({ path, functionName, by, fly })` (`pointer.js`, #1141, [pointing.md](../agent-flow/pointing.md)): the reveal in Agent Flow, and where the chat's agent points.
+- Agent Flow is the exception: a reveal there only marks the building (`pointAt`, #1141, [pointing.md](../agent-flow/pointing.md)), also with `fly: true`.
 - Agent Flow `directorCamera.js`: `directorMover()` creates the shared mover with the Director's own ease, flight length and 420 ms follow; its planner and shots are unchanged.
 
 ## The IDE (#635 port)

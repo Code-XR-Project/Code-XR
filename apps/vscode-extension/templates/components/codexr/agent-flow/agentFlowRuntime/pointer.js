@@ -1,9 +1,9 @@
 // == agentFlowRuntime.js | pointer (assembled per manifest.json; see COMPONENTS.md) ==
   // #1141 (docs/agent-flow/pointing.md): "look here". The chat's agent
   // (focus_file of the Agent Kit) or the editor's "Reveal in XR scene" names
-  // a file; its building is lit by a beacon, its legend is pinned and, when
-  // asked, the desktop camera flies to it. The request arrives through
-  // analysis-table's sceneReveal.js, local pages only.
+  // a file; its building is lit by a beacon and its legend is pinned. It never
+  // moves the camera, on purpose: the viewer keeps their own view. The request
+  // arrives through analysis-table's sceneReveal.js, local pages only.
   //
   // The request is kept by path, not by index: a live refresh reorders or
   // rebuilds the city and the beacon finds its building again. It goes away
@@ -16,10 +16,7 @@
     minBeam: 0.16,
     editorMs: 8000,
     // A request for a city still loading waits this long.
-    pendingMs: 20000,
-    // How long the Director leaves the camera on what was pointed at.
-    directorHoldMs: 9000,
-    elevation: 0.42
+    pendingMs: 20000
   };
 
   function pointerPath(value) {
@@ -62,23 +59,23 @@
   }
 
   /**
-   * Points at a file: { path, functionName, by, fly }. `by` names the agent
-   * that points (empty: the editor). Returns { shown, flight, reason }; a
+   * Points at a file: { path, functionName, by }. `by` names the agent
+   * that points (empty: the editor). Returns { shown, reason }; a
    * city still loading answers 'pending' and points once it stands.
    */
   function pointAt(request) {
     clearPointer();
     var path = pointerPath(request?.path);
-    if (!path) { return { shown: false, flight: null, reason: 'no-target' }; }
+    if (!path) { return { shown: false, reason: 'no-target' }; }
     state.pointer = {
-      path: path, functionName: String(request.functionName || ''), by: String(request.by || ''), fly: !!request.fly,
-      at: now(), epoch: Date.now(), view: null, files: null, file: -1, floor: -1, applied: false, flight: null
+      path: path, functionName: String(request.functionName || ''), by: String(request.by || ''),
+      at: now(), epoch: Date.now(), view: null, files: null, file: -1, floor: -1, applied: false
     };
-    if (!view?.cityState) { return { shown: false, flight: null, reason: 'pending' }; }
+    if (!view?.cityState) { return { shown: false, reason: 'pending' }; }
     return applyPointer(view);
   }
 
-  /** Finds the building in the view on show, pins its legend and lights it; the flight happens once per request. */
+  /** Finds the building in the view on show, pins its legend and lights it. */
   function applyPointer(v) {
     var p = state.pointer;
     var first = !p.applied;
@@ -89,7 +86,7 @@
     var box = p.file >= 0 ? highlightBoxOf(v, p.file) : null;
     if (!box) {
       if (first) { clearPointer(); }
-      return { shown: false, flight: null, reason: p.file >= 0 ? 'not-standing' : 'no-target' };
+      return { shown: false, reason: p.file >= 0 ? 'not-standing' : 'no-target' };
     }
     p.applied = true;
     v.pin = null;
@@ -100,22 +97,7 @@
       p.status = compact(p.by + ' points at ' + v.files[p.file].name, 90);
       setStatus(p.status, false);
     }
-    if (first && p.fly) { p.flight = flyToPointer(v, box); }
-    return { shown: true, flight: p.flight, reason: '' };
-  }
-
-  /** The desktop flight, framing the building with its legend; a headset declines it. */
-  function flyToPointer(v, box) {
-    var flyTo = root.CodeXRCommonRuntime?.flyCameraTo;
-    if (typeof flyTo !== 'function') { return { flown: false, reason: 'no-runtime' }; }
-    var legend = v.legends?.pinned;
-    var rise = legendAltitude(v) + (legend?.height || 0) - v.city.getBuildingTop(state.pointer.file).y;
-    var flight = flyTo({
-      minX: box.min.x, minY: box.min.y, minZ: box.min.z, maxX: box.max.x, maxY: box.max.y + Math.max(0, rise), maxZ: box.max.z
-    }, { label: state.pointer.path, reduced: directorReducedMotion(), elevation: POINTER.elevation, margin: 1.25 }) || { flown: false, reason: 'no-camera' };
-    // The viewer asked for the Director: it lends the camera and takes it back.
-    if (flight.flown) { holdDirector(POINTER.directorHoldMs, state.pointer.by ? state.pointer.by + ' points at ' + v.files[state.pointer.file].name : 'Showing ' + v.files[state.pointer.file].name); }
-    return flight;
+    return { shown: true, reason: '' };
   }
 
   /** The beacon: a column of light over the roof, and a ring at the foot or around the named function's floor. */
@@ -213,5 +195,5 @@
   function pointerSnapshot() {
     var p = state.pointer;
     if (!p) { return null; }
-    return { path: p.path, by: p.by, file: p.file, floor: p.floor, applied: p.applied, lit: !!p.view?.beacon?.group.visible, flight: p.flight };
+    return { path: p.path, by: p.by, file: p.file, floor: p.floor, applied: p.applied, lit: !!p.view?.beacon?.group.visible };
   }
