@@ -2,7 +2,7 @@
   "mcpServers": {
     "code-xr": {
       "command": "node",
-      "args": ["${CLAUDE_PLUGIN_ROOT}/lib/codexr.js", "mcp", "--root", "${CLAUDE_PROJECT_DIR}"]
+      "args": ["${CLAUDE_PLUGIN_ROOT}/lib/codexr.js", "mcp", "--root", "${CLAUDE_PROJECT_DIR}", "--launcher"]
     }
   }
 }

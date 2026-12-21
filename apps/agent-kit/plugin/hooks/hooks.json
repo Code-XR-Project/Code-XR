@@ -1,6 +1,28 @@
 {
-  "description": "Code-XR: when a Claude Code session ends, stop the Code-XR scene it started (a safety net: the MCP server already stops its scene when Claude Code closes it).",
+  "description": "Code-XR: /code-xr is answered here, without a model turn (launcher.js, or the UserPromptExpansion hook where Claude Code has no mods); and when a Claude Code session ends, the Code-XR scene it started is stopped (a safety net: the MCP server already stops its scene when Claude Code closes it).",
+  "modules": [
+    "./launcher.js"
+  ],
   "hooks": {
+    "UserPromptExpansion": [
+      {
+        "matcher": "code-xr:code-xr",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:code-xr:code-xr",
+            "tool": "run_command",
+            "input": {
+              "args": "${command_args}",
+              "session": "${session_id}",
+              "reply": "hook"
+            },
+            "timeout": 600,
+            "statusMessage": "Code-XR"
+          }
+        ]
+      }
+    ],
     "SessionEnd": [
       {
         "matcher": "logout|prompt_input_exit|other",

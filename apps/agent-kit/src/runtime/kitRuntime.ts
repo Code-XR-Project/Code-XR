@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { AgentActionError, type AgentActions, type AgentFlowFollowInfo, type AnalysisDepth, type AnalyzeRequest, type FocusFileOptions, type OpenSceneRequest, type PointInfo, type SceneInfo, type StopInfo } from '@codexr/core/agent-context/agentActions';
 import { agentOfClient, describeFollow, resolveFollow, type FollowContext } from '@codexr/core/agent-flow/agentFlowFollow';
 import { openAgentFlowInScenes, waitForAgentFlowScene } from '@codexr/core/agent-flow/agentFlowService';
-import { listAgentTraceSources, summarizeSource } from '@codexr/core/agent-flow/agentTraceSources';
+import { claudeConfigDir, listAgentTraceSources, summarizeSource } from '@codexr/core/agent-flow/agentTraceSources';
 import { NO_SCENE_STATE, writeLiveState } from '@codexr/core/agent-context/analysisState';
 import { AnalysisOrchestrator } from '@codexr/core/analysis/analysisOrchestrator';
 import { AnalysisConfigurationStorage } from '@codexr/core/analysis/configuration/analysisConfigurationStorage';
@@ -53,6 +53,8 @@ export interface KitRuntimeOptions {
     readonly followContext?: () => FollowContext;
     /** How long to wait for the scene's Agent Flow to come up (ms). */
     readonly agentFlowTimeoutMs?: number;
+    /** How often followWhenStarted looks for the chat (ms). */
+    readonly chatPollMs?: number;
 }
 
 /** What `codexr status` reads from another process. */
@@ -104,6 +106,16 @@ export function countAnalysedFiles(analysisDir: string | null): number | null {
     }
 }
 
+/** Whether Claude Code has written a chat's transcript (`<config>/projects/<folder>/<id>.jsonl`), without reading any. */
+export function claudeCodeTranscriptExists(sessionId: string, configDir: string = claudeConfigDir()): boolean {
+    const projects = path.join(configDir, 'projects');
+    try {
+        return fs.readdirSync(projects).some((folder) => fs.existsSync(path.join(projects, folder, `${sessionId}.jsonl`)));
+    } catch {
+        return false;
+    }
+}
+
 let coreInitialized = false;
 
 export class KitRuntime implements AgentActions {
@@ -114,6 +126,8 @@ export class KitRuntime implements AgentActions {
     /** What the scene follows in Agent Flow, when it was asked for. */
     private agentFlow: AgentFlowFollowInfo | null = null;
     private ownerSessionId: string | null = null;
+    /** Waiting for a chat's transcript to appear (followWhenStarted). */
+    private chatWait: NodeJS.Timeout | null = null;
     private revision = 0;
     private pendingLaunch: ((launch: { url: string; serverId: string }) => void) | null = null;
     /** One analysis at a time: a second call waits for the first. */
@@ -287,6 +301,39 @@ export class KitRuntime implements AgentActions {
         return this.agentFlow;
     }
 
+    /**
+     * Follows a Claude Code chat that has no transcript yet (#1144): Claude
+     * Code writes it with the chat's first message, and `/code-xr` answered
+     * without a model turn can be the first thing typed. Looks for the file
+     * until it is there, the scene stops, or another chat is asked for.
+     */
+    public followWhenStarted(sessionId: string): void {
+        this.stopWaitingForChat();
+        this.chatWait = setInterval(() => {
+            const scene = this.scene;
+            if (!scene) {
+                this.stopWaitingForChat();
+                return;
+            }
+            if (!claudeCodeTranscriptExists(sessionId)) {
+                return;
+            }
+            const sources = listAgentTraceSources(scene.target).map(summarizeSource);
+            if (resolveFollow(sessionId, sources).exact) {
+                this.stopWaitingForChat();
+                void this.followAgent(sessionId).catch(() => undefined);
+            }
+        }, this.options.chatPollMs ?? 1500);
+        this.chatWait.unref();
+    }
+
+    private stopWaitingForChat(): void {
+        if (this.chatWait) {
+            clearInterval(this.chatWait);
+            this.chatWait = null;
+        }
+    }
+
     public async refresh(): Promise<SceneInfo> {
         const previous = this.scene;
         if (!previous) {
@@ -357,6 +404,7 @@ export class KitRuntime implements AgentActions {
     /** Stops the running scene, if any, and tells the read tools that no analysis is open. */
     private async closeScene(): Promise<void> {
         const scene = this.scene;
+        this.stopWaitingForChat();
         this.scene = null;
         this.agentFlow = null;
         if (scene) {

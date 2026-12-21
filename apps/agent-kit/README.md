@@ -18,6 +18,7 @@ plus a Claude Code plugin that wraps it.
 | Agent Flow from the chat | KX1 #1124 | `/code-xr` opens the scene in Agent Flow, following the chat it was typed in, live |
 | Codex and Gemini CLI | KX2 #1125 | The same `/code-xr` from the same bundle: `dist/codex/` and `dist/gemini-extension/` |
 | Stop | KX3 #1126 | `/code-xr stop`, `stop_scene`, `codexr stop`, and a `SessionEnd` hook: no scene outlives the chat |
+| No tokens | #1144 | The three commands run without a model turn: `plugin/hooks/launcher.js`, `src/mcp/launcherCommand.ts` (below) |
 | Clean chats | #1139 | `/code-xr clean-chats`, `clean_chats`, `codexr clean-chats`: delete this repository's old Claude Code chats, after a confirmation |
 
 ## Build and run
@@ -109,6 +110,37 @@ can still use the MCP tools when asked ("which file is riskiest?"). The plugin
 has deliberately only this command (Adrián, 2026-12-21): more are added when
 they prove necessary. Its MCP server follows `CLAUDE_PROJECT_DIR`.
 
+**The command costs no tokens (#1144).** `/code-xr`, `/code-xr stop` and
+`/code-xr clean-chats` are answered before they reach Claude:
+
+1. `plugin/hooks/launcher.js`, a Claude Code hooks module, takes the command
+   (`command.run`), calls the `run_command` tool of the plugin's MCP server
+   and prints its answer. Questions (create the Python environment, delete
+   the chats) are Claude Code's own dialog.
+2. Where hooks modules are not available (older versions, or switched off),
+   the `UserPromptExpansion` hook in `hooks.json` calls the same tool and
+   blocks the command with the answer. Claude Code prints it under
+   "operation blocked by hook". There is no dialog: the answer names what to
+   type to agree (`/code-xr setup`, `/code-xr clean-chats confirm`).
+3. Only if neither hook runs (`disableAllHooks`, or a version without that
+   event) does Claude read `commands/code-xr.md`, as before.
+
+`run_command` is served only with `codexr mcp --launcher` and hidden from
+Claude (`_meta.ui.visibility: ["app"]`). Measured on Claude Code 2.1.354 with
+a local stand-in for the model API: no request for any of the three. Before,
+one command made 3 to 5 requests (about 90,000 to 125,000 input tokens, nearly
+all cached context, and 150 to 500 output tokens).
+
+What the chat does carry afterwards: Claude Code's own record of a typed
+command (a line with its name), and, the first time a chat opens the scene, a
+short note telling Claude it can point at buildings (#1141). Both travel with
+the person's next message and start no turn. Under the fallback of point 2 there
+is no note; Claude then has only the description of `focus_file` to go by.
+
+`/code-xr` can be the first thing typed in a chat, before Claude Code has
+written its transcript: the scene then switches to the chat when the file
+appears (`KitRuntime.followWhenStarted`).
+
 **Where the city shows.** MCP Apps render in Claude Desktop (local servers
 too), claude.ai (remote HTTPS servers only), VS Code Copilot Chat, Goose and
 others. Claude Code in a terminal does not render them yet
@@ -135,7 +167,7 @@ inside Claude Code its own, else the newest live one of the project) or
 
 ## Stopping (KX3, #1126)
 
-- `/code-xr stop` calls `stop_scene`: it stops the scene of this chat's MCP
+- `/code-xr stop` stops the scene of this chat's MCP
   server, or the one another `codexr` process serves for the project.
 - `codexr stop` from a terminal: SIGTERM to the serving process (its pid is in
   the project's `scene.json`), waits up to 10 s, kills it only if it hangs.
@@ -149,11 +181,10 @@ inside Claude Code its own, else the newest live one of the project) or
 
 Agent Flow lists every Claude Code chat of the repository; old ones pile up.
 
-- `/code-xr clean-chats` makes Claude call `clean_chats` without `confirm`:
-  it answers how many chats it would delete and which it keeps, and Claude
-  asks you. Only if you agree it calls `clean_chats` again with
-  `confirm: true`. Claude Code also asks its own permission for each call
-  (the tool is not pre-approved: it deletes files).
+- `/code-xr clean-chats` says how many chats it would delete and which it
+  keeps, and asks in a dialog (Cancel comes first). Only "Delete" deletes.
+  If Claude runs it instead (point 3 above), it calls `clean_chats` without
+  `confirm`, asks you, and calls it again with `confirm: true` if you agree.
 - `codexr clean-chats` from a terminal: the same count, then a y/N question;
   `--yes` agrees in advance. Without a terminal and without `--yes` it deletes
   nothing (exit 2).
@@ -161,7 +192,7 @@ Agent Flow lists every Claude Code chat of the repository; old ones pile up.
   or a folder inside it (`~/.claude/projects/<encoded cwd>/<session>.jsonl`,
   or under `CLAUDE_CONFIG_DIR`). Deleting removes the transcript and its
   `<session>/` folder (sub-agents, tool results). The chat running the command
-  (`${CLAUDE_SESSION_ID}`, or `CLAUDE_CODE_SESSION_ID` for `codexr`) and live
+  (the session id the hook gets, or `CLAUDE_CODE_SESSION_ID` for `codexr`) and live
   chats (written in the last 3 minutes) are always kept. Deleted chats can no
   longer be resumed with `claude --resume`.
 
