@@ -47,11 +47,18 @@ export interface SceneInfo {
 /** What went wrong, in words an agent can relay; `needsPythonSetup` asks for consent first. */
 export class AgentActionError extends Error {
     public readonly needsPythonSetup: boolean;
+    /**
+     * A state the agent is expected to meet and act on (no scene yet, the
+     * Python environment to create), not a failure: answered without isError,
+     * so clients do not show the step as failed (#1110).
+     */
+    public readonly expected: boolean;
 
-    public constructor(message: string, options: { needsPythonSetup?: boolean } = {}) {
+    public constructor(message: string, options: { needsPythonSetup?: boolean; expected?: boolean } = {}) {
         super(message);
         this.name = 'AgentActionError';
         this.needsPythonSetup = options.needsPythonSetup ?? false;
+        this.expected = this.needsPythonSetup || (options.expected ?? false);
     }
 }
 
@@ -145,7 +152,8 @@ function failure(error: unknown): McpToolResult {
     const consent = error instanceof AgentActionError && error.needsPythonSetup
         ? '\nAsk the person whether to create it; if they agree, call analyze_project again with setup_python: true.'
         : '';
-    return { content: [{ type: 'text', text: `${message}${consent}` }], isError: true };
+    const expected = error instanceof AgentActionError && error.expected;
+    return { content: [{ type: 'text', text: `${message}${consent}` }], ...(expected ? {} : { isError: true }) };
 }
 
 /** The action tools as MCP handlers over a host's `AgentActions`. */

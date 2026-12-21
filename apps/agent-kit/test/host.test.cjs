@@ -95,8 +95,8 @@ test('withConsent accepts confirmations only inside the task', async () => {
     assert.equal(asked.length, 0);
 });
 
-test('openerFor picks the system opener and protects & on Windows', () => {
+test('openerFor picks the system opener; on Windows the URL is one argument, with no shell', () => {
     assert.deepEqual(openerFor('darwin', 'http://a'), { command: 'open', args: ['http://a'] });
     assert.deepEqual(openerFor('linux', 'http://a'), { command: 'xdg-open', args: ['http://a'] });
-    assert.deepEqual(openerFor('win32', 'http://a/?x=1&y=2').args, ['/c', 'start', '""', 'http://a/?x=1^&y=2']);
+    assert.deepEqual(openerFor('win32', 'http://a/?x=1&y=2'), { command: 'rundll32', args: ['url.dll,FileProtocolHandler', 'http://a/?x=1&y=2'] });
 });

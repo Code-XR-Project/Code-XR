@@ -270,6 +270,12 @@ light up in Claude Code too, for free.
   entry); K3 drops "install from the repo's marketplace".
 - **The in-chat view (K5) is a TFM goal**, not a nice-to-have.
 
+Later decision (Adrián, 2026-12-21, #1110): build the plugin progressively.
+It starts with a **single command, `/code-xr`**, which in a chat working in a
+Git repository opens the visualization as the IDE does by default; the
+`analyze`, `open`, `briefing` and `city` commands and the skill of K3 were
+removed. More commands are added only when they prove necessary.
+
 ## 9. Sources
 
 - MCP Apps announcement: https://blog.modelcontextprotocol.io/posts/2026-01-26-mcp-apps/
