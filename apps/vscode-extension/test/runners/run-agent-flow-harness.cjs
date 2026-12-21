@@ -10,6 +10,7 @@
  *   node test/runners/run-agent-flow-harness.cjs --mcp      only the MCP planets section
  *   node test/runners/run-agent-flow-harness.cjs --director only the Director camera section
  *   node test/runners/run-agent-flow-harness.cjs --forecast only the Code Forecast weather section
+ *   node test/runners/run-agent-flow-harness.cjs --turn-summary only the turn summary card section
  *
  * Screenshots go to $AGENT_FLOW_SHOT_DIR when set, else
  * output/agent-flow-harness/screenshots.
@@ -1775,6 +1776,87 @@ async function runForecastScenario(browser, port) {
     await page.close();
 }
 
+/**
+ * Turn summary card (#1127, docs/agent-flow/turn-summary.md): stepping onto
+ * the last step of a turn opens its card over the table, a file row flies the
+ * camera to its building and pins its legend, the next step closes it, a
+ * timeline label reopens it, and the controller panel carries the compact block.
+ */
+async function runTurnSummaryScenario(browser, port) {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => { if (message.type() === 'error') { errors.push(message.text()); } });
+    await routeFonts(page);
+    await page.goto(`http://127.0.0.1:${port}/test/manual/agent-flow-harness.html?bust=${Date.now()}`, { waitUntil: 'domcontentloaded' });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime?.getState?.().active === true && window.CodeXRAgentFlowRuntime.getState().sources > 0);
+    await page.evaluate(() => { window.CodeXRAgentFlowHarness.hideControls(); window.CodeXRAgentFlowHarness.openSample(); });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.getState().steps > 0);
+    await page.evaluate(() => {
+        const r = window.CodeXRAgentFlowRuntime;
+        r.pause();
+        r.setRealTime(false);
+        r.seek(22);
+        r.__testing.settleView();
+        window.CodeXRAgentFlowHarness.camera('overview');
+    });
+    await sleep(400);
+    const card = () => page.evaluate(() => window.CodeXRAgentFlowRuntime.getState().turnSummary);
+    assert.equal(await card(), null, 'a seek opens no card');
+
+    // Next onto the last step of T2: its card opens by itself.
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.stepForward());
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.getState().turnSummary?.visible === true);
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.settleView());
+    await sleep(900);
+    let c = await card();
+    assert.equal(c.turn, 1);
+    assert.equal(c.how, 'auto');
+    assert.equal(c.title, 'Turn 2 summary');
+    assert.deepEqual(c.rows.map((row) => row.badge), ['new', 'edit', 'edit']);
+    assert.ok(c.lines.some((line) => line.startsWith('Tests: passed')), JSON.stringify(c.lines));
+    const placement = await page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.labelPlacements().find((entry) => entry.id === 'turn-summary') || null);
+    assert.ok(placement, 'the card goes through the shared label placer');
+    await shot(page, '60-turn-summary-card');
+
+    // A file row: the camera flies to the building and its legend is pinned.
+    const target = c.rows[1].file;
+    await page.evaluate(() => {
+        const rows = document.querySelectorAll('[data-codexr-role="agent-flow turn summary"] a-plane.codexr-agent-flow-button');
+        // rows[0] is the close button; the file rows follow.
+        rows[2].dispatchEvent(new CustomEvent('click', { bubbles: false }));
+    });
+    c = await card();
+    assert.equal(c.lastFocus.file, target, 'the second row focuses its own file');
+    assert.ok(['flying', 'cut'].includes(c.lastFocus.flight.reason), JSON.stringify(c.lastFocus));
+    await waitFor(page, () => !window.CodeXRCommonRuntime.getCameraFlightState().active, undefined, 30000);
+    await sleep(700);
+    const pinned = await page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.getView().pin);
+    assert.equal(pinned.file, target, 'its legend is pinned');
+    await shot(page, '61-turn-summary-fly-to-file');
+
+    // The next step closes it; the timeline label reopens it, without moving the playhead.
+    await page.evaluate(() => { window.CodeXRAgentFlowHarness.camera('overview'); window.CodeXRAgentFlowRuntime.stepForward(); });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.getState().turnSummary === null);
+    const step = await page.evaluate(() => window.CodeXRAgentFlowRuntime.getState().stepIndex);
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.toggleTurnSummary(1));
+    c = await card();
+    assert.equal(c.how, 'manual');
+    assert.equal(await page.evaluate(() => window.CodeXRAgentFlowRuntime.getState().stepIndex), step, 'opening a card never seeks');
+
+    // The controller block: the last turn finished at the playhead.
+    await page.evaluate(() => { const r = window.CodeXRAgentFlowRuntime; r.__testing.toggleTurnSummary(1); r.seek(32); window.CodeXRAgentFlowHarness.camera('panel'); });
+    await sleep(900);
+    await shot(page, '62-turn-summary-panel-block');
+    await page.evaluate(() => { window.CodeXRAgentFlowHarness.camera('overview'); window.CodeXRAgentFlowRuntime.showTurnSummary(3); });
+    await sleep(900);
+    c = await card();
+    assert.deepEqual(c.rows.map((row) => row.badge), ['move', 'edit', 'del']);
+    await shot(page, '63-turn-summary-tidy-turn');
+    assert.deepEqual(errors, [], 'no page errors');
+    await page.close();
+}
+
 async function launchChromium(chromium) {
     try {
         return await launchHarnessChromium(chromium);
@@ -1818,11 +1900,12 @@ async function main() {
         try {
             // --mcp runs only the MCP planets section (#601); --director only the Director camera (#620);
             // --forecast only the Code Forecast weather (#633).
-            const only = ['--mcp', '--director', '--forecast'].find((flag) => process.argv.includes(flag));
+            const only = ['--mcp', '--director', '--forecast', '--turn-summary'].find((flag) => process.argv.includes(flag));
             if (!only) { await runScenario(browser, port); }
             if (!only || only === '--mcp') { await runMcpScenario(browser, port); }
             if (!only || only === '--director') { await runDirectorScenario(browser, port); }
             if (!only || only === '--forecast') { await runForecastScenario(browser, port); }
+            if (!only || only === '--turn-summary') { await runTurnSummaryScenario(browser, port); }
         } catch (error) {
             const logFile = path.join(outputRoot, 'browser-console.log');
             console.error(`[agent-flow-harness] failed; browser console in ${logFile}`);

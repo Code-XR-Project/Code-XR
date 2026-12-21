@@ -13,8 +13,14 @@
     var mesh = new T.InstancedMesh(geometry, track(v, new T.MeshBasicMaterial({ color: '#ffffff' })), capacity);
     mesh.count = 0;
     mesh.name = 'agentFlowTurnRings';
-    v.group.add(mesh);
-    v.rings = { mesh: mesh, capacity: capacity };
+    // On the buildings entity, like the airfield's stations: a click on a ring
+    // opens its turn's summary (#1127, turnSummary.js). Same table-local frame.
+    var attach = function () { v.buildingsEl.setObject3D('turnRings', mesh); };
+    if (!v.buildingsEl?.setObject3D && !v.buildingsEl?.addEventListener) { v.group.add(mesh); }
+    else if (v.buildingsEl.hasLoaded || typeof v.buildingsEl.setObject3D === 'function') { attach(); }
+    else { v.buildingsEl.addEventListener('loaded', attach, { once: true }); }
+    v.rings = { mesh: mesh, capacity: capacity, turns: [] };
+    mesh.userData.turns = v.rings.turns;
   }
 
   function updateTurnRings(v, cityState) {
@@ -31,6 +37,7 @@
           v.matrix.setPosition(file.x, v.baseY[index] + 0.012 + level * 0.017, file.z);
           rings.mesh.setMatrixAt(used, v.matrix);
           rings.mesh.setColorAt(used, v.color.set(turnColor(turnOrder(v, turn), turnCount)));
+          rings.turns[used] = turn;
           used += 1;
         });
       });
@@ -700,7 +707,7 @@
 
   // A UFO's name tag goes before the planet plates: it is nearer and stays
   // beside its saucer (near candidates only); a far plate steps out instead.
-  var LABEL_PRIORITY = { risk: 9, pinned: 10, hover: 11, step: 12, ufoTag: 20, planetPlate: 30 };
+  var LABEL_PRIORITY = { risk: 9, pinned: 10, hover: 11, step: 12, summary: 13, ufoTag: 20, planetPlate: 30 };
 
   /** The view's placer (null without the common runtime: labels stay at home). */
   function labelPlacer(v) {
@@ -917,6 +924,11 @@
   /** The building (and floor), or the airfield station, under a pointer intersection: { file, floor, station }. */
   function pickFromIntersection(intersection) {
     var station = intersection?.object?.userData?.station || null;
+    // A turn ring: no building, the turn it stands for (#1127).
+    if (intersection?.object?.name === 'agentFlowTurnRings') {
+      var ringTurn = intersection.object.userData?.turns?.[intersection.instanceId];
+      return { file: -1, floor: -1, station: null, turn: Number.isInteger(ringTurn) ? ringTurn : -1 };
+    }
     if (station) { return { file: -1, floor: -1, station: station }; }
     return { file: fileFromIntersection(intersection), floor: floorFromIntersection(intersection)?.floor ?? -1, station: null };
   }
@@ -928,6 +940,11 @@
       // A floor just picked up or dropped (handsRefactor.js): the cursor's click is part of that gesture.
       if (refactorSwallowsClick(v)) { event?.stopPropagation?.(); return; }
       var pick = event?.detail?.intersection ? pickFromIntersection(event.detail.intersection) : { file: v.hoverFile, floor: v.hoverFloor, station: v.hoverStation };
+      if (pick.turn >= 0) {
+        event.stopPropagation?.();
+        toggleTurnSummary(v, pick.turn);
+        return;
+      }
       if (pick.file < 0 && !pick.station) { return; }
       event.stopPropagation?.();
       togglePin(v, pick.file, pick.floor, pick.station);

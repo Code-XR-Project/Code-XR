@@ -80,7 +80,7 @@
     trackLeaderLines(v);
     var legendParts = legendNodes(v);
     v.city?.dispose();
-    [v.cityEl, v.label?.el, v.lectern?.el, v.pillarLabel].concat(legendParts).forEach(removeNode);
+    [v.cityEl, v.label?.el, v.lectern?.el, v.pillarLabel].concat(legendParts, summaryNodes(v)).forEach(removeNode);
     v.rootEl.removeObject3D?.('agentFlowCity');
     disposeTracked(v);
   }
@@ -139,6 +139,9 @@
       view.workerInfo = workersAt(view.timeline, view.cityState.stepIndex);
       applyColors(view, view.cityState);
       updateForecastWeather(view, view.cityState);
+      // #1127: a card showing takes the fresher numbers; a turn that just closed under the playhead opens its own.
+      refreshTurnSummary(view);
+      syncTurnSummaryClosed(view, previousTimeline);
     }
     return kept;
   }
@@ -219,6 +222,8 @@
       updateFloatingLabel(v, cityState);
     }
     refreshLegends(v);
+    // #1127: the turn that ended at this step shows its summary (a card from another step goes).
+    syncTurnSummary(v, cityState.stepIndex, options?.reason);
     updatePillarIdle(v, cityState.stepIndex);
     updateTimelineLectern(v, cityState);
     renderPanel();
@@ -377,6 +382,7 @@
     }
     // Before the camera-facing passes: they turn to where the director put the camera this frame.
     guardTick(v, 'director', tickDirector, dt, now);
+    guardTick(v, 'turnSummary', tickTurnSummary, now, camera);
     faceLegends(v, camera);
     faceRefactorCard(v, camera);
     followViewer(v);

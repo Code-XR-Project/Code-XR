@@ -21,6 +21,7 @@
     "floorAccordion.js",
     "handsRefactor.js",
     "tableTimeline.js",
+    "turnSummary.js",
     "textBatch.js",
     "shaderWarmup.js",
     "viewController.js",

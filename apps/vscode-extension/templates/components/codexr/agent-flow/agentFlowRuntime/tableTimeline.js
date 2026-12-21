@@ -2,13 +2,18 @@
   // The timeline lectern along the table's front edge: turn segments, one
   // tick per step coloured by kind, red marks on failures, a stacked bar per
   // turn (reads / searches / writes / commands, small multiples) and the
-  // playhead. Clicking the strip seeks (the only raycastable part of it).
+  // playhead. Clicking the strip seeks (the only raycastable part of it);
+  // clicking a turn's label under it opens that turn's summary (#1127).
 
   var STRIP_Y = -0.065;
   var STRIP_H = 0.06;
   var BARS_BASE_Y = -0.02;
   var BARS_MAX_H = 0.085;
   var BAR_KINDS = ['read', 'search', 'write', 'execute'];
+  // The click plane: the strip and, under it, the row of turn labels (T1, T2...).
+  var CLICK_Y = STRIP_Y - 0.005;
+  var CLICK_H = 0.2;
+  var LABEL_ROW_TOP = STRIP_Y - STRIP_H / 2;
 
   function buildTimelineLectern(v) {
     var T = three();
@@ -49,7 +54,7 @@
       lectern.appendChild(text(item[0], (x + 0.03) + ' -0.205 0.001', 0.5, '#94a3b8', 'left', 16));
     });
     var strip = entity('a-plane', {
-      position: '0 ' + (STRIP_Y + 0.015) + ' 0.004', width: W, height: 0.16,
+      position: '0 ' + CLICK_Y + ' 0.004', width: W, height: CLICK_H,
       material: 'color: #000000; opacity: 0.001; transparent: true; shader: flat; depthWrite: false',
       class: RAYCAST_CLASS + ' codexr-agent-flow-timeline',
       'data-codexr-interactive': 'true'
@@ -59,9 +64,13 @@
       if (!count || !state.playback) { return; }
       var point = event?.detail?.intersection?.point;
       if (!point || !strip.object3D) { return; }
-      var localX = strip.object3D.worldToLocal(point.clone()).x;
-      var ratio = Math.min(0.9999, Math.max(0, (localX + W / 2) / W));
-      state.playback.seek(Math.floor(ratio * count));
+      var local = strip.object3D.worldToLocal(point.clone());
+      var ratio = Math.min(0.9999, Math.max(0, (local.x + W / 2) / W));
+      var index = Math.floor(ratio * count);
+      // The label row under the strip: the turn's summary, without moving the playhead.
+      var turn = local.y + CLICK_Y < LABEL_ROW_TOP ? turnAtStep(v.timeline, index) : null;
+      if (turn) { toggleTurnSummary(v, turn.index); return; }
+      state.playback.seek(index);
     });
     lectern.appendChild(strip);
     var group = new T.Group();
@@ -100,6 +109,11 @@
     lectern.playhead = null;
     lectern.labels.forEach(function (label) { label.parentNode?.removeChild(label); });
     lectern.labels = [];
+  }
+
+  /** The turn a step belongs to on the timeline (its segment), or null. */
+  function turnAtStep(timeline, index) {
+    return (timeline?.turns || []).find(function (turn) { return turn.start >= 0 && index >= turn.start && index <= turn.end; }) || null;
   }
 
   function stepX(count, index) {

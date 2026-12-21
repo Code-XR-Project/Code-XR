@@ -560,6 +560,7 @@
     "components/codexr/agent-flow/agentFlowRuntime/tableTimeline.js",
     "components/codexr/agent-flow/agentFlowRuntime/textBatch.js",
     "components/codexr/agent-flow/agentFlowRuntime/timelineModel.js",
+    "components/codexr/agent-flow/agentFlowRuntime/turnSummary.js",
     "components/codexr/agent-flow/agentFlowRuntime/viewController.js",
     "components/codexr/analysis-mode/analysisModeRuntime/constantsAndDomUtils.js",
     "components/codexr/analysis-mode/analysisModeRuntime/manifest.json",
