@@ -8,7 +8,7 @@
  * asks this switch, and none of that code is deleted:
  *
  * - createCodexrMcpServer (codexrMcpServer.ts) offers no analysis query and
- *   only the launch actions (analyze_project, open_scene), whose answers say
+ *   only the launch actions (analyze_project, open_scene, stop_scene), whose answers say
  *   where the scene is and nothing about the code;
  * - the VS Code extension registers no MCP server (codexrMcpProvider.ts), so
  *   Copilot and other chats in VS Code get no Code-XR tools;
@@ -21,7 +21,7 @@
 export const AGENT_DATA_TOOLS_PAUSED = true;
 
 /** The action tools a launcher-only server offers while the data tools are paused. */
-export const LAUNCH_ACTION_TOOLS: readonly string[] = Object.freeze(['analyze_project', 'open_scene']);
+export const LAUNCH_ACTION_TOOLS: readonly string[] = Object.freeze(['analyze_project', 'open_scene', 'stop_scene']);
 
 export function agentDataToolsPaused(env: NodeJS.ProcessEnv = process.env): boolean {
     return AGENT_DATA_TOOLS_PAUSED && env['CODEXR_AGENT_DATA_TOOLS'] !== '1';

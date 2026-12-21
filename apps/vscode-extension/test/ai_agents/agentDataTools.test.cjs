@@ -35,7 +35,7 @@ test('the switch pauses the data tools, and the environment can turn them on for
     assert.equal(AGENT_DATA_TOOLS_PAUSED, true);
     assert.equal(agentDataToolsPaused({}), true);
     assert.equal(agentDataToolsPaused({ CODEXR_AGENT_DATA_TOOLS: '1' }), false);
-    assert.deepEqual([...LAUNCH_ACTION_TOOLS], ['analyze_project', 'open_scene']);
+    assert.deepEqual([...LAUNCH_ACTION_TOOLS], ['analyze_project', 'open_scene', 'stop_scene']);
 });
 
 test('the agents\' server is the launcher: two tools, answers with the scene and nothing about the code', async () => {
@@ -46,7 +46,7 @@ test('the agents\' server is the launcher: two tools, answers with the scene and
     const init = await request('initialize', { protocolVersion: '2025-06-18', capabilities: {} });
     assert.match(init.result.instructions, /^Code-XR launcher/);
     const tools = (await request('tools/list', {})).result.tools.map((tool) => tool.name).sort();
-    assert.deepEqual(tools, ['analyze_project', 'open_scene']);
+    assert.deepEqual(tools, ['analyze_project', 'open_scene', 'stop_scene']);
     const answer = (await request('tools/call', { name: 'analyze_project', arguments: {} })).result;
     assert.equal(answer.content[0].text, 'Analysed: /work/shop\nScene: http://127.0.0.1:3000 (opened in the browser)');
     assert.deepEqual(answer.structuredContent, { url: scene.url, target: scene.target, opened: true });

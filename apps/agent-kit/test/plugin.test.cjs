@@ -33,7 +33,7 @@ test('/code-xr names only the launcher tools the kit serves, and asks before the
         await client.request('initialize', { protocolVersion: '2025-06-18', capabilities: {} });
         const served = new Set((await client.request('tools/list', {})).result.tools.map((tool) => tool.name));
         const named = [...COMMAND.matchAll(/`([a-z]+_[a-z_]+)`/g)].map((match) => match[1]);
-        assert.deepEqual([...new Set(named)].sort(), ['analyze_project', 'open_scene']);
+        assert.deepEqual([...new Set(named)].sort(), ['analyze_project', 'open_scene', 'stop_scene']);
         for (const name of named) {
             assert.ok(served.has(name), `/code-xr names ${name}, which the kit does not serve`);
         }

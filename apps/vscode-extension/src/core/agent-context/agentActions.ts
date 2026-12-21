@@ -191,8 +191,9 @@ const flag = (value: unknown, fallback: boolean): boolean => (typeof value === '
 /** The answer an agent reads for a running scene. */
 export function describeScene(scene: SceneInfo, verb: string, options: { readonly launchOnly?: boolean } = {}): string {
     if (options.launchOnly) {
-        // #1120: where the scene is, and nothing about the code.
-        return `${verb}: ${scene.target}\nScene: ${scene.url}${scene.opened ? ' (opened in the browser)' : ' (not opened: give the person this URL)'}`;
+        // #1120: where the scene is, and nothing about the code. #1124: which agent session Agent Flow follows is not code data.
+        const where = `${verb}: ${scene.target}\nScene: ${scene.url}${scene.opened ? ' (opened in the browser)' : ' (not opened: give the person this URL)'}`;
+        return scene.agentFlow ? `${where}\n${scene.agentFlow.summary}` : where;
     }
     const lines = [
         `${verb}: ${scene.target}${scene.files !== null ? ` (${scene.files} files, ${scene.depth})` : ` (${scene.depth})`}`,
@@ -210,7 +211,10 @@ function sceneResult(scene: SceneInfo, verb: string, launchOnly: boolean): McpTo
     if (launchOnly) {
         return {
             content: [{ type: 'text', text: describeScene(scene, verb, { launchOnly }) }],
-            structuredContent: { url: scene.url, target: scene.target, opened: scene.opened },
+            structuredContent: {
+                url: scene.url, target: scene.target, opened: scene.opened,
+                ...(scene.agentFlow ? { agentFlow: { ...scene.agentFlow } } : {}),
+            },
         };
     }
     return {
