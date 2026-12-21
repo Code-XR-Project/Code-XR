@@ -2,12 +2,13 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { ANALYSIS_QUERIES } from '@codexr/core/agent-context/analysisQueries';
 import { readLiveState } from '@codexr/core/agent-context/analysisState';
-import { createCodexrMcpServer } from '@codexr/core/agent-context/codexrMcpServer';
+import { createAgentMcpServer } from '@codexr/core/agent-context/codexrMcpServer';
 import type { McpResource, McpToolHandler, McpToolServer } from '@codexr/core/agent-context/mcpProtocol';
 import cityViewScript from '@codexr-kit-view/cityView.js?raw';
 import cityViewTemplate from '@codexr-kit-assets/cityView.html?raw';
 import type { KitRuntime } from '../runtime/kitRuntime';
 import { cityPayload, cityText } from './cityPayload';
+import { agentDataToolsPaused } from '@codexr/core/agent-context/agentDataTools';
 
 /**
  * The Agent Kit's MCP server (#1100): the shared read-only queries (#632),
@@ -95,13 +96,13 @@ function showCityHandler(options: KitMcpOptions, server: () => McpToolServer | n
 /** The kit's server: read tools (following the runtime's state file), action tools when a runtime is given, and the city. */
 export function createKitMcpServer(options: KitMcpOptions): McpToolServer {
     let server: McpToolServer | null = null;
-    server = createCodexrMcpServer(
+    server = createAgentMcpServer(
         { root: options.root, analysisDir: null, stateFile: options.stateFile },
         ANALYSIS_QUERIES,
         {
             ...(options.runtime ? { actions: options.runtime } : {}),
-            handlers: [showCityHandler(options, () => server)],
-            resources: [CITY_VIEW_RESOURCE],
+            // #1120: no city (it is analysis data) while the agents' data tools are paused.
+            ...(agentDataToolsPaused() ? {} : { handlers: [showCityHandler(options, () => server)], resources: [CITY_VIEW_RESOURCE] }),
         },
     );
     return server;

@@ -183,7 +183,8 @@ test('parseArgs takes --root, --analysis and --state, all absolute', () => {
 
 test('the stdio entry speaks newline-delimited JSON-RPC as a real child process', async () => {
     const entry = path.join(projectRoot, 'out', 'app', 'mcp', 'codexrMcpMain.js');
-    const child = spawn(process.execPath, [entry, '--root', '/work/shop/src', '--analysis', FIXTURE], { stdio: ['pipe', 'pipe', 'pipe'] });
+    // #1120: the data tools are paused; this pins the paused server itself.
+    const child = spawn(process.execPath, [entry, '--root', '/work/shop/src', '--analysis', FIXTURE], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, CODEXR_AGENT_DATA_TOOLS: '1' } });
     const replies = [];
     let buffer = '';
     const waiters = [];
@@ -219,6 +220,9 @@ test('the stdio entry speaks newline-delimited JSON-RPC as a real child process'
 });
 
 test('VS Code: without the MCP API nothing is registered; with it, one stdio definition per folder and a live state file', async () => {
+    // #1120: the data tools are paused; this pins the paused provider itself.
+    const previous = process.env.CODEXR_AGENT_DATA_TOOLS;
+    process.env.CODEXR_AGENT_DATA_TOOLS = '1';
     const context = fakeExtensionContext();
     const folder = { index: 0, name: 'shop', uri: { fsPath: '/work/shop' } };
     const fake = createFakeVscode({ overrides: { workspace: { workspaceFolders: [folder], onDidChangeWorkspaceFolders: () => ({ dispose() {} }) } } });
@@ -256,6 +260,11 @@ test('VS Code: without the MCP API nothing is registered; with it, one stdio def
         });
     } finally {
         context.cleanup();
+        if (previous === undefined) {
+            delete process.env.CODEXR_AGENT_DATA_TOOLS;
+        } else {
+            process.env.CODEXR_AGENT_DATA_TOOLS = previous;
+        }
     }
 });
 
