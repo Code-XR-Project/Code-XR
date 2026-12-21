@@ -316,6 +316,7 @@
     requestSources: requestSources,
     openSource: openSource,
     closeSession: closeSession,
+    exportMetrics: requestMetricsExport, // #1129, metricsExport.js
     play: playbackCall('play'),
     pause: playbackCall('pause'),
     togglePlay: playbackCall('toggle'),
@@ -335,6 +336,7 @@
     highlightEntities: function () { return highlightEntitiesOf(view); },
     highlightBox: function (index, floor) { return highlightBoxOf(view, index, floor); },
     __testing: {
+      handleMetricsExport: handleMetricsExport,
       settleView: settleView,
       sceneSnapshot: sceneSnapshot,
       MODE: MODE,

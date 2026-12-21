@@ -191,6 +191,7 @@
     panel.appendChild(refs.pagePrev.el);
     panel.appendChild(refs.pageNext.el);
     panel.appendChild(refs.pageText);
+    buildMetricsExportButton(panel); // #1129, metricsExport.js
     panel.appendChild(entity('a-plane', {
       position: '0 ' + (PANEL.stepY + 0.27) + ' 0.015', width: 5.8, height: 0.012,
       material: 'color: ' + ACCENT + '; opacity: 0.6; transparent: true; shader: flat'

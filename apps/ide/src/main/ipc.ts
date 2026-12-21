@@ -1,5 +1,6 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, shellVersionList, type IpcMainInvokeEvent, type WebContents } from './host/desktop.ts';
 import path from 'node:path';
+import { writeFile } from 'node:fs/promises';
 import type { CoreServices } from './core/coreRuntime.ts';
 import { isAnalysisKind } from '../shared/analysisKinds.ts';
 import { BENCH_FLAG, BENCH_RESULT_PREFIX } from './bench.ts';
@@ -28,7 +29,7 @@ import { reportUnsaved } from './unsavedGuard.ts';
 import { isOpenableExternalLink, isTrustedIpcCall } from './security.ts';
 import { log } from './log.ts';
 import { setSceneBounds, windowOfScene } from './analysis/sceneView.ts';
-import { SCENE_NOTE_CHANNEL, SCENE_OPEN_IN_EDITOR_CHANNEL, SCENE_REFACTOR_CHANNEL, toSceneEditorTarget } from '../shared/sceneBridge.ts';
+import { SCENE_NOTE_CHANNEL, SCENE_OPEN_IN_EDITOR_CHANNEL, SCENE_REFACTOR_CHANNEL, SCENE_SAVE_FILE_CHANNEL, toSceneEditorTarget, toSceneSaveFile } from '../shared/sceneBridge.ts';
 import { toSceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
 import { pendingSceneNotes } from '@codexr/core/server/analysis/sceneNotes';
 import { pendingRefactors, showRefactorMarkers } from '@codexr/core/server/analysis/handsRefactor';
@@ -360,6 +361,15 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
         });
     });
     routeRoomRefactors();
+    // #1129: a file the scene offers (Agent Flow's metrics ZIP): saved only where the person picks in the save dialog.
+    ipcMain.on(SCENE_SAVE_FILE_CHANNEL, (event, value) => {
+        const win = windowOfScene(event.sender);
+        const file = toSceneSaveFile(value);
+        if (!win || win.isDestroyed() || !file || event.senderFrame !== event.sender.mainFrame) {
+            return;
+        }
+        void saveSceneFile(win, file.name, file.base64);
+    });
     handle(IPC_CHANNELS.analysisSetSceneNoteMarkers, (event, paths) => core.analysis.setSceneNoteMarkers(ownerOf(event), currentWorkspaceInfo(event.sender)?.root, paths));
     handle(IPC_CHANNELS.analysisSetSceneBounds, (event, bounds) => setSceneBounds(ownerOf(event), sanitizeBounds(bounds)));
     handle(IPC_CHANNELS.analysisCloseScene, (event) => core.analysis.closeScene(ownerOf(event)));
@@ -644,6 +654,20 @@ function routeRoomRefactors(): void {
             showRefactorMarkers([]);
         });
     });
+}
+
+/** #1129: asks where to save a file the scene offered, then writes it; cancelling writes nothing. */
+async function saveSceneFile(win: BrowserWindow, name: string, base64: string): Promise<void> {
+    try {
+        const extension = path.extname(name).slice(1);
+        const result = await dialog.showSaveDialog(win, { title: 'Save', defaultPath: name, filters: [{ name: extension.toUpperCase(), extensions: [extension] }] });
+        if (!result.canceled && result.filePath) {
+            await writeFile(result.filePath, Buffer.from(base64, 'base64'));
+            log.info(`Scene file saved to ${result.filePath}`);
+        }
+    } catch (error) {
+        log.error(`The scene file could not be saved: ${error instanceof Error ? error.message : String(error)}`);
+    }
 }
 
 function ownerOf(event: IpcMainInvokeEvent): BrowserWindow {

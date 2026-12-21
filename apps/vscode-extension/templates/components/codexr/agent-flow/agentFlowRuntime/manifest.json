@@ -27,6 +27,7 @@
     "directorCamera.js",
     "directorControls.js",
     "controllerPanel.js",
+    "metricsExport.js",
     "datasetAndProtocol.js",
     "highlightBoxes.js",
     "modeLifecycle.js"
