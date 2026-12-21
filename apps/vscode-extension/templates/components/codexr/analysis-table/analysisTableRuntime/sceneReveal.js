@@ -153,21 +153,22 @@
   }
 
   /**
-   * #1141: Agent Flow marks with its own beacon and legend (pointer.js).
+   * #1141: Agent Flow marks with its own beacon and legend (pointer.js)
+   * and never flies: the viewer keeps their camera, also with `fly: true`.
    * `by` is the chat's agent that points, `functionName` the floor to mark.
    */
-  function pointInAgentFlow(relativePath, fly, details) {
+  function pointInAgentFlow(relativePath, details) {
     var runtime = root.CodeXRAgentFlowRuntime;
-    if (typeof runtime?.pointAt !== 'function') { return { shown: false, flight: null }; }
-    return runtime.pointAt({ path: relativePath, fly: fly, by: details?.by, functionName: details?.function });
+    if (typeof runtime?.pointAt !== 'function') { return { shown: false }; }
+    return runtime.pointAt({ path: relativePath, by: details?.by, functionName: details?.function });
   }
 
   /** Marks the file in the analysis on show; false when the scene does not show it. */
-  function revealInScene(path) {
+  function revealInScene(path, details) {
     var relativePath = normalizeRevealPath(path);
     if (!relativePath) { return false; }
     var mode = revealMode();
-    if (mode === 'agent-flow') { return pointInAgentFlow(relativePath, false).shown; }
+    if (mode === 'agent-flow') { return pointInAgentFlow(relativePath, details).shown; }
     var target = mode === 'dependency-graph' ? dependencyElementForPath(relativePath)
       : mode === 'single' ? chartElementForPath(relativePath)
         : null;
@@ -203,7 +204,7 @@
     if (!relativePath) {
       outcome = { shown: false, flight: null };
     } else if (mode === 'agent-flow') {
-      outcome = pointInAgentFlow(relativePath, true, details);
+      outcome = pointInAgentFlow(relativePath, details);
     } else if (mode === 'forecast' && root.CodeXRForecastRuntime?.flyToFile) {
       outcome = root.CodeXRForecastRuntime.flyToFile(relativePath);
     } else if (mode === 'project-evolution' && root.CodeXRProjectEvolutionRuntime?.flyToFiles) {
@@ -293,7 +294,7 @@
       flyToFileInScene(payload.path, payload);
       return;
     }
-    var shown = revealInScene(payload.path);
+    var shown = revealInScene(payload.path, payload);
     revealState.last = { path: relativePath, mode: revealMode(), fly: false, shown: !!shown, flown: false };
   }
 

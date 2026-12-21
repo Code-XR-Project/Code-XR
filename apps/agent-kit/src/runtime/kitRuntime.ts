@@ -327,7 +327,7 @@ export class KitRuntime implements AgentActions {
         const pointed = options.function ?? null;
         const by = agentOfClient(this.options.followContext?.().clientName) === 'claude-code' ? 'Claude' : 'The agent';
         const viewers = sceneViewerCount(servers);
-        const reveal = (): number => revealInScene(absolute, servers, { fly: true, by, ...(pointed ? { function: pointed } : {}) });
+        const reveal = (): number => revealInScene(absolute, servers, { by, ...(pointed ? { function: pointed } : {}) });
         reveal();
         // A page opened just now joins the scene's room a moment later; ask it again then.
         if (opened) {

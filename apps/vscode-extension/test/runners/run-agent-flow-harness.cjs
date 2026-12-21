@@ -1789,7 +1789,7 @@ async function runPointingScenario(browser, port) {
     const early = await page.evaluate(() => {
         window.CodeXRAgentFlowHarness.hideControls();
         window.CodeXRAgentFlowHarness.camera('overview');
-        return window.CodeXRAgentFlowRuntime.pointAt({ path: 'not/there.ts', by: 'Claude', fly: true });
+        return window.CodeXRAgentFlowRuntime.pointAt({ path: 'not/there.ts', by: 'Claude' });
     });
     assert.equal(early.reason, 'pending');
     await page.evaluate(() => { window.CodeXRAgentFlowRuntime.clearPointer(); window.CodeXRAgentFlowHarness.openSample(); });
@@ -1808,45 +1808,33 @@ async function runPointingScenario(browser, port) {
         return { pointer: s.pointer, status: s.status, pin: view.pin && { file: view.pin.file, floor: view.pin.floor }, director: s.director.enabled, badge: s.director.badge, flight: window.CodeXRCommonRuntime.getCameraFlightState() };
     });
     const point = (request) => page.evaluate((value) => window.CodeXRAgentFlowRuntime.pointAt(value), request);
-    const landed = () => waitFor(page, () => !window.CodeXRCommonRuntime.getCameraFlightState().active, undefined, 30000);
+    const cameraPose = () => page.evaluate(() => {
+        const camera = document.querySelector('a-scene').camera;
+        camera.updateMatrixWorld(true);
+        return camera.matrixWorld.elements.map((n) => Math.round(n * 1000) / 1000);
+    });
+    const before = await cameraPose();
 
-    let answer = await point({ path: target.path, functionName: target.name, by: 'Claude', fly: true });
+    let answer = await point({ path: target.path, functionName: target.name, by: 'Claude' });
     assert.equal(answer.shown, true);
-    assert.equal(answer.flight.flown, true, JSON.stringify(answer));
-    await landed();
     await sleep(500);
     let s = await state();
     assert.deepEqual(s.pin, { file: target.index, floor: target.floor }, 'the legend of the function\'s floor is pinned');
     assert.equal(s.pointer.lit, true, 'the beacon is lit');
     assert.match(s.status, /^Claude points at /);
-    assert.equal(s.flight.reason, 'landed');
-    const inView = await page.evaluate((index) => {
-        const T = window.AFRAME.THREE;
-        const runtime = window.CodeXRAgentFlowRuntime;
-        const camera = document.querySelector('a-scene').camera;
-        camera.updateMatrixWorld(true);
-        const box = runtime.highlightBox(index);
-        const legend = runtime.__testing.getView().legends.pinned.wrap.object3D.getWorldPosition(new T.Vector3());
-        return [new T.Vector3((box.min.x + box.max.x) / 2, box.max.y, (box.min.z + box.max.z) / 2), legend].map((p) => p.project(camera)).map((p) => [p.x, p.y]);
-    }, target.index);
-    for (const [x, y] of inView) { assert.ok(Math.abs(x) < 0.95 && Math.abs(y) < 0.95, `the building and its legend are on screen: ${JSON.stringify(inView)}`); }
+    assert.equal(s.flight.flights || 0, 0, 'no camera flight');
+    assert.deepEqual(await cameraPose(), before, 'the viewer keeps their camera');
     await shot(page, '71-pointing-function');
 
     // Another file: one beacon, the new one.
-    answer = await point({ path: target.other, by: 'Claude', fly: true });
+    answer = await point({ path: target.other, by: 'Claude' });
     assert.equal(answer.shown, true);
-    await landed();
     await sleep(400);
     await shot(page, '72-pointing-file');
     assert.equal(await page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.getView().group.children.filter((child) => child.name === 'agentFlowPointer').length), 1);
 
-    // The person's own key takes the camera back; the mark stays.
-    await point({ path: target.path, by: 'Claude', fly: true });
-    await sleep(150);
-    await page.keyboard.press('w');
-    s = await state();
-    assert.equal(s.flight.active, false, 'W hands the camera back');
-    assert.equal(s.pointer.lit, true);
+    assert.deepEqual(await cameraPose(), before, 'nor for another file');
+    await point({ path: target.path, by: 'Claude' });
 
     // A live refresh of the same session keeps it; a new prompt ends it.
     await page.evaluate(() => {
@@ -1880,25 +1868,12 @@ async function runPointingScenario(browser, port) {
     await point({ path: target.path, by: 'Claude' });
     await page.evaluate((index) => { const t = window.CodeXRAgentFlowRuntime.__testing; t.togglePin(t.getView(), index, -1); t.settleView(20); }, target.index);
     assert.equal((await state()).pointer, null, 'a click on the building');
-    assert.equal((await point({ path: 'not/there.ts', by: 'Claude', fly: true })).reason, 'no-target');
+    assert.equal((await point({ path: 'not/there.ts', by: 'Claude' })).reason, 'no-target');
     assert.equal((await state()).pointer, null);
     await point({ path: target.path });
     await page.evaluate(() => { const t = window.CodeXRAgentFlowRuntime.__testing; t.state.pointer.at -= t.POINTER.editorMs; t.settleView(20); });
     assert.equal((await state()).pointer, null, 'the editor\'s mark ends by itself');
 
-    // The Director lends the camera and goes on afterwards.
-    await page.keyboard.press('c');
-    await sleep(400);
-    await point({ path: target.path, by: 'Claude', fly: true });
-    await landed();
-    await sleep(300);
-    s = await state();
-    assert.equal(s.director, true, 'the Director stays on');
-    assert.equal(s.flight.reason, 'landed');
-    assert.match(s.badge, /Director · Claude points at /);
-    await waitFor(page, () => !/points at/.test(window.CodeXRAgentFlowRuntime.getState().director.badge), undefined, 20000);
-    assert.equal((await state()).director, true, 'and it has the camera again');
-    await page.keyboard.press('c');
     assert.deepEqual(errors.filter((line) => !/favicon|404/.test(line)), []);
     await page.close();
     console.log('[agent-flow-harness] pointing: passed');

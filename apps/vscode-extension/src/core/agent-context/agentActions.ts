@@ -125,7 +125,7 @@ export interface AgentActions {
     refresh(): Promise<SceneInfo>;
     /** The running scene; `open` asks a browser to show it. Rejects when none runs. */
     openScene(options: OpenSceneRequest): Promise<SceneInfo>;
-    /** Points the running scene at a file (absolute or project-relative): marks it and flies the camera there. */
+    /** Points the running scene at a file (absolute or project-relative): marks it, without moving the camera. */
     focusFile(path: string, options: FocusFileOptions): Promise<PointInfo>;
     /** Stops the project's scene and its servers (#1126); resolves with stopped: false when none runs. */
     stopScene(): Promise<StopInfo>;
@@ -184,7 +184,7 @@ export const AGENT_ACTION_TOOLS: readonly McpTool[] = [
     {
         name: 'focus_file',
         title: 'Point at a file in the Code-XR scene',
-        description: '[Code-XR] Points at one file in the XR scene the person has open: its building lights up and the camera flies to it, so they see which file you are talking about. Call it when your answer is mainly about one file (or one function of it). It only points: it returns no metrics, never starts an analysis and does not open the browser unless open is true.',
+        description: '[Code-XR] Points at one file in the XR scene the person has open: its building lights up (their camera does not move), so they see which file you are talking about. Call it when your answer is mainly about one file (or one function of it). It only points: it returns no metrics, never starts an analysis and does not open the browser unless open is true.',
         inputSchema: {
             type: 'object',
             properties: {
