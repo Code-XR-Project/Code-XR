@@ -160,12 +160,13 @@ test('#646 the metrics only amplify a file another analysis flagged', async () =
 test('#646 every analysis is optional: each missing one is named, the rest still briefs', async () => {
     const sources = await sourcesPromise;
     const noForecast = buildProjectBriefing({ ...sources, forecast: null });
-    assert.deepEqual(noForecast.missing, ['Code Forecast and Knowledge (open the Forecast mode once)']);
+    // #1113: Code Forecast is paused, so its absence is not "missing" and its two analysis lines are left out.
+    assert.deepEqual(noForecast.missing, []);
     assert.ok(noForecast.items.length > 0);
     assert.ok(noForecast.items.every((item) => !item.sources.includes('forecast') && !item.sources.includes('knowledge')));
-    assert.equal(noForecast.analyses.find((line) => line.source === 'forecast').available, false);
+    assert.equal(noForecast.analyses.find((line) => line.source === 'forecast'), undefined);
     const onlyHistory = buildProjectBriefing({ records: sources.records, forecast: null, graph: null, movie: sources.movie });
-    assert.equal(onlyHistory.missing.length, 2);
+    assert.equal(onlyHistory.missing.length, 1); // #1113: graph only (the paused forecast is not missing)
     assert.ok(onlyHistory.items.every((item) => item.sources.every((source) => source === 'history' || source === 'metrics')));
     const old = clone(sources.forecast);
     delete old.knowledge;
@@ -176,7 +177,7 @@ test('#646 every analysis is optional: each missing one is named, the rest still
     assert.equal(insufficient.analyses[0].text, 'Only 3 commits.');
     const nothing = buildProjectBriefing({ records: [], forecast: null, graph: null, movie: null });
     assert.deepEqual(nothing.items, []);
-    assert.equal(nothing.missing.length, 3);
+    assert.equal(nothing.missing.length, 2); // #1113: graph and movie
 });
 
 // ------------------------------------------------------------------ determinism, limit, diversity
@@ -257,7 +258,7 @@ test('#646 get_project_briefing: the same briefing for agents, through the share
         fs.copyFileSync(path.join(FIXTURE, 'data.json'), path.join(dir, 'data.json'));
         const bare = await query.run({}, dir);
         assert.match(bare, /No analysis to brief from yet/);
-        assert.match(bare, /Not available yet: Code Forecast and Knowledge/);
+        assert.doesNotMatch(bare, /Code Forecast/); // #1113: paused, never pointed at
         await assert.rejects(query.run({}, path.join(dir, 'nothing')), /No Code-XR analysis is open/);
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
@@ -319,11 +320,8 @@ test('#646 the VS Code command picks the live analysis, shows the shared page an
             assert.deepEqual(fake.executedCommands.filter((call) => call.id === 'codeXR.analysis.revealInScene').at(-1).args[1], { mode });
         }
         // #646: Tour in XR goes through the same reveal command, anchored on the first item with a file.
-        assert.match(panels[0].webview.html, /data-action="tour"/);
-        await panels[0].send({ type: 'briefing-action', action: 'tour' });
-        const tour = fake.executedCommands.filter((call) => call.id === 'codeXR.analysis.revealInScene').at(-1);
-        assert.deepEqual(tour.args[1], { mode: 'forecast', tour: true });
-        assert.equal(tour.args[0].fsPath, path.join(root, 'core', 'cart.ts'));
+        // #1113: the Briefing tour runs in the Code Forecast, which is paused: no Tour button.
+        assert.doesNotMatch(panels[0].webview.html, /data-action="tour"/);
         await panels[0].send({ type: 'briefing-action', action: 'agent', itemId: 'file:core/cart.ts' });
         assert.match(drafts[0].text, /core\/cart\.ts/);
         assert.equal(drafts[0].what, 'briefing item #1');
@@ -436,7 +434,7 @@ test('N29 the Spanish headline trend (#654), text and page', () => {
     const html = briefingPageHtml(es, { nonce: 'n', cspSource: 'x' });
     assert.match(html, /<html lang="es">/);
     assert.match(html, /<p class="trend trend-worse" data-trend="worse">Tendencia: Truck factor: de 3 a 1/);
-    for (const label of ['Recorrido en XR', 'Actualizar', 'Copiar para un agente', 'Abrir archivo', 'Ver en XR', 'Preguntar al agente', 'Hoy:']) {
+    for (const label of ['Actualizar', 'Copiar para un agente', 'Abrir archivo', 'Ver en XR', 'Preguntar al agente', 'Hoy:']) {
         assert.ok(html.includes(escapeHtml(label)), `the Spanish page says "${label}"`);
     }
     assert.doesNotMatch(html, />(?:Refresh|Open file|Show in XR|Ask agent|Today:|Tour in XR)</, 'no English button or label left');
@@ -495,7 +493,7 @@ test('N29 the VS Code panel follows vscode.env.language; "Copy for an agent" sta
         await showProjectBriefing({ sessions: () => sessions, deliverDraft: async (text, what) => { drafts.push({ text, what }); } });
         assert.equal(panels[0].title, 'Informe del proyecto');
         assert.match(panels[0].webview.html, /<html lang="es">/);
-        assert.match(panels[0].webview.html, /Recorrido en XR/);
+        assert.match(panels[0].webview.html, /Copiar para un agente/);
         assert.match(panels[0].webview.html, /data-item="file:core\/cart\.ts"/, 'item ids are the same in every language');
         await panels[0].send({ type: 'briefing-action', action: 'agent' });
         assert.match(drafts[0].text, /^Informe del proyecto shop en /);

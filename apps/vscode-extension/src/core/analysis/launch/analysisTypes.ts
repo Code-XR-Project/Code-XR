@@ -12,9 +12,11 @@
  * apps/vscode-extension/docs/adding-an-analysis-type.md for the rest of the
  * checklist).
  *
- * Deliberately pure, with zero imports: `analysisViewModes.ts` reads it and
- * must stay require()-able from `out/` without a vscode stub.
+ * Deliberately pure, importing only the pure paused-features switch (#1113):
+ * `analysisViewModes.ts` reads it and must stay require()-able from `out/`
+ * without a vscode stub.
  */
+import { isFeaturePaused } from './pausedFeatures';
 
 /** A launch surface, as `AnalysisMode` names it. */
 export type LaunchKindId = 'XR' | 'LivePanel' | 'VisualizeDOM';
@@ -146,7 +148,8 @@ export function getAnalysisType(id: string): AnalysisTypeDescriptor | undefined 
 export function getServerFeaturesForSurface(surface: string | undefined): Set<AnalysisServerFeature> {
     const features = new Set<AnalysisServerFeature>();
     for (const type of ANALYSIS_TYPES) {
-        if (type.serverFeature && (type.surfaces as ReadonlyArray<string>).includes(surface ?? '')) {
+        // #1113: a paused analysis attaches nothing, so no host serves its data.
+        if (type.serverFeature && !isFeaturePaused(type.id) && (type.surfaces as ReadonlyArray<string>).includes(surface ?? '')) {
             features.add(type.serverFeature);
         }
     }

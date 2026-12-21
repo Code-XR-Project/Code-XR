@@ -33,7 +33,7 @@ function loadCapabilitiesModule() {
 // future mode) launches with exactly the features it declares and nothing that
 // would throw.
 
-test('resolveAnalysisServerCapabilities grants XR every optional analysis service', () => {
+test('resolveAnalysisServerCapabilities grants XR every optional analysis service that is not paused', () => {
     const { resolveAnalysisServerCapabilities } = loadCapabilitiesModule();
 
     assert.deepEqual(resolveAnalysisServerCapabilities('XR'), {
@@ -42,8 +42,9 @@ test('resolveAnalysisServerCapabilities grants XR every optional analysis servic
         projectEvolution: true,
         agentFlow: true,
         drillDown: true,
-        forecast: true,
-        futures: true,
+        // #1113: paused to focus on Agent Flow (core/analysis/launch/pausedFeatures.ts).
+        forecast: false,
+        futures: false,
     });
 });
 

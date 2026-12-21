@@ -12,6 +12,7 @@ import { FAILURE_BASE_MODEL, isEnvironmentReady, isModelReady, trainFailurePredi
 import { VenvManager } from '../../../core/python-env/venvManager';
 import { resolveBackendScriptPath } from '../../../core/host/backendScriptPath';
 import { hostPathsFromContext } from '../../../core/host/hostPaths';
+import { isFeaturePaused, pausedFeatureMessage } from '../../../core/analysis/launch/pausedFeatures';
 
 export const TRAIN_FAILURE_PREDICTOR_COMMAND = 'codeXR.forecast.trainFailurePredictor';
 const CONSENT_KEY = 'codeXR.forecast.failurePredictor.consent';
@@ -133,7 +134,10 @@ export function getTrainFailurePredictorRegistrations(context: vscode.ExtensionC
         id: TRAIN_FAILURE_PREDICTOR_COMMAND,
         module: 'ANALYSIS',
         description: 'Fine-tune the failure predictor (a small language model) on the project\'s own Git history',
-        handler: () => train(context),
+        // #1113: Code Forecast is paused; the command stays registered (hidden from the palette) and says so.
+        handler: () => isFeaturePaused('forecast')
+            ? void vscode.window.showInformationMessage(pausedFeatureMessage('forecast'))
+            : train(context),
         errorMessage: 'The failure predictor could not be trained',
     }];
 }
