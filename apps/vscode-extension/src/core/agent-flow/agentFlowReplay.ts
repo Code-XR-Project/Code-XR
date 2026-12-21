@@ -100,23 +100,27 @@ export function redactAbsolutePaths(text: string): string {
     let last = 0;
     for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
         const start = match.index + match[1].length;
-        let found = match[2];
-        let segments = pathSegments(found);
-        while (!FILE_NAME.test(segments[segments.length - 1] ?? '')) {
-            const more = PATH_CONTINUATION.exec(text.slice(start + found.length));
-            if (!more) { break; }
-            found += more[0];
-            segments = pathSegments(found);
-        }
-        const end = start + found.length;
-        pattern.lastIndex = end;
+        const found = wholePath(text, start, match[2]);
+        const segments = pathSegments(found);
+        pattern.lastIndex = start + found.length;
         if (segments.length < 2) { continue; }
         const trailing = (TRAILING_PUNCTUATION.exec(found) ?? [''])[0];
         const base = segments[segments.length - 1];
         out += text.slice(last, start) + (FILE_NAME.test(base) ? `<path>/${base}` : '<path>') + trailing;
-        last = end;
+        last = start + found.length;
     }
     return out + text.slice(last);
+}
+
+/** `found` (at `start` of `text`) carried on over the spaces inside its folder names, until a file name. */
+function wholePath(text: string, start: number, found: string): string {
+    let path = found;
+    while (!FILE_NAME.test(pathSegments(path).pop() ?? '')) {
+        const more = PATH_CONTINUATION.exec(text.slice(start + path.length));
+        if (!more) { break; }
+        path += more[0];
+    }
+    return path;
 }
 
 /** True for a path that starts at a root (never the case in a dataset Code-XR wrote). */
