@@ -294,6 +294,30 @@ Design: [mcp-planets.md](mcp-planets.md).
 8. Reduced motion: no turning planets, no moving waves; the link and the skin still show.
 9. Code-XR IDE: the same with a Claude Code chat that calls an MCP tool ("Watch in XR").
 
+## From an agent chat: `/code-xr` follows the chat (#1124, #1125, #1126)
+
+Design: [from-agent-chats.md](from-agent-chats.md). Install the Agent Kit
+plugin first (`apps/agent-kit/README.md`).
+
+1. Claude Code, in a Git repository: type `/code-xr`. The browser opens the
+   scene directly in Agent Flow, and the chat's answer has an `Agent Flow:`
+   line naming this chat's session, "live".
+2. Ask the agent to read and edit a file: the UFO moves to it in the scene
+   while the chat works.
+3. Open the scene's URL in a second tab a minute later: it also starts in
+   Agent Flow on the same session.
+4. `/code-xr stop`: one line says the scene is stopped; the tabs lose the
+   server. Quit Claude Code with a scene running: `codexr status` in a
+   terminal says no scene runs.
+5. Codex CLI (`/prompts:code-xr`): the scene follows the newest live Codex
+   session of the project. Gemini CLI (`/code-xr`): the scene opens in its
+   default view and the answer says Agent Flow does not support Gemini yet.
+
+Automated: `test/analysis/agentFlowFollow.test.cjs`,
+`test/ai_agents/agentActions.test.cjs` and, in the kit,
+`test/lifecycle.test.cjs`, `test/sceneStop.test.cjs`,
+`test/plugin.test.cjs`, `test/manifests.test.cjs`.
+
 ## Director camera (#620)
 
 Design: [director.md](director.md). Desktop only.

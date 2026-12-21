@@ -65,6 +65,7 @@
     "reachability.unreachable": [
       "src/core/agent-board/agentBoard.ts",
       "src/core/agent-flow/acpSessionEvents.ts",
+      "src/core/agent-flow/agentFlowFollow.ts",
       "src/core/agent-flow/agentFlowReplay.ts",
       "src/core/agent-prompts/agentActivity.ts",
       "src/core/agent-prompts/contextBudget.ts",
@@ -407,6 +408,13 @@
       "from": 14,
       "to": 15,
       "reason": "#1128: core/agent-flow/agentFlowReplay.ts is the canonical replay-file definition; its consumers are the scene runtime mirror (replayShare.js) and the parity tests, not the extension bundle",
+      "date": "2026-12-21"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 15,
+      "to": 16,
+      "reason": "#1124: core/agent-flow/agentFlowFollow.ts is used by the Agent Kit (apps/agent-kit), not by an extension entry, like acpSessionEvents.ts for the IDE",
       "date": "2026-12-21"
     }
   ]

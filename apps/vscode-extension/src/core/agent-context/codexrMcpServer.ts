@@ -200,9 +200,9 @@ export interface CodexrMcpExtras {
     readonly resources?: readonly McpResource[];
 }
 
-const ACTIONS_INSTRUCTIONS = ' This server can also bring the analysis up itself: analyze_project measures the project and serves its XR city on this computer (call it first when get_analysis_status says no analysis is open), refresh_analysis measures again after edits, open_scene opens the scene in the browser and focus_file flies the scene to the file you are discussing.';
+const ACTIONS_INSTRUCTIONS = ' This server can also bring the analysis up itself: analyze_project measures the project and serves its XR city on this computer (call it first when get_analysis_status says no analysis is open), refresh_analysis measures again after edits, open_scene opens the scene in the browser (view: agent-flow shows an agent session moving through the city live), focus_file flies the scene to the file you are discussing and stop_scene stops the scene and its servers.';
 
-const LAUNCHER_INSTRUCTIONS = 'Code-XR launcher for the project at {root}: analyze_project measures the project and opens its XR scene in the person\'s browser; open_scene opens a scene that is already running. Their answers say where the scene is; the analysis itself is for the person, in the scene.';
+const LAUNCHER_INSTRUCTIONS = 'Code-XR launcher for the project at {root}: analyze_project measures the project and opens its XR scene in the person\'s browser; open_scene opens a scene that is already running; stop_scene stops it. Their answers say where the scene is; the analysis itself is for the person, in the scene.';
 
 /**
  * The server a host offers agents (#1120): the launcher alone while the

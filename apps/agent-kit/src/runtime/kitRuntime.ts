@@ -1,6 +1,9 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { AgentActionError, type AgentActions, type AnalysisDepth, type AnalyzeRequest, type SceneInfo } from '@codexr/core/agent-context/agentActions';
+import { AgentActionError, type AgentActions, type AgentFlowFollowInfo, type AnalysisDepth, type AnalyzeRequest, type OpenSceneRequest, type SceneInfo, type StopInfo } from '@codexr/core/agent-context/agentActions';
+import { describeFollow, resolveFollow, type FollowContext } from '@codexr/core/agent-flow/agentFlowFollow';
+import { openAgentFlowInScenes, waitForAgentFlowScene } from '@codexr/core/agent-flow/agentFlowService';
+import { listAgentTraceSources, summarizeSource } from '@codexr/core/agent-flow/agentTraceSources';
 import { NO_SCENE_STATE, writeLiveState } from '@codexr/core/agent-context/analysisState';
 import { AnalysisOrchestrator } from '@codexr/core/analysis/analysisOrchestrator';
 import { AnalysisConfigurationStorage } from '@codexr/core/analysis/configuration/analysisConfigurationStorage';
@@ -19,6 +22,7 @@ import { ServerSettingsManager } from '@codexr/core/server/serverSettingsManager
 import { attachLogTarget, setVerboseLogging } from '@codexr/platform/logging/sink';
 import type { HeadlessHost } from '../host/headlessHost';
 import type { ProjectPaths } from '../host/kitPaths';
+import { isProcessAlive, processAncestors, stopSceneProcess, type SceneOwner } from './sceneStop';
 
 /**
  * The Agent Kit's analysis runtime (#1102/#1103): the `AgentActions` of the
@@ -41,6 +45,14 @@ export interface KitRuntimeOptions {
     readonly verbose?: boolean;
     /** How long an analysis may take before the call gives up (ms). */
     readonly launchTimeoutMs?: number;
+    /**
+     * Who is asking, for Agent Flow's "follow the current session" (#1124):
+     * the MCP client's name and the session id the environment names. Read at
+     * the moment of the call (the client introduces itself after start-up).
+     */
+    readonly followContext?: () => FollowContext;
+    /** How long to wait for the scene's Agent Flow to come up (ms). */
+    readonly agentFlowTimeoutMs?: number;
 }
 
 /** What `codexr status` reads from another process. */
@@ -53,6 +65,8 @@ export interface SceneRecord {
     readonly files: number | null;
     readonly pid: number;
     readonly startedAt: string;
+    /** Which agent session started it, for the plugin's SessionEnd hook (#1126). */
+    readonly owner?: SceneOwner;
 }
 
 interface RunningScene extends SceneRecord {
@@ -102,6 +116,9 @@ export class KitRuntime implements AgentActions {
     private readonly context: CoreContext & { subscriptions: { dispose(): unknown }[] };
     private readonly ready: Promise<void>;
     private scene: RunningScene | null = null;
+    /** What the scene follows in Agent Flow, when it was asked for. */
+    private agentFlow: AgentFlowFollowInfo | null = null;
+    private ownerSessionId: string | null = null;
     private revision = 0;
     private pendingLaunch: ((launch: { url: string; serverId: string }) => void) | null = null;
     /** One analysis at a time: a second call waits for the first. */
@@ -195,7 +212,7 @@ export class KitRuntime implements AgentActions {
             }
             await this.setupPython();
         }
-        await this.stopScene();
+        await this.closeScene();
         const launched = new Promise<{ url: string; serverId: string }>((resolve, reject) => {
             const timer = setTimeout(() => {
                 this.pendingLaunch = null;
@@ -231,8 +248,48 @@ export class KitRuntime implements AgentActions {
             request,
         };
         await this.publish();
+        // The view is set before a browser opens, so the page lands in it.
+        if (request.view === 'agent-flow') {
+            await this.followAgent(request.follow ?? null);
+        }
         const opened = request.open ? await this.options.host.openExternal(this.scene.url) : false;
         return this.info(opened);
+    }
+
+    /**
+     * Opens Agent Flow in the running scene on the session `follow` names
+     * (#1124). The mode and the session are the server's state, published to
+     * the scene's room: a page that connects later gets both in the room
+     * snapshot it joins with, so it lands in Agent Flow too.
+     */
+    private async followAgent(follow: string | null): Promise<AgentFlowFollowInfo> {
+        const scene = this.scene as RunningScene;
+        const sources = listAgentTraceSources(scene.target).map(summarizeSource);
+        const resolution = resolveFollow(follow, sources, this.options.followContext?.() ?? {});
+        let summary = describeFollow(resolution);
+        let sourceId = resolution.sourceId;
+        if (sourceId) {
+            const ready = await waitForAgentFlowScene(scene.target, this.options.agentFlowTimeoutMs ?? 15_000);
+            const reached = ready ? openAgentFlowInScenes(scene.target, sourceId) : 0;
+            if (reached === 0) {
+                sourceId = null;
+                summary = 'Agent Flow could not be opened in this scene; it shows its default view. Pick the session in the scene\'s Analyses menu.';
+            }
+        }
+        const candidate = sourceId ? resolution.candidate : null;
+        this.agentFlow = {
+            sourceId,
+            agent: candidate?.agent ?? null,
+            label: candidate?.label ?? null,
+            live: candidate?.live ?? false,
+            summary,
+        };
+        // The session asked for by id is the one that started this scene.
+        if (resolution.exact && candidate?.kind === 'claude-code' && follow && candidate.id.endsWith(follow)) {
+            this.ownerSessionId = candidate.id.slice(candidate.id.indexOf(':') + 1);
+            await this.publish();
+        }
+        return this.agentFlow;
     }
 
     public async refresh(): Promise<SceneInfo> {
@@ -243,10 +300,13 @@ export class KitRuntime implements AgentActions {
         return this.analyze({ ...previous.request, open: false, setupPython: false });
     }
 
-    public async openScene(options: { readonly open: boolean }): Promise<SceneInfo> {
+    public async openScene(options: OpenSceneRequest): Promise<SceneInfo> {
         await this.ready;
         if (!this.scene) {
             throw new AgentActionError('No Code-XR scene is running yet. Call analyze_project first.', { expected: true });
+        }
+        if (options.view === 'agent-flow') {
+            await this.followAgent(options.follow ?? null);
         }
         return this.info(options.open ? await this.options.host.openExternal(this.scene.url) : false);
     }
@@ -273,10 +333,27 @@ export class KitRuntime implements AgentActions {
         return this.info(opened);
     }
 
+    /**
+     * `stop_scene` (#1126): stops this process' scene, or, when this process
+     * serves none, the scene another codexr process serves for the project.
+     */
+    public async stopScene(): Promise<StopInfo> {
+        await this.ready;
+        const own = this.scene;
+        if (own) {
+            await this.closeScene();
+            await ServerControl.stopAllServers().catch(() => undefined);
+            return { stopped: true, url: own.url, servedBy: 'this' };
+        }
+        const other = await stopSceneProcess(this.options.paths.sceneFile, { selfPid: process.pid });
+        return other.stopped ? { stopped: true, url: other.url, servedBy: other.pid } : { stopped: false, url: null, servedBy: null };
+    }
+
     /** Stops the running scene, if any, and tells the read tools that no analysis is open. */
-    public async stopScene(): Promise<void> {
+    private async closeScene(): Promise<void> {
         const scene = this.scene;
         this.scene = null;
+        this.agentFlow = null;
         if (scene) {
             await ServerControl.stopServer(scene.serverId, { silent: true }).catch(() => false);
         }
@@ -285,13 +362,16 @@ export class KitRuntime implements AgentActions {
 
     public async dispose(): Promise<void> {
         await this.ready.catch(() => undefined);
-        await this.stopScene();
+        await this.closeScene();
         await ServerControl.stopAllServers().catch(() => undefined);
     }
 
     private info(opened: boolean): SceneInfo {
         const scene = this.scene as RunningScene;
-        return { url: scene.url, target: scene.target, analysisDir: scene.analysisDir, depth: scene.depth, files: scene.files, opened };
+        return {
+            url: scene.url, target: scene.target, analysisDir: scene.analysisDir, depth: scene.depth, files: scene.files, opened,
+            ...(this.agentFlow ? { agentFlow: this.agentFlow } : {}),
+        };
     }
 
     /** Rewrites the live state the MCP read tools follow, and the scene record `codexr status` reads. */
@@ -304,7 +384,11 @@ export class KitRuntime implements AgentActions {
             : { ...NO_SCENE_STATE, revision: this.revision });
         if (scene) {
             const { request: _request, ...record } = scene;
-            await fs.promises.writeFile(sceneFile, JSON.stringify(record, null, 2));
+            const owner: SceneOwner = {
+                sessionId: this.ownerSessionId ?? this.options.followContext?.().envSessionId ?? null,
+                ancestors: processAncestors(process.pid, 3),
+            };
+            await fs.promises.writeFile(sceneFile, JSON.stringify({ ...record, owner }, null, 2));
         } else {
             await fs.promises.rm(sceneFile, { force: true });
         }
@@ -312,7 +396,7 @@ export class KitRuntime implements AgentActions {
 }
 
 /** The scene another `codexr` process serves for a project, when it is still alive. */
-export function readSceneRecord(sceneFile: string, alive: (pid: number) => boolean = isAlive): SceneRecord | null {
+export function readSceneRecord(sceneFile: string, alive: (pid: number) => boolean = isProcessAlive): SceneRecord | null {
     try {
         const record = JSON.parse(fs.readFileSync(sceneFile, 'utf8')) as SceneRecord;
         return typeof record.url === 'string' && typeof record.pid === 'number' && alive(record.pid) ? record : null;
@@ -321,11 +405,3 @@ export function readSceneRecord(sceneFile: string, alive: (pid: number) => boole
     }
 }
 
-function isAlive(pid: number): boolean {
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch (error) {
-        return (error as NodeJS.ErrnoException).code === 'EPERM';
-    }
-}

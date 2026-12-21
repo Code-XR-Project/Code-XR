@@ -46,6 +46,7 @@ function fakeActions(log) {
         refresh: async () => { log.push(['refresh']); return scene(); },
         openScene: async (options) => { log.push(['open', options]); return scene({ opened: options.open }); },
         focusFile: async (file, options) => { log.push(['focus', file, options]); return scene({ opened: options.open }); },
+        stopScene: async () => { log.push(['stop']); return { stopped: true, url: 'http://127.0.0.1:3000', servedBy: 'this' }; },
     };
 }
 
@@ -154,4 +155,44 @@ test('resources: listed with their metadata, read by uri, unknown uris refused; 
     const call = await request('tools/call', { name: 'show_city', arguments: {} });
     assert.deepEqual(call.result.structuredContent, { files: [] });
     assert.equal(reads.length, 1);
+});
+
+test('view agent-flow and follow reach the host; the answer carries the Agent Flow line (#1124)', async () => {
+    const log = [];
+    const actions = fakeActions(log);
+    const following = { sourceId: 'claude-code:abc', agent: 'Claude Code', label: 'Fix it', live: true, summary: 'Agent Flow: following the Claude Code session "Fix it" live.' };
+    actions.analyze = async (request) => { log.push(['analyze', request]); return { url: 'http://127.0.0.1:3000', target: '/project', analysisDir: '/a', depth: 'deep', files: 3, opened: true, agentFlow: following }; };
+    const { request } = connect({ actions });
+    const analyzed = await request('tools/call', { name: 'analyze_project', arguments: { view: 'agent-flow', follow: ' abc ' } });
+    assert.deepEqual(log[0], ['analyze', { path: null, depth: 'deep', setupPython: false, open: true, view: 'agent-flow', follow: 'abc' }]);
+    assert.match(analyzed.result.content[0].text, /\nAgent Flow: following the Claude Code session "Fix it" live\./);
+    assert.deepEqual(analyzed.result.structuredContent.agentFlow, following);
+    await request('tools/call', { name: 'open_scene', arguments: { view: 'agent-flow' } });
+    assert.deepEqual(log[1], ['open', { open: true, view: 'agent-flow', follow: null }]);
+    const wrongView = await request('tools/call', { name: 'open_scene', arguments: { view: 'forecast' } });
+    assert.equal(wrongView.result.isError, true, 'only agent-flow is a view');
+    await request('tools/call', { name: 'open_scene', arguments: {} });
+    assert.deepEqual(log[2], ['open', { open: true }], 'no view asked: the request is unchanged');
+});
+
+test('stop_scene stops the scene and says so; with none running it says that (#1126)', async () => {
+    const log = [];
+    const actions = fakeActions(log);
+    const { request } = connect({ actions });
+    const tools = (await request('tools/list')).result.tools;
+    assert.equal(tools.find((tool) => tool.name === 'stop_scene').annotations.readOnlyHint, false);
+    const stopped = await request('tools/call', { name: 'stop_scene', arguments: {} });
+    assert.match(stopped.result.content[0].text, /^Stopped the Code-XR scene http:\/\/127\.0\.0\.1:3000: its local servers are closed\.$/);
+    assert.equal(stopped.result.structuredContent.stopped, true);
+    actions.stopScene = async () => ({ stopped: true, url: 'http://127.0.0.1:4000', servedBy: 4242 });
+    assert.match((await request('tools/call', { name: 'stop_scene', arguments: {} })).result.content[0].text, /served by codexr process 4242/);
+    actions.stopScene = async () => ({ stopped: false, url: null, servedBy: null });
+    assert.equal((await request('tools/call', { name: 'stop_scene', arguments: {} })).result.content[0].text, 'No Code-XR scene was running for this project.');
+});
+
+test('the server remembers who the client said it is', async () => {
+    const { server, request } = connect({ actions: fakeActions([]) });
+    assert.equal(server.clientInfo(), null);
+    await request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-code', version: '2.1.0' } });
+    assert.deepEqual(server.clientInfo(), { name: 'claude-code', version: '2.1.0' });
 });
