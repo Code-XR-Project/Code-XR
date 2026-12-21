@@ -199,7 +199,7 @@ export interface CodexrMcpExtras {
     readonly resources?: readonly McpResource[];
 }
 
-const ACTIONS_INSTRUCTIONS = ' This server can also bring the analysis up itself: analyze_project measures the project and serves its XR city on this computer (call it first when get_analysis_status says no analysis is open), refresh_analysis measures again after edits, open_scene opens the scene in the browser and focus_file flies the scene to the file you are discussing.';
+const ACTIONS_INSTRUCTIONS = ' This server can also bring the analysis up itself: analyze_project measures the project and serves its XR city on this computer (call it first when get_analysis_status says no analysis is open), refresh_analysis measures again after edits, open_scene opens the scene in the browser (view: agent-flow shows an agent session moving through the city live), focus_file flies the scene to the file you are discussing and stop_scene stops the scene and its servers.';
 
 export function createCodexrMcpServer(options: CodexrMcpOptions, queries: readonly AnalysisQuery[] = ANALYSIS_QUERIES, extras: CodexrMcpExtras = {}): McpToolServer {
     const acting = extras.actions ? agentActionHandlers(extras.actions) : [];

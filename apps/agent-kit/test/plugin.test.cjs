@@ -42,3 +42,22 @@ test('/code-xr names only tools the kit serves, and asks before the Python downl
         await client.close();
     }
 });
+
+test('/code-xr opens Agent Flow on this chat\'s own session and handles the stop argument (#1124, #1126)', () => {
+    assert.match(COMMAND, /\$ARGUMENTS/);
+    assert.match(COMMAND, /^argument-hint: "\[stop\]"$/m);
+    assert.match(COMMAND, /If the argument is `stop`: call `stop_scene`/);
+    assert.match(COMMAND, /`open_scene` of the code-xr MCP server with `view: "agent-flow"` and `follow: "\$\{CLAUDE_SESSION_ID\}"`/);
+    assert.match(COMMAND, /`analyze_project` with `view: "agent-flow"` and `follow: "\$\{CLAUDE_SESSION_ID\}"`/);
+});
+
+test('the SessionEnd hook stops only this session\'s scene, through the bundled codexr (#1126)', () => {
+    const hooks = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'hooks', 'hooks.json'), 'utf8'));
+    assert.deepEqual(Object.keys(hooks.hooks), ['SessionEnd']);
+    const [entry] = hooks.hooks.SessionEnd;
+    assert.equal(entry.matcher, 'logout|prompt_input_exit|other', 'not on /clear or resume: the chat goes on');
+    const [hook] = entry.hooks;
+    assert.equal(hook.type, 'command');
+    assert.equal(hook.command, 'node "${CLAUDE_PLUGIN_ROOT}/lib/codexr.js" stop --hook');
+    assert.ok(hook.timeout <= 2, 'SessionEnd hooks share a 1.5 s budget');
+});

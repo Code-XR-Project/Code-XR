@@ -15,6 +15,8 @@ plus a Claude Code plugin that wraps it.
 | Action tools | K2 #1103 | `analyze_project`, `refresh_analysis`, `open_scene`, `focus_file`, defined in the shared core (`core/agent-context/agentActions.ts`) next to the 15 read tools of #632 |
 | Claude Code plugin | K3 #1104 | `plugin/`: the MCP server and one command, `/code-xr` (#1110). Installed locally, not published |
 | In-chat city | K5 #1106 | `show_city` + the `ui://codexr/city` MCP App: an interactive isometric city drawn in the chat by clients that render MCP Apps |
+| Agent Flow from the chat | KX1 #1124 | `/code-xr` opens the scene in Agent Flow, following the chat it was typed in, live |
+| Stop | KX3 #1126 | `/code-xr stop`, `stop_scene`, `codexr stop`, and a `SessionEnd` hook: no scene outlives the chat |
 
 ## Build and run
 
@@ -32,6 +34,7 @@ codexr serve [folder]     The same without opening the browser
 codexr setup              Create the Python environment (asks first: ~50 MB from PyPI, once)
 codexr status             Is a scene running for this project, and where
 codexr open               Open the running scene
+codexr stop               Stop the scene another codexr process serves for this project
 codexr mcp                MCP server on stdio (read tools + action tools + show_city); --read-only for the read tools only
 ```
 
@@ -59,8 +62,9 @@ claude plugin install code-xr@code-xr-local
 
 Then, in a chat working in a Git repository, type **`/code-xr`**: it does
 what the Code-XR IDE does when a project opens (a deep XR analysis of the
-whole project) and opens the scene in the browser; run again, it reopens the
-running scene. Outside a repository it says so and does nothing. The agent
+whole project) and opens the scene in the browser, in Agent Flow following
+this chat (below); run again, it reopens the running scene. **`/code-xr stop`**
+stops it. Outside a repository it says so and does nothing. The agent
 can still use the MCP tools when asked ("which file is riskiest?"). The plugin
 has deliberately only this command (Adrián, 2026-12-21): more are added when
 they prove necessary. Its MCP server follows `CLAUDE_PROJECT_DIR`.
@@ -70,6 +74,35 @@ too), claude.ai (remote HTTPS servers only), VS Code Copilot Chat, Goose and
 others. Claude Code in a terminal does not render them yet
 (anthropics/claude-code#116997): there `show_city` answers in text and offers
 the full scene in the browser. Codex and the Gemini CLI are text-only.
+
+## Agent Flow from the chat (KX1, #1124)
+
+`/code-xr` opens the scene **directly in Agent Flow, following the Claude Code
+session it was typed in, live**: the command passes its own session id
+(`${CLAUDE_SESSION_ID}`) to `analyze_project` / `open_scene` as
+`view: "agent-flow", follow: "<id>"`. The mode and the session are set on the
+scene server before the browser opens, as room state, so a tab opened later
+lands there too. When the session cannot be found (no transcript yet, another
+folder), the scene follows the newest live session of the project and the
+answer's `Agent Flow:` line says so; with no session at all it opens in its
+default view. Details and the full `follow` table:
+[docs/agent-flow/from-agent-chats.md](../../docs/agent-flow/from-agent-chats.md).
+
+From a terminal: `codexr analyze --agent-flow` (the current agent session:
+inside Claude Code its own, else the newest live one of the project) or
+`codexr analyze --follow <claude-code|codex|newest|session id>`.
+
+## Stopping (KX3, #1126)
+
+- `/code-xr stop` calls `stop_scene`: it stops the scene of this chat's MCP
+  server, or the one another `codexr` process serves for the project.
+- `codexr stop` from a terminal: SIGTERM to the serving process (its pid is in
+  the project's `scene.json`), waits up to 10 s, kills it only if it hangs.
+- The MCP server stops its scene and exits when the client closes stdin, hangs
+  up (SIGHUP), stops it, or its stdout breaks.
+- The plugin's `hooks/hooks.json` runs `codexr stop --hook` on `SessionEnd`
+  (not on `/clear` or resume): within the hook's 1.5 s budget it stops only
+  the scene the ending session started, never another chat's.
 
 ## Other MCP clients
 
@@ -97,7 +130,8 @@ no Chromium is installed; the `harnesses` CI job runs it for real.
 src/main.ts            the command
 src/cli/args.ts        argv parsing (pure)
 src/host/              headless CodeXRHost, paths
-src/runtime/           KitRuntime: the AgentActions over the core (analysis queue, scene, focus)
+src/runtime/           KitRuntime: the AgentActions over the core (analysis queue, scene, focus, Agent Flow);
+                       sceneStop.ts stops another process' scene (codexr stop, the SessionEnd hook)
 src/mcp/               the MCP server: core tools + show_city + the view resource
 src/view/              the city view (Canvas2D, no network) and its HTML template
 plugin/                Claude Code plugin sources

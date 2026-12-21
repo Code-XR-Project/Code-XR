@@ -168,6 +168,7 @@ export class McpToolServer {
     private readonly resources = new Map<string, McpResource>();
     private transport: McpTransport | null = null;
     private clientCapabilitiesSeen: Readonly<Record<string, unknown>> = {};
+    private clientInfoSeen: { readonly name: string; readonly version: string | null } | null = null;
 
     public constructor(info: McpServerInfo, handlers: readonly McpToolHandler[], resources: readonly McpResource[] = []) {
         this.info = info;
@@ -182,6 +183,11 @@ export class McpToolServer {
     /** What the client declared in `initialize` (`{}` before it): e.g. `extensions['io.modelcontextprotocol/ui']`. */
     public clientCapabilities(): Readonly<Record<string, unknown>> {
         return this.clientCapabilitiesSeen;
+    }
+
+    /** Who the client said it is in `initialize` (`claude-code`, `codex-mcp-client`…), null before it. */
+    public clientInfo(): { readonly name: string; readonly version: string | null } | null {
+        return this.clientInfoSeen;
     }
 
     public async connect(transport: McpTransport): Promise<void> {
@@ -217,6 +223,10 @@ export class McpToolServer {
         const asked = typeof params['protocolVersion'] === 'string' ? params['protocolVersion'] : '';
         const capabilities = params['capabilities'];
         this.clientCapabilitiesSeen = capabilities && typeof capabilities === 'object' && !Array.isArray(capabilities) ? capabilities as Record<string, unknown> : {};
+        const info = params['clientInfo'] as { name?: unknown; version?: unknown } | undefined;
+        this.clientInfoSeen = info && typeof info.name === 'string'
+            ? { name: info.name, version: typeof info.version === 'string' ? info.version : null }
+            : null;
         return {
             protocolVersion: SUPPORTED_PROTOCOL_VERSIONS.includes(asked) ? asked : LATEST_PROTOCOL_VERSION,
             capabilities: { tools: { listChanged: false }, ...(this.resources.size ? { resources: { listChanged: false } } : {}) },

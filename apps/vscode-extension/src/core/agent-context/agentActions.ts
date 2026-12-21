@@ -1,3 +1,4 @@
+import type { AgentSceneView } from '../agent-flow/agentFlowFollow';
 import type { McpTool, McpToolHandler, McpToolResult } from './mcpProtocol';
 
 /**
@@ -28,6 +29,38 @@ export interface AnalyzeRequest {
     readonly setupPython: boolean;
     /** Open the scene in a browser when it is ready. */
     readonly open: boolean;
+    /** Open the scene in this view: 'agent-flow' follows an agent session (#1124). Default: the scene's own default. */
+    readonly view?: AgentSceneView | null;
+    /** With view 'agent-flow': which session to follow ('current', 'claude-code', 'codex', 'newest', or a session/source id). */
+    readonly follow?: string | null;
+}
+
+/** How `open_scene` shows the running scene. */
+export interface OpenSceneRequest {
+    readonly open: boolean;
+    readonly view?: AgentSceneView | null;
+    readonly follow?: string | null;
+}
+
+/** The agent session the scene follows in Agent Flow, as an agent relays it. */
+export interface AgentFlowFollowInfo {
+    /** The trace source opened (`claude-code:<id>`, `codex:rollout-…`), or null when none was. */
+    readonly sourceId: string | null;
+    readonly agent: string | null;
+    readonly label: string | null;
+    readonly live: boolean;
+    /** One sentence for the agent: what is followed, and why not what was asked when it differs. */
+    readonly summary: string;
+}
+
+/** What `stop_scene` did. */
+export interface StopInfo {
+    /** True when a scene was running and is stopped now. */
+    readonly stopped: boolean;
+    /** The URL of the scene that was stopped. */
+    readonly url: string | null;
+    /** Who served it: 'this' process (the MCP server), or another codexr process (its pid). */
+    readonly servedBy: 'this' | number | null;
 }
 
 export interface SceneInfo {
@@ -42,6 +75,8 @@ export interface SceneInfo {
     readonly files: number | null;
     /** Whether a browser was asked to open it. */
     readonly opened: boolean;
+    /** Set when Agent Flow was asked for (#1124). */
+    readonly agentFlow?: AgentFlowFollowInfo | null;
 }
 
 /** What went wrong, in words an agent can relay; `needsPythonSetup` asks for consent first. */
@@ -68,9 +103,11 @@ export interface AgentActions {
     /** Analyses the current target again; rejects when none ran. */
     refresh(): Promise<SceneInfo>;
     /** The running scene; `open` asks a browser to show it. Rejects when none runs. */
-    openScene(options: { readonly open: boolean }): Promise<SceneInfo>;
+    openScene(options: OpenSceneRequest): Promise<SceneInfo>;
     /** Flies the running scene to a file (absolute or project-relative); returns the scene. */
     focusFile(path: string, options: { readonly open: boolean }): Promise<SceneInfo>;
+    /** Stops the project's scene and its servers (#1126); resolves with stopped: false when none runs. */
+    stopScene(): Promise<StopInfo>;
 }
 
 const ACTING = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const;
@@ -78,6 +115,17 @@ const ACTING = { readOnlyHint: false, destructiveHint: false, idempotentHint: fa
 const OPEN_PARAMETER = {
     type: 'boolean',
     description: 'Open the scene in the browser on this computer (default true). Pass false when the person only wants the URL, e.g. to open it in the Claude desktop Browser pane or a headset.',
+};
+
+const VIEW_PARAMETER = {
+    type: 'string',
+    enum: ['agent-flow'],
+    description: 'Open the scene in this view. agent-flow: the city with an agent session moving through it live (which files it reads, edits and runs). Omit for the default view.',
+};
+
+const FOLLOW_PARAMETER = {
+    type: 'string',
+    description: 'With view agent-flow: the agent session to follow. "current" (default): the session of this chat (in Claude Code pass its session id); "claude-code" or "codex": the newest live session of that agent in this project; "newest": the newest of any agent; or a session id.',
 };
 
 export const AGENT_ACTION_TOOLS: readonly McpTool[] = [
@@ -92,6 +140,8 @@ export const AGENT_ACTION_TOOLS: readonly McpTool[] = [
                 depth: { type: 'string', enum: ['deep', 'quick'], description: 'deep (default) also measures functions inside each file; quick is faster on very large projects.' },
                 setup_python: { type: 'boolean', description: 'true only after the person agreed to create the Code-XR Python environment (downloads packages). Default false.' },
                 open: OPEN_PARAMETER,
+                view: VIEW_PARAMETER,
+                follow: FOLLOW_PARAMETER,
             },
         },
         annotations: ACTING,
@@ -107,7 +157,7 @@ export const AGENT_ACTION_TOOLS: readonly McpTool[] = [
         name: 'open_scene',
         title: 'Open the Code-XR scene',
         description: '[Code-XR] Returns the URL of the running XR scene and opens it in the browser unless open is false. Call analyze_project first if no analysis runs.',
-        inputSchema: { type: 'object', properties: { open: OPEN_PARAMETER } },
+        inputSchema: { type: 'object', properties: { open: OPEN_PARAMETER, view: VIEW_PARAMETER, follow: FOLLOW_PARAMETER } },
         annotations: ACTING,
     },
     {
@@ -124,6 +174,13 @@ export const AGENT_ACTION_TOOLS: readonly McpTool[] = [
         },
         annotations: ACTING,
     },
+    {
+        name: 'stop_scene',
+        title: 'Stop the Code-XR scene',
+        description: '[Code-XR] Stops the XR scene of this project and its local servers, also when another codexr process serves it. Call it when the person says they are done with the scene.',
+        inputSchema: { type: 'object', properties: {} },
+        annotations: { ...ACTING, destructiveHint: false, idempotentHint: true },
+    },
 ];
 
 const optionalString = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null);
@@ -137,14 +194,37 @@ export function describeScene(scene: SceneInfo, verb: string): string {
         'In the scene: buildings are files grouped by folder, height is complexity; click a building for its metrics. For VR, open the URL in a headset browser on the same network after enabling LAN access (codexr analyze --lan).',
         'The read tools (get_project_briefing, get_file_risk, get_hotspots, get_dependencies…) now answer from this analysis.',
     ];
+    if (scene.agentFlow) {
+        lines.splice(2, 0, scene.agentFlow.summary);
+    }
     return lines.join('\n');
 }
 
 function sceneResult(scene: SceneInfo, verb: string): McpToolResult {
     return {
         content: [{ type: 'text', text: describeScene(scene, verb) }],
-        structuredContent: { url: scene.url, target: scene.target, analysisDir: scene.analysisDir, depth: scene.depth, files: scene.files, opened: scene.opened },
+        structuredContent: {
+            url: scene.url, target: scene.target, analysisDir: scene.analysisDir, depth: scene.depth, files: scene.files, opened: scene.opened,
+            ...(scene.agentFlow ? { agentFlow: { ...scene.agentFlow } } : {}),
+        },
     };
+}
+
+/** The answer an agent reads after stop_scene. */
+export function describeStop(stop: StopInfo): string {
+    if (!stop.stopped) {
+        return 'No Code-XR scene was running for this project.';
+    }
+    const by = typeof stop.servedBy === 'number' ? ` (served by codexr process ${stop.servedBy})` : '';
+    return `Stopped the Code-XR scene${stop.url ? ` ${stop.url}` : ''}${by}: its local servers are closed.`;
+}
+
+/** The view and session to follow, only when the agent asked for a view (absent keys keep the old requests unchanged). */
+function viewArgs(args: Record<string, unknown>): { view?: AgentSceneView; follow?: string | null } {
+    if (args['view'] !== 'agent-flow') {
+        return {};
+    }
+    return { view: 'agent-flow', follow: optionalString(args['follow']) };
 }
 
 function failure(error: unknown): McpToolResult {
@@ -171,10 +251,19 @@ export function agentActionHandlers(actions: AgentActions): McpToolHandler[] {
             depth: args['depth'] === 'quick' ? 'quick' : 'deep',
             setupPython: flag(args['setup_python'], false),
             open: flag(args['open'], true),
+            ...viewArgs(args),
         })),
         refresh_analysis: run('Refreshed', () => actions.refresh()),
-        open_scene: run('Scene of', (args) => actions.openScene({ open: flag(args['open'], true) })),
+        open_scene: run('Scene of', (args) => actions.openScene({ open: flag(args['open'], true), ...viewArgs(args) })),
         focus_file: run('Showing a file of', (args) => actions.focusFile(String(args['path']), { open: flag(args['open'], true) })),
+        stop_scene: async () => {
+            try {
+                const stop = await actions.stopScene();
+                return { content: [{ type: 'text', text: describeStop(stop) }], structuredContent: { ...stop } };
+            } catch (error) {
+                return failure(error);
+            }
+        },
     };
     return AGENT_ACTION_TOOLS.map((tool) => ({ tool, call: calls[tool.name] as McpToolHandler['call'] }));
 }
