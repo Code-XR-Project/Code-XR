@@ -287,7 +287,7 @@
       return true;
     }
     if (subject.type === 'planet') {
-      var planet = v.mcpSky?.planets?.[subject.index];
+      var planet = v.mcpSky?.byServer?.[subject.index];
       if (!planet?.spot) { return false; }
       out.x = planet.spot.x; out.y = planet.spot.y; out.z = planet.spot.z;
       return true;
