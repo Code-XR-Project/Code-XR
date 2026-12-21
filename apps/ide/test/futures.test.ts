@@ -369,7 +369,13 @@ describe('FuturesService (#1004): real git, fake agent', () => {
         // The test command is what the person typed (here node's own path, absolute on Windows): no path the IDE added.
         assert.doesNotMatch(JSON.stringify({ ...state, session: { ...state.session, testCommand: null } }), ABSOLUTE);
         assert.ok(sent.length > 0, 'the board was told of the changes');
-        await assert.rejects(service.start(window, START), /Adopt one future/);
+        // 'ready' is reported a moment before the run lets go of the repository: until then a start is refused as already running.
+        let refusal = '';
+        await until(async () => {
+            refusal = await service.start(window, START).then(() => 'started', (error: Error) => error.message);
+            return !/already running/.test(refusal);
+        });
+        assert.match(refusal, /Adopt one future/);
         const adopted = await service.adopt(window, 'B');
         assert.equal(adopted.into, 'main');
         assert.equal(adopted.state.session?.status, 'adopted');
