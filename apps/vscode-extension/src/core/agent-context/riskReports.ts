@@ -1,3 +1,4 @@
+import { isFeaturePaused } from '../analysis/launch/pausedFeatures';
 import type { ArchitectureSmell, ArchitectureSmellKind } from '../dependencies/architectureSmells';
 import type { ForecastBacktest, ForecastDataset, ForecastFile, ForecastReason, ForecastTarget } from '../forecast/forecastModels';
 import type { EvolutionAnomaly } from '../history/evolutionAnomalies';
@@ -341,7 +342,8 @@ function riskFacts(inputs: FileRiskInputs, relative: string, record: FileMetrics
 
 function missingParts(inputs: FileRiskInputs): string[] {
     return [
-        inputs.forecast ? '' : 'forecast (open the Forecast mode once)',
+        // #1113: a paused forecast is not "missing": there is no Forecast mode to open.
+        inputs.forecast || isFeaturePaused('forecast') ? '' : 'forecast (open the Forecast mode once)',
         inputs.graph ? '' : 'dependency graph (still computing)',
         inputs.movie ? '' : 'evolution anomalies (movie not made yet)',
     ].filter(Boolean);

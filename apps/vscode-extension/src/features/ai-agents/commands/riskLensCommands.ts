@@ -3,6 +3,7 @@ import { findingLabel, riskAgentPrompt, riskBriefingMarkdown, weatherText } from
 import { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
 import { currentRiskLens, SHOW_RISK_COMMAND, type FileRisk } from '../services/riskLens';
 import { deliverDraft } from './askAgentCommands';
+import { isFeaturePaused } from '../../../core/analysis/launch/pausedFeatures';
 
 /**
  * #637: what the risk lens does when clicked. "Show the risk" lists the
@@ -80,7 +81,8 @@ async function openBriefing(found: FileRisk): Promise<void> {
 }
 
 async function showInXr(uri: vscode.Uri): Promise<void> {
-    await vscode.commands.executeCommand(REVEAL_IN_SCENE_COMMAND, uri, { mode: 'forecast' });
+    // #1113: while Code Forecast is paused the file is shown in the analysis that is open.
+    await vscode.commands.executeCommand(REVEAL_IN_SCENE_COMMAND, uri, isFeaturePaused('forecast') ? {} : { mode: 'forecast' });
 }
 
 async function askAgent(found: FileRisk): Promise<void> {

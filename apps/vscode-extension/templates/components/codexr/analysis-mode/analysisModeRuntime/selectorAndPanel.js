@@ -348,7 +348,7 @@
   }
 
   function registerModeOption(option) {
-    if (!option?.id || typeof option.onSelect !== 'function') {
+    if (!option?.id || typeof option.onSelect !== 'function' || isModePaused(option.id)) {
       return function () {};
     }
     state.modeOptions = state.modeOptions.filter(function (candidate) {

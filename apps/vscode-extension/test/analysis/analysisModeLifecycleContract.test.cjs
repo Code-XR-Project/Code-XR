@@ -277,14 +277,16 @@ test('a room snapshot after a server restart is applied even with a lower view r
 test('the selector panel grows with its options: none of them, nor a disabled one\'s tooltip, hangs below it', () => {
   const booted = bootRuntime();
   const { runtime } = booted;
-  [['dependency-graph', 'Dependency graph'], ['agent-flow', 'Agent flow'], ['forecast', 'Code forecast'],
-    ['historical-compare', 'Historical comparison'], ['project-evolution', 'Project evolution']]
+  // #1113: forecast and futures are paused, so registering them adds nothing; drill-down stands in.
+  [['dependency-graph', 'Dependency graph'], ['agent-flow', 'Agent flow'], ['forecast', 'Code forecast'], ['futures', 'Alternative futures'],
+    ['drill-down', 'Drill-down'], ['historical-compare', 'Historical comparison'], ['project-evolution', 'Project evolution']]
     .forEach(([id, label]) => runtime.registerModeOption({ id, label, disabled: true, disabledReason: 'No Git repository.', onSelect() {} }));
   const height = booted.panelHeights.at(-1);
   assert.ok(height > 3.35, `six options need more than the old fixed 3.35 (got ${height})`);
   const children = booted.panelView.content.children;
   const options = children.filter(child => child.attributes['data-codexr-mode-option']);
   assert.equal(options.length, 6);
+  assert.deepEqual(options.map(option => option.attributes['data-codexr-mode-option']).filter(id => id === 'forecast' || id === 'futures'), [], 'paused analyses are not listed');
   const y = (element) => Number(String(element.attributes.position).split(' ')[1]);
   for (const option of options) {
     const tooltip = option.children.find(child => child.attributes['data-codexr-mode-disabled-tooltip']);

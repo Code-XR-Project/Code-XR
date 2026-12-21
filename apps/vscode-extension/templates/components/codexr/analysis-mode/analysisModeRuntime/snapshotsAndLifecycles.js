@@ -327,6 +327,8 @@
   root.CodeXRAnalysisModeRuntime = {
     register: register,
     registerModeOption: registerModeOption,
+    isModePaused: isModePaused,
+    pausedModes: function () { return Array.from(PAUSED_MODES).sort(); },
     openSelector: openSelector,
     resumeRequestedMode: resumeRequestedMode,
     setSelectionPanel: function (viewId) {

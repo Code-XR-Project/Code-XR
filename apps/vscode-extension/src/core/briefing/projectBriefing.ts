@@ -1,3 +1,4 @@
+import { isFeaturePaused } from '../analysis/launch/pausedFeatures';
 import { headlineHealthTrend } from '../forecast/forecastHealth';
 import type { ArchitectureSmell } from '../dependencies/architectureSmells';
 import type { ForecastDataset, ForecastFile, ForecastKnowledge } from '../forecast/forecastModels';
@@ -201,12 +202,14 @@ function historyLine(movie: BriefingMovie | null, recentFrames: number, t: Brief
 }
 
 function analysisLines(inputs: BriefingInputs, recentFrames: number, t: BriefingStrings): BriefingAnalysisLine[] {
-    return [forecastLine(inputs.forecast, t), knowledgeLine(inputs.forecast, t), smellsLine(inputs.graph, t), historyLine(inputs.movie, recentFrames, t)];
+    // #1113: while Code Forecast is paused its two lines (forecast, knowledge) are left out, not reported missing.
+    const forecastLines = isFeaturePaused('forecast') && !inputs.forecast ? [] : [forecastLine(inputs.forecast, t), knowledgeLine(inputs.forecast, t)];
+    return [...forecastLines, smellsLine(inputs.graph, t), historyLine(inputs.movie, recentFrames, t)];
 }
 
 function missingOf(inputs: BriefingInputs, t: BriefingStrings): string[] {
     return [
-        inputs.forecast ? '' : t.missing.forecast,
+        inputs.forecast || isFeaturePaused('forecast') ? '' : t.missing.forecast, // #1113: paused, not missing
         inputs.graph ? '' : t.missing.graph,
         inputs.movie ? '' : t.missing.movie,
     ].filter(Boolean);
@@ -217,7 +220,7 @@ function headlineOf(items: readonly BriefingItem[], analyses: number, t: Briefin
     const top = items[0];
     const lead = top ? t.lead(top.title, top.reasons.slice(0, 3).map((reason) => reason.label)) : '';
     if (analyses === 0) {
-        return { health: 'calm', title: t.noAnalysisTitle, summary: t.noAnalysisSummary };
+        return { health: 'calm', title: t.noAnalysisTitle, summary: isFeaturePaused('forecast') ? t.noAnalysisSummaryNoForecast : t.noAnalysisSummary };
     }
     if (high > 0) {
         return { health: 'act', title: t.actTitle(high), summary: `${lead}${items.length > high ? t.more(items.length - high) : ''}` };

@@ -15,7 +15,10 @@ const path = require('node:path');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const out = (name) => require(path.join(projectRoot, 'out', 'core', 'agent-context', name));
-const { ANALYSIS_QUERIES, findQuery } = out('analysisQueries.js');
+// #1113: Code Forecast is paused, so its queries are not offered (ANALYSIS_QUERIES);
+// their code stays and is tested here through the full list.
+const { ALL_ANALYSIS_QUERIES: ANALYSIS_QUERIES } = out('analysisQueries.js');
+const findQuery = (name) => ANALYSIS_QUERIES.find((query) => query.name === name);
 const { analysedFolderOf, readMetrics, samePath } = out('analysisFiles.js');
 const { parseLiveState, readLiveState, writeLiveState, analysisPreamble, staleFileWarning, functionsFileOf } = out('analysisState.js');
 const { pickAnalysisState } = out('sessionStatePicker.js');
@@ -83,7 +86,8 @@ test('get_file_risk works on metrics alone and says what is missing', async () =
     try {
         const text = await run('get_file_risk', { path: 'core/cart.ts' }, dir);
         assert.match(text, /: MEDIUM \(score 4\)/);
-        assert.match(text, /Not available yet: forecast \(open the Forecast mode once\), dependency graph \(still computing\), evolution anomalies \(movie not made yet\)\./);
+        // #1113: a paused forecast is not listed as missing.
+        assert.match(text, /Not available yet: dependency graph \(still computing\), evolution anomalies \(movie not made yet\)\./);
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -152,7 +156,8 @@ test('the ported queries still answer: metrics, hot spots, dependencies, evoluti
     const status = await run('get_analysis_status');
     assert.match(status, /6 files in TypeScript/);
     assert.match(status, /Architecture smells \(get_architecture_smells\): 2 found/);
-    assert.match(status, /Code Forecast \(get_forecast\): 6 files forecast from 240 commits/);
+    // #1113: the forecast is paused, so the status says so instead of pointing at get_forecast.
+    assert.match(status, /Code Forecast: paused for now .*its tools are not offered/);
     assert.match(status, /anomalies \(get_evolution_anomalies\): 2/);
     await assert.rejects(run('get_functions'), /not measured/);
 });
@@ -277,7 +282,8 @@ test('get_knowledge: truck factor, authors and the at-risk files, filtered', asy
     assert.doesNotMatch(scoped, /app\.ts:/);
     await assert.rejects(run('get_knowledge', { filter: 'nobody' }), /Argument "filter" must be/);
     const status = await run('get_analysis_status');
-    assert.match(status, /Knowledge \(get_knowledge\): truck factor 2, 1 orphaned files\./);
+    // #1113: with Code Forecast paused the status does not point agents at its tools.
+    assert.doesNotMatch(status, /get_knowledge/);
 });
 
 test('get_knowledge on a forecast from before the Knowledge layer asks for a recompute', async () => {
@@ -330,7 +336,7 @@ test('get_city_climate: the worst folders first, a path\'s sky and why, and the 
         assert.match(file, /Its folder core: STORM/);
         assert.match(await run('get_city_climate', { path: 'nowhere' }, dir), /No file or folder nowhere in the forecast\./);
         assert.match(await run('get_file_risk', { path: 'core/pricing.ts' }, dir), /City climate \(get_city_climate\): the file is storm; its folder core is storm\./);
-        assert.match(await run('get_analysis_status', {}, dir), /City climate \(get_city_climate\): 1 stormy folders\./);
+        assert.doesNotMatch(await run('get_analysis_status', {}, dir), /get_city_climate/); // #1113: paused
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -374,7 +380,7 @@ test('get_health_timeline: headline trend, the series per window and the movie\'
         assert.match(text, /\| W7 \| 2026-10-25 \.\. 2026-11-30 \| 6 \| 1 \(3\) \| 3 \| 2 \| 1 \| 2 \|/, 'both anomalies of frame 5 (2026-11-05) land on the last window');
         assert.match(text, /- W7, frame 5: churn-burst/);
         assert.match(await run('get_health_timeline', { span: 1 }, dir), /Headline: Orphaned files went 2 -> 3 in the last 1 window \(worse\)/, 'the truck factor held');
-        assert.match(await run('get_analysis_status', {}, dir), /Health timeline \(get_health_timeline\): 7 windows\./);
+        assert.doesNotMatch(await run('get_analysis_status', {}, dir), /get_health_timeline/); // #1113: paused
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }

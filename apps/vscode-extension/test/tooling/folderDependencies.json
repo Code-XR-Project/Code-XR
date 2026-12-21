@@ -53,6 +53,7 @@
     ],
     "core/agent-board": [],
     "core/agent-context": [
+      "core/analysis",
       "core/briefing",
       "core/dependencies",
       "core/forecast",
@@ -83,6 +84,7 @@
       "core/metrics"
     ],
     "core/briefing": [
+      "core/analysis",
       "core/dependencies",
       "core/forecast",
       "core/history"

@@ -100,6 +100,8 @@ export interface BriefingStrings {
     // -- headline
     readonly noAnalysisTitle: string;
     readonly noAnalysisSummary: string;
+    /** #1113: the same, while Code Forecast is paused (no Forecast to open). */
+    readonly noAnalysisSummaryNoForecast: string;
     readonly actTitle: (high: number) => string;
     readonly watchTitle: (count: number) => string;
     readonly calmTitle: string;
@@ -225,6 +227,7 @@ const en: BriefingStrings = {
     },
     noAnalysisTitle: 'No analysis to brief from yet',
     noAnalysisSummary: 'Only the metrics are there: open the Code Forecast, the Dependency graph or the Project evolution in the XR scene once.',
+    noAnalysisSummaryNoForecast: 'Only the metrics are there: open the Dependency graph or the Project evolution in the XR scene once.',
     actTitle: (high) => `${high} ${high === 1 ? 'thing needs' : 'things need'} attention today`,
     watchTitle: (count) => `${count} ${count === 1 ? 'thing' : 'things'} to keep an eye on`,
     calmTitle: 'Nothing stands out today',
@@ -376,6 +379,7 @@ const es: BriefingStrings = {
     },
     noAnalysisTitle: 'Aún no hay análisis para el informe',
     noAnalysisSummary: 'Solo están las métricas: abre una vez el Pronóstico, el Grafo de dependencias o la Evolución del proyecto en la escena XR.',
+    noAnalysisSummaryNoForecast: 'Solo están las métricas: abre una vez el Grafo de dependencias o la Evolución del proyecto en la escena XR.',
     actTitle: (high) => `${high} ${high === 1 ? 'cosa necesita' : 'cosas necesitan'} atención hoy`,
     watchTitle: (count) => `${count} ${count === 1 ? 'cosa que vigilar' : 'cosas que vigilar'}`,
     calmTitle: 'Hoy no destaca nada',

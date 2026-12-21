@@ -437,17 +437,33 @@
   }
 
   /** Example phrases for the help overlay, per intent, in both languages. */
-  var HELP_SECTIONS = [
+  var ALL_HELP_SECTIONS = [
     { title: { en: 'Switch analysis', es: 'Cambiar de análisis' }, en: ['show dependency graph', 'classic analysis', 'historical comparison', 'project evolution', 'agent flow', 'code forecast'], es: ['muestra el grafo de dependencias', 'análisis clásico', 'comparación histórica', 'evolución del proyecto', 'flujo de agentes', 'pronóstico'] },
     { title: { en: 'Playback', es: 'Reproducción' }, en: ['play', 'pause', 'faster', 'slower', 'speed two', 'real time', 'jump to start', 'jump to end', 'next'], es: ['reproduce', 'pausa', 'más rápido', 'más lento', 'velocidad dos', 'tiempo real', 'al principio', 'al final', 'siguiente'] },
     { title: { en: 'Find things', es: 'Encontrar' }, en: ['focus on parser', 'fly to analysis mode runtime', 'find the src folder'], es: ['enfoca parser', 'vuela a analysis mode runtime', 'busca la carpeta src'] },
-    { title: { en: 'Briefing tour', es: 'Recorrido del informe' }, en: ['start the briefing', 'next', 'pause', 'stop tour'], es: ['empieza el informe', 'siguiente', 'pausa', 'termina el recorrido'] },
-    { title: { en: 'Team ghosts', es: 'Fantasmas del equipo' }, en: ['show the team', 'replay the history', 'follow A.M.', 'newcomer tour'], es: ['muestra el equipo', 'reproduce la historia', 'sigue a A.M.', 'visita guiada'] },
+    { feature: 'forecast', title: { en: 'Briefing tour', es: 'Recorrido del informe' }, en: ['start the briefing', 'next', 'pause', 'stop tour'], es: ['empieza el informe', 'siguiente', 'pausa', 'termina el recorrido'] },
+    { feature: 'forecast', title: { en: 'Team ghosts', es: 'Fantasmas del equipo' }, en: ['show the team', 'replay the history', 'follow A.M.', 'newcomer tour'], es: ['muestra el equipo', 'reproduce la historia', 'sigue a A.M.', 'visita guiada'] },
     { title: { en: 'View', es: 'Vista' }, en: ['reset view', 'hide labels', 'show heat map', 'hide trail'], es: ['restablece la vista', 'oculta las etiquetas', 'muestra el mapa de calor', 'quita la estela'] },
     { title: { en: 'Agent flow camera', es: 'Cámara del flujo de agentes' }, en: ['director on', 'turn off the director'], es: ['activa el director', 'desactiva el director'] },
     { title: { en: 'AI interpretation', es: 'Interpretación con IA' }, en: ['turn on AI interpretation', 'turn off AI interpretation'], es: ['activa la IA', 'desactiva la IA'] },
     { title: { en: 'Help', es: 'Ayuda' }, en: ['what can I say', 'close help'], es: ['qué puedo decir', 'cierra la ayuda'] }
   ];
+  // #1113: no examples for a paused analysis (its mode phrase, its tours).
+  var PAUSED_PHRASES = { forecast: { en: ['code forecast'], es: ['pronóstico'] } };
+  function isPaused(feature) {
+    return root.CodeXRAnalysisModeRuntime?.isModePaused?.(feature) === true;
+  }
+  var HELP_SECTIONS = ALL_HELP_SECTIONS
+    .filter(function (section) { return !section.feature || !isPaused(section.feature); })
+    .map(function (section) {
+      var out = Object.assign({}, section);
+      Object.keys(PAUSED_PHRASES).filter(isPaused).forEach(function (feature) {
+        ['en', 'es'].forEach(function (lang) {
+          out[lang] = out[lang].filter(function (phrase) { return PAUSED_PHRASES[feature][lang].indexOf(phrase) < 0; });
+        });
+      });
+      return out;
+    });
 
   var grammar = {
     MODES: MODES,

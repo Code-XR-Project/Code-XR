@@ -957,6 +957,14 @@
         {
           "command": "codeXR.pythonEnv.debugFailInstallation",
           "when": "false"
+        },
+        {
+          "command": "codeXR.futures.explore",
+          "when": "false"
+        },
+        {
+          "command": "codeXR.editor.riskLens.showInXR",
+          "when": "false"
         }
       ]
     },
