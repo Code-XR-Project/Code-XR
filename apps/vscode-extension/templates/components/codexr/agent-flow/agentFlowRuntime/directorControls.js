@@ -22,7 +22,13 @@
   var HUD_IDLE = '#334155';
   var HUD_ACTIVE = '#047857';
   var HUD_DISABLED = '#1e293b';
-  var HUD_TOGGLES = [['trail', 'Trail'], ['heat', 'Heat'], ['blast', 'Blast radius'], ['rings', 'Turn rings'], ['seeThrough', 'See-through'], ['forecast', 'Forecast']];
+  var ALL_HUD_TOGGLES = [['trail', 'Trail'], ['heat', 'Heat'], ['blast', 'Blast radius'], ['rings', 'Turn rings'], ['seeThrough', 'See-through'], ['forecast', 'Forecast']];
+
+  /** The HUD's switches; #1113: no Forecast switch while Code Forecast is paused. */
+  function hudToggles() {
+    var paused = root.CodeXRAnalysisModeRuntime?.isModePaused?.('forecast') === true;
+    return ALL_HUD_TOGGLES.filter(function (def) { return def[0] !== 'forecast' || !paused; });
+  }
 
   var directorHud = {
     root: null,
@@ -94,7 +100,7 @@
         button.dataset.speed = String(speed);
         return button;
       }),
-      toggles: HUD_TOGGLES.map(function (def) {
+      toggles: hudToggles().map(function (def) {
         var button = hudButton(def[1], def[1], function () { setToggle(def[0], !state.toggles[def[0]]); });
         button.dataset.toggle = def[0];
         return button;
@@ -133,7 +139,7 @@
     var forecastReady = view?.forecastWeather?.forecast?.status === 'ready';
     var enabled = !!view && playback.count > 0;
     var signature = [enabled, playback.playing, playback.speed, playback.realTime, forecastReady]
-      .concat(HUD_TOGGLES.map(function (def) { return !!state.toggles[def[0]]; })).join('|');
+      .concat(hudToggles().map(function (def) { return !!state.toggles[def[0]]; })).join('|');
     directorHud.bar.style.display = 'flex';
     if (signature === directorHud.signature) { return; }
     directorHud.signature = signature;

@@ -125,7 +125,7 @@ test('#995 dossier: numbered facts from metrics and Git, the analysed folder tak
     assert.deepEqual(dossier.facts.map((fact) => fact.topic), ['size', 'complexity', 'maintainability', 'history', 'authors', 'fixes', 'recent', 'renames', 'risk']);
     assert.match(dossiers.dossierText(dossier), /F4 \[history\] History: 6 commits; created 2025-11-07 by Ana López; last changed 2026-12-02 by Ana López/);
     assert.match(dossiers.dossierText(dossier), /Bug fixes: 2 of 6 commits look like fixes \(33%\)/);
-    assert.match(dossiers.dossierText(dossier), /Not available: Code Forecast/);
+    assert.doesNotMatch(dossiers.dossierText(dossier), /Code Forecast \(open the Forecast mode once\)/); // #1113: paused, not missing
     // An absolute path is mapped onto the analysed folder; a file outside the analysis is refused.
     const absolute = await dossiers.readFileDossier(analysis, path.join(repo, 'core', 'parser.ts'), { now: NOW, withHistory: false });
     assert.equal(absolute.path, 'core/parser.ts');

@@ -243,6 +243,12 @@
   function onRevealMessage(message) {
     cancelRevealPoll();
     var payload = message?.payload || {};
+    // #1113: Code Forecast is paused. A host asking for it (risk lens "Show in XR",
+    // briefing tour, team commands) gets the file shown in the open analysis instead.
+    if (payload.mode === 'forecast' && root.CodeXRAnalysisModeRuntime?.isModePaused?.('forecast') === true) {
+      if (!payload.path) { revealState.last = { path: '', mode: 'forecast', fly: false, shown: false, flown: null, reason: 'paused' }; return; }
+      payload = Object.assign({}, payload, { mode: null, tour: false, team: null });
+    }
     // #1013: the host's team commands: the Team layer, its replay or the newcomer tour (the runtime opens the forecast itself).
     if (payload.mode === 'forecast' && ['show', 'replay', 'tour'].indexOf(payload.team) >= 0 && root.CodeXRForecastRuntime?.showTeam) {
       var forecast = root.CodeXRForecastRuntime;
