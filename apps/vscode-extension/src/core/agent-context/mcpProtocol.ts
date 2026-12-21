@@ -162,6 +162,15 @@ const RESOURCE_METHODS = {
     read: `${RESOURCES_NAMESPACE}/read`,
 } as const;
 
+/** `initialize`'s clientInfo, when it names the client. */
+function clientInfoOf(value: unknown): { readonly name: string; readonly version: string | null } | null {
+    const info = value && typeof value === 'object' ? value as { name?: unknown; version?: unknown } : null;
+    if (!info || typeof info.name !== 'string') {
+        return null;
+    }
+    return { name: info.name, version: typeof info.version === 'string' ? info.version : null };
+}
+
 export class McpToolServer {
     private readonly info: McpServerInfo;
     private readonly handlers = new Map<string, McpToolHandler>();
@@ -223,10 +232,7 @@ export class McpToolServer {
         const asked = typeof params['protocolVersion'] === 'string' ? params['protocolVersion'] : '';
         const capabilities = params['capabilities'];
         this.clientCapabilitiesSeen = capabilities && typeof capabilities === 'object' && !Array.isArray(capabilities) ? capabilities as Record<string, unknown> : {};
-        const info = params['clientInfo'] as { name?: unknown; version?: unknown } | undefined;
-        this.clientInfoSeen = info && typeof info.name === 'string'
-            ? { name: info.name, version: typeof info.version === 'string' ? info.version : null }
-            : null;
+        this.clientInfoSeen = clientInfoOf(params['clientInfo']);
         return {
             protocolVersion: SUPPORTED_PROTOCOL_VERSIONS.includes(asked) ? asked : LATEST_PROTOCOL_VERSION,
             capabilities: { tools: { listChanged: false }, ...(this.resources.size ? { resources: { listChanged: false } } : {}) },

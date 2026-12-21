@@ -1,4 +1,3 @@
-import type { AgentSceneView } from '../agent-flow/agentFlowFollow';
 import type { McpTool, McpToolHandler, McpToolResult } from './mcpProtocol';
 
 /**
@@ -20,6 +19,9 @@ import type { McpTool, McpToolHandler, McpToolResult } from './mcpProtocol';
  */
 
 export type AnalysisDepth = 'quick' | 'deep';
+
+/** The scene view an agent can ask for (#1124); absent keeps the scene's default mode. */
+export type AgentSceneView = 'agent-flow';
 
 export interface AnalyzeRequest {
     /** Folder to analyse, absolute or relative to the project; the project when empty. */

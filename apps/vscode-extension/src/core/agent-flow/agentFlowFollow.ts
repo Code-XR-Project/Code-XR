@@ -11,9 +11,6 @@
  */
 import type { AgentTraceSourceKind } from './agentFlowModels';
 
-/** The scene view an agent can ask for; `null`/absent keeps the scene's default mode. */
-export type AgentSceneView = 'agent-flow';
-
 /** The agents whose sessions Agent Flow can or cannot follow, as `follow` names them. */
 export type FollowAgent = 'claude-code' | 'codex' | 'gemini';
 
