@@ -627,6 +627,39 @@ test('room protocol: sources request, open, close and the sources answer', async
     assert.equal(runtime.getState().status, 'Only the host can open agent sessions.');
 });
 
+test('deleting a Claude Code chat from the picker (#1139): ended Claude Code rows only, on this machine, after a confirm', async () => {
+    const wired = loadWired();
+    const t = wired.runtime.__testing;
+    const sources = [
+        { id: 'claude-code:old', kind: 'claude-code', agent: 'Claude Code', label: 'Old', updatedAt: 1, live: false },
+        { id: 'claude-code:run', kind: 'claude-code', agent: 'Claude Code', label: 'Running', updatedAt: 2, live: true },
+        { id: 'codex:r', kind: 'codex', agent: 'Codex', label: 'Codex', updatedAt: 3, live: false },
+    ];
+    wired.handlers['agent-flow-sources']({ payload: { sources, activeSourceId: 'claude-code:old' } });
+    // A room guest (another machine's page) is never offered Delete.
+    wired.sandbox.location = { hostname: 'abc.trycloudflare.com' };
+    assert.equal(t.canDeleteSource(sources[0]), false);
+    wired.sandbox.location = { hostname: '127.0.0.1' };
+    assert.deepEqual(sources.map((source) => t.canDeleteSource(source)), [true, false, false], 'never a LIVE chat, never another agent');
+    t.refs.pageSources = sources;
+    assert.equal(t.askDeleteSourceAt(1), false);
+    assert.equal(t.state.confirmDeleteId, null);
+    const before = wired.sent.length;
+    assert.equal(t.askDeleteSourceAt(0), true);
+    assert.equal(t.state.confirmDeleteId, 'claude-code:old');
+    assert.equal(wired.sent.length, before, 'the first click only asks');
+    t.cancelDeleteSource();
+    assert.equal(t.state.confirmDeleteId, null);
+    t.askDeleteSourceAt(0);
+    t.deleteSource('claude-code:old');
+    assert.deepEqual(wired.sent.at(-1), { type: 'agent-flow-delete', payload: { sourceId: 'claude-code:old' } });
+    assert.equal(t.state.confirmDeleteId, null);
+    wired.handlers['agent-flow-deleted']({ payload: { sourceId: 'claude-code:old' } });
+    assert.deepEqual(t.state.sources.map((source) => source.id), ['claude-code:run', 'codex:r']);
+    assert.equal(t.state.activeSourceId, null);
+    assert.equal(wired.runtime.getState().status, 'Chat deleted.');
+});
+
 test('passive entity contract: a ready entity never fetches nor changes the mode while another mode is showing', async () => {
     const wired = loadWired({ mode: 'dependency-graph' });
     const sentBefore = wired.sent.length;

@@ -201,6 +201,7 @@
     state.collaborationRegistered = true;
     state.disposables.push(connection.onMessage?.('agent-flow-sources', handleSources));
     state.disposables.push(connection.onMessage?.('agent-flow-error', handleError));
+    state.disposables.push(connection.onMessage?.('agent-flow-deleted', handleDeleted));
     registerRefactorMessages(connection);
     connection.registerEntityRuntime?.({
       entityKind: ENTITY_KIND,
@@ -433,6 +434,11 @@
       districtTone: districtTone,
       mixHex: mixHex,
       normalizeEntity: normalizeEntity,
+      canDeleteSource: canDeleteSource,
+      askDeleteSourceAt: askDeleteSourceAt,
+      cancelDeleteSource: cancelDeleteSource,
+      deleteSource: deleteSource,
+      refs: refs,
       isAgentFlowActiveOrActivating: isAgentFlowActiveOrActivating,
       activate: activate,
       deactivate: deactivate,

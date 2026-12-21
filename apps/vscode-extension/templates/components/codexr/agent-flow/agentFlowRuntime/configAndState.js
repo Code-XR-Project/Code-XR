@@ -100,6 +100,8 @@
     sources: [],
     activeSourceId: null,
     sourcePage: 0,
+    // #1139: the Claude Code chat whose row asks "Delete this chat? Yes / No".
+    confirmDeleteId: null,
     sourcesRequested: false,
     toggles: { trail: true, heat: false, blast: false, rings: false, seeThrough: true, forecast: true },
     motion: true,

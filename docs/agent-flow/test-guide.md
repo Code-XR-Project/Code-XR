@@ -476,3 +476,16 @@ Design: [record-and-share.md](record-and-share.md). Desktop screen.
    message and the scene stays as it was.
 7. A guest over the LAN or a tunnel sees no `Open replay`. Entering VR hides
    the group (and stops a running recording, which is saved).
+
+## Running sessions, titles and deleting a chat (#1138, #1139)
+
+How a Claude Code session is told running from ended, how sessions are
+titled, and the picker's Delete: [sessions.md](sessions.md).
+
+1. End a Claude Code chat with `/exit`, start a new `claude` in the same
+   folder and press **Refresh** in the Agent flow panel. Expected: only the
+   new chat is LIVE.
+2. A chat started with `/code-xr` and then a typed prompt is titled with
+   that prompt.
+3. On an ended Claude Code chat press **Delete**, then **Yes**. Expected: the
+   row disappears and the status says "Chat deleted.".
