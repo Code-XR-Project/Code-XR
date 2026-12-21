@@ -204,7 +204,7 @@ const ACTIONS_INSTRUCTIONS = ' This server can also bring the analysis up itself
 
 const CLEAN_CHATS_INSTRUCTIONS = ' clean_chats deletes the Claude Code chats of this project only after the person confirms: call it first without confirm, tell them how many it would delete, and only if they agree call it with confirm: true.';
 
-const LAUNCHER_INSTRUCTIONS = 'Code-XR launcher for the project at {root}: analyze_project measures the project and opens its XR scene in the person\'s browser; open_scene opens a scene that is already running; stop_scene stops it. Their answers say where the scene is; the analysis itself is for the person, in the scene.';
+const LAUNCHER_INSTRUCTIONS = 'Code-XR launcher for the project at {root}: analyze_project measures the project and opens its XR scene in the person\'s browser; open_scene opens a scene that is already running; stop_scene stops it. Their answers say where the scene is; the analysis itself is for the person, in the scene. While a scene is open and your answer is mainly about one file, call focus_file once with that file (and the function, if it is about one): its building lights up and the camera goes to it, so the person sees which file you mean. It returns no analysis data. If no scene is open, just answer; do not start one for this.';
 
 /**
  * The server a host offers agents (#1120): the launcher alone while the

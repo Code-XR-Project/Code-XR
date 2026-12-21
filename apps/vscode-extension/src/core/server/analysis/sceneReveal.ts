@@ -44,6 +44,13 @@ export interface RevealInSceneOptions {
      * (`tour`) instead of focusing a file. No file is needed: every scene is asked.
      */
     readonly team?: TeamSceneAction;
+    /**
+     * #1141: the chat's agent that points at the file ("Claude"), and the
+     * function it talks about. Agent Flow keeps an agent's mark until the next
+     * prompt and marks the function's floor; the other analyses ignore both.
+     */
+    readonly by?: string;
+    readonly function?: string;
 }
 
 export type TeamSceneAction = 'show' | 'replay' | 'tour';
@@ -70,12 +77,21 @@ function teamOptionOf(mode: RevealSceneMode | undefined, value: unknown): { team
     return mode === 'forecast' && action ? { team: action } : {};
 }
 
+/** #1141: who points and at which function, when an agent does. */
+function pointingPayload(options: RevealInSceneOptions): Record<string, unknown> {
+    return {
+        ...(options.by ? { by: options.by } : {}),
+        ...(options.function ? { function: options.function } : {}),
+    };
+}
+
 /** The reveal payload's options as the scene reads them (shared by the HTTP and HTTPS servers). */
 export function revealPayloadOptions(options: RevealInSceneOptions): Record<string, unknown> {
     const forecast = options.mode === 'forecast';
     return {
         ...(options.mode ? { mode: options.mode } : {}),
         ...(options.fly ? { fly: true } : {}),
+        ...pointingPayload(options),
         ...(forecast && options.tour ? { tour: true } : {}),
         ...(forecast && options.team ? { team: options.team } : {}),
     };
@@ -88,6 +104,13 @@ export function revealPayloadOptions(options: RevealInSceneOptions): Record<stri
  */
 export function showTeamInScenes(action: TeamSceneAction, serverIds?: readonly string[]): number {
     return revealInScene('', serverIds, { mode: 'forecast', team: action });
+}
+
+/** #1141: how many pages show the scenes of `serverIds` right now (browser tabs, headsets, guests). */
+export function sceneViewerCount(serverIds: readonly string[]): number {
+    return getActiveServerRegistry().getServersByStatus('running')
+        .filter((server) => serverIds.includes(server.id))
+        .reduce((count, server) => count + (server.serverInstance?.getConnectedParticipants?.().length ?? 0), 0);
 }
 
 /** The file's path relative to the analysed folder, with forward slashes, or null when it is outside. */

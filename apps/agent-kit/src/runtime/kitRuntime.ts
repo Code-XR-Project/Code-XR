@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { AgentActionError, type AgentActions, type AgentFlowFollowInfo, type AnalysisDepth, type AnalyzeRequest, type OpenSceneRequest, type SceneInfo, type StopInfo } from '@codexr/core/agent-context/agentActions';
-import { describeFollow, resolveFollow, type FollowContext } from '@codexr/core/agent-flow/agentFlowFollow';
+import { AgentActionError, type AgentActions, type AgentFlowFollowInfo, type AnalysisDepth, type AnalyzeRequest, type FocusFileOptions, type OpenSceneRequest, type PointInfo, type SceneInfo, type StopInfo } from '@codexr/core/agent-context/agentActions';
+import { agentOfClient, describeFollow, resolveFollow, type FollowContext } from '@codexr/core/agent-flow/agentFlowFollow';
 import { openAgentFlowInScenes, waitForAgentFlowScene } from '@codexr/core/agent-flow/agentFlowService';
 import { listAgentTraceSources, summarizeSource } from '@codexr/core/agent-flow/agentTraceSources';
 import { NO_SCENE_STATE, writeLiveState } from '@codexr/core/agent-context/analysisState';
@@ -14,7 +14,7 @@ import { EXTENSION_MODE, type CoreContext } from '@codexr/core/host/hostPaths';
 import { initializeHost } from '@codexr/core/host/hostRegistry';
 import { PythonEnvStorage } from '@codexr/core/python-env/pythonEnvStorage';
 import { VenvManager } from '@codexr/core/python-env/venvManager';
-import { revealInScene } from '@codexr/core/server/analysis/sceneReveal';
+import { revealInScene, scenePathOf, sceneViewerCount } from '@codexr/core/server/analysis/sceneReveal';
 import { setLaunchNotifier } from '@codexr/core/server/launchNotifier';
 import { setServerBindHost } from '@codexr/core/server/serverBindHost';
 import { ServerControl } from '@codexr/core/server/serverControl';
@@ -72,11 +72,6 @@ export interface SceneRecord {
 interface RunningScene extends SceneRecord {
     readonly request: AnalyzeRequest;
 }
-
-const isInside = (parent: string, child: string): boolean => {
-    const relative = path.relative(parent, child);
-    return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
-};
 
 /** Resolves an agent's path argument against the project; refuses what does not exist. */
 export function resolveTarget(root: string, value: string | null, kind: 'directory' | 'file'): string {
@@ -311,18 +306,28 @@ export class KitRuntime implements AgentActions {
         return this.info(options.open ? await this.options.host.openExternal(this.scene.url) : false);
     }
 
-    public async focusFile(file: string, options: { readonly open: boolean }): Promise<SceneInfo> {
+    /**
+     * `focus_file` (#1141): the open scene marks the file's building and flies
+     * to it (sceneReveal.js; Agent Flow's pointer.js). Nothing about the code
+     * comes back: the answer only says whether a page was there to show it.
+     */
+    public async focusFile(file: string, options: FocusFileOptions): Promise<PointInfo> {
         await this.ready;
         const scene = this.scene;
         if (!scene) {
-            throw new AgentActionError('No Code-XR scene is running yet. Call analyze_project first.', { expected: true });
+            throw new AgentActionError('No Code-XR scene is open from this chat, so there is nothing to point at. Just answer; the person opens one with /code-xr.', { expected: true });
         }
         const absolute = resolveTarget(this.options.root, file, 'file');
-        if (!isInside(scene.target, absolute)) {
+        const relative = scenePathOf(scene.target, absolute);
+        if (relative === null) {
             throw new AgentActionError(`${file} is outside the analysed folder ${scene.target}.`);
         }
         const opened = options.open ? await this.options.host.openExternal(scene.url) : false;
-        const reveal = (): number => revealInScene(absolute, [scene.serverId], { fly: true });
+        const servers = [scene.serverId];
+        const pointed = options.function ?? null;
+        const by = agentOfClient(this.options.followContext?.().clientName) === 'claude-code' ? 'Claude' : 'The agent';
+        const viewers = sceneViewerCount(servers);
+        const reveal = (): number => revealInScene(absolute, servers, { fly: true, by, ...(pointed ? { function: pointed } : {}) });
         reveal();
         // A page opened just now joins the scene's room a moment later; ask it again then.
         if (opened) {
@@ -330,7 +335,7 @@ export class KitRuntime implements AgentActions {
                 setTimeout(reveal, delay).unref();
             }
         }
-        return this.info(opened);
+        return { url: scene.url, path: relative, function: pointed, opened, viewers };
     }
 
     /**

@@ -41,7 +41,7 @@ test('offers only the launcher while the agents\' data tools are paused (#1120)'
         assert.equal(init.capabilities.resources, undefined, 'no city view');
         assert.match(init.instructions, /^Code-XR launcher/);
         const tools = (await client.request('tools/list', {})).result.tools;
-        assert.deepEqual(tools.map((tool) => tool.name).sort(), ['analyze_project', 'clean_chats', 'open_scene', 'stop_scene']);
+        assert.deepEqual(tools.map((tool) => tool.name).sort(), ['analyze_project', 'clean_chats', 'focus_file', 'open_scene', 'stop_scene']);
         assert.equal(tools.find((tool) => tool.name === 'analyze_project').annotations.readOnlyHint, false);
         const city = await client.call('show_city', {});
         assert.equal(city, undefined, 'show_city is not a tool');
@@ -71,6 +71,9 @@ test('before any analysis open_scene says to analyse, and bad arguments are refu
         const open = await client.call('open_scene', {});
         assert.equal(open.isError, undefined, '/code-xr asks this first: no scene yet is not a failure');
         assert.match(textOf(open), /Call analyze_project first/);
+        const point = await client.call('focus_file', { path: 'main.py' });
+        assert.equal(point.isError, undefined, '#1141: Claude just answers when no scene is open');
+        assert.match(textOf(point), /nothing to point at/);
         const bad = await client.call('analyze_project', { depth: 'huge' });
         assert.equal(bad.isError, true);
     });
@@ -90,6 +93,9 @@ test('end to end: analyse, open again; the answers carry the scene, not the code
         assert.doesNotMatch(textOf(analyzed), /files|complexity|get_/);
         const open = await client.call('open_scene', { open: false });
         assert.equal(open.structuredContent.url, analyzed.structuredContent.url);
+        const point = await client.call('focus_file', { path: 'branchy.py', function: 'f' });
+        assert.deepEqual(point.structuredContent, { url: analyzed.structuredContent.url, path: 'branchy.py', function: 'f', opened: false, viewers: 0 });
+        assert.match(textOf(point), /no page shows it/);
         const response = await fetch(analyzed.structuredContent.url);
         assert.equal(response.status, 200);
     });

@@ -95,3 +95,21 @@ test('#1013 the team commands ask every running scene, with no file, for the for
         registry.getServersByStatus = original;
     }
 });
+
+test('#1141 an agent\'s pointing carries who points and the function; viewers are the people in those scenes\' rooms', () => {
+    const { revealOptionsOf, revealPayloadOptions, sceneViewerCount } = require('../../out/core/server/analysis/sceneReveal.js');
+    assert.deepEqual(revealPayloadOptions({ fly: true, by: 'Claude', function: 'parse' }), { fly: true, by: 'Claude', function: 'parse' });
+    assert.deepEqual(revealPayloadOptions({ fly: true }), { fly: true });
+    assert.deepEqual(revealOptionsOf({ fly: true, by: 'someone' }), { fly: true }, 'an editor command does not name an agent');
+    const registry = getActiveServerRegistry();
+    const original = registry.getServersByStatus;
+    registry.getServersByStatus = (status) => (status === 'running'
+        ? [{ id: 'a', serverInstance: { getConnectedParticipants: () => [{}, {}] } }, { id: 'b', serverInstance: { getConnectedParticipants: () => [{}] } }, { id: 'c', serverInstance: {} }]
+        : []);
+    try {
+        assert.equal(sceneViewerCount(['a', 'c']), 2);
+        assert.equal(sceneViewerCount(['c']), 0);
+    } finally {
+        registry.getServersByStatus = original;
+    }
+});

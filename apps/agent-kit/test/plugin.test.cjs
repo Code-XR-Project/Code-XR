@@ -34,9 +34,9 @@ test('/code-xr declares its name, so the bare /code-xr (and /code-xr stop) resol
     assert.match(COMMAND, /^argument-hint: "\[stop \| clean-chats\]"$/m);
 });
 
-test('/code-xr checks for a Git repository; it pre-approves git rev-parse, open_scene and stop_scene, never a deletion', () => {
+test('/code-xr checks for a Git repository; it pre-approves git rev-parse, open_scene, focus_file and stop_scene, never a deletion', () => {
     assert.match(COMMAND, /git rev-parse --show-toplevel/);
-    assert.match(COMMAND, /^allowed-tools: Bash\(git rev-parse:\*\), mcp__plugin_code-xr_code-xr__open_scene, mcp__plugin_code-xr_code-xr__stop_scene$/m);
+    assert.match(COMMAND, /^allowed-tools: Bash\(git rev-parse:\*\), mcp__plugin_code-xr_code-xr__open_scene, mcp__plugin_code-xr_code-xr__focus_file, mcp__plugin_code-xr_code-xr__stop_scene$/m);
     assert.doesNotMatch(COMMAND, /^allowed-tools: .*(clean_chats|analyze_project)/m, 'deleting chats and the Python download keep their permission prompt');
 });
 
@@ -53,7 +53,7 @@ test('/code-xr names only the launcher tools the kit serves, and asks before the
         const served = new Set((await client.request('tools/list', {})).result.tools.map((tool) => tool.name));
         // The tools it calls (`except_session`, `setup_python` are arguments, not tools).
         const named = [...COMMAND.matchAll(/[Cc]all `([a-z]+_[a-z_]+)`/g)].map((match) => match[1]);
-        assert.deepEqual([...new Set(named)].sort(), ['analyze_project', 'clean_chats', 'open_scene', 'stop_scene']);
+        assert.deepEqual([...new Set(named)].sort(), ['analyze_project', 'clean_chats', 'focus_file', 'open_scene', 'stop_scene']);
         for (const name of named) {
             assert.ok(served.has(name), `/code-xr names ${name}, which the kit does not serve`);
         }

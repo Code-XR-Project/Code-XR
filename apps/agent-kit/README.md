@@ -89,8 +89,9 @@ a bare `/code-xr` only seemed to work when the autocomplete filled in
 `/code-xr:code-xr stop` is the full form and always works.
 
 **For now `/code-xr` is only the launcher (Adrián, 2026-12-21, #1120):** the
-plugin's MCP server offers just `analyze_project`, `open_scene`, `stop_scene`
-and `clean_chats`, whose answers give the scene's URL (or what was stopped or
+plugin's MCP server offers just `analyze_project`, `open_scene`, `focus_file` (Claude points at a
+building, #1141, [docs](../../docs/agent-flow/pointing.md)), `stop_scene`
+and `clean_chats`, whose answers give the scene's URL (or what was pointed at, stopped or
 deleted) and nothing about the code. The data tools
 (metrics, briefing, file risk, `show_city`) are paused by one switch,
 `core/agent-context/agentDataTools.ts`, not deleted; `CODEXR_AGENT_DATA_TOOLS=1`

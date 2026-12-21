@@ -889,3 +889,17 @@ test('3D labels go through the scene text font, so names outside its glyphs are 
     assert.match(runtimeSource, /node\.setAttribute\('value', sceneText\(next\)\)/);
     assert.match(runtimeSource, /value: sceneText\(name \+ '\(\)'\)/);
 });
+
+test('#1141 pointing finds the building by path (exact, then another case) and the function\'s standing floor', () => {
+    const { pointerFileIndex, pointerFloorIndex } = loadPure().__testing;
+    const files = [{ path: 'src/App.ts' }, { path: 'src/app.ts' }, { path: 'lib/x.py' }];
+    assert.equal(pointerFileIndex(files, './src/app.ts'), 1);
+    assert.equal(pointerFileIndex(files, 'LIB\\X.py'), 2);
+    assert.equal(pointerFileIndex(files, 'app.ts'), -1, 'a bare name could be any of them');
+    assert.equal(pointerFileIndex(files, ''), -1);
+    const file = { floors: [{ name: 'parse', diedStep: 4 }, { name: 'Foo.bar', diedStep: -1 }, { name: 'parse', diedStep: -1 }] };
+    assert.equal(pointerFloorIndex(file, 'parse()'), 2, 'a removed function is not pointed at');
+    assert.equal(pointerFloorIndex(file, 'Foo::bar'), 1);
+    assert.equal(pointerFloorIndex(file, 'missing'), -1);
+    assert.equal(pointerFloorIndex({}, 'parse'), -1);
+});
