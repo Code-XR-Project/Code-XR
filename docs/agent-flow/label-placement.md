@@ -50,6 +50,16 @@ A full check of the Agent Flow city cost 8-11 ms in one frame on a desktop CPU, 
 
 Measurements: `docs/perf/label-placer-slicing.md`.
 
+## Object legends (#1140)
+
+The card a picked object shows on hover or click (an Agent Flow building or station, a building or district of the classic city's drill-down inspector) follows one set of rules, so it behaves like the other labels in every analysis:
+
+- `objectLegendHome(top, { gap, lift })`: home just over the object's own top (`OBJECT_LEGEND.gap`, 5 cm; `lift` adds half the height of a centred card), never over the whole skyline or chart.
+- `candidates: OBJECT_LEGEND.candidates` (`'near'`): covered, the card steps aside by about its size and is never widened (#651's wider ring is for labels that may travel); a viewer walking up to the object walks up to its card.
+- `placer.labelOnRay(origin, direction, ids)` → `{ id, distance }` or null: whether a pointer ray (mouse, gaze, controller; A-Frame's `raycaster.raycaster.ray`) rests on a shown card, measured on the same rectangle the placer places. A card does not catch the pointer, so without this the ray reaching for it lands on what stands behind and swaps or closes it. The scenes hold the card while the ray is on it, unless a building is nearer than the card. Pure test: `labelRayHit(origin, direction, rect, width, height, margin)`.
+
+Adapters: Agent Flow `layoutLegends` / `pointerOnLegend` (sceneOverlays.js), drill-down `cardPlacer` / `cardHome` / `pointerOnCard` (inspectorCard.js). Tests: `test/analysis/objectLegendPlacement.test.cjs`.
+
 ## Agent Flow adoption
 
 `labelPlacer(v)` / `placeLabel(v, id, el, spec, home)` in `sceneOverlays.js`; occluders = the whole mode root (city, UFOs, planets, airfield). Priorities (`LABEL_PRIORITY`): pinned legend 10, hover legend 11, step label 12, UFO name tags 20 (`UFO_TAG_CANDIDATES` in `constructionSite.js`: the near ring and the spots under the saucer, then a few spots further out under and beside it, because from the overview the step label's card, three tags wide, lines up with the saucer below it and no near spot clears it, #611), planet plates 30. The existing layouts still give the homes (legend band and sideways packing, crowd tags alternating above and below, planet card over its plate); the placer only moves a label when it is actually covered. Leaders follow the card through `onPlace`.
