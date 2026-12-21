@@ -50,6 +50,7 @@ const RUNTIME_ASSETS_COPIED_BY_FILE_XR = [
     'agentFlowRuntime.js',
     'drillDownRuntime.js',
     'forecastRuntime.js',
+    'futuresRuntime.js',
     'analysisModeRuntime.js',
     'analysisTableRuntime.js',
     'codexrAvatarRuntime.js',

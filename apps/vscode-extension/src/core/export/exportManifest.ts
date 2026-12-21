@@ -626,12 +626,30 @@ function projectEvolutionReason(
         : `No evolution movie was generated before export.${suffixes.missing}`;
 }
 
+/** Overwrites, from `components/common/`, each of `fileNames` that folder ships; returns the ones it refreshed. */
+async function refreshSharedRuntimeCopies(destinationPath: string, extensionPath: string, fileNames: string[]): Promise<string[]> {
+    const refreshed: string[] = [];
+    for (const fileName of fileNames) {
+        const sharedFilePath = resolveTemplatePath(extensionPath, 'components', 'common', fileName);
+        if (fs.existsSync(sharedFilePath)) {
+            await fs.promises.copyFile(sharedFilePath, path.join(destinationPath, fileName));
+            refreshed.push(fileName);
+        }
+    }
+    return refreshed;
+}
+
 /**
  * Re-assemble from the current templates every runtime JS file that ALREADY
  * exists in the copy (overwrite-existing-only; never adds files). Without
  * this, a session generated before the offline mode existed would export
  * runtime copies that cannot read the manifest, and the whole feature would
  * silently no-op.
+ *
+ * The shared runtimes under `components/common/` (codexrCommonRuntime.js, the
+ * git ref picker) are refreshed too: the analysis runtimes call into them, so
+ * a refreshed consumer next to a stale provider could call a helper the old
+ * copy does not have.
  */
 export async function refreshRuntimeCopies(
     destinationPath: string,
@@ -674,6 +692,7 @@ export async function refreshRuntimeCopies(
             }
         }
     }
+    refreshed.push(...await refreshSharedRuntimeCopies(destinationPath, extensionPath, rootJsFiles.filter((name) => !refreshed.includes(name))));
 
     // The live reload bootstrap ships as main.js; refresh it from the XR source only
     // when the folder is unmistakably an XR scene (a LivePanel folder also has

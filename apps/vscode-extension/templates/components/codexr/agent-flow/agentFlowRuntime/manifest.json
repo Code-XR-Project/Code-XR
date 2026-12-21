@@ -19,6 +19,7 @@
     "sceneOverlays.js",
     "seeThrough.js",
     "floorAccordion.js",
+    "handsRefactor.js",
     "tableTimeline.js",
     "textBatch.js",
     "shaderWarmup.js",
@@ -27,6 +28,7 @@
     "directorControls.js",
     "controllerPanel.js",
     "datasetAndProtocol.js",
+    "highlightBoxes.js",
     "modeLifecycle.js"
   ]
 }

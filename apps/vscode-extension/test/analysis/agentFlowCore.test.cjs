@@ -267,6 +267,34 @@ test('ACP searches draw the files they found: a terminal grep and a Grep tool bo
     assert.equal(dataset.files.length, 2, 'a hit never adds a building');
 });
 
+test('an ACP step carries the agent\'s own tool name, as the transcript does; the ACP kind only when there is none (#568)', () => {
+    const mapper = new AcpSessionEventMapper();
+    const all = [];
+    const push = (event, at) => all.push(...mapper.map(event, at));
+    push({ type: 'user', text: 'Find it' }, 1);
+    push({ type: 'tool', id: 'b1', title: 'grep', toolKind: 'execute', status: 'in_progress', toolName: 'Bash', rawInput: JSON.stringify({ command: 'grep -rln "x" backend' }) }, 2);
+    push({ type: 'tool', id: 'b1', status: 'completed' }, 3);
+    push({ type: 'tool', id: 'g1', title: 'grep "x"', toolKind: 'search', status: 'pending', toolName: 'Grep' }, 4);
+    push({ type: 'tool', id: 'e1', title: 'Edit a.py', toolKind: 'edit', status: 'pending', locations: [{ path: `${ROOT}/backend/a.py` }] }, 5);
+    const steps = all.filter((event) => event.type === 'step');
+    assert.equal(steps[0].tool, 'Bash');
+    assert.equal(steps[1].tool, 'Bash', 'an update without the name keeps it');
+    assert.equal(steps[2].tool, 'Grep');
+    assert.equal(steps[3].tool, 'edit', 'an agent that names no tool keeps the ACP kind');
+});
+
+test('step titles name files relative to the analysed folder, not by the absolute paths ACP titles carry (#569)', () => {
+    const events = [
+        { type: 'turn-start', at: 1, prompt: 'Edit it' },
+        { type: 'step', at: 2, id: 'w1', kind: 'write', tool: 'Write', title: `Write ${ROOT}/backend/notifications.py`, status: 'running', locations: [{ path: `${ROOT}/backend/notifications.py` }] },
+        { type: 'step', at: 3, id: 'e1', kind: 'write', tool: 'Edit', title: 'Edit', status: 'running', locations: [{ path: `${ROOT}/backend/a.py` }] },
+        { type: 'step', at: 4, id: 'e1', title: `Edit \`${ROOT}/backend/a.py\``, status: 'done' },
+        { type: 'step', at: 5, id: 'r1', kind: 'read', tool: 'Read', title: 'Read /etc/hosts', status: 'done' },
+    ];
+    const { dataset } = buildAgentFlowDataset({ root: ROOT, session: session(), events, baseMetrics: [{ path: 'backend/a.py', loc: 40 }], revision: 1 });
+    assert.deepEqual(dataset.steps.map((step) => step.title), ['Write backend/notifications.py', 'Edit `backend/a.py`', 'Read /etc/hosts']);
+});
+
 test('a deleted chat leaves the picker with the transcript Claude Code keeps of it, and the scene is told', () => {
     let notified = 0;
     const stop = onLiveAgentTraceSourcesChanged(() => { notified += 1; });

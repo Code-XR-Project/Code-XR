@@ -16,7 +16,10 @@
   // at graphTopY + 0.92, lower edge >= ~1.33) never reaches. The tween is driven
   // manually in tick() (see updateScopeLabelDock), so the numeric endpoints are
   // the source of truth; HOME's string form seeds the initial position attribute.
-  var SCOPE_LABEL_HOME_VEC = { x: 0, y: 1.52, z: 0.18 };
+  // HOME stands behind the graph's back edge (GRAPH_DEPTH / 2 = 1.175), above
+  // its top: over the middle of the volume, the opaque chip hid the back nodes
+  // from every viewpoint in front of the table.
+  var SCOPE_LABEL_HOME_VEC = { x: 0, y: 1.52, z: -1.4 };
   var SCOPE_LABEL_DOCKED_VEC = { x: 0, y: 0.2, z: 1.28 };
   var SCOPE_LABEL_HOME = SCOPE_LABEL_HOME_VEC.x + ' ' + SCOPE_LABEL_HOME_VEC.y + ' ' + SCOPE_LABEL_HOME_VEC.z;
   // Multiple legends can be pinned at once; cards are laid out in a
@@ -158,11 +161,10 @@
       retiredMaterials.splice(0).forEach(function (item) { item.dispose(); });
     }, 1000);
   }
-  function entity(tag, attributes) {
-    var el = doc().createElement(tag);
-    Object.keys(attributes || {}).forEach(function (key) { el.setAttribute(key, attributes[key]); });
-    return el;
-  }
+  // Scene helpers shared by every analysis runtime: codexrCommonRuntime.js is
+  // loaded before this runtime in every A-Frame scene (COMPONENTS.md, load order).
+  function common() { return root.CodeXRCommonRuntime; }
+  function entity(tag, attributes) { return common().createEntity(tag, attributes); }
   function text(value, position, width, color, align, wrapCount) {
     return entity('a-text', {
       value: value || '', position: position || '0 0 0.02', width: width || 5,
@@ -227,9 +229,19 @@
     rootEl.appendChild(right);
     return rootEl;
   }
+  // The status row has room for two lines above the panel's bottom edge. A
+  // short message keeps the large type; a long one (the render-budget notice,
+  // a server error) gets a smaller one instead of wrapping into three or four
+  // lines that ran over the help line and below the panel.
+  var STATUS_WRAP_SHORT = 42;
+  var STATUS_WRAP_LONG = 76;
+  function statusWrapCount(message) {
+    return String(message || '').length > STATUS_WRAP_SHORT * 2 ? STATUS_WRAP_LONG : STATUS_WRAP_SHORT;
+  }
   function setStatus(message, error) {
     if (!refs.status) { return; }
     state.busyStatusShown = message === BUSY_STATUS_MESSAGE;
+    refs.status.setAttribute('wrap-count', statusWrapCount(message));
     refs.status.setAttribute('value', message || '');
     refs.status.setAttribute('color', error ? '#fca5a5' : '#fde68a');
     refs.status.setAttribute('visible', !!message);

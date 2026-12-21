@@ -6,10 +6,13 @@ import { dependenciesReport, evolutionReport, functionMetricOf, functionsReport,
 import { anomaliesReport, fileRiskReport, forecastReport, smellKindOf, smellsReport } from './riskReports';
 import { knowledgeFilterOf, knowledgeReport } from './knowledgeReports';
 import { healthTimelineReport } from './healthReports';
+import { climateReport } from './climateReports';
 import { clip, limitArg, stringArg } from './queryArgs';
 import { buildProjectBriefing } from '../briefing/projectBriefing';
 import { briefingText } from '../briefing/briefingText';
 import { briefingLocaleOf } from '../briefing/briefingLocale';
+import { dossierText, readFileDossier } from './building-talk/fileDossier';
+import { isFeaturePaused } from '../analysis/launch/pausedFeatures';
 
 /**
  * Code-XR's analysis queries for AI agents (#632): one definition per query
@@ -18,8 +21,9 @@ import { briefingLocaleOf } from '../briefing/briefingLocale';
  * (core/agent-context/mcpServer.ts), and the IDE's built-in agent and MCP
  * server (apps/ide, branch `ide`), which import this module as
  * `@codexr/core/agent-context/analysisQueries`. Each query only reads what an
- * analysis already wrote into its static folder; none starts an analysis,
- * runs Git or opens a socket.
+ * analysis already wrote into its static folder; none starts an analysis or
+ * opens a socket. One, get_file_story (#995), also reads one file's Git log
+ * (read-only, bounded, offline).
  *
  * Paths in arguments are relative to the analysed folder; the MCP server
  * maps project-relative and absolute paths onto it before `run`.
@@ -63,7 +67,8 @@ async function functionsOf(sources: QuerySources | undefined): Promise<Functions
     return (await sources?.functions?.().catch(() => null)) ?? null;
 }
 
-export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
+/** Every query, paused or not (#1113): the paused ones keep their code and their tests. */
+export const ALL_ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
     {
         name: 'get_analysis_status',
         title: 'Check what the analysis holds',
@@ -104,6 +109,17 @@ export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
                 readMetrics(root), readForecast(root), readDependencyGraph(root), readEvolutionManifest(root), functionsOf(sources),
             ]);
             return clip(fileRiskReport({ path: file, records, forecast, graph, movie, functions }));
+        },
+    },
+    {
+        name: 'get_file_story',
+        title: 'Tell me the story of one file',
+        description: 'The story of one file as numbered facts (F1, F2...): its size and complexity, its Git history (created when and by whom, commits, last change, renames), its authors and their share, its bug-fix commits with subjects, its activity in the last 90 days, who knows it, its Code Forecast and dependencies, and its overall risk. The same evidence the XR scene uses when a person asks a building a question ("Talk to the buildings"). Use it to explain WHY a file is the way it is; cite the fact ids.',
+        parameters: { type: 'object', properties: { path: pathProperty('The file, relative to the project root (or absolute).') }, required: ['path'] },
+        summary: (args) => `story of ${pathOf(args)}`,
+        async run(args, root, sources) {
+            const file = stringArg(args, 'path', true) ?? '';
+            return clip(dossierText(await readFileDossier(root, file, { functions: sources?.functions })));
         },
     },
     {
@@ -151,6 +167,26 @@ export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
                 throw new Error(NO_FORECAST);
             }
             return clip(knowledgeReport(dataset, filter, limitArg(args, 15, 60), stringArg(args, 'path', false)));
+        },
+    },
+    {
+        name: 'get_city_climate',
+        title: 'The weather over the code city',
+        description: 'The city climate of Code-XR\'s Code Forecast (#988): one sky per folder, fused from three signals the code alone does not show. Storm = predicted failures concentrate there (Code Forecast\'s bug-fix risk, or a repo-trained predictor\'s .codexr/predictions/failure-risk.json when present); fog = the code is known by one active person or by nobody active; sun = good test evidence (a coverage report when there is one, otherwise test files named after or naming the code and co-changing with it). Without a path: the worst folders first (storm in fog, storm, fog). With a file or folder path: its sky and the reasons. Use it to decide where a change needs extra tests or a second reviewer.',
+        parameters: {
+            type: 'object',
+            properties: {
+                path: pathProperty('A file or folder, relative to the project root; omit for the whole city.'),
+                limit: limitProperty(12, 60),
+            },
+        },
+        summary: (args) => `the climate of ${args['path'] ? pathOf(args) : 'the code city'}`,
+        async run(args, root) {
+            const dataset = await readForecast(root);
+            if (!dataset) {
+                throw new Error(NO_FORECAST);
+            }
+            return clip(climateReport(dataset, stringArg(args, 'path', false), limitArg(args, 12, 60)));
         },
     },
     {
@@ -301,6 +337,33 @@ export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
     },
 ];
 
+/**
+ * #1113: the queries that only read the Code Forecast (its dataset and the
+ * Knowledge, Climate and Health layers drawn from it). While the forecast is
+ * paused no analysis writes one, so they are not offered at all. The queries
+ * that merge several analyses (briefing, file risk, file story) answer from
+ * whatever exists; they have switches of their own (PAUSABLE_QUERIES).
+ */
+export const FORECAST_ONLY_QUERIES: ReadonlySet<string> = new Set(['get_forecast', 'get_knowledge', 'get_city_climate', 'get_health_timeline']);
+
+/**
+ * #1119: the query of each feature paused later (the briefing, the file risk
+ * lens and "Ask This File", whose dossier get_file_story is).
+ */
+export const PAUSABLE_QUERIES: Readonly<Record<string, string>> = Object.freeze({
+    get_project_briefing: 'briefing',
+    get_file_risk: 'fileRisk',
+    get_file_story: 'buildingTalk',
+});
+
+function queryPaused(name: string): boolean {
+    return (isFeaturePaused('forecast') && FORECAST_ONLY_QUERIES.has(name))
+        || (Object.prototype.hasOwnProperty.call(PAUSABLE_QUERIES, name) && isFeaturePaused(PAUSABLE_QUERIES[name]));
+}
+
+/** The queries every surface offers: all of them, minus those of a paused feature. */
+export const ANALYSIS_QUERIES: readonly AnalysisQuery[] = ALL_ANALYSIS_QUERIES.filter((query) => !queryPaused(query.name));
+
 function graphStatus(graph: Awaited<ReturnType<typeof readDependencyGraph>>): string {
     if (!graph) {
         return `Dependency graph and architecture smells: ${NO_GRAPH}`;
@@ -310,6 +373,9 @@ function graphStatus(graph: Awaited<ReturnType<typeof readDependencyGraph>>): st
 }
 
 function forecastStatus(forecast: Awaited<ReturnType<typeof readForecast>>): string {
+    if (isFeaturePaused('forecast')) {
+        return 'Code Forecast: paused for now (Code-XR is focusing on Agent Flow); its tools are not offered.';
+    }
     if (!forecast) {
         return `Code Forecast: ${NO_FORECAST}`;
     }
@@ -318,7 +384,10 @@ function forecastStatus(forecast: Awaited<ReturnType<typeof readForecast>>): str
         ? ` Knowledge (get_knowledge): truck factor ${forecast.knowledge.truckFactor.value}, ${forecast.knowledge.orphaned} orphaned files.`
         : '';
     const health = forecast.health ? ` Health timeline (get_health_timeline): ${forecast.health.windows.length} windows.` : '';
-    return `Code Forecast (get_forecast): ${detail}.${knowledge}${health}`;
+    const climate = forecast.climate
+        ? ` City climate (get_city_climate): ${forecast.climate.folders.filter((folder) => folder.condition === 'storm' || folder.condition === 'storm-fog').length} stormy folders.`
+        : '';
+    return `Code Forecast (get_forecast): ${detail}.${knowledge}${health}${climate}`;
 }
 
 function evolutionStatus(movie: Awaited<ReturnType<typeof readEvolutionManifest>>): string {
@@ -335,7 +404,7 @@ export async function analysisStatusReport(root: string, sources?: QuerySources)
         readDependencyGraph(root), readForecast(root), readEvolutionManifest(root), functionsOf(sources),
     ]);
     return [
-        `Metrics (get_metrics, get_hotspots, get_file_risk, get_project_briefing): ${records.length} files${languages.length ? ` in ${languages.join(', ')}` : ''}.`,
+        `Metrics (${['get_metrics', 'get_hotspots', 'get_file_risk', 'get_project_briefing'].filter((name) => !queryPaused(name)).join(', ')}): ${records.length} files${languages.length ? ` in ${languages.join(', ')}` : ''}.`,
         graphStatus(graph),
         forecastStatus(forecast),
         evolutionStatus(movie),

@@ -18,14 +18,15 @@ export const REVEAL_IN_SCENE_MESSAGE = 'reveal-in-scene';
  * the risk lens) focuses the file's building in the Code Forecast;
  * `dependency-graph` (#646, a briefing cycle item) switches to the dependency
  * graph and marks the file's node once it is drawn; `evolution` (#646, a
- * briefing history event) switches to the project evolution.
+ * briefing history event) switches to the project evolution; `futures`
+ * (#1006) switches to the alternative futures cities.
  * #635: `fly: true` also flies the desktop camera to it (docs/xr/fly-to.md;
  * the Code-XR IDE asks for it, VS Code's reveal still only marks). A headset
  * keeps the mark alone.
  */
-export type RevealSceneMode = 'forecast' | 'dependency-graph' | 'evolution';
+export type RevealSceneMode = 'forecast' | 'dependency-graph' | 'evolution' | 'futures';
 
-const REVEAL_SCENE_MODES: readonly RevealSceneMode[] = ['forecast', 'dependency-graph', 'evolution'];
+const REVEAL_SCENE_MODES: readonly RevealSceneMode[] = ['forecast', 'dependency-graph', 'evolution', 'futures'];
 
 /** How to reveal: without `mode` the scene marks the file in the analysis on show. */
 export interface RevealInSceneOptions {
@@ -37,7 +38,17 @@ export interface RevealInSceneOptions {
      * picks which running scenes are asked).
      */
     readonly tour?: true;
+    /**
+     * #1013: with `mode: 'forecast'`, show the Team layer (`show`), replay the
+     * team history from its first commit (`replay`) or start the newcomer tour
+     * (`tour`) instead of focusing a file. No file is needed: every scene is asked.
+     */
+    readonly team?: TeamSceneAction;
 }
+
+export type TeamSceneAction = 'show' | 'replay' | 'tour';
+
+const TEAM_SCENE_ACTIONS: readonly TeamSceneAction[] = ['show', 'replay', 'tour'];
 
 /** The options a command argument carries, or none: menus pass other things (a group id, a list of URIs). */
 export function revealOptionsOf(value: unknown): RevealInSceneOptions {
@@ -50,7 +61,33 @@ export function revealOptionsOf(value: unknown): RevealInSceneOptions {
         ...(mode ? { mode } : {}),
         ...(record['fly'] === true ? { fly: true } : {}),
         ...(mode === 'forecast' && record['tour'] === true ? { tour: true } : {}),
+        ...teamOptionOf(mode, record['team']),
     };
+}
+
+function teamOptionOf(mode: RevealSceneMode | undefined, value: unknown): { team?: TeamSceneAction } {
+    const action = TEAM_SCENE_ACTIONS.find((candidate) => candidate === value);
+    return mode === 'forecast' && action ? { team: action } : {};
+}
+
+/** The reveal payload's options as the scene reads them (shared by the HTTP and HTTPS servers). */
+export function revealPayloadOptions(options: RevealInSceneOptions): Record<string, unknown> {
+    const forecast = options.mode === 'forecast';
+    return {
+        ...(options.mode ? { mode: options.mode } : {}),
+        ...(options.fly ? { fly: true } : {}),
+        ...(forecast && options.tour ? { tour: true } : {}),
+        ...(forecast && options.team ? { team: options.team } : {}),
+    };
+}
+
+/**
+ * #1013: asks every running scene (or the IDE window's, in `serverIds`) to
+ * show the team ghosts, replay the team history or start the newcomer tour;
+ * returns how many were asked. A scene without the Code forecast ignores it.
+ */
+export function showTeamInScenes(action: TeamSceneAction, serverIds?: readonly string[]): number {
+    return revealInScene('', serverIds, { mode: 'forecast', team: action });
 }
 
 /** The file's path relative to the analysed folder, with forward slashes, or null when it is outside. */

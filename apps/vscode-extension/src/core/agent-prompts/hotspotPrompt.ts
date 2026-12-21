@@ -184,12 +184,14 @@ const REQUESTS: Readonly<Record<HotspotIntent, { readonly ask: (fn: string, wher
 /**
  * The draft for one function and one intent: what to do, where (path and
  * line range), the measurements, and how. English Markdown, ready to edit.
+ * `note` (#586): one sentence on why it is suggested now, after the request.
  */
-export function hotspotPrompt(target: HotspotTarget, intent: HotspotIntent = DEFAULT_HOTSPOT_INTENT, thresholds?: MetricThresholds): string {
+export function hotspotPrompt(target: HotspotTarget, intent: HotspotIntent = DEFAULT_HOTSPOT_INTENT, thresholds?: MetricThresholds, note?: string): string {
     const request = REQUESTS[isHotspotIntent(intent) ? intent : DEFAULT_HOTSPOT_INTENT];
     const where = `${codeSpan(target.path)} (${lineRange(target)})`;
     return [
         request.ask(codeSpan(target.name), where),
+        ...(note ? [note] : []),
         '',
         'Code-XR measured it as:',
         ...metricLines(target, thresholds),

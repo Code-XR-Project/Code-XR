@@ -320,3 +320,102 @@ test('the placer never ray-tests what could not cover a label: hidden subtrees, 
     assert.ok(placer.snapshot()[0].dx !== 0 || placer.snapshot()[0].dy !== 0, 'and it still moves the label');
     assert.deepEqual(walls.slice(0, 3).map((w) => w.rays || 0), [0, 0, 0], 'hidden, additive and line objects are skipped');
 });
+
+// --- The viewport in a headset (N10-5). In a WebXR session three.js copies
+// the XR camera's projection into the user camera and rewrites its fov, but
+// leaves its aspect at the desktop canvas's, and the eyes' frustum is
+// off-centre: the placer reads the view off the projection matrix there. ---
+
+// three.js Matrix4.makePerspective, column-major, from the near-plane edges.
+function perspective(left, right, top, bottom, near = 0.1, far = 100) {
+    const e = new Array(16).fill(0);
+    e[0] = 2 * near / (right - left);
+    e[5] = 2 * near / (top - bottom);
+    e[8] = (right + left) / (right - left);
+    e[9] = (top + bottom) / (top - bottom);
+    e[10] = -(far + near) / (far - near);
+    e[11] = -1;
+    e[14] = -2 * far * near / (far - near);
+    return e;
+}
+const close = (a, b) => Math.abs(a - b) < 1e-9;
+
+test('labelViewFromProjection: a centred projection gives the same view as fov/aspect', () => {
+    const fov = 80;
+    const aspect = 1.6;
+    const tanY = Math.tan(fov * Math.PI / 360);
+    const near = 0.1;
+    const view = runtime.labelViewFromProjection(perspective(-tanY * aspect * near, tanY * aspect * near, tanY * near, -tanY * near, near));
+    assert.ok(close(view.x, tanY * aspect) && close(view.y, tanY), 'half-extents match the desktop formula');
+    assert.ok(close(view.minX, -view.x) && close(view.maxX, view.x));
+    assert.ok(close(view.minY, -view.y) && close(view.maxY, view.y));
+});
+
+test('labelViewFromProjection: an off-centre (headset) projection keeps each edge where it is', () => {
+    // Quest-like union frustum: wider outward on the left, more below than above.
+    const n = 0.1;
+    const view = runtime.labelViewFromProjection(perspective(-1.2 * n, 0.9 * n, 0.8 * n, -1.1 * n, n));
+    assert.ok(close(view.minX, -1.2) && close(view.maxX, 0.9), `x edges ${view.minX}..${view.maxX}`);
+    assert.ok(close(view.minY, -1.1) && close(view.maxY, 0.8), `y edges ${view.minY}..${view.maxY}`);
+});
+
+test('labelViewFromProjection: rejects what is not a perspective matrix', () => {
+    assert.equal(runtime.labelViewFromProjection(null), null);
+    assert.equal(runtime.labelViewFromProjection([1, 0, 0]), null);
+    const ortho = perspective(-1, 1, 1, -1);
+    ortho[11] = 0;
+    assert.equal(runtime.labelViewFromProjection(ortho), null, 'orthographic');
+    const flat = perspective(-1, 1, 1, -1);
+    flat[0] = 0;
+    assert.equal(runtime.labelViewFromProjection(flat), null, 'degenerate');
+});
+
+test('an off-centre view counts a clash on its wide side that a centred view of the same height would call off screen', () => {
+    // Two plates ~0.75 tan to the right: outside x 0.4, inside an edge at 1.0.
+    const items = () => [
+        label('a', { priority: 0, home: { x: 3, y: 1, z: 0 } }),
+        label('b', { priority: 10, home: { x: 3.1, y: 1, z: 0 } }),
+    ];
+    const opts = (view) => ({ eye: EYE, forward: FORWARD, isBlocked: () => false, view });
+    const centred = runtime.solveLabelPlacements(items(), opts({ x: 0.4, y: 0.25 }));
+    assert.deepEqual(centred.map((r) => [r.id, r.dx, r.dy]), [['a', 0, 0], ['b', 0, 0]], 'centred: off screen, left alone');
+    const offCentre = runtime.solveLabelPlacements(items(), opts({ x: 1, y: 0.25, minX: -0.4, maxX: 1, minY: -0.25, maxY: 0.25 }));
+    const b = offCentre.find((r) => r.id === 'b');
+    assert.ok(b.dx !== 0 || b.dy !== 0, 'off-centre: the plates are in sight, the clash counts');
+    // And the mirror: the same edges flipped put them off screen again.
+    const mirrored = runtime.solveLabelPlacements(items(), opts({ x: 1, y: 0.25, minX: -1, maxX: 0.4, minY: -0.25, maxY: 0.25 }));
+    assert.deepEqual(mirrored.map((r) => [r.id, r.dx, r.dy]), [['a', 0, 0], ['b', 0, 0]], 'the narrow side is honoured, not the half-extent');
+});
+
+test('createLabelPlacer reads the headset projection only while the XR session presents', () => {
+    // Desktop camera: fov 50 at aspect 0.6 -> about 0.28 x 0.47 tan, so two
+    // plates ~0.75 tan to the right are off screen and keep their homes. The
+    // headset projection (what three.js copies into the camera) reaches 1.0
+    // on the right: there they are in sight and must not overlap.
+    const n = 0.1;
+    const run = (presenting) => {
+        const previous = globalThis.document;
+        globalThis.document = { querySelector: (sel) => (sel === 'a-scene' ? { renderer: { xr: { isPresenting: presenting } } } : null) };
+        try {
+            const sceneRoot = node();
+            const camera = node({
+                fov: 50, aspect: 0.6, zoom: 1,
+                projectionMatrix: { elements: perspective(-1.2 * n, 1.0 * n, 0.8 * n, -1.1 * n, n) },
+                getWorldPosition: (target) => target.set(EYE.x, EYE.y, EYE.z),
+                getWorldDirection: (target) => target.set(FORWARD.x, FORWARD.y, FORWARD.z),
+            });
+            const placer = placerWith(fakeThree([]), { camera: () => camera, occluders: () => [sceneRoot] });
+            placer.add('a', { object3D: node({ parent: sceneRoot }), width: 0.6, height: 0.2, priority: 0 });
+            placer.add('b', { object3D: node({ parent: sceneRoot }), width: 0.6, height: 0.2, priority: 10 });
+            placer.setHome('a', { x: 3, y: 1, z: 0 });
+            placer.setHome('b', { x: 3.1, y: 1, z: 0 });
+            placer.tick(0, 16);
+            const b = placer.snapshot().find((s) => s.id === 'b');
+            return b.dx !== 0 || b.dy !== 0;
+        } finally {
+            if (previous) { globalThis.document = previous; } else { delete globalThis.document; }
+        }
+    };
+    assert.equal(run(false), false, 'desktop: fov/aspect view, the plates are off screen');
+    assert.equal(run(true), true, 'XR: the projection view sees them, the clash counts');
+});

@@ -20,7 +20,15 @@
   let badWindows = 0;
   let goodWindows = 0;
   let framesSinceEvaluation = 0;
-  const reducedMotion = root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
+  // Reduced motion pins the quality to 'static'. #934: asked of the common
+  // runtime (the host's Reduce motion or the OS), which also reports changes;
+  // without it (a bare test page) the OS query alone, as before.
+  function prefersReducedMotion() {
+    const common = root.CodeXRCommonRuntime;
+    if (typeof common?.prefersReducedMotion === 'function') { return common.prefersReducedMotion(); }
+    return root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
+  }
+  let reducedMotion = prefersReducedMotion();
   let snapshot = {
     quality: reducedMotion ? 'static' : 'full',
     averageFps: 60,
@@ -180,6 +188,16 @@
     return function () { subscribers.delete(subscriber); };
   }
 
+  /** #934: reduced motion turned on (straight to 'static') or off (back to 'full'; the samples judge from there). */
+  function onReducedMotionChange(reduced) {
+    if (reduced === reducedMotion) { return; }
+    reducedMotion = reduced;
+    resetSamples();
+    publish(Object.assign({}, snapshot, { quality: reduced ? 'static' : 'full' }));
+    schedule();
+  }
+  root.CodeXRCommonRuntime?.onReducedMotionChange?.(onReducedMotionChange);
+
   function resetForTests(nextSnapshot) {
     resetSamples();
     snapshot = Object.assign({}, snapshot, nextSnapshot || {});
@@ -192,6 +210,7 @@
     __testing: {
       percentile: percentile,
       onPresentationChange: onPresentationChange,
+      onReducedMotionChange: onReducedMotionChange,
       reset: resetForTests,
       evaluateSamples: function (values) {
         samples = values.slice(-SAMPLE_WINDOW);

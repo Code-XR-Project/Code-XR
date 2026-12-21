@@ -15,7 +15,10 @@ const path = require('node:path');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const out = (name) => require(path.join(projectRoot, 'out', 'core', 'agent-context', name));
-const { ANALYSIS_QUERIES, findQuery } = out('analysisQueries.js');
+// #1113: Code Forecast is paused, so its queries are not offered (ANALYSIS_QUERIES);
+// their code stays and is tested here through the full list.
+const { ALL_ANALYSIS_QUERIES: ANALYSIS_QUERIES } = out('analysisQueries.js');
+const findQuery = (name) => ANALYSIS_QUERIES.find((query) => query.name === name);
 const { analysedFolderOf, readMetrics, samePath } = out('analysisFiles.js');
 const { parseLiveState, readLiveState, writeLiveState, analysisPreamble, staleFileWarning, functionsFileOf } = out('analysisState.js');
 const { pickAnalysisState } = out('sessionStatePicker.js');
@@ -37,7 +40,7 @@ test('every query has a unique snake_case name, a description and a flat string/
     const names = ANALYSIS_QUERIES.map((query) => query.name);
     assert.equal(new Set(names).size, names.length);
     for (const name of ['get_metrics', 'get_hotspots', 'get_dependencies', 'get_evolution', 'get_functions', 'get_analysis_status',
-        'get_forecast', 'get_architecture_smells', 'get_evolution_anomalies', 'get_file_risk', 'get_knowledge', 'get_project_briefing', 'get_health_timeline']) {
+        'get_forecast', 'get_architecture_smells', 'get_evolution_anomalies', 'get_file_risk', 'get_knowledge', 'get_project_briefing', 'get_health_timeline', 'get_city_climate']) {
         assert.ok(names.includes(name), `missing ${name}`);
     }
     for (const query of ANALYSIS_QUERIES) {
@@ -83,7 +86,8 @@ test('get_file_risk works on metrics alone and says what is missing', async () =
     try {
         const text = await run('get_file_risk', { path: 'core/cart.ts' }, dir);
         assert.match(text, /: MEDIUM \(score 4\)/);
-        assert.match(text, /Not available yet: forecast \(open the Forecast mode once\), dependency graph \(still computing\), evolution anomalies \(movie not made yet\)\./);
+        // #1113: a paused forecast is not listed as missing.
+        assert.match(text, /Not available yet: dependency graph \(still computing\), evolution anomalies \(movie not made yet\)\./);
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -152,7 +156,8 @@ test('the ported queries still answer: metrics, hot spots, dependencies, evoluti
     const status = await run('get_analysis_status');
     assert.match(status, /6 files in TypeScript/);
     assert.match(status, /Architecture smells \(get_architecture_smells\): 2 found/);
-    assert.match(status, /Code Forecast \(get_forecast\): 6 files forecast from 240 commits/);
+    // #1113: the forecast is paused, so the status says so instead of pointing at get_forecast.
+    assert.match(status, /Code Forecast: paused for now .*its tools are not offered/);
     assert.match(status, /anomalies \(get_evolution_anomalies\): 2/);
     await assert.rejects(run('get_functions'), /not measured/);
 });
@@ -277,7 +282,8 @@ test('get_knowledge: truck factor, authors and the at-risk files, filtered', asy
     assert.doesNotMatch(scoped, /app\.ts:/);
     await assert.rejects(run('get_knowledge', { filter: 'nobody' }), /Argument "filter" must be/);
     const status = await run('get_analysis_status');
-    assert.match(status, /Knowledge \(get_knowledge\): truck factor 2, 1 orphaned files\./);
+    // #1113: with Code Forecast paused the status does not point agents at its tools.
+    assert.doesNotMatch(status, /get_knowledge/);
 });
 
 test('get_knowledge on a forecast from before the Knowledge layer asks for a recompute', async () => {
@@ -294,6 +300,70 @@ test('get_knowledge on a forecast from before the Knowledge layer asks for a rec
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }
+});
+
+// ---- City climate (#988, #993) ---------------------------------------------
+
+/** The fixture forecast with a city climate: core/pricing.ts is the storm, util/ is covered by tests. */
+function climateAnalysis() {
+    const { attachCityClimate } = require(path.join(projectRoot, 'out', 'core', 'forecast', 'forecastClimate.js'));
+    const dir = bareAnalysis();
+    const dataset = JSON.parse(fs.readFileSync(path.join(FIXTURE, 'forecast', 'forecast.json'), 'utf8'));
+    const entries = dataset.files.map((file) => ({ path: file.path, covered: file.path.startsWith('util/') ? 95 : 10, total: 100 }));
+    attachCityClimate(dataset, {
+        commits: [],
+        coverage: { report: { format: 'lcov', file: 'coverage/lcov.info', modifiedAt: null, entries }, roots: [] },
+        coverageLabel: 'coverage/lcov.info',
+        externalRiskText: JSON.stringify({ schemaVersion: 1, model: 'fixture predictor', files: dataset.files.map((file) => ({ path: file.path, pFailure: file.path === 'core/pricing.ts' ? 0.9 : 0.02 })) }),
+    });
+    fs.mkdirSync(path.join(dir, 'forecast'));
+    fs.writeFileSync(path.join(dir, 'forecast', 'forecast.json'), JSON.stringify(dataset));
+    return dir;
+}
+
+test('get_city_climate: the worst folders first, a path\'s sky and why, and the line in get_file_risk', async () => {
+    const dir = climateAnalysis();
+    try {
+        const city = await run('get_city_climate', {}, dir);
+        assert.match(city, /^City climate of shop/);
+        assert.match(city, /Storms: .*model "fixture predictor"/);
+        assert.match(city, /Sun: LCOV coverage report/);
+        assert.match(city, /1\. core \(\d+ files\): STORM/, 'the predicted failures make core the worst folder');
+        assert.match(city, /util \(1 files\): SUN/);
+        const file = await run('get_city_climate', { path: 'core/pricing.ts' }, dir);
+        assert.match(file, /File core\/pricing\.ts: STORM/);
+        assert.match(file, /Failure probability 90%/);
+        assert.match(file, /Its folder core: STORM/);
+        assert.match(await run('get_city_climate', { path: 'nowhere' }, dir), /No file or folder nowhere in the forecast\./);
+        assert.match(await run('get_file_risk', { path: 'core/pricing.ts' }, dir), /City climate \(get_city_climate\): the file is storm; its folder core is storm\./);
+        assert.doesNotMatch(await run('get_analysis_status', {}, dir), /get_city_climate/); // #1113: paused
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('get_city_climate names the fine-tuned predictor when its storms come from it (#1033)', async () => {
+    const { attachCityClimate } = require(path.join(projectRoot, 'out', 'core', 'forecast', 'forecastClimate.js'));
+    const dir = bareAnalysis();
+    try {
+        const dataset = JSON.parse(fs.readFileSync(path.join(FIXTURE, 'forecast', 'forecast.json'), 'utf8'));
+        const target = dataset.files.find((file) => file.path === 'core/pricing.ts');
+        target.learned = { pFix: 0.88, pChange: 0.4, rankFix: 1, rankChange: 1 };
+        dataset.learned = { model: { id: 'lm-lora', kind: 'hybrid', label: 'fixture hybrid' }, commitsSince: 3, files: 1 };
+        attachCityClimate(dataset, { commits: [] });
+        fs.mkdirSync(path.join(dir, 'forecast'));
+        fs.writeFileSync(path.join(dir, 'forecast', 'forecast.json'), JSON.stringify(dataset));
+        const city = await run('get_city_climate', {}, dir);
+        assert.match(city, /Storms: the fine-tuned failure predictor "fixture hybrid", trained on this project, 3 commits ago, for 1 files; the rest from Code Forecast\./);
+        assert.match(await run('get_city_climate', { path: 'core/pricing.ts' }, dir), /Failure probability 88%/);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('get_city_climate on a forecast from before the city climate asks for a recompute', async () => {
+    assert.match(await run('get_city_climate'), /predates the city climate/);
+    assert.doesNotMatch(await run('get_file_risk', { path: 'app.ts' }), /City climate/);
 });
 
 // ---- Health timeline (#654) -------------------------------------------------
@@ -329,7 +399,7 @@ test('get_health_timeline: headline trend, the series per window and the movie\'
         assert.match(text, /\| W7 \| 2026-10-25 \.\. 2026-11-30 \| 6 \| 1 \(3\) \| 3 \| 2 \| 1 \| 2 \|/, 'both anomalies of frame 5 (2026-11-05) land on the last window');
         assert.match(text, /- W7, frame 5: churn-burst/);
         assert.match(await run('get_health_timeline', { span: 1 }, dir), /Headline: Orphaned files went 2 -> 3 in the last 1 window \(worse\)/, 'the truck factor held');
-        assert.match(await run('get_analysis_status', {}, dir), /Health timeline \(get_health_timeline\): 7 windows\./);
+        assert.doesNotMatch(await run('get_analysis_status', {}, dir), /get_health_timeline/); // #1113: paused
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }

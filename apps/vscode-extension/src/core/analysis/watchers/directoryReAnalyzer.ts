@@ -22,6 +22,7 @@ import {
     removeDeletedFileFromXRFormat,
     upsertLivePanelFiles,
     upsertXRFiles,
+    withRootRelativePaths,
     XRAnalysisData,
 } from './directoryReanalysisData';
 import { analysisUpdateEvents } from '../../history/analysisUpdateEvents';
@@ -47,7 +48,8 @@ export class DirectoryReAnalyzer {
         this.executePython = new ExecutePython(context);
     }
 
-    async reAnalyzeFiles(changedFiles: string[]): Promise<AnalysisFileEntry[] | null> {
+    /** `rootPath`: the analysed folder, which each entry's `relativePath` is relative to (#577). */
+    async reAnalyzeFiles(changedFiles: string[], rootPath?: string): Promise<AnalysisFileEntry[] | null> {
         try {
             logger.debug(() => `Re-analyzing ${changedFiles.length} changed files`);
             const result = await this.executePython.executeFileReanalysis(changedFiles);
@@ -57,7 +59,7 @@ export class DirectoryReAnalyzer {
                 return null;
             }
 
-            return result;
+            return rootPath ? withRootRelativePaths(result, changedFiles, rootPath) : result;
         } catch (error) {
             logger.error('Error during re-analysis:', error);
             return null;
@@ -212,7 +214,7 @@ export class DirectoryReAnalyzer {
         let reanalysisResults: AnalysisFileEntry[] = [];
         try {
             const results = await this.executePython.executeFileReanalysis(filesToAnalyze);
-            reanalysisResults = Array.isArray(results) ? results : [results];
+            reanalysisResults = withRootRelativePaths(Array.isArray(results) ? results : [results], filesToAnalyze, session.targetPath);
         } catch (error) {
             logger.error('Error analyzing new files:', error);
         }

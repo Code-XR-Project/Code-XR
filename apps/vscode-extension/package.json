@@ -311,6 +311,21 @@
         "enablement": "codeXR.analysis.sceneRunning"
       },
       {
+        "command": "codeXR.analysis.showTeamGhosts",
+        "title": "Code-XR: Show the Team Ghosts",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
+        "command": "codeXR.analysis.replayTeamHistory",
+        "title": "Code-XR: Replay the Team History",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
+        "command": "codeXR.analysis.newcomerTour",
+        "title": "Code-XR: Newcomer Tour",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
         "command": "codeXR.analysis.analyzeInScene",
         "title": "Code-XR: Analyze in XR Scene",
         "enablement": "codeXR.analysis.sceneRunning"
@@ -391,6 +406,27 @@
         "title": "Code-XR: Continue a Claude Code Chat in the Terminal"
       },
       {
+        "command": "codeXR.agentSessions.nextNeedingInput",
+        "title": "Code-XR: Go to Next Agent Session Needing Input",
+        "enablement": "!codeXR.pythonEnv.uiLocked"
+      },
+      {
+        "command": "codeXR.agentChats.toggleSync",
+        "title": "Code-XR: Sync Chats with an Agent's Own Tool (On/Off)"
+      },
+      {
+        "command": "codeXR.agentChats.openIn",
+        "title": "Code-XR: Open a Synced Chat in an Official App"
+      },
+      {
+        "command": "codeXR.agentChats.openInIde",
+        "title": "Code-XR: Open the Folder in Code-XR IDE"
+      },
+      {
+        "command": "codeXR.agentChats.showInAgentFlow",
+        "title": "Code-XR: Show a Synced Chat in Agent Flow"
+      },
+      {
         "command": "codeXR.agents.askAboutFunction",
         "title": "Code-XR: Ask Agent About This Function"
       },
@@ -403,6 +439,58 @@
         "title": "Code-XR: Prompt Library"
       },
       {
+        "command": "codeXR.connectors.setUpAgent",
+        "title": "Code-XR: Set Up an AI Agent (Install or Sign In)"
+      },
+      {
+        "command": "codeXR.connectors.refresh",
+        "title": "Code-XR: Check AI Agent Connectors Again"
+      },
+      {
+        "command": "codeXR.agents.openReviewGuidelines",
+        "title": "Code-XR: Open Review Guidelines for Changed Files"
+      },
+      {
+        "command": "codeXR.agents.dictatePrompt",
+        "title": "Code-XR: Dictate Prompt"
+      },
+      {
+        "command": "codeXR.agents.showContextFiles",
+        "title": "Code-XR: Show Agent Context Files"
+      },
+      {
+        "command": "codeXR.agents.draftAgentsMd",
+        "title": "Code-XR: Draft AGENTS.md with an Agent"
+      },
+      {
+        "command": "codeXR.experiment.open",
+        "title": "Code-XR: Open Experiment Mode"
+      },
+      {
+        "command": "codeXR.agents.copySceneNotesPrompt",
+        "title": "Code-XR: Copy Scene Notes as Prompt"
+      },
+      {
+        "command": "codeXR.agents.copyRefactorProposalsPrompt",
+        "title": "Code-XR: Copy Refactor Proposals as Prompt"
+      },
+      {
+        "command": "codeXR.agents.discardRefactorProposals",
+        "title": "Code-XR: Discard Refactor Proposals"
+      },
+      {
+        "command": "codeXR.metrics.showUnsavedImpact",
+        "title": "Code-XR: Show Metric Impact of Unsaved Changes"
+      },
+      {
+        "command": "codeXR.agents.openLocalPreview",
+        "title": "Code-XR: Open Local Preview with Element Picker"
+      },
+      {
+        "command": "codeXR.agents.suggestNextPrompts",
+        "title": "Code-XR: Suggest Next Prompts"
+      },
+      {
         "command": "codeXR.agents.askAboutFileRisk",
         "title": "Code-XR: Ask Agent About This File's Risk"
       },
@@ -411,8 +499,29 @@
         "title": "Code-XR: Project Briefing"
       },
       {
+        "command": "codeXR.mcp.addServerFromCatalog",
+        "title": "Code-XR: Add MCP Server from Catalog…"
+      },
+      {
+        "command": "codeXR.metrics.compareBranch",
+        "title": "Code-XR: Compare Branch Metrics Against..."
+      },
+      {
+        "command": "codeXR.futures.explore",
+        "title": "Code-XR: Explore Alternative Futures..."
+      },
+      {
         "command": "codeXR.editor.riskLens.show",
         "title": "Code-XR: Show the Risk of This File"
+      },
+      {
+        "command": "codeXR.editor.askFile",
+        "title": "Code-XR: Ask This File..."
+      },
+      {
+        "command": "codeXR.forecast.trainFailurePredictor",
+        "title": "Code-XR: Train Failure Predictor on This Project",
+        "enablement": "!codeXR.pythonEnv.uiLocked"
       },
       {
         "command": "codeXR.editor.riskLens.showInXR",
@@ -537,10 +646,40 @@
     "configuration": {
       "title": "Code-XR",
       "properties": {
+        "codeXR.agents.chatSync.claude": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "List the chats of the workspace that you start in Claude Code under AI AGENTS > Agent chats (the same setting as the Code-XR IDE's `agents.chatSync.claude`). On by default. Claude Code stays the source of truth: Code-XR reads its session list and never writes into its files."
+        },
+        "codeXR.agents.chatSync.codex": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "List the chats of the workspace that you start in Codex under AI AGENTS > Agent chats (the same setting as the Code-XR IDE's `agents.chatSync.codex`). On by default; it lists nothing until Codex has chats in this folder. Codex stays the source of truth: Code-XR reads its session list and never writes into its files."
+        },
+        "codeXR.ide.path": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "The Code-XR IDE program that **Open in Code-XR IDE** starts. Empty looks for `code-xr-ide` on PATH (on macOS, the Code-XR IDE app)."
+        },
         "codeXR.debug.verboseLogs": {
           "type": "boolean",
           "default": false,
           "description": "Enable verbose Code-XR debug logging in the dedicated output channel."
+        },
+        "codeXR.automations.metricThresholds": {
+          "type": "array",
+          "default": [],
+          "markdownDescription": "Automations that watch each commit (#950). When a commit pushes a metric over its threshold, Code-XR shows a notification with the prompt for an agent: **Copy prompt**, or **Open in Claude Code chat** when the Claude Code extension is installed. The prompt may use `{files}`, `{functions}`, `{metric}` and `{commit}`. Runs only in a trusted workspace while VS Code is open; nothing is sent on its own.",
+          "items": {
+            "type": "object",
+            "required": ["metric"],
+            "properties": {
+              "name": { "type": "string", "description": "What the notification calls it." },
+              "metric": { "type": "string", "enum": ["complexity", "file-lines", "dependency-cycle"], "enumDescriptions": ["A function's cyclomatic complexity goes above the threshold.", "A file goes above the threshold in lines.", "A new dependency cycle appears (no threshold)."] },
+              "threshold": { "type": "integer", "minimum": 1, "description": "The limit (not used by dependency-cycle)." },
+              "prompt": { "type": "string", "description": "The prompt template; empty uses the default." }
+            }
+          }
         },
         "codeXR.problems.metrics.maxComplexity": {
           "type": "integer",
@@ -565,10 +704,88 @@
           "default": true,
           "markdownDescription": "After an analysis, show each function's complexity, lines of code and parameters above it (CodeLens), and mark the functions the scene draws as high or critical complexity beside the code."
         },
+        "codeXR.editor.askFile.useAi": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Let *Code-XR: Ask This File...* and the **Ask** button of the XR scenes refine the answer with your own AI (Claude Code, else a VS Code chat model). Off, files answer only from the analysis and their Git history, on this machine. On, the question and the file's facts (metrics, commit subjects, author names) are sent to that AI; answers that cite no fact are discarded. The scenes ask their own consent the first time."
+        },
         "codeXR.editor.riskLens.enabled": {
           "type": "boolean",
           "default": true,
           "markdownDescription": "While an XR analysis of a folder is open, show the risk of each of its files on line 1 (CodeLens): the Code Forecast weather and probability, dependency cycles and hubs, unusual history. It is the briefing AI agents get from the Code-XR MCP tool `get_file_risk`; click it for the reasons, the precautions, *Show in XR* and *Ask agent*. Also hidden while `#codeXR.problems.metrics.showInEditor#` is off."
+        },
+        "codeXR.forecast.failurePredictor.baseModelPath": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "A local folder holding the failure predictor's base model in Hugging Face layout (`config.json`, `model.safetensors`, tokenizer files). Empty: *Code-XR: Train Failure Predictor on This Project* downloads SmolLM2-135M-Instruct once, after asking, and checks every file's SHA-256."
+        },
+        "codeXR.voice.enabled": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Show the microphone button and the typed command box in XR scenes, so you can say or type commands such as \"show the dependency graph\". Off hides them in the scenes generated after the change; nothing is ever recorded until you press the button or hold V."
+        },
+        "codeXR.voice.language": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "en",
+            "es"
+          ],
+          "enumItemLabels": [
+            "Auto (the scene's last choice, else the browser's language)",
+            "English",
+            "Spanish"
+          ],
+          "default": "auto",
+          "markdownDescription": "The language voice commands are recognised in when a scene opens. Auto keeps the language last chosen in the scene, else the browser's language. The scene's own EN/ES switch still changes it until the page reloads."
+        },
+        "codeXR.voice.engine": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "browser",
+            "local"
+          ],
+          "enumItemLabels": [
+            "Auto",
+            "The browser's speech service",
+            "Local engine on this computer"
+          ],
+          "default": "auto",
+          "markdownDescription": "What turns speech into text. Auto uses the browser's speech service where it works and the local engine elsewhere (the Code-XR IDE, headsets without a service). Local always transcribes on this computer, after a one-time model download you confirm; Browser always uses the browser's service, which may send audio to its vendor."
+        },
+        "codeXR.voice.aiInterpretation": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "off"
+          ],
+          "enumItemLabels": [
+            "Ask before the first use",
+            "Off"
+          ],
+          "default": "ask",
+          "markdownDescription": "When a spoken or typed command is not understood, offer to ask an AI agent what it means (the scene asks before the first time). Off never sends a command to an agent."
+        },
+        "codeXR.team.authorNames": {
+          "type": "string",
+          "enum": [
+            "initials",
+            "names",
+            "anonymous"
+          ],
+          "enumItemLabels": [
+            "Initials (names on request)",
+            "Names",
+            "Anonymous (pseudonyms, nothing personal is written)"
+          ],
+          "default": "initials",
+          "markdownDescription": "How the people of a project appear in the Code forecast city (the Knowledge layer, the team ghosts replaying the Git history and the newcomer tour). Initials shows initials and lets the scene reveal names on request; Names shows names; Anonymous writes pseudonyms (Dev 1, Dev 2...) and no commit messages into the analysis folder, so no name reaches the scene or a collaboration guest. Emails are never shown. Applies from the next forecast."
+        },
+        "codeXR.team.aiNarrator": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Let your AI agent (Claude Code, or the editor's language model) reword the newcomer tour's narration after each forecast. It receives the tour's texts, file paths and numbers, never a name, an email or a commit message; a stop whose rewording states anything the script does not keep the script's words. Off (the default) uses the script alone."
         }
       }
     },
@@ -722,6 +939,11 @@
           "group": "codexr@96"
         },
         {
+          "command": "codeXR.editor.askFile",
+          "when": "!codeXR.paused.buildingTalk && codeXR.analysis.sceneRunning && resourceScheme == file && !codeXR.pythonEnv.uiLocked",
+          "group": "codexr@95"
+        },
+        {
           "command": "codeXR.analysis.analyzeInScene",
           "when": "codeXR.analysis.sceneRunning && resourceScheme == file && !codeXR.pythonEnv.uiLocked",
           "group": "codexr@97"
@@ -737,6 +959,11 @@
           "command": "codeXR.analysis.revealInScene",
           "when": "codeXR.analysis.sceneRunning && resourceScheme == file && !codeXR.pythonEnv.uiLocked",
           "group": "codexr@1"
+        },
+        {
+          "command": "codeXR.editor.askFile",
+          "when": "!codeXR.paused.buildingTalk && codeXR.analysis.sceneRunning && resourceScheme == file && !codeXR.pythonEnv.uiLocked",
+          "group": "codexr@2"
         }
       ],
       "view/item/context": [
@@ -774,6 +1001,21 @@
           "command": "codeXR.claudeSessions.continueInTerminal",
           "when": "view == codexrTree && viewItem == codeXR.aiAgents.agentFlow.session.claude && !codeXR.pythonEnv.uiLocked",
           "group": "claudeSession@2"
+        },
+        {
+          "command": "codeXR.agentChats.openIn",
+          "when": "view == codexrTree && viewItem == codeXR.aiAgents.agentChat && !codeXR.pythonEnv.uiLocked",
+          "group": "agentChat@1"
+        },
+        {
+          "command": "codeXR.agentChats.openInIde",
+          "when": "view == codexrTree && viewItem == codeXR.aiAgents.agentChat && !codeXR.pythonEnv.uiLocked",
+          "group": "agentChat@2"
+        },
+        {
+          "command": "codeXR.agentChats.showInAgentFlow",
+          "when": "view == codexrTree && viewItem == codeXR.aiAgents.agentChat && !codeXR.pythonEnv.uiLocked",
+          "group": "agentChat@3"
         }
       ],
       "codeXR.analysis.contextMenu": [
@@ -881,6 +1123,34 @@
         {
           "command": "codeXR.pythonEnv.debugFailInstallation",
           "when": "false"
+        },
+        {
+          "command": "codeXR.futures.explore",
+          "when": "false"
+        },
+        {
+          "command": "codeXR.forecast.trainFailurePredictor",
+          "when": "false"
+        },
+        {
+          "command": "codeXR.editor.riskLens.showInXR",
+          "when": "false"
+        },
+        {
+          "command": "codeXR.agents.showProjectBriefing",
+          "when": "false"
+        },
+        {
+          "command": "codeXR.editor.riskLens.show",
+          "when": "false"
+        },
+        {
+          "command": "codeXR.agents.askAboutFileRisk",
+          "when": "false"
+        },
+        {
+          "command": "codeXR.editor.askFile",
+          "when": "false"
         }
       ]
     },
@@ -923,7 +1193,8 @@
     "test:xr-immersive-harness": "node test/runners/run-xr-immersive-harness.cjs",
     "test:project-evolution-harness": "node test/runners/run-project-evolution-harness.cjs",
     "test:xr-panel-placement-harness": "node test/runners/run-xr-panel-placement-harness.cjs",
-    "test:harnesses": "npm run test:xr-harness && npm run test:xr-chart-bounds-harness && npm run test:xr-mode-harness && npm run test:xr-immersive-harness && npm run test:project-evolution-harness && npm run test:xr-panel-placement-harness",
+    "test:futures-harness": "node test/runners/run-futures-harness.cjs",
+    "test:harnesses": "npm run test:xr-harness && npm run test:xr-chart-bounds-harness && npm run test:xr-mode-harness && npm run test:xr-immersive-harness && npm run test:project-evolution-harness && npm run test:futures-harness && npm run test:xr-panel-placement-harness",
     "bench:xr": "node test/runners/run-xr-perf-benchmark.cjs",
     "report:manual-metrics": "node ../../backend/scripts/run-analysis-tests.cjs --report-only",
     "guardrails:measure": "node test/tooling/measureGuardrails.cjs",

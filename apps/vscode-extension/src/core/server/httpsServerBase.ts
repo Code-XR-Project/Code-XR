@@ -1,6 +1,9 @@
 import * as https from 'https';
 import * as fs from 'fs';
+import type { AbsoluteRefactorMarker } from './analysis/handsRefactor';
 import type { HttpServer, HttpServerConfig, ParticipantRemovalOutcome } from './httpServer';
+import type { SceneModeResult, SceneModes } from './analysis/sceneModeControl';
+import type { SceneHighlightInput } from './analysis/sceneHighlight';
 import type { ConnectedParticipantSummary } from '../collaboration/connectedParticipant';
 import { PortManager } from './portManager';
 import { GeneratedHttpsCertificateManager } from './generatedHttpsCertificateManager';
@@ -145,9 +148,36 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
         return this.httpHandler.revealInScene(absolutePath, options);
     }
 
+    /** #934: same room as #178. */
+    public sendScenePreferences(payload: object): boolean {
+        return this.httpHandler.sendScenePreferences(payload);
+    }
+
+    /** #541: same room as #178. */
+    public highlightInScene(inputs: readonly SceneHighlightInput[] | null): boolean {
+        return this.httpHandler.highlightInScene(inputs);
+    }
+
+    /** #591: same room as #178. */
+    public showSceneNoteMarkers(absolutePaths: readonly string[]): boolean {
+        return this.httpHandler.showSceneNoteMarkers(absolutePaths);
+    }
+
+    public showRefactorMarkers(entries: readonly AbsoluteRefactorMarker[]): boolean {
+        return this.httpHandler.showRefactorMarkers(entries);
+    }
+
     /** #339: the drill-down lives on the embedded HttpServer's analysis host. */
     public drillDownInScene(absolutePath: string, kind: 'file' | 'directory'): boolean {
         return this.httpHandler.drillDownInScene(absolutePath, kind);
+    }
+
+    public getAnalysisModes(): Promise<SceneModes> {
+        return this.httpHandler.getAnalysisModes();
+    }
+
+    public activateAnalysisMode(mode: string): Promise<SceneModeResult> {
+        return this.httpHandler.activateAnalysisMode(mode);
     }
 
     public createInvitation(): string {

@@ -47,11 +47,11 @@ test('dependency runtime uses a worker and owns three layouts', () => {
   assert.match(runtime, /'data-codexr-panel-obstacle': 'dependency-legend-board'/);
   assert.match(runtime, /CodeXRCommonRuntime\.legendSlotPosition/);
   assert.doesNotMatch(runtime, /tooltipCameraPosition/);
-  assert.match(runtime, /transitionDuration.*600/);
+  assert.match(runtime, /transitionDuration: function \(\) \{[\s\S]*?return reduced \? 0 : 600;/);
   assert.match(runtime, /beginTransition/);
   assert.match(runtime, /reconcileEdges/);
   assert.match(runtime, /prefers-reduced-motion/);
-  assert.match(runtime, /requestAnimationFrame/);
+  assert.match(runtime, /requestSceneFrame/);
   assert.match(runtime, /InstancedMesh/);
   assert.match(runtime, /ShaderMaterial/);
   assert.match(runtime, /DependencyVisualBudgetRuntime/);
@@ -356,6 +356,17 @@ test('dependency metric axes use readable shared scales', () => {
   assert.equal(scales.z.maximum, 7);
   assert.equal(scales.y.maximum, 25);
 
+  // Whole-number metrics never get a tick between two whole values
+  // (the axis read 0, 0.5, 1, 1.5 for a fan-in of at most 3).
+  const counts = helpers.buildMetricScales([
+    { metrics: { fanIn: 3, fanOut: 2, ratio: 0.4 } },
+    { metrics: { fanIn: 1, fanOut: 0, ratio: 0.1 } },
+  ], { x: 'ratio', z: 'fanOut', height: 'fanIn' });
+  assert.deepEqual(Array.from(counts.y.ticks), [0, 1, 2, 3]);
+  assert.deepEqual(Array.from(counts.z.ticks), [0, 1, 2]);
+  assert.ok(counts.x.ticks.some((value) => !Number.isInteger(value)), 'fractional metrics keep fractional ticks');
+  assert.deepEqual(Array.from(helpers.computeNiceScale(3, 6, true).ticks), [0, 1, 2, 3]);
+
   const details = helpers.nodeDetailModel({
     label: 'service.ts',
     kind: 'file',
@@ -647,7 +658,8 @@ test('every mode (LivePanel and XR, #610) ties the dependency graph into the re-
   // Background refresh: recompute the dependency graph on every source change,
   // seed the initial dataset, and clean up on dispose.
   assert.match(server, /setBackgroundRefresh\(dependencySessionId, 'dependency-graph', true\)/);
-  assert.match(server, /forceRefreshMode\(dependencySessionId, 'dependency-graph'\)/);
+  // The seed waits for the bridge's real handler (#614, behaviour pinned in dependencySeedOnOpen.test.cjs).
+  assert.match(server, /forceRefreshMode\(this\.config\.analysisSessionId, 'dependency-graph'\)/);
   assert.match(server, /setBackgroundRefresh\(dependencySessionId, 'dependency-graph', false\)/);
   // Not gated on the LivePanel any more: agents read dependency-graph.json in XR analyses too.
   assert.doesNotMatch(server, /if \(this\.analysisMode === 'LivePanel'\) \{\s*\/\/ The LivePanel dependency summary/);
@@ -1480,4 +1492,17 @@ test('an analysis folder gets a project-evolution movie in the background when i
   assert.match(host, /this\.scheduleEvolutionSeed\(this\.config\.staticRoot\)/);
   assert.match(host, /service\.isBusy\(\) \|\| await hasEvolutionMovie\(staticRoot\)/, 'it yields to a movie being made and never replaces one');
   assert.match(host, /service\.generate\(\{ mode: 'auto' \}/);
+});
+
+test('the scope breadcrumb stands behind the graph, never over its back nodes', () => {
+  const source = readAssembledRuntime('dependency-graph', 'dependencyGraphRuntime.js');
+  const depth = Number(source.match(/var GRAPH_DEPTH = ([\d.]+);/)[1]);
+  const height = Number(source.match(/var GRAPH_HEIGHT = ([\d.]+);/)[1]);
+  const base = Number(source.match(/var GRAPH_BASE_Y = ([\d.]+);/)[1]);
+  const home = source.match(/var SCOPE_LABEL_HOME_VEC = \{ x: ([-\d.]+), y: ([-\d.]+), z: ([-\d.]+) \};/);
+  const chipHalfHeight = 0.17;
+  // Behind the back edge: the opaque chip sat over the middle of the volume
+  // and covered the back nodes from the default viewpoint.
+  assert.ok(Number(home[3]) < -depth / 2, 'HOME z is behind the graph back edge');
+  assert.ok(Number(home[2]) - chipHalfHeight > base + height, 'HOME clears the graph top');
 });

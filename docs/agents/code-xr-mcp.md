@@ -31,6 +31,7 @@ relative to the project root, relative to the analysed folder, or absolute.
 | `get_analysis_status` | none | Which parts exist yet (metrics, dependency graph and smells, forecast, evolution movie and anomalies, per-function metrics). Call it first. |
 | `get_project_briefing` | `limit` (default 8, max 30), `locale` (`en` default, `es`: the briefing in Spanish, paths untranslated) | **The one to call at the start of a session** (#646, [docs/briefing](../briefing/README.md)): the morning "what to look at today" list. Merges the forecast, the Knowledge layer, the smells and recent history anomalies into ranked items (files, cycles, the truck factor, history events); a file several analyses point at is one item with every reason. Names the analyses that are missing. |
 | `get_file_risk` | `path` (required) | **The one to call before editing a file.** Joins the Code Forecast, architecture smells, metrics, per-function metrics (where measured) and history anomalies into a `HIGH / MEDIUM / LOW` level, "Be careful because" reasons, "Before editing" precautions and the facts behind them. |
+| `get_file_story` | `path` (required) | Why a file is the way it is (#995, [building-talk](../building-talk/README.md)): its numbered facts (`F1`, `F2`…) from the analysis (size, complexity, the most complex functions where measured, maintainability, forecast, dependencies, smells, risk) and from its own Git log (`git log --follow`, up to 400 commits: age, last change, authors, bug-fix commits by the forecast's SZZ-style subject rule, renames, the last 90 days). The same dossier the buildings answer from in the XR scene. Reads Git, so it takes a moment on a long history. |
 | `get_forecast` | `target` (`fix` default, or `change`), `path`, `limit` | Top files by bug-fix or change probability for the next window, with weather, the history features that drive each, and the back-test quality of both models against their naive baselines, plus a verdict on how far to trust the ranking. |
 | `get_knowledge` | `filter` (`all` default, `orphaned`, `single-owner`), `path`, `limit` | The Knowledge layer of the forecast (#640): the truck factor, the authors (name, initials, files owned, active or not) and the files nobody active knows or only one active person knows, busiest first. `get_file_risk` adds *nobody active knows it* / *only one active person knows it (ask them to review)* from the same data. |
 | `get_health_timeline` | `span` (default 6, max 20) | How the project's health moved (#654, [docs/forecast](../forecast/README.md#health-timeline-654)): the headline trend ("Truck factor went 3 -> 1 in the last 6 windows (worse)"), per-metric trends, one row per forecast window (truck factor active and all-time, orphaned and single-owner files, storms of the model of that time) and the evolution movie's unusual events placed on their window. |
@@ -146,29 +147,37 @@ SDK 1.32, the IDE's) driving `dist/codexr-mcp.js` over stdio: connect,
 
 ## The IDE (branch `ide`)
 
-The IDE's `apps/ide/src/codexrMcp` server and its built-in agent's analysis
-tools use the same queries:
+Since #641 the IDE has no query code of its own; its MCP server and its
+built-in agent read the same core as the extension:
 
-- `apps/ide/src/main/agents/tools/analysisQueries.ts` → re-export or import
-  from `@codexr/core/agent-context/analysisQueries` (`ANALYSIS_QUERIES`,
-  `AnalysisQuery`, `QuerySources`, `analysisStatusReport`) and
-  `@codexr/core/agent-context/analysisFiles` (`NO_ANALYSIS`, `normalize`).
-  The `run(args, root, sources)` contract is unchanged; `QueryParameter` adds
-  an optional `enum` and the schema an optional `required`.
-- `apps/ide/src/main/agents/tools/analysisState.ts` →
-  `@codexr/core/agent-context/analysisState` (same file format; `targetRoot`
-  is optional and the IDE may keep omitting it: the analysed folder is then
-  derived from `data.json`).
-- `apps/ide/src/codexrMcp/server.ts`: either keep the SDK `McpServer` and
-  register `ANALYSIS_QUERIES` (its `inputShape` must map `enum` to
-  `z.enum(...)` and honour `required`), or replace it with
-  `createCodexrMcpServer` from `@codexr/core/agent-context/codexrMcpServer`,
-  which also maps project-relative paths. `index.ts` can then use
-  `createStdioTransport` from `@codexr/core/agent-context/mcpStdioTransport`
-  (or keep the SDK's `StdioServerTransport`: both accept the same server
-  through `connect`, as long as the IDE keeps one of the two).
-- The built-in agent's `analysisTools.ts` gets the four new tools for free
-  from `ANALYSIS_QUERIES`.
+- `apps/ide/src/main/agents/tools/analysisQueries.ts` only re-exports
+  `@codexr/core/agent-context/analysisQueries`, `.../analysisFiles` and
+  `.../metricReports`; `analysisState.ts` re-exports
+  `@codexr/core/agent-context/analysisState` (the IDE keeps omitting
+  `targetRoot`: the analysed folder comes from `data.json`).
+- `apps/ide/src/codexrMcp/server.ts` re-exports `createCodexrMcpServer` (the
+  dependency-free server, which maps project-relative paths and the schemas'
+  `enum`/`required`), and `index.ts` connects it to `createStdioTransport`.
+  The MCP SDK is no longer used by the server; the IDE's test still uses the
+  SDK's client and `InMemoryTransport` against it, as an interoperability
+  proof (`apps/ide/test/codexrMcp.test.ts`).
+- The built-in agent's tools come from `ANALYSIS_QUERIES`, so it offers
+  `get_file_risk`, `get_forecast`, `get_architecture_smells` and
+  `get_evolution_anomalies` too (`READ_TOOLS` in `agentProfiles.ts`).
+  `get_knowledge` (#640) arrived the same way, with no IDE change: stored
+  profiles are offered it once by the same migration.
+  Profiles saved before #641 list the six older tools explicitly; on first
+  read they are given the four new ones once (`withNewAnalysisTools`, the
+  offered set is remembered under `agents.profiles.analysisTools`, so a tool
+  the person later removes is not added back).
+- The risk lens in Monaco is described in `docs/editor/risk-lens.md`
+  ("The IDE").
+
+Acceptance: `acceptance/scenarios/ide/ideAgentContext.scenario.mjs`
+(`ide-agent-context`) starts `out/codexrMcp/index.cjs` with the command the
+IDE hands every chat, on the IDE's own analysis folder of a long-history
+project, and checks the tools list and the answers of the four new tools;
+then it drives the lens in the real IDE window.
 
 ## Manual test guide
 
@@ -194,3 +203,22 @@ tools use the same queries:
 7. Close the analysis server → the tools answer "No Code-XR analysis is open".
 8. VS Code < 1.101 (e.g. 1.98): the extension activates normally and no MCP
    server is offered.
+
+## Using it without VS Code or the IDE
+
+A study of how to bring this server, and the scene itself, into Claude Code, Codex and other agent tools without the extension or the IDE: [code-xr-in-agent-chats.md](code-xr-in-agent-chats.md).
+
+Implemented as the **Agent Kit** (`apps/agent-kit/`, epic #1100): `codexr mcp`
+serves the read tools above plus four action tools defined in the shared core
+(`core/agent-context/agentActions.ts`: `analyze_project`, `refresh_analysis`,
+`open_scene`, `focus_file`, all `readOnlyHint: false`) and `show_city`, whose
+result is drawn in the chat as an MCP App (`ui://codexr/city`) by clients that
+render them. The extension and the IDE servers do not register the action
+tools yet: there the person starts the analysis from the host itself.
+
+**Paused (Adrián, 2026-12-21, #1120).** For now Code-XR gives agents no
+analysis data: the switch in `core/agent-context/agentDataTools.ts` makes
+every host offer only the launcher. The VS Code extension registers no MCP
+server, and the Agent Kit's `/code-xr` only analyses and opens the scene. The
+code and tests above stay; set the switch to false (or
+`CODEXR_AGENT_DATA_TOOLS=1` for one process) to bring the tools back.

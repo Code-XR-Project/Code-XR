@@ -1,0 +1,31 @@
+import type { previewEn } from './preview.en.ts';
+
+/** #949: la vista previa local en español (España). */
+export const previewEs: Readonly<Record<keyof typeof previewEn, string>> = {
+    'preview.tabTitle': 'Vista previa',
+    'preview.tabTitleOf': 'Vista previa: {host}',
+    'preview.back': 'Atrás',
+    'preview.forward': 'Adelante',
+    'preview.reload': 'Recargar',
+    'preview.address': 'Dirección de una página de este equipo',
+    'preview.addressPlaceholder': 'localhost:5173',
+    'preview.go': 'Ir',
+    'preview.pick': 'Seleccionar elemento',
+    'preview.pickTitle': 'Haz clic en un elemento de la página para añadirlo al chat activo (Esc para salir)',
+    'preview.picking': 'Haz clic en un elemento de la página para añadirlo al chat. Esc para salir.',
+    'preview.openExternal': 'Abrir en el navegador del sistema',
+    'preview.suggestions': 'Servidores de desarrollo de tus terminales',
+    'preview.empty.title': 'Previsualiza una página de tu servidor de desarrollo',
+    'preview.empty.text': 'Escribe una dirección local (localhost, 127.0.0.1 o [::1], cualquier puerto) y pulsa Intro. Con Seleccionar elemento envías cualquier elemento de la página al chat activo.',
+    'preview.empty.detected': 'Encontrados en tus terminales:',
+    'preview.refused.notLocal': 'Aquí solo se abren páginas de este equipo (localhost, 127.0.0.1, [::1]). Usa el navegador del sistema para {url}.',
+    'preview.refused.invalid': 'Esa dirección no se puede abrir en la vista previa.',
+    'preview.blocked': 'La página intentó abrir {url}, que no está en este equipo, y se ha bloqueado.',
+    'preview.loading': 'Cargando {url}',
+    'preview.picked': 'Añadido al chat: {label}.',
+    'preview.pickedNoChat': 'Abre un chat para enviar {label}.',
+    'preview.error': 'La vista previa ha fallado: {message}',
+    'preview.chip.screenshotAlt': 'Captura del elemento seleccionado',
+    'preview.command.open': 'Abrir vista previa local',
+    'preview.command.pick': 'Vista previa: seleccionar elemento para el chat',
+};

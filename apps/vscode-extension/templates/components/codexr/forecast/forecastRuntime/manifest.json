@@ -9,6 +9,9 @@
     "controllerPanel.js",
     "healthCard.js",
     "knowledgeLayer.js",
+    "climateLayer.js",
+    "teamLayer.js",
+    "teamTour.js",
     "briefingTour.js",
     "modeLifecycle.js"
   ]

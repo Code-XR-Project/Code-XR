@@ -15,7 +15,7 @@ const vm = require('node:vm');
 const zlib = require('node:zlib');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { readAssembledRuntime, installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 const source = readAssembledRuntime('text-font', 'codexrTextFontRuntime.js');
 const FOLDER = path.join(projectRoot, 'templates', 'components', 'codexr', 'text-font');
 
@@ -92,6 +92,7 @@ function stubAframe() {
     function Component() {}
     Component.prototype.getFontImageSrc = function getFontImageSrc() { return `own:${this.data.font}`; };
     Component.prototype.initMesh = function initMesh() { this.meshed = true; };
+    Component.prototype.updateGeometry = function updateGeometry(geometry) { geometry.laidOut = this.data.value; return 'own'; };
     class Box3 { makeEmpty() { this.empty = true; return this; } }
     class Sphere { constructor() { this.radius = 1; } }
     const AFRAME = { THREE: { Box3, Sphere }, components: { text: { schema: { font: { default: 'roboto' }, fontImage: {} }, Component } } };
@@ -149,6 +150,30 @@ test('#664 a text mesh with no positions yet measures as empty instead of throwi
     assert.equal(geometry.computeBoundingBox, wrapped, 'wrapped once');
 });
 
+test('every text in the font is laid out through displayText, so a glyph the atlas lacks prints as "?" instead of vanishing', () => {
+    // Only forecast called displayText; a CJK file name in the dependency
+    // graph or a gitmoji commit subject in the evolution overlay lost its
+    // characters silently, and a fully CJK label rendered blank.
+    const stub = stubAframe();
+    const runtime = load(stub).CodeXRTextFont;
+    const url = runtime.fontUrl();
+    const component = new stub.AFRAME.components.text.Component();
+    const geometry = {};
+    component.data = { font: url, value: '\u6570\u636e.ts' };
+    assert.equal(component.updateGeometry(geometry, {}), 'own', "A-Frame's own layout still runs");
+    assert.equal(geometry.laidOut, '??.ts');
+    assert.equal(component.data.value, '\u6570\u636e.ts', 'the entity keeps its own value');
+    component.data = { font: url, value: '\ud83d\ude80 Ship it' };
+    component.updateGeometry(geometry, {});
+    assert.equal(geometry.laidOut, '? Ship it', 'a surrogate pair is one character');
+    component.data = { font: url, value: 'Espa\u00f1a' };
+    component.updateGeometry(geometry, {});
+    assert.equal(geometry.laidOut, 'Espa\u00f1a', 'covered text is untouched');
+    component.data = { font: 'roboto', value: '\u6570' };
+    component.updateGeometry(geometry, {});
+    assert.equal(geometry.laidOut, '\u6570', 'a font an entity names is left alone');
+});
+
 test('the generated atlas is ASCII-only source, carries its licence and its recipe', () => {
     assert.ok(/^[\x09\x0a\x0d\x20-\x7e]*$/.test(source), 'the runtime source is ASCII (no encoding surprises when served)');
     assert.match(fs.readFileSync(path.join(FOLDER, 'OFL.txt'), 'utf8'), /SIL OPEN FONT LICENSE Version 1\.1/);
@@ -162,6 +187,7 @@ test('the forecast runtime prints accents with the font, folds them without it',
     const run = (extra) => {
         const sandbox = { console, setTimeout() { return 1; }, clearTimeout() {}, ...extra };
         sandbox.window = sandbox;
+        installCommonRuntime(sandbox);
         vm.runInNewContext(forecast, sandbox, { filename: 'forecastRuntime.js' });
         return sandbox.CodeXRForecastRuntime.__testing.sceneText;
     };
@@ -169,4 +195,15 @@ test('the forecast runtime prints accents with the font, folds them without it',
     assert.equal(withFont('Atención, Adrián: ¿qué?'), 'Atención, Adrián: ¿qué?');
     const without = run({});
     assert.equal(without('Atención, Adrián: ¿qué? «x» – … 漢'), 'Atencion, Adrian: que? "x" - ... ?');
+});
+
+// #828: runtimes shorten labels (a sharer's name on the join button) with
+// the font's own metrics, at A-Frame's text scale: width over
+// (0.5 + wrapCount) mean digit advances. Roboto's digits are tabular, so
+// four digits at width 4.5 and wrapCount 4 are exactly 4 m wide.
+test('layoutWidth measures a line at A-Frame\'s text scale', () => {
+    assert.ok(Math.abs(font.layoutWidth('0000', 4.5, 4) - 4) < 1e-9);
+    assert.equal(font.layoutWidth('', 1, 4), 0);
+    assert.ok(font.layoutWidth('Wide label', 1, 4) > font.layoutWidth('Wide', 1, 4));
+    assert.equal(font.layoutWidth('ab\nabcd', 1, 4), font.layoutWidth('abcd', 1, 4), 'the longest line');
 });

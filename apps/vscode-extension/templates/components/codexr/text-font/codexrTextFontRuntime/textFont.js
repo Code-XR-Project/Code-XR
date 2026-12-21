@@ -57,6 +57,46 @@
     return code === 10 || code === 9 || !!COVERED[code];
   }
 
+  var ADVANCES = {};
+  var KERNINGS = {};
+  var WIDTH_FACTOR = (function () {
+    var sum = 0;
+    var digits = 0;
+    for (var i = 0; i < FONT_ATLAS.chars.length; i += 8) {
+      ADVANCES[FONT_ATLAS.chars[i]] = FONT_ATLAS.chars[i + 7];
+      if (FONT_ATLAS.chars[i] >= 48 && FONT_ATLAS.chars[i] <= 57) { sum += FONT_ATLAS.chars[i + 7]; digits += 1; }
+    }
+    for (var k = 0; k < FONT_ATLAS.kernings.length; k += 3) {
+      KERNINGS[FONT_ATLAS.kernings[k] + ',' + FONT_ATLAS.kernings[k + 1]] = FONT_ATLAS.kernings[k + 2];
+    }
+    return digits ? sum / digits : 1;
+  }());
+
+  /**
+   * Width in metres of the longest line of `value` as A-Frame lays it out in
+   * this font with `width` and `wrapCount` (its scale: width over
+   * (0.5 + wrapCount) mean digit advances). Pure; lets a runtime shorten a
+   * label before it overflows its button.
+   */
+  function layoutWidth(value, width, wrapCount) {
+    var scale = Number(width) / ((0.5 + Number(wrapCount)) * WIDTH_FACTOR);
+    var widest = 0;
+    String(value == null ? '' : value).split('\n').forEach(function (line) {
+      var pen = 0;
+      var previous = null;
+      for (var i = 0; i < line.length; i += 1) {
+        var code = line.codePointAt(i);
+        if (code > 0xffff) { i += 1; }
+        if (!ADVANCES[code]) { continue; }
+        if (previous !== null) { pen += KERNINGS[previous + ',' + code] || 0; }
+        pen += ADVANCES[code];
+        previous = code;
+      }
+      widest = Math.max(widest, pen);
+    });
+    return widest * scale;
+  }
+
   /** `value` with every character the font has, the rest folded or replaced (pure). */
   function displayText(value) {
     var text = String(value == null ? '' : value);
@@ -143,6 +183,24 @@
         return ownInitMesh.apply(this, arguments);
       };
     }
+    // Every text in this font goes through displayText as it is laid out, so a
+    // character the atlas lacks (a CJK file name, a gitmoji in a commit subject)
+    // prints as its folded form or "?" instead of vanishing: three-bmfont-text
+    // drops it silently, and a fully CJK label rendered blank. Done here, once,
+    // because the runtimes set `value` in hundreds of places and only forecast
+    // called displayText itself. The entity keeps its own value; only the
+    // geometry sees the substituted string. Other fonts are left alone.
+    var ownUpdateGeometry = proto.updateGeometry;
+    if (typeof ownUpdateGeometry === 'function') {
+      proto.updateGeometry = function updateGeometry() {
+        var data = this.data;
+        var own = data && data.font === fontUrl ? data.value : null;
+        var shown = typeof own === 'string' ? displayText(own) : own;
+        if (shown === own) { return ownUpdateGeometry.apply(this, arguments); }
+        data.value = shown;
+        try { return ownUpdateGeometry.apply(this, arguments); } finally { data.value = own; }
+      };
+    }
     text.schema.font.default = fontUrl;
     installed = { fontUrl: fontUrl, imageUrl: imageUrl };
     return true;
@@ -154,6 +212,7 @@
     FONT_FILE: FONT_FILE,
     supports: supports,
     displayText: displayText,
+    layoutWidth: layoutWidth,
     install: install,
     isInstalled: function () { return !!installed; },
     fontUrl: function () { return installed ? installed.fontUrl : null; },

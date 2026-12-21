@@ -105,9 +105,16 @@
     panel.appendChild(refs.follow.el);
   }
 
+  /** #1113: Code Forecast paused (analysis-mode runtime's switch): no forecast weather in Agent Flow. */
+  function forecastPaused() {
+    return root.CodeXRAnalysisModeRuntime?.isModePaused?.('forecast') === true;
+  }
+
   function buildToggles(panel) {
     // Forecast (#633): Code Forecast's weather over the city, when the server has a forecast.
-    var defs = [['trail', 'Trail'], ['heat', 'Heat'], ['blast', 'Blast radius'], ['rings', 'Turn rings'], ['seeThrough', 'See-through'], ['forecast', 'Forecast']];
+    // #1113: while Code Forecast is paused the switch is not offered at all.
+    var defs = [['trail', 'Trail'], ['heat', 'Heat'], ['blast', 'Blast radius'], ['rings', 'Turn rings'], ['seeThrough', 'See-through'], ['forecast', 'Forecast']]
+      .filter(function (def) { return def[0] !== 'forecast' || !forecastPaused(); });
     refs.toggleButtons = defs.map(function (def, order) {
       var button = panelButton(def[1], -2.4 + order * 0.96, PANEL.togglesY, 0.92, function () { setToggle(def[0], !state.toggles[def[0]]); });
       button.key = def[0];

@@ -101,6 +101,8 @@
     ['historical-compare', 3, cue('compar\\w*|diferencias?|differences?|diff|antes y despues|before and after|versus|entre (?:dos )?versiones|between (?:two )?versions|version anterior|previous version|otra version|otra rama|another branch')],
     ['single', 3, cue('complej\\w*|complex\\w*|ciclomatic\\w*|cyclomatic|metricas?|metrics?|lineas de codigo|lines of code|loc|mas grandes?|biggest|largest|mas largos?|longest|tamano|size|funciones largas|long functions|mas pesados?|heaviest|clasic\\w*|classic')],
     ['forecast', 3, cue('predic\\w*|pronostic\\w*|forecast\\w*|futur\\w*|riesgos?|arriesgad\\w*|risk\\w*|weather|clima|hotspots?|puntos calientes|van a cambiar|va a cambiar|will change|going to change|likely to change|probab\\w*|se van a romper|van a fallar|will break|break next')],
+    // #1006: "alternative futures" outweighs the forecast's "futur…".
+    ['futures', 4, cue('futuros alternativos|alternative futures|alternativas|alternatives|implementaciones alternativas|alternative implementations|que futuro adopto|which future')],
     ['agent-flow', 3, cue('agentes?|agents?|claude|que ha hecho (?:el )?(?:agente|claude)|what (?:the )?agent did|sesion del agente|agent session')]
   ];
 
@@ -296,14 +298,14 @@
       realTimeOn: 'real time', realTimeOff: 'fixed pace', start: 'jump to the start', end: 'jump to the end', forward: 'next step', back: 'previous step',
       focus: 'focus {query}', reset: 'reset the view', show: 'show {name}', hide: 'hide {name}', toggle: 'toggle {name}',
       tourStart: 'start the briefing tour', tourStop: 'stop the briefing tour', tourNext: 'next stop', tourPrevious: 'previous stop',
-      help: 'open the help', helpClose: 'close the help', directorOn: 'Director camera on', directorOff: 'Director camera off'
+      help: 'open the help', helpClose: 'close the help', directorOn: 'Director camera on', directorOff: 'Director camera off', ask: 'ask the building', askNamed: 'ask {query}'
     },
     es: {
       prefix: 'Entendido: ', mode: 'abrir {label}', play: 'reproducir', pause: 'pausar', faster: 'más rápido', slower: 'más lento', speed: 'velocidad {value}x',
       realTimeOn: 'tiempo real', realTimeOff: 'ritmo fijo', start: 'ir al principio', end: 'ir al final', forward: 'paso siguiente', back: 'paso anterior',
       focus: 'enfocar {query}', reset: 'restablecer la vista', show: 'mostrar {name}', hide: 'ocultar {name}', toggle: 'alternar {name}',
       tourStart: 'empezar el recorrido del informe', tourStop: 'terminar el recorrido', tourNext: 'siguiente parada', tourPrevious: 'parada anterior',
-      help: 'abrir la ayuda', helpClose: 'cerrar la ayuda', directorOn: 'activar la cámara director', directorOff: 'desactivar la cámara director'
+      help: 'abrir la ayuda', helpClose: 'cerrar la ayuda', directorOn: 'activar la cámara director', directorOff: 'desactivar la cámara director', ask: 'preguntar al edificio', askNamed: 'preguntar a {query}'
     }
   };
   var UNDERSTOOD_MODES = {
@@ -312,7 +314,8 @@
     'historical-compare': { en: 'the historical comparison', es: 'la comparación histórica' },
     'project-evolution': { en: 'the project evolution', es: 'la evolución del proyecto' },
     'agent-flow': { en: 'the agent flow', es: 'el flujo de agentes' },
-    'forecast': { en: 'the code forecast', es: 'el pronóstico del código' }
+    'forecast': { en: 'the code forecast', es: 'el pronóstico del código' },
+    'futures': { en: 'the alternative futures', es: 'los futuros alternativos' }
   };
   var UNDERSTOOD_OVERLAYS = {
     legends: { en: 'labels', es: 'etiquetas' }, trail: { en: 'trail', es: 'estela' }, heat: { en: 'heat map', es: 'mapa de calor' },
@@ -336,6 +339,7 @@
       case 'tour': return words['tour' + action.action.charAt(0).toUpperCase() + action.action.slice(1)] || action.action;
       case 'help': return action.open === false ? words.helpClose : words.help;
       case 'director': return action.enabled ? words.directorOn : words.directorOff;
+      case 'ask': return fill(action.query ? words.askNamed : words.ask, { query: action.query || '' });
       default: return action.intent;
     }
   }

@@ -35,9 +35,12 @@
   // around z = -18), its top under the tabletop (y = 1) so it never hides the
   // chart from the rig (eye at y = 1.75, z = -10.75); it leans back a little
   // toward the viewer.
-  var BAR = { x: 0, y: 0.62, z: -15.6, tilt: -20, width: 5.4, height: 0.72, maxCrumbsWidth: 3.4 };
-  // `row`: height added per metric or note line.
-  var CARD = { width: 2.2, height: 0.85, row: 0.17, lift: 0.55, previewPull: 0.35 };
+  // `padding`: inner margin at each end; `crumbsOffset`: where the crumbs
+  // start, measured from the padded left edge (after Back, Forward and Home).
+  var BAR = { x: 0, y: 0.62, z: -15.6, tilt: -20, width: 5.4, height: 0.72, padding: 0.1, crumbsOffset: 1.62 };
+  // `row`: height added per metric or note line; `buttonRow`: per extra row of
+  // buttons (a card holds `buttonsPerRow` buttons a row, #591's Add note makes four).
+  var CARD = { width: 2.2, height: 0.85, row: 0.17, lift: 0.55, previewPull: 0.35, buttonRow: 0.32, buttonsPerRow: 3 };
   // Glyph advance of a button label (metres).
   var LABEL_GLYPH = 0.068;
   // The loading card floats over the middle of the table.
@@ -50,6 +53,7 @@
     home: '#0e7490',
     analyze: '#0369a1',
     editor: '#0f766e',
+    note: '#3b5b7a',
     close: '#475569',
     text: '#e2e8f0',
     muted: '#94a3b8',
@@ -82,7 +86,12 @@
     hoverTimer: null,
     hoverElement: null,
     // The pointer left the previewed building: the preview goes after HOVER_CLOSE_MS.
-    closeTimer: null
+    closeTimer: null,
+    // Waiting for the scene's `loaded` to draw (breadcrumbBar sceneReady).
+    sceneLoadPending: false,
+    // #591: a short confirmation in the bar (sceneNotes.js), shown for NOTICE_MS.
+    notice: '',
+    noticeAt: 0
   };
   // preview: the hover card ({ key, target, el, ... }) or null; pinned: the clicked cards, oldest first.
   var refs = { preview: null, pinned: [] };
@@ -92,11 +101,11 @@
   function sceneEl() { return doc()?.querySelector?.('a-scene') || null; }
   function now() { return Date.now(); }
 
-  function entity(tag, attributes) {
-    var el = doc().createElement(tag);
-    Object.keys(attributes || {}).forEach(function (key) { el.setAttribute(key, attributes[key]); });
-    return el;
-  }
+  // Scene helpers shared by every analysis runtime: codexrCommonRuntime.js is
+  // loaded before this runtime in every A-Frame scene (COMPONENTS.md, load order).
+  function common() { return root.CodeXRCommonRuntime; }
+  function entity(tag, attributes) { return common().createEntity(tag, attributes); }
+  function setNodeVisible(node, visible) { common().setNodeVisible(node, visible); }
 
   function text(value, position, width, color, align, wrapCount) {
     return entity('a-text', {
@@ -104,12 +113,6 @@
       color: color || COLORS.text, align: align || 'center', baseline: 'center',
       'wrap-count': wrapCount || 40
     });
-  }
-
-  function setNodeVisible(node, visible) {
-    if (!node) { return; }
-    if (node.object3D) { node.object3D.visible = !!visible; }
-    node.setAttribute?.('visible', visible ? 'true' : 'false');
   }
 
   function setText(node, value, color) {
@@ -121,6 +124,20 @@
   function compact(value, max) {
     var textValue = String(value == null ? '' : value);
     return textValue.length > max ? textValue.slice(0, Math.max(1, max - 3)) + '...' : textValue;
+  }
+
+  /**
+   * Like compact, but cuts the middle: names and paths differ at the end
+   * (`..._12.spec.ts`, the file under a long folder), so the end is kept.
+   * Cut at the end, two long file names read the same, and a long folder
+   * hid the file name entirely.
+   */
+  function compactMiddle(value, max) {
+    var textValue = String(value == null ? '' : value);
+    if (textValue.length <= max) { return textValue; }
+    var keep = Math.max(2, max - 3);
+    var tail = Math.ceil(keep * 0.6);
+    return textValue.slice(0, keep - tail) + '...' + textValue.slice(textValue.length - tail);
   }
 
   /**

@@ -220,8 +220,7 @@
       return;
     }
 
-    var nextFrame = root.requestAnimationFrame || function (cb) { return setTimeout(cb, 16); };
-    nextFrame(function () {
+    requestPanelSceneFrame(function () {
       analysisTableRuntime.renormalizeAll(reason || 'mapping-ui-change');
     });
   }

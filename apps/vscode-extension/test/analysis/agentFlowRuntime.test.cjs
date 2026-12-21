@@ -4,7 +4,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { readAssembledRuntime, installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 const runtimeSource = readAssembledRuntime('agent-flow', 'agentFlowRuntime.js');
 const sample = require(path.join(projectRoot, 'test', 'manual', 'agent-flow', 'sample-dataset.json'));
 
@@ -14,6 +14,7 @@ const clone = (value) => JSON.parse(JSON.stringify(value));
 function loadPure() {
     const sandbox = { console, Date, Math, JSON, setTimeout() { return 1; }, clearTimeout() {} };
     sandbox.window = sandbox;
+    installCommonRuntime(sandbox);
     vm.runInNewContext(runtimeSource, sandbox, { filename: 'agentFlowRuntime.js' });
     return sandbox.CodeXRAgentFlowRuntime;
 }
@@ -60,6 +61,7 @@ function loadWired({ mode = 'single', capabilities = { agentFlow: true } } = {})
         },
     };
     sandbox.window = sandbox;
+    installCommonRuntime(sandbox);
     vm.runInNewContext(runtimeSource, sandbox, { filename: 'agentFlowRuntime.js' });
     return { runtime: sandbox.CodeXRAgentFlowRuntime, sent, handlers, entityRuntimes, fetches, modeOptions, changes, lifecycles, modeState };
 }
@@ -170,11 +172,10 @@ test('history: lines of code and touches at the playhead, not the end state (leg
     assert.equal(before.files[CREATED].loc, 0, 'a created file has no lines before it is written');
     const end = api.stateAt(dataset, 999, timeline);
     assert.equal(end.files[EDITED].loc, edited.loc, 'the analysed size at the end');
-    // The sample writes the created file at step 18 and again at step 30, where it is moved away:
-    // its lines grow with its writes and reach the whole delta at the last one.
-    const firstWrite = api.stateAt(dataset, 18, timeline).files[CREATED].loc;
-    assert.ok(firstWrite > 0 && firstWrite <= created.delta.codeLines, 'lines once written');
-    assert.equal(api.stateAt(dataset, 30, timeline).files[CREATED].loc, created.delta.codeLines);
+    // The sample writes the created file at step 18 (+58) and moves it away at step 30:
+    // it has its whole content once written, and no lines once it is gone.
+    assert.equal(api.stateAt(dataset, 18, timeline).files[CREATED].loc, created.delta.codeLines, 'lines once written');
+    assert.equal(api.stateAt(dataset, 30, timeline).files[CREATED].loc, 0, 'moved away: nothing left at the old path');
     const midway = api.stateAt(dataset, 10, timeline).files[EDITED];
     assert.ok(midway.touches.reads <= end.files[EDITED].touches.reads && midway.touches.writes < end.files[EDITED].touches.writes, 'fewer actions earlier in the chat');
 });
@@ -795,10 +796,11 @@ test('MCP planet card (#604): live counts, never "5 of 2", readable subtitle, le
         dataset: { mcpServers: [fresh] },
         timeline: { count: 5, steps },
         cityState: { stepIndex: 4 },
-        mcpSky: { signature: 'same', planets: [{ server: stale, model: { body: 'jupiter' }, linked: true }] },
+        mcpSky: { signature: 'same', planets: [{ server: stale, serverIndex: 0, model: { body: 'jupiter' }, linked: true }] },
     };
+    v.mcpSky.byServer = { 0: v.mcpSky.planets[0] };
     // Same servers as the sky was built with: the records are swapped, nothing is rebuilt.
-    v.mcpSky.signature = 'code-xr@0#' + Math.round(t.planetAltitude(v) * 1000);
+    v.mcpSky.signature = '1:code-xr#' + Math.round(t.planetAltitude(v) * 1000);
     t.refreshMcpSky(v);
     assert.equal(v.mcpSky.planets[0].server, fresh);
     const card = t.planetCardModel(v, 'planet:0', true);
@@ -808,6 +810,37 @@ test('MCP planet card (#604): live counts, never "5 of 2", readable subtitle, le
     assert.equal(t.planetCardModel(v, 'planet:0', false).rows[0].value, '5 of 5', 'the total is never below the calls shown');
     assert.deepEqual(clone(t.leaderStart({ x: 0, y: 1, z: 0 }, 0.3, { x: 0, y: 2, z: -1 })), { x: 0, y: 1.3, z: 0 });
     assert.deepEqual(clone(t.leaderStart({ x: 0, y: 1, z: 0 }, 0.3, { x: 0, y: 0.2, z: 0 })), { x: 0, y: 1, z: 0 });
+});
+
+test('MCP sky (#1112): planets only for called servers, by first call; the rest fold into the idle cluster', () => {
+    const { __testing: t } = loadPure();
+    const servers = Array.from({ length: 30 }, (_, index) => ({ index, name: `s${index}`, label: `server ${index}`, since: index === 29 ? 3 : 0, calls: 0, tools: [] }));
+    const step = (seq, mcp) => ({ seq, kind: mcp === undefined ? 'read' : 'mcp', mcp: mcp === undefined ? null : mcp, actor: 0, files: [] });
+    const steps = [step(0), step(1, 7), step(2), step(3, 2), step(4, 7), step(5, 12)];
+    const v = { files: [{ h: 0.4 }], baseY: [0.05], heights: [0.4], dataset: { mcpServers: servers }, timeline: { count: steps.length, steps, actors: [] } };
+    const first = t.mcpFirstCalls(v);
+    assert.equal(first[7], 1);
+    assert.equal(first[2], 3);
+    assert.equal(first[12], 5);
+    assert.equal(first[0], -1, 'a server never called has no first call');
+    assert.deepEqual(clone(t.calledServerOrder(v)), [7, 2, 12], 'slots in order of first call, not of loading');
+    assert.equal(t.mcpRelaySpot(v, 0, 0), null, 'no relay under a server that is never called');
+    assert.ok(t.mcpRelaySpot(v, 2, 0), 'a called server has its relay spot');
+    // Idle at a step: loaded and not called yet.
+    v.cityState = { stepIndex: 0 };
+    assert.equal(t.idleServersAt(v, 0).length, 29, 'thirty servers, one loaded later: 29 idle at the start');
+    assert.equal(t.idleServersAt(v, 3).length, 28, 'at step 3: all 30 loaded, 7 and 2 called');
+    assert.equal(t.idleServersAt(v, 5).length, 27);
+    const card = t.planetCardModel(v, 'planet:idle', false);
+    assert.equal(card.rows.find((row) => row.label === 'Idle').value, '29');
+    assert.ok(card.rows.some((row) => /more$/.test(row.value)), 'the card lists a few idle names and counts the rest');
+    // More called servers than one row holds: they wrap into a higher row behind.
+    const per = t.MCP_ROW.perRow;
+    const a = t.planetSpot(v, 0, per + 2);
+    const b = t.planetSpot(v, per, per + 2);
+    assert.ok(b.y > a.y + 0.2 && b.z < a.z, 'the second row stands higher and further back');
+    const row = Array.from({ length: per }, (_, i) => t.planetSpot(v, i, per + 2));
+    for (let i = 1; i < row.length; i += 1) { assert.ok(row[i].x - row[i - 1].x >= 0.6, 'a full row keeps the planets apart'); }
 });
 
 test('UFOs at one place share it side by side, never stacked (#609)', () => {
@@ -837,4 +870,22 @@ test('UFOs at one place share it side by side, never stacked (#609)', () => {
     assert.deepEqual(tags.map((tag) => tag.below), [false, true, false], 'name tags alternate above and below');
     assert.ok(Math.abs(tags[1].along) < 1e-9, 'a lone tag in its row sits at the centre');
     assert.ok(tags[2].along - tags[0].along >= (0.6 + 0.5) / 2, 'tags in one row never overlap');
+});
+
+test('3D labels go through the scene text font, so names outside its glyphs are folded, not dropped (#664)', () => {
+    // Without the text font: the A-Frame default is ASCII only.
+    const bare = loadPure().__testing;
+    assert.equal(bare.sceneText('resumen_año.py · «Añadir»'), 'resumen_ano.py ? "Anadir"');
+    assert.equal(bare.sceneText(null), '');
+    // With it: its displayText decides (Latin-1 kept, other scripts replaced).
+    const sandbox = { console, Date, Math, JSON, setTimeout() { return 1; }, clearTimeout() {} };
+    sandbox.window = sandbox;
+    sandbox.CodeXRTextFont = { isInstalled: () => true, displayText: (value) => `[${value}]` };
+    installCommonRuntime(sandbox);
+    vm.runInNewContext(runtimeSource, sandbox, { filename: 'agentFlowRuntime.js' });
+    assert.equal(sandbox.CodeXRAgentFlowRuntime.__testing.sceneText('数据.ts'), '[数据.ts]');
+    // Every label path uses it: new texts, updated texts and the accordion's floor names.
+    assert.match(runtimeSource, /value: sceneText\(value \|\| ''\)/);
+    assert.match(runtimeSource, /node\.setAttribute\('value', sceneText\(next\)\)/);
+    assert.match(runtimeSource, /value: sceneText\(name \+ '\(\)'\)/);
 });

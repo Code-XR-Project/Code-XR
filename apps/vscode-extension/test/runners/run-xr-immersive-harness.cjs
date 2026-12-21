@@ -138,8 +138,12 @@ const viewLifecycle = fs.readFileSync(
         'dependencyGraphRuntime', 'viewLifecycle.js'),
     'utf8',
 );
-assert.match(viewLifecycle, /setAttribute\?\.\('position', '0\.07 1\.75 -10\.75'\)/,
+assert.match(viewLifecycle, /var spot = \{ x: 0\.07, y: 1\.75, z: -10\.75 \};/,
     'dependency-graph resetView must return the rig to the eye-height desktop pose');
+// ...but never inside a session, where the rig's height is the adapter's (#707;
+// behaviour: test/analysis/immersiveResetView.test.cjs).
+assert.match(viewLifecycle, /scene\?\.xrSession/,
+    'dependency-graph resetView must keep the session height in a headset');
 
 // The mapping panel never opts into hiding on AR.
 const templateProcessor = fs.readFileSync(
@@ -231,6 +235,10 @@ async function runScenario(browser) {
     assert.equal(state.movement.fly, false, 'desktop: grounded');
     assertStanding(state, 'desktop');
     const desktopPose = state.rig;
+    // The forest preset fogs the scene (~84 m far) — the baseline the AR
+    // entry must lift and the exit must restore exactly.
+    assert.equal(state.fog.object, true, 'desktop: the environment fog is on the scene');
+    const desktopFogFar = state.fog.far;
 
     // --- Desktop movement smoke (keyboard path of movement-controls) ------
     await page.keyboard.down('w');
@@ -251,6 +259,8 @@ async function runScenario(browser) {
     assert.equal(state.states.ar, true, 'AR state active');
     assert.equal(state.hidden.env, true, 'AR: environment hidden');
     assert.equal(state.hidden.room, true, 'AR: room hidden');
+    assert.deepEqual({ attr: state.fog.attr, object: state.fog.object }, { attr: false, object: false },
+        'AR: no scene fog over the passthrough (the environment sets it on the scene, not under #env)');
     for (const [name, value] of Object.entries(state.kept)) {
         assert.equal(value, true, `AR: ${name} must stay visible`);
     }
@@ -288,6 +298,8 @@ async function runScenario(browser) {
     state = await snap();
     assert.equal(state.hidden.env, false, 'after AR: environment restored');
     assert.equal(state.hidden.room, false, 'after AR: room restored');
+    assert.equal(state.fog.object, true, 'after AR: scene fog restored');
+    assert.equal(state.fog.far, desktopFogFar, 'after AR: the same fog distance as before');
     assert.deepEqual(
         { x: state.rig.x, z: state.rig.z },
         { x: 0.07, z: -10.75 },
@@ -304,6 +316,7 @@ async function runScenario(browser) {
     assert.equal(state.states.vr, true, 'VR state active');
     assert.equal(state.hidden.env, false, 'VR: environment stays visible');
     assert.equal(state.hidden.room, false, 'VR: room stays visible');
+    assert.equal(state.fog.object, true, 'VR: the environment fog stays (it is part of the room look)');
     for (const [name, value] of Object.entries(state.kept)) {
         assert.equal(value, true, `VR: ${name} visible`);
     }
@@ -578,6 +591,36 @@ async function runScenario(browser) {
     assert.equal(state.pointers.left.showLine, false,
         'real VR: left line stays off after IWER re-announces the controller');
     assert.equal(state.pointers.right.showLine, true, 'real VR: the active line stays on');
+
+    // --- Walking does not move the laser (RIG-1). aframe-extras hard-wires
+    // the LEFT stick to walking and the right one to turning, so a stick push
+    // is locomotion, never pointing: it must not hand the laser to the hand
+    // that walks. ---
+    await run('CodeXRImmersiveHarness.stick("left", 0, -1)');
+    await settle();
+    assert.equal(await active(), 'right', 'real VR: walking with the left stick keeps the laser on the right hand');
+    await run('CodeXRImmersiveHarness.stick("left", 0, 0)');
+
+    // --- The first trigger pull on the idle hand clicks (RIG-1). Through the
+    // REAL cursor: triggerdown, a frame later triggerup. A-Frame's cursor only
+    // clicks when the element under the ray at triggerdown is the one under
+    // it at triggerup, so the idle hand's raycaster has to be live (and have
+    // tested its objects) by the time the cursor reads it on triggerdown. ---
+    await run('CodeXRImmersiveHarness.aimAt("left", "chartStandIn")');
+    const pullBefore = (await snap()).clicks.chartStandIn;
+    await run('CodeXRImmersiveHarness.triggerDown("left")');
+    await page.waitForTimeout(60);
+    await run('CodeXRImmersiveHarness.triggerUp("left")');
+    await settle();
+    state = await snap();
+    assert.equal(await active(), 'left', 'real VR: the pull on the idle hand promotes it');
+    assert.equal(state.clicks.chartStandIn, pullBefore + 1,
+        'real VR: the first trigger pull on the idle hand must click exactly once '
+        + `(clicks ${pullBefore} -> ${state.clicks.chartStandIn})`);
+    await run('CodeXRImmersiveHarness.resetAim("left")');
+    await run('CodeXRImmersiveHarness.trigger("right")');
+    await settle();
+    assert.equal(await active(), 'right', 'real VR: right takes the pointer back');
 
     // --- Ghost line: demote a laser WHILE it is intersecting something. ---
     // A-Frame's raycaster queues its line redraw with setTimeout on every

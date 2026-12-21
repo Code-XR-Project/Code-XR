@@ -2,7 +2,17 @@
 (function registerCodeXRAnalysisModeRuntime(root) {
   'use strict';
 
-  var VALID_MODES = new Set(['selection', 'single', 'historical-compare', 'project-evolution', 'dependency-graph', 'agent-flow', 'drill-down', 'forecast']);
+  var VALID_MODES = new Set(['selection', 'single', 'historical-compare', 'project-evolution', 'dependency-graph', 'agent-flow', 'drill-down', 'forecast', 'futures']);
+  // #1113/#1119: features paused to focus on Agent Flow (analyses and the
+  // other features, such as talking to the buildings). Their runtimes still
+  // load, but the menu never lists a paused analysis, no transition enters it
+  // and the other runtimes ask isModePaused(id). Browser mirror of
+  // PAUSED_FEATURES in src/core/analysis/launch/pausedFeatures.ts
+  // (test/analysis/pausedFeatures.test.cjs keeps the two equal).
+  var PAUSED_MODES = new Set(['forecast', 'futures', 'briefing', 'fileRisk', 'buildingTalk']);
+  function isModePaused(mode) {
+    return PAUSED_MODES.has(String(mode || ''));
+  }
   var MODE_PANEL_VIEW_BY_ID = {
     selection: 'visualization-mode',
     single: 'mapping',
@@ -11,7 +21,8 @@
     'project-evolution': 'project-evolution',
     'agent-flow': 'agent-flow',
     'drill-down': 'mapping',
-    forecast: 'forecast'
+    forecast: 'forecast',
+    futures: 'futures'
   };
   // The header button that opens this selector is painted with the colour of
   // the analysis you are in — the same hexes that already tint the table
@@ -26,7 +37,8 @@
     'project-evolution': '#f59e0b',
     'agent-flow': '#10b981',
     'drill-down': '#0ea5e9',
-    forecast: '#38bdf8'
+    forecast: '#38bdf8',
+    futures: '#e879f9'
   };
   var MODE_CONTROLLER_VIEW_BY_ID = {
     selection: 'visualization-menu',
@@ -37,7 +49,8 @@
     'agent-flow': 'agent-flow',
     // Drilled, the table keeps the analysis controller (metrics + chart).
     'drill-down': 'single.mapping',
-    forecast: 'forecast'
+    forecast: 'forecast',
+    futures: 'futures'
   };
   var PANEL_VIEW_BY_CONTROLLER_VIEW = {
     'visualization-menu': 'visualization-mode',
@@ -50,9 +63,14 @@
     'project-evolution.playback': 'project-evolution',
     'project-evolution.mapping': 'mapping',
     'agent-flow': 'agent-flow',
-    forecast: 'forecast'
+    forecast: 'forecast',
+    futures: 'futures'
   };
   var RAYCAST_CLASS = 'babiaxraycasterclass';
+  // The analysis selector's column (panel units), measured from the panel's
+  // top edge. bottomPadding keeps the tooltip under the last option (0.71
+  // below its centre when the option is disabled) inside the panel.
+  var SELECTOR_LAYOUT = { minHeight: 3.35, headlineFromTop: 0.5, firstOptionFromTop: 1.13, optionStep: 0.62, bottomPadding: 0.85 };
   var SUSPENDED_INTERACTIVE_ATTR = 'data-codexr-suspended-interactive';
   var SUSPENDED_RAYCAST_ATTR = 'data-codexr-suspended-raycast-class';
   var lifecycles = {};
@@ -189,16 +207,33 @@
     });
   }
 
+  // The descendants the surface itself switched off. Hiding a root hides its
+  // whole tree, and showing it again only brings back what the hide switched
+  // off: a part the runtime hid on purpose (a hint, a hidden card, an unlit
+  // marker) stays hidden, and showing a root that is already shown (a runtime
+  // calling mountRoot on every render) changes nothing.
+  var surfaceHiddenObjects = typeof WeakSet === 'function' ? new WeakSet() : null;
+
   function setElementTreeVisible(element, visible) {
     if (!element) { return; }
     if (!visible) {
       setElementTreeInteractive(element, false);
     }
     element.setAttribute?.('visible', !!visible);
-    if (element.object3D) {
-      element.object3D.visible = !!visible;
-      element.object3D.traverse?.(function (object) {
-        object.visible = !!visible;
+    var rootObject = element.object3D;
+    if (rootObject) {
+      rootObject.visible = !!visible;
+      rootObject.traverse?.(function (object) {
+        if (object === rootObject) { return; }
+        if (!visible) {
+          if (object.visible !== false) { surfaceHiddenObjects?.add(object); }
+          object.visible = false;
+          return;
+        }
+        if (!surfaceHiddenObjects || surfaceHiddenObjects.has(object)) {
+          object.visible = true;
+          surfaceHiddenObjects?.delete(object);
+        }
       });
     }
     if (visible) {

@@ -244,5 +244,7 @@ test('DOM live reload: a reconnect that missed nothing does not reload; HTML upd
     sources[1].greet(1);
     assert.equal(reloads.length, 0);
     sources[1].receive({ type: 'htmlUpdated', action: 'reload-html', htmlContent: '<p>new</p>' });
+    // Re-added after a scene frame (the page's afterSceneFrame, absent here: a timer).
+    timers.fire(16);
     assert.deepEqual(JSON.parse(JSON.stringify(attributes)), [['babia-html', { renderHTML: true, renderHTMLOnlyLeafs: true, html: '<p>new</p>', distanceLevels: 0.5 }]]);
 });

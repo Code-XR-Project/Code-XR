@@ -53,7 +53,8 @@
     'project-evolution.playback': 'project-evolution',
     'project-evolution.mapping': 'mapping',
     'agent-flow': 'agent-flow',
-    forecast: 'forecast'
+    forecast: 'forecast',
+    futures: 'futures'
   };
 
   var CONTROLLER_VIEW_BY_PANEL = {
@@ -63,7 +64,8 @@
     'historical-selection': 'historical.selection',
     'project-evolution': 'project-evolution',
     'agent-flow': 'agent-flow',
-    forecast: 'forecast'
+    forecast: 'forecast',
+    futures: 'futures'
   };
 
   var refs = {
@@ -154,6 +156,15 @@
   // Text width relative to the plate, the same ratio the panel's option
   // buttons use — at the inherited `width: 1` a label was ~5 mm tall.
   var HEADER_BUTTON_TEXT_RATIO = 1.9;
+  // The panel title: its a-text width and wrap-count, the backdrop it never
+  // shrinks below, the margin each side of the text, and the per-character
+  // advance assumed before the font has loaded (Roboto mixed case at this
+  // size measures 0.13-0.15 m per character).
+  var TITLE_TEXT_WIDTH = 7;
+  var TITLE_WRAP_COUNT = 40;
+  var TITLE_BACKDROP_MIN_WIDTH = 2.7;
+  var TITLE_BACKDROP_PADDING = 0.24;
+  var TITLE_GLYPH_ESTIMATE = 0.15;
 
   function getPanelContentWidth() {
     return PANEL_LAYOUT.right - PANEL_LAYOUT.left;
@@ -162,6 +173,20 @@
   function getGridButtonWidth(cols) {
     var safeCols = Math.max(1, Number(cols) || 1);
     return (getPanelContentWidth() - PANEL_LAYOUT.buttonGap * (safeCols - 1)) / safeCols;
+  }
+
+  // Option labels advance `width / wrap-count` per glyph (A-Frame text). With
+  // the default wrap-count of 40, a two-column grid (five fields or fewer,
+  // e.g. boats' Windows and Glow) drew its labels half again as large as the
+  // three-column rows and taller than the 0.22 plate. The glyph is capped at
+  // the three-column size; narrower four-column plates keep shrinking theirs.
+  var OPTION_LABEL_TEXT_RATIO = 1.9;
+  var OPTION_LABEL_WRAP_COUNT = 40;
+
+  function getOptionLabelWrapCount(buttonWidth) {
+    var maxGlyph = getGridButtonWidth(3) * OPTION_LABEL_TEXT_RATIO / OPTION_LABEL_WRAP_COUNT;
+    var textWidth = Math.max(0, Number(buttonWidth) || 0) * OPTION_LABEL_TEXT_RATIO;
+    return Math.max(OPTION_LABEL_WRAP_COUNT, Math.ceil(textWidth / maxGlyph - 1e-9));
   }
 
   function getGridButtonX(colIndex, buttonWidth) {

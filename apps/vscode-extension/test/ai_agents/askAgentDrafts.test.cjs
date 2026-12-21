@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {
-    draftForLine, draftForTopHotspot, expandLibraryPrompt, parseAskAboutFunctionArgs, promptFileNames, promptLibraryFrom,
+    draftForLine, draftForTopHotspot, expandLibraryPrompt, nextPromptDrafts, parseAskAboutFunctionArgs, promptFileNames, promptLibraryFrom,
     relativeToRoot, selectionValue,
 } = require('../../out/features/ai-agents/services/askAgentDrafts.js');
 const { hotspotListText, topHotspots } = require('../../out/core/agent-prompts/hotspotPrompt.js');
@@ -81,4 +81,14 @@ test('{{selection}} says where the text is and fences it past any backticks insi
     assert.equal(selectionValue('src/a.ts', 3, 4, 'a\r\nb'), '`src/a.ts` (lines 3-4):\n```\na\nb\n```');
     assert.equal(selectionValue('src/a.ts', 3, 3, 'x ```` y'), '`src/a.ts` (line 3):\n`````\nx ```` y\n`````');
     assert.equal(selectionValue('src/a.ts', 3, 3, '   '), '');
+});
+
+test('Suggest next prompts (#586): the active file\'s hotspots first, then the project\'s, drafted by the shared core', () => {
+    const drafts = nextPromptDrafts(measured, 'src/a.ts');
+    assert.deepEqual(drafts.map((draft) => [draft.target.name, draft.inActiveFile]), [['outer', true], ['parseConfig', false], ['outer', true]]);
+    assert.equal(drafts[0].label, 'Simplify `outer()` in a.ts: a hotspot with cyclomatic complexity 4');
+    assert.match(drafts[1].label, /^Simplify `parseConfig\(\)` in b\.ts: a hotspot with cyclomatic complexity 27 \(limit 10\)$/);
+    assert.match(drafts[2].text, /^Add unit tests for the function `outer`/);
+    assert.deepEqual(nextPromptDrafts(measured).map((draft) => draft.target.name), ['parseConfig', 'outer', 'parseConfig']);
+    assert.deepEqual(nextPromptDrafts(empty), []);
 });

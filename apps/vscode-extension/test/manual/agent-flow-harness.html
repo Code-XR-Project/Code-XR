@@ -17,6 +17,8 @@
   <script src="assembled/codexrCommonRuntime.js"></script>
   <!-- The scenes' pointer runtime: it also carries the raycast budget (#621). -->
   <script src="../../templates/components/codexr/pointer-policy/codexrPointerPolicyRuntime.js"></script>
+  <!-- Registers codexr-immersive-rig; the Director scenario attaches it to #rig for its VR checks only (#707). -->
+  <script src="../../templates/components/codexr/immersive-rig/codexrImmersiveRigRuntime.js"></script>
   <style>
     body { margin: 0; background: #0b1120; color: #d1fae5; font: 13px/1.35 monospace; }
     #controls {
@@ -63,6 +65,10 @@
       <a-entity id="head" camera="fov: 55" look-controls="enabled: false" wasd-controls="enabled: false"></a-entity>
     </a-entity>
     <a-entity id="mouseCursor" cursor="rayOrigin: mouse" raycaster="objects: .babiaxraycasterclass; far: 100"></a-entity>
+    <!-- As in xr-visualization.html (#1019): inert on a desktop, the acceptance
+         scenarios emit their pinch events to drive the hand path. -->
+    <a-entity id="leftHand" hand-tracking-controls="hand: left; modelColor: #cbd5e1"></a-entity>
+    <a-entity id="rightHand" hand-tracking-controls="hand: right; modelColor: #cbd5e1"></a-entity>
   </a-scene>
 
   <script>
@@ -70,9 +76,13 @@
     (function installAgentFlowHarnessStubs(win) {
       'use strict';
       var NOW = Date.now();
+      // The acceptance environment (acceptance/lib/scenePage.mjs) hands its own
+      // session list and dataset in through this object, set before the page loads.
+      var CONFIG = win.CodeXRAgentFlowHarnessConfig || {};
       // ?dataset=mcp-dataset.json opens the MCP planets sample (#601) instead of the default one.
       var SAMPLE_FILE = (/[?&]dataset=([\w.-]+\.json)/.exec(win.location.search) || [])[1] || 'sample-dataset.json';
-      var SOURCES = [
+      var DATASET_URL = CONFIG.datasetUrl || 'agent-flow/' + SAMPLE_FILE;
+      var SOURCES = CONFIG.sources || [
         { id: 'sample', kind: 'fixture', agent: 'Claude Code', label: 'Fan-in/fan-out tooltip (sample)', updatedAt: NOW - 4 * 60000, live: false },
         { id: 'ide-live', kind: 'ide-acp', agent: 'Claude Code (IDE)', label: 'Add CSV export to the LivePanel', updatedAt: NOW - 20000, live: true },
         { id: 'codex-1', kind: 'codex', agent: 'Codex', label: 'Refactor the evolution player', updatedAt: NOW - 3 * 3600000, live: false },
@@ -100,7 +110,7 @@
               revision += 1;
               publishEntity({ status: 'loading', revision: revision, datasetUrl: null, sourceId: payload.sourceId, live: false });
               setTimeout(function () {
-                publishEntity({ status: 'ready', revision: revision, datasetUrl: 'agent-flow/' + SAMPLE_FILE, sourceId: payload.sourceId, live: false });
+                publishEntity({ status: 'ready', revision: revision, datasetUrl: DATASET_URL, sourceId: payload.sourceId, live: false });
               }, 60);
             } else if (type === 'agent-flow-close') {
               publishEntity({ status: 'idle', revision: revision, datasetUrl: null, sourceId: null, live: false });
@@ -244,7 +254,8 @@
           return win.CodeXRAnalysisModeRuntime.changeAnalysis('agent-flow');
         },
         openSample: function () {
-          return win.CodeXRAgentFlowRuntime.openSource('sample');
+          var config = win.CodeXRAgentFlowHarnessConfig || {};
+          return win.CodeXRAgentFlowRuntime.openSource(config.openSourceId || 'sample');
         },
         /** A newer revision of a LIVE session with three more steps (follow live). */
         liveAppend: function () {

@@ -359,7 +359,23 @@
     });
     v.rootEl.appendChild(line);
     v.rootEl.appendChild(marker);
-    return { line: line, marker: marker, key: '' };
+    return { line: line, marker: marker, key: '', owner: v, tracked: false };
+  }
+
+  /**
+   * A-Frame's `line` component builds its geometry and material on first use
+   * and never disposes them on remove: the view tracks them, so destroyView
+   * (disposeTracked) frees them instead of leaving one pair per rebuild.
+   * destroyView also calls it once more for every leader (trackLeaderLines),
+   * for a line whose component initialised after its last draw.
+   */
+  function trackLeaderLine(leader) {
+    if (leader.tracked || !leader.owner?.disposables) { return; }
+    var object = leader.line.getObject3D?.('line');
+    if (!object) { return; }
+    track(leader.owner, object.geometry);
+    track(leader.owner, object.material);
+    leader.tracked = true;
   }
 
   /** Draws (or hides, with from = null) a leader from a card's bottom edge to its target. */
@@ -382,6 +398,8 @@
     }
     setNodeVisible(leader.line, true);
     setNodeVisible(leader.marker, true);
+    // The component may only initialise once the entity has loaded: retried on every draw.
+    trackLeaderLine(leader);
   }
 
   function ensureLegend(v, role) {
@@ -647,11 +665,14 @@
   }
 
   /** The camera in table-local coordinates, or null without one. */
+  var viewerEyeScratch = null;
+
+  /** Returns a shared scratch vector (followViewer runs every frame): read it, do not keep it. */
   function viewerEye(v) {
     var camera = v?.rootEl?.sceneEl?.camera;
     var T = three();
     if (!camera?.getWorldPosition || !v.rootEl.object3D || !T) { return null; }
-    var eye = camera.getWorldPosition(new T.Vector3());
+    var eye = camera.getWorldPosition(viewerEyeScratch || (viewerEyeScratch = new T.Vector3()));
     v.rootEl.object3D.updateWorldMatrix(true, false);
     v.rootEl.object3D.worldToLocal(eye);
     return eye;
@@ -875,14 +896,21 @@
     });
   }
 
+  function legendLeaders(v) {
+    return [v.label?.leader].concat(['risk', 'pinned', 'hover'].map(function (role) { return v.legends?.[role]?.leader; }))
+      .filter(Boolean);
+  }
+
+  /** Tracks every leader line the view drew, so disposeTracked frees them (see trackLeaderLine). */
+  function trackLeaderLines(v) { legendLeaders(v).forEach(trackLeaderLine); }
+
   function legendNodes(v) {
     var nodes = [];
-    [v.label?.leader].concat(['risk', 'pinned', 'hover'].map(function (role) { return v.legends?.[role]; })).forEach(function (item) {
-      if (!item) { return; }
-      if (item.wrap) { nodes.push(item.wrap); }
-      var leader = item.leader || item;
-      nodes.push(leader.line, leader.marker);
+    ['risk', 'pinned', 'hover'].forEach(function (role) {
+      var wrap = v.legends?.[role]?.wrap;
+      if (wrap) { nodes.push(wrap); }
     });
+    legendLeaders(v).forEach(function (leader) { nodes.push(leader.line, leader.marker); });
     return nodes;
   }
 
@@ -897,6 +925,8 @@
   function bindLegendClicks(v) {
     if (!v.buildingsEl?.addEventListener) { return; }
     var handler = function (event) {
+      // A floor just picked up or dropped (handsRefactor.js): the cursor's click is part of that gesture.
+      if (refactorSwallowsClick(v)) { event?.stopPropagation?.(); return; }
       var pick = event?.detail?.intersection ? pickFromIntersection(event.detail.intersection) : { file: v.hoverFile, floor: v.hoverFloor, station: v.hoverStation };
       if (pick.file < 0 && !pick.station) { return; }
       event.stopPropagation?.();
@@ -906,6 +936,25 @@
     v.unbindLegendClicks = function () { v.buildingsEl?.removeEventListener?.('click', handler); };
   }
 
+  /**
+   * The entities carrying a raycaster, queried again only after the document
+   * changed (pollHover runs every 90 ms; a selector walk over the whole scene
+   * each time was garbage). Without MutationObserver: queried every poll.
+   */
+  function raycasterEls(v) {
+    var d = doc();
+    if (v.raycasterEls) { return v.raycasterEls; }
+    var found = d?.querySelectorAll ? d.querySelectorAll('[raycaster]') : [];
+    var Observer = root.MutationObserver;
+    if (!Observer || !d?.documentElement) { return found; }
+    if (!v.raycasterObserver) {
+      v.raycasterObserver = new Observer(function () { v.raycasterEls = null; });
+      v.raycasterObserver.observe(d.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['raycaster'] });
+    }
+    v.raycasterEls = found;
+    return found;
+  }
+
   /** Polls the active pointer: instanced buildings emit no per-instance mouseenter. */
   function pollHover(v, timeMs) {
     if (!v.buildingsEl || timeMs - (v.lastHoverPoll || 0) < 90) { return; }
@@ -913,7 +962,7 @@
     var hovered = -1;
     var hoveredFloor = -1;
     var hoveredStation = null;
-    doc().querySelectorAll?.('[raycaster]').forEach(function (el) {
+    raycasterEls(v).forEach(function (el) {
       var raycaster = el.components?.raycaster;
       if (hovered >= 0 || hoveredStation || !raycaster || raycaster.data?.enabled === false) { return; }
       var pick = pickFromIntersection(raycaster.getIntersection?.(v.buildingsEl));

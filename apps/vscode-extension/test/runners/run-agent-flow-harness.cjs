@@ -201,6 +201,9 @@ async function runScenario(browser, port) {
     assert.equal(sky.workers.length, 3, 'three UFOs in the air');
     const legColours = await page.evaluate(() => new Set(window.CodeXRAgentFlowRuntime.__testing.getView().trail.hops.map((hop) => String(hop.color).toLowerCase())).size);
     assert.ok(legColours >= 2, `trail legs take the colour of their action (${legColours} colours)`);
+    // #1064: the hairline trail is light, not matter: the label placer never ray-tests its ~5,000 triangles.
+    assert.equal(await page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.getView().trail.mesh.userData.codexrLabelIgnore), true,
+        'the trail tube is not a label occluder');
     sky.workers.forEach((ufo) => {
         assert.ok(ufo.y > sky.skyline + 0.05, `UFO above the skyline (${ufo.y.toFixed(3)} vs ${sky.skyline.toFixed(3)})`);
         assert.ok(ufo.y < sky.skyline + sky.skyExtra + 0.45, `UFO below the legend layer (${ufo.y.toFixed(3)} vs ${(sky.skyline + sky.skyExtra).toFixed(3)})`);
@@ -342,6 +345,26 @@ async function runScenario(browser, port) {
     state = await stepTo(18, 900);
     assert.ok(state.scaffolds >= 1);
     await shot(page, '05-create-foundation');
+    // Every crane hangs the same cable geometry, and scaffolds put up again
+    // and again (seek back, play the writes) add nothing the city keeps until
+    // the session closes: one cable per scaffold stayed on the GPU before.
+    const cityResources = () => page.evaluate(() => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        const city = runtime.__testing.getView().city.state;
+        const cables = new Set();
+        Object.values(city.scaffolds).forEach((scaffold) => {
+            scaffold.crane?.traverse((node) => { if (node.isLine) { cables.add(node.geometry); } });
+        });
+        return { tracked: city.disposables.length, cables: cables.size, cranes: Object.values(city.scaffolds).filter((scaffold) => scaffold.crane).length };
+    });
+    const cranesBefore = await cityResources();
+    assert.ok(cranesBefore.cranes >= 1 && cranesBefore.cables === 1, `one shared crane cable (${JSON.stringify(cranesBefore)})`);
+    await page.evaluate(() => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        [14, 15, 16, 17, 18, 14, 15, 16, 17, 18].forEach((index) => { runtime.seek(index); });
+    });
+    const cranesAfter = await cityResources();
+    assert.equal(cranesAfter.tracked, cranesBefore.tracked, 'scaffolds rebuilt by seeking leak no resources into the city');
 
     // Permission wait: the worker holds up an amber "!".
     state = await stepTo(19, 700);
@@ -719,6 +742,15 @@ async function runScenario(browser, port) {
     assert.deepEqual([field.workers[1].shown, field.airfield.bays], [false, ['idle', 'out']], 'the first sub-agent is back in its bay');
     field = await airfieldAt(11);
     assert.deepEqual([field.workers[2].shown, field.airfield.doors], [false, 0], 'all back: the doors close');
+    // settleView runs frames ahead of the scene's clock: the real frames that
+    // follow must still poll the pointer (#905).
+    const hoverPoll = await page.evaluate(async () => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const settled = view.lastHoverPoll;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        return { settled, later: view.lastHoverPoll };
+    });
+    assert.ok(hoverPoll.later > hoverPoll.settled, `the hover poll keeps running after settleView: ${JSON.stringify(hoverPoll)}`);
     // Legends: the pointer picks the stations through their hit boxes; cards pin like a building's.
     const legends = await page.evaluate(() => {
         const runtime = window.CodeXRAgentFlowRuntime;
@@ -930,6 +962,81 @@ async function runScenario(browser, port) {
     });
     assert.ok(ringsCulled.seen, `turn rings are drawn once switched on: ${JSON.stringify(ringsCulled)}`);
 
+    // PRF-4: with multiviewStereo a headset draws every program under its own
+    // multiview key, so the warm-up must run again once in VR, from a tick
+    // (only an XR frame has the multiview target bound), never from renderAt.
+    const warmup = await page.evaluate(async () => {
+        const scene = document.querySelector('a-scene');
+        const renderer = scene.renderer;
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const calls = [];
+        let inTick = false;
+        const compile = renderer.compile;
+        const tick = scene.tick;
+        renderer.compile = function () { calls.push(inTick ? 'tick' : 'outside'); return compile.apply(this, arguments); };
+        scene.tick = function () { inTick = true; try { return tick.apply(this, arguments); } finally { inTick = false; } };
+        const frame = () => new Promise((resolve) => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
+        try {
+            await frame();
+            const idle = calls.length;
+            scene.addState('vr-mode');
+            scene.emit('enter-vr');
+            const armed = view.needsShaderWarmup === true;
+            // A step drawn while presenting (a playback timer) leaves the warm-up to the next tick.
+            const xr = renderer.xr;
+            const presenting = Object.getOwnPropertyDescriptor(xr, 'isPresenting');
+            Object.defineProperty(xr, 'isPresenting', { configurable: true, get: () => true });
+            try { window.CodeXRAgentFlowRuntime.seek(2); } finally {
+                if (presenting) { Object.defineProperty(xr, 'isPresenting', presenting); } else { delete xr.isPresenting; }
+            }
+            const afterRender = calls.length;
+            const stillArmed = view.needsShaderWarmup === true;
+            await frame();
+            await frame();
+            return { idle, armed, afterRender, stillArmed, calls: calls.slice(), cleared: view.needsShaderWarmup === false };
+        } finally {
+            renderer.compile = compile;
+            scene.tick = tick;
+            scene.removeState('vr-mode');
+            scene.emit('exit-vr');
+        }
+    });
+    assert.equal(warmup.idle, 0, `no warm-up while nothing changed: ${JSON.stringify(warmup)}`);
+    assert.ok(warmup.armed, 'enter-vr re-arms the shader warm-up');
+    assert.equal(warmup.afterRender, 0, 'a step drawn while presenting does not compile outside the XR frame');
+    assert.ok(warmup.stillArmed, 'the warm-up stays armed for the next tick');
+    assert.deepEqual(warmup.calls, ['tick'], `the warm-up runs once, from the next tick: ${JSON.stringify(warmup)}`);
+    assert.ok(warmup.cleared, 'and is disarmed after it ran');
+
+    // A-Frame's `line` component never disposes its geometry or material:
+    // a view rebuild must free every leader line it drew (#902).
+    const leaders = await page.evaluate(async () => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        const frame = () => new Promise((resolve) => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
+        const view = runtime.__testing.getView();
+        runtime.__testing.togglePin(view, 0, -1);
+        await frame();
+        const watched = [];
+        view.rootEl.querySelectorAll('[line]').forEach((el) => {
+            const line = el.getObject3D('line');
+            if (!line) { return; }
+            [line.geometry, line.material].forEach((resource) => {
+                const entry = { disposed: false };
+                const dispose = resource.dispose.bind(resource);
+                resource.dispose = () => { entry.disposed = true; dispose(); };
+                watched.push(entry);
+            });
+        });
+        const dataset = view.dataset;
+        runtime.applyDataset(Object.assign({}, dataset, { session: Object.assign({}, dataset.session, { id: `${dataset.session.id}-rebuilt` }) }));
+        const rebuilt = runtime.__testing.getView() !== view;
+        runtime.applyDataset(dataset);
+        await frame();
+        return { rebuilt, watched: watched.length, leaked: watched.filter((entry) => !entry.disposed).length };
+    });
+    assert.ok(leaders.rebuilt && leaders.watched >= 4, `the pinned card and the step label draw leader lines: ${JSON.stringify(leaders)}`);
+    assert.equal(leaders.leaked, 0, `a view rebuild disposes every leader line: ${JSON.stringify(leaders)}`);
+
     const errors = logs.filter((line) => line.startsWith('pageerror') || (line.startsWith('error') && /AgentFlow|agentFlow/.test(line)));
     assert.deepEqual(errors, [], 'no page errors');
     console.log(`[agent-flow-harness] OK: ${state.buildings} buildings, ${state.steps} steps, screenshots in ${screenshotRoot}`);
@@ -969,20 +1076,31 @@ async function runMcpScenario(browser, port) {
         const snap = runtime.__testing.mcpSkySnapshot();
         const workers = runtime.__testing.sceneSnapshot().workers;
         const plates = (view.mcpSky?.planets || []).map((planet) => planet.label.querySelectorAll('a-text')[1]?.getAttribute('value'));
-        return { snap, workers, plates };
+        const idlePlate = view.mcpSky?.idle?.label.querySelectorAll('a-text')[1]?.getAttribute('value') || null;
+        return { snap, workers, plates, idlePlate };
     }, index);
 
+    // Only the servers the session calls get a planet (#1112), in order of first call.
+    const firstCall = new Map();
+    calls.forEach((step) => { if (!firstCall.has(step.mcp)) { firstCall.set(step.mcp, step.seq); } });
+    const called = [...firstCall.keys()];
+    const planetOf = (snap, server) => snap.planets.find((planet) => planet.server === server);
     let state = await sky(main.seq);
-    assert.deepEqual(state.snap.planets.map((planet) => planet.name), mcp.mcpServers.map((server) => server.name), 'one planet per loaded server, in order');
-    assert.deepEqual(state.snap.planets.map((planet) => planet.body), ['jupiter', 'saturn', 'mars', 'neptune', 'venus']);
-    assert.deepEqual(state.plates, mcp.mcpServers.map((server) => server.label), 'each planet carries its server name');
-    assert.deepEqual(state.snap.planets.map((planet) => planet.shown), mcp.mcpServers.map((server) => server.since <= main.seq), 'a server loaded later has no planet yet');
+    assert.deepEqual(state.snap.planets.map((planet) => planet.server), called, 'one planet per called server, by first call');
+    assert.ok(mcp.mcpServers.some((server, index) => !firstCall.has(index)), 'the sample has a server that is never called');
+    assert.deepEqual(state.snap.planets.map((planet) => planet.body), ['jupiter', 'saturn', 'mars', 'neptune']);
+    assert.deepEqual(state.plates, called.map((index) => mcp.mcpServers[index].label), 'each planet carries its server name');
+    assert.deepEqual(state.snap.planets.map((planet) => planet.shown), called.map((index) => firstCall.get(index) <= main.seq), 'a planet rises at its first call');
+    const loadedAtMain = mcp.mcpServers.filter((server) => server.since <= main.seq).length;
+    assert.equal(state.snap.idle.shown, true, 'the servers not called yet fold into the idle cluster');
+    assert.equal(state.snap.idle.count, loadedAtMain - 1);
+    assert.equal(state.idlePlate, `${loadedAtMain - 1} idle of ${loadedAtMain}`);
     assert.deepEqual(state.snap.links, [{ actor: 0, planet: main.mcp }], 'the main agent is linked to the planet it calls');
     assert.equal(state.workers[0].skin, 'mcp', 'the calling UFO wears the mcp skin');
     await page.evaluate(() => window.CodeXRAgentFlowHarness.camera('overview'));
     await sleep(1500);
     await shot(page, '24-mcp-planets-overview');
-    const planet = state.snap.planets[main.mcp].at;
+    const planet = planetOf(state.snap, main.mcp).at;
     await page.evaluate((p) => window.CodeXRAgentFlowHarness.lookAtLocal({ x: p[0] - 0.2, y: p[1] - 0.15, z: p[2] + 0.4 }, { x: 0.35, y: 0.12, z: 1.5 }), planet);
     await sleep(1200);
     await shot(page, '25-mcp-call-main');
@@ -993,10 +1111,10 @@ async function runMcpScenario(browser, port) {
     await sleep(1200);
     await shot(page, '26-mcp-call-subagent');
 
-    state = await sky(late.since);
-    assert.equal(state.snap.planets[late.index].shown, true, 'the late server rises at its step');
-    state = await sky(late.since - 1);
-    assert.equal(state.snap.planets[late.index].shown, false, 'and seeking before it hides it again');
+    state = await sky(firstCall.get(late.index));
+    assert.equal(planetOf(state.snap, late.index).shown, true, 'the late server rises at its first call');
+    state = await sky(firstCall.get(late.index) - 1);
+    assert.equal(planetOf(state.snap, late.index).shown, false, 'and seeking before it hides it again');
 
     // Seek = play: stepping into the call gives the same sky as landing on it.
     const played = await page.evaluate((i) => {
@@ -1031,7 +1149,7 @@ async function runMcpScenario(browser, port) {
     await page.evaluate((i) => {
         const T = window.AFRAME.THREE;
         const view = window.CodeXRAgentFlowRuntime.__testing.getView();
-        const plate = view.mcpSky.planets[i].label.object3D;
+        const plate = view.mcpSky.byServer[i].label.object3D;
         const camera = document.querySelector('a-scene').camera;
         const eye = camera.getWorldPosition(new T.Vector3());
         const at = plate.getWorldPosition(new T.Vector3());
@@ -1058,6 +1176,81 @@ async function runMcpScenario(browser, port) {
         const entry = window.CodeXRAgentFlowRuntime.__testing.labelPlacements().find((e) => e.id === id);
         return entry && entry.dx === 0 && entry.dy === 0;
     }, plateId, 20000);
+
+    // Seen from the overview, the step label's home (the band over the worked
+    // spot) lines up with the saucer under it: the small name tag, which may
+    // only step a few centimetres, used to stay under the card (#611). It now
+    // has a few spots further out, under and beside its saucer.
+    for (const index of [1, 11, 22]) {
+        await page.evaluate((i) => {
+            const runtime = window.CodeXRAgentFlowRuntime;
+            runtime.seek(i);
+            runtime.__testing.settleView();
+            window.CodeXRAgentFlowHarness.camera('overview');
+            runtime.__testing.getView().placer.refresh();
+        }, index);
+        await sleep(1500);
+        await waitFor(page, () => window.CodeXRAgentFlowRuntime.__testing.labelPlacements().some((entry) => entry.id.startsWith('ufo-tag:')), undefined, 20000);
+        // A pass is sliced over frames (#675): give it time to settle, then read it.
+        const crowdedNow = () => window.CodeXRAgentFlowRuntime.__testing.labelPlacements()
+            .filter((entry) => (entry.id.startsWith('ufo-tag:') || entry.id === 'step-label') && entry.overlaps > 0);
+        await page.waitForFunction(`(${crowdedNow})().length === 0`, undefined, { timeout: 20000, polling: 250 }).catch(() => {});
+        const crowded = await page.evaluate(`(${crowdedNow})()`);
+        assert.deepEqual(crowded, [], `step ${index} from the overview: no UFO tag or step label overlaps another label`);
+    }
+    await shot(page, '28-overview-ufo-tag-clear');
+
+    // Thirty servers with long names (#904, #1112): only the four called get
+    // a planet, the rest fold into one idle cluster. No plate edge may be
+    // hidden by a planet, and no two sky plates overlap.
+    await page.evaluate(() => {
+        const runtime = window.CodeXRAgentFlowRuntime;
+        const dataset = runtime.__testing.getView().dataset;
+        const servers = dataset.mcpServers.slice();
+        for (let k = servers.length; k < 30; k += 1) {
+            servers.push({ index: k, name: `server-with-a-long-name-${k}`, label: `server-with-a-long-name-${k}`, since: 0, calls: 0, tools: [] });
+        }
+        runtime.applyDataset(Object.assign({}, dataset, { revision: dataset.revision + 1, mcpServers: servers }));
+        runtime.seek(runtime.getState().steps - 1);
+        runtime.__testing.settleView();
+        window.CodeXRAgentFlowHarness.camera('overview');
+    });
+    await sleep(1200);
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.getView().placer.settle());
+    await sleep(900);
+    const hiddenPlates = await page.evaluate(() => {
+        const T = window.AFRAME.THREE;
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const camera = document.querySelector('a-scene').camera;
+        camera.updateMatrixWorld(true);
+        const eye = camera.getWorldPosition(new T.Vector3());
+        const raycaster = new T.Raycaster();
+        const bodies = view.mcpSky.planets.filter((planet) => planet.model.group.visible).map((planet) => planet.model.group);
+        const hidden = [];
+        const labels = view.mcpSky.planets.map((planet) => [planet.serverIndex, planet.label]).concat([['idle', view.mcpSky.idle.label]]);
+        labels.forEach(([index, label]) => {
+            const mesh = label.querySelector('a-plane')?.getObject3D('mesh');
+            if (!label.object3D.visible || !mesh) { return; }
+            mesh.updateMatrixWorld(true);
+            const w = mesh.geometry.parameters.width / 2 * 0.97;
+            const h = mesh.geometry.parameters.height / 2 * 0.9;
+            [[-w, 0], [w, 0], [-w, h], [w, h], [-w, -h], [w, -h]].forEach(([x, y]) => {
+                const point = new T.Vector3(x, y, 0).applyMatrix4(mesh.matrixWorld);
+                const distance = eye.distanceTo(point);
+                raycaster.set(eye, point.clone().sub(eye).normalize());
+                raycaster.far = distance - 1e-3;
+                if (raycaster.intersectObjects(bodies, true).some((hit) => hit.object.isMesh && hit.object.visible)) { hidden.push(`${index}@${x > 0 ? 'right' : 'left'}`); }
+            });
+        });
+        const overlaps = window.CodeXRAgentFlowRuntime.__testing.labelPlacements()
+            .filter((entry) => entry.id.startsWith('planet-plate:') && entry.overlaps > 0).map((entry) => entry.id);
+        return { plates: view.mcpSky.planets.length, idle: view.mcpSky.idle.count, hidden, overlaps };
+    });
+    assert.equal(hiddenPlates.plates, called.length, 'thirty servers loaded, a planet only for each called one');
+    assert.equal(hiddenPlates.idle, 30 - called.length, 'the rest are counted in the idle cluster');
+    assert.deepEqual(hiddenPlates.hidden, [], `no name plate slips behind a planet: ${JSON.stringify(hiddenPlates)}`);
+    assert.deepEqual(hiddenPlates.overlaps, [], 'no sky plate overlaps another');
+    await shot(page, '28b-mcp-thirty-servers');
     assert.deepEqual(errors.filter((line) => !/GL Driver|GPU stall/.test(line)), [], 'no errors while the planets run');
     await page.close();
 }
@@ -1315,21 +1508,64 @@ async function runDirectorScenario(browser, port) {
         assert.equal(d.reason, 'manual', name);
     }
 
-    // Immersive: entering VR turns it off, and it cannot be turned on there.
-    await page.evaluate(() => window.CodeXRAgentFlowRuntime.setDirector(true));
-    await sleep(400);
-    await page.evaluate(() => { const scene = document.querySelector('a-scene'); scene.addState('vr-mode'); scene.emit('enter-vr'); });
-    await sleep(100);
-    d = await director();
-    assert.equal(d.enabled, false, 'entering VR turns the director off');
-    assert.equal(d.reason, 'immersive');
-    const inVr = await rigPose();
-    assert.equal(await page.evaluate(() => window.CodeXRAgentFlowRuntime.setDirector(true)), false, 'it refuses to start in VR');
-    await page.keyboard.press('c');
-    await sleep(800);
-    assert.equal((await director()).enabled, false, 'C does nothing in VR');
-    assert.deepEqual(await rigPose(), inVr, 'the camera is untouched in VR');
-    await page.evaluate(() => { const scene = document.querySelector('a-scene'); scene.removeState('vr-mode'); scene.emit('exit-vr'); });
+    // Immersive: entering VR turns it off, puts the rig back where the
+    // Director found it (#707: the last shot can sit over or inside the table,
+    // and the immersive rig keeps the pose a session starts from as the one
+    // to restore on exit), and it cannot be turned on there. A fake REAL
+    // session (sceneEl.xrSession set before enter-vr, as A-Frame does), so
+    // the rig also drops to the floor. Twice: the Director's enter-vr handler
+    // first (this page binds it before the rig exists) and the rig's first
+    // (the real scenes' order, the component is up before the runtime binds).
+    await page.evaluate(() => document.getElementById('rig').setAttribute('codexr-immersive-rig', 'autoFly: false; verticalKeys: false'));
+    const rigAdapter = () => page.evaluate(() => {
+        const saved = document.getElementById('rig').components['codexr-immersive-rig'].savedPose;
+        return saved ? { x: saved.position.x, y: saved.position.y, z: saved.position.z, pitch: saved.rotation.x, yaw: saved.rotation.y } : null;
+    });
+    for (const order of ['director-first', 'rig-first']) {
+        await page.evaluate(() => { window.CodeXRAgentFlowRuntime.pause(); window.CodeXRAgentFlowHarness.camera('overview'); });
+        await sleep(200);
+        const preDirector = await rigPose();
+        await page.evaluate(() => window.CodeXRAgentFlowRuntime.setDirector(true));
+        await page.evaluate(() => { const r = window.CodeXRAgentFlowRuntime; r.seek(3); r.__testing.settleView(); });
+        await sleep(300);
+        await landed();
+        assert.equal((await director()).enabled, true, `${order}: the Director has the camera`);
+        const shotPose = await rigPose();
+        assert.ok(Math.hypot(shotPose.x - preDirector.x, shotPose.z - preDirector.z) > 0.3 || Math.abs(shotPose.y - preDirector.y) > 0.3,
+            `${order}: the Director moved the camera away (${JSON.stringify({ preDirector, shotPose })})`);
+        await page.evaluate((rigFirst) => {
+            const scene = document.querySelector('a-scene');
+            scene.xrSession = { addEventListener() {}, removeEventListener() {} };
+            scene.addState('vr-mode');
+            if (rigFirst) { document.getElementById('rig').components['codexr-immersive-rig'].onEnterVR(); }
+            scene.emit('enter-vr');
+        }, order === 'rig-first');
+        await sleep(100);
+        d = await director();
+        assert.equal(d.enabled, false, `${order}: entering VR turns the director off`);
+        assert.equal(d.reason, 'immersive');
+        const inVr = await rigPose();
+        const near = (a, b) => Math.abs(a - b) < 1e-6;
+        assert.ok(near(inVr.x, preDirector.x) && near(inVr.z, preDirector.z) && near(inVr.pitch, preDirector.pitch) && near(inVr.yaw, preDirector.yaw),
+            `${order}: in VR the rig stands at the pre-Director x / z / heading (${JSON.stringify({ preDirector, inVr })})`);
+        assert.equal(inVr.y, 0, `${order}: a real session keeps the rig on the floor`);
+        const saved = await rigAdapter();
+        assert.ok(saved && near(saved.x, preDirector.x) && near(saved.y, preDirector.y) && near(saved.z, preDirector.z) && near(saved.pitch, preDirector.pitch) && near(saved.yaw, preDirector.yaw),
+            `${order}: the pose restored on exit is the pre-Director one, not the shot (${JSON.stringify({ preDirector, saved })})`);
+        assert.equal(d.homing, 'immersive', `${order}: the rig goes back to the pre-Director pose`);
+        if (order === 'director-first') {
+            assert.equal(await page.evaluate(() => window.CodeXRAgentFlowRuntime.setDirector(true)), false, 'it refuses to start in VR');
+            await page.keyboard.press('c');
+            await sleep(800);
+            assert.equal((await director()).enabled, false, 'C does nothing in VR');
+            assert.deepEqual(await rigPose(), inVr, 'the camera is untouched in VR');
+        }
+        await page.evaluate(() => { const scene = document.querySelector('a-scene'); scene.removeState('vr-mode'); scene.emit('exit-vr'); delete scene.xrSession; });
+        const after = await rigPose();
+        assert.ok(near(after.x, preDirector.x) && near(after.y, preDirector.y) && near(after.z, preDirector.z) && near(after.pitch, preDirector.pitch) && near(after.yaw, preDirector.yaw),
+            `${order}: exiting VR returns to the pre-Director pose (${JSON.stringify({ preDirector, after })})`);
+    }
+    await page.evaluate(() => document.getElementById('rig').removeAttribute('codexr-immersive-rig'));
 
     // Reduced motion: cuts, no flights.
     await page.evaluate(() => { const r = window.CodeXRAgentFlowRuntime; r.pause(); r.__testing.settleView(); r.__testing.state.motion = false; r.setDirector(true); });

@@ -1,8 +1,11 @@
 import * as vscode from 'vscode';
 import { registerAllCommands } from './app/commands/registerAllCommands';
 import { registerMetricsInEditor } from './features/metrics-in-editor/metricsInEditor';
+import { registerCommitAutomations } from './features/automations/commitAutomations';
 import { registerCodexrMcpProvider } from './features/ai-agents/services/codexrMcpProvider';
 import { registerRiskLens } from './features/ai-agents/services/riskLens';
+import { isFeaturePaused, PAUSABLE_FEATURES } from './core/analysis/launch/pausedFeatures';
+import { registerScenePreferences } from './features/visualization-settings/scenePreferencesSync';
 import { initializePythonEnvOnStartup } from './features/python-env/commands/pythonEnvCommandRegistrations';
 import { XRFieldSchemaService } from './core/analysis/python/xrFieldSchemaService';
 import { ModularTreeDataProvider } from './app/sidebar/ModularTreeDataProvider';
@@ -69,8 +72,18 @@ export async function activate(context: vscode.ExtensionContext) {
         registerMetricsInEditor(context);
         // #632: the Code-XR MCP server for AI agents (feature-detected; older VS Code gets nothing).
         registerCodexrMcpProvider(context);
-        // #637: the same file-risk briefing as a CodeLens on line 1 of every analysed file.
-        registerRiskLens(context);
+        // #637: the same file-risk briefing as a CodeLens on line 1 of every analysed file (#1119: not while paused).
+        if (!isFeaturePaused('fileRisk')) {
+            registerRiskLens(context);
+        }
+        // #1119: the editor menus of a paused feature read `codeXR.paused.<id>`.
+        for (const feature of PAUSABLE_FEATURES) {
+            void vscode.commands.executeCommand('setContext', `codeXR.paused.${feature}`, isFeaturePaused(feature));
+        }
+        // #714: codeXR.voice.* (shared with the Code-XR IDE), written into every scene the core generates.
+        registerScenePreferences(context);
+        // #950: metric-threshold automations after commits (a notification with the prompt; no agent chat here yet, #216).
+        registerCommitAutomations(context);
 
         const startupCoordinator = new StartupCoordinator(
             CodeXRLogger.getLogger('STARTUP_DEFERRED'),

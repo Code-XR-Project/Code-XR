@@ -36,6 +36,8 @@ const MENU_SURFACE = {
     // The editor has no folder under the cursor: no directory entries.
     'editor/context': [
         ...runLast([...RUN_LAST_FILE, ...RUN_LAST_PROJECT, 'visualizeDOM']),
+        // #1005: ask the file about itself (talk to the buildings), while an analysis server runs.
+        'codeXR.editor.askFile',
         // #536: "Ask agent" about the function under the cursor, once the metric checks measured something.
         'codeXR.agents.askAboutFunction',
         ANALYZE_IN_SCENE,
@@ -43,13 +45,17 @@ const MENU_SURFACE = {
         `submenu:${SUBMENU}`,
     ],
     // #178: the editor tab's own menu.
-    'editor/title/context': [REVEAL_IN_SCENE],
+    'editor/title/context': [REVEAL_IN_SCENE, 'codeXR.editor.askFile'],
     'view/item/context': [
         'codeXR.analysis.activeAnalyses.showDetails',
         'codeXR.analysis.activeAnalyses.viewInBrowser',
         'codeXR.analysis.activeAnalyses.exportFolder',
         'codeXR.analysis.activeAnalyses.close',
         'codeXR.activeServers.removeParticipant',
+        // #953: a chat row of AI AGENTS > Agent chats.
+        'codeXR.agentChats.openIn',
+        'codeXR.agentChats.openInIde',
+        'codeXR.agentChats.showInAgentFlow',
         // #431: a Claude Code session row of AI AGENTS.
         'codeXR.claudeSessions.continueOnClaudeAi',
         'codeXR.claudeSessions.continueInTerminal',
@@ -63,6 +69,15 @@ const MENU_SURFACE = {
     commandPalette: [
         ...runLast([...RUN_LAST_FILE, ...RUN_LAST_DIRECTORY, ...RUN_LAST_PROJECT, 'visualizeDOM']),
         'codeXR.pythonEnv.debugFailInstallation',
+        // #1113: paused with Code Forecast and Alternative futures (registered, not offered).
+        'codeXR.futures.explore',
+        'codeXR.forecast.trainFailurePredictor',
+        'codeXR.editor.riskLens.showInXR',
+        // #1119: paused too (the briefing, the file risk lens and Ask This File).
+        'codeXR.agents.showProjectBriefing',
+        'codeXR.editor.riskLens.show',
+        'codeXR.agents.askAboutFileRisk',
+        'codeXR.editor.askFile',
     ],
 };
 

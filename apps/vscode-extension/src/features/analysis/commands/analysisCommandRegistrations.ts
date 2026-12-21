@@ -7,6 +7,8 @@ import { CodeAnalysisCommands } from './analysisCommands';
 import { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
 import { getRevealInSceneRegistrations } from './revealInSceneCommand';
 import { getAnalyzeInSceneRegistrations } from './analyzeInSceneCommand';
+import { gateSceneCommands } from '../../../core/experiment/sceneGate';
+import { getTrainFailurePredictorRegistrations } from './trainFailurePredictorCommand';
 
 const LAST_ANALYSIS_STORAGE_KEY = 'codeXR.analysis.lastKind';
 const LAST_ANALYSIS_CONTEXT_KEY = 'codeXR.analysis.lastKind';
@@ -77,11 +79,14 @@ export function getAnalysisCommandRegistrations(
         errorMessage: registration.errorMessage,
         silentErrors: registration.silentErrors,
     }));
+    // #1028: experiment mode refuses these in a study block without the scene.
+    // "Run last" is left out: it runs one of the gated commands, which records it.
     return [
-        ...registrations,
+        ...gateSceneCommands(registrations),
         ...createRunLastRegistrations(context),
-        ...getRevealInSceneRegistrations(context),
-        ...getAnalyzeInSceneRegistrations(),
+        ...gateSceneCommands([...getRevealInSceneRegistrations(context), ...getAnalyzeInSceneRegistrations()]),
+        // #1037: fine-tune the failure predictor on the project's own history.
+        ...getTrainFailurePredictorRegistrations(context),
     ];
 }
 

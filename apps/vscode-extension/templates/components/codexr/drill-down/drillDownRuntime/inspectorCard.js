@@ -57,7 +57,7 @@
     }
   }
 
-  function cardActions(target) {
+  function cardActions(target, metrics, raw) {
     var actions = [];
     var outsideReason = 'Outside ' + (state.entity?.rootLabel || 'the analysed folder');
     var insideKnown = !state.entity?.rootPath || target.inside;
@@ -88,21 +88,40 @@
         run: function () { openInEditor(target.filePath, target.line); }
       });
     }
+    // #591: a note for the agent (sceneNotes.js), on files and folders of the project.
+    if (canAddNote(target) && insideKnown) {
+      var noteMetricLines = noteMetrics(target, metrics, raw);
+      actions.push({
+        label: 'Add note',
+        color: COLORS.note,
+        enabled: true,
+        run: function () { beginNote(target, noteMetricLines); }
+      });
+    }
+    // #1000: talk to the building (buildingTalk.js), files of the project only.
+    if (target.type === 'file' && insideKnown && canTalk(target)) {
+      actions.push({
+        label: 'Ask',
+        color: TALK_COLORS.accentButton,
+        enabled: true,
+        run: function () { beginTalk(target, buildingOf(target.relativePath || target.filePath)?.element || null); }
+      });
+    }
     return { actions: actions, note: insideKnown ? '' : outsideReason };
   }
 
   function cardTitle(target) {
     var prefix = target.type === 'folder' ? 'Folder' : target.type === 'function' ? 'Function' : 'File';
-    return prefix + ': ' + compact(target.label, 30);
+    return prefix + ': ' + compactMiddle(target.label, 30);
   }
 
   function cardSubtitle(target) {
     if (target.type === 'function') {
       var lines = target.line ? 'Lines ' + target.line + (target.lineEnd ? '-' + target.lineEnd : '') : '';
-      return [lines, compact(baseName(target.filePath), 30)].filter(Boolean).join('  ·  ');
+      return [lines, compactMiddle(baseName(target.filePath), 30)].filter(Boolean).join('  ·  ');
     }
     var relative = target.relativePath;
-    return relative === null ? compact(target.path, 44) : (relative ? compact(relative, 44) : (state.entity?.rootLabel || ''));
+    return relative === null ? compactMiddle(target.path, 44) : (relative ? compactMiddle(relative, 44) : (state.entity?.rootLabel || ''));
   }
 
   function worldPositionOf(element) {
@@ -148,10 +167,11 @@
   }
 
   /** Vertical layout of the card: rows from the top, buttons at the bottom. */
-  function cardLayout(metricCount, hasNote, withButtons) {
+  function cardLayout(metricCount, hasNote, withButtons, buttonRows) {
     var rows = metricCount + (hasNote ? 1 : 0);
+    var extraButtonRows = withButtons === false ? 0 : Math.max(0, (buttonRows || 1) - 1);
     // A preview has no button row: it is that much shorter.
-    var height = (withButtons === false ? CARD.height - 0.3 : CARD.height) + rows * CARD.row;
+    var height = (withButtons === false ? CARD.height - 0.3 : CARD.height) + rows * CARD.row + extraButtonRows * CARD.buttonRow;
     var top = height / 2;
     var title = top - 0.18;
     var subtitle = title - 0.18;
@@ -202,7 +222,19 @@
     }
   }
 
+  /** Button rows of a card: at most CARD.buttonsPerRow each, so the labels keep their size. */
+  function buttonRowsOf(actionCount) {
+    return Math.max(1, Math.ceil(actionCount / CARD.buttonsPerRow));
+  }
+
   function appendCardActions(card, actions, y) {
+    var rows = buttonRowsOf(actions.length);
+    for (var row = 0; row < rows; row += 1) {
+      appendActionRow(card, actions.slice(row * CARD.buttonsPerRow, (row + 1) * CARD.buttonsPerRow), y + (rows - 1 - row) * CARD.buttonRow);
+    }
+  }
+
+  function appendActionRow(card, actions, y) {
     var count = actions.length;
     var gap = 0.06;
     var widthEach = count ? Math.min(0.98, (CARD.width - 0.16 - gap * (count - 1)) / count) : 0;
@@ -327,9 +359,9 @@
     var scene = sceneEl();
     if (!scene) { return null; }
     var target = record.target;
-    var spec = record.pinned ? cardActions(target) : { actions: [], note: '' };
     var metrics = chartMetrics(chart, raw);
-    var layout = cardLayout(metrics.length, !!spec.note || !record.pinned, record.pinned);
+    var spec = record.pinned ? cardActions(target, metrics, raw) : { actions: [], note: '' };
+    var layout = cardLayout(metrics.length, !!spec.note || !record.pinned, record.pinned, buttonRowsOf(spec.actions.length));
     var position = worldPositionOf(element);
     var top = chartTopOf(chart);
     if (position) {

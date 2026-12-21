@@ -10,12 +10,22 @@ import { ConnectedParticipantSummary } from '../collaboration/connectedParticipa
 import { RemoteSessionAuthority } from '../remote-access/remoteSessionAuthority';
 import { handleOpenInEditorMessage, isLoopbackAddress, sessionAnalysisRoot } from './analysis/editorNavigation';
 import { handleVoiceInterpretMessage } from './analysis/voiceInterpretBridge';
+import { BUILDING_ASK_MESSAGE, handleBuildingAskMessage, pythonFunctionsMeasure } from './analysis/buildingTalkBridge';
 import { VOICE_INTERPRET_MESSAGE } from '../voice/voiceIntentCatalogue';
 import { handleVoicePartialMessage, handleVoiceSpeechMessage, handleVoiceTranscribeMessage } from './analysis/voiceSpeechBridge';
 import { VOICE_SPEECH_MESSAGE, VOICE_TRANSCRIBE_MESSAGE, VOICE_TRANSCRIBE_PARTIAL_MESSAGE } from '../voice/speechProtocol';
-import { REVEAL_IN_SCENE_MESSAGE, scenePathOf, type RevealInSceneOptions } from './analysis/sceneReveal';
+import { REVEAL_IN_SCENE_MESSAGE, revealPayloadOptions, scenePathOf, type RevealInSceneOptions } from './analysis/sceneReveal';
+import { buildSceneHighlightPayload, clearSceneHighlightPayload, HIGHLIGHT_IN_SCENE_MESSAGE, type SceneHighlightInput } from './analysis/sceneHighlight';
+import { handleSceneNoteMessage, sceneNoteMarkersPayload } from './analysis/sceneNotes';
+import { SCENE_NOTE_MARKERS_MESSAGE, SCENE_NOTE_MESSAGE } from '../agent-prompts/sceneNotes';
+import { hostMessageContext, sceneModeOptions, switchSceneMode, type SceneModeResult, type SceneModes } from './analysis/sceneModeControl';
+import { handleRefactorPreviewMessage, handleRefactorProposeMessage, refactorMarkersPayload, type AbsoluteRefactorMarker } from './analysis/handsRefactor';
+import { REFACTOR_MARKERS_MESSAGE, REFACTOR_PREVIEW_MESSAGE, REFACTOR_PROPOSE_MESSAGE } from '../agent-prompts/handsRefactor';
 import { addCorsHeaders, sendErrorResponse, sendJsonResponse } from './http/httpRespond';
 import { StaticAssetServer } from './http/staticAssets';
+import { withCurrentScenePreferences } from '../charts/scenePreferences';
+import { SCENE_PREFERENCES_MESSAGE } from './analysis/scenePreferencesPush';
+import { contentTypeOf, localLibraryFileOf, localSceneLibrariesEnabled, readLocalLibrary, rewriteSceneLibraryUrls } from './http/localSceneLibraries';
 import { RemoteAccessPolicy } from './remote/remoteAccessPolicy';
 import { RemotePairingApi } from './remote/remotePairingApi';
 import { CollaborationSessionApi } from './collaboration/collaborationSessionApi';
@@ -51,6 +61,26 @@ export interface HttpServerConfig {
     extensionContext?: CoreContext;
     analysisSessionId?: string;
 }
+
+type RoomHandler<A extends unknown[]> = (context: CollaborationApplicationMessageContext, payload: unknown, ...rest: A) => Promise<boolean> | boolean;
+
+/** Room messages answered with the session's analysed folder: #16 "Open in editor", #591 scene notes, #1015 refactor proposals. */
+// Maps, not object literals: a message type such as "constructor" must find nothing.
+const ROOM_HANDLERS_WITH_ROOT: ReadonlyMap<string, RoomHandler<[root: string | null]>> = new Map<string, RoomHandler<[root: string | null]>>([
+    ['open-in-editor', handleOpenInEditorMessage],
+    [SCENE_NOTE_MESSAGE, handleSceneNoteMessage],
+    [REFACTOR_PREVIEW_MESSAGE, handleRefactorPreviewMessage],
+    [REFACTOR_PROPOSE_MESSAGE, handleRefactorProposeMessage],
+]);
+
+/** #682 voice: answered for every analysis and every host, from the payload alone. */
+const VOICE_ROOM_HANDLERS: ReadonlyMap<string, RoomHandler<[]>> = new Map<string, RoomHandler<[]>>([
+    [VOICE_INTERPRET_MESSAGE, handleVoiceInterpretMessage],
+    [VOICE_SPEECH_MESSAGE, handleVoiceSpeechMessage],
+    [VOICE_TRANSCRIBE_MESSAGE, handleVoiceTranscribeMessage],
+    [VOICE_TRANSCRIBE_PARTIAL_MESSAGE, handleVoicePartialMessage],
+]);
+
 
 /**
  * HTTP Server instance
@@ -360,19 +390,81 @@ export class HttpServer {
     /** #178: sends `reveal-in-scene` to the room when `absolutePath` is under the analysed folder (#637: with the mode to show it in). */
     public revealInScene(absolutePath: string, options: RevealInSceneOptions = {}): boolean {
         const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
-        const scenePath = root === null ? null : scenePathOf(root, absolutePath);
+        // #1013: a team action names no file, so it reaches every scene of this server.
+        const teamAction = options.mode === 'forecast' && !!options.team;
+        const scenePath = teamAction ? '' : (root === null ? null : scenePathOf(root, absolutePath));
         if (scenePath === null || !this.collaborationRoomServer) {
             return false;
         }
         this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), {
             type: REVEAL_IN_SCENE_MESSAGE,
-            payload: {
-                path: scenePath,
-                ...(options.mode ? { mode: options.mode } : {}),
-                ...(options.fly ? { fly: true } : {}),
-                ...(options.mode === 'forecast' && options.tour ? { tour: true } : {}),
-            },
+            payload: { path: scenePath, ...revealPayloadOptions(options) },
         });
+        return true;
+    }
+
+    /** #934: sends `scene-preferences` (the host's payload) to the room, so an open scene follows a change; false without a room. */
+    public sendScenePreferences(payload: object): boolean {
+        if (!this.collaborationRoomServer) {
+            return false;
+        }
+        this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), {
+            type: SCENE_PREFERENCES_MESSAGE,
+            payload: { ...payload },
+        });
+        return true;
+    }
+
+    /**
+     * #541: sends `highlight-in-scene` to the room: the files of `inputs`
+     * under the analysed folder (relative paths), or a clear for null. False
+     * when no file is under it (nothing is sent then) or there is no room.
+     */
+    public highlightInScene(inputs: readonly SceneHighlightInput[] | null): boolean {
+        if (!this.collaborationRoomServer) {
+            return false;
+        }
+        let payload = clearSceneHighlightPayload();
+        if (inputs !== null) {
+            const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
+            const built = root === null ? null : buildSceneHighlightPayload(root, inputs);
+            if (built === null) {
+                return false;
+            }
+            payload = built;
+        }
+        this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), {
+            type: HIGHLIGHT_IN_SCENE_MESSAGE,
+            payload,
+        });
+        return true;
+    }
+
+    /**
+     * #591: tells the room which files of its analysed folder carry a scene
+     * note not sent yet (`scene-note-markers`); an empty list clears them.
+     * False without a room.
+     */
+    public showSceneNoteMarkers(absolutePaths: readonly string[]): boolean {
+        return this.broadcastWithRoot(SCENE_NOTE_MARKERS_MESSAGE, (root) => sceneNoteMarkersPayload(root, absolutePaths));
+    }
+
+    /**
+     * #1015 (HR3): tells the room which refactor proposals from its scene are
+     * still waiting (`scene-refactor-markers`); an empty list clears them.
+     * False without a room.
+     */
+    public showRefactorMarkers(entries: readonly AbsoluteRefactorMarker[]): boolean {
+        return this.broadcastWithRoot(REFACTOR_MARKERS_MESSAGE, (root) => refactorMarkersPayload(root, entries));
+    }
+
+    /** Broadcasts a message whose payload needs the session's analysed folder; false without a room or a folder. */
+    private broadcastWithRoot(type: string, payloadOf: (root: string) => unknown): boolean {
+        const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
+        if (!this.collaborationRoomServer || root === null) {
+            return false;
+        }
+        this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), { type, payload: payloadOf(root) });
         return true;
     }
 
@@ -390,6 +482,35 @@ export class HttpServer {
             logger.warn('[CodeXR][DrillDown] Host request failed:', error);
         });
         return true;
+    }
+
+    /** #399: the analyses this scene's menu offers, and the one it shows. */
+    public async getAnalysisModes(): Promise<SceneModes> {
+        return {
+            active: this.analysisHost.getAnalysisViewState()?.mode ?? null,
+            modes: sceneModeOptions(this.analysisHost.analysisMode, await this.analysisHost.getAnalysisAvailability()),
+        };
+    }
+
+    /**
+     * #399: switches the scene's analysis on the host's behalf, through the
+     * same room message the in-scene menu sends (sceneModeControl.ts), so
+     * every participant follows the room's analysis view.
+     */
+    public async activateAnalysisMode(mode: string): Promise<SceneModeResult> {
+        const room = this.collaborationRoomServer;
+        if (!room || !this.config.analysisSessionId) {
+            return { ok: false, message: 'This server shows no analysis scene.' };
+        }
+        const roomId = this.sessionApi.getCollaborationRoomId();
+        return switchSceneMode({
+            modes: () => this.getAnalysisModes(),
+            dependencyDatasetReady: () => {
+                const datasetUrl = room.getServerEntity(roomId, 'dependency-graph', 'main')?.datasetUrl;
+                return typeof datasetUrl === 'string' && datasetUrl.length > 0;
+            },
+            dispatch: async (message, replies) => this.handleRoomMessage(hostMessageContext(room, roomId, replies), message),
+        }, mode);
     }
 
     public createAuthenticatedBrowserUrl(baseUrl: string): string {
@@ -472,9 +593,19 @@ export class HttpServer {
         res: http.ServerResponse,
         url: string
     ): Promise<void> {
+        // A host that serves the scene libraries itself (the Code-XR IDE):
+        // pages sent to this machine load them from here, not from the CDNs.
+        const localLibraries = localSceneLibrariesEnabled() && !this.policy.isRemoteRequest(req);
+        // #934: every page gets the scene preferences in force now, so a scene reloaded after a change follows it.
+        const rewriteHtml = (html: string): string => withCurrentScenePreferences(localLibraries ? rewriteSceneLibraryUrls(html) : html);
+        if (localLibraries && url.startsWith('/__codexr/')) {
+            await this.serveLocalLibrary(res, url);
+            return;
+        }
+
         // Root path - serve main page
         if (url === '/' || url === '/index.html') {
-            await this.staticAssets.serveMainPage(res);
+            await this.staticAssets.serveMainPage(res, rewriteHtml);
             return;
         }
 
@@ -500,7 +631,19 @@ export class HttpServer {
         }
 
         // Static files
-        await this.staticAssets.serveStaticFile(req, res, url);
+        await this.staticAssets.serveStaticFile(req, res, url, rewriteHtml);
+    }
+
+    /** A vendored scene library (localSceneLibraries.ts); anything else under the route is not found. */
+    private async serveLocalLibrary(res: http.ServerResponse, url: string): Promise<void> {
+        const file = localLibraryFileOf(new URL(url, 'http://codexr.local').pathname);
+        const body = file ? await readLocalLibrary(file) : null;
+        if (!file || !body) {
+            sendErrorResponse(res, 404, 'File not found');
+            return;
+        }
+        res.writeHead(200, { 'Content-Type': contentTypeOf(file), 'Cache-Control': 'public, max-age=86400' });
+        res.end(body);
     }
 
     /**
@@ -598,26 +741,24 @@ export class HttpServer {
         return `${protocol}://${req.headers.host || `localhost:${this.config.port}`}`;
     }
 
-    /** Room messages for the analysis; #16 "Open in editor" and #682 "voice-interpret" are answered for every analysis and every host. */
+    /** Room messages for the analysis; #16 "Open in editor", #682 "voice-interpret" and #1000 "building-ask" are answered for every analysis and every host. */
     private handleRoomMessage(
         messageContext: CollaborationApplicationMessageContext,
         message: CollaborationMessage,
     ): Promise<boolean> | boolean {
-        if (message.type === 'open-in-editor') {
-            const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
-            return handleOpenInEditorMessage(messageContext, message.payload, root);
+        const withRoot = ROOM_HANDLERS_WITH_ROOT.get(message.type);
+        if (withRoot) {
+            return withRoot(messageContext, message.payload, sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId));
         }
-        if (message.type === VOICE_INTERPRET_MESSAGE) {
-            return handleVoiceInterpretMessage(messageContext, message.payload);
+        const voice = VOICE_ROOM_HANDLERS.get(message.type);
+        if (voice) {
+            return voice(messageContext, message.payload);
         }
-        if (message.type === VOICE_SPEECH_MESSAGE) {
-            return handleVoiceSpeechMessage(messageContext, message.payload);
-        }
-        if (message.type === VOICE_TRANSCRIBE_MESSAGE) {
-            return handleVoiceTranscribeMessage(messageContext, message.payload);
-        }
-        if (message.type === VOICE_TRANSCRIBE_PARTIAL_MESSAGE) {
-            return handleVoicePartialMessage(messageContext, message.payload);
+        if (message.type === BUILDING_ASK_MESSAGE) {
+            const folder = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
+            return handleBuildingAskMessage(messageContext, message.payload, {
+                analysisRoot: this.config.staticRoot ?? null, folder, measureFunctions: pythonFunctionsMeasure(this.config.extensionContext),
+            });
         }
         return this.analysisRouter.handleCollaborationMessage(messageContext, message);
     }

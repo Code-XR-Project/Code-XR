@@ -546,11 +546,33 @@
     return value.length > 46 ? value.slice(0, 43) + '...' : value;
   }
 
-  function createSourceNameplate(source, zone, color) {
+  // The plate lies on the table's front margin, between the zone's front
+  // edge and the table's (the table is 0.9 deeper than its zones: 0.45 of
+  // margin), tilted back toward the viewer with its lower edge on the table
+  // top. Standing upright at the zone's edge it rose to 0.35 above the table
+  // and covered the chart's front row (the evolution's front lot) from every
+  // viewpoint in front of the table.
+  const NAMEPLATE_HEIGHT = 0.3;
+  const NAMEPLATE_TILT_DEG = 50;
+  const TABLE_TOP_Y = 0.92;
+  const NAMEPLATE_MARGIN_OFFSET = 0.26;
+
+  function sourceNameplatePose(zone) {
     const zoneDepth = Number(zone.depth || zone.targetDepth) || 3.2;
+    const halfRise = (NAMEPLATE_HEIGHT / 2) * Math.cos(NAMEPLATE_TILT_DEG * Math.PI / 180);
+    return {
+      x: Number(zone.anchorX) || 0,
+      y: Number((TABLE_TOP_Y + 0.01 + halfRise).toFixed(3)),
+      z: Number((zone.anchorZ + (zoneDepth / 2) + NAMEPLATE_MARGIN_OFFSET).toFixed(3)),
+      tilt: -NAMEPLATE_TILT_DEG
+    };
+  }
+
+  function createSourceNameplate(source, zone, color) {
+    const pose = sourceNameplatePose(zone);
     const plate = createEntity('a-entity', {
-      position: zone.anchorX + ' 1.14 ' + (zone.anchorZ + (zoneDepth / 2) + 0.08),
-      rotation: '-28 0 0'
+      position: pose.x + ' ' + pose.y + ' ' + pose.z,
+      rotation: pose.tilt + ' 0 0'
     });
     plate.appendChild(createEntity('a-plane', {
       width: 2.35,
@@ -760,6 +782,7 @@
     createPicker: createPicker,
     buildButton: buildButton,
     createSourceNameplate: createSourceNameplate,
+    sourceNameplatePose: sourceNameplatePose,
     buildSourceNameplateText: buildSourceNameplateText,
     setSourceNameplate: setSourceNameplate,
     registerGitGatedMode: registerGitGatedMode,

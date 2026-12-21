@@ -65,9 +65,7 @@
     refs.hint = null;
   }
 
-  function prefersReducedMotion() {
-    try { return root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true; } catch (error) { return false; }
-  }
+  function prefersReducedMotion() { return common().prefersReducedMotion(); }
 
   function bindRenderBudget() {
     if (state.unsubscribeBudget) { return; }
@@ -203,6 +201,7 @@
     state.collaborationRegistered = true;
     state.disposables.push(connection.onMessage?.('agent-flow-sources', handleSources));
     state.disposables.push(connection.onMessage?.('agent-flow-error', handleError));
+    registerRefactorMessages(connection);
     connection.registerEntityRuntime?.({
       entityKind: ENTITY_KIND,
       entityId: ENTITY_ID,
@@ -332,6 +331,9 @@
     setDirector: function (enabled) { return setDirector(enabled, 'user'); },
     toggleDirector: toggleDirector,
     getState: debugSnapshot,
+    // #541: read by "Show in scene" (analysis-table sceneHighlight.js).
+    highlightEntities: function () { return highlightEntitiesOf(view); },
+    highlightBox: function (index, floor) { return highlightBoxOf(view, index, floor); },
     __testing: {
       settleView: settleView,
       sceneSnapshot: sceneSnapshot,
@@ -351,6 +353,19 @@
       airfieldSnapshot: function () { return airfieldSnapshot(view); },
       stationCardModel: stationCardModel,
       pickFromIntersection: pickFromIntersection,
+      REFACTOR: REFACTOR,
+      refactorSlotAt: refactorSlotAt,
+      buildRefactorProposal: buildRefactorProposal,
+      refactorCardModel: refactorCardModel,
+      createRefactorGesture: createRefactorGesture,
+      refactorSink: refactorSink,
+      refactorSnapshot: function () { return refactorSnapshot(view); },
+      floorNearLocal: function (point, reach) { return view ? floorNearLocal(view, point, reach) : null; },
+      handleRefactorMarkers: handleRefactorMarkers,
+      handleRefactorPreviewResult: handleRefactorPreviewResult,
+      handleRefactorAdded: handleRefactorAdded,
+      handleRefactorRefused: handleRefactorRefused,
+      refactorSameFamily: refactorSameFamily,
       HANGAR: HANGAR,
       skinFor: skinFor,
       setWorkerSkin: setWorkerSkin,
@@ -375,6 +390,7 @@
       planLiveUpdate: planLiveUpdate,
       metricsModel: metricsModel,
       stepLine: stepLine,
+      sceneText: sceneText,
       batchFragmentFor: batchFragmentFor,
       TEXT_BATCH_FRAGMENT: TEXT_BATCH_FRAGMENT,
       colorPart: colorPart,
@@ -435,6 +451,10 @@
       planetForIndex: planetForIndex,
       planetSpot: planetSpot,
       mcpRelaySpot: mcpRelaySpot,
+      mcpFirstCalls: mcpFirstCalls,
+      calledServerOrder: calledServerOrder,
+      idleServersAt: idleServersAt,
+      MCP_ROW: MCP_ROW,
       planetCardModel: planetCardModel,
       refreshMcpSky: refreshMcpSky,
       crowdGroups: crowdGroups,

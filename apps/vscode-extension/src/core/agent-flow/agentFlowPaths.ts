@@ -49,3 +49,19 @@ export function relativeToRoot(root: string, candidate: string): string | null {
     if (!path || path === '.' || path.startsWith('../') || path === '..') { return null; }
     return collapseSegments(path);
 }
+
+/**
+ * A step title with the root's absolute prefix taken out of every path it
+ * names: Claude Code's ACP titles read `Edit \`/home/me/project/src/a.ts\``,
+ * which the timeline would show as an absolute path (#569).
+ */
+export function titleRelativeToRoot(root: string, title: string): string {
+    const base = root.replace(/[\\/]+$/, '');
+    if (!base || !title) { return title; }
+    const variants = new Set([base, base.replace(/\\/g, '/'), base.replace(/\//g, '\\')]);
+    let out = title;
+    for (const variant of variants) {
+        for (const sep of ['/', '\\']) { out = out.split(variant + sep).join(''); }
+    }
+    return out;
+}

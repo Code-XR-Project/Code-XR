@@ -18,6 +18,8 @@ const out = (name) => require(path.join(projectRoot, 'out', 'core', 'agent-conte
 const lens = out('riskLens.js');
 const { fileRiskReport, fileRiskText, assessFileRisk } = out('riskReports.js');
 const { pickAnalysisForFile } = out('sessionStatePicker.js');
+// #1119: the risk lens is paused; its tests switch it back on around their body.
+const { withFeatureUnpaused } = require(path.join(projectRoot, 'out', 'core', 'analysis', 'launch', 'pausedFeatures.js'));
 
 const FIXTURE = path.join(__dirname, 'fixtures', 'agent-context');
 const sourcesPromise = lens.readRiskSources(FIXTURE);
@@ -56,12 +58,13 @@ test('#637 lens titles: HIGH storm, MEDIUM rain, LOW hub, LOW calm, all with cod
 
 test('#637 without a forecast the lens says so and falls back to the level icon', async () => {
     const risk = await riskOf('core/cart.ts', { forecast: null });
-    assert.equal(lens.riskLensTitle(risk), '$(warning) High risk · no forecast yet · in a dependency cycle · complex functions · unusual history · why?');
-    assert.match(lens.riskBriefingMarkdown(risk), /Not available yet: forecast \(open the Forecast mode once\)/);
+    // #1113: with Code Forecast paused a missing forecast is not news: the title and the briefing leave it out.
+    assert.equal(lens.riskLensTitle(risk), '$(warning) High risk · in a dependency cycle · complex functions · unusual history · why?');
+    assert.doesNotMatch(lens.riskBriefingMarkdown(risk), /open the Forecast mode/);
     const medium = await riskOf('core/pricing.ts', { forecast: null, movie: null });
     assert.equal(lens.lensIcon(medium), '$(info)');
     assert.equal(lens.lensIcon({ forecast: { weather: 'clear' }, level: 'MEDIUM' }), '$(info)', 'a clear sky over a cycle is no "pass"');
-    assert.equal(lens.riskLensTitle(await riskOf('util/log.ts', { forecast: null, graph: null, movie: null })), '$(pass) Low risk · no forecast yet · details');
+    assert.equal(lens.riskLensTitle(await riskOf('util/log.ts', { forecast: null, graph: null, movie: null })), '$(pass) Low risk · details');
 });
 
 test('#637 tooltip, Markdown briefing and the agent prompt carry the reasons and the advice', async () => {
@@ -215,7 +218,7 @@ test('#637 in VS Code: no analysis, no lens; the lens follows the sessions and t
 
 test('#637 clicking the lens: reasons, precautions and the actions (Show in XR, Ask agent, briefing)', async () => {
     const { fake, state } = fakeEditorApi();
-    await withFakeVscode(fake, async ({ requireOut }) => {
+    await withFeatureUnpaused('fileRisk', () => withFakeVscode(fake, async ({ requireOut }) => {
         const vscode = fake.vscode;
         const { registerRiskLens } = requireOut('features/ai-agents/services/riskLens.js');
         const { getRiskLensCommandRegistrations, SHOW_RISK_IN_XR_COMMAND, ASK_ABOUT_FILE_RISK_COMMAND, NO_RISK_MESSAGE } = requireOut('features/ai-agents/commands/riskLensCommands.js');
@@ -247,7 +250,8 @@ test('#637 clicking the lens: reasons, precautions and the actions (Show in XR, 
         const reveal = fake.executedCommands.at(-1);
         assert.equal(reveal.id, 'codeXR.analysis.revealInScene');
         assert.equal(reveal.args[0].fsPath, uri.fsPath);
-        assert.deepEqual(reveal.args[1], { mode: 'forecast' });
+        // #1113: Code Forecast is paused, so the file is shown in the analysis that is open.
+        assert.deepEqual(reveal.args[1], {});
 
         // Ask agent: the prompt with the briefing, in a new editor and the clipboard.
         fake.queueAnswer(pick.items.find((item) => item.action === 'agent'));
@@ -265,9 +269,9 @@ test('#637 clicking the lens: reasons, precautions and the actions (Show in XR, 
         await commands[ASK_ABOUT_FILE_RISK_COMMAND](uri);
         assert.match(fake.clipboard, /Code-XR rates its risk HIGH/);
         await commands[SHOW_RISK_IN_XR_COMMAND](uri);
-        assert.deepEqual(fake.executedCommands.at(-1).args[1], { mode: 'forecast' });
+        assert.deepEqual(fake.executedCommands.at(-1).args[1], {}); // #1113: forecast paused
         context.subscriptions.forEach((item) => item.dispose());
-    });
+    }));
 });
 
 test('#637 the manifest contributes the setting and the three commands', () => {

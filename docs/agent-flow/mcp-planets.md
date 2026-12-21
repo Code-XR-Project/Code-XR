@@ -36,15 +36,37 @@ Shots: `/mnt/project-files/agent-flow/mcp-planets/models/` (models) and
 
 `skyLayers.js` has a third band: `SKY.planetLift` (0.72 m over the skyline),
 above the legend cards (`legendLift` 0.3 m). The planets stand in a row
-behind the city's back edge (`MCP_SKY.z`, -1.55 m), left to right in server
-order, alternately a little higher and lower. Each carries a name plate
-above it ("MCP SERVER" and the server's readable name), turned to the viewer.
+behind the city's back edge (`MCP_SKY.z`, -1.55 m), alternately a little
+higher and lower. Each carries a name plate above it ("MCP SERVER" and the
+server's readable name), turned to the viewer.
 `mcpServerLabel` drops Claude Code's prefixes: `plugin_pdf-viewer_pdf` reads
 "pdf (pdf-viewer)", `claude_ai_Google_Drive` reads "Google Drive".
 
-A planet rises (scale-in) at the step its server was loaded: servers listed
-before the first step are there from the start (`since: 0`), a server loaded
-mid-session appears at that step, so seeking back hides it again.
+### Only the servers the agent calls (#1112)
+
+With every connector and plugin loaded a session easily has 30 MCP servers,
+and a planet per server piled 30 bodies and plates into one band. So:
+
+- **A planet only for a called server.** Slots go to the servers called
+  anywhere in the session, in order of first call (`calledServerOrder`), and
+  bodies follow that slot order (Jupiter first). A planet keeps its place
+  while the session plays.
+- **It rises at the first call** (`mcpFirstCalls`), not when the server is
+  loaded; seeking back before that call hides it again.
+- **The rest fold into one idle cluster**: a huddle of small grey moons in
+  the last slot of the row, with one plate, `MCP SERVERS / 27 idle of 31`:
+  the servers loaded (`since`) and not called yet at the playhead
+  (`idleServersAt`). It shrinks as servers get their first call and goes
+  away when none is idle. Its card (station `planet:idle`) gives loaded,
+  called so far, idle and the first idle names.
+- **More than seven called servers** wrap into a second row, 0.42 m higher
+  and 0.3 m further back (`MCP_ROW`).
+- A live session that calls a new server rebuilds the sky (the signature is
+  the called servers), keeping the planets already up at their size.
+
+Stations, plates and links stay keyed by the server's dataset index
+(`planet:<index>`, `planet-plate:<index>`, `mcpSky.byServer`), so the
+Director camera and the step's `mcp` field need no mapping.
 
 Hover or click a planet: the station legend shows the server, its body, its
 calls up to the playhead (of its total), the tools used, the last tool, how
@@ -98,7 +120,7 @@ names) are one planet (`mcpServerKey`).
 ## Tests
 
 - `test/analysis/agentFlowMcp.test.cjs`: parsing, the three sources, the builder.
-- `test/analysis/agentFlowRuntime.test.cjs`: bodies, normalisation, skin, sky layout.
+- `test/analysis/agentFlowRuntime.test.cjs`: bodies, normalisation, skin, sky layout, first calls and the idle cluster (#1112).
 - Agent Flow harness, MCP section: `test/manual/agent-flow/mcp-dataset.json`
   (`node test/manual/agent-flow/sampleSession.cjs --mcp`), open the harness with
   `?dataset=mcp-dataset.json`.

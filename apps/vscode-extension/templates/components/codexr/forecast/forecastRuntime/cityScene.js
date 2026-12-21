@@ -6,10 +6,8 @@
   var PLATE_STEP = 0.007;
   var PLATE_HEIGHT = 0.008;
 
-  function trackResource(owner, resource) {
-    if (resource) { owner.disposables.push(resource); }
-    return resource;
-  }
+  // Resource tracking is shared (codexrCommonRuntime.js).
+  function trackResource(owner, resource) { return common().trackResource(owner, resource); }
 
   /** Building heights: complexity when the classic analysis gave it to most files, lines otherwise. */
   function heightModel(files) {
@@ -100,7 +98,9 @@
     var p = percentiles(v.files, state.target);
     v.percentiles = p;
     for (var i = 0; i < v.files.length; i += 1) {
-      var hex = state.layer === 'knowledge' ? knowledgeColor(v.files[i], state.focusAuthor) : riskColor(p[i]);
+      var hex = state.layer === 'knowledge' ? knowledgeColor(v.files[i], state.focusAuthor)
+        : (state.layer === 'climate' ? climateColor(v.files[i], outsideFocusDistrict(v.files[i]))
+          : (state.layer === 'team' ? teamColor(v, i) : riskColor(p[i])));
       if (i === v.hoverIndex || v.files[i].path === state.focusPath || v.tourHighlight?.[i]) { hex = mixHex(hex, COLORS.hover, 0.55); }
       // A Briefing tour stop lights its files and dims the rest of the city (#646).
       else if (v.tourHighlight) { hex = mixHex(hex, '#0b1220', 0.62); }
@@ -129,17 +129,44 @@
     return { minX: box.min.x, minY: box.min.y, minZ: box.min.z, maxX: box.max.x, maxY: box.max.y, maxZ: box.max.z };
   }
 
-  /** Flies the desktop camera to a building (CodeXRCommonRuntime.flyCameraTo, docs/xr/fly-to.md); null when it cannot. */
+  /** World bounds of the file card where it stands (its home over the building), or null when it is hidden. */
+  function cardWorldBounds(v) {
+    var T = three();
+    var card = v?.card;
+    var parent = card?.el?.object3D?.parent;
+    if (!T || !parent || !v.cardPosition || v.cardIndex < 0) { return null; }
+    parent.updateMatrixWorld?.(true);
+    var center = parent.localToWorld(new T.Vector3(v.cardPosition.x, v.cardPosition.y, v.cardPosition.z));
+    var scale = new T.Vector3();
+    parent.getWorldScale(scale);
+    var half = ((CARD.width + 0.02) / 2) * scale.x;
+    var halfH = ((card.height + 0.02) / 2) * scale.y;
+    // A plane facing the front of the table: thin in depth.
+    return { minX: center.x - half, minY: center.y - halfH, minZ: center.z - 0.05, maxX: center.x + half, maxY: center.y + halfH, maxZ: center.z + 0.05 };
+  }
+
+  /**
+   * Flies the desktop camera to a building (CodeXRCommonRuntime.flyCameraTo,
+   * docs/xr/fly-to.md); null when it cannot. When the building's card is up
+   * (a top-10 row, "Show in XR", voice "fly to") the card is framed too, the
+   * way the briefing tour frames a building and its caption card: framing
+   * only the building left the camera so close that the card, which floats
+   * over the clouds, filled the view and was cut off at the top (#923).
+   */
   function flyToBuilding(v, index) {
     var flyTo = root.CodeXRCommonRuntime?.flyCameraTo;
     var bounds = buildingWorldBounds(v, index);
     if (typeof flyTo !== 'function' || !bounds) { return null; }
-    // A building among its neighbours: from higher up and farther back than
-    // the default, so the street around it stays in the picture.
-    return flyTo(bounds, {
-      label: v.files[index]?.path || '', elevation: 0.85, margin: 3.2, minDistance: 2.4,
-      reduced: !state.motion ? true : undefined
-    });
+    var card = v.cardIndex === index ? cardWorldBounds(v) : null;
+    var framing = card
+      ? { elevation: 0.62, margin: 1, minDistance: 1.8 }
+      // A building among its neighbours: from higher up and farther back than
+      // the default, so the street around it stays in the picture.
+      : { elevation: 0.85, margin: 3.2, minDistance: 2.4 };
+    if (card) {
+      bounds = unionBounds({ minX: bounds.minX - 0.1, minY: bounds.minY, minZ: bounds.minZ - 0.1, maxX: bounds.maxX + 0.1, maxY: bounds.maxY, maxZ: bounds.maxZ + 0.1 }, card);
+    }
+    return flyTo(bounds, Object.assign({ label: v.files[index]?.path || '', reduced: !state.motion ? true : undefined }, framing));
   }
 
   /** The building under a raycaster intersection, or -1. */
@@ -148,9 +175,4 @@
     return Number.isInteger(intersection.instanceId) ? intersection.instanceId : -1;
   }
 
-  function disposeTracked(owner) {
-    (owner?.disposables || []).forEach(function (resource) {
-      try { resource.dispose?.(); } catch { /* already gone */ }
-    });
-    if (owner) { owner.disposables = []; }
-  }
+  function disposeTracked(owner) { common().disposeTracked(owner); }

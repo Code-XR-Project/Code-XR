@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     canonicalKeybinding, cleanUserKeybindings, formatKeybindingsFile, isChord, isValidKeybinding, keysChanged, menuAccelerator,
-    MENU_KEYBINDINGS, parseKeybindingsFile, resolveKeybindings, withCommandKey, withCommandReset, withoutCommandRules, type UserKeybinding,
+    parseKeybindingsFile, resolveKeybindings, withCommandKey, withCommandReset, withoutCommandRules, type UserKeybinding,
 } from '../src/shared/keybindings.ts';
 import { memoryStorage } from '../src/main/settings/settingsService.ts';
 import { KeybindingsService } from '../src/main/settings/keybindingsService.ts';
@@ -10,6 +10,7 @@ import { createCommandRegistry } from '../src/renderer/commands/commandRegistry.
 import { formatKeybinding, matchesKeybinding, parseKeybinding, strokeFromEvent, type KeyEventLike } from '../src/renderer/commands/keybindings.ts';
 import { conflictsOf, createKeyRecorder, keybindingRows, menuAccelerators } from '../src/renderer/settings/keybindingsModel.ts';
 import { workbenchCommands, type WorkbenchCommandTargets } from '../src/renderer/commands/workbenchCommands.ts';
+import { IDE_COMMANDS } from '../src/shared/api.ts';
 
 function key(code: string, keyName: string, mods: Partial<KeyEventLike> = {}): KeyEventLike {
     return { ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, key: keyName, code, ...mods };
@@ -135,7 +136,7 @@ describe('the registry with user keybindings (#18, part 3)', () => {
         assert.deepEqual(commands.keybindings('workbench.commandPalette'), ['CmdOrCtrl+Shift+P', 'F1']);
         commands.setUserKeybindings([{ key: 'CmdOrCtrl+B', command: 'editor.closeAll' }]);
         assert.deepEqual(commands.keybindings('view.toggleSideBar'), []);
-        assert.deepEqual(commands.keybindings('editor.closeAll'), ['CmdOrCtrl+K W', 'CmdOrCtrl+B']);
+        assert.deepEqual(commands.keybindings('editor.closeAll'), ['CmdOrCtrl+K W', 'CmdOrCtrl+K CmdOrCtrl+W', 'CmdOrCtrl+B']);
         assert.deepEqual(commands.defaultKeybindings('view.toggleSideBar'), ['CmdOrCtrl+B']);
         assert.deepEqual(commands.keybindings('no.such'), []);
     });
@@ -148,7 +149,7 @@ describe('the registry with user keybindings (#18, part 3)', () => {
             { key: 'F8', command: 'terminal.toggle' },
         ]);
         const menu = menuAccelerators(commands);
-        assert.deepEqual(Object.keys(menu).sort(), Object.keys(MENU_KEYBINDINGS).sort());
+        assert.deepEqual(Object.keys(menu).sort(), [...IDE_COMMANDS].sort());
         assert.equal(menu['file.save'], null);
         assert.equal(menu['workbench.commandPalette'], 'CmdOrCtrl+Shift+P');
         assert.equal(menu['terminal.toggle'], 'Ctrl+`');

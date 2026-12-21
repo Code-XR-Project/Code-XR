@@ -315,6 +315,47 @@ test('active containment diagnostics report missing charts and clear warnings in
     assert.equal(warnings.at(-1).level, 'ok');
 });
 
+test('a mode still on its picker (historical selection, evolution range, drill loading) shows no "No chart detected"', () => {
+    const { runtime, sandbox } = loadRuntimeSandbox();
+    const warnings = [];
+    const tableComponent = {
+        data: { mode: 'historical-compare' },
+        setContainmentWarning(diagnostic) { warnings.push(diagnostic); return true; },
+    };
+    const tableEl = { components: { 'codexr-analysis-table': tableComponent } };
+    let modeRoots = [];
+    sandbox.document = {
+        getElementById(id) { return id === 'codexrAnalysisTable' ? tableEl : null; },
+        querySelectorAll(selector) {
+            return selector.startsWith('[data-codexr-analysis-mode=') ? modeRoots : [];
+        },
+    };
+    const base = Date.now();
+    sandbox.Date = { now: () => base };
+    try {
+        for (const mode of ['historical-compare', 'project-evolution', 'drill-down']) {
+            tableComponent.data.mode = mode;
+            runtime.getActiveContainmentDiagnostics();
+            sandbox.Date = { now: () => base + 60000 };
+            const picking = runtime.getActiveContainmentDiagnostics();
+            assert.equal(picking.level, 'ok', mode);
+            assert.equal(picking.reason, `${mode}-awaiting-pick`);
+            assert.equal(warnings.at(-1).level, 'ok');
+            sandbox.Date = { now: () => base };
+        }
+        // Once the mode mounted its root, a missing chart is a real problem again.
+        tableComponent.data.mode = 'historical-compare';
+        modeRoots = [{ getAttribute: () => null, parentNode: null }];
+        runtime.getActiveContainmentDiagnostics();
+        sandbox.Date = { now: () => base + 120000 };
+        const missing = runtime.getActiveContainmentDiagnostics();
+        assert.equal(missing.reason, 'chart-not-found');
+        assert.equal(missing.message, 'No chart detected');
+    } finally {
+        delete sandbox.Date;
+    }
+});
+
 test('agent flow owns the table: no "No chart detected" warning over its city', () => {
     const { runtime, sandbox } = loadRuntimeSandbox();
     const warnings = [];
@@ -1055,6 +1096,49 @@ test('containment reaches a terminal settled state and only a real drift re-enga
     assert.match(runtimeSource, /Math\.abs\(currentValue\) \* PID_PROFILE\.relativeEpsilonRatio/);
     // The mutating axis probe is cached per normalization generation.
     assert.match(runtimeSource, /this\.axisPeakProbeCache\[axis\] = \{ generation: this\.normalizationGeneration, value: contributes \};/);
+});
+
+// #973: the standing pie fits to its profile maxHeight (2 m). The settled
+// watch judged it against the table's bar band (targetHeight x 0.72, ~1.3 m),
+// so every settled pie was a "hard violation" on the next check and re-fitted
+// forever; the chart-bounds harness only passed when a poll landed between
+// two checks.
+test('a settled pie at its own height budget stays settled; one past it re-engages (#973)', () => {
+    const { sandbox, componentDefinition } = loadRuntimeSandbox();
+    sandbox.CodeXRMappingUiRuntime = {
+        getChartPresentation: (chartId) => (chartId === 'pie' ? { fit: 'uniform', maxHeight: 2 } : null),
+    };
+    const data = Object.fromEntries(Object.entries(componentDefinition.schema)
+        .map(([key, field]) => [key, field && typeof field === 'object' && 'default' in field ? field.default : field]));
+    data.targetHeight = 1.8;
+    const box = (x, y, z) => ({
+        bounds: { min: { x: -x / 2, y: 0, z: -z / 2 }, max: { x: x / 2, y, z: z / 2 } },
+        center: { x: 0, y: y / 2, z: 0 },
+        size: { x, y, z },
+    });
+    const watch = (peakHeight) => {
+        let activations = 0;
+        const component = Object.assign(Object.create(componentDefinition), {
+            data,
+            el: makeMetaEntity({ 'data-codexr-active-chart-id': 'pie' }),
+            settled: true,
+            settledDriftStreak: 0,
+            settledReference: { containmentX: 1.96, containmentZ: 0.98, peakHeight },
+            measureBounds: () => {
+                const disc = box(1.96, peakHeight, 0.98);
+                return { primary: disc, containment: disc, full: disc, peakHeight };
+            },
+            activateSteadyController() { activations += 1; },
+        });
+        component.el.object3D = { visible: true, parent: null };
+        component.runSettledWatch('test');
+        return { settled: component.settled, activations };
+    };
+
+    // The pie as the uniform fit leaves it: 1.96 m, 0.98 x its 2 m budget.
+    assert.deepEqual(watch(1.96), { settled: true, activations: 0 });
+    // Really past its own budget (2 m x 1.05): still caught at once.
+    assert.deepEqual(watch(2.2), { settled: false, activations: 1 });
 });
 
 test('chart status exposes vertical guard and containment transition diagnostics', () => {

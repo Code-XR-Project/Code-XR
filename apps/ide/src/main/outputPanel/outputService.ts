@@ -1,4 +1,4 @@
-import { BrowserWindow } from 'electron';
+import { BrowserWindow } from '../host/desktop.ts';
 import { attachLogTarget, setVerboseLogging } from '@codexr/logging/sink';
 import { IPC_EVENTS, type OutputAppended } from '../../shared/api.ts';
 import { channelForScope, isOutputChannel, MAX_OUTPUT_LINES, OUTPUT_CHANNELS, OutputBuffer, outputLines, type OutputChannelId } from '../../shared/output.ts';

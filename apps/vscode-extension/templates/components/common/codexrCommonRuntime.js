@@ -23,6 +23,49 @@
     return text.length > limit ? text.slice(0, Math.max(0, limit - 3)) + '...' : text;
   }
 
+  /**
+   * Text for the 3D labels (#664): the scene's text font (CodeXRTextFont,
+   * codexr/text-font) prints Latin-1 and Latin Extended-A, so accented names
+   * stay as written and only characters outside it are folded or replaced
+   * instead of silently dropped. Without that runtime (an older scene, a bare
+   * harness) the A-Frame default is ASCII only: fold accents and typographic
+   * marks. Used by Agent Flow and the forecast.
+   */
+  function sceneText(value) {
+    const font = root.CodeXRTextFont;
+    if (font && typeof font.displayText === 'function' && (!font.isInstalled || font.isInstalled())) { return font.displayText(value); }
+    let plain = String(value == null ? '' : value);
+    if (plain.normalize) { plain = plain.normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+    return plain.replace(/[\u00bf\u00a1]/g, '').replace(/[\u00ab\u00bb\u201c\u201d]/g, '"').replace(/[\u2018\u2019]/g, "'")
+      .replace(/[\u2013\u2014]/g, '-').replace(/\u2026/g, '...').replace(/[^\x09\x0a\x20-\x7e]/g, '?');
+  }
+
+  /**
+   * Shows or hides an entity at once: the object3D flag (what the renderer
+   * reads this frame) and the `visible` attribute (what A-Frame and the
+   * harnesses read). Unlike setVisible, it does not wait for the attribute
+   * update to reach the object.
+   */
+  function setNodeVisible(node, visible) {
+    if (!node) { return; }
+    if (node.object3D) { node.object3D.visible = !!visible; }
+    node.setAttribute?.('visible', visible ? 'true' : 'false');
+  }
+
+  /** Records a three.js resource (geometry, material, texture) on its owner's `disposables`; returns it. */
+  function trackResource(owner, resource) {
+    if (resource) { owner.disposables.push(resource); }
+    return resource;
+  }
+
+  /** Disposes every resource tracked on `owner.disposables` and empties the list. */
+  function disposeTracked(owner) {
+    (owner?.disposables || []).forEach(function (resource) {
+      try { resource.dispose?.(); } catch { /* already gone */ }
+    });
+    if (owner) { owner.disposables = []; }
+  }
+
   function tooltipText(value, position, width, color, align) {
     const el = createEntity('a-text', {
       value: value || '',
@@ -404,6 +447,8 @@
   // it faces the camera while staying upright. Rotating a GROUP of legend cards
   // this way keeps their relative layout rigid — they follow the user without
   // ever rotating into each other.
+  let faceCameraYawScratch = null;
+
   function faceCameraYaw(entity, scene) {
     if (!entity || !entity.object3D || !root.THREE) {
       return false;
@@ -412,7 +457,8 @@
     if (!camera || !camera.getWorldPosition) {
       return false;
     }
-    const cameraPosition = new root.THREE.Vector3();
+    // Scratch: dependency-graph legends call this every tick.
+    const cameraPosition = faceCameraYawScratch || (faceCameraYawScratch = new root.THREE.Vector3());
     camera.getWorldPosition(cameraPosition);
     const parent = entity.object3D.parent;
     if (parent) {
@@ -834,13 +880,52 @@
     };
   }
 
+  /**
+   * The viewport edges in tan units. A view is {x, y} half-extents (a centred
+   * desktop frustum) and may carry explicit minX/maxX/minY/maxY for an
+   * off-centre one (a headset's projection, see labelViewFromProjection).
+   */
+  function viewEdges(view) {
+    return {
+      minX: Number.isFinite(view.minX) ? view.minX : -view.x,
+      maxX: Number.isFinite(view.maxX) ? view.maxX : view.x,
+      minY: Number.isFinite(view.minY) ? view.minY : -view.y,
+      maxY: Number.isFinite(view.maxY) ? view.maxY : view.y,
+    };
+  }
+
+  /**
+   * The view (tan units) a perspective projection matrix shows, from its
+   * column-major elements: tan(right) = (1 + e8) / e0, tan(left) = (e8 - 1) / e0,
+   * and likewise e9/e5 vertically. In a WebXR session three.js copies the
+   * headset's projection into the user camera and rewrites its fov, but not
+   * its aspect, and the eyes' frustum is off-centre — so there the matrix is
+   * the only faithful source. Null for anything that is not a usable
+   * perspective matrix.
+   */
+  function labelViewFromProjection(elements) {
+    const e = elements;
+    if (!e || e.length < 16 || !(e[0] > 0) || !(e[5] > 0) || e[11] !== -1) {
+      return null;
+    }
+    const minX = (e[8] - 1) / e[0];
+    const maxX = (e[8] + 1) / e[0];
+    const minY = (e[9] - 1) / e[5];
+    const maxY = (e[9] + 1) / e[5];
+    if (![minX, maxX, minY, maxY].every(Number.isFinite) || minX >= maxX || minY >= maxY) {
+      return null;
+    }
+    return { x: Math.max(-minX, maxX), y: Math.max(-minY, maxY), minX: minX, maxX: maxX, minY: minY, maxY: maxY };
+  }
+
   /** How much of the viewport (tan units squared) a screen rect shows; Infinity without a viewport. */
   function viewShare(rect, view) {
     if (!view || !rect) {
       return rect ? Infinity : 0;
     }
-    const inX = Math.min(rect.maxX, view.x) - Math.max(rect.minX, -view.x);
-    const inY = Math.min(rect.maxY, view.y) - Math.max(rect.minY, -view.y);
+    const edge = viewEdges(view);
+    const inX = Math.min(rect.maxX, edge.maxX) - Math.max(rect.minX, edge.minX);
+    const inY = Math.min(rect.maxY, edge.maxY) - Math.max(rect.minY, edge.minY);
     return inX > 0 && inY > 0 ? inX * inY : 0;
   }
 
@@ -851,9 +936,10 @@
    */
   function screenRectsOverlap(a, b, margin, view) {
     const pad = Number.isFinite(margin) ? margin : LABEL_PLACEMENT.margin;
-    if (view) {
+    const edge = view ? viewEdges(view) : null;
+    if (edge) {
       const cut = function (r) {
-        return { minX: Math.max(r.minX, -view.x), maxX: Math.min(r.maxX, view.x), minY: Math.max(r.minY, -view.y), maxY: Math.min(r.maxY, view.y), poly: r.poly };
+        return { minX: Math.max(r.minX, edge.minX), maxX: Math.min(r.maxX, edge.maxX), minY: Math.max(r.minY, edge.minY), maxY: Math.min(r.maxY, edge.maxY), poly: r.poly };
       };
       a = cut(a);
       b = cut(b);
@@ -871,8 +957,8 @@
     if (a.poly && b.poly && a.poly.length >= 3 && b.poly.length >= 3) {
       let first = a.poly;
       let second = growPolygon(b.poly, pad);
-      if (view) {
-        const box = [{ x: -view.x, y: -view.y }, { x: view.x, y: -view.y }, { x: view.x, y: view.y }, { x: -view.x, y: view.y }];
+      if (edge) {
+        const box = [{ x: edge.minX, y: edge.minY }, { x: edge.maxX, y: edge.minY }, { x: edge.maxX, y: edge.maxY }, { x: edge.minX, y: edge.maxY }];
         first = clipConvexPolygon(first, box);
         second = clipConvexPolygon(second, box);
       }
@@ -1290,7 +1376,7 @@
      * null when three's own test should run (instanced, skinned, batched or
      * custom raycast objects).
      */
-    function meshWorldSphere(object) {
+    function meshWorldSphere(object, reuse) {
       if (!object.isMesh || object.isInstancedMesh || object.isSkinnedMesh || object.isBatchedMesh
         || object.raycast !== T.Mesh?.prototype?.raycast || !object.geometry || !T.Sphere) {
         return null;
@@ -1302,7 +1388,7 @@
       if (!geometry.boundingSphere || !Number.isFinite(geometry.boundingSphere.radius)) {
         return null;
       }
-      return new T.Sphere().copy(geometry.boundingSphere).applyMatrix4(object.matrixWorld);
+      return (reuse || new T.Sphere()).copy(geometry.boundingSphere).applyMatrix4(object.matrixWorld);
     }
 
     /**
@@ -1335,8 +1421,14 @@
      */
     function blockedBy(roots) {
       let occluders = null;
-      let spheres = null;
-      let stale = false;
+      // One sphere per mesh, refreshed in place the first time a slice tests
+      // that mesh (lazily, so a slice that stops early on its budget, or a ray
+      // blocked by the first mesh, never pays for the rest), and allocated
+      // once per pass instead of once per mesh per slice.
+      const spheres = [];
+      const pool = [];
+      const freshIn = [];
+      let slice = 0;
       const test = function (eye, point) {
         const dx = point.x - eye.x; const dy = point.y - eye.y; const dz = point.z - eye.z;
         const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
@@ -1349,12 +1441,6 @@
         raycaster.far = distance - 0.005;
         if (!occluders) {
           occluders = collectOccluders(roots);
-          // One sphere per mesh per slice, instead of one per mesh per ray.
-          spheres = occluders.map(meshWorldSphere);
-          stale = false;
-        } else if (stale) {
-          spheres = occluders.map(meshWorldSphere);
-          stale = false;
         }
         const origin = raycaster.ray.origin;
         const direction = raycaster.ray.direction;
@@ -1363,6 +1449,12 @@
           // Raycaster.intersectObject's own layer test, kept.
           if (object.layers && !object.layers.test(raycaster.layers)) {
             continue;
+          }
+          if (freshIn[r] !== slice) {
+            // Same sphere as before for the whole slice: matrices do not move within one tick.
+            freshIn[r] = slice;
+            spheres[r] = meshWorldSphere(object, pool[r]);
+            if (spheres[r]) { pool[r] = spheres[r]; }
           }
           if (spheres[r] && sphereOffRay(origin, direction, raycaster.far, spheres[r])) {
             continue;
@@ -1377,7 +1469,7 @@
         }
         return false;
       };
-      test.newSlice = function () { stale = true; };
+      test.newSlice = function () { slice += 1; };
       return test;
     }
 
@@ -1454,8 +1546,12 @@
       }
       const roots = occluderRoots();
       // The viewport in tan units: labels that only meet off screen do not clash.
+      // In a headset the camera's fov/aspect describe the desktop canvas, not
+      // the eyes: read the projection three.js copied from the XR camera.
+      const presenting = sceneElement()?.renderer?.xr?.isPresenting === true;
+      const xrView = presenting ? labelViewFromProjection(cam.projectionMatrix?.elements) : null;
       const tanY = Number.isFinite(cam.fov) ? Math.tan(cam.fov * Math.PI / 360) / (cam.zoom || 1) : null;
-      const view = tanY && Number.isFinite(cam.aspect) ? { x: tanY * cam.aspect, y: tanY } : null;
+      const view = xrView || (tanY && Number.isFinite(cam.aspect) ? { x: tanY * cam.aspect, y: tanY } : null);
       const isBlocked = roots.length ? blockedBy(roots) : null;
       const homes = new Map();
       parentItems.forEach(function (item) { homes.set(item.id, item.home); });
@@ -1676,9 +1772,10 @@
   // instead of a flight under reduced motion. Nothing allocates per frame.
 
   const FLIGHT_EPSILON = 1e-4;
-  const FLIGHT_DRAG_PX = 4;
   const FLIGHT_FOLLOW_MS = 420;
-  const FLIGHT_MOVE_KEYS = { w: 1, a: 1, s: 1, d: 1, q: 1, e: 1, arrowup: 1, arrowdown: 1, arrowleft: 1, arrowright: 1, pageup: 1, pagedown: 1 };
+  // What counts as the viewer taking the camera (watchViewerTakeover).
+  const VIEWER_DRAG_PX = 4;
+  const VIEWER_MOVE_KEYS = { w: 1, a: 1, s: 1, d: 1, q: 1, e: 1, arrowup: 1, arrowdown: 1, arrowleft: 1, arrowright: 1, pageup: 1, pagedown: 1 };
 
   function flightThree() { return root.AFRAME?.THREE || root.THREE || null; }
   function flightNow() { return root.performance?.now ? root.performance.now() : Date.now(); }
@@ -1774,8 +1871,171 @@
     return el?.is?.('vr-mode') === true || el?.is?.('ar-mode') === true || el?.renderer?.xr?.isPresenting === true;
   }
 
-  function prefersReducedMotionMedia() {
-    try { return !!root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches; } catch { return false; }
+  /**
+   * The WebXR session presenting `scene`, when it can schedule frames.
+   * A-Frame assigns sceneEl.xrSession before emitting enter-vr; three.js
+   * keeps its own copy on renderer.xr.
+   */
+  function presentingXrSession(scene) {
+    const el = scene || sceneElement();
+    let session = el?.xrSession || null;
+    if (!session && el?.renderer?.xr?.isPresenting === true) {
+      try { session = el.renderer.xr.getSession?.() || null; } catch { session = null; }
+    }
+    return session && typeof session.requestAnimationFrame === 'function' ? session : null;
+  }
+
+  const SCENE_FRAME_TIMEOUT_MS = 50;
+
+  /**
+   * Runs `callback(time)` once, on the next frame the scene actually draws.
+   * A standalone headset (Quest Browser) does not fire
+   * window.requestAnimationFrame while an immersive session is presenting:
+   * only the session's own frame loop runs. So the session's rAF is used when
+   * one is presenting, the window's always, and a short timer (default 50 ms)
+   * races both so the callback can never hang (hidden tab, a session that
+   * ended with the request pending). Whichever comes first wins; the others
+   * are cancelled. Returns a cancel function. Every runtime that waits for a
+   * frame goes through this (or, in the self-contained DOM-scene runtimes, a
+   * local copy); test/analysis/sceneFrame.test.cjs fails on a bare
+   * requestAnimationFrame elsewhere.
+   */
+  function requestSceneFrame(scene, callback, options) {
+    if (typeof callback !== 'function') { return function () {}; }
+    const timeoutMs = Number.isFinite(options?.timeoutMs) ? Math.max(0, options.timeoutMs) : SCENE_FRAME_TIMEOUT_MS;
+    const session = presentingXrSession(scene);
+    let done = false;
+    let sessionHandle = null;
+    let windowHandle = null;
+    let timer = null;
+    function cancelPending() {
+      if (sessionHandle !== null) { try { session.cancelAnimationFrame?.(sessionHandle); } catch { /* session ended */ } }
+      if (windowHandle !== null) { root.cancelAnimationFrame?.(windowHandle); }
+      if (timer !== null) { root.clearTimeout?.(timer); }
+      sessionHandle = windowHandle = timer = null;
+    }
+    function fire(time) {
+      if (done) { return; }
+      done = true;
+      cancelPending();
+      callback(Number.isFinite(time) ? time : flightNow());
+    }
+    if (session) {
+      try { sessionHandle = session.requestAnimationFrame(function (time) { fire(time); }); } catch { sessionHandle = null; }
+    }
+    if (typeof root.requestAnimationFrame === 'function') {
+      windowHandle = root.requestAnimationFrame(function (time) { fire(time); });
+    }
+    if (typeof root.setTimeout === 'function') {
+      timer = root.setTimeout(function () { fire(flightNow()); }, timeoutMs);
+    }
+    return function cancelSceneFrame() {
+      if (done) { return; }
+      done = true;
+      cancelPending();
+    };
+  }
+
+  /** Promise form of requestSceneFrame: resolves with the frame time. */
+  function nextSceneFrame(scene, options) {
+    return new Promise(function (resolve) { requestSceneFrame(scene, resolve, options); });
+  }
+
+  // #934: the host's "Reduce motion" (the Code-XR IDE's Settings > Appearance;
+  // VS Code offers none, so its scenes follow the OS alone). The core writes it
+  // into the scene's preferences as `motion.reduce` (fresh on every load) and
+  // the IDE sends `scene-preferences` to the room when it changes. On, the
+  // scene behaves as if the OS asked for reduced motion; off or missing, the
+  // OS query decides, as before.
+  const SCENE_PREFERENCES_ID = 'codexr-scene-preferences';
+  const SCENE_PREFERENCES_MESSAGE = 'scene-preferences';
+  const REDUCE_MOTION_ATTRIBUTE = 'data-codexr-reduce-motion';
+  const motionState = { host: null, query: undefined, listeners: new Set(), last: null, registered: false };
+
+  function hostReducedMotionOf(payload) {
+    return !!(payload && typeof payload === 'object' && payload.motion && payload.motion.reduce === true);
+  }
+
+  function embeddedHostReducedMotion() {
+    try {
+      const node = doc()?.getElementById?.(SCENE_PREFERENCES_ID);
+      const text = node ? String(node.textContent || '').trim() : '';
+      return hostReducedMotionOf(text ? JSON.parse(text) : null);
+    } catch {
+      return false;
+    }
+  }
+
+  function osReducedMotion() {
+    try {
+      if (motionState.query === undefined) {
+        motionState.query = root.matchMedia?.('(prefers-reduced-motion: reduce)') || null;
+        motionState.query?.addEventListener?.('change', notifyReducedMotion);
+      }
+      return !!motionState.query?.matches;
+    } catch {
+      return false;
+    }
+  }
+
+  function hostReducedMotion() {
+    if (motionState.host === null) {
+      motionState.host = embeddedHostReducedMotion();
+      mirrorReducedMotionAttribute();
+    }
+    return motionState.host;
+  }
+
+  /** Reduced motion is in force: the host asked for it (#934), or the viewer's OS did. */
+  function prefersReducedMotion() {
+    return hostReducedMotion() || osReducedMotion();
+  }
+
+  /** `html[data-codexr-reduce-motion]` while the host asks for it, for the scene's CSS (the OS has its media query). */
+  function mirrorReducedMotionAttribute() {
+    const element = doc()?.documentElement;
+    if (!element?.setAttribute) { return; }
+    if (motionState.host) { element.setAttribute(REDUCE_MOTION_ATTRIBUTE, ''); } else { element.removeAttribute?.(REDUCE_MOTION_ATTRIBUTE); }
+  }
+
+  function notifyReducedMotion() {
+    const reduced = prefersReducedMotion();
+    if (reduced === motionState.last) { return; }
+    motionState.last = reduced;
+    motionState.listeners.forEach(function (listener) {
+      try { listener(reduced); } catch (error) { root.console?.error?.('[CodeXR] A reduced-motion listener failed:', error); }
+    });
+  }
+
+  /** The host's preference changed (the room's `scene-preferences`, or a test). */
+  function setHostReducedMotion(reduce) {
+    hostReducedMotion();
+    motionState.host = reduce === true;
+    mirrorReducedMotionAttribute();
+    notifyReducedMotion();
+  }
+
+  /** Calls `listener(reduced)` whenever reduced motion turns on or off; returns the unsubscribe. */
+  function onReducedMotionChange(listener) {
+    if (typeof listener !== 'function') { return function () {}; }
+    if (motionState.last === null) { motionState.last = prefersReducedMotion(); }
+    motionState.listeners.add(listener);
+    registerScenePreferencesMessage(0);
+    return function () { motionState.listeners.delete(listener); };
+  }
+
+  // The collaboration client can load after this runtime, and an offline export never has one.
+  function registerScenePreferencesMessage(attempt) {
+    if (motionState.registered) { return; }
+    const client = root.CodeXRCollaborationRuntime?.getClient?.(root);
+    if (typeof client?.onMessage !== 'function') {
+      if (attempt < 60) { root.setTimeout?.(function () { registerScenePreferencesMessage(attempt + 1); }, attempt < 30 ? 100 : 1000)?.unref?.(); }
+      return;
+    }
+    motionState.registered = true;
+    client.onMessage(SCENE_PREFERENCES_MESSAGE, function (message) {
+      setHostReducedMotion(hostReducedMotionOf(message?.payload));
+    });
   }
 
   /** The camera entity, the entity a mover moves (its rig, or itself) and its look-controls when they drive it. */
@@ -1988,46 +2248,127 @@
     handBacks: 0,
     target: { x: 0, y: 0, z: 0 },
     listening: false,
-    drag: null,
+    watcher: null,
     onEnd: null
   };
 
-  function flightEditableTarget(target) {
+  /**
+   * A boats tree re-rooted at the analysed folder. Folder rows split their
+   * full `filePath` (`/home/ana/proj/src/a.ts`, the shared tree contract,
+   * chartPresentation.ts), so the tree starts at `home` and every folder above
+   * the project became an empty terrace around the city. When every row's
+   * split field ends with its own `relativePath` and all agree on the prefix
+   * (the analysed folder), the single-child chain down to that folder is
+   * dropped and the folder is the one top district. Nodes are returned as
+   * they are (uid, name, data): only the levels above the folder go. Any row
+   * that does not fit (no relativePath, another prefix, a file analysis'
+   * `treePath`) leaves the tree unchanged.
+   */
+  function rerootBoatsTree(tree, rows, field) {
+    if (!Array.isArray(tree) || tree.length !== 1 || !Array.isArray(rows) || !rows.length || !field) { return tree; }
+    let rootParts = null;
+    for (const row of rows) {
+      const relative = String(row?.relativePath || '').replace(/\\/g, '/').split('/').filter(Boolean);
+      const parts = String(row?.[field] || '').split('/').filter(Boolean);
+      if (!relative.length || parts.length <= relative.length) { return tree; }
+      const offset = parts.length - relative.length;
+      for (let index = 0; index < relative.length; index++) {
+        if (parts[offset + index] !== relative[index]) { return tree; }
+      }
+      const prefix = parts.slice(0, offset);
+      if (!rootParts) { rootParts = prefix; } else if (prefix.join('/') !== rootParts.join('/')) { return tree; }
+    }
+    if (!rootParts || rootParts.length < 2) { return tree; }
+    let node = tree[0];
+    for (let depth = 0; depth < rootParts.length; depth++) {
+      if (!node || String(node.name) !== rootParts[depth] || !Array.isArray(node.children)) { return tree; }
+      if (depth < rootParts.length - 1) {
+        if (node.children.length !== 1) { return tree; }
+        node = node.children[0];
+      }
+    }
+    return [node];
+  }
+
+  /** True when a key event's target is a text field (input, textarea, select, contenteditable): page shortcuts must leave it alone. */
+  function isEditableTarget(target) {
     const tag = String(target?.tagName || '').toLowerCase();
     return tag === 'input' || tag === 'textarea' || tag === 'select' || !!target?.isContentEditable;
   }
 
-  function onFlightKey(event) {
-    if (!fly.active || event.ctrlKey || event.metaKey || event.altKey || flightEditableTarget(event.target)) { return; }
-    if (FLIGHT_MOVE_KEYS[String(event.key || '').toLowerCase()]) { endCameraFlight('manual'); }
+  /**
+   * watchViewerTakeover(scene, { active(), onTakeover(reason), acceptKey(event) }) (#925)
+   *   -> { unbind(), resetDrag() }
+   * The one "the viewer took the camera" detector of every automatic camera
+   * (this flight, the forecast briefing tour, the Agent Flow Director).
+   * While active() is true it calls onTakeover('manual') on a movement key
+   * (WASD/QE, arrows, Page Up/Down; no Ctrl/Meta/Alt, not typed in a text
+   * field, and acceptKey(event) when given), the wheel, a touch move or a
+   * drag of more than VIEWER_DRAG_PX, and onTakeover('immersive') on
+   * enter-vr. Listens on the scene element (the canvas is its child, so its
+   * events bubble there), the document (keys) and the window (pointer moves
+   * and releases outside the canvas).
+   */
+  function watchViewerTakeover(scene, options) {
+    const o = options || {};
+    if (!doc()?.addEventListener || !scene?.addEventListener) { return null; }
+    const active = function () { return typeof o.active === 'function' && !!o.active(); };
+    let drag = null;
+    const takeover = function (reason) {
+      drag = null;
+      if (typeof o.onTakeover === 'function') { o.onTakeover(reason); }
+    };
+    const onKey = function (event) {
+      if (!active() || event.ctrlKey || event.metaKey || event.altKey || isEditableTarget(event.target)) { return; }
+      if (typeof o.acceptKey === 'function' && !o.acceptKey(event)) { return; }
+      if (VIEWER_MOVE_KEYS[String(event.key || '').toLowerCase()]) { takeover('manual'); }
+    };
+    const onWheel = function () { if (active()) { takeover('manual'); } };
+    const onPointerDown = function (event) {
+      drag = active() ? { x: Number(event.clientX) || 0, y: Number(event.clientY) || 0 } : null;
+    };
+    const onPointerMove = function (event) {
+      if (!drag || !active()) { return; }
+      if (Math.abs((Number(event.clientX) || 0) - drag.x) + Math.abs((Number(event.clientY) || 0) - drag.y) > VIEWER_DRAG_PX) {
+        takeover('manual');
+      }
+    };
+    const onPointerUp = function () { drag = null; };
+    const onEnterImmersive = function () { if (active()) { takeover('immersive'); } };
+    const target = doc();
+    target.addEventListener('keydown', onKey);
+    scene.addEventListener('enter-vr', onEnterImmersive);
+    scene.addEventListener('wheel', onWheel, { passive: true });
+    scene.addEventListener('pointerdown', onPointerDown);
+    scene.addEventListener('touchmove', onWheel, { passive: true });
+    root.addEventListener?.('pointermove', onPointerMove);
+    root.addEventListener?.('pointerup', onPointerUp);
+    return {
+      unbind: function () {
+        drag = null;
+        target.removeEventListener?.('keydown', onKey);
+        scene.removeEventListener?.('enter-vr', onEnterImmersive);
+        scene.removeEventListener?.('wheel', onWheel);
+        scene.removeEventListener?.('pointerdown', onPointerDown);
+        scene.removeEventListener?.('touchmove', onWheel);
+        root.removeEventListener?.('pointermove', onPointerMove);
+        root.removeEventListener?.('pointerup', onPointerUp);
+      },
+      resetDrag: function () { drag = null; },
+    };
   }
-  function onFlightWheel() { if (fly.active) { endCameraFlight('manual'); } }
-  function onFlightPointerDown(event) {
-    fly.drag = fly.active ? { x: Number(event.clientX) || 0, y: Number(event.clientY) || 0 } : null;
-  }
-  function onFlightPointerMove(event) {
-    const drag = fly.drag;
-    if (!drag || !fly.active) { return; }
-    if (Math.abs((Number(event.clientX) || 0) - drag.x) + Math.abs((Number(event.clientY) || 0) - drag.y) > FLIGHT_DRAG_PX) {
-      endCameraFlight('manual');
-    }
-  }
-  function onFlightPointerUp() { fly.drag = null; }
-  function onFlightEnterImmersive() { if (fly.active) { endCameraFlight('immersive'); } }
+
   // #352: another local view handed this one its camera (collaboration runtime, selfView.js).
   function onFlightFollowed() { if (fly.active) { endCameraFlight('followed'); } }
 
   function bindFlightInput(scene) {
-    if (fly.listening || !doc()?.addEventListener || !scene?.addEventListener) { return; }
+    if (fly.listening) { return; }
+    fly.watcher = watchViewerTakeover(scene, {
+      active: function () { return fly.active; },
+      onTakeover: function (reason) { endCameraFlight(reason); },
+    });
+    if (!fly.watcher) { return; }
     fly.listening = true;
-    doc().addEventListener('keydown', onFlightKey);
-    // On the scene element: the canvas is its child, so its events bubble here.
-    scene.addEventListener('enter-vr', onFlightEnterImmersive);
-    scene.addEventListener('wheel', onFlightWheel, { passive: true });
-    scene.addEventListener('pointerdown', onFlightPointerDown);
-    scene.addEventListener('touchmove', onFlightWheel, { passive: true });
-    root.addEventListener?.('pointermove', onFlightPointerMove);
-    root.addEventListener?.('pointerup', onFlightPointerUp);
     root.addEventListener?.('codexr-self-view-applied', onFlightFollowed);
   }
 
@@ -2037,7 +2378,7 @@
     fly.active = false;
     if (fly.raf) { root.cancelAnimationFrame?.(fly.raf); }
     fly.raf = 0;
-    fly.drag = null;
+    fly.watcher?.resetDrag();
     fly.reason = reason || 'cancelled';
     if (fly.reason === 'manual') { fly.handBacks += 1; }
     // The camera stays where the flight left it; the viewer has it now.
@@ -2102,7 +2443,7 @@
     fly.label = String(o.label || '');
     fly.rig = rig;
     fly.flights += 1;
-    const reduced = typeof o.reduced === 'boolean' ? o.reduced : prefersReducedMotionMedia();
+    const reduced = typeof o.reduced === 'boolean' ? o.reduced : prefersReducedMotion();
     fly.mover.start(reduced, { ms: o.ms, arcMax: Number.isFinite(o.arcMax) ? o.arcMax : 0.8 });
     if (reduced || typeof root.requestAnimationFrame !== 'function') {
       fly.mover.start(true);
@@ -2155,6 +2496,53 @@
     fly.target.y = pose.ty;
     fly.target.z = pose.tz;
     return launchCameraFlight(scene, rig, Object.assign({ arcMax: 0.3 }, o));
+  }
+
+  /**
+   * The rig's own pose (its position and rotation, plus the look-controls
+   * pitch / yaw when they drive the view), to put it back exactly with
+   * restoreRigPose; null without a camera. Unlike readCameraPose it does not
+   * depend on where the head sits inside the rig, so it survives entering a
+   * headset session, where the device pose owns the head.
+   */
+  function readRigPose() {
+    const rig = cameraRig(sceneElement());
+    const body = rig?.body?.object3D;
+    if (!body) { return null; }
+    return {
+      x: body.position.x, y: body.position.y, z: body.position.z,
+      rx: body.rotation.x, ry: body.rotation.y, rz: body.rotation.z,
+      pitch: rig.look ? rig.look.pitchObject.rotation.x : null,
+      yaw: rig.look ? rig.look.yawObject.rotation.y : null
+    };
+  }
+
+  /**
+   * Puts the rig back at a readRigPose snapshot at once. Used when an
+   * immersive session takes the camera from a desktop camera move (the
+   * Director, the Briefing tour): the session must start where the viewer
+   * was before the move, never at the last shot, which can sit over or inside
+   * the table. Inside a session the codexr-immersive-rig re-takes the
+   * restored pose as the one to return to on exit (adoptEntryPose), whichever
+   * enter-vr handler ran first. Returns false when there was nothing to do.
+   */
+  function restoreRigPose(pose) {
+    const keys = ['x', 'y', 'z', 'rx', 'ry', 'rz'];
+    if (!pose || !keys.every(function (key) { return Number.isFinite(pose[key]); })) { return false; }
+    const scene = sceneElement();
+    const rig = cameraRig(scene);
+    const body = rig?.body?.object3D;
+    if (!body) { return false; }
+    body.position.set(pose.x, pose.y, pose.z);
+    body.rotation.set(pose.rx, pose.ry, pose.rz);
+    if (rig.look && Number.isFinite(pose.pitch) && Number.isFinite(pose.yaw)) {
+      rig.look.pitchObject.rotation.x = pose.pitch;
+      rig.look.yawObject.rotation.y = pose.yaw;
+    }
+    if (isImmersiveScene(scene)) {
+      rig.body.components?.['codexr-immersive-rig']?.adoptEntryPose?.();
+    }
+    return true;
   }
 
   // ---- Panels out of the shot (#680) ---------------------------------------
@@ -2438,6 +2826,7 @@
     createLabelPlacer: createLabelPlacer,
     solveLabelPlacements: solveLabelPlacements,
     createLabelSolve: createLabelSolve,
+    labelViewFromProjection: labelViewFromProjection,
     resolvePanelPlacement: resolvePanelPlacement,
     createTooltip: createTooltip,
     updateTooltip: updateTooltip,
@@ -2449,6 +2838,16 @@
     attachPickHitbox: attachPickHitbox,
     truncateText: truncateText,
     createEntity: createEntity,
+    sceneText: sceneText,
+    setNodeVisible: setNodeVisible,
+    trackResource: trackResource,
+    disposeTracked: disposeTracked,
+    isEditableTarget: isEditableTarget,
+    prefersReducedMotion: prefersReducedMotion,
+    onReducedMotionChange: onReducedMotionChange,
+    setHostReducedMotion: setHostReducedMotion,
+    watchViewerTakeover: watchViewerTakeover,
+    rerootBoatsTree: rerootBoatsTree,
     // Camera flight (#635): the shared desktop mover and the one-shot "fly to".
     cameraFlightEase: cameraFlightEase,
     cameraFlightMs: cameraFlightMs,
@@ -2456,6 +2855,10 @@
     boundsFromBox: boundsFromBox,
     worldBoundsOf: worldBoundsOf,
     isImmersiveScene: isImmersiveScene,
+    // Frames that also run in a headset (window rAF stops while presenting).
+    presentingXrSession: presentingXrSession,
+    requestSceneFrame: requestSceneFrame,
+    nextSceneFrame: nextSceneFrame,
     cameraRig: cameraRig,
     createCameraMover: createCameraMover,
     flyCameraTo: flyCameraTo,
@@ -2463,6 +2866,8 @@
     readCameraPose: readCameraPose,
     createPanelDucker: createPanelDucker,
     flyCameraToPose: flyCameraToPose,
+    readRigPose: readRigPose,
+    restoreRigPose: restoreRigPose,
     /** Ends a flight: 'cancelled' (voice "reset view"), or 'followed' when another local view (#352) took the camera. */
     cancelCameraFlight: function (reason) { return endCameraFlight(reason === 'followed' ? 'followed' : 'cancelled'); },
     getCameraFlightState: getCameraFlightState,
@@ -2473,6 +2878,11 @@
   };
 
   root.CodeXRCommonRuntime = root.CodeXRCommonRuntime || api;
+  // #934: in a scene page, the host's reduced motion is read (and mirrored on <html>) and followed from the start.
+  if (root.CodeXRCommonRuntime === api && doc()?.documentElement && doc()?.getElementById) {
+    motionState.last = prefersReducedMotion();
+    registerScenePreferencesMessage(0);
+  }
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
   }

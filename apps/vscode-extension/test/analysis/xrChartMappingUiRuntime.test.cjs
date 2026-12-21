@@ -910,6 +910,20 @@ test('chart data slice de-duplicates composite keys without merging neighbouring
     );
 });
 
+test('option labels keep one glyph size whatever the column count, so a short row (Windows, Glow) never outgrows its plate', () => {
+    const t = loadRuntime().__testing;
+    // A-Frame text advances width / wrap-count per glyph; the label is 1.9x the plate.
+    const glyph = (cols) => {
+        const width = t.getGridButtonWidth(cols);
+        return (width * 1.9) / t.getOptionLabelWrapCount(width);
+    };
+    const threeColumns = glyph(3);
+    assert.equal(t.getOptionLabelWrapCount(t.getGridButtonWidth(3)), 40, 'the three-column rows are unchanged');
+    assert.ok(Math.abs(glyph(2) - threeColumns) < threeColumns * 0.03, `two columns: ${glyph(2)} vs ${threeColumns}`);
+    assert.ok(Math.abs(glyph(1) - threeColumns) < threeColumns * 0.03, `one column: ${glyph(1)} vs ${threeColumns}`);
+    assert.ok(glyph(4) <= threeColumns, 'four narrower columns may shrink, never grow');
+});
+
 test('mapping UI chart selector and dimension grids share safe panel margins', () => {
     const runtime = loadRuntime();
     const layout = runtime.__testing.PANEL_LAYOUT;
@@ -1210,6 +1224,57 @@ test('header buttons are laid out by width, clear of the toggle and the title', 
     // title backdrop (which ends at x = 1.35).
     assert.ok(Math.abs((square + 0.17) - (wide - 0.45 - 0.08)) < 0.0001);
     assert.ok((square - 0.17) > 1.35, 'header buttons never overlap the panel title');
+});
+
+function findEntity(document, predicate) {
+    const queue = [document.querySelector('#scene')].filter(Boolean);
+    const seen = new Set();
+    while (queue.length) {
+        const node = queue.shift();
+        if (!node || seen.has(node)) { continue; }
+        seen.add(node);
+        if (predicate(node)) { return node; }
+        (node.children || []).forEach((child) => queue.push(child));
+    }
+    return null;
+}
+
+test('the title backdrop follows the title and stays clear of the header buttons (night 11-dic)', () => {
+    // The backdrop was a fixed 2.7 m: "Code-XR Field Mapping" measures 3.1 m and
+    // "Field Mapping - Project evolution" 4.4 m, so both hung off the plate.
+    const { runtime, document } = loadRuntimeWithFakeDom();
+    runtime.registerPanelView({
+        id: 'visualization-mode', title: 'Visualization mode', buttonLabel: 'Analyses', buttonWidth: 0.9,
+        content: document.createElement('a-entity'), headerButton: true,
+    });
+    const view = (title) => {
+        runtime.registerPanelView({ id: 'long-title', title, content: document.createElement('a-entity'), panelHeight: 6.45 });
+        runtime.showPanelView('long-title');
+    };
+    const title = () => findEntity(document, (node) => node.tagName === 'a-text' && node.getAttribute('align') === 'center' && node.getAttribute('color') === '#eaf4ff');
+    const backdrop = () => findEntity(document, (node) => node.tagName === 'a-plane' && node.getAttribute('color') === '#0b4f6c');
+    const buttonLeft = () => {
+        const button = findEntityById(document, 'codexrMappingUiView-visualization-mode');
+        return Number(String(button.getAttribute('position')).split(' ')[0]) - 0.45;
+    };
+
+    view('Field Mapping - Project evolution');
+    // Before the font loads the title is estimated at 0.15 m per character, at the text's current scale.
+    const estimate = 'Field Mapping - Project evolution'.length * 0.15 * Number(title().getAttribute('width')) / 7;
+    assert.equal(title().getAttribute('value'), 'Field Mapping - Project evolution');
+    assert.ok(Number(backdrop().getAttribute('width')) > 2.7, 'the plate grows past its old fixed width');
+    assert.ok(Number(backdrop().getAttribute('width')) >= estimate, `the backdrop (${backdrop().getAttribute('width')} m) covers the title (${estimate} m)`);
+    assert.ok(Number(backdrop().getAttribute('width')) / 2 <= buttonLeft(), 'the backdrop ends before the header buttons');
+
+    // A title too long for the header line is scaled down to fit instead of running under the buttons.
+    view('A title so long that it could never fit on the header line of the panel');
+    assert.ok(Number(title().getAttribute('width')) < 7, 'the long title is scaled down');
+    assert.ok(Number(backdrop().getAttribute('width')) / 2 <= buttonLeft() + 1e-9);
+
+    // A short title keeps the original plate and the full text size.
+    view('Short');
+    assert.equal(Number(backdrop().getAttribute('width')), 2.7);
+    assert.equal(Number(title().getAttribute('width')), 7);
 });
 
 test('mapping UI emits confirmed mappings for local and collaborative updates', () => {

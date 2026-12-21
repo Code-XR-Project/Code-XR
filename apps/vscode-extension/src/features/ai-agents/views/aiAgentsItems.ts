@@ -1,4 +1,7 @@
 import * as vscode from 'vscode';
+import type { ConnectorTone } from '../../../../../../packages/connectors/src/connectorStatus.js';
+import { agentTooltip, type AgentConnector, type McpConnector } from '../services/connectorsStatus';
+import { CHAT_SYNC_TOOLS, type ChatSyncToolId, type ToolChat } from '../../../core/chat-sync/chatSync';
 
 /**
  * Rows of the AI AGENTS section. Agent Flow (epic #319) lives here: watch an
@@ -7,7 +10,9 @@ import * as vscode from 'vscode';
  * (epic #189, stories #214-#216). No row makes a network call: the sessions
  * are read from the local agents' own history files.
  */
-export type AiAgentsItemType = 'coming-soon' | 'agent-flow-watch' | 'agent-flow-session' | 'agent-flow-empty' | 'claude-import' | 'claude-auto-remote' | 'ask-top-hotspot' | 'prompt-library';
+export type AiAgentsItemType = 'coming-soon' | 'agent-flow-watch' | 'agent-flow-next' | 'agent-flow-session' | 'agent-flow-empty' | 'claude-import' | 'claude-auto-remote' | 'ask-top-hotspot' | 'prompt-library'
+    | 'connectors-group' | 'connector-agent' | 'connector-mcp' | 'connectors-refresh'
+    | 'agent-chats-group' | 'agent-chats-sync' | 'agent-chat' | 'agent-chats-empty' | 'agent-chats-ide' | 'suggest-next-prompts';
 
 /** The positional arguments ModularTreeDataProvider's section adapter passes. */
 type AiAgentsItemArgs = [
@@ -53,16 +58,31 @@ export function createWatchAgentFlowItem(): AiAgentsTreeItem {
     );
 }
 
-/** One recent agent session of the workspace. */
-export function createAgentSessionItem(session: { id: string; label: string; agent: string; live: boolean }, age: string): AiAgentsTreeItem {
+/** #942 (M1): "Next session needing input", with how many there are. */
+export function createNextAgentSessionItem(count: number): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        'Next session needing input',
+        vscode.TreeItemCollapsibleState.None,
+        'agent-flow-next',
+        { command: 'codeXR.agentSessions.nextNeedingInput', title: 'Go to Next Agent Session Needing Input' },
+        new vscode.ThemeIcon('arrow-right'),
+        'Open the next agent session that finished since you last looked at it, in the same order as the Code-XR IDE.',
+        count === 0 ? 'none' : count === 1 ? '1 session' : `${count} sessions`,
+        'codeXR.aiAgents.agentFlow.next',
+    );
+}
+
+/** One recent agent session of the workspace; `unread`: it finished since the person last looked at it (#942). */
+export function createAgentSessionItem(session: { id: string; label: string; agent: string; live: boolean }, age: string, unread = false): AiAgentsTreeItem {
+    const state = session.live ? ' (running)' : unread ? ' (finished, not seen yet)' : '';
     return new AiAgentsTreeItem(
         session.label,
         vscode.TreeItemCollapsibleState.None,
         'agent-flow-session',
         { command: 'codeXR.agentFlow.watch', title: 'Watch in XR', arguments: [session.id] },
-        new vscode.ThemeIcon(session.live ? 'debug-start' : 'history'),
-        `${session.agent} session, ${age}${session.live ? ' (running)' : ''}. Click to watch it in XR.`,
-        session.live ? `${session.agent} - live` : `${session.agent} - ${age}`,
+        new vscode.ThemeIcon(session.live ? 'debug-start' : unread ? 'circle-filled' : 'history'),
+        `${session.agent} session, ${age}${state}. Click to watch it in XR.`,
+        session.live ? `${session.agent} - live` : `${session.agent} - ${age}${unread ? ' - new' : ''}`,
         // #431: Claude Code rows also offer "Continue on claude.ai" and "Continue in terminal".
         session.id.startsWith('claude-code:') ? 'codeXR.aiAgents.agentFlow.session.claude' : 'codeXR.aiAgents.agentFlow.session',
     );
@@ -140,6 +160,20 @@ export function createPromptLibraryItem(): AiAgentsTreeItem {
     );
 }
 
+/** #586: suggest next prompts from the measured hotspots (the IDE's chips, as a QuickPick). */
+export function createSuggestNextPromptsItem(): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        'Suggest next prompts',
+        vscode.TreeItemCollapsibleState.None,
+        'suggest-next-prompts',
+        { command: 'codeXR.agents.suggestNextPrompts', title: 'Suggest next prompts' },
+        new vscode.ThemeIcon('lightbulb'),
+        'Suggest prompts to simplify or test the most complex functions Code-XR measured, in this file first. The one you pick opens in a new editor and is copied to the clipboard; nothing is sent.',
+        'Ask agent',
+        'codeXR.aiAgents.suggestNextPrompts',
+    );
+}
+
 /** Chatting with agents from the extension is still to come. */
 export function createComingSoonItem(): AiAgentsTreeItem {
     return new AiAgentsTreeItem(
@@ -151,5 +185,157 @@ export function createComingSoonItem(): AiAgentsTreeItem {
         CHAT_COMING_SOON_TOOLTIP,
         undefined,
         'codeXR.aiAgents.comingSoon',
+    );
+}
+
+// ---- #782: Connectors (parity with the IDE's Connectors page) ---------------
+
+/** The codicon of a shared status tone: a filled dot when connected, an outline otherwise. */
+const TONE_ICONS: Readonly<Record<ConnectorTone, [string, string]>> = {
+    ok: ['pass-filled', 'testing.iconPassed'],
+    warn: ['warning', 'list.warningForeground'],
+    crit: ['error', 'list.errorForeground'],
+    idle: ['circle-large-outline', 'disabledForeground'],
+    busy: ['loading~spin', 'foreground'],
+};
+
+function toneIcon(tone: ConnectorTone): vscode.ThemeIcon {
+    const [id, color] = TONE_ICONS[tone];
+    return new vscode.ThemeIcon(id, new vscode.ThemeColor(color));
+}
+
+/** "Connectors": the CLI agents and the Code-XR MCP server, read-only. */
+export function createConnectorsGroupItem(summary: string | undefined): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        'Connectors',
+        vscode.TreeItemCollapsibleState.Collapsed,
+        'connectors-group',
+        undefined,
+        new vscode.ThemeIcon('plug'),
+        'Whether Claude Code, Codex and Gemini CLI are installed and signed in on this machine, and whether VS Code chat can use the Code-XR MCP server. Checked locally: no network call, no key read or stored.',
+        summary,
+        'codeXR.aiAgents.connectors',
+    );
+}
+
+/** One CLI agent: its status as a word, and the vendor's install or sign-in command on click. */
+export function createConnectorAgentItem(agent: AgentConnector): AiAgentsTreeItem {
+    const { spec, step } = agent;
+    return new AiAgentsTreeItem(
+        spec.name,
+        vscode.TreeItemCollapsibleState.None,
+        'connector-agent',
+        step
+            ? { command: 'codeXR.connectors.setUpAgent', title: step.kind === 'install' ? `Install ${spec.name}` : `Sign in to ${spec.name}`, arguments: [spec.id] }
+            : undefined,
+        toneIcon(agent.status.tone),
+        agentTooltip(agent),
+        agent.word,
+        step ? `codeXR.aiAgents.connector.${step.kind}` : 'codeXR.aiAgents.connector.ready',
+    );
+}
+
+/** The Code-XR MCP server: whether this VS Code can offer it to its chat. */
+export function createConnectorMcpItem(mcp: McpConnector): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        'Code-XR MCP server',
+        vscode.TreeItemCollapsibleState.None,
+        'connector-mcp',
+        undefined,
+        toneIcon(mcp.available ? 'ok' : 'idle'),
+        mcp.available
+            ? 'Code-XR publishes its MCP server to VS Code: agent mode in VS Code chat can read the analyses and drive the scenes. Turn it on or off in the chat\'s tools picker.'
+            : 'VS Code 1.101 or later lets extensions offer MCP servers to its chat. Update VS Code to use the Code-XR MCP server there.',
+        mcp.word,
+        'codeXR.aiAgents.connector.mcp',
+    );
+}
+
+/** Detect again: after installing or signing in outside the terminals Code-XR opened. */
+export function createConnectorsRefreshItem(): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        'Check again',
+        vscode.TreeItemCollapsibleState.None,
+        'connectors-refresh',
+        { command: 'codeXR.connectors.refresh', title: 'Check again' },
+        new vscode.ThemeIcon('refresh'),
+        'Look for the agents on PATH and for their sign-in again. Local only.',
+        undefined,
+        'codeXR.aiAgents.connectors.refresh',
+    );
+}
+
+// ---- #953: Agent chats (sync with the agents' own tools) --------------------
+
+/** "Agent chats": the workspace's chats in the tools the person synced. */
+export function createAgentChatsGroupItem(summary: string): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        'Agent chats',
+        vscode.TreeItemCollapsibleState.Collapsed,
+        'agent-chats-group',
+        undefined,
+        new vscode.ThemeIcon('comment-discussion'),
+        'The chats of this folder in Claude Code and Codex, for the tools you sync (on by default; nothing leaves this computer). The tools stay the source of truth: Code-XR reads their session list and never writes into their files.',
+        summary,
+        'codeXR.aiAgents.agentChats',
+    );
+}
+
+/** "Sync chats with <tool>": On or Off; a click toggles it (#985: nothing is asked). */
+export function createChatSyncToggleItem(tool: ChatSyncToolId, enabled: boolean): AiAgentsTreeItem {
+    const info = CHAT_SYNC_TOOLS[tool];
+    const twoWay = info.verdict === 'two-way';
+    return new AiAgentsTreeItem(
+        `Sync chats with ${info.name}`,
+        vscode.TreeItemCollapsibleState.None,
+        'agent-chats-sync',
+        twoWay ? { command: 'codeXR.agentChats.toggleSync', title: `Sync chats with ${info.name}`, arguments: [tool] } : undefined,
+        new vscode.ThemeIcon(enabled ? 'sync' : 'sync-ignored'),
+        twoWay ? `${info.why} Click to turn it ${enabled ? 'off' : 'on'}.` : info.why,
+        twoWay ? (enabled ? 'On' : 'Off') : 'Not available',
+        'codeXR.aiAgents.agentChats.sync',
+    );
+}
+
+/** One chat of a synced tool: a click shows it in Agent Flow; the menu continues it in the tool or opens the IDE. */
+export function createAgentChatItem(chat: ToolChat, age: string): AiAgentsTreeItem {
+    const item = new AiAgentsTreeItem(
+        chat.title,
+        vscode.TreeItemCollapsibleState.None,
+        'agent-chat',
+        { command: 'codeXR.agentChats.showInAgentFlow', title: 'Show in Agent Flow', arguments: [{ chat }] },
+        new vscode.ThemeIcon(chat.live ? 'circle-filled' : 'comment'),
+        `${chat.title}\n${chat.toolName} session ${chat.sessionId}${chat.live ? ' (running)' : ''}. Right-click to open it in an official app of ${chat.toolName} or open the folder in the Code-XR IDE.`,
+        `${chat.toolName} · ${age}`,
+        'codeXR.aiAgents.agentChat',
+    );
+    (item as AiAgentsTreeItem & { chat: ToolChat }).chat = chat;
+    return item;
+}
+
+export function createNoAgentChatsItem(anySynced: boolean): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        anySynced ? 'No chats in this folder yet' : 'Turn on sync to list the chats here',
+        vscode.TreeItemCollapsibleState.None,
+        'agent-chats-empty',
+        undefined,
+        new vscode.ThemeIcon('info'),
+        anySynced ? 'Start Claude Code or Codex in this folder: its chats appear here.' : 'Sync is off for every tool: the chats stay in the tools only.',
+        undefined,
+        'codeXR.aiAgents.agentChats.empty',
+    );
+}
+
+/** "Open in Code-XR IDE": the folder, where the IDE (with sync on) lists the same chats. */
+export function createOpenInIdeItem(): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        'Open in Code-XR IDE',
+        vscode.TreeItemCollapsibleState.None,
+        'agent-chats-ide',
+        { command: 'codeXR.agentChats.openInIde', title: 'Open in Code-XR IDE' },
+        new vscode.ThemeIcon('link-external'),
+        'Open this folder in the Code-XR IDE, to run the chats there while you watch the analysis. With Sync chats on in the IDE, the same chats are in its list.',
+        undefined,
+        'codeXR.aiAgents.agentChats.ide',
     );
 }

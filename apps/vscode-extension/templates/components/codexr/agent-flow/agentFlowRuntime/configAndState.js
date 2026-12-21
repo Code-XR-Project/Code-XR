@@ -121,24 +121,21 @@
   function sceneEl() { return doc()?.querySelector?.('a-scene') || null; }
   function now() { return root.performance?.now ? root.performance.now() : Date.now(); }
 
-  function entity(tag, attributes) {
-    var el = doc().createElement(tag);
-    Object.keys(attributes || {}).forEach(function (key) { el.setAttribute(key, attributes[key]); });
-    return el;
-  }
+  // Scene helpers shared by every analysis runtime: codexrCommonRuntime.js is
+  // loaded before this runtime in every A-Frame scene (COMPONENTS.md, load order).
+  function common() { return root.CodeXRCommonRuntime; }
+  function entity(tag, attributes) { return common().createEntity(tag, attributes); }
+  /** Text for the 3D labels, folded to what the scene font prints (#664). */
+  function sceneText(value) { return common().sceneText(value); }
+  function setNodeVisible(node, visible) { common().setNodeVisible(node, visible); }
+  function compact(value, max) { return common().truncateText(value, max); }
 
   function text(value, position, width, color, align, wrapCount) {
     return entity('a-text', {
-      value: value || '', position: position || '0 0 0.02', width: width || 5,
+      value: sceneText(value || ''), position: position || '0 0 0.02', width: width || 5,
       color: color || '#ffffff', align: align || 'center', baseline: 'center',
       'wrap-count': wrapCount || 42
     });
-  }
-
-  function setNodeVisible(node, visible) {
-    if (!node) { return; }
-    if (node.object3D) { node.object3D.visible = !!visible; }
-    node.setAttribute?.('visible', visible ? 'true' : 'false');
   }
 
   function setText(node, value, color) {
@@ -148,17 +145,12 @@
     var next = value == null ? '' : String(value);
     if (node.codexrTextValue !== next) {
       node.codexrTextValue = next;
-      node.setAttribute('value', next);
+      node.setAttribute('value', sceneText(next));
     }
     if (color && node.codexrTextColor !== color) {
       node.codexrTextColor = color;
       node.setAttribute('color', color);
     }
-  }
-
-  function compact(value, max) {
-    var textValue = String(value == null ? '' : value);
-    return textValue.length > max ? textValue.slice(0, Math.max(0, max - 3)) + '...' : textValue;
   }
 
   function setStatus(message, isError) {

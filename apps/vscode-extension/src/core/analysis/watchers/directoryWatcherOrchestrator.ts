@@ -251,7 +251,7 @@ export class DirectoryWatcherOrchestrator {
         }
         const filesToAnalyze = batch.changedFiles.filter((filePath) => fs.existsSync(filePath));
         const reanalysisResult = filesToAnalyze.length > 0
-            ? await this.reAnalyzer.reAnalyzeFiles(filesToAnalyze)
+            ? await this.reAnalyzer.reAnalyzeFiles(filesToAnalyze, this.session.targetPath)
             : [];
         if (reanalysisResult === null) {
             throw new Error('Normal incremental analysis failed.');

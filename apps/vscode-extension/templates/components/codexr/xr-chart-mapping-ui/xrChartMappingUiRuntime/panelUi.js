@@ -131,7 +131,7 @@
     }
     view.title = String(title || view.title);
     if (state.activePanelView === view.id && refs.panelTitle) {
-      refs.panelTitle.setAttribute('value', view.title);
+      setPanelTitleText(view.title);
     }
     return true;
   }
@@ -209,7 +209,8 @@
           value: compactLabel(fieldName),
           align: 'center',
           color: isDisabled ? '#cbd5e1' : '#ffffff',
-          width: buttonWidth * 1.9,
+          width: buttonWidth * OPTION_LABEL_TEXT_RATIO,
+          'wrap-count': getOptionLabelWrapCount(buttonWidth),
           position: '0 0 0.01'
         });
 
@@ -429,9 +430,13 @@
       value: 'Code-XR Field Mapping',
       align: 'center',
       color: '#eaf4ff',
-      width: 7,
+      width: TITLE_TEXT_WIDTH,
+      'wrap-count': TITLE_WRAP_COUNT,
       position: '0 1.32 0.03'
     });
+    // The font arrives after the panel is built: measure the title again
+    // with its real glyphs.
+    refs.panelTitle.addEventListener?.('textfontset', fitPanelTitle);
 
     refs.rowsRoot = createEntity('a-entity', {
       position: '-0.05 -0.18 0.02'

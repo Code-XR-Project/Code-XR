@@ -19,13 +19,16 @@ const out = (name) => require(path.join(projectRoot, 'out', 'core', 'agent-conte
 const { createCodexrMcpServer, parseArgs, toAnalysisPath, CODEXR_MCP_NAME } = out('codexrMcpServer.js');
 const { createLinkedTransports, validateArguments, LATEST_PROTOCOL_VERSION } = out('mcpProtocol.js');
 const { writeLiveState } = out('analysisState.js');
+// #1119: the briefing, file risk and file story tools are paused (not offered by default);
+// the protocol tests below serve the full list so that code stays tested.
+const { ALL_ANALYSIS_QUERIES, ANALYSIS_QUERIES } = out('analysisQueries.js');
 
 const FIXTURE = path.join(__dirname, 'fixtures', 'agent-context');
 
 /** A minimal MCP client over the other end of a linked pair. */
-function connectClient(options) {
+function connectClient(options, queries = ALL_ANALYSIS_QUERIES) {
     const [clientSide, serverSide] = createLinkedTransports();
-    const server = createCodexrMcpServer(options);
+    const server = createCodexrMcpServer(options, queries);
     const pending = new Map();
     let nextId = 1;
     clientSide.onMessage((message) => {
@@ -43,8 +46,8 @@ function connectClient(options) {
     return server.connect(serverSide).then(() => ({ server, request, notify: (method) => clientSide.send({ jsonrpc: '2.0', method }) }));
 }
 
-async function initialized(options) {
-    const client = await connectClient(options);
+async function initialized(options, queries) {
+    const client = await connectClient(options, queries);
     const init = await client.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
     await client.notify('notifications/initialized');
     return { client, init };
@@ -65,12 +68,18 @@ test('initialize negotiates the version and announces tools only, with instructi
 });
 
 test('tools/list offers every query as a read-only tool with its JSON Schema', async () => {
-    const { client } = await initialized({ root: '/work/shop', analysisDir: FIXTURE });
-    const { result } = await client.request('tools/list');
+    const { client } = await initialized({ root: '/work/shop', analysisDir: FIXTURE }, ANALYSIS_QUERIES);
+    const offered = (await client.request('tools/list')).result.tools.map((tool) => tool.name);
+    // #1113/#1119: paused features' tools are not offered by default.
+    for (const name of ['get_forecast', 'get_knowledge', 'get_city_climate', 'get_health_timeline', 'get_project_briefing', 'get_file_risk', 'get_file_story']) {
+        assert.equal(offered.includes(name), false, name);
+    }
+    const { result } = await (await initialized({ root: '/work/shop', analysisDir: FIXTURE })).client.request('tools/list');
     const names = result.tools.map((tool) => tool.name);
-    for (const name of ['get_project_briefing', 'get_health_timeline', 'get_file_risk', 'get_knowledge', 'get_forecast', 'get_architecture_smells', 'get_evolution_anomalies', 'get_metrics', 'get_hotspots', 'get_dependencies', 'get_evolution', 'get_functions', 'get_analysis_status']) {
+    for (const name of ['get_project_briefing', 'get_file_risk', 'get_architecture_smells', 'get_evolution_anomalies', 'get_metrics', 'get_hotspots', 'get_dependencies', 'get_evolution', 'get_functions', 'get_analysis_status']) {
         assert.ok(names.includes(name), name);
     }
+    assert.ok(offered.every((name) => names.includes(name)));
     const risk = result.tools.find((tool) => tool.name === 'get_file_risk');
     assert.match(risk.description, /^\[Code-XR\] /);
     assert.deepEqual(risk.inputSchema.required, ['path']);
@@ -105,10 +114,13 @@ test('tool errors come back as isError results, protocol errors as JSON-RPC erro
     const missing = await client.request('tools/call', { name: 'get_file_risk', arguments: {} });
     assert.equal(missing.result.isError, true);
     assert.equal(textOf(missing), 'Missing argument "path".');
-    const badType = await client.request('tools/call', { name: 'get_forecast', arguments: { limit: 'many' } });
+    const badType = await client.request('tools/call', { name: 'get_hotspots', arguments: { limit: 'many' } });
     assert.match(textOf(badType), /"limit" must be an integer/);
-    const badEnum = await client.request('tools/call', { name: 'get_forecast', arguments: { target: 'bugs' } });
-    assert.match(textOf(badEnum), /"target" must be one of fix, change/);
+    const badEnum = await client.request('tools/call', { name: 'get_project_briefing', arguments: { locale: 'fr' } });
+    assert.match(textOf(badEnum), /"locale" must be one of en, es/);
+    // #1113: a paused tool is unknown, like any other name the server does not offer.
+    const { client: offeredOnly } = await initialized({ root: '/work/shop', analysisDir: FIXTURE }, ANALYSIS_QUERIES);
+    assert.equal((await offeredOnly.request('tools/call', { name: 'get_forecast', arguments: {} })).error.code, -32602);
 
     assert.equal((await client.request('tools/call', { name: 'rm_rf' })).error.code, -32602);
     assert.equal((await client.request('resources/list')).error.code, -32601);
@@ -177,7 +189,8 @@ test('parseArgs takes --root, --analysis and --state, all absolute', () => {
 
 test('the stdio entry speaks newline-delimited JSON-RPC as a real child process', async () => {
     const entry = path.join(projectRoot, 'out', 'app', 'mcp', 'codexrMcpMain.js');
-    const child = spawn(process.execPath, [entry, '--root', '/work/shop/src', '--analysis', FIXTURE], { stdio: ['pipe', 'pipe', 'pipe'] });
+    // #1120: the data tools are paused; this pins the paused server itself.
+    const child = spawn(process.execPath, [entry, '--root', '/work/shop/src', '--analysis', FIXTURE], { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, CODEXR_AGENT_DATA_TOOLS: '1' } });
     const replies = [];
     let buffer = '';
     const waiters = [];
@@ -201,10 +214,10 @@ test('the stdio entry speaks newline-delimited JSON-RPC as a real child process'
         assert.equal((await nextReply(1)).result.serverInfo.name, 'code-xr');
         child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\r\nnot json\n');
         assert.equal((await nextReply(2)).error.code, -32700);
-        child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'get_file_risk', arguments: { path: 'core/model.ts' } } })}\n`);
-        const risk = await nextReply(3);
-        assert.equal(risk.id, 2);
-        assert.match(risk.result.content[0].text, /Risk briefing for core\/model\.ts/);
+        child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'get_metrics', arguments: { path: 'core/model.ts' } } })}\n`);
+        const metrics = await nextReply(3);
+        assert.equal(metrics.id, 2);
+        assert.match(metrics.result.content[0].text, /^\[Code-XR analysis from [^\]]+\]\n.*core\/model\.ts/);
     } finally {
         child.stdin.end();
         await new Promise((resolve) => child.once('exit', resolve));
@@ -213,6 +226,9 @@ test('the stdio entry speaks newline-delimited JSON-RPC as a real child process'
 });
 
 test('VS Code: without the MCP API nothing is registered; with it, one stdio definition per folder and a live state file', async () => {
+    // #1120: the data tools are paused; this pins the paused provider itself.
+    const previous = process.env.CODEXR_AGENT_DATA_TOOLS;
+    process.env.CODEXR_AGENT_DATA_TOOLS = '1';
     const context = fakeExtensionContext();
     const folder = { index: 0, name: 'shop', uri: { fsPath: '/work/shop' } };
     const fake = createFakeVscode({ overrides: { workspace: { workspaceFolders: [folder], onDidChangeWorkspaceFolders: () => ({ dispose() {} }) } } });
@@ -250,6 +266,11 @@ test('VS Code: without the MCP API nothing is registered; with it, one stdio def
         });
     } finally {
         context.cleanup();
+        if (previous === undefined) {
+            delete process.env.CODEXR_AGENT_DATA_TOOLS;
+        } else {
+            process.env.CODEXR_AGENT_DATA_TOOLS = previous;
+        }
     }
 });
 

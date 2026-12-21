@@ -122,6 +122,23 @@
             };
         }
 
+        // Runs `callback` once after the scene's next frame. A headset stops
+        // firing window.requestAnimationFrame while an immersive session
+        // presents (only the XR session's loop runs), which left the model
+        // removed and never re-added in VR; a 50 ms timer races both so it
+        // can never hang. Local because this page does not load the common
+        // runtime (its requestSceneFrame does the same).
+        function afterSceneFrame(callback) {
+            let done = false;
+            const run = () => { if (!done) { done = true; callback(); } };
+            const session = document.querySelector('a-scene')?.xrSession;
+            if (session && typeof session.requestAnimationFrame === 'function') {
+                try { session.requestAnimationFrame(run); } catch (error) { /* session ended */ }
+            }
+            if (typeof window.requestAnimationFrame === 'function') { window.requestAnimationFrame(run); }
+            setTimeout(run, 50);
+        }
+
         function applyBabiaHtml(distanceLevels, htmlContent) {
             const currentState = getCurrentBabiaHtmlState();
             const entity = currentState.entity;
@@ -136,7 +153,7 @@
 
             window.__CODEXR_DOM_HTML_PAYLOAD__ = nextHtml;
             entity.removeAttribute('babia-html');
-            requestAnimationFrame(() => {
+            afterSceneFrame(() => {
                 entity.setAttribute('babia-html', {
                     renderHTML: true,
                     renderHTMLOnlyLeafs: true,
@@ -149,6 +166,7 @@
         window.CodeXRDomCollaborationHelpers = {
             getCurrentBabiaHtmlState,
             applyBabiaHtml,
+            afterSceneFrame,
         };
 
         document.addEventListener('DOMContentLoaded', function () {

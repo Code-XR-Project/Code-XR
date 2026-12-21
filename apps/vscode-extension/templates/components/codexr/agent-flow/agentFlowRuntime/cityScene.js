@@ -35,10 +35,8 @@
     return false;
   }
 
-  function track(owner, resource) {
-    if (resource) { owner.disposables.push(resource); }
-    return resource;
-  }
+  // Resource tracking is shared (codexrCommonRuntime.js); releaseObject is Agent Flow's own.
+  function track(owner, resource) { return common().trackResource(owner, resource); }
 
   /**
    * Disposes what an object owns (geometries and materials not marked shared)
@@ -59,12 +57,7 @@
     if (owner?.disposables) { owner.disposables = owner.disposables.filter(function (resource) { return !gone.has(resource); }); }
   }
 
-  function disposeTracked(owner) {
-    (owner?.disposables || []).forEach(function (resource) {
-      try { resource.dispose?.(); } catch { /* already gone */ }
-    });
-    if (owner) { owner.disposables = []; }
-  }
+  function disposeTracked(owner) { common().disposeTracked(owner); }
 
   function containingDepth(file, districts) {
     var depth = 0;
@@ -307,9 +300,13 @@
     var counter = new T.Mesh(sharedBox(c), cachedMaterial(c, 'crane:counter', function () { return new T.MeshBasicMaterial({ color: '#475569' }); }));
     counter.scale.set(0.018, 0.012, 0.012);
     counter.position.x = -0.022;
-    var cableGeometry = new T.BufferGeometry();
-    cableGeometry.setAttribute('position', new T.Float32BufferAttribute([0.075, 0, 0, 0.075, -0.05, 0], 3));
-    var cable = new T.Line(track(c, cableGeometry), cachedMaterial(c, 'crane:cable', function () { return new T.LineBasicMaterial({ color: '#e2e8f0' }); }));
+    // One cable for every crane, like the lattice: a geometry per scaffold
+    // stayed on the GPU (and in the tracked list) until the session closed.
+    if (!c.cableGeometry) {
+      c.cableGeometry = track(c, new T.BufferGeometry());
+      c.cableGeometry.setAttribute('position', new T.Float32BufferAttribute([0.075, 0, 0, 0.075, -0.05, 0], 3));
+    }
+    var cable = new T.Line(c.cableGeometry, cachedMaterial(c, 'crane:cable', function () { return new T.LineBasicMaterial({ color: '#e2e8f0' }); }));
     var hook = new T.Mesh(sharedBox(c), steel);
     hook.scale.set(0.012, 0.008, 0.012);
     hook.position.set(0.075, -0.054, 0);

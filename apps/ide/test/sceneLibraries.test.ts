@@ -4,6 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { contentTypeOf, isLoopbackUrl, SCENE_LIBRARIES, vendoredLibraryFor } from '../src/main/analysis/sceneLibraries.ts';
+import {
+    LOCAL_SCENE_LIBRARIES_ROUTE, localLibraryFileOf, localSceneLibrariesEnabled, readLocalLibrary, rewriteSceneLibraryUrls, setLocalSceneLibraries,
+} from '@codexr/core/server/http/localSceneLibraries';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const vendor = path.join(here, '..', '..', 'vscode-extension', 'test', 'vendor', 'scene-libraries');
@@ -54,5 +57,45 @@ describe('scene libraries', () => {
         assert.ok(isLoopbackUrl('http://127.0.0.1:3000/x'));
         assert.equal(isLoopbackUrl('https://localhost.evil.test/'), false);
         assert.equal(isLoopbackUrl('nope'), false);
+    });
+
+    it('rewrites every pinned URL of a template to the local route, and nothing else (#483)', () => {
+        for (const file of htmlFiles(templates)) {
+            const rewritten = rewriteSceneLibraryUrls(fs.readFileSync(file, 'utf8'));
+            for (const match of rewritten.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)) {
+                assert.ok(!match[1]!.startsWith('https:'), `${path.basename(file)} still loads ${match[1]}`);
+            }
+        }
+        const page = '<script src="https://aframe.io/releases/1.7.1/aframe.min.js"></script><a href="https://example.org/x">x</a>';
+        assert.equal(
+            rewriteSceneLibraryUrls(page),
+            `<script src="${LOCAL_SCENE_LIBRARIES_ROUTE}aframe-1.7.1.min.js"></script><a href="https://example.org/x">x</a>`,
+        );
+        // A-Frame's run-time font root, and BabiaXR's literal default font.
+        assert.equal(rewriteSceneLibraryUrls('a="https://cdn.aframe.io/"'), `a="${LOCAL_SCENE_LIBRARIES_ROUTE}"`);
+        assert.equal(rewriteSceneLibraryUrls('"https://cdn.aframe.io/fonts/Roboto-msdf.json"'), `"${LOCAL_SCENE_LIBRARIES_ROUTE}fonts/Roboto-msdf.json"`);
+    });
+
+    it('serves only the files of the table under the route', async () => {
+        assert.equal(localLibraryFileOf(`${LOCAL_SCENE_LIBRARIES_ROUTE}aframe-1.7.1.min.js`), 'aframe-1.7.1.min.js');
+        assert.equal(localLibraryFileOf(`${LOCAL_SCENE_LIBRARIES_ROUTE}fonts/Roboto-msdf.png`), 'fonts/Roboto-msdf.png');
+        assert.equal(localLibraryFileOf(`${LOCAL_SCENE_LIBRARIES_ROUTE}README.md`), null);
+        assert.equal(localLibraryFileOf(`${LOCAL_SCENE_LIBRARIES_ROUTE}../package.json`), null);
+        assert.equal(localLibraryFileOf('/aframe-1.7.1.min.js'), null);
+
+        assert.equal(localSceneLibrariesEnabled(), false);
+        assert.equal(await readLocalLibrary('aframe-1.7.1.min.js'), null);
+        setLocalSceneLibraries(vendor);
+        try {
+            const aframe = (await readLocalLibrary('aframe-1.7.1.min.js'))?.toString('utf8') ?? '';
+            assert.ok(aframe.length > 100_000);
+            assert.ok(!aframe.includes('"https://cdn.aframe.io/"'), 'A-Frame\'s font root still points at the CDN');
+            assert.ok(aframe.includes(`"${LOCAL_SCENE_LIBRARIES_ROUTE}"`));
+            const png = await readLocalLibrary('fonts/Roboto-msdf.png');
+            assert.deepEqual(png?.subarray(0, 4), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+            assert.equal(await readLocalLibrary('README.md'), null);
+        } finally {
+            setLocalSceneLibraries(null);
+        }
     });
 });

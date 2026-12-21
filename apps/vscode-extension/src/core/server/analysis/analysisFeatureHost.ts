@@ -13,6 +13,7 @@ import { analysisUpdateEvents } from '../../history/analysisUpdateEvents';
 import { DependencyGraphService } from '../../dependencies/dependencyGraphService';
 import { AGENT_FLOW_NOT_ATTACHED, agentFlowAvailability, linkAgentFlowForecast, releaseAgentFlow, wireAgentFlow, type AgentFlowWiringInput } from './agentFlowHostWiring';
 import { DRILL_DOWN_NOT_ATTACHED, drillDownAvailability, releaseDrillDown, wireDrillDown } from './drillDownHostWiring';
+import { FUTURES_NOT_ATTACHED, type FuturesSlot, futuresAvailability, releaseFutures, wireFutures } from './futuresHostWiring';
 import { FORECAST_NOT_ATTACHED, type ForecastSlot, type ForecastWiringInput, forecastAvailability, releaseForecast, wireForecast } from './forecastHostWiring';
 import { AnalysisSourceChangeBatch, AnalysisViewState, AnalysisViewMode, analysisRefreshCoordinator } from '../../analysis/refresh/analysisRefreshCoordinator';
 import { SessionWatcherManager } from '../../analysis/watchers/sessionWatcherManager';
@@ -64,6 +65,7 @@ export class AnalysisFeatureHost {
     public agentFlow = AGENT_FLOW_NOT_ATTACHED;
     public drillDown = DRILL_DOWN_NOT_ATTACHED;
     public forecast = FORECAST_NOT_ATTACHED;
+    public futures = FUTURES_NOT_ATTACHED;
 
     private analysisUpdateSubscription: (() => void) | null = null;
     private historicalRefreshTimer: NodeJS.Timeout | null = null;
@@ -77,6 +79,8 @@ export class AnalysisFeatureHost {
     private refreshCoordinatorDisposables: Array<() => void> = [];
     private dependencyRefreshHandler: (batch: AnalysisSourceChangeBatch) => Promise<void> =
         async () => undefined;
+    /** The open-time dependency seed, run once the real refresh handler is bound (#614). */
+    private dependencySeedPending = false;
 
     constructor(
         private readonly config: AnalysisFeatureHostConfig,
@@ -132,7 +136,12 @@ export class AnalysisFeatureHost {
                 this.refreshCoordinatorDisposables.push(
                     () => analysisRefreshCoordinator.setBackgroundRefresh(dependencySessionId, 'dependency-graph', false),
                 );
-                void analysisRefreshCoordinator.forceRefreshMode(dependencySessionId, 'dependency-graph');
+                // The seed itself waits for the real handler (#614): the dependency
+                // bridge binds it only after this constructor returns, and forcing the
+                // refresh here ran the placeholder no-op, which the coordinator recorded
+                // as a successful refresh of revision 0. Nothing was written until the
+                // first source change. setDependencyRefreshHandler() starts it.
+                this.dependencySeedPending = true;
             }
 
             if (capabilities.historicalComparison) {
@@ -165,6 +174,8 @@ export class AnalysisFeatureHost {
             this.forecast = this.wireForecastFeature(capabilities.forecast, session, this.config.analysisSessionId, this.config.staticRoot);
             // Storms over the agent's city (#633): Agent Flow joins this forecast, no second model.
             linkAgentFlowForecast(this.agentFlow, this.forecast, this.refreshCoordinatorDisposables);
+            // Alternative futures (#1006): an agent's alternatives of one change, as cities beside the base.
+            this.futures = this.wireFuturesFeature(capabilities.futures, session, this.config.analysisSessionId, this.config.staticRoot);
 
             // Shared by every session-bound mode: publish analysis view-state
             // changes over the collaboration channel (no-op without a room).
@@ -220,6 +231,15 @@ export class AnalysisFeatureHost {
     /** Code forecast's slot on this server (forecastHostWiring.ts); a file analysis gets the reason instead. */
     private wireForecastFeature(enabled: boolean, target: ForecastWiringInput['target'], sessionId: string, staticRoot: string): ForecastSlot {
         return wireForecast({
+            enabled, target, sessionId, staticRoot,
+            disposables: this.refreshCoordinatorDisposables,
+            publish: (entity) => this.hooks.getRoom()?.upsertServerEntity(this.hooks.getRoomId(), { ...entity }),
+        });
+    }
+
+    /** Alternative futures' slot on this server (futuresHostWiring.ts); a file analysis gets the reason instead. */
+    private wireFuturesFeature(enabled: boolean, target: ForecastWiringInput['target'], sessionId: string, staticRoot: string): FuturesSlot {
+        return wireFutures({
             enabled, target, sessionId, staticRoot,
             disposables: this.refreshCoordinatorDisposables,
             publish: (entity) => this.hooks.getRoom()?.upsertServerEntity(this.hooks.getRoomId(), { ...entity }),
@@ -296,13 +316,19 @@ export class AnalysisFeatureHost {
 
     /**
      * The dependency refresh work is implemented by the dependency bridge; it
-     * registers here once constructed. Coordinator events cannot fire before
-     * the owning server finishes constructing, so the late binding is safe.
+     * registers here once constructed. The open-time seed is started here, not
+     * in the constructor: a forced refresh runs its handler synchronously, so a
+     * seed fired before this binding ran the placeholder and was marked applied
+     * without writing dependency-graph.json (#614).
      */
     public setDependencyRefreshHandler(
         handler: (batch: AnalysisSourceChangeBatch) => Promise<void>,
     ): void {
         this.dependencyRefreshHandler = handler;
+        if (this.dependencySeedPending && this.config.analysisSessionId) {
+            this.dependencySeedPending = false;
+            void analysisRefreshCoordinator.forceRefreshMode(this.config.analysisSessionId, 'dependency-graph');
+        }
     }
 
     /** Feature availability, as reported in the collaboration descriptor. */
@@ -327,6 +353,7 @@ export class AnalysisFeatureHost {
             agentFlow: agentFlowAvailability(this.agentFlow),
             drillDown: drillDownAvailability(this.drillDown),
             forecast: forecastAvailability(this.forecast),
+            futures: futuresAvailability(this.futures),
         };
     }
 
@@ -571,5 +598,6 @@ export class AnalysisFeatureHost {
         this.agentFlow = releaseAgentFlow(this.agentFlow);
         this.drillDown = releaseDrillDown(this.drillDown);
         this.forecast = releaseForecast(this.forecast);
+        this.futures = releaseFutures(this.futures);
     }
 }

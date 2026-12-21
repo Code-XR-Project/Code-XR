@@ -25,18 +25,17 @@ export default [
         },
     },
     {
-        // The renderer is a sandboxed web page: no Node or Electron, ever. Its
-        // only way out is window.codexr (src/preload).
+        // The renderer is a sandboxed web page: no Node, ever. Its only way
+        // out is window.codexr (src/bridge).
         files: ['src/renderer/**/*.ts'],
         languageOptions: { globals: globals.browser },
         rules: {
             'no-restricted-imports': ['error', {
                 patterns: [
-                    { group: ['electron', 'electron/*'], message: 'The renderer cannot use Electron. Add a member to CodeXRApi instead.' },
                     { group: ['node:*'], message: 'The renderer cannot use Node. Add a member to CodeXRApi instead.' },
-                    { group: ['../main/*', '../preload/*'], message: 'The renderer may only import src/shared.' },
-                    // core/metrics and core/xr are the exceptions: pure logic shared with the extension (#173/#178, #19).
-                    { group: ['@codexr/core/*', '!@codexr/core/metrics', '!@codexr/core/xr', '@codexr/logging/*'], message: 'The core runs in the main process only (#15), except the pure core/metrics and core/xr. Add a member to CodeXRApi instead.' },
+                    { group: ['../main/*', '../sidecar/*', '../bridge/*'], message: 'The renderer may only import src/shared.' },
+                    // core/metrics, core/xr, core/agent-prompts, core/agent-review, core/agent-board, core/agent-transcript, core/automations, core/voice (three dictation modules) and the single modules core/collaboration/avatarGallery and core/agent-context/building-talk/questionIntent are the exceptions: pure logic shared with the extension (#173/#178, #19, #514, #521, #530, #538, #548, #1005).
+                    { group: ['@codexr/core/*', '!@codexr/core/metrics', '!@codexr/core/xr', '!@codexr/core/agent-prompts', '!@codexr/core/agent-review', '!@codexr/core/agent-board', '!@codexr/core/agent-transcript', '!@codexr/core/automations', '!@codexr/core/collaboration', '@codexr/core/collaboration/*', '!@codexr/core/collaboration/avatarGallery', '!@codexr/core/agent-context', '@codexr/core/agent-context/*', '!@codexr/core/agent-context/building-talk', '@codexr/core/agent-context/building-talk/*', '!@codexr/core/agent-context/building-talk/questionIntent', '!@codexr/core/voice', '@codexr/core/voice/*', '!@codexr/core/voice/dictationSession', '!@codexr/core/voice/dictationCapture', '!@codexr/core/voice/dictationText', '@codexr/logging/*'], message: 'The core runs in the main process only (#15), except the pure core/metrics, core/xr, core/agent-prompts, core/agent-review, core/agent-board, core/agent-transcript, core/automations, core/collaboration/avatarGallery, core/agent-context/building-talk/questionIntent and core/voice/dictationSession, dictationCapture and dictationText. Add a member to CodeXRApi instead.' },
                 ],
             }],
             'no-restricted-properties': ['error',
@@ -49,18 +48,35 @@ export default [
         // The shared contract is imported by all three processes.
         files: ['src/shared/**/*.ts'],
         rules: {
-            'no-restricted-imports': ['error', { patterns: [{ group: ['electron', 'node:*', '../*'], message: 'src/shared must stay dependency-free.' }] }],
+            'no-restricted-imports': ['error', { patterns: [{ group: ['node:*', '../*'], message: 'src/shared must stay dependency-free.' }] }],
         },
     },
     {
-        // The preload may only require 'electron' (sandbox rule) and src/shared.
-        files: ['src/preload/**/*.ts', 'src/scenePreload/**/*.ts'],
+        // #481: the bridge runs in the page before its scripts: a browser script, src/shared and its API builder only.
+        files: ['src/bridge/**/*.ts'],
+        languageOptions: { globals: globals.browser },
         rules: {
-            'no-restricted-imports': ['error', { patterns: [{ group: ['node:*', '../main/*', '@codexr/core/*', '@codexr/logging/*'], message: 'A sandboxed preload may only use electron and src/shared.' }] }],
+            'no-restricted-imports': ['error', { patterns: [{ group: ['node:*', '../main/*', '../sidecar/*', '../renderer/*', '@codexr/core/*', '@codexr/logging/*'], message: 'The bridge runs in the page: it may only use src/shared and src/bridge.' }] }],
         },
     },
     {
-        files: ['src/main/**/*.ts', 'test/**/*.ts'],
+        // #483: the scene view's bridge runs in an analysis page: src/shared only.
+        files: ['src/sceneBridge/**/*.ts'],
+        languageOptions: { globals: globals.browser },
+        rules: {
+            'no-restricted-imports': ['error', { patterns: [{ group: ['node:*', '../main/*', '../sidecar/*', '../bridge/*', '../renderer/*', '@codexr/core/*', '@codexr/logging/*'], message: 'The scene bridge runs in an analysis page: it may only use src/shared.' }] }],
+        },
+    },
+    {
+        // #949: the local preview's element picker runs in the previewed page: src/shared and the core's picker only.
+        files: ['src/previewPicker/**/*.ts'],
+        languageOptions: { globals: globals.browser },
+        rules: {
+            'no-restricted-imports': ['error', { patterns: [{ group: ['node:*', '../main/*', '../sidecar/*', '../bridge/*', '../renderer/*', '../sceneBridge/*', '@codexr/logging/*'], message: 'The preview picker runs in a previewed page: it may only use src/shared and the core\'s agent-prompts/pagePicker.' }] }],
+        },
+    },
+    {
+        files: ['src/main/**/*.ts', 'src/sidecar/**/*.ts', 'test/**/*.ts'],
         languageOptions: { globals: globals.node },
     },
     {

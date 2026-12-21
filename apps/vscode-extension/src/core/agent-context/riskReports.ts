@@ -1,3 +1,4 @@
+import { isFeaturePaused } from '../analysis/launch/pausedFeatures';
 import type { ArchitectureSmell, ArchitectureSmellKind } from '../dependencies/architectureSmells';
 import type { ForecastBacktest, ForecastDataset, ForecastFile, ForecastReason, ForecastTarget } from '../forecast/forecastModels';
 import type { EvolutionAnomaly } from '../history/evolutionAnomalies';
@@ -5,6 +6,7 @@ import type { FunctionsSnapshot } from './analysisState';
 import { frameWhen, inScope, nodePath, normalize, samePath, type DependencyGraph, type EvolutionMovie, type FileMetrics, type GraphNode } from './analysisFiles';
 import { formatFunction, numeric } from './metricReports';
 import { knowledgeFact, knowledgeFindings } from './knowledgeReports';
+import { climateFact } from './climateReports';
 import { percent, round } from './queryArgs';
 
 /**
@@ -326,6 +328,10 @@ function riskFacts(inputs: FileRiskInputs, relative: string, record: FileMetrics
     if (knowledge) {
         facts.push(knowledge);
     }
+    const climate = climateFact(inputs.forecast, forecastFile);
+    if (climate) {
+        facts.push(climate);
+    }
     const file = inputs.functions?.files.find((candidate) => normalize(candidate.path) === relative);
     const riskiest = file ? file.functions.slice().sort((a, b) => b.complexity - a.complexity).slice(0, 3) : [];
     if (riskiest.length > 0) {
@@ -336,7 +342,8 @@ function riskFacts(inputs: FileRiskInputs, relative: string, record: FileMetrics
 
 function missingParts(inputs: FileRiskInputs): string[] {
     return [
-        inputs.forecast ? '' : 'forecast (open the Forecast mode once)',
+        // #1113: a paused forecast is not "missing": there is no Forecast mode to open.
+        inputs.forecast || isFeaturePaused('forecast') ? '' : 'forecast (open the Forecast mode once)',
         inputs.graph ? '' : 'dependency graph (still computing)',
         inputs.movie ? '' : 'evolution anomalies (movie not made yet)',
     ].filter(Boolean);

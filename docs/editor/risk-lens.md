@@ -61,7 +61,18 @@ Which analysis covers a file: the same pick as the agents' state file (live fold
 
 ## The IDE (Monaco, branch `ide`)
 
-The core modules are shared (`@codexr/core/agent-context/riskLens`, `.../sessionStatePicker`, `.../riskReports`); the IDE needs only an adapter in `apps/ide/src/renderer` that calls `monaco.languages.registerCodeLensProvider`, reads the sources through its main process (the renderer has no `fs`), and maps the actions onto its own commands (reveal-in-scene with `{ mode: 'forecast' }` for the window's scene, its chat composer for "Ask agent"). Monaco renders `$(icon)` codicons in CodeLens titles like VS Code.
+Ported in #641 on the same core modules (`@codexr/core/agent-context/riskLens`, `.../riskReports`):
+
+| Where | What |
+|---|---|
+| `apps/ide/src/main/analysis/riskLensService.ts` | Main process: `riskOf(window, absPath)` reads the window's analysis folder (`data.json`, `dependency-graph.json`, `forecast/forecast.json`, the evolution result), cached on their modification times, and answers a `RiskLensInfo` (`apps/ide/src/shared/riskLens.ts`) or `null` for a file outside the analysed folder. A recursive watcher on the analysis folder (debounced) sends `codexr:analysis:risk-changed`, so the lens gains its weather when the forecast is written without touching the editor. |
+| `apps/ide/src/shared/api.ts`, `src/bridge/codexrApi.ts`, `src/main/ipc.ts` | `analysis.riskOf(path)`, `analysis.onDidChangeRisk(listener)`, and `analysis.revealInScene(path, { mode: 'forecast' })` (the options are filtered by `toRevealOptions`: only `mode: 'forecast'` passes). |
+| `apps/ide/src/renderer/editor/riskLens.ts` | `registerCodeLensProvider` for the workspace scheme: one lens on line 1 with the core's title and tooltip; it refreshes on the risk event and when a scene opens, updates or closes; it follows `problems.metrics.showInEditor` like the function-metric lenses. |
+| `apps/ide/src/renderer/riskLensPick.ts` | The click opens the IDE's own quick input (`pickListView`, no new component): "Be careful because: …" per finding, "Before editing: …" per precaution, **Show in XR** (reveal in the window's scene with the forecast mode; a status message says whether a scene showed it) and **Ask agent about this risk** (the core's `riskAgentPrompt` drafted in the active chat, or a new one with the agent picked next to New chat; never sent). |
+
+There is no separate `riskLens.enabled` setting in the IDE; strings are in the IDE's i18n (`riskLens.*`, English and Spanish).
+
+Automated: `apps/ide/test/riskLens.test.ts` (service, watcher refresh, pick items and actions, reveal options) and the acceptance scenario `ide-agent-context`.
 
 ## Manual test guide
 

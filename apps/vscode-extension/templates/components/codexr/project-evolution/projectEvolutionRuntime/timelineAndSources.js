@@ -111,10 +111,10 @@
       var frames = state.result?.frames || [];
       // Seeking is locked while a chart/mapping change is being applied.
       if (!frames.length || state.applyingMapping) { return; }
-      var localX = resolveLocalX(event, strip);
-      var ratio = Math.min(1, Math.max(0, (localX + (store.width / 2)) / store.width));
+      var index = timelineClickFrame(event, strip, store.width, frames.length);
+      if (index === null) { return; }
       stop();
-      seek(Math.round(ratio * (frames.length - 1)));
+      seek(index);
     });
     barRoot.appendChild(strip);
     store.ticks = [];
@@ -143,12 +143,42 @@
   }
 
   // Pointer x in the strip's own frame, so a click maps to a frame index.
+  // A click with no intersection point (a synthetic click, one routed by
+  // keyboard or voice) has no x at all: null, never 0 — reading it as 0 seeked
+  // the movie to its middle frame.
   function resolveLocalX(event, strip) {
     var point = event?.detail?.intersection?.point;
-    if (!point || !strip.object3D) { return 0; }
-    var local = point.clone ? point.clone() : null;
-    if (!local || !strip.object3D.worldToLocal) { return 0; }
-    return strip.object3D.worldToLocal(local).x;
+    if (!point || typeof point.clone !== 'function' || !strip?.object3D?.worldToLocal) { return null; }
+    var x = strip.object3D.worldToLocal(point.clone()).x;
+    return Number.isFinite(x) ? x : null;
+  }
+
+  // The frame a click on a `width`-wide strip asks for, or null to ignore it.
+  function timelineClickFrame(event, strip, width, count) {
+    if (!count) { return null; }
+    var localX = resolveLocalX(event, strip);
+    if (localX === null) { return null; }
+    var ratio = Math.min(1, Math.max(0, (localX + (width / 2)) / width));
+    return Math.round(ratio * (count - 1));
+  }
+
+  // The frames that get a tick: every frame up to `max`, else `max` frames
+  // spread over the movie. Each tick sits on a real frame, measured on the
+  // same count - 1 scale as the cursor: spacing `max` ticks evenly put tick k
+  // at k / (max - 1) while frame k sat at k / (count - 1), so above `max`
+  // frames the cursor drifted off the ticks (pure: tests read it).
+  function timelineTickFrames(count, max) {
+    var total = Math.max(0, Math.floor(Number(count) || 0));
+    var limit = Math.max(1, Math.floor(Number(max) || 1));
+    var frames = [];
+    if (total <= limit) {
+      for (var all = 0; all < total; all += 1) { frames.push(all); }
+      return frames;
+    }
+    for (var index = 0; index < limit; index += 1) {
+      frames.push(limit === 1 ? 0 : Math.round(index * (total - 1) / (limit - 1)));
+    }
+    return frames;
   }
 
   function renderTimelineBar(store) {
@@ -159,12 +189,12 @@
     setNodeVisible(store.root, count > 0);
     renderAnomalyMarkers(store);
     if (!count) { return; }
-    var shown = Math.min(count, TIMELINE_MAX_TICKS);
+    var tickFrames = timelineTickFrames(count, TIMELINE_MAX_TICKS);
     store.ticks.forEach(function (tick, index) {
-      var active = index < shown;
+      var active = index < tickFrames.length;
       setNodeVisible(tick, active);
       if (!active) { return; }
-      var ratio = shown === 1 ? 0.5 : index / (shown - 1);
+      var ratio = count === 1 ? 0.5 : tickFrames[index] / (count - 1);
       tick.setAttribute('position', ((ratio - 0.5) * barWidth) + ' 0 0.001');
     });
     var cursorRatio = count === 1 ? 0.5 : state.frameIndex / (count - 1);
@@ -249,7 +279,9 @@
     if (shown <= 1) { return; }
     var counts = frames.slice(0, shown).map(function (frame) { return Number(frame?.itemCount) || 0; });
     var peak = Math.max.apply(null, counts.concat([1]));
-    var maxHeight = 0.32;
+    // The tallest bar stops under the "Files per frame" label (y 0.2, left
+    // edge = the first bar): at 0.32 the label was drawn across frame 1's bar.
+    var maxHeight = 0.24;
     refs.sparkBars.forEach(function (bar, index) {
       var active = index < shown;
       setNodeVisible(bar, active);

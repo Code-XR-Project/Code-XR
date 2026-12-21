@@ -3,7 +3,9 @@ import * as path from 'path';
 import { ANALYSIS_QUERIES, type AnalysisQuery } from './analysisQueries';
 import { analysedFolderOf, NO_ANALYSIS, normalize, readMetrics } from './analysisFiles';
 import { analysisPreamble, functionsFileOf, readFunctionsSnapshot, readLiveState, staleFileWarning, type AnalysisLiveState } from './analysisState';
-import { McpToolServer, type McpTool, type McpToolHandler } from './mcpProtocol';
+import { agentActionHandlers, type AgentActions } from './agentActions';
+import { agentDataToolsPaused, LAUNCH_ACTION_TOOLS } from './agentDataTools';
+import { McpToolServer, type McpResource, type McpTool, type McpToolHandler } from './mcpProtocol';
 
 /**
  * The Code-XR MCP server (#632; IDE AF10/O22): the analysis queries offered
@@ -186,14 +188,51 @@ export function queryHandler(query: AnalysisQuery, options: CodexrMcpOptions): M
     };
 }
 
-export function createCodexrMcpServer(options: CodexrMcpOptions, queries: readonly AnalysisQuery[] = ANALYSIS_QUERIES): McpToolServer {
+/**
+ * What a host may add to the read-only server (#1100, the Agent Kit): the
+ * action tools over its own `AgentActions` (#1103), more tools and read-only
+ * resources (the MCP App view, #1106). Without extras the server is exactly
+ * the read-only one of #632.
+ */
+export interface CodexrMcpExtras {
+    readonly actions?: AgentActions;
+    readonly handlers?: readonly McpToolHandler[];
+    readonly resources?: readonly McpResource[];
+}
+
+const ACTIONS_INSTRUCTIONS = ' This server can also bring the analysis up itself: analyze_project measures the project and serves its XR city on this computer (call it first when get_analysis_status says no analysis is open), refresh_analysis measures again after edits, open_scene opens the scene in the browser and focus_file flies the scene to the file you are discussing.';
+
+const LAUNCHER_INSTRUCTIONS = 'Code-XR launcher for the project at {root}: analyze_project measures the project and opens its XR scene in the person\'s browser; open_scene opens a scene that is already running. Their answers say where the scene is; the analysis itself is for the person, in the scene.';
+
+/**
+ * The server a host offers agents (#1120): the launcher alone while the
+ * agents' data tools are paused (agentDataTools.ts), else the full server
+ * below. Hosts call this; the full server stays for its tests and for when
+ * the switch is turned back.
+ */
+export function createAgentMcpServer(options: CodexrMcpOptions, queries: readonly AnalysisQuery[] = ANALYSIS_QUERIES, extras: CodexrMcpExtras = {}): McpToolServer {
+    if (agentDataToolsPaused()) {
+        const launch = extras.actions
+            ? agentActionHandlers(extras.actions, { launchOnly: true }).filter((handler) => LAUNCH_ACTION_TOOLS.includes(handler.tool.name))
+            : [];
+        return new McpToolServer(
+            { name: CODEXR_MCP_NAME, title: 'Code-XR', version: CODEXR_MCP_VERSION, instructions: LAUNCHER_INSTRUCTIONS.replace('{root}', options.root) },
+            launch,
+        );
+    }
+    return createCodexrMcpServer(options, queries, extras);
+}
+
+export function createCodexrMcpServer(options: CodexrMcpOptions, queries: readonly AnalysisQuery[] = ANALYSIS_QUERIES, extras: CodexrMcpExtras = {}): McpToolServer {
+    const acting = extras.actions ? agentActionHandlers(extras.actions) : [];
     return new McpToolServer(
         {
             name: CODEXR_MCP_NAME,
             title: 'Code-XR analysis',
             version: CODEXR_MCP_VERSION,
-            instructions: `Read-only Code-XR context of the project at ${options.root}: code metrics, complexity hot spots, the dependency graph and its architecture smells, the Code Forecast (which files are likely to need a bug fix or change next, learned from Git history, with who knows each file and the truck factor) and unusual events in the Git evolution. At the start of a session, get_project_briefing ranks what to look at today across all of them; get_health_timeline says whether the project is getting riskier or healthier over its history. Before editing a file, call get_file_risk with its path. Paths may be relative to the project root. Each answer starts with the age of the analysis.`,
+            instructions: `${extras.actions ? "Code-XR" : "Read-only Code-XR"} context of the project at ${options.root}: code metrics, complexity hot spots, the dependency graph and its architecture smells, the Code Forecast (which files are likely to need a bug fix or change next, learned from Git history, with who knows each file and the truck factor) and unusual events in the Git evolution. At the start of a session, get_project_briefing ranks what to look at today across all of them; get_health_timeline says whether the project is getting riskier or healthier over its history. get_city_climate shows the weather per folder: storms where failures are predicted, fog where one person holds the knowledge, sun where tests are good. Before editing a file, call get_file_risk with its path; to learn why a file is the way it is (its history, authors, bug fixes), get_file_story. Paths may be relative to the project root. Each answer starts with the age of the analysis.${extras.actions ? ACTIONS_INSTRUCTIONS : ''}`,
         },
-        queries.map((query) => queryHandler(query, options)),
+        [...queries.map((query) => queryHandler(query, options)), ...acting, ...(extras.handlers ?? [])],
+        extras.resources ?? [],
     );
 }

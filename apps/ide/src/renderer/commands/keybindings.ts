@@ -1,5 +1,5 @@
 /**
- * Keybindings (#18), written as Electron accelerators so the same string can
+ * Keybindings (#18), written as accelerators so the same string can
  * go to the application menu or to the workbench's own key handler:
  * modifiers `CmdOrCtrl`, `Ctrl`, `Cmd`, `Alt`, `Shift`, then one key
  * (`P`, `F1`, `` ` ``, `\`, `Tab`, `PageUp`…). `CmdOrCtrl` is Cmd on macOS
@@ -51,7 +51,7 @@ export function parseKeybinding(binding: string, platform: KeyPlatform): ParsedK
                 if (isMac) { meta = true; } else { ctrl = true; }
                 break;
             case 'ctrl': case 'control': ctrl = true; break;
-            case 'cmd': case 'command': case 'super': case 'meta': meta = true; break;
+            case 'cmd': case 'command': case 'super': case 'meta': case 'win': meta = true; break;
             case 'alt': case 'option': alt = true; break;
             case 'shift': shift = true; break;
             default: throw new Error(`Unknown modifier "${part}" in keybinding "${binding}".`);
@@ -61,7 +61,7 @@ export function parseKeybinding(binding: string, platform: KeyPlatform): ParsedK
     return { ctrl, meta, alt, shift, key: KEY_ALIASES[upper] ?? upper };
 }
 
-/** Other names Electron accepts for the same key (#18, part 3: user keybindings may use either). */
+/** Other names accepted for the same key (#18, part 3: user keybindings may use either). */
 const KEY_ALIASES: Record<string, string> = { ESC: 'ESCAPE', RETURN: 'ENTER', PLUS: '+' };
 
 /** The key a KeyboardEvent stands for, independent of Shift and the layout's shifted symbol. */
@@ -209,10 +209,28 @@ export const CHORD_TIMEOUT_MS = 3000;
  */
 export interface KeyDispatcher {
     dispatch(event: KeyEventLike, bindings: readonly StrokeBinding[], canStartChord: boolean): { readonly kind: 'single' | 'chord'; readonly id: string } | null;
+    /**
+     * #807: the native menu ran a command from its accelerator, `stroke`. The
+     * page never saw that key (on Linux and Windows the menu takes it first),
+     * so a chord waiting for it would never finish: Ctrl+K Ctrl+S saved.
+     * `chord`: the stroke finishes the pending chord, run that command instead
+     * of the menu's; `swallow`: the page already finished a chord with this
+     * very key a moment ago (a platform that delivers it to both), run nothing;
+     * `menu`: run the menu's command. Any pending chord ends.
+     */
+    menuStroke(stroke: ParsedKeybinding): { readonly kind: 'chord'; readonly id: string } | { readonly kind: 'swallow' | 'menu' };
+}
+
+/** How long after a chord finished by a key the same key from the menu is taken as that key (#807). */
+export const MENU_ECHO_MS = 1000;
+
+function sameStroke(a: ParsedKeybinding, b: ParsedKeybinding): boolean {
+    return a.ctrl === b.ctrl && a.meta === b.meta && a.alt === b.alt && a.shift === b.shift && a.key === b.key;
 }
 
 export function createKeyDispatcher(now: () => number = () => Date.now()): KeyDispatcher {
     let pending: { readonly candidates: readonly StrokeBinding[]; readonly until: number } | null = null;
+    let finished: { readonly stroke: ParsedKeybinding; readonly at: number } | null = null;
     return {
         dispatch(event, bindings, canStartChord) {
             if (isModifierKey(event)) {
@@ -224,7 +242,8 @@ export function createKeyDispatcher(now: () => number = () => Date.now()): KeyDi
                 const second = now() <= until
                     ? candidates.find((binding) => binding.strokes[1] !== undefined && matchesKeybinding(event, binding.strokes[1]))
                     : undefined;
-                if (second) {
+                if (second?.strokes[1]) {
+                    finished = { stroke: second.strokes[1], at: now() };
                     return { kind: 'chord', id: second.id };
                 }
             }
@@ -238,5 +257,92 @@ export function createKeyDispatcher(now: () => number = () => Date.now()): KeyDi
             }
             return null;
         },
+        menuStroke(stroke) {
+            const waiting = pending;
+            pending = null;
+            if (waiting && now() <= waiting.until) {
+                const second = waiting.candidates.find((binding) => binding.strokes[1] !== undefined && sameStroke(binding.strokes[1], stroke));
+                if (second) {
+                    finished = null;
+                    return { kind: 'chord', id: second.id };
+                }
+            }
+            const echo = finished !== null && now() - finished.at <= MENU_ECHO_MS && sameStroke(finished.stroke, stroke);
+            finished = null;
+            return echo ? { kind: 'swallow' } : { kind: 'menu' };
+        },
     };
+}
+
+/**
+ * #807: the command to run for a command the application menu sent, given
+ * the key the menu listens for on it (`menuKey`, undefined: none): the chord
+ * that key finishes, nothing when it echoes a chord the page finished, or the
+ * menu's command.
+ */
+export function routeMenuCommand(dispatcher: KeyDispatcher, id: string, menuKey: string | undefined, platform: KeyPlatform): string | null {
+    if (menuKey === undefined) {
+        return id;
+    }
+    let stroke: ParsedKeybinding;
+    try {
+        stroke = parseKeybinding(menuKey, platform);
+    } catch {
+        return id;
+    }
+    const routed = dispatcher.menuStroke(stroke);
+    return routed.kind === 'chord' ? routed.id : routed.kind === 'swallow' ? null : id;
+}
+
+/** One stroke as Monaco's keybinding API names it (`KeyMod` flags and a `KeyCode` member name). */
+export interface MonacoStroke {
+    /** Ctrl on Windows and Linux, Cmd on macOS (`KeyMod.CtrlCmd`). */
+    readonly ctrlCmd: boolean;
+    /** Ctrl on macOS, the OS key elsewhere (`KeyMod.WinCtrl`). */
+    readonly winCtrl: boolean;
+    readonly alt: boolean;
+    readonly shift: boolean;
+    /** The `monaco.KeyCode` member ("KeyD", "UpArrow", "BracketLeft"). */
+    readonly keyCode: string;
+}
+
+const MONACO_KEY_CODES: Readonly<Record<string, string>> = {
+    '`': 'Backquote', '-': 'Minus', '=': 'Equal', '[': 'BracketLeft', ']': 'BracketRight', '\\': 'Backslash',
+    ';': 'Semicolon', "'": 'Quote', ',': 'Comma', '.': 'Period', '/': 'Slash',
+    TAB: 'Tab', ENTER: 'Enter', SPACE: 'Space', ESCAPE: 'Escape', BACKSPACE: 'Backspace', DELETE: 'Delete', INSERT: 'Insert',
+    HOME: 'Home', END: 'End', PAGEUP: 'PageUp', PAGEDOWN: 'PageDown', UP: 'UpArrow', DOWN: 'DownArrow', LEFT: 'LeftArrow', RIGHT: 'RightArrow',
+};
+
+/**
+ * CI14 (#406): a key as Monaco's keybinding API takes it, one entry per
+ * stroke; null when Monaco cannot name it (the workbench then listens for it
+ * itself). `CmdOrCtrl` and `Ctrl` mean the same on Windows and Linux.
+ */
+export function monacoStrokes(binding: string, platform: KeyPlatform): MonacoStroke[] | null {
+    let strokes: readonly ParsedKeybinding[];
+    try {
+        strokes = parseChord(binding, platform);
+    } catch {
+        return null;
+    }
+    const isMac = platform === 'darwin';
+    const result: MonacoStroke[] = [];
+    for (const stroke of strokes) {
+        const key = stroke.key;
+        const keyCode = /^[A-Z]$/.test(key) ? `Key${key}`
+            : /^[0-9]$/.test(key) ? `Digit${key}`
+                : /^F([1-9]|1[0-9])$/.test(key) ? key
+                    : MONACO_KEY_CODES[key];
+        if (keyCode === undefined) {
+            return null;
+        }
+        result.push({
+            ctrlCmd: isMac ? stroke.meta : stroke.ctrl,
+            winCtrl: isMac ? stroke.ctrl : stroke.meta,
+            alt: stroke.alt,
+            shift: stroke.shift,
+            keyCode,
+        });
+    }
+    return result;
 }

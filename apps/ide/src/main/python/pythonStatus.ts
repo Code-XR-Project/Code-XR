@@ -3,7 +3,7 @@ import type { PythonEnvStatus, PythonPackageInfo } from '../../shared/api.ts';
 /**
  * Turns what the main process found out about the Python environment into
  * the status the renderer shows (#15). Pure, so every state and its wording
- * is unit-tested without Python or Electron.
+ * is unit-tested without Python or the app.
  */
 export interface PythonFacts {
     /** A set-up, repair or removal is running. */
@@ -93,7 +93,7 @@ export function setUpDisclosure(status: PythonEnvStatus, launcher: string): { me
             '',
             'It also downloads the language parsers the dependency graph uses, from github.com (tree-sitter-language-pack releases), into the same environment. Analyses never download anything afterwards; a parser that cannot be fetched makes that language fall back to pattern matching.',
             '',
-            'Nothing is installed system-wide. You can remove the environment later from the Analysis view.',
+            'Nothing is installed system-wide. You can remove the environment later from the Code-XR view.',
         ].join('\n'),
     };
 }

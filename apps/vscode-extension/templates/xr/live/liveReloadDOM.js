@@ -29,10 +29,22 @@ function getCurrentDistanceLevel(entity) {
     : 0.7;
 }
 
+// The re-add waits for the scene's next frame through the page's helper
+// (dom-visualization-template.html), which also runs inside a headset, where
+// window.requestAnimationFrame stops firing during an immersive session.
+function afterDomSceneFrame(callback) {
+  const helper = window.CodeXRDomCollaborationHelpers?.afterSceneFrame;
+  if (typeof helper === 'function') {
+    helper(callback);
+    return;
+  }
+  setTimeout(callback, 16);
+}
+
 function applyBabiaHtmlComponent(entity, htmlContent, distanceLevels) {
   window.__CODEXR_DOM_HTML_PAYLOAD__ = htmlContent;
   entity.removeAttribute('babia-html');
-  requestAnimationFrame(() => {
+  afterDomSceneFrame(() => {
     entity.setAttribute('babia-html', {
       renderHTML: true,
       renderHTMLOnlyLeafs: true,

@@ -50,7 +50,6 @@
         this.pendingGraph = null;
         this.transition = null;
         this.transitionFrame = null;
-        this.transitionDuration = root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ? 0 : 600;
         this.smellOverlay = createSmellOverlay(this);
         this.ensureWorker();
         var self = this;
@@ -106,7 +105,7 @@
         this.pendingGraph = null;
         this.transition = null;
         if (this.transitionFrame !== null) {
-          root.cancelAnimationFrame?.(this.transitionFrame);
+          this.transitionFrame();
           this.transitionFrame = null;
         }
         this.clear();
@@ -172,7 +171,7 @@
         });
         this.currentDataset = dataset;
         this.currentView = view;
-        var notice = renderBudgetNotice(dataset.budget);
+        var notice = renderBudgetNotice(dataset.budget) || emptyScopeNotice(dataset, view);
         if (notice || state.renderBudgetNotice) { setStatus(notice, false); }
         state.renderBudgetNotice = notice;
         // Drop any breadcrumb that isn't the tracked one before (re)building —
@@ -217,7 +216,9 @@
         );
         var layoutNodes = dataset.nodes.filter(function (node) { return !node.syntheticExternal; });
         var metricScales = buildMetricScales(layoutNodes, view.mapping);
-        var maxMetric = Math.max.apply(Math, layoutNodes.map(function (node) {
+        var maxMetric = Math.max.apply(Math, layoutNodes.filter(function (node) {
+          return !isScaleNeutralNode(node);
+        }).map(function (node) {
           return Number(node.metrics?.[view.mapping?.size || 'degree'] || 0);
         }).concat([1]));
         var visuals = {};
@@ -351,7 +352,8 @@
           if (!node || !visual) { return; }
           targetIds.add(id);
           var p = positions[id];
-          var mappedHeight = (Math.max(0, Number(node.metrics?.[heightMetric] || 0)) / heightMaximum) * GRAPH_HEIGHT;
+          // Clamped: a scale-neutral portal may exceed the axis it does not size.
+          var mappedHeight = Math.min(1, Math.max(0, Number(node.metrics?.[heightMetric] || 0)) / heightMaximum) * GRAPH_HEIGHT;
           var targetPosition = new root.THREE.Vector3(p.x, p.y + mappedHeight, p.z);
           var record = self.nodes[id];
           if (!record) {
@@ -414,7 +416,7 @@
         this.metricScales = pending.metricScales;
         this.transition = {
           startedAt: null,
-          duration: this.transitionDuration,
+          duration: this.transitionDuration(),
           nodes: nodeTransitions,
           edgeIds: new Set(pending.edges.map(function (edge) { return edge.id; }))
         };
@@ -447,17 +449,30 @@
         this.updateFlowVisibility();
         this.smellOverlay?.rebuild();
       },
+      /** 600 ms, or none under reduced motion (#934: the host's preference or the OS, asked at each transition). */
+      transitionDuration: function () {
+        var common = root.CodeXRCommonRuntime;
+        var reduced = typeof common?.prefersReducedMotion === 'function'
+          ? common.prefersReducedMotion()
+          : !!root.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+        return reduced ? 0 : 600;
+      },
       scheduleTransitionFrame: function () {
         if (!this.transition) { return; }
-        if (this.transitionDuration === 0 || !root.requestAnimationFrame) {
+        var requestSceneFrame = root.CodeXRCommonRuntime?.requestSceneFrame;
+        if (this.transition.duration === 0 || typeof requestSceneFrame !== 'function') {
           this.updateTransition(root.performance?.now?.() || Date.now(), true);
           return;
         }
         if (this.transitionFrame !== null) {
-          root.cancelAnimationFrame?.(this.transitionFrame);
+          this.transitionFrame();
         }
         var self = this;
-        this.transitionFrame = root.requestAnimationFrame(function (time) {
+        // The scene's frame, not the window's: a headset stops firing
+        // window.requestAnimationFrame while presenting, which left every
+        // node of a new layout at scale 0 in VR. transitionFrame holds the
+        // cancel function.
+        this.transitionFrame = requestSceneFrame(this.el.sceneEl, function (time) {
           self.transitionFrame = null;
           self.updateTransition(time, false);
         });

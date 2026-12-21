@@ -18,6 +18,8 @@
   <script src="assembled/codexrTextFontRuntime.js"></script>
   <script src="assembled/analysisTableRuntime.js"></script>
   <script src="assembled/codexrCommonRuntime.js"></script>
+  <!-- Registers codexr-immersive-rig; the tour's VR scenario attaches it to #rig (#707). -->
+  <script src="../../templates/components/codexr/immersive-rig/codexrImmersiveRigRuntime.js"></script>
   <style>
     body { margin: 0; background: #0b1120; color: #e0f2fe; font: 13px/1.35 monospace; }
     #controls {
@@ -48,6 +50,11 @@
       <button onclick="CodeXRForecastRuntime.nextStop()">next stop</button>
       <button onclick="CodeXRForecastRuntime.stopTour()">stop tour</button>
     </div>
+    <div class="row">
+      <button onclick="CodeXRForecastRuntime.setLayer('team')">team</button>
+      <button onclick="CodeXRForecastRuntime.playTeam()">replay</button>
+      <button onclick="CodeXRForecastRuntime.startNewcomerTour()">newcomer tour</button>
+    </div>
     <div id="status" data-testid="forecast-harness-status">booting...</div>
   </div>
 
@@ -77,6 +84,12 @@
       var FAIL = (/[?&]fail=([^&]+)/.exec(win.location.search) || [])[1] || null;
       // ?briefing=<file>.json (under forecast/), or none: the Project briefing the server attaches (#646).
       var BRIEFING = (/[?&]briefing=([\w.-]+)/.exec(win.location.search) || [])[1] || 'sample-briefing.json';
+      // ?team=<file>.json (under forecast/), or none: the team history the server writes (#1009).
+      var TEAM = (/[?&]team=([\w.-]+)/.exec(win.location.search) || [])[1] || 'sample-team.json';
+      var TEAM_URL = TEAM === 'none' ? null : 'forecast/' + TEAM;
+      // ?delay=<ms> holds the forecast back that long (a slow Git history).
+      var DELAY = Number((/[?&]delay=(\d+)/.exec(win.location.search) || [])[1]) || 0;
+      var mounts = 0;
       var listeners = {};
       var entityRuntimes = {};
       var sent = [];
@@ -101,15 +114,15 @@
                 return;
               }
               revision += 1;
-              publishEntity({ status: 'ready', revision: revision, datasetUrl: 'forecast/' + SAMPLE_FILE, briefingUrl: null });
+              publishEntity({ status: 'ready', revision: revision, datasetUrl: 'forecast/' + SAMPLE_FILE, briefingUrl: null, teamUrl: TEAM_URL });
               // The server builds the briefing after the forecast and publishes the entity again.
               if (BRIEFING !== 'none') {
                 var briefed = revision;
                 setTimeout(function () {
-                  if (briefed === revision) { publishEntity({ status: 'ready', revision: revision, datasetUrl: 'forecast/' + SAMPLE_FILE, briefingUrl: 'forecast/' + BRIEFING }); }
+                  if (briefed === revision) { publishEntity({ status: 'ready', revision: revision, datasetUrl: 'forecast/' + SAMPLE_FILE, briefingUrl: 'forecast/' + BRIEFING, teamUrl: TEAM_URL }); }
                 }, 60);
               }
-            }, 120);
+            }, 120 + DELAY);
           }, 30);
           return true;
         },
@@ -149,9 +162,17 @@
       };
 
       win.CodeXRAnalysisSurfaceRuntime = {
+        // Like the real surface (analysisModeRuntime surfaceAndRefresh.js):
+        // mounting shows the root's whole tree, every Object3D under it.
         mountRoot: function (mode, element) {
           var surface = document.getElementById('codexrAnalysisSurface');
           if (element.parentNode !== surface) { surface.appendChild(element); }
+          mounts += 1;
+          element.setAttribute('visible', true);
+          if (element.object3D) {
+            element.object3D.visible = true;
+            element.object3D.traverse(function (object) { object.visible = true; });
+          }
           return element;
         },
         setNormalVisible: function () {}
@@ -198,7 +219,7 @@
         }
       };
 
-      win.CodeXRForecastHarnessStubs = { sent: sent, modeOptions: modeOptions, lifecycles: lifecycles, modeState: modeState, publishEntity: publishEntity };
+      win.CodeXRForecastHarnessStubs = { mounts: function () { return mounts; }, sent: sent, modeOptions: modeOptions, lifecycles: lifecycles, modeState: modeState, publishEntity: publishEntity };
     })(window);
   </script>
   <script src="assembled/forecastRuntime.js"></script>

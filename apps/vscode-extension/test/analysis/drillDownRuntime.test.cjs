@@ -10,7 +10,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { readAssembledRuntime, installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 const source = readAssembledRuntime('drill-down', 'drillDownRuntime.js');
 
 /** The runtime without a document: nothing mounts, the pure parts and the API are there. */
@@ -24,6 +24,7 @@ function loadRuntime({ mode = 'single', client, mappingUi, timers, document } = 
         CodeXRMappingUiRuntime: mappingUi,
     };
     sandbox.window = sandbox;
+    installCommonRuntime(sandbox);
     vm.runInNewContext(source, sandbox, { filename: 'drillDownRuntime.js' });
     // Given after loading, so nothing auto-mounts: the cards only need a scene to append to.
     if (document) { sandbox.document = document; }
@@ -100,6 +101,26 @@ test('the crumbs keep the root and the current target, collapsing the middle int
     assert.ok(width <= 3.55 + 1e-9, `the crumbs fit the bar (${width.toFixed(2)} m)`);
     const hidden = crumbs.slice(1, crumbs.length - (laid.length - 2));
     assert.equal(laid[1].relativePath, hidden.at(-1).relativePath, 'the ellipsis jumps to the deepest hidden ancestor');
+});
+
+test('the crumbs use the whole bar: a trail that fits is not collapsed (night 11-dic)', () => {
+    const { __testing: t } = loadRuntime();
+    const barRight = t.BAR.width / 2 - t.BAR.padding;
+    assert.ok(Math.abs(t.crumbsStartX() + t.crumbsMaxWidth() - barRight) < 1e-9, 'the crumbs room ends at the padded right edge');
+    // proj > src > core > util > main.ts needs 3.51 m: it collapsed at the old 3.4 m limit with 0.18 m of the bar unused.
+    const crumbs = ['proj', 'src', 'core', 'util', 'main.ts'].map((label, index, all) => ({
+        label, relativePath: all.slice(1, index + 1).join('/'), kind: index === all.length - 1 ? 'file' : 'directory',
+    }));
+    const width = crumbs.reduce((sum, c) => sum + t.crumbWidth(c.label) + t.CRUMB_GAP, -t.CRUMB_GAP);
+    assert.ok(width > 3.4 && width <= t.crumbsMaxWidth(), `the trail (${width.toFixed(2)} m) fits the bar (${t.crumbsMaxWidth().toFixed(2)} m)`);
+    const laid = t.layoutCrumbs(crumbs, t.crumbsMaxWidth(), t.CRUMB_GAP);
+    assert.deepEqual(laid.map((c) => c.label), ['proj', 'src', 'core', 'util', 'main.ts'], 'every crumb shows');
+    // A longer trail still collapses and still ends inside the bar.
+    const long = crumbs.concat([{ label: 'aVeryLongFunctionName', relativePath: 'x', kind: 'file' }]);
+    const laidLong = t.layoutCrumbs(long, t.crumbsMaxWidth(), t.CRUMB_GAP);
+    assert.equal(laidLong[1].ellipsis, true);
+    const longWidth = laidLong.reduce((sum, c) => sum + t.crumbWidth(c.ellipsis ? '...' : c.label) + t.CRUMB_GAP, -t.CRUMB_GAP);
+    assert.ok(t.crumbsStartX() + longWidth <= barRight + 1e-9, 'the collapsed trail ends inside the bar');
 });
 
 test('the status line tells reuse from analysis', () => {
@@ -446,4 +467,37 @@ test('a shared entity keeps a well-formed controller schema and drops anything e
     assert.equal(t.normalizeEntity({ controllerSchema: schema }).controllerSchema, schema);
     assert.equal(t.normalizeEntity({ controllerSchema: { dimensions: 'x' } }).controllerSchema, null);
     assert.equal(t.normalizeEntity({}).controllerSchema, null);
+});
+
+test('a card cuts long names and paths in the middle, so the end that tells two files apart stays readable', () => {
+    const { __testing: t } = loadRuntime();
+    const context = { viewKind: 'directory', rootPath: ROOT };
+    const name = (i) => `a_really_really_long_file_name_that_goes_on_${i}.spec.ts`;
+    const first = t.targetFromRaw({ filePath: `${ROOT}/src/very_long_directory_name_for_the_feature_module/sub/${name(3)}`, fileName: name(3) }, context);
+    const second = t.targetFromRaw({ filePath: `${ROOT}/src/very_long_directory_name_for_the_feature_module/sub/${name(6)}`, fileName: name(6) }, context);
+    assert.notEqual(t.cardTitle(first), t.cardTitle(second), 'two long names stay distinct');
+    assert.match(t.cardTitle(first), /\.\.\..*_3\.spec\.ts$/);
+    assert.ok(t.cardTitle(first).length <= 'File: '.length + 30);
+    assert.match(t.cardSubtitle(first), /_3\.spec\.ts$/, 'the path line ends on the file name');
+    assert.ok(t.cardSubtitle(first).length <= 44);
+    assert.equal(t.compactMiddle('short.ts', 30), 'short.ts');
+});
+
+test('the bar waits for the scene to load: an entity that arrives earlier draws nothing until `loaded`', () => {
+    // A-Frame has no systems before the scene loads: a plane appended then
+    // throws in its material update, never loads, and the whole scene hangs.
+    const dom = fakeDocument();
+    dom.scene.hasLoaded = false;
+    const runtime = loadRuntime({ document: dom.document });
+    const t = runtime.__testing;
+    t.state.initialized = true;
+    runtime.applySharedState({ status: 'ready', revision: 1, atHome: true, crumbs: [{ label: 'proj', relativePath: '', kind: 'directory', home: true }], rootLabel: 'proj' });
+    assert.equal(dom.find('drill-down breadcrumb bar').length, 0, 'nothing appended to a scene that has not loaded');
+    assert.equal((dom.scene.listeners.loaded || []).length, 1, 'one wait for the scene');
+    runtime.applySharedState({ status: 'ready', revision: 2, atHome: true, crumbs: [], rootLabel: 'proj' });
+    assert.equal((dom.scene.listeners.loaded || []).length, 1, 'a second entity does not stack another wait');
+
+    dom.scene.hasLoaded = true;
+    dom.scene.listeners.loaded[0]();
+    assert.equal(dom.find('drill-down breadcrumb bar').length, 1, 'drawn once the scene has loaded');
 });

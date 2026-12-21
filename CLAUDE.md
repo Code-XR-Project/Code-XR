@@ -6,6 +6,8 @@
 
 Current work: **v1.2.1 — a maintenance release: cleanup, optimization, internal hygiene, no new features** (branch `v1.2.1`; `master` is the PR target and the only other branch). The volatile state of the version lives in `.claude/docs/V1.2.1_STATUS.md` — read it, don't re-derive it from git. **1.2.0 shipped on 2026-07-30**; its cycle is closed and `V1.2.0_STATUS.md` is now a historical record.
 
+**Branches (since 2026-12-21, #1117):** `v1.3.0` is the base of all current work: the extension, the shared core, the Code-XR IDE (`apps/ide`) and the Agent Kit (`apps/agent-kit`) live there together. Each feature gets its own branch off `v1.3.0` and goes back into it by PR: `feature/agent-kit` (the Claude Code `/code-xr` kit), `feature/ide` (the IDE), `feature/agent-flow` (the Agent Flow analysis); a new feature gets a new `feature/<name>`. The `experimental/*` branches are retired. `master` only receives a release, and only when Adrián says so.
+
 ## Repository layout (monorepo) — read before using any path below
 
 Since 2026-11-25 this is an **npm-workspaces monorepo** (details: `docs/monorepo.md`):
@@ -15,7 +17,8 @@ Since 2026-11-25 this is an **npm-workspaces monorepo** (details: `docs/monorepo
 | `apps/vscode-extension/` | The extension (workspace `code-xr`): `src/`, `test/`, `templates/`, `examples/`, `resources/`, `scripts/`, `docs/` (not shipped since 1.2.1), `package.json`, README/CHANGELOG |
 | `backend/src/`, `backend/tests/` | The Python backend (was `src/code_analysis/python/`) and its suites (was `test/python/`), with their fixtures (`backend/tests/fixtures/`) |
 | `backend/manual_test/`, `backend/scripts/` | The per-language analysis corpus for `npm run test:analysis` (was `manual_test/`) and the backend's tools (the `test:python` / `test:analysis` / `lint:python` runners, `report-manual-metrics.py`) |
-| `apps/ide/` | Code-XR IDE (Electron + Monaco), workspace `code-xr-ide`, epic #11 — read `apps/ide/README.md` before touching it (process split, security baseline, IPC contract) |
+| `apps/ide/` | Code-XR IDE (Tauri 2 + a Node sidecar + Monaco; Rust core in `apps/ide/src-tauri`), workspace `code-xr-ide`, epic #11 — read `apps/ide/README.md` before touching it (process split, security baseline, IPC contract) |
+| `apps/agent-kit/` | Code-XR Agent Kit (workspace `code-xr-agent-kit`, epic #1100): the `codexr` command, its MCP server with the in-chat city, and the Claude Code plugin — the core without VS Code or the IDE; read `apps/agent-kit/README.md` |
 | `packages/` | Planned shared workspaces (`core`, `xr-scenes`) — empty, see `packages/README.md` |
 | root | `package.json` (workspaces + mirrored scripts), the only `package-lock.json`, `media/`, `pages/`, `.github/`, `.claude/`, `.vscode/`, `docs/` |
 
@@ -43,8 +46,8 @@ Since 2026-11-25 this is an **npm-workspaces monorepo** (details: `docs/monorepo
 |---|---|
 | `npm run compile` / `npm run watch` | webpack build → `dist/` (also copies the Python backend; `templates/` and `examples/` ship from the package root, not from `dist/`) |
 | `npm run typecheck` / `npm run lint` | tsc --noEmit / ESLint over `src/`, `test/`, `scripts/`, the standalone `templates/` runtimes and the config files |
-| `npm test` | **Default gate**: typecheck + lint + compile-tests + unit tests of the extension, then typecheck + lint + unit tests of the IDE |
-| `npm run ide:dev` / `ide:smoke` | IDE with hot reload / build the IDE and launch it hidden to check the security baseline from inside the real window |
+| `npm test` | **Default gate**: typecheck + lint + compile-tests + unit tests of the extension, then the legacy-shell gate + typecheck + lint + unit tests of the IDE |
+| `npm run ide:dev` / `ide:smoke` | IDE rebuilt and restarted on every change / build the IDE (bundles + Rust core, needs the Rust toolchain) and launch it hidden to check the security baseline from inside the real window |
 | `npm run test:unit` | Node native runner over `test/**/*.test.cjs` (not Mocha) |
 | `npm run test:python` (= `test:backend`) / `test:analysis` / `test:all` | Python suites in `backend/tests` / per-language end-to-end metrics / everything |
 | `npm run lint:python` | `ruff check` over `backend/` (config `backend/ruff.toml`, ruff pinned in `backend/requirements-dev.txt`); lint only, never a formatter |
@@ -68,7 +71,7 @@ Full matrix and manual-validation flow: `.claude/docs/DEVELOPMENT.md`.
 
 1. **One feature, bug, or refactor per session.** Finish and validate before starting the next. In the v1.2.1 cleanup programme the unit is the **commit**: one roadmap item = one bisectable commit, several per session in roadmap order, gate after each.
 2. Run `npm test` (plus the narrowest specialized script for the touched area) before declaring anything done. Never claim behavior works without a test run or the F5 flow. `lint` inside that gate fails on any error and on warnings over the recorded `--max-warnings` budget.
-3. Work on `v1.2.1` or a `feature/*` branch off it; never commit directly to `master`.
+3. Work on a `feature/*` branch off `v1.3.0` (or `v1.3.0` itself for cross-cutting fixes); never commit directly to `master`.
 4. Label claims: confirmed / self-assessed (docs claim it) / inferred / open question. Docs' status labels ("Implementado") are self-assessments, not verified facts.
 5. When you change the version state (cleanup lands, verification resolved), **update `.claude/docs/V1.2.1_STATUS.md` and the CHANGELOG `[1.2.1]` section in the same session** (it carries a provisional date, moved forward when the release is cut). Architecture changed → `ARCHITECTURE.md`; tooling changed → `DEVELOPMENT.md`; doc added → `INDEX.md`.
 6. **v1.2.1 is maintenance only**: cleanup, optimization, hygiene. Changes are behaviour-neutral unless the CHANGELOG says otherwise; a new feature belongs in 1.3.0. Deadness is proved by grep, never assumed from a filename.

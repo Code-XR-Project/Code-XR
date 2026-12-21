@@ -1,3 +1,4 @@
+import { t } from '../../shared/i18n/i18n.ts';
 import { sortOutline, type OutlineKind, type OutlineSort, type OutlineSymbol } from '../../shared/outline.ts';
 import { el, icon } from '../dom.ts';
 
@@ -87,7 +88,7 @@ export function createOutlineView(container: HTMLElement, options: {
     const toggle = el('button', {
         className: 'outline-toggle',
         attrs: { type: 'button', 'aria-expanded': String(!collapsed), 'aria-controls': 'outline-body', 'data-testid': 'outline-toggle' },
-    }, [icon(CHEVRON, 'tree-chevron'), el('span', { text: 'Outline' })]);
+    }, [icon(CHEVRON, 'tree-chevron'), el('span', { text: t('view.outline') })]);
     const sortButton = el('button', { className: 'icon-button', attrs: { type: 'button', 'data-testid': 'outline-sort' } }, [icon(SORT)]);
     const actions = el('div', { className: 'side-bar-actions' }, [sortButton]);
     const header = el('div', { className: 'outline-header' }, [toggle, actions]);
@@ -176,7 +177,7 @@ export function createOutlineView(container: HTMLElement, options: {
             return;
         }
         switch (state.kind) {
-            case 'no-editor': note('No file is open in the editor.'); break;
+            case 'no-editor': note(t('outline.noEditor')); break;
             case 'loading': note('Reading the symbols…'); break;
             case 'empty': note(state.reason); break;
             case 'symbols': renderTree(sortOutline(state.symbols, sort), state.source); break;

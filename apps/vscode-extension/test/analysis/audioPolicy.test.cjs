@@ -68,6 +68,12 @@ test('plugin-owned assets do not bundle UI audio files', () => {
 // quietly grow into UI sound.
 const narrationFile = path.join(projectRoot, 'templates', 'components', 'codexr', 'forecast', 'forecastRuntime', 'briefingTour.js');
 const narrationAllowance = new Set(['speech synthesis']);
+// #1000: the buildings' answers read aloud ("talk to the buildings", epic
+// #994, docs/building-talk/README.md). Same three conditions, pinned by its
+// own test below: on only when asked (a question said aloud, or the viewer's
+// "Read aloud" toggle, off by default), local voices only, speech only.
+const buildingTalkFile = path.join(projectRoot, 'templates', 'components', 'codexr', 'drill-down', 'drillDownRuntime', 'buildingTalk.js');
+const speechFiles = new Set([narrationFile, buildingTalkFile]);
 
 // #687: local speech-to-text records the push-to-talk microphone with Web
 // Audio (getUserMedia into a ScriptProcessor) to send it to the host's
@@ -75,6 +81,9 @@ const narrationAllowance = new Set(['speech synthesis']);
 // pins that the part creates no oscillator, no buffer source, no <audio>, and
 // never writes the processor's output buffer (it stays silent).
 const speechCaptureFile = path.join(projectRoot, 'templates', 'components', 'codexr', 'voice', 'codexrVoiceRuntime', 'localSpeech.js');
+// #951: dictation (the IDE's chat composer, the extension's Dictate Prompt) records the same way, in the shared core.
+const dictationCaptureFile = path.join(projectRoot, 'src', 'core', 'voice', 'dictationCapture.ts');
+const speechCaptureFiles = new Set([speechCaptureFile, dictationCaptureFile]);
 const speechCaptureAllowance = new Set(['Web Audio API']);
 
 test('plugin-owned audio APIs stay scoped to screen sharing broadcast only', () => {
@@ -102,10 +111,10 @@ test('plugin-owned audio APIs stay scoped to screen sharing broadcast only', () 
 
         const source = fs.readFileSync(filePath, 'utf8');
         for (const pattern of restrictedAudioPatterns) {
-            if (filePath === narrationFile && narrationAllowance.has(pattern.label)) {
+            if (speechFiles.has(filePath) && narrationAllowance.has(pattern.label)) {
                 continue;
             }
-            if (filePath === speechCaptureFile && speechCaptureAllowance.has(pattern.label)) {
+            if (speechCaptureFiles.has(filePath) && speechCaptureAllowance.has(pattern.label)) {
                 continue;
             }
             if (pattern.regex.test(source)) {
@@ -180,12 +189,23 @@ test('the Briefing tour narration is opt-in and local-voice only (the one speech
     assert.doesNotMatch(source, /\b(?:webkit)?AudioContext\b|new\s+Audio\s*\(|createElement\s*\(\s*['"]audio['"]/);
 });
 
+test('the buildings read their answers aloud only when asked, with local voices only (#1000)', () => {
+    const source = fs.readFileSync(buildingTalkFile, 'utf8');
+    // The toggle is off unless the viewer stored 'on'; a typed question is read only then.
+    assert.match(source, /function speakOn\(\) \{ return talkStorage\(TALK_SPEAK_KEY\) === 'on'; \}/, 'reading aloud defaults to off');
+    assert.match(source, /voice\.localService === true/, 'only local voices are considered');
+    assert.match(source, /utterance\.voice = voice;/, 'every utterance is given the local voice it was picked with');
+    assert.doesNotMatch(source, /\b(?:webkit)?AudioContext\b|new\s+Audio\s*\(|createElement\s*\(\s*['"]audio['"]/);
+});
+
 test('local speech-to-text uses Web Audio for microphone capture only, never as a sound source (#687)', () => {
-    const source = fs.readFileSync(speechCaptureFile, 'utf8');
-    assert.match(source, /getUserMedia\(/);
-    assert.match(source, /createMediaStreamSource\(/);
-    assert.match(source, /createScriptProcessor\(/);
-    for (const forbidden of [/createOscillator/, /createBufferSource/, /outputBuffer/, /\.play\s*\(/, /new\s+Audio\s*\(/, /createElement\s*\(\s*['"]audio['"]/, /speechSynthesis/]) {
-        assert.doesNotMatch(source, forbidden);
+    for (const file of speechCaptureFiles) {
+        const source = fs.readFileSync(file, 'utf8');
+        assert.match(source, /getUserMedia\(/);
+        assert.match(source, /createMediaStreamSource\(/);
+        assert.match(source, /createScriptProcessor\(/);
+        for (const forbidden of [/createOscillator/, /createBufferSource/, /outputBuffer/, /\.play\s*\(/, /new\s+Audio\s*\(/, /createElement\s*\(\s*['"]audio['"]/, /speechSynthesis/]) {
+            assert.doesNotMatch(source, forbidden, `${toProjectRelative(file)}: ${forbidden}`);
+        }
     }
 });

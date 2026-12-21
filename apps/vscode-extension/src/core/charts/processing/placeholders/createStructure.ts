@@ -7,6 +7,7 @@ import {
 } from '../../chartPresentation';
 import { getLogger } from '../../../../platform/logging/sink';
 import type { CoreContext } from '../../../host/hostPaths';
+import { scenePreferencesJson } from '../../scenePreferences';
 
 const logger = getLogger('CREATE_STRUCTURE');
 
@@ -69,6 +70,9 @@ export class CreateStructure {
                 presentation: CHART_PRESENTATION_PROFILES,
                 treeFields: XR_BOATS_TREE_FIELDS,
             }));
+
+            // #714: the host's XR scene and voice defaults (codeXR.voice.* / the IDE's settings).
+            placeholders.set('SCENE_PREFERENCES', scenePreferencesJson());
 
             // Icon path (optional)
             placeholders.set('ICON_PATH', '');

@@ -1,0 +1,26 @@
+/* #949: the local preview tab. The page is a native view laid over .preview-slot; the rest is the workbench's. */
+.preview-tab { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--editor); }
+.preview-toolbar {
+  display: flex; align-items: center; gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel, var(--editor));
+}
+.preview-address-form { flex: 1; min-width: 80px; display: flex; }
+.preview-address { flex: 1; min-width: 0; height: var(--control-h-sm); font-family: var(--font-mono); font-size: var(--fs-sm); }
+.preview-pick { flex: none; }
+.preview-pick[aria-pressed='true'] { border-color: transparent; }
+.preview-notice {
+  padding: 6px var(--space-3);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-sm); color: var(--muted); line-height: 1.4;
+}
+.preview-notice[hidden] { display: none; }
+.preview-notice[data-kind='error'] { color: var(--crit); background: var(--crit-soft); }
+.preview-notice[data-kind='picking'] { color: var(--fg); background: var(--accent-soft); }
+.preview-slot { flex: 1; min-height: 0; display: flex; }
+.preview-empty { flex: 1; padding: var(--space-4); }
+.preview-empty[hidden], .preview-detected-block[hidden] { display: none; }
+.preview-detected-block { display: grid; justify-items: center; gap: var(--space-1); margin-top: var(--space-2); }
+.preview-detected-title { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.preview-detected .ui-button { font-family: var(--font-mono); }

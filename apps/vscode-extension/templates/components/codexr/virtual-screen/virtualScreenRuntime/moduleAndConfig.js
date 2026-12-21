@@ -117,6 +117,7 @@
       broadcastStopped: 'Live sharing stopped.',
       collaborationLocked: 'This screen is currently being edited by another user.',
       join: 'Join',
+      share: 'Share',
       screenBusy: 'is already sharing on this screen. Use another screen or ask them to stop.',
       sharedBy: 'is sharing this screen.',
       someone: 'Another participant',
@@ -144,6 +145,23 @@
     follow: 'codexrHeaderFollow',
     minimize: 'codexrHeaderMinimize',
     stop: 'codexrHeaderStop',
+  };
+
+  // Button labels drawn as scene text. Every character must be in the
+  // Code-XR MSDF atlas (CodeXRTextFont.supports): three-bmfont-text drops
+  // the others silently, and the geometric shapes these buttons used
+  // (U+25C8, U+25CE, U+25A3...) left them as blank squares (#828).
+  // The legend keys each header glyph to its colour, since VR has no hover
+  // tooltip. test/analysis/sceneTextGlyphs.test.cjs checks coverage and fit.
+  const CHROME_GLYPHS = {
+    lookAt: '@',
+    follow: '»',
+    minimize: '—',
+    restore: '+',
+    stop: '×',
+    legendCollapse: '–',
+    legendExpand: '+',
+    join: '→',
   };
 
   const CORNER_HANDLES = {

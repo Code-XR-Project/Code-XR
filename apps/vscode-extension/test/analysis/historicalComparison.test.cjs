@@ -380,7 +380,7 @@ test('historical comparison is authoritative, shared per room, and rejects concu
 
     assert.match(server, /message\.type === 'historical-comparison-references-request'/);
     assert.match(server, /message\.type === 'historical-comparison-start'/);
-    assert.match(server, /EMPTY_SHELL_MODES[^=]*= new Set\(\['historical-compare', 'project-evolution', 'agent-flow', 'forecast'\]\)/);
+    assert.match(server, /EMPTY_SHELL_MODES[^=]*= new Set\(\['historical-compare', 'project-evolution', 'agent-flow', 'forecast', 'futures'\]\)/);
     assert.match(server, /if \(!available && !EMPTY_SHELL_MODES\.has\(mode\)\)/);
     assert.match(server, /changeAnalysisViewMode\('historical-compare', 'historical.selection'\);/);
     assert.match(server, /updateAnalysisViewIfCurrent\([\s\S]*'historical.mapping'/);
@@ -658,7 +658,7 @@ test('project evolution builds a chronological Git movie and publishes shared XR
     assert.match(runtime, /function setCountdownSeconds\(seconds\)/);
     assert.match(runtime, /setCountdownSeconds\(seconds\);\s*setStatus\('Next frame in '/);
     // Pausing clears it, or the last tick stays frozen on the companion.
-    assert.match(runtime, /state\.nextFrameSeconds = 0;\s*hidePlaybackOverlay\(\);/);
+    assert.match(runtime, /state\.nextFrameSeconds = 0;[^}]*PLAYBACK_PROGRESS_STATUS\.test\(state\.status[^}]*setStatus\('', 'info'\); }\s*hidePlaybackOverlay\(\);/);
     // Boats is the mode's identity chart; the scene's chartId (the normal
     // analysis' chart) opened the movie as a pie.
     assert.match(runtime, /hasBoats \? 'boats' : \(toolingConfig\.chartId \|\| 'boats'\)/);

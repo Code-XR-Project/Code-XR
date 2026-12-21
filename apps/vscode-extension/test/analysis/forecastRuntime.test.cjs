@@ -12,7 +12,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { readAssembledRuntime, installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 const sample = require(path.join(projectRoot, 'test', 'manual', 'forecast', 'sample-dataset.json'));
 
 const runtimeSource = readAssembledRuntime('forecast', 'forecastRuntime.js');
@@ -22,6 +22,7 @@ const plain = (value) => JSON.parse(JSON.stringify(value));
 function loadRuntime() {
     const sandbox = { console, setTimeout() { return 1; }, clearTimeout() {} };
     sandbox.window = sandbox;
+    installCommonRuntime(sandbox);
     vm.runInNewContext(runtimeSource, sandbox, { filename: 'forecastRuntime.js' });
     return sandbox.CodeXRForecastRuntime;
 }
@@ -75,7 +76,7 @@ test('a dataset is normalised defensively; a foreign one is refused', () => {
     assert.equal(dataset.files[0].pChange, 1);
     assert.equal(dataset.files[0].pFix, 0);
     assert.equal(dataset.files[0].weather, 'clear');
-    assert.deepEqual(plain(normalizeEntity({ status: 'weird', datasetUrl: '' })), { status: 'idle', revision: 0, datasetUrl: null, briefingUrl: null, message: '' });
+    assert.deepEqual(plain(normalizeEntity({ status: 'weird', datasetUrl: '' })), { status: 'idle', revision: 0, datasetUrl: null, briefingUrl: null, teamUrl: null, message: '' });
 });
 
 test('weather cells: every storm, the top rain files, a few overcast ones', () => {
@@ -256,6 +257,7 @@ test('#637 reveal (the editor\'s "Show in XR") switches to the forecast mode, or
         CodeXRAnalysisModeRuntime: { changeAnalysis: (mode, options) => { changes.push([mode, options.reason]); return Promise.resolve(); } },
     };
     sandbox.window = sandbox;
+    installCommonRuntime(sandbox);
     vm.runInNewContext(runtimeSource, sandbox, { filename: 'forecastRuntime.js' });
     const runtime = sandbox.CodeXRForecastRuntime;
     const { state } = runtime.__testing;
@@ -281,6 +283,7 @@ test('#635 reveal with fly (the Code-XR IDE) flies once the city is drawn, and a
         CodeXRAnalysisModeRuntime: { changeAnalysis: () => Promise.resolve() },
     };
     sandbox.window = sandbox;
+    installCommonRuntime(sandbox);
     vm.runInNewContext(runtimeSource, sandbox, { filename: 'forecastRuntime.js' });
     const runtime = sandbox.CodeXRForecastRuntime;
     const { state } = runtime.__testing;

@@ -1,6 +1,11 @@
+import { t } from '../shared/i18n/i18n.ts';
 import type { CodeXRApi, DirEntry, WorkspaceInfo } from '../shared/api.ts';
 import { el, fileIcon, icon } from './dom.ts';
 import type { ExplorerGitDecoration } from '../shared/gitGutter.ts';
+import { treeKeyAction } from './treeKeyModel.ts';
+import { footprintKeeps, footprintMark, foldersToReveal, type ChatFootprint } from './chatFootprint.ts';
+import { treeKeyRow } from './treeKeyboard.ts';
+import { askConfirm } from './confirmDialog.ts';
 
 /**
  * The explorer (#14): the open folder as a tree that loads each folder's
@@ -11,16 +16,28 @@ import type { ExplorerGitDecoration } from '../shared/gitGutter.ts';
  * New Folder create inside the focused folder (or the focused file's folder).
  * Each row shows the icon of its language or type (#138, `fileIcons.ts`);
  * a folder's icon opens and closes with it.
+ *
+ * #285: Cut, Copy and Paste (Ctrl/Cmd+X, C, V while the tree has the focus,
+ * or the context menu) keep their clipboard here, in the page: the entry
+ * named, never its contents; a cut entry is dimmed until it is pasted. The
+ * main process copies or moves inside the folder. The toolbar also collapses
+ * every folder and re-lists the loaded ones.
  */
 
 const CHEVRON = 'M9 6l6 6-6 6';
 const NEW_FILE = 'M6 3h8l4 4v14H6zM12 11v6M9 14h6';
 const NEW_FOLDER = 'M3 6h7l2 2h9v11H3zM12 11v6M9 14h6';
+const REFRESH = 'M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5';
+const COLLAPSE_ALL = 'M4 4h16v16H4zM8 12h8';
+const FILTER = 'M4 5h16l-6 7v6l-4 2v-8z';
+/** #720: the no-folder tile. */
+const FOLDER = 'M3 6.5A1.5 1.5 0 0 1 4.5 5H10l2 2h7.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z';
 
 const parentOf = (path: string): string => path.split('/').slice(0, -1).join('/');
 
 export interface Explorer {
-    show(workspace: WorkspaceInfo | null): Promise<void>;
+    /** Lists `workspace`; `rootListing` is its root asked for ahead (#499), used once. */
+    show(workspace: WorkspaceInfo | null, rootListing?: Promise<readonly DirEntry[]>): Promise<void>;
     /** The folder picker, after `confirmOpenFolder` agrees. */
     openFolder(): void;
     /** The root (`''`) and every expanded folder: what should follow the disk. */
@@ -34,6 +51,24 @@ export interface Explorer {
     reveal(path: string): Promise<boolean>;
     /** #175: the Git state of the changed files and of the folders above them (colour, and a letter on files). */
     setGitDecorations(decorations: ReadonlyMap<string, ExplorerGitDecoration>): void;
+    /** #525: the files the active chat edited ("A") and read (a dot); null when no chat is followed. */
+    setChatFootprint(footprint: ChatFootprint | null): void;
+    /** #540: turns "Files touched by this chat" on or off, as its toolbar button does (the palette's way to it). */
+    toggleChatFilter(): void;
+    /** #285: the entry operations of the context menu, on a workspace path (`''` is the top folder). */
+    rename(path: string): void;
+    trash(path: string): void;
+    cut(path: string): void;
+    copy(path: string): void;
+    /** Pastes the clipboard into `path` (a folder) or the folder of `path` (a file). */
+    paste(path: string): Promise<void>;
+    duplicate(path: string): Promise<void>;
+    /** Whether something was cut or copied (Paste is enabled). */
+    canPaste(): boolean;
+    /** Collapses every folder of the tree. */
+    collapseAll(): void;
+    /** Re-lists the top folder and every loaded folder. */
+    refreshAll(): Promise<void>;
 }
 
 interface TreeNode {
@@ -52,33 +87,40 @@ export function createExplorer(
         onOpenFile(path: string, preview: boolean): void;
         onError(message: string): void;
         /** Asked before the picker opens; false keeps the current folder (unsaved editors). */
-        confirmOpenFolder(): boolean;
+        confirmOpenFolder(): Promise<boolean>;
         /** A new folder was opened from the picker. */
         onOpened?(workspace: WorkspaceInfo): void;
         /** A folder was expanded or collapsed (the watched set changes). */
         onExpandedChange?(): void;
         /** An entry was created from the explorer. */
         onCreated?(path: string, kind: DirEntry['kind']): void;
-        /** An entry (and everything below it) was renamed from the explorer. */
+        /** An entry (and everything below it) was renamed, or (#285) moved by cut and paste, from the explorer. */
         onRenamed?(from: string, to: string): void;
         /** An entry (and everything below it) was moved to the trash from the explorer. */
         onTrashed?(path: string): void;
-        /** #16: a right click on a file (the menu with its analyses). */
-        onFileContextMenu?(path: string, x: number, y: number): void;
+        /** #16, #285: a right click (or the context-menu key) on an entry, or on the tree's free space (`''`, the top folder). */
+        onContextMenu?(path: string, kind: DirEntry['kind'], x: number, y: number): void;
         /** A recent folder was opened from the empty explorer. */
         confirmOpenRecent?(): boolean;
     },
 ): Explorer {
-    const title = el('h2', { className: 'side-bar-title', text: 'Explorer' });
+    const title = el('h2', { className: 'side-bar-title', text: t('view.explorer') });
     const actionButton = (label: string, path: string, testId: string, run: () => void): HTMLButtonElement => {
         const button = el('button', { className: 'icon-button', attrs: { type: 'button', title: label, 'aria-label': label, 'data-testid': testId } }, [icon(path)]);
         button.addEventListener('click', run);
         return button;
     };
     const actions = el('div', { className: 'side-bar-actions' }, [
-        actionButton('New File…', NEW_FILE, 'new-file', () => void createEntry('file')),
-        actionButton('New Folder…', NEW_FOLDER, 'new-folder', () => void createEntry('directory')),
+        actionButton(t('explorer.newFile'), NEW_FILE, 'new-file', () => void createEntry('file')),
+        actionButton(t('explorer.newFolder'), NEW_FOLDER, 'new-folder', () => void createEntry('directory')),
+        actionButton(t('explorer.refresh'), REFRESH, 'explorer-refresh', () => void refreshAll()),
+        actionButton(t('explorer.collapseAll'), COLLAPSE_ALL, 'explorer-collapse-all', () => collapseAll()),
     ]);
+    // #525: "Files touched by this chat" hides every other row.
+    const chatFilter = actionButton(t('explorer.chatFilter'), FILTER, 'explorer-chat-filter', () => setChatFilter(!chatFilterOn));
+    chatFilter.setAttribute('aria-pressed', 'false');
+    actions.prepend(chatFilter);
+    const filterNote = el('p', { className: 'muted side-note small explorer-filter-note', attrs: { hidden: '', 'data-testid': 'explorer-filter-note' } });
     actions.hidden = true;
     const header = el('div', { className: 'side-bar-header' }, [title, actions]);
     const body = el('div', { className: 'explorer-body' });
@@ -86,15 +128,34 @@ export function createExplorer(
 
     const nodes = new Map<HTMLElement, TreeNode>();
     let tree: HTMLUListElement | null = null;
+    /** #285: what Cut or Copy named, until it is pasted (cut) or replaced. */
+    let clipboard: { readonly path: string; readonly mode: 'cut' | 'copy' } | null = null;
+
+    body.addEventListener('contextmenu', (event) => {
+        if (!tree || !callbacks.onContextMenu || (event.target as HTMLElement).tagName === 'INPUT') {
+            return;
+        }
+        const row = (event.target as HTMLElement).closest<HTMLElement>('[role="treeitem"]');
+        const node = row ? nodes.get(row) : undefined;
+        event.preventDefault();
+        if (node) {
+            focusRow(node.row);
+            // The context-menu key fires on the focused row without a pointer position.
+            const at = event.clientX === 0 && event.clientY === 0 ? node.row.getBoundingClientRect() : null;
+            callbacks.onContextMenu(node.entry.path, node.entry.kind, at ? at.left + 16 : event.clientX, at ? at.bottom : event.clientY);
+        } else {
+            callbacks.onContextMenu('', 'directory', event.clientX, event.clientY);
+        }
+    });
 
     const openButton = (): HTMLButtonElement => {
-        const button = el('button', { className: 'primary-button', text: 'Open Folder…', attrs: { type: 'button', 'data-testid': 'open-folder' } });
+        const button = el('button', { className: 'primary-button', text: t('explorer.openFolder'), attrs: { type: 'button', 'data-testid': 'open-folder' } });
         button.addEventListener('click', openFolder);
         return button;
     };
 
-    function openFolder(): void {
-        if (!callbacks.confirmOpenFolder()) {
+    async function openFolder(): Promise<void> {
+        if (!await callbacks.confirmOpenFolder()) {
             return;
         }
         api.openFolder().then((info) => {
@@ -105,9 +166,9 @@ export function createExplorer(
         }, (error: unknown) => callbacks.onError(`Could not open the folder: ${String(error)}`));
     }
 
-    async function loadChildren(parent: string, level: number): Promise<HTMLUListElement> {
+    async function loadChildren(parent: string, level: number, listed?: Promise<readonly DirEntry[]>): Promise<HTMLUListElement> {
         const group = el('ul', { attrs: { role: parent === '' ? 'tree' : 'group' } });
-        await fillGroup(group, parent, level);
+        await fillGroup(group, parent, level, listed);
         return group;
     }
 
@@ -116,10 +177,11 @@ export function createExplorer(
      * kind are kept as they are (with their expanded subtree and focus); rows
      * for entries that disappeared are dropped with their descendants.
      */
-    async function fillGroup(group: HTMLUListElement, parent: string, level: number): Promise<void> {
+    async function fillGroup(group: HTMLUListElement, parent: string, level: number, listed?: Promise<readonly DirEntry[]>): Promise<void> {
         let entries: readonly DirEntry[];
         try {
-            entries = await api.listDirectory(parent);
+            // #499: a listing asked for ahead (the folder's root at start-up), or asked again if it failed.
+            entries = await (listed ? listed.catch(() => api.listDirectory(parent)) : api.listDirectory(parent));
         } catch (error) {
             callbacks.onError(`Could not list ${parent || 'the folder'}: ${String(error)}`);
             return;
@@ -146,29 +208,96 @@ export function createExplorer(
     }
 
     // #175: rows follow the last Git status; a row rendered later picks its state up in renderItem.
+    // #525: and the active chat's footprint (an "A" for an edit, a dot for a read).
     let gitDecorations: ReadonlyMap<string, ExplorerGitDecoration> = new Map();
+    let footprint: ChatFootprint | null = null;
+    let chatFilterOn = false;
     function decorate(row: HTMLElement, path: string): void {
         const decoration = gitDecorations.get(path);
         const state = decoration?.state ?? '';
-        if ((row.dataset['git'] ?? '') === state && (row.querySelector('.tree-git-letter')?.textContent ?? '') === (decoration?.letter ?? '')) {
+        const agent = footprintMark(footprint, path) ?? '';
+        const signature = `${state}|${decoration?.letter ?? ''}|${agent}`;
+        if ((row.dataset['decor'] ?? '||') === signature) {
             return;
         }
+        row.dataset['decor'] = signature;
         if (state) {
             row.dataset['git'] = state;
         } else {
             delete row.dataset['git'];
         }
+        if (agent) {
+            row.dataset['agent'] = agent;
+        } else {
+            delete row.dataset['agent'];
+        }
         row.querySelector('.tree-git-letter')?.remove();
+        row.querySelector('.tree-agent-mark')?.remove();
+        const agentLabel = agent === 'edited' ? t('explorer.agentEdited') : agent === 'read' ? t('explorer.agentRead') : '';
+        if (agent) {
+            row.append(el('span', { className: 'tree-agent-mark', text: agent === 'edited' ? 'A' : '\u2022', attrs: { 'aria-hidden': 'true' } }));
+        }
         if (decoration?.letter) {
             row.append(el('span', { className: 'tree-git-letter', text: decoration.letter, attrs: { 'aria-hidden': 'true' } }));
         }
-        const base = row.title.replace(/ \((modified|added|deleted|untracked|renamed|conflict)\)$/, '');
-        row.title = state ? `${base} (${state})` : base;
+        const base = row.dataset['path'] ?? path;
+        row.title = `${base}${state ? ` (${state})` : ''}${agentLabel ? ` - ${agentLabel}` : ''}`;
+        // The marks are hidden from screen readers: the row says it in its name.
+        const label = row.querySelector('.tree-label')?.textContent ?? '';
+        if (agentLabel) {
+            row.setAttribute('aria-label', `${label}, ${agentLabel}`);
+        } else {
+            row.removeAttribute('aria-label');
+        }
     }
     function setGitDecorations(decorations: ReadonlyMap<string, ExplorerGitDecoration>): void {
         gitDecorations = decorations;
         for (const node of nodes.values()) {
             decorate(node.row, node.entry.path);
+        }
+    }
+    /** Folders the filter already opened for this chat: one the person closes again stays closed. */
+    const revealed = new Set<string>();
+    function setChatFootprint(next: ChatFootprint | null): void {
+        if (next?.sessionId !== footprint?.sessionId) {
+            revealed.clear();
+        }
+        footprint = next;
+        for (const node of nodes.values()) {
+            decorate(node.row, node.entry.path);
+        }
+        applyChatFilter();
+    }
+    function setChatFilter(on: boolean): void {
+        chatFilterOn = on;
+        revealed.clear();
+        applyChatFilter();
+    }
+    /** Hides the rows the chat did not touch (with the filter on) and opens the folders down to the touched files. */
+    function applyChatFilter(): void {
+        chatFilter.setAttribute('aria-pressed', String(chatFilterOn));
+        const label = footprint ? t('explorer.chatFilterOf', { name: footprint.chatTitle }) : t('explorer.chatFilter');
+        chatFilter.title = label;
+        chatFilter.setAttribute('aria-label', label);
+        for (const node of nodes.values()) {
+            node.item.hidden = chatFilterOn && !footprintKeeps(footprint, node.entry.path, node.entry.kind);
+        }
+        filterNote.hidden = !chatFilterOn || (footprint !== null && footprint.files.size > 0);
+        filterNote.textContent = footprint ? t('explorer.chatFilterEmpty') : t('explorer.chatFilterNoChat');
+        if (chatFilterOn) {
+            void revealFootprint();
+        }
+    }
+    async function revealFootprint(): Promise<void> {
+        for (const folder of foldersToReveal(footprint)) {
+            const node = nodeAt(folder);
+            if (!node || revealed.has(folder)) {
+                continue;
+            }
+            revealed.add(folder);
+            if (!node.expanded) {
+                await toggle(node, true);
+            }
         }
     }
 
@@ -207,6 +336,8 @@ export function createExplorer(
         const item = el('li', { attrs: { role: 'none' } }, [row]);
         nodes.set(row, { entry, row, item, group: null, expanded: false });
         decorate(row, entry.path);
+        item.hidden = chatFilterOn && !footprintKeeps(footprint, entry.path, entry.kind);
+        row.classList.toggle('is-cut', clipboard?.mode === 'cut' && clipboard.path === entry.path);
         return item;
     }
 
@@ -279,20 +410,24 @@ export function createExplorer(
         if (!row || !node) {
             return;
         }
+        // #525: the arrows, Home and End follow the shared tree model.
         const rows = visibleRows();
-        const index = rows.indexOf(row);
-        const move = (target: HTMLElement | undefined): void => { if (target) { focusRow(target); } };
+        const action = event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+            ? null
+            : treeKeyAction(event.key, rows.map(treeKeyRow), rows.indexOf(row));
+        if (action) {
+            event.preventDefault();
+            const subject = rows[action.index];
+            const subjectNode = subject ? nodes.get(subject) : undefined;
+            if (action.kind === 'focus' && subject) {
+                focusRow(subject);
+                subject.scrollIntoView({ block: 'nearest' });
+            } else if (subjectNode) {
+                void toggle(subjectNode, action.kind === 'expand');
+            }
+            return;
+        }
         switch (event.key) {
-            case 'ArrowDown': move(rows[index + 1]); break;
-            case 'ArrowUp': move(rows[index - 1]); break;
-            case 'Home': move(rows[0]); break;
-            case 'End': move(rows[rows.length - 1]); break;
-            case 'ArrowRight':
-                if (node.entry.kind === 'directory' && !node.expanded) { void toggle(node, true); } else if (node.expanded) { move(rows[index + 1]); }
-                break;
-            case 'ArrowLeft':
-                if (node.expanded) { void toggle(node, false); } else { move(row.parentElement?.parentElement?.closest('li')?.querySelector<HTMLElement>(':scope > [role="treeitem"]') ?? undefined); }
-                break;
             case 'Enter':
             case ' ':
                 activate(node);
@@ -307,27 +442,46 @@ export function createExplorer(
                 if (!event.metaKey) { return; } // Cmd+Backspace: the macOS delete shortcut
                 void trashEntry(node);
                 break;
-            default:
-                return;
+            default: {
+                // #285: Ctrl+C / X / V (Cmd on macOS) while the tree has the focus.
+                const key = event.key.toLowerCase();
+                if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || !['c', 'x', 'v'].includes(key)) {
+                    return;
+                }
+                if (key === 'v') {
+                    void paste(node.entry.path);
+                } else {
+                    setClipboard(node.entry.path, key === 'x' ? 'cut' : 'copy');
+                }
+                break;
+            }
         }
         event.preventDefault();
     }
 
-    async function show(workspace: WorkspaceInfo | null): Promise<void> {
+    async function show(workspace: WorkspaceInfo | null, rootListing?: Promise<readonly DirEntry[]>): Promise<void> {
         nodes.clear();
         tree = null;
+        clipboard = null;
         actions.hidden = !workspace;
         if (!workspace) {
-            title.textContent = 'Explorer';
-            body.replaceChildren(el('p', { className: 'muted', text: 'No folder opened.' }), openButton());
+            title.textContent = t('view.explorer');
+            // #720: the shared empty state, Open Folder as its action, the recent folders under it.
+            const open = openButton();
+            open.className = 'ui-button is-primary';
+            body.replaceChildren(el('div', { className: 'ui-empty explorer-empty', attrs: { 'data-testid': 'explorer-empty' } }, [
+                el('span', { className: 'ui-empty-icon', attrs: { 'aria-hidden': 'true' } }, [icon(FOLDER)]),
+                el('p', { className: 'ui-empty-text', text: t('explorer.noFolder') }),
+                el('div', { className: 'ui-empty-actions' }, [open]),
+            ]));
             void showRecent();
             return;
         }
         title.textContent = workspace.name;
         title.title = workspace.root;
-        const root = await loadChildren('', 1);
+        const root = await loadChildren('', 1, rootListing);
         root.className = 'tree';
-        root.setAttribute('aria-label', `Files of ${workspace.name}`);
+        root.setAttribute('aria-label', t('explorer.filesOf', { name: workspace.name }));
         root.setAttribute('data-testid', 'explorer-tree');
         root.addEventListener('click', (event) => {
             if ((event.target as HTMLElement).tagName === 'INPUT') {
@@ -342,21 +496,15 @@ export function createExplorer(
             const node = row ? nodes.get(row) : undefined;
             if (node && node.entry.kind === 'file') { callbacks.onOpenFile(node.entry.path, false); }
         });
-        root.addEventListener('contextmenu', (event) => {
-            const row = (event.target as HTMLElement).closest<HTMLElement>('[role="treeitem"]');
-            const node = row ? nodes.get(row) : undefined;
-            if (node?.entry.kind === 'file' && callbacks.onFileContextMenu) {
-                event.preventDefault();
-                callbacks.onFileContextMenu(node.entry.path, event.clientX, event.clientY);
-            }
-        });
         root.addEventListener('keydown', onKeyDown);
         tree = root;
-        body.replaceChildren(root);
+        body.replaceChildren(filterNote, root);
+        revealed.clear();
+        applyChatFilter();
         const first = root.querySelector<HTMLElement>('[role="treeitem"]');
         first?.setAttribute('tabindex', '0');
         if (!first) {
-            body.append(el('p', { className: 'muted', text: 'This folder is empty.' }));
+            body.append(el('p', { className: 'muted side-note small', text: t('explorer.emptyFolder') }));
         }
         callbacks.onExpandedChange?.();
     }
@@ -372,7 +520,7 @@ export function createExplorer(
         if (tree || folders.length === 0) {
             return;
         }
-        const list = el('ul', { className: 'recent-list', attrs: { 'aria-label': 'Recent folders', 'data-testid': 'recent-folders' } });
+        const list = el('ul', { className: 'recent-list', attrs: { 'aria-label': t('explorer.recentFolders'), 'data-testid': 'recent-folders' } });
         for (const folder of folders) {
             const name = folder.split(/[\\/]/).filter(Boolean).pop() ?? folder;
             const button = el('button', { className: 'recent-item', attrs: { type: 'button', title: folder } }, [
@@ -393,7 +541,7 @@ export function createExplorer(
             });
             list.append(el('li', {}, [button]));
         }
-        body.append(el('h3', { className: 'side-bar-subtitle', text: 'Recent' }), list);
+        body.append(el('h3', { className: 'side-bar-subtitle', text: t('explorer.recent') }), list);
     }
 
     function selectedNode(): TreeNode | undefined {
@@ -449,7 +597,7 @@ export function createExplorer(
         row.style.paddingLeft = `${4 + (level - 1) * 12}px`;
         const placeholder = el('li', { attrs: { role: 'none' } }, [row]);
         group.prepend(placeholder);
-        const name = await askName(row, '', kind === 'directory' ? 'New folder name' : 'New file name');
+        const name = await askName(row, '', kind === 'directory' ? t('explorer.newFolderName') : t('explorer.newFileName'));
         placeholder.remove();
         if (!name) {
             return;
@@ -483,6 +631,7 @@ export function createExplorer(
             await refresh([parentOf(node.entry.path)]);
             const moved = nodeAt(renamed);
             if (moved) { focusRow(moved.row); }
+            followClipboard(node.entry.path, renamed);
             callbacks.onRenamed?.(node.entry.path, renamed);
         } catch (error) {
             callbacks.onError(`Could not rename ${old}: ${errorText(error)}`);
@@ -492,7 +641,7 @@ export function createExplorer(
 
     async function trashEntry(node: TreeNode): Promise<void> {
         const what = node.entry.kind === 'directory' ? `the folder ${node.entry.name} and everything in it` : node.entry.name;
-        if (!window.confirm(`Move ${what} to the trash?`)) {
+        if (!await askConfirm(`Move ${what} to the trash?`)) {
             node.row.focus();
             return;
         }
@@ -504,10 +653,111 @@ export function createExplorer(
             await refresh([parentOf(node.entry.path)]);
             const neighbour = nextPath ? nodeAt(nextPath) : undefined;
             if (neighbour) { focusRow(neighbour.row); }
+            followClipboard(node.entry.path, null);
             callbacks.onTrashed?.(node.entry.path);
         } catch (error) {
             callbacks.onError(`Could not move ${node.entry.name} to the trash: ${errorText(error)}`);
         }
+    }
+
+    /** #285: Cut or Copy names `path`; only a cut entry is dimmed. */
+    function setClipboard(path: string, mode: 'cut' | 'copy'): void {
+        clipboard = { path, mode };
+        markCut();
+    }
+
+    function markCut(): void {
+        for (const node of nodes.values()) {
+            node.row.classList.toggle('is-cut', clipboard?.mode === 'cut' && clipboard.path === node.entry.path);
+        }
+    }
+
+    /** The clipboard follows its entry when it (or a folder above it) is renamed or moved, and is dropped when it is trashed. */
+    function followClipboard(from: string, to: string | null): void {
+        if (!clipboard || (clipboard.path !== from && !clipboard.path.startsWith(`${from}/`))) {
+            return;
+        }
+        clipboard = to === null ? null : { path: to + clipboard.path.slice(from.length), mode: clipboard.mode };
+        markCut();
+    }
+
+    /** The folder a paste on `path` lands in: the folder itself, or a file's folder. */
+    function folderOf(path: string): string {
+        if (path === '') {
+            return '';
+        }
+        return nodeAt(path)?.entry.kind === 'directory' ? path : parentOf(path);
+    }
+
+    async function paste(path: string): Promise<void> {
+        if (!clipboard) {
+            return;
+        }
+        const { path: from, mode } = clipboard;
+        const folder = folderOf(path);
+        const name = from.split('/').pop() ?? from;
+        try {
+            const pasted = mode === 'cut' ? await api.moveEntry(from, folder) : await api.copyEntry(from, folder);
+            if (mode === 'cut') {
+                clipboard = null;
+                markCut();
+            }
+            await refresh(mode === 'cut' ? [parentOf(from), folder] : [folder]);
+            await reveal(pasted);
+            if (mode === 'cut' && pasted !== from) {
+                // Open editors follow, as they do a rename.
+                callbacks.onRenamed?.(from, pasted);
+            }
+        } catch (error) {
+            callbacks.onError(`Could not ${mode === 'cut' ? 'move' : 'copy'} ${name}: ${errorText(error)}`);
+        }
+    }
+
+    async function duplicate(path: string): Promise<void> {
+        const name = path.split('/').pop() ?? path;
+        try {
+            const copied = await api.copyEntry(path, parentOf(path));
+            await refresh([parentOf(path)]);
+            await reveal(copied);
+        } catch (error) {
+            callbacks.onError(`Could not duplicate ${name}: ${errorText(error)}`);
+        }
+    }
+
+    function collapseAll(): void {
+        const selected = selectedNode();
+        let changed = false;
+        for (const node of nodes.values()) {
+            if (!node.expanded) {
+                continue;
+            }
+            node.expanded = false;
+            node.row.setAttribute('aria-expanded', 'false');
+            node.row.querySelector(':scope > .file-icon')?.replaceWith(fileIcon(node.entry.name, 'directory', false));
+            if (node.group) { node.group.hidden = true; }
+            changed = true;
+        }
+        // The selection moves to its top-level entry, the one row of its branch still shown.
+        const top = selected ? nodeAt(selected.entry.path.split('/')[0] ?? '') : undefined;
+        if (top && top !== selected) {
+            focusRow(top.row);
+        }
+        if (changed) {
+            callbacks.onExpandedChange?.();
+        }
+    }
+
+    async function refreshAll(): Promise<void> {
+        if (!tree) {
+            return;
+        }
+        await refresh(['', ...[...nodes.values()].filter((node) => node.group).map((node) => node.entry.path)]);
+    }
+
+    /** Runs `action` on the row of `path`, when the tree shows it. */
+    function onNode(path: string, action: (node: TreeNode) => Promise<void>): void {
+        const node = nodeAt(path);
+        if (node) { void action(node); }
     }
 
     function expandedFolders(): string[] {
@@ -521,6 +771,8 @@ export function createExplorer(
         if (!tree) {
             return;
         }
+        // A rebuilt row loses the keyboard focus; give it back to the same entry (the watcher refreshes after a paste).
+        const focused = tree.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset['path'] ?? null : null;
         for (const path of new Set(paths)) {
             if (path === '') {
                 await fillGroup(tree, '', 1);
@@ -534,12 +786,28 @@ export function createExplorer(
         if (!tree.querySelector('[role="treeitem"][tabindex="0"]')) {
             tree.querySelector<HTMLElement>('[role="treeitem"]')?.setAttribute('tabindex', '0');
         }
+        const row = focused === null ? undefined : nodeAt(focused)?.row;
+        if (row && !row.contains(document.activeElement) && (document.activeElement === document.body || document.activeElement === null)) {
+            focusRow(row);
+        }
     }
 
-    return { show, openFolder, expandedFolders, refresh, newFile: () => createEntry('file'), newFolder: () => createEntry('directory'), reveal, setGitDecorations };
+    return {
+        show, openFolder, expandedFolders, refresh, newFile: () => createEntry('file'), newFolder: () => createEntry('directory'), reveal, setGitDecorations, setChatFootprint,
+        toggleChatFilter: () => setChatFilter(!chatFilterOn),
+        rename: (path) => onNode(path, renameEntry),
+        trash: (path) => onNode(path, trashEntry),
+        cut: (path) => setClipboard(path, 'cut'),
+        copy: (path) => setClipboard(path, 'copy'),
+        paste,
+        duplicate,
+        canPaste: () => clipboard !== null,
+        collapseAll,
+        refreshAll,
+    };
 }
 
-/** The message of an IPC rejection, without Electron's "Error invoking remote method" prefix. */
+/** The message of an IPC rejection, without the bridge's "Error invoking remote method" prefix. */
 function errorText(error: unknown): string {
     return String(error instanceof Error ? error.message : error).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
 }

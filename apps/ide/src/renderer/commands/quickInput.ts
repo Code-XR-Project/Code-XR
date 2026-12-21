@@ -1,4 +1,4 @@
-import { el, fileIcon } from '../dom.ts';
+import { el, fileIcon, icon } from '../dom.ts';
 import { highlightRuns } from './fuzzy.ts';
 import type { PaletteAction, PaletteEntry, PaletteView } from './paletteModel.ts';
 
@@ -18,6 +18,10 @@ export interface QuickInputProvider {
     accept(action: PaletteAction): void;
     /** The field's accessible name and placeholder. */
     readonly label?: string;
+    /** #259: a placeholder other than the label (an extension's `placeHolder`). */
+    readonly placeholder?: string;
+    /** #259: the text is a secret (an extension's `password: true`): the field masks it. */
+    readonly password?: boolean;
     /** The entry to start on when the box opens (#171: the theme in use), instead of the first. */
     readonly initialId?: string;
     /** The highlighted entry changed (#171: the theme picker previews it). */
@@ -44,6 +48,17 @@ export interface QuickInputOptions extends QuickInputProvider {
 }
 
 const MAX_ROWS = 400;
+const SEARCH_ICON_PATH = 'M11 4.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM20 20l-4.4-4.4';
+
+/**
+ * #720: a keybinding as key caps: "Ctrl+K Ctrl+N" is two chords of two keys.
+ * The whole binding stays one `kbd.quick-input-key` (its text reads as before).
+ */
+export function keybindingCaps(binding: string): HTMLElement {
+    const chords = binding.split(' ').filter(Boolean).map((chord) => el('span', { className: 'quick-input-chord' },
+        chord.split(/\+(?!$)/).map((key) => el('kbd', { className: 'ui-kbd', text: key }))));
+    return el('kbd', { className: 'quick-input-key', attrs: { 'aria-label': binding } }, chords);
+}
 
 export function createQuickInput(host: HTMLElement, options: QuickInputOptions): QuickInput {
     const input = el('input', {
@@ -62,7 +77,9 @@ export function createQuickInput(host: HTMLElement, options: QuickInputOptions):
     });
     const list = el('div', { className: 'quick-input-list', attrs: { id: 'quick-input-list', role: 'listbox', 'data-testid': 'quick-input-list' } });
     const empty = el('p', { className: 'quick-input-empty muted', attrs: { 'aria-live': 'polite' } });
-    const box = el('div', { className: 'quick-input', attrs: { role: 'dialog', 'aria-label': 'Command palette', 'data-testid': 'quick-input' } }, [input, list, empty]);
+    // #720: the field sits in a borderless head row with a search glyph, the list under a hairline.
+    const head = el('div', { className: 'quick-input-head' }, [icon(SEARCH_ICON_PATH, 'quick-input-glyph'), input]);
+    const box = el('div', { className: 'quick-input', attrs: { role: 'dialog', 'aria-label': 'Command palette', 'data-testid': 'quick-input' } }, [head, list, empty]);
     const layer = el('div', { className: 'quick-input-layer' }, [box]);
     layer.hidden = true;
     host.append(layer);
@@ -108,7 +125,7 @@ export function createQuickInput(host: HTMLElement, options: QuickInputOptions):
             trailing.push(el('span', { className: 'quick-input-group muted', text: entry.group }));
         }
         if (entry.keybinding) {
-            trailing.push(el('kbd', { className: 'quick-input-key', text: entry.keybinding }));
+            trailing.push(keybindingCaps(entry.keybinding));
         }
         if (trailing.length > 0) {
             children.push(el('span', { className: 'quick-input-trailing' }, trailing));
@@ -210,7 +227,8 @@ export function createQuickInput(host: HTMLElement, options: QuickInputOptions):
         pendingInitialId = provider.initialId;
         const label = provider.label ?? defaultLabel;
         input.setAttribute('aria-label', label);
-        input.placeholder = provider.label ?? '';
+        input.placeholder = provider.placeholder ?? provider.label ?? '';
+        input.type = provider.password ? 'password' : 'text';
         if (layer.hidden) {
             const focused = document.activeElement;
             returnFocus = focused instanceof HTMLElement && focused !== document.body ? focused : null;

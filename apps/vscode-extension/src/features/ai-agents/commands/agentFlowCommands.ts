@@ -4,11 +4,52 @@ import { ExtensionCommandRegistration } from '../../../platform/commands/command
 import { listAgentTraceSources, summarizeSource } from '../../../core/agent-flow/agentTraceSources';
 import { hasAgentFlowScene, openAgentFlowInScenes, waitForAgentFlowScene } from '../../../core/agent-flow/agentFlowService';
 import type { AgentTraceSourceSummary } from '../../../core/agent-flow/agentFlowModels';
+import { activityInbox, markSessionSeen, needingInput, nextNeedingInput, parseSeenSessions, type InboxSession, type SeenSessions } from '../../../core/agent-board/sessionInbox';
 
 /** How long "Watch in XR" waits for the project XR analysis it started. */
 const SCENE_WAIT_MS = 4 * 60 * 1000;
 
 export const AGENT_FLOW_WATCH_COMMAND = 'codeXR.agentFlow.watch';
+/** #942 (M1): the shared next-chat order, over the workspace's agent sessions. */
+export const NEXT_AGENT_SESSION_COMMAND = 'codeXR.agentSessions.nextNeedingInput';
+/** workspaceState: when the person last looked at each agent session (`SeenSessions`). */
+const SEEN_KEY = 'codeXR.agentSessions.seen';
+
+let workspaceState: vscode.Memento | undefined;
+/** The session shown last, where "next" starts from. */
+let lastShownId: string | null = null;
+/** The order the last walk saw: a session it opened is then seen and leaves the order (`nextNeedingInput`). */
+let lastWalkOrder: string[] = [];
+
+function seenSessions(): SeenSessions {
+    const now = Date.now();
+    const stored = workspaceState?.get<unknown>(SEEN_KEY);
+    const seen = parseSeenSessions(stored, now);
+    if (stored === undefined) {
+        // The first run starts the clock: activity before it counts as seen.
+        void workspaceState?.update(SEEN_KEY, seen);
+    }
+    return seen;
+}
+
+function markSeen(id: string): void {
+    lastShownId = id;
+    void workspaceState?.update(SEEN_KEY, markSessionSeen(seenSessions(), id, Date.now()));
+}
+
+/**
+ * #942 (M1): the workspace's agent sessions as inbox chats. The agents'
+ * history says whether a session still runs, not whether it waits for an
+ * approval, so "needs you" here means a finished session not seen since it changed.
+ */
+export function workspaceInbox(sessions: AgentTraceSourceSummary[] = listWorkspaceAgentSessions()): InboxSession[] {
+    return activityInbox(sessions, seenSessions());
+}
+
+/** How many sessions of the workspace need the person (the tree's row shows it). */
+export function countSessionsNeedingInput(sessions: AgentTraceSourceSummary[]): number {
+    return needingInput(workspaceInbox(sessions)).length;
+}
 
 /** The workspace folder Agent Flow looks at: the first one (the project analysis' target). */
 export function agentFlowWorkspaceRoot(): string | undefined {
@@ -82,15 +123,43 @@ export async function watchAgentFlow(sourceId?: string): Promise<void> {
         void vscode.window.showWarningMessage('That agent session is no longer available.');
         return;
     }
+    markSeen(session.id);
     void vscode.window.showInformationMessage(`Agent Flow: showing "${session.label}" on the analysis table.`);
 }
 
-export function getAgentFlowCommandRegistrations(): ExtensionCommandRegistration[] {
+/**
+ * #942 (M1): "Go to Next Agent Session Needing Input": the session after the
+ * one shown last in the shared order (core/agent-board/sessionInbox),
+ * wrapping round, opened on the XR analysis table like "Watch in XR".
+ */
+export async function goToNextAgentSession(): Promise<void> {
+    if (!agentFlowWorkspaceRoot()) {
+        void vscode.window.showWarningMessage('Open a folder first: Code-XR looks at the agent sessions of the workspace folder.');
+        return;
+    }
+    const inbox = workspaceInbox();
+    const next = nextNeedingInput(inbox, lastShownId, lastWalkOrder);
+    lastWalkOrder = needingInput(inbox).map((session) => session.id);
+    if (!next) {
+        void vscode.window.showInformationMessage('No other agent session needs your input.');
+        return;
+    }
+    await watchAgentFlow(next.id);
+}
+
+export function getAgentFlowCommandRegistrations(context?: vscode.ExtensionContext): ExtensionCommandRegistration[] {
+    workspaceState = context?.workspaceState;
     return [{
         id: AGENT_FLOW_WATCH_COMMAND,
         module: 'AI_AGENTS',
         description: 'Show an agent session (Claude Code, Codex) as the Agent Flow analysis in XR',
         handler: (sourceId?: unknown) => watchAgentFlow(typeof sourceId === 'string' ? sourceId : undefined),
         errorMessage: 'Agent Flow could not be opened',
+    }, {
+        id: NEXT_AGENT_SESSION_COMMAND,
+        module: 'AI_AGENTS',
+        description: 'Open the next agent session that needs the person, in the order the Code-XR IDE uses',
+        handler: () => goToNextAgentSession(),
+        errorMessage: 'The next agent session could not be opened',
     }];
 }

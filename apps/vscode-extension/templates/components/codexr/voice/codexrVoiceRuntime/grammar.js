@@ -11,7 +11,7 @@
 (function registerCodeXRVoiceRuntime(root) {
   'use strict';
 
-  var MODES = ['single', 'dependency-graph', 'historical-compare', 'project-evolution', 'agent-flow', 'forecast'];
+  var MODES = ['single', 'dependency-graph', 'historical-compare', 'project-evolution', 'agent-flow', 'forecast', 'futures'];
   var OVERLAYS = ['legends', 'trail', 'heat', 'blast', 'rings', 'seeThrough'];
 
   // ---- Normalisation ------------------------------------------------------
@@ -83,6 +83,11 @@
     'forecast': {
       en: '(?:the )?(?:code )?(?:forecast|weather|prediction|predictions)(?: view| map)?|(?:the )?risk(?: map| forecast)?',
       es: '(?:el )?pronostico(?: del codigo)?|(?:el )?tiempo del codigo|(?:la |las )?predicci(?:on|ones)|(?:el )?mapa de riesgo|(?:el )?riesgo'
+    },
+    'futures': {
+      // #1006: the cities of the alternative futures of one change.
+      en: '(?:the )?alternative futures|(?:the )?futures(?: cities| board)?|(?:the )?alternatives',
+      es: '(?:los )?futuros(?: alternativos)?|(?:las )?alternativas|(?:las )?ciudades de los futuros'
     }
   };
 
@@ -144,6 +149,18 @@
     rule('help', 'es', '^(?:cierra|cerrar|oculta|ocultar|quita|quitar) (?:la )?(?:ayuda|lista de comandos)$', function () { return { open: false }; }),
     rule('help', 'en', '^(?:help|help me|what can i say|what can you do|what do you understand|(?:show |list )?(?:the )?(?:voice )?commands|how does this work)$', function () { return { open: true }; }),
     rule('help', 'es', '^(?:ayuda|ayudame|que puedo decir|que puedes hacer|que entiendes|(?:muestra |lista )?(?:los )?comandos(?: de voz)?|como funciona)$', function () { return { open: true }; }),
+
+    // Team ghosts (#1013): the forecast's Team layer, its replay and the newcomer tour; before the briefing and playback rules.
+    rule('team', 'en', '^(?:(?:start|begin|run|give me|take me on|show me) (?:the |a )?(?:newcomer|onboarding|welcome|new joiner)(?: tour)?|newcomer tour|onboarding tour|onboard me|show me around)$', function () { return { action: 'tour' }; }),
+    rule('team', 'es', '^(?:(?:empieza|empezar|inicia|iniciar|arranca|arrancar|dame|hazme) (?:la |una )?visita(?: guiada)?(?: para (?:nuevos|recien llegados))?|visita guiada|ensename el proyecto)$', function () { return { action: 'tour' }; }),
+    rule('team', 'en', '^(?:replay|play) (?:the )?(?:team |git |project )?history$|^replay (?:the )?team$', function () { return { action: 'replay' }; }),
+    rule('team', 'es', '^(?:reproduce|repite) (?:la )?historia(?: del (?:equipo|proyecto|git))?$', function () { return { action: 'replay' }; }),
+    rule('team', 'en', '^(?:(?:show|open|switch to|go to) (?:me )?(?:the )?team(?: layer| ghosts)?|team (?:layer|ghosts)|(?:show )?who touched what)$', function () { return { action: 'show' }; }),
+    rule('team', 'es', '^(?:(?:muestra|muestrame|ensena|ensename|abre|pon) (?:la capa (?:del )?equipo|el equipo|los fantasmas(?: del equipo)?)|capa (?:del )?equipo|quien toco que)$', function () { return { action: 'show' }; }),
+    rule('team', 'en', '^(?:stop following|unfollow|follow (?:everyone|everybody|nobody))$', function () { return { action: 'follow', who: null }; }),
+    rule('team', 'es', '^(?:deja de seguir(?: a nadie)?|no sigas a nadie|sigue a todos)$', function () { return { action: 'follow', who: null }; }),
+    rule('team', 'en', '^follow (.+)$', function (match) { return { action: 'follow', who: match[1] }; }),
+    rule('team', 'es', '^(?:sigue|seguir) a (.+)$', function (match) { return { action: 'follow', who: match[1] }; }),
 
     // Briefing tour (#646): before playback, so "stop the tour" is not a pause.
     rule('tour', 'en', '^(?:(?:start|begin|run|play|open|launch|give me|show me|take me (?:on|through)|walk me through) (?:the |a |my |today s )?(?:(?:morning |project )?briefing(?: tour)?|tour)|brief me|briefing tour)$', function () { return { action: 'start' }; }),
@@ -224,6 +241,19 @@
     rule('mode', 'en', '^' + MODE_TRIGGER.en + '(?:' + modeAlternation('en') + ')' + MODE_SUFFIX + '$', function (match) { return { mode: modeFromGroups(match) }; }),
     rule('mode', 'es', '^' + MODE_TRIGGER.es + '(?:' + modeAlternation('es') + ')' + MODE_SUFFIX + '$', function (match) { return { mode: modeFromGroups(match) }; }),
 
+    // #1002: talk to the buildings. A question addressed to a building by
+    // name ("ask parser why it is so complex", "parser, why are you so
+    // complex?", "pregúntale a server quién lo conoce") or to "you" (the
+    // building pinned or asked last: "why are you so complex?", "¿quién te
+    // conoce?") goes to that building (drill-down runtime, buildingTalk.js).
+    // After every command rule above, so "what can you do" stays help.
+    rule('ask', 'en', '^(?:ask|question) (.+?) (?:(?:why|who|whom|what|when|where|how|which|whether|if|about) .+)$', function (match) { return askSlots(match[1], match[0].slice(match[0].indexOf(match[1]) + match[1].length + 1)); }),
+    rule('ask', 'es', '^(?:preguntale|pregunta|preguntemos|preguntar|preguntarle)(?: a| al)? (.+?) (?:(?:por que|porque|quien|quienes|que|cuando|como|cuantos|cuantas|cuanto|donde|si|sobre) .+)$', function (match) { return askSlots(match[1], match[0].slice(match[0].indexOf(match[1]) + match[1].length + 1)); }),
+    rule('ask', 'en', '^(?:why|who|whom|what|when|how|do|does|did|are|have|has|tell me|is it)\\b.*\\b(?:you|your|yours|yourself)\\b.*$', function (match) { return { query: null, question: match[0] }; }),
+    rule('ask', 'es', '^(?:por que|porque|quien|quienes|que|cuando|como|cuantos|cuantas|cuanto|hablame|cuentame|dime|tienes|eres|estas|has|es)\\b.*\\b(?:eres|estas|tienes|has|te|ti|tu|tus|contigo|cambiarte|tocarte|refactorizarte)\\b.*$', function (match) { return { query: null, question: match[0] }; }),
+    rule('ask', 'en', '^((?:[a-z0-9_.\\-/]+ ){0,3}?[a-z0-9_.\\-/]+?) ((?:why|who|whom|what|when|how|do|does|did|are|have|has|tell me|is it)\\b.*\\b(?:you|your|yours|yourself)\\b.*)$', function (match) { return askSlots(match[1], match[2]); }),
+    rule('ask', 'es', '^((?:[a-z0-9_.\\-/]+ ){0,3}?[a-z0-9_.\\-/]+?) ((?:por que|porque|quien|quienes|que|cuando|como|cuantos|cuantas|cuanto|hablame|cuentame|dime|tienes|eres|estas|has)\\b.*\\b(?:eres|estas|tienes|has|te|ti|tu|tus|contigo|cambiarte|tocarte|refactorizarte)\\b.*)$', function (match) { return askSlots(match[1], match[2]); }),
+
     // Focus / fly to a file or folder by name: the rest is the name.
     rule('focus', 'en', '^(?:focus(?: on)?|fly (?:to|over)|go to|take me to|show me|show|find|locate|where is|where s|look at|zoom (?:in )?(?:on|to|into)|reveal|highlight|select|point (?:at|to)|jump to|navigate to) (.+)$', function (match) { return focusSlots(match[1]); }),
     rule('focus', 'es', '^(?:enfoca|enfocar|enfocate en|centra en|centrate en|vuela a|vuela hasta|llevame a|ve a|ir a|vete a|busca|buscar|localiza|localizar|donde esta|donde estan|mira|mirar|resalta|resaltar|selecciona|seleccionar|ensename|muestrame|muestra|senala|salta a) (.+)$', function (match) { return focusSlots(match[1]); })
@@ -249,6 +279,16 @@
       .replace(/ (?:file|folder|directory|archivo|fichero|carpeta|directorio)$/, '')
       .trim();
   }
+
+  /** A question to a named building: the name cleaned like a focus name, the question as said. */
+  function askSlots(rawName, question) {
+    if (ASK_NOT_A_NAME.test(rawName)) { return null; }
+    var query = cleanFocusQuery(rawName);
+    return query && question ? { query: query, question: String(question).trim() } : null;
+  }
+
+  // Words that start a command, never a building's name: "show me why..." is no question to a file called "show me".
+  var ASK_NOT_A_NAME = /^(?:show|go|take|fly|focus|find|open|switch|play|pause|start|stop|turn|reset|hide|muestra|muestrame|ensename|ve|vuela|llevame|enfoca|busca|abre|pon|quita|activa|desactiva|para|y|and|so|pero|but)\b/;
 
   function focusSlots(raw) {
     var kind = /\b(?:folder|directory|carpeta|directorio)\b/.test(raw) ? 'folder'
@@ -291,12 +331,14 @@
     ['jump to end', 'en'], ['next frame', 'en'], ['previous frame', 'en'], ['reset view', 'en'], ['hide labels', 'en'],
     ['show labels', 'en'], ['what can i say', 'en'], ['help', 'en'], ['show heat map', 'en'], ['hide trail', 'en'],
     ['start the briefing', 'en'], ['stop the tour', 'en'], ['next stop', 'en'],
+    ['newcomer tour', 'en'], ['replay the history', 'en'], ['show the team', 'en'],
     ['muestra el grafo de dependencias', 'es'], ['grafo de dependencias', 'es'], ['analisis clasico', 'es'],
     ['comparacion historica', 'es'], ['evolucion del proyecto', 'es'], ['flujo de agentes', 'es'], ['pronostico', 'es'], ['reproduce', 'es'],
     ['pausa', 'es'], ['mas rapido', 'es'], ['mas lento', 'es'], ['tiempo real', 'es'], ['al principio', 'es'], ['al final', 'es'],
     ['siguiente', 'es'], ['anterior', 'es'], ['restablece la vista', 'es'], ['oculta las etiquetas', 'es'],
     ['muestra las etiquetas', 'es'], ['que puedo decir', 'es'], ['ayuda', 'es'],
-    ['empieza el informe', 'es'], ['termina el recorrido', 'es'], ['siguiente parada', 'es']
+    ['empieza el informe', 'es'], ['termina el recorrido', 'es'], ['siguiente parada', 'es'],
+    ['visita guiada', 'es'], ['reproduce la historia', 'es'], ['muestra el equipo', 'es']
   ];
   var VOCABULARY = (function () {
     var words = {};
@@ -395,16 +437,33 @@
   }
 
   /** Example phrases for the help overlay, per intent, in both languages. */
-  var HELP_SECTIONS = [
+  var ALL_HELP_SECTIONS = [
     { title: { en: 'Switch analysis', es: 'Cambiar de análisis' }, en: ['show dependency graph', 'classic analysis', 'historical comparison', 'project evolution', 'agent flow', 'code forecast'], es: ['muestra el grafo de dependencias', 'análisis clásico', 'comparación histórica', 'evolución del proyecto', 'flujo de agentes', 'pronóstico'] },
     { title: { en: 'Playback', es: 'Reproducción' }, en: ['play', 'pause', 'faster', 'slower', 'speed two', 'real time', 'jump to start', 'jump to end', 'next'], es: ['reproduce', 'pausa', 'más rápido', 'más lento', 'velocidad dos', 'tiempo real', 'al principio', 'al final', 'siguiente'] },
     { title: { en: 'Find things', es: 'Encontrar' }, en: ['focus on parser', 'fly to analysis mode runtime', 'find the src folder'], es: ['enfoca parser', 'vuela a analysis mode runtime', 'busca la carpeta src'] },
-    { title: { en: 'Briefing tour', es: 'Recorrido del informe' }, en: ['start the briefing', 'next', 'pause', 'stop tour'], es: ['empieza el informe', 'siguiente', 'pausa', 'termina el recorrido'] },
+    { feature: 'forecast', title: { en: 'Briefing tour', es: 'Recorrido del informe' }, en: ['start the briefing', 'next', 'pause', 'stop tour'], es: ['empieza el informe', 'siguiente', 'pausa', 'termina el recorrido'] },
+    { feature: 'forecast', title: { en: 'Team ghosts', es: 'Fantasmas del equipo' }, en: ['show the team', 'replay the history', 'follow A.M.', 'newcomer tour'], es: ['muestra el equipo', 'reproduce la historia', 'sigue a A.M.', 'visita guiada'] },
     { title: { en: 'View', es: 'Vista' }, en: ['reset view', 'hide labels', 'show heat map', 'hide trail'], es: ['restablece la vista', 'oculta las etiquetas', 'muestra el mapa de calor', 'quita la estela'] },
     { title: { en: 'Agent flow camera', es: 'Cámara del flujo de agentes' }, en: ['director on', 'turn off the director'], es: ['activa el director', 'desactiva el director'] },
     { title: { en: 'AI interpretation', es: 'Interpretación con IA' }, en: ['turn on AI interpretation', 'turn off AI interpretation'], es: ['activa la IA', 'desactiva la IA'] },
     { title: { en: 'Help', es: 'Ayuda' }, en: ['what can I say', 'close help'], es: ['qué puedo decir', 'cierra la ayuda'] }
   ];
+  // #1113: no examples for a paused analysis (its mode phrase, its tours).
+  var PAUSED_PHRASES = { forecast: { en: ['code forecast'], es: ['pronóstico'] } };
+  function isPaused(feature) {
+    return root.CodeXRAnalysisModeRuntime?.isModePaused?.(feature) === true;
+  }
+  var HELP_SECTIONS = ALL_HELP_SECTIONS
+    .filter(function (section) { return !section.feature || !isPaused(section.feature); })
+    .map(function (section) {
+      var out = Object.assign({}, section);
+      Object.keys(PAUSED_PHRASES).filter(isPaused).forEach(function (feature) {
+        ['en', 'es'].forEach(function (lang) {
+          out[lang] = out[lang].filter(function (phrase) { return PAUSED_PHRASES[feature][lang].indexOf(phrase) < 0; });
+        });
+      });
+      return out;
+    });
 
   var grammar = {
     MODES: MODES,

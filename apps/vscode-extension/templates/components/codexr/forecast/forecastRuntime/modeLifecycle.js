@@ -17,6 +17,7 @@
       revision: finiteOr(payload.revision, 0),
       datasetUrl: typeof payload.datasetUrl === 'string' && payload.datasetUrl ? payload.datasetUrl : null,
       briefingUrl: typeof payload.briefingUrl === 'string' && payload.briefingUrl ? payload.briefingUrl : null,
+      teamUrl: typeof payload.teamUrl === 'string' && payload.teamUrl ? payload.teamUrl : null,
       message: typeof payload.message === 'string' ? payload.message : ''
     };
   }
@@ -38,12 +39,15 @@
         reasons: {
           change: Array.isArray(file.reasons?.change) ? file.reasons.change : [],
           fix: Array.isArray(file.reasons?.fix) ? file.reasons.fix : []
-        }
+        },
+        learned: normalizeLearnedFile(file.learned)
       };
     });
     var knowledge = normalizeKnowledge(raw.knowledge, raw.files, files);
+    var climate = normalizeClimate(raw.climate, raw.files, files);
     return {
       knowledge: knowledge,
+      climate: climate,
       status: raw.status === 'ready' ? 'ready' : 'insufficient-history',
       message: typeof raw.message === 'string' ? raw.message : '',
       rootName: String(raw.rootName || ''),
@@ -52,7 +56,45 @@
       models: raw.models && raw.models.change && raw.models.fix ? raw.models : null,
       metricsSource: raw.metricsSource === 'analysis' ? 'analysis' : 'git',
       health: normalizeHealth(raw.health),
+      learned: normalizeLearned(raw.learned),
       files: files
+    };
+  }
+
+  /** The fine-tuned failure predictor's view of one file (#1038), or null. */
+  function normalizeLearnedFile(raw) {
+    if (!raw || typeof raw !== 'object') { return null; }
+    return {
+      pFix: Math.max(0, Math.min(1, finiteOr(raw.pFix, 0))),
+      pChange: Math.max(0, Math.min(1, finiteOr(raw.pChange, 0))),
+      rankFix: Math.max(1, finiteOr(raw.rankFix, 1)),
+      rankChange: Math.max(1, finiteOr(raw.rankChange, 1))
+    };
+  }
+
+  /** The learned model attached to a forecast (#1038), or null; its back-test rows keep nulls as nulls. */
+  function normalizeLearned(raw) {
+    if (!raw || typeof raw !== 'object' || !raw.model || typeof raw.model !== 'object') { return null; }
+    var scores = function (row) {
+      row = row && typeof row === 'object' ? row : {};
+      var num = function (value) { return Number.isFinite(Number(value)) && value !== null ? Number(value) : null; };
+      return { precisionAt10: num(row.precisionAt10), recallAt10: num(row.recallAt10), auc: num(row.auc), averagePrecision: num(row.averagePrecision) };
+    };
+    var bt = raw.backtest && typeof raw.backtest === 'object' ? raw.backtest : null;
+    return {
+      label: String(raw.model.label || 'fine-tuned language model'),
+      base: String(raw.model.base || ''),
+      kind: raw.model.kind === 'lora' ? 'lora' : (raw.model.kind === 'hybrid' ? 'hybrid' : null),
+      examples: finiteOr(raw.model.examples, 0),
+      trainedAt: finiteOr(raw.model.trainedAt, 0),
+      commitsSince: Number.isFinite(Number(raw.commitsSince)) && raw.commitsSince !== null ? Number(raw.commitsSince) : null,
+      files: finiteOr(raw.files, 0),
+      windowSize: Number(raw.windowSize) > 0 ? Number(raw.windowSize) : null,
+      backtest: bt ? {
+        folds: Array.isArray(bt.folds) ? bt.folds.length : 0,
+        fix: scores(bt.fix), change: scores(bt.change),
+        naive: { fix: scores(bt.naive?.fix), change: scores(bt.naive?.change) }
+      } : null
     };
   }
 
@@ -79,6 +121,9 @@
     buildWeather(v);
     buildOverlays(v);
     buildKnowledge(v);
+    buildClimate(v);
+    // #1010: the team history is bound to this city's files (a new forecast is a new city).
+    rebindTeam(v);
     applyLayer(v);
     // Clicks pin a file (same as a row of the panel).
     var onClick = function (event) {
@@ -93,7 +138,7 @@
     };
     buildingsEl.addEventListener('click', onClick);
     v.unbind = function () { buildingsEl.removeEventListener('click', onClick); };
-    if (!state.motion) { settleWeather(v); }
+    if (!state.motion) { settleWeather(v); settleClimate(v); }
     return v;
   }
 
@@ -106,6 +151,7 @@
     view.buildingsEl?.parentNode?.removeChild?.(view.buildingsEl);
     refs.root?.removeObject3D?.('forecastCity');
     disposeTracked(view);
+    team.positioned = false;
     view = null;
   }
 
@@ -126,6 +172,7 @@
       state.flyOnOpen = false;
       flyToFocusWhenSettled(view, 0, null, 0);
     }
+    maybeShowPendingTeam();
     maybeStartPendingTour();
   }
 
@@ -137,23 +184,30 @@
    */
   function flyToFocusWhenSettled(v, attempt, previous, still) {
     if (v !== view || !state.active || !state.focusPath) { return; }
+    var common = root.CodeXRCommonRuntime;
+    // The flight is desktop-only: in a headset it is dropped (the tooltip and
+    // the selection stay), never kept waiting to replay after exit-vr.
+    if (common?.isImmersiveScene?.(sceneEl())) { return; }
     var index = v.files.findIndex(function (file) { return file.path === state.focusPath; });
     if (index < 0) { return; }
     var bounds = buildingWorldBounds(v, index);
-    var raf = root.requestAnimationFrame;
     var steady = bounds && previous && ['minX', 'minY', 'minZ', 'maxX', 'maxY', 'maxZ'].every(function (key) { return Math.abs(bounds[key] - previous[key]) < 1e-3; });
     var count = steady && refs.root?.hasLoaded !== false ? still + 1 : 0;
-    if (typeof raf !== 'function' || count >= 5 || attempt >= 240) {
+    if (typeof common?.requestSceneFrame !== 'function' || count >= 5 || attempt >= 240) {
       flyToBuilding(v, index);
       return;
     }
-    raf.call(root, function () { flyToFocusWhenSettled(v, attempt + 1, bounds, count); });
+    // A scene frame: window frames stop inside a headset, which used to park
+    // this poll for the whole session and fly the camera after exit-vr.
+    common.requestSceneFrame(sceneEl(), function () { flyToFocusWhenSettled(v, attempt + 1, bounds, count); });
   }
 
   function tickView(timeMs) {
     if (!view || !state.active) { return; }
-    // The Knowledge layer hides the weather: nothing to animate (#640).
-    if (state.layer !== 'knowledge') { tickWeather(view, timeMs); }
+    // The Knowledge and Team layers hide the weather: nothing to animate (#640).
+    if (state.layer === 'weather') { tickWeather(view, timeMs); }
+    if (state.layer === 'climate') { tickClimate(view, timeMs); }
+    tickTeam(view, timeMs);
     pollHover(view, timeMs);
     tickOverlays(view, timeMs);
     tickTour(timeMs);
@@ -230,6 +284,7 @@
       return Promise.resolve(false);
     }
     syncBriefing(shared);
+    syncTeam(shared);
     if (shared.datasetUrl && state.loadedKey !== shared.datasetUrl + '#' + shared.revision) {
       return loadDataset(shared, options);
     }
@@ -293,8 +348,12 @@
       setNodeVisible(refs.hint.el, false);
     }
     var surface = root.CodeXRAnalysisSurfaceRuntime;
+    // Mount once per root: mountRoot shows the root's WHOLE tree (every
+    // Object3D visible), so calling it again on each entity update re-showed
+    // what the city hides on purpose: the weather in the Knowledge layer, the
+    // unlit bolts, the hidden cards and plates.
     if (surface?.mountRoot) {
-      surface.mountRoot(MODE, refs.root);
+      if (!refs.root.parentNode) { surface.mountRoot(MODE, refs.root); }
     } else if (refs.root.parentNode !== sceneEl()) {
       sceneEl()?.appendChild(refs.root);
     }
@@ -321,13 +380,23 @@
       var motion = !(snapshot && snapshot.quality === 'static' && prefersReducedMotion());
       if (motion === state.motion) { return; }
       state.motion = motion;
-      if (!motion) { settleWeather(view); }
+      if (!motion) { settleWeather(view); settleClimate(view); }
     });
   }
+
+  /** How soon a re-activation must follow a deactivate to count as the same visit. */
+  var BOUNCE_MS = 4000;
 
   function activate(activation) {
     if (activation?.token?.isCurrent && !activation.token.isCurrent()) { return false; }
     state.active = true;
+    // A bounce (see deactivate): the request made just before still stands.
+    if (state.bounce && Date.now() - state.bounce.at < BOUNCE_MS) {
+      team.pendingLayer = state.bounce.layer;
+      team.pendingReplay = state.bounce.replay;
+      state.tourPending = state.bounce.tour;
+    }
+    state.bounce = null;
     parkOriginal();
     if (!ensureRoot()) { return false; }
     bindRenderBudget();
@@ -336,11 +405,30 @@
     return syncEntity({ signal: activation?.signal, rethrow: true });
   }
 
-  function deactivate() {
+  function deactivate(info) {
+    // What the host asked for on the way in (the Team layer, its replay, a
+    // tour), kept for a re-activation that follows at once (#1067): with two
+    // local views (the IDE's pane and a browser tab) a late echo of the room
+    // can bounce the mode forecast -> single -> forecast while it settles,
+    // and that bounce is not the person leaving. A leave of this view's own
+    // (the selector, a command) still cancels them.
+    var echo = info?.reason === 'authoritative-analysis-view';
+    state.bounce = echo && (team.pendingLayer || state.tourPending)
+      ? { at: Date.now(), layer: team.pendingLayer, replay: team.pendingReplay, tour: state.tourPending }
+      : null;
     state.active = false;
     state.loadGeneration += 1;
+    // A tour or a flight asked for while the city was still loading belongs
+    // to this visit: leaving first cancels it, or it fired on a later visit
+    // nobody asked it for. (disposeCurrentView only ends a running tour.)
+    stopTour('view');
+    state.flyOnOpen = false;
+    team.playing = false;
+    team.pendingLayer = false;
+    team.pendingReplay = false;
     removeRoot();
     restoreOriginal();
+    renderTeamHud();
     renderPanel();
   }
 
@@ -458,9 +546,11 @@
       showNames: state.showNames,
       focusAuthor: state.focusAuthor,
       knowledge: knowledgeSnapshot(view),
+      climate: climateSnapshot(view),
       labels: view ? view.labels.filter(function (label) { return label.el.getAttribute('visible') !== 'false'; }).map(function (label) { return label.text.getAttribute('value'); }) : [],
       hint: refs.hint?.el?.object3D?.visible ? refs.hint.title.getAttribute('value') : '',
-      tour: getTourState()
+      tour: getTourState(),
+      team: teamSnapshot(view)
     };
   }
 
@@ -478,6 +568,8 @@
       if (view) { paintCity(view); }
       renderPanel();
     },
+    /** #988: highlights a district of the Climate layer and flies over it (null clears it). */
+    focusDistrict: function (path) { return focusDistrict(path); },
     focusFile: function (path) {
       state.focusPath = path || null;
       if (view) {
@@ -538,6 +630,20 @@
     getTourState: getTourState,
     /** Reads each stop aloud with a local voice (persisted; ignored without one); returns whether it is on. */
     setNarration: setNarration,
+    /**
+     * Team ghosts (#1010, docs/team-ghosts/README.md): the Git history replayed
+     * as the authors' ghosts in the Team layer. playTeam() switches to the
+     * layer; seekTeam(ms) or seekTeam(0..1, true); followGhost(index | initials | null).
+     */
+    playTeam: playTeam,
+    pauseTeam: pauseTeam,
+    seekTeam: seekTeam,
+    setTeamSpeed: setTeamSpeed,
+    followGhost: followGhost,
+    getTeamState: function () { return teamSnapshot(view); },
+    /** The newcomer tour (#1011): the Briefing tour's engine over the team history's script; { started, reason, stops }. */
+    startNewcomerTour: startNewcomerTour,
+    showTeam: showTeam,
     __testing: {
       MODE: MODE,
       CITY: CITY,
@@ -558,15 +664,41 @@
       tooltipModel: tooltipModel,
       buildingWorldBounds: function (index) { return buildingWorldBounds(view, index); },
       panelModel: panelModel,
+      learnedPanelModel: learnedPanelModel,
+      normalizeLearned: normalizeLearned,
       normalizeKnowledge: normalizeKnowledge,
       knowledgePanelModel: knowledgePanelModel,
       knowledgeTooltipModel: knowledgeTooltipModel,
       knowledgeColor: knowledgeColor,
+      normalizeClimate: normalizeClimate,
+      climateCells: climateCells,
+      cellOfPath: cellOfPath,
+      climateColor: climateColor,
+      climateTooltipModel: climateTooltipModel,
+      climatePanelModel: climatePanelModel,
+      climateFlashGap: climateFlashGap,
+      notableCells: notableCells,
+      CLIMATE: CLIMATE,
+      /** Milliseconds of script per climate frame, over `frames` simulated frames of 16 ms (flashes included). */
+      profileClimate: function (frames) { return profileClimate(view, frames); },
       truckFactorText: truckFactorText,
       ownerColor: ownerColor,
       OWNER_PALETTE: OWNER_PALETTE,
       describeReason: describeReason,
       normalizeBriefing: normalizeBriefing,
+      normalizeTeam: normalizeTeam,
+      sameHistory: sameHistory,
+      stackGhostLabels: stackGhostLabels,
+      teamTourStops: teamTourStops,
+      teamTourCardModel: teamTourCardModel,
+      teamNarrationText: teamNarrationText,
+      teamPanelModel: teamPanelModel,
+      teamColor: function (index) { return view ? teamColor(view, index) : null; },
+      fillPeople: fillPeople,
+      TEAM: TEAM,
+      TEAM_TOUR_TEXT: TEAM_TOUR_TEXT,
+      TEAM_TEXT_UI: TEAM_TEXT_UI,
+      setTeamData: setTeamData,
       tourStops: tourStops,
       tourCardModel: tourCardModel,
       wrapText: wrapText,
@@ -597,7 +729,7 @@
         return overlaySnapshot(view);
       },
       overlaySnapshot: function () { return overlaySnapshot(view); },
-      setMotion: function (motion) { state.motion = !!motion; if (!state.motion) { settleWeather(view); } }
+      setMotion: function (motion) { state.motion = !!motion; if (!state.motion) { settleWeather(view); settleClimate(view); } }
     },
     destroy: function () {
       state.disposables.forEach(function (dispose) { if (typeof dispose === 'function') { dispose(); } });
@@ -613,6 +745,7 @@
       state.collaborationRegistered = false;
       removeRoot();
       removeTourHud();
+      removeTeamHud();
       refs.panel = null;
       state.initialized = false;
     }

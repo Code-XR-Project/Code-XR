@@ -41,10 +41,17 @@
     buildTrail(v);
     buildFloatingLabel(v);
     bindLegendClicks(v);
+    bindRefactorInput(v);
+    renderRefactorMarkers(v);
     buildTimelineLectern(v);
     buildTimelineGraphics(v);
     // Compiled after the first renderAt, once the workers of the opened step exist (#474).
     v.needsShaderWarmup = true;
+    // Again on entering VR: with multiviewStereo every program a headset draws
+    // has its own multiview key, so the desktop warm-up does not cover it. The
+    // next tick compiles them, inside an XR frame (multiview target bound).
+    v.onEnterVrWarmup = function () { v.needsShaderWarmup = true; };
+    rootEl.sceneEl?.addEventListener?.('enter-vr', v.onEnterVrWarmup);
     return v;
   }
 
@@ -52,6 +59,7 @@
 
   function destroyView(v) {
     if (!v) { return; }
+    v.rootEl.sceneEl?.removeEventListener?.('enter-vr', v.onEnterVrWarmup);
     destroyForecastWeather(v);
     closeAccordionNow(v);
     clearEffects(v);
@@ -63,9 +71,13 @@
     updateUnreadHalos(v, []);
     clearTimelineGraphics(v);
     v.unbindLegendClicks?.();
+    destroyRefactor(v);
+    v.raycasterObserver?.disconnect?.();
+    v.raycasterObserver = null;
     v.placer?.dispose();
     v.placer = null;
     v.pin = null;
+    trackLeaderLines(v);
     var legendParts = legendNodes(v);
     v.city?.dispose();
     [v.cityEl, v.label?.el, v.lectern?.el, v.pillarLabel].concat(legendParts).forEach(removeNode);
@@ -102,6 +114,7 @@
     view.outside = dataset.files.map(function (file) { return isOutsideFile(file, dataset.districts); });
     // Same layout, maybe new functions: the floors are swapped in, what stood keeps standing.
     view.city.rebuildFloors(dataset.files);
+    renderRefactorMarkers(view);
     var kept = sameCrew(previousTimeline, view.timeline);
     if (kept) {
       // The UFOs keep flying (a hop in flight still lands and releases the transport).
@@ -209,7 +222,9 @@
     updatePillarIdle(v, cityState.stepIndex);
     updateTimelineLectern(v, cityState);
     renderPanel();
-    if (v.needsShaderWarmup) {
+    // In an immersive session the tick compiles instead: only an XR frame has
+    // the headset's (multiview) render target bound.
+    if (v.needsShaderWarmup && !xrPresenting(v)) {
       v.needsShaderWarmup = false;
       prewarmShaders(v);
     }
@@ -226,15 +241,15 @@
     var v = view;
     if (!v) { return 0; }
     var frames = 0;
-    var clock = 1e6;
     var moving = function () {
       return (v.workers || []).some(function (worker) { return !!worker?.hop; }) || v.city.isAnimating() || v.city.isFloorAnimating()
         || Object.keys(v.city.state.fadeTargets).length > 0 || v.city.rubbleIndexes().length > 0;
     };
     // A few frames at least: the see-through pass runs on its own interval.
+    // Frames on the view's own clock, ahead of the scene's: viewClock keeps
+    // it from running backwards once the real frames resume.
     while (frames < (maxFrames || 2000) && (frames < 12 || moving())) {
-      clock += 64;
-      tickView(clock, 64);
+      tickView((v.clockAt || 0) - (v.clockOffset || 0) + 64, 64);
       frames += 1;
     }
     return frames;
@@ -283,26 +298,55 @@
     };
   }
 
+  /** Runs one part of the frame; an exception is reported once per part, not every frame. */
   /** Runs one part of the frame; a part that throws is logged once and the others still run. */
   function guardTick(v, part, run, a, b, c) {
     // Arguments passed through, not captured: a closure per part per frame was garbage (#475).
     try {
-      return run(v, a, b, c);
+      run(v, a, b, c);
     } catch (error) {
       v.tickErrors = v.tickErrors || {};
       if (!v.tickErrors[part]) {
         v.tickErrors[part] = true;
         root.console?.error?.('[CodeXR][AgentFlow] ' + part + ' tick failed', error);
       }
-      return undefined;
     }
+  }
+
+  // The accordion reports whether it moved; kept as a named function so the
+  // frame loop allocates no closure for it (#475).
+  function tickAccordionInto(v, dt, camera) {
+    v.accordionMoving = tickAccordion(v, dt, camera) === true;
+  }
+
+  /**
+   * The view's clock: the scene time, never running backwards. Every
+   * time-gated pass (hover poll, see-through, forecast band, strikes) stamps
+   * this clock; a stamp ahead of the scene time (settleView's frames) would
+   * otherwise hold its gate shut until the scene caught up.
+   */
+  function viewClock(v, time) {
+    var t = (Number(time) || 0) + (v.clockOffset || 0);
+    if (t < (v.clockAt || 0)) {
+      v.clockOffset = (v.clockOffset || 0) + (v.clockAt - t);
+      t = v.clockAt;
+    }
+    v.clockAt = t;
+    return t;
   }
 
   function tickView(time, delta) {
     var v = view;
     if (!v || !state.active) { return; }
+    time = viewClock(v, time);
     // Clamped: a tab that slept must not fast-forward every animation at once.
     var dt = Math.min(64, Math.max(0, Number(delta) || 16));
+    // The flights are the exception (#1132): the transport waits for each
+    // hop before the next step, so a hop on clamped time stretches the replay
+    // whenever frames are slower than 64 ms (a software-rendered runner, a
+    // busy laptop) and Real time stops being real. They follow the wall
+    // clock; after a long sleep a flight just lands.
+    var flightDt = Math.min(1000, Math.max(0, Number(delta) || 16));
     var camera = v.rootEl.sceneEl?.camera;
     var heightsMoving = v.city.tick(dt, time || 0);
     // What rides on the roofs (turn rings, delta caps, legend leaders, the
@@ -322,9 +366,11 @@
     // One part that throws must not stop the others: a UFO that is never
     // ticked never lands, and the transport waits on it forever (#465).
     var now = time || 0;
-    var accordionMoving = !!guardTick(v, 'accordion', tickAccordion, dt, camera);
+    v.accordionMoving = false;
+    guardTick(v, 'accordion', tickAccordionInto, dt, camera);
     guardTick(v, 'seeThrough', tickSeeThrough, now, camera);
-    guardTick(v, 'workers', tickWorkers, dt, now, camera);
+    guardTick(v, 'refactor', tickRefactor);
+    guardTick(v, 'workers', tickWorkers, flightDt, now, camera);
     guardTick(v, 'airfield', tickAirfield, dt, now);
     guardTick(v, 'mcpSky', tickMcpSky, dt, now, camera);
     guardTick(v, 'forecast', tickForecastWeather, dt, now);
@@ -333,13 +379,26 @@
     guardTick(v, 'tower', tickTower, dt);
     if (v.label?.el?.object3D?.visible) {
       faceYaw(v.label.el, camera);
-      if ((followRoofs || accordionMoving) && v.cityState) { updateFloatingLabel(v, v.cityState); }
+      if ((followRoofs || v.accordionMoving) && v.cityState) { updateFloatingLabel(v, v.cityState); }
     }
     // Before the camera-facing passes: they turn to where the director put the camera this frame.
-    guardTick(v, 'director', function () { tickDirector(v, dt, time || 0); });
+    guardTick(v, 'director', tickDirector, dt, now);
     faceLegends(v, camera);
+    faceRefactorCard(v, camera);
     followViewer(v);
     // Last: every label has its home for this frame; the placer keeps them readable (#611).
-    guardTick(v, 'labels', function () { v.placer?.tick(time || 0, dt); });
+    guardTick(v, 'labels', tickLabels, now, dt);
     pollHover(v, time || 0);
+    // Re-armed by enter-vr: compiled here, inside the frame, never from a timer.
+    if (v.needsShaderWarmup && v.cityState) {
+      v.needsShaderWarmup = false;
+      prewarmShaders(v);
+    }
   }
+
+  /** True while an immersive session is presenting. */
+  function xrPresenting(v) {
+    return !!v?.rootEl?.sceneEl?.renderer?.xr?.isPresenting;
+  }
+
+  function tickLabels(v, now, dt) { v.placer?.tick(now, dt); }

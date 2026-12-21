@@ -11,7 +11,7 @@ Story #635 (epic #617). On a desktop screen, every "take me there" in Code-XR fl
 
 The Agent Flow Director camera (#620) moves with the same mover, so there is one implementation of the flight in the codebase.
 
-A host may also ask an editor reveal to fly (`fly: true`): the **Code-XR IDE** does, for "Reveal Active File in XR Scene", the risk lens's and the Project Briefing's "Show in XR" (on the IDE branch, #657); VS Code's reveal keeps marking only (see "Reveal with fly" below).
+In the **Code-XR IDE** every reveal from the IDE flies too: "Reveal Active File in XR Scene" (command palette, editor and Explorer menus), the risk lens's "Show in XR" and the Project Briefing's "Show in XR" (see "The IDE" below).
 
 ## Rules
 
@@ -61,12 +61,12 @@ Entry points:
 - Voice `runFocus` (`executor.js`) routes by mode to the three above; the toast says "Flying to <path>" when the camera flies, "Focused on <path>" when it only marks (a headset).
 - Agent Flow `directorCamera.js`: `directorMover()` creates the shared mover with the Director's own ease, flight length and 420 ms follow; its planner and shots are unchanged.
 
-## Reveal with fly (#635, shared with the Code-XR IDE)
+## The IDE (#635 port)
 
-The Code-XR IDE's scene pane is a desktop view, so the IDE asks every reveal to fly. The scene side is shared:
+The Code-XR IDE's scene pane is a desktop view, so the IDE asks every reveal to fly:
 
-- `RevealInSceneOptions.fly` (`core/server/analysis/sceneReveal.ts`): the server adds `fly: true` to the `reveal-in-scene` payload; `revealOptionsOf` passes it through. The IDE's IPC handler sets it (on the IDE branch, #657); VS Code's reveal does not, and keeps marking only.
-- In the scene, `fly: true` without a mode routes like voice "fly to"; with `mode: 'dependency-graph'` (#646, a briefing cycle item) the scene switches to the graph and flies once the file's node is drawn; with `mode: 'forecast'` (risk lens, briefing) `CodeXRForecastRuntime.reveal(path, { fly })` flies at once when the city is on show, or switches to the forecast and flies **once the city has settled**: a new city is still being mounted on the table, so the flight waits until the building's world bounds hold still for five frames (at most ~4 s).
+- `RevealInSceneOptions.fly` (`core/server/analysis/sceneReveal.ts`): the server adds `fly: true` to the `reveal-in-scene` payload; `revealOptionsOf` passes it through. The IDE's IPC handler (`apps/ide/src/main/ipc.ts`, `analysisRevealInScene`) always sets it; VS Code's reveal does not, and keeps marking only.
+- In the scene, `fly: true` without a mode routes like voice "fly to"; with `mode: 'forecast'` (risk lens, briefing) `CodeXRForecastRuntime.reveal(path, { fly })` flies at once when the city is on show, or switches to the forecast and flies **once the city has settled**: a new city is still being mounted on the table, so the flight waits until the building's world bounds hold still for five frames (at most ~4 s).
 - **Several local views, one camera (#352).** The IDE's pane and a localhost browser tab share one camera (`self-view`). Both receive the reveal and both fly; when one view's camera is handed to the other, the collaboration runtime dispatches `codexr-self-view-applied` on the window and that view's flight ends as **`followed`** (not a hand-back), then follows the leader to its pose. The event keeps the collaboration runtime free of `common/` names (it also loads in the DOM scene). A follower ends on the leader's framing, which can differ from its own (another aspect ratio; in the force-3d dependency graph each view lays out its own nodes).
 
 ## Tests
@@ -81,7 +81,7 @@ The Code-XR IDE's scene pane is a desktop view, so the IDE asks every reveal to 
   - `node test/runners/run-agent-flow-harness.cjs --director`: the Director on the shared mover, unchanged.
   - `node test/runners/run-forecast-harness.cjs --tour`: the Briefing tour (#646, [briefing/tour.md](../briefing/tour.md)), one `flyCameraTo` per stop framing the stop and its card; W mid-flight and any input during a stop end the tour.
 - `test/analysis/sceneReveal.test.cjs` (`fly: true` routing per mode, a plain reveal never flies), `test/analysis/forecastRuntime.test.cjs` (fly on open), `test/servers/sceneReveal.test.cjs` (`revealOptionsOf`), `test/analysis/collaborationRuntime.test.cjs` and `cameraFlight.test.cjs` (`followed`).
-- Acceptance in the real IDE: `ide-fly-to` on the IDE branch (#657).
+- Acceptance in the real IDE: `ide-fly-to` (`node acceptance/run.mjs --scenario ide-fly-to`), and row 3.10 of `docs/ide/tauri-test-guide.md`.
 
 ## Known limits / follow-ups
 

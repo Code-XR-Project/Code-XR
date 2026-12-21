@@ -1,4 +1,5 @@
 import type { BriefingAnalysisLine, BriefingItem, BriefingSource, ProjectBriefing } from './briefingModels';
+import { isFeaturePaused } from '../analysis/launch/pausedFeatures';
 import { briefingStrings, type BriefingStrings } from './briefingLocale';
 
 /**
@@ -224,6 +225,12 @@ const SCRIPT = `
 })();
 `;
 
+/**
+ * The page's one inline script, verbatim. A host whose own CSP a `srcdoc`
+ * frame inherits (the Code-XR IDE, #646) allows exactly this script by its hash.
+ */
+export const BRIEFING_PAGE_SCRIPT = SCRIPT;
+
 export interface BriefingPageOptions {
     readonly nonce: string;
     /** When the briefing was built ("2026-12-10 08:14"); shown in the footer. */
@@ -244,7 +251,8 @@ export function briefingPageHtml(briefing: ProjectBriefing, options: BriefingPag
         ? `<ol class="cards">${briefing.items.map((item) => cardHtml(item, t)).join('\n')}</ol>`
         : `<p class="empty">${escapeHtml(t.page.empty)}</p>`;
     const toolbar = [
-        briefing.items.some((item) => item.path) ? button('tour', t.page.tour, undefined, t.page.tourTitle) : '',
+        // #1113: the Briefing tour runs in the Code Forecast, paused for now.
+        briefing.items.some((item) => item.path) && !isFeaturePaused('forecast') ? button('tour', t.page.tour, undefined, t.page.tourTitle) : '',
         button('refresh', t.page.refresh),
         button('copy', t.page.copy, undefined, t.page.copyTitle),
         button('agent', t.page.askBriefing),

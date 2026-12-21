@@ -30,7 +30,17 @@ export function parseRecent(text: string): string[] {
         : [];
 }
 
-export class RecentFolders {
+/** #485: the recent list as workspaceWindows.ts uses it; on Tauri the Rust core keeps it (src/sidecar/nativeRecent.ts). */
+export interface RecentFolderStore {
+    load(): Promise<void>;
+    readonly folders: readonly string[];
+    has(folder: unknown): folder is string;
+    add(folder: string): Promise<void>;
+    remove(folder: string): Promise<void>;
+    clear(): Promise<void>;
+}
+
+export class RecentFolders implements RecentFolderStore {
     private list: string[] = [];
     private readonly file: string;
     private readonly onChange: (list: readonly string[]) => void;

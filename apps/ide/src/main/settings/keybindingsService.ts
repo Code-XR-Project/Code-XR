@@ -1,13 +1,15 @@
-import { cleanUserKeybindings, formatKeybindingsFile, parseKeybindingsFile } from '../../shared/keybindings.ts';
-import type { KeybindingsReport } from '../../shared/api.ts';
+import { cleanUserKeybindings, formatKeybindingsFile, KEYBINDINGS_FILE_TEMPLATE, MAX_KEYBINDINGS_FILE_LENGTH, parseKeybindingsFile } from '../../shared/keybindings.ts';
+import type { KeybindingsReport, KeybindingsText } from '../../shared/api.ts';
 import type { SettingsStorage } from './settingsService.ts';
 
 /**
  * The user's keybinding rules (#18, part 3): `keybindings.json` in the IDE's
  * user-data folder (shared/keybindings.ts holds the format). Read on every
  * request, so a hand edit takes effect the next time the IDE asks; written
- * only with rules that pass validation, through the same temporary-file and
- * rename as the settings.
+ * through the same temporary-file and rename as the settings. The Keyboard
+ * Shortcuts editor writes only rules that pass validation; the JSON tab
+ * (CI14, #406) writes the text as typed, like VS Code, and a rule that
+ * cannot be read is reported and skipped.
  */
 export class KeybindingsService {
     private readonly storage: SettingsStorage;
@@ -31,5 +33,21 @@ export class KeybindingsService {
         }
         await this.storage.write(formatKeybindingsFile(cleaned.entries));
         return { entries: cleaned.entries, errors: [], file: this.file };
+    }
+
+    /** CI14: the file's text, or a commented template when it does not exist yet. */
+    async text(): Promise<KeybindingsText> {
+        const text = await this.storage.read();
+        return { text: text === null || text.trim() === '' ? KEYBINDINGS_FILE_TEMPLATE : text, file: this.file };
+    }
+
+    /** CI14: writes the text as typed; what it holds is reported like a hand edit. */
+    async writeText(text: unknown): Promise<KeybindingsReport> {
+        if (typeof text !== 'string' || text.length > MAX_KEYBINDINGS_FILE_LENGTH) {
+            throw new Error('The keybindings file must be text of at most 1 MB.');
+        }
+        await this.storage.write(text);
+        const { entries, errors } = parseKeybindingsFile(text);
+        return { entries, errors, file: this.file };
     }
 }

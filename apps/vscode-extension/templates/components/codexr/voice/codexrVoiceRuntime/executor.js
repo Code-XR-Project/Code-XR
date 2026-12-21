@@ -15,8 +15,9 @@
       modeAlready: 'Already showing {label}',
       modeMissing: '{label} is not available in this scene',
       modeDisabled: '{label} is not available: {detail}',
+      modePaused: '{label} is paused for now: Code-XR is focusing on Agent flow',
       modeNoRuntime: 'The analysis selector is not ready yet',
-      noPlayback: 'Playback works in project evolution and agent flow',
+      noPlayback: 'Playback works in project evolution, agent flow and the Team layer of the Code forecast',
       noMovie: 'Generate a project evolution movie first',
       noSession: 'Open an agent session first',
       playing: 'Playing',
@@ -40,6 +41,10 @@
       focusedFolder: 'Folder {path}: showing {file}',
       flyingFolder: 'Folder {path}: flying to {file}',
       focusHidden: 'Found {path}, but it is not drawn in this view',
+      askMode: 'You can talk to the buildings in the classic analysis and in a drilled folder',
+      askUnavailable: 'Talking to the buildings is not available in this scene',
+      askPaused: 'Talking to the buildings is paused for now: Code-XR is focusing on Agent flow',
+      askNoData: 'There are no buildings on the table yet',
       resetView: 'View reset',
       legendsHidden: 'Labels hidden',
       legendsHint: 'Point at an element to see its label',
@@ -58,6 +63,20 @@
       tourStopped: 'Briefing tour stopped',
       tourNotRunning: 'No briefing tour is running. Say "start the briefing"',
       tourStop: 'Stop {n} of {count}: {title}',
+      teamUnavailable: 'The team ghosts need the Code forecast, which is not available in this scene',
+      teamOpening: 'Opening the Code forecast for the team ghosts',
+      teamMissing: 'There is no team history yet: run the forecast first',
+      teamShown: 'Team: who touched what, and when',
+      teamReplay: 'Replaying the team history',
+      teamFollow: 'Following {who}',
+      teamFollowNobody: 'Following everyone',
+      teamFollowUnknown: 'No ghost called {who}. Say "show the team" to see who is there',
+      newcomerStarted: 'Newcomer tour: {count} stops',
+      newcomerOpening: 'Opening the Code forecast for the newcomer tour',
+      newcomerWaiting: 'The newcomer tour starts as soon as the team history is ready',
+      tourStoppedTeam: 'Newcomer tour stopped',
+      tourPausedTeam: 'Newcomer tour paused',
+      tourResumedTeam: 'Newcomer tour resumed',
       tourPaused: 'Briefing tour paused',
       tourResumed: 'Briefing tour resumed',
       directorOn: 'Director camera on',
@@ -75,8 +94,9 @@
       modeAlready: 'Ya se muestra {label}',
       modeMissing: '{label} no está disponible en esta escena',
       modeDisabled: '{label} no está disponible: {detail}',
+      modePaused: '{label} está en pausa por ahora: Code-XR se centra en el flujo de agentes',
       modeNoRuntime: 'El selector de análisis aún no está listo',
-      noPlayback: 'La reproducción funciona en la evolución del proyecto y en el flujo de agentes',
+      noPlayback: 'La reproducción funciona en la evolución del proyecto, el flujo de agentes y la capa Equipo del pronóstico',
       noMovie: 'Genera primero la película de la evolución',
       noSession: 'Abre primero una sesión de agente',
       playing: 'Reproduciendo',
@@ -100,6 +120,10 @@
       focusedFolder: 'Carpeta {path}: se muestra {file}',
       flyingFolder: 'Carpeta {path}: volando a {file}',
       focusHidden: 'Encontrado {path}, pero no se dibuja en esta vista',
+      askMode: 'Puedes hablar con los edificios en el análisis clásico y en una carpeta explorada',
+      askUnavailable: 'Hablar con los edificios no está disponible en esta escena',
+      askPaused: 'Hablar con los edificios está en pausa por ahora: Code-XR se centra en el flujo de agentes',
+      askNoData: 'Aún no hay edificios en la mesa',
       resetView: 'Vista restablecida',
       legendsHidden: 'Etiquetas ocultas',
       legendsHint: 'Apunta a un elemento para ver su etiqueta',
@@ -118,6 +142,20 @@
       tourStopped: 'Recorrido del informe detenido',
       tourNotRunning: 'No hay ningún recorrido en marcha. Di "empieza el informe"',
       tourStop: 'Parada {n} de {count}: {title}',
+      teamUnavailable: 'Los fantasmas del equipo necesitan el pronóstico del código, que no está disponible en esta escena',
+      teamOpening: 'Abriendo el pronóstico del código para los fantasmas del equipo',
+      teamMissing: 'Todavía no hay historia del equipo: calcula antes el pronóstico',
+      teamShown: 'Equipo: quién tocó qué, y cuándo',
+      teamReplay: 'Reproduciendo la historia del equipo',
+      teamFollow: 'Siguiendo a {who}',
+      teamFollowNobody: 'Siguiendo a todos',
+      teamFollowUnknown: 'No hay ningún fantasma llamado {who}. Di "muestra el equipo" para ver quién está',
+      newcomerStarted: 'Visita guiada: {count} paradas',
+      newcomerOpening: 'Abriendo el pronóstico del código para la visita guiada',
+      newcomerWaiting: 'La visita guiada empieza en cuanto esté lista la historia del equipo',
+      tourStoppedTeam: 'Visita guiada detenida',
+      tourPausedTeam: 'Visita guiada en pausa',
+      tourResumedTeam: 'Visita guiada reanudada',
       tourPaused: 'Recorrido en pausa',
       tourResumed: 'Recorrido reanudado',
       directorOn: 'Cámara director activada',
@@ -138,7 +176,8 @@
     'historical-compare': { en: 'Historical comparison', es: 'la comparación histórica' },
     'project-evolution': { en: 'Project evolution', es: 'la evolución del proyecto' },
     'agent-flow': { en: 'Agent flow', es: 'el flujo de agentes' },
-    'forecast': { en: 'Code forecast', es: 'el pronóstico del código' }
+    'forecast': { en: 'Code forecast', es: 'el pronóstico del código' },
+    'futures': { en: 'Alternative futures', es: 'los futuros alternativos' }
   };
   var OVERLAY_LABELS = {
     trail: { en: 'Trail', es: 'Estela' },
@@ -195,6 +234,7 @@
       var label = MODE_LABELS[command.mode]?.[lang] || command.mode;
       var runtime = root.CodeXRAnalysisModeRuntime;
       if (typeof runtime?.selectModeOption !== 'function') { return done('mode', false, say(lang, 'modeNoRuntime')); }
+      if (runtime.isModePaused?.(command.mode) === true) { return pausedResult('mode', lang, command.mode); }
       var state = runtime.getState?.() || {};
       if (state.mode === command.mode && !state.transitioning) {
         return done('mode', true, say(lang, 'modeAlready', { label: label }), { mode: command.mode });
@@ -220,7 +260,39 @@
         if (!agentState.steps) { return { error: done(intent, false, say(lang, 'noSession')) }; }
         return { kind: 'agent', runtime: agent, state: agentState };
       }
+      if (mode === 'forecast' && teamRuntime()?.getTeamState?.().layer) {
+        var teamState = teamRuntime().getTeamState();
+        return { kind: 'team', runtime: teamRuntime(), state: teamState };
+      }
       return { error: done(intent, false, say(lang, 'noPlayback')) };
+    }
+
+    var TEAM_SPEEDS = [0.25, 0.5, 1, 2, 4];
+
+    /** The Team layer's replay (#1010): play, pause, speed and the two ends; no real time, no single steps. */
+    function runTeamPlayback(command, runtime, state) {
+      var lang = command.lang;
+      var intent = command.intent;
+      if (intent === 'play' || intent === 'pause') {
+        var wantPlaying = intent === 'play';
+        if (!!state.playing === wantPlaying) { return done(intent, true, say(lang, wantPlaying ? 'alreadyPlaying' : 'alreadyPaused')); }
+        if (wantPlaying) { runtime.playTeam(); } else { runtime.pauseTeam(); }
+        return done(intent, true, say(lang, wantPlaying ? 'playing' : 'paused'));
+      }
+      if (intent === 'speed') {
+        var next = command.change ? stepSpeed(TEAM_SPEEDS, state.speed, command.change) : Number(command.value);
+        if (next === null) { return done(intent, true, say(lang, 'speedLimit', { value: state.speed })); }
+        next = TEAM_SPEEDS.reduce(function (best, speed) { return Math.abs(speed - next) < Math.abs(best - next) ? speed : best; }, 1);
+        runtime.setTeamSpeed(next);
+        return done(intent, true, say(lang, 'speed', { value: next }), { speed: next });
+      }
+      if (intent === 'seek') {
+        var toStart = command.to === 'start';
+        runtime.pauseTeam();
+        runtime.seekTeam(toStart ? 0 : 1, true);
+        return done(intent, true, say(lang, toStart ? 'toStart' : 'toEnd'));
+      }
+      return done(intent, false, say(lang, intent === 'real-time' ? 'realTimeMissing' : 'noPlayback'));
     }
 
     function runPlayback(command) {
@@ -228,6 +300,7 @@
       var intent = command.intent;
       var target = playbackTarget(lang, intent);
       if (target.error) { return target.error; }
+      if (target.kind === 'team') { return runTeamPlayback(command, target.runtime, target.state); }
       var runtime = target.runtime;
       var state = target.state;
       var evolution = target.kind === 'evolution';
@@ -349,6 +422,32 @@
       return done('focus', true, message, { path: match.path, kind: match.kind, revealed: file, flown: outcome.flown });
     }
 
+    // #1002: a question to a building (drill-down runtime, buildingTalk.js).
+    // A name is matched against the buildings on show like a focus; without
+    // one the building pinned or asked last answers.
+    var ASK_MODES = ['single', 'drill-down'];
+
+    function runAsk(command) {
+      var lang = command.lang;
+      var drill = root.CodeXRDrillDownRuntime;
+      // #1119: paused to focus on Agent Flow.
+      if (root.CodeXRAnalysisModeRuntime?.isModePaused?.('buildingTalk') === true) { return done('ask', false, say(lang, 'askPaused'), { paused: true }); }
+      if (typeof drill?.askBuilding !== 'function') { return done('ask', false, say(lang, 'askUnavailable')); }
+      if (ASK_MODES.indexOf(activeMode()) === -1) { return done('ask', false, say(lang, 'askMode')); }
+      var target = null;
+      if (command.query) {
+        var files = drill.talk?.files?.() || [];
+        if (!files.length) { return done('ask', false, say(lang, 'askNoData')); }
+        var match = grammar.matchName(command.query, grammar.buildNameCandidates(files), { kind: 'file' }).best;
+        if (!match || match.kind !== 'file') { return done('ask', false, say(lang, 'focusNotFound', { query: command.query })); }
+        target = match.path;
+      }
+      // Without a name the question is the whole sentence: keep it as said (accents, question marks).
+      var question = command.query ? command.question : (command.heard || command.question);
+      var result = drill.askBuilding({ path: target, question: question, lang: lang, source: 'voice' }) || {};
+      return done('ask', result.ok === true, result.message || '', { path: result.path || target });
+    }
+
     // ---- View ---------------------------------------------------------------
     function resetLook() {
       var look = doc()?.getElementById?.('head')?.components?.['look-controls'];
@@ -373,8 +472,12 @@
         var current = rig?.getAttribute?.('position') || {};
         // In a headset the device's floor pose owns the height: only x/z and heading return.
         var y = immersive && typeof current.y === 'number' ? current.y : initialPose.position.y;
-        rig?.setAttribute?.('position', initialPose.position.x + ' ' + y + ' ' + initialPose.position.z);
-        rig?.setAttribute?.('rotation', initialPose.rotation.x + ' ' + initialPose.rotation.y + ' ' + initialPose.rotation.z);
+        // In AR the spot is the rig's AR recenter spot, facing ahead (codexr-immersive-rig), never the desktop spawn (#707).
+        var adapter = rig?.components?.['codexr-immersive-rig']?.data;
+        var arSpot = scene?.is?.('ar-mode') && adapter && adapter.arRecenter !== false
+          && Number.isFinite(adapter.arX) && Number.isFinite(adapter.arZ);
+        rig?.setAttribute?.('position', (arSpot ? adapter.arX : initialPose.position.x) + ' ' + y + ' ' + (arSpot ? adapter.arZ : initialPose.position.z));
+        rig?.setAttribute?.('rotation', arSpot ? '0 0 0' : initialPose.rotation.x + ' ' + initialPose.rotation.y + ' ' + initialPose.rotation.z);
       }
       return done('reset-view', true, say(command.lang, 'resetView'));
     }
@@ -401,6 +504,16 @@
     }
 
     // ---- Briefing tour (#646) ------------------------------------------------
+    /** #1113: an analysis paused to focus on Agent Flow says so instead of "not available". */
+    function pausedResult(intent, lang, mode) {
+      var label = MODE_LABELS[mode]?.[lang] || mode;
+      return done(intent, false, say(lang, 'modePaused', { label: label }), { mode: mode, paused: true });
+    }
+
+    function forecastPaused() {
+      return root.CodeXRAnalysisModeRuntime?.isModePaused?.('forecast') === true;
+    }
+
     function forecastTour() {
       var forecast = root.CodeXRForecastRuntime;
       return typeof forecast?.startTour === 'function' ? forecast : null;
@@ -408,6 +521,11 @@
 
     function tourActive() {
       return forecastTour()?.getTourState?.()?.active === true;
+    }
+
+    /** The newcomer tour (#1011) runs on the same engine: its own name in the messages. */
+    function tourWord(key) {
+      return forecastTour()?.getTourState?.()?.source === 'team' ? key + 'Team' : key;
     }
 
     function tourStopMessage(lang) {
@@ -419,17 +537,19 @@
 
     function runTour(command) {
       var lang = command.lang;
+      if (forecastPaused()) { return pausedResult('tour', lang, 'forecast'); }
       var forecast = forecastTour();
       if (!forecast) { return done('tour', false, say(lang, 'tourUnavailable')); }
       if (command.action === 'start') {
         var result = forecast.startTour() || {};
-        if (result.started) { return done('tour', true, say(lang, 'tourStarted', { count: result.stops - 1 }), { action: 'start' }); }
+        if (result.started) { return done('tour', true, say(lang, 'tourStarted', { count: result.stops }), { action: 'start' }); }
         return done('tour', !!result.pending, say(lang, TOUR_REASONS[result.reason] || 'tourUnavailable'), { action: 'start', reason: result.reason });
       }
       if (!tourActive()) { return done('tour', false, say(lang, 'tourNotRunning'), { action: command.action }); }
       if (command.action === 'stop') {
+        var stoppedKey = tourWord('tourStopped');
         forecast.stopTour();
-        return done('tour', true, say(lang, 'tourStopped'), { action: 'stop' });
+        return done('tour', true, say(lang, stoppedKey), { action: 'stop' });
       }
       if (command.action === 'previous') { forecast.previousStop(); } else { forecast.nextStop(); }
       if (!tourActive()) { return done('tour', true, say(lang, 'tourStopped'), { action: command.action }); }
@@ -440,11 +560,49 @@
     function routeToTour(command) {
       if (['step', 'play', 'pause'].indexOf(command.intent) === -1 || !tourActive()) { return null; }
       var forecast = forecastTour();
-      if (command.intent === 'pause') { forecast.pauseTour(); return done('pause', true, say(command.lang, 'tourPaused'), { tour: true }); }
-      if (command.intent === 'play') { forecast.resumeTour(); return done('play', true, say(command.lang, 'tourResumed'), { tour: true }); }
+      if (command.intent === 'pause') { forecast.pauseTour(); return done('pause', true, say(command.lang, tourWord('tourPaused')), { tour: true }); }
+      if (command.intent === 'play') { forecast.resumeTour(); return done('play', true, say(command.lang, tourWord('tourResumed')), { tour: true }); }
       if (command.direction < 0) { forecast.previousStop(); } else { forecast.nextStop(); }
       if (!tourActive()) { return done('step', true, say(command.lang, 'tourStopped'), { tour: true }); }
       return done('step', true, tourStopMessage(command.lang), { tour: true });
+    }
+
+    // ---- Team ghosts (#1013) -------------------------------------------------
+    var NEWCOMER_REASONS = { opening: 'newcomerOpening', loading: 'newcomerWaiting', 'no-team': 'newcomerWaiting', unavailable: 'teamUnavailable', immersive: 'tourImmersive', empty: 'tourEmpty', 'no-camera': 'tourNoCamera' };
+
+    function teamRuntime() {
+      var forecast = root.CodeXRForecastRuntime;
+      return typeof forecast?.playTeam === 'function' ? forecast : null;
+    }
+
+    var TEAM_REASONS = { opening: 'teamOpening', loading: 'teamOpening', 'no-team': 'teamMissing', unavailable: 'teamUnavailable' };
+
+    function runTeam(command) {
+      var lang = command.lang;
+      if (forecastPaused()) { return pausedResult('team', lang, 'forecast'); }
+      var forecast = teamRuntime();
+      if (!forecast) { return done('team', false, say(lang, 'teamUnavailable')); }
+      if (command.action === 'tour') {
+        var result = forecast.startNewcomerTour() || {};
+        if (result.started) { return done('team', true, say(lang, 'newcomerStarted', { count: result.stops }), { action: 'tour' }); }
+        return done('team', !!result.pending, say(lang, NEWCOMER_REASONS[result.reason] || 'teamUnavailable'), { action: 'tour', reason: result.reason });
+      }
+      if (command.action === 'follow') {
+        if (activeMode() !== 'forecast' || !forecast.getTeamState?.().available) { return done('team', false, say(lang, 'teamMissing'), { action: 'follow' }); }
+        forecast.setLayer('team');
+        if (command.who === null || command.who === undefined) {
+          forecast.followGhost(null);
+          return done('team', true, say(lang, 'teamFollowNobody'), { action: 'follow' });
+        }
+        if (!forecast.followGhost(String(command.who))) { return done('team', false, say(lang, 'teamFollowUnknown', { who: command.who }), { action: 'follow' }); }
+        return done('team', true, say(lang, 'teamFollow', { who: command.who }), { action: 'follow' });
+      }
+      // show / replay: the runtime opens the forecast and waits for what is missing.
+      var replay = command.action === 'replay';
+      var shown = forecast.showTeam({ replay: replay }) || {};
+      if (shown.shown) { return done('team', true, say(lang, replay ? 'teamReplay' : 'teamShown'), { action: command.action }); }
+      var key = TEAM_REASONS[shown.reason] || 'teamUnavailable';
+      return done('team', key === 'teamOpening', say(lang, key), { action: command.action, reason: shown.reason });
     }
 
     function runHelp(command) {
@@ -481,10 +639,12 @@
       'seek': runPlayback,
       'step': runPlayback,
       'focus': runFocus,
+      'ask': runAsk,
       'reset-view': runResetView,
       'overlay': runOverlay,
       'help': runHelp,
       'tour': runTour,
+      'team': runTeam,
       'director': runDirector,
       'ai': runAi
     };

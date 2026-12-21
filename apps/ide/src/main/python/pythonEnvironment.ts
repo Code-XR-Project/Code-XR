@@ -12,6 +12,9 @@ import { describePythonEnv, setUpDisclosure, type PythonFacts } from './pythonSt
 
 const log = channelLog('python');
 
+/** #180: the Python debug adapter, pinned like the analysis packages. */
+export const DEBUGPY_REQUIREMENT = 'debugpy==1.8.22';
+
 const PACKAGES: readonly PythonPackageInfo[] = CODEXR_PYTHON_PACKAGES.map((pkg) => ({ name: pkg.distribution, version: pkg.version, purpose: pkg.purpose }));
 
 /**
@@ -21,7 +24,7 @@ const PACKAGES: readonly PythonPackageInfo[] = CODEXR_PYTHON_PACKAGES.map((pkg) 
  * Checking runs Python only. Setting up and repairing download the pinned
  * packages and the language parsers. Adrián decided that the IDE installs its
  * own dependencies with no question (#154): `ensureReady` runs at start-up,
- * the Analysis view's buttons run `setUp` directly, and every set-up writes
+ * the Code-XR view's buttons run `setUp` directly, and every set-up writes
  * exactly what it fetches to the log. The VS Code extension still asks.
  */
 export class PythonEnvironmentService {
@@ -125,19 +128,38 @@ export class PythonEnvironmentService {
      * #173: per-function metrics from the backend's functions mode, for a
      * folder (every analysable file under it) or one file of it. Runs the
      * venv's Python only; resolves with the parsed JSON, or rejects.
-     * `signal` stops a run a newer one replaced.
+     * `signal` stops a run a newer one replaced. #946: `files` (absolute,
+     * under the `directory` target) measures exactly those files instead of
+     * scanning the folder.
      */
-    async functionMetrics(target: string, kind: 'directory' | 'file', root: string, signal?: AbortSignal): Promise<unknown> {
+    async functionMetrics(target: string, kind: 'directory' | 'file', root: string, signal?: AbortSignal, files?: readonly string[]): Promise<unknown> {
+        const args = ['--mode', 'functions', '--type', kind, '--target', target, ...(kind === 'directory' ? ['--deep'] : ['--project-root', root])];
+        if (kind === 'directory' && files && files.length > 0) {
+            args.push('--files', ...files);
+        }
+        return this.runBackend(args, kind === 'directory' ? 10 * 60_000 : 60_000, signal);
+    }
+
+    /**
+     * #950: the dependency graph of a folder (every analysable file under it),
+     * as the backend's dependencies mode reports it (`nodes`, `edges`): the
+     * input of the core's architecture smells, for the "new dependency cycle"
+     * automation.
+     */
+    async dependencyGraph(root: string, signal?: AbortSignal): Promise<unknown> {
+        return this.runBackend(['--mode', 'dependencies', '--type', 'directory', '--target', root, '--deep', '--project-root', root], 10 * 60_000, signal);
+    }
+
+    /** Runs the backend's main.py with the venv's Python only; resolves with its JSON, or rejects. */
+    private runBackend(args: readonly string[], timeout: number, signal?: AbortSignal): Promise<unknown> {
         if (this.busy || !this.venv.getEnvironmentStatus().isValid) {
-            throw new Error('The Python environment is not ready.');
+            return Promise.reject(new Error('The Python environment is not ready.'));
         }
         const script = resolveBackendScriptPath(getHost().paths, 'main.py');
-        const args = [script, '--mode', 'functions', '--type', kind, '--target', target];
-        args.push(...(kind === 'directory' ? ['--deep'] : ['--project-root', root]));
-        const command = PythonEnvUtils.getVenvPythonCommand(this.venvFolder, args);
+        const command = PythonEnvUtils.getVenvPythonCommand(this.venvFolder, [script, ...args]);
         return new Promise((resolve, reject) => {
             execFile(command.executable, command.args, {
-                timeout: kind === 'directory' ? 10 * 60_000 : 60_000,
+                timeout,
                 maxBuffer: 64 * 1024 * 1024,
                 windowsHide: true,
                 env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
@@ -160,6 +182,44 @@ export class PythonEnvironmentService {
                 }
             });
         });
+    }
+
+    /**
+     * #180: the command that starts the Python debug adapter (debugpy) from
+     * the IDE's environment: `missing-env` when the environment is not set
+     * up, `missing-debugpy` when debugpy is not in it yet (installed only
+     * after the person agrees, see `installDebugpy`).
+     */
+    async debugAdapterCommand(): Promise<{ executable: string; args: string[] } | 'missing-env' | 'missing-debugpy'> {
+        if (this.busy || !this.venv.getEnvironmentStatus().isValid) {
+            return 'missing-env';
+        }
+        const probe = PythonEnvUtils.getVenvPythonCommand(this.venvFolder, ['-c', 'import debugpy']);
+        const present = await new Promise<boolean>((resolve) => {
+            execFile(probe.executable, probe.args, { timeout: 30_000, windowsHide: true }, (error) => resolve(!error));
+        });
+        if (!present) {
+            return 'missing-debugpy';
+        }
+        const command = PythonEnvUtils.getVenvPythonCommand(this.venvFolder, ['-m', 'debugpy.adapter']);
+        return { executable: command.executable, args: [...command.args] };
+    }
+
+    /** #180: installs the pinned debugpy into the IDE's environment (the window asked first); true when it is there after. */
+    async installDebugpy(): Promise<boolean> {
+        if (this.busy || !this.venv.getEnvironmentStatus().isValid) {
+            return false;
+        }
+        log.info(`Installing ${DEBUGPY_REQUIREMENT} into the IDE's Python environment (${this.venvFolder}) for the debugger.`);
+        this.busy = { message: `Installing ${DEBUGPY_REQUIREMENT}…`, percent: 0 };
+        this.publish(describePythonEnv({ ...this.lastFacts(), busy: this.busy }));
+        try {
+            await this.venv.installPackage(DEBUGPY_REQUIREMENT);
+        } finally {
+            this.busy = null;
+            await this.status();
+        }
+        return typeof (await this.debugAdapterCommand()) === 'object';
     }
 
     async remove(): Promise<PythonEnvStatus> {

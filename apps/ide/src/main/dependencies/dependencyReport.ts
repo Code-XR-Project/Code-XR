@@ -2,7 +2,7 @@ import type { PythonEnvStatus } from '../../shared/api.ts';
 
 /**
  * The IDE's dependencies and their state, as Help > About shows them (#161).
- * Pure, so every wording is unit-tested without Python, Electron or a network.
+ * Pure, so every wording is unit-tested without Python, the app or a network.
  */
 export interface CloudflaredStatus {
     readonly state: 'ready' | 'missing' | 'installing' | 'failed' | 'unsupported';

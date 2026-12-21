@@ -2,7 +2,7 @@ import type { SceneShareState, SceneShareStatus } from '../../shared/api.ts';
 
 /**
  * Pure pieces of sharing a scene through a Cloudflare quick tunnel (#155),
- * kept free of Electron and of the core so they are unit-tested. The tunnel
+ * kept free of the host and of the core so they are unit-tested. The tunnel
  * itself is the core's `RemoteAccessManager`, as in the extension.
  */
 

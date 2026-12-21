@@ -2,13 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     APP_ORIGIN,
-    REQUIRED_WEB_PREFERENCES,
-    assertSecureWebPreferences,
     buildContentSecurityPolicy,
     isAllowedNavigation,
     isTrustedIpcCall,
     originOf,
-    secureWebPreferences,
     trustedOrigins,
 } from '../src/main/security.ts';
 import { ALLOWED_IPC_CHANNELS, IPC_CHANNELS } from '../src/shared/api.ts';
@@ -20,42 +17,11 @@ function parseCsp(csp: string): Map<string, string[]> {
     }));
 }
 
-describe('web preferences', () => {
-    it('satisfies every required preference', () => {
-        const prefs = secureWebPreferences('/tmp/preload.cjs');
-        assert.doesNotThrow(() => assertSecureWebPreferences(prefs as unknown as Record<string, unknown>));
-        assert.equal(prefs.preload, '/tmp/preload.cjs');
-    });
-
-    it('requires the Electron checklist baseline', () => {
-        assert.equal(REQUIRED_WEB_PREFERENCES.contextIsolation, true);
-        assert.equal(REQUIRED_WEB_PREFERENCES.sandbox, true);
-        assert.equal(REQUIRED_WEB_PREFERENCES.nodeIntegration, false);
-        assert.equal(REQUIRED_WEB_PREFERENCES.webSecurity, true);
-    });
-
-    for (const [key, expected] of Object.entries(REQUIRED_WEB_PREFERENCES)) {
-        it(`refuses a window whose ${key} is not ${String(expected)}`, () => {
-            const weakened = { ...secureWebPreferences('p'), [key]: !expected };
-            assert.throws(() => assertSecureWebPreferences(weakened), new RegExp(key));
-        });
-        it(`refuses a window that does not report ${key}`, () => {
-            const missing: Record<string, unknown> = { ...secureWebPreferences('p') };
-            delete missing[key];
-            assert.throws(() => assertSecureWebPreferences(missing), new RegExp(key));
-        });
-    }
-
-    it('refuses a window that reports no preferences', () => {
-        assert.throws(() => assertSecureWebPreferences(null), /no web preferences/);
-    });
-});
-
 describe('content security policy', () => {
     it('production allows only the app itself and never eval or inline scripts', () => {
         const csp = parseCsp(buildContentSecurityPolicy());
         assert.deepEqual(csp.get('default-src'), ["'none'"]);
-        assert.deepEqual(csp.get('script-src'), ["'self'"]);
+        assert.deepEqual(csp.get('script-src'), ["'self'", "'wasm-unsafe-eval'"]);
         // Monaco (#14) injects <style> elements and style attributes; styles only.
         assert.deepEqual(csp.get('style-src'), ["'self'", "'unsafe-inline'"]);
         assert.deepEqual(csp.get('img-src'), ["'self'", 'data:']);
@@ -65,14 +31,14 @@ describe('content security policy', () => {
         assert.deepEqual(csp.get('object-src'), ["'none'"]);
         assert.deepEqual(csp.get('base-uri'), ["'none'"]);
         assert.deepEqual(csp.get('frame-ancestors'), ["'none'"]);
-        assert.doesNotMatch(buildContentSecurityPolicy(), /unsafe-eval|\*/);
+        assert.doesNotMatch(buildContentSecurityPolicy(), /'unsafe-eval'|\*/);
         const unsafeInline = [...csp.entries()].filter(([, values]) => values.includes("'unsafe-inline'")).map(([name]) => name);
         assert.deepEqual(unsafeInline, ['style-src'], 'unsafe-inline may only relax styles');
     });
 
     it('development adds only the HMR socket, never script relaxations', () => {
         const csp = parseCsp(buildContentSecurityPolicy({ devServerOrigin: 'http://127.0.0.1:5174' }));
-        assert.deepEqual(csp.get('script-src'), ["'self'"]);
+        assert.deepEqual(csp.get('script-src'), ["'self'", "'wasm-unsafe-eval'"]);
         assert.deepEqual(csp.get('connect-src'), ["'self'", 'ws://127.0.0.1:5174']);
         assert.deepEqual(csp.get('style-src'), ["'self'", "'unsafe-inline'"]);
     });

@@ -2,7 +2,7 @@
  * The in-scene analyses, one descriptor each.
  *
  * An analysis type is WHAT the table shows (classic, dependency graph,
- * historical comparison, project evolution, agent flow, code forecast); a launch kind (launchKinds.ts)
+ * historical comparison, project evolution, agent flow, code forecast, alternative futures); a launch kind (launchKinds.ts)
  * is HOW a page is produced and served (XR, LivePanel, VisualizeDOM). Several
  * host tables used to restate these facts independently: which server
  * features each surface attaches (analysisServerCapabilities.ts), the view
@@ -12,15 +12,17 @@
  * apps/vscode-extension/docs/adding-an-analysis-type.md for the rest of the
  * checklist).
  *
- * Deliberately pure, with zero imports: `analysisViewModes.ts` reads it and
- * must stay require()-able from `out/` without a vscode stub.
+ * Deliberately pure, importing only the pure paused-features switch (#1113):
+ * `analysisViewModes.ts` reads it and must stay require()-able from `out/`
+ * without a vscode stub.
  */
+import { isFeaturePaused } from './pausedFeatures';
 
 /** A launch surface, as `AnalysisMode` names it. */
 export type LaunchKindId = 'XR' | 'LivePanel' | 'VisualizeDOM';
 
 /** The server feature an analysis type needs attached (null: none). */
-export type AnalysisServerFeature = 'dependencyGraph' | 'historicalComparison' | 'projectEvolution' | 'agentFlow' | 'drillDown' | 'forecast';
+export type AnalysisServerFeature = 'dependencyGraph' | 'historicalComparison' | 'projectEvolution' | 'agentFlow' | 'drillDown' | 'forecast' | 'futures';
 
 export interface AnalysisSnapshotProbe {
     /** The room entity kind that carries this analysis's result. */
@@ -109,6 +111,18 @@ export const ANALYSIS_TYPES: ReadonlyArray<AnalysisTypeDescriptor> = Object.free
         },
     },
     {
+        // An agent's alternative implementations of one change, as cities beside the base (docs/futures/xr-mode.md).
+        id: 'futures',
+        label: 'Alternative futures',
+        controllerView: 'futures',
+        serverFeature: 'futures',
+        surfaces: ['XR'],
+        snapshotProbe: {
+            entityKind: 'futures',
+            isAvailable: (snapshot) => typeof snapshot?.datasetUrl === 'string',
+        },
+    },
+    {
         // A file or folder of the analysis, opened from the chart in place (docs/features/DRILL_DOWN_XR.md).
         // Not in the Analyses menu: it is reached from a building or a breadcrumb.
         id: 'drill-down',
@@ -134,7 +148,8 @@ export function getAnalysisType(id: string): AnalysisTypeDescriptor | undefined 
 export function getServerFeaturesForSurface(surface: string | undefined): Set<AnalysisServerFeature> {
     const features = new Set<AnalysisServerFeature>();
     for (const type of ANALYSIS_TYPES) {
-        if (type.serverFeature && (type.surfaces as ReadonlyArray<string>).includes(surface ?? '')) {
+        // #1113: a paused analysis attaches nothing, so no host serves its data.
+        if (type.serverFeature && !isFeaturePaused(type.id) && (type.surfaces as ReadonlyArray<string>).includes(surface ?? '')) {
             features.add(type.serverFeature);
         }
     }

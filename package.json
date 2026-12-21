@@ -1,7 +1,7 @@
 {
   "name": "code-xr-monorepo",
   "private": true,
-  "description": "Code-XR monorepo: the VS Code extension, the Python analysis backend and the Code-XR IDE (Electron + Monaco).",
+  "description": "Code-XR monorepo: the VS Code extension, the Python analysis backend and the Code-XR IDE (Tauri 2 + Monaco).",
   "license": "GPL-3.0-only",
   "engines": {
     "node": ">=24"
@@ -19,7 +19,7 @@
     "compile-tests": "npm run compile-tests --workspace=code-xr",
     "watch-tests": "npm run watch-tests --workspace=code-xr",
     "lint": "npm run lint --workspace=code-xr",
-    "test": "npm run test --workspace=code-xr && npm run test --workspace=code-xr-ide",
+    "test": "npm run test --workspace=code-xr && npm run test --workspace=code-xr-ide && npm run test --workspace=code-xr-agent-kit",
     "test:basic": "npm run test:basic --workspace=code-xr",
     "test:unit": "npm run test:unit --workspace=code-xr",
     "forecast:eval": "npm run forecast:eval --workspace=code-xr",
@@ -35,6 +35,7 @@
     "test:xr-immersive-harness": "npm run test:xr-immersive-harness --workspace=code-xr",
     "test:project-evolution-harness": "npm run test:project-evolution-harness --workspace=code-xr",
     "test:xr-panel-placement-harness": "npm run test:xr-panel-placement-harness --workspace=code-xr",
+    "test:futures-harness": "npm run test:futures-harness --workspace=code-xr",
     "test:harnesses": "npm run test:harnesses --workspace=code-xr",
     "bench:xr": "npm run bench:xr --workspace=code-xr",
     "report:manual-metrics": "npm run report:manual-metrics --workspace=code-xr",
@@ -47,7 +48,10 @@
     "ide:build": "npm run build --workspace=code-xr-ide",
     "ide:start": "npm run start --workspace=code-xr-ide",
     "ide:smoke": "npm run smoke --workspace=code-xr-ide",
-    "ide:test": "npm run test --workspace=code-xr-ide"
+    "ide:test": "npm run test --workspace=code-xr-ide",
+    "acceptance": "node acceptance/run.mjs",
+    "acceptance:publish": "node acceptance/publish.mjs",
+    "acceptance:demo-lab": "node acceptance/fixtures/createDemoLab.mjs"
   },
   "overrides": {
     "serialize-javascript": "7.0.4",

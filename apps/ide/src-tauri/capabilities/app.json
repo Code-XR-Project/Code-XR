@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "app",
+  "description": "The IDE's own pages (codexr://app/, http://codexr.localhost/ on Windows) in the main window may call the IDE commands (IPC, events, error log) and nothing else. WebView2 serves the custom scheme as http://codexr.localhost/, which Tauri's ACL counts as a remote URL, so it is named here; only the core's own scheme handler answers that host.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "allow-codexr-ipc",
+    "allow-codexr-events",
+    "allow-codexr-log"
+  ],
+  "remote": {
+    "urls": [
+      "http://codexr.localhost/*"
+    ]
+  }
+}

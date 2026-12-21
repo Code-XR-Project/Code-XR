@@ -14,6 +14,7 @@ export {
 export type {
     ComplexityBand, FileFunctionMetrics, FunctionMetric, FunctionMetricsSnapshot, MetricThresholds, Problem, ProblemOrigin, ProblemSeverity,
 } from '@codexr/core/metrics/functionMetrics';
+export type { FunctionDelta } from '@codexr/core/metrics/functionMetricsDelta';
 
 export const PROBLEM_SEVERITIES: readonly ProblemSeverity[] = ['error', 'warning', 'info'];
 
