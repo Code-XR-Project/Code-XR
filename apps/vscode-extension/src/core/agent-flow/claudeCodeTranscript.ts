@@ -426,12 +426,7 @@ export class ClaudeCodeTranscriptParser {
 
     private assistantEntry(message: Json, at: number, subagent: boolean): AgentTraceEvent[] {
         const events: AgentTraceEvent[] = [];
-        if (!this.turnOpen && !subagent) {
-            // The answer to a slash command opens its turn; a transcript picked up mid-session (or resumed) opens an unnamed one.
-            this.turnOpen = true;
-            events.push({ type: 'turn-start', at, prompt: this.pendingCommand ?? '' });
-            this.pendingCommand = null;
-        }
+        if (!this.turnOpen && !subagent) { events.push(this.openAnsweredTurn(at)); }
         for (const block of blocksOf(message, 'tool_use')) {
             const id = str(block.id);
             const name = str(block.name) ?? 'tool';
@@ -446,6 +441,14 @@ export class ClaudeCodeTranscriptParser {
             events.push({ type: 'turn-end', at, stopReason: 'end_turn' });
         }
         return events;
+    }
+
+    /** The answer to a slash command opens its turn; a transcript picked up mid-session (or resumed) opens an unnamed one. */
+    private openAnsweredTurn(at: number): AgentTraceEvent {
+        this.turnOpen = true;
+        const prompt = this.pendingCommand ?? '';
+        this.pendingCommand = null;
+        return { type: 'turn-start', at, prompt };
     }
 
     private toolStep(id: string, name: string, input: Json, at: number, subagent: boolean): AgentTraceEvent {
