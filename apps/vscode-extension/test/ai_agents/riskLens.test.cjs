@@ -56,12 +56,13 @@ test('#637 lens titles: HIGH storm, MEDIUM rain, LOW hub, LOW calm, all with cod
 
 test('#637 without a forecast the lens says so and falls back to the level icon', async () => {
     const risk = await riskOf('core/cart.ts', { forecast: null });
-    assert.equal(lens.riskLensTitle(risk), '$(warning) High risk · no forecast yet · in a dependency cycle · complex functions · unusual history · why?');
-    assert.match(lens.riskBriefingMarkdown(risk), /Not available yet: forecast \(open the Forecast mode once\)/);
+    // #1113: with Code Forecast paused a missing forecast is not news: the title and the briefing leave it out.
+    assert.equal(lens.riskLensTitle(risk), '$(warning) High risk · in a dependency cycle · complex functions · unusual history · why?');
+    assert.doesNotMatch(lens.riskBriefingMarkdown(risk), /open the Forecast mode/);
     const medium = await riskOf('core/pricing.ts', { forecast: null, movie: null });
     assert.equal(lens.lensIcon(medium), '$(info)');
     assert.equal(lens.lensIcon({ forecast: { weather: 'clear' }, level: 'MEDIUM' }), '$(info)', 'a clear sky over a cycle is no "pass"');
-    assert.equal(lens.riskLensTitle(await riskOf('util/log.ts', { forecast: null, graph: null, movie: null })), '$(pass) Low risk · no forecast yet · details');
+    assert.equal(lens.riskLensTitle(await riskOf('util/log.ts', { forecast: null, graph: null, movie: null })), '$(pass) Low risk · details');
 });
 
 test('#637 tooltip, Markdown briefing and the agent prompt carry the reasons and the advice', async () => {
@@ -247,7 +248,8 @@ test('#637 clicking the lens: reasons, precautions and the actions (Show in XR, 
         const reveal = fake.executedCommands.at(-1);
         assert.equal(reveal.id, 'codeXR.analysis.revealInScene');
         assert.equal(reveal.args[0].fsPath, uri.fsPath);
-        assert.deepEqual(reveal.args[1], { mode: 'forecast' });
+        // #1113: Code Forecast is paused, so the file is shown in the analysis that is open.
+        assert.deepEqual(reveal.args[1], {});
 
         // Ask agent: the prompt with the briefing, in a new editor and the clipboard.
         fake.queueAnswer(pick.items.find((item) => item.action === 'agent'));
@@ -265,7 +267,7 @@ test('#637 clicking the lens: reasons, precautions and the actions (Show in XR, 
         await commands[ASK_ABOUT_FILE_RISK_COMMAND](uri);
         assert.match(fake.clipboard, /Code-XR rates its risk HIGH/);
         await commands[SHOW_RISK_IN_XR_COMMAND](uri);
-        assert.deepEqual(fake.executedCommands.at(-1).args[1], { mode: 'forecast' });
+        assert.deepEqual(fake.executedCommands.at(-1).args[1], {}); // #1113: forecast paused
         context.subscriptions.forEach((item) => item.dispose());
     });
 });

@@ -3,6 +3,10 @@
     if (!VALID_MODES.has(mode)) {
       return Promise.reject(new Error('Unsupported Code-XR analysis mode: ' + mode));
     }
+    if (isModePaused(mode)) {
+      debugLog('Analysis mode transition refused (paused, #1113)', { mode: mode, reason: context?.reason || '' });
+      return Promise.resolve(false);
+    }
     // Same-mode dedupe: entering the mode that is already fully active only
     // re-applies the controller/panel routing — it must NOT queue another
     // deactivate/activate cycle. Every entry fires twice (the runtime's direct

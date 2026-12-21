@@ -1,4 +1,5 @@
 import { readDependencyGraph, readEvolutionManifest, readForecast, readMetrics } from './analysisFiles';
+import { isFeaturePaused } from '../analysis/launch/pausedFeatures';
 import type { FileRiskInputs, FileRiskAssessment, RiskFinding, RiskFindingKind } from './riskReports';
 import { assessFileRisk, fileRiskText } from './riskReports';
 import { percent } from './queryArgs';
@@ -88,7 +89,9 @@ function titleFlags(risk: FileRiskAssessment): string[] {
  * "$(zap) High risk · Storm: 41% bug-fix · in a dependency cycle · hub · why?".
  */
 export function riskLensTitle(risk: FileRiskAssessment): string {
-    const parts = [`${lensIcon(risk)} ${LEVEL_WORDS[risk.level]}`, weatherText(risk), ...titleFlags(risk)];
+    // #1113: with Code Forecast paused there is never a forecast, so "no forecast yet" would only be noise.
+    const weather = !risk.forecast && isFeaturePaused('forecast') ? [] : [weatherText(risk)];
+    const parts = [`${lensIcon(risk)} ${LEVEL_WORDS[risk.level]}`, ...weather, ...titleFlags(risk)];
     parts.push(risk.findings.length > 0 ? 'why?' : 'details');
     return parts.join(' · ');
 }

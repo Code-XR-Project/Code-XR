@@ -104,6 +104,9 @@ const DEFAULT_VIEW_BY_MODE = Object.freeze({
     futures: 'futures',
 });
 const ANALYSIS_MODES = Object.freeze(Object.keys(DEFAULT_VIEW_BY_MODE));
+/** #1113: analyses paused to focus on Agent Flow (the analysis-mode runtime's PAUSED_MODES). */
+const PAUSED_MODES = new Set(['forecast', 'futures']);
+const activeOnly = (table) => Object.fromEntries(Object.entries(table).filter(([mode]) => !PAUSED_MODES.has(mode)));
 // A mode that enters on another mode's view, on purpose: drilled, the table
 // keeps the classic analysis controller, so its view infers `single`. The
 // switcher always names the mode, so the inference is never what routes it.
@@ -394,6 +397,11 @@ async function enterEveryModeByDefault() {
     const { modeRuntime, handOffs } = loadModeRuntime(controller);
     const entries = [];
     for (const mode of ANALYSIS_MODES) {
+        // #1113: a paused analysis is refused; its routing rows stay for when it comes back.
+        if (PAUSED_MODES.has(mode)) {
+            assert.equal(await modeRuntime.changeAnalysis(mode, { reason: 'controller-view-map-sync' }), false, `entered paused ${mode}`);
+            continue;
+        }
         assert.equal(await modeRuntime.changeAnalysis(mode, { reason: 'controller-view-map-sync' }), true, `could not enter ${mode}`);
         const route = handOffs.at(-1);
         // A caller that names a view but no mode gets the mode inferred from the view.
@@ -504,7 +512,7 @@ test('the view a panel reports is the default view of the mode that lands on it'
     // back on, for exactly the modes the driven tests enter. A new mode added
     // to the runtime alone fails here until DEFAULT_VIEW_BY_MODE learns it.
     const observed = Object.fromEntries((await enterEveryModeByDefault()).map(({ mode, route }) => [mode, route.view]));
-    assert.deepEqual(observed, defaultViewByMode);
+    assert.deepEqual(observed, activeOnly(defaultViewByMode));
 });
 
 test('for every controller view, the panel analysis-mode announces is the panel the controller shows', async () => {
@@ -537,7 +545,7 @@ test('entering a mode without naming a view hands the controller the default vie
 
     assert.deepEqual(
         Object.fromEntries(entries.map(({ mode, route }) => [mode, route.view])),
-        { ...DEFAULT_VIEW_BY_MODE },
+        activeOnly(DEFAULT_VIEW_BY_MODE),
         'a mode enters with another view than the one 1.2.1 ships',
     );
     for (const { mode, route, inferredMode, reportedView } of entries) {
