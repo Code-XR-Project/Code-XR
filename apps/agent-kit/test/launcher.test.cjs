@@ -1,0 +1,161 @@
+'use strict';
+
+/**
+ * /code-xr without a model turn (#1144): the run_command tool on the built
+ * server, the hooks module over a stand-in for Claude Code's `$`, and the
+ * fallback hook's wiring.
+ */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { startMcp, textOf, KIT_BIN } = require('./helpers/mcpClient.cjs');
+
+const skip = fs.existsSync(KIT_BIN) ? false : 'dist/codexr.js is not built (npm run build)';
+const PLUGIN = path.resolve(__dirname, '..', 'plugin');
+
+function project({ git = true } = {}) {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-launcher-'));
+    const root = path.join(base, 'shop');
+    fs.mkdirSync(root);
+    if (git) {
+        fs.mkdirSync(path.join(root, '.git'));
+    }
+    const chats = path.join(base, 'claude', 'projects', root.replace(/[^A-Za-z0-9]/g, '-'));
+    fs.mkdirSync(chats, { recursive: true });
+    const chat = (id, ageMs) => {
+        const file = path.join(chats, `${id}.jsonl`);
+        fs.writeFileSync(file, `${JSON.stringify({ type: 'user', cwd: root, sessionId: id })}\n`);
+        const at = (Date.now() - ageMs) / 1000;
+        fs.utimesSync(file, at, at);
+        return file;
+    };
+    return { root, env: { CODEXR_HOME: path.join(base, 'home'), CLAUDE_CONFIG_DIR: path.join(base, 'claude'), CLAUDE_CODE_SESSION_ID: '' }, chat };
+}
+
+async function withServer(options, run) {
+    const client = startMcp(options);
+    try {
+        await client.request('initialize', { protocolVersion: '2025-06-18', capabilities: {} });
+        return await run(client, async (args) => JSON.parse(textOf(await client.call('run_command', args))));
+    } finally {
+        await client.close();
+    }
+}
+
+test('run_command is served only with --launcher, and hidden from the model', { skip }, async () => {
+    const f = project();
+    const names = (client) => client.request('tools/list', {}).then((answer) => answer.result.tools);
+    await withServer({ root: f.root, env: f.env }, async (client) => {
+        assert.equal((await names(client)).some((tool) => tool.name === 'run_command'), false);
+    });
+    await withServer({ root: f.root, env: f.env, args: ['--launcher'] }, async (client) => {
+        const tool = (await names(client)).find((entry) => entry.name === 'run_command');
+        assert.deepEqual(tool._meta.ui.visibility, ['app']);
+    });
+});
+
+test('/code-xr asks before the Python download, stop says nothing runs, an unknown argument gives the usage', { skip }, async () => {
+    const f = project();
+    await withServer({ root: f.root, env: f.env, args: ['--launcher'] }, async (_client, run) => {
+        const open = await run({ args: '', session: 's1' });
+        assert.match(open.confirm.question, /downloads the analysis packages.+Create it now\?$/);
+        assert.equal(open.confirm.typed, '/code-xr setup');
+        assert.equal(open.note, undefined);
+        assert.equal((await run({ args: ' STOP ', session: 's1' })).text, 'No Code-XR scene is running for this project.');
+        assert.match((await run({ args: 'delete all', session: 's1' })).text, /^Unknown argument "delete all"\. Usage:/);
+        const hook = await run({ args: '', session: 's1', reply: 'hook' });
+        assert.equal(hook.decision, 'block');
+        assert.match(hook.reason, /To agree, type: \/code-xr setup$/);
+        assert.equal(hook.hookSpecificOutput.hookEventName, 'UserPromptExpansion');
+    });
+});
+
+test('/code-xr outside a Git repository does nothing', { skip }, async () => {
+    const f = project({ git: false });
+    await withServer({ root: f.root, env: f.env, args: ['--launcher'] }, async (_client, run) => {
+        assert.deepEqual(await run({ args: '', session: 's1' }), { text: '/code-xr needs a chat working in a Git repository.' });
+    });
+});
+
+test('/code-xr clean-chats deletes only once confirmed, never this chat, a live one, or without knowing which chat asks', { skip }, async () => {
+    const f = project();
+    const old = f.chat('old-1', 3_600_000);
+    const live = f.chat('live-1', 5000);
+    const self = f.chat('self-1', 3_600_000);
+    await withServer({ root: f.root, env: f.env, args: ['--launcher'] }, async (_client, run) => {
+        assert.match((await run({ args: 'clean-chats', confirmed: true })).text, /^Nothing was deleted/);
+        const ask = await run({ args: 'clean-chats', session: 'self-1' });
+        assert.match(ask.confirm.question, /^Delete 1 Claude Code chat of shop for good\? Kept: this chat and 1 live one\./);
+        assert.equal(ask.confirm.destructive, true);
+        assert.ok(fs.existsSync(old));
+        assert.match((await run({ args: 'clean-chats', session: 'self-1', confirmed: true })).text, /^Deleted 1 Claude Code chat of shop\. Kept: this chat and 1 live one\.$/);
+        assert.deepEqual([old, live, self].map((file) => fs.existsSync(file)), [false, true, true]);
+    });
+});
+
+/** Runs the hooks module's command hook over a stand-in for `$`. */
+async function runHook({ args = '', answers, choose, connected = true }) {
+    const source = fs.readFileSync(path.join(PLUGIN, 'hooks', 'launcher.js'), 'utf8');
+    const { register } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+    let hook;
+    let matcher;
+    register((event, match, handler) => {
+        assert.equal(event, 'command.run');
+        matcher = match;
+        hook = handler;
+        return { catch: () => undefined };
+    });
+    assert.deepEqual(matcher, { command: 'code-xr:code-xr' });
+    const calls = [];
+    const asked = [];
+    const $ = {
+        session: { id: async () => 'chat-1' },
+        clock: { sleep: async () => undefined },
+        ui: { ask: async (question, options) => { asked.push(options.options); return choose(question, options); } },
+        mcp: {
+            connect: async () => (connected ? { isConnected: true, server: 'plugin:code-xr:code-xr' } : { isConnected: false, reason: 'failed' }),
+            call: async (_server, tool, input) => { calls.push({ tool, ...input }); return { isError: false, content: [{ type: 'text', text: JSON.stringify(answers[calls.length - 1]) }] }; },
+        },
+    };
+    const result = await hook($, { args }, () => assert.fail('next() would send the command to Claude'));
+    return { result, calls, asked };
+}
+
+test('the hooks module answers the command itself: text for the person only, the note for Claude\'s next turn', async () => {
+    const { result, calls } = await runHook({ answers: [{ text: 'Open.', note: 'Point.' }] });
+    assert.deepEqual(result, { text: 'Open.', isTextDisplayOnly: true, context: ['Point.'] });
+    assert.deepEqual(calls, [{ tool: 'run_command', args: '', session: 'chat-1', confirmed: false, reply: 'answer' }]);
+});
+
+test('the hooks module confirms in a dialog: Cancel first for a deletion, nothing done unless the exact yes comes back', async () => {
+    const confirm = { question: 'Delete?', yes: 'Delete', destructive: true, typed: '/code-xr clean-chats confirm' };
+    const answers = [{ text: '2 chats.', confirm }, { text: 'Deleted.' }];
+    const yes = await runHook({ args: 'clean-chats', answers, choose: () => 'Delete' });
+    assert.deepEqual(yes.asked, [['Cancel', 'Delete']]);
+    assert.deepEqual(yes.calls.map((call) => call.confirmed), [false, true]);
+    assert.equal(yes.result.text, 'Deleted.');
+    for (const choose of [() => 'Cancel', () => 'something else', () => { throw new Error('dismissed'); }]) {
+        const no = await runHook({ args: 'clean-chats', answers, choose });
+        assert.equal(no.calls.length, 1);
+        assert.equal(no.result.isTextDisplayOnly, true);
+    }
+});
+
+test('with its server down the hooks module says so and still does not spend a turn', async () => {
+    const { result, calls } = await runHook({ connected: false });
+    assert.match(result.text, /server of this plugin is not connected \(failed\)/);
+    assert.equal(calls.length, 0);
+});
+
+test('hooks.json wires both ways to the same tool, and the MCP server is started with --launcher', () => {
+    const { modules, hooks } = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'hooks', 'hooks.json'), 'utf8'));
+    assert.deepEqual(modules, ['./launcher.js']);
+    const [entry] = hooks.UserPromptExpansion;
+    assert.equal(entry.matcher, 'code-xr:code-xr');
+    assert.deepEqual(entry.hooks[0].input, { args: '${command_args}', session: '${session_id}', reply: 'hook' });
+    assert.equal(entry.hooks[0].tool, 'run_command');
+    const mcp = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.mcp.json'), 'utf8'));
+    assert.ok(mcp.mcpServers['code-xr'].args.includes('--launcher'));
+});

@@ -27,10 +27,10 @@ export function cleanChats(options: CleanChatsOptions): DeleteClaudeCodeChatsRes
     });
 }
 
-const chats = (count: number): string => `${count} Claude Code chat${count === 1 ? '' : 's'}`;
+export const chatsOf = (count: number): string => `${count} Claude Code chat${count === 1 ? '' : 's'}`;
 
 /** What was kept, in one clause; empty when nothing was. */
-function kept(result: DeleteClaudeCodeChatsResult): string {
+export function keptClause(result: DeleteClaudeCodeChatsResult): string {
     const live = result.skipped.filter((skip) => skip.reason === 'live').length;
     const parts = [
         ...(result.skipped.some((skip) => skip.reason === 'excepted') ? ['this chat'] : []),
@@ -44,18 +44,23 @@ function failures(result: DeleteClaudeCodeChatsResult): DeleteClaudeCodeChatsRes
     return result.skipped.filter((skip) => skip.reason === 'failed' || skip.reason === 'unsafe');
 }
 
+/** The chats that could not be deleted, in one clause; empty when none. */
+export function failedClause(result: DeleteClaudeCodeChatsResult): string {
+    const list = failures(result);
+    return list.length ? ` ${list.length} could not be deleted: ${list.map((entry) => `${entry.sessionId} (${entry.detail ?? entry.reason})`).join(', ')}.` : '';
+}
+
 /** The answer after a dry run (confirmed: false) or a deletion (confirmed: true). */
 export function describeCleanChats(result: DeleteClaudeCodeChatsResult, root: string, confirmed: boolean): string {
-    const failedList = failures(result);
-    const failed = failedList.length ? ` ${failedList.length} could not be deleted: ${failedList.map((entry) => `${entry.sessionId} (${entry.detail ?? entry.reason})`).join(', ')}.` : '';
+    const failed = failedClause(result);
     if (!confirmed) {
         return result.deleted.length
-            ? `${chats(result.deleted.length)} of ${root} would be deleted (their transcripts, which Agent Flow and claude --resume read).${kept(result)} Nothing is deleted until the person confirms.`
-            : `No Claude Code chat of ${root} to delete.${kept(result)}`;
+            ? `${chatsOf(result.deleted.length)} of ${root} would be deleted (their transcripts, which Agent Flow and claude --resume read).${keptClause(result)} Nothing is deleted until the person confirms.`
+            : `No Claude Code chat of ${root} to delete.${keptClause(result)}`;
     }
     return result.deleted.length
-        ? `Deleted ${chats(result.deleted.length)} of ${root}.${kept(result)}${failed}`
-        : `No Claude Code chat of ${root} was deleted.${kept(result)}${failed}`;
+        ? `Deleted ${chatsOf(result.deleted.length)} of ${root}.${keptClause(result)}${failed}`
+        : `No Claude Code chat of ${root} was deleted.${keptClause(result)}${failed}`;
 }
 
 export function cleanChatsHandler(root: string, envSessionId: () => string | null): McpToolHandler {
