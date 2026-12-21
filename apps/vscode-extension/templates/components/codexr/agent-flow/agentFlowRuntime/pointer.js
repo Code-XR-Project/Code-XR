@@ -12,8 +12,12 @@
 
   var POINTER = {
     color: '#fde68a',
-    // The column reaches the band of the legends, at least this high.
-    minBeam: 0.16,
+    // The column: a slim beam, this part of the building's radius (at most
+    // maxBeam metres), rising this part of the way to the legends (at least minRise).
+    beam: 0.45,
+    maxBeam: 0.05,
+    rise: 0.6,
+    minRise: 0.09,
     editorMs: 8000,
     // A request for a city still loading waits this long.
     pendingMs: 20000
@@ -109,7 +113,7 @@
     };
     var columnGeometry = new T.CylinderGeometry(1, 1, 1, 28, 1, true);
     columnGeometry.translate(0, 0.5, 0);
-    var ringGeometry = new T.RingGeometry(0.86, 1, 48);
+    var ringGeometry = new T.RingGeometry(0.88, 1, 48);
     ringGeometry.rotateX(-Math.PI / 2);
     var group = new T.Group();
     group.name = 'agentFlowPointer';
@@ -169,18 +173,19 @@
     var radius = Math.hypot(file.w, file.d) * FOOTPRINT_FILL / 2 + 0.02;
     var opened = accordionTop(v, p.file);
     var roof = opened ? opened.y : base + height;
-    var rise = Math.max(POINTER.minBeam, legendAltitude(v) - roof);
+    var rise = Math.max(POINTER.minRise, (legendAltitude(v) - roof) * POINTER.rise);
+    var beam = Math.min(POINTER.maxBeam, radius * POINTER.beam);
     var beat = state.motion ? Math.sin((Number(time) || 0) / 420) : 0;
     beacon.group.position.set(file.x, 0, file.z);
     beacon.column.position.y = roof;
-    beacon.column.scale.set(radius, rise, radius);
+    beacon.column.scale.set(beam, rise, beam);
     beacon.core.position.y = roof;
-    beacon.core.scale.set(radius * 0.4, rise, radius * 0.4);
+    beacon.core.scale.set(beam * 0.4, rise, beam * 0.4);
     beacon.column.material.opacity = 0.2 + beat * 0.06;
     beacon.core.material.opacity = 0.42 + beat * 0.1;
     var floorY = p.floor >= 0 ? v.city.getFloorMidY?.(p.file, p.floor) : null;
     beacon.ring.position.y = Number.isFinite(floorY) ? floorY : base + 0.006;
-    beacon.ring.scale.setScalar(radius * (1.25 + beat * 0.08));
+    beacon.ring.scale.setScalar(radius * (1.12 + beat * 0.05));
   }
 
   function bindPointerInput() {
