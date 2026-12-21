@@ -49,6 +49,7 @@ test('export transaction prunes stale unselected modes and publishes atomically'
   write(source, 'git-revisions/stale.json', '{}');
   write(source, 'codexr-export-manifest.json', '{"kind":"old"}');
   write(source, 'README-EXPORT.md', 'old');
+  write(source, 'agent-flow/agent-flow-1.json', '{"turns":[{"prompt":"private"}]}');
 
   const transaction = await beginExportPackageTransaction(source, destination);
   assert.equal(fs.existsSync(destination), false, 'final destination stays invisible during preparation');
@@ -64,6 +65,8 @@ test('export transaction prunes stale unselected modes and publishes atomically'
   assert.equal(fs.existsSync(path.join(transaction.stagingPath, 'evolution')), false);
   assert.equal(fs.existsSync(path.join(transaction.stagingPath, 'git-revisions')), false);
   assert.equal(fs.existsSync(path.join(transaction.stagingPath, 'codexr-export-manifest.json')), false);
+
+  assert.equal(fs.existsSync(path.join(transaction.stagingPath, 'agent-flow')), false, 'the chat never travels in an export (#1148)');
 
   await publishExportPackage(transaction);
   assert.equal(fs.existsSync(transaction.stagingPath), false);

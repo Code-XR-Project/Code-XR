@@ -88,6 +88,9 @@ export async function pruneExportPackage(
     await Promise.all([
         removeArtifact(stagingPath, 'codexr-export-manifest.json'),
         removeArtifact(stagingPath, 'README-EXPORT.md'),
+        // Agent Flow is not in an export, and its datasets quote the person's
+        // chat: they must not travel in a folder made to be shared (#1148).
+        removeArtifact(stagingPath, 'agent-flow'),
         // Always regenerated when a git-backed mode was selected. Removing it
         // first prevents a failed export from inheriting an older timeline.
         removeArtifact(stagingPath, GIT_REVISIONS_FOLDER),

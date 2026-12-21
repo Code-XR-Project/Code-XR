@@ -79,7 +79,7 @@ export interface ActiveServerRuntime {
      */
     /** #934: the host's scene preferences changed: tell the open scene (httpServer.ts). */
     sendScenePreferences?(payload: object): boolean;
-    revealInScene?(absolutePath: string, options?: { readonly mode?: 'forecast' | 'dependency-graph' | 'evolution' | 'futures'; readonly fly?: boolean; readonly tour?: true; readonly team?: 'show' | 'replay' | 'tour'; readonly by?: string; readonly function?: string }): boolean;
+    revealInScene?(absolutePath: string, options?: { readonly mode?: 'forecast' | 'dependency-graph' | 'evolution' | 'futures'; readonly fly?: boolean; readonly tour?: true; readonly team?: 'show' | 'replay' | 'tour'; readonly by?: string; readonly function?: string; readonly moveCamera?: true }): boolean;
     /** The people in the scene's room right now (httpServer.ts). */
     getConnectedParticipants?(): readonly unknown[];
     /** #541: outlines files (and functions) of its analysed folder in the scene, or clears (null); false when none is in it. */

@@ -14,10 +14,15 @@ export interface QrDrawing {
 
 const QUIET_ZONE = 4;
 
-export function qrDrawing(text: string): QrDrawing {
+function qrCodeOf(text: string): ReturnType<typeof qrcode> {
     const code = qrcode(0, 'M');
     code.addData(text);
     code.make();
+    return code;
+}
+
+export function qrDrawing(text: string): QrDrawing {
+    const code = qrCodeOf(text);
     const count = code.getModuleCount();
     const parts: string[] = [];
     for (let row = 0; row < count; row++) {
@@ -28,6 +33,30 @@ export function qrDrawing(text: string): QrDrawing {
         }
     }
     return { size: count + QUIET_ZONE * 2, path: parts.join('') };
+}
+
+/**
+ * The same code for a terminal (#1148): two rows per line of text, the light
+ * modules drawn, so it reads dark on light on a terminal's dark background.
+ * On a light background it comes out inverted, which most scanners read too.
+ */
+export function qrTerminalText(text: string): string {
+    const code = qrCodeOf(text);
+    const count = code.getModuleCount();
+    const margin = 2;
+    const light = (row: number, col: number): boolean => row < 0 || col < 0 || row >= count || col >= count || !code.isDark(row, col);
+    const lines: string[] = [];
+    for (let row = -margin; row < count + margin; row += 2) {
+        let line = '';
+        for (let col = -margin; col < count + margin; col++) {
+            const top = light(row, col);
+            // Past the last row there is nothing to draw, not a light module.
+            const bottom = row + 1 < count + margin && light(row + 1, col);
+            line += top ? (bottom ? '█' : '▀') : (bottom ? '▄' : ' ');
+        }
+        lines.push(line);
+    }
+    return lines.join('\n');
 }
 
 function escapeXml(text: string): string {

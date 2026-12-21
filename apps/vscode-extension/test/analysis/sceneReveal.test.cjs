@@ -402,11 +402,13 @@ test('#1141 in Agent Flow a reveal is the runtime\'s own beacon, with who points
     assert.equal(flow.sandbox.CodeXRSceneReveal.lastReveal().flown, false, 'fly: true (the IDE) only marks here');
     listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/c.py', by: 'Claude' } });
     listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/b.py' } });
+    listeners['reveal-in-scene']({ type: 'reveal-in-scene', payload: { path: 'src/d.py', moveCamera: true } });
     assert.deepEqual(calls, [
-        { path: 'src/a.py', by: 'Claude', functionName: 'parse' },
-        { path: 'src/c.py', by: 'Claude', functionName: undefined },
-        { path: 'src/b.py', by: undefined, functionName: undefined },
-    ]);
+        { path: 'src/a.py', by: 'Claude', functionName: 'parse', moveCamera: false },
+        { path: 'src/c.py', by: 'Claude', functionName: undefined, moveCamera: false },
+        { path: 'src/b.py', by: undefined, functionName: undefined, moveCamera: false },
+        { path: 'src/d.py', by: undefined, functionName: undefined, moveCamera: true },
+    ], 'only the person\'s own /code-xr focus moves the camera (#1148)');
     assert.equal(flow.sandbox.CodeXRSceneReveal.lastReveal().shown, true);
     assert.equal(flow.scene.children.length, 0, 'the chart marker stays out of Agent Flow');
 });

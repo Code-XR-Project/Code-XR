@@ -156,11 +156,12 @@
    * #1141: Agent Flow marks with its own beacon and legend (pointer.js)
    * and never flies: the viewer keeps their camera, also with `fly: true`.
    * `by` is the chat's agent that points, `functionName` the floor to mark.
+   * Only `moveCamera` (#1148, the person typed `/code-xr focus`) takes it there.
    */
   function pointInAgentFlow(relativePath, details) {
     var runtime = root.CodeXRAgentFlowRuntime;
     if (typeof runtime?.pointAt !== 'function') { return { shown: false }; }
-    return runtime.pointAt({ path: relativePath, by: details?.by, functionName: details?.function });
+    return runtime.pointAt({ path: relativePath, by: details?.by, functionName: details?.function, moveCamera: details?.moveCamera === true });
   }
 
   /** Marks the file in the analysis on show; false when the scene does not show it. */
@@ -276,7 +277,7 @@
       revealState.last = { path: normalizeRevealPath(payload.path), mode: 'forecast', fly: false, shown: !!started?.started, flown: null, tour: true };
       return;
     }
-    var fly = payload.fly === true;
+    var fly = payload.fly === true || payload.moveCamera === true;
     var relativePath = normalizeRevealPath(payload.path);
     // #637: the editor's risk lens asks for the Code Forecast, focused on the file.
     if (payload.mode === 'forecast' && root.CodeXRForecastRuntime?.reveal) {

@@ -21,7 +21,7 @@ const { parseCodexRollout } = out('codexRollout.js');
 const { AcpSessionEventMapper } = out('acpSessionEvents.js');
 const { layoutCity } = out('agentFlowLayout.js');
 const { buildAgentFlowDataset, relativeToRoot } = out('agentFlowBuilder.js');
-const { AgentFlowService, readAnalysisMetrics, readDependencyEdges, openAgentFlowInScenes, registerAgentFlowController } = out('agentFlowService.js');
+const { AgentFlowService, readAnalysisMetrics, readDependencyEdges, openAgentFlowInScenes, replayAgentFlowInScenes, registerAgentFlowController } = out('agentFlowService.js');
 const { PushAgentTraceSource, registerLiveAgentTraceSource, listAgentTraceSources, discoverClaudeCodeSessions, discoverCodexSessions, isWithinRoot, coveredByLive, hideAgentTraceSessions, onLiveAgentTraceSourcesChanged } = out('agentTraceSources.js');
 const { sampleEvents, sampleBaseMetrics, EXT_ROOT, T0 } = require('../manual/agent-flow/sampleSession.cjs');
 
@@ -631,6 +631,13 @@ test('a host pushes a live chat: it is listed for its folder, followed, and "Wat
     service.rebuildNow();
     assert.equal(service.getDataset().steps.length, 1);
     assert.equal(service.getDataset().files[0].path, 'x.ts');
+    // #1148: a replay travels in the entity, and a refresh keeps it.
+    assert.equal(replayAgentFlowInScenes('/not/this/root', 'ide-chat:1', 2), 0);
+    assert.equal(replayAgentFlowInScenes(root, 'ide-chat:1', 2), 1);
+    assert.equal(activated, 2);
+    assert.equal(service.getEntity().replay.turns, 2);
+    assert.ok(Math.abs(service.getEntity().replay.at - Date.now()) < 60_000);
+    assert.equal(replayAgentFlowInScenes(root, 'ide-chat:gone', 1), 0, 'a session that cannot be opened');
     unregisterController();
     unregister();
     assert.deepEqual(service.listSources(), []);

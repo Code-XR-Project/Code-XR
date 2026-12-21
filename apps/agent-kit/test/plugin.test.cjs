@@ -31,7 +31,7 @@ test('/code-xr declares its name, so the bare /code-xr (and /code-xr stop) resol
     const manifest = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8'));
     assert.equal(manifest.name, 'code-xr');
     assert.match(COMMAND, /^name: code-xr$/m);
-    assert.match(COMMAND, /^argument-hint: "\[stop \| clean-chats\]"$/m);
+    assert.match(COMMAND, /^argument-hint: "\[help \| .+\]"$/m);
 });
 
 test('/code-xr checks for a Git repository; it pre-approves git rev-parse, open_scene, focus_file and stop_scene, never a deletion', () => {

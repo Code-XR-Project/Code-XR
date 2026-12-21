@@ -5,7 +5,7 @@ import * as path from 'node:path';
  * into a command and its options, or an error to print with the usage.
  */
 
-export type CommandName = 'analyze' | 'serve' | 'setup' | 'status' | 'open' | 'stop' | 'clean-chats' | 'mcp' | 'help' | 'version';
+export type CommandName = 'analyze' | 'serve' | 'setup' | 'status' | 'open' | 'stop' | 'export' | 'clean-chats' | 'mcp' | 'help' | 'version';
 
 export interface CommandLine {
     readonly command: CommandName;
@@ -29,6 +29,8 @@ export interface CommandLine {
     readonly follow: string | null;
     /** `codexr stop --hook`: run as a Claude Code SessionEnd hook (reads the hook's JSON on stdin; stops only that session's scene). */
     readonly hook: boolean;
+    /** `codexr export --out <folder>`: where the exported scene goes (absolute); null for a dated folder in `~/codexr-exports`. */
+    readonly out: string | null;
 }
 
 export const USAGE = `Code-XR Agent Kit: the Code-XR analysis from a terminal or an AI agent, without VS Code or the IDE.
@@ -45,6 +47,8 @@ Usage:
   codexr open               Open the scene another codexr process serves for this project.
   codexr stop               Stop the scene another codexr process serves for this project (its servers too).
                             --hook: as a Claude Code SessionEnd hook, only the ending session's scene.
+  codexr export [folder]    Analyse the project (or one folder) and save its scene as a folder that opens without
+                            Code-XR (city and dependency graph). --out <folder> says where; default ~/codexr-exports.
   codexr clean-chats        Delete this project's Claude Code chats (their transcripts), except live ones and
                             the chat running it. Says how many and asks first; --yes to agree in advance.
   codexr mcp                MCP server over stdio for agents (Claude Code, Claude Desktop, Codex, Gemini…).
@@ -61,7 +65,7 @@ const isInside = (parent: string, child: string): boolean => {
     return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
 };
 
-const COMMANDS: readonly CommandName[] = ['analyze', 'serve', 'setup', 'status', 'open', 'stop', 'clean-chats', 'mcp', 'help', 'version'];
+const COMMANDS: readonly CommandName[] = ['analyze', 'serve', 'setup', 'status', 'open', 'stop', 'export', 'clean-chats', 'mcp', 'help', 'version'];
 
 export function parseCommandLine(argv: readonly string[], cwd: string, env: NodeJS.ProcessEnv = {}): CommandLine | { error: string } {
     const args = [...argv];
@@ -81,6 +85,7 @@ export function parseCommandLine(argv: readonly string[], cwd: string, env: Node
     let root: string | null = null;
     let target: string | null = null;
     let follow: string | null = null;
+    let out: string | null = null;
     const flags = new Set<string>();
     while (args.length) {
         const arg = args.shift() as string;
@@ -90,6 +95,12 @@ export function parseCommandLine(argv: readonly string[], cwd: string, env: Node
                 return { error: '--root needs a folder.' };
             }
             root = path.resolve(cwd, value);
+        } else if (arg === '--out') {
+            const value = args.shift();
+            if (!value || value.startsWith('--')) {
+                return { error: '--out needs a folder.' };
+            }
+            out = path.resolve(cwd, value);
         } else if (arg === '--follow') {
             const value = args.shift();
             if (!value || value.startsWith('--')) {
@@ -102,7 +113,7 @@ export function parseCommandLine(argv: readonly string[], cwd: string, env: Node
                 return { error: `Unknown option: ${arg}` };
             }
             flags.add(arg);
-        } else if (target === null && (command === 'analyze' || command === 'serve')) {
+        } else if (target === null && (command === 'analyze' || command === 'serve' || command === 'export')) {
             target = path.resolve(cwd, arg);
         } else {
             return { error: `Unexpected argument: ${arg}` };
@@ -110,6 +121,9 @@ export function parseCommandLine(argv: readonly string[], cwd: string, env: Node
     }
     if (flags.has('--hook') && command !== 'stop') {
         return { error: '--hook goes with stop.' };
+    }
+    if (out !== null && command !== 'export') {
+        return { error: '--out goes with export.' };
     }
     if (flags.has('--launcher') && command !== 'mcp') {
         return { error: '--launcher goes with mcp.' };
@@ -135,5 +149,6 @@ export function parseCommandLine(argv: readonly string[], cwd: string, env: Node
         agentFlow: flags.has('--agent-flow') || follow !== null,
         follow,
         hook: flags.has('--hook'),
+        out,
     };
 }

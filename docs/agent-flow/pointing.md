@@ -20,6 +20,10 @@ paused, #1120).
 Their camera stays where it is, on a desktop screen and in a headset; with the
 Director on, the Director keeps it.
 
+The one exception is theirs: `/code-xr focus <file>` (#1148), typed by the person,
+marks the building and flies the desktop camera to it (`moveCamera` in the message),
+switching the Director off. Claude has no way to ask for that.
+
 ## The chat's side
 
 `focus_file` (shared contract, `core/agent-context/agentActions.ts`):
@@ -68,4 +72,4 @@ It never flies here, also when the IDE asks for it (`fly: true`). An editor's ma
   `test/servers/sceneReveal.test.cjs`, `test/ai_agents/agentActions.test.cjs`,
   `test/ai_agents/agentDataTools.test.cjs`, `apps/agent-kit/test/`.
 - `node test/runners/run-agent-flow-harness.cjs --pointing`: the camera stays, floors,
-  one beacon at a time, refresh, next prompt, Escape.
+  one beacon at a time, refresh, next prompt, Escape, and `moveCamera` moving it.
