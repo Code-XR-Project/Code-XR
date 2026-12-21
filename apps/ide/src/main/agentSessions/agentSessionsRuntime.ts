@@ -29,6 +29,7 @@ import { ChatSyncWatcher } from './chatSyncWatcher.ts';
 import type { ChatSyncToolId } from '@codexr/core/chat-sync/chatSync';
 import type { McpServer } from '@agentclientprotocol/sdk';
 import { CODEXR_MCP_SERVER_NAME, codexrMcpServerSpec } from './codexrMcpSpec.ts';
+import { agentDataToolsPaused } from '@codexr/core/agent-context/agentDataTools';
 import { ideContextSources } from './promptContext.ts';
 import { runGit } from '../git/gitRunner.ts';
 import { McpStateFiles, type FunctionMetricsInput } from './mcpStateFiles.ts';
@@ -294,7 +295,8 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
     const agentFlow = new AgentFlowFeed(Date.now, {
         hiddenFile: path.join(dir, 'agent-flow-hidden-sessions.json'),
         // #601: the Code-XR MCP server every chat gets (AF10) is a planet of the scene from the chat's first event.
-        mcpServers: (root) => (root ? [CODEXR_MCP_SERVER_NAME] : []),
+        // #1120: no server while the agents' data tools are paused, so no planet either.
+        mcpServers: (root) => (root && !agentDataToolsPaused() ? [CODEXR_MCP_SERVER_NAME] : []),
     });
     const usage = options.usage;
     let chatSyncWatcher: ChatSyncWatcher<{ readonly window: WindowPort; readonly root: string }> | null = null;
@@ -395,7 +397,8 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
         // project's metrics, hotspots, dependencies and evolution itself.
         mcpServers: async (root, agent) => {
             const own: McpServer[] = [];
-            if (root) {
+            // #1120: the agents' data tools are paused: the chats get no Code-XR MCP server.
+            if (root && !agentDataToolsPaused()) {
                 const owner = webContents.getAllWebContents().find((contents) => !contents.isDestroyed() && currentWorkspaceInfo(contents)?.root === root);
                 const analysisDir = owner ? (options.analysisOutput?.(owner) ?? null) : null;
                 // O22 (#524): until the state file is written, the server falls back to `--analysis`.
