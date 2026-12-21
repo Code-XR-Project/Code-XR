@@ -1076,20 +1076,31 @@ async function runMcpScenario(browser, port) {
         const snap = runtime.__testing.mcpSkySnapshot();
         const workers = runtime.__testing.sceneSnapshot().workers;
         const plates = (view.mcpSky?.planets || []).map((planet) => planet.label.querySelectorAll('a-text')[1]?.getAttribute('value'));
-        return { snap, workers, plates };
+        const idlePlate = view.mcpSky?.idle?.label.querySelectorAll('a-text')[1]?.getAttribute('value') || null;
+        return { snap, workers, plates, idlePlate };
     }, index);
 
+    // Only the servers the session calls get a planet (#1112), in order of first call.
+    const firstCall = new Map();
+    calls.forEach((step) => { if (!firstCall.has(step.mcp)) { firstCall.set(step.mcp, step.seq); } });
+    const called = [...firstCall.keys()];
+    const planetOf = (snap, server) => snap.planets.find((planet) => planet.server === server);
     let state = await sky(main.seq);
-    assert.deepEqual(state.snap.planets.map((planet) => planet.name), mcp.mcpServers.map((server) => server.name), 'one planet per loaded server, in order');
-    assert.deepEqual(state.snap.planets.map((planet) => planet.body), ['jupiter', 'saturn', 'mars', 'neptune', 'venus']);
-    assert.deepEqual(state.plates, mcp.mcpServers.map((server) => server.label), 'each planet carries its server name');
-    assert.deepEqual(state.snap.planets.map((planet) => planet.shown), mcp.mcpServers.map((server) => server.since <= main.seq), 'a server loaded later has no planet yet');
+    assert.deepEqual(state.snap.planets.map((planet) => planet.server), called, 'one planet per called server, by first call');
+    assert.ok(mcp.mcpServers.some((server, index) => !firstCall.has(index)), 'the sample has a server that is never called');
+    assert.deepEqual(state.snap.planets.map((planet) => planet.body), ['jupiter', 'saturn', 'mars', 'neptune']);
+    assert.deepEqual(state.plates, called.map((index) => mcp.mcpServers[index].label), 'each planet carries its server name');
+    assert.deepEqual(state.snap.planets.map((planet) => planet.shown), called.map((index) => firstCall.get(index) <= main.seq), 'a planet rises at its first call');
+    const loadedAtMain = mcp.mcpServers.filter((server) => server.since <= main.seq).length;
+    assert.equal(state.snap.idle.shown, true, 'the servers not called yet fold into the idle cluster');
+    assert.equal(state.snap.idle.count, loadedAtMain - 1);
+    assert.equal(state.idlePlate, `${loadedAtMain - 1} idle of ${loadedAtMain}`);
     assert.deepEqual(state.snap.links, [{ actor: 0, planet: main.mcp }], 'the main agent is linked to the planet it calls');
     assert.equal(state.workers[0].skin, 'mcp', 'the calling UFO wears the mcp skin');
     await page.evaluate(() => window.CodeXRAgentFlowHarness.camera('overview'));
     await sleep(1500);
     await shot(page, '24-mcp-planets-overview');
-    const planet = state.snap.planets[main.mcp].at;
+    const planet = planetOf(state.snap, main.mcp).at;
     await page.evaluate((p) => window.CodeXRAgentFlowHarness.lookAtLocal({ x: p[0] - 0.2, y: p[1] - 0.15, z: p[2] + 0.4 }, { x: 0.35, y: 0.12, z: 1.5 }), planet);
     await sleep(1200);
     await shot(page, '25-mcp-call-main');
@@ -1100,10 +1111,10 @@ async function runMcpScenario(browser, port) {
     await sleep(1200);
     await shot(page, '26-mcp-call-subagent');
 
-    state = await sky(late.since);
-    assert.equal(state.snap.planets[late.index].shown, true, 'the late server rises at its step');
-    state = await sky(late.since - 1);
-    assert.equal(state.snap.planets[late.index].shown, false, 'and seeking before it hides it again');
+    state = await sky(firstCall.get(late.index));
+    assert.equal(planetOf(state.snap, late.index).shown, true, 'the late server rises at its first call');
+    state = await sky(firstCall.get(late.index) - 1);
+    assert.equal(planetOf(state.snap, late.index).shown, false, 'and seeking before it hides it again');
 
     // Seek = play: stepping into the call gives the same sky as landing on it.
     const played = await page.evaluate((i) => {
@@ -1138,7 +1149,7 @@ async function runMcpScenario(browser, port) {
     await page.evaluate((i) => {
         const T = window.AFRAME.THREE;
         const view = window.CodeXRAgentFlowRuntime.__testing.getView();
-        const plate = view.mcpSky.planets[i].label.object3D;
+        const plate = view.mcpSky.byServer[i].label.object3D;
         const camera = document.querySelector('a-scene').camera;
         const eye = camera.getWorldPosition(new T.Vector3());
         const at = plate.getWorldPosition(new T.Vector3());
@@ -1189,15 +1200,14 @@ async function runMcpScenario(browser, port) {
     }
     await shot(page, '28-overview-ufo-tag-clear');
 
-    // Twelve servers with long names (#904): a plate wider than the
-    // gap to the next planet used to slip behind that planet's sphere, a
-    // cover too thin for the placer's inset samples. No plate edge may be
-    // hidden by a planet.
+    // Thirty servers with long names (#904, #1112): only the four called get
+    // a planet, the rest fold into one idle cluster. No plate edge may be
+    // hidden by a planet, and no two sky plates overlap.
     await page.evaluate(() => {
         const runtime = window.CodeXRAgentFlowRuntime;
         const dataset = runtime.__testing.getView().dataset;
         const servers = dataset.mcpServers.slice();
-        for (let k = servers.length; k < 12; k += 1) {
+        for (let k = servers.length; k < 30; k += 1) {
             servers.push({ index: k, name: `server-with-a-long-name-${k}`, label: `server-with-a-long-name-${k}`, since: 0, calls: 0, tools: [] });
         }
         runtime.applyDataset(Object.assign({}, dataset, { revision: dataset.revision + 1, mcpServers: servers }));
@@ -1217,9 +1227,10 @@ async function runMcpScenario(browser, port) {
         const raycaster = new T.Raycaster();
         const bodies = view.mcpSky.planets.filter((planet) => planet.model.group.visible).map((planet) => planet.model.group);
         const hidden = [];
-        view.mcpSky.planets.forEach((planet, index) => {
-            const mesh = planet.label.querySelector('a-plane')?.getObject3D('mesh');
-            if (!planet.label.object3D.visible || !mesh) { return; }
+        const labels = view.mcpSky.planets.map((planet) => [planet.serverIndex, planet.label]).concat([['idle', view.mcpSky.idle.label]]);
+        labels.forEach(([index, label]) => {
+            const mesh = label.querySelector('a-plane')?.getObject3D('mesh');
+            if (!label.object3D.visible || !mesh) { return; }
             mesh.updateMatrixWorld(true);
             const w = mesh.geometry.parameters.width / 2 * 0.97;
             const h = mesh.geometry.parameters.height / 2 * 0.9;
@@ -1231,11 +1242,15 @@ async function runMcpScenario(browser, port) {
                 if (raycaster.intersectObjects(bodies, true).some((hit) => hit.object.isMesh && hit.object.visible)) { hidden.push(`${index}@${x > 0 ? 'right' : 'left'}`); }
             });
         });
-        return { plates: view.mcpSky.planets.length, hidden };
+        const overlaps = window.CodeXRAgentFlowRuntime.__testing.labelPlacements()
+            .filter((entry) => entry.id.startsWith('planet-plate:') && entry.overlaps > 0).map((entry) => entry.id);
+        return { plates: view.mcpSky.planets.length, idle: view.mcpSky.idle.count, hidden, overlaps };
     });
-    assert.equal(hiddenPlates.plates, 12, 'twelve planets');
+    assert.equal(hiddenPlates.plates, called.length, 'thirty servers loaded, a planet only for each called one');
+    assert.equal(hiddenPlates.idle, 30 - called.length, 'the rest are counted in the idle cluster');
     assert.deepEqual(hiddenPlates.hidden, [], `no name plate slips behind a planet: ${JSON.stringify(hiddenPlates)}`);
-    await shot(page, '28b-mcp-twelve-plates');
+    assert.deepEqual(hiddenPlates.overlaps, [], 'no sky plate overlaps another');
+    await shot(page, '28b-mcp-thirty-servers');
     assert.deepEqual(errors.filter((line) => !/GL Driver|GPU stall/.test(line)), [], 'no errors while the planets run');
     await page.close();
 }
