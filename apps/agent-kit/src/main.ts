@@ -3,6 +3,7 @@ import { PythonEnvStorage } from '@codexr/core/python-env/pythonEnvStorage';
 import { parseCommandLine, USAGE, type CommandLine } from './cli/args';
 import { HeadlessHost, openWithSystem } from './host/headlessHost';
 import { projectPaths, resolveInstallRoot, storageDirOf } from './host/kitPaths';
+import { cleanChats, describeCleanChats } from './mcp/cleanChats';
 import { createKitMcpServer } from './mcp/kitMcp';
 import { KitRuntime, readSceneRecord } from './runtime/kitRuntime';
 import { ownedBySession, processAncestors, stopSceneProcess } from './runtime/sceneStop';
@@ -199,6 +200,46 @@ async function stop(line: CommandLine): Promise<number> {
     return 0;
 }
 
+/** A y/N question on stderr; false unless the person types y or yes. */
+async function askYesNo(question: string): Promise<boolean> {
+    const readline = await import('node:readline/promises');
+    const prompt = readline.createInterface({ input: process.stdin, output: process.stderr });
+    try {
+        return /^(y|yes)$/i.test((await prompt.question(`${question} [y/N] `)).trim());
+    } finally {
+        prompt.close();
+    }
+}
+
+/** `codexr clean-chats` (#1139): counts, asks (unless --yes), deletes. */
+async function cleanChatsCommand(line: CommandLine): Promise<number> {
+    const exceptSessionId = envSessionId();
+    const preview = cleanChats({ root: line.root, exceptSessionId, confirm: false });
+    if (!preview.deleted.length) {
+        process.stdout.write(`${describeCleanChats(preview, line.root, false)}\n`);
+        return 0;
+    }
+    if (!line.yes) {
+        const interactive = !!process.stdin.isTTY && !!process.stderr.isTTY;
+        log(describeCleanChats(preview, line.root, false));
+        if (!interactive) {
+            log('Not deleted: run it in a terminal to answer, or pass --yes.');
+            return 2;
+        }
+        if (!await askYesNo(`Delete ${preview.deleted.length === 1 ? 'it' : `these ${preview.deleted.length}`}?`)) {
+            log('Nothing was deleted.');
+            return 2;
+        }
+    }
+    const result = cleanChats({ root: line.root, exceptSessionId, confirm: true });
+    if (line.json) {
+        process.stdout.write(`${JSON.stringify({ project: line.root, ...result }, null, 2)}\n`);
+    } else {
+        process.stdout.write(`${describeCleanChats(result, line.root, true)}\n`);
+    }
+    return result.skipped.some((skip) => skip.reason === 'failed' || skip.reason === 'unsafe') ? 1 : 0;
+}
+
 /** How long the MCP server may take to close its scene before it exits anyway (ms). */
 const MCP_SHUTDOWN_GRACE_MS = 5000;
 
@@ -209,7 +250,7 @@ async function mcp(line: CommandLine): Promise<number> {
         root: line.root, host, paths, verbose: line.verbose,
         followContext: () => ({ clientName: server?.clientInfo()?.name ?? null, envSessionId: envSessionId() }),
     });
-    server = createKitMcpServer({ root: line.root, stateFile: paths.stateFile, runtime });
+    server = createKitMcpServer({ root: line.root, stateFile: paths.stateFile, runtime, sessionId: () => envSessionId() });
     await server.connect(createStdioTransport());
     // The client went away: it closed stdin, closed the terminal (SIGHUP),
     // stopped us (SIGTERM/SIGINT), or stdout broke under a write (EPIPE).
@@ -252,6 +293,8 @@ export async function main(argv: readonly string[]): Promise<number> {
             return open(line);
         case 'stop':
             return stop(line);
+        case 'clean-chats':
+            return cleanChatsCommand(line);
         case 'mcp':
             return mcp(line);
     }

@@ -11,13 +11,14 @@ plus a Claude Code plugin that wraps it.
 | Piece | Story | What it does |
 |---|---|---|
 | Headless host | K0 #1101 | `src/host/`: the core's `CodeXRHost` for a terminal (files under `~/.codexr`, prompts on the TTY, the system browser). Findings: [docs/k0-spike.md](docs/k0-spike.md) |
-| `codexr` command | K1 #1102 | `analyze`, `serve`, `setup`, `status`, `open`, `mcp` (below) |
+| `codexr` command | K1 #1102 | `analyze`, `serve`, `setup`, `status`, `open`, `stop`, `clean-chats`, `mcp` (below) |
 | Action tools | K2 #1103 | `analyze_project`, `refresh_analysis`, `open_scene`, `focus_file`, defined in the shared core (`core/agent-context/agentActions.ts`) next to the 15 read tools of #632 |
 | Claude Code plugin | K3 #1104 | `plugin/`: the MCP server and one command, `/code-xr` (#1110). Installed locally, not published |
 | In-chat city | K5 #1106 | `show_city` + the `ui://codexr/city` MCP App: an interactive isometric city drawn in the chat by clients that render MCP Apps |
 | Agent Flow from the chat | KX1 #1124 | `/code-xr` opens the scene in Agent Flow, following the chat it was typed in, live |
 | Codex and Gemini CLI | KX2 #1125 | The same `/code-xr` from the same bundle: `dist/codex/` and `dist/gemini-extension/` |
 | Stop | KX3 #1126 | `/code-xr stop`, `stop_scene`, `codexr stop`, and a `SessionEnd` hook: no scene outlives the chat |
+| Clean chats | #1139 | `/code-xr clean-chats`, `clean_chats`, `codexr clean-chats`: delete this repository's old Claude Code chats, after a confirmation |
 
 ## Build and run
 
@@ -61,9 +62,36 @@ claude plugin marketplace add ./apps/agent-kit/dist
 claude plugin install code-xr@code-xr-local
 ```
 
+**After a rebuild.** Claude Code 2.1.353 reads a plugin of a local folder
+marketplace straight from that folder: `claude plugin list` shows
+`Read from: …/apps/agent-kit/dist/claude-plugin`, and `claude plugin update`
+answers "nothing to update". So `npm run build` and then a restart of Claude
+Code (or `/reload-plugins` in a running chat) is enough; a chat that keeps
+running keeps the old command and MCP server. If `claude plugin list` shows
+no `Read from:` line (older Claude Code, which ran the copy in
+`~/.claude/plugins/cache/`), reinstall:
+
+```bash
+claude plugin marketplace update code-xr-local
+claude plugin uninstall code-xr@code-xr-local
+claude plugin install code-xr@code-xr-local
+```
+
+(`--plugin-dir` always reads the folder: a rebuild is enough there.)
+
+**Why `/code-xr` works at all (#1126).** Claude Code names a plugin command
+`/<plugin>:<command>`, here `/code-xr:code-xr`, and answers to the bare
+`/code-xr` only because the command file declares `name: code-xr` in its
+frontmatter. Without it (as before this fix), typing `/code-xr stop` at the
+prompt gives `Unknown command: /code-xr` and `Args from unknown skill: stop`;
+a bare `/code-xr` only seemed to work when the autocomplete filled in
+`/code-xr:code-xr`. Checked on Claude Code 2.1.353, interactive and `-p`.
+`/code-xr:code-xr stop` is the full form and always works.
+
 **For now `/code-xr` is only the launcher (Adrián, 2026-12-21, #1120):** the
-plugin's MCP server offers just `analyze_project` and `open_scene`, whose
-answers give the scene's URL and nothing about the code. The data tools
+plugin's MCP server offers just `analyze_project`, `open_scene`, `stop_scene`
+and `clean_chats`, whose answers give the scene's URL (or what was stopped or
+deleted) and nothing about the code. The data tools
 (metrics, briefing, file risk, `show_city`) are paused by one switch,
 `core/agent-context/agentDataTools.ts`, not deleted; `CODEXR_AGENT_DATA_TOOLS=1`
 turns them on for one process. The rest of this README describes them as
@@ -73,7 +101,9 @@ Then, in a chat working in a Git repository, type **`/code-xr`**: it does
 what the Code-XR IDE does when a project opens (a deep XR analysis of the
 whole project) and opens the scene in the browser, in Agent Flow following
 this chat (below); run again, it reopens the running scene. **`/code-xr stop`**
-stops it. Outside a repository it says so and does nothing. The agent
+stops it, and **`/code-xr clean-chats`** deletes the repository's old Claude
+Code chats after asking (below). These are arguments of the one command, not
+commands of their own. Outside a repository it says so and does nothing. The agent
 can still use the MCP tools when asked ("which file is riskiest?"). The plugin
 has deliberately only this command (Adrián, 2026-12-21): more are added when
 they prove necessary. Its MCP server follows `CLAUDE_PROJECT_DIR`.
@@ -113,6 +143,30 @@ inside Claude Code its own, else the newest live one of the project) or
 - The plugin's `hooks/hooks.json` runs `codexr stop --hook` on `SessionEnd`
   (not on `/clear` or resume): within the hook's 1.5 s budget it stops only
   the scene the ending session started, never another chat's.
+
+## Cleaning old chats (#1139)
+
+Agent Flow lists every Claude Code chat of the repository; old ones pile up.
+
+- `/code-xr clean-chats` makes Claude call `clean_chats` without `confirm`:
+  it answers how many chats it would delete and which it keeps, and Claude
+  asks you. Only if you agree it calls `clean_chats` again with
+  `confirm: true`. Claude Code also asks its own permission for each call
+  (the tool is not pre-approved: it deletes files).
+- `codexr clean-chats` from a terminal: the same count, then a y/N question;
+  `--yes` agrees in advance. Without a terminal and without `--yes` it deletes
+  nothing (exit 2).
+- A chat is the repository's when its recorded working directory is the root
+  or a folder inside it (`~/.claude/projects/<encoded cwd>/<session>.jsonl`,
+  or under `CLAUDE_CONFIG_DIR`). Deleting removes the transcript and its
+  `<session>/` folder (sub-agents, tool results). The chat running the command
+  (`${CLAUDE_SESSION_ID}`, or `CLAUDE_CODE_SESSION_ID` for `codexr`) and live
+  chats (written in the last 3 minutes) are always kept. Deleted chats can no
+  longer be resumed with `claude --resume`.
+
+The deletion itself is the shared core's `deleteClaudeCodeChats`
+(`core/agent-flow/claudeCodeChats.ts`); `src/mcp/cleanChats.ts` is the kit's
+thin adapter, the tool and the wording.
 
 ## Codex CLI and Gemini CLI (KX2, #1125)
 
