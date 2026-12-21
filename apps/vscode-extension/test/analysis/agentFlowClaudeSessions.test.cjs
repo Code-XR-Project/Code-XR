@@ -90,7 +90,8 @@ test('a chat opened with a slash command: the command names its turn, the first 
 test('reads and edits of a later turn reach the city on Windows paths too (#1138)', () => {
     const cwd = 'C:\\Users\\Admin\\Desktop\\codexr-demo-lab';
     const file = 'c:/Users/Admin/Desktop/codexr-demo-lab/backend/utils/validation.py';
-    const text = codeXrChat('s1', '/x').replace(/\/x\/backend\/utils\/validation\.py/g, file);
+    // The fixture joins with the host's separator (JSON-escaped `\\` on Windows): match either.
+    const text = codeXrChat('s1', '/x').replace(/[\\/]+x[\\/]+backend[\\/]+utils[\\/]+validation\.py/g, file);
     const { events } = parseClaudeCodeTranscript(text);
     const { dataset } = buildAgentFlowDataset({
         root: cwd, session: { id: 's', source: 'fixture', agent: 'Claude Code', label: 't', startedAt: 0, updatedAt: 0, live: false },
