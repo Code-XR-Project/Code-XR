@@ -265,7 +265,8 @@ Design and the exploration behind it: [accordion.md](accordion.md).
 7. Seek backwards and forwards over an edit: the stack appears already open, without animation.
 8. Reduced motion (or a slow headset): opening and folding snap.
 9. Files without functions (Markdown, JSON) never open.
-10. Code-XR IDE: the same with a chat agent ("Watch in XR").
+10. Pin (click) a floor of the opened building: the card's leader line ends on that lifted floor, not down where the folded building stands, and it follows the floor while the stack folds (step to a command) and opens again (#1137).
+11. Code-XR IDE: the same with a chat agent ("Watch in XR").
 
 
 ## Build, demolish and read animations (#594)

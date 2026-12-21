@@ -81,7 +81,14 @@ Costs, and how the implementation contains them:
   scene side (`syncAccordion` per render, `tickAccordion` per frame).
 - City contract used: `getFloorRects(i)` (visible floors, folded, bottom to
   top), `setFloorOffsets(i, offsets|null)` (indexed by floor index),
+  `getFloorMidY(i, floor)` (one floor's middle with its current offset),
   `setScaffoldVisible(i, bool)`, `setRoofVisible(i, bool)`.
+- Legend leaders (#1137): a hovered or pinned legend's line ends on its floor
+  as it stands now, and a roof leader (step label, building card) on the
+  opened stack's top (`sceneOverlays.leaderEndY`). Every offset write marks
+  `v.overlaysDirty`, and `tickView` re-lays the legends at `OVERLAY_FOLLOW_MS`
+  while the stack opens or folds, plus one last pass when it stops: the lines
+  follow the floors without per-frame work.
 - Hooks: `viewController.renderAt` / `tickView`, `constructionSite.tickBeam`
   (`accordionTop`) and its read/write props (`accordionOwns`), `skyLayers`
   (`v.skyExtra`), `sceneOverlays.updateFloatingLabel`.

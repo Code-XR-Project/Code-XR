@@ -11,6 +11,7 @@
   //
   // Hooks for other parts (the accordion, the see-through neighbours):
   //   city.getFloorRects(i) -> [{ floor, y0, y1 }]   visible floors, no offsets
+  //   city.getFloorMidY(i, floor) -> y | null         one floor's middle, offset included
   //   city.setFloorOffsets(i, offsets|null)          extra Y per floor index
   //   city.floorInstances(i) -> [instance ids]       a building's floor slots
   //   city.hasFloors(i)
@@ -288,6 +289,19 @@
   var floorApi = {
     hasFloors: hasFloors,
     getFloorRects: function (c, index) { return (c.floorRects[index] || []).map(function (rect) { return { floor: rect.floor, y0: rect.y0, y1: rect.y1 }; }); },
+    /**
+     * The middle of one floor as it stands now, its accordion offset included
+     * (getFloorRects gives the folded rects), or null when it is not standing.
+     * Allocates nothing: the legend leaders read it while the stack moves (#1137).
+     */
+    getFloorMidY: function (c, index, floor) {
+      var rects = c.floorRects[index];
+      if (!rects) { return null; }
+      for (var k = 0; k < rects.length; k += 1) {
+        if (rects[k].floor === floor) { return (rects[k].y0 + rects[k].y1) / 2 + (Number(c.floorOffsets[index]?.[floor]) || 0); }
+      }
+      return null;
+    },
     setFloorOffsets: function (c, index, offsets) {
       if (!hasFloors(c, index)) { return; }
       if (offsets && offsets.some(function (value) { return Number(value) !== 0; })) { c.floorOffsets[index] = offsets.slice(); } else { delete c.floorOffsets[index]; }

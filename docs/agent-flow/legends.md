@@ -22,7 +22,7 @@ Same chrome as every other Code-XR card (`CodeXRCommonRuntime.createTooltip`): d
 - **Building card**: file name, folder (prefixed "Pinned" when pinned), LOC, delta, reads, writes, searches, functions standing / total, turns, dependents, scope.
 - **Floor card** (only when a floor is pointed), beside the building card on the viewer's right (side by side, bottoms level, never stacked): `name()`, "Floor n of N  Lstart-end", lines, origin (new in the session or existing), reads, writes, last action. Its accent is the colour of the last action (cyan read, orange write).
 
-A leader line with a marker drops from the card's bottom edge to the pointed floor's middle, or to the roof.
+A leader line with a marker drops from the card's bottom edge to the pointed floor's middle, or to the roof. Both are read as they stand now: while the floor accordion has the building out, the line ends on the lifted floor (or the opened stack's top) and follows it while the stack opens and folds (#1137, [accordion.md](accordion.md)).
 
 ## Interaction
 

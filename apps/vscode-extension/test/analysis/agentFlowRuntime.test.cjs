@@ -692,6 +692,55 @@ test('accordion labels: every floor when the pitch is roomy, else the worked flo
     assert.deepEqual(plain(t.accordionLabelSet(20, [], 0.02)), []);
 });
 
+test('accordion: legend leaders end on each floor as it stands, opening, open and folding (#1137)', () => {
+    const t = loadPure().__testing;
+    // The city's own floor state: three folded floors of a 0.30 m building at 0.04.
+    const c = { floorRects: { 0: [{ floor: 0, y0: 0.04, y1: 0.14 }, { floor: 1, y0: 0.14, y1: 0.24 }, { floor: 2, y0: 0.24, y1: 0.34 }] }, floorOffsets: {} };
+    const folded = (k) => (c.floorRects[0][k].y0 + c.floorRects[0][k].y1) / 2;
+    assert.equal(t.cityFloorMidY(c, 0, 1), folded(1), 'no offsets: the folded middle');
+    assert.equal(t.cityFloorMidY(c, 0, 7), null, 'a floor that does not stand');
+    const city = {
+        getFloorRects: (i) => (c.floorRects[i] || []).map((rect) => ({ ...rect })),
+        setFloorOffsets: (i, offsets) => { if (offsets) { c.floorOffsets[i] = offsets.slice(); } else { delete c.floorOffsets[i]; } },
+        getFloorMidY: (i, floor) => t.cityFloorMidY(c, i, floor),
+        getBuildingTop: () => ({ x: 0.5, y: 0.34, z: -0.2 }),
+        getFootprint: () => ({ w: 0.1, d: 0.1 }),
+    };
+    const v = { files: [{ x: 0.5, z: -0.2, h: 0.3 }, { x: 0.8, z: -0.2, h: 0.2 }], heights: [0.3, 0.16], heightAnims: [], baseY: [0.04, 0.04], city };
+    const layout = t.accordionLayout(3, 0.3, 0.04, 0.2);
+    const open = { file: 0, t: 0, target: 1, labels: [], active: [1], layout: { ...layout, byFloor: layout.offsets } };
+    v.accordion = open;
+    let previous = -Infinity;
+    for (const at of [0, 0.25, 0.6, 1]) {
+        open.t = at;
+        v.overlaysDirty = false;
+        t.writeAccordionOffsets(v, open);
+        assert.equal(v.overlaysDirty, true, 'an offset change asks for the legends to be laid out again');
+        for (let k = 0; k < 3; k += 1) {
+            const end = t.legendTarget(v, 0, k);
+            const standing = folded(k) + (Number(c.floorOffsets[0]?.[k]) || 0);
+            assert.ok(Math.abs(end.y - standing) < 1e-9, `t=${at}: floor ${k}'s leader ends on the floor as drawn`);
+            assert.equal(end.x, 0.5);
+        }
+        const mid = t.legendTarget(v, 0, 1).y;
+        assert.ok(mid >= previous, 'the end climbs with the opening stack');
+        previous = mid;
+    }
+    for (let k = 0; k < 3; k += 1) {
+        assert.ok(Math.abs(t.legendTarget(v, 0, k).y - (folded(k) + layout.offsets[k])) < 1e-9, 'open: on the unfolded floor, not the folded building');
+    }
+    assert.ok(Math.abs(t.leaderEndY(v, 0, -1) - layout.top) < 1e-9, 'a roof leader ends on the opened stack\'s top');
+    assert.equal(t.leaderEndY(v, 1, -1), 0.34, 'another building keeps its roof');
+    // Folding back: half way, then closed.
+    open.t = 0.5;
+    t.writeAccordionOffsets(v, open);
+    assert.ok(t.legendTarget(v, 0, 2).y < folded(2) + layout.offsets[2] && t.legendTarget(v, 0, 2).y > folded(2));
+    t.closeAccordionNow(v);
+    assert.equal(v.accordion, null);
+    assert.equal(t.legendTarget(v, 0, 2).y, folded(2), 'closed: back on the folded floor');
+    assert.equal(t.leaderEndY(v, 0, -1), 0.34, 'closed: back on the roof');
+});
+
 test('see-through: the focus is the active workers\' files, minus broad searches, commands and deleted files', () => {
     const { focusFilesOf } = loadPure().__testing;
     const cityState = { files: [{}, {}, { deleted: true }, {}, {}, {}], current: { kind: 'read', files: [5] } };

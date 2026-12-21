@@ -357,11 +357,15 @@
     // What rides on the roofs (turn rings, delta caps, legend leaders, the
     // step label) follows a growing city at OVERLAY_FOLLOW_MS, plus one last
     // pass when it stops: every frame was enough work to drop the frame rate.
-    if (heightsMoving) { v.overlaysDirty = true; }
+    // The floor accordion opening or folding moves them too (#1137): its
+    // floors carry the legends' leader ends and its stack lifts the band.
+    // accordionMoving is the previous frame's, so the last pass still runs.
+    var overlaysMoving = heightsMoving || !!v.accordionMoving;
+    if (overlaysMoving) { v.overlaysDirty = true; }
     var followRoofs = !!v.overlaysDirty && !!v.cityState
-      && (!heightsMoving || Math.abs((time || 0) - (v.overlaysAt || 0)) >= OVERLAY_FOLLOW_MS);
+      && (!overlaysMoving || Math.abs((time || 0) - (v.overlaysAt || 0)) >= OVERLAY_FOLLOW_MS);
     if (followRoofs) {
-      v.overlaysDirty = heightsMoving;
+      v.overlaysDirty = overlaysMoving;
       v.overlaysAt = time || 0;
       updateTurnRings(v, v.cityState);
       updateDeltaCaps(v, v.cityState);

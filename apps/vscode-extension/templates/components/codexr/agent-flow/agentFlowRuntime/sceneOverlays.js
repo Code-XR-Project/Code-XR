@@ -296,6 +296,7 @@
       setNodeVisible(label.el, false);
       label.anchor = null;
       label.target = null;
+      label.file = -1;
       layoutLegends(v);
       return;
     }
@@ -314,8 +315,10 @@
       var primary = step.target.type === 'file' ? step.target.primary : step.target.files[0];
       title = step.target.type === 'files' ? compact(step.title, 34) : compact(v.files[primary]?.name || step.title, 34);
       target = step.target.type === 'files' ? centroidOf(v, step.target.files) : roofPoint(v, primary);
-      if (step.target.type === 'files') { target = { x: target.x, y: null, z: target.z }; }
+      if (step.target.type === 'files') { target = { x: target.x, y: null, z: target.z }; } else { target.y = leaderEndY(v, primary, -1); }
     }
+    // The building the leader lands on: layoutLegends follows it as it opens (#1137).
+    label.file = step.target.type === 'file' ? step.target.primary : -1;
     setText(label.title, title);
     var watching = watchedSubagents(v, cityState, step.actor);
     var verb = stepVerb(step, v.files[step.files[0]]);
@@ -661,13 +664,30 @@
     setNodeVisible(legend.wrap, true);
   }
 
-  /** Where a legend's leader lands: the middle of the pointed floor, else the roof. */
+  /**
+   * The height a leader lands at on a building as it stands now: the middle
+   * of the pointed floor, else the roof. While the floor accordion has the
+   * building out, both follow it: the floor with its offset, the roof as the
+   * opened stack's top (#1137). Allocates nothing with a real city.
+   */
+  function leaderEndY(v, fileIndex, floorIndex) {
+    if (floorIndex >= 0) {
+      if (v.city?.getFloorMidY) {
+        var mid = v.city.getFloorMidY(fileIndex, floorIndex);
+        if (mid !== null && mid !== undefined) { return mid; }
+      } else if (v.city?.getFloorRects) {
+        var rect = v.city.getFloorRects(fileIndex).find(function (entry) { return entry.floor === floorIndex; });
+        if (rect) { return (rect.y0 + rect.y1) / 2; }
+      }
+    }
+    var opened = accordionTopY(v, fileIndex);
+    return opened !== null ? opened : roofPoint(v, fileIndex).y;
+  }
+
+  /** Where a legend's leader lands: the middle of the pointed floor, else the roof (both as they stand now). */
   function legendTarget(v, fileIndex, floorIndex) {
     var roof = roofPoint(v, fileIndex);
-    if (floorIndex >= 0 && v.city?.getFloorRects) {
-      var rect = v.city.getFloorRects(fileIndex).find(function (entry) { return entry.floor === floorIndex; });
-      if (rect) { return { x: roof.x, y: (rect.y0 + rect.y1) / 2, z: roof.z }; }
-    }
+    roof.y = leaderEndY(v, fileIndex, floorIndex);
     return roof;
   }
 
@@ -791,6 +811,10 @@
       return { x: x, y: y, z: z };
     }
     var label = v.label;
+    // The step's building may be opening or folding (the accordion): its roof moves.
+    if (label && label.target && label.file >= 0 && label.target.y !== null && v.files?.[label.file]) {
+      label.target.y = leaderEndY(v, label.file, -1);
+    }
     if (label && label.target) {
       var spot = place(label.target.x, label.target.z, LABEL.width / 2, LABEL.height);
       label.anchor = { x: spot.x, y: spot.y + LABEL.height / 2, z: spot.z };
