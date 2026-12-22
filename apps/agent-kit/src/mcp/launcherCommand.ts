@@ -11,7 +11,8 @@ import { defaultExportFolder } from '../runtime/sceneExport';
 import { normalizeSettings, type KitSettings, type SettingValue } from '../settings/kitSettings';
 import { cleanChats, chatsOf, failedClause, keptClause } from './cleanChats';
 import { runConfig } from './launcherConfig';
-import { helpText, hotspotsText, matchFile, metricsText, turnText } from './launcherReports';
+import { completionTable } from './launcherCompletion';
+import { helpText, hotspotsText, isCommand, matchFile, metricsText, turnText } from './launcherReports';
 
 /**
  * `/code-xr` and its arguments (launcherReports.ts lists them) in Claude Code,
@@ -321,6 +322,9 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
     };
 
     const run = async (request: LauncherRequest, command: string, rest: string): Promise<LauncherAnswer | null> => {
+        if (!isCommand(command)) {
+            return null;
+        }
         const { runtime } = options;
         const agreed = request.confirmed || rest.toLowerCase() === 'confirm';
         switch (command) {
@@ -412,7 +416,7 @@ export function pluginEventHandler(options: LauncherOptions): McpToolHandler {
             inputSchema: {
                 type: 'object',
                 properties: {
-                    event: { type: 'string', enum: ['prompt', 'settings'] },
+                    event: { type: 'string', enum: ['prompt', 'settings', 'complete'] },
                     session: { type: 'string' },
                     prompt: { type: 'string' },
                     settings: { type: 'object' },
@@ -427,6 +431,12 @@ export function pluginEventHandler(options: LauncherOptions): McpToolHandler {
                 await options.runtime.promptSent(sessionOf(args), typeof args['prompt'] === 'string' ? args['prompt'] : '');
             } else if (args['settings'] && typeof args['settings'] === 'object') {
                 await options.runtime.applySettings(normalizeSettings(args['settings']));
+            }
+            if (args['event'] === 'complete') {
+                // No scene, no files: the commands that name one need it open too.
+                const records = await options.runtime.fileMetrics({ fresh: false }).catch(() => []);
+                const table = completionTable(options.runtime.currentSettings(), records.map((record) => record.relativePath));
+                return { content: [{ type: 'text', text: JSON.stringify(table) }] };
             }
             // Anything else would reach Claude.
             return { content: [{ type: 'text', text: '{}' }] };
