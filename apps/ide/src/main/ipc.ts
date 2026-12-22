@@ -29,6 +29,7 @@ import { isOpenableExternalLink, isTrustedIpcCall } from './security.ts';
 import { log } from './log.ts';
 import { setSceneBounds, windowOfScene } from './analysis/sceneView.ts';
 import { SCENE_NOTE_CHANNEL, SCENE_OPEN_IN_EDITOR_CHANNEL, SCENE_REFACTOR_CHANNEL, toSceneEditorTarget } from '../shared/sceneBridge.ts';
+import { setExcludedFolders } from '@codexr/core/analysis/watchers/excludedFolders';
 import { toSceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
 import { pendingSceneNotes } from '@codexr/core/server/analysis/sceneNotes';
 import { pendingRefactors, showRefactorMarkers } from '@codexr/core/server/analysis/handsRefactor';
@@ -52,7 +53,7 @@ import { decideDisplayLanguage, withLocale } from './displayLanguage.ts';
 import { getLocale, LOCALE_SETTING, t } from '../shared/i18n/i18n.ts';
 import { applyColorTheme, previewColorTheme } from './settings/theme.ts';
 import { applyScenePreferences, isScenePreference } from './settings/scenePreferences.ts';
-import { COLOR_THEME_SETTING, menuToggles } from '../shared/settings.ts';
+import { COLOR_THEME_SETTING, EXCLUDED_FOLDERS_SETTING, menuToggles } from '../shared/settings.ts';
 import type { AnalysisStartResult, KeybindingsReport, SettingsReport } from '../shared/api.ts';
 import { cancelSearch, replaceInFiles, startSearch } from './workspace/searchService.ts';
 import { setWorkspaceTrust, trustInfoOf } from './trust/workspaceTrust.ts';
@@ -207,6 +208,9 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
         followSettings(event.sender, report);
         if (key === COLOR_THEME_SETTING) {
             applyColorTheme(report.effective[COLOR_THEME_SETTING]);
+        }
+        if (key === EXCLUDED_FOLDERS_SETTING) {
+            setExcludedFolders((await settings.snapshot(null)).effective[EXCLUDED_FOLDERS_SETTING]);
         }
         if (isScenePreference(key)) {
             // #714: user-only settings, so the user's snapshot is the one in force in every window.

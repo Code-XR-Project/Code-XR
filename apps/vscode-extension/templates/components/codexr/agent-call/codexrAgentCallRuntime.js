@@ -1,7 +1,9 @@
 // The video call with the AI (#1165): in Agent Flow, while a chat is on the
 // table and nobody shares on the main virtual screen, the screen shows the
 // AI's face. It is the avatar of the shared sessions (Robot Expressive, CC0) in
-// its own colours, so it is never taken for a participant, who is always tinted.
+// its own colours, so it is never taken for a participant, who is always tinted,
+// unless the person picks another (#1168: `agentFlow.aiFace` and `aiRobot` of the
+// host's preferences, followed while the scene is open).
 //
 // It speaks while Code-XR's voice sounds (the mouth follows its loudness), is
 // quiet and still while the person talks, and looks up while the chat works.
@@ -22,6 +24,8 @@
   // Calm phases need fewer frames; a settled listener needs none at all.
   let CALM_FRAME_MS = 66;
   let SETTLE_MS = 900;
+  // As much as a participant's (codexrAvatarRuntime.js).
+  let TINT = 0.55;
   let WAVE_CLIP = 'Wave';
   let IDLE_CLIP = 'Idle';
 
@@ -59,7 +63,10 @@
     faceFailed: false,
     loading: false,
     texts: null,
-    caption: ''
+    caption: '',
+    wanted: true,
+    robot: 'original',
+    repaint: false
   };
 
   function three() { return root.AFRAME?.THREE || root.THREE || null; }
@@ -89,6 +96,7 @@
   function captionOf(phase, options) {
     let lang = options.lang === 'es' ? 'es' : 'en';
     if (phase !== 'idle') { return PHASES[phase][lang]; }
+    if (options.voiceOff) { return ''; }
     if (!options.agent) { return HINTS[lang].offline; }
     return options.immersive ? HINTS[lang].talkVr : HINTS[lang].talk;
   }
@@ -161,6 +169,13 @@
     let model = gltf.scene;
     set.add(model);
     model.updateMatrixWorld(true);
+    let paints = new Map();
+    model.traverse(function (node) {
+      // The eyes and brows stay black.
+      [].concat(node.material || []).forEach(function (material) {
+        if (material.color && material.name !== 'Black') { paints.set(material, material.color.clone()); }
+      });
+    });
 
     let head = model.getObjectByName('Head');
     let brows = [];
@@ -213,11 +228,33 @@
     let target = new T.WebGLRenderTarget(FACE_WIDTH, FACE_HEIGHT, { type: T.HalfFloatType, samples: 4 });
     return {
       scene: set, camera: camera, target: target, mixer: mixer, idle: idle, wave: wave,
-      head: head, restHead: head.getWorldQuaternion(new T.Quaternion()), neck: new T.Quaternion(), brows: brows, mouth: mouth,
+      paints: paints, head: head, restHead: head.getWorldQuaternion(new T.Quaternion()), neck: new T.Quaternion(), brows: brows, mouth: mouth,
       mouthWidth: mouth.scale.x * size.x * 0.115,
       eased: { pitch: 0, yaw: 0, roll: 0, surprised: 0, sway: 0, mouth: 0 },
       euler: new T.Euler(), turn: new T.Quaternion(), clock: 0, still: 0, greeted: false
     };
+  }
+
+  /** The robot in the color of the preference: `original`, or the name of a participant's color. */
+  function paintFace(face) {
+    let skin = (root.CodeXRAvatarRuntime?.SKINS || []).find(function (entry) { return entry.label.toLowerCase() === state.robot; });
+    let tint = skin ? new (three().Color)(skin.color) : null;
+    face.paints.forEach(function (own, material) {
+      material.color.copy(own);
+      if (tint) { material.color.lerp(tint, TINT); }
+    });
+    // A settled listener is not redrawn by itself.
+    state.repaint = true;
+  }
+
+  function applyPreferences(payload) {
+    let given = payload?.agentFlow || {};
+    let robot = typeof given.aiRobot === 'string' ? given.aiRobot : 'original';
+    state.wanted = given.aiFace !== false;
+    if (robot !== state.robot) {
+      state.robot = robot;
+      if (state.face) { paintFace(state.face); }
+    }
   }
 
   function disposeFace(face) {
@@ -240,7 +277,7 @@
       return new Promise(function (resolve, reject) { new T.GLTFLoader().load(url, resolve, undefined, reject); });
     }).then(function (gltf) {
       state.loading = false;
-      if (gltf) { state.face = buildFace(T, gltf); refresh(); }
+      if (gltf) { state.face = buildFace(T, gltf); paintFace(state.face); refresh(); }
     }).catch(function (error) {
       // No face: the screen keeps its own "Share a screen" panel.
       state.loading = false;
@@ -361,8 +398,9 @@
         }
         if (!face.greeted) { greet(face); }
         let moving = animateFace(face, phase, state.level, this.since / 1000, common().prefersReducedMotion());
-        this.still = moving || phase !== this.drawnPhase ? 0 : this.still + this.since;
+        this.still = moving || phase !== this.drawnPhase || state.repaint ? 0 : this.still + this.since;
         this.drawnPhase = phase;
+        state.repaint = false;
         this.since = 0;
         // Settled (someone is talking to it): the last picture stands, at no cost.
         if (this.still > SETTLE_MS) { return; }
@@ -396,7 +434,7 @@
     if (!state.texts) { return; }
     let scene = root.document.querySelector('a-scene');
     let immersive = !!(scene?.is?.('vr-mode') || scene?.is?.('ar-mode'));
-    let caption = captionOf(state.phase, { lang: state.lang, agent: state.agent, immersive: immersive });
+    let caption = captionOf(state.phase, { lang: state.lang, agent: state.agent, immersive: immersive, voiceOff: state.voiceOff });
     let name = state.agent?.label || state.chat?.agent || 'AI';
     let key = [name, caption, state.phase].join('|');
     if (key === state.caption) { return; }
@@ -411,15 +449,16 @@
     let chat = root.CodeXRAgentFlowRuntime?.representedChat?.() || null;
     let changed = !!chat && chat.id !== state.chat?.id;
     state.chat = chat;
-    if (chat) {
+    if (chat && state.wanted) {
       loadFace();
-      let voice = root.CodeXRVoiceRuntime;
+      let voice = root.CodeXRVoiceRuntime?.getState?.();
       state.agent = readPresence()?.agent || null;
-      state.lang = voice?.getState?.().lang === 'es' ? 'es' : 'en';
+      state.lang = voice?.lang === 'es' ? 'es' : 'en';
+      state.voiceOff = !!voice?.disabledByHost;
     }
     // A new caller waves.
     if (changed && state.face) { state.face.greeted = false; }
-    let active = !!chat && !!state.face;
+    let active = !!chat && !!state.face && state.wanted;
     if (active !== state.active) {
       state.active = active;
       screen()?.setIdleContentActive?.(active);
@@ -430,6 +469,8 @@
   function mount() {
     if (state.timer || !root.document || !root.AFRAME || !screen()?.setIdleContent) { return false; }
     registerComponent();
+    applyPreferences(common()?.embeddedScenePreferences?.());
+    state.unsubscribe = common()?.onScenePreferencesChange?.(function (payload) { applyPreferences(payload); refresh(); });
     screen().setIdleContent(buildPanel);
     state.timer = root.setInterval(refresh, POLL_MS);
     refresh();
@@ -439,6 +480,7 @@
   function destroy() {
     root.clearInterval?.(state.timer);
     state.timer = null;
+    state.unsubscribe?.();
     state.active = false;
     screen()?.setIdleContent?.(null);
     screen()?.setIdleContentActive?.(false);
@@ -460,10 +502,11 @@
         level: state.level,
         mouth: state.face ? state.face.eased.mouth : 0,
         caption: state.caption,
-        chat: state.chat
+        chat: state.chat,
+        robot: state.robot
       };
     },
-    __testing: { phaseOf: phaseOf, captionOf: captionOf, readPresence: readPresence, animateFace: animateFace, POSES: POSES, state: state, refresh: refresh }
+    __testing: { phaseOf: phaseOf, captionOf: captionOf, readPresence: readPresence, animateFace: animateFace, POSES: POSES, state: state, refresh: refresh, applyPreferences: applyPreferences }
   };
 
   if (root.document) {

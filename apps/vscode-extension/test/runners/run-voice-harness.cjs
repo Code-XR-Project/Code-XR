@@ -272,6 +272,19 @@ async function runAgentScenario(browser, server) {
     await sleep(200);
     assert.equal(await page.evaluate(() => window.__spoken.filter((entry) => entry.text).length), before, 'read aloud off: nothing spoken');
 
+    // #1168: only the final answer, turned on in the settings with the scene open: the message before it is not read.
+    const settings = (voice) => page.evaluate((payload) => window.CodeXRVoiceRuntime.__testing.onHostPreferences(payload), { voice });
+    await settings({ readAloud: 'answer' });
+    assert.equal(await page.getAttribute('[data-codexr-voice="read-aloud"]', 'aria-pressed'), 'true');
+    await page.evaluate(() => { window.CodeXRVoiceRuntime.__testing.onProgress({ text: 'I will read the tests.' }); window.CodeXRVoiceRuntime.__testing.onReply({ text: 'Every test passes.' }); });
+    await page.waitForFunction(() => window.__spoken.some((entry) => /Every test passes/.test(entry.text || '')), null, { timeout: 6000 });
+    assert.equal(await page.evaluate(() => window.__spoken.some((entry) => /I will read the tests/.test(entry.text || ''))), false);
+    // Voice off and on again: the microphone goes and comes back, without a reload.
+    await settings({ readAloud: 'answer', enabled: false });
+    await page.waitForSelector('[data-codexr-voice="mic"]', { state: 'hidden', timeout: 3000 });
+    await settings({ readAloud: 'answer', enabled: true });
+    await page.waitForSelector('[data-codexr-voice="mic"]', { state: 'visible', timeout: 6000 });
+
     // The chat closes: the microphone goes with it.
     await page.evaluate(() => { window.__chat.agents = []; });
     await page.waitForSelector('[data-codexr-voice="mic"]', { state: 'hidden', timeout: 8000 });

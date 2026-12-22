@@ -9,7 +9,7 @@
 /** The navigation order, top to bottom. */
 export const CATEGORY_ORDER: readonly string[] = [
     'Appearance', 'Workbench', 'Editor', 'Chat', 'Agents', 'XR Scene', 'Agent Flow', 'Voice', 'Team', 'Notifications',
-    'Files', 'Problems', 'Git', 'Terminal', 'Run', 'Outline', 'Breadcrumbs', 'Extensions', 'Application',
+    'Files', 'Analysis', 'Problems', 'Git', 'Terminal', 'Run', 'Outline', 'Breadcrumbs', 'Extensions', 'Application',
 ];
 
 /** Line icons (24x24 view box, stroked), one per known category. */
@@ -27,6 +27,7 @@ const CATEGORY_ICONS: Readonly<Record<string, string>> = {
     Team: 'M6 20V10a6 6 0 0 1 12 0v10l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5zM10 10v1M14 10v1',
     Notifications: 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0',
     Files: 'M6 3h8l4 4v14H6zM14 3v4h4',
+    Analysis: 'M4 20h16M6 20v-6h3v6M11 20V5h3v15M16 20v-9h3v9',
     Problems: 'M12 4l9 16H3zM12 10v4M12 17v.5',
     Git: 'M6 3v12M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM18 9a3 3 0 1 0 0-6a3 3 0 1 0 0 6zM18 9c0 6-12 3-12 6',
     Terminal: 'M4 5h16v14H4zM7 9l3 3-3 3M12 15h5',

@@ -249,6 +249,8 @@
           var target = { x: point.x, y: 0.935 + point.y, z: -18 + point.z };
           harness.lookAt({ x: target.x + offset.x, y: target.y + offset.y, z: target.z + offset.z }, target);
         },
+        /** What the server would send to the room. */
+        roomSays: deliver,
         hideControls: function () { document.getElementById('controls').classList.add('hidden'); },
         activate: function () {
           return win.CodeXRAnalysisModeRuntime.changeAnalysis('agent-flow');

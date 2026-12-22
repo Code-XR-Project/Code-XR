@@ -1,6 +1,7 @@
 import { DEFAULT_COLLABORATION_PROFILE, COLLABORATION_AVATARS, sanitizeCollaborationName } from '@codexr/core/collaboration/collaborationProfile';
 import { CHART_PALETTES, DEFAULT_VISUALIZATION_SETTINGS, ENVIRONMENT_PRESETS, isValidHexColor } from '@codexr/core/charts/settings/settingsModel';
 import { chartTemplates } from '@codexr/core/charts/templateCharts';
+import { parseExcludedFolders } from '@codexr/core/analysis/watchers/excludedFolders';
 import { SCENE_PREFERENCES } from '../../../../packages/user-preferences/src/scenePreferences.js';
 
 /**
@@ -76,28 +77,39 @@ const parseColor = (text: string): string | undefined => {
 };
 const CITY = 'The city view (Code analysis), not the one of Agent Flow.';
 
-/** The key a shared Agent Flow preference has here, and back (`agentFlow.realTime` is `realTime`). */
-const FLOW_KEYS: Readonly<Record<string, string>> = {
+/** The key a shared preference has here, and back (`agentFlow.realTime` is `realTime`). */
+const SHARED_KEYS: Readonly<Record<string, string>> = {
     'agentFlow.realTime': 'realTime',
     'agentFlow.speed': 'speed',
     'agentFlow.director': 'director',
     'agentFlow.seeThrough': 'seeThrough',
     'agentFlow.heat': 'flowHeat',
+    'agentFlow.aiFace': 'aiFace',
+    'agentFlow.aiRobot': 'aiRobot',
+    'voice.enabled': 'voice',
+    'voice.language': 'voiceLanguage',
+    'voice.engine': 'speechRecognition',
+    'voice.readAloud': 'readAloud',
 };
+/** Claude Code shows the values themselves: `2x`, not `2`. */
+const NAMED_BY_LABEL = new Set(['agentFlow.speed']);
+const valueNames = (preference: Extract<(typeof SCENE_PREFERENCES)[number], { type: 'enum' }>): readonly string[] => (NAMED_BY_LABEL.has(preference.key) ? preference.optionLabels : preference.options);
 
-const flowSettings: KitSetting[] = SCENE_PREFERENCES.filter((preference) => preference.category === 'Agent Flow').map((preference) => {
-    const base = { key: FLOW_KEYS[preference.key] ?? preference.key, group: 'Agent Flow', title: preference.title, description: preference.description, applies: 'now' as const };
+const isAboutTheAi = (key: string): boolean => key.startsWith('voice.') || key.startsWith('agentFlow.ai');
+
+const sharedSettings: KitSetting[] = SCENE_PREFERENCES.filter((preference) => preference.key in SHARED_KEYS).map((preference) => {
+    const base = { key: SHARED_KEYS[preference.key] ?? preference.key, group: isAboutTheAi(preference.key) ? 'Your AI' : 'Agent Flow', title: preference.title, description: preference.description, applies: 'now' as const };
     return preference.type === 'boolean'
         ? { ...base, type: 'boolean', default: preference.default }
-        // Claude Code shows the values themselves: `2x`, not `2`.
-        : { ...base, type: 'string', options: preference.optionLabels, default: preference.optionLabels[preference.options.indexOf(preference.default)] ?? preference.default };
+        : { ...base, type: 'string', options: valueNames(preference), default: valueNames(preference)[preference.options.indexOf(preference.default)] ?? preference.default };
 });
+const sharedOf = (group: string): KitSetting[] => sharedSettings.filter((setting) => setting.group === group);
 
 /** The shared preference's value for one of these settings, as `scenePreferencesPayload` reads it. */
 export function sharedPreference(settings: KitSettings, key: string): unknown {
     const preference = SCENE_PREFERENCES.find((entry) => entry.key === key);
-    const value = settings[FLOW_KEYS[key] ?? ''];
-    return preference?.type === 'enum' ? preference.options[preference.optionLabels.indexOf(String(value))] : value;
+    const value = settings[SHARED_KEYS[key] ?? ''];
+    return preference?.type === 'enum' ? preference.options[valueNames(preference).indexOf(String(value))] : value;
 }
 
 export const KIT_SETTINGS: readonly KitSetting[] = [
@@ -151,6 +163,11 @@ export const KIT_SETTINGS: readonly KitSetting[] = [
         options: Object.keys(REFRESH_DELAYS), default: 'instant',
     },
     {
+        key: 'excludedFolders', group: 'Analysis', title: 'Folders to Leave Out', type: 'string', applies: 'launch',
+        description: 'Folders the analysis skips wherever they are, by name, like vendor, docs. The usual ones (node_modules, dist, build and the like) are always skipped.',
+        default: '', parse: (text) => parseExcludedFolders(text)?.join(', '), expects: 'folder names separated by commas, like vendor, docs',
+    },
+    {
         key: 'openBrowser', group: 'Opening', title: 'Open the Browser', type: 'boolean', applies: 'command',
         description: '/code-xr opens the scene in the browser. Off, it only prints the address.', default: true,
     },
@@ -164,7 +181,12 @@ export const KIT_SETTINGS: readonly KitSetting[] = [
         description: 'The port of the scene on this computer. When it is busy, the next free one is used.',
         default: 3000, min: 1024, max: 65535,
     },
-    ...flowSettings,
+    ...sharedOf('Agent Flow'),
+    ...sharedOf('Your AI'),
+    {
+        key: 'pointing', group: 'Your AI', title: 'Claude Points at Buildings', type: 'boolean', applies: 'now',
+        description: 'When an answer is mainly about one file, Claude lights its building up in the open scene. Off, only you move the scene, with /code-xr focus.', default: true,
+    },
     {
         key: 'name', group: 'You', title: 'Your Name', type: 'string', applies: 'page',
         description: 'Your name for others in the same scene, 2 to 32 characters. Empty: anonymous.',
