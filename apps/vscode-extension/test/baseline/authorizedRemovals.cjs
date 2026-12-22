@@ -73,6 +73,8 @@ const AUTHORIZED_REMOVALS = {
         'codeXR.agents.chatSync.codex | boolean | false',
         // #1159: no AI interprets voice commands any more; what is said goes to the person's own chat.
         'codeXR.voice.aiInterpretation | string | "ask"',
+        // #1168 (Adrián, 22 Dec 2026): one local speech engine in every browser leaves nothing to choose.
+        'codeXR.voice.engine | string | "auto"',
     ],
     menus: [
         // #1119 (Adrián, 21 Dec 2026: only Agent Flow stays): Ask This File is paused, not removed.
