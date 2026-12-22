@@ -44,8 +44,8 @@
     idle: { color: '#94a3b8', en: '', es: '' }
   };
   let HINTS = {
-    en: { talk: 'Hold V to talk', talkVr: 'Hold Y or B to talk', offline: 'Not connected' },
-    es: { talk: 'Mantén V para hablar', talkVr: 'Mantén Y o B para hablar', offline: 'Sin conexión' }
+    en: { talk: 'Hold V to talk', talkVr: 'Hold Y or B to talk', offline: 'Not connected', choose: 'Choose a chat to talk' },
+    es: { talk: 'Mantén V para hablar', talkVr: 'Mantén Y o B para hablar', offline: 'Sin conexión', choose: 'Elige un chat para hablar' }
   };
   // What a sub-agent is doing, by the kind of its step.
   let ACTIONS = {
@@ -77,7 +77,7 @@
     level: 0,
     lang: 'en',
     agent: null,
-    voiceReady: false,
+    chats: 0,
     active: false,
     timer: null,
     // Characters, made once and reused: faces[0] is the main agent's, the rest go to whichever sub-agent needs one.
@@ -118,7 +118,8 @@
   function captionOf(phase, options) {
     let lang = options.lang === 'es' ? 'es' : 'en';
     if (phase !== 'idle') { return PHASES[phase][lang]; }
-    if (!options.agent) { return HINTS[lang].offline; }
+    // Several chats and none chosen (#1169): the voice's chip asks which one.
+    if (!options.agent) { return options.chats ? HINTS[lang].choose : HINTS[lang].offline; }
     return options.immersive ? HINTS[lang].talkVr : HINTS[lang].talk;
   }
 
@@ -694,7 +695,7 @@
     let chat = state.chat || {};
     let tiles = [{
       key: 'main', name: state.agent?.label || chat.agent || 'AI', phase: state.phase, dot: PHASES[state.phase].color,
-      caption: captionOf(state.phase, { lang: state.lang, agent: state.agent, immersive: immersive })
+      caption: captionOf(state.phase, { lang: state.lang, agent: state.agent, chats: state.chats, immersive: immersive })
     }];
     let shown = state.crew.slice(0, MAX_TILES - 1);
     let more = state.crew.length - shown.length;
@@ -730,7 +731,9 @@
       loadFaces(Math.min(MAX_TILES, 1 + state.crew.length));
       let voice = root.CodeXRVoiceRuntime;
       state.agent = readPresence()?.agent || null;
-      state.lang = voice?.getState?.().lang === 'es' ? 'es' : 'en';
+      let seen = voice?.getState?.();
+      state.chats = seen?.agents?.length || 0;
+      state.lang = seen?.lang === 'es' ? 'es' : 'en';
     }
     let active = !!chat && !!state.faces[0];
     if (active) { arrange(); }

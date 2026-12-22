@@ -10,7 +10,7 @@ window, or browser tab in this XR scene.".
 | Listening | the microphone is open | looks at the person, mouth shut, still (nothing is redrawn once it settles) |
 | Thinking | transcribing, sending or waiting for the answer | looks up and aside |
 | Working | a live chat is in the middle of a turn | looks down at its work |
-| Idle | otherwise | calm; the caption says how to talk, or "Not connected" when no chat can take words |
+| Idle | otherwise | calm; the caption says how to talk, "Choose a chat to talk" when there are several and none is chosen, or "Not connected" when no chat can take words |
 
 - **Who**: the avatar of the shared sessions, Robot Expressive, in its own
   colours. Participants are always tinted, so the two are never confused. The

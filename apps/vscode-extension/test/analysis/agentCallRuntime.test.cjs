@@ -51,6 +51,7 @@ test('the caption names the phase, or how to talk, in the language of the voice'
     assert.equal(captionOf('idle', { lang: 'en', agent }), 'Hold V to talk');
     assert.equal(captionOf('idle', { lang: 'es', agent, immersive: true }), 'Mantén Y o B para hablar');
     assert.equal(captionOf('idle', { lang: 'en', agent: null }), 'Not connected');
+    assert.equal(captionOf('idle', { lang: 'en', agent: null, chats: 2 }), 'Choose a chat to talk');
 });
 
 function fakeFace() {
