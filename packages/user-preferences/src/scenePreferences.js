@@ -6,10 +6,11 @@
  * The Code-XR IDE maps each entry into its settings schema (key as written
  * here, e.g. `voice.language`); the VS Code extension contributes each as
  * `codeXR.<key>` (package.json `contributes.configuration`, checked against
- * this list by a unit test). Both hosts read their values, normalise them
- * with `scenePreferencesPayload` and hand the result to the core, which
- * writes it into every scene it generates (`#codexr-scene-preferences`);
- * the scene's voice runtime reads it when it mounts.
+ * this list by a unit test); the Claude Code plugin offers the Agent Flow
+ * ones as rows of `/config` (#1154, apps/agent-kit/src/settings). Every host
+ * reads its values, normalises them with `scenePreferencesPayload` and hands
+ * the result to the core, which writes it into every scene it generates
+ * (`#codexr-scene-preferences`); the scene's runtimes read it when they mount.
  *
  * Plain JavaScript with a hand-written declaration file beside it, so the
  * extension's compiler (CommonJS, rootDir `src`) and the IDE's (Vite,
@@ -64,6 +65,49 @@ export const SCENE_PREFERENCES = Object.freeze([
         category: 'Team',
         title: 'Team: AI Narrator For The Newcomer Tour',
         description: 'Let your AI agent (Claude Code, or the editor\'s language model) reword the newcomer tour\'s narration after each forecast. It receives the tour\'s texts, file paths and numbers, never a name, an email or a commit message; a stop whose rewording states anything the script does not keep the script\'s words. Off (the default) uses the script alone.',
+        type: 'boolean',
+        default: false,
+    },
+    // #1154: how Agent Flow starts. Its panel still changes each of them in the open scene.
+    {
+        key: 'agentFlow.realTime',
+        category: 'Agent Flow',
+        title: 'Agent Flow: Real Time',
+        description: 'Agent Flow replays each step with the pause the agent really took. Off plays every step at the same pace.',
+        type: 'boolean',
+        default: true,
+    },
+    {
+        key: 'agentFlow.speed',
+        category: 'Agent Flow',
+        title: 'Agent Flow: Speed',
+        description: 'How fast Agent Flow replays when it opens. 1x is the normal speed.',
+        type: 'enum',
+        options: ['0.5', '1', '2', '4'],
+        optionLabels: ['0.5x', '1x', '2x', '4x'],
+        default: '1',
+    },
+    {
+        key: 'agentFlow.director',
+        category: 'Agent Flow',
+        title: 'Agent Flow: Director Camera',
+        description: 'Open Agent Flow with the Director on: the camera follows the agents by itself. On desktop screens only, never in a headset.',
+        type: 'boolean',
+        default: false,
+    },
+    {
+        key: 'agentFlow.seeThrough',
+        category: 'Agent Flow',
+        title: 'Agent Flow: See-Through Neighbors',
+        description: 'The buildings around the one an agent works on turn transparent, so they do not hide it.',
+        type: 'boolean',
+        default: true,
+    },
+    {
+        key: 'agentFlow.heat',
+        category: 'Agent Flow',
+        title: 'Agent Flow: Heat',
+        description: 'Open Agent Flow with the heat on: the files the agents read and search the most are colored.',
         type: 'boolean',
         default: false,
     },
@@ -129,6 +173,13 @@ export function scenePreferencesPayload(read) {
         team: {
             authorNames: /** @type {'initials' | 'names' | 'anonymous'} */ (valueOf('team.authorNames', read)),
             aiNarrator: /** @type {boolean} */ (valueOf('team.aiNarrator', read)),
+        },
+        agentFlow: {
+            realTime: /** @type {boolean} */ (valueOf('agentFlow.realTime', read)),
+            speed: Number(valueOf('agentFlow.speed', read)),
+            director: /** @type {boolean} */ (valueOf('agentFlow.director', read)),
+            seeThrough: /** @type {boolean} */ (valueOf('agentFlow.seeThrough', read)),
+            heat: /** @type {boolean} */ (valueOf('agentFlow.heat', read)),
         },
     };
 }

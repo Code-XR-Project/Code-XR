@@ -25,6 +25,7 @@ export const SETTING_CATEGORIES_ES: Readonly<Record<string, string>> = {
     Notifications: 'Notificaciones',
     Voice: 'Voz',
     Team: 'Equipo',
+    'Agent Flow': 'Agent Flow',
 };
 
 export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
@@ -251,5 +252,27 @@ export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
     'team.aiNarrator': {
         title: 'Equipo: narrador IA de la visita guiada',
         description: 'Deja que tu agente de IA (Claude Code o el modelo del editor) reescriba la narración de la visita guiada después de cada pronóstico. Recibe los textos de la visita, rutas de archivos y números, nunca un nombre, un correo ni un mensaje de commit; una parada cuya versión diga algo que el guion no dice se queda con las palabras del guion. Desactivado (por defecto) usa solo el guion.',
+    },
+    // #1154: cómo empieza Agent Flow (compartido con codeXR.agentFlow.* de la extensión y con /config de Claude Code).
+    'agentFlow.realTime': {
+        title: 'Agent Flow: tiempo real',
+        description: 'Agent Flow reproduce cada paso con la pausa que hizo de verdad el agente. Desactivado, todos los pasos van al mismo ritmo.',
+    },
+    'agentFlow.speed': {
+        title: 'Agent Flow: velocidad',
+        description: 'A qué velocidad reproduce Agent Flow al abrirse. 1x es la normal.',
+        optionLabels: ['0.5x', '1x', '2x', '4x'],
+    },
+    'agentFlow.director': {
+        title: 'Agent Flow: cámara Director',
+        description: 'Abre Agent Flow con el Director activado: la cámara sigue sola a los agentes. Solo en pantallas de escritorio, nunca en unas gafas.',
+    },
+    'agentFlow.seeThrough': {
+        title: 'Agent Flow: vecinos transparentes',
+        description: 'Los edificios que rodean a aquel en el que trabaja un agente se vuelven transparentes para no taparlo.',
+    },
+    'agentFlow.heat': {
+        title: 'Agent Flow: calor',
+        description: 'Abre Agent Flow con el calor activado: se colorean los archivos que más leen y buscan los agentes.',
     },
 };

@@ -72,7 +72,7 @@ test('/code-xr opens Agent Flow on this chat\'s own session and handles the stop
 
 test('the SessionEnd hook stops only this session\'s scene, through the bundled codexr (#1126)', () => {
     const hooks = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'hooks', 'hooks.json'), 'utf8'));
-    assert.deepEqual(Object.keys(hooks.hooks), ['UserPromptExpansion', 'SessionEnd']);
+    assert.deepEqual(Object.keys(hooks.hooks), ['UserPromptExpansion', 'UserPromptSubmit', 'SessionEnd']);
     const [entry] = hooks.hooks.SessionEnd;
     assert.equal(entry.matcher, 'logout|prompt_input_exit|other', 'not on /clear or resume: the chat goes on');
     const [hook] = entry.hooks;

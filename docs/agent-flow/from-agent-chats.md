@@ -56,6 +56,14 @@ The hook knows the session id, and passes it as `follow`. A chat whose first
 input is `/code-xr` has no transcript yet; the scene switches to it as soon as
 Claude Code writes the file.
 
+## How it starts
+
+The person's settings (#1154, `/config` or `/code-xr config`) say whether a new
+scene opens in Agent Flow or in the city (`firstView`), and how Agent Flow
+starts: `realTime`, `speed`, `director`, `seeThrough`, `flowHeat`. They reach the
+scene as `agentFlow` in `#codexr-scene-preferences`, and an open one through the
+room's `scene-preferences` message (`agentFlowRuntime/hostPreferences.js`).
+
 ## Playing a turn again
 
 `/code-xr replay [n]` (#1148) plays the chat's last `n` turns that have steps. The
@@ -63,6 +71,11 @@ request is part of the room's `agent-flow` entity (`replay: { turns, at }`), not
 message, so a page the command itself opens finds it once its city is drawn. Each page
 answers a request once, only within a minute of it, and only on this computer
 (`startAskedReplay` in `datasetAndProtocol.js`): a guest or a headset keeps its own view.
+
+It keeps the real pace between steps, but no wait is longer than 2.5 s (#1150): Claude can
+think for a minute between two steps, and at the real pace the replay looked stuck on its
+first one. The cap ends with the replay, or when the person moves the playhead. Pressing
+Play in the controller still follows the real times.
 
 ## Pointing at a building
 

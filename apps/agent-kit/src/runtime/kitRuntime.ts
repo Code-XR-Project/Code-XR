@@ -24,15 +24,19 @@ import { PythonEnvStorage } from '@codexr/core/python-env/pythonEnvStorage';
 import { VenvManager } from '@codexr/core/python-env/venvManager';
 import { revealInScene, scenePathOf, sceneViewerCount } from '@codexr/core/server/analysis/sceneReveal';
 import { setLaunchNotifier } from '@codexr/core/server/launchNotifier';
+import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServerRegistry';
 import { setServerBindHost } from '@codexr/core/server/serverBindHost';
 import { ServerControl } from '@codexr/core/server/serverControl';
 import { ServerSettingsManager } from '@codexr/core/server/serverSettingsManager';
 import { attachLogTarget, setVerboseLogging } from '@codexr/platform/logging/sink';
 import type { HeadlessHost } from '../host/headlessHost';
 import type { ProjectPaths } from '../host/kitPaths';
+import { applyToCore, storeSettings } from '../settings/applySettings';
+import { DEFAULT_KIT_SETTINGS, launchFingerprint, type KitSettings } from '../settings/kitSettings';
 import { claudeCodeTranscriptFile, readLastTurn, type LastTurn } from './lastTurn';
 import { lanAddresses, type LanAddress } from './lanAddress';
 import { exportSession } from './sceneExport';
+import { TurnSnapshots } from './turnSnapshots';
 import { isProcessAlive, processAncestors, stopSceneProcess, type SceneOwner } from './sceneStop';
 
 /**
@@ -66,6 +70,8 @@ export interface KitRuntimeOptions {
     readonly agentFlowTimeoutMs?: number;
     /** How often followWhenStarted looks for the chat (ms). */
     readonly chatPollMs?: number;
+    /** The person's settings (#1154); null leaves the core's own as they are. */
+    readonly settings?: KitSettings | null;
 }
 
 /** What `codexr status` reads from another process. */
@@ -88,6 +94,8 @@ interface RunningScene extends SceneRecord {
     readonly sessionId: string | null;
     /** Its addresses for a headset, when it is served to the network (`/code-xr vr`). */
     readonly headset: HeadsetAccess | null;
+    /** The settings it was made with, of those that need a new one to be seen. */
+    readonly madeWith: string;
 }
 
 /** Where a headset opens the scene (#1148). */
@@ -173,12 +181,16 @@ export class KitRuntime implements AgentActions {
     private chatWait: NodeJS.Timeout | null = null;
     private revision = 0;
     private pendingLaunch: ((launch: { url: string; serverId: string }) => void) | null = null;
+    private readonly turns: TurnSnapshots;
+    private settings: KitSettings;
     /** One analysis at a time: a second call waits for the first. */
     private queue: Promise<unknown> = Promise.resolve();
 
     public constructor(options: KitRuntimeOptions) {
         this.options = options;
         const host = options.host;
+        this.settings = options.settings ?? DEFAULT_KIT_SETTINGS;
+        this.turns = new TurnSnapshots(options.root, options.paths.turnsDir);
         this.context = {
             extensionPath: host.paths.installRoot,
             extensionMode: host.paths.mode === 'development' ? EXTENSION_MODE.Development : EXTENSION_MODE.Production,
@@ -231,7 +243,27 @@ export class KitRuntime implements AgentActions {
             launch: { ...current.launch, openMode: 'lateralPanel', autoOpen: true },
             remoteAccess: { ...current.remoteAccess, enabled: false, enabledByDefaultApplied: true },
         });
+        if (this.options.settings) {
+            await applyToCore(this.context, this.settings);
+        }
         await writeLiveState(this.options.paths.stateFile, NO_SCENE_STATE);
+    }
+
+    public currentSettings(): KitSettings {
+        return this.settings;
+    }
+
+    /** The person changed settings in Claude Code (#1154): the core has them when this is done, and so do the open pages for what they can take. */
+    public applySettings(settings: KitSettings): Promise<void> {
+        return this.enqueue(async () => {
+            await this.ready;
+            if (JSON.stringify(settings) === JSON.stringify(this.settings)) {
+                return;
+            }
+            this.settings = settings;
+            await applyToCore(this.context, settings);
+            await storeSettings(this.options.host.paths.globalStorageDir, settings);
+        });
     }
 
     /** Whether the Code-XR Python environment exists. */
@@ -259,8 +291,7 @@ export class KitRuntime implements AgentActions {
         return run;
     }
 
-    /** Analyses and serves; with `headset`, to the network over HTTPS instead of to this computer over HTTP. */
-    private async runAnalysis(request: AnalyzeRequest, headset = false): Promise<SceneInfo> {
+    private async runAnalysis(request: AnalyzeRequest): Promise<SceneInfo> {
         await this.ready;
         const target = resolveTarget(this.options.root, request.path, 'directory');
         if (!this.pythonReady()) {
@@ -283,18 +314,12 @@ export class KitRuntime implements AgentActions {
         });
         const deep = request.depth === 'deep';
         try {
-            if (headset) {
-                await this.serveToNetwork(true);
-            }
             await AnalysisOrchestrator.orchestrateAnalysis(target, 'XR', 'directory', this.context, deep);
         } catch (error) {
             this.pendingLaunch = null;
-            if (headset) {
-                await this.serveToNetwork(false);
-            }
             throw new AgentActionError(`The analysis failed: ${error instanceof Error ? error.message : String(error)}`);
         }
-        const { url, serverId } = await launched.finally(() => (headset ? this.serveToNetwork(false) : undefined));
+        const { url, serverId } = await launched;
         const session = UnifiedSessionRegistry.getInstance(this.context).getAllSessions()
             .filter((candidate) => candidate.serverId === serverId || (path.resolve(candidate.targetPath) === target && candidate.analysisMode === 'XR'))
             .sort((a, b) => b.startTime.getTime() - a.startTime.getTime())[0];
@@ -310,7 +335,8 @@ export class KitRuntime implements AgentActions {
             startedAt: new Date().toISOString(),
             request,
             sessionId: session?.id ?? null,
-            headset: headset ? headsetAccess(url) : null,
+            headset: null,
+            madeWith: launchFingerprint(this.settings),
         };
         await this.publish();
         // The view is set before a browser opens, so the page lands in it.
@@ -403,6 +429,11 @@ export class KitRuntime implements AgentActions {
         if (!this.scene) {
             throw new AgentActionError('No Code-XR scene is running yet. Call analyze_project first.', { expected: true });
         }
+        if (this.scene.madeWith !== launchFingerprint(this.settings)) {
+            // Another look, city or port since (#1154): the same analysis in a new scene.
+            const { view: _view, follow: _follow, ...request } = this.scene.request;
+            return this.analyze({ ...request, ...options, setupPython: false });
+        }
         if (options.view === 'agent-flow') {
             await this.followAgent(options.follow ?? null);
         }
@@ -486,10 +517,28 @@ export class KitRuntime implements AgentActions {
         return parseFunctionMetrics(payload)[0]?.functions ?? [];
     }
 
-    /** What a Claude Code chat's last turn did to the files it wrote (#1148); null when it has no turn yet. Needs no scene. */
-    public async lastTurn(sessionId: string): Promise<MeasuredTurn | null> {
+    /** The person used /code-xr here: from now on the files are kept as each prompt finds them (#1152). */
+    public keepTurns(): void {
+        this.turns.enable();
+    }
+
+    /** The person sent a prompt to Claude; done when the files are kept as they were (#1152). */
+    public promptSent(sessionId: string, prompt: string): Promise<void> {
+        return this.turns.promptSent(sessionId, prompt);
+    }
+
+    public forgetTurns(sessionIds: readonly string[]): void {
+        this.turns.forget(sessionIds);
+    }
+
+    /**
+     * What a chat's `back`th last turn (1: the last) did to the files
+     * (#1148, #1152); null when it is not known. Needs no scene.
+     */
+    public async turn(sessionId: string, back: number): Promise<MeasuredTurn | null> {
         await this.ready;
-        const turn = readLastTurn(this.options.root, sessionId);
+        const kept = await this.turns.turn(sessionId, back).catch(() => null);
+        const turn = kept ?? (back === 1 ? readLastTurn(this.options.root, sessionId) : null);
         if (!turn?.files.length) {
             return turn && { turn, deltas: [] };
         }
@@ -534,12 +583,13 @@ export class KitRuntime implements AgentActions {
     }
 
     /**
-     * `/code-xr vr` (#1148), after the person agreed: serves the scene to the
-     * network. WebXR needs a secure page and 127.0.0.1 is only one on this
-     * computer, so it is served over HTTPS with a certificate made here; that
-     * takes a new server, and the pages open now have to be opened again.
+     * `/code-xr vr` (#1148, #1151), after the person agreed: opens the running
+     * scene to the network too. WebXR needs a secure page and 127.0.0.1 is
+     * only one on this computer, so the network gets its own HTTPS address,
+     * with a certificate made here; the pages open now keep theirs, in the
+     * same scene.
      */
-    public openForHeadset(sessionId: string | null): Promise<HeadsetAccess> {
+    public openForHeadset(): Promise<HeadsetAccess> {
         return this.enqueue(async () => {
             const scene = this.sceneOrExplain();
             if (scene.headset) {
@@ -548,21 +598,16 @@ export class KitRuntime implements AgentActions {
             if (lanAddresses().length === 0) {
                 throw new AgentActionError('This computer is not on any network, so a headset cannot reach it.');
             }
-            await this.runAnalysis({ ...scene.request, view: 'agent-flow', follow: sessionId ?? scene.request.follow ?? null, open: false, setupPython: false }, true);
-            return (this.scene as RunningScene | null)?.headset as HeadsetAccess;
+            const port = await getActiveServerRegistry().getServer(scene.serverId)?.serverInstance?.openToNetwork?.();
+            if (!port) {
+                throw new AgentActionError('This scene cannot be opened to the network. Run /code-xr stop and /code-xr again.');
+            }
+            const headset = headsetAccess(scene.url, port);
+            if (this.scene === scene) {
+                this.scene = { ...scene, headset };
+            }
+            return headset;
         });
-    }
-
-    /** Switches what the next launch does; the running server is not touched. */
-    private async serveToNetwork(on: boolean): Promise<void> {
-        const settings = ServerSettingsManager.getInstance(this.context);
-        const current = settings.getServerSettings();
-        await settings.updateServerSettings({
-            ...(on ? { mode: 'HTTPS', https: { ...current.https, certSource: 'default' } } : {}),
-            // The core serves a "lateral panel" over plain HTTP, whatever the mode.
-            launch: { ...current.launch, openMode: on ? 'browser' : 'lateralPanel' },
-        });
-        setServerBindHost(on || this.options.lan ? '0.0.0.0' : '127.0.0.1');
     }
 
     /** `/code-xr export` and `codexr export` (#1148, #1108): the scene as a folder that opens without Code-XR. */
@@ -657,7 +702,7 @@ export class KitRuntime implements AgentActions {
             ? { analysisDir: scene.analysisDir, targetRoot: scene.target, refreshState: 'settled', revision: this.revision, following: true }
             : { ...NO_SCENE_STATE, revision: this.revision });
         if (scene) {
-            const { request: _request, sessionId: _sessionId, headset: _headset, ...record } = scene;
+            const { request: _request, sessionId: _sessionId, headset: _headset, madeWith: _madeWith, ...record } = scene;
             const owner: SceneOwner = {
                 sessionId: this.ownerSessionId ?? this.options.followContext?.().envSessionId ?? null,
                 ancestors: processAncestors(process.pid, 3),
@@ -670,10 +715,11 @@ export class KitRuntime implements AgentActions {
 }
 
 /** The scene's address for each network of this computer. */
-function headsetAccess(localUrl: string): HeadsetAccess {
+function headsetAccess(localUrl: string, port: number): HeadsetAccess {
     const [best, ...others] = lanAddresses().map((entry) => {
-        const url = new URL(localUrl);
+        const url = new URL(localUrl.replace(/^http:/, 'https:'));
         url.hostname = entry.address;
+        url.port = String(port);
         return { ...entry, url: url.toString() };
     });
     return { url: best?.url ?? localUrl, others };

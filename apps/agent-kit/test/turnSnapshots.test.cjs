@@ -1,0 +1,96 @@
+'use strict';
+
+/** #1152: what each prompt changed, however it was changed, from Git trees of our own. */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { loadTs } = require('./helpers/loadTs.cjs');
+
+const { TurnSnapshots } = loadTs('runtime/turnSnapshots.ts');
+
+function repository() {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-turns-'));
+    const root = path.join(base, 'shop');
+    const dir = path.join(base, 'kit', 'turns');
+    fs.mkdirSync(path.join(root, 'src'), { recursive: true });
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf8' });
+    const write = (name, text) => fs.writeFileSync(path.join(root, name), text);
+    git('init', '-q');
+    git('config', 'core.autocrlf', 'false');
+    write('.gitignore', 'out/\n');
+    write('src/a.py', 'a = 1\n');
+    write('src/gone.py', 'def gone():\n    return "a function long enough to be found again"\n');
+    git('add', '.');
+    git('commit', '-qm', 'first');
+    return { root, dir, git, write, turns: new TurnSnapshots(root, dir) };
+}
+
+const named = (turn) => turn.files.map((file) => [file.path, file.before, file.after]).sort();
+
+test('a turn is what changed since its prompt: not what was already changed, staged or not, nor ignored files', async () => {
+    const f = repository();
+    f.turns.enable();
+    f.write('src/mine.py', 'mine\n');
+    f.write('src/a.py', 'a = 2\n');
+    f.git('add', 'src/a.py');
+    await f.turns.promptSent('chat-1', 'first\n  prompt');
+    f.write('src/a.py', 'a = 3\n');
+    f.write('src/new file.py', 'new\n');
+    fs.mkdirSync(path.join(f.root, 'out'));
+    f.write('out/built.js', 'built\n');
+    fs.writeFileSync(path.join(f.root, 'logo.png'), Buffer.from([1, 0, 2]));
+    const status = f.git('status', '--porcelain');
+    const objects = f.git('count-objects');
+    const turn = await f.turns.turn('chat-1', 1);
+    assert.equal(turn.prompt, 'first prompt');
+    assert.equal(turn.complete, true);
+    assert.deepEqual(named(turn), [['src/a.py', 'a = 2\n', 'a = 3\n'], ['src/new file.py', null, 'new\n']]);
+    assert.deepEqual(turn.unmeasured, ['logo.png']);
+    assert.equal(f.git('status', '--porcelain'), status, 'the index of the repository is as it was');
+    assert.equal(f.git('count-objects'), objects, 'and so are its objects');
+});
+
+test('each prompt has its own changes; a commit in the middle hides none, and a moved file is one change', async () => {
+    const f = repository();
+    f.turns.enable();
+    await f.turns.promptSent('chat-1', 'one');
+    f.write('src/a.py', 'a = 2\n');
+    f.git('commit', '-qam', 'by Claude');
+    await f.turns.promptSent('chat-1', '/code-xr turn');
+    await f.turns.promptSent('chat-1', '<task-notification> done');
+    await f.turns.promptSent('chat-1', 'two');
+    fs.renameSync(path.join(f.root, 'src/gone.py'), path.join(f.root, 'src/kept.py'));
+    assert.deepEqual((await f.turns.turn('chat-1', 1)).files.map((file) => [file.oldPath, file.path]), [['src/gone.py', 'src/kept.py']]);
+    assert.deepEqual(named(await f.turns.turn('chat-1', 2)), [['src/a.py', 'a = 1\n', 'a = 2\n']]);
+    assert.equal(await f.turns.turn('chat-1', 3), null);
+    // Another process (the chat resumed) knows them too.
+    assert.equal((await new TurnSnapshots(f.root, f.dir).turn('chat-1', 2)).prompt, 'one');
+    f.turns.forget(['chat-1', '../..']);
+    assert.deepEqual(fs.readdirSync(f.dir), []);
+});
+
+test('nothing is kept before the first /code-xr, outside Git, or for an id that is not one', async () => {
+    const f = repository();
+    await f.turns.promptSent('chat-1', 'one');
+    assert.equal(fs.existsSync(f.dir), false);
+    f.turns.enable();
+    await f.turns.promptSent('../chat', 'one');
+    assert.deepEqual(fs.readdirSync(f.dir), []);
+    const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-plain-'));
+    const outside = new TurnSnapshots(plain, f.dir);
+    await outside.promptSent('chat-2', 'one');
+    assert.equal(await outside.turn('chat-2', 1), null);
+});
+
+test('a project that is a folder of the repository only sees its own files', async () => {
+    const f = repository();
+    const turns = new TurnSnapshots(path.join(f.root, 'src'), f.dir);
+    turns.enable();
+    await turns.promptSent('chat-1', 'one');
+    f.write('src/a.py', 'a = 2\n');
+    f.write('top.py', 'top\n');
+    assert.deepEqual(named(await turns.turn('chat-1', 1)), [['a.py', 'a = 1\n', 'a = 2\n']]);
+});

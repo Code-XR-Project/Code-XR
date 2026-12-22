@@ -196,6 +196,11 @@
     "codexr | codexrTree | Code-XR"
   ],
   "settings": [
+    "codeXR.agentFlow.director | boolean | false",
+    "codeXR.agentFlow.heat | boolean | false",
+    "codeXR.agentFlow.realTime | boolean | true",
+    "codeXR.agentFlow.seeThrough | boolean | true",
+    "codeXR.agentFlow.speed | string | \"1\"",
     "codeXR.agents.chatSync.claude | boolean | false",
     "codeXR.agents.chatSync.claude | boolean | true",
     "codeXR.agents.chatSync.codex | boolean | false",
@@ -554,6 +559,7 @@
     "components/codexr/agent-flow/agentFlowRuntime/forecastWeather.js",
     "components/codexr/agent-flow/agentFlowRuntime/handsRefactor.js",
     "components/codexr/agent-flow/agentFlowRuntime/highlightBoxes.js",
+    "components/codexr/agent-flow/agentFlowRuntime/hostPreferences.js",
     "components/codexr/agent-flow/agentFlowRuntime/manifest.json",
     "components/codexr/agent-flow/agentFlowRuntime/mcpSky.js",
     "components/codexr/agent-flow/agentFlowRuntime/modeLifecycle.js",

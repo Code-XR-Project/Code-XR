@@ -24,7 +24,7 @@ function loadPure() {
  * client that records what it is sent and the handlers it is given, and a
  * fetch spy. No DOM entity is ever created on these paths.
  */
-function loadWired({ mode = 'single', capabilities = { agentFlow: true } } = {}) {
+function loadWired({ mode = 'single', capabilities = { agentFlow: true }, preferences = null } = {}) {
     const sent = [];
     const handlers = {};
     const entityRuntimes = [];
@@ -47,7 +47,7 @@ function loadWired({ mode = 'single', capabilities = { agentFlow: true } } = {})
         document: {
             readyState: 'complete',
             addEventListener() {},
-            getElementById() { return null; },
+            getElementById(id) { return id === 'codexr-scene-preferences' && preferences !== null ? { textContent: preferences } : null; },
             querySelector() { return null; },
             querySelectorAll() { return []; },
         },
@@ -107,6 +107,31 @@ test('the runtime is a manifest-assembled multi-part runtime that parses and exp
         assert.equal(typeof runtime[name], 'function', name);
     }
     assert.equal(api.MODE, 'agent-flow');
+});
+
+test('Agent Flow starts as the person\'s settings say, and follows a change of them without undoing the viewer\'s own (#1154)', () => {
+    const chosen = { realTime: false, speed: 2, director: false, seeThrough: false, heat: true };
+    const { runtime, handlers } = loadWired({ preferences: JSON.stringify({ version: 1, agentFlow: chosen }) });
+    const now = () => { const { realTime, speed, toggles } = runtime.getState(); return { realTime, speed, seeThrough: toggles.seeThrough, heat: toggles.heat }; };
+    assert.deepEqual(now(), { realTime: false, speed: 2, seeThrough: false, heat: true });
+    runtime.setToggle('heat', false);
+    const push = (agentFlow) => handlers['scene-preferences']({ payload: { agentFlow } });
+    push({ ...chosen, speed: 4 });
+    assert.deepEqual(now(), { realTime: false, speed: 4, seeThrough: false, heat: false }, 'only the speed changed');
+    // The Director waits for the mode; turned off by hand, it stays off.
+    push({ ...chosen, speed: 4, director: true });
+    assert.equal(runtime.getState().director.enabled, false);
+    push({ ...chosen, speed: 4 });
+    runtime.__testing.state.active = true;
+    push({ ...chosen, speed: 4, director: true });
+    assert.equal(runtime.getState().director.enabled, true);
+    runtime.setDirector(false);
+    push({ ...chosen, speed: 1, director: true });
+    assert.equal(runtime.getState().director.enabled, false);
+    for (const preferences of [null, 'not json', '{}', '{"agentFlow":{"speed":"fast","heat":1}}']) {
+        const { realTime, speed, toggles } = loadWired({ preferences }).runtime.getState();
+        assert.deepEqual([realTime, speed, toggles.seeThrough, toggles.heat], [true, 1, true, false], String(preferences));
+    }
 });
 
 test('normalizeDataset rejects non-datasets and drops step file indexes that point nowhere', () => {
@@ -359,6 +384,33 @@ test('playback: play advances one step per interval, waits for the hop, stops at
     count = 0;
     playback.reset(-1);
     assert.equal(playback.play(), false, 'nothing to play without steps');
+});
+
+test('#1150 playback: an asked replay caps the real waits until it ends or the playhead is moved', () => {
+    const clock = fakeScheduler();
+    const steps = [{ at: 1000, turn: 0 }, { at: 2000, turn: 0 }, { at: 42_000, turn: 0 }, { at: 82_000, turn: 0 }];
+    const playback = api.createPlayback({
+        schedule: clock.schedule, cancel: clock.cancel, getCount: () => steps.length, getStepTiming: (index) => steps[index],
+    });
+    playback.reset(-1);
+    playback.play(2500);
+    clock.fire();
+    assert.equal(clock.pending()[0].ms, 1000, 'a short wait is the real one');
+    clock.fire();
+    assert.equal(clock.pending()[0].ms, 2500, 'not the 40 s Claude was thinking');
+    playback.pause();
+    playback.play();
+    assert.equal(playback.interval(), 2500, 'a pause keeps the cap');
+    clock.fire();
+    clock.fire();
+    assert.equal(playback.getState().index, 3);
+    clock.fire();
+    assert.equal(playback.getState().playing, false);
+    assert.equal(playback.interval(3), 40_000, 'the replay ended: real time again');
+    playback.seek(0);
+    playback.play(2500);
+    playback.seek(1);
+    assert.equal(playback.interval(), 40_000, 'the person moved the playhead');
 });
 
 test('playback: seeking, stepping and turn jumps never animate backwards', () => {

@@ -20,6 +20,7 @@ plus a Claude Code plugin that wraps it.
 | Stop | KX3 #1126 | `/code-xr stop`, `stop_scene`, `codexr stop`, and a `SessionEnd` hook: no scene outlives the chat |
 | No tokens | #1144 | `/code-xr` and its arguments run without a model turn: `plugin/hooks/launcher.js`, `src/mcp/launcherCommand.ts` (below) |
 | More commands | KX5 #1148 | `/code-xr help`, `focus`, `replay`, `turn`, `hotspots`, `metrics`, `refresh`, `vr`, `export`, `status` (below), and `codexr export` (part of K7 #1108) |
+| Settings | KX6 #1154 | Rows in Claude Code's `/config` and `/code-xr config` (below): `src/settings/` |
 | Clean chats | #1139 | `/code-xr clean-chats`, `clean_chats`, `codexr clean-chats`: delete this repository's old Claude Code chats, after a confirmation |
 
 ## Build and run
@@ -111,13 +112,14 @@ arguments of the one command, not commands of their own:
 |---|---|
 | `/code-xr help` | Lists these commands |
 | `/code-xr focus <file>` | The camera flies to the file's building, which stays marked. Desktop pages of this computer only; a headset keeps its view |
-| `/code-xr replay [n]` | Agent Flow plays the chat's last turn (or last `n`) again |
-| `/code-xr turn` | What the last turn did to the code: complexity, lines and functions of each file, before and after. Needs no scene |
+| `/code-xr replay [n]` | Agent Flow plays the chat's last turn (or last `n`) again, with Claude's long waits cut to 2.5 s |
+| `/code-xr turn [n]` | What the last prompt changed (or the `n`th last): files, functions, and complexity before and after. Needs no scene |
 | `/code-xr hotspots` | The ten files with the most complexity times recent commits |
 | `/code-xr metrics <file>` | A file's measurements and its functions, the most complex first |
 | `/code-xr refresh` | Measures the project again now, in the open scene. The scene already does it by itself a few seconds after a file is saved; this does not wait |
 | `/code-xr vr` | After a yes, serves the scene to the local network over HTTPS and prints its address and a QR code for a headset |
 | `/code-xr export [folder]` | Saves the scene (city and dependency graph) as a folder any static web server opens. Default `~/codexr-exports/<project>-<date>` |
+| `/code-xr config [setting] [value]` | Your settings (below): alone it lists them, with a setting its values, with a value it changes it. `config reset` puts all back |
 | `/code-xr status` | The scene's address, how many pages show it, which chat it follows |
 | `/code-xr stop` | Stops the scene |
 | `/code-xr clean-chats` | Deletes the repository's old Claude Code chats, after asking (below) |
@@ -169,16 +171,28 @@ is no note; Claude then has only the description of `focus_file` to go by.
 written its transcript: the scene then switches to the chat when the file
 appears (`KitRuntime.followWhenStarted`).
 
-**How `turn` knows the "before" (#1148).** Claude Code's transcript keeps, with every
-Edit and Write, the whole file as it was. The first one of each file in the turn,
-sub-agents included, is measured against the file on disk now
-(`src/runtime/lastTurn.ts`, `core/metrics/fileVersionMeasure.ts`). Files changed by a
-shell command are listed as not measured.
+**How `turn` knows the "before" (#1148, #1152).** A turn is one prompt of the person.
+The `UserPromptSubmit` hook sends each prompt to the plugin's server before Claude reads
+it (its answer is empty, so nothing is added to the prompt), and the server keeps how the
+project's files are at that moment (`src/runtime/turnSnapshots.ts`). `turn` measures the
+difference, whatever made it: Claude's edit tools, a script, `sed`, a formatter.
+
+- It starts with the first `/code-xr` command in a repository; before that nothing is kept.
+  For an older turn, the chat's transcript is read (`src/runtime/lastTurn.ts`): it has the
+  files Claude's edit tools changed, not those of a shell command, and `turn` says so.
+- A snapshot is a Git tree with an index and objects of its own in
+  `~/.codexr/projects/<project>/turns/`. The repository's index, objects and history are not
+  touched, ignored files stay out, and nothing leaves this computer. The last 20 turns of a
+  chat are kept, for a week after its last prompt or until `clean-chats` deletes the chat.
+- What anyone changes between two prompts counts: the person's own edits, or another chat
+  working in the same folder.
 
 **What `vr` opens (#1148).** A scene is served to this computer only, over HTTP.
-WebXR in a headset needs a secure page, so after the yes the scene is served again
-on every network interface over HTTPS, with the certificate Code-XR makes
-(the headset warns about it once). Anyone on the network can open it, with the
+WebXR in a headset needs a secure page, so after the yes the same scene also gets an
+HTTPS address on every network interface, with the certificate Code-XR makes
+(the headset warns about it once). The pages open on this computer keep their address
+and their session, and the headset joins their room (`core/server/networkListener.ts`,
+#1151). Anyone on the network can open it, with the
 project's file names and the chat's activity; `/code-xr stop` closes it and the next
 `/code-xr` is private again. The address is that of the first real network adapter;
 WSL, Hyper-V, Docker and VPN ones are listed as alternatives (`src/runtime/lanAddress.ts`).
@@ -210,6 +224,26 @@ default view. Details and the full `follow` table:
 From a terminal: `codexr analyze --agent-flow` (the current agent session:
 inside Claude Code its own, else the newest live one of the project) or
 `codexr analyze --follow <claude-code|codex|newest|session id>`.
+
+## Settings (KX6, #1154)
+
+Search `Code-XR` in Claude Code's `/config`, or type `/code-xr config`. Both
+change the same values, cost no tokens and hold for all your projects.
+
+| Group | Settings | An open scene takes a change |
+|---|---|---|
+| Look | `environment`, `palette`, `backgroundColor`, `groundColor` | The next `/code-xr`, which makes the scene again |
+| City | `chart`, `height`, `area`, `color` (the classic city, not Agent Flow's) | The next `/code-xr` |
+| Analysis | `autoRefresh`, `refreshDelay` | At once |
+| Opening | `openBrowser`, `firstView` (Agent Flow or the city), `port` | The next `/code-xr` |
+| Agent Flow | `realTime`, `speed`, `director`, `seeThrough`, `flowHeat` | At once; what you did not change stays as you left it in the scene |
+| You | `name`, `avatar` | When its page is reloaded |
+
+- **One list**, `src/settings/kitSettings.ts`. `userConfig` in `plugin.json` (the rows) and `env` in `.mcp.json` (what the server starts with) must equal it; `test/settings.test.cjs` compares them. The Agent Flow ones come from `packages/user-preferences`, shared with the extension (`codeXR.agentFlow.*`) and the IDE.
+- **Who stores them:** Claude Code, in its `settings.json` (`pluginConfigs`). `applySettings.ts` writes them to the core's own files under `~/.codexr`; `claude-code-settings.json` there keeps the last ones, so `codexr` in a terminal looks the same.
+- **A running server** is not told by Claude Code, so `launcher.js` sends the values with each command, and at once when one changes in `/config`. Where Claude Code has no hooks modules, a change made in `/config` counts from the next chat, and `/code-xr config` changes this chat only and prints the `/config` line that keeps it.
+- Opening the scene to the network is not a setting: `/code-xr vr` asks every time.
+- Lists of values need Claude Code 2.1.271 or later.
 
 ## Stopping (KX3, #1126)
 
@@ -327,6 +361,7 @@ src/runtime/           KitRuntime: the AgentActions over the core (analysis queu
 src/mcp/               the MCP server: core tools + show_city + the view resource
 src/view/              the city view (Canvas2D, no network) and its HTML template
 plugin/                Claude Code plugin sources (commands/, hooks/, .mcp.json)
+src/settings/          the settings: their list, and what each becomes in the core
 codex/                 Codex custom prompt source (prompts/code-xr.md)
 gemini/                Gemini CLI extension sources (gemini-extension.json, commands/code-xr.toml)
 scripts/stagePlugin.cjs  stages dist/claude-plugin, dist/codex and dist/gemini-extension

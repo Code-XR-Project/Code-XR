@@ -1,6 +1,6 @@
 /** #714: declarations of scenePreferences.js (see the module comment there). */
 
-export type ScenePreferenceCategory = 'Voice' | 'Team';
+export type ScenePreferenceCategory = 'Voice' | 'Team' | 'Agent Flow';
 
 interface DefinitionBase<T> {
     /** Host-neutral key; the extension prefixes it with `codeXR.`. */
@@ -27,6 +27,14 @@ export interface ScenePreferencesPayload {
         readonly authorNames: 'initials' | 'names' | 'anonymous';
         /** #1012: the newcomer tour's AI narrator (opt-in). */
         readonly aiNarrator: boolean;
+    };
+    /** #1154: how Agent Flow starts. */
+    readonly agentFlow: {
+        readonly realTime: boolean;
+        readonly speed: number;
+        readonly director: boolean;
+        readonly seeThrough: boolean;
+        readonly heat: boolean;
     };
 }
 

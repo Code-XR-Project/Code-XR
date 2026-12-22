@@ -8,7 +8,9 @@ import { qrTerminalText } from '@codexr/core/xr/headsetQr';
 import type { FunctionMetric } from '@codexr/core/metrics/functionMetrics';
 import type { HeadsetAccess, KitRuntime, MeasuredTurn, RuntimeStatus } from '../runtime/kitRuntime';
 import { defaultExportFolder } from '../runtime/sceneExport';
+import { normalizeSettings, type KitSettings, type SettingValue } from '../settings/kitSettings';
 import { cleanChats, chatsOf, failedClause, keptClause } from './cleanChats';
+import { runConfig } from './launcherConfig';
 import { helpText, hotspotsText, matchFile, metricsText, turnText } from './launcherReports';
 
 /**
@@ -29,6 +31,14 @@ import { helpText, hotspotsText, matchFile, metricsText, turnText } from './laun
  * - the `UserPromptExpansion` hook, on older versions (`reply: "hook"`): the
  *   answer is the hook's own JSON, which blocks the command and shows the
  *   text. It has no dialog, so a question names the argument that agrees.
+ *
+ * A third one, the `UserPromptSubmit` hook, sends each prompt before Claude
+ * reads it (`event: "prompt"`), so `turn` knows how the files were (#1152).
+ * Its answer is empty: anything else would reach Claude.
+ *
+ * Settings (#1154): Claude Code stores them and starts the server with them,
+ * but does not tell a running one. `launcher.js` sends them with each command
+ * (`settings`), and when one changes in `/config` (`event: "settings"`).
  */
 
 export const LAUNCHER_TOOL = 'run_command';
@@ -50,6 +60,8 @@ export interface LauncherAnswer {
     };
     /** For Claude, with the person's next message; never starts a turn. */
     readonly note?: string;
+    /** Settings `/code-xr config` changed, for Claude Code to store. */
+    readonly set?: Readonly<Record<string, SettingValue>>;
 }
 
 export interface LauncherRequest {
@@ -71,11 +83,16 @@ export interface LauncherActions extends AgentActions {
     refreshInPlace(): Promise<SceneInfo>;
     fileMetrics(options: { readonly fresh: boolean }): Promise<FileMetrics[]>;
     functionsOf(relativePath: string): Promise<readonly FunctionMetric[]>;
-    lastTurn(sessionId: string): Promise<MeasuredTurn | null>;
+    turn(sessionId: string, back: number): Promise<MeasuredTurn | null>;
+    keepTurns(): void;
+    promptSent(sessionId: string, prompt: string): Promise<void>;
+    forgetTurns(sessionIds: readonly string[]): void;
     showFile(relativePath: string): Promise<PageAnswer>;
     replayTurns(sessionId: string, turns: number): Promise<PageAnswer>;
-    openForHeadset(sessionId: string | null): Promise<HeadsetAccess>;
+    openForHeadset(): Promise<HeadsetAccess>;
     exportScene(destination: string): Promise<string>;
+    currentSettings(): KitSettings;
+    applySettings(settings: KitSettings): Promise<void>;
 }
 
 export interface LauncherOptions {
@@ -142,7 +159,7 @@ function describeHeadset(access: HeadsetAccess): string {
         qrTerminalText(access.url),
         ...(access.others.length ? [`If it does not load, try: ${access.others.map((other) => `${other.url} (${other.name})`).join(', ')}`] : []),
         'The first time the browser warns about the certificate, which this computer made: choose Advanced, then Proceed.',
-        'If this computer\'s firewall asks, allow it on private networks. The pages open on this computer lost the scene: /code-xr opens it again.',
+        'If this computer\'s firewall asks, allow it on private networks. The pages open on this computer stay in the same scene.',
         'Anyone on this network can open it until /code-xr stop.',
     ].join('\n');
 }
@@ -166,7 +183,9 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
         if (!insideGitRepository(options.root)) {
             return { text: '/code-xr needs a chat working in a Git repository.' };
         }
-        const view = { view: 'agent-flow' as const, follow: request.sessionId ?? 'current', open: true };
+        const { openBrowser, firstView } = options.runtime.currentSettings();
+        const inAgentFlow = firstView !== 'city';
+        const view = { ...(inAgentFlow ? { view: 'agent-flow' as const, follow: request.sessionId ?? 'current' } : {}), open: openBrowser !== false };
         let scene: SceneInfo;
         try {
             scene = await options.runtime.openScene(view).catch((error: unknown) => {
@@ -184,7 +203,7 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
             }
             throw error;
         }
-        const waiting = request.sessionId !== null && !followsChat(scene, request.sessionId);
+        const waiting = inAgentFlow && request.sessionId !== null && !followsChat(scene, request.sessionId);
         if (waiting) {
             options.runtime.followWhenStarted(request.sessionId as string);
         }
@@ -206,6 +225,7 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
         const result = run(agreed);
         const count = result.deleted.length;
         if (agreed) {
+            options.runtime.forgetTurns(result.deleted.map((chat) => chat.sessionId));
             return { text: `${count ? `Deleted ${chatsOf(count)} of ${name}.` : `No Claude Code chat of ${name} was deleted.`}${keptClause(result)}${failedClause(result)}` };
         }
         if (!count) {
@@ -243,12 +263,19 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
         return { text: `Agent Flow plays the last ${turns === 1 ? 'turn' : `${turns} turns`} of this chat again.${inPages(shown)}` };
     };
 
-    const turn = async (request: LauncherRequest): Promise<LauncherAnswer> => {
-        const last = request.sessionId ? await options.runtime.lastTurn(request.sessionId) : null;
-        return { text: last ? turnText(last.turn.prompt, last.deltas, last.turn.unmeasured) : 'This chat has no turn yet.' };
+    const turn = async (request: LauncherRequest, typed: string): Promise<LauncherAnswer> => {
+        const back = typed ? Number(typed) : 1;
+        if (!Number.isInteger(back) || back < 1) {
+            return { text: 'Which turn? /code-xr turn is the last one, /code-xr turn 2 the one before it.' };
+        }
+        const done = request.sessionId ? await options.runtime.turn(request.sessionId, back) : null;
+        if (done) {
+            return { text: turnText(done.turn, done.deltas, back) };
+        }
+        return { text: back === 1 ? 'This chat has no turn yet.' : 'That turn was not kept: the last 20 are, from the first /code-xr in this repository on.' };
     };
 
-    const headset = async (request: LauncherRequest, agreed: boolean): Promise<LauncherAnswer> => {
+    const headset = async (agreed: boolean): Promise<LauncherAnswer> => {
         const status = await options.runtime.status();
         if (!status.scene || !status.servedHere) {
             return { text: 'No Code-XR scene is open from this chat. Open it with /code-xr first.' };
@@ -262,7 +289,7 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
                 },
             };
         }
-        return { text: describeHeadset(status.headset ?? await options.runtime.openForHeadset(request.sessionId)) };
+        return { text: describeHeadset(status.headset ?? await options.runtime.openForHeadset()) };
     };
 
     const refresh = async (): Promise<LauncherAnswer> => {
@@ -277,6 +304,15 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
         return { text: `Scene saved in ${folder}\nIt has the city and the dependency graph, without this chat. Open it through any static web server (README-EXPORT.md inside says how).` };
     };
 
+    const config = async (rest: string): Promise<LauncherAnswer> => {
+        const before = options.runtime.currentSettings();
+        const answer = runConfig(rest, before);
+        if (answer.set) {
+            await options.runtime.applySettings({ ...before, ...answer.set });
+        }
+        return answer;
+    };
+
     const run = async (request: LauncherRequest, command: string, rest: string): Promise<LauncherAnswer | null> => {
         const { runtime } = options;
         const agreed = request.confirmed || rest.toLowerCase() === 'confirm';
@@ -289,14 +325,18 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
                 return withFile(rest, '/code-xr metrics <file>', true, async (record) => ({
                     text: metricsText(record, await runtime.functionsOf(record.relativePath)),
                 }));
+            case 'turn':
+                return turn(request, rest);
             case 'replay':
                 return replay(request, rest);
             case 'export':
                 return save(rest);
+            case 'config':
+                return config(rest);
             case 'clean-chats':
                 return rest && !agreed ? null : clean(request, agreed);
             case 'vr':
-                return rest && !agreed ? null : headset(request, agreed);
+                return rest && !agreed ? null : headset(agreed);
         }
         // The rest take no argument: a word more is a mistake, not something to ignore.
         if (rest) {
@@ -313,8 +353,6 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
                 return { text: describeStatus(await runtime.status()) };
             case 'refresh':
                 return refresh();
-            case 'turn':
-                return turn(request);
             case 'hotspots':
                 return { text: hotspotsText(await runtime.fileMetrics({ fresh: true })) };
             case 'stop': {
@@ -327,6 +365,7 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
     };
 
     return async (request) => {
+        options.runtime.keepTurns();
         const typed = request.args.trim();
         const [word = ''] = typed.split(/\s/, 1);
         try {
@@ -341,7 +380,13 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
 
 /** The answer as a blocking `UserPromptExpansion` hook gives it. */
 function hookReply(answer: LauncherAnswer): string {
-    const reason = answer.confirm ? `${answer.text}\nTo agree, type: ${answer.confirm.typed}` : answer.text;
+    // This way cannot store a setting: Claude Code's own command does.
+    const store = Object.entries(answer.set ?? {}).map(([key, value]) => `/config code-xr.${key}=${value}`);
+    const reason = [
+        answer.text,
+        ...(answer.confirm ? [`To agree, type: ${answer.confirm.typed}`] : []),
+        ...(store.length ? ['Only in this chat. To keep it, type:', ...store] : []),
+    ].join('\n');
     return JSON.stringify({
         decision: 'block', reason,
         hookSpecificOutput: { hookEventName: 'UserPromptExpansion', suppressOriginalPrompt: true },
@@ -362,6 +407,9 @@ export function launcherHandler(options: LauncherOptions): McpToolHandler {
                     session: { type: 'string' },
                     confirmed: { type: 'boolean' },
                     reply: { type: 'string', enum: ['answer', 'hook'] },
+                    event: { type: 'string', enum: ['prompt', 'settings'] },
+                    prompt: { type: 'string' },
+                    settings: { type: 'object' },
                 },
             },
             annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
@@ -369,6 +417,16 @@ export function launcherHandler(options: LauncherOptions): McpToolHandler {
         },
         async call(args): Promise<McpToolResult> {
             const session = typeof args['session'] === 'string' ? args['session'].trim() : '';
+            if (args['event'] === 'prompt') {
+                await options.runtime.promptSent(session, typeof args['prompt'] === 'string' ? args['prompt'] : '');
+                return { content: [{ type: 'text', text: '{}' }] };
+            }
+            if (args['settings'] && typeof args['settings'] === 'object') {
+                await options.runtime.applySettings(normalizeSettings(args['settings']));
+            }
+            if (args['event'] === 'settings') {
+                return { content: [{ type: 'text', text: '{}' }] };
+            }
             const answer = await run({
                 args: typeof args['args'] === 'string' ? args['args'] : '',
                 sessionId: session || null,

@@ -97,38 +97,42 @@ test('/code-xr clean-chats deletes only once confirmed, never this chat, a live 
 });
 
 /** Runs the hooks module's command hook over a stand-in for `$`. */
-async function runHook({ args = '', answers, choose, connected = true }) {
+async function runHook({ args = '', answers, choose, connected = true, options = {}, deny, change }) {
     // By its file: it imports voice.js beside it (#1159).
     const { register } = await import(pathToFileURL(path.join(PLUGIN, 'hooks', 'launcher.js')).href);
-    let hook;
-    let matcher;
+    const hooks = {};
     register((event, match, handler) => {
-        if (event === 'command.run') {
-            matcher = match;
-            hook = handler;
-        }
+        hooks[event] = { match, handler };
         return { catch: () => undefined };
-    });
-    assert.deepEqual(matcher, { command: 'code-xr:code-xr' });
+    }, options);
+    assert.deepEqual(Object.keys(hooks).sort(), ['command.run', 'config.set', 'session.end', 'session.start', 'turn.complete', 'turn.start']);
+    assert.deepEqual(hooks['command.run'].match, { command: 'code-xr:code-xr' });
     const calls = [];
+    const stored = [];
     const asked = [];
     const $ = {
         session: { id: async () => 'chat-1' },
         clock: { sleep: async () => undefined },
         ui: { ask: async (question, options) => { asked.push(options.options); return choose(question, options); } },
+        config: { set: async (entry) => { stored.push(entry); return deny ? { deny } : { value: entry.value }; } },
         mcp: {
             connect: async () => (connected ? { isConnected: true, server: 'plugin:code-xr:code-xr' } : { isConnected: false, reason: 'failed' }),
             call: async (_server, tool, input) => { calls.push({ tool, ...input }); return { isError: false, content: [{ type: 'text', text: JSON.stringify(answers[calls.length - 1]) }] }; },
         },
     };
-    const result = await hook($, { args }, () => assert.fail('next() would send the command to Claude'));
-    return { result, calls, asked };
+    if (change) {
+        assert.match(change.key, hooks['config.set'].match.key);
+        const result = await hooks['config.set'].handler($, change, async () => (deny ? { deny } : { value: change.value }));
+        return { result, calls };
+    }
+    const result = await hooks['command.run'].handler($, { args }, () => assert.fail('next() would send the command to Claude'));
+    return { result, calls, asked, stored };
 }
 
 test('the hooks module answers the command itself: text for the person only, the note for Claude\'s next turn', async () => {
-    const { result, calls } = await runHook({ answers: [{ text: 'Open.', note: 'Point.' }] });
+    const { result, calls } = await runHook({ answers: [{ text: 'Open.', note: 'Point.' }], options: { palette: 'foxy' } });
     assert.deepEqual(result, { text: 'Open.', isTextDisplayOnly: true, context: ['Point.'] });
-    assert.deepEqual(calls, [{ tool: 'run_command', args: '', session: 'chat-1', confirmed: false, reply: 'answer' }]);
+    assert.deepEqual(calls, [{ tool: 'run_command', args: '', session: 'chat-1', confirmed: false, reply: 'answer', settings: { palette: 'foxy' } }]);
 });
 
 test('the hooks module confirms in a dialog: Cancel first for a deletion, nothing done unless the exact yes comes back', async () => {
@@ -143,6 +147,21 @@ test('the hooks module confirms in a dialog: Cancel first for a deletion, nothin
         assert.equal(no.calls.length, 1);
         assert.equal(no.result.isTextDisplayOnly, true);
     }
+});
+
+test('a setting changed by the command is stored in Claude Code, and one changed in /config reaches the server (#1154)', async () => {
+    const answers = [{ text: 'palette: ubuntu -> sunset.', set: { palette: 'sunset' } }];
+    const typed = await runHook({ args: 'config palette sunset', answers });
+    assert.deepEqual(typed.stored, [{ key: 'code-xr.palette', value: 'sunset' }]);
+    assert.equal(typed.result.text, 'palette: ubuntu -> sunset.');
+    const refused = await runHook({ args: 'config palette sunset', answers, deny: 'managed' });
+    assert.match(refused.result.text, /did not store palette: managed\. It counts only in this chat\.$/);
+    const change = { key: 'code-xr.port', value: 4000 };
+    const menu = await runHook({ change, answers: [{}], options: { palette: 'foxy', port: 3000 } });
+    assert.deepEqual(menu.result, { value: 4000 });
+    assert.deepEqual(menu.calls, [{ tool: 'run_command', event: 'settings', settings: { palette: 'foxy', port: 4000 } }]);
+    assert.equal((await runHook({ change, answers: [], deny: 'managed' })).calls.length, 0);
+    assert.deepEqual((await runHook({ change, answers: [], connected: false })).result, { value: 4000 });
 });
 
 test('with its server down the hooks module says so and still does not spend a turn', async () => {
@@ -160,4 +179,14 @@ test('hooks.json wires both ways to the same tool, and the MCP server is started
     assert.equal(entry.hooks[0].tool, 'run_command');
     const mcp = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.mcp.json'), 'utf8'));
     assert.ok(mcp.mcpServers['code-xr'].args.includes('--launcher'));
+});
+
+test('a prompt is announced to the server, and its answer adds nothing to it (#1152)', { skip }, async () => {
+    const { hooks } = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'hooks', 'hooks.json'), 'utf8'));
+    const [hook] = hooks.UserPromptSubmit[0].hooks;
+    assert.deepEqual([hook.type, hook.tool, hook.input], ['mcp_tool', 'run_command', { event: 'prompt', prompt: '${prompt}', session: '${session_id}' }]);
+    const f = project();
+    await withServer({ root: f.root, env: f.env, args: ['--launcher'] }, async (_client, run) => {
+        assert.deepEqual(await run({ event: 'prompt', prompt: 'stop', session: 's1' }), {}, 'not run as a command either');
+    });
 });

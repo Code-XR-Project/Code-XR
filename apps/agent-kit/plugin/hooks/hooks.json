@@ -1,5 +1,5 @@
 {
-  "description": "Code-XR: /code-xr is answered here, the scene's microphone talks to this session (voice.js, imported by launcher.js, #1159), without a model turn (launcher.js, or the UserPromptExpansion hook where Claude Code has no mods); and when a Claude Code session ends, the Code-XR scene it started is stopped (a safety net: the MCP server already stops its scene when Claude Code closes it).",
+  "description": "Code-XR: /code-xr is answered here, without a model turn (launcher.js, or the UserPromptExpansion hook where Claude Code has no mods); each prompt is announced to the plugin's own server before Claude reads it, so /code-xr turn can tell what changed since (nothing is added to the prompt); the scene's microphone talks to this session (voice.js, imported by launcher.js, #1159); and when a Claude Code session ends, the Code-XR scene it started is stopped (a safety net: the MCP server already stops its scene when Claude Code closes it).",
   "modules": [
     "./launcher.js"
   ],
@@ -19,6 +19,23 @@
             },
             "timeout": 600,
             "statusMessage": "Code-XR"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:code-xr:code-xr",
+            "tool": "run_command",
+            "input": {
+              "event": "prompt",
+              "prompt": "${prompt}",
+              "session": "${session_id}"
+            },
+            "timeout": 10
           }
         ]
       }

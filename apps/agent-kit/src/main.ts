@@ -8,6 +8,8 @@ import { cleanChats, describeCleanChats } from './mcp/cleanChats';
 import { createKitMcpServer } from './mcp/kitMcp';
 import { KitRuntime, readSceneRecord } from './runtime/kitRuntime';
 import { defaultExportFolder } from './runtime/sceneExport';
+import { readStoredSettings } from './settings/applySettings';
+import { settingsFromEnv } from './settings/kitSettings';
 import { ownedBySession, processAncestors, stopSceneProcess } from './runtime/sceneStop';
 
 /**
@@ -27,6 +29,9 @@ function envSessionId(env: NodeJS.ProcessEnv = process.env): string | null {
 const log = (line: string): void => {
     process.stderr.write(`${line}\n`);
 };
+
+/** The person's settings of Code-XR in Claude Code (#1154): from it, or the last ones it gave. */
+const personSettings = (): ReturnType<typeof settingsFromEnv> => settingsFromEnv(process.env) ?? readStoredSettings(storageDirOf());
 
 function createHost(line: CommandLine, interactive: boolean): { host: HeadlessHost; paths: ReturnType<typeof projectPaths> } {
     const { installRoot, mode } = resolveInstallRoot(__dirname);
@@ -68,7 +73,7 @@ async function analysisRuntime(line: CommandLine): Promise<KitRuntime | null> {
     const interactive = !!process.stdin.isTTY && !!process.stderr.isTTY;
     const { host, paths } = createHost(line, interactive);
     const runtime = new KitRuntime({
-        root: line.root, host, paths, lan: line.lan, verbose: line.verbose,
+        root: line.root, host, paths, lan: line.lan, verbose: line.verbose, settings: personSettings(),
         // Run from Claude Code's Bash tool, "current" is that session.
         followContext: () => ({ clientName: process.env['CLAUDECODE'] === '1' ? 'claude-code' : null, envSessionId: envSessionId() }),
     });
@@ -279,7 +284,7 @@ async function mcp(line: CommandLine): Promise<number> {
     const { host, paths } = createHost(line, false);
     let server: ReturnType<typeof createKitMcpServer> | null = null;
     const runtime = line.readOnly ? null : new KitRuntime({
-        root: line.root, host, paths, verbose: line.verbose,
+        root: line.root, host, paths, verbose: line.verbose, settings: personSettings(),
         followContext: () => ({ clientName: server?.clientInfo()?.name ?? null, envSessionId: envSessionId() }),
     });
     server = createKitMcpServer({ root: line.root, stateFile: paths.stateFile, runtime, sessionId: () => envSessionId(), launcher: line.launcher });
