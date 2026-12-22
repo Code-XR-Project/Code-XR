@@ -31,6 +31,9 @@ interface ShareRecord {
 /** How long a guest's page has to learn that the session ended before the tunnel goes. */
 const GOODBYE_MS = 300;
 
+/** After this, a link that never opened is not checked any more. */
+const FOLLOW_LINK_MS = 30 * 60_000;
+
 const NOTHING = (): void => { /* a share on demand shows its codes itself */ };
 
 export interface StartSharingOptions {
@@ -66,6 +69,8 @@ export class RemoteAccessManager implements HostDisposable {
     private readonly registrySubscription: HostDisposable;
     /** Waits until the link can be opened (#1174); replaced in tests, where no link is real. */
     public checkLink: typeof checkPublicLink = checkPublicLink;
+    /** Between two checks of a link that did not open yet. */
+    public recheckMs = 5000;
     private disposed = false;
     private autoStartSuppressed = false;
 
@@ -144,19 +149,43 @@ export class RemoteAccessManager implements HostDisposable {
         try {
             const publicUrl = await this.waitForPublicUrl(child);
             remoteServer.setRemotePublicUrl(publicUrl);
+            const asked = Date.now();
             const reach = await this.checkLink(publicUrl, () => this.shares.get(serverId) === record);
+            logger.info(`Link check: ${reach} after ${Math.round((Date.now() - asked) / 1000)} s.`);
             if (this.shares.get(serverId) !== record) {
                 // Stopped, or fallen, while nobody had the link yet.
                 return this.stateOf(serverId);
             }
             const state = this.sharedState(remoteServer, publicUrl, reach);
             this.updateState(serverId, state);
+            if (reach !== 'ok') {
+                void this.followLink(serverId, record, publicUrl, onDemand);
+            }
             return state;
         } catch (error) {
             await this.stopSharing(serverId, false);
             const message = error instanceof Error ? error.message : String(error);
             this.updateState(serverId, { status: 'error', pendingRequests: 0, error: message });
             throw error;
+        }
+    }
+
+    /** Keeps checking a link that was given before it opened (#1174), and says when it does. */
+    private async followLink(serverId: string, record: ShareRecord, publicUrl: string, onDemand: boolean): Promise<void> {
+        const alive = (): boolean => this.shares.get(serverId) === record;
+        const started = Date.now();
+        while (alive() && Date.now() - started < FOLLOW_LINK_MS) {
+            await new Promise((resolve) => { setTimeout(resolve, this.recheckMs).unref(); });
+            if (!alive() || await this.checkLink(publicUrl, alive) !== 'ok' || !alive()) {
+                continue;
+            }
+            logger.info(`The link opens after ${Math.round((Date.now() - started) / 1000)} s more.`);
+            const { linkAdvice: _done, ...state } = this.stateOf(serverId);
+            this.updateState(serverId, state);
+            if (!onDemand) {
+                void getHost().notifier.notify('info', 'The invitation link works now: you can send it.');
+            }
+            return;
         }
     }
 
@@ -225,6 +254,14 @@ export class RemoteAccessManager implements HostDisposable {
             env: { ...process.env, HOME: isolatedHome, USERPROFILE: isolatedHome },
         });
         child.stdin.end();
+        // Why a link is slow or falls later; cloudflared never sees an invitation or a code.
+        child.stderr.on('data', (chunk: Buffer) => {
+            for (const line of chunk.toString('utf8').split(/\r?\n/)) {
+                if (/ (?:WRN|ERR) |egistered tunnel connection/.test(line)) {
+                    logger.info(`cloudflared: ${line.trim().slice(0, 300)}`);
+                }
+            }
+        });
         const killWithProcess = (): void => { child.kill(); };
         process.once('exit', killWithProcess);
         child.once('exit', () => process.off('exit', killWithProcess));

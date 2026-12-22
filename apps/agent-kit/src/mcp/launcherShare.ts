@@ -28,10 +28,10 @@ export function shareLine(share: ShareStatus): string {
 
 function describeShare(share: ShareStatus, fresh: boolean): string {
     return [
-        fresh ? 'The scene is on the internet. Send this link to whoever you want in it:' : 'The scene is shared. The link:',
+        share.advice ? 'The scene is shared, but its link does not open yet:' : fresh ? 'The scene is on the internet. Send this link to whoever you want in it:' : 'The scene is shared. The link:',
         share.url,
         qrTerminalText(share.url),
-        ...(fresh ? [share.advice ?? 'Checked: it opens from this computer. Another network can need a minute more.'] : []),
+        ...(share.advice ? [share.advice] : fresh ? ['Checked: it opens from this computer. Another network can need a minute more.'] : []),
         'Whoever opens it writes a name and waits. You get a code for them here and in your scene: give it to them only if you know who it is.',
         `Inside: ${people(share.guests)}.`,
         ...share.waiting.map(({ name, code }) => (code ? `Waiting: ${name}, code ${code}` : `Waiting: ${name}, who failed too many codes and has to open the link again.`)),

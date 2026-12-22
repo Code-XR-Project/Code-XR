@@ -5,9 +5,9 @@ import * as https from 'https';
  * Whether a new Quick Tunnel link can be opened yet (#1174). cloudflared prints
  * the address before the name exists in DNS, which takes from seconds to more
  * than a minute. Whoever looks it up too early is told that it does not exist,
- * and their system, router or provider may repeat that for up to 30 minutes (the
- * zone's negative TTL). So nobody gets the link before, and until then only the
- * zone's own name servers are asked, never the resolver of this computer.
+ * and their system, router or provider repeats that for a while (a minute in the
+ * resolvers measured; a browser or a router may keep it longer). So until then
+ * only the zone's own name servers are asked, never the resolver of this computer.
  */
 
 /**
@@ -68,11 +68,11 @@ export function linkAdvice(reach: LinkReach): string | null {
         case 'ok':
             return null;
         case 'unlisted':
-            return 'Cloudflare has not published this address yet. Wait two minutes before anybody opens it: opened too early, it can fail for up to half an hour on that network.';
+            return 'Cloudflare has not published this address yet, so do not send it: opened too early, it fails for a while. Code-XR keeps checking and tells you when it works.';
         case 'no-dns':
-            return 'The DNS of this computer does not find this address yet, which can last up to half an hour. It may already work on other networks, such as a phone on mobile data. Another DNS (1.1.1.1 or 8.8.8.8) usually finds it here too.';
+            return 'The DNS of this computer does not find this address yet. It may already work on other networks, such as a phone on mobile data. Code-XR keeps checking and tells you when it works here.';
         case 'unreachable':
-            return 'The address exists, but it does not answer from this computer. A firewall, a VPN or the internet provider may be blocking it (in Spain some block Cloudflare during football matches). Try a phone on mobile data; the tunnel itself needs port 7844 open to the internet.';
+            return 'The address exists, but it does not answer from this computer. A firewall, a VPN or the internet provider may be blocking it (in Spain some block Cloudflare during football matches). Try a phone on mobile data; the tunnel itself needs port 7844 open to the internet. Code-XR keeps checking and tells you when it works here.';
     }
 }
 
