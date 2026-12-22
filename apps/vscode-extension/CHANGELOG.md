@@ -39,6 +39,7 @@
   - The speech model is loaded when a chat appears, so the first sentence does not wait for it (#1173).
   - The answer is read in the language it is written in (English or Spanish); when it cannot be read aloud, the scene says why (#1164).
   - The chat's messages are read one after another, in the order they arrive, and none is lost: the panel shows "+1", "+2"... with those still waiting, and "Next" (or the N key) skips to the next one (#1178).
+  - What the chat says after its answer when it goes on by itself (background sub-agents finishing) is read too, until you type in the terminal; reading never stalls on a message whose audio or synthesis failed (#1189).
 - **The invitation link says when it works** (#1174, #1179): you get it in seconds, and Code-XR tells you when Cloudflare has opened it, why when it does not open, and when it stops working.
 - **Sharing no longer fails now and then** (#1184): the link is found however `cloudflared` reports it, and a tunnel without a link is replaced by another.
 - **A scene opens to the network whatever its port** (#1176): it failed when the port was close to 65535.

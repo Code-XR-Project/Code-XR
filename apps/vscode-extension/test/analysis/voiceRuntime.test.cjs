@@ -90,6 +90,14 @@ test('#1159 the link lists the open chats, sends to the chosen one and hands bac
     assert.equal(replies[0].text, 'Porque **parseExpression** tiene 40 ramas.');
     assert.equal(replies[0].agent.id, 'chat-b');
     assert.equal(link.waiting(), false, 'one answer per sentence');
+    // #1178: the chat goes on by itself after its answer (sub-agents finishing): followed, each message once.
+    assert.equal(link.following(), true);
+    await link.refresh();
+    assert.equal(replies.length, 1, 'the same answer is not handed back again');
+    assert.equal(host.statusAsked.at(-1).since, 2000);
+    host.reply = { text: 'Los cuatro subagentes han terminado.', at: 3000 };
+    await link.refresh();
+    assert.deepEqual(replies.map((reply) => reply.text), ['Porque **parseExpression** tiene 40 ramas.', 'Los cuatro subagentes han terminado.']);
     // #1164: the list reorders or another chat appears: the chosen one stays.
     host.agents = [{ id: 'chat-z', kind: 'claude-code', label: 'Claude Code · Desarrollo' }, ...host.agents.slice().reverse()];
     await link.refresh();
@@ -398,6 +406,46 @@ test('#1175 a speaker reports the end of a text only once it has been heard, or 
     speaker.setEnabled(false);
     await speaker.speak('Nada.', 'es', { onDone: () => off++ });
     assert.equal(off, 1, 'nothing to read: done at once');
+});
+
+test('#1178 an audio clock that stops (a suspended context, a tab put away) does not hold reading: the end comes by the wall clock', async () => {
+    const fake = fakeVoice();
+    const timers = [];
+    fake.scope.setTimeout = (fn) => { timers.push(fn); return timers.length; };
+    const speaker = runtime.__testing.createAgentSpeaker(fake.scope);
+    let done = 0;
+    // The context's currentTime never moves from 0, as when the browser suspends it.
+    assert.equal((await speaker.speak('Hola.', 'es', { onDone: () => done++ })).spoken, true);
+    const started = Date.now();
+    while (!done && Date.now() - started < 4000) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        timers.splice(0).forEach((fn) => fn());
+    }
+    assert.equal(done, 1, 'done by the wall clock');
+    assert.ok(Date.now() - started >= 1000, 'not before the audio could have played, plus a margin');
+});
+
+test('#1178 a message whose synthesis fails is skipped: the queue goes on with the next', async () => {
+    const loaded = loadRuntime();
+    const spoken = [];
+    let fail = true;
+    loaded.__testing.setSpeakerForTests({
+        enabled: () => true,
+        stop: () => undefined,
+        speak: async (text, _lang, options) => {
+            spoken.push(text);
+            const outcome = fail ? { spoken: false, reason: 'failed' } : { spoken: true };
+            fail = false;
+            // The end comes after the outcome, as with real audio.
+            setTimeout(() => options?.onDone?.(), 5);
+            return outcome;
+        },
+    });
+    loaded.__testing.setHudForTests({ showReply() {}, showResult() {}, setPending() {}, text: (key) => key, isReplyShown: () => true, isCommandBoxOpen: () => false, setAgent() {}, setLang() {} });
+    loaded.__testing.onProgress({ text: 'Primero.', agent: { label: 'Claude' } });
+    loaded.__testing.onProgress({ text: 'Segundo.', agent: { label: 'Claude' } });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.deepEqual(spoken, ['Primero.', 'Segundo.'], 'the second is still read');
 });
 
 test('getPresence: speaking only while the voice really sounds, with its loudness; listening and thinking from the pipeline; one reused object', async () => {
