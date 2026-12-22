@@ -240,6 +240,14 @@ test('#1164 the answer reaches the HUD as prose, silence is explained and nothin
     assert.deepEqual(plain(shown), [{ text: 'Ya está.', from: 'Claude Code · demo', more: true, working: false }]);
     assert.deepEqual(notices, ['noVoice'], 'no voice: the scene says so instead of staying silent');
     assert.equal(loaded.getState().speech.reason, 'no-voice');
+    // Each failure says what to do, never a bare code (Adrián heard only "unavailable").
+    for (const [reason, detail, key] of [['unavailable', undefined, 'speakUnavailable'], ['no-connection', undefined, 'speakNoConnection'], ['timeout', undefined, 'speakTimeout'], ['failed', 'ORT could not load', 'speakFailedDetail'], ['failed', undefined, 'speakFailed']]) {
+        notices.length = 0;
+        loaded.__testing.setSpeakerForTests({ enabled: () => true, speak: async () => ({ spoken: false, reason, detail, lang: 'es' }) });
+        await loaded.__testing.onReply({ text: `Otra respuesta ${reason} ${detail}.`, agent: { id: 'a', label: 'x' } });
+        assert.deepEqual(notices, [key], reason);
+    }
+    loaded.__testing.setSpeakerForTests({ enabled: () => true, speak: async () => ({ spoken: false, reason: 'no-voice', lang: 'es' }) });
     notices.length = 0;
     shown.length = 0;
     loaded.__testing.setSpeakerForTests({ enabled: () => true, speak: async (text, lang, options) => { spoken.push([text, !!options?.queue]); return { spoken: true, lang: 'es' }; } });

@@ -274,7 +274,9 @@
               if (generation !== state.generation) { return null; }
               if (!result?.ok) {
                 if (result?.reason === 'model-missing') { state.voice = { state: 'absent' }; }
-                return { spoken: false, reason: result?.reason === 'model-missing' ? 'no-voice' : (result?.reason || 'failed') };
+                var failure = { spoken: false, reason: result?.reason === 'model-missing' ? 'no-voice' : (result?.reason || 'failed') };
+                if (typeof result?.detail === 'string' && result.detail) { failure.detail = result.detail.slice(0, 200); }
+                return failure;
               }
               return play(decodeVoicePcm(scope, result.pcm), Number(result.sampleRate) || 22050) ? { spoken: true } : { spoken: false, reason: 'no-audio' };
             }, function () { return { spoken: false, reason: 'failed' }; });
