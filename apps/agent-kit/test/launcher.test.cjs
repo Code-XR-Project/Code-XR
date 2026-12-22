@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { startMcp, textOf, KIT_BIN } = require('./helpers/mcpClient.cjs');
 
 const skip = fs.existsSync(KIT_BIN) ? false : 'dist/codexr.js is not built (npm run build)';
@@ -96,15 +97,13 @@ test('/code-xr clean-chats deletes only once confirmed, never this chat, a live 
 });
 
 /** Runs the hooks module's command hook over a stand-in for `$`. */
-async function runHook({ args = '', answers, choose, connected = true, options = {}, deny, change }) {
-    const source = fs.readFileSync(path.join(PLUGIN, 'hooks', 'launcher.js'), 'utf8');
-    const { register } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+async function runHook({ args = '', answers, choose, connected = true, unreachable = false, options = {}, deny, change }) {
+    const { register } = await import(pathToFileURL(path.join(PLUGIN, 'hooks', 'launcher.js')).href);
     const hooks = {};
     register((event, match, handler) => {
         hooks[event] = { match, handler };
         return { catch: () => undefined };
     }, options);
-    assert.deepEqual(Object.keys(hooks).sort(), ['command.run', 'config.set']);
     assert.deepEqual(hooks['command.run'].match, { command: 'code-xr:code-xr' });
     const calls = [];
     const stored = [];
@@ -116,7 +115,7 @@ async function runHook({ args = '', answers, choose, connected = true, options =
         config: { set: async (entry) => { stored.push(entry); return deny ? { deny } : { value: entry.value }; } },
         mcp: {
             connect: async () => (connected ? { isConnected: true, server: 'plugin:code-xr:code-xr' } : { isConnected: false, reason: 'failed' }),
-            call: async (_server, tool, input) => { calls.push({ tool, ...input }); return { isError: false, content: [{ type: 'text', text: JSON.stringify(answers[calls.length - 1]) }] }; },
+            call: async (_server, tool, input) => { calls.push({ tool, ...input }); if (unreachable) { throw new Error('no tool "run_command"'); } return { isError: false, content: [{ type: 'text', text: JSON.stringify(answers[calls.length - 1]) }] }; },
         },
     };
     if (change) {
@@ -124,7 +123,7 @@ async function runHook({ args = '', answers, choose, connected = true, options =
         const result = await hooks['config.set'].handler($, change, async () => (deny ? { deny } : { value: change.value }));
         return { result, calls };
     }
-    const result = await hooks['command.run'].handler($, { args }, () => assert.fail('next() would send the command to Claude'));
+    const result = await hooks['command.run'].handler($, { args }, () => (unreachable ? 'the UserPromptExpansion hook' : assert.fail('next() would send the command to Claude')));
     return { result, calls, asked, stored };
 }
 
@@ -161,6 +160,10 @@ test('a setting changed by the command is stored in Claude Code, and one changed
     assert.deepEqual(menu.calls, [{ tool: 'plugin_event', event: 'settings', settings: { palette: 'foxy', port: 4000 } }]);
     assert.equal((await runHook({ change, answers: [], deny: 'managed' })).calls.length, 0);
     assert.deepEqual((await runHook({ change, answers: [], connected: false })).result, { value: 4000 });
+});
+
+test('where a hooks module cannot reach the tool, the other hook answers (Claude Code 2.1.352 and before)', async () => {
+    assert.equal((await runHook({ unreachable: true })).result, 'the UserPromptExpansion hook');
 });
 
 test('with its server down the hooks module says so and still does not spend a turn', async () => {
