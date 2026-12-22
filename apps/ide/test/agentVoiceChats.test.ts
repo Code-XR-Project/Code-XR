@@ -22,7 +22,7 @@ function chat(sessionId: string, label: string, busy = false): VoiceChat {
 }
 
 describe('the IDE chats as voice listeners (#1159)', () => {
-    it('announces the open chats newest first, sends what was said and writes back the answer', async () => {
+    it('announces the open chats in the list\'s order, sends what was said and writes back the answer', async () => {
         const mailbox = new AgentVoiceMailbox(path.join(temp, 'a'));
         let chats = [chat('s-new', 'Claude Code · Parser'), chat('s-old', 'Claude Code · Old')];
         const sent: string[] = [];
@@ -38,8 +38,9 @@ describe('the IDE chats as voice listeners (#1159)', () => {
         assert.equal(listeners[0]?.kind, 'ide-chat');
         assert.equal(listeners[0]?.label, 'Claude Code · Parser');
 
-        const posted = await mailbox.post('/work/demo', null, 'why is the parser so complex?', 'en');
-        assert.equal(posted?.listener.id, voiceListenerId('s-new'), 'the newest chat takes a sentence for nobody in particular');
+        assert.equal(await mailbox.post('/work/demo', null, 'hello?', 'en'), null, '#1164: two chats, nobody chosen: no guess');
+        const posted = await mailbox.post('/work/demo', voiceListenerId('s-new'), 'why is the parser so complex?', 'en');
+        assert.equal(posted?.listener.id, voiceListenerId('s-new'));
         await voice.tick();
         await voice.idle();
         assert.deepEqual(sent, ['s-new: why is the parser so complex?']);
