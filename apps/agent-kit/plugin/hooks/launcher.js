@@ -12,26 +12,10 @@
 // Claude Code versions without mods ignore this file: there the
 // UserPromptExpansion hook in hooks.json answers instead.
 
-const SERVER = 'plugin:code-xr:code-xr';
-const TOOL = 'run_command';
+import { completeAsTyped } from './completion.js';
+import { callServer, connect } from './server.js';
+
 const PLUGIN_KEY = 'code-xr.';
-/** The server may still be starting when /code-xr is the first thing typed. */
-const CONNECT_TRIES = 20;
-const CONNECT_WAIT_MS = 500;
-
-async function connect($, tries = CONNECT_TRIES) {
-  let problem = '';
-  for (let left = tries; left > 0; left--) {
-    const connection = await $.mcp.connect('code-xr');
-    if (connection.isConnected) {
-      return { server: connection.server ?? SERVER };
-    }
-    problem = connection.message ?? connection.reason ?? '';
-    await $.clock.sleep(CONNECT_WAIT_MS);
-  }
-  return { problem };
-}
-
 /** What to print: the answer, never sent to Claude; the note, if any, goes with the person's next message. */
 const print = (text, note) => ({ text, isTextDisplayOnly: true, ...(note ? { context: [note] } : {}) });
 
@@ -65,23 +49,32 @@ export const register = (on, options = {}) => {
       const { server } = await connect($, 1);
       const settings = { ...options, [e.key.slice(PLUGIN_KEY.length)]: done?.value ?? e.value };
       if (server) {
-        await $.mcp.call(server, TOOL, { event: 'settings', settings }, { asApp: true });
+        await callServer($, server, { event: 'settings', settings });
       }
     }
     return done;
   }).catch((_$, e, next) => next(e));
 
-  on('command.run', { command: 'code-xr:code-xr' }, async ($, e) => {
+  completeAsTyped(on, options);
+
+  on('command.run', { command: 'code-xr:code-xr' }, async ($, e, next) => {
     const { server, problem } = await connect($);
     if (!server) {
       return print(`The Code-XR server of this plugin is not connected${problem ? ` (${problem})` : ''}. See /mcp.`);
     }
     const run = async (confirmed) => {
-      const result = await $.mcp.call(server, TOOL, { args: e.args, session: await $.session.id(), confirmed, reply: 'answer', settings: { ...options } }, { asApp: true });
+      const result = await callServer($, server, { args: e.args, session: await $.session.id(), confirmed, reply: 'answer', settings: { ...options } });
       const text = result.content.map((block) => block.text ?? '').join('');
       return result.isError ? { text: `Code-XR: ${text}` } : JSON.parse(text);
     };
-    let answer = await run(false);
+    let answer;
+    try {
+      answer = await run(false);
+    } catch {
+      // Claude Code 2.1.352 and before give a mod no way to a tool kept from Claude:
+      // beneath, the UserPromptExpansion hook answers, still without a model turn.
+      return next(e);
+    }
     if (answer.confirm) {
       const agreed = await ask($, answer.confirm);
       if (agreed !== 'yes') {
