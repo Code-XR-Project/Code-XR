@@ -177,6 +177,8 @@
     // the graph's own pin otherwise.
     if (root.CodeXRSceneReveal?.reveal) { root.CodeXRSceneReveal.reveal(path); } else { component.revealFile(path); }
     flyToSmell(component, smell, projector);
+    // Only the person who chose it gets here: the card it opened is the room's too.
+    sharedCards?.shareItems(selectionItems());
   }
 
   /**
@@ -562,6 +564,7 @@
     row.addEventListener('click', function (event) {
       event?.stopPropagation?.();
       focusSmell(smell.id);
+      shareSmells();
     });
     return row;
   }
@@ -607,6 +610,7 @@
       board.appendChild(button('Show all', (-SMELL_BOARD.width / 2 + 0.55) + ' ' + (bottom + 0.62) + ' 0.01', 0.9, function (event) {
         event?.stopPropagation?.();
         smellState.focusId = null;
+        shareSmells();
         graphComponent()?.smellOverlay?.rebuild?.();
       }, '#334155'));
     }

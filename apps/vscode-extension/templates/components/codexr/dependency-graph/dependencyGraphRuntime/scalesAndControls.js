@@ -475,9 +475,9 @@
     var smellsToggle = attachHelp(button(
       smellState.enabled ? 'Smells: on' : 'Smells: off',
       rowPosition(0, PANEL_ROWS.actions), 1.8,
-      function () { setSmellsEnabled(!smellState.enabled); },
+      function () { setSmellsEnabled(!smellState.enabled); shareSmells(); },
       smellState.enabled ? '#9f1239' : '#334155'
-    ), 'Architecture smells: dependency cycles, hub modules and unstable dependencies, with a ranked list beside the table. Local to this device.');
+    ), 'Architecture smells: dependency cycles, hub modules and unstable dependencies, with a ranked list beside the table. Shared with everyone in the room.');
     smellsToggle.setAttribute('data-codexr-smells-toggle', 'true');
     refs.controls.appendChild(smellsToggle);
     refs.controls.appendChild(button('Re-analyze', rowPosition(1.85, PANEL_ROWS.actions), 1.55, reanalyze, '#b45309'));

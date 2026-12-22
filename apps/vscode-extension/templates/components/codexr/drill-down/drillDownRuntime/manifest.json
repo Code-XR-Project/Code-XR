@@ -5,6 +5,7 @@
     "targetModel.js",
     "chartView.js",
     "inspectorCard.js",
+    "sharedPins.js",
     "sceneNotes.js",
     "buildingTalk.js",
     "breadcrumbBar.js",

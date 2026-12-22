@@ -232,8 +232,8 @@
     state.replayedAt = request.at;
     state.playback.seek(start - 1);
     // Claude can think for a minute between two steps: at the real pace the
-    // replay looks stuck on its first step (#1150).
-    return state.playback.play(ASKED_REPLAY_MAX_GAP_MS);
+    // replay looks stuck on its first step (#1150). Everyone watches it (#1177).
+    return playbackByPerson('play', ASKED_REPLAY_MAX_GAP_MS);
   }
 
   function syncDataset(options) {
@@ -353,6 +353,7 @@
     }
     setStatus(dataset.warnings.length ? compact(dataset.warnings[0], 90) : '', false);
     renderPanel();
+    if (plan.rebuild || !previous) { reopenSharedCards(); }
     return true;
   }
 
@@ -365,4 +366,5 @@
     var index = Math.min(state.playback.getState().index, view.timeline.count - 1);
     state.playback.reset(index);
     renderAt(index, { animate: false });
+    reopenSharedCards();
   }

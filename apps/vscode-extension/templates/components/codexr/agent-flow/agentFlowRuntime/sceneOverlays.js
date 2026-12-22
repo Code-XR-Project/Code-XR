@@ -999,15 +999,24 @@
     var pointed = station || null;
     if (!pointed && (!Number.isInteger(fileIndex) || fileIndex < 0 || !v.files[fileIndex])) { return null; }
     var floor = Number.isInteger(floorIndex) && !pointed ? floorIndex : -1;
-    if (samePick(v.pin, fileIndex, pointed)) {
-      v.pin = null;
-      showLegend(v, 'pinned', -1, -1);
-      // The pointer is still on it: the hover card takes over.
-      showLegend(v, 'hover', v.hoverFile, v.hoverFloor, v.hoverStation);
+    if (samePick(v.pin, fileIndex, pointed)) { return setPin(v, null); }
+    return setPin(v, pointed ? { file: -1, floor: -1, station: pointed } : { file: fileIndex, floor: floor });
+  }
+
+  /** The one legend kept open: { file, floor, station }, or null for none. */
+  function setPin(v, pin) {
+    if (!pin && !v.pin) { return null; }
+    v.pin = pin;
+    if (pin) {
+      showLegend(v, 'pinned', pin.file, pin.floor, pin.station);
     } else {
-      v.pin = pointed ? { file: -1, floor: -1, station: pointed } : { file: fileIndex, floor: floor };
-      showLegend(v, 'pinned', v.pin.file, floor, pointed);
-      if (pointed ? v.hoverStation === pointed : (!v.hoverStation && v.hoverFile === fileIndex)) { showLegend(v, 'hover', -1, -1); }
+      showLegend(v, 'pinned', -1, -1);
+    }
+    // The pointer may be on it: a pinned building has no second card, an unpinned one gets its hover card back.
+    if (samePick(pin, v.hoverFile, v.hoverStation || null)) {
+      showLegend(v, 'hover', -1, -1);
+    } else {
+      showLegend(v, 'hover', v.hoverFile, v.hoverFloor, v.hoverStation);
     }
     layoutLegends(v);
     return v.pin;
@@ -1075,12 +1084,12 @@
       var pick = event?.detail?.intersection ? pickFromIntersection(event.detail.intersection) : { file: v.hoverFile, floor: v.hoverFloor, station: v.hoverStation };
       if (pick.turn >= 0) {
         event.stopPropagation?.();
-        toggleTurnSummary(v, pick.turn);
+        toggleTurnSummaryByPerson(v, pick.turn);
         return;
       }
       if (pick.file < 0 && !pick.station) { return; }
       event.stopPropagation?.();
-      togglePin(v, pick.file, pick.floor, pick.station);
+      togglePinByPerson(v, pick.file, pick.floor, pick.station);
     };
     v.buildingsEl.addEventListener('click', handler);
     v.unbindLegendClicks = function () { v.buildingsEl?.removeEventListener?.('click', handler); };

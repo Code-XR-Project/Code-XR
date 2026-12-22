@@ -120,27 +120,27 @@
   function buildTransport(panel) {
     var y = PANEL.transportY;
     refs.transport = {
-      prevTurn: panelButton('Prev turn', -2.32, y, 1.08, function () { state.playback?.previousTurn(); }),
-      back: panelButton('Back', -1.16, y, 1.08, function () { state.playback?.stepBack(); }),
-      play: panelButton('Play', 0, y, 1.08, function () { state.playback?.toggle(); }, BUTTON_ACTIVE),
-      next: panelButton('Next', 1.16, y, 1.08, function () { state.playback?.stepForward(); }),
-      nextTurn: panelButton('Next turn', 2.32, y, 1.08, function () { state.playback?.nextTurn(); })
+      prevTurn: panelButton('Prev turn', -2.32, y, 1.08, function () { playbackByPerson('previousTurn'); }),
+      back: panelButton('Back', -1.16, y, 1.08, function () { playbackByPerson('stepBack'); }),
+      play: panelButton('Play', 0, y, 1.08, function () { playbackByPerson('toggle'); }, BUTTON_ACTIVE),
+      next: panelButton('Next', 1.16, y, 1.08, function () { playbackByPerson('stepForward'); }),
+      nextTurn: panelButton('Next turn', 2.32, y, 1.08, function () { playbackByPerson('nextTurn'); })
     };
     Object.keys(refs.transport).forEach(function (key) { panel.appendChild(refs.transport[key].el); });
     panel.appendChild(text('Speed', PANEL.left + ' ' + PANEL.speedY + ' 0.02', 1.4, '#94a3b8', 'left', 16));
     // Pace = timing x multiplier: the Real time switch, then the multiplier.
     refs.realTime = panelButton('Real time', -1.76, PANEL.speedY, 0.86, function () {
-      state.playback?.setRealTime(!state.playback.getState().realTime);
+      playbackByPerson('setRealTime', !state.playback.getState().realTime);
     });
     panel.appendChild(refs.realTime.el);
     refs.speeds = SPEED_PRESETS.map(function (speed, order) {
-      var button = panelButton(speed + 'x', -0.95 + order * 0.64, PANEL.speedY, 0.58, function () { state.playback?.setSpeed(speed); });
+      var button = panelButton(speed + 'x', -0.95 + order * 0.64, PANEL.speedY, 0.58, function () { playbackByPerson('setSpeed', speed); });
       button.speed = speed;
       panel.appendChild(button.el);
       return button;
     });
     refs.follow = panelButton('Follow live', 2.12, PANEL.speedY, 1.6, function () {
-      state.playback?.setFollowLive(!state.playback.getState().followLive);
+      playbackByPerson('setFollowLive', !state.playback.getState().followLive);
     });
     panel.appendChild(refs.follow.el);
   }
@@ -156,7 +156,7 @@
     var defs = [['trail', 'Trail'], ['heat', 'Heat'], ['blast', 'Blast radius'], ['rings', 'Turn rings'], ['seeThrough', 'See-through'], ['forecast', 'Forecast']]
       .filter(function (def) { return def[0] !== 'forecast' || !forecastPaused(); });
     refs.toggleButtons = defs.map(function (def, order) {
-      var button = panelButton(def[1], -2.4 + order * 0.96, PANEL.togglesY, 0.92, function () { setToggle(def[0], !state.toggles[def[0]]); });
+      var button = panelButton(def[1], -2.4 + order * 0.96, PANEL.togglesY, 0.92, function () { setToggleByPerson(def[0], !state.toggles[def[0]]); });
       button.key = def[0];
       panel.appendChild(button.el);
       return button;
@@ -340,7 +340,7 @@
     }));
     panel.appendChild(text('Last turn', PANEL.left + ' ' + PANEL.summaryY + ' 0.02', 1.6, '#94a3b8', 'left', 18));
     refs.turnCardButton = panelButton('Turn card', 2.2, PANEL.summaryY, 1.3, function () {
-      if (view && refs.turnBlockTurn >= 0) { toggleTurnSummary(view, refs.turnBlockTurn); }
+      if (view && refs.turnBlockTurn >= 0) { toggleTurnSummaryByPerson(view, refs.turnBlockTurn); }
     });
     panel.appendChild(refs.turnCardButton.el);
     refs.turnHead = text('', PANEL.left + ' ' + PANEL.summaryHeadY + ' 0.02', 5.7, '#f1f5f9', 'left', 70);

@@ -86,11 +86,13 @@
       return code === 'forbidden' || code === 'forbidden-entity' || code === 'session-unreachable';
     }
 
-    function showNotice(message, shownMs) {
+    /** `passing`: what somebody did on the table; it never covers a notice the person has to read. */
+    function showNotice(message, shownMs, passing) {
       const doc = getDocument();
-      if (!doc?.body || !message) {
+      if (!doc?.body || !message || (passing && shared.noticeTimer && !shared.noticePassing)) {
         return;
       }
+      shared.noticePassing = passing === true;
       let notice = doc.getElementById('codexrCollaborationNotice');
       if (!notice) {
         notice = doc.createElement('div');

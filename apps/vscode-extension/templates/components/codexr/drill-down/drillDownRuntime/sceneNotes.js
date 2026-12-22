@@ -99,7 +99,9 @@
     if (payload.kind === 'file' && target.relativePath) {
       setNoteMarkers(noteState.paths.concat([target.relativePath]));
     }
+    var hadPins = (refs.pinned || []).length > 0;
     closeCard();
+    if (hadPins) { sharedPins?.shareItems({}); }
     showNotice('Note added on ' + compactMiddle(payload.path === '.' ? (state.entity?.rootLabel || 'the project') : payload.path, 40) + '.');
     return true;
   }
