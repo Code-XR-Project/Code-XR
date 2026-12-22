@@ -15,6 +15,10 @@
   var AGENT_REPLY_POLL_MS = 1500;
   var AGENT_REPLY_WAIT_MS = 10 * 60 * 1000;
   var AGENT_REQUEST_TIMEOUT_MS = 8000;
+  // A chat that drops out of the list while its answer is awaited is given this
+  // long to come back: one lost or late status check (a slow disk, the room
+  // reconnecting) must not throw the answer away.
+  var AGENT_MISSING_GRACE_MS = 60 * 1000;
 
   var agentSequence = 0;
   function agentRequestId(prefix) { return prefix + '-' + (++agentSequence) + '-' + Date.now().toString(36); }
@@ -74,7 +78,7 @@
    * Returns { start(), stop(), refresh(), agents(), current(), select(id), next(), send(text, lang), waiting() }.
    */
   function createAgentLink(scope, handlers) {
-    var state = { agents: [], chosenId: null, timer: null, running: false, waiting: null, inFlight: false };
+    var state = { agents: [], chosenId: null, timer: null, running: false, waiting: null, inFlight: false, failures: 0 };
 
     function current() {
       return state.agents.find(function (agent) { return agent.id === state.chosenId; }) || state.agents[0] || null;
@@ -105,22 +109,31 @@
       if (waiting) { request.agentId = waiting.agentId; request.since = waiting.since; }
       return transport.request('agent-voice-status', request).then(function (result) {
         state.inFlight = false;
-        setAgents(result?.ok ? result.agents : []);
+        // One failed check keeps the list it had; two in a row mean the chats (or the server) are gone.
+        state.failures = result?.ok ? 0 : state.failures + 1;
+        if (result?.ok || state.failures > 1) { setAgents(result?.ok ? result.agents : []); }
         if (waiting && state.waiting === waiting) {
           var reply = result?.reply;
           if (reply && typeof reply.text === 'string' && reply.text) {
             state.waiting = null;
             var agent = state.agents.find(function (entry) { return entry.id === waiting.agentId; }) || waiting.agent;
             handlers.onReply?.({ text: reply.text, at: reply.at, agent: agent });
-          } else if (Date.now() - waiting.startedAt > AGENT_REPLY_WAIT_MS || !state.agents.some(function (entry) { return entry.id === waiting.agentId; })) {
+          } else if (Date.now() - waiting.startedAt > AGENT_REPLY_WAIT_MS) {
             state.waiting = null;
+          } else if (result?.ok && !state.agents.some(function (entry) { return entry.id === waiting.agentId; })) {
+            // Gone from a list that did arrive: the chat may have closed. Only a long absence ends the wait.
+            waiting.missingSince = waiting.missingSince || Date.now();
+            if (Date.now() - waiting.missingSince > AGENT_MISSING_GRACE_MS) { state.waiting = null; }
+          } else if (result?.ok) {
+            waiting.missingSince = 0;
           }
         }
         schedule();
         return state.agents.slice();
       }, function () {
         state.inFlight = false;
-        setAgents([]);
+        state.failures += 1;
+        if (state.failures > 1) { setAgents([]); }
         schedule();
         return [];
       });

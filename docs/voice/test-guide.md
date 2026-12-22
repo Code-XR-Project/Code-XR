@@ -46,5 +46,6 @@ The model is downloaded on first use (about 250 MB from huggingface.co).
 2. Click **Descargar**: progress, then the model is ready.
 3. Hold V and say a sentence, release: *Transcribiendo...*, then it is sent to the chat. While you hold the key the words heard so far show.
 4. Disconnect the network: transcription still works.
-5. **Firefox** (no recognizer): hold V, the local path is used directly.
+5. **Firefox** (no recognizer): hold V, the local path is used directly. The answer is read aloud; if this computer has no voice for its language, a notice says so instead of staying silent (#1164).
+5b. **Brave** (#1164): the recognizer is detected as not working, so the local path is used directly too (the model card on the first press).
 6. Hold V for more than 30 seconds: recording stops at 30 s and is transcribed.

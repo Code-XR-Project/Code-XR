@@ -17,7 +17,10 @@
   // a browser engine that failed with no service behind it is remembered for the session.
   var ENGINE_KEY = 'codexr:voice:engine';
   var BROWSER_FAILED_KEY = 'codexr:voice:browser-failed';
-  var NO_SERVICE_ERRORS = { network: true, 'service-not-allowed': true };
+  var NO_SERVICE_ERRORS = { network: true, 'service-not-allowed': true, silent: true };
+  // A browser recognizer that ends this many presses in a row with no text and no error has no service behind it (Brave).
+  var SILENT_ENDS_TO_SWITCH = 2;
+  var SILENT_MIN_MS = 2000;
   var CONTROLLER_BUTTONS = [['leftController', 'ybutton'], ['rightController', 'bbutton']];
   // #714: the host's defaults (codeXR.voice.* in VS Code, Settings > Voice in
   // the Code-XR IDE), written into the scene by the core as JSON. Missing or
@@ -173,9 +176,24 @@
     if (!text || !voice.hud) { return; }
     var prose = speakableText(text);
     voice.hud.showReply(prose.text, reply.agent?.label, prose.cut);
-    var spoken = !!prose.text && !!voice.speaker?.speak(prose.text, voice.lang);
     var last = voice.history[voice.history.length - 1];
-    if (last && last.result?.ok) { last.reply = text; last.spoken = spoken; }
+    if (last && last.result?.ok) { last.reply = text; last.spoken = false; }
+    if (!prose.text || !voice.speaker) { return Promise.resolve(null); }
+    return voice.speaker.speak(prose.text, voice.lang).then(function (outcome) {
+      if (last && last.result?.ok) { last.spoken = !!outcome.spoken; last.speech = outcome; }
+      voice.lastSpeech = outcome;
+      // Silence is never left unexplained: say why the answer is only shown (the chip turned off is the person's own choice).
+      if (!outcome.spoken && (outcome.reason === 'no-voice' || outcome.reason === 'no-synth')) {
+        speechNotice(voice.hud.text(outcome.reason === 'no-voice' ? 'noVoice' : 'noSynth', { language: voice.hud.text(outcome.lang === 'es' ? 'langEs' : 'langEn') }));
+      }
+      return outcome;
+    });
+  }
+
+  /** The browser refused or broke off the reading (Firefox and Chromium report it only on the utterance). */
+  function onSpeechError(code) {
+    voice.lastSpeech = { spoken: false, reason: 'error', code: code };
+    speechNotice(voice.hud ? voice.hud.text('speakFailed', { code: code }) : code);
   }
 
   function toggleReadAloud() {
@@ -356,7 +374,13 @@
     if (preference === 'local') { return true; }
     if (preference === 'browser') { return false; }
     // The Code-XR IDE's webviews have no working recognizer (WebView2 has no service behind it).
-    return !voice.browserListener?.supported || readSession(BROWSER_FAILED_KEY) === 'true' || !!root.CodeXRHostBridge;
+    // Brave ships the recognizer but blocks the service behind it: it never hears anything.
+    return !voice.browserListener?.supported || readSession(BROWSER_FAILED_KEY) === 'true' || !!root.CodeXRHostBridge || isBrave();
+  }
+
+  function isBrave() {
+    var brave = root.navigator?.brave;
+    return !!brave && typeof brave.isBrave === 'function';
   }
 
   function useEngine() {
@@ -457,15 +481,26 @@
         if (wanted) { startListening(); }
       }
     });
+    var press = { heard: false, failed: false, startedAt: 0 };
+    voice.silentEnds = 0;
     voice.browserListener = createSpeechListener(root, {
-      onStart: function () { voice.hud.setListening(true); },
-      onInterim: function (text) { voice.hud.setInterim(String(text || '').trim()); },
-      onFinal: function (alternatives) { sendToAgent(alternatives, { typed: false }); },
+      onStart: function () { press = { heard: false, failed: false, startedAt: Date.now() }; voice.hud.setListening(true); },
+      onInterim: function (text) { press.heard = true; voice.hud.setInterim(String(text || '').trim()); },
+      onFinal: function (alternatives) { press.heard = true; sendToAgent(alternatives, { typed: false }); },
       onError: function (code) {
+        press.failed = true;
         if (fallBackToLocal(code)) { return; }
         voice.hud.showResult({ ok: false, intent: 'error', message: describeRecognitionError(code, voice.lang) });
       },
-      onEnd: function () { voice.hud.setListening(false); }
+      onEnd: function (delivered) {
+        voice.hud.setListening(false);
+        // No text and no error after a real press (a quick tap proves nothing): the browser only pretends
+        // to listen (Brave). Twice in a row, transcribe locally.
+        var silent = !press.heard && !press.failed && !delivered && Date.now() - press.startedAt >= SILENT_MIN_MS;
+        voice.silentEnds = silent ? voice.silentEnds + 1 : 0;
+        if (voice.silentEnds >= SILENT_ENDS_TO_SWITCH && fallBackToLocal('silent')) { voice.silentEnds = 0; return; }
+        if (voice.silentEnds > 0) { voice.hud.showResult({ ok: false, intent: 'error', message: describeRecognitionError('no-speech', voice.lang) }); }
+      }
     });
     voice.localListener = createLocalSpeechListener(root, {
       onStart: function () { voice.hud.setListening(true); },
@@ -480,7 +515,7 @@
     }, function () { return speechTransport(root); });
     voice.hud.setLang(voice.lang);
     voice.hud.setAgent(null, 0);
-    voice.speaker = createAgentSpeaker(root);
+    voice.speaker = createAgentSpeaker(root, { onError: onSpeechError });
     voice.hud.setReadAloud(voice.speaker.enabled());
     useEngine();
     voice.link = createAgentLink(root, { onAgents: onAgents, onReply: onReply });
@@ -537,6 +572,7 @@
         waitingForReply: !!voice.link?.waiting(),
         replyShown: !!voice.hud?.isReplyShown(),
         readAloud: voice.speaker ? voice.speaker.enabled() : true,
+        speech: voice.lastSpeech || null,
         lang: voice.lang,
         consented: voice.consented,
         commandBoxOpen: !!voice.hud?.isCommandBoxOpen(),
@@ -550,7 +586,11 @@
       createAgentLink: createAgentLink,
       createAgentSpeaker: createAgentSpeaker,
       speakableText: speakableText,
+      answerLanguage: answerLanguage,
+      speechChunks: speechChunks,
       onReply: onReply,
+      /** Tests: a stand-in speaker (the real one exists only once mounted). */
+      setSpeakerForTests: function (speaker) { voice.speaker = speaker; },
       downsampleTo16k: downsampleTo16k,
       encodePcm16: encodePcm16,
       chunkPcm: chunkPcm,

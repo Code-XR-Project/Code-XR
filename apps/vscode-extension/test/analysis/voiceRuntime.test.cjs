@@ -140,50 +140,133 @@ test('#1159 only the prose of an answer is shown and read: no code, diffs, table
     assert.equal(long.cut, true);
 });
 
-function fakeSynth(voices) {
+function fakeSynth(voices, extra = {}) {
     const spoken = [];
     let cancelled = 0;
+    const listeners = {};
+    const synth = {
+        speaking: false,
+        pending: false,
+        getVoices: () => voices,
+        speak: (utterance) => spoken.push(utterance),
+        cancel: () => { cancelled += 1; },
+        addEventListener: (type, fn) => { listeners[type] = fn; },
+        removeEventListener: (type) => { delete listeners[type]; },
+        ...extra,
+    };
     return {
         spoken,
+        synth,
+        fire: (type) => listeners[type]?.(),
         cancelled: () => cancelled,
         scope: {
-            speechSynthesis: { getVoices: () => voices, speak: (utterance) => spoken.push(utterance), cancel: () => { cancelled += 1; } },
+            speechSynthesis: synth,
             SpeechSynthesisUtterance: function Utterance(text) { this.text = text; },
+            setTimeout: () => 0,
             localStorage: (() => { const store = {}; return { getItem: (key) => (key in store ? store[key] : null), setItem: (key, value) => { store[key] = String(value); } }; })(),
         },
     };
 }
 
-test('#1159 answers are read with a voice of this computer only, and the viewer can turn it off', () => {
+test('#1159 answers are read with a voice of this computer only, and the viewer can turn it off', async () => {
     const online = { name: 'Google español', lang: 'es-ES', localService: false };
     const helena = { name: 'Helena', lang: 'es-ES', localService: true };
     const zira = { name: 'Zira', lang: 'en-US', localService: true };
     const synth = fakeSynth([online, helena, zira]);
     const speaker = runtime.__testing.createAgentSpeaker(synth.scope);
     assert.equal(speaker.enabled(), true, 'on by default: the person spoke');
-    assert.equal(speaker.speak('Porque tiene 40 ramas.', 'es'), true);
+    assert.equal((await speaker.speak('Porque tiene 40 ramas.', 'es')).spoken, true);
     assert.equal(synth.spoken[0].voice.name, 'Helena', 'never the online voice');
-    assert.equal(speaker.speak('Because it has 40 branches.', 'en'), true);
+    assert.equal((await speaker.speak('Because it has 40 branches.', 'en')).spoken, true);
     assert.equal(synth.spoken[1].voice.name, 'Zira');
+    assert.equal(synth.cancelled(), 0, 'an idle synthesizer is not cancelled right before speaking (it drops the utterance in some engines)');
     speaker.setEnabled(false);
     assert.equal(speaker.enabled(), false);
-    assert.equal(speaker.speak('Otra respuesta.', 'es'), false);
+    assert.equal((await speaker.speak('Otra respuesta.', 'es')).reason, 'off');
     assert.equal(synth.spoken.length, 2);
     const onlyOnline = fakeSynth([online]);
-    assert.equal(runtime.__testing.createAgentSpeaker(onlyOnline.scope).speak('Hola.', 'es'), false, 'no local voice: shown, not spoken');
+    const none = await runtime.__testing.createAgentSpeaker(onlyOnline.scope).speak('Hola, ya está.', 'es');
+    assert.deepEqual(plain(none), { spoken: false, reason: 'no-voice', lang: 'es', voices: 1, local: 0 }, 'no local voice: shown, not spoken, and said why');
     assert.equal(onlyOnline.spoken.length, 0);
 });
 
-test('#1159 the answer reaches the HUD as prose and is spoken in the scene\'s language', () => {
+test('#1159 the answer is read in the language it is written in, whatever the scene language', async () => {
+    assert.equal(runtime.__testing.answerLanguage('He cambiado el archivo y ya están las pruebas.', 'en'), 'es');
+    assert.equal(runtime.__testing.answerLanguage('I changed the file and the tests pass.', 'es'), 'en');
+    assert.equal(runtime.__testing.answerLanguage('OK.', 'es'), 'es', 'no clue: the scene language');
     const synth = fakeSynth([{ name: 'Helena', lang: 'es-ES', localService: true }]);
-    const loaded = loadRuntime(synth.scope);
+    const outcome = await runtime.__testing.createAgentSpeaker(synth.scope).speak('Ya está: he simplificado el parser.', 'en');
+    assert.equal(outcome.spoken, true, 'a Spanish answer in an English scene still finds the Spanish voice');
+    assert.equal(synth.spoken[0].voice.name, 'Helena');
+});
+
+test('#1159 long answers are read sentence by sentence, and the voices that load late are waited for', async () => {
+    const chunks = runtime.__testing.speechChunks('Uno. '.repeat(100), 200);
+    assert.ok(chunks.length > 1 && chunks.every((chunk) => chunk.length <= 200));
+    const voices = [];
+    const synth = fakeSynth(voices);
+    const speaking = runtime.__testing.createAgentSpeaker(synth.scope).speak('Ya está.', 'es');
+    voices.push({ name: 'Helena', lang: 'es-ES', localService: true });
+    synth.fire('voiceschanged');
+    assert.equal((await speaking).spoken, true);
+});
+
+test('#1159 a reading the browser refuses is reported, our own cancel is not', async () => {
+    const errors = [];
+    const synth = fakeSynth([{ name: 'Zira', lang: 'en-US', localService: true }]);
+    const speaker = runtime.__testing.createAgentSpeaker(synth.scope, { onError: (code) => errors.push(code) });
+    await speaker.speak('Done. The tests pass.', 'en');
+    synth.spoken[0].onerror({ error: 'interrupted' });
+    synth.spoken[0].onerror({ error: 'not-allowed' });
+    synth.spoken[0].onerror({ error: 'not-allowed' });
+    assert.deepEqual(errors, ['not-allowed'], 'once per answer');
+});
+
+test('#1159 the answer reaches the HUD as prose and silence is explained', async () => {
+    const loaded = loadRuntime();
     const shown = [];
-    loaded.__testing.setHudForTests({ showReply: (text, from, more) => shown.push({ text, from, more }), setAgent() {}, setLang() {} });
+    const notices = [];
+    loaded.__testing.setHudForTests({ showReply: (text, from, more) => shown.push({ text, from, more }), showResult: (result) => notices.push(result.message), text: (key, fill) => `${key}:${fill?.language ?? ''}`, isReplyShown: () => true, isCommandBoxOpen: () => false, setAgent() {}, setLang() {} });
     loaded.setLang('es');
-    loaded.__testing.onReply({ text: 'Ya está.\n\n```\nnpm test\n```', agent: { id: 'a', label: 'Claude Code · demo' } });
+    loaded.__testing.setSpeakerForTests({ enabled: () => true, speak: async () => ({ spoken: false, reason: 'no-voice', lang: 'es' }) });
+    await loaded.__testing.onReply({ text: 'Ya está.\n\n```\nnpm test\n```', agent: { id: 'a', label: 'Claude Code · demo' } });
     assert.deepEqual(plain(shown), [{ text: 'Ya está.', from: 'Claude Code · demo', more: true }]);
-    // The speaker exists only once the runtime mounted (a document): unmounted, it is shown only.
-    assert.equal(synth.spoken.length, 0);
+    assert.deepEqual(notices, ['noVoice:langEs:'], 'no voice: the scene says so instead of staying silent');
+    assert.equal(loaded.getState().speech.reason, 'no-voice');
+    notices.length = 0;
+    loaded.__testing.setSpeakerForTests({ enabled: () => false, speak: async () => ({ spoken: false, reason: 'off', lang: 'es' }) });
+    await loaded.__testing.onReply({ text: 'Hecho.', agent: { id: 'a', label: 'x' } });
+    assert.deepEqual(notices, [], 'turned off by the person: no notice');
+});
+
+test('#1159 the wait for an answer survives a failed check and a chat briefly missing', async () => {
+    const timers = manualTimers();
+    const host = fakeHost([{ id: 'session-a', kind: 'claude-code', label: 'Claude Code · demo' }]);
+    const replies = [];
+    const changes = [];
+    const scope = { CodeXRAgentVoiceHost: host, setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout };
+    const link = runtime.__testing.createAgentLink(scope, { onAgents: (list) => changes.push(list.length), onReply: (reply) => replies.push(reply) });
+    await link.refresh();
+    assert.equal((await link.send('simplifica el parser', 'es')).ok, true);
+    // One check times out: the chat stays offered and the wait goes on.
+    const status = host.status;
+    host.status = (request) => ({ requestId: request.requestId, ok: false, reason: 'timeout', agents: [] });
+    await link.refresh();
+    assert.equal(link.current().id, 'session-a');
+    assert.equal(link.waiting(), true);
+    // The chat is missing from one list (its heartbeat was late): still waiting.
+    host.status = (request) => ({ requestId: request.requestId, ok: true, agents: [] });
+    await link.refresh();
+    assert.equal(link.waiting(), true);
+    host.status = status;
+    host.reply = { text: 'Hecho: el parser es más simple.', at: 5000 };
+    await link.refresh();
+    assert.equal(replies.length, 1, 'the answer still arrives');
+    // Two failed checks in a row: the chats are gone.
+    host.status = (request) => ({ requestId: request.requestId, ok: false, reason: 'timeout', agents: [] });
+    await link.refresh();
+    await link.refresh();
+    assert.equal(link.current(), null);
 });
 
 function fakeRecognitionClass(log) {

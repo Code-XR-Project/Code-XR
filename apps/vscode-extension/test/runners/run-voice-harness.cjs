@@ -90,7 +90,7 @@ function installFakeAgent({ agents = [] } = {}) {
     ];
     const synth = {
         speaking: false,
-        getVoices: () => voices,
+        getVoices: () => window.__voicesOverride || voices,
         speak: (utterance) => { spoken.push({ text: utterance.text, voice: utterance.voice?.name ?? null, lang: utterance.lang }); },
         cancel: () => { spoken.push({ cancelled: true }); },
         addEventListener: () => undefined,
@@ -227,8 +227,10 @@ async function runAgentScenario(browser, server) {
     const shown = await page.textContent('[data-codexr-voice="reply"]');
     assert.match(shown, /40 branches/);
     await page.waitForFunction(() => window.__spoken.some((entry) => entry.text), null, { timeout: 3000 });
-    const said = await page.evaluate(() => window.__spoken.filter((entry) => entry.text));
-    assert.equal(said.length, 1);
+    const parts = await page.evaluate(() => window.__spoken.filter((entry) => entry.text));
+    // Read sentence by sentence (long utterances are cut short by some engines), all in one voice.
+    const said = [{ text: parts.map((entry) => entry.text).join(' '), voice: parts[0].voice }];
+    assert.ok(parts.every((entry) => entry.voice === parts[0].voice && entry.text.length <= 200));
     assert.match(said[0].text, /The parser is complex because parseExpression has 40 branches/);
     // Code blocks, tables and links go; a short inline name stays, as a word of the sentence.
     assert.doesNotMatch(said[0].text, /function|parser\.ts|CCN|https?:|example\.com|```|`|\*\*/, `only the prose is read: ${said[0].text}`);
@@ -406,6 +408,93 @@ async function runLocalSpeechScenario(browser, server) {
     await page.close();
 }
 
+
+async function runBraveScenario(browser, server) {
+    // Brave: the recognizer exists but nothing answers behind it. Detected up front: the local engine is used.
+    const page = await openScene(browser, server, {
+        agents: [CHAT],
+        initScript: () => {
+            try { globalThis.localStorage.removeItem('codexr:voice:engine'); globalThis.sessionStorage.removeItem('codexr:voice:browser-failed'); } catch { /* ignore */ }
+            Object.defineProperty(globalThis.navigator, 'brave', { value: { isBrave: async () => true }, configurable: true });
+            window.CodeXRVoiceSpeechHost = {
+                status: () => ({ state: 'ready', model: { label: 'Whisper small (multilingual)', megabytes: 250, source: 'huggingface.co' } }),
+                download: async () => ({ state: 'ready' }), partial: () => '', transcribe: async () => ({ ok: true, text: 'hola' }),
+            };
+        },
+    });
+    await page.waitForSelector('[data-codexr-voice="mic"]', { state: 'visible', timeout: 6000 });
+    assert.equal((await page.evaluate(() => window.CodeXRVoiceRuntime.getState())).engine, 'local', 'Brave: transcribed on this computer');
+    assert.deepEqual(page.voiceErrors, [], 'no page errors');
+    await page.close();
+}
+
+async function runSilentRecognizerScenario(browser, server) {
+    // A browser that pretends to listen: no text, no error. Two real presses like that switch to the local engine.
+    const page = await openScene(browser, server, {
+        agents: [CHAT],
+        initScript: () => {
+            try {
+                globalThis.localStorage.setItem('codexr:voice:consent', 'granted');
+                globalThis.localStorage.setItem('codexr:voice:lang', 'es');
+                globalThis.localStorage.removeItem('codexr:voice:engine');
+                globalThis.sessionStorage.removeItem('codexr:voice:browser-failed');
+            } catch { /* ignore */ }
+            class SilentRecognition {
+                start() { setTimeout(() => this.onstart?.(), 10); }
+                stop() { setTimeout(() => this.onend?.(), 10); }
+                abort() { setTimeout(() => this.onend?.(), 0); }
+            }
+            window.webkitSpeechRecognition = SilentRecognition;
+            window.SpeechRecognition = SilentRecognition;
+            window.CodeXRVoiceSpeechHost = {
+                status: () => ({ state: 'ready', model: { label: 'Whisper small (multilingual)', megabytes: 250, source: 'huggingface.co' } }),
+                download: async () => ({ state: 'ready' }), partial: () => '', transcribe: async () => ({ ok: true, text: 'hola' }),
+            };
+        },
+    });
+    await page.waitForSelector('[data-codexr-voice="mic"]', { state: 'visible', timeout: 6000 });
+    const engine = async () => (await page.evaluate(() => window.CodeXRVoiceRuntime.getState())).engine;
+    assert.equal(await engine(), 'browser');
+    for (let press = 1; press <= 2; press++) {
+        await page.click('[data-codexr-voice="mic"]');
+        await page.waitForSelector('[data-codexr-voice="mic"][data-state="listening"]', { timeout: 5000 });
+        await sleep(2200);
+        await page.click('[data-codexr-voice="mic"]');
+        await page.waitForFunction(() => window.CodeXRVoiceRuntime.getState().listening === false, null, { timeout: 5000 });
+        if (press === 1) {
+            assert.equal(await engine(), 'browser', 'one silent press proves nothing');
+            assert.match(await page.textContent('[data-codexr-voice="toast"]'), /No se ha oído nada/);
+        }
+    }
+    assert.equal(await engine(), 'local', 'two silent presses: transcribed on this computer');
+    assert.match(await page.textContent('[data-codexr-voice="toast"]').catch(() => ''), /./);
+    assert.deepEqual(page.voiceErrors, [], 'no page errors');
+    await page.close();
+}
+
+async function runNoVoiceScenario(browser, server) {
+    // Firefox on a computer with no Spanish voice: the answer is shown, and the scene says why it is not read.
+    const page = await openScene(browser, server, {
+        agents: [CHAT],
+        initScript: () => {
+            try { globalThis.localStorage.setItem('codexr:voice:consent', 'granted'); globalThis.localStorage.setItem('codexr:voice:lang', 'es'); globalThis.localStorage.removeItem('codexr:voice:read-aloud'); } catch { /* ignore */ }
+            window.__voicesOverride = [{ name: 'Local English', lang: 'en-US', localService: true, default: true }];
+        },
+    });
+    await page.waitForSelector('[data-codexr-voice="mic"]', { state: 'visible', timeout: 6000 });
+    await speak(page, 'simplifica el parser');
+    await page.waitForFunction(() => window.__chat.sent.length === 1, null, { timeout: 5000 });
+    await page.evaluate(() => { window.__chat.answer = 'He simplificado el parser y ya pasan las pruebas.'; });
+    await page.waitForSelector('[data-codexr-voice="reply"][data-shown="true"]', { timeout: 6000 });
+    await page.waitForFunction(() => /ninguna voz en español/.test(document.querySelector('[data-codexr-voice="toast"]')?.textContent || ''), null, { timeout: 5000 })
+        .catch(async () => { throw new Error(`no notice for the missing voice: ${await page.textContent('[data-codexr-voice="toast"]')}`); });
+    assert.equal(await page.evaluate(() => window.__spoken.filter((entry) => entry.text).length), 0, 'never read in the wrong language');
+    assert.equal((await page.evaluate(() => window.CodeXRVoiceRuntime.getState())).speech.reason, 'no-voice');
+    await shot(page, '10-no-voice-notice');
+    assert.deepEqual(page.voiceErrors, [], 'no page errors');
+    await page.close();
+}
+
 async function main() {
     let chromium;
     try {
@@ -422,6 +511,9 @@ async function main() {
         await runTwoChatsScenario(browser, server);
         await runUnsupportedScenario(browser, server);
         await runLocalSpeechScenario(browser, server);
+        await runBraveScenario(browser, server);
+        await runSilentRecognizerScenario(browser, server);
+        await runNoVoiceScenario(browser, server);
     } finally {
         await browser.close();
         await server.close();
