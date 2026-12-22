@@ -64,7 +64,7 @@ test('/code-xr asks before the Python download, stop says nothing runs, an unkno
         assert.equal(open.confirm.typed, '/code-xr setup');
         assert.equal(open.note, undefined);
         assert.equal((await run({ args: ' STOP ', session: 's1' })).text, 'No Code-XR scene is running for this project.');
-        assert.match((await run({ args: 'delete all', session: 's1' })).text, /^Unknown argument "delete all"\. Usage:/);
+        assert.match((await run({ args: 'delete all', session: 's1' })).text, /^Unknown argument "delete all"\.\nCommands:/);
         const hook = await run({ args: '', session: 's1', reply: 'hook' });
         assert.equal(hook.decision, 'block');
         assert.match(hook.reason, /To agree, type: \/code-xr setup$/);

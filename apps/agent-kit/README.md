@@ -11,14 +11,15 @@ plus a Claude Code plugin that wraps it.
 | Piece | Story | What it does |
 |---|---|---|
 | Headless host | K0 #1101 | `src/host/`: the core's `CodeXRHost` for a terminal (files under `~/.codexr`, prompts on the TTY, the system browser). Findings: [docs/k0-spike.md](docs/k0-spike.md) |
-| `codexr` command | K1 #1102 | `analyze`, `serve`, `setup`, `status`, `open`, `stop`, `clean-chats`, `mcp` (below) |
+| `codexr` command | K1 #1102 | `analyze`, `serve`, `setup`, `status`, `open`, `stop`, `export`, `clean-chats`, `mcp` (below) |
 | Action tools | K2 #1103 | `analyze_project`, `refresh_analysis`, `open_scene`, `focus_file`, defined in the shared core (`core/agent-context/agentActions.ts`) next to the 15 read tools of #632 |
 | Claude Code plugin | K3 #1104 | `plugin/`: the MCP server and one command, `/code-xr` (#1110). Installed locally, not published |
 | In-chat city | K5 #1106 | `show_city` + the `ui://codexr/city` MCP App: an interactive isometric city drawn in the chat by clients that render MCP Apps |
 | Agent Flow from the chat | KX1 #1124 | `/code-xr` opens the scene in Agent Flow, following the chat it was typed in, live |
 | Codex and Gemini CLI | KX2 #1125 | The same `/code-xr` from the same bundle: `dist/codex/` and `dist/gemini-extension/` |
 | Stop | KX3 #1126 | `/code-xr stop`, `stop_scene`, `codexr stop`, and a `SessionEnd` hook: no scene outlives the chat |
-| No tokens | #1144 | The three commands run without a model turn: `plugin/hooks/launcher.js`, `src/mcp/launcherCommand.ts` (below) |
+| No tokens | #1144 | `/code-xr` and its arguments run without a model turn: `plugin/hooks/launcher.js`, `src/mcp/launcherCommand.ts` (below) |
+| More commands | KX5 #1148 | `/code-xr help`, `focus`, `replay`, `turn`, `hotspots`, `metrics`, `refresh`, `vr`, `export`, `status` (below), and `codexr export` (part of K7 #1108) |
 | Clean chats | #1139 | `/code-xr clean-chats`, `clean_chats`, `codexr clean-chats`: delete this repository's old Claude Code chats, after a confirmation |
 
 ## Build and run
@@ -37,6 +38,7 @@ codexr serve [folder]     The same without opening the browser
 codexr setup              Create the Python environment (asks first: ~50 MB from PyPI, once)
 codexr status             Is a scene running for this project, and where
 codexr open               Open the running scene
+codexr export [folder]    Analyse and save the scene as a folder that opens without Code-XR (--out <folder>)
 codexr stop               Stop the scene another codexr process serves for this project
 codexr mcp                MCP server on stdio (read tools + action tools + show_city); --read-only for the read tools only
 ```
@@ -102,34 +104,60 @@ they are when the switch is off.
 Then, in a chat working in a Git repository, type **`/code-xr`**: it does
 what the Code-XR IDE does when a project opens (a deep XR analysis of the
 whole project) and opens the scene in the browser, in Agent Flow following
-this chat (below); run again, it reopens the running scene. **`/code-xr stop`**
-stops it, and **`/code-xr clean-chats`** deletes the repository's old Claude
-Code chats after asking (below). These are arguments of the one command, not
-commands of their own. Outside a repository it says so and does nothing. The agent
-can still use the MCP tools when asked ("which file is riskiest?"). The plugin
-has deliberately only this command (Adrián, 2026-12-21): more are added when
-they prove necessary. Its MCP server follows `CLAUDE_PROJECT_DIR`.
+this chat (below); run again, it reopens the running scene. The rest are
+arguments of the one command, not commands of their own:
 
-**The command costs no tokens (#1144).** `/code-xr`, `/code-xr stop` and
-`/code-xr clean-chats` are answered before they reach Claude:
+| Command | What it does |
+|---|---|
+| `/code-xr help` | Lists these commands |
+| `/code-xr focus <file>` | The camera flies to the file's building, which stays marked. Desktop pages of this computer only; a headset keeps its view |
+| `/code-xr replay [n]` | Agent Flow plays the chat's last turn (or last `n`) again |
+| `/code-xr turn` | What the last turn did to the code: complexity, lines and functions of each file, before and after. Needs no scene |
+| `/code-xr hotspots` | The ten files with the most complexity times recent commits |
+| `/code-xr metrics <file>` | A file's measurements and its functions, the most complex first |
+| `/code-xr refresh` | Measures the project again now, in the open scene. The scene already does it by itself a few seconds after a file is saved; this does not wait |
+| `/code-xr vr` | After a yes, serves the scene to the local network over HTTPS and prints its address and a QR code for a headset |
+| `/code-xr export [folder]` | Saves the scene (city and dependency graph) as a folder any static web server opens. Default `~/codexr-exports/<project>-<date>` |
+| `/code-xr status` | The scene's address, how many pages show it, which chat it follows |
+| `/code-xr stop` | Stops the scene |
+| `/code-xr clean-chats` | Deletes the repository's old Claude Code chats, after asking (below) |
+
+A `<file>` is its path, with or without Claude Code's `@`, or just its name when no
+other file has it.
+ Outside a repository it says so and does nothing. The agent
+can still use the MCP tools when asked ("which file is riskiest?"). The plugin
+has deliberately only this command (Adrián, 2026-12-21); its arguments were
+added at his request (#1148). Its MCP server follows `CLAUDE_PROJECT_DIR`.
+
+**The command costs no tokens (#1144).** `/code-xr` and all its arguments are
+answered before they reach Claude:
 
 1. `plugin/hooks/launcher.js`, a Claude Code hooks module, takes the command
    (`command.run`), calls the `run_command` tool of the plugin's MCP server
    and prints its answer. Questions (create the Python environment, delete
-   the chats) are Claude Code's own dialog.
+   the chats, open the scene to the network) are Claude Code's own dialog.
 2. Where hooks modules are not available (older versions, or switched off),
    the `UserPromptExpansion` hook in `hooks.json` calls the same tool and
    blocks the command with the answer. Claude Code prints it under
    "operation blocked by hook". There is no dialog: the answer names what to
-   type to agree (`/code-xr setup`, `/code-xr clean-chats confirm`).
+   type to agree (`/code-xr setup`, `/code-xr clean-chats confirm`,
+   `/code-xr vr confirm`).
 3. Only if neither hook runs (`disableAllHooks`, or a version without that
-   event) does Claude read `commands/code-xr.md`, as before.
+   event) does Claude read `commands/code-xr.md`, as before. It opens and
+   stops scenes and cleans chats there; for the other arguments it only says
+   that they need the hooks.
 
 `run_command` is served only with `codexr mcp --launcher` and hidden from
 Claude (`_meta.ui.visibility: ["app"]`). Measured on Claude Code 2.1.354 with
-a local stand-in for the model API: no request for any of the three. Before,
+a local stand-in for the model API, and on 2.1.283 for the fallback: no
+request for any of them. Before,
 one command made 3 to 5 requests (about 90,000 to 125,000 input tokens, nearly
 all cached context, and 150 to 500 output tokens).
+
+**What the commands print is for the person, and Claude never reads it.** Some of
+it is analysis data, which agents are not given (#1120). Checked the same way: the
+requests that follow carry neither the output of `hotspots`, `metrics`, `turn`,
+`status`, `vr`, `export` or `focus`, nor that they were typed.
 
 What the chat does carry afterwards: Claude Code's own record of a typed
 command (a line with its name), and, the first time a chat opens the scene, a
@@ -140,6 +168,24 @@ is no note; Claude then has only the description of `focus_file` to go by.
 `/code-xr` can be the first thing typed in a chat, before Claude Code has
 written its transcript: the scene then switches to the chat when the file
 appears (`KitRuntime.followWhenStarted`).
+
+**How `turn` knows the "before" (#1148).** Claude Code's transcript keeps, with every
+Edit and Write, the whole file as it was. The first one of each file in the turn,
+sub-agents included, is measured against the file on disk now
+(`src/runtime/lastTurn.ts`, `core/metrics/fileVersionMeasure.ts`). Files changed by a
+shell command are listed as not measured.
+
+**What `vr` opens (#1148).** A scene is served to this computer only, over HTTP.
+WebXR in a headset needs a secure page, so after the yes the scene is served again
+on every network interface over HTTPS, with the certificate Code-XR makes
+(the headset warns about it once). Anyone on the network can open it, with the
+project's file names and the chat's activity; `/code-xr stop` closes it and the next
+`/code-xr` is private again. The address is that of the first real network adapter;
+WSL, Hyper-V, Docker and VPN ones are listed as alternatives (`src/runtime/lanAddress.ts`).
+
+**What `export` leaves out (#1148).** Agent Flow and its data, which quote the
+chat, and the Git timeline, which the VS Code extension's export asks how far back to
+take. Everything else is the package of that export (`core/export/`).
 
 **Where the city shows.** MCP Apps render in Claude Desktop (local servers
 too), claude.ai (remote HTTPS servers only), VS Code Copilot Chat, Goose and
@@ -260,7 +306,8 @@ src/main.ts            the command
 src/cli/args.ts        argv parsing (pure)
 src/host/              headless CodeXRHost, paths
 src/runtime/           KitRuntime: the AgentActions over the core (analysis queue, scene, focus, Agent Flow);
-                       sceneStop.ts stops another process' scene (codexr stop, the SessionEnd hook)
+                       sceneStop.ts stops another process' scene (codexr stop, the SessionEnd hook);
+                       lastTurn.ts, lanAddress.ts, sceneExport.ts serve /code-xr turn, vr and export
 src/mcp/               the MCP server: core tools + show_city + the view resource
 src/view/              the city view (Canvas2D, no network) and its HTML template
 plugin/                Claude Code plugin sources (commands/, hooks/, .mcp.json)

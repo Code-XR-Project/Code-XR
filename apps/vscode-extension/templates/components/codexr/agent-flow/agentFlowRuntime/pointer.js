@@ -2,7 +2,8 @@
   // #1141 (docs/agent-flow/pointing.md): "look here". The chat's agent
   // (focus_file of the Agent Kit) or the editor's "Reveal in XR scene" names
   // a file; its building is lit by a beacon and its legend is pinned. It never
-  // moves the camera, on purpose: the viewer keeps their own view. The request
+  // moves the camera, on purpose: the viewer keeps their own view, unless they
+  // asked to be taken there themselves (`moveCamera`, #1148). The request
   // arrives through analysis-table's sceneReveal.js, local pages only.
   //
   // The request is kept by path, not by index: a live refresh reorders or
@@ -63,8 +64,8 @@
   }
 
   /**
-   * Points at a file: { path, functionName, by }. `by` names the agent
-   * that points (empty: the editor). Returns { shown, reason }; a
+   * Points at a file: { path, functionName, by, moveCamera }. `by` names the
+   * agent that points (empty: the editor, or the person). Returns { shown, reason }; a
    * city still loading answers 'pending' and points once it stands.
    */
   function pointAt(request) {
@@ -73,6 +74,7 @@
     if (!path) { return { shown: false, reason: 'no-target' }; }
     state.pointer = {
       path: path, functionName: String(request.functionName || ''), by: String(request.by || ''),
+      moveCamera: request.moveCamera === true,
       at: now(), epoch: Date.now(), view: null, files: null, file: -1, floor: -1, applied: false
     };
     if (!view?.cityState) { return { shown: false, reason: 'pending' }; }
@@ -101,7 +103,16 @@
       p.status = compact(p.by + ' points at ' + v.files[p.file].name, 90);
       setStatus(p.status, false);
     }
+    if (first && p.moveCamera) { flyToPointed(box, v.files[p.file].name); }
     return { shown: true, reason: '' };
+  }
+
+  /** #1148: takes the desktop camera to the building; the Director gives it up first. A headset keeps its view. */
+  function flyToPointed(box, label) {
+    setDirector(false, 'user');
+    root.CodeXRCommonRuntime?.flyCameraTo?.({
+      minX: box.min.x, minY: box.min.y, minZ: box.min.z, maxX: box.max.x, maxY: box.max.y, maxZ: box.max.z
+    }, { label: label });
   }
 
   /** The beacon: a column of light over the roof, and a ring at the foot or around the named function's floor. */

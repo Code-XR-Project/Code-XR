@@ -94,8 +94,16 @@
       sourceId: source.sourceId ? String(source.sourceId) : null,
       live: source.live === true,
       message: source.message ? String(source.message) : '',
-      sourcesRevision: Number(source.sourcesRevision) || 0
+      sourcesRevision: Number(source.sourcesRevision) || 0,
+      replay: normalizeReplay(source.replay)
     };
+  }
+
+  /** #1148: a replay the host asked for: { turns, at (epoch ms) }, or null. */
+  function normalizeReplay(value) {
+    var turns = Math.floor(Number(value?.turns));
+    var at = Number(value?.at);
+    return turns >= 1 && at > 0 ? { turns: turns, at: at } : null;
   }
 
   function showIdleHint() {
@@ -132,6 +140,49 @@
   }
 
   function syncEntity(options) {
+    return syncDataset(options).then(function (drawn) {
+      startAskedReplay();
+      return drawn;
+    });
+  }
+
+  // A page opened by the request itself takes some seconds to join; one that
+  // joins later (a reload, a guest's) must not replay an old request.
+  var REPLAY_REQUEST_MS = 60000;
+
+  function isHostPage() {
+    var host = String(root.location?.hostname || '');
+    return host === 'localhost' || host === '[::1]' || host === '::1' || /^127(?:\.\d{1,3}){3}$/.test(host);
+  }
+
+  /** The step the last `turns` turns with steps start at; -1 without any. */
+  function replayStart(timeline, turns) {
+    var starts = (timeline?.turnStarts || []).slice().sort(function (a, b) { return a - b; });
+    return starts.length ? starts[Math.max(0, starts.length - turns)] : -1;
+  }
+
+  /**
+   * #1148 (`/code-xr replay [n]`): plays the last turns once per request, on
+   * the pages of this computer. It travels in the entity, so a page still
+   * loading finds it when its city is drawn.
+   */
+  function startAskedReplay() {
+    var request = state.entity?.replay;
+    if (!request || request.at === state.replayedAt) { return false; }
+    if (!isHostPage() || Date.now() - request.at > REPLAY_REQUEST_MS) {
+      state.replayedAt = request.at;
+      return false;
+    }
+    // Not this session's city yet: the next dataset asks again.
+    if (!view || state.entity.status !== 'ready') { return false; }
+    var start = replayStart(view.timeline, request.turns);
+    if (start < 0) { return false; }
+    state.replayedAt = request.at;
+    state.playback.seek(start - 1);
+    return state.playback.play();
+  }
+
+  function syncDataset(options) {
     var shared = state.entity;
     if (!shared || shared.status === 'idle') {
       showIdle();

@@ -78,3 +78,11 @@ test('stop, --hook, --agent-flow and --follow (#1124, #1126)', () => {
     assert.match(parseCommandLine(['analyze', '--follow', '--quick'], cwd).error, /--follow needs a session/);
     assert.match(parseCommandLine(['status', '--agent-flow'], cwd).error, /go with analyze or serve/);
 });
+
+test('export takes a folder to analyse and --out, which goes with nothing else (#1148)', () => {
+    const line = parseCommandLine(['export', 'src', '--out', 'saved'], cwd);
+    assert.deepEqual([line.command, line.target, line.out, line.open], ['export', path.join(cwd, 'src'), path.join(cwd, 'saved'), false]);
+    assert.equal(parseCommandLine(['export'], cwd).out, null);
+    assert.match(parseCommandLine(['export', '--out'], cwd).error, /--out needs a folder/);
+    assert.match(parseCommandLine(['analyze', '--out', 'x'], cwd).error, /--out goes with export/);
+});

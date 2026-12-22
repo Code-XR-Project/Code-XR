@@ -9,7 +9,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { headsetTarget, headsetPageHtml } = require('../../out/features/active-servers/services/headsetPage.js');
-const { qrDrawing, qrSvgMarkup } = require('../../out/core/xr/headsetQr.js');
+const { qrDrawing, qrSvgMarkup, qrTerminalText } = require('../../out/core/xr/headsetQr.js');
 
 const INVITE = 'https://calm-river-42.trycloudflare.com/?invite=abc';
 const LAN = 'https://192.168.1.20:3000';
@@ -47,4 +47,24 @@ test('the QR code keeps a 4-module quiet zone and the three finder patterns', ()
     assert.ok(drawing.path.includes(`M${modules + 3} 4h1v1h-1z`));
     assert.ok(drawing.path.includes(`M4 ${modules + 3}h1v1h-1z`));
     assert.match(qrSvgMarkup(INVITE), new RegExp(`viewBox="0 0 ${drawing.size} ${drawing.size}"`));
+});
+
+test('#1148 the code for a terminal has the same modules, two rows a line, light ones drawn', () => {
+    const text = qrTerminalText(LAN);
+    const lines = text.split('\n');
+    const { size, path } = qrDrawing(LAN);
+    const count = size - 8;
+    assert.deepEqual([lines.length, ...new Set(lines.map((line) => line.length))], [Math.ceil((count + 4) / 2), count + 4]);
+    const dark = new Set();
+    for (const [, x, y, width] of path.matchAll(/M(\d+)[ ,](\d+)h(\d+)/g)) {
+        for (let at = 0; at < Number(width); at++) { dark.add(`${Number(x) + at - 4},${Number(y) - 4}`); }
+    }
+    assert.ok(dark.size > 100);
+    for (let row = 0; row < count; row++) {
+        for (let col = 0; col < count; col++) {
+            const char = lines[Math.floor((row + 2) / 2)][col + 2];
+            const light = (row + 2) % 2 === 0 ? '█▀'.includes(char) : '█▄'.includes(char);
+            assert.equal(light, !dark.has(`${col},${row}`), `module ${col},${row}`);
+        }
+    }
 });

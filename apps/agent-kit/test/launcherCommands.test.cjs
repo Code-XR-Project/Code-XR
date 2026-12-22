@@ -1,0 +1,212 @@
+'use strict';
+
+/**
+ * The /code-xr commands of #1148, over a stand-in for the runtime: what each
+ * prints, what it asks first, and that nothing but the pointing note is ever
+ * handed to Claude. And their pure parts: the chat's last turn read from its
+ * transcript, the tables, the file a person means, the network addresses.
+ */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { loadTs } = require('./helpers/loadTs.cjs');
+
+const { createLauncher, exportDestination } = loadTs('mcp/launcherCommand.ts');
+const { COMMANDS, hotspotsText, matchFile, metricsText, turnText } = loadTs('mcp/launcherReports.ts');
+const { readLastTurn } = loadTs('runtime/lastTurn.ts');
+const { lanAddresses } = loadTs('runtime/lanAddress.ts');
+
+const ROOT = path.resolve('/work/shop');
+const file = (relativePath, maxComplexity, recentCommits = 0) => ({ relativePath, language: 'Python', maxComplexity, recentCommits, codeLines: 10, commentLines: 1, totalLines: 12, functionCount: 2, cyclomaticComplexityNumber: 1.5, averageMaintainabilityIndex: 70, minMaintainabilityIndex: 60 });
+const RECORDS = [file('src/api.py', 9, 1), file('lib/api.py', 3), file('src/cart.py', 4, 6)];
+const SCENE = { url: 'http://127.0.0.1:3000', target: ROOT, files: 3, pid: 7, startedAt: '2026-12-21T10:00:00.000Z' };
+const HEADSET = { url: 'https://192.168.1.20:3000/', others: [{ name: 'vEthernet (WSL)', address: '172.20.0.1', url: 'https://172.20.0.1:3000/' }] };
+
+/** Records what the launcher asks of the runtime. */
+function launcher(overrides = {}) {
+    const calls = [];
+    const does = (name, answer) => async (...args) => { calls.push([name, ...args]); return answer; };
+    let headset = null;
+    const runtime = {
+        status: async () => ({ pythonReady: true, scene: SCENE, servedHere: true, viewers: 1, agentFlow: { summary: 'Agent Flow: following this chat.' }, headset }),
+        fileMetrics: does('fileMetrics', RECORDS),
+        functionsOf: does('functionsOf', [{ name: 'pay', lineStart: 3, lineEnd: 9, lineCount: 7, complexity: 4, parameters: 1 }]),
+        showFile: does('showFile', { opened: false, viewers: 1, headset: false }),
+        replayTurns: does('replayTurns', { opened: true, viewers: 0, headset: false }),
+        refreshInPlace: does('refreshInPlace', SCENE),
+        lastTurn: does('lastTurn', { turn: { prompt: 'fix it', files: [], unmeasured: ['notes.md'] }, deltas: [] }),
+        openForHeadset: async (...args) => { calls.push(['openForHeadset', ...args]); headset = HEADSET; return HEADSET; },
+        exportScene: async (folder) => { calls.push(['exportScene', folder]); return folder; },
+        stopScene: does('stopScene', { stopped: true, url: SCENE.url, servedBy: 'this' }),
+        ...overrides,
+    };
+    const run = createLauncher({ root: ROOT, runtime });
+    return { calls, run: (args, extra = {}) => run({ args, sessionId: 'chat-1', confirmed: false, ...extra }) };
+}
+
+test('every command of the help is a command, and none hands Claude anything', async () => {
+    const { run } = launcher();
+    for (const [usage] of COMMANDS.slice(1)) {
+        const typed = usage.replace('/code-xr ', '').replace('<file>', 'cart.py').replace('[n]', '2').replace('[folder]', '');
+        const answer = await run(typed);
+        assert.doesNotMatch(answer.text, /^Unknown argument|^Code-XR: /, usage);
+        assert.equal(answer.note, undefined, usage);
+    }
+});
+
+test('a command name may be typed in any case, a file path is kept as typed, and a word too many is not ignored', async () => {
+    const { run, calls } = launcher();
+    assert.equal((await run('FOCUS @src/Cart.py')).text, 'The camera goes to src/cart.py.');
+    assert.deepEqual(calls.at(-1), ['showFile', 'src/cart.py']);
+    for (const typed of ['stop it', 'hotspots 3', 'vr now', 'clean-chats all', 'explain']) {
+        assert.match((await run(typed)).text, /^Unknown argument/, typed);
+    }
+    assert.equal(calls.some(([name]) => name === 'stopScene' || name === 'openForHeadset'), false);
+});
+
+test('focus and metrics ask which file when the name is missing, unknown or of several files', async () => {
+    const { run, calls } = launcher();
+    assert.match((await run('focus')).text, /^Which file\?/);
+    assert.match((await run('focus nope.py')).text, /no file "nope\.py"/);
+    assert.match((await run('metrics api.py')).text, /is 2 files\. Which one\?\n {2}src\/api\.py\n {2}lib\/api\.py/);
+    assert.equal(calls.some(([name]) => name === 'showFile' || name === 'functionsOf'), false);
+});
+
+test('vr opens nothing before the yes, and then shows the QR code without asking again', async () => {
+    const { run, calls } = launcher();
+    const ask = await run('vr');
+    assert.match(ask.confirm.question, /Anyone on the network can open it too/);
+    assert.equal(ask.confirm.destructive, true, 'Cancel comes first in the dialog');
+    assert.deepEqual(calls, []);
+    const open = await run('vr', { confirmed: true });
+    assert.deepEqual(calls, [['openForHeadset', 'chat-1']]);
+    assert.match(open.text, /https:\/\/192\.168\.1\.20:3000\/\n█/);
+    assert.match(open.text, /172\.20\.0\.1:3000\/ \(vEthernet \(WSL\)\)/);
+    assert.equal((await run('vr')).confirm, undefined);
+    assert.equal(calls.length, 1);
+    assert.match((await run('status')).text, /Open to this network, for a headset: https:\/\/192/);
+});
+
+test('vr without a scene of this chat says to open it first', async () => {
+    const { run, calls } = launcher({ status: async () => ({ pythonReady: true, scene: SCENE, servedHere: false, viewers: null, agentFlow: null, headset: null }) });
+    assert.match((await run('vr confirm')).text, /Open it with \/code-xr first/);
+    assert.deepEqual(calls, []);
+});
+
+test('replay takes a number of turns from 1', async () => {
+    const { run, calls } = launcher();
+    assert.match((await run('replay')).text, /plays the last turn of this chat again\. The scene opened in the browser\./);
+    await run('replay 3');
+    assert.deepEqual(calls, [['replayTurns', 'chat-1', 1], ['replayTurns', 'chat-1', 3]]);
+    for (const typed of ['replay 0', 'replay two', 'replay 1.5', 'replay 999']) {
+        assert.match((await run(typed)).text, /^How many turns\?/);
+    }
+    assert.equal(calls.length, 2);
+});
+
+test('an export never goes into an existing folder: a dated one inside it, or in ~/codexr-exports', () => {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-export-'));
+    assert.match(exportDestination('', base, ROOT), /codexr-exports[\\/]shop-\d{8}-\d{6}$/);
+    assert.equal(exportDestination('"my scene"', base, ROOT), path.join(base, 'my scene'));
+    assert.equal(path.dirname(exportDestination('.', base, ROOT)), base);
+    assert.equal(exportDestination('~/nowhere-yet-1148', base, ROOT), path.join(os.homedir(), 'nowhere-yet-1148'));
+});
+
+test('hotspots: complexity times recent commits; the complexity alone when nothing changed', () => {
+    const order = (text) => [...text.matchAll(/(\S+\.py)$/gm)].map((match) => match[1]).slice(0, 3);
+    assert.deepEqual(order(hotspotsText(RECORDS)), ['src/cart.py', 'src/api.py', 'cart.py'], 'a file without commits is no hotspot; the last line is the hint');
+    assert.deepEqual(order(hotspotsText(RECORDS.map((record) => ({ ...record, recentCommits: 0 })))), ['src/api.py', 'src/cart.py', 'lib/api.py']);
+    assert.match(hotspotsText([]), /^No hotspot/);
+});
+
+test('a file is found by its path, absolute or not, or by the end of it', () => {
+    assert.equal(matchFile(RECORDS, './src/api.py', ROOT).record, RECORDS[0]);
+    assert.equal(matchFile(RECORDS, path.join(ROOT, 'lib', 'api.py'), ROOT).record, RECORDS[1]);
+    assert.equal(matchFile(RECORDS, "'cart.py'", ROOT).record, RECORDS[2]);
+    assert.match(matchFile(RECORDS, 'art.py', ROOT).error, /no file/, 'a whole name, not any ending');
+});
+
+test('metrics lists the functions, the most complex first', () => {
+    const fn = (name, complexity, lineStart) => ({ name, complexity, lineStart, lineEnd: lineStart, lineCount: 5, parameters: 0 });
+    const text = metricsText(RECORDS[0], [fn('easy', 1, 1), fn('hard', 9, 20)]);
+    assert.match(text, /^src\/api\.py \(Python\)\n/);
+    assert.ok(text.indexOf('hard (line 20)') < text.indexOf('easy (line 1)'));
+});
+
+// ---- the last turn -----------------------------------------------------------
+
+function chat(lines, subagent = []) {
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-turn-'));
+    const root = path.join(base, 'shop');
+    fs.mkdirSync(path.join(root, 'src'), { recursive: true });
+    const folder = path.join(base, 'claude', 'projects', 'shop');
+    fs.mkdirSync(path.join(folder, 'chat-1', 'subagents'), { recursive: true });
+    const text = (entries) => entries(root).map((entry, index) => JSON.stringify({ sessionId: 'chat-1', cwd: root, timestamp: new Date(1_800_000_000_000 + index * 1000).toISOString(), ...entry })).join('\n');
+    fs.writeFileSync(path.join(folder, 'chat-1.jsonl'), text(lines));
+    if (typeof subagent === 'function') {
+        fs.writeFileSync(path.join(folder, 'chat-1', 'subagents', 'agent-a1.jsonl'), text(subagent));
+    }
+    return { root, claude: path.join(base, 'claude'), write: (name, content) => fs.writeFileSync(path.join(root, name), content) };
+}
+const prompt = (content) => ({ type: 'user', message: { role: 'user', content } });
+const call = (id, name, input) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });
+const result = (id, toolUseResult, is_error = false) => ({ type: 'user', toolUseResult, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error, content: '' }] } });
+const edit = (id, filePath, originalFile) => [
+    call(id, 'Edit', { file_path: filePath, old_string: 'a', new_string: 'b' }),
+    result(id, { filePath, originalFile, oldString: 'a', newString: 'b', structuredPatch: [] }),
+];
+
+test('the last turn: each file as the turn found it, against the disk; earlier turns and failed edits do not count', () => {
+    const f = chat((root) => [
+        prompt('first'), ...edit('t1', path.join(root, 'src/old.py'), 'old'),
+        prompt('fix it'),
+        ...edit('t2', path.join(root, 'src/a.py'), 'before'), ...edit('t3', path.join(root, 'src/a.py'), 'half way'),
+        call('t4', 'Write', { file_path: path.join(root, 'src/new.py'), content: 'new' }),
+        result('t4', { type: 'create', filePath: path.join(root, 'src/new.py'), originalFile: null, content: 'new', structuredPatch: [] }),
+        call('t5', 'Edit', { file_path: path.join(root, 'src/failed.py'), old_string: 'x', new_string: 'y' }), result('t5', 'Error: not found', true),
+        ...edit('t6', path.join(root, '../outside.py'), 'x'),
+        call('t7', 'Bash', { command: "sed -i 's/a/b/' src/shell.py" }), result('t7', { stdout: '', stderr: '' }),
+        ...edit('t8', path.join(root, 'src/same.py'), 'same'),
+    ], (root) => [{}, {}, {}, {}, ...edit('s1', path.join(root, 'src/sub.py'), 'sub before')].map((entry) => ({ isSidechain: true, agentId: 'a1', ...entry })));
+    f.write('src/a.py', 'after');
+    f.write('src/new.py', 'new');
+    f.write('src/same.py', 'same');
+    const turn = readLastTurn(f.root, 'chat-1', f.claude);
+    assert.equal(turn.prompt, 'fix it');
+    assert.deepEqual(turn.files, [
+        { path: 'src/a.py', before: 'before', after: 'after' },
+        { path: 'src/new.py', before: null, after: 'new' },
+        { path: 'src/sub.py', before: 'sub before', after: null },
+    ]);
+    assert.deepEqual(turn.unmeasured, ['src/shell.py']);
+});
+
+test('a chat without a transcript or without a turn has no last turn', () => {
+    const f = chat(() => [{ type: 'summary' }]);
+    assert.equal(readLastTurn(f.root, 'chat-1', f.claude), null);
+    assert.equal(readLastTurn(f.root, 'chat-2', f.claude), null);
+});
+
+test('what a turn did, in words', () => {
+    const side = (complexity, codeLines, functions) => ({ complexity, codeLines, functions });
+    const text = turnText('fix it', [
+        { path: 'src/a.py', measured: true, before: side(4, 10, 1), after: side(7, 14, 2), delta: side(3, 4, 1), tone: 'worse', functions: [
+            { path: 'src/a.py', name: 'pay', lineStart: 1, status: 'changed', before: { complexity: 4, lineCount: 10, parameters: 1 }, after: { complexity: 6, lineCount: 11, parameters: 1 } },
+        ] },
+        { path: 'README.md', measured: false, before: null, after: null, delta: null, tone: 'unmeasured', functions: [] },
+    ], ['src/shell.py']);
+    assert.match(text, /^Last turn \("fix it"\): 3 files changed, complexity \+3\.\n/);
+    assert.match(text, /4 -> 7 \(\+3\) {2}10 -> 14 \(\+4\) {2}1 -> 2 \(\+1\) {2}src\/a\.py/);
+    assert.match(text, /pay\(\) in a\.py: CCN 4 -> 6 \(\+2\)/);
+    assert.match(text, /Not measured .+: README\.md, src\/shell\.py\.$/);
+    assert.equal(turnText('', [], []), 'The last turn changed no file.');
+});
+
+test('the address for a headset: a real network before WSL, Docker and VPN ones', () => {
+    const v4 = (address, internal = false) => [{ family: 'IPv4', address, internal }, { family: 'IPv6', address: 'fe80::1', internal }];
+    assert.deepEqual(lanAddresses({
+        'vEthernet (WSL (Hyper-V firewall))': v4('172.20.0.1'), lo: v4('127.0.0.1', true), Ethernet: v4('169.254.3.4'), 'Wi-Fi': v4('192.168.1.20'), docker0: v4('172.17.0.1'),
+    }).map((entry) => entry.address), ['192.168.1.20', '172.20.0.1', '172.17.0.1']);
+});

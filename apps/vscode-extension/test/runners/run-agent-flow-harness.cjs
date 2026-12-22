@@ -1874,6 +1874,13 @@ async function runPointingScenario(browser, port) {
     await page.evaluate(() => { const t = window.CodeXRAgentFlowRuntime.__testing; t.state.pointer.at -= t.POINTER.editorMs; t.settleView(20); });
     assert.equal((await state()).pointer, null, 'the editor\'s mark ends by itself');
 
+    // #1148: only the person's own `/code-xr focus` takes the camera there.
+    assert.deepEqual(await cameraPose(), before);
+    await point({ path: target.path, moveCamera: true });
+    await sleep(2500);
+    assert.equal((await state()).flight.flights, 1);
+    assert.notDeepEqual(await cameraPose(), before);
+
     assert.deepEqual(errors.filter((line) => !/favicon|404/.test(line)), []);
     await page.close();
     console.log('[agent-flow-harness] pointing: passed');

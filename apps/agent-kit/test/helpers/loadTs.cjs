@@ -1,15 +1,18 @@
 'use strict';
 
 /**
- * Loads the kit's pure TypeScript modules in tests without a separate compile
- * step: `.ts` files are transpiled to CommonJS on require. Only modules whose
- * imports from the core are type-only can be loaded this way (args, kitPaths,
- * headlessHost, cityPayload); anything that needs the core at runtime is tested
- * through the built bundle instead (test/helpers/mcpClient.cjs).
+ * Loads the kit's TypeScript modules in tests without a separate compile
+ * step: `.ts` files are transpiled to CommonJS on require, and the core's
+ * alias (`@codexr/core/…`) resolves to the extension's sources as in
+ * tsconfig.json. For the pure modules; anything that starts the core
+ * (KitRuntime) is tested through the built bundle (test/helpers/mcpClient.cjs).
  */
 const fs = require('node:fs');
+const Module = require('node:module');
 const path = require('node:path');
 const ts = require('typescript');
+
+const EXTENSION_SRC = path.resolve(__dirname, '..', '..', '..', 'vscode-extension', 'src');
 
 if (!require.extensions['.ts']) {
     require.extensions['.ts'] = (module, filename) => {
@@ -19,6 +22,11 @@ if (!require.extensions['.ts']) {
             compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
         });
         module._compile(outputText, filename);
+    };
+    const resolve = Module._resolveFilename;
+    Module._resolveFilename = function resolveAlias(request, ...rest) {
+        const alias = /^@codexr\/(core|platform)\/(.+)$/.exec(request);
+        return resolve.call(this, alias ? path.join(EXTENSION_SRC, alias[1], alias[2]) : request, ...rest);
     };
 }
 

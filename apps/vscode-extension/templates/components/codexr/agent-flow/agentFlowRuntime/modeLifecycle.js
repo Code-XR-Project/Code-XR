@@ -344,6 +344,7 @@
       POINTER: POINTER,
       pointerFileIndex: pointerFileIndex,
       pointerFloorIndex: pointerFloorIndex,
+      replayStart: replayStart,
       settleView: settleView,
       sceneSnapshot: sceneSnapshot,
       MODE: MODE,

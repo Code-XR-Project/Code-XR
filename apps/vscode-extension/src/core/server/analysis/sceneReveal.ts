@@ -51,6 +51,11 @@ export interface RevealInSceneOptions {
      */
     readonly by?: string;
     readonly function?: string;
+    /**
+     * #1148: the person asked for the camera to go there (`/code-xr focus`).
+     * Like `fly`, and in Agent Flow too, where `fly` alone never moves it.
+     */
+    readonly moveCamera?: true;
 }
 
 export type TeamSceneAction = 'show' | 'replay' | 'tour';
@@ -77,11 +82,12 @@ function teamOptionOf(mode: RevealSceneMode | undefined, value: unknown): { team
     return mode === 'forecast' && action ? { team: action } : {};
 }
 
-/** #1141: who points and at which function, when an agent does. */
+/** #1141: who points and at which function, when an agent does; #1148: whether the camera goes too. */
 function pointingPayload(options: RevealInSceneOptions): Record<string, unknown> {
     return {
         ...(options.by ? { by: options.by } : {}),
         ...(options.function ? { function: options.function } : {}),
+        ...(options.moveCamera ? { moveCamera: true } : {}),
     };
 }
 

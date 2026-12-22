@@ -240,6 +240,11 @@ export class AgentFlowService {
         return this.entity;
     }
 
+    /** #1148: asks the pages showing this scene to play the last `turns` turns of the open session again. */
+    public requestReplay(turns: number): void {
+        this.setEntity({ replay: { turns, at: this.options.now?.() ?? Date.now() } });
+    }
+
     public close(publish = true): void {
         this.stopFollow?.();
         this.stopFollow = null;
@@ -408,68 +413,4 @@ export class AgentFlowService {
     }
 }
 
-/** A scene server's Agent Flow, as a host (the IDE) can drive it. */
-export interface AgentFlowController {
-    readonly service: AgentFlowService;
-    /** Switches the scene's room to the Agent Flow analysis. */
-    activate(): void;
-}
-
-const controllers = new Set<AgentFlowController>();
-
-/** Called by the analysis feature host of each XR server; returns the unregister function. */
-export function registerAgentFlowController(controller: AgentFlowController): () => void {
-    controllers.add(controller);
-    controllerListeners.forEach((listener) => listener());
-    return () => { controllers.delete(controller); };
-}
-
-const controllerListeners = new Set<() => void>();
-
-/** True when an XR scene of `root` can show Agent Flow right now. */
-export function hasAgentFlowScene(root: string): boolean {
-    return [...controllers].some((controller) => rootsMatch(controller.service.root, root));
-}
-
-/** Resolves when an XR scene of `root` is up (true), or after `timeoutMs` (false). */
-export function waitForAgentFlowScene(root: string, timeoutMs: number): Promise<boolean> {
-    if (hasAgentFlowScene(root)) { return Promise.resolve(true); }
-    return new Promise((resolve) => {
-        const done = (value: boolean) => {
-            clearTimeout(timer);
-            controllerListeners.delete(check);
-            resolve(value);
-        };
-        const check = () => { if (hasAgentFlowScene(root)) { done(true); } };
-        const timer = setTimeout(() => done(false), timeoutMs);
-        timer.unref?.();
-        controllerListeners.add(check);
-    });
-}
-
-function rootsMatch(a: string, b: string): boolean {
-    const norm = (value: string) => {
-        const resolved = path.resolve(value).replace(/[\\/]+$/, '');
-        return process.platform === 'win32' || process.platform === 'darwin' ? resolved.toLowerCase() : resolved;
-    };
-    return norm(a) === norm(b);
-}
-
-/**
- * Opens a source in every open XR scene of `root` and switches those scenes
- * to Agent Flow ("Watch in XR" from a chat). Returns how many scenes it reached.
- */
-export function openAgentFlowInScenes(root: string, sourceId: string): number {
-    let reached = 0;
-    for (const controller of controllers) {
-        if (!rootsMatch(controller.service.root, root)) { continue; }
-        try {
-            controller.service.open(sourceId);
-            controller.activate();
-            reached += 1;
-        } catch {
-            // That scene could not open it (source gone): the others still try.
-        }
-    }
-    return reached;
-}
+export * from './agentFlowScenes';
