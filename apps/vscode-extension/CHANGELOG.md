@@ -10,6 +10,14 @@
   - Each future is a real Claude Code session you can resume in a terminal. Shared with the Code-XR IDE. Details: `docs/futures/README.md`.
 - **Add MCP Server from Catalog…** (Command Palette, #709): pick a well-known MCP server (GitHub, Playwright, Context7, Postgres, Notion and a dozen more, grouped by category, each saying what it needs) and Code-XR puts its entry into your VS Code MCP configuration (`mcp.json`) for you to review and save. Secrets are declared as VS Code inputs, so VS Code asks for them when the server starts and keeps them in its secret storage; Code-XR never sees or writes them. Nothing is saved for you. On a VS Code without MCP, or when your `mcp.json` has comments, the entry opens in a new untitled document with a short explanation instead. The catalogue is shared with the Code-XR IDE (`packages/mcp-config`).
 - **Voice defaults in Settings** (`codeXR.voice.*`, shared with the Code-XR IDE, #714): turn the scene's voice off, pick the recognition language (auto, English, Spanish) and the speech engine (auto, the browser's service, the local engine). An open scene follows a change at once; the scene's own switches still change language and engine until the page reloads.
+- **Everyone sees what one person does on the table** (#1177), in every analysis, for people on the same computer, the local network or another network:
+  - Agent Flow: timeline, turns, play, speed and view switches.
+  - Agent Flow: a legend or a turn card opened with a click. A legend shown by resting the pointer stays yours.
+  - Classic city, drill-down and dependency graph: the cards opened with a click, and the architecture smells.
+  - Project evolution: play, pause, speed and frame. Any person can pause or move the movie.
+  - Project evolution and historical comparison: the building legends kept open with a click.
+  - Somebody who joins later finds the same step and the same open cards.
+  - A short notice says who changed the table.
 - **Video call with the AI** (#1165): in Agent Flow, while nobody shares anything on the virtual screen, it shows the face of the AI whose chat is on the table.
   - Its mouth follows Code-XR's voice, it is quiet and still while you talk, and it looks up while the chat thinks or works.
   - Sharing a screen takes the panel; the face comes back when the share ends.

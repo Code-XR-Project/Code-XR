@@ -42,7 +42,7 @@ test('dependency runtime uses a worker and owns three layouts', () => {
   assert.match(runtime, /perRow: 2, maxRows: 2,/);
   assert.match(runtime, /maxRows: LEGEND_SLOT\.maxRows/);
   assert.match(runtime, /'data-codexr-role', 'legend-close'/);
-  assert.match(runtime, /if \(self\.isPinned\(pinnedSelection\)\) \{ self\.togglePinnedSelection\(pinnedSelection\); \}/);
+  assert.match(runtime, /if \(self\.isPinned\(pinnedSelection\)\) \{ togglePinnedByPerson\(self, pinnedSelection\); \}/);
   assert.match(runtime, /card\.closeButton\.parentNode\.removeChild\(card\.closeButton\)/);
   assert.match(runtime, /'data-codexr-panel-obstacle': 'dependency-legend-board'/);
   assert.match(runtime, /CodeXRCommonRuntime\.legendSlotPosition/);

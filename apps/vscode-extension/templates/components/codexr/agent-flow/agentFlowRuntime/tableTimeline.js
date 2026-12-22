@@ -81,8 +81,8 @@
       var index = Math.floor(ratio * count);
       // The label row under the strip: the turn's summary, without moving the playhead.
       var turn = local.y + CLICK_Y < LABEL_ROW_TOP ? turnAtStep(v.timeline, index) : null;
-      if (turn) { dismissTurnHint(v); toggleTurnSummary(v, turn.index); paintTurnChips(v); return; }
-      state.playback.seek(index);
+      if (turn) { dismissTurnHint(v); toggleTurnSummaryByPerson(v, turn.index); paintTurnChips(v); return; }
+      playbackByPerson('seek', index);
     });
     lectern.appendChild(strip);
     var group = new T.Group();

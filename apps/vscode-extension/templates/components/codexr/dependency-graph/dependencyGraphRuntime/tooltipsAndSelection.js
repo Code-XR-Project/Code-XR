@@ -181,7 +181,7 @@
             .28,
             function (event) {
               event.stopPropagation?.();
-              if (self.isPinned(pinnedSelection)) { self.togglePinnedSelection(pinnedSelection); }
+              if (self.isPinned(pinnedSelection)) { togglePinnedByPerson(self, pinnedSelection); }
             },
             '#475569'
           );

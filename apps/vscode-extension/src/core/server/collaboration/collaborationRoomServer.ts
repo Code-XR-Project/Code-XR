@@ -38,6 +38,7 @@ import {
 import { CollaborationRoomRegistry } from './roomRegistry';
 import * as audience from './roomAudience';
 import * as sharedState from './roomSharedState';
+import { shareInteraction } from './sharedInteractions';
 import { isRemoteParticipant, resolveRejoin, socketsOf } from './roomRejoin';
 import {
     bindResumeToken,
@@ -99,6 +100,7 @@ type PeerHandler = (registry: CollaborationRoomRegistry, peer: CollaborationPeer
 const PEER_HANDLERS = new Map<string, PeerHandler>([
     ['presence-update', sharedState.updatePresence],
     ['self-view', relaySelfView],
+    ['shared-interaction', shareInteraction],
     ['presenter-started', (registry, peer) => sharedState.startPresenter(registry, peer)],
     ['presenter-stopped', sharedState.stopPresenter],
 ]);

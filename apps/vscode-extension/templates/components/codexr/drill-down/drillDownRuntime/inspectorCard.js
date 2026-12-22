@@ -5,8 +5,8 @@
   // Pointer events reach us through the scene (A-Frame's cursor events
   // bubble), so Babia's highlight keeps working untouched; Babia's own
   // legend, which the card replaces, is hidden. Every card keeps turning
-  // toward the camera of whoever looks at it: each viewer's cards are local
-  // to their scene.
+  // toward the camera of whoever looks at it: each viewer's scene draws its
+  // own, the clicked ones for everyone in the room (sharedPins.js).
 
   function viewContext() {
     var entityState = state.entity || {};
@@ -193,7 +193,7 @@
       material: 'color: ' + (record.pinned ? ACCENT : COLORS.muted) + '; shader: flat'
     }));
     if (record.pinned) {
-      var close = button('X', (CARD.width / 2 - 0.13) + ' ' + (layout.height / 2 - 0.13) + ' 0.012', 0.18, function () { closeRecord(record); }, COLORS.close, { height: 0.18 });
+      var close = button('X', (CARD.width / 2 - 0.13) + ' ' + (layout.height / 2 - 0.13) + ' 0.012', 0.18, function () { closeRecordByPerson(record); }, COLORS.close, { height: 0.18 });
       close.el.setAttribute('data-codexr-role', 'drill-down close');
       card.appendChild(close.el);
     }
@@ -557,8 +557,8 @@
 
   // ── Facing each viewer ────────────────────────────────────────────
   // A card turns about its vertical axis toward the scene's own camera every
-  // frame. Cards are local to each scene, so in a shared room every person
-  // sees the cards they opened facing them. A component, not a timer: only
+  // frame. Each scene draws its own cards, so in a shared room every person
+  // sees the clicked ones (sharedPins.js) facing them. A component, not a timer: only
   // A-Frame's tick keeps running inside an immersive session.
   var FACE_VIEWER = 'codexr-face-viewer';
 
@@ -752,7 +752,7 @@
     }
     cancelHover();
     ensureState();
-    togglePinned(pick);
+    togglePinnedByPerson(pick);
   }
 
   function bindSceneClicks() {

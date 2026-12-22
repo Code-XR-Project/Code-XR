@@ -152,13 +152,13 @@
     if (!frames.length || state.applyingMapping || !Number.isInteger(index) || index < 0 || index >= frames.length) {
       return Promise.resolve(false);
     }
-    stop();
+    movieByPerson(stop);
     var strongest = anomaliesAtFrame(index)[0];
     if (strongest) {
       setStatus(describeAnomaly(strongest, 54), 'info');
       state.anomalyStatus = { frameIndex: index, text: state.status };
     }
-    return Promise.resolve(seek(index));
+    return Promise.resolve(movieByPerson(seek, index));
   }
 
   // ── Panel section: header, jump buttons, top-anomalies list ─────────────

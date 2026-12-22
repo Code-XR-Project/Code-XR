@@ -281,7 +281,8 @@
     renderMovieCompanion();
   }
 
-  async function seek(index, requestedViewGeneration) {
+  /** `quiet`: this page alone catches up (it has just opened the movie); nobody else moves. */
+  async function seek(index, requestedViewGeneration, quiet) {
     var viewGeneration = Number.isFinite(Number(requestedViewGeneration))
       ? Number(requestedViewGeneration)
       : state.viewGeneration;
@@ -302,16 +303,18 @@
     var requestedFrameIndex = state.frameIndex;
     state.seekInFlight += 1;
     try {
-      return await seekFrame(requestedFrameIndex, viewGeneration, frames);
+      return await seekFrame(requestedFrameIndex, viewGeneration, frames, quiet);
     } finally {
       state.seekInFlight = Math.max(0, state.seekInFlight - 1);
     }
   }
 
-  async function seekFrame(requestedFrameIndex, viewGeneration, frames) {
+  async function seekFrame(requestedFrameIndex, viewGeneration, frames, quiet) {
     var applied = null;
     try {
-      applied = await requestBridgeFrame(requestedFrameIndex);
+      applied = quiet && frames[requestedFrameIndex]?.url
+        ? { frameUrl: '' }
+        : await requestBridgeFrame(requestedFrameIndex);
     } catch (error) {
       if (
         error.code === 'project-evolution-frame-apply-superseded'
@@ -362,6 +365,7 @@
       hidePlaybackOverlay();
       setStatus('Project evolution finished.', 'info');
       render();
+      sharedMovie?.beat();
       return;
     }
     void seek(state.frameIndex + 1).then(function () {

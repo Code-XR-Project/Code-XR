@@ -149,6 +149,12 @@ its parts directory. Manual harnesses load assembled copies from
     participant; the view the person moves in sends `self-view`, the server relays it to their other local views and
     keeps it for a late one. A view never re-sends a camera it was given, its starting pose is not a move, and a view in
     a headset neither leads nor follows. See `docs/collaboration/same-device-views.md`.
+  - **Shared interactions (#1177)** (`sharedInteractions.js` part): what a person does on purpose on the table (a click, a
+    button) is seen by everyone; a hover, the camera and the pickers are private. `createSharedInteraction` (open cards, a
+    switch) and `createSharedPlayback` (a replay or a movie) are the only way an analysis does it: `sharedTable.js` (Agent
+    Flow), `sharedPins.js` (drill-down), `sharedSelection.js` (dependency graph), `sharedMovie.js` (evolution). Share from
+    the `...ByPerson` handler, never from the function that draws. BabiaXR's own click-pinned legends are shared for every
+    chart that shows them. Contract, table and how to add one: `docs/collaboration/shared-interactions.md`.
   - Terminal disconnects show a full-page screen (`disconnectScreen.js` part) and stop
     the reconnect loop: `session-ended` (host stopped the server) and `participant-kick`.
   - Reconnects back off exponentially (0.9 s doubling, 15 s cap, jitter), reset on open. A

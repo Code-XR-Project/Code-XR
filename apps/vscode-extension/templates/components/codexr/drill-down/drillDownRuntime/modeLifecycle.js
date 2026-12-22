@@ -116,6 +116,7 @@
     state.disposables.push(connection.onMessage?.('drilldown-error', handleError));
     registerNoteMessages(connection);
     registerTalkMessages(connection);
+    registerSharedPins(connection);
     connection.registerEntityRuntime?.({
       entityKind: ENTITY_KIND,
       entityId: ENTITY_ID,
