@@ -149,6 +149,7 @@ export class RemoteAccessManager implements HostDisposable {
         } catch (error) {
             await this.stopSharing(serverId, false);
             const message = error instanceof Error ? error.message : String(error);
+            logger.warn(`The scene was not shared: ${message}`);
             this.updateState(serverId, { status: 'error', pendingRequests: 0, error: message });
             throw error;
         }
