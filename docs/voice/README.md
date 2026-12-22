@@ -99,7 +99,7 @@ It is injected into every XR analysis scene (file, directory and project analyse
 
 ### API
 
-`window.CodeXRVoiceRuntime`: `send(text)` (as typed), `handleTranscript(alternatives)` (as spoken), `refreshAgents()`, `selectAgent(id)`, `setReadAloud(on)`, `setEngine('auto'|'browser'|'local')` (#687), `startListening()`, `stopListening()`, `openCommandBox()` (false without a chat), `setLang('en'|'es')`, `getState()` (available, agent, agents, supported, engine, listening, transcribing, sending, waitingForReply, replyShown, readAloud, lang, consented, last, history). Every sentence sent dispatches a `codexr-voice-message` DOM event with `{ text, typed, agent, result }`.
+`window.CodeXRVoiceRuntime`: `send(text)` (as typed), `handleTranscript(alternatives)` (as spoken), `refreshAgents()`, `selectAgent(id)`, `setReadAloud(on)`, `setEngine('auto'|'browser'|'local')` (#687), `startListening()`, `stopListening()`, `openCommandBox()` (false without a chat), `setLang('en'|'es')`, `getPresence()` (for an avatar of the chat, every frame, one reused object: `{ agent, phase: listening | speaking | thinking | idle, level }`; speaking only while Code-XR's voice really sounds, level = its RMS from an AnalyserNode), `getState()` (capture, the last local press: seconds, rate, blocks, peak, contextState, brave; available, agent, agents, supported, engine, listening, transcribing, sending, waitingForReply, replyShown, readAloud, lang, consented, last, history). Every sentence sent dispatches a `codexr-voice-message` DOM event with `{ text, typed, agent, result }`.
 
 ## Tests
 
