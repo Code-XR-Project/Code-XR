@@ -664,6 +664,8 @@
         replyShown: !!voice.hud?.isReplyShown(),
         readAloud: voice.speaker ? voice.speaker.enabled() : true,
         speech: voice.lastSpeech || null,
+        // #1164: what the last local press received (blocks 0 = the browser ran no audio; peak ~0 = silence).
+        capture: typeof voice.localListener?.lastCapture === 'function' ? voice.localListener.lastCapture() : null,
         lang: voice.lang,
         consented: voice.consented,
         commandBoxOpen: !!voice.hud?.isCommandBoxOpen(),
