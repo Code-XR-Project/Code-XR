@@ -59,7 +59,7 @@ test('a draft is completed word by word: commands, files, settings and their val
 
 /** Claude Code's prompt box, as far as completion.js uses it. */
 async function promptBox({ answers = true } = {}) {
-    const { completeAsTyped } = await load();
+    const { completeAsTyped, startCompletion } = await load();
     const hooks = {};
     const on = (event, match, handler) => {
         hooks[event] = { match: handler ? match : {}, run: handler ?? match };
@@ -86,7 +86,8 @@ async function promptBox({ answers = true } = {}) {
         },
     };
     const settle = () => new Promise((resolve) => { setTimeout(resolve, 5); });
-    await hooks['session.start'].run($, {}, async () => ({}));
+    // launcher.js's session.start hook starts it (the plugin registers that event once).
+    startCompletion($, { palette: 'foxy' });
     await settle();
     return {
         state,

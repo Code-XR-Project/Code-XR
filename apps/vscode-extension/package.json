@@ -722,7 +722,7 @@
         "codeXR.voice.enabled": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Show the microphone button and the typed command box in XR scenes, so you can say or type commands such as \"show the dependency graph\". Off hides them in the scenes generated after the change; nothing is ever recorded until you press the button or hold V."
+          "markdownDescription": "Talk to the AI chat you have open (a Claude Code session with the Code-XR plugin, or a chat of the Code-XR IDE) from XR scenes: the microphone button and the typed box send what you say to that chat, and its answer comes back to the scene. They only appear while such a chat is open for the project. Off hides them in the scenes generated after the change; nothing is ever recorded until you press the button or hold V."
         },
         "codeXR.voice.language": {
           "type": "string",
@@ -737,7 +737,7 @@
             "Spanish"
           ],
           "default": "auto",
-          "markdownDescription": "The language voice commands are recognised in when a scene opens. Auto keeps the language last chosen in the scene, else the browser's language. The scene's own EN/ES switch still changes it until the page reloads."
+          "markdownDescription": "The language voice is recognised in when a scene opens. Auto keeps the language last chosen in the scene, else the browser's language. The scene's own EN/ES switch still changes it until the page reloads."
         },
         "codeXR.voice.engine": {
           "type": "string",
@@ -753,19 +753,6 @@
           ],
           "default": "auto",
           "markdownDescription": "What turns speech into text. Auto uses the browser's speech service where it works and the local engine elsewhere (the Code-XR IDE, headsets without a service). Local always transcribes on this computer, after a one-time model download you confirm; Browser always uses the browser's service, which may send audio to its vendor."
-        },
-        "codeXR.voice.aiInterpretation": {
-          "type": "string",
-          "enum": [
-            "ask",
-            "off"
-          ],
-          "enumItemLabels": [
-            "Ask before the first use",
-            "Off"
-          ],
-          "default": "ask",
-          "markdownDescription": "When a spoken or typed command is not understood, offer to ask an AI agent what it means (the scene asks before the first time). Off never sends a command to an agent."
         },
         "codeXR.team.authorNames": {
           "type": "string",

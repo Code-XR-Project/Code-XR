@@ -138,12 +138,12 @@ function begins(text) {
   return draft && !was;
 }
 
-export function completeAsTyped(on, options) {
-  on('session.start', ($, e, next) => {
-    void refreshAndPaint($, { ...options });
-    return next(e);
-  }).catch((_$, e, next) => next(e));
+/** Called from launcher.js's session.start hook (the plugin registers that event once). */
+export function startCompletion($, options) {
+  void refreshAndPaint($, { ...options });
+}
 
+export function completeAsTyped(on, options) {
   // `text` is the draft before the edit, and fast keys come as one edit.
   on('prompt.edit', { text: /^(\/|$)/ }, async ($, e, next) => {
     const box = await next(e);

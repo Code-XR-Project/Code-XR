@@ -21,7 +21,7 @@ const logger = getLogger('VOICE_SPEECH');
 
 /**
  * #687: the scene's local speech-to-text over the collaboration room, shared
- * by every host like the AI bridge beside it (voiceInterpretBridge.ts):
+ * by every host like the agent bridge beside it (agentVoiceBridge.ts):
  * `voice-speech` asks for the model's status or starts its download,
  * `voice-transcribe` carries the push-to-talk audio in chunks. Only a peer on
  * this machine may use either (never a guest through a tunnel or the LAN):

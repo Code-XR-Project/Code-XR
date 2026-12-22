@@ -112,9 +112,9 @@ export default {
                 await update('workbench.density', null);
                 return expectEqual(await htmlState(ide), { accent: null, density: null, scale: '', font: '', chatFont: '', reduceMotion: false }, 'defaults');
             }, { issues: [712, 713] });
-            await evidence.check('the Voice settings are offered (shared with codeXR.voice.*)', () => ide.exec(() => window.codexr.settings.get().then((report) => ['voice.enabled', 'voice.language', 'voice.engine', 'voice.aiInterpretation'].map((key) => [key, report.effective[key]]))).then((pairs) => {
+            await evidence.check('the Voice settings are offered (shared with codeXR.voice.*)', () => ide.exec(() => window.codexr.settings.get().then((report) => ['voice.enabled', 'voice.language', 'voice.engine'].map((key) => [key, report.effective[key]]))).then((pairs) => {
                 const values = Object.fromEntries(pairs);
-                expectEqual(values, { 'voice.enabled': true, 'voice.language': 'auto', 'voice.engine': 'auto', 'voice.aiInterpretation': 'ask' }, 'voice defaults');
+                expectEqual(values, { 'voice.enabled': true, 'voice.language': 'auto', 'voice.engine': 'auto' }, 'voice defaults');
                 return values;
             }), { issues: [714] });
             evidence.needsHuman('the look of each accent and density', 'taste: judge the screenshots, and the theme of the redesign (#705) owns the overrides', { issues: [712] });

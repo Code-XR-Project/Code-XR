@@ -12,8 +12,9 @@
 // Claude Code versions without mods ignore this file: there the
 // UserPromptExpansion hook in hooks.json answers instead.
 
-import { completeAsTyped } from './completion.js';
+import { completeAsTyped, startCompletion } from './completion.js';
 import { callServer, connect } from './server.js';
+import { registerVoice, startVoice } from './voice.js';
 
 const PLUGIN_KEY = 'code-xr.';
 /** What to print: the answer, never sent to Claude; the note, if any, goes with the person's next message. */
@@ -42,6 +43,17 @@ async function store($, set) {
 }
 
 export const register = (on, options = {}) => {
+  // The one session.start hook of the plugin: every part that starts with the session starts here.
+  on('session.start', async ($, e, next) => {
+    const started = await next(e);
+    // #1158: the Tab completion table.
+    startCompletion($, options);
+    // #1159: the scene's microphone talks to this session (voice.js).
+    startVoice($);
+    return started;
+  }).catch((_$, e, next) => next(e));
+  registerVoice(on);
+
   // A change made in /config. A change of this module's own does not come here.
   on('config.set', { key: /^code-xr\./ }, async ($, e, next) => {
     const done = await next(e);

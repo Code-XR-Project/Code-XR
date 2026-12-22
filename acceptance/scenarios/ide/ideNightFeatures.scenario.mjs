@@ -3,12 +3,13 @@
 // its own analysis server attaches the new code forecast, the IDE's scene
 // control switches the room to it, the dependency graph carries its
 // architecture smells, the evolution movie its anomalies, and the voice
-// runtime falls back to the typed command box where there is no speech
-// recognition (WebKitGTK, the IDE's engine).
+// runtime is there but offers nothing while no AI chat is open (#1159: it
+// talks to the open chat, the scene commands are gone), in Chromium and in
+// WebKitGTK (the IDE's engine, which has no speech recognition).
 //
 // The scene pane is a native child webview that Xvfb captures black, so the
 // scene is read from the same server in Chromium (as ide-open-project-scene
-// does); the voice fallback is checked in WebKitGTK itself, through
+// does); the voice runtime is checked in WebKitGTK itself, through
 // WebKitWebDriver driving the MiniBrowser that ships with webkit2gtk.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -107,7 +108,7 @@ async function webkitPage(url) {
 
 export default {
     id: 'ide-night-features',
-    title: 'IDE: code forecast, architecture smells, evolution anomalies and the typed voice box in the IDE\'s scene',
+    title: 'IDE: code forecast, architecture smells, evolution anomalies and the voice runtime in the IDE\'s scene',
     layer: 'ide',
     issues: [631],
     manual: [
@@ -282,44 +283,40 @@ export default {
                 await evidence.shot(page, 'evolution-anomaly', 'Project evolution in the IDE\'s scene, stopped on an anomaly: markers on the timeline and the files responsible highlighted');
             }
 
-            // --- Voice: in Chromium the runtime mounts; the typed box runs a command.
-            await evidence.check('The voice runtime is in the IDE\'s scene, and a typed "show the code forecast" switches the analysis', async () => {
+            // --- Voice (#1159): in Chromium the runtime mounts; with no AI chat open it offers no microphone.
+            await evidence.check('The voice runtime is in the IDE\'s scene and, with no AI chat open, offers no microphone and no typed box', async () => {
                 await page.waitForFunction(() => window.CodeXRVoiceRuntime?.getState?.().mounted === true, undefined, { timeout: 30000 });
-                await page.evaluate(() => window.CodeXRVoiceRuntime.openCommandBox());
-                await page.evaluate(() => window.CodeXRVoiceRuntime.run('show the code forecast'));
-                await page.waitForFunction(() => window.CodeXRForecastRuntime?.getState?.().active === true, undefined, { timeout: 60000 });
-                return page.evaluate(() => window.CodeXRVoiceRuntime.getState().last);
+                await page.waitForTimeout(5000);
+                const state = await page.evaluate(() => window.CodeXRVoiceRuntime.getState());
+                assert.equal(state.available, false, JSON.stringify(state));
+                assert.equal(await page.isVisible('[data-codexr-voice="mic"]'), false, 'a microphone with no chat to talk to');
+                assert.equal(await page.evaluate(() => window.CodeXRVoiceRuntime.openCommandBox()), false);
+                return { available: state.available, agent: state.agent };
             });
-            await page.evaluate(() => window.CodeXRVoiceRuntime.openCommandBox());
-            await page.waitForTimeout(800);
-            await evidence.shot(page, 'voice-typed-chromium', 'The typed command box after "show the code forecast", in the IDE\'s scene opened in a browser');
         } finally {
             await browser.close();
         }
 
         // --- Voice in WebKitGTK, the IDE's own engine: no speech recognition, so the typed box.
         if (spawnSync('which', ['WebKitWebDriver']).status !== 0 || !fs.existsSync(MINIBROWSER)) {
-            evidence.needsHuman('Voice typed fallback in WebKitGTK', 'MiniBrowser or WebKitWebDriver missing');
+            evidence.needsHuman('Voice runtime in WebKitGTK', 'MiniBrowser or WebKitWebDriver missing');
             return;
         }
         let webkit = null;
         try {
             webkit = await webkitPage(address);
-            await evidence.check('In WebKitGTK (the IDE\'s engine) voice reports no speech recognition and the typed command box opens and runs a command', async () => {
+            await evidence.check('In WebKitGTK (the IDE\'s engine) the voice runtime mounts, reports no speech recognition, and offers nothing while no AI chat is open', async () => {
                 await webkit.waitFor(() => window.CodeXRVoiceRuntime?.getState?.().mounted === true, 120000);
-                const before = await webkit.exec(() => ({ supported: window.CodeXRVoiceRuntime.getState().supported, speech: typeof (window.SpeechRecognition || window.webkitSpeechRecognition) }));
-                assert.equal(before.supported, false, JSON.stringify(before));
-                await webkit.exec(() => window.CodeXRVoiceRuntime.openCommandBox());
-                await webkit.exec(() => window.CodeXRVoiceRuntime.run('muestra el pronóstico'));
-                const after = await webkit.exec(() => window.CodeXRVoiceRuntime.getState());
-                assert.equal(after.commandBoxOpen, true);
-                assert.ok(after.last, 'no command recorded');
-                return { before, last: after.last };
+                await sleep(5000);
+                const state = await webkit.exec(() => window.CodeXRVoiceRuntime.getState());
+                assert.equal(state.available, false, JSON.stringify(state));
+                assert.equal(await webkit.exec(() => window.CodeXRVoiceRuntime.openCommandBox()), false);
+                return { supported: state.supported, available: state.available, engine: state.engine };
             });
-            await sleep(1500);
-            await evidence.shot(webkit, 'voice-typed-webkitgtk', 'WebKitGTK (MiniBrowser, the IDE\'s engine): no microphone button, the typed command box instead');
+            await sleep(500);
+            await evidence.shot(webkit, 'voice-webkitgtk-no-chat', 'WebKitGTK (MiniBrowser, the IDE\'s engine): the scene with no AI chat open shows no microphone');
         } catch (error) {
-            await evidence.check('WebKitGTK page for the voice fallback', () => { throw error; });
+            await evidence.check('WebKitGTK page for the voice runtime', () => { throw error; });
         } finally {
             await webkit?.close();
         }

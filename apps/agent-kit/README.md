@@ -291,6 +291,22 @@ The deletion itself is the shared core's `deleteClaudeCodeChats`
 (`core/agent-flow/claudeCodeChats.ts`); `src/mcp/cleanChats.ts` is the kit's
 thin adapter, the tool and the wording.
 
+## Talking to Claude from the scene (#1159)
+
+The scene's microphone talks to the Claude Code session open on that folder.
+The plugin's hooks module `plugin/hooks/voice.js` (imported by `launcher.js`,
+since Claude Code takes one hooks module per plugin) keeps a long-poll on the
+app-only tool `voice_listen` (`src/mcp/agentVoice.ts`, served with
+`--launcher` and hidden from the model) over the shared mailbox
+`~/.codexr/agent-voice/` (`core/voice/agentVoiceMailbox.ts`). A sentence is
+submitted as the person's own prompt (`$.prompt.submit({ asUser: true })`,
+nothing added, no data tool switched on); its turn is recognised at
+`turn.start` by its text and that turn's answer goes back with `voice_reply`,
+for the scene to show and read aloud (prose only). `voice_leave` runs on
+session end. Without mods (an older Claude Code, or the rollout switch off)
+the session is not announced and the scene offers no microphone. Design:
+`docs/voice/README.md`.
+
 ## Codex CLI and Gemini CLI (KX2, #1125)
 
 `npm run build` stages two more self-contained folders from the same bundle

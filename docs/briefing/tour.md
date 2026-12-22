@@ -105,8 +105,9 @@ translated; the tour's frame around them (footer "Parada 3 de 9", the kind,
 level and source chips, "Hoy" / "Tendencia" / "Recorrido", the plan, the
 HUD buttons) is `TOUR_TEXT` in `briefingTour.js`, English and Spanish with
 the same keys and arities (`forecastBriefingTour.test.cjs` "N29"). The
-spoken hint names the Spanish voice commands ("siguiente", "termina el
-recorrido"), which the voice grammar already understands.
+spoken hint named the Spanish voice commands ("siguiente", "termina el
+recorrido"); since #1159 the microphone talks to the AI chat instead, and the
+tour is driven by its HUD buttons.
 
 Since #664 the scene's text font covers Latin-1 and Latin Extended-A
 (`codexr/text-font`), so the 3D card prints the accents and "¿¡" exactly as
@@ -130,7 +131,6 @@ The opening card also shows #654's health trend (`headline.trend`) as a
 | Entity field, attach | `src/core/forecast/forecastModels.ts` (`briefingUrl`), `forecastService.ts` (`attachBriefing`) |
 | Wiring | `src/core/server/analysis/forecastHostWiring.ts` |
 | Runtime | `templates/components/codexr/forecast/forecastRuntime/briefingTour.js` (part before `modeLifecycle.js`): stops, card, HUD, panel button, the tour state machine; `cityScene.js` paints the lit / dimmed city |
-| Voice | `templates/components/codexr/voice/codexrVoiceRuntime/grammar.js` (intent `tour`), `executor.js` (`runTour`, `routeToTour`) |
 | Camera | `CodeXRCommonRuntime.flyCameraTo` ([fly-to.md](../xr/fly-to.md)) |
 
 Runtime API on `CodeXRForecastRuntime`: `startTour()` →
@@ -245,7 +245,7 @@ picks which running scenes are asked, as for every reveal.
 
 The IDE needs the runtime parts (`briefingTour.js`, the forecast manifest,
 `cityScene.js`, `configAndState.js`, `controllerPanel.js`,
-`modeLifecycle.js`, the voice `grammar.js` / `executor.js`) and, on its
+`modeLifecycle.js`) and, on its
 server, the same wiring: after a ready forecast call
 `writeForecastBriefing(staticRoot, revision, service.getDataset())` and
 `service.attachBriefing(revision, url)` (or reuse `wireForecast`, which does

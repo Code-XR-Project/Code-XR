@@ -31,6 +31,8 @@ function loadWithFont() {
 }
 
 const { font, voice, timers } = loadWithFont();
+// #1159: the controller talks only while a chat is open for the project.
+voice.__testing.setAgentsForTests([{ id: 'session-1', kind: 'claude-code', label: 'Claude Code · demo' }]);
 const { buildVrCaption } = voice.__testing;
 
 function assertAllSupported(value) {
