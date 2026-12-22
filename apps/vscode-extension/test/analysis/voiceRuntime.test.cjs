@@ -267,7 +267,7 @@ test('#1164 the answer reaches the HUD as prose, silence is explained and nothin
     const spoken = [];
     loaded.__testing.setHudForTests({ showReply: (text, from, more, working) => shown.push({ text, from, more, working: !!working }), showResult: (result) => notices.push(result.message), text: (key) => key, isReplyShown: () => true, isCommandBoxOpen: () => false, setAgent() {}, setLang() {} });
     loaded.setLang('es');
-    loaded.__testing.setSpeakerForTests({ enabled: () => true, speak: async () => ({ spoken: false, reason: 'no-voice', lang: 'es' }) });
+    loaded.__testing.setSpeakerForTests({ enabled: () => true, stop() {}, speak: async (text, lang, options) => { options?.onDone?.(); return { spoken: false, reason: 'no-voice', lang: 'es' }; } });
     await loaded.__testing.onReply({ text: 'Ya está.\n\n```\nnpm test\n```', agent: { id: 'a', label: 'Claude Code · demo' } });
     assert.deepEqual(plain(shown), [{ text: 'Ya está.', from: 'Claude Code · demo', more: true, working: false }]);
     assert.deepEqual(notices, ['noVoice'], 'no voice: the scene says so instead of staying silent');
@@ -275,24 +275,24 @@ test('#1164 the answer reaches the HUD as prose, silence is explained and nothin
     // Each failure says what to do, never a bare code (Adrián heard only "unavailable").
     for (const [reason, detail, key] of [['unavailable', undefined, 'speakUnavailable'], ['no-connection', undefined, 'speakNoConnection'], ['timeout', undefined, 'speakTimeout'], ['failed', 'ORT could not load', 'speakFailedDetail'], ['failed', undefined, 'speakFailed']]) {
         notices.length = 0;
-        loaded.__testing.setSpeakerForTests({ enabled: () => true, speak: async () => ({ spoken: false, reason, detail, lang: 'es' }) });
+        loaded.__testing.setSpeakerForTests({ enabled: () => true, stop() {}, speak: async (text, lang, options) => { options?.onDone?.(); return { spoken: false, reason, detail, lang: 'es' }; } });
         await loaded.__testing.onReply({ text: `Otra respuesta ${reason} ${detail}.`, agent: { id: 'a', label: 'x' } });
         assert.deepEqual(notices, [key], reason);
     }
-    loaded.__testing.setSpeakerForTests({ enabled: () => true, speak: async () => ({ spoken: false, reason: 'no-voice', lang: 'es' }) });
+    loaded.__testing.setSpeakerForTests({ enabled: () => true, stop() {}, speak: async (text, lang, options) => { options?.onDone?.(); return { spoken: false, reason: 'no-voice', lang: 'es' }; } });
     notices.length = 0;
     shown.length = 0;
-    loaded.__testing.setSpeakerForTests({ enabled: () => true, speak: async (text, lang, options) => { spoken.push([text, !!options?.queue]); return { spoken: true, lang: 'es' }; } });
+    loaded.__testing.setSpeakerForTests({ enabled: () => true, stop() {}, speak: async (text, lang, options) => { spoken.push(text); options?.onDone?.(); return { spoken: true, lang: 'es' }; } });
     await loaded.__testing.onProgress({ text: 'Voy a leer el parser.', agent: { id: 'a', label: 'x' } });
     await loaded.__testing.onProgress({ text: '```\ncode\n```', agent: { id: 'a', label: 'x' } });
     await loaded.__testing.onReply({ text: 'Hecho: el parser es más simple.', agent: { id: 'a', label: 'x' } });
     assert.deepEqual(plain(shown.map((entry) => [entry.text, entry.working])), [['Voy a leer el parser.', true], ['Hecho: el parser es más simple.', false]], 'code-only progress is not shown');
-    assert.deepEqual(spoken, [['Voy a leer el parser.', true], ['Hecho: el parser es más simple.', true]]);
+    assert.deepEqual(spoken, ['Voy a leer el parser.', 'Hecho: el parser es más simple.']);
     spoken.length = 0;
     await loaded.__testing.onProgress({ text: 'Listo.', agent: { id: 'a', label: 'x' } });
     await loaded.__testing.onReply({ text: 'Listo.', agent: { id: 'a', label: 'x' } });
-    assert.deepEqual(spoken, [['Listo.', true]], 'its last message was its answer: read once');
-    loaded.__testing.setSpeakerForTests({ enabled: () => false, speak: async () => ({ spoken: false, reason: 'off', lang: 'es' }) });
+    assert.deepEqual(spoken, ['Listo.'], 'its last message was its answer: read once');
+    loaded.__testing.setSpeakerForTests({ enabled: () => false, stop() {}, speak: async (text, lang, options) => { options?.onDone?.(); return { spoken: false, reason: 'off', lang: 'es' }; } });
     notices.length = 0;
     await loaded.__testing.onReply({ text: 'Hecho.', agent: { id: 'a', label: 'x' } });
     assert.deepEqual(notices, [], 'turned off by the person: no notice');
@@ -333,6 +333,71 @@ test('#1159 the wait for an answer survives a failed check and a chat briefly mi
 test('#1175 there is no browser speech service left: one local engine in every browser', () => {
     assert.equal(runtime.__testing.createSpeechListener, undefined);
     assert.equal(runtime.__testing.describeRecognitionError('not-allowed', 'es'), 'Se ha denegado el permiso del micrófono');
+});
+
+test('#1175 the chat\'s messages are read one after another, none lost: "+N" for those waiting, Next skips, talking again stops', async () => {
+    const loaded = loadRuntime();
+    const shown = [];
+    const pending = [];
+    loaded.__testing.setHudForTests({ showReply: (text, from, more, working) => shown.push([text, !!working]), setPending: (count) => pending.push(count), showResult() {}, text: (key) => key, isReplyShown: () => true, isCommandBoxOpen: () => false, setAgent() {}, setLang() {} });
+    const reads = [];
+    let stops = 0;
+    loaded.__testing.setSpeakerForTests({ enabled: () => true, stop() { stops++; }, speak: async (text, lang, options) => { reads.push({ text, done: options.onDone }); return { spoken: true, lang: 'es' }; } });
+    const agent = { id: 'a', label: 'x' };
+    loaded.__testing.onProgress({ text: 'Primero leo las pruebas.', agent });
+    loaded.__testing.onProgress({ text: 'Ahora cambio el parser.', agent });
+    loaded.__testing.onProgress({ text: 'Vuelvo a pasar las pruebas.', agent });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(reads.map((read) => read.text), ['Primero leo las pruebas.'], 'one at a time');
+    assert.equal(loaded.getState().pendingReplies, 2);
+    assert.equal(pending.at(-1), 2, '+2 waiting');
+    assert.deepEqual(shown.at(-1), ['Primero leo las pruebas.', true], 'the panel shows the one being read');
+    reads[0].done();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(reads.map((read) => read.text), ['Primero leo las pruebas.', 'Ahora cambio el parser.'], 'the next when the first has been heard');
+    assert.equal(pending.at(-1), 1);
+    // Next: the one being read stops and the following starts at once.
+    assert.equal(loaded.skipReading(), true);
+    assert.equal(stops, 1);
+    assert.deepEqual(reads.at(-1).text, 'Vuelvo a pasar las pruebas.');
+    assert.equal(pending.at(-1), 0);
+    reads[1].done();
+    assert.equal(reads.length, 3, 'a skipped message finishing late starts nothing');
+    // The answer arrives while the last one is read: it waits its turn, it is not lost.
+    loaded.__testing.onReply({ text: 'Hecho: pasan todas.', agent });
+    assert.equal(loaded.getState().pendingReplies, 1);
+    reads[2].done();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(reads.at(-1).text, 'Hecho: pasan todas.');
+    assert.deepEqual(shown.at(-1), ['Hecho: pasan todas.', false]);
+    reads.at(-1).done();
+    assert.equal(loaded.getState().reading, null);
+    // Talking again drops what was waiting (it is still in the chat).
+    loaded.__testing.onProgress({ text: 'Uno.', agent });
+    loaded.__testing.onProgress({ text: 'Dos.', agent });
+    await new Promise((resolve) => setImmediate(resolve));
+    loaded.__testing.stopReading();
+    assert.equal(loaded.getState().pendingReplies, 0);
+    assert.equal(loaded.getState().reading, null);
+    assert.equal(loaded.skipReading(), false);
+});
+
+test('#1175 a speaker reports the end of a text only once it has been heard, or at once when stopped', async () => {
+    const fake = fakeVoice();
+    const timers = [];
+    fake.scope.setTimeout = (fn, ms) => { timers.push(fn); return timers.length; };
+    const speaker = runtime.__testing.createAgentSpeaker(fake.scope);
+    let done = 0;
+    await speaker.speak('Hola.', 'es', { onDone: () => done++ });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(done, 0, 'still sounding');
+    speaker.stop();
+    timers.splice(0).forEach((fn) => fn());
+    assert.equal(done, 1, 'stopped: done at once, once');
+    let off = 0;
+    speaker.setEnabled(false);
+    await speaker.speak('Nada.', 'es', { onDone: () => off++ });
+    assert.equal(off, 1, 'nothing to read: done at once');
 });
 
 test('getPresence: speaking only while the voice really sounds, with its loudness; listening and thinking from the pipeline; one reused object', async () => {
