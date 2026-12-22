@@ -119,7 +119,7 @@ arguments of the one command, not commands of their own:
 | `/code-xr metrics <file>` | A file's measurements and its functions, the most complex first |
 | `/code-xr refresh` | Measures the project again now, in the open scene. The scene already does it by itself a few seconds after a file is saved; this does not wait |
 | `/code-xr vr` | After a yes, serves the scene to the local network over HTTPS and prints its address and a QR code for a headset |
-| `/code-xr share` | After a yes, opens the scene to people on other networks through a Cloudflare tunnel (below, #1166). `share chat`, `share kick <name>` and `share stop` |
+| `/code-xr share` | After a yes, opens the scene to people on other networks through a Cloudflare tunnel (below, #1166). `share on`, `share off`, `share chat` and `share kick <name>` |
 | `/code-xr export [folder]` | Saves the scene (city and dependency graph) as a folder any static web server opens. Default `~/codexr-exports/<project>-<date>` |
 | `/code-xr config [setting] [value]` | Your settings (below): alone it lists them, with a setting its values, with a value it changes it. `config reset` puts all back |
 | `/code-xr status` | The scene's address, how many pages show it, which chat it follows |
@@ -263,17 +263,18 @@ before the yes. macOS has no pinned binary: there `share` says to run
 
 | Command | What it does |
 |---|---|
-| `/code-xr share` | Asks, then prints the link and a QR code. While shared: the link, who is inside, who waits and their codes |
+| `/code-xr share` | While shared: the link, its QR code, who is inside, who waits and their codes. Otherwise the same as `share on` |
+| `/code-xr share on` | Asks, then prints the link and its QR code |
 | `/code-xr share chat` | Asks, then lets guests read this chat in Agent Flow |
 | `/code-xr share kick <name>` | Puts a guest out |
-| `/code-xr share stop` | Closes the link and puts everybody out. The scene stays open here |
+| `/code-xr share off` | Closes the link and puts everybody out. The scene stays open here (`share stop` does the same) |
 
 **When the link works (#1179).** The command gives it in about five seconds, but Cloudflare
 opens a new address later: 130 to 140 s in the tests that got there, more in others, and
 nothing here makes it faster. Opened before, the link fails, and that network goes on
-answering for a while that it does not exist. So the first answer says not to open it yet
-and has no QR code. Code-XR keeps checking and a notice says when it works; then
-`/code-xr share` shows it with its QR code. Another notice says when it stops working, for
+answering for a while that it does not exist. So the first answer has the link, the QR
+code and a warning not to open them yet (#1180). Code-XR keeps checking; once it opens, a
+notice and the status line say that the link is active. Another notice says when it stops working, for
 example after the computer slept. How long a slow link took and what cloudflared warned of
 are in the project's `codexr.log`, under `~/.codexr` (`core/remote-access/publicLinkCheck.ts`,
 the same in the extension and the IDE).
@@ -293,7 +294,7 @@ burnt and replaced, three times at most; then the guest has to knock again.
 
 After `share chat` the words of the chat are seen too, until the share stops.
 
-**How it ends.** `share stop`, `/code-xr stop`, or closing the
+**How it ends.** `share off`, `/code-xr stop`, or closing the
 chat. The tunnel process, the link, the codes and the sessions end with it,
 and a new share is a new link. The guests' pages say that the session ended.
 
