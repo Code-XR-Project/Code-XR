@@ -414,7 +414,9 @@
       refs.shareButton?.setAttribute('position', idleShown
         ? `${halfWidth - (0.4 * idleScale)} ${-halfHeight + (0.4 * idleScale)} 0.05`
         : '0 0 0.04');
-      refs.shareButton?.setAttribute('scale', idleShown ? `${0.62 * idleScale} ${0.62 * idleScale} 1` : '1 1 1');
+      if (refs.idleRoot) {
+        refs.shareButton?.setAttribute('scale', idleShown ? `${0.62 * idleScale} ${0.62 * idleScale} 1` : '1 1 1');
+      }
       refs.joinButton?.setAttribute('position', '0 0 0.04');
       refs.audioUnlockButton.setAttribute('position', minimized ? '0 -0.06 0.04' : `0 ${-(halfHeight - 0.28)} 0.04`);
       refs.legendRoot.setAttribute('position', `${legendOffsetX} ${legendOffsetY} 0.05`);
