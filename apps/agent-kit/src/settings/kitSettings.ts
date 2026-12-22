@@ -1,3 +1,5 @@
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { DEFAULT_COLLABORATION_PROFILE, COLLABORATION_AVATARS, sanitizeCollaborationName } from '@codexr/core/collaboration/collaborationProfile';
 import { CHART_PALETTES, DEFAULT_VISUALIZATION_SETTINGS, ENVIRONMENT_PRESETS, isValidHexColor } from '@codexr/core/charts/settings/settingsModel';
 import { chartTemplates } from '@codexr/core/charts/templateCharts';
@@ -73,6 +75,11 @@ export const REFRESH_DELAYS = { instant: 'RealTime', '1s': '1s', '3s': '3s', '5s
 const parseColor = (text: string): string | undefined => {
     const color = `#${text.replace(/^#/, '')}`.toUpperCase();
     return isValidHexColor(color) ? color : undefined;
+};
+/** A whole path: these hold for all projects, so there is no folder to start from. */
+const parseFile = (text: string): string | undefined => {
+    const file = text.trim().replace(/^(["'])(.*)\1$/, '$2').replace(/^~(?=[\\/])/, os.homedir());
+    return !file || path.isAbsolute(file) ? file : undefined;
 };
 const CITY = 'The city view (Code analysis), not the one of Agent Flow.';
 
@@ -160,13 +167,28 @@ export const KIT_SETTINGS: readonly KitSetting[] = [
         options: ['agent-flow', 'city'], default: 'agent-flow',
     },
     {
-        key: 'network', group: 'Opening', title: 'Open to Your Network', type: 'boolean', applies: 'command',
-        description: '/code-xr also opens the scene to your local network, with a link and a QR code for a headset, a phone or another computer. Off, only this computer opens it.', default: true,
-    },
-    {
         key: 'port', group: 'Opening', title: 'Port', type: 'number', applies: 'launch',
         description: 'The port of the scene on this computer. When it is busy, the next free one is used.',
         default: 3000, min: 1024, max: 65535,
+    },
+    {
+        key: 'network', group: 'Network', title: 'Open to Your Network', type: 'boolean', applies: 'command',
+        description: '/code-xr also opens the scene to your local network, with a link and a QR code for a headset, a phone or another computer. Off, only this computer opens it.', default: true,
+    },
+    {
+        key: 'certificate', group: 'Network', title: 'Certificate', type: 'string', applies: 'command',
+        description: 'What the scene is served to your network with. code-xr: a certificate made here, browsers warn about it once. own: your two files below. none: no HTTPS, and then a headset cannot enter VR. This computer always uses http, without a warning.',
+        options: ['code-xr', 'own', 'none'], default: 'code-xr',
+    },
+    {
+        key: 'certificateFile', group: 'Network', title: 'Your Certificate', type: 'string', applies: 'command',
+        description: 'The file of your certificate, for certificate own. PEM, with its whole path.',
+        default: '', parse: parseFile, expects: 'the whole path of a file',
+    },
+    {
+        key: 'certificateKey', group: 'Network', title: 'Key of Your Certificate', type: 'string', applies: 'command',
+        description: 'The file of the private key of your certificate, for certificate own. PEM, with its whole path and no password. Only the path is stored.',
+        default: '', parse: parseFile, expects: 'the whole path of a file',
     },
     ...flowSettings,
     {

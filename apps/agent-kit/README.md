@@ -212,15 +212,26 @@ open a new chat to use the new version.
 - What anyone changes between two prompts counts: the person's own edits, or another chat
   working in the same folder.
 
-**The local network (#1148, #1181).** `/code-xr` serves the scene to this computer over
+**The local network (#1148, #1181, #1186).** `/code-xr` serves the scene to this computer over
 HTTP and, with no question, to the local network over HTTPS, because WebXR in a headset
-needs a secure page. The certificate is one Code-XR makes, so the browser warns about it once.
-It prints the link and its QR code; `/code-xr vr` prints them again. The pages open on this
-computer keep their address and their session, and the others join their room
-(`core/server/networkListener.ts`, #1151). `/code-xr vr off` closes it and puts out who came
-in that way; it is the setting `network`, so every later `/code-xr` stays on this computer
-until `/code-xr vr on`. `share` is apart: neither `off` closes the other.
+needs a secure page. It prints the link and its QR code; `/code-xr vr` prints them again.
+The pages open on this computer keep their address and their session, and the others join
+their room (`core/server/networkListener.ts`, #1151). `/code-xr vr off` closes it and puts out
+who came in that way; it is the setting `network`, so every later `/code-xr` stays on this
+computer until `/code-xr vr on`. `share` is apart: neither `off` closes the other.
 
+- **One port.** The scene listens on 127.0.0.1 and this second listener on the computer's
+  network addresses, so `http://127.0.0.1:3000` here is `https://192.168.1.20:3000` there.
+  `off` leaves nothing listening for the network, and `on` takes the same port again. Only when
+  another program has 3000 on the network is it the next free one.
+- **The certificate** is the setting `certificate`, the three choices of the VS Code
+  extension. This computer never needs one.
+  - `code-xr` (default): one made here. The browser warns about it once.
+  - `own`: yours, the PEM files in `certificateFile` and `certificateKey`. When they cannot be
+    used it says why and serves with the one made here. When the certificate is for a name and
+    not for the address, it prints the link with that name too.
+  - `none`: plain HTTP. A headset shows the scene but cannot enter VR, and what is sent is not
+    encrypted; it says so each time.
 - **Being on the network is not enough.** The link ends in a random key, exchanged for a
   cookie. Without it (somebody who tries the addresses of a café's Wi-Fi) every address
   answers the same refusal, with nothing about the project. The key lasts until `vr off`,
@@ -329,7 +340,8 @@ change the same values, cost no tokens and hold for all your projects.
 | Look | `environment`, `palette`, `backgroundColor`, `groundColor` | The next `/code-xr`, which makes the scene again |
 | City | `chart`, `height`, `area`, `color` (the classic city, not Agent Flow's) | The next `/code-xr` |
 | Analysis | `autoRefresh`, `refreshDelay` | At once |
-| Opening | `openBrowser`, `firstView` (Agent Flow or the city), `network`, `port` | The next `/code-xr` |
+| Opening | `openBrowser`, `firstView` (Agent Flow or the city), `port` | The next `/code-xr` |
+| Network | `network`, `certificate`, `certificateFile`, `certificateKey` (above, #1186) | The next `/code-xr` or `/code-xr vr` |
 | Agent Flow | `realTime`, `speed`, `director`, `seeThrough`, `flowHeat` | At once; what you did not change stays as you left it in the scene |
 | You | `name`, `avatar` | When its page is reloaded |
 
