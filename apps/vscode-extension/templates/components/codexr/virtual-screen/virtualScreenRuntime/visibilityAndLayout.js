@@ -222,6 +222,8 @@
       Object.values(refs.edgeHandles).forEach((handle) => refs.root.appendChild(handle));
       scene.appendChild(refs.root);
 
+      mountIdleContent();
+
       wireControlHandlers();
       wireDragHandlers();
       wireCleanupHandlers();
@@ -248,6 +250,85 @@
       refreshUi();
     }
 
+    // ---- Idle content (#1165) ------------------------------------------------
+    // What a broadcast screen shows while nobody shares on it, instead of the
+    // "Share a screen" message: the AI's face in Agent Flow (agent-call). Any
+    // share, own or foreign, takes the panel; it comes back when that ends.
+    // Local to each viewer: it never travels in the shared screen entity.
+
+    // The content is designed at the default screen size and scaled with it.
+    function idleDesignWidth() {
+      return DEFAULT_CONFIG.sizeSteps[DEFAULT_CONFIG.defaultSizeIndex];
+    }
+
+    function mountIdleContent() {
+      if (refs.idleRoot || !refs.root || !refs.idleContentBuild || isFixedContent(refs.config)) {
+        return;
+      }
+      refs.idleRoot = createEntity('a-entity', {
+        id: getScopedId('codexrVirtualScreenIdleContent'),
+        position: '0 0 0.01',
+        visible: 'false',
+      });
+      refs.idleContentBuild(refs.idleRoot, {
+        width: idleDesignWidth(),
+        height: idleDesignWidth() / refs.config.aspectRatio,
+      });
+      refs.root.appendChild(refs.idleRoot);
+    }
+
+    function setIdleContent(build) {
+      refs.idleRoot?.parentElement?.removeChild(refs.idleRoot);
+      refs.idleRoot = null;
+      refs.idleContentBuild = typeof build === 'function' ? build : null;
+      if (refs.root) {
+        mountIdleContent();
+        layout();
+        refreshUi();
+      }
+      return api;
+    }
+
+    function setIdleContentActive(active) {
+      if (state.idleContentActive === !!active) {
+        return api;
+      }
+      state.idleContentActive = !!active;
+      layout();
+      refreshUi();
+      return api;
+    }
+
+    function isIdleContentShown() {
+      return !!refs.idleRoot
+        && state.idleContentActive
+        && state.mode === 'idle'
+        && !isMinimized()
+        && !isForeignBroadcastActive();
+    }
+
+    // Over the idle content a notice ("Sharing stopped.") passes by; on the
+    // empty panel it stays, as it always did.
+    function expireIdleNotice(shown) {
+      const message = shown && state.statusMessage !== refs.config.labels.idle ? state.statusMessage : '';
+      if (message === refs.idleNotice) {
+        return;
+      }
+      refs.idleNotice = message;
+      if (refs.idleNoticeTimer) {
+        win.clearTimeout(refs.idleNoticeTimer);
+        refs.idleNoticeTimer = null;
+      }
+      if (message) {
+        refs.idleNoticeTimer = win.setTimeout(function () {
+          refs.idleNoticeTimer = null;
+          if (state.statusMessage === message) {
+            updateStatus(refs.config.labels.idle);
+          }
+        }, 6000);
+      }
+    }
+
     function findClosestSizeIndex(width) {
       let bestIndex = 0;
       let bestDelta = Number.POSITIVE_INFINITY;
@@ -265,7 +346,7 @@
       if (hasDisplayedStream() || isMinimized()) {
         return '';
       }
-      if (isFixedContent(refs.config)) {
+      if (isFixedContent(refs.config) || isIdleContentShown()) {
         // Fixed screens are never "idle broadcast" — only transient hints
         // (move/resize/lock) surface over their content.
         return state.statusMessage === refs.config.labels.idle ? '' : (state.statusMessage || '');
@@ -280,6 +361,7 @@
       updateLegendSide();
 
       const minimized = isMinimized();
+      const idleShown = isIdleContentShown();
       const width = minimized ? refs.config.minimizedWidth : state.screenWidth;
       const height = minimized ? refs.config.minimizedHeight : (state.screenWidth / refs.config.aspectRatio);
       const frameWidth = width + 0.12;
@@ -324,8 +406,15 @@
       // classic centered placement over the empty idle surface.
       refs.status.setAttribute('position', minimized
         ? '0 0.28 0.04'
-        : (isFixedContent(refs.config) ? `0 ${halfHeight + 0.34} 0.04` : '0 0.95 0.04'));
-      refs.shareButton?.setAttribute('position', '0 0 0.04');
+        : (isFixedContent(refs.config) ? `0 ${halfHeight + 0.34} 0.04`
+          : (idleShown ? `0 ${halfHeight - 0.3} 0.05` : '0 0.95 0.04')));
+      // Over the idle content the share button steps aside to a corner.
+      const idleScale = width / idleDesignWidth();
+      refs.idleRoot?.setAttribute('scale', `${idleScale} ${idleScale} ${idleScale}`);
+      refs.shareButton?.setAttribute('position', idleShown
+        ? `${halfWidth - (0.4 * idleScale)} ${-halfHeight + (0.4 * idleScale)} 0.05`
+        : '0 0 0.04');
+      refs.shareButton?.setAttribute('scale', idleShown ? `${0.62 * idleScale} ${0.62 * idleScale} 1` : '1 1 1');
       refs.joinButton?.setAttribute('position', '0 0 0.04');
       refs.audioUnlockButton.setAttribute('position', minimized ? '0 -0.06 0.04' : `0 ${-(halfHeight - 0.28)} 0.04`);
       refs.legendRoot.setAttribute('position', `${legendOffsetX} ${legendOffsetY} 0.05`);
@@ -394,6 +483,7 @@
         showStatus,
         showAudioUnlock,
         showLegend,
+        showIdleContent: isIdleContentShown(),
       };
     }
 
@@ -402,6 +492,7 @@
       setEntityVisible(refs.display, active && expanded);
       // Fixed content is the screen's permanent face: visible whenever expanded.
       setEntityVisible(refs.contentRoot, fixedContent && expanded);
+      setEntityVisible(refs.idleRoot, flags.showIdleContent);
       setEntityVisible(refs.frame, true);
       // Interactive chrome goes through setInteractive so hidden elements also
       // leave the raycaster's world (raycastable ⇔ visible).
@@ -449,7 +540,7 @@
 
     function applyUiStyles(flags) {
       const { minimized, expanded, chromeVisible, headerVisible, showJoinButton, showAudioUnlock, showLegend } = flags;
-      setButtonStyle(refs.shareButton, 0.20, '#F8FAFC', '#0F172A');
+      setButtonStyle(refs.shareButton, flags.showIdleContent ? 0.86 : 0.20, '#F8FAFC', '#0F172A');
       setButtonStyle(refs.joinButton, showJoinButton ? 0.92 : 0.0, '#16A34A', '#F8FAFC');
       setButtonStyle(refs.audioUnlockButton, showAudioUnlock ? 0.92 : 0.0, '#0EA5E9', '#F8FAFC');
       setMaterial(refs.legendPanel, `color: #020617; opacity: ${showLegend && !state.legendCollapsed ? 0.84 : 0.0}; transparent: true; shader: flat;`);
@@ -469,9 +560,15 @@
       }
 
       const flags = computeUiFlags();
+      if (refs.idleLaidOut !== flags.showIdleContent) {
+        // The share button and the notice line move when the idle content comes or goes.
+        refs.idleLaidOut = flags.showIdleContent;
+        layout();
+      }
       applyUiVisibility(flags);
       applyUiGlyphs(flags);
       applyUiStyles(flags);
+      expireIdleNotice(flags.showIdleContent);
     }
 
     function updateStatus(message) {
