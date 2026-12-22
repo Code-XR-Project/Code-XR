@@ -42,6 +42,10 @@ invitations, sessions and credentials.
 is not in DNS, and Cloudflare's edge answers 530 even by IP address. QUIC or HTTP/2, and
 asking for the name early or late, made no visible difference.
 
+The address is read from what `cloudflared` prints and, if that was missed, asked to its
+local metrics server (`quickTunnelAddress.ts`). A tunnel that connects without an address
+is replaced once by another.
+
 The link is given at once, with the warning not to open it yet: a name looked up too early
 is answered "does not exist", and the system, the router or the provider repeats that for a
 while (60 s measured at 1.1.1.1 and a Spanish provider). `publicLinkCheck.ts` then follows
