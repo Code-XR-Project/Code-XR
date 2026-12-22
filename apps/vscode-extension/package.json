@@ -1238,6 +1238,7 @@
     "globals": "^14.0.0",
     "playwright": "^1.61.1",
     "selfsigned": "^5.5.0",
+    "sherpa-onnx": "2.0.4",
     "ts-loader": "^9.5.2",
     "typescript": "^5.8.3",
     "webpack": "^5.100.2",

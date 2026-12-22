@@ -1,58 +1,91 @@
 // == codexrVoiceRuntime.js | localSpeech (assembled per manifest.json; see COMPONENTS.md) ==
-  // #687: push-to-talk without the browser's recognizer. Where Web Speech is
-  // missing (WebKitGTK, Firefox) or has no service behind it (the Code-XR
-  // IDE's WebView2 answers every attempt with `network`), the scene records
-  // the audio itself (getUserMedia, downsampled to 16 kHz mono 16-bit PCM)
-  // and sends it to its own host, the analysis server on this machine, which
-  // transcribes it with Whisper (src/core/voice/localSpeech.ts) and returns the
-  // text to the same pipeline as a browser transcript. The audio stays in
-  // memory and goes nowhere else; it is never stored.
+  // #687, rewritten for #1175: push-to-talk, the same in every browser. The
+  // scene records the microphone itself (getUserMedia, resampled to 16 kHz
+  // mono 16-bit PCM) and streams it, a piece every quarter of a second, to its
+  // own host, the analysis server on this machine, which transcribes it there
+  // with one local model (src/core/voice/localSpeech.ts, liveTranscript.ts) and
+  // answers the text so far after each piece: the caption shows the words
+  // while they are said. Releasing the key sends the last piece; the final
+  // text comes back within about a second and goes to the open chat. No
+  // browser's own recognizer is used, so Chrome, Edge, Brave, Firefox and the
+  // IDE behave alike. The audio stays in memory and goes nowhere else.
   //
-  // The listener has the browser listener's shape ({ supported, start, stop,
-  // abort, isListening }), so registration.js swaps one for the other. Its
-  // extra handlers: onModel(status) when the model is not ready (absent:
-  // registration shows the download consent card) and onTranscribing().
+  // Handlers: onStart(), onPartial(text), onTranscribing(), onFinal([text]),
+  // onError(code, detail), onEnd(delivered), and onModel(status) when the model
+  // is not ready (absent: registration shows the download consent card).
   // Protocol: src/core/voice/speechProtocol.ts (the two must match).
 
   var LOCAL_SAMPLE_RATE = 16000;
-  var LOCAL_MAX_SECONDS = 30;
+  // #1175: the text is built while speaking, so a press may be long.
+  var LOCAL_MAX_SECONDS = 120;
   var LOCAL_MIN_SECONDS = 0.3;
   // #1164: below this the recording is silence (a working microphone's noise floor is far above it).
   var LOCAL_SILENT_PEAK = 0.0005;
-  var LOCAL_CHUNK_BYTES = LOCAL_SAMPLE_RATE * 2 * 3;
-  var LOCAL_RESULT_TIMEOUT_MS = 45000;
+  // A piece of audio goes to the host this often while the key is held, at most three seconds each.
+  var LOCAL_PIECE_SECONDS = 0.25;
+  var LOCAL_PIECE_MAX_SAMPLES = LOCAL_SAMPLE_RATE * 3;
+  // After the release only the last segment is left to transcribe: a second or two. Thirty is a lost answer.
+  var LOCAL_FINAL_TIMEOUT_MS = 30000;
   var LOCAL_STATUS_TIMEOUT_MS = 8000;
-  // #697: while the key is held, the new audio goes to the host this often for a live transcript.
-  var LOCAL_PIECE_SECONDS = 0.8;
 
   /**
-   * Windowed-sinc low-pass (7.2 kHz) and resampling to 16 kHz (#692: the first
-   * box filter let the 8-24 kHz band fold over the speech band). Mirrors
-   * downsampleTo16k in speechProtocol.ts operation for operation.
+   * Windowed-sinc low-pass (7.2 kHz) and resampling to 16 kHz (#692: a box
+   * filter let the 8-24 kHz band fold over the speech band), over the whole
+   * clip. Mirrors downsampleTo16k in speechProtocol.ts operation for operation.
    */
   function downsampleTo16k(samples, inputRate) {
-    if (!(inputRate > LOCAL_SAMPLE_RATE)) { return samples.slice(); }
+    var resampler = createResampler(inputRate);
+    return resampler.push(samples, true);
+  }
+
+  /**
+   * #1175: the same filter, fed piece by piece: each push returns the 16 kHz
+   * samples whose filter window is complete, keeping the raw tail the next ones
+   * need; `last` flushes the end. Pushed in any split, the output is the very
+   * samples downsampleTo16k gives for the whole clip, so cutting the audio into
+   * pieces adds no click at the seams.
+   */
+  function createResampler(inputRate) {
+    var passthrough = !(inputRate > LOCAL_SAMPLE_RATE);
     var ratio = inputRate / LOCAL_SAMPLE_RATE;
-    var length = Math.floor(samples.length / ratio);
-    var output = new Float32Array(length);
     var cutoff = 0.45 / ratio;
     var half = Math.ceil(6 * ratio);
-    for (var index = 0; index < length; index++) {
-      var center = index * ratio;
-      var first = Math.max(0, Math.floor(center) - half + 1);
-      var last = Math.min(samples.length - 1, Math.floor(center) + half);
-      var sum = 0;
-      var weights = 0;
-      for (var at = first; at <= last; at++) {
-        var x = at - center;
-        var sinc = x === 0 ? 2 * cutoff : Math.sin(2 * Math.PI * cutoff * x) / (Math.PI * x);
-        var weight = sinc * (0.5 + 0.5 * Math.cos((Math.PI * x) / (half + 1)));
-        sum += (samples[at] || 0) * weight;
-        weights += weight;
+    var buffer = new Float32Array(0);
+    var bufferStart = 0;
+    var next = 0;
+    return {
+      push: function (samples, last) {
+        if (passthrough) { return samples.slice(); }
+        var joined = new Float32Array(buffer.length + samples.length);
+        joined.set(buffer, 0);
+        joined.set(samples, buffer.length);
+        buffer = joined;
+        var total = bufferStart + buffer.length;
+        var end = Math.floor(total / ratio);
+        var out = [];
+        for (; next < end; next++) {
+          var center = next * ratio;
+          var lastAt = Math.floor(center) + half;
+          if (!last && lastAt > total - 1) { break; }
+          var first = Math.max(0, Math.floor(center) - half + 1);
+          lastAt = Math.min(total - 1, lastAt);
+          var sum = 0;
+          var weights = 0;
+          for (var at = first; at <= lastAt; at++) {
+            var x = at - center;
+            var sinc = x === 0 ? 2 * cutoff : Math.sin(2 * Math.PI * cutoff * x) / (Math.PI * x);
+            var weight = sinc * (0.5 + 0.5 * Math.cos((Math.PI * x) / (half + 1)));
+            sum += (buffer[at - bufferStart] || 0) * weight;
+            weights += weight;
+          }
+          out.push(weights !== 0 ? sum / weights : 0);
+        }
+        var keepFrom = Math.max(bufferStart, Math.floor(next * ratio) - half + 1);
+        buffer = buffer.slice(keepFrom - bufferStart);
+        bufferStart = keepFrom;
+        return Float32Array.from(out);
       }
-      output[index] = weights !== 0 ? sum / weights : 0;
-    }
-    return output;
+    };
   }
 
   /** Samples in [-1, 1] to 16-bit little-endian PCM bytes. */
@@ -74,13 +107,13 @@
     return root.btoa(binary);
   }
 
-  /** The PCM bytes as base64 chunks of at most three seconds (one room message each). */
-  function chunkPcm(bytes) {
-    var chunks = [];
-    for (var index = 0; index < bytes.length; index += LOCAL_CHUNK_BYTES) {
-      chunks.push(bytesToBase64(bytes.subarray(index, index + LOCAL_CHUNK_BYTES)));
+  /** 16 kHz samples as the base64 PCM of one or more pieces (at most three seconds each). */
+  function pcmPieces(samples) {
+    var pieces = [];
+    for (var index = 0; index < samples.length; index += LOCAL_PIECE_MAX_SAMPLES) {
+      pieces.push(bytesToBase64(encodePcm16(samples.subarray(index, index + LOCAL_PIECE_MAX_SAMPLES))));
     }
-    return chunks;
+    return pieces;
   }
 
   function payloadOf(message) {
@@ -92,20 +125,24 @@
 
   /**
    * The host: a test or embedder hook (window.CodeXRVoiceSpeechHost with
-   * status(), download(onStatus), transcribe(request)) first, else the
-   * collaboration room to the analysis server. Null when neither is there.
+   * status(), download(onStatus) and stream(piece, answer), where answer(payload)
+   * delivers a voice-stream-text payload) first, else the collaboration room to
+   * the analysis server. Null when neither is there.
    */
   function speechTransport(scope) {
     var hook = scope.CodeXRVoiceSpeechHost;
-    if (typeof hook?.transcribe === 'function' && typeof hook?.status === 'function') {
+    if (typeof hook?.stream === 'function' && typeof hook?.status === 'function') {
+      var hookListeners = {};
       return {
         status: function () { return Promise.resolve(hook.status()); },
         download: function (onStatus) { return Promise.resolve(hook.download(onStatus)); },
-        transcribe: function (request) { return Promise.resolve(hook.transcribe(request)); },
-        partial: function (piece, onText) {
-          if (typeof hook.partial !== 'function') { return null; }
-          Promise.resolve(hook.partial(piece)).then(function (text) { if (typeof text === 'string' && text) { onText(text); } }, function () { /* live text is best effort */ });
-          return null;
+        stream: function (piece) {
+          hook.stream(piece, function (payload) { hookListeners[piece.requestId]?.(payload || {}); });
+          return true;
+        },
+        onText: function (requestId, listener) {
+          hookListeners[requestId] = listener;
+          return function () { delete hookListeners[requestId]; };
         }
       };
     }
@@ -130,34 +167,18 @@
     }
 
     return {
+      // #1164: { open, closes, lastCloseCode } of the room socket, or null on an older client.
+      connection: function () { return typeof client.connection === 'function' ? client.connection() : null; },
       status: function () { return speechRequest('status', null, LOCAL_STATUS_TIMEOUT_MS); },
       download: function (onStatus) { return speechRequest('download', onStatus, 0); },
-      transcribe: function (request) {
-        return new Promise(function (resolve) {
-          var off = client.onMessage('voice-transcribe-result', function (message) {
-            var payload = payloadOf(message);
-            if (payload.requestId !== request.requestId) { return; }
-            off();
-            resolve(payload);
-          });
-          for (var index = 0; index < request.chunks.length; index++) {
-            var sent = client.sendMessage('voice-transcribe', { requestId: request.requestId, lang: request.lang, index: index, total: request.chunks.length, pcm: request.chunks[index] });
-            if (sent === false) { off(); resolve({ ok: false, reason: 'no-connection' }); return; }
-          }
+      /** One piece of the press; false when the socket is closed. */
+      stream: function (piece) { return client.sendMessage('voice-stream', piece) !== false; },
+      /** Every text answered for this press (partial and final); returns the unsubscribe function. */
+      onText: function (requestId, listener) {
+        return client.onMessage('voice-stream-text', function (message) {
+          var payload = payloadOf(message);
+          if (payload.requestId === requestId) { listener(payload); }
         });
-      },
-      // #697: one piece of the audio being recorded; the first one of a press subscribes to its live
-      // results and returns the unsubscribe function.
-      partial: function (piece, onText) {
-        var off = null;
-        if (piece.seq === 0) {
-          off = client.onMessage('voice-transcribe-partial-result', function (message) {
-            var payload = payloadOf(message);
-            if (payload.requestId === piece.requestId && typeof payload.text === 'string' && payload.text) { onText(payload.text); }
-          });
-        }
-        client.sendMessage('voice-transcribe-partial', piece);
-        return off;
       }
     };
   }
@@ -166,30 +187,32 @@
     return typeof scope.navigator?.mediaDevices?.getUserMedia === 'function' && !!(scope.AudioContext || scope.webkitAudioContext);
   }
 
-  /** Microphone capture: start() resolves once recording; stop() resolves with { samples, rate } (the raw device rate). */
+  /**
+   * Microphone capture. start() resolves once recording; every LOCAL_PIECE_SECONDS
+   * of audio goes to onPiece(samples16k); stop() returns the rest ({ tail, rate,
+   * seconds, blocks, peak, contextState }).
+   */
   function createAudioCapture(scope, onLimit, onPiece) {
     var stream = null;
     var context = null;
     var source = null;
     var processor = null;
-    var frames = [];
-    var length = 0;
+    var resampler = null;
+    var pending = [];
+    var pendingLength = 0;
+    var rawLength = 0;
     var limitTimer = null;
-    var sentFrames = 0;
-    var unsentLength = 0;
     // #1164: what the press actually received, to tell a blocked or silent microphone from a quiet speaker.
     var blocks = 0;
     var peak = 0;
 
-    /** #697: the audio recorded since the last piece, at 16 kHz, to onPiece. */
-    function flushPiece(rate) {
-      var pending = frames.slice(sentFrames);
-      sentFrames = frames.length;
-      unsentLength = 0;
-      var raw = new Float32Array(pending.reduce(function (sum, frame) { return sum + frame.length; }, 0));
+    function drain(last) {
+      var raw = new Float32Array(pendingLength);
       var offset = 0;
       pending.forEach(function (frame) { raw.set(frame, offset); offset += frame.length; });
-      try { onPiece(downsampleTo16k(raw, rate)); } catch (error) { /* live text is best effort */ }
+      pending = [];
+      pendingLength = 0;
+      return resampler ? resampler.push(raw, last) : new Float32Array(0);
     }
 
     function release() {
@@ -207,10 +230,9 @@
 
     return {
       start: function () {
-        frames = [];
-        length = 0;
-        sentFrames = 0;
-        unsentLength = 0;
+        pending = [];
+        pendingLength = 0;
+        rawLength = 0;
         blocks = 0;
         peak = 0;
         // #1164: the context is made and resumed inside the key press (a user gesture): created after the
@@ -226,6 +248,7 @@
           // ScriptProcessor rather than an AudioWorklet: a worklet module is a script the scene's CSP would have to allow.
           processor = context.createScriptProcessor(4096, 1, 1);
           var rate = context.sampleRate;
+          resampler = createResampler(rate);
           processor.onaudioprocess = function (event) {
             // A block can still arrive after release (the context is closing): it is not part of the press.
             if (!context) { return; }
@@ -235,10 +258,13 @@
               var level = input[index] < 0 ? -input[index] : input[index];
               if (level > peak) { peak = level; }
             }
-            frames.push(new Float32Array(input));
-            length += input.length;
-            unsentLength += input.length;
-            if (onPiece && unsentLength >= LOCAL_PIECE_SECONDS * rate) { flushPiece(rate); }
+            pending.push(new Float32Array(input));
+            pendingLength += input.length;
+            rawLength += input.length;
+            if (pendingLength >= LOCAL_PIECE_SECONDS * rate) {
+              var piece = drain(false);
+              try { if (piece.length) { onPiece(piece); } } catch (error) { /* the next piece carries on */ }
+            }
           };
           source.connect(processor);
           processor.connect(context.destination);
@@ -249,16 +275,14 @@
       stop: function () {
         var rate = context?.sampleRate || 48000;
         var contextState = context?.state || 'closed';
-        var samples = new Float32Array(length);
-        var offset = 0;
-        frames.forEach(function (frame) { samples.set(frame, offset); offset += frame.length; });
-        frames = [];
-        length = 0;
+        var tail = drain(true);
+        var result = { tail: tail, rate: rate, seconds: rawLength / rate, blocks: blocks, peak: peak, contextState: contextState };
         release();
-        return { samples: samples, rate: rate, blocks: blocks, peak: peak, contextState: contextState };
+        resampler = null;
+        return result;
       },
       abort: function () {
-        frames = []; length = 0;
+        pending = []; pendingLength = 0; resampler = null;
         if (!stream && context) { try { context.close?.(); } catch (error) { /* closed */ } context = null; }
         release();
       }
@@ -266,9 +290,8 @@
   }
 
   /**
-   * handlers: onStart(), onFinal(alternatives), onError(code, detail), onEnd(delivered),
-   * onModel(status) when the model is not ready, onTranscribing().
-   * getTransport() is asked on every press (the room client connects after mount).
+   * handlers: see the top of this file. getTransport() is asked on every press
+   * (the room client connects after mount).
    */
   function createLocalSpeechListener(scope, handlers, getTransport) {
     var state = 'idle';
@@ -277,27 +300,12 @@
     var stopWanted = false;
     var modelReady = false;
     var lang = 'en';
-    // #697: the live transcript of the press being recorded.
-    var live = null;
-
-    function stopLive() {
-      if (live?.off) { try { live.off(); } catch (error) { /* gone */ } }
-      live = null;
-    }
-
-    /** One piece of the audio being recorded, to the host; its text comes back through handlers.onPartial. */
-    function sendPiece(samples) {
-      var transport = live && state === 'recording' ? getTransport() : null;
-      if (!transport || typeof transport.partial !== 'function' || !samples.length) { return; }
-      var current = live;
-      var off = transport.partial({ requestId: current.requestId, lang: lang, seq: current.seq++, pcm: bytesToBase64(encodePcm16(samples)) }, function (text) {
-        if (live === current && state === 'recording') { handlers.onPartial?.(text); }
-      });
-      if (typeof off === 'function') { current.off = off; }
-    }
+    // The press being recorded: { requestId, seq, off, sent, heard, transport }.
+    var press = null;
 
     function end(delivered) {
-      stopLive();
+      if (press?.off) { try { press.off(); } catch (error) { /* gone */ } }
+      press = null;
       state = 'idle';
       handlers.onEnd?.(delivered);
     }
@@ -321,11 +329,39 @@
       });
     }
 
-    function record() {
-      live = { requestId: speechRequestId('vp'), seq: 0, off: null };
-      capture = createAudioCapture(scope, function () { if (state === 'recording') { finish(); } }, handlers.onPartial ? sendPiece : null);
+    /** One piece to the host (split when longer than three seconds); false when the socket refused it. */
+    function sendPieces(current, samples, last) {
+      var pieces = samples.length ? pcmPieces(samples) : [];
+      if (last && !pieces.length) { pieces.push(''); }
+      for (var index = 0; index < pieces.length; index++) {
+        var piece = { requestId: current.requestId, lang: lang, seq: current.seq++, pcm: pieces[index] };
+        if (last && index === pieces.length - 1) { piece.end = true; }
+        current.sent += 1;
+        if (current.transport.stream(piece) === false) { return false; }
+      }
+      return true;
+    }
+
+    function onText(current, payload) {
+      if (press !== current) { return; }
+      var text = typeof payload.text === 'string' ? payload.text.trim() : '';
+      if (payload.final !== true) {
+        current.heard += 1;
+        if (state === 'recording' && text) { handlers.onPartial?.(text); }
+        return;
+      }
+      current.settle?.(payload);
+    }
+
+    function record(transport) {
+      var current = { requestId: speechRequestId('vp'), seq: 0, off: null, sent: 0, heard: 0, transport: transport, settle: null };
+      press = current;
+      current.off = transport.onText(current.requestId, function (payload) { onText(current, payload); });
+      capture = createAudioCapture(scope, function () { if (state === 'recording') { finish(); } }, function (samples) {
+        if (press === current && state === 'recording') { sendPieces(current, samples, false); }
+      });
       return capture.start().then(function () {
-        if (state !== 'starting') { capture.abort(); return; }
+        if (state !== 'starting') { capture?.abort(); return; }
         state = 'recording';
         handlers.onStart?.();
         if (stopWanted) { finish(); }
@@ -338,43 +374,53 @@
       });
     }
 
+    /** The key is released: the rest of the audio and the end of the press go to the host; the final text comes back. */
     function finish() {
-      stopLive();
+      var current = press;
       var recorded = capture.stop();
       capture = null;
-      var samples = downsampleTo16k(recorded.samples, recorded.rate);
       var brave = typeof scope.navigator?.brave?.isBrave === 'function';
-      lastCapture = { seconds: Math.round((recorded.samples.length / recorded.rate) * 100) / 100, rate: recorded.rate, blocks: recorded.blocks, peak: Math.round(recorded.peak * 10000) / 10000, contextState: recorded.contextState, brave: brave };
+      lastCapture = { seconds: Math.round(recorded.seconds * 100) / 100, rate: recorded.rate, blocks: recorded.blocks, peak: Math.round(recorded.peak * 10000) / 10000, contextState: recorded.contextState, brave: brave, live: { sent: current.sent, heard: current.heard } };
       // #1164: say which part failed. No audio block at all: the browser never ran the audio (autoplay blocked, a
       // suspended context). Blocks of pure silence: the microphone or the browser gave zeros. Only then is it the speaker.
-      if (recorded.blocks === 0) { fail(brave ? 'local-no-audio-brave' : 'local-no-audio', 'audio context ' + recorded.contextState); return; }
-      if (recorded.peak < LOCAL_SILENT_PEAK) { fail(brave ? 'local-silent-brave' : 'local-silent', 'peak ' + recorded.peak); return; }
-      if (samples.length < LOCAL_MIN_SECONDS * LOCAL_SAMPLE_RATE) { fail('no-speech'); return; }
-      var transport = getTransport();
-      if (!transport) { fail('local-no-connection'); return; }
+      var problem = recorded.blocks === 0 ? [brave ? 'local-no-audio-brave' : 'local-no-audio', 'audio context ' + recorded.contextState]
+        : recorded.peak < LOCAL_SILENT_PEAK ? [brave ? 'local-silent-brave' : 'local-silent', 'peak ' + recorded.peak]
+          : recorded.seconds < LOCAL_MIN_SECONDS ? ['no-speech'] : null;
+      if (problem) {
+        // The host still closes the press (its answer is ignored).
+        sendPieces(current, recorded.tail, true);
+        fail(problem[0], problem[1]);
+        return;
+      }
       state = 'transcribing';
       handlers.onTranscribing?.();
-      var requestId = speechRequestId('vt');
-      var settled = false;
-      var timer = scope.setTimeout(function () { settle({ ok: false, reason: 'timeout' }); }, LOCAL_RESULT_TIMEOUT_MS);
+      var releasedAt = Date.now();
+      var closesAtSend = current.transport.connection?.()?.closes;
+      var timer = scope.setTimeout(function () { settle({ final: true, ok: false, reason: 'timeout' }); }, LOCAL_FINAL_TIMEOUT_MS);
       function settle(answer) {
-        if (settled) { return; }
-        settled = true;
+        if (current.settle !== settle || press !== current) { return; }
+        current.settle = null;
         scope.clearTimeout(timer);
-        if (answer?.ok === true && typeof answer.text === 'string' && answer.text.trim()) {
-          handlers.onFinal?.([answer.text.trim()]);
+        // #1164: no answer and the room socket dropped meanwhile: the answer was lost with it, say so.
+        var link = current.transport.connection?.();
+        var dropped = link && typeof closesAtSend === 'number' && link.closes > closesAtSend;
+        if (link) { lastCapture.socketCloses = dropped ? link.closes - closesAtSend : 0; lastCapture.lastCloseCode = link.lastCloseCode; }
+        if (answer?.reason === 'timeout' && dropped) { answer = { ok: false, reason: 'disconnected', detail: 'code ' + link.lastCloseCode }; }
+        // #1175: how long the final text took after the release (only the last segment is left by then).
+        lastCapture.finalMs = Date.now() - releasedAt;
+        lastCapture.result = answer?.ok ? 'ok' : String(answer?.reason || 'failed');
+        var text = typeof answer?.text === 'string' ? answer.text.trim() : '';
+        if (answer?.ok === true && text) {
+          handlers.onFinal?.([text]);
           end(true);
           return;
         }
         if (answer?.reason === 'model-missing') { modelReady = false; }
         fail(answer?.reason === 'empty' ? 'no-speech' : 'local-' + (answer?.reason || 'failed'), answer?.detail);
       }
-      try {
-        transport.transcribe({ requestId: requestId, lang: lang, chunks: chunkPcm(encodePcm16(samples)) })
-          .then(settle, function (error) { settle({ ok: false, reason: 'failed', detail: String(error?.message || error) }); });
-      } catch (error) {
-        settle({ ok: false, reason: 'failed', detail: String(error?.message || error) });
-      }
+      // Before the last piece goes: a host may answer at once.
+      current.settle = settle;
+      if (!sendPieces(current, recorded.tail, true)) { settle({ final: true, ok: false, reason: 'no-connection' }); }
     }
 
     return {
@@ -388,25 +434,25 @@
         stopWanted = false;
         state = 'starting';
         checkModel(transport).then(function (ready) {
-          if (ready && state === 'starting') { return record(); }
+          if (ready && state === 'starting') { return record(transport); }
           return null;
         }, function (error) { fail('local-failed', String(error?.message || error)); });
         return true;
       },
-      // Push-to-talk release: what was recorded is transcribed.
+      // Push-to-talk release: the final text comes back.
       stop: function () {
         if (state === 'recording') { finish(); return; }
         if (state === 'starting') { stopWanted = true; }
       },
       abort: function () {
         if (capture) { capture.abort(); capture = null; }
-        if (state === 'starting' || state === 'recording') { end(false); }
+        if (state === 'starting' || state === 'recording' || state === 'transcribing') { end(false); }
       },
       isListening: function () { return state === 'starting' || state === 'recording'; },
       isBusy: function () { return state === 'transcribing'; },
-      /** #1164: what the last press received ({ seconds, rate, blocks, peak, contextState, brave }), for getState(). */
+      /** #1164: what the last press received ({ seconds, rate, blocks, peak, contextState, brave, live, finalMs, result }). */
       lastCapture: function () { return lastCapture; },
-      /** The model became ready (downloaded): the next press records at once. */
+      /** The model became ready (downloaded, or found ready when a chat appeared): the next press records at once. */
       setModelReady: function (ready) { modelReady = !!ready; }
     };
   }

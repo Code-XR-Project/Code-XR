@@ -83,8 +83,8 @@ async function assertNamesServedTools(text) {
 }
 
 const bundleIsComplete = (dir) => {
-    // #1164: runtime/dist/speech is the speech engine; without it the scene's Whisper and Code-XR's voice are "unavailable".
-    for (const file of ['lib/codexr.js', 'runtime/templates', 'runtime/resources', 'runtime/dist/code_analysis/python', 'runtime/dist/speech/whisperEngine.js', 'runtime/dist/speech/ort-wasm-simd-threaded.wasm', 'runtime/dist/speech/ort-wasm-simd-threaded.mjs']) {
+    // #1164, #1175: runtime/dist/speech holds the speech engines; without them the scene's microphone and Code-XR's voice are "unavailable".
+    for (const file of ['lib/codexr.js', 'runtime/templates', 'runtime/resources', 'runtime/dist/code_analysis/python', 'runtime/dist/speech/recognizerEngine.js', 'runtime/dist/speech/sherpa-onnx/sherpa-onnx-wasm-nodejs.wasm', 'runtime/dist/speech/sherpa-onnx/sherpa-onnx-asr.js', 'runtime/dist/speech/voiceEngine.js', 'runtime/dist/speech/ort-wasm-simd-threaded.wasm', 'runtime/dist/speech/ort-wasm-simd-threaded.mjs']) {
         assert.ok(fs.existsSync(path.join(dir, file)), `${path.basename(dir)}/${file} is staged`);
     }
 };

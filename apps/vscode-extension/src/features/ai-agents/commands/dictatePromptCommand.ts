@@ -7,7 +7,7 @@ import { getLogger } from '../../../platform/logging/sink';
 
 /**
  * #951: "Code-XR: Dictate Prompt". A small webview records through the same
- * local Whisper model as the scene's voice commands and the Code-XR IDE's
+ * local speech model as the scene's microphone and the Code-XR IDE's
  * chat dictation: the page runs the shared session (core/voice/
  * dictationSession.ts, bundled as dist/webview/dictation.js) and each of its
  * speech messages goes to the shared host (core/server/analysis/dictationHost.ts), which
@@ -27,7 +27,7 @@ const logger = getLogger('AI_AGENTS');
 const STRINGS = {
     en: {
         title: 'Dictate Prompt',
-        intro: 'Speak your prompt. It is transcribed on this computer with the local speech model of the voice commands, then inserted at the cursor (or copied when no editor is open).',
+        intro: 'Speak your prompt. It is transcribed on this computer with the local speech model of the scene microphone, then inserted at the cursor (or copied when no editor is open).',
         start: 'Start dictating', stop: 'Stop and insert', discard: 'Discard', wav: 'Transcribe a WAV file...',
         checking: 'Preparing the speech model...', listening: 'Listening... speak now', transcribing: 'Transcribing...',
         modelTitle: 'Download the speech model?',
@@ -45,7 +45,7 @@ const STRINGS = {
     },
     es: {
         title: 'Dictar prompt',
-        intro: 'Di tu prompt. Se transcribe en este ordenador con el modelo de voz local de los comandos de voz y se inserta en el cursor (o se copia si no hay ningún editor abierto).',
+        intro: 'Di tu prompt. Se transcribe en este ordenador con el modelo de voz local del micrófono de la escena y se inserta en el cursor (o se copia si no hay ningún editor abierto).',
         start: 'Empezar a dictar', stop: 'Detener e insertar', discard: 'Descartar', wav: 'Transcribir un archivo WAV...',
         checking: 'Preparando el modelo de voz...', listening: 'Escuchando... habla ahora', transcribing: 'Transcribiendo...',
         modelTitle: '¿Descargar el modelo de voz?',

@@ -417,6 +417,9 @@
       };
       socket.onclose = function (event) {
         win.console?.warn?.('[Code-XR Fix][Collab] socket closed (code', event?.code, ')');
+        // #1164: counted for the voice, which says when its answer was lost to a dropped connection.
+        shared.closes = (shared.closes || 0) + 1;
+        shared.lastCloseCode = typeof event?.code === 'number' ? event.code : null;
         shared.joinedRoom = false;
         if (shared.socket === socket) {
           shared.socket = null;
