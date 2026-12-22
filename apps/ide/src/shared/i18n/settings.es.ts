@@ -243,6 +243,11 @@ export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
         description: 'Qué convierte la voz en texto. Automático usa el servicio de voz del navegador donde funciona y el motor local en el resto (el IDE Code-XR, visores sin servicio). Local siempre transcribe en este equipo, tras una descarga única del modelo que confirmas; Navegador siempre usa el servicio del navegador, que puede enviar el audio a su proveedor.',
         optionLabels: ['Automático', 'El servicio de voz del navegador', 'Motor local en este equipo'],
     },
+    'voice.speechModel': {
+        title: 'Modelo de voz en este equipo',
+        description: 'El modelo con el que transcribe el motor local. Preciso (unos 760 MB) entiende mucho mejor el español, pero es más lento; Rápido (unos 250 MB) responde antes y muestra las palabras mientras hablas. Preguntar ofrece los dos en la escena y recuerda lo que elijas allí. No se descarga nada hasta que lo aceptas en la escena.',
+        optionLabels: ['Preguntar en la escena', 'Preciso', 'Rápido'],
+    },
     'voice.readAloud': {
         title: 'Leer las respuestas en voz alta',
         description: 'Qué lee la voz propia de Code-XR: todo lo que escribe el chat, también mientras trabaja; solo su respuesta final; o nada. En la escena se muestra siempre, y su botón del altavoz sigue activando y desactivando la lectura.',

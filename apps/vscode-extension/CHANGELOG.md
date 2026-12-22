@@ -24,9 +24,12 @@
   - Only from this computer: a guest or a headset on the LAN cannot talk to the chat.
   - Your words go to the chat that opened the scene with `/code-xr`, never to another chat on their own; a chat in a folder that only contains the project never hears them; with several chats and no opener, you choose (#1169).
   - Whisper on this computer still transcribes where the browser has no speech service (the Code-XR IDE, Firefox, Brave, #1164).
+  - Two speech models to choose from on the download card: Accurate (Whisper large-v3-turbo, about 760 MB, far better in Spanish, slower and with no live text) and Fast (Whisper small, about 250 MB). A chip next to the microphone switches between them (#1164).
+  - While a sentence is transcribed the scene counts the seconds, so a slow computer never looks stuck (#1164).
   - The answer is read in the language it is written in (English or Spanish); when it cannot be read aloud, the scene says why (#1164).
 - **More settings** (#1168), shared with the Code-XR IDE and the Claude Code plugin:
   - Folders to leave out of every analysis, by name (`codeXR.analysis.excludedFolders`).
+  - The speech model on this computer: ask in the scene, accurate or fast (`codeXR.voice.speechModel`).
   - What is read aloud: everything, only the final answer, or nothing (`codeXR.voice.readAloud`).
   - The video call with the AI on or off, and the color of its robot (`codeXR.agentFlow.aiFace`, `codeXR.agentFlow.aiRobot`).
   - An open scene follows a change of the voice settings at once, without a reload.

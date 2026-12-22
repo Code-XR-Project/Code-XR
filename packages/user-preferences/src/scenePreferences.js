@@ -51,6 +51,16 @@ export const SCENE_PREFERENCES = Object.freeze([
         default: 'auto',
     },
     {
+        key: 'voice.speechModel',
+        category: 'Voice',
+        title: 'Speech model on this computer',
+        description: 'The model the local engine transcribes with. Accurate (about 760 MB) understands Spanish far better but is slower; Fast (about 250 MB) answers sooner and shows the words as you speak. Ask offers both in the scene and remembers what you choose there. Nothing is downloaded until you accept it in the scene.',
+        type: 'enum',
+        options: ['ask', 'accurate', 'fast'],
+        optionLabels: ['Ask in the scene', 'Accurate', 'Fast'],
+        default: 'ask',
+    },
+    {
         key: 'voice.readAloud',
         category: 'Voice',
         title: 'Read answers aloud',
@@ -197,6 +207,7 @@ export function scenePreferencesPayload(read) {
             enabled: /** @type {boolean} */ (valueOf('voice.enabled', read)),
             language: /** @type {'auto' | 'en' | 'es'} */ (valueOf('voice.language', read)),
             engine: /** @type {'auto' | 'browser' | 'local'} */ (valueOf('voice.engine', read)),
+            speechModel: /** @type {'ask' | 'accurate' | 'fast'} */ (valueOf('voice.speechModel', read)),
             readAloud: /** @type {'all' | 'answer' | 'off'} */ (valueOf('voice.readAloud', read)),
         },
         team: {

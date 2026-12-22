@@ -49,7 +49,17 @@ export type SpeechLang = 'en' | 'es';
  * what the consent card states; the real byte count is reported while it
  * downloads.
  */
-export const SPEECH_MODEL = Object.freeze({
+export interface SpeechModelSpec {
+    readonly id: string;
+    readonly revision: string;
+    readonly dtype: string;
+    readonly label: string;
+    readonly approxMegabytes: number;
+    readonly source: string;
+    readonly files: readonly string[];
+}
+
+export const SPEECH_MODEL: SpeechModelSpec = Object.freeze({
     id: 'onnx-community/whisper-small',
     revision: 'main',
     dtype: 'q8',
@@ -67,16 +77,49 @@ export const SPEECH_MODEL = Object.freeze({
     ]),
 });
 
+/**
+ * #1164 (Adrián 22-Dec: "en ES transcribe mal, mejora el modelo"): Whisper large-v3-turbo, 4-bit, pinned to a
+ * commit. Far better Spanish than small, about five times slower on a CPU (measured on 4 cores: ~27 s against
+ * ~4.5 s for a 3 s sentence), so it is offered beside small on the download card, preselected, and the person can
+ * switch. Live (partial) transcripts are only made with the fast model: the accurate one could not keep up.
+ */
+export const ACCURATE_SPEECH_MODEL: SpeechModelSpec = Object.freeze({
+    id: 'onnx-community/whisper-large-v3-turbo',
+    revision: '360ebcde2559d60bb474678be3c1de9ef347d01a',
+    dtype: 'q4',
+    label: 'Whisper large-v3-turbo (multilingual, accurate)',
+    approxMegabytes: 760,
+    source: 'huggingface.co/onnx-community/whisper-large-v3-turbo',
+    files: Object.freeze([
+        'config.json',
+        'generation_config.json',
+        'preprocessor_config.json',
+        'tokenizer.json',
+        'tokenizer_config.json',
+        'onnx/encoder_model_q4.onnx',
+        'onnx/decoder_model_merged_q4.onnx',
+    ]),
+});
+
+/** 'accurate' (large-v3-turbo) or 'fast' (small): the person's choice on the download card. */
+export type SpeechModelKey = 'accurate' | 'fast';
+export const SPEECH_MODELS: Readonly<Record<SpeechModelKey, SpeechModelSpec>> = Object.freeze({ accurate: ACCURATE_SPEECH_MODEL, fast: SPEECH_MODEL });
+
+/** A request's model; one that names none comes from a scene built before the choice existed, which used small. */
+export function speechModelKeyOf(value: unknown): SpeechModelKey {
+    return value === 'accurate' ? 'accurate' : 'fast';
+}
+
 /** Models an earlier build downloaded, deleted once the current one is in place. */
 export const SUPERSEDED_SPEECH_MODELS: readonly string[] = Object.freeze(['onnx-community/whisper-base']);
 
-export function speechModelUrl(file: string): string {
-    return `https://huggingface.co/${SPEECH_MODEL.id}/resolve/${SPEECH_MODEL.revision}/${file}`;
+export function speechModelUrl(file: string, model: SpeechModelSpec = SPEECH_MODEL): string {
+    return `https://huggingface.co/${model.id}/resolve/${model.revision}/${file}`;
 }
 
 /** What every status message carries about the model, for the consent card and the docs. */
-export function speechModelSummary(): { label: string; megabytes: number; source: string } {
-    return { label: SPEECH_MODEL.label, megabytes: SPEECH_MODEL.approxMegabytes, source: SPEECH_MODEL.source };
+export function speechModelSummary(model: SpeechModelSpec = SPEECH_MODEL): { label: string; megabytes: number; source: string } {
+    return { label: model.label, megabytes: model.approxMegabytes, source: model.source };
 }
 
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -95,6 +138,7 @@ export function echoRequestId(payload: unknown): string {
 export interface SpeechRequest {
     readonly requestId: string;
     readonly action: 'status' | 'download';
+    readonly model: SpeechModelKey;
 }
 
 export function parseSpeechRequest(payload: unknown): SpeechRequest | null {
@@ -104,11 +148,12 @@ export function parseSpeechRequest(payload: unknown): SpeechRequest | null {
     if (typeof requestId !== 'string' || !REQUEST_ID.test(requestId) || (action !== 'status' && action !== 'download')) {
         return null;
     }
-    return { requestId, action };
+    return { requestId, action, model: speechModelKeyOf(value?.['model']) };
 }
 
 export interface TranscribeChunk {
     readonly requestId: string;
+    readonly model: SpeechModelKey;
     readonly lang: SpeechLang;
     readonly index: number;
     readonly total: number;
@@ -137,11 +182,12 @@ export function parseTranscribeChunk(payload: unknown): TranscribeChunk | null {
     if (!validIndex(index, total) || !validPcm(pcm)) {
         return null;
     }
-    return { requestId, lang, index: index as number, total: total as number, pcm };
+    return { requestId, model: speechModelKeyOf(value['model']), lang, index: index as number, total: total as number, pcm };
 }
 
 export interface PartialPiece {
     readonly requestId: string;
+    readonly model: SpeechModelKey;
     readonly lang: SpeechLang;
     /** 0, 1, 2… in order: each piece is the audio recorded since the previous one. */
     readonly seq: number;
@@ -161,7 +207,7 @@ export function parsePartialPiece(payload: unknown): PartialPiece | null {
     if (!Number.isInteger(seq) || (seq as number) < 0 || (seq as number) >= SPEECH_MAX_PARTIAL_PIECES || !validPcm(pcm)) {
         return null;
     }
-    return { requestId, lang, seq: seq as number, pcm };
+    return { requestId, model: speechModelKeyOf(value['model']), lang, seq: seq as number, pcm };
 }
 
 /** 16-bit little-endian PCM to samples in [-1, 1). Null for an odd byte count. */

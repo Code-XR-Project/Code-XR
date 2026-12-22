@@ -55,16 +55,16 @@ test('the core keeps the host payload opaque and serialises it safely inside a s
 test('without host preferences the voice runtime keeps its defaults', () => {
     for (const json of [null, '', '{}', 'not json', '{"voice":"x"}']) {
         const { runtime } = runtimeWith(json);
-        assert.deepEqual({ ...runtime.hostPreferences() }, { enabled: true, language: 'auto', engine: 'auto', readAloud: 'all' }, String(json));
+        assert.deepEqual({ ...runtime.hostPreferences() }, { enabled: true, language: 'auto', engine: 'auto', readAloud: 'all', speechModel: null }, String(json));
     }
 });
 
 test('the runtime reads the payload the shared package builds, and rejects values outside it', () => {
-    const payload = shared.scenePreferencesPayload((key) => ({ 'voice.enabled': false, 'voice.language': 'es', 'voice.engine': 'local', 'voice.readAloud': 'answer' })[key]);
+    const payload = shared.scenePreferencesPayload((key) => ({ 'voice.enabled': false, 'voice.language': 'es', 'voice.engine': 'local', 'voice.readAloud': 'answer', 'voice.speechModel': 'fast' })[key]);
     const { runtime } = runtimeWith(JSON.stringify(payload));
-    assert.deepEqual({ ...runtime.hostPreferences() }, { enabled: false, language: 'es', engine: 'local', readAloud: 'answer' });
+    assert.deepEqual({ ...runtime.hostPreferences() }, { enabled: false, language: 'es', engine: 'local', readAloud: 'answer', speechModel: 'fast' });
     const odd = runtimeWith(JSON.stringify({ voice: { enabled: 'no', language: 'fr', engine: 'cloud' } })).runtime;
-    assert.deepEqual({ ...odd.hostPreferences() }, { enabled: true, language: 'auto', engine: 'auto', readAloud: 'all' });
+    assert.deepEqual({ ...odd.hostPreferences() }, { enabled: true, language: 'auto', engine: 'auto', readAloud: 'all', speechModel: null });
 });
 
 test('voice off in the host: the runtime does not mount', () => {
@@ -101,6 +101,10 @@ test('#1168 a change of the settings reaches an open scene, and only what change
     assert.equal(runtime.hostPreferences().engine, 'local');
     change({ engine: 'local', language: 'en' });
     assert.equal(runtime.getState().lang, 'en');
+    change({ engine: 'local', language: 'en', speechModel: 'fast' });
+    assert.equal(runtime.getState().speechModel, 'fast');
+    change({ engine: 'local', language: 'en', speechModel: 'ask' });
+    assert.equal(runtime.getState().speechModelChosen, false, 'ask: the scene offers both again');
     change({ enabled: false });
     assert.equal(runtime.getState().disabledByHost, true);
     change({ enabled: true });
