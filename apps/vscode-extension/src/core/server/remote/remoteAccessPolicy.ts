@@ -63,6 +63,16 @@ export function isWebSocketOriginAllowed(req: http.IncomingMessage): boolean {
 export class RemoteAccessPolicy {
     constructor(private readonly authority: RemoteSessionAuthority) {}
 
+    /** The address the sender of `req` reaches this server at. */
+    public originOf(req: http.IncomingMessage, publicUrl: string | null, port: number): string {
+        const remote = this.isRemoteRequest(req);
+        if (remote && publicUrl) {
+            return publicUrl;
+        }
+        const forwardedProtocol = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+        return `${forwardedProtocol || (remote ? 'https' : 'http')}://${req.headers.host || `localhost:${port}`}`;
+    }
+
     public isRequestAuthorized(req: http.IncomingMessage, requestUrl: string): boolean {
         if (!this.isRemoteRequest(req)) {
             return true;

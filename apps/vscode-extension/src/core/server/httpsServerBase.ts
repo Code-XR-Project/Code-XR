@@ -188,6 +188,18 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
         this.httpHandler.setRemotePublicUrl(publicUrl);
     }
 
+    public setRemoteChatVisible(visible: boolean): void {
+        this.httpHandler.setRemoteChatVisible(visible);
+    }
+
+    public endRemoteSessions(): number {
+        return this.httpHandler.endRemoteSessions();
+    }
+
+    public notifyLocalViews(message: string): number {
+        return this.httpHandler.notifyLocalViews(message);
+    }
+
     public getRemoteSessionAuthority(): RemoteSessionAuthority {
         return this.httpHandler.getRemoteSessionAuthority();
     }

@@ -14,6 +14,7 @@
 
 import { completeAsTyped, startCompletion } from './completion.js';
 import { callServer, connect, tellServer } from './server.js';
+import { watchShare } from './share.js';
 import { registerVoice, startVoice } from './voice.js';
 
 const PLUGIN_KEY = 'code-xr.';
@@ -50,6 +51,8 @@ export const register = (on, options = {}) => {
     startCompletion($, options);
     // #1159: the scene's microphone talks to this session (voice.js).
     startVoice($);
+    // #1166: this module is loaded again when a setting changes, with a scene that may be shared.
+    void watchShare($);
     return started;
   }).catch((_$, e, next) => next(e));
   registerVoice(on);
@@ -94,6 +97,9 @@ export const register = (on, options = {}) => {
         return print(agreed === 'no' ? 'Cancelled: nothing was changed.' : `${answer.text}\nTo agree, type: ${answer.confirm.typed}`);
       }
       answer = await run(true);
+    }
+    if (answer.shared) {
+      void watchShare($);
     }
     if (answer.set) {
       const problem = await store($, answer.set);

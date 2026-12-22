@@ -11,7 +11,10 @@ import { complexityChange, formatFunctionDelta, type FunctionDelta } from '@code
  * runtime measured.
  */
 
-/** The commands, in the order `help` lists them. */
+/**
+ * The commands, in the order `help` lists them. The only list: `help`, Tab
+ * (launcherCompletion.ts) and what can run at all (`isCommand`) come from it.
+ */
 export const COMMANDS: readonly (readonly [usage: string, does: string])[] = [
     ['/code-xr', 'open the scene in Agent Flow, following this chat'],
     ['/code-xr focus <file>', 'take the camera to a file\'s building'],
@@ -21,12 +24,20 @@ export const COMMANDS: readonly (readonly [usage: string, does: string])[] = [
     ['/code-xr metrics <file>', 'a file\'s measurements and its functions'],
     ['/code-xr refresh', 'measure the project again now, in the open scene'],
     ['/code-xr vr', 'open the scene in a headset: address and QR code (asks first)'],
+    ['/code-xr share [chat | kick | stop]', 'let people on other networks in: a link and a code for each (asks first)'],
     ['/code-xr export [folder]', 'save the scene as a folder that opens without Code-XR'],
     ['/code-xr config [setting] [value]', 'your settings: see them, change one'],
     ['/code-xr status', 'what is running, which chat it follows, who is watching'],
     ['/code-xr stop', 'stop the scene'],
     ['/code-xr clean-chats', 'delete this repository\'s old Claude Code chats (asks first)'],
 ];
+
+/** `help` lists itself nowhere; `setup` is what `/code-xr` names when it asks about Python. */
+const UNLISTED: readonly string[] = ['help', 'setup'];
+const LISTED = COMMANDS.map(([usage]) => usage.split(' ')[1] ?? '');
+
+/** Whether `/code-xr <word>` exists. One missing from COMMANDS does not run, so none can be left out of `help` and Tab (#1158). */
+export const isCommand = (word: string): boolean => LISTED.includes(word) || UNLISTED.includes(word);
 
 type Align = 'left' | 'right';
 

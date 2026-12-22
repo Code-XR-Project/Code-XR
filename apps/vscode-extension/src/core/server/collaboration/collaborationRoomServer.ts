@@ -36,8 +36,9 @@ import {
     sendError,
 } from './roomMessageCodec';
 import { CollaborationRoomRegistry } from './roomRegistry';
+import * as audience from './roomAudience';
 import * as sharedState from './roomSharedState';
-import { resolveRejoin, socketsOf } from './roomRejoin';
+import { isRemoteParticipant, resolveRejoin, socketsOf } from './roomRejoin';
 import {
     bindResumeToken,
     forgetResumeToken,
@@ -71,6 +72,8 @@ export interface CollaborationRoomServerOptions {
     resolveSession?: (request: http.IncomingMessage) => AuthenticatedCollaborationSession | null;
     /** Whether a connection comes from this machine (loopback, no tunnel); false when not given. */
     isLocalRequest?: (request: http.IncomingMessage) => boolean;
+    /** How a connection sees the room's messages, when it is not to get them as they are (#1166). */
+    guestViewOf?: (request: http.IncomingMessage) => CollaborationPeer['guestView'];
     handleApplicationMessage?: (
         context: CollaborationApplicationMessageContext,
         message: CollaborationMessage,
@@ -213,6 +216,16 @@ export class CollaborationRoomServer {
         });
     }
 
+    /** #1166: tells only the views open on this computer; how many got it. */
+    public sendToLocalViews(roomId: string, payload: Record<string, unknown>): number {
+        return audience.sendToLocalViews(this.registry, resolveRoomId(roomId, null), payload);
+    }
+
+    /** #1166: ends the sessions of the guests from other networks; how many there were. */
+    public endRemoteSessions(): number {
+        return audience.endRemoteSessions(this.registry);
+    }
+
     public updateSessionProfile(sessionId: string, profile: CollaborationProfile): void {
         for (const peer of this.registry.peers.values()) {
             if (peer.session?.sessionId !== sessionId) {
@@ -245,6 +258,7 @@ export class CollaborationRoomServer {
                 request.headers['cf-connecting-ip'] || request.socket.remoteAddress || 'unknown',
             ).slice(0, 120),
             local: this.options.isLocalRequest?.(request) ?? false,
+            guestView: this.options.guestViewOf?.(request),
         };
         if (peer.session?.anonymousAlias) {
             peer.anonymousDisplayName = peer.session.anonymousAlias;
@@ -257,7 +271,7 @@ export class CollaborationRoomServer {
     }
 
     private handleMessage(peer: CollaborationPeer, raw: RawData): void {
-        const message = parseMessage(raw);
+        const message = parseMessage(raw, peer);
         if (!message) {
             sendError(peer, 'invalid-payload', 'Invalid collaboration payload.');
             return;
@@ -608,8 +622,10 @@ export class CollaborationRoomServer {
         }
     }
 
+    /** Never a guest from another network: with nobody else, the room waits for its host (#1166). */
     private promoteOldestGuest(room: CollaborationRoomState): void {
         const nextHost = Array.from(room.participants.values())
+            .filter((participant) => !isRemoteParticipant(this.registry, room, participant.peerId))
             .sort((left, right) => left.connectedAt.localeCompare(right.connectedAt))[0];
         if (!nextHost) {
             return;

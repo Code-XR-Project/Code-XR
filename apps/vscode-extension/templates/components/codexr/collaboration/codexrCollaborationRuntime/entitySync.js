@@ -38,6 +38,10 @@
           setError({ code: 'removed', message: 'The room host removed this connection.' });
           showDisconnectScreen('removed');
           return;
+        case 'host-notice':
+          // #1166: somebody waits to enter, with their code; the server sends it to this computer's pages only.
+          showNotice(message.payload?.message, 20000);
+          return;
         case 'session-ended':
           shared.sessionEnded = true;
           shared.socket?.close();

@@ -58,6 +58,14 @@ export function complete(text, table) {
     hint = command.takes;
   } else if (words.length === 1 && name === 'config') {
     rows = from(table.settings);
+  } else if (command?.words) {
+    // `share kick <name>`: each word may have its own after it.
+    let at = command;
+    for (const word of words.slice(1)) {
+      at = at?.words?.find((entry) => entry.name.toLowerCase() === word.toLowerCase());
+    }
+    rows = from(at?.words ?? []);
+    hint = words.length > 1 ? at?.takes ?? '' : '';
   } else if (words.length === 1) {
     hint = command?.takes ?? '';
   } else if (words.length === 2 && setting) {
@@ -94,9 +102,11 @@ async function refresh($, settings) {
   try {
     const { server } = await connect($);
     const result = server && await tellServer($, server, { event: 'complete', settings });
-    if (result && !result.isError) {
+    const loaded = result && !result.isError ? JSON.parse(result.content.map((block) => block.text ?? '').join('')) : undefined;
+    // A server older than this file, under a chat that was open during an update, has no table to give (#1162).
+    if (loaded?.commands) {
       const first = !table;
-      table = JSON.parse(result.content.map((block) => block.text ?? '').join(''));
+      table = loaded;
       if (first) {
         $.ui.invalidate('command.describe');
       }

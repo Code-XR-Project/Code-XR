@@ -9,11 +9,13 @@ import { qrTerminalText } from '@codexr/core/xr/headsetQr';
 import type { FunctionMetric } from '@codexr/core/metrics/functionMetrics';
 import type { HeadsetAccess, KitRuntime, MeasuredTurn, RuntimeStatus } from '../runtime/kitRuntime';
 import { defaultExportFolder } from '../runtime/sceneExport';
+import type { ShareNews, ShareStatus } from '../runtime/sceneShare';
 import { normalizeSettings, type KitSettings, type SettingValue } from '../settings/kitSettings';
 import { cleanChats, chatsOf, failedClause, keptClause } from './cleanChats';
 import { runConfig } from './launcherConfig';
+import { runShare, SHARE_USAGE, shareLine } from './launcherShare';
 import { completionTable } from './launcherCompletion';
-import { helpText, hotspotsText, matchFile, metricsText, turnText } from './launcherReports';
+import { helpText, hotspotsText, isCommand, matchFile, metricsText, turnText } from './launcherReports';
 
 /**
  * `/code-xr` and its arguments (launcherReports.ts lists them) in Claude Code,
@@ -71,6 +73,8 @@ export interface LauncherAnswer {
     readonly note?: string;
     /** Settings `/code-xr config` changed, for Claude Code to store. */
     readonly set?: Readonly<Record<string, SettingValue>>;
+    /** The scene is shared: the plugin's hooks show who wants to enter (share.js). */
+    readonly shared?: true;
 }
 
 export interface LauncherRequest {
@@ -100,6 +104,12 @@ export interface LauncherActions extends AgentActions {
     replayTurns(sessionId: string, turns: number): Promise<PageAnswer>;
     openForHeadset(): Promise<HeadsetAccess>;
     exportScene(destination: string): Promise<string>;
+    shareDownload(): ReturnType<KitRuntime['shareDownload']>;
+    share(): Promise<ShareStatus>;
+    shareChat(): void;
+    removeGuest(name: string): ReturnType<KitRuntime['removeGuest']>;
+    stopSharing(): Promise<boolean>;
+    shareNews(waitMs: number): Promise<ShareNews>;
     currentSettings(): KitSettings;
     applySettings(settings: KitSettings): Promise<void>;
 }
@@ -113,6 +123,7 @@ export interface LauncherOptions {
 }
 
 const MAX_REPLAY_TURNS = 50;
+const MAX_NEWS_WAIT_MS = 30_000;
 
 /** Whether a folder is inside a Git repository (`.git` is a file in a worktree or a submodule). */
 export function insideGitRepository(folder: string): boolean {
@@ -160,7 +171,8 @@ function describeStatus(status: RuntimeStatus): string {
         `Scene of ${path.basename(scene.target)}: ${scene.url} (${scene.files ?? '?'} files, since ${started})`,
         status.servedHere ? `Watching: ${status.viewers === 0 ? 'no page open' : `${status.viewers} ${status.viewers === 1 ? 'page' : 'pages'}`}` : `Served by another chat or terminal (process ${scene.pid})`,
         ...(status.agentFlow ? [status.agentFlow.summary] : []),
-        ...(status.headset ? [`Open to this network, for a headset: ${status.headset.url}`] : status.servedHere ? ['Only this computer can open it.'] : []),
+        ...(status.headset ? [`Open to this network, for a headset: ${status.headset.url}`] : status.servedHere && !status.share ? ['Only this computer can open it.'] : []),
+        ...(status.share ? [shareLine(status.share)] : []),
     ].join('\n');
 }
 
@@ -330,6 +342,9 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
     };
 
     const run = async (request: LauncherRequest, command: string, rest: string): Promise<LauncherAnswer | null> => {
+        if (!isCommand(command)) {
+            return null;
+        }
         const { runtime } = options;
         const agreed = request.confirmed || rest.toLowerCase() === 'confirm';
         switch (command) {
@@ -349,6 +364,8 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
                 return save(rest);
             case 'config':
                 return config(rest);
+            case 'share':
+                return await runShare(runtime, rest, request.confirmed) ?? { text: SHARE_USAGE };
             case 'clean-chats':
                 return rest && !agreed ? null : clean(request, agreed);
             case 'vr':
@@ -421,7 +438,8 @@ export function pluginEventHandler(options: LauncherOptions): McpToolHandler {
             inputSchema: {
                 type: 'object',
                 properties: {
-                    event: { type: 'string', enum: ['prompt', 'settings', 'complete'] },
+                    event: { type: 'string', enum: ['prompt', 'settings', 'complete', 'share'] },
+                    wait_ms: { type: 'number' },
                     session: { type: 'string' },
                     prompt: { type: 'string' },
                     settings: { type: 'object' },
@@ -437,10 +455,16 @@ export function pluginEventHandler(options: LauncherOptions): McpToolHandler {
             } else if (args['settings'] && typeof args['settings'] === 'object') {
                 await options.runtime.applySettings(normalizeSettings(args['settings']));
             }
+            if (args['event'] === 'share') {
+                // Shown to the person by share.js; the codes in it never go to Claude.
+                const wait = Math.min(Math.max(Number(args['wait_ms']) || 0, 0), MAX_NEWS_WAIT_MS);
+                return { content: [{ type: 'text', text: JSON.stringify(await options.runtime.shareNews(wait)) }] };
+            }
             if (args['event'] === 'complete') {
                 // No scene, no files: the commands that name one need it open too.
                 const records = await options.runtime.fileMetrics({ fresh: false }).catch(() => []);
-                const table = completionTable(options.runtime.currentSettings(), records.map((record) => record.relativePath));
+                const { share } = await options.runtime.status();
+                const table = completionTable(options.runtime.currentSettings(), records.map((record) => record.relativePath), share?.guests);
                 return { content: [{ type: 'text', text: JSON.stringify(table) }] };
             }
             // Anything else would reach Claude.
