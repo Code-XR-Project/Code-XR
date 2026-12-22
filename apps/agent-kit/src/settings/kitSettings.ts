@@ -1,0 +1,237 @@
+import { DEFAULT_COLLABORATION_PROFILE, COLLABORATION_AVATARS, sanitizeCollaborationName } from '@codexr/core/collaboration/collaborationProfile';
+import { CHART_PALETTES, DEFAULT_VISUALIZATION_SETTINGS, ENVIRONMENT_PRESETS, isValidHexColor } from '@codexr/core/charts/settings/settingsModel';
+import { chartTemplates } from '@codexr/core/charts/templateCharts';
+import { SCENE_PREFERENCES } from '../../../../packages/user-preferences/src/scenePreferences.js';
+
+/**
+ * The settings of Code-XR in Claude Code (#1154), defined once: the rows of
+ * its `/config` menu (`userConfig` in plugin/.claude-plugin/plugin.json), the
+ * environment the MCP server starts with (plugin/.mcp.json) and
+ * `/code-xr config` all come from this list; test/settings.test.cjs keeps the
+ * two manifests equal to it. Claude Code stores the values, per person.
+ * applySettings.ts hands them to the core.
+ */
+
+export type SettingValue = string | number | boolean;
+export type KitSettings = Readonly<Record<string, SettingValue>>;
+
+/** When a change is seen. */
+export type SettingApplies =
+    /** The open scene is made again the next time `/code-xr` is typed. */
+    | 'launch'
+    /** At once, in the open scene too. */
+    | 'now'
+    /** When a page of the scene is loaded. */
+    | 'page'
+    /** The next `/code-xr`. */
+    | 'command';
+
+export interface KitSetting {
+    readonly key: string;
+    readonly group: string;
+    /** The row's title in `/config`, after "Code-XR: ". */
+    readonly title: string;
+    readonly description: string;
+    readonly type: 'string' | 'number' | 'boolean';
+    readonly default: SettingValue;
+    readonly options?: readonly string[];
+    readonly min?: number;
+    readonly max?: number;
+    readonly applies: SettingApplies;
+    /** For free text: the value as stored, or undefined when it is not valid. */
+    readonly parse?: (text: string) => string | undefined;
+    /** What a valid free text looks like. */
+    readonly expects?: string;
+}
+
+/** Metrics a dimension of the city can show, by the name the person picks. */
+export const METRIC_FIELDS: Readonly<Record<string, string>> = {
+    'total-lines': 'totalLines',
+    'code-lines': 'codeLines',
+    functions: 'functionCount',
+    classes: 'classCount',
+    'mean-complexity': 'cyclomaticComplexityNumber',
+    'max-complexity': 'maxComplexity',
+    'complex-functions': 'highComplexityFunctions',
+    'cognitive-complexity': 'maxCognitiveComplexity',
+    maintainability: 'averageMaintainabilityIndex',
+    'recent-commits': 'recentCommits',
+    heat: 'heat',
+    language: 'language',
+};
+const NUMERIC_METRICS = Object.keys(METRIC_FIELDS).filter((name) => name !== 'language');
+
+/** `/code-xr config` and `/config` name an avatar by its color. */
+export const AVATAR_IDS: Readonly<Record<string, string>> = {
+    auto: DEFAULT_COLLABORATION_PROFILE.avatarId,
+    ...Object.fromEntries(COLLABORATION_AVATARS.map((avatar) => [avatar.label.toLowerCase(), avatar.id])),
+};
+
+/** How long after a save the project is measured again, by the core's names. */
+export const REFRESH_DELAYS = { instant: 'RealTime', '1s': '1s', '3s': '3s', '5s': '5s', '10s': '10s' } as const;
+
+const parseColor = (text: string): string | undefined => {
+    const color = `#${text.replace(/^#/, '')}`.toUpperCase();
+    return isValidHexColor(color) ? color : undefined;
+};
+const CITY = 'The city view (Code analysis), not the one of Agent Flow.';
+
+/** The key a shared Agent Flow preference has here, and back (`agentFlow.realTime` is `realTime`). */
+const FLOW_KEYS: Readonly<Record<string, string>> = {
+    'agentFlow.realTime': 'realTime',
+    'agentFlow.speed': 'speed',
+    'agentFlow.director': 'director',
+    'agentFlow.seeThrough': 'seeThrough',
+    'agentFlow.heat': 'flowHeat',
+};
+
+const flowSettings: KitSetting[] = SCENE_PREFERENCES.filter((preference) => preference.category === 'Agent Flow').map((preference) => {
+    const base = { key: FLOW_KEYS[preference.key] ?? preference.key, group: 'Agent Flow', title: preference.title, description: preference.description, applies: 'now' as const };
+    return preference.type === 'boolean'
+        ? { ...base, type: 'boolean', default: preference.default }
+        // Claude Code shows the values themselves: `2x`, not `2`.
+        : { ...base, type: 'string', options: preference.optionLabels, default: preference.optionLabels[preference.options.indexOf(preference.default)] ?? preference.default };
+});
+
+/** The shared preference's value for one of these settings, as `scenePreferencesPayload` reads it. */
+export function sharedPreference(settings: KitSettings, key: string): unknown {
+    const preference = SCENE_PREFERENCES.find((entry) => entry.key === key);
+    const value = settings[FLOW_KEYS[key] ?? ''];
+    return preference?.type === 'enum' ? preference.options[preference.optionLabels.indexOf(String(value))] : value;
+}
+
+export const KIT_SETTINGS: readonly KitSetting[] = [
+    {
+        key: 'environment', group: 'Look', title: 'Environment', type: 'string', applies: 'launch',
+        description: 'The landscape around the scene.',
+        options: ENVIRONMENT_PRESETS.map((preset) => preset.value), default: DEFAULT_VISUALIZATION_SETTINGS.environmentPreset,
+    },
+    {
+        key: 'palette', group: 'Look', title: 'Palette', type: 'string', applies: 'launch',
+        description: `The colors of the buildings. ${CITY}`,
+        options: CHART_PALETTES.map((palette) => palette.value), default: DEFAULT_VISUALIZATION_SETTINGS.chartPalette,
+    },
+    {
+        key: 'backgroundColor', group: 'Look', title: 'Background Color', type: 'string', applies: 'launch',
+        description: 'The color of the sky, like #87CEEB.',
+        default: DEFAULT_VISUALIZATION_SETTINGS.backgroundColor, parse: parseColor, expects: 'a color like #87CEEB',
+    },
+    {
+        key: 'groundColor', group: 'Look', title: 'Ground Color', type: 'string', applies: 'launch',
+        description: 'The color of the ground, like #445566.',
+        default: DEFAULT_VISUALIZATION_SETTINGS.groundColor, parse: parseColor, expects: 'a color like #445566',
+    },
+    {
+        key: 'chart', group: 'City', title: 'Chart', type: 'string', applies: 'launch',
+        description: `How the files are drawn: boats is the city. ${CITY}`,
+        options: chartTemplates.map((chart) => chart.id), default: 'boats',
+    },
+    {
+        key: 'height', group: 'City', title: 'Building Height', type: 'string', applies: 'launch',
+        description: `The metric a building is as tall as. ${CITY}`,
+        options: NUMERIC_METRICS, default: 'total-lines',
+    },
+    {
+        key: 'area', group: 'City', title: 'Building Size', type: 'string', applies: 'launch',
+        description: `The metric a building is as wide as. ${CITY}`,
+        options: NUMERIC_METRICS, default: 'functions',
+    },
+    {
+        key: 'color', group: 'City', title: 'Building Color', type: 'string', applies: 'launch',
+        description: `What gives a building its color. ${CITY}`,
+        options: Object.keys(METRIC_FIELDS), default: 'mean-complexity',
+    },
+    {
+        key: 'autoRefresh', group: 'Analysis', title: 'Measure Again on Save', type: 'boolean', applies: 'now',
+        description: 'The open scene follows the files as they change. Off, /code-xr refresh does it.', default: true,
+    },
+    {
+        key: 'refreshDelay', group: 'Analysis', title: 'Wait Before Measuring', type: 'string', applies: 'now',
+        description: 'How long after a file changes the project is measured again. Longer is lighter on a big project.',
+        options: Object.keys(REFRESH_DELAYS), default: 'instant',
+    },
+    {
+        key: 'openBrowser', group: 'Opening', title: 'Open the Browser', type: 'boolean', applies: 'command',
+        description: '/code-xr opens the scene in the browser. Off, it only prints the address.', default: true,
+    },
+    {
+        key: 'firstView', group: 'Opening', title: 'First View', type: 'string', applies: 'command',
+        description: 'What a new scene shows first: Agent Flow following the chat, or the city.',
+        options: ['agent-flow', 'city'], default: 'agent-flow',
+    },
+    {
+        key: 'port', group: 'Opening', title: 'Port', type: 'number', applies: 'launch',
+        description: 'The port of the scene on this computer. When it is busy, the next free one is used.',
+        default: 3000, min: 1024, max: 65535,
+    },
+    ...flowSettings,
+    {
+        key: 'name', group: 'You', title: 'Your Name', type: 'string', applies: 'page',
+        description: 'Your name for others in the same scene, 2 to 32 characters. Empty: anonymous.',
+        default: '', parse: (text) => (text.trim() ? sanitizeCollaborationName(text) || undefined : ''), expects: 'a name of 2 to 32 characters',
+    },
+    {
+        key: 'avatar', group: 'You', title: 'Your Avatar', type: 'string', applies: 'page',
+        description: 'The color of your robot. auto picks one nobody else has.',
+        options: Object.keys(AVATAR_IDS), default: 'auto',
+    },
+];
+
+const plain = (text: string): string => text.toLowerCase().replace(/[^a-z0-9.#]/g, '');
+
+export const findSetting = (typed: string): KitSetting | undefined => KIT_SETTINGS.find((setting) => plain(setting.key) === plain(typed));
+
+const YES = new Set(['on', 'true', 'yes']);
+const NO = new Set(['off', 'false', 'no']);
+
+/** A typed or stored value as the setting keeps it; undefined when it is not one of its values. */
+export function parseSetting(setting: KitSetting, given: unknown): SettingValue | undefined {
+    // Claude Code leaves the placeholder of a field it has no value for.
+    if (!['string', 'number', 'boolean'].includes(typeof given) || String(given).startsWith('${')) {
+        return undefined;
+    }
+    const text = String(given).trim();
+    if (setting.type === 'boolean') {
+        return YES.has(text.toLowerCase()) ? true : NO.has(text.toLowerCase()) ? false : undefined;
+    }
+    if (setting.type === 'number') {
+        const value = text ? Number(text) : NaN;
+        return Number.isInteger(value) && value >= (setting.min ?? -Infinity) && value <= (setting.max ?? Infinity) ? value : undefined;
+    }
+    return setting.options ? setting.options.find((option) => plain(option) === plain(text) || plain(option) === `${plain(text)}x`) : setting.parse?.(text);
+}
+
+export const DEFAULT_KIT_SETTINGS: KitSettings = Object.fromEntries(KIT_SETTINGS.map((setting) => [setting.key, setting.default]));
+
+/** Every setting with a valid value: the default for what is missing or malformed. */
+export function normalizeSettings(raw: unknown): KitSettings {
+    const given = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+    return Object.fromEntries(KIT_SETTINGS.map((setting) => [setting.key, parseSetting(setting, given[setting.key]) ?? setting.default]));
+}
+
+/** The MCP server's environment variable of a setting (plugin/.mcp.json). */
+export const settingVariable = (key: string): string => `CODEXR_SETTING_${key}`;
+
+/** What Claude Code gave the server when it started; null when something else started it. */
+export function settingsFromEnv(env: NodeJS.ProcessEnv): KitSettings | null {
+    const given = KIT_SETTINGS.filter((setting) => env[settingVariable(setting.key)] !== undefined);
+    return given.length ? normalizeSettings(Object.fromEntries(given.map((setting) => [setting.key, env[settingVariable(setting.key)]]))) : null;
+}
+
+/** `userConfig` of plugin.json: the rows of `/config`. */
+export function userConfigManifest(): Record<string, Record<string, unknown>> {
+    return Object.fromEntries(KIT_SETTINGS.map((setting) => [setting.key, {
+        type: setting.type,
+        title: `Code-XR: ${setting.title}`,
+        description: setting.description,
+        ...(setting.options ? { options: setting.options } : {}),
+        ...(setting.min === undefined ? {} : { min: setting.min, max: setting.max }),
+        default: setting.default,
+    }]));
+}
+
+/** `env` of the server in .mcp.json. */
+export const serverEnvironment = (): Record<string, string> => Object.fromEntries(KIT_SETTINGS.map(({ key }) => [settingVariable(key), `\${user_config.${key}}`]));
+
+/** The values a scene is made with: when they change, the open one is out of date. */
+export const launchFingerprint = (settings: KitSettings): string => JSON.stringify(KIT_SETTINGS.filter((setting) => setting.applies === 'launch').map(({ key }) => settings[key]));

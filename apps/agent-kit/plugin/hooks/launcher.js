@@ -5,18 +5,23 @@
 // Claude and the command costs no tokens. The work is done by the plugin's own
 // MCP server, which owns the scene (src/mcp/launcherCommand.ts).
 //
+// Its settings are Claude Code's (`userConfig` in plugin.json, rows of /config;
+// #1154): `options` holds them, this module is loaded again when one changes,
+// and the server is told, because Claude Code gives it them only at its start.
+//
 // Claude Code versions without mods ignore this file: there the
 // UserPromptExpansion hook in hooks.json answers instead.
 
 const SERVER = 'plugin:code-xr:code-xr';
 const TOOL = 'run_command';
+const PLUGIN_KEY = 'code-xr.';
 /** The server may still be starting when /code-xr is the first thing typed. */
 const CONNECT_TRIES = 20;
 const CONNECT_WAIT_MS = 500;
 
-async function connect($) {
+async function connect($, tries = CONNECT_TRIES) {
   let problem = '';
-  for (let tries = 0; tries < CONNECT_TRIES; tries++) {
+  for (let left = tries; left > 0; left--) {
     const connection = await $.mcp.connect('code-xr');
     if (connection.isConnected) {
       return { server: connection.server ?? SERVER };
@@ -41,14 +46,38 @@ async function ask($, confirm) {
   }
 }
 
-export const register = (on) => {
+/** Stores what `/code-xr config` changed; answers why not, when Claude Code refuses. */
+async function store($, set) {
+  for (const [key, value] of Object.entries(set)) {
+    const { deny } = await $.config.set({ key: PLUGIN_KEY + key, value });
+    if (deny) {
+      return `Claude Code did not store ${key}: ${deny}`;
+    }
+  }
+  return '';
+}
+
+export const register = (on, options = {}) => {
+  // A change made in /config. A change of this module's own does not come here.
+  on('config.set', { key: /^code-xr\./ }, async ($, e, next) => {
+    const done = await next(e);
+    if (!done?.deny) {
+      const { server } = await connect($, 1);
+      const settings = { ...options, [e.key.slice(PLUGIN_KEY.length)]: done?.value ?? e.value };
+      if (server) {
+        await $.mcp.call(server, TOOL, { event: 'settings', settings }, { asApp: true });
+      }
+    }
+    return done;
+  }).catch((_$, e, next) => next(e));
+
   on('command.run', { command: 'code-xr:code-xr' }, async ($, e) => {
     const { server, problem } = await connect($);
     if (!server) {
       return print(`The Code-XR server of this plugin is not connected${problem ? ` (${problem})` : ''}. See /mcp.`);
     }
     const run = async (confirmed) => {
-      const result = await $.mcp.call(server, TOOL, { args: e.args, session: await $.session.id(), confirmed, reply: 'answer' }, { asApp: true });
+      const result = await $.mcp.call(server, TOOL, { args: e.args, session: await $.session.id(), confirmed, reply: 'answer', settings: { ...options } }, { asApp: true });
       const text = result.content.map((block) => block.text ?? '').join('');
       return result.isError ? { text: `Code-XR: ${text}` } : JSON.parse(text);
     };
@@ -59,6 +88,12 @@ export const register = (on) => {
         return print(agreed === 'no' ? 'Cancelled: nothing was changed.' : `${answer.text}\nTo agree, type: ${answer.confirm.typed}`);
       }
       answer = await run(true);
+    }
+    if (answer.set) {
+      const problem = await store($, answer.set);
+      if (problem) {
+        return print(`${answer.text}\n${problem}. It counts only in this chat.`);
+      }
     }
     return print(answer.text, answer.note);
   }).catch((_$, _e, _next) => print('Code-XR could not run this command. See /mcp and claude --debug.'));

@@ -7,5 +7,27 @@
   "homepage": "https://code-xr.adrianmonteslinares.com/",
   "repository": "https://github.com/Code-XR-Project/Code-XR",
   "license": "GPL-3.0-only",
-  "keywords": ["code visualization", "code metrics", "xr", "vr", "code city", "complexity", "dependency graph", "mcp"]
+  "keywords": ["code visualization", "code metrics", "xr", "vr", "code city", "complexity", "dependency graph", "mcp"],
+  "userConfig": {
+    "environment": { "type": "string", "title": "Code-XR: Environment", "description": "The landscape around the scene.", "options": ["none", "default", "forest", "egypt", "dream", "volcano", "arches", "tron", "japan", "threetowers", "poison", "contact"], "default": "default" },
+    "palette": { "type": "string", "title": "Code-XR: Palette", "description": "The colors of the buildings. The city view (Code analysis), not the one of Agent Flow.", "options": ["ubuntu", "blues", "bussiness", "commerce", "flat", "foxy", "icecream", "pearl", "sunset"], "default": "ubuntu" },
+    "backgroundColor": { "type": "string", "title": "Code-XR: Background Color", "description": "The color of the sky, like #87CEEB.", "default": "#FFFFFF" },
+    "groundColor": { "type": "string", "title": "Code-XR: Ground Color", "description": "The color of the ground, like #445566.", "default": "#000000" },
+    "chart": { "type": "string", "title": "Code-XR: Chart", "description": "How the files are drawn: boats is the city. The city view (Code analysis), not the one of Agent Flow.", "options": ["bars", "barsmap", "cyls", "cylsmap", "donut", "pie", "bubbles", "boats"], "default": "boats" },
+    "height": { "type": "string", "title": "Code-XR: Building Height", "description": "The metric a building is as tall as. The city view (Code analysis), not the one of Agent Flow.", "options": ["total-lines", "code-lines", "functions", "classes", "mean-complexity", "max-complexity", "complex-functions", "cognitive-complexity", "maintainability", "recent-commits", "heat"], "default": "total-lines" },
+    "area": { "type": "string", "title": "Code-XR: Building Size", "description": "The metric a building is as wide as. The city view (Code analysis), not the one of Agent Flow.", "options": ["total-lines", "code-lines", "functions", "classes", "mean-complexity", "max-complexity", "complex-functions", "cognitive-complexity", "maintainability", "recent-commits", "heat"], "default": "functions" },
+    "color": { "type": "string", "title": "Code-XR: Building Color", "description": "What gives a building its color. The city view (Code analysis), not the one of Agent Flow.", "options": ["total-lines", "code-lines", "functions", "classes", "mean-complexity", "max-complexity", "complex-functions", "cognitive-complexity", "maintainability", "recent-commits", "heat", "language"], "default": "mean-complexity" },
+    "autoRefresh": { "type": "boolean", "title": "Code-XR: Measure Again on Save", "description": "The open scene follows the files as they change. Off, /code-xr refresh does it.", "default": true },
+    "refreshDelay": { "type": "string", "title": "Code-XR: Wait Before Measuring", "description": "How long after a file changes the project is measured again. Longer is lighter on a big project.", "options": ["instant", "1s", "3s", "5s", "10s"], "default": "instant" },
+    "openBrowser": { "type": "boolean", "title": "Code-XR: Open the Browser", "description": "/code-xr opens the scene in the browser. Off, it only prints the address.", "default": true },
+    "firstView": { "type": "string", "title": "Code-XR: First View", "description": "What a new scene shows first: Agent Flow following the chat, or the city.", "options": ["agent-flow", "city"], "default": "agent-flow" },
+    "port": { "type": "number", "title": "Code-XR: Port", "description": "The port of the scene on this computer. When it is busy, the next free one is used.", "min": 1024, "max": 65535, "default": 3000 },
+    "realTime": { "type": "boolean", "title": "Code-XR: Agent Flow: Real Time", "description": "Agent Flow replays each step with the pause the agent really took. Off plays every step at the same pace.", "default": true },
+    "speed": { "type": "string", "title": "Code-XR: Agent Flow: Speed", "description": "How fast Agent Flow replays when it opens. 1x is the normal speed.", "options": ["0.5x", "1x", "2x", "4x"], "default": "1x" },
+    "director": { "type": "boolean", "title": "Code-XR: Agent Flow: Director Camera", "description": "Open Agent Flow with the Director on: the camera follows the agents by itself. On desktop screens only, never in a headset.", "default": false },
+    "seeThrough": { "type": "boolean", "title": "Code-XR: Agent Flow: See-Through Neighbors", "description": "The buildings around the one an agent works on turn transparent, so they do not hide it.", "default": true },
+    "flowHeat": { "type": "boolean", "title": "Code-XR: Agent Flow: Heat", "description": "Open Agent Flow with the heat on: the files the agents read and search the most are colored.", "default": false },
+    "name": { "type": "string", "title": "Code-XR: Your Name", "description": "Your name for others in the same scene, 2 to 32 characters. Empty: anonymous.", "default": "" },
+    "avatar": { "type": "string", "title": "Code-XR: Your Avatar", "description": "The color of your robot. auto picks one nobody else has.", "options": ["auto", "azure", "amber", "emerald", "violet", "rose", "slate"], "default": "auto" }
+  }
 }

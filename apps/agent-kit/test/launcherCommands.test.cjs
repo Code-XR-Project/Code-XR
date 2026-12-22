@@ -15,6 +15,7 @@ const { loadTs } = require('./helpers/loadTs.cjs');
 
 const { createLauncher, exportDestination } = loadTs('mcp/launcherCommand.ts');
 const { COMMANDS, hotspotsText, matchFile, metricsText, turnText } = loadTs('mcp/launcherReports.ts');
+const { DEFAULT_KIT_SETTINGS } = loadTs('settings/kitSettings.ts');
 const { readLastTurn } = loadTs('runtime/lastTurn.ts');
 const { lanAddresses } = loadTs('runtime/lanAddress.ts');
 
@@ -33,6 +34,8 @@ function launcher(overrides = {}) {
         status: async () => ({ pythonReady: true, scene: SCENE, servedHere: true, viewers: 1, agentFlow: { summary: 'Agent Flow: following this chat.' }, headset }),
         fileMetrics: does('fileMetrics', RECORDS),
         functionsOf: does('functionsOf', [{ name: 'pay', lineStart: 3, lineEnd: 9, lineCount: 7, complexity: 4, parameters: 1 }]),
+        currentSettings: () => DEFAULT_KIT_SETTINGS,
+        applySettings: does('applySettings'),
         keepTurns: () => {}, promptSent: async () => {}, forgetTurns: () => {},
         turn: does('turn', { turn: { prompt: 'fix it', files: [], unmeasured: [], complete: true }, deltas: [] }),
         showFile: does('showFile', { opened: false, viewers: 1, headset: false }),
@@ -50,11 +53,29 @@ function launcher(overrides = {}) {
 test('every command of the help is a command, and none hands Claude anything', async () => {
     const { run } = launcher();
     for (const [usage] of COMMANDS.slice(1)) {
-        const typed = usage.replace('/code-xr ', '').replace('<file>', 'cart.py').replace('[n]', '2').replace('[folder]', '');
+        const typed = usage.replace('/code-xr ', '').replace('<file>', 'cart.py').replace('[n]', '2').replace('[folder]', '').replace('[setting] [value]', 'palette sunset');
         const answer = await run(typed);
         assert.doesNotMatch(answer.text, /^Unknown argument|^Code-XR: /, usage);
         assert.equal(answer.note, undefined, usage);
     }
+});
+
+test('/code-xr opens what the settings say: the first view, and the browser or only the address (#1154)', async (t) => {
+    const repository = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-open-'));
+    t.after(() => fs.rmSync(repository, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(repository, '.git'));
+    const opened = async (settings) => {
+        const calls = [];
+        const runtime = {
+            currentSettings: () => ({ ...DEFAULT_KIT_SETTINGS, ...settings }), keepTurns: () => {},
+            openScene: async (options) => { calls.push(options); return { ...SCENE, opened: options.open }; },
+            followWhenStarted: () => calls.push('waits for the chat'),
+        };
+        await createLauncher({ root: repository, runtime })({ args: '', sessionId: 'chat-1', confirmed: false });
+        return calls;
+    };
+    assert.deepEqual(await opened({}), [{ view: 'agent-flow', follow: 'chat-1', open: true }, 'waits for the chat']);
+    assert.deepEqual(await opened({ firstView: 'city', openBrowser: false }), [{ open: false }]);
 });
 
 test('a command name may be typed in any case, a file path is kept as typed, and a word too many is not ignored', async () => {
