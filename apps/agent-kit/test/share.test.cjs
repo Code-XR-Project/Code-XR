@@ -143,7 +143,7 @@ const post = (port, url, body, headers = TUNNEL) => new Promise((resolve, reject
 /** cloudflared, as far as the manager uses it: a version, an address, and staying up. */
 function fakeCloudflared(folder) {
     const file = path.join(folder, 'cloudflared');
-    fs.writeFileSync(file, `#!${process.execPath}\nif (process.argv[2] === '--version') { console.log('cloudflared version 0'); process.exit(0); }\nrequire('fs').writeFileSync(${JSON.stringify(path.join(folder, 'tunnel.json'))}, JSON.stringify({ pid: process.pid, args: process.argv.slice(2) }));\nconsole.error('INF |  https://some-words.trycloudflare.com  |');\nsetInterval(() => {}, 1000);\n`, { mode: 0o755 });
+    fs.writeFileSync(file, `#!${process.execPath}\nif (process.argv[2] === '--version') { console.log('cloudflared version 0'); process.exit(0); }\nrequire('fs').writeFileSync(${JSON.stringify(path.join(folder, 'tunnel.json'))}, JSON.stringify({ pid: process.pid, args: process.argv.slice(2) }));\nconst mute = ${JSON.stringify(path.join(folder, 'mute'))};\nif (require('fs').existsSync(mute)) { require('fs').rmSync(mute); console.error('INF Registered tunnel connection'); } else { console.error('INF |  https://some-words.trycloudflare.com  |'); }\nsetInterval(() => {}, 1000);\n`, { mode: 0o755 });
     return () => JSON.parse(fs.readFileSync(path.join(folder, 'tunnel.json'), 'utf8'));
 }
 
@@ -259,6 +259,13 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
     const fall = await share.news(0);
     assert.equal(fall.active, false);
     assert.match(fall.notices.at(-1), /not shared any more: cloudflared exited/);
+
+    // A tunnel without an address, seen now and then, is replaced and nobody notices.
+    fs.writeFileSync(path.join(folder, 'mute'), '');
+    assert.match((await share.start(id)).url, /^https:\/\/some-words\.trycloudflare\.com\/join/);
+    assert.deepEqual((await share.news(0)).notices, []);
+    assert.ok(alive(tunnel().pid));
+    await share.stop();
 
     // Closed before its link opened: nothing is told any more, and nothing stays up.
     await share.start(id);
