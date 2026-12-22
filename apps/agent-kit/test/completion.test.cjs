@@ -58,7 +58,7 @@ test('a draft is completed word by word: commands, files, settings and their val
 });
 
 /** Claude Code's prompt box, as far as completion.js uses it. */
-async function promptBox({ answers = true } = {}) {
+async function promptBox({ reply = () => ({ content: [{ type: 'text', text: JSON.stringify(TABLE) }] }) } = {}) {
     const { completeAsTyped, startCompletion } = await load();
     const hooks = {};
     const on = (event, match, handler) => {
@@ -77,7 +77,7 @@ async function promptBox({ answers = true } = {}) {
                 state.asked++;
                 assert.equal(tool, 'plugin_event', 'never the tool that runs commands (#1162)');
                 assert.deepEqual(input, { event: 'complete', settings: { palette: 'foxy' } });
-                return answers ? { content: [{ type: 'text', text: JSON.stringify(TABLE) }] } : { isError: true, content: [] };
+                return reply();
             },
         },
         prompt: {
@@ -129,10 +129,13 @@ test('the dim text follows the draft, is drawn once, and Tab takes it when no me
 });
 
 test('other prompts are left alone, and without an answer from the server Claude Code\'s own hint stays', async () => {
-    const box = await promptBox({ answers: false });
-    assert.equal(await box.type('/code-xr h'), '');
-    assert.equal(await box.tab(), 'passed on');
-    assert.equal((await box.hint()).argumentHint, '[help]');
+    // Not ready, or older than the hooks (#1162): without the tool, or without this event.
+    for (const reply of [() => ({ isError: true, content: [] }), () => { throw new Error('no tool "plugin_event"'); }, () => ({ content: [{ type: 'text', text: '{}' }] })]) {
+        const box = await promptBox({ reply });
+        assert.equal(await box.type('/code-xr h'), '');
+        assert.equal(await box.tab(), 'passed on');
+        assert.equal((await box.hint()).argumentHint, '[help]');
+    }
     const chat = await promptBox();
     assert.equal(await chat.type('please help'), '');
     assert.equal(await chat.tab(), 'passed on');
@@ -154,6 +157,27 @@ test('the server says what can be typed: every command of help, every setting wi
         assert.ok(palette.values.includes('foxy'));
         assert.deepEqual(table.settings.find((setting) => setting.name === 'realTime').values, ['on', 'off']);
         assert.deepEqual(table.files, []);
+
+        // As the kit grows (#1158): each command runs and completes, and each setting with fixed values offers them.
+        const { complete, dimText } = await load();
+        const dim = (text) => dimText(complete(text, { ...table, files: ['src/api.ts'] }));
+        for (const { name, takes = '' } of table.commands) {
+            assert.equal(dim(`/code-xr ${name.slice(0, -1)}`).startsWith(name.slice(-1)) || complete(`/code-xr ${name.slice(0, -1)}`, table).rows.some((row) => row.text === name), true, name);
+            // Another kind of argument needs a decision in completion.js (and here): what can be offered for it.
+            const offers = { '': ['', ''], '<file>': ['src/a', 'pi.ts'], '[setting] [value]': ['pal', 'ette'], '[n]': ['', '[n]'], '[folder]': ['', '[folder]'], '[chat | kick | stop]': ['ch', 'at'] }[takes];
+            assert.ok(offers, `${name} takes ${takes}`);
+            assert.equal(dim(`/code-xr ${name} ${offers[0]}`), offers[1], name);
+        }
+        for (const name of ['stop', 'status', 'turn', 'focus', 'metrics', 'config']) {
+            assert.doesNotMatch((await run({ args: name, session: 's1' })).text, /^Unknown argument/, name);
+        }
+        const { userConfig } = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'plugin', '.claude-plugin', 'plugin.json'), 'utf8'));
+        assert.deepEqual(table.settings.map((setting) => setting.name), [...Object.keys(userConfig), 'reset']);
+        for (const [name, { type, options }] of Object.entries(userConfig)) {
+            const values = complete(`/code-xr config ${name} `, table).rows.map((row) => row.text);
+            assert.deepEqual(values, options ?? (type === 'boolean' ? ['on', 'off'] : []), name);
+            assert.ok(dim(`/code-xr config ${name} `), `${name} shows what it takes`);
+        }
     } finally {
         await client.close();
     }

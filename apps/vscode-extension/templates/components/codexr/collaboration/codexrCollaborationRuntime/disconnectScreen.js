@@ -86,7 +86,7 @@
       return code === 'forbidden' || code === 'forbidden-entity' || code === 'session-unreachable';
     }
 
-    function showNotice(message) {
+    function showNotice(message, shownMs) {
       const doc = getDocument();
       if (!doc?.body || !message) {
         return;
@@ -123,7 +123,7 @@
         notice.style.display = 'none';
         vrNotice?.setAttribute('visible', 'false');
         shared.noticeTimer = null;
-      }, 6000);
+      }, shownMs || 6000);
     }
 
     // Text for the in-headset mirror: the scene font (CodeXRTextFont,

@@ -14,9 +14,10 @@ import {
  * the room registry.
  */
 
-export function parseMessage(raw: RawData): CollaborationMessage | null {
+export function parseMessage(raw: RawData, peer?: CollaborationPeer): CollaborationMessage | null {
     try {
-        const parsed = JSON.parse(raw.toString('utf8'));
+        const text = raw.toString('utf8');
+        const parsed = JSON.parse(peer?.guestView ? peer.guestView.received(text) : text);
         return parsed && typeof parsed === 'object' ? parsed as CollaborationMessage : null;
     } catch {
         return null;
@@ -25,7 +26,7 @@ export function parseMessage(raw: RawData): CollaborationMessage | null {
 
 export function send(peer: CollaborationPeer, payload: Record<string, unknown>): void {
     if (peer.socket.readyState === WebSocket.OPEN) {
-        peer.socket.send(JSON.stringify(payload));
+        peer.socket.send(peer.guestView ? peer.guestView.message(payload) : JSON.stringify(payload));
     }
 }
 

@@ -1,6 +1,7 @@
 import { KIT_SETTINGS, type KitSettings } from '../settings/kitSettings';
 import { showValue } from './launcherConfig';
 import { COMMANDS } from './launcherReports';
+import { SHARE_WORDS } from './launcherShare';
 
 /**
  * What can be typed after `/code-xr` (#1158), for plugin/hooks/completion.js,
@@ -12,6 +13,8 @@ interface Completion {
     readonly does: string;
     /** What goes after it, as `help` writes it: `<file>`, `[n]`. */
     readonly takes?: string;
+    /** The words that can follow it, when they are fixed. */
+    readonly words?: readonly Completion[];
 }
 
 export interface CompletionTable {
@@ -21,10 +24,14 @@ export interface CompletionTable {
     readonly files: readonly string[];
 }
 
-export function completionTable(settings: KitSettings, files: readonly string[]): CompletionTable {
+/** `guests`: who is inside a shared scene, for `share kick`. */
+export function completionTable(settings: KitSettings, files: readonly string[], guests: readonly string[] = []): CompletionTable {
+    // One word is completed at a time, and `kick` takes a part of the name.
+    const kick = [...new Set(guests.map((name) => name.split(/\s/)[0] ?? ''))].filter(Boolean).map((name) => ({ name, does: 'inside now' }));
+    const share = SHARE_WORDS.map(([name, does, takes]) => ({ name, does, ...(takes ? { takes } : {}), ...(name === 'kick' && kick.length ? { words: kick } : {}) }));
     const commands = COMMANDS.flatMap(([usage, does]) => {
         const [, name, ...takes] = usage.split(' ');
-        return name ? [{ name, does, ...(takes.length ? { takes: takes.join(' ') } : {}) }] : [];
+        return name ? [{ name, does, ...(takes.length ? { takes: takes.join(' ') } : {}), ...(name === 'share' ? { words: share } : {}) }] : [];
     });
     return {
         commands: [...commands, { name: 'help', does: 'all the commands' }],

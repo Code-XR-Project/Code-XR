@@ -12,7 +12,7 @@ import {
     PairingRequestCreatedEvent,
     RemoteSessionAuthority,
 } from './remoteSessionAuthority';
-import { CloudflaredBinaryManager } from './cloudflaredBinaryManager';
+import { CloudflaredBinaryManager, type CloudflaredDownload } from './cloudflaredBinaryManager';
 import { getLogger } from '../../platform/logging/sink';
 import { getHost } from '../host/hostRegistry';
 import type { CoreContext } from '../host/hostPaths';
@@ -27,7 +27,22 @@ interface ShareRecord {
     disposeFailureListener: () => void;
 }
 
+/** How long a guest's page has to learn that the session ended before the tunnel goes. */
+const GOODBYE_MS = 300;
+
+const NOTHING = (): void => { /* a share on demand shows its codes itself */ };
+
+export interface StartSharingOptions {
+    /**
+     * The person asked for this one share and agreed to its download, whatever
+     * the setting says (`/code-xr share`, #1166). The application shows the
+     * codes itself: this manager notifies nothing.
+     */
+    readonly onDemand?: boolean;
+}
+
 interface RemoteCapableServer {
+    endRemoteSessions?(): number;
     createInvitation(): string;
     getRemoteSessionAuthority(): RemoteSessionAuthority;
     setRemotePublicUrl(publicUrl: string | null): void;
@@ -79,10 +94,15 @@ export class RemoteAccessManager implements HostDisposable {
         return RemoteAccessManager.instance;
     }
 
-    public async startSharing(serverId: string): Promise<RemoteAccessState> {
+    /** The download a share needs on this computer, or null when cloudflared is here; throws where there is none to download. */
+    public missingDownload(): Promise<CloudflaredDownload | null> {
+        return this.binaryManager.missingDownload();
+    }
+
+    public async startSharing(serverId: string, { onDemand = false }: StartSharingOptions = {}): Promise<RemoteAccessState> {
         const settings = ServerSettingsManager.getInstance(this.context);
         await settings.ensureInitialized();
-        if (!settings.getServerSettings().remoteAccess.enabled) {
+        if (!onDemand && !settings.getServerSettings().remoteAccess.enabled) {
             throw new Error('Enable "Cross-network connections" in Server Configuration first.');
         }
         const registry = getActiveServerRegistry();
@@ -96,63 +116,14 @@ export class RemoteAccessManager implements HostDisposable {
         const remoteServer = this.asRemoteCapableServer(server);
         const binaryPath = await this.binaryManager.resolveBinary(true);
         if (!binaryPath) {
-            // Declining the cloudflared download means "not right now": treat
-            // it the same as an explicit disable, so the Server Configuration
-            // row reflects reality instead of sitting on a silently broken
-            // Enabled state. Re-enabling later (which calls startAllEligible)
-            // offers the download again.
-            await settings.updateServerSettings({
-                remoteAccess: { ...settings.getServerSettings().remoteAccess, enabled: false },
-            });
-            void getHost().notifier.notify('info',
-                'Cross-network connections were turned off: cloudflared was not installed. '
-                + 'Re-enable it in Server Configuration to be asked again.',
-            );
+            await this.declined(settings, onDemand);
             return { ...DEFAULT_REMOTE_ACCESS_STATE };
         }
 
         this.updateState(serverId, { status: 'starting', pendingRequests: 0 });
-        const isolatedHome = path.join(
-            this.context.globalStorageUri.fsPath,
-            'remote-access',
-            'quick-tunnel-home',
-        );
-        await fs.promises.mkdir(isolatedHome, { recursive: true });
-        const args = ['tunnel', '--no-autoupdate', '--url', tunnelOriginUrl(server.url)];
-        if (server.url.startsWith('https://')) {
-            args.push('--no-tls-verify');
-        }
-        const child = spawn(binaryPath, args, {
-            shell: false,
-            windowsHide: true,
-            stdio: ['pipe', 'pipe', 'pipe'],
-            env: {
-                ...process.env,
-                HOME: isolatedHome,
-                USERPROFILE: isolatedHome,
-            },
-        });
-        child.stdin.end();
+        const child = this.spawnTunnel(binaryPath, server.url);
         const authority = remoteServer.getRemoteSessionAuthority();
-        const disposePairingListener = authority.onPairingRequest((event) => {
-            this.handlePairingRequest(serverId, event);
-        });
-        const disposePendingListener = authority.onPendingRequestsChanged((pendingRequests) => {
-            const current = getActiveServerRegistry().getServer(serverId)?.remoteAccess;
-            if (current) {
-                this.updateState(serverId, { ...current, pendingRequests });
-            }
-        });
-        const disposeFailureListener = authority.onPairingFailed((event) => {
-            this.handlePairingFailure(serverId, event);
-        });
-        const record: ShareRecord = {
-            process: child,
-            stopping: false,
-            disposePairingListener,
-            disposePendingListener,
-            disposeFailureListener,
-        };
+        const record: ShareRecord = { process: child, stopping: false, ...this.listenToPairing(serverId, authority, onDemand) };
         this.shares.set(serverId, record);
 
         child.once('error', (error) => {
@@ -170,9 +141,8 @@ export class RemoteAccessManager implements HostDisposable {
         try {
             const publicUrl = await this.waitForPublicUrl(child);
             remoteServer.setRemotePublicUrl(publicUrl);
-            const invitationToken = remoteServer.createInvitation();
             const invitationUrl = new URL('/join', publicUrl);
-            invitationUrl.searchParams.set('invite', invitationToken);
+            invitationUrl.searchParams.set('invite', remoteServer.createInvitation());
             const state: RemoteAccessState = {
                 status: 'shared',
                 publicUrl,
@@ -187,6 +157,60 @@ export class RemoteAccessManager implements HostDisposable {
             this.updateState(serverId, { status: 'error', pendingRequests: 0, error: message });
             throw error;
         }
+    }
+
+    /** Keeps the server's pending count, and tells the person who knocks unless the application does. */
+    private listenToPairing(serverId: string, authority: RemoteSessionAuthority, onDemand: boolean): Omit<ShareRecord, 'process' | 'stopping'> {
+        return {
+            disposePairingListener: onDemand ? NOTHING : authority.onPairingRequest((event) => this.handlePairingRequest(serverId, event)),
+            disposePendingListener: authority.onPendingRequestsChanged((pendingRequests) => {
+                const current = getActiveServerRegistry().getServer(serverId)?.remoteAccess;
+                if (current) {
+                    this.updateState(serverId, { ...current, pendingRequests });
+                }
+            }),
+            disposeFailureListener: onDemand ? NOTHING : authority.onPairingFailed((event) => this.handlePairingFailure(serverId, event)),
+        };
+    }
+
+    /**
+     * Declining the cloudflared download means "not right now": treat it the
+     * same as an explicit disable, so the Server Configuration row reflects
+     * reality instead of sitting on a silently broken Enabled state. Re-enabling
+     * later (which calls startAllEligible) offers the download again. A share on demand changes no setting.
+     */
+    private async declined(settings: ServerSettingsManager, onDemand: boolean): Promise<void> {
+        if (onDemand) {
+            return;
+        }
+        await settings.updateServerSettings({
+            remoteAccess: { ...settings.getServerSettings().remoteAccess, enabled: false },
+        });
+        void getHost().notifier.notify('info',
+            'Cross-network connections were turned off: cloudflared was not installed. '
+            + 'Re-enable it in Server Configuration to be asked again.',
+        );
+    }
+
+    /** cloudflared with a home of its own, never the person's; it ends with this process. Synchronous, so its first event finds a listener. */
+    private spawnTunnel(binaryPath: string, serverUrl: string): ChildProcessWithoutNullStreams {
+        const isolatedHome = path.join(this.context.globalStorageUri.fsPath, 'remote-access', 'quick-tunnel-home');
+        fs.mkdirSync(isolatedHome, { recursive: true });
+        const args = ['tunnel', '--no-autoupdate', '--url', tunnelOriginUrl(serverUrl)];
+        if (serverUrl.startsWith('https://')) {
+            args.push('--no-tls-verify');
+        }
+        const child = spawn(binaryPath, args, {
+            shell: false,
+            windowsHide: true,
+            stdio: ['pipe', 'pipe', 'pipe'],
+            env: { ...process.env, HOME: isolatedHome, USERPROFILE: isolatedHome },
+        });
+        child.stdin.end();
+        const killWithProcess = (): void => { child.kill(); };
+        process.once('exit', killWithProcess);
+        child.once('exit', () => process.off('exit', killWithProcess));
+        return child;
     }
 
     /**
@@ -258,13 +282,23 @@ export class RemoteAccessManager implements HostDisposable {
             share.disposePendingListener();
             share.disposeFailureListener();
             this.shares.delete(serverId);
-            share.process.kill();
         }
-        this.getRemoteServer(server)?.setRemotePublicUrl(null);
-        this.getAuthority(server)?.revokeAll();
+        await this.closeToGuests(server);
+        share?.process.kill();
         this.updateState(serverId, { ...DEFAULT_REMOTE_ACCESS_STATE });
         if (notify && (share || server?.remoteAccess?.status === 'shared')) {
             void getHost().notifier.notify('info', 'The remote connection was stopped and its sessions revoked.');
+        }
+    }
+
+    /** The server answers no guest from here on; those in the scene get a moment to be told. */
+    private async closeToGuests(server: Parameters<RemoteAccessManager['getRemoteServer']>[0]): Promise<void> {
+        const remoteServer = this.getRemoteServer(server);
+        const guests = remoteServer?.endRemoteSessions?.() ?? 0;
+        remoteServer?.setRemotePublicUrl(null);
+        this.getAuthority(server)?.revokeAll();
+        if (guests > 0 && !this.disposed) {
+            await new Promise((resolve) => { setTimeout(resolve, GOODBYE_MS); });
         }
     }
 

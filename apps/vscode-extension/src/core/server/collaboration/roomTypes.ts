@@ -65,6 +65,8 @@ export interface CollaborationPeer {
     remoteAddress: string;
     /** On this machine, not through a tunnel or the LAN: the only peers that may act on the host's editor. */
     local: boolean;
+    /** What a guest from another network gets of each message, and sends (guestView.ts); absent for everyone else. */
+    guestView?: { message(payload: Record<string, unknown>): string; received(text: string): string };
     /**
      * The participant this socket speaks for. Its own id, except for a further
      * local view of the person on this machine, which shares theirs (#352).
