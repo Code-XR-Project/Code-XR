@@ -120,7 +120,7 @@ async function loadModule(script) {
 
 test('the hooks module listens for the session, submits the words as the person\'s, and sends back only the answer of that turn', async () => {
     const m = await loadModule((n) => (n === 1 ? { utterance: { id: 'u1', text: 'why is the parser so complex?', lang: 'en' } } : 'wait'));
-    assert.deepEqual(Object.keys(m.hooks).sort(), ['session.end', 'session.start', 'turn.complete', 'turn.start', 'turn.step']);
+    assert.deepEqual(Object.keys(m.hooks).sort(), ['prompt.submit', 'session.end', 'session.start', 'turn.complete', 'turn.start', 'turn.step']);
     const started = await m.hooks['session.start'](m.$, {}, async () => ({ started: true }));
     assert.deepEqual(started, { started: true });
     await new Promise((resolve) => setImmediate(resolve));
@@ -165,6 +165,35 @@ test('the hooks module listens for the session, submits the words as the person\
     await m.hooks['session.end'](m.$, {}, async () => ({}));
     assert.deepEqual(m.calls.at(-1).input, { session: 'chat-1' });
     assert.equal(m.calls.at(-1).tool, 'voice_leave');
+});
+
+test('#1178 the turns Claude starts by itself after a spoken one (sub-agents finishing) reach the scene too, until the person types', async () => {
+    const m = await loadModule((n) => (n === 1 ? { utterance: { id: 'u1', text: 'run four sub-agents', lang: 'en' } } : 'wait'));
+    await m.hooks['session.start'](m.$, {}, async () => ({}));
+    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setImmediate(resolve));
+    const replies = () => m.calls.filter((call) => call.tool === 'voice_reply').map((call) => call.input);
+    await m.hooks['turn.start'](m.$, { text: 'run four sub-agents', turnId: 't1' }, async () => undefined);
+    await m.hooks['turn.complete'](m.$, { reason: 'answer', turnId: 't1' }, async () => ({ text: 'The four are working; I will tell you as each ends.' }));
+    // A sub-agent's notification wakes Claude: a turn nobody typed (its prompt is isMeta).
+    await m.hooks['prompt.submit'](m.$, { text: '<task-notification>', isMeta: true }, async () => ({}));
+    await m.hooks['turn.start'](m.$, { text: '<task-notification>', turnId: 't2' }, async () => undefined);
+    await m.hooks['turn.complete'](m.$, { reason: 'answer', turnId: 't2' }, async () => ({ text: 'Reservations is done.' }));
+    await m.hooks['turn.start'](m.$, { text: '', turnId: 't3' }, async () => undefined);
+    await m.hooks['turn.complete'](m.$, { reason: 'answer', turnId: 't3' }, async () => ({ text: 'All four are done and the suite passes.' }));
+    assert.deepEqual(replies().map((input) => [input.utterance, input.text, input.final]), [
+        ['u1', 'The four are working; I will tell you as each ends.', true],
+        ['u1', 'Reservations is done.', true],
+        ['u1', 'All four are done and the suite passes.', true],
+    ]);
+    // The person types in the terminal: from then on the chat is at the keyboard and the scene hears nothing more.
+    await m.hooks['prompt.submit'](m.$, { text: 'add the fines log' }, async () => ({}));
+    await m.hooks['turn.start'](m.$, { text: 'add the fines log', turnId: 't4' }, async () => undefined);
+    await m.hooks['turn.complete'](m.$, { reason: 'answer', turnId: 't4' }, async () => ({ text: 'Added.' }));
+    await m.hooks['turn.start'](m.$, { text: '', turnId: 't5' }, async () => undefined);
+    await m.hooks['turn.complete'](m.$, { reason: 'answer', turnId: 't5' }, async () => ({ text: 'Later.' }));
+    assert.equal(replies().length, 3);
+    await m.hooks['session.end'](m.$, {}, async () => ({}));
 });
 
 test('a newer hooks module supersedes the old loop, which stops listening', async () => {

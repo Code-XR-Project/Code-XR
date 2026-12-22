@@ -104,7 +104,7 @@ async function runHook({ args = '', answers, choose, connected = true, unreachab
         hooks[event] = { match, handler };
         return { catch: () => undefined };
     }, options);
-    assert.deepEqual(Object.keys(hooks).sort(), ['command.describe', 'command.run', 'config.set', 'prompt.autocomplete', 'prompt.change', 'prompt.edit', 'session.end', 'session.start', 'turn.complete', 'turn.start', 'turn.step', 'ui.key']);
+    assert.deepEqual(Object.keys(hooks).sort(), ['command.describe', 'command.run', 'config.set', 'prompt.autocomplete', 'prompt.change', 'prompt.edit', 'prompt.submit', 'session.end', 'session.start', 'turn.complete', 'turn.start', 'turn.step', 'ui.key']);
     assert.deepEqual(hooks['command.run'].match, { command: 'code-xr:code-xr' });
     const calls = [];
     const stored = [];

@@ -223,6 +223,8 @@
     voice.hud?.setPending?.(voice.readQueue.length);
   }
 
+  var READ_ON_AFTER = { failed: true, timeout: true, 'no-audio': true, empty: true };
+
   function readNext() {
     var item = voice.readQueue.shift() || null;
     voice.reading = item;
@@ -233,7 +235,8 @@
     }).then(function (outcome) {
       item.started?.(outcome);
       // No voice (or no connection): the rest cannot be read either; they are shown, the newest last, and the notice says why.
-      if (outcome && !outcome.spoken && voice.reading === item) {
+      // A failure of this message alone (a synthesis that failed or timed out) moves on to the next instead (#1178).
+      if (outcome && !outcome.spoken && !READ_ON_AFTER[outcome.reason] && voice.reading === item) {
         var waiting = voice.readQueue.splice(0);
         voice.reading = null;
         waiting.forEach(function (next) { next.started?.(null); });
@@ -671,6 +674,7 @@
         listening: !!voice.listener?.isListening(),
         sending: voice.sending,
         waitingForReply: !!voice.link?.waiting(),
+        followingChat: !!voice.link?.following?.(),
         replyShown: !!voice.hud?.isReplyShown(),
         readAloud: voice.speaker ? voice.speaker.enabled() : true,
         // #1175 follow-up: the message being read (its text) and how many wait after it.

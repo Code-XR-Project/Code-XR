@@ -26,6 +26,7 @@
   - The speech model is loaded when a chat appears, so the first sentence does not wait for it (#1173).
   - The answer is read in the language it is written in (English or Spanish); when it cannot be read aloud, the scene says why (#1164).
   - The chat's messages are read one after another, in the order they arrive, and none is lost: the panel shows "+1", "+2"... with those still waiting, and "Next" (or the N key) skips to the next one (#1178).
+  - What the chat says after its answer when it goes on by itself (background sub-agents finishing) is read too, until you type in the terminal; reading never stalls on a message whose audio or synthesis failed (#1189).
 - **How Agent Flow starts, in Settings** (`codeXR.agentFlow.*`, shared with the Code-XR IDE and the Claude Code plugin, #1154): real time, speed, Director camera, see-through neighbors and heat. An open scene follows a change at once.
 - **One Claude Code session everywhere.** Continue the same Claude Code chat from Code-XR, claude.ai/code, the Claude mobile app or the terminal.
   - **Import a chat from claude.ai** in the AI Agents section: paste the claude.ai/code link and Code-XR brings the session into the folder with `claude --teleport`, branch included.
