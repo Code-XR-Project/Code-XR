@@ -231,6 +231,38 @@
     speechNotice(voice.hud ? speechFailureText({ reason: code }) : code);
   }
 
+  // ---- Presence, for an avatar of the chat (the Agent Flow video call) ----
+
+  // One object, reused: getPresence runs every frame, so it allocates nothing (agent is rebuilt only when the chat changes).
+  var presence = { agent: null, phase: 'idle', level: 0 };
+  var presenceAgentOf = null;
+
+  /**
+   * { agent: null | { id, kind, label }, phase: 'listening' | 'speaking' | 'thinking' | 'idle', level: 0..1 }.
+   * speaking = Code-XR's voice is really sounding (not merely requested); listening = the microphone is open;
+   * thinking = transcribing, sending or waiting for the chat. Listening wins over speaking, speaking over thinking.
+   * The same object is returned each call: copy it to keep it.
+   */
+  function getPresence() {
+    var agent = voice.agent || null;
+    if (agent !== presenceAgentOf) {
+      presenceAgentOf = agent;
+      presence.agent = agent ? { id: agent.id, kind: agent.kind, label: agent.label } : null;
+    }
+    var speaking = !!voice.speaker && typeof voice.speaker.sounding === 'function' && voice.speaker.sounding();
+    if (voice.listener && voice.listener.isListening()) {
+      presence.phase = 'listening';
+    } else if (speaking) {
+      presence.phase = 'speaking';
+    } else if ((voice.listener && voice.listener.isBusy && voice.listener.isBusy()) || voice.sending || (voice.link && voice.link.waiting())) {
+      presence.phase = 'thinking';
+    } else {
+      presence.phase = 'idle';
+    }
+    presence.level = presence.phase === 'speaking' ? voice.speaker.level() : 0;
+    return presence;
+  }
+
   // ---- Code-XR's own voice (#1164) ----------------------------------------------
 
   var VOICE_DECLINED_KEY = 'codexr:voice:tts-declined';
@@ -647,6 +679,7 @@
     mount: mount,
     /** #714: the host's voice defaults as this page reads them. */
     hostPreferences: hostPreferences,
+    getPresence: getPresence,
     getState: function () {
       return {
         mounted: voice.mounted,
@@ -664,6 +697,8 @@
         replyShown: !!voice.hud?.isReplyShown(),
         readAloud: voice.speaker ? voice.speaker.enabled() : true,
         speech: voice.lastSpeech || null,
+        // #1164: what the last local press received (blocks 0 = the browser ran no audio; peak ~0 = silence).
+        capture: typeof voice.localListener?.lastCapture === 'function' ? voice.localListener.lastCapture() : null,
         lang: voice.lang,
         consented: voice.consented,
         commandBoxOpen: !!voice.hud?.isCommandBoxOpen(),

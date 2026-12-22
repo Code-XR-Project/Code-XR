@@ -339,3 +339,40 @@ test('the listener streams interim text, delivers the final alternatives once an
     assert.equal(runtime.__testing.createSpeechListener({}, {}).supported, false, 'no recognizer: unsupported, typed box only');
     assert.equal(runtime.__testing.describeRecognitionError('not-allowed', 'es'), 'Se ha denegado el permiso del micrófono');
 });
+
+test('getPresence: speaking only while the voice really sounds, with its loudness; listening and thinking from the pipeline; one reused object', async () => {
+    const fake = fakeVoice();
+    let context = null;
+    const Base = fake.scope.AudioContext;
+    fake.scope.AudioContext = class extends Base {
+        constructor() { super(); context = this; }
+        createAnalyser() { return { fftSize: 0, connect() {}, getFloatTimeDomainData: (data) => data.fill(0.1) }; }
+    };
+    const speaker = runtime.__testing.createAgentSpeaker(fake.scope);
+    assert.equal(speaker.sounding(), false);
+    await speaker.speak('Hola, ya está.', 'es');
+    // Queued 0.05 s ahead: requested is not sounding yet.
+    assert.equal(speaker.sounding(), false);
+    assert.equal(speaker.level(), 0);
+    context.currentTime = 0.05;
+    assert.equal(speaker.sounding(), true);
+    assert.ok(Math.abs(speaker.level() - 0.4) < 1e-6, 'RMS 0.1, scaled');
+    context.currentTime = 10;
+    assert.equal(speaker.sounding(), false, 'past the last sentence');
+
+    const loaded = loadRuntime();
+    let listening = false;
+    let busy = false;
+    let sounding = false;
+    loaded.__testing.setListenerForTests({ supported: true, isListening: () => listening, isBusy: () => busy });
+    loaded.__testing.setSpeakerForTests({ enabled: () => true, sounding: () => sounding, level: () => 0.7 });
+    const first = loaded.getPresence();
+    assert.deepEqual(plain(first), { agent: null, phase: 'idle', level: 0 });
+    busy = true;
+    assert.equal(loaded.getPresence().phase, 'thinking');
+    sounding = true;
+    assert.deepEqual(plain(loaded.getPresence()), { agent: null, phase: 'speaking', level: 0.7 }, 'speaking wins over thinking');
+    listening = true;
+    assert.deepEqual(plain(loaded.getPresence()), { agent: null, phase: 'listening', level: 0 }, 'listening wins over both');
+    assert.equal(loaded.getPresence(), first, 'the same object every frame');
+});

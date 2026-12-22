@@ -422,12 +422,27 @@ test('the scene\'s local listener: model check, recording, 16 kHz chunks to the 
     assert.equal(Buffer.from(requests[0].chunks[0], 'base64').length, 32000, 'one second at 16 kHz, 16-bit');
     assert.ok(log.stopped && log.closed, 'the microphone and the audio context are released');
 
-    events.length = 0;
-    listener.start('en');
-    await waitFor(() => events.includes('start'), 'second recording');
-    listener.stop();
-    await waitFor(() => events.some((event) => Array.isArray(event) && event[0] === 'end'), 'too short');
-    assert.deepEqual(JSON.parse(JSON.stringify(events)), ['start', ['error', 'no-speech'], ['end', false]]);
+    // #1164: each way of getting nothing is told apart, and none is sent to the host.
+    const press = async (blocks, label) => {
+        events.length = 0;
+        listener.start('en');
+        await waitFor(() => events.includes('start'), `${label}: recording`);
+        blocks.forEach((block) => log.processor.onaudioprocess({ inputBuffer: { getChannelData: () => block } }));
+        listener.stop();
+        await waitFor(() => events.some((event) => Array.isArray(event) && event[0] === 'end'), label);
+        return JSON.parse(JSON.stringify(events));
+    };
+    assert.deepEqual(await press([tone(4096)], 'too short'), ['start', ['error', 'no-speech'], ['end', false]]);
+    assert.deepEqual(await press([], 'no audio'), ['start', ['error', 'local-no-audio'], ['end', false]], 'the browser ran no audio (a suspended context)');
+    assert.equal(listener.lastCapture().blocks, 0);
+    assert.deepEqual(await press([new Float32Array(48000)], 'zeros'), ['start', ['error', 'local-silent'], ['end', false]], 'the microphone gave only silence');
+    assert.equal(listener.lastCapture().peak, 0);
+    assert.equal(listener.lastCapture().seconds, 1);
+    runtime.sandbox.navigator.brave = { isBrave: async () => true };
+    assert.deepEqual(await press([], 'brave no audio'), ['start', ['error', 'local-no-audio-brave'], ['end', false]]);
+    assert.deepEqual(await press([new Float32Array(48000)], 'brave zeros'), ['start', ['error', 'local-silent-brave'], ['end', false]]);
+    assert.equal(listener.lastCapture().brave, true);
+    delete runtime.sandbox.navigator.brave;
     assert.equal(requests.length, 1, 'silence is not sent');
 });
 
@@ -436,6 +451,9 @@ test('the scene\'s local errors are worded in both languages', () => {
     const describe = runtime.__testing.describeRecognitionError;
     assert.match(describe('local-unavailable', 'es'), /no tiene el motor de voz\. Actualiza Code-XR \(make update\)/, '#1164: says what to do');
     assert.match(describe('local-too-long', 'en'), /30 seconds/);
+    assert.match(describe('local-silent-brave', 'es'), /desactiva los escudos para este sitio/, '#1164: Brave says which setting');
+    assert.match(describe('local-no-audio-brave', 'en'), /brave:\/\/settings\/content\/autoplay/);
+    assert.match(describe('local-silent', 'en'), /not muted/);
     assert.match(describe('local-failed', 'en', 'engine crashed'), /failed: engine crashed$/);
     assert.match(describe('network', 'es'), /no responde/);
 });

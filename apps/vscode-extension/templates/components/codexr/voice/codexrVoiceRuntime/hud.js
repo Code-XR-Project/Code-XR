@@ -545,7 +545,8 @@
           toast.setAttribute('data-shown', 'false');
           api.clearCaption();
           updateVr();
-        }, TOAST_MS);
+        // #1164: advice on what to change needs time to read: longer notices stay longer (about 15 characters a second).
+        }, Math.max(TOAST_MS, Math.min(15000, toastState.message.length * 65)));
         updateVr();
       },
       showConsent: function () { showCard('', 'consent', function (accepted) { callbacks.onConsent?.(accepted); }); },

@@ -197,14 +197,43 @@
    * reading had started.
    */
   function createAgentSpeaker(scope, handlers) {
-    var state = { voice: null, context: null, playhead: 0, sources: [], generation: 0, chain: Promise.resolve() };
+    // firstStart: when the first queued sentence starts sounding (getPresence's 'speaking' begins there, not at the request).
+    var state = { voice: null, context: null, analyser: null, samples: null, playhead: 0, firstStart: 0, sources: [], generation: 0, chain: Promise.resolve() };
 
     function audioContext() {
       if (state.context) { return state.context; }
       var Context = scope.AudioContext || scope.webkitAudioContext;
       if (!Context) { return null; }
       try { state.context = new Context(); } catch (error) { state.context = null; }
+      // The loudness of what is sounding, for an avatar's mouth (getPresence); without it the sources go straight out.
+      if (state.context && typeof state.context.createAnalyser === 'function') {
+        try {
+          state.analyser = state.context.createAnalyser();
+          state.analyser.fftSize = 512;
+          state.analyser.connect(state.context.destination);
+          state.samples = new Float32Array(state.analyser.fftSize);
+        } catch (error) { state.analyser = null; }
+      }
       return state.context;
+    }
+
+    /** True while a sentence is really sounding (from the first start to the last end). */
+    function sounding() {
+      var context = state.context;
+      if (!context || !state.sources.length) { return false; }
+      var now = context.currentTime;
+      return now >= state.firstStart && now < state.playhead;
+    }
+
+    /** 0..1, the RMS of what is sounding now (scaled so speech reaches the top); 0 when silent. Allocates nothing. */
+    function level() {
+      if (!state.analyser || !sounding()) { return 0; }
+      var data = state.samples;
+      state.analyser.getFloatTimeDomainData(data);
+      var sum = 0;
+      for (var index = 0; index < data.length; index++) { sum += data[index] * data[index]; }
+      var rms = Math.sqrt(sum / data.length);
+      return rms * 4 > 1 ? 1 : rms * 4;
     }
 
     function play(samples, sampleRate) {
@@ -215,9 +244,10 @@
       buffer.getChannelData(0).set(samples);
       var source = context.createBufferSource();
       source.buffer = buffer;
-      source.connect(context.destination);
+      source.connect(state.analyser || context.destination);
       var startAt = Math.max(context.currentTime + 0.05, state.playhead);
       source.start(startAt);
+      if (!state.sources.length) { state.firstStart = startAt; }
       state.playhead = startAt + buffer.duration;
       state.sources.push(source);
       source.onended = function () { state.sources = state.sources.filter(function (entry) { return entry !== source; }); };
@@ -296,6 +326,8 @@
         state.sources.forEach(function (source) { try { source.stop(); } catch (error) { /* already ended */ } });
         state.sources = [];
         state.playhead = 0;
-      }
+      },
+      sounding: sounding,
+      level: level
     };
   }
