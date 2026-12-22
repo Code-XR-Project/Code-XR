@@ -220,7 +220,7 @@
             setStatusMessage(invalidReason, 'error', 4000);
             return;
           }
-          var changed = applyDimensionSelection(config, dimension.id, fieldName);
+          var changed = selectFieldByPerson(config, dimension.id, fieldName);
           if (changed) {
             renderRows(config);
           }
@@ -285,7 +285,7 @@
         position: '0 0 0.01'
       }));
       button.addEventListener('click', function () {
-        selectChart(chart.id);
+        selectChartByPerson(chart.id);
       });
       refs.chartRoot.appendChild(button);
     });
@@ -296,6 +296,7 @@
   // pipeline owns its own entities (project evolution) route the panel here
   // while the resolved entity ids may still point at ANOTHER mode's parked
   // chart — a full switch converted the normal analysis' chart in place.
+  // `options.fromRoom`: another person's switch, which their page checks.
   function selectChart(chartId, options) {
     if (state.mappingControlsLocked && !(options && options.forceWhenLocked === true)) {
       setStatusMessage('Playback running - pause to change chart or axes.', 'info', 0);
@@ -356,15 +357,23 @@
         scheduleContainmentValidationBursts('mapping-ui-chart-switch');
       }
       setStatusMessage('Chart changed to ' + (chart.name || chartId) + '.', 'info', 2600);
-      publishSharedMappingState(config);
       notifyMappingConfirmed(state.lastKnownGoodMapping);
       // Reverts by itself if the new chart turns out geometrically invalid,
       // instead of leaving a broken chart under a success message.
-      if (applyToEntities) {
+      if (applyToEntities && !options?.fromRoom) {
         scheduleChartSwitchValidation(config, chartId, previousChartId);
       }
     }
     return true;
+  }
+
+  /** The person picked another chart: everyone's changes. */
+  function selectChartByPerson(chartId) {
+    var changed = selectChart(chartId);
+    if (changed) {
+      shareChart();
+    }
+    return changed;
   }
 
   function buildUi(config) {

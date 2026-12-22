@@ -152,9 +152,12 @@ its parts directory. Manual harnesses load assembled copies from
   - **Shared interactions (#1177)** (`sharedInteractions.js` part): what a person does on purpose on the table (a click, a
     button) is seen by everyone; a hover, the camera and the pickers are private. `createSharedInteraction` (open cards, a
     switch) and `createSharedPlayback` (a replay or a movie) are the only way an analysis does it: `sharedTable.js` (Agent
-    Flow), `sharedPins.js` (drill-down), `sharedSelection.js` (dependency graph), `sharedMovie.js` (evolution). Share from
+    Flow), `sharedPins.js` (drill-down), `sharedSelection.js` (dependency graph), `sharedMovie.js` (evolution), `sharedMapping.js` (chart and axes), the guide's page and the DOM scene's
+    open boxes. Share from
     the `...ByPerson` handler, never from the function that draws. BabiaXR's own click-pinned legends are shared for every
-    chart that shows them. Contract, table and how to add one: `docs/collaboration/shared-interactions.md`.
+    chart that shows them. Contract, table and how to add one: `docs/collaboration/shared-interactions.md`; every control: `docs/collaboration/interaction-audit.md`.
+    Buttons are made with `pressable`, and what only the host's computer may do goes through `hostRoute` / `askHost` /
+    `openInEditor` (common runtime): no runtime keeps its own copy.
   - Terminal disconnects show a full-page screen (`disconnectScreen.js` part) and stop
     the reconnect loop: `session-ended` (host stopped the server) and `participant-kick`.
   - Reconnects back off exponentially (0.9 s doubling, 15 s cap, jitter), reset on open. A

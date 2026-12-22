@@ -452,7 +452,6 @@
       buildRefactorProposal: buildRefactorProposal,
       refactorCardModel: refactorCardModel,
       createRefactorGesture: createRefactorGesture,
-      refactorSink: refactorSink,
       refactorSnapshot: function () { return refactorSnapshot(view); },
       floorNearLocal: function (point, reach) { return view ? floorNearLocal(view, point, reach) : null; },
       handleRefactorMarkers: handleRefactorMarkers,

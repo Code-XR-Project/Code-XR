@@ -37,6 +37,7 @@
      *   apply(state, meta) draws { value, items } from the room; returns false
      *             when the scene cannot take it yet. meta: { own, tick, late, by }
      *   items()   (facets made of entries) every entry this page shows
+     *   maxItems  (optional) how many entries the scene can show: of more, the room keeps the newest
      *   describe(state) what to tell the others, after the person's name
      */
     function createSharedInteraction(options) {
@@ -49,6 +50,8 @@
       let applying = false;
       let retryTimer = null;
       let retries = 0;
+      // What this page did and the room has not confirmed: { context, value?, items? }.
+      let unconfirmed = null;
 
       function currentContext() {
         const context = client.isOfflineExport() ? null : options.context();
@@ -109,13 +112,22 @@
         } else if (own && !tick) {
           waiting = Math.max(0, waiting - 1);
         }
-        const known = latest && latest.version === entity.version && latest.source === entity.source && latest.updatedAt === entity.updatedAt;
+        const sameVersion = latest && latest.version === entity.version && latest.source === entity.source;
+        const known = sameVersion && latest.updatedAt === entity.updatedAt;
+        const nobodyActed = latest ? latest.version === entity.version : false;
         latest = entity;
         if (waiting > 0 || (own && tick)) {
           // This page did something later than this: its own change is on its way back.
           return;
         }
-        if (known && settled) {
+        const lost = unconfirmed;
+        unconfirmed = null;
+        // Done while the connection was down: it counts, unless somebody else
+        // did something meanwhile. Then the room's table is the good one.
+        if (late && lost && nobodyActed && resend(lost)) {
+          return;
+        }
+        if (known && settled && !lost) {
           return;
         }
         options.heard?.(entity, own);
@@ -144,24 +156,65 @@
           return false;
         }
         const sent = client.sendMessage('shared-interaction', {
-          facet, context, source: interactionSource, ...change,
+          facet, context, source: interactionSource, maxItems: options.maxItems, ...change,
         });
-        if (sent && !change.tick) {
+        if (change.tick) {
+          return sent;
+        }
+        const before = unconfirmed?.context === context ? unconfirmed : null;
+        unconfirmed = { ...before, ...change, context };
+        if (before?.items && change.items) {
+          unconfirmed.items = { ...before.items, ...change.items };
+        }
+        settled = true;
+        clearRetry();
+        if (sent) {
           waiting += 1;
           sentAt = Date.now();
-          settled = true;
-          clearRetry();
         }
         return sent;
+      }
+
+      /** Sends again what the room never got, if it is still about what is on the table. */
+      function resend(lost) {
+        if (lost.context !== currentContext()) {
+          return false;
+        }
+        const change = {};
+        if (lost.value !== undefined) {
+          // A playback went on meanwhile: it is where it is now.
+          change.value = options.read ? { ...lost.value, ...options.read() } : lost.value;
+        }
+        if (lost.items) {
+          change.items = lost.items;
+        }
+        return publish(change);
       }
 
       registerEntityRuntime({
         entityKind: INTERACTION_KIND,
         entityId: facet,
         applySharedState: receive,
-        publishInitialSharedState() {},
+        // Called when the room has no such facet.
+        publishInitialSharedState() {
+          const lost = unconfirmed;
+          waiting = 0;
+          unconfirmed = null;
+          if (lost) {
+            resend(lost);
+          }
+        },
         handleCollaborationMessage(message) {
           if (message?.type === 'entity-removed') {
+            // Only a server that started again forgets it: this page tells it.
+            if (latest) {
+              unconfirmed = {
+                context: latest.context,
+                value: latest.value ?? undefined,
+                ...unconfirmed,
+                items: { ...latest.items, ...unconfirmed?.items },
+              };
+            }
             latest = null;
             settled = true;
             clearRetry();
@@ -180,12 +233,26 @@
           // The room still holds the entries of another table, which the
           // server drops: this table's others go with the change.
           return publish({
-            items: options.items && latest?.context !== currentContext() ? { ...options.items(), ...change } : change,
+            items: options.items && latest && latest.context !== currentContext() ? { ...options.items(), ...change } : change,
           });
         },
-        /** The person changed every entry at once. */
-        shareItems(items) {
-          return publish({ items, replaceItems: true });
+        /** The person changed several entries at once: `before` is what items() said until then. */
+        shareItemsSince(before) {
+          const after = options.items();
+          const change = {};
+          Object.keys(before).forEach(function (key) {
+            if (after[key] === undefined) {
+              change[key] = null;
+            }
+          });
+          Object.keys(after).forEach(function (key) {
+            if (JSON.stringify(after[key]) !== JSON.stringify(before[key])) {
+              change[key] = after[key];
+            }
+          });
+          return Object.keys(change).length > 0 && publish({
+            items: latest && latest.context !== currentContext() ? { ...after, ...change } : change,
+          });
         },
         /** A running playback says where it is: obeyed only if nobody acted since. */
         tick(value) {

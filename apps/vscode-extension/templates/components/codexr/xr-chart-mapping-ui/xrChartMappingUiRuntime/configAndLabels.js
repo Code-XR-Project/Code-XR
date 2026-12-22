@@ -10,7 +10,6 @@
 
   var CONFIG_KEY = '__CODEXR_XR_MAPPING_UI__';
   var CONFIG_SCRIPT_ID = 'codexr-tooling-config-xr-mapping-ui';
-  var SHARED_ENTITY_KIND = 'mapping';
   var COMPONENT_BY_CHART = {
     bars: 'babia-bars',
     barsmap: 'babia-barsmap',
@@ -97,7 +96,6 @@
     statusMessage: '',
     statusLevel: 'info',
     statusClearTimer: null,
-    suppressSharedPublish: false,
     chartEntityIdsOverride: null,
     // What the controller drives (setScope) and another kind's schema
     // swapped in by a feature (setSchemaOverride), with the scene's own kept.
@@ -119,7 +117,6 @@
     mode: 'single',
     activeControllerView: 'single.mapping',
     mappingControlsLocked: false,
-    deferredSharedMapping: null,
     // Mapping profile currently rendered (context + chart); guards the
     // idempotent context switch.
     appliedMappingProfileKey: null

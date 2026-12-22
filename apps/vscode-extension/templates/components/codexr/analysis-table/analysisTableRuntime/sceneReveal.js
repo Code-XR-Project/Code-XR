@@ -16,11 +16,6 @@
   var REVEAL_POLL_MS = 250;
   var REVEAL_POLL_LIMIT = 60;
 
-  function revealIsLocalPage() {
-    var host = String(root.location?.hostname || '');
-    return host === 'localhost' || host === '[::1]' || host === '::1' || /^127(?:\.\d{1,3}){3}$/.test(host);
-  }
-
   function normalizeRevealPath(value) {
     return String(value || '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
   }
@@ -300,7 +295,7 @@
   }
 
   function registerSceneReveal(attempt) {
-    if (revealState.registered || !revealIsLocalPage()) { return; }
+    if (revealState.registered || !root.CodeXRCommonRuntime?.isHostComputerPage?.()) { return; }
     var client = root.CodeXRCollaborationRuntime?.getClient?.(root);
     if (typeof client?.onMessage !== 'function') {
       // The collaboration client can load after this runtime; a page with no

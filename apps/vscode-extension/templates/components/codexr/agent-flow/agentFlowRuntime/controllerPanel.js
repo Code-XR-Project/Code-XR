@@ -36,18 +36,14 @@
   function panelButton(label, x, y, width, onClick, color, textWidth) {
     var el = entity('a-plane', {
       position: x + ' ' + y + ' 0.02', width: width, height: 0.36,
-      material: 'color: ' + (color || BUTTON_IDLE) + '; opacity: 0.97; shader: flat',
-      class: RAYCAST_CLASS + ' codexr-agent-flow-button', 'data-codexr-interactive': 'true'
+      material: 'color: ' + (color || BUTTON_IDLE) + '; opacity: 0.97; shader: flat'
     });
     // One glyph size for every button: the wrap count scales with the text
     // box, so a wide row and a narrow button print letters of the same size.
     var boxWidth = textWidth || BUTTON_TEXT_WIDTH;
     var labelEl = text(label, '0 0 0.02', boxWidth, '#ffffff', 'center', Math.round(BUTTON_WRAP * boxWidth / BUTTON_TEXT_WIDTH));
     el.appendChild(labelEl);
-    el.addEventListener('click', function (event) {
-      event?.stopPropagation?.();
-      onClick();
-    });
+    common().pressable(el, onClick, BUTTON_CLASS);
     return { el: el, label: labelEl };
   }
 
@@ -373,7 +369,7 @@
     setText(refs.panelStep, stepText);
     renderForecastLine();
     renderTurnBlock();
-    setNodeVisible(refs.closeButton.el, !!state.entity?.sourceId || !!state.dataset);
+    setNodeVisible(refs.closeButton.el, canCloseSession());
     setStatus(state.status, state.statusError);
     renderDirectorControls(true);
     // #1128: the Share group (record a video, export / open a replay), replayShare.js.

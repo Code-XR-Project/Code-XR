@@ -173,12 +173,13 @@
     var projector = component.smellOverlay?.projector;
     var path = projector ? projector.path(primary) : '';
     if (!path) { return; }
+    var cards = selectionItems();
     // The shared "Reveal in XR scene" marker when the table runtime is there;
     // the graph's own pin otherwise.
     if (root.CodeXRSceneReveal?.reveal) { root.CodeXRSceneReveal.reveal(path); } else { component.revealFile(path); }
     flyToSmell(component, smell, projector);
     // Only the person who chose it gets here: the card it opened is the room's too.
-    sharedCards?.shareItems(selectionItems());
+    sharedCards?.shareItemsSince(cards);
   }
 
   /**
@@ -603,6 +604,7 @@
       board.appendChild(button('Page ' + (smellState.page + 1) + '/' + pages + '  >', (SMELL_BOARD.width / 2 - 0.55) + ' ' + (bottom + 0.62) + ' 0.01', 0.9, function (event) {
         event?.stopPropagation?.();
         smellState.page = (smellState.page + 1) % pages;
+        shareSmells();
         graphComponent()?.smellOverlay?.rebuild?.();
       }, '#334155'));
     }

@@ -66,21 +66,15 @@
   function togglePinnedByPerson(pick) {
     var before = sharedCards();
     var record = togglePinned(pick);
-    var card = sharedCardOf(pick.target);
-    // The oldest card gave way to this one: it goes for everyone too.
-    var after = sharedCards();
-    if (record && Object.keys(before).some(function (key) { return !after[key]; })) {
-      sharedPins?.shareItems(after);
-    } else {
-      sharedPins?.shareItem(card.key, record ? card.item : null);
-    }
+    // With it, the oldest card when this one took its place.
+    sharedPins?.shareItemsSince(before);
     return record;
   }
 
   function closeRecordByPerson(record) {
-    var pinned = record?.pinned;
+    var before = sharedCards();
     closeRecord(record);
-    if (pinned) { sharedPins?.shareItem(sharedCardOf(record.target).key, null); }
+    sharedPins?.shareItemsSince(before);
   }
 
   function registerSharedPins(connection) {
@@ -89,6 +83,7 @@
       facet: 'drill-down:pins',
       context: sharedPinsContext,
       items: sharedCards,
+      maxItems: MAX_PINNED,
       apply: applySharedPins,
       describe: function () { return 'changed the open cards'; }
     });

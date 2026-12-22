@@ -508,7 +508,7 @@
     var fileState = v.cityState?.files[fileIndex];
     var floor = Number.isInteger(floorIndex) ? floorIndex : -1;
     var model = { building: buildingCardModel(v, fileIndex, fileState, !!pinned), floor: floorCardModel(v, fileIndex, fileState, floor) };
-    if (pinned && canOpenInEditor()) {
+    if (pinned && common()?.canOpenInEditor?.()) {
       model.building.editor = editorTargetOf(v.files[fileIndex], -1);
       if (model.floor) { model.floor.editor = editorTargetOf(v.files[fileIndex], floor); }
     }
@@ -522,20 +522,6 @@
   // server over the room, which opens the file in VS Code or the IDE. A guest
   // through a tunnel or the LAN, or an offline export, gets no button (the
   // server would refuse it anyway). Paths are relative to the analysed root.
-
-  function canOpenInEditor() {
-    if (typeof root.CodeXRHostBridge?.openInEditor === 'function') { return true; }
-    var host = String(root.location?.hostname || '');
-    var local = host === 'localhost' || host === '[::1]' || host === '::1' || /^127(?:\.\d{1,3}){3}$/.test(host);
-    var connection = client();
-    return local && typeof connection?.sendMessage === 'function' && !connection.isOfflineExport?.();
-  }
-
-  function openInEditor(request) {
-    var hostBridge = root.CodeXRHostBridge;
-    if (typeof hostBridge?.openInEditor === 'function') { hostBridge.openInEditor(request); return; }
-    client()?.sendMessage?.('open-in-editor', request);
-  }
 
   /**
    * What a card opens: the file, at the function's first line for a floor
@@ -563,7 +549,7 @@
       el.appendChild(text('Open in editor', '0 0 0.01', 1.5, '#ffffff', 'center', 22));
       el.addEventListener('click', function (event) {
         event?.stopPropagation?.();
-        if (card.editorButton.target) { openInEditor(card.editorButton.target); }
+        if (card.editorButton.target) { common()?.openInEditor(card.editorButton.target); }
       });
       card.root.appendChild(el);
       card.editorButton = { el: el, target: null };
@@ -573,7 +559,7 @@
     if (target) {
       // On the card's own (dynamic) bottom edge, in the footer it reserved.
       button.el.setAttribute('position', '0 ' + (-(card.height / 2) + 0.17).toFixed(3) + ' 0.02');
-      button.el.setAttribute('class', RAYCAST_CLASS + ' codexr-agent-flow-button');
+      button.el.setAttribute('class', RAYCAST_CLASS + ' ' + BUTTON_CLASS);
       button.el.setAttribute('data-codexr-role', 'agent-flow legend open-in-editor');
     } else {
       button.el.removeAttribute('class');
@@ -855,7 +841,7 @@
       ? common.buttonOnRay(caster.raycaster, buttons.map(function (button) { return button.el; }))
       : null;
     var button = el ? buttons.find(function (candidate) { return candidate.el === el; }) : null;
-    if (button?.target) { openInEditor(button.target); }
+    if (button?.target) { common.openInEditor(button.target); }
     return button || null;
   }
 

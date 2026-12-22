@@ -596,6 +596,7 @@
       showChrome();
       updateStatus(state.currentSourceLabel || (state.lookAtCameraEnabled ? 'Look-at enabled.' : 'Look-at disabled.'));
       publishSharedScreenState();
+      publishSharedTransform(true);
     }
 
     function normalizeBroadcastState(snapshot) {

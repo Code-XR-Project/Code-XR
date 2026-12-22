@@ -78,6 +78,8 @@ export interface CollaborationRoomState {
     id: string;
     revision: number;
     entities: Map<string, SharedEntityState>;
+    /** The room revisions at which the last two writers of an entity changed it, latest first (roomSharedState.ts). */
+    entityWriters: Map<string, { writerId: string; revision: number }[]>;
     presence: Map<string, SharedPresenceState>;
     participants: Map<string, ParticipantState>;
     presenterPeerId: string | null;
@@ -106,5 +108,7 @@ export interface CollaborationMessage {
     peerId: string;
     entityKind: string;
     entityId: string;
+    /** The room revision of what the sender knew of the entity when it changed it. */
+    seenRevision?: number;
     payload?: Record<string, unknown>;
 }

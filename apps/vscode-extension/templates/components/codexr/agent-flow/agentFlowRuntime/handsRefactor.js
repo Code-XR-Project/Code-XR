@@ -234,16 +234,6 @@
     };
   }
 
-  /** Where a proposal goes from this page: the IDE's bridge, the room (this machine only), or nowhere. */
-  function refactorSink() {
-    if (typeof root.CodeXRHostBridge?.proposeRefactor === 'function') { return 'bridge'; }
-    var connection = client();
-    var host = String(root.location?.hostname || '');
-    var local = host === 'localhost' || host === '[::1]' || host === '::1' || /^127(?:\.\d{1,3}){3}$/.test(host);
-    if (local && typeof connection?.sendMessage === 'function' && !connection.isOfflineExport?.()) { return 'room'; }
-    return null;
-  }
-
   // -- Scene glue ------------------------------------------------------------
 
   var refactorState = { markers: [], requestSeq: 0, bound: false };
@@ -482,14 +472,12 @@
       width: 0.82, height: 0.22, position: x + ' 0 0.02',
       material: 'color: ' + color + '; opacity: 0.97; shader: flat',
       // Clickable (the raycaster class) only while the card shows: renderRefactorCard.
-      'data-codexr-interactive': 'true',
       'data-codexr-role': 'agent-flow refactor ' + label.toLowerCase()
     });
     el.appendChild(text(label, '0 0 0.01', 1.4, '#ffffff', 'center', 20));
-    el.addEventListener('click', function (event) {
-      event?.stopPropagation?.();
-      onPress();
-    });
+    common().pressable(el, onPress);
+    // No pointer reaches it until the card shows: renderRefactorCard.
+    el.setAttribute('class', '');
     card.buttons.appendChild(el);
     return el;
   }
@@ -546,8 +534,8 @@
     card.buttons.setAttribute('position', '0 ' + (bottom + 0.17).toFixed(3) + ' 0.01');
     var canSend = open.status !== 'sent' && open.status !== 'sending' && !model.blocked;
     setNodeVisible(card.send, canSend);
-    card.send.setAttribute('class', canSend ? RAYCAST_CLASS + ' codexr-agent-flow-button' : '');
-    card.cancel.setAttribute('class', RAYCAST_CLASS + ' codexr-agent-flow-button');
+    card.send.setAttribute('class', canSend ? RAYCAST_CLASS + ' ' + BUTTON_CLASS : '');
+    card.cancel.setAttribute('class', RAYCAST_CLASS + ' ' + BUTTON_CLASS);
     setText(card.cancel.children?.[0] || card.cancel.firstChild, open.status === 'sent' ? 'Close' : 'Cancel');
     var at = cardPosition(v, open.target);
     // Its bottom edge (buttons included) at the lift above the roof, not its centre: a tall card would sink into the building.
@@ -557,7 +545,7 @@
   }
 
   function openRefactorCard(v, proposal, targetIndex) {
-    var sink = refactorSink();
+    var sink = common()?.hostRoute?.('proposeRefactor');
     var requestId = 'r' + (refactorState.requestSeq += 1);
     v.refactor.open = { proposal: proposal, target: targetIndex, preview: null, status: 'pending', requestId: requestId };
     var connection = client();
@@ -581,7 +569,7 @@
   function sendRefactor(v) {
     var open = v.refactor?.open;
     if (!open || open.status === 'sent' || open.status === 'sending') { return; }
-    var sink = refactorSink();
+    var sink = common()?.hostRoute?.('proposeRefactor');
     var payload = JSON.parse(JSON.stringify(open.proposal));
     if (sink === 'bridge') {
       root.CodeXRHostBridge.proposeRefactor(payload);
@@ -667,7 +655,7 @@
   }
 
   function canPickFloor(v, pick) {
-    return !v.refactor?.open && refactorSink() !== null && refactorSourceOk(v.files, pick.file, pick.floor);
+    return !v.refactor?.open && !!common()?.hostRoute?.('proposeRefactor') && refactorSourceOk(v.files, pick.file, pick.floor);
   }
 
   function dropCarry(v, pick) {
@@ -863,6 +851,6 @@
       card: r?.open ? { proposal: JSON.parse(JSON.stringify(r.open.proposal)), status: r.open.status, preview: r.open.preview ? JSON.parse(JSON.stringify(r.open.preview)) : null, model: refactorCardModel(r.open.proposal, r.open.preview, r.open.status) } : null,
       markers: refactorState.markers.slice(),
       markersShown: r?.markersShown || 0,
-      sink: refactorSink()
+      sink: common()?.hostRoute?.('proposeRefactor') || null
     };
   }

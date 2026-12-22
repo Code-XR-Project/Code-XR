@@ -11,12 +11,16 @@ const projectRoot = path.resolve(__dirname, '..', '..');
 const { readAssembledRuntime, installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 const runtimeSource = readAssembledRuntime('agent-flow', 'agentFlowRuntime.js');
 
-function load(extra = {}) {
+function loadSandbox(extra = {}) {
     const sandbox = { console, Date, Math, JSON, setTimeout() { return 1; }, clearTimeout() {}, ...extra };
     sandbox.window = sandbox;
     installCommonRuntime(sandbox);
     vm.runInNewContext(runtimeSource, sandbox, { filename: 'agentFlowRuntime.js' });
-    return sandbox.CodeXRAgentFlowRuntime.__testing;
+    return sandbox;
+}
+
+function load(extra) {
+    return loadSandbox(extra).CodeXRAgentFlowRuntime.__testing;
 }
 
 const api = load();
@@ -133,12 +137,13 @@ test('the card follows the preview: checking, impact, refusal, sent', () => {
 
 test('only a page that may send offers the gesture: the IDE bridge, a page on this machine, never a guest', () => {
     const connection = { sendMessage() { return true; }, onMessage() { return () => {}; }, registerEntityRuntime() {}, isOfflineExport: () => false };
-    assert.equal(load().refactorSink(), null, 'no room, no bridge');
-    assert.equal(load({ CodeXRHostBridge: { proposeRefactor() {} } }).refactorSink(), 'bridge');
-    assert.equal(load({ location: { hostname: '127.0.0.1' }, CodeXRCollaborationRuntime: { getClient: () => connection } }).refactorSink(), 'room');
-    assert.equal(load({ location: { hostname: '192.168.1.20' }, CodeXRCollaborationRuntime: { getClient: () => connection } }).refactorSink(), null, 'a headset over the LAN is a guest');
+    const route = (extra) => loadSandbox(extra).CodeXRCommonRuntime.hostRoute('proposeRefactor');
+    assert.equal(route(), null, 'no room, no bridge');
+    assert.equal(route({ CodeXRHostBridge: { proposeRefactor() {} } }), 'bridge');
+    assert.equal(route({ location: { hostname: '127.0.0.1' }, CodeXRCollaborationRuntime: { getClient: () => connection } }), 'room');
+    assert.equal(route({ location: { hostname: '192.168.1.20' }, CodeXRCollaborationRuntime: { getClient: () => connection } }), null, 'a headset over the LAN is a guest');
     const offline = { ...connection, isOfflineExport: () => true };
-    assert.equal(load({ location: { hostname: 'localhost' }, CodeXRCollaborationRuntime: { getClient: () => offline } }).refactorSink(), null, 'an offline export');
+    assert.equal(route({ location: { hostname: 'localhost' }, CodeXRCollaborationRuntime: { getClient: () => offline } }), null, 'an offline export');
 });
 
 test('marker messages keep only well-formed entries', () => {

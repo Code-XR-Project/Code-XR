@@ -47,8 +47,8 @@ function facetsOf(room: CollaborationRoomState): number {
     return Array.from(room.entities.values()).filter((entity) => entity.entityKind === INTERACTION_ENTITY_KIND).length;
 }
 
-/** `previous` with the changes of `patch`: an entry set to null goes. */
-function mergeItems(previous: Json, patch: Json): Json {
+/** `previous` with the changes of `patch`: an entry set to null goes, and past `max` the oldest ones. */
+function mergeItems(previous: Json, patch: Json, max: unknown): Json {
     const merged = new Map(Object.entries(previous));
     for (const [key, item] of Object.entries(patch)) {
         // Set again, an entry is the newest one: runtimes read them oldest first.
@@ -57,7 +57,8 @@ function mergeItems(previous: Json, patch: Json): Json {
             merged.set(key, item);
         }
     }
-    return Object.fromEntries(merged);
+    const entries = Array.from(merged);
+    return Object.fromEntries(typeof max === 'number' && max > 0 ? entries.slice(-max) : entries);
 }
 
 /** What every message says about itself. */
@@ -80,7 +81,6 @@ function afterTick(previous: SharedInteraction | undefined, payload: Json): Shar
 function afterAction(previous: SharedInteraction | undefined, facet: string, payload: Json, peer: CollaborationPeer): SharedInteraction {
     const context = text(payload.context, 1024);
     const before = previous?.context === context ? previous : { value: null, items: {} };
-    const kept = payload.replaceItems === true ? {} : before.items;
     return {
         ...stamp(payload),
         entityKind: INTERACTION_ENTITY_KIND,
@@ -88,7 +88,7 @@ function afterAction(previous: SharedInteraction | undefined, facet: string, pay
         context,
         version: (previous?.version ?? 0) + 1,
         value: payload.value === undefined ? before.value : payload.value,
-        items: isRecord(payload.items) ? mergeItems(kept, payload.items) : kept,
+        items: isRecord(payload.items) ? mergeItems(before.items, payload.items, payload.maxItems) : before.items,
         byPeerId: participantIdOf(peer),
         tick: false,
     };

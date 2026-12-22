@@ -662,8 +662,8 @@ test('only buildings, the timeline strip and panel buttons carry the raycaster c
     assert.deepEqual(classes, [
         'class: RAYCAST_CLASS',
         "class: RAYCAST_CLASS + ' codexr-agent-flow-timeline'",
-        "class: RAYCAST_CLASS + ' codexr-agent-flow-button'",
     ]);
+    assert.match(runtimeSource, /var BUTTON_CLASS = 'codexr-agent-flow-button'/, 'buttons get it from common.pressable');
     assert.match(runtimeSource, /raycastClass: ''/, 'the hover tooltip never swallows the pointer');
 });
 

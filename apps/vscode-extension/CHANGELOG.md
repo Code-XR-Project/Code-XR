@@ -16,7 +16,12 @@
   - Classic city, drill-down and dependency graph: the cards opened with a click, and the architecture smells.
   - Project evolution: play, pause, speed and frame. Any person can pause or move the movie.
   - Project evolution and historical comparison: the building legends kept open with a click.
+  - Every chart: its type and each axis, at once. Two people changing two axes keep both.
+  - DOM scene: rotation, collapse and the boxes opened with a click.
+  - The guide's section and page. A screen that follows somebody follows the same person for everyone.
   - Somebody who joins later finds the same step and the same open cards.
+  - What you do while the connection is down counts when it comes back, unless somebody else acted meanwhile.
+  - A guest no longer sees buttons that only the host's computer can use; a refused request says why.
   - A short notice says who changed the table.
 - **Video call with the AI** (#1165): in Agent Flow, while nobody shares anything on the virtual screen, it shows the face of the AI whose chat is on the table.
   - Its mouth follows Code-XR's voice, it is quiet and still while you talk, and it looks up while the chat thinks or works.

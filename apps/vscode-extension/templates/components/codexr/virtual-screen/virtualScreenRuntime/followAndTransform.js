@@ -240,16 +240,12 @@
         return;
       }
       state.followTransform = followTransform;
+      state.followPeerId = getOwnPeerId();
       state.follow = true;
       updateLegendSide();
       layout();
       ensureFollowLoop();
       showChrome();
-      console.log('VIRTUAL_SCREEN: follow enabled', {
-        position: state.followTransform?.position
-          ? { x: state.followTransform.position.x, y: state.followTransform.position.y, z: state.followTransform.position.z }
-          : null,
-      });
       updateStatus(state.currentSourceLabel || 'Virtual screen follows the user.');
     }
 
@@ -258,6 +254,7 @@
         return;
       }
       state.follow = false;
+      state.followPeerId = '';
       state.followTransform = null;
       updateLegendSide();
       layout();
@@ -265,7 +262,6 @@
         ensureFaceCameraLoop();
       }
       showChrome();
-      console.log('VIRTUAL_SCREEN: follow disabled');
       updateStatus(state.currentSourceLabel || 'Virtual screen anchored in the scene.');
     }
 
@@ -282,7 +278,7 @@
       if (!refs.root) {
         return;
       }
-      if (state.follow) {
+      if (state.followTransform) {
         state.followTransform = captureFollowTransformFromCamera();
         applyFollowTransform();
       } else {
@@ -344,6 +340,7 @@
         return false;
       }
       state.follow = false;
+      state.followPeerId = '';
       state.followTransform = followTransform;
       if (!applyFollowTransform({ resolveFreeSpot: true })) {
         console.log('[CodeXR][VirtualScreen] placeInFrontOfUser failed: applyFollowTransform returned false', {
@@ -682,12 +679,25 @@
       return applied;
     }
 
+    /** The others see it move with the person it follows. */
+    function publishFollowedTransform() {
+      const { position, quaternion } = refs.root.object3D;
+      const pose = [position.x, position.y, position.z, quaternion.x, quaternion.y, quaternion.z, quaternion.w]
+        .map(function (value) { return Math.round(value * 500); }).join(' ');
+      if (pose !== refs.publishedFollowPose) {
+        refs.publishedFollowPose = pose;
+        publishSharedTransform(false);
+      }
+    }
+
     function updateFollow() {
       if (!state.follow || !state.followTransform) {
         state.followLoopActive = false;
         return;
       }
-      applyFollowTransform();
+      if (applyFollowTransform()) {
+        publishFollowedTransform();
+      }
       scheduleAnimationFrame(updateFollow);
     }
 

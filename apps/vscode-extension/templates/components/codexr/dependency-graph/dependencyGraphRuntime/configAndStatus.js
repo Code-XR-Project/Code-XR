@@ -133,11 +133,6 @@
 
   function doc() { return root.document; }
   function client() { return root.CodeXRCollaborationRuntime?.getClient?.(root) || null; }
-  /** The page is served to this machine (loopback), not to a guest through a tunnel or the LAN (#16). */
-  function isLocalPage() {
-    var host = String(root.location?.hostname || '');
-    return host === 'localhost' || host === '[::1]' || host === '::1' || /^127(?:\.\d{1,3}){3}$/.test(host);
-  }
   function config() {
     var script = doc()?.getElementById('codexr-tooling-config-xr-mapping-ui');
     try { return JSON.parse(script?.textContent || '{}'); } catch { return {}; }
@@ -175,12 +170,10 @@
   function button(label, position, width, onClick, color) {
     var el = entity('a-plane', {
       position: position, width: width || 1.5, height: 0.38,
-      material: 'color: ' + (color || '#4c1d95') + '; opacity: 0.96; shader: flat',
-      class: onClick ? RAYCAST_CLASS : '', 'data-codexr-interactive': onClick ? 'true' : 'false'
+      material: 'color: ' + (color || '#4c1d95') + '; opacity: 0.96; shader: flat'
     });
     el.appendChild(text(label, '0 0 0.02', Math.max(2, (width || 1.5) * 1.7)));
-    if (onClick) { el.addEventListener('click', onClick); }
-    return el;
+    return onClick ? root.CodeXRCommonRuntime.pressable(el, onClick) : el;
   }
   function attachHelp(el, message) {
     if (!message) { return el; }

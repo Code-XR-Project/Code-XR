@@ -27,21 +27,6 @@
     try { return JSON.parse(script?.textContent || '{}') || {}; } catch { return {}; }
   }
 
-  function canOpenInEditor() {
-    var hostBridge = root.CodeXRHostBridge;
-    if (typeof hostBridge?.openInEditor === 'function') { return true; }
-    var host = String(root.location?.hostname || '');
-    var local = host === 'localhost' || host === '[::1]' || host === '::1' || /^127(?:\.\d{1,3}){3}$/.test(host);
-    return local && typeof client()?.sendMessage === 'function';
-  }
-
-  function openInEditor(filePath, line) {
-    var request = line ? { path: filePath, line: line } : { path: filePath };
-    var hostBridge = root.CodeXRHostBridge;
-    if (typeof hostBridge?.openInEditor === 'function') { hostBridge.openInEditor(request); return; }
-    client()?.sendMessage?.('open-in-editor', request);
-  }
-
   /** True when the table already shows exactly this target. */
   function isShowing(kind, absolutePath) {
     var context = viewContext();
@@ -80,12 +65,12 @@
         run: function () { requestOpen('directory', target.folderPath); }
       });
     }
-    if (target.filePath && canOpenInEditor()) {
+    if (target.filePath && common()?.canOpenInEditor?.()) {
       actions.push({
         label: 'Open in editor',
         color: COLORS.editor,
         enabled: true,
-        run: function () { openInEditor(target.filePath, target.line); }
+        run: function () { common().openInEditor(target.line ? { path: target.filePath, line: target.line } : { path: target.filePath }); }
       });
     }
     // #591: a note for the agent (sceneNotes.js), on files and folders of the project.

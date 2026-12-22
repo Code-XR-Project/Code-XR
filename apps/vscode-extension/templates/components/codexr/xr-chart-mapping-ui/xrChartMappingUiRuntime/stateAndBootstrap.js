@@ -27,6 +27,7 @@
     if (getMappingProfileKey(nextContextId, getActiveChartId(config)) === state.appliedMappingProfileKey) {
       state.activeMappingContextId = nextContextId;
       syncMappingCompanion();
+      followSharedMapping();
       return getState();
     }
     saveActiveMappingProfile();
@@ -40,6 +41,7 @@
     // The mapping view is context-sensitive: swap in the new context's
     // companion section (child title + content) if one is registered.
     syncMappingCompanion();
+    followSharedMapping();
     return getState();
   }
 
@@ -102,7 +104,7 @@
 
     hydrateStateFromConfig(config);
     buildUi(config);
-    registerSharedMappingEntity(config);
+    followSharedMapping();
     // A generated scene's initial chart reads the raw source in its HTML:
     // if that chart is row-budgeted, re-point it at its top-N slice as soon
     // as the producers are live. Its rotation and chart-id attribute are
@@ -152,10 +154,8 @@
       } else if (enabled && state.statusLevel === 'info') {
         setStatusMessage('', 'info', 0);
       }
-      if (enabled && state.deferredSharedMapping) {
-        var deferred = state.deferredSharedMapping;
-        state.deferredSharedMapping = null;
-        applySharedMappingState(deferred.config, deferred.snapshot);
+      if (enabled) {
+        sharedMappings[state.activeMappingContextId]?.retry();
       }
       return !state.mappingControlsLocked;
     },

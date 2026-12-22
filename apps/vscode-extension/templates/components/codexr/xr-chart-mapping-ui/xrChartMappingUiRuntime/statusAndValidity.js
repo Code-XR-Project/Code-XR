@@ -1,4 +1,4 @@
-// == xrChartMappingUiRuntime.js | statusAndSharedState (assembled per manifest.json; see COMPONENTS.md) ==
+// == xrChartMappingUiRuntime.js | statusAndValidity (assembled per manifest.json; see COMPONENTS.md) ==
   function clearPendingValidationTimers() {
     while (state.pendingValidationTimers.length > 0) {
       clearTimeout(state.pendingValidationTimers.pop());
@@ -94,94 +94,6 @@
     }
     return statuses.find(function (status) { return status.valid === false; })
       || { ready: true, valid: true, reason: 'ok' };
-  }
-
-  function getSharedMappingEntityId(config) {
-    var baseId = config && (config.chartEntityId || config.chartSelector || config.chartId)
-        ? String(config.chartEntityId || config.chartSelector || config.chartId)
-        : 'default-chart';
-    return String(baseId).replace(/[^a-zA-Z0-9_-]/g, '-');
-  }
-
-  function buildSharedMappingState(config) {
-    return {
-      entityKind: SHARED_ENTITY_KIND,
-      entityId: getSharedMappingEntityId(config),
-      chartId: getActiveChartId(config),
-      componentName: getChartComponentName(config) || '',
-      selectedByDimension: cloneMapping(state.lastKnownGoodMapping || state.selectedByDimension)
-    };
-  }
-
-  function publishSharedMappingState(config, eventType) {
-    if (state.suppressSharedPublish) {
-      return false;
-    }
-    var client = getCollaborationClient();
-    if (!client || typeof client.sendEntityState !== 'function') {
-      return false;
-    }
-    return client.sendEntityState(buildSharedMappingState(config), eventType || 'entity-updated');
-  }
-
-  function applySharedMappingState(config, snapshot) {
-    if (!snapshot || typeof snapshot !== 'object' || !snapshot.selectedByDimension) {
-      return false;
-    }
-    if (state.mappingControlsLocked) {
-      // Kept, not dropped: someone else's change made while this page plays
-      // the movie lands when playback pauses (COLLAB-SYNC-3).
-      state.deferredSharedMapping = { config: config, snapshot: snapshot };
-      setStatusMessage('Playback running - pause to change chart or axes.', 'info', 0);
-      return false;
-    }
-    state.deferredSharedMapping = null;
-
-    state.suppressSharedPublish = true;
-    try {
-      clearPendingValidationTimers();
-      state.pendingMapping = null;
-      var delegatedEntityApply = isDelegatedEntityApply();
-      if (snapshot.chartId && snapshot.chartId !== getActiveChartId(config)) {
-        selectChart(
-          snapshot.chartId,
-          delegatedEntityApply ? { applyToEntities: false } : undefined
-        );
-      }
-      state.selectedByDimension = cloneMapping(snapshot.selectedByDimension);
-      state.lastKnownGoodMapping = cloneMapping(snapshot.selectedByDimension);
-      if (!delegatedEntityApply) {
-        applyMappingSnapshot(config, snapshot.selectedByDimension, 'mapping-ui-room-sync');
-      }
-      saveActiveMappingProfile();
-      renderRows(config);
-      notifyMappingConfirmed(state.lastKnownGoodMapping);
-      return true;
-    } finally {
-      state.suppressSharedPublish = false;
-    }
-  }
-
-  function publishInitialSharedMappingState(config) {
-    return publishSharedMappingState(config, 'entity-added');
-  }
-
-  function registerSharedMappingEntity(config) {
-    var client = getCollaborationClient();
-    if (!client || typeof client.registerEntityRuntime !== 'function') {
-      return;
-    }
-
-    client.registerEntityRuntime({
-      entityKind: SHARED_ENTITY_KIND,
-      entityId: getSharedMappingEntityId(config),
-      applySharedState: function (snapshot) {
-        applySharedMappingState(config, snapshot);
-      },
-      publishInitialSharedState: function () {
-        publishInitialSharedMappingState(config);
-      }
-    });
   }
 
   function notifyMappingConfirmed(mapping) {

@@ -231,6 +231,7 @@ function loadDomTemplateScript({ xrSession }) {
         document: {
             getElementById: () => null,
             querySelector: (selector) => (selector === '#htmlDOM' ? entity : selector === 'a-scene' ? scene : null),
+            querySelectorAll: () => [],
             addEventListener() {},
         },
     };

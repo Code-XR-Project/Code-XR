@@ -101,6 +101,11 @@
     return source ? openSource(source.id) : false;
   }
 
+  /** The shared session is closed on the computer that runs Code-XR; a replay file, on the page that opened it. */
+  function canCloseSession() {
+    return !!state.localReplay || (isLocalViewer() && (!!state.entity?.sourceId || !!state.dataset));
+  }
+
   function closeSession() {
     state.playback?.pause();
     // #1128: Close on a replay file opened here goes back to the shared session.
@@ -200,11 +205,6 @@
   var REPLAY_REQUEST_MS = 60000;
   var ASKED_REPLAY_MAX_GAP_MS = 2500;
 
-  function isHostPage() {
-    var host = String(root.location?.hostname || '');
-    return host === 'localhost' || host === '[::1]' || host === '::1' || /^127(?:\.\d{1,3}){3}$/.test(host);
-  }
-
   /** The step the last `turns` turns with steps start at; -1 without any. */
   function replayStart(timeline, turns) {
     var starts = (timeline?.turnStarts || []).slice().sort(function (a, b) { return a - b; });
@@ -221,7 +221,7 @@
     // A replay file opened on this screen (#1128) is what is shown: an asked replay would play it instead.
     if (state.localReplay) { return false; }
     if (!request || request.at === state.replayedAt) { return false; }
-    if (!isHostPage() || Date.now() - request.at > REPLAY_REQUEST_MS) {
+    if (!common()?.isHostComputerPage?.() || Date.now() - request.at > REPLAY_REQUEST_MS) {
       state.replayedAt = request.at;
       return false;
     }

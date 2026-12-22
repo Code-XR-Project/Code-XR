@@ -27,7 +27,7 @@
       if (configured) {
         return configured;
       }
-      return getCollaborationClient()?.getPeerId?.() || '';
+      return getOwnPeerId();
     }
 
     function getResolvedRoomId() {
@@ -40,6 +40,10 @@
 
     function isRemoteScreen() {
       return refs.config.collaborationSource === 'remote';
+    }
+
+    function getOwnPeerId() {
+      return getCollaborationClient()?.getPeerId?.() || '';
     }
 
     function getCollaborationClient() {

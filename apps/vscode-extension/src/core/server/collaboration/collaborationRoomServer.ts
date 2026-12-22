@@ -598,7 +598,7 @@ export class CollaborationRoomServer {
             // Another view of the same person is still here: only this socket goes.
             if (room) {
                 sharedState.releaseEntityLocks(this.registry, room, peer.id);
-                sharedState.endBroadcastsOf(this.registry, room, [peer.id]);
+                sharedState.releaseScreensOf(this.registry, room, [peer.id]);
             }
             peer.joinedRoom = false;
             peer.roomId = null;
@@ -623,7 +623,7 @@ export class CollaborationRoomServer {
         this.emitParticipantsChanged(room);
 
         sharedState.releaseEntityLocks(this.registry, room, peer.id);
-        sharedState.endBroadcastsOf(this.registry, room, [peer.id, participantId]);
+        sharedState.releaseScreensOf(this.registry, room, [peer.id, participantId]);
 
         room.revision += 1;
         this.registry.broadcast(room, {

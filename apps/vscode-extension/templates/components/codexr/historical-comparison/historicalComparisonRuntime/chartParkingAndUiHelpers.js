@@ -99,20 +99,8 @@
   }
 
   function buildButton(label, position, width, height, onClick, color, textWidth) {
-    var button = createEntity('a-plane', {
-      position: position,
-      width: width || 1.35,
-      height: height || 0.3,
-      material: 'color: ' + (color || '#1e3a5f') + '; opacity: 0.96; shader: flat',
-      class: 'babiaxraycasterclass codexr-history-button',
-      'data-codexr-interactive': 'true'
-    });
-    button._codexrLabel = createText(
-      label,
-      '0 0 0.02',
-      textWidth || Math.max(2.2, (width || 1.35) * 1.85)
+    return root.CodeXRGitRefPickerRuntime.buildButton(
+      label, position, width, height, color, onClick, textWidth || Math.max(2.2, width * 1.85),
+      { className: 'codexr-history-button', wrapCount: 38 }
     );
-    button.appendChild(button._codexrLabel);
-    button.addEventListener('click', onClick);
-    return button;
   }

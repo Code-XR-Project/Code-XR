@@ -151,8 +151,7 @@
     var height = settings.height || 0.3;
     var el = entity('a-plane', {
       position: position, width: width, height: height,
-      material: 'color: ' + (color || COLORS.button) + '; opacity: 0.97; shader: flat',
-      class: RAYCAST_CLASS + ' codexr-drill-down-button', 'data-codexr-interactive': 'true'
+      material: 'color: ' + (color || COLORS.button) + '; opacity: 0.97; shader: flat'
     });
     // A-Frame text advances width / wrap-count per glyph: a fixed glyph size
     // (LABEL_GLYPH) keeps every label the same size whatever the plate width.
@@ -161,10 +160,9 @@
       Math.max(2, Math.round(labelWidth / (settings.glyph || LABEL_GLYPH))));
     el.appendChild(labelEl);
     var handle = { el: el, label: labelEl, enabled: true, color: color || COLORS.button };
-    el.addEventListener('click', function (event) {
-      event?.stopPropagation?.();
+    common().pressable(el, function (event) {
       if (handle.enabled) { onClick(event); }
-    });
+    }, 'codexr-drill-down-button');
     return handle;
   }
 

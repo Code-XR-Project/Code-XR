@@ -6,26 +6,19 @@
     return state.activeMappingContextId === 'project-evolution' || state.mode === 'drill-down';
   }
 
-  function applyDimensionSelection(config, dimensionId, fieldName, options) {
-    if (state.mappingControlsLocked && !(options && options.forceWhenLocked === true)) {
+  /** The person picked a field for an axis: everyone sees it at once, and it goes back if the chart cannot be drawn. */
+  function selectFieldByPerson(config, dimensionId, fieldName) {
+    if (state.mappingControlsLocked) {
       setStatusMessage('Playback running - pause to change chart or axes.', 'info', 0);
       return false;
     }
-    var chartEntities = getChartEntities(config);
-    var componentName = getChartComponentName(config);
-    var alreadySelected = state.selectedByDimension[dimensionId] === fieldName;
-    var forceSelection = !!(options && options.force === true);
+    var previousField = state.selectedByDimension[dimensionId];
+    if (!getChartEntities(config).length || !getChartComponentName(config) || previousField === fieldName) {
+      return false;
+    }
+
     var invalidOptionReason = getInvalidOptionReason(dimensionId, fieldName);
-
-    if (!chartEntities.length || !componentName) {
-      return false;
-    }
-
-    if (alreadySelected && !forceSelection) {
-      return false;
-    }
-
-    if (invalidOptionReason && !forceSelection) {
+    if (invalidOptionReason) {
       setStatusMessage(invalidOptionReason, 'error', 3600);
       resizeTrace('mapping-selection-blocked', {
         chartId: config && config.chartId,
@@ -37,48 +30,24 @@
       return false;
     }
 
-    var previousMapping = cloneMapping(state.selectedByDimension);
-    var nextMapping = cloneMapping(previousMapping);
+    var nextMapping = cloneMapping(state.selectedByDimension);
     nextMapping[dimensionId] = fieldName;
-    var delegatedEntityApply = isDelegatedEntityApply();
-
-    if (!delegatedEntityApply) {
-      applyMappingToCharts(chartEntities, componentName, nextMapping);
-    }
-
-    state.selectedByDimension = cloneMapping(nextMapping);
     clearStatusTimer();
-
-    if (delegatedEntityApply) {
-      clearPendingValidationTimers();
-      clearInvalidOption(dimensionId, fieldName);
-      state.lastKnownGoodMapping = cloneMapping(nextMapping);
-      state.pendingMapping = null;
-      saveActiveMappingProfile();
-      publishSharedMappingState(config);
-      notifyMappingConfirmed(state.lastKnownGoodMapping);
-    } else if (!options || options.trackPending !== false) {
-      clearPendingValidationTimers();
+    if (isDelegatedEntityApply()) {
+      state.selectedByDimension = nextMapping;
+      confirmMapping();
+    } else {
+      applyMappingSnapshot(config, nextMapping, 'mapping-ui-change');
       state.pendingMappingToken += 1;
       state.pendingMapping = {
         token: state.pendingMappingToken,
         dimensionId: dimensionId,
         fieldName: fieldName,
-        previousMapping: previousMapping,
-        nextMapping: nextMapping
+        previousField: previousField
       };
       schedulePendingMappingValidation(config, state.pendingMappingToken);
-    } else {
-      clearInvalidOption(dimensionId, fieldName);
-      state.lastKnownGoodMapping = cloneMapping(nextMapping);
-      saveActiveMappingProfile();
-      state.pendingMapping = null;
     }
-
-    if (!delegatedEntityApply && (!options || options.renormalize !== false)) {
-      requestChartContainmentRenormalize('mapping-ui-change');
-    }
-
+    shareField(dimensionId);
     return true;
   }
 
@@ -614,6 +583,7 @@
     renderChartSelector(config);
     applyMappingRuntimeState(config, profile, 'mapping-ui-schema-' + (schema ? 'override' : 'restore'), { applyToEntities: false });
     syncMappingCompanion();
+    followSharedMapping();
     return true;
   }
 

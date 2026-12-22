@@ -80,7 +80,7 @@
       "src/core/agent-transcript/turnSummary.ts",
       "src/core/analysis/session/activeAnalyses.ts"
     ],
-    "templates.consoleLog": 31,
+    "templates.consoleLog": 29,
     "eslint.maxWarnings": 151,
     "commands.internalByKind": {
       "legacy-alias": 2,
@@ -89,9 +89,9 @@
     }
   },
   "informational": {
-    "src.files": 580,
-    "src.lines": 101955,
-    "src.functions": 8657,
+    "src.files": 581,
+    "src.lines": 102189,
+    "src.functions": 8696,
     "src.unreachableLines": 2978,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -275,7 +275,7 @@
       },
       {
         "file": "src/core/server/httpServer.ts",
-        "lines": 813
+        "lines": 818
       },
       {
         "file": "src/features/analysis/sections/active-analyses/activeAnalysesCommands.ts",
@@ -287,7 +287,7 @@
       },
       {
         "file": "src/core/server/collaboration/collaborationRoomServer.ts",
-        "lines": 717
+        "lines": 724
       },
       {
         "file": "src/core/history/gitRepositoryService.ts",

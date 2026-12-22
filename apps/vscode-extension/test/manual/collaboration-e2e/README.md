@@ -31,7 +31,8 @@ Logs go to `$TMPDIR` (`codexr-e2e-server.log`, `codexr-e2e-proxy.log`, `codexr-e
 | `lib.cjs` | Launches one Chromium per participant (a shared browser hits the per-host WebSocket limit and hides bugs), serves the A-Frame libraries from `test/vendor/scene-libraries`, and logs every socket and broadcast message. `tunnelGuest` goes through the real pairing page. |
 | `probes.js` | Injected into every page: counts encoders, decoders and frames, and replaces `getDisplayMedia` with an animated canvas plus a tone. |
 | `screen-share.cjs` | Host shares a screen; a tunnel guest, a LAN guest and a second tunnel guest join. Prints every screen's state and the frames each client sent or received. |
-| `shared-interactions.cjs` | What one person does is seen by everyone (#1177), in Agent Flow, the classic city, the dependency graph and the evolution. Run it alone (`node test/manual/collaboration-e2e/shared-interactions.cjs [agent-flow] [city] [graph] [evolution]`): it writes its own demo project and chat, and starts its own server and tunnel. About two minutes. |
+| `shared-interactions.cjs` | What one person does is seen by everyone (#1177), in every analysis. Run it alone: `node test/manual/collaboration-e2e/shared-interactions.cjs [--in extension\|claude\|codex\|gemini\|ide] [section...]`, sections `agent-flow city charts room drill-down graph evolution history file dom`. It writes its own demo project and chat, and starts its own server and tunnel. About eight minutes for all. |
+| `openers.cjs` | How each place opens the scene: the extension's core, the Claude plugin's launcher, the MCP builds of Codex and Gemini, and the real IDE window. |
 | `reconnect-and-kick.cjs` | Host and a tunnel guest: a minute of silence through a tunnel that closes idle sockets at 40 s, a host reload, a tunnel drop, then the host removes the guest. |
 
 ## Expected output

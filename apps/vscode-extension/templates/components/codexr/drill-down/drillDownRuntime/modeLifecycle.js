@@ -253,7 +253,6 @@
       buttonRowsOf: buttonRowsOf,
       notePayload: notePayload,
       noteMetrics: noteMetrics,
-      noteSink: noteSink,
       beginNote: beginNote,
       sendNote: sendNote,
       setNoteMarkers: setNoteMarkers,

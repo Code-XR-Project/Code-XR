@@ -5,6 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
+const { installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 const source = fs.readFileSync(
     path.join(projectRoot, 'templates', 'components', 'common', 'codexrGitRefPickerRuntime.js'),
     'utf8',
@@ -41,6 +42,7 @@ function loadPicker() {
     const document = { createElement: (tag) => makeElement(tag) };
     const sandbox = { window: null, document, module: { exports: {} }, console };
     sandbox.window = sandbox;
+    installCommonRuntime(sandbox);
     vm.runInNewContext(source, sandbox, { filename: 'codexrGitRefPickerRuntime.js' });
     return { api: sandbox.CodeXRGitRefPickerRuntime, document };
 }

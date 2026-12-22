@@ -12,7 +12,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { readAssembledRuntime, installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 const tableSource = readAssembledRuntime('analysis-table', 'analysisTableRuntime.js');
 const agentFlowSource = readAssembledRuntime('agent-flow', 'agentFlowRuntime.js');
 
@@ -71,6 +71,7 @@ function loadScene({ hostname = '127.0.0.1', mode = 'single', client, agentFlow 
         CodeXRAgentFlowRuntime: agentFlow,
     };
     sandbox.window = sandbox;
+    installCommonRuntime(sandbox);
     vm.runInNewContext(tableSource, sandbox, { filename: 'analysisTableRuntime.js' });
     return { sandbox, scene, chart, intervals, keyListeners, state };
 }

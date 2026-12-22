@@ -201,6 +201,9 @@
     state.disposables.push(runtimeClient?.onMessage?.('project-evolution-progress', handleProgress));
     state.disposables.push(runtimeClient?.onMessage?.('project-evolution-error', handleError));
     state.disposables.push(runtimeClient?.onMessage?.('project-evolution-cancelled', handleCancelled));
+    state.disposables.push(runtimeClient?.onRefused?.(['project-evolution-cancel', 'project-evolution-clear'], function (reason) {
+      setStatus(reason, 'error');
+    }));
     state.disposables.push(runtimeClient?.onMessage?.('project-evolution-frame-applied', handleFrameApplied));
     state.disposables.push(runtimeClient?.onMessage?.('project-evolution-cleared', function (message) {
       applyClearedState(unwrapPayload(message).message || 'Project evolution movie cleared.');

@@ -31,47 +31,63 @@ async function until(check, what) {
 /** Long enough for a message to go around the room, to assert that nothing did. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 80));
 
-async function room(t) {
+async function room(t, options = {}) {
     const server = http.createServer((_request, response) => { response.writeHead(404); response.end(); });
-    const collaboration = new CollaborationRoomServer(server);
+    let collaboration = new CollaborationRoomServer(server, undefined, options);
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     const host = `127.0.0.1:${server.address().port}`;
     const clients = [];
     t.after(async () => {
-        clients.forEach((client) => client.disconnect?.());
+        clients.forEach((client) => client.destroy());
         collaboration.dispose();
         server.closeAllConnections?.();
         await new Promise((resolve) => server.close(resolve));
     });
     return {
-        collaboration,
+        /** The analysis server broke and started again: it remembers nothing. */
+        restart() {
+            server.removeAllListeners('upgrade');
+            clients.forEach((client) => { client.cut(); client.restore(); });
+            collaboration.dispose();
+            collaboration = new CollaborationRoomServer(server, undefined, options);
+        },
         url: `ws://${host}/codexr-room`,
         /** A page of the scene, with its own client. `document`: for the charts it shows. */
         async page(document) {
+            const link = { down: false, socket: null };
+            class PageSocket extends WebSocket {
+                constructor(url) {
+                    super(link.down ? 'ws://127.0.0.1:9/' : url);
+                    link.socket = this;
+                }
+            }
             const client = collaborationRuntime.createClient({
                 document: { readyState: 'complete', addEventListener() {}, querySelector: () => null, getElementById: () => null, dispatchEvent: () => true, ...document },
                 location: { protocol: 'http:', host, pathname: '/', search: '' },
-                WebSocket,
+                WebSocket: PageSocket,
                 CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
                 addEventListener() {},
                 setTimeout, clearTimeout, setInterval, clearInterval,
                 console: { log() {}, warn() {}, error() {} },
             });
             clients.push(client);
-            client.connect({ presenceEnabled: false, cursorPresenceEnabled: false });
+            client.connect({ presenceEnabled: false, cursorPresenceEnabled: false, reconnectDelayMs: 40 });
             await until(() => client.getState().peerId, 'the page to join');
+            client.cut = () => { link.down = true; link.socket.terminate(); };
+            client.restore = () => { link.down = false; };
             return client;
         },
     };
 }
 
 /** An analysis with pinned cards: `click` is a person, `show` is what stands on the table. */
-function pinnedCards(client, { context = 'folder@1', ready = true } = {}) {
+function pinnedCards(client, { context = 'folder@1', ready = true, maxItems } = {}) {
     const table = { cards: new Set(), context, ready, applied: 0 };
     table.shared = client.createSharedInteraction({
         facet: FACET,
         context: () => table.context,
         items: () => Object.fromEntries([...table.cards].map((card) => [card, 1])),
+        maxItems,
         apply(state) {
             if (!table.ready) { return false; }
             table.applied += 1;
@@ -151,6 +167,139 @@ test('a card of another table is ignored, and the first card of a new one starts
     assert.equal(ana.click('private.ts'), false, 'nothing leaves a page that shows something of its own');
     await settle();
     assert.ok(ben.shows('z.ts'));
+});
+
+test('the first thing two people do at the same moment is kept, for both', async (t) => {
+    const { page } = await room(t);
+    const [ana, ben] = [pinnedCards(await page()), pinnedCards(await page())];
+    ana.click('a.ts');
+    ben.click('b.ts');
+    await until(() => ana.shows('a.ts', 'b.ts') && ben.shows('a.ts', 'b.ts'), 'both cards on both pages');
+});
+
+test('several cards at once travel as one change, and the room keeps only what the scene can show', async (t) => {
+    const { page } = await room(t);
+    const [ana, ben] = [pinnedCards(await page(), { maxItems: 2 }), pinnedCards(await page(), { maxItems: 2 })];
+    ana.click('a.ts');
+    ana.click('b.ts');
+    ben.click('c.ts');
+    await until(() => ana.cards.size === 2 && ben.shows(...ana.cards), 'two cards on both');
+    assert.ok(ana.cards.has('c.ts') || ana.cards.has('b.ts'));
+    const before = Object.fromEntries([...ana.cards].map((card) => [card, 1]));
+    ana.cards = new Set(['z.ts']);
+    assert.equal(ana.shared.shareItemsSince(before), true);
+    await until(() => ben.shows('z.ts'), 'the cards replaced');
+    assert.equal(ana.shared.shareItemsSince({ 'z.ts': 1 }), false, 'nothing changed, nothing sent');
+});
+
+test('what a person did while the connection was down counts when it comes back', async (t) => {
+    const { page } = await room(t);
+    const link = await page();
+    const [ana, ben] = [pinnedCards(link), pinnedCards(await page())];
+    ana.click('a.ts');
+    await until(() => ben.shows('a.ts'), 'the first card');
+    link.cut();
+    await settle();
+    assert.equal(ana.click('b.ts'), false, 'the page knows it was not sent');
+    link.restore();
+    await until(() => ben.shows('a.ts', 'b.ts'), 'the card opened offline');
+    assert.ok(ana.shows('a.ts', 'b.ts'));
+});
+
+test('the same on a table that is not the first one: the page knows which table it is before the cards arrive', async (t) => {
+    const { page } = await room(t, {
+        handleApplicationMessage(context, message) {
+            context.upsertSharedEntity({ entityKind: 'analysis-view', entityId: 'main', viewRevision: message.payload.revision });
+            return true;
+        },
+    });
+    const link = await page();
+    const other = await page();
+    const tables = [link, other].map((client) => {
+        const table = pinnedCards(client);
+        Object.defineProperty(table, 'context', { get: () => `folder@${client.tableEpoch()}` });
+        return table;
+    });
+    tables[0].click('a.ts');
+    link.sendMessage('change-analysis', { revision: 7 });
+    await until(() => link.tableEpoch() === 7 && other.tableEpoch() === 7, 'the new table');
+    tables.forEach((table) => table.cards.clear());
+    link.cut();
+    await settle();
+    tables[0].click('b.ts');
+    link.restore();
+    await until(() => tables[1].shows('b.ts'), 'the card opened offline');
+});
+
+test('when somebody else acted meanwhile, the page that comes back shows the room\'s table', async (t) => {
+    const { page } = await room(t);
+    const link = await page();
+    const [ana, ben] = [pinnedCards(link), pinnedCards(await page())];
+    ana.click('a.ts');
+    await until(() => ben.shows('a.ts'), 'the first card');
+    link.cut();
+    await settle();
+    ana.click('b.ts');
+    ben.click('c.ts');
+    await settle();
+    link.restore();
+    await until(() => ana.shows('a.ts', 'c.ts'), 'the room\'s table on the page that came back');
+    assert.ok(ben.shows('a.ts', 'c.ts'));
+});
+
+test('a server that starts again gets the table back from the pages', async (t) => {
+    const place = await room(t);
+    const [ana, ben] = [pinnedCards(await place.page()), pinnedCards(await place.page())];
+    ana.click('a.ts');
+    await until(() => ben.shows('a.ts'), 'the card');
+    place.restart();
+    const late = pinnedCards(await place.page());
+    await until(() => late.shows('a.ts'), 'the card for whoever joins after the restart');
+    assert.ok(ana.shows('a.ts') && ben.shows('a.ts'));
+});
+
+test('a refused request reaches the panel that made it, and no other', async (t) => {
+    const { page } = await room(t, {
+        handleApplicationMessage(context, message) {
+            context.send({ type: 'error', payload: { code: 'forbidden', message: 'Only the host can do this.', messageType: message.type } });
+            return true;
+        },
+    });
+    const client = await page();
+    const refusals = { movie: [], comparison: [] };
+    client.onRefused(['movie-cancel', 'movie-clear'], (reason) => refusals.movie.push(reason));
+    client.onRefused(['comparison-cancel'], (reason) => refusals.comparison.push(reason));
+    client.sendMessage('movie-cancel', {});
+    await until(() => refusals.movie.length, 'the refusal');
+    assert.deepEqual(refusals, { movie: ['Only the host can do this.'], comparison: [] });
+});
+
+/** A screen of the scene as its runtime publishes it: the whole state, every time. */
+function screen(client, id = 'screen-1') {
+    const shown = { entityKind: 'screen', entityId: id };
+    client.registerEntityRuntime({ entityKind: 'screen', entityId: id, applySharedState: (entity) => { Object.assign(shown, entity); } });
+    return { shown, set: (change) => client.sendEntityState(Object.assign(shown, change)) };
+}
+
+test('two people changing two things of a screen at once keep both, on every page', async (t) => {
+    const { page } = await room(t);
+    const [ana, ben] = [screen(await page()), screen(await page())];
+    ana.set({ width: 2, lookAt: false, transform: { position: { x: 0, y: 1, z: 0 } } });
+    await until(() => ben.shown.width === 2, 'the screen');
+    ana.set({ width: 3 });
+    ben.set({ lookAt: true });
+    await until(() => [ana, ben].every(({ shown }) => shown.width === 3 && shown.lookAt === true), 'both changes on both pages');
+});
+
+test('a screen that followed a person stays where it was when they leave', async (t) => {
+    const { page } = await room(t);
+    const leaving = await page();
+    const [ana, ben] = [screen(leaving), screen(await page())];
+    ana.set({ width: 2, follow: true, followPeerId: leaving.getPeerId() });
+    await until(() => ben.shown.follow === true, 'the screen following');
+    leaving.destroy();
+    await until(() => ben.shown.follow === false && !ben.shown.followPeerId, 'the follow released');
+    assert.equal(ben.shown.width, 2);
 });
 
 /** A replay: `read` says where it is, `apply` moves it. */

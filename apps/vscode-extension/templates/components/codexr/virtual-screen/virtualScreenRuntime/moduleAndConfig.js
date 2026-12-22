@@ -306,6 +306,8 @@
       presentationMode: 'expanded',
       lookAtCameraEnabled: true,
       follow: false,
+      // Who it follows, and where it stands from their eyes (only on their page).
+      followPeerId: '',
       followTransform: null,
       legendSide: 'right',
       chromeVisible: false,

@@ -16,10 +16,15 @@ An interaction is **shared** when somebody does it on purpose and it changes wha
 | **Agent Flow**: a turn card opened by hand, the view switches (trail, see-through...) | x | |
 | **Agent Flow**: a replay file opened on this screen, a building the chat or the editor points at | | x |
 | **Classic city and drill-down**: cards clicked open (up to the scene's limit) | x | |
-| **Dependency graph**: cards of nodes and edges, architecture smells shown or focused | x | |
+| **Dependency graph**: cards of nodes and edges, architecture smells shown, focused, and the page of their board | x | |
 | **Project evolution**: play, pause, speed, frame, the anomaly somebody jumps to | x | |
 | **Project evolution and historical comparison**: legends BabiaXR keeps open after a click | x | |
-| Analysis on the table, chart mapping, graph settings, drill-down target, comparison jobs (shared before #1177) | x | |
+| **Every chart**: its type and the field of each axis | x | |
+| **DOM scene**: rotation, collapse and expand, the HTML boxes clicked open | x | |
+| **Room**: where a screen is, its size, whether it looks at people or follows somebody; the section and page of the guide | x | |
+| Analysis on the table, graph settings, drill-down target, comparison jobs (shared before #1177) | x | |
+
+Every control of the scene, one by one, with what happens to who joins late, to two people at once and after a lost connection: [`interaction-audit.md`](interaction-audit.md).
 
 When somebody else changes the table, a short notice says who and what ("Leia moved the session"). A person with two views of their own (desktop and headset) gets no notice of themselves.
 
@@ -39,6 +44,8 @@ One entity per **facet** (one kind of interaction, `<analysis>:<what>`) in the r
 
 **The server's order wins.** A change is sent back to its sender too, and until it returns the sender skips older changes of others. Two people who press at the same moment end up with the same table.
 
+**A lost connection.** The page remembers what the room has not confirmed. When it is back, that is sent if nobody acted meanwhile; otherwise the room's table counts. If the server started again and knows nothing, the pages tell it.
+
 **Playback.** Every page runs the Agent Flow replay by itself. The page whose person acted last leads and says every two seconds where it is, so the others correct a drift of more than three steps. Project evolution frames come from the server, so there only the leading page runs the timer. When the leader disappears, another page takes over in 8 to 18 seconds.
 
 ### Files
@@ -51,6 +58,11 @@ One entity per **facet** (one kind of interaction, `<analysis>:<what>`) in the r
 | `drill-down/drillDownRuntime/sharedPins.js` | `drill-down:pins` |
 | `dependency-graph/dependencyGraphRuntime/sharedSelection.js` | `dependency-graph:pins`, `:smells` |
 | `project-evolution/projectEvolutionRuntime/sharedMovie.js` | `project-evolution:playback` |
+| `xr-chart-mapping-ui/xrChartMappingUiRuntime/sharedMapping.js` | `mapping:<context>`: the chart is the value, each axis an entry |
+| `guide-screen/guideScreenRuntime/guideScreen.js` | `guide:page` |
+| `dom-scene/codexrDomSceneCollaborationRuntime.js` | `dom:open-boxes` |
+
+Screens are not facets: they are `screen` entities with a gesture lock, because somebody drags them. `sendEntityState` sends only the fields that changed, and the server answers a writer who missed somebody else's change with the merged state (`commitEntity` in `src/core/server/collaboration/roomSharedState.ts`).
 
 ### Adding one to an analysis
 
@@ -65,9 +77,12 @@ var pins = client.createSharedInteraction({
 pins.shareItem(key, 1);    // where the person's click is handled, and nowhere else
 ```
 
+When one click changes several entries (a new card that takes the oldest one's place), keep what `items()` said before and call `pins.shareItemsSince(before)`. With `maxItems`, the room keeps only as many entries as the scene can show.
+
 1. Share from the handler of the click or button (the `...ByPerson` functions), never from the function that draws. What came from the room calls the drawing function, so it cannot be sent again.
 2. Name things so every page understands them: a path below the project, not an index, an element id or an absolute path.
-3. Return `null` as `context` while the page shows something only its person sees.
+3. Make the button with `CodeXRCommonRuntime.pressable(el, onPress)`. What only the computer that runs Code-XR may do goes through `askHost`, and its button is drawn only when `hostRoute` is not null. A request the server may refuse listens with `client.onRefused(types, listener)`.
+4. Return `null` as `context` while the page shows something only its person sees.
 
 ## Guests from other networks
 
@@ -78,5 +93,5 @@ Guests can move the table, as they already could change the analysis or the mapp
 ## Tests
 
 - `test/analysis/sharedInteractions.test.cjs`: the real room server with several real browser clients.
-- `test/manual/collaboration-e2e/shared-interactions.cjs`: the host, a LAN guest and a tunnel guest (stand-in tunnel) in Chromium over a real analysis, each acting in turn, with a real mouse for the hover and the click, and somebody joining late.
+- `test/manual/collaboration-e2e/shared-interactions.cjs`: the host, a LAN guest and a tunnel guest (stand-in tunnel) in Chromium over a real analysis, each acting in turn, with a real mouse for the hover and the click, somebody joining late, two people at once and a lost connection. `--in extension|claude|codex|gemini|ide` opens the scene from each host.
 - Not covered: a real Cloudflare tunnel, a headset.

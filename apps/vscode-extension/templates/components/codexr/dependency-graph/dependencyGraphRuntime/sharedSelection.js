@@ -1,7 +1,7 @@
 // == dependencyGraphRuntime.js | sharedSelection (assembled per manifest.json; see COMPONENTS.md) ==
   // The cards a person clicks open on nodes and edges, and the architecture
   // smells they turn on or focus, are seen by everyone in the room (#1177).
-  // Hovering, the page of the smell list and the camera stay theirs; the
+  // The page of the smell list goes with them; hovering and the camera stay theirs, and the
   // graph's scope and settings travel in the `dependency-graph` entity.
   var sharedCards = null;
   var sharedSmells = null;
@@ -41,25 +41,20 @@
   function togglePinnedByPerson(component, selection) {
     var before = selectionItems();
     component.togglePinnedSelection(selection);
-    var after = selectionItems();
-    var key = selection.type + ':' + selection.id;
-    // The oldest card gave way to this one: it goes for everyone too.
-    if (after[key] && Object.keys(before).some(function (other) { return !after[other]; })) {
-      sharedCards?.shareItems(after);
-    } else {
-      sharedCards?.shareItem(key, after[key] ? 1 : null);
-    }
+    // With it, the oldest card when this one took its place.
+    sharedCards?.shareItemsSince(before);
   }
 
   function shareSmells() {
-    sharedSmells?.share({ enabled: smellState.enabled, focusId: smellState.focusId });
+    sharedSmells?.share({ enabled: smellState.enabled, focusId: smellState.focusId, page: smellState.page });
   }
 
   function applySharedSmells(entry) {
     var wanted = entry.value || {};
     if (smellState.enabled !== !!wanted.enabled) { setSmellsEnabled(!!wanted.enabled); }
-    if (smellState.focusId !== (wanted.focusId || null)) {
+    if (smellState.focusId !== (wanted.focusId || null) || smellState.page !== (wanted.page || 0)) {
       smellState.focusId = wanted.focusId || null;
+      smellState.page = wanted.page || 0;
       graphComponent()?.smellOverlay?.rebuild?.();
     }
     return true;
@@ -71,6 +66,7 @@
       facet: 'dependency-graph:pins',
       context: sharedGraphContext,
       items: selectionItems,
+      maxItems: MAX_PINNED_LEGENDS,
       apply: applySharedCards,
       describe: function () { return 'changed the open cards'; }
     });
