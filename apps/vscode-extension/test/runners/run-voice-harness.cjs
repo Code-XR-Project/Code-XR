@@ -285,7 +285,12 @@ async function runTwoChatsScenario(browser, server) {
         agents: [IDE_CHAT, CHAT],
     });
     await page.waitForSelector('[data-codexr-voice="agent"]', { state: 'visible', timeout: 6000 });
-    assert.equal(await page.textContent('[data-codexr-voice="agent"]'), IDE_CHAT.label, 'the newest chat first');
+    // #1164: two chats and none opened the scene: only the chip, asking to choose; no microphone until then.
+    assert.equal(await page.textContent('[data-codexr-voice="agent"]'), 'Elige un chat (2)');
+    assert.equal(await page.isVisible('[data-codexr-voice="mic"]'), false, 'no microphone while no chat is chosen');
+    await shot(page, '05a-choose-chat');
+    await page.click('[data-codexr-voice="agent"]');
+    assert.equal(await page.textContent('[data-codexr-voice="agent"]'), IDE_CHAT.label, 'a click picks the first');
     await page.click('[data-codexr-voice="agent"]');
     assert.equal(await page.textContent('[data-codexr-voice="agent"]'), CHAT.label, 'a click switches chat');
     await speak(page, '¿por qué es tan complejo el parser?');

@@ -64,6 +64,8 @@ test('/code-xr opens what the settings say: the first view, and the browser or o
     const repository = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-open-'));
     t.after(() => fs.rmSync(repository, { recursive: true, force: true }));
     fs.mkdirSync(path.join(repository, '.git'));
+    const owners = [];
+    const voiceMailbox = { setOwner: async (root, id) => { owners.push([root, id]); } };
     const opened = async (settings) => {
         const calls = [];
         const runtime = {
@@ -71,11 +73,13 @@ test('/code-xr opens what the settings say: the first view, and the browser or o
             openScene: async (options) => { calls.push(options); return { ...SCENE, opened: options.open }; },
             followWhenStarted: () => calls.push('waits for the chat'),
         };
-        await createLauncher({ root: repository, runtime })({ args: '', sessionId: 'chat-1', confirmed: false });
+        await createLauncher({ root: repository, runtime, voiceMailbox })({ args: '', sessionId: 'chat-1', confirmed: false });
         return calls;
     };
     assert.deepEqual(await opened({}), [{ view: 'agent-flow', follow: 'chat-1', open: true }, 'waits for the chat']);
     assert.deepEqual(await opened({ firstView: 'city', openBrowser: false }), [{ open: false }]);
+    // #1164: the scene's voice talks to the chat that typed /code-xr (SCENE.target and the chat's folder).
+    assert.deepEqual(owners.slice(0, 2), [[ROOT, 'chat-1'], [repository, 'chat-1']]);
 });
 
 test('a command name may be typed in any case, a file path is kept as typed, and a word too many is not ignored', async () => {

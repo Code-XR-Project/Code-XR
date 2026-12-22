@@ -79,10 +79,17 @@
    * Returns { start(), stop(), refresh(), agents(), current(), select(id), next(), send(text, lang), waiting() }.
    */
   function createAgentLink(scope, handlers) {
-    var state = { agents: [], chosenId: null, timer: null, running: false, waiting: null, inFlight: false, failures: 0 };
+    // #1164: chosenId is the chat this scene talks to. It is set once (the chat that opened the scene, or the only chat)
+    // and changes only on the person's click: a sentence must never reach another chat on its own.
+    var state = { agents: [], chosenId: null, ownerId: null, timer: null, running: false, waiting: null, inFlight: false, failures: 0 };
+
+    function find(id) {
+      return id ? state.agents.find(function (agent) { return agent.id === id; }) || null : null;
+    }
 
     function current() {
-      return state.agents.find(function (agent) { return agent.id === state.chosenId; }) || state.agents[0] || null;
+      // The chosen chat; while it is away (closed, a late heartbeat), only the chat that opened the scene stands in.
+      return find(state.chosenId) || find(state.ownerId);
     }
 
     function schedule() {
@@ -95,7 +102,11 @@
       var before = state.agents.map(function (agent) { return agent.id + '|' + agent.label; }).join(',');
       var previous = current();
       state.agents = cleanAgents(list);
-      if (state.chosenId && !state.agents.some(function (agent) { return agent.id === state.chosenId; })) { state.chosenId = null; }
+      if (!state.chosenId) {
+        // Nothing chosen yet: the opener, or the one chat there is. Several and no opener: the person picks (the chip).
+        var first = find(state.ownerId) || (state.agents.length === 1 ? state.agents[0] : null);
+        if (first) { state.chosenId = first.id; }
+      }
       var after = state.agents.map(function (agent) { return agent.id + '|' + agent.label; }).join(',');
       if (before !== after || (previous && current() && previous.id !== current().id)) { handlers.onAgents?.(state.agents.slice(), current()); }
     }
@@ -112,6 +123,11 @@
         state.inFlight = false;
         // One failed check keeps the list it had; two in a row mean the chats (or the server) are gone.
         state.failures = result?.ok ? 0 : state.failures + 1;
+        if (result?.ok && typeof result.owner === 'string' && result.owner && result.owner !== state.ownerId) {
+          // Opened (again) from a chat with /code-xr: that is the person choosing it.
+          state.ownerId = result.owner;
+          state.chosenId = result.owner;
+        }
         if (result?.ok || state.failures > 1) { setAgents(result?.ok ? result.agents : []); }
         if (waiting && state.waiting === waiting) {
           var agent = state.agents.find(function (entry) { return entry.id === waiting.agentId; }) || waiting.agent;
@@ -167,6 +183,11 @@
       },
       /** The next chat in the list (the agent chip's click). */
       next: function () {
+        if (!current() && state.agents.length) {
+          state.chosenId = state.agents[0].id;
+          handlers.onAgents?.(state.agents.slice(), current());
+          return current();
+        }
         if (state.agents.length < 2) { return current(); }
         var index = state.agents.indexOf(current());
         state.chosenId = state.agents[(index + 1) % state.agents.length].id;
