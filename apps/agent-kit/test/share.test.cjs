@@ -45,7 +45,7 @@ test('share opens nothing before the yes, and the question says who enters, what
     const ask = await run('share');
     assert.equal(ask.confirm.destructive, true, 'Cancel comes first in the dialog');
     assert.equal(ask.confirm.yes, 'Download and share');
-    for (const said of [/temporary public link/, /a code that only you see/, /files and functions with their paths/, /commit messages and authors/, /do not see: the code, this chat, the commands/, /cannot talk to Claude/, /downloads cloudflared 2026\.5\.2.+51\.61 MiB.+SHA-256/, /ends with \/code-xr share stop/]) {
+    for (const said of [/temporary public link/, /a code that only you see/, /files and functions with their paths/, /commit messages and authors/, /do not see: the code, this chat, the commands/, /cannot talk to Claude/, /downloads cloudflared 2026\.5\.2.+51\.61 MiB.+SHA-256/, /ends with \/code-xr share off/]) {
         assert.match(ask.confirm.question, said);
     }
     assert.deepEqual(calls, []);
@@ -54,14 +54,29 @@ test('share opens nothing before the yes, and the question says who enters, what
     assert.ok(open.text.includes(LINK) && /█/.test(open.text), 'the link and its QR code');
     assert.equal(open.shared, true);
     const early = await launcher({ share: { ...SHARE, advice: 'Do not open or send it yet.' } }).run('share');
-    assert.ok(early.text.includes(LINK) && early.text.includes('Do not open or send it yet.') && !/█/.test(early.text), 'no QR code until the link opens (#1179)');
+    assert.ok(early.text.includes(LINK) && early.text.includes('Do not open or send it yet.') && early.text.indexOf('WARNING') < early.text.indexOf('█'), 'the warning, then the QR code (#1180)');
+    assert.ok(/The link is active/.test(open.text) && !/WARNING/.test(open.text));
     assert.equal(open.note, undefined, 'nothing for Claude');
     const again = await run('share');
     assert.equal(again.confirm, undefined);
     assert.deepEqual(calls, ['share'], 'asked again, the same link');
     assert.match((await run('status')).text, /Shared on the internet: https:\/\/some-words/);
     assert.equal((await launcher().run('share')).confirm.yes, 'Share it');
-    assert.deepEqual((await launcher().run('share confirm')).shared, true, 'typed, where there is no dialog');
+    for (const typed of ['share confirm', 'share on confirm', 'share ON CONFIRM']) {
+        assert.equal((await launcher().run(typed)).shared, true, 'typed, where there is no dialog');
+    }
+});
+
+test('#1180 on and off, whether it is shared or not', async () => {
+    const off = launcher();
+    assert.equal((await off.run('share on')).confirm.yes, 'Share it', 'on still asks');
+    assert.match((await off.run('share off')).text, /was not shared/);
+    assert.deepEqual(off.calls, ['stop']);
+    const on = launcher({ share: SHARE });
+    assert.deepEqual(await on.run('share on'), await on.run('share'), 'already on: the link and the QR code again');
+    assert.deepEqual(on.calls, []);
+    assert.match((await on.run('share off')).text, /^The link is closed/);
+    assert.deepEqual(on.calls, ['stop']);
 });
 
 test('the chat is another question, and needs a share', async () => {
@@ -81,7 +96,7 @@ test('who waits, putting somebody out, stopping, and words it does not take', as
     assert.match((await run('share kick ana')).text, /^Ana is out/);
     assert.match((await run('share kick bob')).text, /No single guest is called "bob"\. Inside: Ana, Luis\./);
     assert.match((await run('share stop')).text, /^The link is closed/);
-    for (const typed of ['share now', 'share confirm it', 'share stop it', 'share chat all']) {
+    for (const typed of ['share now', 'share confirm it', 'share stop it', 'share on now', 'share off now', 'share chat all']) {
         assert.match((await run(typed)).text, /^How to use it/, typed);
     }
     assert.deepEqual(calls, ['kick ana', 'kick bob', 'stop']);
@@ -93,7 +108,7 @@ test('Tab: the words of share, and who is inside after kick', async () => {
     const table = completionTable(DEFAULT_KIT_SETTINGS, [], ['Ana', 'Luke Skywalker']);
     const dim = (text) => dimText(complete(text, table));
     assert.equal(dim('/code-xr sha'), 're');
-    assert.equal(dim('/code-xr share '), 'chat   kick | stop');
+    assert.equal(dim('/code-xr share '), 'on   off | chat | kick');
     assert.equal(dim('/code-xr share k'), 'ick');
     assert.equal(dim('/code-xr share kick L'), 'uke');
     assert.equal(dim('/code-xr share chat '), '');
@@ -170,15 +185,15 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
     const { url, advice } = await share.start(id);
     // The link comes at once, not to be opened yet; the person is told when it works, and when it stops.
     assert.match(advice, /Do not open or send it yet/);
-    assert.match((await share.news(0)).status, /does not open/);
+    assert.match((await share.news(0)).status, /not open yet/);
     const opened = share.news(10_000);
     say(null);
-    assert.match((await opened).notices[0], /The link works now/);
+    assert.match((await opened).notices[0], /The link is active/);
     assert.equal(share.status().advice, null);
     say('The link stopped working.');
     assert.deepEqual((await share.news(0)).notices, ['The link stopped working.']);
     say(null);
-    assert.match((await share.news(0)).notices[0], /The link works now/);
+    assert.match((await share.news(0)).notices[0], /The link is active/);
     assert.equal(share.status().url, url);
     const { pid, args } = tunnel();
     assert.deepEqual(args.slice(0, 4), ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`]);
