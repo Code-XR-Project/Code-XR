@@ -22,6 +22,7 @@ export const COMMANDS: readonly (readonly [usage: string, does: string])[] = [
     ['/code-xr refresh', 'measure the project again now, in the open scene'],
     ['/code-xr vr', 'open the scene in a headset: address and QR code (asks first)'],
     ['/code-xr export [folder]', 'save the scene as a folder that opens without Code-XR'],
+    ['/code-xr config [setting] [value]', 'your settings: see them, change one'],
     ['/code-xr status', 'what is running, which chat it follows, who is watching'],
     ['/code-xr stop', 'stop the scene'],
     ['/code-xr clean-chats', 'delete this repository\'s old Claude Code chats (asks first)'],

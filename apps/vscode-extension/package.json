@@ -786,6 +786,43 @@
           "type": "boolean",
           "default": false,
           "markdownDescription": "Let your AI agent (Claude Code, or the editor's language model) reword the newcomer tour's narration after each forecast. It receives the tour's texts, file paths and numbers, never a name, an email or a commit message; a stop whose rewording states anything the script does not keep the script's words. Off (the default) uses the script alone."
+        },
+        "codeXR.agentFlow.realTime": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Agent Flow replays each step with the pause the agent really took. Off plays every step at the same pace."
+        },
+        "codeXR.agentFlow.speed": {
+          "type": "string",
+          "enum": [
+            "0.5",
+            "1",
+            "2",
+            "4"
+          ],
+          "enumItemLabels": [
+            "0.5x",
+            "1x",
+            "2x",
+            "4x"
+          ],
+          "default": "1",
+          "markdownDescription": "How fast Agent Flow replays when it opens. 1x is the normal speed."
+        },
+        "codeXR.agentFlow.director": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Open Agent Flow with the Director on: the camera follows the agents by itself. On desktop screens only, never in a headset."
+        },
+        "codeXR.agentFlow.seeThrough": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "The buildings around the one an agent works on turn transparent, so they do not hide it."
+        },
+        "codeXR.agentFlow.heat": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Open Agent Flow with the heat on: the files the agents read and search the most are colored."
         }
       }
     },
