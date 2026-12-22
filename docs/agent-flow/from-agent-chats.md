@@ -64,6 +64,11 @@ message, so a page the command itself opens finds it once its city is drawn. Eac
 answers a request once, only within a minute of it, and only on this computer
 (`startAskedReplay` in `datasetAndProtocol.js`): a guest or a headset keeps its own view.
 
+It keeps the real pace between steps, but no wait is longer than 2.5 s (#1150): Claude can
+think for a minute between two steps, and at the real pace the replay looked stuck on its
+first one. The cap ends with the replay, or when the person moves the playhead. Pressing
+Play in the controller still follows the real times.
+
 ## Pointing at a building
 
 While the scene is open, Claude lights up the building its answer is about

@@ -2,6 +2,7 @@ import * as path from 'node:path';
 import type { FileMetrics } from '@codexr/core/agent-context/analysisFiles';
 import type { FileVersionDelta } from '@codexr/core/metrics/fileVersionMetrics';
 import type { FunctionMetric } from '@codexr/core/metrics/functionMetrics';
+import type { LastTurn } from '../runtime/lastTurn';
 import { complexityChange, formatFunctionDelta, type FunctionDelta } from '@codexr/core/metrics/functionMetricsDelta';
 
 /**
@@ -15,7 +16,7 @@ export const COMMANDS: readonly (readonly [usage: string, does: string])[] = [
     ['/code-xr', 'open the scene in Agent Flow, following this chat'],
     ['/code-xr focus <file>', 'take the camera to a file\'s building'],
     ['/code-xr replay [n]', 'play the last turn again (or the last n)'],
-    ['/code-xr turn', 'what the last turn did to the code: files, functions, complexity'],
+    ['/code-xr turn [n]', 'what your last prompt changed (or the nth last): files, functions, complexity'],
     ['/code-xr hotspots', 'the files that are complex and change often'],
     ['/code-xr metrics <file>', 'a file\'s measurements and its functions'],
     ['/code-xr refresh', 'measure the project again now, in the open scene'],
@@ -110,15 +111,17 @@ function fileRow(delta: FileVersionDelta): string[] {
 }
 
 /** What a turn did to the code: per file, then the functions it moved, worst first. */
-export function turnText(prompt: string, deltas: readonly FileVersionDelta[], unmeasured: readonly string[]): string {
+export function turnText({ prompt, unmeasured, complete }: Pick<LastTurn, 'prompt' | 'unmeasured' | 'complete'>, deltas: readonly FileVersionDelta[], back = 1): string {
+    const which = back === 1 ? 'Last turn' : back === 2 ? 'The turn before last' : `${back - 1} turns before the last`;
+    const partial = complete ? '' : '\nThis turn is older than the first /code-xr here, so files changed by a shell command can be missing. The next ones are complete.';
     const asked = prompt ? ` ("${prompt.length > 60 ? `${prompt.slice(0, 59)}…` : prompt}")` : '';
     const measured = deltas.filter((delta) => delta.measured);
     const others = [...deltas.filter((delta) => !delta.measured).map((delta) => delta.path), ...unmeasured];
     if (!measured.length && !others.length) {
-        return `The last turn${asked} changed no file.`;
+        return `${which}${asked}: no file changed.${partial}`;
     }
     const total = measured.reduce((sum, delta) => sum + (delta.delta?.complexity ?? 0), 0);
-    const parts = [`Last turn${asked}: ${plural(measured.length + others.length, 'file')} changed${measured.length ? `, complexity ${total === 0 ? 'the same' : signed(total)}` : ''}.`];
+    const parts = [`${which}${asked}: ${plural(measured.length + others.length, 'file')} changed${measured.length ? `, complexity ${total === 0 ? 'the same' : signed(total)}` : ''}.`];
     if (measured.length) {
         parts.push(table([['complexity', 'code lines', 'functions', 'file'], ...measured.map(fileRow)]));
     }
@@ -129,9 +132,9 @@ export function turnText(prompt: string, deltas: readonly FileVersionDelta[], un
             ...(functions.length > shown.length ? [`  and ${functions.length - shown.length} more.`] : [])].join('\n'));
     }
     if (others.length) {
-        parts.push(`Not measured (not source code, or changed by a shell command): ${others.slice(0, 8).join(', ')}${others.length > 8 ? ` and ${others.length - 8} more` : ''}.`);
+        parts.push(`Not measured (${complete ? 'not source code' : 'not source code, or changed by a shell command'}): ${others.slice(0, 8).join(', ')}${others.length > 8 ? ` and ${others.length - 8} more` : ''}.`);
     }
-    return parts.join('\n');
+    return `${parts.join('\n')}${partial}`;
 }
 
 export type FileMatch = { readonly record: FileMetrics } | { readonly error: string };

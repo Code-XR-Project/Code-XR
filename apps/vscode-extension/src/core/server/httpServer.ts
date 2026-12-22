@@ -2,25 +2,22 @@ import * as http from 'http';
 import type { HostDisposable } from '../host/codeXRHost';
 import { fileToServerMap } from './fileToServerMap';
 import { NetworkUtils } from './networkUtils';
+import { openNetworkListener, type NetworkListener } from './networkListener';
 import { ScreenBroadcastSignalingServer } from './broadcast/screenBroadcastSignalingServer';
 import { CollaborationApplicationMessageContext, CollaborationMessage, CollaborationRoomServer } from './collaboration/collaborationRoomServer';
 import type { ParticipantRemovalResult } from './collaboration/roomTypes';
 import { CollaborationProfileManager } from '../collaboration/collaborationProfileManager';
 import { ConnectedParticipantSummary } from '../collaboration/connectedParticipant';
 import { RemoteSessionAuthority } from '../remote-access/remoteSessionAuthority';
-import { handleOpenInEditorMessage, isLoopbackAddress, sessionAnalysisRoot } from './analysis/editorNavigation';
-import { handleVoiceInterpretMessage } from './analysis/voiceInterpretBridge';
+import { isLoopbackAddress, sessionAnalysisRoot } from './analysis/editorNavigation';
 import { BUILDING_ASK_MESSAGE, handleBuildingAskMessage, pythonFunctionsMeasure } from './analysis/buildingTalkBridge';
-import { VOICE_INTERPRET_MESSAGE } from '../voice/voiceIntentCatalogue';
-import { handleVoicePartialMessage, handleVoiceSpeechMessage, handleVoiceTranscribeMessage } from './analysis/voiceSpeechBridge';
-import { VOICE_SPEECH_MESSAGE, VOICE_TRANSCRIBE_MESSAGE, VOICE_TRANSCRIBE_PARTIAL_MESSAGE } from '../voice/speechProtocol';
 import { REVEAL_IN_SCENE_MESSAGE, revealPayloadOptions, scenePathOf, type RevealInSceneOptions } from './analysis/sceneReveal';
 import { buildSceneHighlightPayload, clearSceneHighlightPayload, HIGHLIGHT_IN_SCENE_MESSAGE, type SceneHighlightInput } from './analysis/sceneHighlight';
-import { handleSceneNoteMessage, sceneNoteMarkersPayload } from './analysis/sceneNotes';
-import { SCENE_NOTE_MARKERS_MESSAGE, SCENE_NOTE_MESSAGE } from '../agent-prompts/sceneNotes';
+import { sceneNoteMarkersPayload } from './analysis/sceneNotes';
+import { SCENE_NOTE_MARKERS_MESSAGE } from '../agent-prompts/sceneNotes';
 import { hostMessageContext, sceneModeOptions, switchSceneMode, type SceneModeResult, type SceneModes } from './analysis/sceneModeControl';
-import { handleRefactorPreviewMessage, handleRefactorProposeMessage, refactorMarkersPayload, type AbsoluteRefactorMarker } from './analysis/handsRefactor';
-import { REFACTOR_MARKERS_MESSAGE, REFACTOR_PREVIEW_MESSAGE, REFACTOR_PROPOSE_MESSAGE } from '../agent-prompts/handsRefactor';
+import { refactorMarkersPayload, type AbsoluteRefactorMarker } from './analysis/handsRefactor';
+import { REFACTOR_MARKERS_MESSAGE } from '../agent-prompts/handsRefactor';
 import { addCorsHeaders, sendErrorResponse, sendJsonResponse } from './http/httpRespond';
 import { StaticAssetServer } from './http/staticAssets';
 import { withCurrentScenePreferences } from '../charts/scenePreferences';
@@ -29,6 +26,7 @@ import { contentTypeOf, localLibraryFileOf, localSceneLibrariesEnabled, readLoca
 import { RemoteAccessPolicy } from './remote/remoteAccessPolicy';
 import { RemotePairingApi } from './remote/remotePairingApi';
 import { CollaborationSessionApi } from './collaboration/collaborationSessionApi';
+import { ROOM_HANDLERS_WITH_ROOT, VOICE_ROOM_HANDLERS } from './analysis/roomMessageHandlers';
 import { AnalysisFeatureHost } from './analysis/analysisFeatureHost';
 import { AnalysisMessageRouter } from './analysis/analysisMessageRouter';
 import { DependencyGraphBridge } from './analysis/dependencyGraphBridge';
@@ -62,26 +60,6 @@ export interface HttpServerConfig {
     analysisSessionId?: string;
 }
 
-type RoomHandler<A extends unknown[]> = (context: CollaborationApplicationMessageContext, payload: unknown, ...rest: A) => Promise<boolean> | boolean;
-
-/** Room messages answered with the session's analysed folder: #16 "Open in editor", #591 scene notes, #1015 refactor proposals. */
-// Maps, not object literals: a message type such as "constructor" must find nothing.
-const ROOM_HANDLERS_WITH_ROOT: ReadonlyMap<string, RoomHandler<[root: string | null]>> = new Map<string, RoomHandler<[root: string | null]>>([
-    ['open-in-editor', handleOpenInEditorMessage],
-    [SCENE_NOTE_MESSAGE, handleSceneNoteMessage],
-    [REFACTOR_PREVIEW_MESSAGE, handleRefactorPreviewMessage],
-    [REFACTOR_PROPOSE_MESSAGE, handleRefactorProposeMessage],
-]);
-
-/** #682 voice: answered for every analysis and every host, from the payload alone. */
-const VOICE_ROOM_HANDLERS: ReadonlyMap<string, RoomHandler<[]>> = new Map<string, RoomHandler<[]>>([
-    [VOICE_INTERPRET_MESSAGE, handleVoiceInterpretMessage],
-    [VOICE_SPEECH_MESSAGE, handleVoiceSpeechMessage],
-    [VOICE_TRANSCRIBE_MESSAGE, handleVoiceTranscribeMessage],
-    [VOICE_TRANSCRIBE_PARTIAL_MESSAGE, handleVoicePartialMessage],
-]);
-
-
 /**
  * HTTP Server instance
  * Provides basic HTTP server functionality for CodeXR
@@ -101,6 +79,7 @@ export class HttpServer {
     private collaborationProfileSubscription: HostDisposable | null = null;
     private readonly remoteSessionAuthority = new RemoteSessionAuthority();
     private remotePublicUrl: string | null = null;
+    private networkListener: NetworkListener | null = null;
     private readonly analysisHost: AnalysisFeatureHost;
     private readonly dependencyBridge: DependencyGraphBridge;
     private readonly historicalBridge: HistoricalComparisonBridge;
@@ -261,6 +240,25 @@ export class HttpServer {
                 }
             });
         });
+    }
+
+    /** #1151: also serves this scene to the local network, over HTTPS, until it stops; gives the port (networkListener.ts). */
+    public async openToNetwork(): Promise<number> {
+        const context = this.config.extensionContext;
+        if (!this.isRunning || !context) {
+            throw new Error('SERVER: Only a running scene can be opened to the network');
+        }
+        const listener = this.networkListener ?? await openNetworkListener({
+            context, fromPort: this.config.port + 1,
+            onRequest: (request, response) => this.handleRequest(request, response),
+            onUpgrade: (request, socket, head) => { this.server?.emit('upgrade', request, socket, head); },
+        });
+        if (!this.isRunning) {
+            listener.close();
+            throw new Error('SERVER: The scene stopped while it was being opened to the network');
+        }
+        this.networkListener = listener;
+        return listener.port;
     }
 
     /**
@@ -528,6 +526,8 @@ export class HttpServer {
     }
 
     public disposeRuntimeFeatures(): void {
+        this.networkListener?.close();
+        this.networkListener = null;
         this.collaborationProfileSubscription?.dispose();
         this.collaborationProfileSubscription = null;
         this.collaborationRoomServer?.dispose();

@@ -111,8 +111,8 @@ arguments of the one command, not commands of their own:
 |---|---|
 | `/code-xr help` | Lists these commands |
 | `/code-xr focus <file>` | The camera flies to the file's building, which stays marked. Desktop pages of this computer only; a headset keeps its view |
-| `/code-xr replay [n]` | Agent Flow plays the chat's last turn (or last `n`) again |
-| `/code-xr turn` | What the last turn did to the code: complexity, lines and functions of each file, before and after. Needs no scene |
+| `/code-xr replay [n]` | Agent Flow plays the chat's last turn (or last `n`) again, with Claude's long waits cut to 2.5 s |
+| `/code-xr turn [n]` | What the last prompt changed (or the `n`th last): files, functions, and complexity before and after. Needs no scene |
 | `/code-xr hotspots` | The ten files with the most complexity times recent commits |
 | `/code-xr metrics <file>` | A file's measurements and its functions, the most complex first |
 | `/code-xr refresh` | Measures the project again now, in the open scene. The scene already does it by itself a few seconds after a file is saved; this does not wait |
@@ -169,16 +169,28 @@ is no note; Claude then has only the description of `focus_file` to go by.
 written its transcript: the scene then switches to the chat when the file
 appears (`KitRuntime.followWhenStarted`).
 
-**How `turn` knows the "before" (#1148).** Claude Code's transcript keeps, with every
-Edit and Write, the whole file as it was. The first one of each file in the turn,
-sub-agents included, is measured against the file on disk now
-(`src/runtime/lastTurn.ts`, `core/metrics/fileVersionMeasure.ts`). Files changed by a
-shell command are listed as not measured.
+**How `turn` knows the "before" (#1148, #1152).** A turn is one prompt of the person.
+The `UserPromptSubmit` hook sends each prompt to the plugin's server before Claude reads
+it (its answer is empty, so nothing is added to the prompt), and the server keeps how the
+project's files are at that moment (`src/runtime/turnSnapshots.ts`). `turn` measures the
+difference, whatever made it: Claude's edit tools, a script, `sed`, a formatter.
+
+- It starts with the first `/code-xr` command in a repository; before that nothing is kept.
+  For an older turn, the chat's transcript is read (`src/runtime/lastTurn.ts`): it has the
+  files Claude's edit tools changed, not those of a shell command, and `turn` says so.
+- A snapshot is a Git tree with an index and objects of its own in
+  `~/.codexr/projects/<project>/turns/`. The repository's index, objects and history are not
+  touched, ignored files stay out, and nothing leaves this computer. The last 20 turns of a
+  chat are kept, for a week after its last prompt or until `clean-chats` deletes the chat.
+- What anyone changes between two prompts counts: the person's own edits, or another chat
+  working in the same folder.
 
 **What `vr` opens (#1148).** A scene is served to this computer only, over HTTP.
-WebXR in a headset needs a secure page, so after the yes the scene is served again
-on every network interface over HTTPS, with the certificate Code-XR makes
-(the headset warns about it once). Anyone on the network can open it, with the
+WebXR in a headset needs a secure page, so after the yes the same scene also gets an
+HTTPS address on every network interface, with the certificate Code-XR makes
+(the headset warns about it once). The pages open on this computer keep their address
+and their session, and the headset joins their room (`core/server/networkListener.ts`,
+#1151). Anyone on the network can open it, with the
 project's file names and the chat's activity; `/code-xr stop` closes it and the next
 `/code-xr` is private again. The address is that of the first real network adapter;
 WSL, Hyper-V, Docker and VPN ones are listed as alternatives (`src/runtime/lanAddress.ts`).

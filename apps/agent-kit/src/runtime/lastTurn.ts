@@ -6,7 +6,8 @@ import { ClaudeCodeTranscriptParser } from '@codexr/core/agent-flow/claudeCodeTr
 import type { FileVersions } from '@codexr/core/metrics/fileVersionMetrics';
 
 /**
- * What the chat's last turn did to the files (#1148, `/code-xr turn`), read
+ * What the chat's last turn did to the files (#1148, `/code-xr turn`), for a
+ * turn turnSnapshots.ts did not keep (one older than the first /code-xr), read
  * from the transcript Claude Code writes: every Edit and Write records the
  * whole file as it was before it, so the turn's "before" needs no Git and no
  * snapshot of ours. "After" is the file on disk now.
@@ -19,6 +20,8 @@ export interface LastTurn {
     readonly files: readonly FileVersions[];
     /** Files the turn wrote another way (a shell command, a notebook): their earlier text is unknown. */
     readonly unmeasured: readonly string[];
+    /** False when a shell command may have changed files that are not here. */
+    readonly complete: boolean;
 }
 
 /** A chat's transcript (`<config>/projects/<folder>/<id>.jsonl`), or null while Claude Code has not written it. */
@@ -98,7 +101,7 @@ class TurnFiles {
         const known = new Set([...this.before.keys()].map((file) => insideRoot(root, file)));
         const others = [...this.written.values()].flat().map((file) => insideRoot(root, file))
             .filter((file): file is string => file !== null && !known.has(file));
-        return { prompt: this.prompt, files, unmeasured: [...new Set(others)].sort() };
+        return { prompt: this.prompt, complete: false, files, unmeasured: [...new Set(others)].sort() };
     }
 }
 

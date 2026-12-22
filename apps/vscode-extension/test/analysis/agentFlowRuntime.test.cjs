@@ -361,6 +361,33 @@ test('playback: play advances one step per interval, waits for the hop, stops at
     assert.equal(playback.play(), false, 'nothing to play without steps');
 });
 
+test('#1150 playback: an asked replay caps the real waits until it ends or the playhead is moved', () => {
+    const clock = fakeScheduler();
+    const steps = [{ at: 1000, turn: 0 }, { at: 2000, turn: 0 }, { at: 42_000, turn: 0 }, { at: 82_000, turn: 0 }];
+    const playback = api.createPlayback({
+        schedule: clock.schedule, cancel: clock.cancel, getCount: () => steps.length, getStepTiming: (index) => steps[index],
+    });
+    playback.reset(-1);
+    playback.play(2500);
+    clock.fire();
+    assert.equal(clock.pending()[0].ms, 1000, 'a short wait is the real one');
+    clock.fire();
+    assert.equal(clock.pending()[0].ms, 2500, 'not the 40 s Claude was thinking');
+    playback.pause();
+    playback.play();
+    assert.equal(playback.interval(), 2500, 'a pause keeps the cap');
+    clock.fire();
+    clock.fire();
+    assert.equal(playback.getState().index, 3);
+    clock.fire();
+    assert.equal(playback.getState().playing, false);
+    assert.equal(playback.interval(3), 40_000, 'the replay ended: real time again');
+    playback.seek(0);
+    playback.play(2500);
+    playback.seek(1);
+    assert.equal(playback.interval(), 40_000, 'the person moved the playhead');
+});
+
 test('playback: seeking, stepping and turn jumps never animate backwards', () => {
     const clock = fakeScheduler();
     const positions = [];
