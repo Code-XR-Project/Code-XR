@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { AgentActionError, type AgentActions, type SceneInfo } from '@codexr/core/agent-context/agentActions';
+import { AgentVoiceMailbox } from '@codexr/core/voice/agentVoiceMailbox';
 import type { McpToolHandler, McpToolResult } from '@codexr/core/agent-context/mcpProtocol';
 import type { FileMetrics } from '@codexr/core/agent-context/analysisFiles';
 import { qrTerminalText } from '@codexr/core/xr/headsetQr';
@@ -107,6 +108,8 @@ export interface LauncherOptions {
     readonly root: string;
     readonly runtime: LauncherActions;
     readonly claudeDir?: string;
+    /** #1164: where the scene learns which chat opened it (tests pass their own). */
+    readonly voiceMailbox?: AgentVoiceMailbox;
 }
 
 const MAX_REPLAY_TURNS = 50;
@@ -210,6 +213,11 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
                 };
             }
             throw error;
+        }
+        // #1164: the scene's voice talks to the chat that typed /code-xr, never to another chat of the same folder.
+        if (request.sessionId) {
+            const mailbox = options.voiceMailbox ?? new AgentVoiceMailbox();
+            await Promise.all([...new Set([scene.target, options.root])].map((root) => mailbox.setOwner(root, request.sessionId as string))).catch(() => undefined);
         }
         const waiting = inAgentFlow && request.sessionId !== null && !followsChat(scene, request.sessionId);
         if (waiting) {

@@ -42,7 +42,7 @@ function manualTimers() {
 /** A server as the room shows it to the scene (core/server/analysis/agentVoiceBridge.ts). */
 function fakeHost(agents) {
     const host = { agents, sent: [], statusAsked: [], reply: null };
-    host.status = (request) => { host.statusAsked.push(request); return { requestId: request.requestId, ok: true, agents: host.agents, ...(host.reply && request.agentId ? { reply: host.reply } : {}) }; };
+    host.status = (request) => { host.statusAsked.push(request); return { requestId: request.requestId, ok: true, agents: host.agents, ...(host.owner ? { owner: host.owner } : {}), ...(host.reply && request.agentId ? { reply: host.reply } : {}) }; };
     host.send = (request) => {
         host.sent.push(request);
         const agent = host.agents.find((entry) => entry.id === request.agentId);
@@ -71,7 +71,8 @@ test('#1159 the link lists the open chats, sends to the chosen one and hands bac
     const scope = { CodeXRAgentVoiceHost: host, setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout };
     const link = runtime.__testing.createAgentLink(scope, { onAgents: (list, current) => changes.push([list.length, current && current.id]), onReply: (reply) => replies.push(reply) });
     await link.refresh();
-    assert.deepEqual(changes, [[2, 'session-a']], 'the most recent chat is the default');
+    assert.deepEqual(changes, [[2, null]], '#1164: two chats and none opened the scene: no guess, the person picks');
+    assert.equal(link.next().id, 'session-a', 'the chip picks the first');
     assert.equal(link.next().id, 'chat-b', 'the chip walks the open chats');
     const sent = await link.send('¿Por qué es tan complejo el parser?', 'es');
     assert.equal(sent.ok, true);
@@ -89,12 +90,43 @@ test('#1159 the link lists the open chats, sends to the chosen one and hands bac
     assert.equal(replies[0].text, 'Porque **parseExpression** tiene 40 ramas.');
     assert.equal(replies[0].agent.id, 'chat-b');
     assert.equal(link.waiting(), false, 'one answer per sentence');
+    // #1164: the list reorders or another chat appears: the chosen one stays.
+    host.agents = [{ id: 'chat-z', kind: 'claude-code', label: 'Claude Code · Desarrollo' }, ...host.agents.slice().reverse()];
+    await link.refresh();
+    assert.equal(link.current().id, 'chat-b');
+    // The chosen chat is away: no other chat takes the words on its own.
+    host.agents = host.agents.filter((agent) => agent.id !== 'chat-b');
+    await link.refresh();
+    assert.equal(link.current(), null);
+    host.agents.push({ id: 'chat-b', kind: 'ide-chat', label: 'Code-XR IDE · Fix the parser' });
+    await link.refresh();
+    assert.equal(link.current().id, 'chat-b', 'back after a late heartbeat');
     // The chat closes: nothing is offered, and a sentence finds no chat.
     host.agents = [];
     await link.refresh();
     assert.equal(link.current(), null);
     assert.deepEqual(plain(changes.at(-1)), [0, null]);
     assert.deepEqual(plain(await link.send('hola', 'es')), { ok: false, reason: 'no-agent' });
+});
+
+test('#1164 the chat that opened the scene is the one it talks to, and stands in while the chosen one is away', async () => {
+    const timers = manualTimers();
+    const host = fakeHost([
+        { id: 'newer', kind: 'claude-code', label: 'Claude Code · Desarrollo' },
+        { id: 'opener', kind: 'claude-code', label: 'Claude Code · demo' },
+    ]);
+    host.owner = 'opener';
+    const link = runtime.__testing.createAgentLink({ CodeXRAgentVoiceHost: host, setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout }, {});
+    await link.refresh();
+    assert.equal(link.current().id, 'opener');
+    assert.equal(link.next().id, 'newer', 'the person can still switch');
+    host.agents = host.agents.filter((agent) => agent.id !== 'newer');
+    await link.refresh();
+    assert.equal(link.current().id, 'opener', 'the opener stands in');
+    host.agents.push({ id: 'third', kind: 'claude-code', label: 'x' });
+    host.owner = 'third';
+    await link.refresh();
+    assert.equal(link.current().id, 'third', '/code-xr typed in another chat moves the scene to it');
 });
 
 test('#1159 no chat open: the runtime is not available and sends nothing', async () => {

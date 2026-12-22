@@ -45,6 +45,7 @@
     '.cxv-caption[data-kind="understood"]{color:#f8fafc}',
     '.cxv-caption[data-kind="thinking"]{color:#cbd5e1;font-style:italic}',
     '.cxv-caption .cxv-label{display:block;font-size:10px;font-style:normal;letter-spacing:.12em;text-transform:uppercase;color:' + ACCENT + ';margin-bottom:3px}',
+    '.cxv-row[data-choosing="true"] > :not(.cxv-agent){display:none}',
     '.cxv-toast{display:none;align-items:flex-start;gap:9px;padding:10px 14px;font-size:14px;line-height:1.35;max-width:460px}',
     '.cxv-toast[data-shown="true"]{display:flex}',
     '.cxv-toast .cxv-icon{flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;margin-top:1px}',
@@ -100,6 +101,8 @@
       boxNoteUnsupported: 'Voice is not available in this browser: what you type here goes to {agent}.',
       agentTitle: 'Your words go to this chat',
       agentTitleMany: 'Your words go to this chat. Click to switch ({count} open)',
+      agentChoose: 'Choose a chat ({count})',
+      agentChooseTitle: '{count} chats work on this project and none opened this scene. Click to choose the one your words go to',
       sending: 'Sending to {agent}',
       sent: 'Sent to {agent}',
       answer: 'Answer from {agent}',
@@ -146,6 +149,8 @@
       boxNoteUnsupported: 'La voz no está disponible en este navegador: lo que escribas aquí va a {agent}.',
       agentTitle: 'Tus palabras van a este chat',
       agentTitleMany: 'Tus palabras van a este chat. Haz clic para cambiar ({count} abiertos)',
+      agentChoose: 'Elige un chat ({count})',
+      agentChooseTitle: 'Hay {count} chats en este proyecto y ninguno abrió esta escena. Haz clic para elegir a cuál van tus palabras',
       sending: 'Enviando a {agent}',
       sent: 'Enviado a {agent}',
       answer: 'Respuesta de {agent}',
@@ -369,9 +374,11 @@
     function renderMic() {
       var fill = { agent: agentName(), count: agentCount };
       // #1159: no open chat, no microphone and no typed box.
-      row.setAttribute('data-shown', agent ? 'true' : 'false');
-      agentChip.textContent = agentName();
-      agentChip.setAttribute('title', hudText(lang, agentCount > 1 ? 'agentTitleMany' : 'agentTitle', fill));
+      var choosing = !agent && agentCount > 0;
+      row.setAttribute('data-shown', agent || choosing ? 'true' : 'false');
+      row.setAttribute('data-choosing', choosing ? 'true' : 'false');
+      agentChip.textContent = choosing ? hudText(lang, 'agentChoose', fill) : agentName();
+      agentChip.setAttribute('title', hudText(lang, choosing ? 'agentChooseTitle' : agentCount > 1 ? 'agentTitleMany' : 'agentTitle', fill));
       agentChip.setAttribute('data-single', agentCount > 1 ? 'false' : 'true');
       speakChip.innerHTML = readAloud ? SPEAK_ICON : MUTED_ICON;
       speakChip.setAttribute('aria-pressed', readAloud ? 'true' : 'false');
@@ -473,7 +480,8 @@
       /** #1159: the chat the words go to (null: none open, the HUD hides) and how many are open. */
       setAgent: function (next, count) {
         agent = next && next.label ? next : null;
-        agentCount = agent ? Math.max(1, Number(count) || 1) : 0;
+        // #1164: chats there but none chosen: only the chip shows, asking the person to pick one (no microphone).
+        agentCount = agent ? Math.max(1, Number(count) || 1) : Math.max(0, Number(count) || 0);
         if (!agent) { api.closeCommandBox(); }
         renderMic();
       },

@@ -89,8 +89,9 @@ export class AgentVoiceChats {
         const current = new Map(chats.map((chat) => [voiceListenerId(chat.sessionId), chat.sessionId]));
         const key = [...current.keys()].join('|');
         if (key !== this.announcedKey || now - this.announcedAt >= LISTENER_REFRESH_MS) {
-            // Announced together, a millisecond apart, so the newest chat is the scene's first.
-            await Promise.all(chats.map((chat, index) => this.mailbox.announce({ id: voiceListenerId(chat.sessionId), kind: 'ide-chat', label: chat.label, root: chat.root }, now - index)));
+            // Announced together, a millisecond apart, in the order of the chat list. The scene keeps the order in which
+            // chats first appeared (#1164) and, with several, lets the person choose: it never picks one on its own.
+            await Promise.all(chats.map((chat, index) => this.mailbox.announce({ id: voiceListenerId(chat.sessionId), kind: 'ide-chat', label: chat.label, root: chat.root }, now + index)));
             await Promise.all([...this.announced.keys()].filter((id) => !current.has(id)).map((id) => this.mailbox.withdraw(id)));
             this.announced = current;
             this.announcedKey = key;
