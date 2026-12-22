@@ -73,8 +73,9 @@ async function promptBox({ answers = true } = {}) {
         ui: { invalidate: () => { state.hidden++; } },
         mcp: {
             connect: async () => ({ isConnected: true, server: 'plugin:code-xr:code-xr' }),
-            call: async (_server, _tool, input) => {
+            call: async (_server, tool, input) => {
                 state.asked++;
+                assert.equal(tool, 'plugin_event', 'never the tool that runs commands (#1162)');
                 assert.deepEqual(input, { event: 'complete', settings: { palette: 'foxy' } });
                 return answers ? { content: [{ type: 'text', text: JSON.stringify(TABLE) }] } : { isError: true, content: [] };
             },
@@ -144,7 +145,7 @@ test('the server says what can be typed: every command of help, every setting wi
     try {
         await client.request('initialize', { protocolVersion: '2025-06-18', capabilities: {} });
         const run = async (args) => JSON.parse(textOf(await client.call('run_command', args)));
-        const table = await run({ event: 'complete', settings: { palette: 'sunset' } });
+        const table = JSON.parse(textOf(await client.call('plugin_event', { event: 'complete', settings: { palette: 'sunset' } })));
         const listed = (await run({ args: 'help' })).text.match(/^\s*\/code-xr [a-z-]+/gm).map((line) => line.trim().split(' ')[1]);
         assert.deepEqual(table.commands.map((command) => command.name), [...listed, 'help']);
         assert.deepEqual(table.commands[0], { name: 'focus', does: 'take the camera to a file\'s building', takes: '<file>' });

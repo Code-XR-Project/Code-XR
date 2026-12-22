@@ -9,7 +9,7 @@
 //   its first row;
 // - with no word begun Claude Code shows no menu, so Tab is answered here.
 
-import { callServer, connect } from './server.js';
+import { tellServer, connect } from './server.js';
 
 const DRAFT = /^\/code-xr(?::code-xr)?(?=\s|$)/;
 const TYPED = /^\/code-xr(?::code-xr)?\s+([^]*)$/;
@@ -93,7 +93,7 @@ async function refresh($, settings) {
   asking = true;
   try {
     const { server } = await connect($);
-    const result = server && await callServer($, server, { event: 'complete', settings });
+    const result = server && await tellServer($, server, { event: 'complete', settings });
     if (result && !result.isError) {
       const first = !table;
       table = JSON.parse(result.content.map((block) => block.text ?? '').join(''));

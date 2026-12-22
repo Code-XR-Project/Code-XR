@@ -13,7 +13,7 @@
 // UserPromptExpansion hook in hooks.json answers instead.
 
 import { completeAsTyped, startCompletion } from './completion.js';
-import { callServer, connect } from './server.js';
+import { callServer, connect, tellServer } from './server.js';
 import { registerVoice, startVoice } from './voice.js';
 
 const PLUGIN_KEY = 'code-xr.';
@@ -61,7 +61,8 @@ export const register = (on, options = {}) => {
       const { server } = await connect($, 1);
       const settings = { ...options, [e.key.slice(PLUGIN_KEY.length)]: done?.value ?? e.value };
       if (server) {
-        await callServer($, server, { event: 'settings', settings });
+        // An older server does not know the event; it takes the settings with the next command.
+        await tellServer($, server, { event: 'settings', settings }).catch(() => undefined);
       }
     }
     return done;
@@ -75,7 +76,7 @@ export const register = (on, options = {}) => {
       return print(`The Code-XR server of this plugin is not connected${problem ? ` (${problem})` : ''}. See /mcp.`);
     }
     const run = async (confirmed) => {
-      const result = await callServer($, server, { args: e.args, session: await $.session.id(), confirmed, reply: 'answer', settings: { ...options } });
+      const result = await callServer($, server, { args: e.args ?? '', session: await $.session.id(), confirmed, reply: 'answer', settings: { ...options } });
       const text = result.content.map((block) => block.text ?? '').join('');
       return result.isError ? { text: `Code-XR: ${text}` } : JSON.parse(text);
     };
