@@ -31,7 +31,7 @@ function describeShare(share: ShareStatus, fresh: boolean): string {
         fresh ? 'The scene is on the internet. Send this link to whoever you want in it:' : 'The scene is shared. The link:',
         share.url,
         qrTerminalText(share.url),
-        ...(fresh ? ['It can take a minute to work the first time.'] : []),
+        ...(fresh ? [share.advice ?? 'Checked: it opens from this computer. Another network can need a minute more.'] : []),
         'Whoever opens it writes a name and waits. You get a code for them here and in your scene: give it to them only if you know who it is.',
         `Inside: ${people(share.guests)}.`,
         ...share.waiting.map(({ name, code }) => (code ? `Waiting: ${name}, code ${code}` : `Waiting: ${name}, who failed too many codes and has to open the link again.`)),
@@ -60,7 +60,7 @@ async function open(runtime: ShareActions, agreed: boolean): Promise<LauncherAns
         ...(download ? [`It first downloads cloudflared ${download.version}, Cloudflare's tunnel program (${download.size}, once, from its GitHub, checked by its SHA-256).`] : []),
         'It ends with /code-xr share stop, /code-xr stop, or this chat.',
     ].join('\n');
-    return { text: terms, confirm: { question: terms, yes: download ? 'Download and share' : 'Share it', destructive: true, typed: '/code-xr share confirm' } };
+    return { text: terms, confirm: { question: terms, yes: download ? 'Download and share' : 'Share it', destructive: true, typed: '/code-xr share confirm', busy: 'Code-XR: waiting until the link works, up to two minutes' } };
 }
 
 async function openChat(runtime: ShareActions, agreed: boolean): Promise<LauncherAnswer> {

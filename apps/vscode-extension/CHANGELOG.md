@@ -27,6 +27,7 @@
   - Two speech models to choose from on the download card: Accurate (Whisper large-v3-turbo, about 760 MB, far better in Spanish, slower and with no live text) and Fast (Whisper small, about 250 MB). A chip next to the microphone switches between them (#1164).
   - While a sentence is transcribed the scene counts the seconds, so a slow computer never looks stuck (#1164).
   - The answer is read in the language it is written in (English or Spanish); when it cannot be read aloud, the scene says why (#1164).
+- **The invitation link is given once it works** (#1174): Code-XR waits until Cloudflare has published the address, and says what to try when it does not open.
 - **Guests from other networks see less of your computer** (#1166): the folders above the project no longer reach them, and they never become host by themselves.
   - Claude Code plugin: `/code-xr share` opens the scene to other networks after asking, with one code per guest and without the chat's words.
 - **More settings** (#1168), shared with the Code-XR IDE and the Claude Code plugin:

@@ -155,7 +155,7 @@ export class ServerActionHandlers {
         if (state.status === 'shared' && state.invitationUrl) {
             await vscode.env.clipboard.writeText(state.invitationUrl);
             void vscode.window.showInformationMessage(
-                'Server shared through Cloudflare. The invitation link has been copied to the clipboard.',
+                `Server shared through Cloudflare. The invitation link has been copied to the clipboard.${state.linkAdvice ? ` ${state.linkAdvice}` : ''}`,
             );
         }
     }

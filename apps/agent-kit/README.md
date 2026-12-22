@@ -268,6 +268,12 @@ before the yes. macOS has no pinned binary: there `share` says to run
 | `/code-xr share kick <name>` | Puts a guest out |
 | `/code-xr share stop` | Closes the link and puts everybody out. The scene stays open here |
 
+**When the link is shown (#1174).** Not at once: a new Cloudflare address takes from seconds
+to more than a minute to exist, and a network that looks it up too early may answer that it
+does not exist for up to half an hour. The command waits for it (two minutes at most), opens
+it once from this computer, and says what to do when it does not open
+(`core/remote-access/publicLinkCheck.ts`, the same in the extension and the IDE).
+
 **Who gets in.** The link only opens a page to knock at. Each guest gets a six-digit
 code that only the person sees (a toast and the status line in Claude Code, a notice on
 the scene's pages of this computer, `/code-xr share`), and passes it on. A wrong code is

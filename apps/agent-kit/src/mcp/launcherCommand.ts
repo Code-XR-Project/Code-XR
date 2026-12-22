@@ -66,6 +66,8 @@ export interface LauncherAnswer {
         readonly yes: string;
         /** It cannot be undone: the dialog offers Cancel first. */
         readonly destructive?: boolean;
+        /** Doing it takes a while: what the status line says meanwhile. */
+        readonly busy?: string;
         /** What agrees by typing, where no dialog can be shown. */
         readonly typed: string;
     };

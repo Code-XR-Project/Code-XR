@@ -13,6 +13,7 @@ import {
     RemoteSessionAuthority,
 } from './remoteSessionAuthority';
 import { CloudflaredBinaryManager, type CloudflaredDownload } from './cloudflaredBinaryManager';
+import { checkPublicLink, linkAdvice, type LinkReach } from './publicLinkCheck';
 import { getLogger } from '../../platform/logging/sink';
 import { getHost } from '../host/hostRegistry';
 import type { CoreContext } from '../host/hostPaths';
@@ -63,6 +64,8 @@ export class RemoteAccessManager implements HostDisposable {
     private readonly shares = new Map<string, ShareRecord>();
     private readonly guestConnections = new Map<string, GuestConnection>();
     private readonly registrySubscription: HostDisposable;
+    /** Waits until the link can be opened (#1174); replaced in tests, where no link is real. */
+    public checkLink: typeof checkPublicLink = checkPublicLink;
     private disposed = false;
     private autoStartSuppressed = false;
 
@@ -111,7 +114,7 @@ export class RemoteAccessManager implements HostDisposable {
             throw new Error('The active server no longer exists.');
         }
         if (this.shares.has(serverId)) {
-            return server.remoteAccess ?? { ...DEFAULT_REMOTE_ACCESS_STATE };
+            return this.stateOf(serverId);
         }
         const remoteServer = this.asRemoteCapableServer(server);
         const binaryPath = await this.binaryManager.resolveBinary(true);
@@ -141,14 +144,12 @@ export class RemoteAccessManager implements HostDisposable {
         try {
             const publicUrl = await this.waitForPublicUrl(child);
             remoteServer.setRemotePublicUrl(publicUrl);
-            const invitationUrl = new URL('/join', publicUrl);
-            invitationUrl.searchParams.set('invite', remoteServer.createInvitation());
-            const state: RemoteAccessState = {
-                status: 'shared',
-                publicUrl,
-                invitationUrl: invitationUrl.toString(),
-                pendingRequests: authority.getPendingRequestCount(),
-            };
+            const reach = await this.checkLink(publicUrl, () => this.shares.get(serverId) === record);
+            if (this.shares.get(serverId) !== record) {
+                // Stopped, or fallen, while nobody had the link yet.
+                return this.stateOf(serverId);
+            }
+            const state = this.sharedState(remoteServer, publicUrl, reach);
             this.updateState(serverId, state);
             return state;
         } catch (error) {
@@ -157,6 +158,23 @@ export class RemoteAccessManager implements HostDisposable {
             this.updateState(serverId, { status: 'error', pendingRequests: 0, error: message });
             throw error;
         }
+    }
+
+    private stateOf(serverId: string): RemoteAccessState {
+        return getActiveServerRegistry().getServer(serverId)?.remoteAccess ?? { ...DEFAULT_REMOTE_ACCESS_STATE };
+    }
+
+    private sharedState(server: RemoteCapableServer, publicUrl: string, reach: LinkReach): RemoteAccessState {
+        const invitationUrl = new URL('/join', publicUrl);
+        invitationUrl.searchParams.set('invite', server.createInvitation());
+        const advice = linkAdvice(reach);
+        return {
+            status: 'shared',
+            publicUrl,
+            invitationUrl: invitationUrl.toString(),
+            pendingRequests: server.getRemoteSessionAuthority().getPendingRequestCount(),
+            ...(advice ? { linkAdvice: advice } : {}),
+        };
     }
 
     /** Keeps the server's pending count, and tells the person who knocks unless the application does. */
@@ -259,7 +277,7 @@ export class RemoteAccessManager implements HostDisposable {
                 const label = server?.customName?.trim() || `localhost:${server?.port ?? '?'}`;
                 const invitationUrl = state.invitationUrl;
                 void getHost().notifier.notify('info',
-                    `Server ${label} is now shared across networks.`,
+                    `Server ${label} is now shared across networks.${state.linkAdvice ? ` ${state.linkAdvice}` : ''}`,
                     'Copy invitation link',
                 ).then((answer) => {
                     if (answer === 'Copy invitation link') {
