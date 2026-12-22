@@ -1145,6 +1145,30 @@ export class AgentSessionService {
     }
 
     /** #1159: what the agent said after the chat's last message from the person (its prose; tools and diffs are other items). */
+    /**
+     * #1164: what the agent wrote in its current (or last) turn, message by
+     * message; `settled` once something came after it (a tool call, another
+     * message), so its text will not grow any more.
+     */
+    turnMessages(sessionId: string): { readonly text: string; readonly settled: boolean }[] {
+        const items = this.live.get(sessionId)?.state.items ?? [];
+        let userIndex = -1;
+        for (let index = items.length - 1; index >= 0; index -= 1) {
+            if (items[index]?.kind === 'user') {
+                userIndex = index;
+                break;
+            }
+        }
+        const messages: { text: string; settled: boolean }[] = [];
+        for (let index = userIndex + 1; index < items.length; index += 1) {
+            const item = items[index];
+            if (item?.kind === 'assistant' && item.text) {
+                messages.push({ text: item.text, settled: index < items.length - 1 });
+            }
+        }
+        return messages;
+    }
+
     lastAnswer(sessionId: string): string {
         const items = this.live.get(sessionId)?.state.items ?? [];
         let userIndex = -1;

@@ -310,7 +310,9 @@ app-only tool `voice_listen` (`src/mcp/agentVoice.ts`, served with
 submitted as the person's own prompt (`$.prompt.submit({ asUser: true })`,
 nothing added, no data tool switched on); its turn is recognised at
 `turn.start` by its text and that turn's answer goes back with `voice_reply`,
-for the scene to show and read aloud (prose only). `voice_leave` runs on
+for the scene to show and read aloud (prose only). What Claude writes between
+tool calls during that turn goes back too (`turn.step`, `final: false`), so
+the scene reads what it is doing before the answer. `voice_leave` runs on
 session end. Without mods (an older Claude Code, or the rollout switch off)
 the session is not announced and the scene offers no microphone. Design:
 `docs/voice/README.md`.
