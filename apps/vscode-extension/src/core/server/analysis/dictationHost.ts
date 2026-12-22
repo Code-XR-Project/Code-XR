@@ -1,26 +1,20 @@
-import {
-    handleVoicePartialMessage,
-    handleVoiceSpeechMessage,
-    handleVoiceTranscribeMessage,
-    type SpeechServiceFor,
-    type VoiceSpeechSender,
-} from './voiceSpeechBridge';
-import { VOICE_SPEECH_MESSAGE, VOICE_TRANSCRIBE_MESSAGE, VOICE_TRANSCRIBE_PARTIAL_MESSAGE } from '../../voice/speechProtocol';
+import { handleVoiceSpeechMessage, handleVoiceStreamMessage, type SpeechServiceFor, type VoiceSpeechSender } from './voiceSpeechBridge';
+import { VOICE_SPEECH_MESSAGE, VOICE_STREAM_MESSAGE } from '../../voice/speechProtocol';
 
 /**
  * #951: the host side of dictation (core/voice/dictationSession.ts), shared by
  * the Code-XR IDE (its workbench, over IPC) and the VS Code extension (its
  * Dictate Prompt webview, over postMessage). Each message goes to the very
  * handler that answers the scene over the collaboration room
- * (voiceSpeechBridge.ts): the same model status, consented download, audio
- * preparation (prepareSpeechAudio), live partials and transcript cleaning
- * (cleanTranscript). The sender is always this machine's own page, so
+ * (voiceSpeechBridge.ts): the same model status, consented download and live
+ * transcript (#1175: the audio streamed piece by piece, the text answered as
+ * it grows). The sender is always this machine's own page, so
  * `local` is true; its `peerId` keeps its audio apart from the scene's.
  *
- * Resolves false for anything that is not one of the three dictation
+ * Resolves false for anything that is not one of the two dictation
  * messages, which the caller drops.
  */
-export const DICTATION_MESSAGE_TYPES: readonly string[] = Object.freeze([VOICE_SPEECH_MESSAGE, VOICE_TRANSCRIBE_MESSAGE, VOICE_TRANSCRIBE_PARTIAL_MESSAGE]);
+export const DICTATION_MESSAGE_TYPES: readonly string[] = Object.freeze([VOICE_SPEECH_MESSAGE, VOICE_STREAM_MESSAGE]);
 
 export interface DictationPage {
     /** Unique per page (one IDE window, one Dictate Prompt panel). */
@@ -41,10 +35,8 @@ export async function handleDictationMessage(page: DictationPage, message: unkno
     switch (type) {
         case VOICE_SPEECH_MESSAGE:
             return handleVoiceSpeechMessage(sender, payload, service);
-        case VOICE_TRANSCRIBE_MESSAGE:
-            return handleVoiceTranscribeMessage(sender, payload, service);
-        case VOICE_TRANSCRIBE_PARTIAL_MESSAGE:
-            return handleVoicePartialMessage(sender, payload, service);
+        case VOICE_STREAM_MESSAGE:
+            return handleVoiceStreamMessage(sender, payload, service);
         default:
             return false;
     }

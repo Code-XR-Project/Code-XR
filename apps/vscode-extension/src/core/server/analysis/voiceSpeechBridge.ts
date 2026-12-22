@@ -1,40 +1,30 @@
 import { Buffer } from 'buffer';
 import { getHost } from '../../host/hostRegistry';
 import { getLogger } from '../../../platform/logging/sink';
-import { localSpeechFor, speechForTranscribing, type LocalSpeechService, type SpeechStatus } from '../../voice/localSpeech';
+import { LiveTranscript } from '../../voice/liveTranscript';
+import { localSpeechFor, type LocalSpeechService, type SpeechStatus } from '../../voice/localSpeech';
 import {
     SPEECH_MAX_BYTES,
-    VOICE_TRANSCRIBE_PARTIAL_RESULT_MESSAGE,
     VOICE_SPEECH_STATUS_MESSAGE,
-    VOICE_TRANSCRIBE_RESULT_MESSAGE,
-    cleanTranscript,
+    VOICE_STREAM_TEXT_MESSAGE,
     echoRequestId,
     parseSpeechRequest,
-    parsePartialPiece,
-    parseTranscribeChunk,
+    parseStreamPiece,
     pcm16ToFloat32,
-    prepareSpeechAudio,
-    SPEECH_MODELS,
-    type SpeechModelKey,
-    type TranscribeChunk,
+    type StreamPiece,
 } from '../../voice/speechProtocol';
 
 const logger = getLogger('VOICE_SPEECH');
-const SLOW_TRANSCRIPTION_MS = 15_000;
-/**
- * #1173: a live transcript that takes longer than this cannot keep up with the speaker; the press stops making
- * them, so the final transcription (which waits for the one in flight) is not held up by more of them.
- */
-const PARTIAL_TOO_SLOW_MS = 2_500;
+/** #1173: a final text that takes longer than this after the release is in the log even without verbose logging. */
+const SLOW_FINAL_MS = 5_000;
 
 /**
- * #687: the scene's local speech-to-text over the collaboration room, shared
- * by every host like the agent bridge beside it (agentVoiceBridge.ts):
- * `voice-speech` asks for the model's status or starts its download,
- * `voice-transcribe` carries the push-to-talk audio in chunks. Only a peer on
- * this machine may use either (never a guest through a tunnel or the LAN):
- * the download is the person's own consented action, and the audio never
- * leaves the machine. Replies go to the asking peer only.
+ * #687, #1175: the scene's (and dictation's) local speech-to-text over the collaboration room, shared by every host
+ * like the agent bridge beside it (agentVoiceBridge.ts): `voice-speech` asks for the model's status or starts its
+ * download, `voice-stream` carries the audio being recorded, piece by piece, and is answered with the text so far
+ * (`voice-stream-text`, `final: false`) and, after the last piece, the final text (`final: true`). Only a peer on
+ * this machine may use either (never a guest through a tunnel or the LAN): the download is the person's own
+ * consented action, and the audio never leaves the machine. Replies go to the asking peer only.
  */
 
 export interface VoiceSpeechSender {
@@ -43,19 +33,10 @@ export interface VoiceSpeechSender {
     send(payload: Record<string, unknown>): void;
 }
 
-/**
- * #1164: the service of one model ('accurate' = large-v3-turbo, 'fast' = small). `forUse` is true when it is about to
- * run (transcribe or warm up): the other model's loaded engine is released first.
- */
-export type SpeechServiceFor = (model: SpeechModelKey, forUse?: boolean) => LocalSpeechService;
+/** The service that transcribes on this machine (tests pass their own). */
+export type SpeechServiceFor = () => LocalSpeechService;
 
-const speechService: SpeechServiceFor = (model, forUse) => (forUse ? speechForTranscribing(getHost().paths, model) : localSpeechFor(getHost().paths, model));
-
-/** #1164: both models' states, for the download card's two choices. */
-function choicesOf(service: SpeechServiceFor): Record<SpeechModelKey, { state: string; label: string; megabytes: number }> {
-    const choice = (key: SpeechModelKey) => ({ state: service(key).status().state, label: SPEECH_MODELS[key].label, megabytes: SPEECH_MODELS[key].approxMegabytes });
-    return { accurate: choice('accurate'), fast: choice('fast') };
-}
+const speechService: SpeechServiceFor = () => localSpeechFor(getHost().paths);
 
 function sendStatus(sender: VoiceSpeechSender, requestId: string, status: SpeechStatus | Record<string, unknown>): void {
     sender.send({ type: VOICE_SPEECH_STATUS_MESSAGE, payload: { requestId, ...status } });
@@ -73,253 +54,188 @@ export async function handleVoiceSpeechMessage(sender: VoiceSpeechSender, payloa
         sendStatus(sender, echoRequestId(payload), { state: 'failed', detail: 'malformed request' });
         return true;
     }
-    const speech = service(request.model);
+    const speech = service();
     if (request.action === 'status') {
-        sendStatus(sender, request.requestId, { ...speech.status(), key: request.model, choices: choicesOf(service) });
-        // #692: the scene asks on the first press, so the engine loads while the person speaks.
-        service(request.model, true).warm();
+        sendStatus(sender, request.requestId, speech.status());
+        // #692: the scene asks when a chat appears and on the first press, so the engine loads before the words do.
+        speech.warm();
         return true;
     }
-    logger.info(`Downloading the ${request.model} speech model at the scene's request (the person accepted its consent card)`);
-    const progress = (status: SpeechStatus) => sendStatus(sender, request.requestId, { ...status, key: request.model });
+    logger.info('Downloading the speech model at the scene\'s request (the person accepted its consent card)');
+    const progress = (status: SpeechStatus) => sendStatus(sender, request.requestId, status);
     const pending = speech.download(progress);
     progress(speech.status());
     const final = await pending;
     if (final.state === 'failed') {
         logger.warn(`Speech model download failed: ${final.detail ?? ''}`);
     }
-    sendStatus(sender, request.requestId, { ...final, key: request.model, choices: choicesOf(service) });
+    sendStatus(sender, request.requestId, final);
     return true;
 }
 
-interface PendingAudio {
+// ---- #1175: the press being recorded, transcribed as it arrives ------------------
+
+interface LiveStream {
     readonly requestId: string;
-    readonly model: SpeechModelKey;
-    readonly lang: TranscribeChunk['lang'];
-    readonly total: number;
-    readonly parts: Buffer[];
+    readonly transcript: LiveTranscript;
+    nextSeq: number;
     bytes: number;
+    ended: boolean;
 }
 
-const pendingByPeer = new Map<string, PendingAudio>();
-const transcribing = new Set<string>();
+const streamsByPeer = new Map<string, LiveStream>();
+/** The press each peer opened while the model could not transcribe: already answered, so its later pieces are not. */
+const refusedByPeer = new Map<string, string>();
 
-function replyTranscript(sender: VoiceSpeechSender, requestId: string, payload: Record<string, unknown>): void {
-    sender.send({ type: VOICE_TRANSCRIBE_RESULT_MESSAGE, payload: { requestId, ...payload } });
+function replyText(sender: VoiceSpeechSender, requestId: string, payload: Record<string, unknown>): void {
+    sender.send({ type: VOICE_STREAM_TEXT_MESSAGE, payload: { requestId, ...payload } });
 }
 
-/** Adds one chunk; the complete audio once the last one is in, a refusal reason, or null while chunks are missing. */
-function collect(peerId: string, chunk: TranscribeChunk): PendingAudio | string | null {
-    let pending = pendingByPeer.get(peerId);
-    if (chunk.index === 0) {
-        pending = { requestId: chunk.requestId, model: chunk.model, lang: chunk.lang, total: chunk.total, parts: [], bytes: 0 };
-        pendingByPeer.set(peerId, pending);
+function replyFinalFailure(sender: VoiceSpeechSender, requestId: string, reason: string, detail?: string): void {
+    replyText(sender, requestId, { final: true, ok: false, text: '', reason, ...(detail ? { detail } : {}) });
+}
+
+/**
+ * One piece of the audio being recorded. Piece 0 opens the press (a press still open for the same peer is
+ * dropped: its key was released on a socket that closed); pieces must come in order. Each piece feeds the press's
+ * LiveTranscript, whose new text goes back at once; the `end` piece is answered with the final text. Always true.
+ */
+export async function handleVoiceStreamMessage(sender: VoiceSpeechSender, payload: unknown, service: SpeechServiceFor = speechService): Promise<boolean> {
+    if (!sender.local) {
+        logger.warn('voice-stream refused: the sender is not on this machine');
+        replyFinalFailure(sender, echoRequestId(payload), 'refused');
+        return true;
     }
-    if (!pending || pending.requestId !== chunk.requestId || pending.parts.length !== chunk.index || pending.total !== chunk.total) {
-        pendingByPeer.delete(peerId);
-        return 'out-of-order';
+    const piece = parseStreamPiece(payload);
+    if (!piece) {
+        dropStream(sender.peerId);
+        replyFinalFailure(sender, echoRequestId(payload), 'failed', 'malformed audio');
+        return true;
     }
-    const part = Buffer.from(chunk.pcm, 'base64');
-    pending.bytes += part.length;
-    if (pending.bytes > SPEECH_MAX_BYTES) {
-        pendingByPeer.delete(peerId);
-        return 'too-long';
+    if (piece.seq === 0 && !openStream(sender, piece, service())) {
+        return true;
     }
-    pending.parts.push(part);
-    if (pending.parts.length < pending.total) {
+    const stream = streamsByPeer.get(sender.peerId);
+    if (!stream || !isNextPiece(stream, piece)) {
+        answerStrayPiece(sender, piece);
+        return true;
+    }
+    stream.nextSeq += 1;
+    const accepted = addAudio(stream, piece);
+    if (piece.end || !accepted) {
+        await finishStream(sender, stream, accepted ? null : 'too-long');
+    }
+    return true;
+}
+
+/** Whether the piece is the next one of this open press. */
+function isNextPiece(stream: LiveStream, piece: StreamPiece): boolean {
+    return !stream.ended && stream.requestId === piece.requestId && stream.nextSeq === piece.seq;
+}
+
+/**
+ * A piece of a press this host does not follow. A press refused when it opened was already answered, so its pieces
+ * are not; otherwise only the end is answered (the scene waits for that one).
+ */
+function answerStrayPiece(sender: VoiceSpeechSender, piece: StreamPiece): void {
+    if (refusedByPeer.get(sender.peerId) === piece.requestId) {
+        if (piece.end) {
+            refusedByPeer.delete(sender.peerId);
+        }
+        return;
+    }
+    if (piece.end) {
+        replyFinalFailure(sender, piece.requestId, 'failed', 'out-of-order');
+    }
+}
+
+function dropStream(peerId: string): void {
+    streamsByPeer.get(peerId)?.transcript.cancel();
+    streamsByPeer.delete(peerId);
+}
+
+/** A new press, or null (answered) when the model cannot transcribe. */
+function openStream(sender: VoiceSpeechSender, piece: StreamPiece, speech: LocalSpeechService): LiveStream | null {
+    dropStream(sender.peerId);
+    refusedByPeer.delete(sender.peerId);
+    const state = speech.status().state;
+    if (state !== 'ready') {
+        if (!piece.end) {
+            refusedByPeer.set(sender.peerId, piece.requestId);
+        }
+        replyFinalFailure(sender, piece.requestId, state === 'unavailable' ? 'unavailable' : 'model-missing');
         return null;
     }
-    pendingByPeer.delete(peerId);
-    return pending;
+    const stream: LiveStream = {
+        requestId: piece.requestId,
+        nextSeq: 0,
+        bytes: 0,
+        ended: false,
+        transcript: new LiveTranscript({
+            transcribe: (audio) => speech.transcribe(audio, piece.lang),
+            onText: (text) => {
+                if (!stream.ended) {
+                    replyText(sender, piece.requestId, { final: false, text });
+                }
+            },
+        }),
+    };
+    streamsByPeer.set(sender.peerId, stream);
+    return stream;
 }
 
-/** Answers one `voice-transcribe` chunk; the last one is transcribed. Always returns true. */
-export async function handleVoiceTranscribeMessage(sender: VoiceSpeechSender, payload: unknown, service: SpeechServiceFor = speechService): Promise<boolean> {
-    if (!sender.local) {
-        logger.warn('voice-transcribe refused: the sender is not on this machine');
-        replyTranscript(sender, echoRequestId(payload), { ok: false, reason: 'refused' });
+/** The piece's audio into the press; false when it would pass the two-minute limit. */
+function addAudio(stream: LiveStream, piece: StreamPiece): boolean {
+    if (!piece.pcm) {
         return true;
     }
-    const chunk = parseTranscribeChunk(payload);
-    if (!chunk) {
-        pendingByPeer.delete(sender.peerId);
-        replyTranscript(sender, echoRequestId(payload), { ok: false, reason: 'failed', detail: 'malformed audio' });
+    const bytes = Buffer.from(piece.pcm, 'base64');
+    if (stream.bytes + bytes.length > SPEECH_MAX_BYTES) {
+        return false;
+    }
+    const samples = pcm16ToFloat32(bytes);
+    if (!samples) {
         return true;
     }
-    const collected = collect(sender.peerId, chunk);
-    if (collected === null) {
-        return true;
-    }
-    if (typeof collected === 'string') {
-        replyTranscript(sender, chunk.requestId, { ok: false, reason: collected === 'too-long' ? 'too-long' : 'failed', detail: collected });
-        return true;
-    }
-    await transcribeCollected(sender, collected, service(collected.model, true));
+    stream.bytes += bytes.length;
+    stream.transcript.push(samples);
     return true;
 }
 
-/** A slow transcription is in the log even without verbose logging. */
-function logTranscribed(took: number, text: string): void {
-    const line = `Transcribed in ${took} ms (${text ? `${text.length} characters` : 'no text'})`;
-    if (took > SLOW_TRANSCRIPTION_MS) {
+async function finishStream(sender: VoiceSpeechSender, stream: LiveStream, refusal: string | null): Promise<void> {
+    stream.ended = true;
+    if (streamsByPeer.get(sender.peerId) === stream) {
+        streamsByPeer.delete(sender.peerId);
+    }
+    const releasedAt = Date.now();
+    try {
+        const text = await stream.transcript.finish();
+        logFinal(Date.now() - releasedAt, stream.transcript.seconds, text);
+        if (refusal) {
+            replyText(sender, stream.requestId, { final: true, ok: false, text, reason: refusal });
+        } else {
+            replyText(sender, stream.requestId, text ? { final: true, ok: true, text } : { final: true, ok: false, text: '', reason: 'empty' });
+        }
+    } catch (error) {
+        logger.warn('Local transcription failed:', error);
+        replyFinalFailure(sender, stream.requestId, 'failed', (error instanceof Error ? error.message : String(error)).slice(0, 160));
+    }
+}
+
+/** How long the final text took after the release; slow ones are in the log even without verbose logging. */
+function logFinal(afterRelease: number, seconds: number, text: string): void {
+    const line = `Transcribed ${seconds.toFixed(1)} s of speech, final text ${afterRelease} ms after the release (${text ? `${text.length} characters` : 'no text'})`;
+    if (afterRelease > SLOW_FINAL_MS) {
         logger.warn(`${line}: slow`);
     } else {
         logger.info(line);
     }
 }
 
-async function transcribeCollected(sender: VoiceSpeechSender, audio: PendingAudio, speech: LocalSpeechService): Promise<void> {
-    // #697: the key is released, the live transcript of this press ends here.
-    liveByPeer.delete(sender.peerId);
-    const state = speech.status().state;
-    if (state !== 'ready') {
-        replyTranscript(sender, audio.requestId, { ok: false, reason: state === 'unavailable' ? 'unavailable' : 'model-missing', state });
-        return;
-    }
-    if (transcribing.has(sender.peerId)) {
-        replyTranscript(sender, audio.requestId, { ok: false, reason: 'busy' });
-        return;
-    }
-    const samples = pcm16ToFloat32(Buffer.concat(audio.parts));
-    if (!samples) {
-        replyTranscript(sender, audio.requestId, { ok: false, reason: 'failed', detail: 'odd byte count' });
-        return;
-    }
-    // #692: silence cut and gain set before the model; no speech at all never reaches it.
-    const speechOnly = prepareSpeechAudio(samples);
-    if (!speechOnly) {
-        replyTranscript(sender, audio.requestId, { ok: false, reason: 'empty' });
-        return;
-    }
-    transcribing.add(sender.peerId);
-    const startedAt = Date.now();
-    // #1164: in the log, so a slow or stuck transcription can be told from a lost answer.
-    logger.info(`Transcribing ${(speechOnly.length / 16_000).toFixed(1)} s of audio (${audio.lang}, ${audio.model} model)`);
-    try {
-        const text = cleanTranscript(await speech.transcribe(speechOnly, audio.lang));
-        logTranscribed(Date.now() - startedAt, text);
-        replyTranscript(sender, audio.requestId, text ? { ok: true, text } : { ok: false, reason: 'empty' });
-    } catch (error) {
-        logger.warn('Local transcription failed:', error);
-        replyTranscript(sender, audio.requestId, { ok: false, reason: 'failed', detail: (error instanceof Error ? error.message : String(error)).slice(0, 160) });
-    } finally {
-        transcribing.delete(sender.peerId);
-    }
-}
-
-// ---- #697: live (partial) transcript while the key is held ------------------
-
-interface LiveAudio {
-    readonly requestId: string;
-    readonly lang: TranscribeChunk['lang'];
-    readonly parts: Buffer[];
-    bytes: number;
-    /** A transcription of this stream is running. */
-    running: boolean;
-    /** Audio arrived while it ran: transcribe again when it ends. */
-    dirty: boolean;
-    /** #1173: a run took longer than PARTIAL_TOO_SLOW_MS: no more live transcripts for this press. */
-    tooSlow: boolean;
-    lastText: string;
-}
-
-const liveByPeer = new Map<string, LiveAudio>();
-
-function replyPartial(sender: VoiceSpeechSender, requestId: string, text: string): void {
-    sender.send({ type: VOICE_TRANSCRIBE_PARTIAL_RESULT_MESSAGE, payload: { requestId, text } });
-}
-
-/**
- * One piece of the audio being recorded. Pieces come in order; the host
- * keeps one transcription of the audio so far in flight per peer (Whisper
- * is far slower than real time on a laptop CPU, so a piece that lands
- * while one runs only marks the stream dirty) and answers each new text.
- * Errors are silent: the final transcript on release still says what went
- * wrong. Always returns true.
- */
-export async function handleVoicePartialMessage(sender: VoiceSpeechSender, payload: unknown, service: SpeechServiceFor = speechService): Promise<boolean> {
-    if (!sender.local) {
-        return true;
-    }
-    const piece = parsePartialPiece(payload);
-    // #1164: the accurate model takes several times the sentence's length: no live transcript with it.
-    if (!piece || piece.model === 'accurate') {
-        liveByPeer.delete(sender.peerId);
-        return true;
-    }
-    const live = liveStreamFor(sender.peerId, piece);
-    if (!live) {
-        return true;
-    }
-    const part = Buffer.from(piece.pcm, 'base64');
-    if (live.bytes + part.length > SPEECH_MAX_BYTES) {
-        return true;
-    }
-    live.parts.push(part);
-    live.bytes += part.length;
-    if (live.running || live.tooSlow) {
-        live.dirty = !live.tooSlow;
-        return true;
-    }
-    await runPartial(sender, live, service('fast', true));
-    return true;
-}
-
-/** The live stream this piece continues (a new one for piece 0), or null when it is out of order. */
-function liveStreamFor(peerId: string, piece: { requestId: string; lang: TranscribeChunk['lang']; seq: number }): LiveAudio | null {
-    let live = liveByPeer.get(peerId);
-    if (piece.seq === 0) {
-        live = { requestId: piece.requestId, lang: piece.lang, parts: [], bytes: 0, running: false, dirty: false, tooSlow: false, lastText: '' };
-        liveByPeer.set(peerId, live);
-    }
-    if (!live || live.requestId !== piece.requestId || live.parts.length !== piece.seq) {
-        liveByPeer.delete(peerId);
-        return null;
-    }
-    return live;
-}
-
-/** The live audio so far, transcribed once; '' when it holds no speech. Marks the stream too slow to keep up. */
-async function transcribeLive(live: LiveAudio, speech: LocalSpeechService): Promise<string> {
-    const samples = pcm16ToFloat32(Buffer.concat(live.parts));
-    const speechOnly = samples ? prepareSpeechAudio(samples) : null;
-    if (!speechOnly) {
-        return '';
-    }
-    const startedAt = Date.now();
-    const text = cleanTranscript(await speech.transcribe(speechOnly, live.lang));
-    if (Date.now() - startedAt > PARTIAL_TOO_SLOW_MS) {
-        live.tooSlow = true;
-        live.dirty = false;
-    }
-    return text;
-}
-
-async function runPartial(sender: VoiceSpeechSender, live: LiveAudio, speech: LocalSpeechService): Promise<void> {
-    const isCurrent = (): boolean => liveByPeer.get(sender.peerId) === live;
-    if (speech.status().state !== 'ready') {
-        return;
-    }
-    live.running = true;
-    try {
-        do {
-            live.dirty = false;
-            const text = await transcribeLive(live, speech);
-            if (isCurrent() && text && text !== live.lastText) {
-                live.lastText = text;
-                replyPartial(sender, live.requestId, text);
-            }
-        } while (live.dirty && isCurrent());
-    } catch (error) {
-        logger.debug('Live transcription skipped:', error);
-    } finally {
-        live.running = false;
-    }
-}
-
-/** Tests: forget half-received audio. */
+/** Tests: forget every press in progress. */
 export function resetVoiceSpeechBridgeForTests(): void {
-    pendingByPeer.clear();
-    transcribing.clear();
-    liveByPeer.clear();
+    for (const peerId of [...streamsByPeer.keys()]) {
+        dropStream(peerId);
+    }
+    refusedByPeer.clear();
 }

@@ -107,14 +107,20 @@ Usage in this project:
 - Bundled into the extension (and the Code-XR IDE) to draw the QR code a standalone headset scans to open a scene (`src/core/xr/headsetQr.ts`).
 - "QR Code" is a registered trademark of DENSO WAVE INCORPORATED.
 
-### 9) Transformers.js, ONNX Runtime Web and the Whisper model (local speech-to-text, #687)
-- Transformers.js (`@huggingface/transformers` 4.3.2): https://github.com/huggingface/transformers.js, Apache License 2.0
-- ONNX Runtime Web (`onnxruntime-web`): https://github.com/microsoft/onnxruntime, MIT
-- Whisper base, ONNX export `onnx-community/whisper-base` (8-bit quantized): https://huggingface.co/onnx-community/whisper-base, from OpenAI's Whisper (https://github.com/openai/whisper), MIT
+### 9) sherpa-onnx and the Parakeet model (local speech-to-text, #687, #1175)
+- sherpa-onnx (npm `sherpa-onnx` 2.0.4, its WebAssembly build for Node): https://github.com/k2-fsa/sherpa-onnx, Apache License 2.0
+- NVIDIA Parakeet TDT 0.6B v3, int8 sherpa-onnx export `csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8`: https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8, from https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3, Creative Commons Attribution 4.0 (CC-BY-4.0)
 
 Usage in this project:
-- Transformers.js and ONNX Runtime's WebAssembly build are bundled into `dist/speech/` (`whisperEngine.js`, `ort-wasm-simd-threaded.wasm`, `ort-wasm-simd-threaded.mjs`), loaded only when a scene asks the host to transcribe push-to-talk audio.
-- The Whisper model is not shipped: it is downloaded once (about 80 MB) from huggingface.co after the person accepts the consent card in a scene, and kept in the host's per-user storage (`speech-models/`).
+- sherpa-onnx's WebAssembly build is copied into `dist/speech/sherpa-onnx/` (`sherpa-onnx-wasm-nodejs.js`, `sherpa-onnx-wasm-nodejs.wasm`, `sherpa-onnx-asr.js`) and loaded by `dist/speech/recognizerEngine.js` only when a scene or dictation asks the host to transcribe push-to-talk audio.
+- The Parakeet model is not shipped: it is downloaded once (about 672 MB, pinned to one commit, each file's SHA-256 checked) from huggingface.co after the person accepts the consent card, and kept in the host's per-user storage (`speech-models/`).
+
+### 10) Transformers.js and ONNX Runtime Web (Code-XR's voice, #1164)
+- Transformers.js (`@huggingface/transformers` 4.3.2): https://github.com/huggingface/transformers.js, Apache License 2.0
+- ONNX Runtime Web (`onnxruntime-web`): https://github.com/microsoft/onnxruntime, MIT
+
+Usage in this project:
+- Bundled into `dist/speech/` (`voiceEngine.js`, `ort-wasm-simd-threaded.wasm`, `ort-wasm-simd-threaded.mjs`), loaded only when a scene asks the host to read an answer aloud with Code-XR's voice (Supertonic 2, downloaded once after its own consent card).
 
 ## Development & Testing Tools
 

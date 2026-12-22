@@ -2,7 +2,7 @@
 
 /**
  * #687: webpack loader for @huggingface/transformers' Node build, bundled into
- * dist/speech/whisperEngine.js (src/core/voice/whisperEngine.ts).
+ * dist/speech/voiceEngine.js (src/core/voice/voiceEngine.ts).
  *
  * - transformers.js loads `onnxruntime-node` through a run-time createRequire,
  *   which webpack cannot see and which would need ONNX Runtime's native

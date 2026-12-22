@@ -3,8 +3,8 @@ import * as path from 'path';
 import { Worker } from 'worker_threads';
 
 /**
- * #1164 (Brave report, 22-Dec): the speech engine (dist/speech/whisperEngine.js, ONNX Runtime's WebAssembly build
- * with `proxy` off) computes on the thread that calls it. Loaded in the host's own thread it froze the analysis
+ * #1164 (Brave report, 22-Dec): the speech engines (dist/speech/recognizerEngine.js, sherpa-onnx's WebAssembly build,
+ * and dist/speech/voiceEngine.js, ONNX Runtime's with `proxy` off) compute on the thread that calls them. Loaded in the host's own thread it froze the analysis
  * server for the whole transcription or synthesis: no WebSocket frame, no heartbeat answered, the scene's socket
  * dropped and its answer was lost. Here every engine instance runs in a worker thread of its own, so the server
  * never waits on it; the main thread only passes the audio or the text and gets the result back.
@@ -120,7 +120,7 @@ export interface WorkerSynthesizer {
 
 /** The engine bundle at `file`, each instance in its own worker thread. */
 export function loadEngineInWorker(file: string): {
-    createTranscriber(options: { modelRoot: string; modelId: string; dtype: string; threads: number }): Promise<WorkerTranscriber>;
+    createTranscriber(options: { modelDir: string }): Promise<WorkerTranscriber>;
     createSynthesizer(options: { modelRoot: string; modelId: string; threads: number; voiceFile: string; steps: number; speed: number }): Promise<WorkerSynthesizer>;
 } {
     return {

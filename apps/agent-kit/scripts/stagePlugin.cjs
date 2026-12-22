@@ -59,11 +59,13 @@ function stageBundle(target) {
     copyTree(path.join(extensionRoot, 'templates'), path.join(runtime, 'templates'));
     copyTree(path.join(extensionRoot, 'resources'), path.join(runtime, 'resources'));
     copyTree(path.join(repoRoot, 'backend', 'src'), path.join(runtime, 'dist', 'code_analysis', 'python'));
-    // #1164: the speech engine (webpack's `speech` bundle). Without it the scene's
-    // local transcription (Firefox, Brave) and Code-XR's voice report "unavailable".
+    // #1164, #1175: the speech engines (webpack's `speech` bundle). Without them the
+    // scene's microphone and Code-XR's voice report "unavailable".
     const speech = path.join(dist, 'speech');
-    if (!fs.existsSync(path.join(speech, 'whisperEngine.js'))) {
-        throw new Error('dist/speech/whisperEngine.js is missing: run webpack first (npm run build).');
+    for (const file of ['recognizerEngine.js', 'voiceEngine.js', path.join('sherpa-onnx', 'sherpa-onnx-wasm-nodejs.wasm')]) {
+        if (!fs.existsSync(path.join(speech, file))) {
+            throw new Error(`dist/speech/${file} is missing: run webpack first (npm run build).`);
+        }
     }
     copyTree(speech, path.join(runtime, 'dist', 'speech'));
     for (const license of ['LICENSE', 'LICENSE.md']) {

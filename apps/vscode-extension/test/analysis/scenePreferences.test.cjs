@@ -55,16 +55,17 @@ test('the core keeps the host payload opaque and serialises it safely inside a s
 test('without host preferences the voice runtime keeps its defaults', () => {
     for (const json of [null, '', '{}', 'not json', '{"voice":"x"}']) {
         const { runtime } = runtimeWith(json);
-        assert.deepEqual({ ...runtime.hostPreferences() }, { enabled: true, language: 'auto', engine: 'auto', readAloud: 'all', speechModel: null }, String(json));
+        assert.deepEqual({ ...runtime.hostPreferences() }, { enabled: true, language: 'auto', readAloud: 'all' }, String(json));
     }
 });
 
 test('the runtime reads the payload the shared package builds, and rejects values outside it', () => {
     const payload = shared.scenePreferencesPayload((key) => ({ 'voice.enabled': false, 'voice.language': 'es', 'voice.readAloud': 'answer' })[key]);
     const { runtime } = runtimeWith(JSON.stringify(payload));
-    assert.deepEqual({ ...runtime.hostPreferences() }, { enabled: false, language: 'es', engine: 'auto', readAloud: 'answer', speechModel: null });
+    // #1175: one engine in every browser, so a host that still sends an engine choice is not read.
+    assert.deepEqual({ ...runtime.hostPreferences() }, { enabled: false, language: 'es', readAloud: 'answer' });
     const odd = runtimeWith(JSON.stringify({ voice: { enabled: 'no', language: 'fr', engine: 'cloud' } })).runtime;
-    assert.deepEqual({ ...odd.hostPreferences() }, { enabled: true, language: 'auto', engine: 'auto', readAloud: 'all', speechModel: null });
+    assert.deepEqual({ ...odd.hostPreferences() }, { enabled: true, language: 'auto', readAloud: 'all' });
 });
 
 test('voice off in the host: the runtime does not mount', () => {

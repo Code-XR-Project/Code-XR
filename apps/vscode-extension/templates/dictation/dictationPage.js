@@ -4,7 +4,7 @@
 // reader are the shared modules of core/voice (dist/webview/dictation.js,
 // window.CodeXRDictation), the same ones the Code-XR IDE's chat dictation runs;
 // this script only draws them. Speech messages go to the extension host, which
-// answers with the scene's own speech handlers (local Whisper).
+// answers with the scene's own speech handlers (the local speech model, #1175).
 (function () {
   'use strict';
   const vscode = acquireVsCodeApi();
@@ -88,7 +88,7 @@
     card.hidden = phase !== 'needs-model' && phase !== 'downloading';
     if (!card.hidden) {
       const model = snapshot.model || {};
-      const body = format(strings.modelBody, { model: model.label || 'Whisper', size: model.megabytes || '—', source: model.source || 'huggingface.co' });
+      const body = format(strings.modelBody, { model: model.label || 'Parakeet', size: model.megabytes || '—', source: model.source || 'huggingface.co' });
       cardBody.textContent = snapshot.problem === 'download-failed' ? problem(snapshot) + ' ' + body : body;
       const progress = snapshot.download;
       const percent = progress && progress.total > 0 ? Math.min(99, Math.floor((progress.received / progress.total) * 100)) : 0;
