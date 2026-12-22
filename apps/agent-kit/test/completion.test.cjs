@@ -58,8 +58,8 @@ test('a draft is completed word by word: commands, files, settings and their val
 });
 
 /** Claude Code's prompt box, as far as completion.js uses it. */
-async function promptBox({ answers = true } = {}) {
-    const { completeAsTyped } = await load();
+async function promptBox({ reply = () => ({ content: [{ type: 'text', text: JSON.stringify(TABLE) }] }) } = {}) {
+    const { completeAsTyped, startCompletion } = await load();
     const hooks = {};
     const on = (event, match, handler) => {
         hooks[event] = { match: handler ? match : {}, run: handler ?? match };
@@ -73,10 +73,11 @@ async function promptBox({ answers = true } = {}) {
         ui: { invalidate: () => { state.hidden++; } },
         mcp: {
             connect: async () => ({ isConnected: true, server: 'plugin:code-xr:code-xr' }),
-            call: async (_server, _tool, input) => {
+            call: async (_server, tool, input) => {
                 state.asked++;
+                assert.equal(tool, 'plugin_event', 'never the tool that runs commands (#1162)');
                 assert.deepEqual(input, { event: 'complete', settings: { palette: 'foxy' } });
-                return answers ? { content: [{ type: 'text', text: JSON.stringify(TABLE) }] } : { isError: true, content: [] };
+                return reply();
             },
         },
         prompt: {
@@ -86,7 +87,8 @@ async function promptBox({ answers = true } = {}) {
         },
     };
     const settle = () => new Promise((resolve) => { setTimeout(resolve, 5); });
-    await hooks['session.start'].run($, {}, async () => ({}));
+    // launcher.js's session.start hook starts it (the plugin registers that event once).
+    startCompletion($, { palette: 'foxy' });
     await settle();
     return {
         state,
@@ -127,10 +129,13 @@ test('the dim text follows the draft, is drawn once, and Tab takes it when no me
 });
 
 test('other prompts are left alone, and without an answer from the server Claude Code\'s own hint stays', async () => {
-    const box = await promptBox({ answers: false });
-    assert.equal(await box.type('/code-xr h'), '');
-    assert.equal(await box.tab(), 'passed on');
-    assert.equal((await box.hint()).argumentHint, '[help]');
+    // Not ready, or older than the hooks (#1162): without the tool, or without this event.
+    for (const reply of [() => ({ isError: true, content: [] }), () => { throw new Error('no tool "plugin_event"'); }, () => ({ content: [{ type: 'text', text: '{}' }] })]) {
+        const box = await promptBox({ reply });
+        assert.equal(await box.type('/code-xr h'), '');
+        assert.equal(await box.tab(), 'passed on');
+        assert.equal((await box.hint()).argumentHint, '[help]');
+    }
     const chat = await promptBox();
     assert.equal(await chat.type('please help'), '');
     assert.equal(await chat.tab(), 'passed on');
@@ -143,7 +148,7 @@ test('the server says what can be typed: every command of help, every setting wi
     try {
         await client.request('initialize', { protocolVersion: '2025-06-18', capabilities: {} });
         const run = async (args) => JSON.parse(textOf(await client.call('run_command', args)));
-        const table = await run({ event: 'complete', settings: { palette: 'sunset' } });
+        const table = JSON.parse(textOf(await client.call('plugin_event', { event: 'complete', settings: { palette: 'sunset' } })));
         const listed = (await run({ args: 'help' })).text.match(/^\s*\/code-xr [a-z-]+/gm).map((line) => line.trim().split(' ')[1]);
         assert.deepEqual(table.commands.map((command) => command.name), [...listed, 'help']);
         assert.deepEqual(table.commands[0], { name: 'focus', does: 'take the camera to a file\'s building', takes: '<file>' });

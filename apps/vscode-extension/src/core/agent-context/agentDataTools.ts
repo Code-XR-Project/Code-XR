@@ -12,7 +12,7 @@
  *   where the scene is and nothing about the code, focus_file (#1141), which
  *   points the scene at a file the agent names and reads nothing, and the Agent Kit's
  *   clean_chats (#1139), which deletes chat transcripts and reads no code, and
- *   run_command (#1144), which the kit's own plugin calls to answer /code-xr;
+ *   run_command (#1144) and plugin_event (#1162), which the kit's own plugin calls;
  * - the VS Code extension registers no MCP server (codexrMcpProvider.ts), so
  *   Copilot and other chats in VS Code get no Code-XR tools;
  * - the Agent Kit offers no show_city and no ui:// view.
@@ -23,8 +23,8 @@
  */
 export const AGENT_DATA_TOOLS_PAUSED = true;
 
-/** The action tools a launcher-only server offers while the data tools are paused (clean_chats and run_command only where the host serves them: the Agent Kit). */
-export const LAUNCH_ACTION_TOOLS: readonly string[] = Object.freeze(['analyze_project', 'open_scene', 'focus_file', 'stop_scene', 'clean_chats', 'run_command']);
+/** The action tools a launcher-only server offers while the data tools are paused (clean_chats, run_command and plugin_event only where the host serves them: the Agent Kit). */
+export const LAUNCH_ACTION_TOOLS: readonly string[] = Object.freeze(['analyze_project', 'open_scene', 'focus_file', 'stop_scene', 'clean_chats', 'run_command', 'plugin_event']);
 
 export function agentDataToolsPaused(env: NodeJS.ProcessEnv = process.env): boolean {
     return AGENT_DATA_TOOLS_PAUSED && env['CODEXR_AGENT_DATA_TOOLS'] !== '1';

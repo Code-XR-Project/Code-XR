@@ -9,7 +9,7 @@
 //   its first row;
 // - with no word begun Claude Code shows no menu, so Tab is answered here.
 
-import { callServer, connect } from './server.js';
+import { tellServer, connect } from './server.js';
 
 const DRAFT = /^\/code-xr(?::code-xr)?(?=\s|$)/;
 const TYPED = /^\/code-xr(?::code-xr)?\s+([^]*)$/;
@@ -93,10 +93,12 @@ async function refresh($, settings) {
   asking = true;
   try {
     const { server } = await connect($);
-    const result = server && await callServer($, server, { event: 'complete', settings });
-    if (result && !result.isError) {
+    const result = server && await tellServer($, server, { event: 'complete', settings });
+    const loaded = result && !result.isError ? JSON.parse(result.content.map((block) => block.text ?? '').join('')) : undefined;
+    // A server older than this file, under a chat that was open during an update, has no table to give (#1162).
+    if (loaded?.commands) {
       const first = !table;
-      table = JSON.parse(result.content.map((block) => block.text ?? '').join(''));
+      table = loaded;
       if (first) {
         $.ui.invalidate('command.describe');
       }
@@ -138,12 +140,12 @@ function begins(text) {
   return draft && !was;
 }
 
-export function completeAsTyped(on, options) {
-  on('session.start', ($, e, next) => {
-    void refreshAndPaint($, { ...options });
-    return next(e);
-  }).catch((_$, e, next) => next(e));
+/** Called from launcher.js's session.start hook (the plugin registers that event once). */
+export function startCompletion($, options) {
+  void refreshAndPaint($, { ...options });
+}
 
+export function completeAsTyped(on, options) {
   // `text` is the draft before the edit, and fast keys come as one edit.
   on('prompt.edit', { text: /^(\/|$)/ }, async ($, e, next) => {
     const box = await next(e);
