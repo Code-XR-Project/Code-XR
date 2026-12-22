@@ -89,9 +89,9 @@
     }
   },
   "informational": {
-    "src.files": 577,
-    "src.lines": 101550,
-    "src.functions": 8618,
+    "src.files": 578,
+    "src.lines": 101798,
+    "src.functions": 8642,
     "src.unreachableLines": 2978,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -287,11 +287,15 @@
       },
       {
         "file": "src/core/server/collaboration/collaborationRoomServer.ts",
-        "lines": 701
+        "lines": 717
       },
       {
         "file": "src/core/history/gitRepositoryService.ts",
         "lines": 679
+      },
+      {
+        "file": "src/core/remote-access/remoteAccessManager.ts",
+        "lines": 662
       },
       {
         "file": "src/features/active-servers/views/handleServerActions.ts",
@@ -300,10 +304,6 @@
       {
         "file": "src/core/remote-access/remoteSessionAuthority.ts",
         "lines": 632
-      },
-      {
-        "file": "src/core/remote-access/remoteAccessManager.ts",
-        "lines": 625
       },
       {
         "file": "src/core/analysis/python/executePython.ts",

@@ -29,7 +29,7 @@
   - The speech engine runs in a thread of its own with up to 8 cores (was 4), and an answer that arrives while the scene reconnects still reaches it; if it is lost, the scene says the connection dropped instead of waiting in silence (#1173).
   - The chosen speech model is loaded when a chat appears, so the first sentence does not wait for it; a live transcript that cannot keep up stops for that sentence instead of delaying the final text (#1173).
   - The answer is read in the language it is written in (English or Spanish); when it cannot be read aloud, the scene says why (#1164).
-- **The invitation link is given once it works** (#1174): Code-XR waits until Cloudflare has published the address, and says what to try when it does not open.
+- **The invitation link is given once it works** (#1174): Code-XR waits until Cloudflare has published the address, says why when it does not open, and tells you as soon as it does.
 - **Guests from other networks see less of your computer** (#1166): the folders above the project no longer reach them, and they never become host by themselves.
   - Claude Code plugin: `/code-xr share` opens the scene to other networks after asking, with one code per guest and without the chat's words.
 - **More settings** (#1168), shared with the Code-XR IDE and the Claude Code plugin:

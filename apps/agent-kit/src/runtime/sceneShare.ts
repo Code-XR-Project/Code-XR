@@ -54,7 +54,7 @@ interface Share {
     readonly serverId: string;
     readonly server: ActiveServerRuntime;
     readonly url: string;
-    readonly advice: string | null;
+    advice: string | null;
     readonly waiting: Map<string, Waiting>;
     readonly release: (() => void)[];
     chat: boolean;
@@ -103,8 +103,17 @@ export class SceneShare {
         }
         const share: Share = { serverId, server, url: state.invitationUrl, advice: state.linkAdvice ?? null, waiting: new Map(), release: [], chat: false, inside: new Map() };
         const changes = getActiveServerRegistry().onRegistryChange((event) => {
-            if (event.serverId === serverId && getActiveServerRegistry().getServer(serverId)?.remoteAccess?.status !== 'shared') {
+            if (event.serverId !== serverId) {
+                return;
+            }
+            const now = getActiveServerRegistry().getServer(serverId)?.remoteAccess;
+            if (now?.status !== 'shared') {
                 this.ended(share);
+            } else if (share.advice && !now.linkAdvice) {
+                share.advice = null;
+                const notice = 'The link works now: you can send it. /code-xr share shows it again.';
+                server.notifyLocalViews?.(notice);
+                this.tell(notice);
             }
         });
         share.release.push(
@@ -196,6 +205,9 @@ export class SceneShare {
             return '';
         }
         const waiting = status.waiting.filter((guest) => guest.code).map((guest) => `${guest.name} wants to enter: ${guest.code}`);
+        if (!waiting.length && status.advice) {
+            return 'Code-XR: the link does not open yet, checking';
+        }
         return waiting.length ? `Code-XR: ${waiting.join(', ')}` : `Code-XR: scene shared, ${status.guests.length} inside`;
     }
 

@@ -269,9 +269,10 @@ before the yes. macOS has no pinned binary: there `share` says to run
 | `/code-xr share stop` | Closes the link and puts everybody out. The scene stays open here |
 
 **When the link is shown (#1174).** Not at once: a new Cloudflare address takes from seconds
-to more than a minute to exist, and a network that looks it up too early may answer that it
-does not exist for up to half an hour. The command waits for it (two minutes at most), opens
-it once from this computer, and says what to do when it does not open
+to more than a minute to exist, and a network that looks it up too early goes on answering
+that it does not exist. The command waits for it (two minutes at most) and opens it once from
+this computer. When it does not open yet, the answer says why, Code-XR keeps checking, and a
+notice says when it works. What cloudflared reports is in the project's `codexr.log`, under `~/.codexr`
 (`core/remote-access/publicLinkCheck.ts`, the same in the extension and the IDE).
 
 **Who gets in.** The link only opens a page to knock at. Each guest gets a six-digit

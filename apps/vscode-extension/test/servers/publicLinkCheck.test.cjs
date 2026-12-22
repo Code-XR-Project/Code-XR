@@ -60,7 +60,7 @@ test('the wait ends with the tunnel', async () => {
 
 test('the person is told what to do about each failure, and nothing when it works', () => {
     assert.equal(linkAdvice('ok'), null);
-    assert.match(linkAdvice('unlisted'), /Wait two minutes/);
+    assert.match(linkAdvice('unlisted'), /do not send it.+keeps checking/);
     assert.match(linkAdvice('no-dns'), /phone on mobile data/);
     assert.match(linkAdvice('unreachable'), /port 7844/);
 });
