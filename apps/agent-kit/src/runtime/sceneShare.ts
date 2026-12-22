@@ -25,6 +25,8 @@ export interface WaitingGuest {
 export interface ShareStatus {
     readonly url: string;
     /** Guests see the words of this chat in Agent Flow. */
+    /** Why the link may not open yet, or null when it opened from this computer (publicLinkCheck.ts). */
+    readonly advice: string | null;
     readonly chat: boolean;
     readonly guests: readonly string[];
     readonly waiting: readonly WaitingGuest[];
@@ -52,6 +54,7 @@ interface Share {
     readonly serverId: string;
     readonly server: ActiveServerRuntime;
     readonly url: string;
+    readonly advice: string | null;
     readonly waiting: Map<string, Waiting>;
     readonly release: (() => void)[];
     chat: boolean;
@@ -96,9 +99,9 @@ export class SceneShare {
         server.setRemoteChatVisible(false);
         const state = await this.manager().startSharing(serverId, { onDemand: true });
         if (state.status !== 'shared' || !state.invitationUrl) {
-            throw new AgentActionError('The scene was not shared: cloudflared is missing.');
+            throw new AgentActionError(`The scene was not shared: ${state.error?.split('\n', 1)[0] ?? 'it was stopped before its link worked, or cloudflared is missing'}. /code-xr share tries again.`);
         }
-        const share: Share = { serverId, server, url: state.invitationUrl, waiting: new Map(), release: [], chat: false, inside: new Map() };
+        const share: Share = { serverId, server, url: state.invitationUrl, advice: state.linkAdvice ?? null, waiting: new Map(), release: [], chat: false, inside: new Map() };
         const changes = getActiveServerRegistry().onRegistryChange((event) => {
             if (event.serverId === serverId && getActiveServerRegistry().getServer(serverId)?.remoteAccess?.status !== 'shared') {
                 this.ended(share);
@@ -131,6 +134,7 @@ export class SceneShare {
         this.forgetExpired(share);
         return {
             url: share.url,
+            advice: share.advice,
             chat: share.chat,
             guests: [...share.inside.values()],
             waiting: [...share.waiting.values()].map(({ name, code }) => ({ name, code })),

@@ -22,7 +22,7 @@ const { completionTable } = loadTs('mcp/launcherCompletion.ts');
 const { DEFAULT_KIT_SETTINGS } = loadTs('settings/kitSettings.ts');
 
 const LINK = 'https://some-words.trycloudflare.com/join?invite=abc';
-const SHARE = { url: LINK, chat: false, guests: [], waiting: [] };
+const SHARE = { url: LINK, advice: null, chat: false, guests: [], waiting: [] };
 
 function launcher({ share = null, download = null, scene = { url: 'http://127.0.0.1:3000', target: '/work/shop', files: 1, pid: 1, startedAt: '2026-12-22T10:00:00.000Z' }, servedHere = true } = {}) {
     const calls = [];
@@ -150,6 +150,9 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
     await settings.ensureInitialized();
     await settings.updateServerSettings({ remoteAccess: { ...settings.getServerSettings().remoteAccess, enabled: false } });
     const manager = RemoteAccessManager.initialize(context);
+    // No link here is real (#1174): what the check says is what the person is told.
+    let reach = 'unlisted';
+    manager.checkLink = async () => reach;
     const port = await new Promise((resolve) => { const probe = net.createServer().listen(0, '127.0.0.1', () => { const { port: free } = probe.address(); probe.close(() => resolve(free)); }); });
     const server = new HttpServer({ port, host: '127.0.0.1', staticRoot: folder, extensionContext: context });
     await server.start();
@@ -162,7 +165,8 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
     await assert.rejects(manager.startSharing(id), /Enable "Cross-network/, 'on its own it shares nothing');
     assert.equal((await share.news(0)).active, false);
     assert.equal(await share.missingDownload(), null, 'the one on PATH is used');
-    const { url } = await share.start(id);
+    const { url, advice } = await share.start(id);
+    assert.match(advice, /Wait two minutes/);
     const { pid, args } = tunnel();
     assert.deepEqual(args.slice(0, 4), ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`]);
     const invitationToken = new URL(url).searchParams.get('invite');
@@ -220,13 +224,28 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
     assert.notEqual((await post(port, '/api/remote/identity', { invitationToken })).status, 200);
 
     // A tunnel that falls by itself is told, and another share is another link.
+    reach = 'ok';
     const second = await share.start(id);
     assert.notEqual(second.url, url);
+    assert.equal(second.advice, null);
     process.kill(tunnel().pid);
     await until(() => share.status() === null, 'the fall is noticed');
     const fall = await share.news(0);
     assert.equal(fall.active, false);
     assert.match(fall.notices.at(-1), /not shared any more: cloudflared exited/);
+
+    // Closed while its link was still being checked (#1174): nobody gets it, and nothing stays up.
+    let checking;
+    const checked = new Promise((resolve) => { manager.checkLink = (_url, alive) => new Promise((done) => { checking = () => done(alive() ? 'ok' : 'unlisted'); resolve(); }); });
+    const third = share.start(id);
+    third.catch(() => undefined);
+    await checked;
+    const last = tunnel().pid;
+    await manager.stopSharing(id, false);
+    checking();
+    await assert.rejects(third, /was not shared: it was stopped/);
+    assert.equal(share.status(), null);
+    await until(() => !alive(last), 'no tunnel left');
 });
 
 // ---- the hooks loop ------------------------------------------------------------

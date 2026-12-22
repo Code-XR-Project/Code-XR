@@ -34,6 +34,20 @@ Stopping the share, closing the server or deactivating CodeXR terminates
 `cloudflared`, the random URL ceases to exist, and CodeXR revokes remote
 invitations, sessions and credentials.
 
+## When the link is given (#1174)
+
+`cloudflared` prints the address before its name exists in DNS. A name looked up
+too early is answered "does not exist", and the system, the router or the provider
+may repeat that for up to 30 minutes. So `publicLinkCheck.ts` first asks the
+zone's own name servers (never this computer's resolver), then opens the link once
+from here, and only then is the share `shared`. When it does not open:
+
+| What happens | What the person is told |
+|---|---|
+| The name does not appear in 75 s | Wait two minutes before anybody opens it |
+| This computer's DNS does not find it | It may work on other networks; try mobile data or another DNS |
+| The name is found, nothing answers | A firewall, a VPN or the provider blocks it (in Spain, some block Cloudflare addresses during football matches); port 7844 |
+
 ## What a guest does not get (#1166)
 
 Whatever application shares (the extension, the IDE or `/code-xr share`):

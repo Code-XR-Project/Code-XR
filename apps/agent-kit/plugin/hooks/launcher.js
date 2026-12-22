@@ -96,7 +96,17 @@ export const register = (on, options = {}) => {
       if (agreed !== 'yes') {
         return print(agreed === 'no' ? 'Cancelled: nothing was changed.' : `${answer.text}\nTo agree, type: ${answer.confirm.typed}`);
       }
-      answer = await run(true);
+      const { busy } = answer.confirm;
+      if (busy) {
+        await $.ui.status(busy);
+      }
+      try {
+        answer = await run(true);
+      } finally {
+        if (busy) {
+          await $.ui.status(undefined);
+        }
+      }
     }
     if (answer.shared) {
       void watchShare($);

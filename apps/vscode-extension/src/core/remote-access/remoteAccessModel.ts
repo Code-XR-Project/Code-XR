@@ -24,6 +24,8 @@ export interface RemoteAccessState {
     publicUrl?: string;
     invitationUrl?: string;
     pendingRequests: number;
+    /** Why the link may not open yet, for the person who shares it (publicLinkCheck.ts); absent when it opened from here. */
+    linkAdvice?: string;
     error?: string;
 }
 
