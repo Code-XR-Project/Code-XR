@@ -178,12 +178,28 @@ function describeStatus(status: RuntimeStatus): string {
     ].join('\n');
 }
 
+/** What the person has to know about the certificate. */
+function certificateLines({ certificate, problem, named }: HeadsetAccess): string[] {
+    if (certificate === 'none') {
+        return ['Warning: without a certificate a VR headset shows the scene in its browser, but cannot enter VR, and anybody on this network could read what is sent. For VR: /code-xr config certificate code-xr, then /code-xr vr.'];
+    }
+    if (certificate === 'own') {
+        return [named.length
+            ? `Your certificate is not for this address, so the browser warns. If its name leads to this computer, use: ${named.join(', ')}`
+            : 'It uses your certificate. A device that does not trust who signed it warns the first time.'];
+    }
+    return [
+        ...(problem ? [`Your own certificate cannot be used (${problem}), so this is the one Code-XR makes. Put it right with /code-xr config certificateFile and certificateKey, then /code-xr vr.`] : []),
+        'The first time the browser warns about the certificate, which this computer made: choose Advanced, then Proceed.',
+    ];
+}
+
 function describeHeadset(access: HeadsetAccess): string {
     return [
         `A headset, a phone or another computer on this network opens it with: ${access.url}`,
         qrTerminalText(access.url),
         ...(access.others.length ? [`If it does not load, try: ${access.others.map((other) => `${other.url} (${other.name})`).join(', ')}`] : []),
-        'The first time the browser warns about the certificate, which this computer made: choose Advanced, then Proceed.',
+        ...certificateLines(access),
         'If this computer\'s firewall asks, allow it on private networks.',
         'Only who has this link gets in. They see the project\'s files and measurements, its Git history and this chat in Agent Flow (your prompts, the commands Claude runs), and can move things in the scene. They cannot talk to Claude, or open or change a file.',
         '/code-xr vr shows this again. /code-xr vr off closes it, and it stays closed until /code-xr vr on.',
@@ -341,7 +357,7 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
         if (!scene || !servedHere) {
             return { text: `No Code-XR scene is open from this chat. /code-xr opens it${stored.set ? ', on your network too' : ''}.`, ...stored };
         }
-        return { text: describeHeadset(headset ?? await options.runtime.openForHeadset()), ...stored };
+        return { text: describeHeadset(await options.runtime.openForHeadset()), ...stored };
     };
 
     const refresh = async (): Promise<LauncherAnswer> => {

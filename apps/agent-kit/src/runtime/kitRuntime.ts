@@ -26,7 +26,7 @@ import { VenvManager } from '@codexr/core/python-env/venvManager';
 import { revealInScene, scenePathOf, sceneViewerCount } from '@codexr/core/server/analysis/sceneReveal';
 import { RemoteAccessManager } from '@codexr/core/remote-access/remoteAccessManager';
 import { isLoopbackAddress } from '@codexr/core/server/analysis/editorNavigation';
-import { createNetworkKey } from '@codexr/core/server/networkListener';
+import { createNetworkKey, type NetworkCertificate, type NetworkOpening } from '@codexr/core/server/networkListener';
 import { setLaunchNotifier } from '@codexr/core/server/launchNotifier';
 import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServerRegistry';
 import { setServerBindHost } from '@codexr/core/server/serverBindHost';
@@ -105,6 +105,12 @@ interface RunningScene extends SceneRecord {
 
 /** Where a headset opens the scene (#1148). */
 export interface HeadsetAccess {
+    /** What it is served with. */
+    readonly certificate: NetworkOpening['certificate'];
+    /** Why the person's own certificate is not used. */
+    readonly problem?: string;
+    /** The same link by the names the person's certificate is for, when it is not for the address. */
+    readonly named: readonly string[];
     /** The likeliest address of this computer. */
     readonly url: string;
     /** The same scene at its other networks' addresses. */
@@ -193,6 +199,8 @@ export class KitRuntime implements AgentActions {
     private settings: KitSettings;
     /** The path of the local network's link: the same for this chat's next scene, new after the network or the scene was closed. */
     private networkKey: string | null = null;
+    /** What the network was opened with: another one is seen by opening it again. */
+    private networkCertificate = '';
     /** One analysis at a time: a second call waits for the first. */
     private queue: Promise<unknown> = Promise.resolve();
 
@@ -608,18 +616,24 @@ export class KitRuntime implements AgentActions {
     public openForHeadset(): Promise<HeadsetAccess> {
         return this.enqueue(async () => {
             const scene = this.sceneOrExplain();
-            if (scene.headset) {
-                return scene.headset;
-            }
-            if (lanAddresses().length === 0) {
+            // Asked each time: the computer may be on another network since.
+            const addresses = lanAddresses();
+            if (addresses.length === 0) {
                 throw new AgentActionError('This computer is not on any network, so no other device can reach the scene.', { expected: true });
             }
             const key = this.networkKey ??= createNetworkKey();
-            const port = await getActiveServerRegistry().getServer(scene.serverId)?.serverInstance?.openToNetwork?.(key);
-            if (!port) {
+            const server = getActiveServerRegistry().getServer(scene.serverId)?.serverInstance;
+            const certificate = networkCertificate(this.settings);
+            if (scene.headset && this.networkCertificate !== JSON.stringify(certificate)) {
+                server?.closeToNetwork?.();
+            }
+            const opening = await server?.openToNetwork?.(key, addresses.map((entry) => entry.address), certificate);
+            if (!opening) {
                 throw new AgentActionError('This scene cannot be opened to the network. Run /code-xr stop and /code-xr again.');
             }
-            const headset = headsetAccess(scene.url, port, key);
+            const headset = headsetAccess(addresses, scene.url, opening, key);
+            // Files that could not be used may be right the next time.
+            this.networkCertificate = opening.problem ? '' : JSON.stringify(certificate);
             if (this.scene === scene) {
                 this.scene = { ...scene, headset };
             }
@@ -784,16 +798,22 @@ export class KitRuntime implements AgentActions {
     }
 }
 
+function networkCertificate(settings: KitSettings): NetworkCertificate {
+    switch (settings['certificate']) {
+        case 'own':
+            return { kind: 'own', certPath: String(settings['certificateFile']), keyPath: String(settings['certificateKey']) };
+        case 'none':
+            return { kind: 'none' };
+        default:
+            return { kind: 'generated' };
+    }
+}
+
 /** The scene's address for each network of this computer. */
-function headsetAccess(localUrl: string, port: number, key: string): HeadsetAccess {
-    const [best, ...others] = lanAddresses().map((entry) => {
-        const url = new URL(localUrl.replace(/^http:/, 'https:'));
-        url.hostname = entry.address;
-        url.port = String(port);
-        url.pathname = `/${key}`;
-        return { ...entry, url: url.toString() };
-    });
-    return { url: best?.url ?? localUrl, others };
+function headsetAccess(addresses: readonly LanAddress[], localUrl: string, { port, certificate, problem, names }: NetworkOpening, key: string): HeadsetAccess {
+    const at = (host: string): string => `${certificate === 'none' ? 'http' : 'https'}://${host}:${port}/${key}`;
+    const [best, ...others] = addresses.map((entry) => ({ ...entry, url: at(entry.address) }));
+    return { url: best?.url ?? localUrl, others, certificate, named: names.map(at), ...(problem ? { problem } : {}) };
 }
 
 /** The scene another `codexr` process serves for a project, when it is still alive. */
