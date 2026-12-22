@@ -139,7 +139,10 @@ text is not part of the prompt. `plugin/hooks/completion.js` draws it, and asks
 the server once per command typed what there is
 (`src/mcp/launcherCompletion.ts`, from the lists of `help` and `config`). It
 needs Claude Code's hooks modules: checked on 2.1.355; on 2.1.352 and before
-the fixed hint stays.
+the fixed hint stays. A new command or setting completes by itself: a command
+runs only if it is in `COMMANDS` (`src/mcp/launcherReports.ts`), the list of
+`help` and Tab, and a new kind of argument fails `test/completion.test.cjs`
+until it is decided what to offer for it.
 
 **The command costs no tokens (#1144).** `/code-xr` and all its arguments are
 answered before they reach Claude:

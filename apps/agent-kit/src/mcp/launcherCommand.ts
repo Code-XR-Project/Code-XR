@@ -12,7 +12,7 @@ import { normalizeSettings, type KitSettings, type SettingValue } from '../setti
 import { cleanChats, chatsOf, failedClause, keptClause } from './cleanChats';
 import { runConfig } from './launcherConfig';
 import { completionTable } from './launcherCompletion';
-import { helpText, hotspotsText, matchFile, metricsText, turnText } from './launcherReports';
+import { helpText, hotspotsText, isCommand, matchFile, metricsText, turnText } from './launcherReports';
 
 /**
  * `/code-xr` and its arguments (launcherReports.ts lists them) in Claude Code,
@@ -322,6 +322,9 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
     };
 
     const run = async (request: LauncherRequest, command: string, rest: string): Promise<LauncherAnswer | null> => {
+        if (!isCommand(command)) {
+            return null;
+        }
         const { runtime } = options;
         const agreed = request.confirmed || rest.toLowerCase() === 'confirm';
         switch (command) {

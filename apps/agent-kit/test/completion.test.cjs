@@ -157,6 +157,27 @@ test('the server says what can be typed: every command of help, every setting wi
         assert.ok(palette.values.includes('foxy'));
         assert.deepEqual(table.settings.find((setting) => setting.name === 'realTime').values, ['on', 'off']);
         assert.deepEqual(table.files, []);
+
+        // As the kit grows (#1158): each command runs and completes, and each setting with fixed values offers them.
+        const { complete, dimText } = await load();
+        const dim = (text) => dimText(complete(text, { ...table, files: ['src/api.ts'] }));
+        for (const { name, takes = '' } of table.commands) {
+            assert.equal(dim(`/code-xr ${name.slice(0, -1)}`).startsWith(name.slice(-1)) || complete(`/code-xr ${name.slice(0, -1)}`, table).rows.some((row) => row.text === name), true, name);
+            // Another kind of argument needs a decision in completion.js (and here): what can be offered for it.
+            const offers = { '': ['', ''], '<file>': ['src/a', 'pi.ts'], '[setting] [value]': ['pal', 'ette'], '[n]': ['', '[n]'], '[folder]': ['', '[folder]'] }[takes];
+            assert.ok(offers, `${name} takes ${takes}`);
+            assert.equal(dim(`/code-xr ${name} ${offers[0]}`), offers[1], name);
+        }
+        for (const name of ['stop', 'status', 'turn', 'focus', 'metrics', 'config']) {
+            assert.doesNotMatch((await run({ args: name, session: 's1' })).text, /^Unknown argument/, name);
+        }
+        const { userConfig } = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'plugin', '.claude-plugin', 'plugin.json'), 'utf8'));
+        assert.deepEqual(table.settings.map((setting) => setting.name), [...Object.keys(userConfig), 'reset']);
+        for (const [name, { type, options }] of Object.entries(userConfig)) {
+            const values = complete(`/code-xr config ${name} `, table).rows.map((row) => row.text);
+            assert.deepEqual(values, options ?? (type === 'boolean' ? ['on', 'off'] : []), name);
+            assert.ok(dim(`/code-xr config ${name} `), `${name} shows what it takes`);
+        }
     } finally {
         await client.close();
     }
