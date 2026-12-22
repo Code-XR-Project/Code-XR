@@ -45,7 +45,7 @@
 - **A scene opens to the network whatever its port** (#1176): it failed when the port was close to 65535.
 - **Guests from other networks see less of your computer** (#1166): the folders above the project no longer reach them, and they never become host by themselves.
   - Claude Code plugin: `/code-xr share` (`on`, `off`) opens the scene to other networks after asking, with a link, its QR code and one code per guest, and without the chat's words (#1166, #1180).
-  - Claude Code plugin: `/code-xr` opens the scene to your local network too and gives its link and QR code; only that link gets in, it is the same port, and `/code-xr vr off` keeps it on this computer (#1181). The setting `certificate` chooses the one Code-XR makes, your own or none (#1186).
+  - Claude Code plugin: `/code-xr` opens the scene to your local network too and gives its link and QR code; only that link gets in, it is the same port, and `/code-xr vr off` keeps it on this computer (#1181). The setting `certificate` chooses the one Code-XR makes, your own or none (#1186). Every chat of a project uses the scene that is already open, so there is only one (#1188).
 - **More settings** (#1168), shared with the Code-XR IDE and the Claude Code plugin:
   - Folders to leave out of every analysis, by name (`codeXR.analysis.excludedFolders`).
   - What is read aloud: everything, only the final answer, or nothing (`codeXR.voice.readAloud`).

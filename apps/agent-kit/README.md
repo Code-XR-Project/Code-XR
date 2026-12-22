@@ -107,7 +107,7 @@ Then, in a chat working in a Git repository, type **`/code-xr`**: it does
 what the Code-XR IDE does when a project opens (a deep XR analysis of the
 whole project) and opens the scene in the browser, in Agent Flow following
 this chat (below), with a link and a QR code for the local network; run again, it
-reopens the running scene. The rest are
+reopens the running scene, from any chat of the project. The rest are
 arguments of the one command, not commands of their own:
 
 | Command | What it does |
@@ -212,6 +212,16 @@ open a new chat to use the new version.
 - What anyone changes between two prompts counts: the person's own edits, or another chat
   working in the same folder.
 
+**One scene per project (#1188).** Every chat has its own Code-XR server, but the project has one
+scene. The server that opened it answers the project's other chats (`src/runtime/sceneLink.ts`: a
+socket of this computer whose address and token are in the scene record), so `/code-xr`, `vr`,
+`share` and the rest act on the open scene from any of them. Typed there, `/code-xr` makes Agent
+Flow follow that chat. The scene still belongs to the chat that opened it: it closes with that
+one, the scene's microphone talks to that one, and only that Claude can point at buildings in it.
+A server that is closing (after `/clear`, `/reload-plugins` or the end of its chat) is waited
+for, so the next scene takes the same port. `turn` and `clean-chats` are about the chat they are
+typed in.
+
 **The local network (#1148, #1181, #1186).** `/code-xr` serves the scene to this computer over
 HTTP and, with no question, to the local network over HTTPS, because WebXR in a headset
 needs a secure page. It prints the link and its QR code; `/code-xr vr` prints them again.
@@ -232,6 +242,8 @@ computer until `/code-xr vr on`. `share` is apart: neither `off` closes the othe
     not for the address, it prints the link with that name too.
   - `none`: plain HTTP. A headset shows the scene but cannot enter VR, and what is sent is not
     encrypted; it says so each time.
+  Changed with the network open, it opens again at once on the same port and prints the link;
+  who was in from the network opens it again. This computer's page and `share` stay.
 - **Being on the network is not enough.** The link ends in a random key, exchanged for a
   cookie. Without it (somebody who tries the addresses of a café's Wi-Fi) every address
   answers the same refusal, with nothing about the project. The key lasts until `vr off`,

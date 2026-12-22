@@ -9,10 +9,11 @@ import { qrTerminalText } from '@codexr/core/xr/headsetQr';
 import type { FunctionMetric } from '@codexr/core/metrics/functionMetrics';
 import type { HeadsetAccess, KitRuntime, MeasuredTurn, RuntimeStatus } from '../runtime/kitRuntime';
 import { defaultExportFolder } from '../runtime/sceneExport';
+import type { SceneLinkRequest } from '../runtime/sceneLink';
 import type { ShareNews, ShareStatus } from '../runtime/sceneShare';
 import { normalizeSettings, type KitSettings, type SettingValue } from '../settings/kitSettings';
 import { cleanChats, chatsOf, failedClause, keptClause } from './cleanChats';
-import { runConfig } from './launcherConfig';
+import { runConfig, showValue } from './launcherConfig';
 import { runShare, SHARE_USAGE, shareLine } from './launcherShare';
 import { completionTable } from './launcherCompletion';
 import { helpText, hotspotsText, isCommand, matchFile, metricsText, turnText } from './launcherReports';
@@ -112,6 +113,8 @@ export interface LauncherActions extends AgentActions {
     removeGuest(name: string): ReturnType<KitRuntime['removeGuest']>;
     stopSharing(): Promise<boolean>;
     shareNews(waitMs: number): Promise<ShareNews>;
+    askOwner: KitRuntime['askOwner'];
+    replaceOther(): Promise<void>;
     currentSettings(): KitSettings;
     applySettings(settings: KitSettings): Promise<void>;
 }
@@ -230,8 +233,9 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
         const view = { ...(inAgentFlow ? { view: 'agent-flow' as const, follow: request.sessionId ?? 'current' } : {}), open: openBrowser !== false };
         let scene: SceneInfo;
         try {
-            scene = await options.runtime.openScene(view).catch((error: unknown) => {
+            scene = await options.runtime.openScene(view).catch(async (error: unknown) => {
                 if (error instanceof AgentActionError && error.expected) {
+                    await options.runtime.replaceOther();
                     return options.runtime.analyze({ ...view, path: null, depth: 'deep', setupPython });
                 }
                 throw error;
@@ -375,10 +379,18 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
     const config = async (rest: string): Promise<LauncherAnswer> => {
         const before = options.runtime.currentSettings();
         const answer = runConfig(rest, before);
-        if (answer.set) {
-            await options.runtime.applySettings({ ...before, ...answer.set });
+        if (!answer.set) {
+            return answer;
         }
-        return answer;
+        const after = { ...before, ...answer.set };
+        await options.runtime.applySettings(after);
+        const { headset } = await options.runtime.status();
+        if (!headset || !changesNetwork(before, after)) {
+            return answer;
+        }
+        // At once, on the same port: two links that differ in the certificate only confuse.
+        const access = await options.runtime.openForHeadset();
+        return { ...answer, text: `${Object.entries(answer.set).map(([key, value]) => `${key}: ${showValue(value)}`).join(', ')}.\nThe network is open again on the same port, and who was in from it has to open this link again. The page of this computer stays as it is, and so does a scene shared with /code-xr share.\n${describeHeadset(access)}` };
     };
 
     const run = async (request: LauncherRequest, command: string, rest: string): Promise<LauncherAnswer | null> => {
@@ -466,10 +478,28 @@ function hookReply(answer: LauncherAnswer): string {
     });
 }
 
+/** What of the settings decides how the network reaches the scene. */
+const changesNetwork = (before: KitSettings, after: KitSettings): boolean => {
+    const used = (settings: KitSettings): unknown[] => [settings['certificate'], ...(settings['certificate'] === 'own' ? [settings['certificateFile'], settings['certificateKey']] : [])];
+    return JSON.stringify(used(before)) !== JSON.stringify(used(after));
+};
+
+/** What the plugin's tools answer to another chat of the project (#1188): the same, in the scene that is open. */
+export function answerOtherChats(options: LauncherOptions): (request: SceneLinkRequest) => Promise<string> {
+    const handlers = [launcherHandler, pluginEventHandler].map((handler) => handler(options, false));
+    return async ({ tool, args }) => {
+        const result = await handlers.find((handler) => handler.tool.name === tool)?.call(args);
+        return (result?.content ?? []).map((block) => ('text' in block ? block.text : '')).join('');
+    };
+}
+
+/** These are about the chat they are typed in, not about the scene. */
+const OF_THE_CHAT = new Set(['help', 'turn', 'clean-chats']);
+
 const sessionOf = (args: Record<string, unknown>): string => (typeof args['session'] === 'string' ? args['session'].trim() : '');
 
 /** What the plugin tells its server without anybody typing /code-xr: it can never open a scene (#1162). */
-export function pluginEventHandler(options: LauncherOptions): McpToolHandler {
+export function pluginEventHandler(options: LauncherOptions, asksOwner = true): McpToolHandler {
     return {
         tool: {
             name: EVENT_TOOL,
@@ -495,6 +525,11 @@ export function pluginEventHandler(options: LauncherOptions): McpToolHandler {
             } else if (args['settings'] && typeof args['settings'] === 'object') {
                 await options.runtime.applySettings(normalizeSettings(args['settings']));
             }
+            // The scene, and who is in it, may be another chat's.
+            const owner = asksOwner && ['share', 'complete'].includes(String(args['event'])) ? await options.runtime.askOwner({ tool: EVENT_TOOL, args }) : null;
+            if (owner !== null) {
+                return { content: [{ type: 'text', text: owner }] };
+            }
             if (args['event'] === 'share') {
                 // Shown to the person by share.js; the codes in it never go to Claude.
                 const wait = Math.min(Math.max(Number(args['wait_ms']) || 0, 0), MAX_NEWS_WAIT_MS);
@@ -513,8 +548,16 @@ export function pluginEventHandler(options: LauncherOptions): McpToolHandler {
     };
 }
 
-export function launcherHandler(options: LauncherOptions): McpToolHandler {
+/** `asksOwner`: whether a scene of another chat of the project answers, when this one has none (#1188). */
+export function launcherHandler(options: LauncherOptions, asksOwner = true): McpToolHandler {
     const run = createLauncher(options);
+    /** This chat's settings follow what its command changed in the other one. */
+    const adopt = async (answer: LauncherAnswer): Promise<LauncherAnswer> => {
+        if (answer.set) {
+            await options.runtime.applySettings({ ...options.runtime.currentSettings(), ...answer.set });
+        }
+        return answer;
+    };
     return {
         tool: {
             name: LAUNCHER_TOOL,
@@ -542,7 +585,9 @@ export function launcherHandler(options: LauncherOptions): McpToolHandler {
             if (args['settings'] && typeof args['settings'] === 'object') {
                 await options.runtime.applySettings(normalizeSettings(args['settings']));
             }
-            const answer = await run({
+            const word = typed.trim().split(/\s/, 1)[0].toLowerCase();
+            const owner = asksOwner && !OF_THE_CHAT.has(word) ? await options.runtime.askOwner({ tool: LAUNCHER_TOOL, args: { ...args, reply: 'answer' } }) : null;
+            const answer = owner !== null ? await adopt(JSON.parse(owner) as LauncherAnswer) : await run({
                 args: typed,
                 sessionId: sessionOf(args) || null,
                 confirmed: args['confirmed'] === true,

@@ -42,6 +42,7 @@ import { lanAddresses, type LanAddress } from './lanAddress';
 import { exportSession } from './sceneExport';
 import { SceneShare, type ShareNews, type ShareStatus } from './sceneShare';
 import { TurnSnapshots } from './turnSnapshots';
+import { SceneLink, askSceneLink, type SceneLinkAddress, type SceneLinkAnswer, type SceneLinkRequest } from './sceneLink';
 import { isProcessAlive, processAncestors, stopSceneProcess, type SceneOwner } from './sceneStop';
 
 /**
@@ -91,6 +92,8 @@ export interface SceneRecord {
     readonly startedAt: string;
     /** Which agent session started it, for the plugin's SessionEnd hook (#1126). */
     readonly owner?: SceneOwner;
+    /** Where the project's other chats ask for this scene (#1188). */
+    readonly link?: SceneLinkAddress;
 }
 
 interface RunningScene extends SceneRecord {
@@ -180,6 +183,9 @@ export function countAnalysedFiles(analysisDir: string | null): number | null {
     }
 }
 
+/** How long the process of a chat that ended may take to close its scene (main.ts gives it 5 s). */
+const OTHER_CLOSING_MS = 6000;
+
 let coreInitialized = false;
 
 export class KitRuntime implements AgentActions {
@@ -201,6 +207,10 @@ export class KitRuntime implements AgentActions {
     private networkKey: string | null = null;
     /** What the network was opened with: another one is seen by opening it again. */
     private networkCertificate = '';
+    /** Answers the project's other chats (#1188), and where they ask. */
+    private answerOthers: ((request: SceneLinkRequest) => Promise<string>) | null = null;
+    private link: SceneLink | null = null;
+    private answeringOther = false;
     /** One analysis at a time: a second call waits for the first. */
     private queue: Promise<unknown> = Promise.resolve();
 
@@ -361,6 +371,8 @@ export class KitRuntime implements AgentActions {
             headset: null,
             madeWith: launchFingerprint(this.settings),
         };
+        // Without it another chat starts a scene of its own, as before.
+        this.link ??= this.answerOthers && await SceneLink.open((asked) => this.answerOther(asked)).catch(() => null);
         await this.publish();
         // The view is set before a browser opens, so the page lands in it.
         if (request.view === 'agent-flow') {
@@ -399,7 +411,7 @@ export class KitRuntime implements AgentActions {
             summary,
         };
         // The session asked for by id is the one that started this scene.
-        if (resolution.exact && candidate?.kind === 'claude-code' && follow && candidate.id.endsWith(follow)) {
+        if (!this.answeringOther && resolution.exact && candidate?.kind === 'claude-code' && follow && candidate.id.endsWith(follow)) {
             this.ownerSessionId = candidate.id.slice(candidate.id.indexOf(':') + 1);
             await this.publish();
         }
@@ -762,7 +774,52 @@ export class KitRuntime implements AgentActions {
         await this.publish();
     }
 
+    /** How this process answers the project's other chats while it serves the scene (#1188). */
+    public setAnswerOthers(answer: (request: SceneLinkRequest) => Promise<string>): void {
+        this.answerOthers = answer;
+    }
+
+    private async answerOther(request: SceneLinkRequest): Promise<SceneLinkAnswer> {
+        if (!this.scene || !this.answerOthers) {
+            return null;
+        }
+        // The scene stays with the chat that opened it: when the other one ends, it does not.
+        this.answeringOther = true;
+        try {
+            return await this.answerOthers(request);
+        } finally {
+            this.answeringOther = false;
+        }
+    }
+
+    /** Asks the process that serves the project's scene; null when this one does, nobody does, or it does not answer. */
+    public async askOwner(request: SceneLinkRequest): Promise<SceneLinkAnswer> {
+        const record = this.scene ? null : readSceneRecord(this.options.paths.sceneFile);
+        return record?.link && record.pid !== process.pid ? askSceneLink(record.link, request) : null;
+    }
+
+    /**
+     * Before this process starts the project's scene: the one of a process
+     * that did not answer goes first, so there are never two and the port is
+     * free. It is closing with its chat, or a version from before the link.
+     */
+    public async replaceOther(): Promise<void> {
+        const record = this.scene ? null : readSceneRecord(this.options.paths.sceneFile);
+        if (!record || record.pid === process.pid) {
+            return;
+        }
+        // One from before the link is not closing on its own.
+        for (let waited = 0; record.link && waited < OTHER_CLOSING_MS && isProcessAlive(record.pid); waited += 100) {
+            await new Promise((resolve) => { setTimeout(resolve, 100); });
+        }
+        // Serving nothing, it is another program with the number of a process that is gone.
+        if (isProcessAlive(record.pid) && await fetch(record.url, { method: 'HEAD' }).then(() => true, () => false)) {
+            await stopSceneProcess(this.options.paths.sceneFile, { selfPid: process.pid });
+        }
+    }
+
     public async dispose(): Promise<void> {
+        this.link?.close();
         await this.ready.catch(() => undefined);
         await this.closeScene();
         RemoteAccessManager.getInstance()?.dispose();
@@ -791,8 +848,9 @@ export class KitRuntime implements AgentActions {
                 sessionId: this.ownerSessionId ?? this.options.followContext?.().envSessionId ?? null,
                 ancestors: processAncestors(process.pid, 3),
             };
-            await fs.promises.writeFile(sceneFile, JSON.stringify({ ...record, owner }, null, 2));
-        } else {
+            await fs.promises.writeFile(sceneFile, JSON.stringify({ ...record, owner, ...(this.link ? { link: this.link.address } : {}) }, null, 2), { mode: 0o600 });
+        } else if ((readSceneRecord(sceneFile)?.pid ?? process.pid) === process.pid) {
+            // Never another process' one.
             await fs.promises.rm(sceneFile, { force: true });
         }
     }
