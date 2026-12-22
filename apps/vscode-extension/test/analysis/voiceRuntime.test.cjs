@@ -140,101 +140,120 @@ test('#1159 only the prose of an answer is shown and read: no code, diffs, table
     assert.equal(long.cut, true);
 });
 
-function fakeSynth(voices, extra = {}) {
-    const spoken = [];
-    let cancelled = 0;
-    const listeners = {};
-    const synth = {
-        speaking: false,
-        pending: false,
-        getVoices: () => voices,
-        speak: (utterance) => spoken.push(utterance),
-        cancel: () => { cancelled += 1; },
-        addEventListener: (type, fn) => { listeners[type] = fn; },
-        removeEventListener: (type) => { delete listeners[type]; },
-        ...extra,
-    };
-    return {
-        spoken,
-        synth,
-        fire: (type) => listeners[type]?.(),
-        cancelled: () => cancelled,
-        scope: {
-            speechSynthesis: synth,
-            SpeechSynthesisUtterance: function Utterance(text) { this.text = text; },
-            setTimeout: () => 0,
-            localStorage: (() => { const store = {}; return { getItem: (key) => (key in store ? store[key] : null), setItem: (key, value) => { store[key] = String(value); } }; })(),
+/** Code-XR's voice as the server gives it (core/voice/voiceOutputProtocol.ts), and Web Audio that records what plays. */
+function fakeVoice({ state = 'ready', fail = null } = {}) {
+    const said = [];
+    const played = [];
+    const stopped = [];
+    const voice = { state, downloads: 0 };
+    class FakeContext {
+        constructor() { this.state = 'running'; this.currentTime = 0; this.destination = {}; }
+        resume() { return Promise.resolve(); }
+        createBuffer(channels, length, rate) { const data = new Float32Array(length); return { duration: length / rate, getChannelData: () => data }; }
+        createBufferSource() { const source = { connect() {}, start: (at) => played.push({ at, seconds: source.buffer.duration }), stop: () => stopped.push(source) }; return source; }
+    }
+    // Two samples of 16-bit PCM, base64.
+    const pcm = Buffer.from([0, 0, 255, 127]).toString('base64');
+    const scope = {
+        CodeXRVoiceOutputHost: {
+            status: () => ({ state: voice.state, model: { label: 'Supertonic 2', megabytes: 264, source: 'huggingface.co/onnx-community/Supertonic-TTS-2-ONNX', licence: 'OpenRAIL-M' } }),
+            download: async (onStatus) => { voice.downloads += 1; onStatus({ state: 'downloading', received: 1, total: 2 }); voice.state = 'ready'; return { state: 'ready' }; },
+            speak: async (request) => { said.push(request); if (voice.state !== 'ready') { return { ok: false, reason: 'model-missing' }; } return fail ? { ok: false, reason: fail } : { ok: true, sampleRate: 22050, pcm: [pcm, pcm] }; },
         },
+        AudioContext: FakeContext,
+        atob: (text) => Buffer.from(text, 'base64').toString('binary'),
+        speechSynthesis: { speak: () => { throw new Error('a browser voice was used'); }, getVoices: () => [] },
+        setTimeout: () => 0,
+        clearTimeout: () => {},
+        localStorage: (() => { const store = {}; return { getItem: (key) => (key in store ? store[key] : null), setItem: (key, value) => { store[key] = String(value); } }; })(),
     };
+    return { scope, said, played, stopped, voice };
 }
 
-test('#1159 answers are read with a voice of this computer only, and the viewer can turn it off', async () => {
-    const online = { name: 'Google español', lang: 'es-ES', localService: false };
-    const helena = { name: 'Helena', lang: 'es-ES', localService: true };
-    const zira = { name: 'Zira', lang: 'en-US', localService: true };
-    const synth = fakeSynth([online, helena, zira]);
-    const speaker = runtime.__testing.createAgentSpeaker(synth.scope);
+test('#1164 answers are read with Code-XR\'s own voice, never a voice of the browser, and the viewer can turn it off', async () => {
+    const fake = fakeVoice();
+    const speaker = runtime.__testing.createAgentSpeaker(fake.scope);
     assert.equal(speaker.enabled(), true, 'on by default: the person spoke');
-    assert.equal((await speaker.speak('Porque tiene 40 ramas.', 'es')).spoken, true);
-    assert.equal(synth.spoken[0].voice.name, 'Helena', 'never the online voice');
-    assert.equal((await speaker.speak('Because it has 40 branches.', 'en')).spoken, true);
-    assert.equal(synth.spoken[1].voice.name, 'Zira');
-    assert.equal(synth.cancelled(), 0, 'an idle synthesizer is not cancelled right before speaking (it drops the utterance in some engines)');
+    assert.deepEqual(plain(await speaker.speak('Porque tiene 40 ramas.', 'en')), { spoken: true, lang: 'es' });
+    assert.deepEqual(plain(fake.said), [{ text: 'Porque tiene 40 ramas.', lang: 'es' }], 'the language the answer is written in');
+    assert.equal(fake.played.length, 1, 'played with Web Audio');
     speaker.setEnabled(false);
-    assert.equal(speaker.enabled(), false);
     assert.equal((await speaker.speak('Otra respuesta.', 'es')).reason, 'off');
-    assert.equal(synth.spoken.length, 2);
-    const onlyOnline = fakeSynth([online]);
-    const none = await runtime.__testing.createAgentSpeaker(onlyOnline.scope).speak('Hola, ya está.', 'es');
-    assert.deepEqual(plain(none), { spoken: false, reason: 'no-voice', lang: 'es', voices: 1, local: 0 }, 'no local voice: shown, not spoken, and said why');
-    assert.equal(onlyOnline.spoken.length, 0);
+    assert.equal(fake.said.length, 1);
 });
 
-test('#1159 the answer is read in the language it is written in, whatever the scene language', async () => {
+test('#1164 without Code-XR\'s voice downloaded the answer is only shown, and the scene knows why', async () => {
+    const fake = fakeVoice({ state: 'absent' });
+    const speaker = runtime.__testing.createAgentSpeaker(fake.scope);
+    assert.equal((await speaker.status()).state, 'absent');
+    assert.equal(speaker.ready(), false);
+    assert.deepEqual(plain(await speaker.speak('Hola, ya está.', 'es')), { spoken: false, reason: 'no-voice', lang: 'es' });
+    assert.equal(fake.played.length, 0);
+    assert.equal((await speaker.download(() => undefined)).state, 'ready');
+    assert.equal(speaker.ready(), true);
+    assert.equal((await speaker.speak('Hola, ya está.', 'es')).spoken, true);
+});
+
+test('#1164 the answer is read in the language it is written in, sentence by sentence and in order', async () => {
     assert.equal(runtime.__testing.answerLanguage('He cambiado el archivo y ya están las pruebas.', 'en'), 'es');
     assert.equal(runtime.__testing.answerLanguage('I changed the file and the tests pass.', 'es'), 'en');
     assert.equal(runtime.__testing.answerLanguage('OK.', 'es'), 'es', 'no clue: the scene language');
-    const synth = fakeSynth([{ name: 'Helena', lang: 'es-ES', localService: true }]);
-    const outcome = await runtime.__testing.createAgentSpeaker(synth.scope).speak('Ya está: he simplificado el parser.', 'en');
-    assert.equal(outcome.spoken, true, 'a Spanish answer in an English scene still finds the Spanish voice');
-    assert.equal(synth.spoken[0].voice.name, 'Helena');
-});
-
-test('#1159 long answers are read sentence by sentence, and the voices that load late are waited for', async () => {
     const chunks = runtime.__testing.speechChunks('Uno. '.repeat(100), 200);
     assert.ok(chunks.length > 1 && chunks.every((chunk) => chunk.length <= 200));
-    const voices = [];
-    const synth = fakeSynth(voices);
-    const speaking = runtime.__testing.createAgentSpeaker(synth.scope).speak('Ya está.', 'es');
-    voices.push({ name: 'Helena', lang: 'es-ES', localService: true });
-    synth.fire('voiceschanged');
-    assert.equal((await speaking).spoken, true);
+    const fake = fakeVoice();
+    const speaker = runtime.__testing.createAgentSpeaker(fake.scope);
+    await speaker.speak('First I read the parser. '.repeat(12), 'en');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(fake.said.length > 1 && fake.said.every((request) => request.text.length <= 200));
+    assert.ok(fake.played.every((entry, index) => index === 0 || entry.at >= fake.played[index - 1].at + entry.seconds - 1e-9), 'one after another, never on top');
 });
 
-test('#1159 a reading the browser refuses is reported, our own cancel is not', async () => {
+test('#1164 what the chat says while it works is queued, a new sentence of the person stops it all', async () => {
+    const fake = fakeVoice();
+    const speaker = runtime.__testing.createAgentSpeaker(fake.scope);
+    await speaker.speak('I will read the parser.', 'en', { queue: true });
+    await speaker.speak('Now I edit it.', 'en', { queue: true });
+    assert.equal(fake.stopped.length, 0, 'queued: the first is not cut');
+    speaker.stop();
+    assert.equal(fake.stopped.length, 2);
+});
+
+test('#1164 a sentence that cannot be said is reported once', async () => {
     const errors = [];
-    const synth = fakeSynth([{ name: 'Zira', lang: 'en-US', localService: true }]);
-    const speaker = runtime.__testing.createAgentSpeaker(synth.scope, { onError: (code) => errors.push(code) });
-    await speaker.speak('Done. The tests pass.', 'en');
-    synth.spoken[0].onerror({ error: 'interrupted' });
-    synth.spoken[0].onerror({ error: 'not-allowed' });
-    synth.spoken[0].onerror({ error: 'not-allowed' });
-    assert.deepEqual(errors, ['not-allowed'], 'once per answer');
+    const fake = fakeVoice({ fail: 'failed' });
+    const speaker = runtime.__testing.createAgentSpeaker(fake.scope, { onError: (code) => errors.push(code) });
+    const outcome = await speaker.speak('One sentence here. '.repeat(30), 'en');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(outcome.spoken, false, 'the first sentence\'s outcome is the result');
+    assert.deepEqual(errors, ['failed'], 'later ones once');
 });
 
-test('#1159 the answer reaches the HUD as prose and silence is explained', async () => {
+test('#1164 the answer reaches the HUD as prose, silence is explained and nothing is read twice', async () => {
     const loaded = loadRuntime();
     const shown = [];
     const notices = [];
-    loaded.__testing.setHudForTests({ showReply: (text, from, more) => shown.push({ text, from, more }), showResult: (result) => notices.push(result.message), text: (key, fill) => `${key}:${fill?.language ?? ''}`, isReplyShown: () => true, isCommandBoxOpen: () => false, setAgent() {}, setLang() {} });
+    const spoken = [];
+    loaded.__testing.setHudForTests({ showReply: (text, from, more, working) => shown.push({ text, from, more, working: !!working }), showResult: (result) => notices.push(result.message), text: (key) => key, isReplyShown: () => true, isCommandBoxOpen: () => false, setAgent() {}, setLang() {} });
     loaded.setLang('es');
     loaded.__testing.setSpeakerForTests({ enabled: () => true, speak: async () => ({ spoken: false, reason: 'no-voice', lang: 'es' }) });
     await loaded.__testing.onReply({ text: 'Ya está.\n\n```\nnpm test\n```', agent: { id: 'a', label: 'Claude Code · demo' } });
-    assert.deepEqual(plain(shown), [{ text: 'Ya está.', from: 'Claude Code · demo', more: true }]);
-    assert.deepEqual(notices, ['noVoice:langEs:'], 'no voice: the scene says so instead of staying silent');
+    assert.deepEqual(plain(shown), [{ text: 'Ya está.', from: 'Claude Code · demo', more: true, working: false }]);
+    assert.deepEqual(notices, ['noVoice'], 'no voice: the scene says so instead of staying silent');
     assert.equal(loaded.getState().speech.reason, 'no-voice');
     notices.length = 0;
+    shown.length = 0;
+    loaded.__testing.setSpeakerForTests({ enabled: () => true, speak: async (text, lang, options) => { spoken.push([text, !!options?.queue]); return { spoken: true, lang: 'es' }; } });
+    await loaded.__testing.onProgress({ text: 'Voy a leer el parser.', agent: { id: 'a', label: 'x' } });
+    await loaded.__testing.onProgress({ text: '```\ncode\n```', agent: { id: 'a', label: 'x' } });
+    await loaded.__testing.onReply({ text: 'Hecho: el parser es más simple.', agent: { id: 'a', label: 'x' } });
+    assert.deepEqual(plain(shown.map((entry) => [entry.text, entry.working])), [['Voy a leer el parser.', true], ['Hecho: el parser es más simple.', false]], 'code-only progress is not shown');
+    assert.deepEqual(spoken, [['Voy a leer el parser.', true], ['Hecho: el parser es más simple.', true]]);
+    spoken.length = 0;
+    await loaded.__testing.onProgress({ text: 'Listo.', agent: { id: 'a', label: 'x' } });
+    await loaded.__testing.onReply({ text: 'Listo.', agent: { id: 'a', label: 'x' } });
+    assert.deepEqual(spoken, [['Listo.', true]], 'its last message was its answer: read once');
     loaded.__testing.setSpeakerForTests({ enabled: () => false, speak: async () => ({ spoken: false, reason: 'off', lang: 'es' }) });
+    notices.length = 0;
     await loaded.__testing.onReply({ text: 'Hecho.', agent: { id: 'a', label: 'x' } });
     assert.deepEqual(notices, [], 'turned off by the person: no notice');
 });
@@ -245,7 +264,8 @@ test('#1159 the wait for an answer survives a failed check and a chat briefly mi
     const replies = [];
     const changes = [];
     const scope = { CodeXRAgentVoiceHost: host, setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout };
-    const link = runtime.__testing.createAgentLink(scope, { onAgents: (list) => changes.push(list.length), onReply: (reply) => replies.push(reply) });
+    const progress = [];
+    const link = runtime.__testing.createAgentLink(scope, { onAgents: (list) => changes.push(list.length), onProgress: (message) => progress.push(message.text), onReply: (reply) => replies.push(reply) });
     await link.refresh();
     assert.equal((await link.send('simplifica el parser', 'es')).ok, true);
     // One check times out: the chat stays offered and the wait goes on.
@@ -258,10 +278,11 @@ test('#1159 the wait for an answer survives a failed check and a chat briefly mi
     host.status = (request) => ({ requestId: request.requestId, ok: true, agents: [] });
     await link.refresh();
     assert.equal(link.waiting(), true);
-    host.status = status;
-    host.reply = { text: 'Hecho: el parser es más simple.', at: 5000 };
+    host.status = (request) => ({ ...status(request), replies: [{ text: 'Leo el parser.', at: 4000, final: false }, { text: 'Hecho: el parser es más simple.', at: 5000, final: true }] });
     await link.refresh();
+    assert.deepEqual(progress, ['Leo el parser.'], '#1164: what it said while working comes first');
     assert.equal(replies.length, 1, 'the answer still arrives');
+    host.status = status;
     // Two failed checks in a row: the chats are gone.
     host.status = (request) => ({ requestId: request.requestId, ok: false, reason: 'timeout', agents: [] });
     await link.refresh();

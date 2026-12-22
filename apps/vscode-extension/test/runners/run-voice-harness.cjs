@@ -70,8 +70,11 @@ function installFakeAgent({ agents = [] } = {}) {
             chat.statusCalls++;
             const result = { requestId: request.requestId, ok: true, agents: chat.agents };
             if (request.agentId && chat.answer) {
-                result.reply = { text: chat.answer, at: Date.now() };
+                const now = Date.now();
+                result.replies = [...(chat.progress || []).map((text, index) => ({ text, at: now - 10 + index, final: false })), { text: chat.answer, at: now, final: true }];
+                result.reply = { text: chat.answer, at: now };
                 chat.answer = null;
+                chat.progress = null;
             }
             return result;
         },
@@ -81,24 +84,34 @@ function installFakeAgent({ agents = [] } = {}) {
             return agent ? { requestId: request.requestId, ok: true, agent, utteranceId: 'u' + chat.sent.length, at: Date.now() } : { requestId: request.requestId, ok: false, reason: 'no-agent' };
         },
     };
+    // #1164: Code-XR's own voice, as the server answers `voice-tts`: what is asked to be said is recorded.
     const spoken = [];
     window.__spoken = spoken;
-    const voices = [
-        { name: 'Local English', lang: 'en-US', localService: true, default: true },
-        { name: 'Local Spanish', lang: 'es-ES', localService: true, default: false },
-        { name: 'Cloud English', lang: 'en-GB', localService: false, default: false },
-    ];
-    const synth = {
-        speaking: false,
-        getVoices: () => window.__voicesOverride || voices,
-        speak: (utterance) => { spoken.push({ text: utterance.text, voice: utterance.voice?.name ?? null, lang: utterance.lang }); },
-        cancel: () => { spoken.push({ cancelled: true }); },
-        addEventListener: () => undefined,
-        removeEventListener: () => undefined,
+    window.__voice = { state: 'ready', downloads: 0 };
+    // Ten seconds of silence per sentence, so a sentence is still playing when the person talks again.
+    const pcm = btoa('\0'.repeat(22050 * 20));
+    window.CodeXRVoiceOutputHost = {
+        status: () => ({ state: window.__voice.state, model: { label: 'Supertonic 2', megabytes: 264, source: 'huggingface.co/onnx-community/Supertonic-TTS-2-ONNX', licence: 'OpenRAIL-M' } }),
+        download: (onStatus) => new Promise((resolve) => {
+            window.__voice.downloads++;
+            let received = 0;
+            const timer = setInterval(() => {
+                received += 66e6;
+                onStatus({ state: 'downloading', received, total: 264e6 });
+                if (received >= 264e6) { clearInterval(timer); window.__voice.state = 'ready'; resolve({ state: 'ready' }); }
+            }, 120);
+        }),
+        speak: (request) => {
+            if (window.__voice.state !== 'ready') { return { ok: false, reason: 'model-missing' }; }
+            spoken.push({ text: request.text, lang: request.lang });
+            return { ok: true, sampleRate: 22050, pcm: [pcm] };
+        },
     };
-    Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true });
-    // The real one only takes real SpeechSynthesisVoice objects as its voice.
-    window.SpeechSynthesisUtterance = function SpeechSynthesisUtterance(text) { this.text = text; };
+    // Real Web Audio (headless, nothing is heard); a stop of what the voice plays is recorded.
+    const stop = window.AudioBufferSourceNode.prototype.stop;
+    window.AudioBufferSourceNode.prototype.stop = function (...args) { spoken.push({ cancelled: true }); return stop.apply(this, args); };
+    // A browser voice must never be used (#1164): calling one fails the page.
+    Object.defineProperty(window, 'speechSynthesis', { value: { speak: () => { throw new Error('a browser voice was used'); }, getVoices: () => [], cancel: () => undefined }, configurable: true });
 }
 
 async function routeFonts(page) {
@@ -227,20 +240,21 @@ async function runAgentScenario(browser, server) {
     const shown = await page.textContent('[data-codexr-voice="reply"]');
     assert.match(shown, /40 branches/);
     await page.waitForFunction(() => window.__spoken.some((entry) => entry.text), null, { timeout: 3000 });
+    await sleep(300);
     const parts = await page.evaluate(() => window.__spoken.filter((entry) => entry.text));
-    // Read sentence by sentence (long utterances are cut short by some engines), all in one voice.
-    const said = [{ text: parts.map((entry) => entry.text).join(' '), voice: parts[0].voice }];
-    assert.ok(parts.every((entry) => entry.voice === parts[0].voice && entry.text.length <= 200));
+    // Read sentence by sentence, with Code-XR's own voice, in the answer's language.
+    const said = [{ text: parts.map((entry) => entry.text).join(' '), lang: parts[0].lang }];
+    assert.ok(parts.every((entry) => entry.lang === 'en' && entry.text.length <= 200));
     assert.match(said[0].text, /The parser is complex because parseExpression has 40 branches/);
     // Code blocks, tables and links go; a short inline name stays, as a word of the sentence.
     assert.doesNotMatch(said[0].text, /function|parser\.ts|CCN|https?:|example\.com|```|`|\*\*/, `only the prose is read: ${said[0].text}`);
-    assert.equal(said[0].voice, 'Local English', 'only a voice on this computer reads it');
+    assert.equal(said[0].lang, 'en');
     await shot(page, '04-answer');
 
     // Escape stops reading and hides the answer.
     await page.keyboard.press('Escape');
     assert.equal(await page.getAttribute('[data-codexr-voice="reply"]', 'data-shown'), 'false');
-    assert.ok(await page.evaluate(() => window.__spoken.some((entry) => entry.cancelled)));
+    assert.ok(await page.evaluate(() => window.__spoken.some((entry) => entry.cancelled)), JSON.stringify(await page.evaluate(() => [window.__spoken, window.CodeXRVoiceRuntime.getState().speech])));
 
     // Read aloud off: the next answer is shown, not spoken; the choice is remembered.
     await page.click('[data-codexr-voice="read-aloud"]');
@@ -280,7 +294,7 @@ async function runTwoChatsScenario(browser, server) {
     await page.evaluate(() => { window.__chat.answer = 'Porque tiene 40 ramas.'; });
     await page.waitForFunction(() => window.__spoken.some((entry) => entry.text), null, { timeout: 6000 });
     const said = await page.evaluate(() => window.__spoken.find((entry) => entry.text));
-    assert.equal(said.voice, 'Local Spanish', 'Spanish answer, Spanish local voice');
+    assert.equal(said.lang, 'es', 'Spanish answer, read in Spanish');
     await shot(page, '05-two-chats-es');
     assert.deepEqual(page.voiceErrors, [], 'no page errors');
     await page.close();
@@ -472,25 +486,53 @@ async function runSilentRecognizerScenario(browser, server) {
     await page.close();
 }
 
-async function runNoVoiceScenario(browser, server) {
-    // Firefox on a computer with no Spanish voice: the answer is shown, and the scene says why it is not read.
+async function runVoiceOfferScenario(browser, server) {
+    // #1164: Code-XR's voice is not on this computer: offered before the microphone opens; declined, the answer is shown and the scene says why.
     const page = await openScene(browser, server, {
         agents: [CHAT],
         initScript: () => {
-            try { globalThis.localStorage.setItem('codexr:voice:consent', 'granted'); globalThis.localStorage.setItem('codexr:voice:lang', 'es'); globalThis.localStorage.removeItem('codexr:voice:read-aloud'); } catch { /* ignore */ }
-            window.__voicesOverride = [{ name: 'Local English', lang: 'en-US', localService: true, default: true }];
+            try { globalThis.localStorage.setItem('codexr:voice:consent', 'granted'); globalThis.localStorage.setItem('codexr:voice:lang', 'es'); globalThis.localStorage.removeItem('codexr:voice:read-aloud'); globalThis.sessionStorage.removeItem('codexr:voice:tts-declined'); } catch { /* ignore */ }
+            window.__voice.state = 'absent';
         },
     });
     await page.waitForSelector('[data-codexr-voice="mic"]', { state: 'visible', timeout: 6000 });
-    await speak(page, 'simplifica el parser');
+    await page.click('[data-codexr-voice="mic"]');
+    await page.waitForSelector('[data-codexr-voice="consent"][data-shown="true"][data-kind="tts"]', { timeout: 5000 });
+    const card = await page.textContent('[data-codexr-voice="consent"]');
+    assert.match(card, /264 MB/);
+    assert.match(card, /huggingface\.co\/onnx-community\/Supertonic-TTS-2-ONNX/);
+    assert.match(card, /OpenRAIL-M/);
+    assert.equal(await page.evaluate(() => window.__voiceFake.instances.length), 0, 'the microphone waits for the answer to the card');
+    await shot(page, '10-voice-offer');
+    await page.click('[data-codexr-voice="tts-consent-no"]');
+    await page.waitForSelector('[data-codexr-voice="mic"][data-state="listening"]', { timeout: 5000 });
+    assert.equal(await page.evaluate(() => window.__voice.downloads), 0);
+    await page.evaluate(() => { window.__voiceFake.current.emit(['simplifica el parser'], true); window.__voiceFake.current.stop(); });
     await page.waitForFunction(() => window.__chat.sent.length === 1, null, { timeout: 5000 });
     await page.evaluate(() => { window.__chat.answer = 'He simplificado el parser y ya pasan las pruebas.'; });
     await page.waitForSelector('[data-codexr-voice="reply"][data-shown="true"]', { timeout: 6000 });
-    await page.waitForFunction(() => /ninguna voz en español/.test(document.querySelector('[data-codexr-voice="toast"]')?.textContent || ''), null, { timeout: 5000 })
+    await page.waitForFunction(() => /voz de Code-XR no está descargada/.test(document.querySelector('[data-codexr-voice="toast"]')?.textContent || ''), null, { timeout: 5000 })
         .catch(async () => { throw new Error(`no notice for the missing voice: ${await page.textContent('[data-codexr-voice="toast"]')}`); });
-    assert.equal(await page.evaluate(() => window.__spoken.filter((entry) => entry.text).length), 0, 'never read in the wrong language');
     assert.equal((await page.evaluate(() => window.CodeXRVoiceRuntime.getState())).speech.reason, 'no-voice');
-    await shot(page, '10-no-voice-notice');
+    await shot(page, '11-no-voice-notice');
+
+    // The speaker chip offers it again: accepted, downloaded with progress, and the next answer is read.
+    await page.click('[data-codexr-voice="read-aloud"]');
+    await page.waitForSelector('[data-codexr-voice="consent"][data-shown="true"][data-kind="tts"]', { timeout: 5000 });
+    await page.click('[data-codexr-voice="tts-consent-yes"]');
+    await page.waitForFunction(() => /Descargando la voz de Code-XR/.test(document.querySelector('[data-codexr-voice="caption"]')?.textContent || ''), null, { timeout: 3000 });
+    await shot(page, '12-voice-download');
+    await page.waitForFunction(() => /voz de Code-XR está lista/.test(document.querySelector('[data-codexr-voice="toast"]')?.textContent || ''), null, { timeout: 5000 });
+    assert.equal(await page.getAttribute('[data-codexr-voice="read-aloud"]', 'aria-pressed'), 'true', 'still on');
+    await page.keyboard.press('/');
+    await page.waitForSelector('[data-codexr-voice="command-box"][data-shown="true"]', { timeout: 3000 });
+    await page.keyboard.type('y las pruebas?');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.__chat.sent.length === 2, null, { timeout: 5000 });
+    // #1164: what the chat says while it works is read too, then its answer.
+    await page.evaluate(() => { window.__chat.progress = ['Primero leo las pruebas.']; window.__chat.answer = 'Pasan todas.'; });
+    await page.waitForFunction(() => window.__spoken.filter((entry) => entry.text).length >= 2, null, { timeout: 6000 });
+    assert.deepEqual(await page.evaluate(() => window.__spoken.filter((entry) => entry.text).map((entry) => entry.text)), ['Primero leo las pruebas.', 'Pasan todas.']);
     assert.deepEqual(page.voiceErrors, [], 'no page errors');
     await page.close();
 }
@@ -513,7 +555,7 @@ async function main() {
         await runLocalSpeechScenario(browser, server);
         await runBraveScenario(browser, server);
         await runSilentRecognizerScenario(browser, server);
-        await runNoVoiceScenario(browser, server);
+        await runVoiceOfferScenario(browser, server);
     } finally {
         await browser.close();
         await server.close();

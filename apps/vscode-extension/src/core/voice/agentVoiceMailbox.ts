@@ -15,7 +15,8 @@ import * as path from 'node:path';
  *
  *   listeners/<id>.json        a chat that can take a sentence: { id, kind, label, root, pid, updatedAt }
  *   inbox/<id>/<at>-<n>.json   a sentence for that chat: { id, text, lang, at }
- *   replies/<id>.json          its last answer: { id, listenerId, utteranceId, text, at }
+ *   replies/<id>.json          its latest messages: { items: [{ id, listenerId, utteranceId, text, at, final }] }
+ *                              (what it says while it works, final: false, and its answer, final: true; #1164)
  *
  * A listener writes its file again at least every LISTENER_REFRESH_MS while it
  * waits (agent detection is "a listener whose file is fresh"); a chat that
@@ -51,6 +52,8 @@ export interface AgentVoiceReply {
     readonly utteranceId: string | null;
     readonly text: string;
     readonly at: number;
+    /** False for what the chat says while it is still working (between tool calls); true for its answer (#1164). */
+    readonly final: boolean;
 }
 
 /** A listener refreshes its file this often while it waits. */
@@ -61,6 +64,8 @@ export const LISTENER_FRESH_MS = 45_000;
 export const UTTERANCE_MAX_CHARS = 2_000;
 /** What the scene is given of an answer (it shows and reads aloud only the prose, #1159). */
 export const REPLY_MAX_CHARS = 6_000;
+/** The messages of a chat kept for the scene to catch up on. */
+export const REPLIES_KEPT = 30;
 /** A sentence nobody took within this time is dropped: said long ago, it would surprise. */
 export const UTTERANCE_TTL_MS = 120_000;
 const POLL_MS = 400;
@@ -162,6 +167,26 @@ function parseUtterance(raw: unknown, now: number): AgentVoiceUtterance | null {
         return null;
     }
     return { id: typeof value['id'] === 'string' ? value['id'].slice(0, 64) : '', text, lang: value['lang'] === 'es' ? 'es' : 'en', at };
+}
+
+/** One message of a chat read from its replies file, or null when it is empty or malformed. */
+function parseReply(raw: unknown, listenerId: string): AgentVoiceReply | null {
+    if (!raw || typeof raw !== 'object') {
+        return null;
+    }
+    const value = raw as Record<string, unknown>;
+    const text = cleanMultiline(value['text'], REPLY_MAX_CHARS);
+    if (!text) {
+        return null;
+    }
+    return {
+        id: typeof value['id'] === 'string' ? value['id'] : '',
+        listenerId,
+        utteranceId: typeof value['utteranceId'] === 'string' ? value['utteranceId'] : null,
+        text,
+        at: numberOr(value['at'], 0),
+        final: value['final'] !== false,
+    };
 }
 
 export class AgentVoiceMailbox {
@@ -292,32 +317,51 @@ export class AgentVoiceMailbox {
         return null;
     }
 
-    /** The chat's answer to a sentence it took, for the scene to show. */
-    async reply(listenerId: string, utteranceId: string | null, text: string, now: number = Date.now()): Promise<AgentVoiceReply | null> {
+    /**
+     * What the chat said in answer to a sentence it took, for the scene to show:
+     * each message of its turn as it comes (`final` false), then its answer.
+     */
+    async reply(listenerId: string, utteranceId: string | null, text: string, now: number = Date.now(), final: boolean = true): Promise<AgentVoiceReply | null> {
         const clean = cleanMultiline(text, REPLY_MAX_CHARS);
         if (!isListenerId(listenerId) || !clean) {
             return null;
         }
-        const written: AgentVoiceReply = { id: `${now.toString(36)}-${crypto.randomBytes(3).toString('hex')}`, listenerId, utteranceId: utteranceId ? utteranceId.slice(0, 64) : null, text: clean, at: now };
-        await writeJson(this.replyFile(listenerId), written);
+        const kept = await this.readReplies(listenerId);
+        // Strictly increasing, so a scene asking "after the last one I saw" never misses one written in the same millisecond.
+        const at = Math.max(now, (kept.at(-1)?.at ?? 0) + 1);
+        const written: AgentVoiceReply = { id: `${at.toString(36)}-${crypto.randomBytes(3).toString('hex')}`, listenerId, utteranceId: utteranceId ? utteranceId.slice(0, 64) : null, text: clean, at, final };
+        await writeJson(this.replyFile(listenerId), { items: [...kept, written].slice(-REPLIES_KEPT) });
         return written;
+    }
+
+    private async readReplies(listenerId: string): Promise<AgentVoiceReply[]> {
+        const raw = await readJson(this.replyFile(listenerId));
+        if (!raw || typeof raw !== 'object') {
+            return [];
+        }
+        const value = raw as Record<string, unknown>;
+        // A file an earlier build wrote holds one answer, not a list.
+        const items = Array.isArray(value['items']) ? value['items'] : [value];
+        const parsed: AgentVoiceReply[] = [];
+        for (const item of items) {
+            const reply = parseReply(item, listenerId);
+            if (reply) {
+                parsed.push(reply);
+            }
+        }
+        return parsed.sort((a, b) => a.at - b.at);
+    }
+
+    /** A chat's messages that came after `since`, oldest first. */
+    async replies(listenerId: string, since: number): Promise<AgentVoiceReply[]> {
+        if (!isListenerId(listenerId)) {
+            return [];
+        }
+        return (await this.readReplies(listenerId)).filter((reply) => reply.at > since);
     }
 
     /** The last answer of a chat, when it came after `since`. */
     async lastReply(listenerId: string, since: number): Promise<AgentVoiceReply | null> {
-        if (!isListenerId(listenerId)) {
-            return null;
-        }
-        const raw = await readJson(this.replyFile(listenerId));
-        if (!raw || typeof raw !== 'object') {
-            return null;
-        }
-        const value = raw as Record<string, unknown>;
-        const at = typeof value['at'] === 'number' ? value['at'] : 0;
-        const text = cleanMultiline(value['text'], REPLY_MAX_CHARS);
-        if (at <= since || !text) {
-            return null;
-        }
-        return { id: typeof value['id'] === 'string' ? value['id'] : '', listenerId, utteranceId: typeof value['utteranceId'] === 'string' ? value['utteranceId'] : null, text, at };
+        return (await this.replies(listenerId, since)).filter((reply) => reply.final).at(-1) ?? null;
     }
 }

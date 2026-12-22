@@ -1,6 +1,8 @@
 import { AGENT_VOICE_SEND_MESSAGE, AGENT_VOICE_STATUS_MESSAGE, handleAgentVoiceSendMessage, handleAgentVoiceStatusMessage } from './agentVoiceBridge';
 import { handleVoicePartialMessage, handleVoiceSpeechMessage, handleVoiceTranscribeMessage } from './voiceSpeechBridge';
 import { VOICE_SPEECH_MESSAGE, VOICE_TRANSCRIBE_MESSAGE, VOICE_TRANSCRIBE_PARTIAL_MESSAGE } from '../../voice/speechProtocol';
+import { handleVoiceOutputMessage } from './voiceOutputBridge';
+import { VOICE_TTS_MESSAGE } from '../../voice/voiceOutputProtocol';
 import type { CollaborationApplicationMessageContext } from '../collaboration/collaborationRoomServer';
 import { handleOpenInEditorMessage } from './editorNavigation';
 import { handleSceneNoteMessage } from './sceneNotes';
@@ -23,9 +25,10 @@ export const ROOM_HANDLERS_WITH_ROOT: ReadonlyMap<string, RoomHandler<[root: str
     [AGENT_VOICE_SEND_MESSAGE, handleAgentVoiceSendMessage],
 ]);
 
-/** #687 local speech-to-text: answered for every analysis and every host, from the payload alone. */
+/** #687 local speech-to-text and #1164 Code-XR's own voice: answered for every analysis and every host, from the payload alone. */
 export const VOICE_ROOM_HANDLERS: ReadonlyMap<string, RoomHandler<[]>> = new Map<string, RoomHandler<[]>>([
     [VOICE_SPEECH_MESSAGE, handleVoiceSpeechMessage],
     [VOICE_TRANSCRIBE_MESSAGE, handleVoiceTranscribeMessage],
     [VOICE_TRANSCRIBE_PARTIAL_MESSAGE, handleVoicePartialMessage],
+    [VOICE_TTS_MESSAGE, handleVoiceOutputMessage],
 ]);

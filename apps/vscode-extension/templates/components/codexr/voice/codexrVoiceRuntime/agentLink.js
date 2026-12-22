@@ -74,7 +74,8 @@
   }
 
   /**
-   * handlers: onAgents(agents, current), onReply({ text, at, agent }).
+   * handlers: onAgents(agents, current), onProgress({ text, at, agent }) for
+   * each message the chat writes while it works (#1164), onReply({ text, at, agent }).
    * Returns { start(), stop(), refresh(), agents(), current(), select(id), next(), send(text, lang), waiting() }.
    */
   function createAgentLink(scope, handlers) {
@@ -113,11 +114,22 @@
         state.failures = result?.ok ? 0 : state.failures + 1;
         if (result?.ok || state.failures > 1) { setAgents(result?.ok ? result.agents : []); }
         if (waiting && state.waiting === waiting) {
-          var reply = result?.reply;
-          if (reply && typeof reply.text === 'string' && reply.text) {
+          var agent = state.agents.find(function (entry) { return entry.id === waiting.agentId; }) || waiting.agent;
+          // #1164: what the chat said while working, in order, then its answer; an older server sends only `reply`.
+          var messages = Array.isArray(result?.replies) ? result.replies : (result?.reply ? [Object.assign({ final: true }, result.reply)] : []);
+          var answered = null;
+          messages.forEach(function (message) {
+            if (answered || !message || typeof message.text !== 'string' || !message.text) { return; }
+            if (typeof message.at === 'number' && message.at > waiting.since) { waiting.since = message.at; }
+            if (message.final === false) {
+              handlers.onProgress?.({ text: message.text, at: message.at, agent: agent });
+            } else {
+              answered = message;
+            }
+          });
+          if (answered) {
             state.waiting = null;
-            var agent = state.agents.find(function (entry) { return entry.id === waiting.agentId; }) || waiting.agent;
-            handlers.onReply?.({ text: reply.text, at: reply.at, agent: agent });
+            handlers.onReply?.({ text: answered.text, at: answered.at, agent: agent });
           } else if (Date.now() - waiting.startedAt > AGENT_REPLY_WAIT_MS) {
             state.waiting = null;
           } else if (result?.ok && !state.agents.some(function (entry) { return entry.id === waiting.agentId; })) {

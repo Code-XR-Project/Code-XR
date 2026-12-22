@@ -69,8 +69,11 @@ test('the voice tools are served only with --launcher, hidden from the model, an
         assert.deepEqual(await newer, { utterance: null });
         // Claude's answer goes back for the scene.
         assert.deepEqual(await call('voice_reply', { session: 'chat-1', utterance: 'u1', text: 'Porque tiene 40 ramas.\n\n```\ncode\n```' }), { ok: true });
-        const reply = JSON.parse(fs.readFileSync(path.join(f.home, 'agent-voice', 'replies', 'chat-1.json'), 'utf8'));
-        assert.equal(reply.text, 'Porque tiene 40 ramas.\n\n```\ncode\n```');
+        // #1164: what it says while working, then the answer, in order.
+        assert.deepEqual(await call('voice_reply', { session: 'chat-1', utterance: 'u1', text: 'Miro el parser.', final: false }), { ok: true });
+        const replies = JSON.parse(fs.readFileSync(path.join(f.home, 'agent-voice', 'replies', 'chat-1.json'), 'utf8')).items;
+        assert.deepEqual(replies.map((entry) => [entry.text, entry.final]), [['Porque tiene 40 ramas.\n\n```\ncode\n```', true], ['Miro el parser.', false]]);
+        assert.ok(replies[1].at > replies[0].at, 'strictly increasing, so the scene misses none');
         // The session ends: no longer offered.
         assert.deepEqual(await call('voice_leave', { session: 'chat-1' }), { ok: true });
         assert.equal(fs.existsSync(path.join(f.home, 'agent-voice', 'listeners', 'chat-1.json')), false);
@@ -117,7 +120,7 @@ async function loadModule(script) {
 
 test('the hooks module listens for the session, submits the words as the person\'s, and sends back only the answer of that turn', async () => {
     const m = await loadModule((n) => (n === 1 ? { utterance: { id: 'u1', text: 'why is the parser so complex?', lang: 'en' } } : 'wait'));
-    assert.deepEqual(Object.keys(m.hooks).sort(), ['session.end', 'session.start', 'turn.complete', 'turn.start']);
+    assert.deepEqual(Object.keys(m.hooks).sort(), ['session.end', 'session.start', 'turn.complete', 'turn.start', 'turn.step']);
     const started = await m.hooks['session.start'](m.$, {}, async () => ({ started: true }));
     assert.deepEqual(started, { started: true });
     await new Promise((resolve) => setImmediate(resolve));
@@ -135,16 +138,29 @@ test('the hooks module listens for the session, submits the words as the person\
 
     // The spoken prompt's turn starts, as the person's words, with nothing added.
     await m.hooks['turn.start'](m.$, { text: 'why is the parser so complex?', turnId: 't2' }, async () => undefined);
+    // #1164: what Claude writes before a tool call goes to the scene as it works; a step with no tool call is the answer, sent at the end.
+    const step = async (event, answer, toolUses) => {
+        const stream = m.hooks['turn.step'](m.$, event, async function* () { yield { kind: 'text' }; return { answer, toolUses }; });
+        let next = await stream.next();
+        while (!next.done) { next = await stream.next(); }
+        return next.value;
+    };
+    assert.deepEqual(await step({ turnId: 't2', index: 0 }, 'I\'ll look at the parser.', [{ name: 'Read' }]), { answer: 'I\'ll look at the parser.', toolUses: [{ name: 'Read' }] });
+    await step({ turnId: 't2', index: 1, agentId: 'sub-1' }, 'subagent words', [{ name: 'Read' }]);
+    await step({ turnId: 't2', index: 2 }, '', [{ name: 'Edit' }]);
+    await step({ turnId: 't2', index: 3 }, 'Because of 40 branches.', []);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(m.calls.filter((call) => call.tool === 'voice_reply').map((call) => call.input), [{ session: 'chat-1', utterance: 'u1', text: 'I\'ll look at the parser.', final: false }]);
     // A subagent's end is not the answer.
     await m.hooks['turn.complete'](m.$, { reason: 'answer', agentId: 'sub-1', turnId: 't2' }, async () => ({ text: 'subagent' }));
-    assert.equal(m.calls.some((call) => call.tool === 'voice_reply'), false);
+    assert.equal(m.calls.filter((call) => call.tool === 'voice_reply').length, 1);
     const result = await m.hooks['turn.complete'](m.$, { reason: 'answer', turnId: 't2' }, async () => ({ text: 'Because of 40 branches.' }));
     assert.deepEqual(result, { text: 'Because of 40 branches.' }, 'the answer in the chat is untouched');
-    const reply = m.calls.find((call) => call.tool === 'voice_reply');
-    assert.deepEqual(reply.input, { session: 'chat-1', utterance: 'u1', text: 'Because of 40 branches.' });
+    const reply = m.calls.filter((call) => call.tool === 'voice_reply').at(-1);
+    assert.deepEqual(reply.input, { session: 'chat-1', utterance: 'u1', text: 'Because of 40 branches.', final: true });
     // Only once.
     await m.hooks['turn.complete'](m.$, { reason: 'answer', turnId: 't2' }, async () => ({ text: 'next' }));
-    assert.equal(m.calls.filter((call) => call.tool === 'voice_reply').length, 1);
+    assert.equal(m.calls.filter((call) => call.tool === 'voice_reply').length, 2);
 
     await m.hooks['session.end'](m.$, {}, async () => ({}));
     assert.deepEqual(m.calls.at(-1).input, { session: 'chat-1' });

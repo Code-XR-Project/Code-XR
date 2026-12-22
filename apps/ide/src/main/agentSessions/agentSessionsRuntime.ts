@@ -456,7 +456,7 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
         const voiceChats = new AgentVoiceChats({
             chats: () => service.voiceChats(),
             prompt: (chat, text) => service.prompt(chat.window, chat.sessionId, text, []),
-            answer: (sessionId) => service.lastAnswer(sessionId),
+            messages: (sessionId) => service.turnMessages(sessionId),
             log: (line) => log.info(`[agent] ${line}`),
         });
         voiceChats.start();

@@ -103,13 +103,20 @@
       sending: 'Sending to {agent}',
       sent: 'Sent to {agent}',
       answer: 'Answer from {agent}',
+      working: '{agent} is working',
       answerMore: 'The whole answer is in the chat.',
       answerCodeOnly: 'The answer is code or commands: see it in the chat.',
       readAloudOn: 'Answers are read aloud. Click to stop reading them',
       readAloudOff: 'Answers are not read aloud. Click to read them aloud',
-      noVoice: 'The answer is only shown: this computer has no {language} voice installed. Add one in the system settings (Windows: Settings > Time & language > Speech) and reload.',
-      noSynth: 'The answer is only shown: this browser cannot read text aloud.',
-      speakFailed: 'The browser did not read the answer aloud ({code}).',
+      noVoice: 'The answer is only shown: Code-XR\'s voice is not downloaded. Click the speaker to download it.',
+      noSynth: 'The answer is only shown: this browser cannot play sound.',
+      speakFailed: 'Code-XR\'s voice could not read the answer ({code}).',
+      ttsConsentTitle: 'Download Code-XR\'s voice?',
+      ttsConsentBody: 'Answers from {agent} are read aloud with Code-XR\'s own voice, the same in every browser: {label}, about {mb} MB, downloaded once from {source} (licence {licence}) and kept on this computer. It speaks on this computer: the text never leaves it. Without it, answers are only shown.',
+      ttsConsentYes: 'Download', ttsConsentNo: 'Not now',
+      ttsDownloading: 'Downloading Code-XR\'s voice',
+      ttsReady: 'Code-XR\'s voice is ready: answers will be read aloud.',
+      ttsFailed: 'Code-XR\'s voice could not be downloaded',
       langEn: 'English', langEs: 'Spanish',
       replyClose: 'Close',
       consentTitle: 'Use voice?',
@@ -138,13 +145,20 @@
       sending: 'Enviando a {agent}',
       sent: 'Enviado a {agent}',
       answer: 'Respuesta de {agent}',
+      working: '{agent} está trabajando',
       answerMore: 'La respuesta completa está en el chat.',
       answerCodeOnly: 'La respuesta es código u órdenes: mírala en el chat.',
       readAloudOn: 'Las respuestas se leen en voz alta. Haz clic para dejar de leerlas',
       readAloudOff: 'Las respuestas no se leen en voz alta. Haz clic para leerlas',
-      noVoice: 'La respuesta solo se muestra: este ordenador no tiene ninguna voz en {language} instalada. Añade una en los ajustes del sistema (Windows: Configuración > Hora e idioma > Voz) y recarga.',
-      noSynth: 'La respuesta solo se muestra: este navegador no puede leer texto en voz alta.',
-      speakFailed: 'El navegador no ha leído la respuesta en voz alta ({code}).',
+      noVoice: 'La respuesta solo se muestra: la voz de Code-XR no está descargada. Haz clic en el altavoz para descargarla.',
+      noSynth: 'La respuesta solo se muestra: este navegador no puede reproducir sonido.',
+      speakFailed: 'La voz de Code-XR no ha podido leer la respuesta ({code}).',
+      ttsConsentTitle: '¿Descargar la voz de Code-XR?',
+      ttsConsentBody: 'Las respuestas de {agent} se leen en voz alta con la voz propia de Code-XR, la misma en todos los navegadores: {label}, unos {mb} MB, descargados una sola vez desde {source} (licencia {licence}) y guardados en este ordenador. Habla en este ordenador: el texto nunca sale de él. Sin ella, las respuestas solo se muestran.',
+      ttsConsentYes: 'Descargar', ttsConsentNo: 'Ahora no',
+      ttsDownloading: 'Descargando la voz de Code-XR',
+      ttsReady: 'La voz de Code-XR está lista: las respuestas se leerán en voz alta.',
+      ttsFailed: 'No se ha podido descargar la voz de Code-XR',
       langEn: 'inglés', langEs: 'español',
       replyClose: 'Cerrar',
       consentTitle: '¿Usar la voz?',
@@ -474,14 +488,16 @@
       /** #1159: the sentence is on its way to the chat. */
       setSending: function (text, to) { setCaptionContent(hudText(lang, 'sending', { agent: to || agentName() }), '\u201C' + text + '\u201D\u2026', 'thinking'); },
       /** #1159: the chat's answer (its prose), until closed or the next sentence; `more` when something was left out. */
-      showReply: function (text, from, more) {
+      /** `working`: a message the chat wrote while it works (#1164), not its answer yet. */
+      showReply: function (text, from, more, working) {
         if (!text) { text = hudText(lang, 'answerCodeOnly'); more = false; }
+        var title = hudText(lang, working ? 'working' : 'answer', { agent: from || agentName() });
         replyPanel.innerHTML = '';
         var close = el(doc, 'button', 'cxv-btn cxv-close', { type: 'button', 'data-codexr-voice': 'reply-close' });
         close.textContent = hudText(lang, 'replyClose');
         close.addEventListener('click', function () { api.hideReply(); });
         var label = el(doc, 'span', 'cxv-label');
-        label.textContent = hudText(lang, 'answer', { agent: from || agentName() });
+        label.textContent = title;
         replyPanel.appendChild(close);
         replyPanel.appendChild(label);
         replyPanel.appendChild(doc.createTextNode(String(text || '')));
@@ -491,7 +507,8 @@
           replyPanel.appendChild(tail);
         }
         replyPanel.setAttribute('data-shown', 'true');
-        replyVr = hudText(lang, 'answer', { agent: from || agentName() }) + ': ' + String(text || '');
+        replyPanel.setAttribute('data-working', working ? 'true' : 'false');
+        replyVr = title + ': ' + String(text || '');
         updateVr();
       },
       hideReply: function () { replyPanel.setAttribute('data-shown', 'false'); replyVr = ''; updateVr(); },
@@ -532,15 +549,24 @@
           .replace('{source}', String(model?.source || 'huggingface.co'));
         showCard('speech', 'speechConsent', answer, body);
       },
+      /** #1164: offer Code-XR's own voice (its size, source and licence) before the microphone starts. */
+      showVoiceConsent: function (model, answer) {
+        var body = hudText(lang, 'ttsConsentBody', { agent: agentName() })
+          .replace('{label}', String(model?.label || 'Supertonic 2'))
+          .replace('{mb}', String(model?.megabytes || '?'))
+          .replace('{source}', String(model?.source || 'huggingface.co'))
+          .replace('{licence}', String(model?.licence || 'OpenRAIL-M'));
+        showCard('tts', 'ttsConsent', answer, body);
+      },
       /** #687: the local recognizer is working on the recording. */
       setTranscribing: function () { setCaptionContent(hudText(lang, 'transcribing'), '\u2026', 'thinking'); },
       /** #687: model download progress (`received`/`total` in bytes). */
-      setDownload: function (status) {
+      setDownload: function (status, labelKey) {
         var total = Number(status?.total) || 0;
         var received = Number(status?.received) || 0;
         var percent = total ? Math.min(99, Math.floor(received / total * 100)) : 0;
         var text = percent + ' % (' + Math.round(received / 1e6) + ' / ' + Math.round(total / 1e6) + ' MB)';
-        setCaptionContent(hudText(lang, 'downloading'), text, 'thinking');
+        setCaptionContent(hudText(lang, labelKey || 'downloading'), text, 'thinking');
       },
       text: function (key, fill) { return hudText(lang, key, Object.assign({ agent: agentName(), count: agentCount }, fill || {})); },
       hideConsent: function () { consent.setAttribute('data-shown', 'false'); if (pendingCardAnswer) { var answer = pendingCardAnswer; pendingCardAnswer = null; answer(false); } },

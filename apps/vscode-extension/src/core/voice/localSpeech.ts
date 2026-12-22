@@ -93,7 +93,7 @@ function errorText(error: unknown): string {
 }
 
 /** One file to `target`, counting bytes through `onBytes`. */
-async function downloadFile(fetchImpl: typeof fetch, url: string, target: string, onBytes: (count: number) => void): Promise<number> {
+export async function downloadFile(fetchImpl: typeof fetch, url: string, target: string, onBytes: (count: number) => void): Promise<number> {
     const response = await fetchImpl(url, { redirect: 'follow' });
     if (!response.ok || !response.body) {
         throw new Error(`${url} answered HTTP ${response.status}`);

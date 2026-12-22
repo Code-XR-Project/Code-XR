@@ -7,7 +7,8 @@
  * Claude Code or other ACP agent session), so this announces every open chat,
  * takes its sentences, sends them as the person's message (as if typed in the
  * chat, nothing added) and writes back what the agent said, for the scene to
- * show and read aloud. A chat already answering keeps its sentences until it
+ * show and read aloud: each message of the turn once it is complete (#1164,
+ * so the person hears what it is doing), then the rest as its answer. A chat already answering keeps its sentences until it
  * is free, like a message typed while it works.
  */
 import { AgentVoiceMailbox, LISTENER_REFRESH_MS, type AgentVoiceUtterance } from '@codexr/core/voice/agentVoiceMailbox';
@@ -20,8 +21,8 @@ export interface AgentVoiceChatsOptions {
     readonly chats: () => readonly VoiceChat[];
     /** Sends the words as the person's message; resolves when the agent's turn ended. */
     readonly prompt: (chat: VoiceChat, text: string) => Promise<void>;
-    /** What the agent said in that chat's last turn. */
-    readonly answer: (sessionId: string) => string;
+    /** What the agent wrote in that chat's current turn, message by message; `settled` once it will not grow. */
+    readonly messages: (sessionId: string) => readonly { readonly text: string; readonly settled: boolean }[];
     readonly mailbox?: AgentVoiceMailbox;
     readonly pollMs?: number;
     readonly now?: () => number;
@@ -43,6 +44,8 @@ export class AgentVoiceChats {
     private announcedAt = 0;
     private readonly queues = new Map<string, AgentVoiceUtterance[]>();
     private readonly running = new Map<string, Promise<void>>();
+    /** Listener id -> the sentence being answered and how many of its turn's messages went to the scene. */
+    private readonly answering = new Map<string, { utteranceId: string | null; sent: number; sessionId: string }>();
     private ticking: Promise<void> | null = null;
 
     constructor(options: AgentVoiceChatsOptions) {
@@ -105,10 +108,23 @@ export class AgentVoiceChats {
                 this.running.set(id, drained);
             }
         }
+        for (const [id, turn] of this.answering) {
+            await this.sendSettled(id, turn);
+        }
         for (const id of this.queues.keys()) {
             if (!current.has(id)) {
                 this.queues.delete(id);
             }
+        }
+    }
+
+    /** The turn's messages that are complete (something came after them) and not sent yet, to the scene as it works. */
+    private async sendSettled(id: string, turn: { utteranceId: string | null; sent: number; sessionId: string }): Promise<void> {
+        const messages = this.options.messages(turn.sessionId);
+        while (turn.sent < messages.length && messages[turn.sent]?.settled) {
+            const text = messages[turn.sent]!.text;
+            turn.sent += 1;
+            await this.mailbox.reply(id, turn.utteranceId, text, Date.now(), false);
         }
     }
 
@@ -122,10 +138,18 @@ export class AgentVoiceChats {
     private async drain(chat: VoiceChat): Promise<void> {
         const id = voiceListenerId(chat.sessionId);
         for (let next = this.queues.get(id)?.shift(); next; next = this.queues.get(id)?.shift()) {
+            const turn = { utteranceId: next.id || null, sent: 0, sessionId: chat.sessionId };
             try {
+                this.answering.set(id, turn);
                 await this.options.prompt(chat, next.text);
-                await this.mailbox.reply(id, next.id || null, this.options.answer(chat.sessionId));
+                this.answering.delete(id);
+                await this.sendSettled(id, turn);
+                // The answer: what the scene has not heard yet (the last message, usually).
+                const messages = this.options.messages(chat.sessionId);
+                const rest = messages.slice(turn.sent).map((message) => message.text).join('\n\n');
+                await this.mailbox.reply(id, turn.utteranceId, rest || messages.at(-1)?.text || '');
             } catch (error) {
+                this.answering.delete(id);
                 const reason = error instanceof Error ? error.message : String(error);
                 this.options.log?.(`Voice: the chat did not take the sentence (${reason})`);
                 await this.mailbox.reply(id, next.id || null, `The chat did not take it: ${reason}`).catch(() => null);

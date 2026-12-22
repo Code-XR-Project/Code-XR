@@ -6,8 +6,10 @@
 // (src/mcp/agentVoice.ts, core/voice/agentVoiceMailbox.ts): the scene shows its
 // microphone only while some chat listens for its project. What the person
 // says in the scene comes back from that call and is submitted here as the
-// person's own prompt; when Claude's turn for it ends, its answer goes back
-// to the scene with `voice_reply`.
+// person's own prompt; while Claude's turn for it runs, what Claude writes
+// between its tool calls goes to the scene too (#1164, so the person hears
+// what it is doing), and when the turn ends its answer goes back, all with
+// `voice_reply`.
 //
 // Nothing else reaches Claude: no analysis data (#1120), only the words, as
 // if the person had typed them. (A plugin's own prompt.submit hook does not
@@ -85,14 +87,38 @@ export function startVoice($) {
   void listen($);
 }
 
+/** Sends one message of the answering turn to the scene, after the ones before it. */
+function sendToScene($, turn, text, final) {
+  turn.chain = turn.chain.then(async () => {
+    const server = await connect($);
+    if (server) {
+      await call($, server, TOOL_REPLY, { session: await $.session.id(), utterance: turn.id ?? '', text, final });
+    }
+  }).catch((error) => {
+    $.ui.log(`Code-XR voice: a message did not reach the scene (${error?.message ?? error})`, { to: 'debug' });
+  });
+  return turn.chain;
+}
+
 /** Adds the other voice hooks; launcher.js, the plugin's one hooks module, calls it from its own register. */
 export const registerVoice = (on) => {
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined && pending && e.text === pending.text) {
-      answering = { ...pending, turnId: e.turnId };
+      answering = { ...pending, turnId: e.turnId, chain: Promise.resolve() };
       pending = null;
     }
     return next(e);
+  });
+
+  // #1164: what Claude writes before a tool call ("I'll look at the parser...") reaches the scene as it goes.
+  // The last step, with no tool call, is the answer: turn.complete sends that one.
+  on('turn.step', async function* ($, e, next) {
+    const result = yield* next(e);
+    const turn = answering;
+    if (e.agentId === undefined && turn && e.turnId === turn.turnId && result?.answer?.trim() && result.toolUses?.length) {
+      void sendToScene($, turn, result.answer, false);
+    }
+    return result;
   });
 
   on('turn.complete', async ($, e, next) => {
@@ -103,14 +129,7 @@ export const registerVoice = (on) => {
     const spoken = answering;
     answering = null;
     if (e.reason === 'answer' && result?.text) {
-      try {
-        const server = await connect($);
-        if (server) {
-          await call($, server, TOOL_REPLY, { session: await $.session.id(), utterance: spoken.id ?? '', text: result.text });
-        }
-      } catch (error) {
-        $.ui.log(`Code-XR voice: the answer did not reach the scene (${error?.message ?? error})`, { to: 'debug' });
-      }
+      await sendToScene($, spoken, result.text, true);
     }
     return result;
   });

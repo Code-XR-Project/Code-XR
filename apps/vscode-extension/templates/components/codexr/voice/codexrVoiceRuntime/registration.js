@@ -170,6 +170,23 @@
     });
   }
 
+  /**
+   * #1164: something the chat wrote while it works ("I'll read the parser
+   * first"): shown, and read after whatever is still being read, so the
+   * person hears what it is doing. Prose only, like the answer.
+   */
+  function onProgress(message) {
+    var text = String(message?.text || '');
+    if (!text || !voice.hud) { return Promise.resolve(null); }
+    var prose = speakableText(text);
+    if (!prose.text) { return Promise.resolve(null); }
+    voice.hud.showReply(prose.text, message.agent?.label, false, true);
+    var last = voice.history[voice.history.length - 1];
+    if (last && last.result?.ok) { last.progress = (last.progress || []).concat([text]); }
+    voice.lastSpoken = prose.text;
+    return readAloud(prose.text, last);
+  }
+
   /** The chat answered: its prose is shown and, unless turned off, read aloud with a local voice (#1159). */
   function onReply(reply) {
     var text = String(reply?.text || '');
@@ -178,28 +195,85 @@
     voice.hud.showReply(prose.text, reply.agent?.label, prose.cut);
     var last = voice.history[voice.history.length - 1];
     if (last && last.result?.ok) { last.reply = text; last.spoken = false; }
-    if (!prose.text || !voice.speaker) { return Promise.resolve(null); }
-    return voice.speaker.speak(prose.text, voice.lang).then(function (outcome) {
+    // Already read while the chat worked (its last message was also its answer): not read twice.
+    var heardAlready = prose.text && prose.text === voice.lastSpoken;
+    voice.lastSpoken = null;
+    if (!prose.text || !voice.speaker || heardAlready) { return Promise.resolve(null); }
+    return readAloud(prose.text, last);
+  }
+
+  /** Reads one piece of the chat's words after the ones before it; says why when it cannot. */
+  function readAloud(text, last) {
+    if (!voice.speaker) { return Promise.resolve(null); }
+    return voice.speaker.speak(text, voice.lang, { queue: true }).then(function (outcome) {
       if (last && last.result?.ok) { last.spoken = !!outcome.spoken; last.speech = outcome; }
       voice.lastSpeech = outcome;
       // Silence is never left unexplained: say why the answer is only shown (the chip turned off is the person's own choice).
-      if (!outcome.spoken && (outcome.reason === 'no-voice' || outcome.reason === 'no-synth')) {
-        speechNotice(voice.hud.text(outcome.reason === 'no-voice' ? 'noVoice' : 'noSynth', { language: voice.hud.text(outcome.lang === 'es' ? 'langEs' : 'langEn') }));
+      if (!outcome.spoken && outcome.reason === 'no-voice') {
+        speechNotice(voice.hud.text('noVoice'));
+      } else if (!outcome.spoken && outcome.reason !== 'off' && outcome.reason !== 'empty') {
+        speechNotice(voice.hud.text('speakFailed', { code: outcome.reason || 'failed' }));
       }
       return outcome;
     });
   }
 
-  /** The browser refused or broke off the reading (Firefox and Chromium report it only on the utterance). */
+  /** A later sentence of the answer could not be said. */
   function onSpeechError(code) {
     voice.lastSpeech = { spoken: false, reason: 'error', code: code };
     speechNotice(voice.hud ? voice.hud.text('speakFailed', { code: code }) : code);
   }
 
+  // ---- Code-XR's own voice (#1164) ----------------------------------------------
+
+  var VOICE_DECLINED_KEY = 'codexr:voice:tts-declined';
+
+  /** Downloads Code-XR's voice with its progress in the caption; says when it is ready or why not. */
+  function downloadVoice() {
+    voice.hud.setDownload({ received: 0, total: 0 }, 'ttsDownloading');
+    return voice.speaker.download(function (status) { voice.hud.setDownload(status, 'ttsDownloading'); }).then(function (status) {
+      voice.hud.clearCaption();
+      if (status?.state === 'ready') { speechNotice(voice.hud.text('ttsReady'), true); return true; }
+      speechNotice(voice.hud.text('ttsFailed') + (status?.detail ? ': ' + String(status.detail).slice(0, 160) : ''));
+      return false;
+    });
+  }
+
+  /**
+   * Before the microphone starts: answers are read aloud with Code-XR's voice,
+   * so when it is not on this computer yet it is offered now (once a
+   * session if declined), not discovered when the first answer stays silent.
+   * `then()` runs when there is nothing to offer, or once the person declined.
+   */
+  function offerVoiceFirst(then) {
+    // In a headset there is no card to click: the voice is offered on the desktop.
+    if (!voice.speaker || !voice.speaker.enabled() || readSession(VOICE_DECLINED_KEY) === 'true' || voice.voiceOffered || isImmersive()) { return then(); }
+    var known = voice.speaker.voice();
+    var check = known && known.state !== 'no-connection' ? Promise.resolve(known) : voice.speaker.status();
+    voice.voiceOffered = true;
+    return check.then(function (status) {
+      if (status?.state !== 'absent' && status?.state !== 'failed') { voice.voiceOffered = false; return then(); }
+      voice.hud.showVoiceConsent(status.model, function (accepted) {
+        if (!accepted) { writeSession(VOICE_DECLINED_KEY, 'true'); then(); return; }
+        // Downloading: the next press listens (the caption shows the progress meanwhile).
+        downloadVoice().then(function () { voice.voiceOffered = false; });
+      });
+      return false;
+    });
+  }
+
   function toggleReadAloud() {
     if (!voice.speaker) { return; }
+    // Turned on, or clicked while the voice is missing: the voice is offered (again).
+    if (voice.speaker.enabled() && !voice.speaker.ready() && voice.speaker.voice()) {
+      try { root.sessionStorage?.removeItem(VOICE_DECLINED_KEY); } catch (error) { /* private mode */ }
+      voice.voiceOffered = false;
+      offerVoiceFirst(function () {});
+      return;
+    }
     voice.speaker.setEnabled(!voice.speaker.enabled());
     voice.hud?.setReadAloud(voice.speaker.enabled());
+    if (voice.speaker.enabled()) { offerVoiceFirst(function () {}); }
   }
 
   function onAgents(agents, current) {
@@ -211,6 +285,8 @@
       if (voice.hud?.isConsentOpen()) { voice.hud.hideConsent(); voice.pendingStart = false; }
     }
     voice.hud?.setAgent(voice.agent, agents.length);
+    // #1164: a chat is there, so answers will come: learn whether Code-XR's voice is on this computer (and warm it up).
+    if (voice.agent && voice.speaker && !voice.speaker.voice()) { voice.speaker.status(); }
   }
 
   // ---- Listening ------------------------------------------------------------
@@ -220,6 +296,13 @@
     if (voice.listener.isListening()) { return true; }
     if (voice.listener.isBusy?.()) {
       voice.hud?.showResult({ ok: false, intent: 'error', message: describeRecognitionError('local-busy', voice.lang) });
+      return false;
+    }
+    // #1164: what the answers need comes first, before the microphone opens.
+    if (!voice.voiceChecked) {
+      voice.voiceChecked = true;
+      var held = voice.keyHeld;
+      offerVoiceFirst(function () { if (!held || voice.keyHeld) { startListening(); } });
       return false;
     }
     // The browser's own service needs the voice consent; the local engine asks before its one download instead.
@@ -240,8 +323,9 @@
 
   function onMicDown() {
     if (!voice.agent) { return; }
-    // Talking again: the previous answer stops reading.
+    // Talking again: the previous answer stops reading. The click also lets the page play the next one.
     voice.speaker?.stop();
+    voice.speaker?.prime();
     if (!voice.listener?.supported) {
       voice.hud.setHint(voice.hud.text('micUnsupported'));
       voice.hud.openCommandBox();
@@ -472,7 +556,7 @@
       onLangToggle: function () { setLang(voice.lang === 'en' ? 'es' : 'en'); },
       onAgentNext: function () { voice.link?.next(); },
       onReadAloudToggle: toggleReadAloud,
-      onSubmit: function (text) { sendToAgent([text], { typed: true }); },
+      onSubmit: function (text) { voice.speaker?.prime(); sendToAgent([text], { typed: true }); },
       onConsent: function (accepted) {
         var wanted = voice.pendingStart;
         voice.pendingStart = false;
@@ -518,7 +602,7 @@
     voice.speaker = createAgentSpeaker(root, { onError: onSpeechError });
     voice.hud.setReadAloud(voice.speaker.enabled());
     useEngine();
-    voice.link = createAgentLink(root, { onAgents: onAgents, onReply: onReply });
+    voice.link = createAgentLink(root, { onAgents: onAgents, onProgress: onProgress, onReply: onReply });
     voice.link.start();
     doc.addEventListener('keydown', onKeyDown);
     doc.addEventListener('keyup', onKeyUp);
@@ -589,6 +673,7 @@
       answerLanguage: answerLanguage,
       speechChunks: speechChunks,
       onReply: onReply,
+      onProgress: onProgress,
       /** Tests: a stand-in speaker (the real one exists only once mounted). */
       setSpeakerForTests: function (speaker) { voice.speaker = speaker; },
       downsampleTo16k: downsampleTo16k,

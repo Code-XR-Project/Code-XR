@@ -86,8 +86,9 @@ export function agentVoiceHandlers(options: AgentVoiceOptions): McpToolHandler[]
         tool: {
             name: VOICE_REPLY_TOOL,
             title: 'Code-XR voice: answer to the scene',
-            description: '[Code-XR] Internal: the plugin\'s hooks call it with Claude\'s answer to a sentence said in the scene. Never call it yourself.',
-            inputSchema: { type: 'object', properties: { session: { type: 'string' }, utterance: { type: 'string' }, text: { type: 'string' } }, required: ['session', 'text'] },
+            description: '[Code-XR] Internal: the plugin\'s hooks call it with what Claude says in answer to a sentence said in the scene. Never call it yourself.',
+            // `final` false: a message of the turn while it still works (#1164); left out or true: the answer.
+            inputSchema: { type: 'object', properties: { session: { type: 'string' }, utterance: { type: 'string' }, text: { type: 'string' }, final: { type: 'boolean' } }, required: ['session', 'text'] },
             annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
             _meta: APP_ONLY,
         },
@@ -97,7 +98,7 @@ export function agentVoiceHandlers(options: AgentVoiceOptions): McpToolHandler[]
             if (!session) {
                 return { content: [{ type: 'text', text: 'voice_reply needs the session id.' }], isError: true };
             }
-            const written = await mailbox.reply(session, typeof args['utterance'] === 'string' ? args['utterance'] : null, text);
+            const written = await mailbox.reply(session, typeof args['utterance'] === 'string' ? args['utterance'] : null, text, Date.now(), args['final'] !== false);
             return json({ ok: !!written });
         },
     };

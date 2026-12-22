@@ -12,10 +12,13 @@
 - **Voice defaults in Settings** (`codeXR.voice.*`, shared with the Code-XR IDE, #714): turn the scene's voice off, pick the recognition language (auto, English, Spanish) and the speech engine (auto, the browser's service, the local engine). They apply to scenes generated after the change; the scene's own switches still change language and engine until the page reloads.
 - **Talk to your AI chat from the scene** (#1159): the scene's microphone (V, Y/B in a headset) and typed box (`/`) send what you say, as said, to the AI chat open on that folder: Claude Code with the Code-XR plugin, or a chat of the Code-XR IDE.
   - With no chat open, the scene shows no microphone.
-  - The chat's answer is shown in the scene and read aloud with the computer's own voices; code, diffs, tables, commands and links are left out. Read aloud can be turned off.
+  - The chat's answer is shown in the scene and read aloud; code, diffs, tables, commands and links are left out. Read aloud can be turned off.
+  - Read aloud with Code-XR's own voice, the same in every browser, the Code-XR IDE and the headset (Supertonic 2, about 264 MB, downloaded once from huggingface.co after you accept; runs on this computer, #1164).
+  - The voice is offered before the microphone opens, not after the first answer (#1164).
+  - What the chat writes while it works is read too, before its answer (#1164).
   - Only from this computer: a guest or a headset on the LAN cannot talk to the chat.
   - Whisper on this computer still transcribes where the browser has no speech service (the Code-XR IDE, Firefox, Brave, #1164).
-  - The answer is read in the language it is written in; when it cannot be read aloud (no voice for that language on this computer, or the browser refuses), the scene says why (#1164).
+  - The answer is read in the language it is written in (English or Spanish); when it cannot be read aloud, the scene says why (#1164).
 - **How Agent Flow starts, in Settings** (`codeXR.agentFlow.*`, shared with the Code-XR IDE and the Claude Code plugin, #1154): real time, speed, Director camera, see-through neighbors and heat. An open scene follows a change at once.
 - **One Claude Code session everywhere.** Continue the same Claude Code chat from Code-XR, claude.ai/code, the Claude mobile app or the terminal.
   - **Import a chat from claude.ai** in the AI Agents section: paste the claude.ai/code link and Code-XR brings the session into the folder with `claude --teleport`, branch included.

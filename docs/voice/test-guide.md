@@ -17,7 +17,9 @@ Story #1159. Design: [README.md](README.md). About 15 minutes with a real microp
 1. Hold **V**. The first time a card asks to use the browser's speech service; click **Enable voice** (Chrome may ask for the microphone).
 2. Hold V and say "why is the parser so complex?", release. The toast says *Sent to Claude Code · <folder>*.
 3. In Claude Code your sentence shows as your own prompt, exactly as said (no note added), and Claude answers.
-4. When Claude finishes, the answer appears in the scene above the microphone and is read aloud. Ask something that makes Claude show code or edit a file: the code, diffs, commands and links are not read or shown in the scene, only the sentences; *The whole answer is in the chat*.
+4. The first time, before the microphone opens, a card offers **Code-XR's voice** (Supertonic 2, about 264 MB, huggingface.co, OpenRAIL-M). Click **Descargar**: a caption shows the progress, then *Voz de Code-XR lista*. (Click **Ahora no** instead: the answer is only shown, with a notice; the speaker chip offers it again.)
+4b. Ask something that takes a few steps ("read the tests and tell me if they pass"): while Claude works, what it writes between steps shows in the panel as *working* and is read aloud; then the final answer.
+4c. When Claude finishes, the answer appears in the scene above the microphone and is read aloud. Ask something that makes Claude show code or edit a file: the code, diffs, commands and links are not read or shown in the scene, only the sentences; *The whole answer is in the chat*.
 5. Press **Esc**: the reading stops and the panel closes.
 6. Click the speaker chip: read aloud off. The next answer is shown, not spoken. Reload: still off.
 7. While Claude is working on something you typed, say a sentence: it waits and enters after the current turn ends.
@@ -25,7 +27,7 @@ Story #1159. Design: [README.md](README.md). About 15 minutes with a real microp
 ## 3. Typed box and Spanish
 
 1. Press `/`, type "and the tests?", Enter: it goes to the chat the same way.
-2. Click **EN** (now **ES**), hold V and say "¿por qué este fichero es tan grande?": the sentence arrives in Spanish and the answer is read with a Spanish voice of the computer (if there is none installed, it is only shown).
+2. Click **EN** (now **ES**), hold V and say "¿por qué este fichero es tan grande?": the sentence arrives in Spanish and the answer is read with the same Code-XR voice, in Spanish.
 
 ## 4. Code-XR IDE
 
@@ -46,6 +48,6 @@ The model is downloaded on first use (about 250 MB from huggingface.co).
 2. Click **Descargar**: progress, then the model is ready.
 3. Hold V and say a sentence, release: *Transcribiendo...*, then it is sent to the chat. While you hold the key the words heard so far show.
 4. Disconnect the network: transcription still works.
-5. **Firefox** (no recognizer): hold V, the local path is used directly. The answer is read aloud; if this computer has no voice for its language, a notice says so instead of staying silent (#1164).
+5. **Firefox** (no recognizer): hold V, the local path is used directly. The answer is read aloud with the same Code-XR voice as in Chrome (#1164).
 5b. **Brave** (#1164): the recognizer is detected as not working, so the local path is used directly too (the model card on the first press).
 6. Hold V for more than 30 seconds: recording stops at 30 s and is transcribed.

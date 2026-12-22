@@ -30,7 +30,7 @@ describe('the IDE chats as voice listeners (#1159)', () => {
             mailbox,
             chats: () => chats,
             prompt: async (target, text) => { sent.push(`${target.sessionId}: ${text}`); },
-            answer: (sessionId) => `Answer of ${sessionId}.`,
+            messages: (sessionId) => [{ text: `Answer of ${sessionId}.`, settled: false }],
         });
         await voice.tick();
         const listeners = await mailbox.listeners('/work/demo');
@@ -63,7 +63,7 @@ describe('the IDE chats as voice listeners (#1159)', () => {
             mailbox,
             chats: () => [chat('s1', 'Claude Code · Busy', busy)],
             prompt: async (_target, text) => { sent.push(text); },
-            answer: () => 'Done.',
+            messages: () => [{ text: 'Done.', settled: false }],
         });
         await voice.tick();
         await mailbox.post('/work/demo', voiceListenerId('s1'), 'and the tests?', 'en');
@@ -82,7 +82,7 @@ describe('the IDE chats as voice listeners (#1159)', () => {
             mailbox,
             chats: () => [chat('s1', 'Claude Code · Elsewhere')],
             prompt: async () => { throw new Error('This chat belongs to /other; open that folder to continue it.'); },
-            answer: () => '',
+            messages: () => [],
         });
         await voice.tick();
         await mailbox.post('/work/demo', null, 'hello', 'en');
@@ -90,6 +90,36 @@ describe('the IDE chats as voice listeners (#1159)', () => {
         await voice.idle();
         const reply = await mailbox.lastReply(voiceListenerId('s1'), 0);
         assert.match(reply?.text ?? '', /did not take it: This chat belongs to \/other/);
+        await voice.stop();
+    });
+
+    it('sends what the agent writes while it works, then the rest as its answer (#1164)', async () => {
+        const mailbox = new AgentVoiceMailbox(path.join(temp, 'd'));
+        let messages: { text: string; settled: boolean }[] = [];
+        let finish: () => void = () => undefined;
+        const voice = new AgentVoiceChats({
+            mailbox,
+            chats: () => [chat('s1', 'Claude Code · Work')],
+            prompt: () => new Promise<void>((resolve) => { finish = resolve; }),
+            messages: () => messages,
+        });
+        await voice.tick();
+        await mailbox.post('/work/demo', voiceListenerId('s1'), 'simplify the parser', 'en');
+        await voice.tick();
+        messages = [{ text: 'I will read the parser first.', settled: false }];
+        await voice.tick();
+        assert.deepEqual(await mailbox.replies(voiceListenerId('s1'), 0), [], 'a message still being written is not sent');
+        messages = [{ text: 'I will read the parser first.', settled: true }, { text: 'Now editing it.', settled: true }];
+        await voice.tick();
+        messages = [...messages, { text: 'Done: the parser is simpler.', settled: false }];
+        finish();
+        await voice.idle();
+        const replies = await mailbox.replies(voiceListenerId('s1'), 0);
+        assert.deepEqual(replies.map((reply) => [reply.text, reply.final]), [
+            ['I will read the parser first.', false],
+            ['Now editing it.', false],
+            ['Done: the parser is simpler.', true],
+        ]);
         await voice.stop();
     });
 });
