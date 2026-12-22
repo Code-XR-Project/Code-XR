@@ -25,6 +25,8 @@ import { PythonEnvStorage } from '@codexr/core/python-env/pythonEnvStorage';
 import { VenvManager } from '@codexr/core/python-env/venvManager';
 import { revealInScene, scenePathOf, sceneViewerCount } from '@codexr/core/server/analysis/sceneReveal';
 import { RemoteAccessManager } from '@codexr/core/remote-access/remoteAccessManager';
+import { isLoopbackAddress } from '@codexr/core/server/analysis/editorNavigation';
+import { createNetworkKey } from '@codexr/core/server/networkListener';
 import { setLaunchNotifier } from '@codexr/core/server/launchNotifier';
 import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServerRegistry';
 import { setServerBindHost } from '@codexr/core/server/serverBindHost';
@@ -95,7 +97,7 @@ interface RunningScene extends SceneRecord {
     readonly request: AnalyzeRequest;
     /** The core's analysis session, for refreshing and exporting it. */
     readonly sessionId: string | null;
-    /** Its addresses for a headset, when it is served to the network (`/code-xr vr`). */
+    /** Its addresses for the local network, when it is open to it (`/code-xr`, `/code-xr vr`). */
     readonly headset: HeadsetAccess | null;
     /** The settings it was made with, of those that need a new one to be seen. */
     readonly madeWith: string;
@@ -134,8 +136,8 @@ export interface ShownInPages {
     readonly opened: boolean;
     /** Pages that were showing the scene. */
     readonly viewers: number;
-    /** The scene is open to the network: some of them may be a headset, which these commands never move. */
-    readonly headset: boolean;
+    /** Some of them are on another device, whose view these commands never move. */
+    readonly elsewhere: boolean;
 }
 
 /** A page opened by a command joins the scene's room some seconds later: what it has to see is sent again then. */
@@ -189,6 +191,8 @@ export class KitRuntime implements AgentActions {
     private readonly turns: TurnSnapshots;
     private readonly sharing = new SceneShare();
     private settings: KitSettings;
+    /** The path of the local network's link: the same for this chat's next scene, new after the network or the scene was closed. */
+    private networkKey: string | null = null;
     /** One analysis at a time: a second call waits for the first. */
     private queue: Promise<unknown> = Promise.resolve();
 
@@ -267,6 +271,9 @@ export class KitRuntime implements AgentActions {
             await this.ready;
             if (JSON.stringify(settings) === JSON.stringify(this.settings)) {
                 return;
+            }
+            if (settings['network'] === false) {
+                this.closeNetwork();
             }
             this.settings = settings;
             await applyToCore(this.context, settings);
@@ -588,12 +595,12 @@ export class KitRuntime implements AgentActions {
         for (const delay of opened && send ? PAGE_JOIN_RETRIES_MS : []) {
             setTimeout(send as () => unknown, delay).unref();
         }
-        return { opened, viewers, headset: scene.headset !== null };
+        return { opened, viewers, elsewhere: this.visitorsOf(scene) };
     }
 
     /**
-     * `/code-xr vr` (#1148, #1151), after the person agreed: opens the running
-     * scene to the network too. WebXR needs a secure page and 127.0.0.1 is
+     * `/code-xr` and `/code-xr vr` (#1148, #1151, #1181): opens the running
+     * scene to the local network too, for who has its link. WebXR needs a secure page and 127.0.0.1 is
      * only one on this computer, so the network gets its own HTTPS address,
      * with a certificate made here; the pages open now keep theirs, in the
      * same scene.
@@ -605,18 +612,35 @@ export class KitRuntime implements AgentActions {
                 return scene.headset;
             }
             if (lanAddresses().length === 0) {
-                throw new AgentActionError('This computer is not on any network, so a headset cannot reach it.');
+                throw new AgentActionError('This computer is not on any network, so no other device can reach the scene.', { expected: true });
             }
-            const port = await getActiveServerRegistry().getServer(scene.serverId)?.serverInstance?.openToNetwork?.();
+            const key = this.networkKey ??= createNetworkKey();
+            const port = await getActiveServerRegistry().getServer(scene.serverId)?.serverInstance?.openToNetwork?.(key);
             if (!port) {
                 throw new AgentActionError('This scene cannot be opened to the network. Run /code-xr stop and /code-xr again.');
             }
-            const headset = headsetAccess(scene.url, port);
+            const headset = headsetAccess(scene.url, port, key);
             if (this.scene === scene) {
                 this.scene = { ...scene, headset };
             }
             return headset;
         });
+    }
+
+    /** `/code-xr vr off` (#1181): this computer keeps the scene, and the link that was given is worth nothing. False when it was not open. */
+    private closeNetwork(): boolean {
+        this.networkKey = null;
+        const scene = this.scene;
+        if (!scene?.headset) {
+            return false;
+        }
+        this.scene = { ...scene, headset: null };
+        return getActiveServerRegistry().getServer(scene.serverId)?.serverInstance?.closeToNetwork?.() ?? false;
+    }
+
+    private visitorsOf(scene: RunningScene): boolean {
+        const people = getActiveServerRegistry().getServer(scene.serverId)?.serverInstance?.getConnectedParticipants?.() ?? [];
+        return people.some((person) => !isLoopbackAddress(person.remoteAddress));
     }
 
     /** What `/code-xr share` would have to download on this computer, or null. */
@@ -699,6 +723,7 @@ export class KitRuntime implements AgentActions {
         const own = this.scene;
         if (own) {
             await this.sharing.stop();
+            this.closeNetwork();
             await this.closeScene();
             await ServerControl.stopAllServers().catch(() => undefined);
             return { stopped: true, url: own.url, servedBy: 'this' };
@@ -757,11 +782,12 @@ export class KitRuntime implements AgentActions {
 }
 
 /** The scene's address for each network of this computer. */
-function headsetAccess(localUrl: string, port: number): HeadsetAccess {
+function headsetAccess(localUrl: string, port: number, key: string): HeadsetAccess {
     const [best, ...others] = lanAddresses().map((entry) => {
         const url = new URL(localUrl.replace(/^http:/, 'https:'));
         url.hostname = entry.address;
         url.port = String(port);
+        url.pathname = `/${key}`;
         return { ...entry, url: url.toString() };
     });
     return { url: best?.url ?? localUrl, others };

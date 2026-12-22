@@ -226,6 +226,11 @@ export class CollaborationRoomServer {
         return audience.endRemoteSessions(this.registry);
     }
 
+    /** #1181: ends the sessions of the local network. */
+    public endNetworkSessions(): number {
+        return audience.endNetworkSessions(this.registry);
+    }
+
     public updateSessionProfile(sessionId: string, profile: CollaborationProfile): void {
         for (const peer of this.registry.peers.values()) {
             if (peer.session?.sessionId !== sessionId) {

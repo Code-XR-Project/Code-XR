@@ -16,14 +16,14 @@ import { complexityChange, formatFunctionDelta, type FunctionDelta } from '@code
  * (launcherCompletion.ts) and what can run at all (`isCommand`) come from it.
  */
 export const COMMANDS: readonly (readonly [usage: string, does: string])[] = [
-    ['/code-xr', 'open the scene in Agent Flow, following this chat'],
+    ['/code-xr', 'open the scene in Agent Flow, following this chat; link and QR code for your network'],
     ['/code-xr focus <file>', 'take the camera to a file\'s building'],
     ['/code-xr replay [n]', 'play the last turn again (or the last n)'],
     ['/code-xr turn [n]', 'what your last prompt changed (or the nth last): files, functions, complexity'],
     ['/code-xr hotspots', 'the files that are complex and change often'],
     ['/code-xr metrics <file>', 'a file\'s measurements and its functions'],
     ['/code-xr refresh', 'measure the project again now, in the open scene'],
-    ['/code-xr vr', 'open the scene in a headset: address and QR code (asks first)'],
+    ['/code-xr vr [on|off]', 'the link and QR code for a headset, phone or computer on your network; off closes it'],
     ['/code-xr share [on | off | chat | kick]', 'let people on other networks in: a link and a code for each (asks first)'],
     ['/code-xr export [folder]', 'save the scene as a folder that opens without Code-XR'],
     ['/code-xr config [setting] [value]', 'your settings: see them, change one'],

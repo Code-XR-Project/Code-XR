@@ -26,6 +26,7 @@
 - **A scene opens to the network whatever its port** (#1176): it failed when the port was close to 65535.
 - **Guests from other networks see less of your computer** (#1166): the folders above the project no longer reach them, and they never become host by themselves.
   - Claude Code plugin: `/code-xr share` (`on`, `off`) opens the scene to other networks after asking, with a link, its QR code and one code per guest, and without the chat's words (#1166, #1180).
+  - Claude Code plugin: `/code-xr` opens the scene to your local network too and gives its link and QR code; only that link gets in, and `/code-xr vr off` keeps it on this computer (#1181).
 - **How Agent Flow starts, in Settings** (`codeXR.agentFlow.*`, shared with the Code-XR IDE and the Claude Code plugin, #1154): real time, speed, Director camera, see-through neighbors and heat. An open scene follows a change at once.
 - **One Claude Code session everywhere.** Continue the same Claude Code chat from Code-XR, claude.ai/code, the Claude mobile app or the terminal.
   - **Import a chat from claude.ai** in the AI Agents section: paste the claude.ai/code link and Code-XR brings the session into the folder with `claude --teleport`, branch included.
