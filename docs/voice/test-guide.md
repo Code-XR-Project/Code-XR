@@ -1,11 +1,11 @@
 # Talk to your AI chat: manual test guide
 
-Story #1159. Design: [README.md](README.md). About 15 minutes with a real microphone.
+Stories #1159 and #1175. Design: [README.md](README.md). About 15 minutes with a real microphone.
 
 ## Setup
 
 1. Update the Agent Kit (`/code-xr` installs the plugin) and open Claude Code in a project folder, in a terminal or in VS Code.
-2. Open the Code-XR scene of the same folder (`/code-xr`, or **Code-XR: Analysis > Analyze Project (XR)** in VS Code) in **Chrome** (or Edge) on `localhost`.
+2. Open the Code-XR scene of the same folder (`/code-xr`, or **Code-XR: Analysis > Analyze Project (XR)** in VS Code) in any browser (Chrome, Edge, Firefox, Brave) on `localhost`: since #1175 they all take the same path.
 
 ## 1. No chat, no microphone
 
@@ -14,8 +14,8 @@ Story #1159. Design: [README.md](README.md). About 15 minutes with a real microp
 
 ## 2. Talk to Claude Code
 
-1. Hold **V**. The first time a card asks to use the browser's speech service; click **Enable voice** (Chrome may ask for the microphone).
-2. Hold V and say "why is the parser so complex?", release. The toast says *Sent to Claude Code · <folder>*.
+1. Hold **V**. The first time a card asks to download the speech model (Parakeet TDT 0.6B v3, about 672 MB, huggingface.co, CC-BY-4.0); click **Descargar**: progress, then *El modelo de voz está listo*. The browser may ask for the microphone.
+2. Hold V and say "why is the parser so complex?": the words appear above the microphone while you speak. Release: *Finishing* with the words, then the toast says *Sent to Claude Code · <folder>*.
 3. In Claude Code your sentence shows as your own prompt, exactly as said (no note added), and Claude answers.
 4. The first time, before the microphone opens, a card offers **Code-XR's voice** (Supertonic 2, about 264 MB, huggingface.co, OpenRAIL-M). Click **Descargar**: a caption shows the progress, then *Voz de Code-XR lista*. (Click **Ahora no** instead: the answer is only shown, with a notice; the speaker chip offers it again.)
 4b. Ask something that takes a few steps ("read the tests and tell me if they pass"): while Claude works, what it writes between steps shows in the panel as *working* and is read aloud; then the final answer.
@@ -33,21 +33,20 @@ Story #1159. Design: [README.md](README.md). About 15 minutes with a real microp
 
 1. In the IDE, open a project and a chat (any agent), and open the scene.
 2. The chip names the chat (*<agent> · <chat title>*). With two chats open, a click on the chip switches between them; the last one used comes first.
-3. Hold V (the first time the IDE asks to download Whisper, see 6) and say a sentence: it appears in the chosen chat as your message, the agent answers and the answer comes back to the scene, spoken.
+3. Hold V (the first time the IDE asks to download the speech model, see 6) and say a sentence: it appears in the chosen chat as your message, the agent answers and the answer comes back to the scene, spoken.
 
 ## 5. Headset (Quest Browser)
 
 1. Open the scene on the headset **from this computer's browser**: a headset on the LAN is a guest and is never offered the microphone (expected).
-2. With a local headset link, hold **Y** or **B**: the first press shows the notice, a second press within ten seconds enables voice. The answer shows on the panel under your view.
+2. With a local headset link and the model already downloaded from the desktop, hold **Y** or **B** and speak. The answer shows on the panel under your view.
 
-## 6. Local speech-to-text (#687)
+## 6. Local speech-to-text in every browser (#687, #1175)
 
-The model is downloaded on first use (about 250 MB from huggingface.co).
+The model is downloaded on first use (about 672 MB from huggingface.co), once per computer: every browser and the IDE share it.
 
-1. **Code-XR IDE on Windows** (WebView2): ES chip, hold V. The first time a card asks *¿Descargar el modelo de voz?* (Whisper small, about 250 MB, huggingface.co/onnx-community/whisper-small). Nothing is downloaded and the microphone is not opened before you answer.
+1. **Brave** (the browser that failed): ES chip, hold V. The first time a card asks *¿Descargar el modelo de voz?* (NVIDIA Parakeet TDT 0.6B v3, about 672 MB, huggingface.co/csukuangfj/..., licencia CC-BY-4.0). Nothing is downloaded and the microphone is not opened before you answer.
 2. Click **Descargar**: progress, then the model is ready.
-3. Hold V and say a sentence, release: *Transcribiendo...*, then it is sent to the chat. While you hold the key the words heard so far show.
-4. Disconnect the network: transcription still works.
-5. **Firefox** (no recognizer): hold V, the local path is used directly. The answer is read aloud with the same Code-XR voice as in Chrome (#1164).
-5b. **Brave** (#1164): the recognizer is detected as not working, so the local path is used directly too (the model card on the first press).
-6. Hold V for more than 30 seconds: recording stops at 30 s and is transcribed.
+3. Hold V and say a sentence of a few seconds: the words appear while you speak, about a second behind. Release: *Terminando* with those words, then the final text goes to the chat (about a second on a desktop).
+4. The same in **Firefox**, **Chrome** and the **Code-XR IDE** (Windows, WebView2): no download card (the model is already there), the same live words.
+5. Disconnect the network: transcription still works.
+6. Speak for about 30 seconds with pauses: the words keep coming while you speak and the final text arrives quickly after the release. Recording stops by itself at two minutes.

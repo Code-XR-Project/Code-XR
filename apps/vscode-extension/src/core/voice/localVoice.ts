@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { defaultEngineThreads, loadEngineInWorker } from './engineWorker';
-import { SPEECH_ENGINE_FILE, downloadFile, type SpeechModelState } from './localSpeech';
+import { downloadFile, type SpeechModelState } from './localSpeech';
 import { VOICE_MODEL, voiceModelSummary, voiceModelUrl, type VoiceLang } from './voiceOutputProtocol';
 
 /**
@@ -9,8 +9,8 @@ import { VOICE_MODEL, voiceModelSummary, voiceModelUrl, type VoiceLang } from '.
  * extension and the Code-XR IDE's sidecar, like local speech-to-text beside it
  * (localSpeech.ts). The voice model is kept under the host's per-user storage,
  * downloaded only when the scene asks after the person accepted its consent
- * card (size, source and licence stated), and run with the speech engine
- * bundle (whisperEngine.ts, `createSynthesizer`). After the download nothing
+ * card (size, source and licence stated), and run with the voice engine
+ * bundle (voiceEngine.ts, `createSynthesizer`). After the download nothing
  * goes over the network, and the text and the audio stay in memory.
  */
 
@@ -26,15 +26,15 @@ export interface VoiceSynthesizer {
     synthesize(text: string, lang: VoiceLang): Promise<{ audio: Float32Array; sampleRate: number }>;
 }
 
-/** What dist/speech/whisperEngine.js exports for the voice. */
+/** What dist/speech/voiceEngine.js exports. */
 export interface VoiceEngineModule {
     createSynthesizer(options: { modelRoot: string; modelId: string; threads: number; voiceFile: string; steps: number; speed: number }): Promise<VoiceSynthesizer>;
 }
 
 export interface LocalVoiceOptions {
-    /** Folder holding whisperEngine.js and its .wasm (`<installRoot>/dist/speech`). */
+    /** Folder holding voiceEngine.js and its .wasm (`<installRoot>/dist/speech`). */
     readonly engineDir: string;
-    /** Folder the models are kept in (`<globalStorage>/speech-models`, shared with Whisper). */
+    /** Folder the models are kept in (`<globalStorage>/speech-models`, shared with speech-to-text). */
     readonly modelRoot: string;
     readonly fetchImpl?: typeof fetch;
     readonly loadEngine?: (file: string) => VoiceEngineModule;
@@ -51,6 +51,7 @@ export interface LocalVoiceService {
     warm(): void;
 }
 
+export const VOICE_ENGINE_FILE = 'voiceEngine.js';
 const COMPLETE_MARKER = '.complete.json';
 const PROGRESS_EVERY_MS = 250;
 
@@ -79,7 +80,7 @@ class LocalVoice implements LocalVoiceService {
 
     constructor(options: LocalVoiceOptions) {
         this.options = options;
-        this.engineFile = path.join(options.engineDir, SPEECH_ENGINE_FILE);
+        this.engineFile = path.join(options.engineDir, VOICE_ENGINE_FILE);
     }
 
     status(): VoiceStatus {

@@ -330,45 +330,8 @@ test('#1159 the wait for an answer survives a failed check and a chat briefly mi
     assert.equal(link.current(), null);
 });
 
-function fakeRecognitionClass(log) {
-    return class FakeRecognition {
-        constructor() { log.instances.push(this); }
-        start() { log.started += 1; this.onstart?.(); }
-        stop() { this.onend?.(); }
-        abort() { this.onend?.(); }
-        emit(transcripts, isFinal) {
-            const result = transcripts.map((transcript) => ({ transcript }));
-            result.isFinal = isFinal;
-            this.onresult?.({ resultIndex: 0, results: [result] });
-        }
-    };
-}
-
-test('the listener streams interim text, delivers the final alternatives once and reports errors', () => {
-    const log = { instances: [], started: 0 };
-    const events = [];
-    const listener = runtime.__testing.createSpeechListener({ webkitSpeechRecognition: fakeRecognitionClass(log) }, {
-        onStart: () => events.push('start'),
-        onInterim: (text) => events.push(`interim:${text}`),
-        onFinal: (alternatives) => events.push(`final:${alternatives.join('|')}`),
-        onError: (code) => events.push(`error:${code}`),
-        onEnd: () => events.push('end'),
-    });
-    assert.equal(listener.supported, true);
-    assert.equal(listener.start('es'), true);
-    const recognition = log.instances[0];
-    assert.equal(recognition.lang, 'es-ES');
-    assert.equal(recognition.interimResults, true);
-    assert.equal(listener.isListening(), true);
-    recognition.emit(['show dep'], false);
-    recognition.emit(['show dependency graph', 'show dependency graphs'], true);
-    recognition.emit(['show dependency graph'], true);
-    recognition.onerror({ error: 'aborted' });
-    recognition.onerror({ error: 'no-speech' });
-    listener.stop();
-    assert.deepEqual(events, ['start', 'interim:show dep', 'final:show dependency graph|show dependency graphs', 'error:no-speech', 'end']);
-    assert.equal(listener.isListening(), false);
-    assert.equal(runtime.__testing.createSpeechListener({}, {}).supported, false, 'no recognizer: unsupported, typed box only');
+test('#1175 there is no browser speech service left: one local engine in every browser', () => {
+    assert.equal(runtime.__testing.createSpeechListener, undefined);
     assert.equal(runtime.__testing.describeRecognitionError('not-allowed', 'es'), 'Se ha denegado el permiso del micrófono');
 });
 

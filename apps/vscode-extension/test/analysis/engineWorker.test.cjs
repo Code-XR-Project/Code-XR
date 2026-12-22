@@ -1,6 +1,6 @@
 /**
  * #1164 (Brave report): the speech engine runs in a worker thread of its own, so the analysis server keeps answering
- * its sockets while Whisper or Supertonic compute. A fake engine bundle stands in for dist/speech/whisperEngine.js.
+ * its sockets while Parakeet or Supertonic compute. A fake engine bundle stands in for dist/speech/recognizerEngine.js.
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -14,7 +14,7 @@ const { loadEngineInWorker, defaultEngineThreads } = require(path.join(projectRo
 function fakeEngine(t, body) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-engine-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-    const file = path.join(dir, 'whisperEngine.js');
+    const file = path.join(dir, 'recognizerEngine.js');
     fs.writeFileSync(file, body);
     return file;
 }
@@ -23,8 +23,8 @@ const ENGINE = `
 const { threadId } = require('worker_threads');
 function busy(ms) { const end = Date.now() + ms; while (Date.now() < end) { /* computing */ } }
 exports.createTranscriber = async (options) => {
-    if (options.modelId === 'broken') { throw new Error('no such model'); }
-    return { async transcribe(audio, lang) { busy(300); if (lang === 'xx') { throw new Error('bad language'); } return lang + ':' + audio.length + ':' + options.modelId + ':' + (threadId > 0); } };
+    if (options.modelDir === 'broken') { throw new Error('no such model'); }
+    return { async transcribe(audio, lang) { busy(300); if (lang === 'xx') { throw new Error('bad language'); } return lang + ':' + audio.length + ':' + options.modelDir + ':' + (threadId > 0); } };
 };
 exports.createSynthesizer = async (options) => ({
     async synthesize(text, lang) { busy(50); return { audio: Float32Array.from(text, (c) => c.charCodeAt(0) / 1000), sampleRate: options.steps * 1000 }; },
@@ -33,7 +33,7 @@ exports.createSynthesizer = async (options) => ({
 
 test('a transcription runs off the main thread, which keeps its timers', async (t) => {
     const engine = loadEngineInWorker(fakeEngine(t, ENGINE));
-    const transcriber = await engine.createTranscriber({ modelRoot: '/m', modelId: 'small', dtype: 'q8', threads: 2 });
+    const transcriber = await engine.createTranscriber({ modelDir: 'small' });
     t.after(() => transcriber.release());
     let ticks = 0;
     const timer = setInterval(() => { ticks++; }, 20);
@@ -49,7 +49,7 @@ test('a transcription runs off the main thread, which keeps its timers', async (
 
 test('a load failure, a synthesizer, and release', async (t) => {
     const engine = loadEngineInWorker(fakeEngine(t, ENGINE));
-    await assert.rejects(engine.createTranscriber({ modelRoot: '/m', modelId: 'broken', dtype: 'q8', threads: 1 }), /no such model/);
+    await assert.rejects(engine.createTranscriber({ modelDir: 'broken' }), /no such model/);
     const voice = await engine.createSynthesizer({ modelRoot: '/m', modelId: 'tts', threads: 1, voiceFile: '/v', steps: 22, speed: 1 });
     const spoken = await voice.synthesize('hola', 'es');
     assert.equal(spoken.sampleRate, 22000);
