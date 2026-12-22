@@ -29,7 +29,7 @@
           {
             "type": "mcp_tool",
             "server": "plugin:code-xr:code-xr",
-            "tool": "run_command",
+            "tool": "plugin_event",
             "input": {
               "event": "prompt",
               "prompt": "${prompt}",

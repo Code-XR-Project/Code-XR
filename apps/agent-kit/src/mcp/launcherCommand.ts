@@ -32,7 +32,13 @@ import { helpText, hotspotsText, matchFile, metricsText, turnText } from './laun
  *   answer is the hook's own JSON, which blocks the command and shows the
  *   text. It has no dialog, so a question names the argument that agrees.
  *
- * A third one, the `UserPromptSubmit` hook, sends each prompt before Claude
+ * What nobody typed goes to a tool of its own, `plugin_event` (#1162): the
+ * plugin can be updated under an open chat, whose server is still the old
+ * one. Told of an event it does not know, `run_command` of an old server ran
+ * a bare /code-xr and opened the browser; a tool it does not have only fails.
+ * A new event therefore never goes through `run_command`.
+ *
+ * The `UserPromptSubmit` hook sends each prompt there before Claude
  * reads it (`event: "prompt"`), so `turn` knows how the files were (#1152).
  * Its answer is empty: anything else would reach Claude.
  *
@@ -42,6 +48,7 @@ import { helpText, hotspotsText, matchFile, metricsText, turnText } from './laun
  */
 
 export const LAUNCHER_TOOL = 'run_command';
+export const EVENT_TOOL = 'plugin_event';
 
 /** What Claude reads with the person's next message after a scene opened, so it can point at buildings (#1141). */
 export const POINTING_NOTE = 'The person opened the Code-XR scene of this repository with /code-xr. While it is open, when an answer of yours is mainly about one file of this repository, call the code-xr tool focus_file once with its path (and function, if it is about one function): its building lights up in their scene. Do not announce it, and do not call it for every file you read or edit.';
@@ -393,6 +400,40 @@ function hookReply(answer: LauncherAnswer): string {
     });
 }
 
+const sessionOf = (args: Record<string, unknown>): string => (typeof args['session'] === 'string' ? args['session'].trim() : '');
+
+/** What the plugin tells its server without anybody typing /code-xr: it can never open a scene (#1162). */
+export function pluginEventHandler(options: LauncherOptions): McpToolHandler {
+    return {
+        tool: {
+            name: EVENT_TOOL,
+            title: 'Code-XR plugin event',
+            description: '[Code-XR] Internal: the plugin\'s hooks call it. Never call it yourself.',
+            inputSchema: {
+                type: 'object',
+                properties: {
+                    event: { type: 'string', enum: ['prompt', 'settings'] },
+                    session: { type: 'string' },
+                    prompt: { type: 'string' },
+                    settings: { type: 'object' },
+                },
+                required: ['event'],
+            },
+            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+            _meta: { ui: { visibility: ['app'] } },
+        },
+        async call(args): Promise<McpToolResult> {
+            if (args['event'] === 'prompt') {
+                await options.runtime.promptSent(sessionOf(args), typeof args['prompt'] === 'string' ? args['prompt'] : '');
+            } else if (args['settings'] && typeof args['settings'] === 'object') {
+                await options.runtime.applySettings(normalizeSettings(args['settings']));
+            }
+            // Anything else would reach Claude.
+            return { content: [{ type: 'text', text: '{}' }] };
+        },
+    };
+}
+
 export function launcherHandler(options: LauncherOptions): McpToolHandler {
     const run = createLauncher(options);
     return {
@@ -407,8 +448,6 @@ export function launcherHandler(options: LauncherOptions): McpToolHandler {
                     session: { type: 'string' },
                     confirmed: { type: 'boolean' },
                     reply: { type: 'string', enum: ['answer', 'hook'] },
-                    event: { type: 'string', enum: ['prompt', 'settings'] },
-                    prompt: { type: 'string' },
                     settings: { type: 'object' },
                 },
             },
@@ -416,20 +455,17 @@ export function launcherHandler(options: LauncherOptions): McpToolHandler {
             _meta: { ui: { visibility: ['app'] } },
         },
         async call(args): Promise<McpToolResult> {
-            const session = typeof args['session'] === 'string' ? args['session'].trim() : '';
-            if (args['event'] === 'prompt') {
-                await options.runtime.promptSent(session, typeof args['prompt'] === 'string' ? args['prompt'] : '');
-                return { content: [{ type: 'text', text: '{}' }] };
+            const typed = args['args'];
+            if (typeof typed !== 'string') {
+                // Only what the person typed runs, a bare /code-xr included: that one says args: "" (#1162).
+                return { content: [{ type: 'text', text: 'Nothing was run: run_command needs args, what was typed after /code-xr.' }], isError: true };
             }
             if (args['settings'] && typeof args['settings'] === 'object') {
                 await options.runtime.applySettings(normalizeSettings(args['settings']));
             }
-            if (args['event'] === 'settings') {
-                return { content: [{ type: 'text', text: '{}' }] };
-            }
             const answer = await run({
-                args: typeof args['args'] === 'string' ? args['args'] : '',
-                sessionId: session || null,
+                args: typed,
+                sessionId: sessionOf(args) || null,
                 confirmed: args['confirmed'] === true,
             });
             // JSON as text both ways: how a client hands structured content to a hook has varied between versions.

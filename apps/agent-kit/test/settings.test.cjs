@@ -95,7 +95,7 @@ test('the server starts with the settings, takes changes while it runs, and hand
         assert.equal(stored('server-settings.json').defaultPort, 4555);
         assert.deepEqual(stored('codexr_analysis', 'configuration_analysis.json').configuration.autoAnalysisDelay, { type: '5s', autoAnalysisEnabled: true });
         // Changed in /config: the hooks module tells the server.
-        assert.deepEqual(await run({ event: 'settings', settings: { palette: 'sunset', name: 'Ada' } }), {});
+        assert.deepEqual(JSON.parse(textOf(await client.call('plugin_event', { event: 'settings', settings: { palette: 'sunset', name: 'Ada' } }))), {});
         assert.equal(stored(...visualization).palette, 'sunset');
         assert.equal(stored('collaboration', 'profile.v1.json').customName, 'Ada');
         assert.equal(stored('claude-code-settings.json').palette, 'sunset', 'for codexr in a terminal');
