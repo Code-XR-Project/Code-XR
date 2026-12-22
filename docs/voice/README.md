@@ -5,7 +5,9 @@ Story #1159 (epic #1100; it replaces the voice commands of #619 and the free lan
 Which chats count:
 
 - **Claude Code with the Code-XR plugin** (the Agent Kit, `/code-xr`), in a terminal or in the VS Code extension of Claude Code, running in the scene's folder (or a folder inside it, or one that contains it). It needs Claude Code's hooks modules ("mods"); where they are off, the chat is simply not detected.
-- **An open chat of the Code-XR IDE** on that folder (any of its agents). The most recently used one comes first.
+- **An open chat of the Code-XR IDE** on that folder (any of its agents).
+
+**Which chat hears you (#1169).** Only chats working in the scene's own Git repository (the same folder, a sub-folder, or a folder that holds the scene's sub-folder inside the same repository); a chat in a folder that merely contains the project, such as `Desktop\Desarrollo` around `Desktop\Desarrollo\codexr-demo-lab`, never hears it. The scene talks to the chat that opened it with `/code-xr` (recorded in `~/.codexr/agent-voice/owners/`), or to the only chat there is. With several chats and no opener it picks none: the chip says *Elige un chat (N)* and there is no microphone until the person clicks it. Once chosen, the scene never moves to another chat on its own: while the chosen chat is away only the opener stands in, and typing `/code-xr` in another chat moves the scene to that one. Chats are listed in the order they first appeared, so a heartbeat never reorders them. A sentence for no chat in particular goes only to the opener or the single chat, never to a guess.
 
 ## Using it
 
@@ -15,7 +17,7 @@ Which chats count:
 | Headset (Quest browser, any WebXR session) | Hold **Y** (left controller) or **B** (right controller). The caption and the answer appear on a small panel under your view. | n/a |
 | Browser without a working speech recognizer (Firefox, the Code-XR IDE's WebView2, WebKitGTK and WKWebView views) | The same keys, with **local speech-to-text** (Whisper, below): the scene records the audio and the editor transcribes it on this computer. | Same as desktop. |
 
-Next to the microphone: a chip with the chat's name (when several chats are open, a click moves to the next one), the **read aloud** toggle and the **EN/ES** chip, which sets the recognition language (`localStorage` `codexr:voice:lang`; the first default follows `navigator.language`).
+Next to the microphone: a chip with the chat's name (when several chats are open, a click moves to the next one; the choice is only ever the person's), the **read aloud** toggle and the **EN/ES** chip, which sets the recognition language (`localStorage` `codexr:voice:lang`; the first default follows `navigator.language`).
 
 The answer appears in a panel above the microphone and is read aloud. While the chat works, what it writes between its steps ("First I read the tests.") is shown and read too, marked as working, so you hear what it is doing before the final answer:
 
@@ -107,7 +109,7 @@ It is injected into every XR analysis scene (file, directory and project analyse
 - `apps/vscode-extension/test/analysis/voiceRuntime.test.cjs`: the runtime in a bare `vm`: nothing offered without a chat, the sentence sent as said, answers shown and spoken without code, read aloud off, chat switching, the listener.
 - `apps/vscode-extension/test/analysis/localSpeech.test.cjs` (#687), `localVoice.test.cjs` (#1164: the voice's protocol, pinned download, one synthesis at a time, local peers only) and `audioPolicy.test.cjs` (the speaker plays only Web Audio buffers, never `speechSynthesis`).
 - `apps/agent-kit/test/voice.test.cjs`: the three MCP tools and the hooks module over a stand-in `$`.
-- `apps/ide/test/agentVoiceChats.test.ts`: the IDE chats as listeners (newest first, busy chats wait, refusals reported).
+- `apps/ide/test/agentVoiceChats.test.ts`: the IDE chats as listeners (in the list's order, no guess with several, busy chats wait, refusals reported).
 - `apps/vscode-extension/test/runners/run-voice-harness.cjs` (Playwright Chromium, a fake chat host and a fake Code-XR voice host): no chat, no microphone; consent; a spoken sentence reaching the chat as said; the answer shown and read without code, table or link in a local voice; Esc; read aloud off; the typed box; two chats and Spanish; the WebView2 case with local Whisper; Brave and a silent recognizer switching to it; the voice card before the microphone, declined then accepted from the speaker chip, and the chat's working messages read before its answer (#1164). `--shots DIR` writes screenshots.
 - Checked by hand on 22 Dec 2026 with a real Claude Code 2.1.355 and the plugin (against a local mock model): the sentence posted to the mailbox shows as the person's prompt and the answer comes back in `replies/`.
 

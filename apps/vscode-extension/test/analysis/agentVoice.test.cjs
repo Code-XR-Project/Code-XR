@@ -34,12 +34,17 @@ test('the home follows CODEXR_HOME, else ~/.codexr', () => {
     assert.equal(agentVoiceHome({}), path.join(os.homedir(), '.codexr', 'agent-voice'));
 });
 
-test('a scene talks to chats of its folder, its parent or a sub-folder, never of another project', () => {
-    assert.equal(rootsMatch(repo, repo), true);
-    assert.equal(rootsMatch(path.join(repo, 'src'), repo), true, 'a scene of a sub-folder');
-    assert.equal(rootsMatch(repo, path.join(repo, 'backend')), true, 'a chat started in a sub-folder');
-    assert.equal(rootsMatch(repo, `${repo}-other`), false);
-    assert.equal(rootsMatch(repo, path.dirname(repo) + path.sep + 'elsewhere'), false);
+test('a scene talks to chats of its own Git repository only, never to a chat in a folder around it (#1164)', () => {
+    const exists = (file) => file === path.join(repo, '.git');
+    assert.equal(rootsMatch(repo, repo, exists), true);
+    assert.equal(rootsMatch(path.join(repo, 'src'), repo, exists), true, 'a scene of a sub-folder');
+    assert.equal(rootsMatch(repo, path.join(repo, 'backend'), exists), true, 'a chat started in a sub-folder');
+    assert.equal(rootsMatch(repo, path.dirname(repo), exists), false, 'a chat in the folder that holds the project (Desarrollo around codexr-demo-lab) is another job');
+    assert.equal(rootsMatch(repo, `${repo}-other`, exists), false);
+    assert.equal(rootsMatch(repo, path.dirname(repo) + path.sep + 'elsewhere', exists), false);
+    assert.equal(rootsMatch(repo, path.join(repo, 'sub'), () => false), false, 'without Git: the same folder only');
+    const nested = (file) => file === path.join(repo, '.git') || file === path.join(repo, 'vendor', 'lib', '.git');
+    assert.equal(rootsMatch(repo, path.join(repo, 'vendor', 'lib'), nested), false, 'a nested repository is another project');
 });
 
 test('a chat is offered while it refreshes, and drops out by itself when it stops', async (t) => {
@@ -49,17 +54,28 @@ test('a chat is offered while it refreshes, and drops out by itself when it stop
     await mailbox.announce({ id: 'chat-2', kind: 'ide-chat', label: 'Code-XR IDE · Fix', root: repo }, 2_000);
     await mailbox.announce({ id: 'other', kind: 'claude-code', label: 'Claude Code · other', root: `${repo}-other` }, 2_000);
     const listed = await mailbox.listeners(repo, 3_000);
-    assert.deepEqual(listed.map((entry) => entry.id), ['chat-2', 'session-1'], 'the most recently refreshed first, only this project');
+    assert.deepEqual(listed.map((entry) => entry.id), ['session-1', 'chat-2'], 'oldest first, only this project');
     const later = await mailbox.listeners(repo, 1_000 + LISTENER_FRESH_MS + 1);
     assert.deepEqual(later.map((entry) => entry.id), ['chat-2'], 'a chat that stopped refreshing is gone');
     await assert.rejects(mailbox.announce({ ...claude, id: '../escape' }), /Not a listener id/);
 });
 
-test('a sentence goes to the chosen chat (else the most recent), once, and stale ones are dropped', async (t) => {
+test('#1164 a heartbeat never reshuffles the chats: the order is when each first appeared', async (t) => {
+    const { mailbox } = freshMailbox(t);
+    await mailbox.announce(claude, 1_000);
+    await mailbox.announce({ id: 'chat-2', kind: 'ide-chat', label: 'IDE', root: repo }, 2_000);
+    await mailbox.announce(claude, 3_000);
+    assert.deepEqual((await mailbox.listeners(repo, 3_500)).map((entry) => [entry.id, entry.since]), [['session-1', 1_000], ['chat-2', 2_000]]);
+});
+
+test('a sentence goes to the chosen chat (else the one that opened the scene, else the only one), once, and stale ones are dropped', async (t) => {
     const { mailbox } = freshMailbox(t);
     const now = Date.now();
     await mailbox.announce(claude, now);
     await mailbox.announce({ id: 'chat-2', kind: 'ide-chat', label: 'IDE', root: repo }, now - 10);
+    assert.equal(await mailbox.post(repo, null, 'Hola', 'es', now), null, '#1164: two chats and no opener: no guess');
+    await mailbox.setOwner(repo, 'session-1');
+    assert.equal(await mailbox.owner(repo), 'session-1');
     const first = await mailbox.post(repo, null, '  ¿Por qué\n es tan complejo?  ', 'es', now);
     assert.equal(first.listener.id, 'session-1');
     assert.equal(first.utterance.text, '¿Por qué es tan complejo?');

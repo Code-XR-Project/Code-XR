@@ -10,7 +10,7 @@ import type { KitRuntime } from '../runtime/kitRuntime';
 import { cityPayload, cityText } from './cityPayload';
 import { agentDataToolsPaused } from '@codexr/core/agent-context/agentDataTools';
 import { cleanChatsHandler } from './cleanChats';
-import { launcherHandler } from './launcherCommand';
+import { launcherHandler, pluginEventHandler } from './launcherCommand';
 import { agentVoiceHandlers } from './agentVoice';
 
 /**
@@ -111,7 +111,7 @@ export function createKitMcpServer(options: KitMcpOptions): McpToolServer {
             handlers: [
                 // #1139: an action like the scene's, left out of --read-only with them.
                 ...(options.runtime ? [cleanChatsHandler(options.root, options.sessionId ?? (() => null))] : []),
-                ...(options.runtime && options.launcher ? [launcherHandler({ root: options.root, runtime: options.runtime })] : []),
+                ...(options.runtime && options.launcher ? [launcherHandler, pluginEventHandler].map((handler) => handler({ root: options.root, runtime: options.runtime as KitRuntime })) : []),
                 // #1159: the scene's microphone talks to this Claude Code session, through the plugin's hooks.
                 ...(options.runtime && options.launcher ? agentVoiceHandlers({ root: options.root }) : []),
                 // #1120: no city (it is analysis data) while the agents' data tools are paused.

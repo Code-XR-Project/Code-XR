@@ -69,6 +69,7 @@ export async function handleAgentVoiceStatusMessage(sender: AgentVoiceSender, pa
         const box = mailboxOf(mailbox);
         const listeners = await box.listeners(root);
         const replies = await repliesFor(box, fields);
+        const owner = await box.owner(root);
         const reply = replies.filter((entry) => entry.final).at(-1) ?? null;
         sender.send({
             type: AGENT_VOICE_STATUS_RESULT_MESSAGE,
@@ -76,6 +77,8 @@ export async function handleAgentVoiceStatusMessage(sender: AgentVoiceSender, pa
                 requestId,
                 ok: true,
                 agents: listeners.map((entry) => ({ id: entry.id, kind: entry.kind, label: entry.label })),
+                // #1164: the chat that opened this scene (/code-xr); the scene talks to it and never switches away on its own.
+                ...(owner && listeners.some((entry) => entry.id === owner) ? { owner } : {}),
                 // #1164: every message after `since`, what the chat said while working first; `reply` is its answer.
                 ...(replies.length ? { replies: replies.map((entry) => ({ text: entry.text, at: entry.at, utteranceId: entry.utteranceId, final: entry.final })) } : {}),
                 ...(reply ? { reply: { text: reply.text, at: reply.at, utteranceId: reply.utteranceId } } : {}),
