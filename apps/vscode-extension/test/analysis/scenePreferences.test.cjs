@@ -97,10 +97,10 @@ function liveRuntime(initial = {}, storage = {}) {
 test('#1168 a change of the settings reaches an open scene, and only what changed', () => {
     const { runtime, change } = liveRuntime();
     runtime.setLang('es');
-    change({ engine: 'local' });
+    change({ readAloud: 'answer' });
     assert.equal(runtime.getState().lang, 'es', 'the language picked in the scene stays');
-    assert.equal(runtime.hostPreferences().engine, 'local');
-    change({ engine: 'local', language: 'en' });
+    assert.equal(runtime.hostPreferences().readAloud, 'answer');
+    change({ readAloud: 'answer', language: 'en' });
     assert.equal(runtime.getState().lang, 'en');
     change({ enabled: false });
     assert.equal(runtime.getState().disabledByHost, true);
