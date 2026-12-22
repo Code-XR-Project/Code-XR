@@ -82,8 +82,9 @@ export interface ActiveServerRuntime {
     /** #934: the host's scene preferences changed: tell the open scene (httpServer.ts). */
     sendScenePreferences?(payload: object): boolean;
     revealInScene?(absolutePath: string, options?: { readonly mode?: 'forecast' | 'dependency-graph' | 'evolution' | 'futures'; readonly fly?: boolean; readonly tour?: true; readonly team?: 'show' | 'replay' | 'tour'; readonly by?: string; readonly function?: string; readonly moveCamera?: true }): boolean;
-    /** #1151: also serves the scene to the local network over HTTPS; the port (httpServer.ts). */
-    openToNetwork?(): Promise<number>;
+    /** #1151: also serves the scene to the local network over HTTPS, to who has the link with `key`; the port (httpServer.ts). */
+    openToNetwork?(key: string): Promise<number>;
+    closeToNetwork?(): boolean;
     /** The people in the scene's room right now (httpServer.ts). */
     getConnectedParticipants?(): readonly ConnectedParticipantSummary[];
     removeParticipant?(peerId: string): { readonly removed: boolean };

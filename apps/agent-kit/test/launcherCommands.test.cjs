@@ -23,23 +23,24 @@ const ROOT = path.resolve('/work/shop');
 const file = (relativePath, maxComplexity, recentCommits = 0) => ({ relativePath, language: 'Python', maxComplexity, recentCommits, codeLines: 10, commentLines: 1, totalLines: 12, functionCount: 2, cyclomaticComplexityNumber: 1.5, averageMaintainabilityIndex: 70, minMaintainabilityIndex: 60 });
 const RECORDS = [file('src/api.py', 9, 1), file('lib/api.py', 3), file('src/cart.py', 4, 6)];
 const SCENE = { url: 'http://127.0.0.1:3000', target: ROOT, files: 3, pid: 7, startedAt: '2026-12-21T10:00:00.000Z' };
-const HEADSET = { url: 'https://192.168.1.20:3000/', others: [{ name: 'vEthernet (WSL)', address: '172.20.0.1', url: 'https://172.20.0.1:3000/' }] };
+const HEADSET = { url: 'https://192.168.1.20:3000/k7m2qxab', others: [{ name: 'vEthernet (WSL)', address: '172.20.0.1', url: 'https://172.20.0.1:3000/k7m2qxab' }] };
 
 /** Records what the launcher asks of the runtime. */
 function launcher(overrides = {}, root = ROOT) {
     const calls = [];
     const does = (name, answer) => async (...args) => { calls.push([name, ...args]); return answer; };
     let headset = null;
+    let settings = DEFAULT_KIT_SETTINGS;
     const runtime = {
         status: async () => ({ pythonReady: true, scene: SCENE, servedHere: true, viewers: 1, agentFlow: { summary: 'Agent Flow: following this chat.' }, headset }),
         fileMetrics: does('fileMetrics', RECORDS),
         functionsOf: does('functionsOf', [{ name: 'pay', lineStart: 3, lineEnd: 9, lineCount: 7, complexity: 4, parameters: 1 }]),
-        currentSettings: () => DEFAULT_KIT_SETTINGS,
-        applySettings: does('applySettings'),
+        currentSettings: () => settings,
+        applySettings: async (given) => { calls.push(['applySettings', given]); settings = given; headset = given.network ? headset : null; },
         keepTurns: () => {}, promptSent: async () => {}, forgetTurns: () => {},
         turn: does('turn', { turn: { prompt: 'fix it', files: [], unmeasured: [], complete: true }, deltas: [] }),
-        showFile: does('showFile', { opened: false, viewers: 1, headset: false }),
-        replayTurns: does('replayTurns', { opened: true, viewers: 0, headset: false }),
+        showFile: does('showFile', { opened: false, viewers: 1, elsewhere: false }),
+        replayTurns: does('replayTurns', { opened: true, viewers: 0, elsewhere: false }),
         refreshInPlace: does('refreshInPlace', SCENE),
         openForHeadset: async (...args) => { calls.push(['openForHeadset', ...args]); headset = HEADSET; return HEADSET; },
         exportScene: async (folder) => { calls.push(['exportScene', folder]); return folder; },
@@ -65,7 +66,7 @@ test('#1168 Claude is told it can point only while the person lets it', async ()
 test('every command of the help is a command, and none hands Claude anything', async () => {
     const { run } = launcher();
     for (const [usage] of COMMANDS.slice(1)) {
-        const typed = usage.replace('/code-xr ', '').replace('<file>', 'cart.py').replace('[n]', '2').replace('[folder]', '').replace(/ \[chat.*/, '').replace('[setting] [value]', 'palette sunset');
+        const typed = usage.replace('/code-xr ', '').replace('<file>', 'cart.py').replace('[n]', '2').replace('[folder]', '').replace(/ \[on.*/, '').replace('[setting] [value]', 'palette sunset');
         const answer = await run(typed);
         assert.doesNotMatch(answer.text, /^Unknown argument|^Code-XR: /, usage);
         assert.equal(answer.note, undefined, usage);
@@ -84,6 +85,7 @@ test('/code-xr opens what the settings say: the first view, and the browser or o
             currentSettings: () => ({ ...DEFAULT_KIT_SETTINGS, ...settings }), keepTurns: () => {},
             openScene: async (options) => { calls.push(options); return { ...SCENE, opened: options.open }; },
             followWhenStarted: () => calls.push('waits for the chat'),
+            openForHeadset: async () => HEADSET,
         };
         await createLauncher({ root: repository, runtime, voiceMailbox })({ args: '', sessionId: 'chat-1', confirmed: false });
         return calls;
@@ -98,7 +100,7 @@ test('a command name may be typed in any case, a file path is kept as typed, and
     const { run, calls } = launcher();
     assert.equal((await run('FOCUS @src/Cart.py')).text, 'The camera goes to src/cart.py.');
     assert.deepEqual(calls.at(-1), ['showFile', 'src/cart.py']);
-    for (const typed of ['stop it', 'hotspots 3', 'vr now', 'clean-chats all', 'explain']) {
+    for (const typed of ['stop it', 'hotspots 3', 'clean-chats all', 'explain']) {
         assert.match((await run(typed)).text, /^Unknown argument/, typed);
     }
     assert.equal(calls.some(([name]) => name === 'stopScene' || name === 'openForHeadset'), false);
@@ -112,25 +114,58 @@ test('focus and metrics ask which file when the name is missing, unknown or of s
     assert.equal(calls.some(([name]) => name === 'showFile' || name === 'functionsOf'), false);
 });
 
-test('vr opens nothing before the yes, and then shows the QR code without asking again', async () => {
+test('vr shows the link and the QR code with no question, off closes it for good, and on opens it again (#1181)', async () => {
     const { run, calls } = launcher();
-    const ask = await run('vr');
-    assert.match(ask.confirm.question, /Anyone on the network can open it too/);
-    assert.equal(ask.confirm.destructive, true, 'Cancel comes first in the dialog');
-    assert.deepEqual(calls, []);
-    const open = await run('vr', { confirmed: true });
+    const open = await run('vr');
+    assert.deepEqual([open.confirm, open.set], [undefined, undefined]);
     assert.deepEqual(calls, [['openForHeadset']]);
-    assert.match(open.text, /https:\/\/192\.168\.1\.20:3000\/\n█/);
-    assert.match(open.text, /172\.20\.0\.1:3000\/ \(vEthernet \(WSL\)\)/);
-    assert.equal((await run('vr')).confirm, undefined);
-    assert.equal(calls.length, 1);
-    assert.match((await run('status')).text, /Open to this network, for a headset: https:\/\/192/);
+    assert.match(open.text, /https:\/\/192\.168\.1\.20:3000\/k7m2qxab\n█/);
+    assert.match(open.text, /172\.20\.0\.1:3000\/k7m2qxab \(vEthernet \(WSL\)\)/);
+    assert.match(open.text, /Only who has this link gets in\. They see .*your prompts/);
+    assert.equal((await run('vr')).text, open.text);
+    assert.equal(calls.length, 1, 'shown again, not opened again');
+    assert.match((await run('status')).text, /Open to this network: https:\/\/192/);
+
+    const off = await run('VR Off');
+    assert.deepEqual(off.set, { network: false }, 'Claude Code stores it for the next chats');
+    assert.equal(calls.at(-1)[0], 'applySettings');
+    assert.match(off.text, /cannot open the scene any more.*until \/code-xr vr on\./);
+    const again = await run('vr off');
+    assert.deepEqual([again.set, /already off/.test(again.text)], [undefined, true]);
+    for (const typed of ['vr on', 'vr']) {
+        await run('vr off');
+        const on = await run(typed);
+        assert.deepEqual(on.set, { network: true }, typed);
+        assert.match(on.text, /k7m2qxab\n█/, typed);
+    }
+    assert.equal((await run('vr now')).text, 'How to use it: /code-xr vr, /code-xr vr on, /code-xr vr off.');
 });
 
-test('vr without a scene of this chat says to open it first', async () => {
-    const { run, calls } = launcher({ status: async () => ({ pythonReady: true, scene: SCENE, servedHere: false, viewers: null, agentFlow: null, headset: null }) });
-    assert.match((await run('vr confirm')).text, /Open it with \/code-xr first/);
-    assert.deepEqual(calls, []);
+test('/code-xr opens the network too, unless it is off or there is none (#1181)', async (t) => {
+    const repository = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-lan-'));
+    t.after(() => fs.rmSync(repository, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(repository, '.git'));
+    const scene = { openScene: async () => ({ ...SCENE, opened: true }), followWhenStarted: () => {} };
+    const { run, calls } = launcher(scene, repository);
+    const voice = { sessionId: null };
+    const opened = await run('', voice);
+    assert.equal(opened.confirm, undefined);
+    assert.match(opened.text, /^Code-XR scene of shop: http:\/\/127[^]*k7m2qxab\n█/);
+    await run('vr off');
+    calls.length = 0;
+    assert.match((await run('', voice)).text, /Only this computer can open it: the network is off\. \/code-xr vr on/);
+    assert.equal(calls.some(([name]) => name === 'openForHeadset'), false);
+    const alone = launcher({ ...scene, openForHeadset: async () => { throw new Error('This computer is not on any network.'); } }, repository);
+    assert.match((await alone.run('', voice)).text, /^Code-XR scene of shop[^]*Not open to the network: This computer is not on any network\./);
+});
+
+test('vr without a scene of this chat says to open it first, and remembers off and on', async () => {
+    const { run, calls } = launcher({ status: async () => ({ pythonReady: true, scene: null, servedHere: false, viewers: null, agentFlow: null, headset: null }) });
+    assert.match((await run('vr')).text, /\/code-xr opens it\.$/);
+    const off = await run('vr off');
+    assert.deepEqual([off.set, off.text], [{ network: false }, 'The network is off. /code-xr keeps it closed until /code-xr vr on.']);
+    assert.match((await run('vr on')).text, /\/code-xr opens it, on your network too\.$/);
+    assert.equal(calls.some(([name]) => name === 'openForHeadset'), false);
 });
 
 test('replay takes a number of turns from 1', async () => {

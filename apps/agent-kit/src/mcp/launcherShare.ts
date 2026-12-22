@@ -11,12 +11,13 @@ import type { LauncherActions, LauncherAnswer } from './launcherCommand';
 
 /** What can follow `share`, for help and Tab. */
 export const SHARE_WORDS: readonly (readonly [name: string, does: string, takes?: string])[] = [
+    ['on', 'share the scene (asks first)'],
+    ['off', 'close the link; the scene stays open here'],
     ['chat', 'let guests read this chat in Agent Flow too (asks first)'],
     ['kick', 'put a guest out', '<name>'],
-    ['stop', 'close the link; the scene stays open here'],
 ];
 
-export const SHARE_USAGE = 'How to use it: /code-xr share, /code-xr share chat, /code-xr share kick <name>, /code-xr share stop.';
+export const SHARE_USAGE = 'How to use it: /code-xr share, /code-xr share on, /code-xr share off, /code-xr share chat, /code-xr share kick <name>.';
 
 type ShareActions = Pick<LauncherActions, 'status' | 'shareDownload' | 'share' | 'shareChat' | 'removeGuest' | 'stopSharing'>;
 
@@ -26,17 +27,18 @@ export function shareLine(share: ShareStatus): string {
     return `Shared on the internet: ${share.url} (inside: ${people(share.guests)}${share.waiting.length ? `; waiting: ${people(share.waiting.map((guest) => guest.name))}` : ''})`;
 }
 
-function describeShare(share: ShareStatus, fresh: boolean): string {
+function describeShare(share: ShareStatus): string {
     return [
-        share.advice ? 'The scene is shared, but its link does not open yet:' : fresh ? 'The scene is on the internet. Send this link to whoever you want in it:' : 'The scene is shared. The link:',
+        share.advice ? 'The scene is shared. Its link does not open for now:' : 'The scene is shared. Send this link to whoever you want in it:',
         share.url,
+        // Before the QR code: a phone that opens the link too early is told for a while that it does not exist.
+        share.advice ? `WARNING: ${share.advice}` : 'The link is active: it opens from this computer. Another network can need a minute more.',
         qrTerminalText(share.url),
-        ...(share.advice ? [share.advice] : fresh ? ['Checked: it opens from this computer. Another network can need a minute more.'] : []),
         'Whoever opens it writes a name and waits. You get a code for them here and in your scene: give it to them only if you know who it is.',
         `Inside: ${people(share.guests)}.`,
         ...share.waiting.map(({ name, code }) => (code ? `Waiting: ${name}, code ${code}` : `Waiting: ${name}, who failed too many codes and has to open the link again.`)),
         share.chat ? 'Guests can read this chat in Agent Flow.' : 'Guests cannot read this chat. /code-xr share chat lets them.',
-        '/code-xr share again shows who waits. /code-xr share kick <name> puts somebody out. /code-xr share stop closes the link.',
+        '/code-xr share shows this again. /code-xr share kick <name> puts somebody out. /code-xr share off closes the link.',
     ].join('\n');
 }
 
@@ -46,10 +48,10 @@ async function open(runtime: ShareActions, agreed: boolean): Promise<LauncherAns
         return { text: 'No Code-XR scene is open from this chat. Open it with /code-xr first.' };
     }
     if (share) {
-        return { text: describeShare(share, false), shared: true };
+        return { text: describeShare(share), shared: true };
     }
     if (agreed) {
-        return { text: describeShare(await runtime.share(), true), shared: true };
+        return { text: describeShare(await runtime.share()), shared: true };
     }
     const download = await runtime.shareDownload();
     const terms = [
@@ -58,24 +60,24 @@ async function open(runtime: ShareActions, agreed: boolean): Promise<LauncherAns
         'They do not see: the code, this chat, the commands Claude runs, or where the project is on this computer.',
         'They can move around, change which analysis everybody sees and start comparisons, and share their own screen. They cannot talk to Claude, hear its answers, or open or change a file.',
         ...(download ? [`It first downloads cloudflared ${download.version}, Cloudflare's tunnel program (${download.size}, once, from its GitHub, checked by its SHA-256).`] : []),
-        'It ends with /code-xr share stop, /code-xr stop, or this chat.',
+        'It ends with /code-xr share off, /code-xr stop, or this chat.',
     ].join('\n');
-    return { text: terms, confirm: { question: terms, yes: download ? 'Download and share' : 'Share it', destructive: true, typed: '/code-xr share confirm', busy: 'Code-XR: waiting until the link works, up to two minutes' } };
+    return { text: terms, confirm: { question: terms, yes: download ? 'Download and share' : 'Share it', destructive: true, typed: '/code-xr share on confirm', busy: 'Code-XR: asking Cloudflare for a link' } };
 }
 
 async function openChat(runtime: ShareActions, agreed: boolean): Promise<LauncherAnswer> {
     const { share } = await runtime.status();
     if (!share) {
-        return { text: 'The scene is not shared. /code-xr share does it, without this chat; then /code-xr share chat adds it.' };
+        return { text: 'The scene is not shared. /code-xr share on does it, without this chat; then /code-xr share chat adds it.' };
     }
     if (share.chat) {
-        return { text: 'Guests can already read this chat in Agent Flow. To take it back: /code-xr share stop, then /code-xr share.' };
+        return { text: 'Guests can already read this chat in Agent Flow. To take it back: /code-xr share off, then /code-xr share on.' };
     }
     if (!agreed) {
         const terms = [
             'Let the guests read this chat in Agent Flow?',
             'They will see your prompts, the commands Claude runs, the titles of its steps and sub-agents, and the names of your MCP servers: those of this chat so far, and what comes next.',
-            'They still cannot write or talk to Claude. To take it back, close the link with /code-xr share stop.',
+            'They still cannot write or talk to Claude. To take it back, close the link with /code-xr share off.',
         ].join('\n');
         return { text: terms, confirm: { question: terms, yes: 'Let them read it', destructive: true, typed: '/code-xr share chat confirm' } };
     }
@@ -91,10 +93,13 @@ export async function runShare(runtime: ShareActions, rest: string, confirmed: b
     switch (word.toLowerCase()) {
         case '':
             return open(runtime, confirmed);
+        case 'on':
+            return typed && !agreed ? null : open(runtime, agreed);
         case 'confirm':
             return typed ? null : open(runtime, true);
         case 'chat':
             return typed && !agreed ? null : openChat(runtime, agreed);
+        case 'off':
         case 'stop':
             return typed ? null : { text: await runtime.stopSharing() ? 'The link is closed and everybody who came through it is out. The scene stays open here.' : 'The scene was not shared.' };
         case 'kick': {

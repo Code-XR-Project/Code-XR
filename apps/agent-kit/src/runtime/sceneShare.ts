@@ -24,9 +24,9 @@ export interface WaitingGuest {
 
 export interface ShareStatus {
     readonly url: string;
-    /** Guests see the words of this chat in Agent Flow. */
-    /** Why the link may not open yet, or null when it opened from this computer (publicLinkCheck.ts). */
+    /** Why the link does not open (yet, or any more), or null while it opens from this computer (publicLinkCheck.ts). */
     readonly advice: string | null;
+    /** Guests see the words of this chat in Agent Flow. */
     readonly chat: boolean;
     readonly guests: readonly string[];
     readonly waiting: readonly WaitingGuest[];
@@ -99,7 +99,7 @@ export class SceneShare {
         server.setRemoteChatVisible(false);
         const state = await this.manager().startSharing(serverId, { onDemand: true });
         if (state.status !== 'shared' || !state.invitationUrl) {
-            throw new AgentActionError(`The scene was not shared: ${state.error?.split('\n', 1)[0] ?? 'it was stopped before its link worked, or cloudflared is missing'}. /code-xr share tries again.`);
+            throw new AgentActionError(`The scene was not shared: ${state.error?.split('\n', 1)[0] ?? 'it was stopped while it started, or cloudflared is missing'}. /code-xr share on tries again.`);
         }
         const share: Share = { serverId, server, url: state.invitationUrl, advice: state.linkAdvice ?? null, waiting: new Map(), release: [], chat: false, inside: new Map() };
         const changes = getActiveServerRegistry().onRegistryChange((event) => {
@@ -109,9 +109,9 @@ export class SceneShare {
             const now = getActiveServerRegistry().getServer(serverId)?.remoteAccess;
             if (now?.status !== 'shared') {
                 this.ended(share);
-            } else if (share.advice && !now.linkAdvice) {
-                share.advice = null;
-                const notice = 'The link works now: you can send it. /code-xr share shows it again.';
+            } else if (share.advice !== (now.linkAdvice ?? null)) {
+                share.advice = now.linkAdvice ?? null;
+                const notice = share.advice ?? 'The link is active: you can open it and send it now. /code-xr share shows it again.';
                 server.notifyLocalViews?.(notice);
                 this.tell(notice);
             }
@@ -206,9 +206,9 @@ export class SceneShare {
         }
         const waiting = status.waiting.filter((guest) => guest.code).map((guest) => `${guest.name} wants to enter: ${guest.code}`);
         if (!waiting.length && status.advice) {
-            return 'Code-XR: the link does not open yet, checking';
+            return 'Code-XR: share link not open yet, checking';
         }
-        return waiting.length ? `Code-XR: ${waiting.join(', ')}` : `Code-XR: scene shared, ${status.guests.length} inside`;
+        return waiting.length ? `Code-XR: ${waiting.join(', ')}` : `Code-XR: share link active, ${status.guests.length} inside`;
     }
 
     private tell(notice: string | null): void {
@@ -281,7 +281,7 @@ export class SceneShare {
         }
         const reason = getActiveServerRegistry().getServer(share.serverId)?.remoteAccess?.error;
         this.close(share);
-        this.tell(`The scene is not shared any more${reason ? `: ${reason.split('\n', 1)[0]}` : '.'} /code-xr share makes a new link.`);
+        this.tell(`The scene is not shared any more${reason ? `: ${reason.split('\n', 1)[0]}` : '.'} /code-xr share on makes a new link.`);
     }
 
     private close(share: Share): void {

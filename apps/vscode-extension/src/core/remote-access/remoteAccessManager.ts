@@ -13,7 +13,7 @@ import {
     RemoteSessionAuthority,
 } from './remoteSessionAuthority';
 import { CloudflaredBinaryManager, type CloudflaredDownload } from './cloudflaredBinaryManager';
-import { checkPublicLink, linkAdvice, type LinkReach } from './publicLinkCheck';
+import { linkAdvice, watchPublicLink, type LinkNews } from './publicLinkCheck';
 import { getLogger } from '../../platform/logging/sink';
 import { getHost } from '../host/hostRegistry';
 import type { CoreContext } from '../host/hostPaths';
@@ -31,8 +31,8 @@ interface ShareRecord {
 /** How long a guest's page has to learn that the session ended before the tunnel goes. */
 const GOODBYE_MS = 300;
 
-/** After this, a link that never opened is not checked any more. */
-const FOLLOW_LINK_MS = 30 * 60_000;
+/** A link that takes longer to open is written to the log whatever its level. */
+const SLOW_LINK_S = 30;
 
 const NOTHING = (): void => { /* a share on demand shows its codes itself */ };
 
@@ -67,10 +67,8 @@ export class RemoteAccessManager implements HostDisposable {
     private readonly shares = new Map<string, ShareRecord>();
     private readonly guestConnections = new Map<string, GuestConnection>();
     private readonly registrySubscription: HostDisposable;
-    /** Waits until the link can be opened (#1174); replaced in tests, where no link is real. */
-    public checkLink: typeof checkPublicLink = checkPublicLink;
-    /** Between two checks of a link that did not open yet. */
-    public recheckMs = 5000;
+    /** Says when the link opens and when it stops (#1179); replaced in tests, where no link is real. */
+    public watchLink: typeof watchPublicLink = watchPublicLink;
     private disposed = false;
     private autoStartSuppressed = false;
 
@@ -149,18 +147,15 @@ export class RemoteAccessManager implements HostDisposable {
         try {
             const publicUrl = await this.waitForPublicUrl(child);
             remoteServer.setRemotePublicUrl(publicUrl);
-            const asked = Date.now();
-            const reach = await this.checkLink(publicUrl, () => this.shares.get(serverId) === record);
-            logger.info(`Link check: ${reach} after ${Math.round((Date.now() - asked) / 1000)} s.`);
             if (this.shares.get(serverId) !== record) {
-                // Stopped, or fallen, while nobody had the link yet.
+                // Stopped, or fallen, before anybody had the link.
                 return this.stateOf(serverId);
             }
-            const state = this.sharedState(remoteServer, publicUrl, reach);
+            const state = this.sharedState(remoteServer, publicUrl);
             this.updateState(serverId, state);
-            if (reach !== 'ok') {
-                void this.followLink(serverId, record, publicUrl, onDemand);
-            }
+            // The link is given at once; whether it opens is told as it is known.
+            void this.watchLink(publicUrl, () => this.shares.get(serverId) === record, (news) => this.linkChanged(serverId, news, onDemand))
+                .catch((error: unknown) => logger.warn('The link is not followed any more:', error));
             return state;
         } catch (error) {
             await this.stopSharing(serverId, false);
@@ -170,22 +165,26 @@ export class RemoteAccessManager implements HostDisposable {
         }
     }
 
-    /** Keeps checking a link that was given before it opened (#1174), and says when it does. */
-    private async followLink(serverId: string, record: ShareRecord, publicUrl: string, onDemand: boolean): Promise<void> {
-        const alive = (): boolean => this.shares.get(serverId) === record;
-        const started = Date.now();
-        while (alive() && Date.now() - started < FOLLOW_LINK_MS) {
-            await new Promise((resolve) => { setTimeout(resolve, this.recheckMs).unref(); });
-            if (!alive() || await this.checkLink(publicUrl, alive) !== 'ok' || !alive()) {
-                continue;
-            }
-            logger.info(`The link opens after ${Math.round((Date.now() - started) / 1000)} s more.`);
-            const { linkAdvice: _done, ...state } = this.stateOf(serverId);
-            this.updateState(serverId, state);
-            if (!onDemand) {
-                void getHost().notifier.notify('info', 'The invitation link works now: you can send it.');
-            }
-            return;
+    /** The link opened, stopped working, or does not open for another reason. */
+    private linkChanged(serverId: string, { advice, after, lost }: LinkNews, onDemand: boolean): void {
+        const { linkAdvice: _before, ...state } = this.stateOf(serverId);
+        this.updateState(serverId, advice ? { ...state, linkAdvice: advice } : state);
+        const line = advice ? `The link ${lost ? 'stopped working' : 'does not open'} after ${after} s: ${advice}` : `The link opens after ${after} s.`;
+        logger[advice || after > SLOW_LINK_S ? 'warn' : 'info'](line);
+        if (!onDemand) {
+            this.notifyLink(advice, state.invitationUrl);
+        }
+    }
+
+    private notifyLink(advice: string | null, invitationUrl: string | undefined): void {
+        if (advice) {
+            void getHost().notifier.notify('warning', advice);
+        } else {
+            void getHost().notifier.notify('info', 'The invitation link works now: you can send it.', 'Copy invitation link').then((answer) => {
+                if (answer === 'Copy invitation link' && invitationUrl) {
+                    void getHost().clipboardWrite(invitationUrl);
+                }
+            });
         }
     }
 
@@ -193,16 +192,15 @@ export class RemoteAccessManager implements HostDisposable {
         return getActiveServerRegistry().getServer(serverId)?.remoteAccess ?? { ...DEFAULT_REMOTE_ACCESS_STATE };
     }
 
-    private sharedState(server: RemoteCapableServer, publicUrl: string, reach: LinkReach): RemoteAccessState {
+    private sharedState(server: RemoteCapableServer, publicUrl: string): RemoteAccessState {
         const invitationUrl = new URL('/join', publicUrl);
         invitationUrl.searchParams.set('invite', server.createInvitation());
-        const advice = linkAdvice(reach);
         return {
             status: 'shared',
             publicUrl,
             invitationUrl: invitationUrl.toString(),
             pendingRequests: server.getRemoteSessionAuthority().getPendingRequestCount(),
-            ...(advice ? { linkAdvice: advice } : {}),
+            linkAdvice: linkAdvice('publishing') ?? undefined,
         };
     }
 
@@ -257,8 +255,11 @@ export class RemoteAccessManager implements HostDisposable {
         // Why a link is slow or falls later; cloudflared never sees an invitation or a code.
         child.stderr.on('data', (chunk: Buffer) => {
             for (const line of chunk.toString('utf8').split(/\r?\n/)) {
-                if (/ (?:WRN|ERR) |egistered tunnel connection/.test(line)) {
-                    logger.info(`cloudflared: ${line.trim().slice(0, 300)}`);
+                const text = `cloudflared: ${line.trim().slice(0, 300)}`;
+                if (line.includes(' WRN ') || line.includes(' ERR ')) {
+                    logger.warn(text);
+                } else if (line.includes('egistered tunnel connection')) {
+                    logger.info(text);
                 }
             }
         });
@@ -500,7 +501,8 @@ export class RemoteAccessManager implements HostDisposable {
             const inspect = (chunk: Buffer) => {
                 // Kept (bounded) so a failure can say what cloudflared reported.
                 output = (output + chunk.toString('utf8')).slice(-4000);
-                const match = chunk.toString('utf8').match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
+                // The whole output: an address can arrive in two pieces. `api.` is the service that gives them.
+                const match = output.match(/https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com/i);
                 if (match && !settled) {
                     settled = true;
                     clearTimeout(timer);

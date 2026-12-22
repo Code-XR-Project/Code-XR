@@ -11,12 +11,18 @@ export function sendToLocalViews(registry: CollaborationRoomRegistry, roomId: st
     return views.length;
 }
 
-/** The guests from other networks see that the session ended, as when the scene is closed; how many there were. */
-export function endRemoteSessions(registry: CollaborationRoomRegistry): number {
-    const guests = Array.from(registry.peers.values()).filter((peer: CollaborationPeer) => peer.session?.remote);
+/** `guests` see that the session ended, as when the scene is closed; how many there were. */
+function endSessions(registry: CollaborationRoomRegistry, isGuest: (peer: CollaborationPeer) => boolean): number {
+    const guests = Array.from(registry.peers.values()).filter(isGuest);
     for (const peer of guests) {
         send(peer, { type: 'session-ended', roomId: peer.roomId || undefined, payload: { reason: 'host-closed' } });
         peer.socket.close(4002, 'Session closed by host');
     }
     return guests.length;
 }
+
+/** Those from other networks, who came through the tunnel. */
+export const endRemoteSessions = (registry: CollaborationRoomRegistry): number => endSessions(registry, (peer) => peer.session?.remote === true);
+
+/** Those of the local network (#1181). */
+export const endNetworkSessions = (registry: CollaborationRoomRegistry): number => endSessions(registry, (peer) => !peer.local && !peer.session?.remote);

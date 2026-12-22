@@ -176,6 +176,10 @@ export const KIT_SETTINGS: readonly KitSetting[] = [
         options: ['agent-flow', 'city'], default: 'agent-flow',
     },
     {
+        key: 'network', group: 'Opening', title: 'Open to Your Network', type: 'boolean', applies: 'command',
+        description: '/code-xr also opens the scene to your local network, with a link and a QR code for a headset, a phone or another computer. Off, only this computer opens it.', default: true,
+    },
+    {
         key: 'port', group: 'Opening', title: 'Port', type: 'number', applies: 'launch',
         description: 'The port of the scene on this computer. When it is busy, the next free one is used.',
         default: 3000, min: 1024, max: 65535,
