@@ -84,3 +84,34 @@ test('the scene loads it after what it reads', () => {
         assert.ok(template.indexOf(earlier) < at, earlier);
     }
 });
+
+test('the panel is split without overlaps, inside the screen, the main agent first', () => {
+    const { layoutTiles, MAX_TILES } = load().__testing;
+    for (let count = 1; count <= MAX_TILES; count++) {
+        const tiles = layoutTiles(count, 4.8, 2.7);
+        assert.equal(tiles.length, count);
+        tiles.forEach((tile, i) => {
+            assert.ok(Math.abs(tile.x) + (tile.width / 2) <= 2.4001 && Math.abs(tile.y) + (tile.height / 2) <= 1.3501, `${count}/${i} inside`);
+            tiles.slice(i + 1).forEach((other) => assert.ok(
+                Math.abs(tile.x - other.x) >= ((tile.width + other.width) / 2) - 1e-6 || Math.abs(tile.y - other.y) >= ((tile.height + other.height) / 2) - 1e-6, `${count}: no overlap`));
+        });
+    }
+    assert.deepEqual({ ...layoutTiles(1, 4.8, 2.7)[0] }, { x: 0, y: 0, width: 4.8, height: 2.7 });
+    const three = layoutTiles(3, 4.8, 2.7);
+    assert.equal(three[0].height, 2.7, 'the main agent keeps the whole height');
+});
+
+test('a sub-agent that comes back says so for a moment, and one between two steps keeps its tile', () => {
+    const { crewNow, crewCaption, crewPhase, FAREWELL_MS } = load().__testing;
+    const a = { actor: 1, id: 'a', kind: 'read', file: 'x.ts' };
+    const b = { actor: 2, id: 'b', kind: '', file: '' };
+    let crew = crewNow([], [a, b], 0);
+    assert.deepEqual(Array.from(crew, (member) => crewCaption(member, 'en')), ['Reading x.ts', 'Thinking']);
+    crew = crewNow(crew, [b], 100);
+    assert.deepEqual(Array.from(crew, (member) => member.id), ['a', 'b'], 'the order holds');
+    assert.equal(crewCaption(crew[0], 'es'), 'Terminado');
+    assert.equal(crewPhase(crew[0]), 'idle');
+    assert.equal(crewNow(crew, [a, b], 200)[0].leftAt, undefined, 'back to work');
+    assert.deepEqual(Array.from(crewNow(crew, [b], 100 + FAREWELL_MS), (member) => member.id), ['b']);
+    assert.equal(crewCaption({ docked: true }, 'en'), 'Getting ready');
+});
