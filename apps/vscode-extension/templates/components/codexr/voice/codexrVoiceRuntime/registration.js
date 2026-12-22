@@ -116,12 +116,6 @@
       voice.engineChoice = null;
       if (voice.mounted) { voice.listener?.abort?.(); useEngine(); }
     }
-    if (next.speechModel !== before.speechModel) {
-      voice.speechModelChoice = null;
-      // Whether that one is on this computer is asked at the next press.
-      voice.localListener?.setModelReady(false);
-      if (voice.mounted) { useEngine(); }
-    }
     if (next.readAloud !== before.readAloud && voice.speaker) {
       voice.speaker.setEnabled(next.readAloud !== 'off');
       voice.hud?.setReadAloud(voice.speaker.enabled());

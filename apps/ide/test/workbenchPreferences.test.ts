@@ -193,6 +193,6 @@ describe('XR scene and voice defaults shared with the extension (#714)', () => {
 
     it('builds the scene payload from the settings in force', () => {
         const { effective } = resolveSettings({ 'voice.enabled': false, 'voice.language': 'es' }, null);
-        assert.deepEqual(scenePreferencesPayload((key) => effective[key]), { version: 1, voice: { enabled: false, language: 'es', engine: 'auto', speechModel: 'ask', readAloud: 'all' }, team: { authorNames: 'initials', aiNarrator: false }, agentFlow: { realTime: true, speed: 1, director: false, seeThrough: true, heat: false, aiFace: true, aiRobot: 'original' } });
+        assert.deepEqual(scenePreferencesPayload((key) => effective[key]), { version: 1, voice: { enabled: false, language: 'es', engine: 'auto', readAloud: 'all' }, team: { authorNames: 'initials', aiNarrator: false }, agentFlow: { realTime: true, speed: 1, director: false, seeThrough: true, heat: false, aiFace: true, aiRobot: 'original' } });
     });
 });
