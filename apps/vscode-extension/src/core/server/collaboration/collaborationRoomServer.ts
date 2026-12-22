@@ -254,7 +254,13 @@ export class CollaborationRoomServer {
         socket.on('message', (raw: RawData) => this.handleMessage(peer, raw));
         socket.on('close', (code: number, reason: Buffer) => {
             // #1164: a view that drops and comes back is otherwise invisible; the code says who closed it and why.
-            logger.info(`Room socket closed: peer ${peer.id}, code ${code}${reason?.length ? `, ${reason.toString().slice(0, 80)}` : ''}`);
+            // 1000 (closed) and 1001 (page left) are ordinary; anything else is in the log even without verbose logging.
+            const line = `Room socket closed: peer ${peer.id}, code ${code}${reason?.length ? `, ${reason.toString().slice(0, 80)}` : ''}`;
+            if (code === 1000 || code === 1001) {
+                logger.info(line);
+            } else {
+                logger.warn(line);
+            }
             this.handleDisconnect(peer);
         });
         socket.on('error', () => this.handleDisconnect(peer));

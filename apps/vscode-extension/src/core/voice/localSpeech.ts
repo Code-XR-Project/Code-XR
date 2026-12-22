@@ -220,7 +220,10 @@ class LocalSpeech implements LocalSpeechService {
             return;
         }
         this.warmed = true;
-        const run = this.queue.then(() => this.engine()).then((instance) => instance.transcribe(new Float32Array(16_000), 'en'));
+        // #1173: the accurate model only loads: a run on silence costs it tens of seconds, which the first real
+        // sentence would then wait for. Small still runs once, which takes it about a second.
+        const loadOnly = this.model !== SPEECH_MODEL;
+        const run = this.queue.then(() => this.engine()).then((instance) => (loadOnly ? '' : instance.transcribe(new Float32Array(16_000), 'en')));
         this.queue = run.catch(() => {
             this.warmed = false;
         });
