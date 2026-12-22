@@ -26,7 +26,6 @@
         "CODEXR_SETTING_voice": "${user_config.voice}",
         "CODEXR_SETTING_voiceLanguage": "${user_config.voiceLanguage}",
         "CODEXR_SETTING_speechRecognition": "${user_config.speechRecognition}",
-        "CODEXR_SETTING_speechModel": "${user_config.speechModel}",
         "CODEXR_SETTING_readAloud": "${user_config.readAloud}",
         "CODEXR_SETTING_aiFace": "${user_config.aiFace}",
         "CODEXR_SETTING_aiRobot": "${user_config.aiRobot}",

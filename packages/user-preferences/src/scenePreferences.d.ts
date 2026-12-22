@@ -21,8 +21,6 @@ export interface ScenePreferencesPayload {
         readonly enabled: boolean;
         readonly language: 'auto' | 'en' | 'es';
         readonly engine: 'auto' | 'browser' | 'local';
-        /** #1164: what the local engine transcribes with; `ask` leaves the choice to the scene. */
-        readonly speechModel: 'ask' | 'accurate' | 'fast';
         /** #1168: everything the chat writes, only its final answer, or nothing. */
         readonly readAloud: 'all' | 'answer' | 'off';
     };

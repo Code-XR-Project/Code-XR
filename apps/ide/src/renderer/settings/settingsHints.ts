@@ -68,7 +68,6 @@ const HINTS: Readonly<Record<string, SettingHint>> = {
     'voice.enabled': { keywords: ['microphone', 'speech', 'voice commands'] },
     'voice.language': { keywords: ['speech', 'locale', 'language'] },
     'voice.engine': { keywords: ['speech to text', 'stt', 'recognition', 'whisper'] },
-    'voice.speechModel': { keywords: ['whisper', 'speech to text', 'download', 'transcribe'] },
     'voice.readAloud': { keywords: ['speech', 'speaker', 'sound', 'mute', 'silence'] },
     'agentFlow.aiFace': { keywords: ['video call', 'avatar', 'robot'] },
     'agentFlow.aiRobot': { keywords: ['video call', 'avatar', 'color'] },

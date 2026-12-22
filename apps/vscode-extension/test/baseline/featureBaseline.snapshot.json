@@ -224,8 +224,7 @@
     "codeXR.voice.enabled | boolean | true",
     "codeXR.voice.engine | string | \"auto\"",
     "codeXR.voice.language | string | \"auto\"",
-    "codeXR.voice.readAloud | string | \"all\"",
-    "codeXR.voice.speechModel | string | \"ask\""
+    "codeXR.voice.readAloud | string | \"all\""
   ],
   "keybindings": [],
   "shippedFiles": [

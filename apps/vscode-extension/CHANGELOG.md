@@ -29,7 +29,6 @@
   - The answer is read in the language it is written in (English or Spanish); when it cannot be read aloud, the scene says why (#1164).
 - **More settings** (#1168), shared with the Code-XR IDE and the Claude Code plugin:
   - Folders to leave out of every analysis, by name (`codeXR.analysis.excludedFolders`).
-  - The speech model on this computer: ask in the scene, accurate or fast (`codeXR.voice.speechModel`).
   - What is read aloud: everything, only the final answer, or nothing (`codeXR.voice.readAloud`).
   - The video call with the AI on or off, and the color of its robot (`codeXR.agentFlow.aiFace`, `codeXR.agentFlow.aiRobot`).
   - An open scene follows a change of the voice settings at once, without a reload.
