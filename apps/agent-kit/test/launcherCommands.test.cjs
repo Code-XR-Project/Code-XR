@@ -33,10 +33,11 @@ function launcher(overrides = {}) {
         status: async () => ({ pythonReady: true, scene: SCENE, servedHere: true, viewers: 1, agentFlow: { summary: 'Agent Flow: following this chat.' }, headset }),
         fileMetrics: does('fileMetrics', RECORDS),
         functionsOf: does('functionsOf', [{ name: 'pay', lineStart: 3, lineEnd: 9, lineCount: 7, complexity: 4, parameters: 1 }]),
+        keepTurns: () => {}, promptSent: async () => {}, forgetTurns: () => {},
+        turn: does('turn', { turn: { prompt: 'fix it', files: [], unmeasured: [], complete: true }, deltas: [] }),
         showFile: does('showFile', { opened: false, viewers: 1, headset: false }),
         replayTurns: does('replayTurns', { opened: true, viewers: 0, headset: false }),
         refreshInPlace: does('refreshInPlace', SCENE),
-        lastTurn: does('lastTurn', { turn: { prompt: 'fix it', files: [], unmeasured: ['notes.md'] }, deltas: [] }),
         openForHeadset: async (...args) => { calls.push(['openForHeadset', ...args]); headset = HEADSET; return HEADSET; },
         exportScene: async (folder) => { calls.push(['exportScene', folder]); return folder; },
         stopScene: does('stopScene', { stopped: true, url: SCENE.url, servedBy: 'this' }),
@@ -104,6 +105,14 @@ test('replay takes a number of turns from 1', async () => {
         assert.match((await run(typed)).text, /^How many turns\?/);
     }
     assert.equal(calls.length, 2);
+});
+
+test('turn is the last prompt, and turn 2 the one before', async () => {
+    const { run, calls } = launcher();
+    assert.equal((await run('turn')).text, 'Last turn ("fix it"): no file changed.');
+    assert.match((await run('turn 2')).text, /^The turn before last/);
+    assert.deepEqual(calls, [['turn', 'chat-1', 1], ['turn', 'chat-1', 2]]);
+    assert.match((await run('turn x')).text, /^Which turn\?/);
 });
 
 test('an export never goes into an existing folder: a dated one inside it, or in ~/codexr-exports', () => {
@@ -191,17 +200,20 @@ test('a chat without a transcript or without a turn has no last turn', () => {
 
 test('what a turn did, in words', () => {
     const side = (complexity, codeLines, functions) => ({ complexity, codeLines, functions });
-    const text = turnText('fix it', [
+    const turn = { prompt: 'fix it', unmeasured: ['src/shell.py'], complete: false };
+    const deltas = [
         { path: 'src/a.py', measured: true, before: side(4, 10, 1), after: side(7, 14, 2), delta: side(3, 4, 1), tone: 'worse', functions: [
             { path: 'src/a.py', name: 'pay', lineStart: 1, status: 'changed', before: { complexity: 4, lineCount: 10, parameters: 1 }, after: { complexity: 6, lineCount: 11, parameters: 1 } },
         ] },
         { path: 'README.md', measured: false, before: null, after: null, delta: null, tone: 'unmeasured', functions: [] },
-    ], ['src/shell.py']);
+    ];
+    const text = turnText(turn, deltas);
     assert.match(text, /^Last turn \("fix it"\): 3 files changed, complexity \+3\.\n/);
     assert.match(text, /4 -> 7 \(\+3\) {2}10 -> 14 \(\+4\) {2}1 -> 2 \(\+1\) {2}src\/a\.py/);
     assert.match(text, /pay\(\) in a\.py: CCN 4 -> 6 \(\+2\)/);
-    assert.match(text, /Not measured .+: README\.md, src\/shell\.py\.$/);
-    assert.equal(turnText('', [], []), 'The last turn changed no file.');
+    assert.match(text, /Not measured .+shell command\): README\.md, src\/shell\.py\.\nThis turn is older than the first \/code-xr here/);
+    assert.match(turnText({ ...turn, complete: true }, deltas, 2), /^The turn before last \("fix it"\).+Not measured \(not source code\): README\.md, src\/shell\.py\.$/s);
+    assert.equal(turnText({ prompt: '', unmeasured: [], complete: true }, []), 'Last turn: no file changed.');
 });
 
 test('the address for a headset: a real network before WSL, Docker and VPN ones', () => {

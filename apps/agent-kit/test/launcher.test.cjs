@@ -159,3 +159,13 @@ test('hooks.json wires both ways to the same tool, and the MCP server is started
     const mcp = JSON.parse(fs.readFileSync(path.join(PLUGIN, '.mcp.json'), 'utf8'));
     assert.ok(mcp.mcpServers['code-xr'].args.includes('--launcher'));
 });
+
+test('a prompt is announced to the server, and its answer adds nothing to it (#1152)', { skip }, async () => {
+    const { hooks } = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'hooks', 'hooks.json'), 'utf8'));
+    const [hook] = hooks.UserPromptSubmit[0].hooks;
+    assert.deepEqual([hook.type, hook.tool, hook.input], ['mcp_tool', 'run_command', { event: 'prompt', prompt: '${prompt}', session: '${session_id}' }]);
+    const f = project();
+    await withServer({ root: f.root, env: f.env, args: ['--launcher'] }, async (_client, run) => {
+        assert.deepEqual(await run({ event: 'prompt', prompt: 'stop', session: 's1' }), {}, 'not run as a command either');
+    });
+});

@@ -1,0 +1,244 @@
+import { execFile } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import type { LastTurn } from './lastTurn';
+
+/**
+ * How the project's files were at each prompt of a chat (#1152), so
+ * `/code-xr turn` sees every change of a turn, whatever made it: Claude's
+ * edit tools, a script, `sed`, a formatter. The chat's transcript cannot
+ * tell: of a shell command it keeps only the command and its output.
+ *
+ * A snapshot is a Git tree, written with an index and an object folder of
+ * our own under the kit's storage: the repository's index, objects, refs and
+ * hooks are never touched, ignored files stay out, and only what changed
+ * since the previous prompt is read again. Nothing leaves this computer.
+ */
+
+interface TurnRecord {
+    readonly prompt: string;
+    readonly at: number;
+    readonly tree: string;
+}
+
+const MAX_TURNS = 20;
+const PROMPT_CHARS = 200;
+const KEEP_MS = 7 * 24 * 3600 * 1000;
+/** Untracked files over this, or beyond this many, are data or build output more often than code. */
+const MAX_UNTRACKED_BYTES = 2 * 1024 * 1024;
+const MAX_UNTRACKED_FILES = 5000;
+/** Files of one turn read for measuring; the rest are only named. */
+const MAX_FILES_READ = 300;
+const MAX_TEXT_BYTES = 1024 * 1024;
+const MAX_OUTPUT_BYTES = 256 * 1024 * 1024;
+
+/** Settings of the person's Git that would run programs, or write outside our folder, on `git add`. */
+const GIT_CONFIG = [
+    `core.hooksPath=${os.devNull}`, 'core.fsmonitor=false', 'core.untrackedCache=false', 'core.splitIndex=false', 'core.safecrlf=false',
+    'filter.lfs.clean=', 'filter.lfs.process=', 'filter.lfs.required=false',
+].flatMap((setting) => ['-c', setting]);
+
+/** A prompt the person typed for Claude: not our own command, not a background task's notice. */
+const isTurnPrompt = (prompt: string): boolean => !/^\s*(\/code-xr\b|<task-notification>)/.test(prompt);
+
+export class TurnSnapshots {
+    /** One at a time: they share an index. */
+    private queue: Promise<unknown> = Promise.resolve();
+    private pruned = false;
+
+    /** `dir` exists once the person used /code-xr in this project: before that nothing is kept. */
+    public constructor(private readonly root: string, private readonly dir: string) {}
+
+    public enable(): void {
+        fs.mkdirSync(this.dir, { recursive: true });
+    }
+
+    /** A prompt was sent: keeps how the files are now, before Claude works on it. Never throws. */
+    public promptSent(sessionId: string, prompt: string): Promise<void> {
+        if (!isTurnPrompt(prompt) || !isSessionId(sessionId) || !fs.existsSync(this.dir)) {
+            return Promise.resolve();
+        }
+        return this.enqueue(async () => {
+            this.prune();
+            const tree = await this.snapshot(sessionId);
+            const records = [...this.records(sessionId), { prompt: prompt.replace(/\s+/g, ' ').trim().slice(0, PROMPT_CHARS), at: Date.now(), tree }];
+            fs.writeFileSync(this.recordsFile(sessionId), JSON.stringify(records.slice(-MAX_TURNS)));
+        }).catch(() => undefined);
+    }
+
+    /** How many turns of the chat are kept. */
+    public count(sessionId: string): number {
+        return isSessionId(sessionId) ? this.records(sessionId).length : 0;
+    }
+
+    /** What changed from the `back`th last prompt (1: the last) to the next one, or to now; null when it is not kept. */
+    public turn(sessionId: string, back: number): Promise<LastTurn | null> {
+        return this.enqueue(async () => {
+            const records = isSessionId(sessionId) ? this.records(sessionId) : [];
+            const record = records[records.length - back];
+            if (!record) {
+                return null;
+            }
+            const next = records[records.length - back + 1]?.tree ?? await this.snapshot(sessionId);
+            return { prompt: record.prompt, complete: true, ...await this.changes(sessionId, record.tree, next) };
+        });
+    }
+
+    /** The chats were deleted (clean-chats): so is what was kept of them. */
+    public forget(sessionIds: readonly string[]): void {
+        for (const id of sessionIds.filter(isSessionId)) {
+            fs.rmSync(path.join(this.dir, id), { recursive: true, force: true });
+        }
+    }
+
+    private enqueue<T>(work: () => Promise<T>): Promise<T> {
+        const run = this.queue.then(work);
+        this.queue = run.catch(() => undefined);
+        return run;
+    }
+
+    private recordsFile(sessionId: string): string {
+        return path.join(this.dir, sessionId, 'turns.json');
+    }
+
+    private records(sessionId: string): TurnRecord[] {
+        try {
+            const records: unknown = JSON.parse(fs.readFileSync(this.recordsFile(sessionId), 'utf8'));
+            return Array.isArray(records) ? records as TurnRecord[] : [];
+        } catch {
+            return [];
+        }
+    }
+
+    /** Once per process: drops the chats not used for a week. */
+    private prune(): void {
+        if (this.pruned) {
+            return;
+        }
+        this.pruned = true;
+        for (const id of fs.readdirSync(this.dir)) {
+            const used = fs.statSync(this.recordsFile(id), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+            if (Date.now() - used > KEEP_MS) {
+                fs.rmSync(path.join(this.dir, id), { recursive: true, force: true });
+            }
+        }
+    }
+
+    private git(sessionId: string, args: readonly string[], input?: string): Promise<Buffer> {
+        const own = path.join(this.dir, sessionId);
+        return runGit(this.root, args, {
+            GIT_INDEX_FILE: path.join(own, 'index'),
+            GIT_OBJECT_DIRECTORY: path.join(own, 'objects'),
+        }, input);
+    }
+
+    /** The files as they are now, as a tree. */
+    private async snapshot(sessionId: string): Promise<string> {
+        const own = path.join(this.dir, sessionId);
+        if (!fs.existsSync(path.join(own, 'index'))) {
+            await this.prepare(own);
+        }
+        // A file that cannot be read keeps its previous version: the rest still counts.
+        await this.git(sessionId, ['add', '-u', '--ignore-errors', '--', '.']).catch(() => undefined);
+        const untracked = splitZero(await this.git(sessionId, ['ls-files', '-z', '--others', '--exclude-standard']))
+            .filter((file) => (fs.statSync(path.join(this.root, file), { throwIfNoEntry: false })?.size ?? Infinity) <= MAX_UNTRACKED_BYTES)
+            .slice(0, MAX_UNTRACKED_FILES);
+        if (untracked.length) {
+            await this.git(sessionId, ['--literal-pathspecs', 'add', '--ignore-errors', '--pathspec-from-file=-', '--pathspec-file-nul'], untracked.join('\0')).catch(() => undefined);
+        }
+        return String(await this.git(sessionId, ['write-tree'])).trim();
+    }
+
+    /** Starts from the repository's own index and objects, so the first snapshot reads only what is not committed. */
+    private async prepare(own: string): Promise<void> {
+        fs.mkdirSync(path.join(own, 'objects', 'info'), { recursive: true });
+        const [objects, index] = (await Promise.all(['objects', 'index'].map((name) => runGit(this.root, ['rev-parse', '--git-path', name]))))
+            .map((answer) => path.resolve(this.root, String(answer).replace(/\r?\n$/, ''))) as [string, string];
+        fs.writeFileSync(path.join(own, 'objects', 'info', 'alternates'), `${objects.replace(/\\/g, '/')}\n`);
+        const stat = fs.statSync(index, { throwIfNoEntry: false });
+        if (stat) {
+            const copy = path.join(own, 'index');
+            fs.copyFileSync(index, copy);
+            // Git trusts a file's recorded state only when it is older than the index: the copy keeps the original's age.
+            fs.utimesSync(copy, stat.atime, stat.mtime);
+        }
+    }
+
+    private async changes(sessionId: string, from: string, to: string): Promise<Pick<LastTurn, 'files' | 'unmeasured'>> {
+        const changed = parseRawDiff(await this.git(sessionId, ['diff-tree', '-r', '-z', '--raw', '--no-abbrev', '-M', '--relative', '--ignore-submodules', from, to]));
+        const read = changed.slice(0, MAX_FILES_READ);
+        const texts = parseBatch(await this.git(sessionId, ['cat-file', '--batch'], read.flatMap((entry) => [entry.before, entry.after]).filter(Boolean).map((id) => `${id}\n`).join('')));
+        const files: LastTurn['files'][number][] = [];
+        const unmeasured = changed.slice(MAX_FILES_READ).map((entry) => entry.path);
+        for (const entry of read) {
+            const before = entry.before ? texts.get(entry.before) : null;
+            const after = entry.after ? texts.get(entry.after) : null;
+            if (before === undefined || after === undefined) {
+                unmeasured.push(entry.path);
+            } else {
+                files.push({ path: entry.path, ...(entry.oldPath ? { oldPath: entry.oldPath } : {}), before, after });
+            }
+        }
+        return { files, unmeasured };
+    }
+}
+
+/** A chat's id names a folder: nothing else may. */
+function isSessionId(value: string): boolean {
+    return /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(value);
+}
+
+function runGit(cwd: string, args: readonly string[], env: NodeJS.ProcessEnv = {}, input = ''): Promise<Buffer> {
+    return new Promise((resolve, reject) => {
+        const child = execFile('git', [...GIT_CONFIG, ...args], {
+            cwd, encoding: 'buffer', maxBuffer: MAX_OUTPUT_BYTES, windowsHide: true, env: { ...process.env, ...env, GIT_OPTIONAL_LOCKS: '0' },
+        }, (error, stdout) => (error ? reject(error) : resolve(stdout)));
+        // Git can end before reading it all; its exit code says what happened.
+        child.stdin?.on('error', () => undefined);
+        child.stdin?.end(input);
+    });
+}
+
+const splitZero = (output: Buffer): string[] => output.toString('utf8').split('\0').filter(Boolean);
+
+interface ChangedFile {
+    readonly path: string;
+    readonly oldPath?: string;
+    /** The blob's id; null where the file does not exist. */
+    readonly before: string | null;
+    readonly after: string | null;
+}
+
+/** `diff-tree --raw -z`: `:<mode> <mode> <id> <id> <status>`, then the path (two for a rename). */
+function parseRawDiff(output: Buffer): ChangedFile[] {
+    const fields = splitZero(output);
+    const files: ChangedFile[] = [];
+    const blob = (id: string | undefined): string | null => (!id || /^0+$/.test(id) ? null : id);
+    for (let i = 0; i < fields.length; i++) {
+        const [, , before, after, status = ''] = (fields[i] as string).split(' ');
+        const first = fields[++i] ?? '';
+        const renamed = /^[RC]/.test(status);
+        files.push({ path: renamed ? fields[++i] ?? '' : first, ...(renamed ? { oldPath: first } : {}), before: blob(before), after: blob(after) });
+    }
+    return files;
+}
+
+/** `cat-file --batch`: `<id> blob <size>\n<content>\n`; binary and very large files are left out. */
+function parseBatch(output: Buffer): Map<string, string> {
+    const texts = new Map<string, string>();
+    for (let at = 0; at < output.length;) {
+        const end = output.indexOf(10, at);
+        const [id = '', type, length] = output.toString('utf8', at, end).split(' ');
+        at = end + 1;
+        if (type !== 'blob') {
+            continue;
+        }
+        const content = output.subarray(at, at + Number(length));
+        at += Number(length) + 1;
+        if (content.length <= MAX_TEXT_BYTES && !content.includes(0)) {
+            texts.set(id, content.toString('utf8'));
+        }
+    }
+    return texts;
+}

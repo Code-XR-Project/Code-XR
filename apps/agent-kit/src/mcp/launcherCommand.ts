@@ -29,6 +29,10 @@ import { helpText, hotspotsText, matchFile, metricsText, turnText } from './laun
  * - the `UserPromptExpansion` hook, on older versions (`reply: "hook"`): the
  *   answer is the hook's own JSON, which blocks the command and shows the
  *   text. It has no dialog, so a question names the argument that agrees.
+ *
+ * A third one, the `UserPromptSubmit` hook, sends each prompt before Claude
+ * reads it (`event: "prompt"`), so `turn` knows how the files were (#1152).
+ * Its answer is empty: anything else would reach Claude.
  */
 
 export const LAUNCHER_TOOL = 'run_command';
@@ -71,7 +75,10 @@ export interface LauncherActions extends AgentActions {
     refreshInPlace(): Promise<SceneInfo>;
     fileMetrics(options: { readonly fresh: boolean }): Promise<FileMetrics[]>;
     functionsOf(relativePath: string): Promise<readonly FunctionMetric[]>;
-    lastTurn(sessionId: string): Promise<MeasuredTurn | null>;
+    turn(sessionId: string, back: number): Promise<MeasuredTurn | null>;
+    keepTurns(): void;
+    promptSent(sessionId: string, prompt: string): Promise<void>;
+    forgetTurns(sessionIds: readonly string[]): void;
     showFile(relativePath: string): Promise<PageAnswer>;
     replayTurns(sessionId: string, turns: number): Promise<PageAnswer>;
     openForHeadset(): Promise<HeadsetAccess>;
@@ -206,6 +213,7 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
         const result = run(agreed);
         const count = result.deleted.length;
         if (agreed) {
+            options.runtime.forgetTurns(result.deleted.map((chat) => chat.sessionId));
             return { text: `${count ? `Deleted ${chatsOf(count)} of ${name}.` : `No Claude Code chat of ${name} was deleted.`}${keptClause(result)}${failedClause(result)}` };
         }
         if (!count) {
@@ -243,9 +251,16 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
         return { text: `Agent Flow plays the last ${turns === 1 ? 'turn' : `${turns} turns`} of this chat again.${inPages(shown)}` };
     };
 
-    const turn = async (request: LauncherRequest): Promise<LauncherAnswer> => {
-        const last = request.sessionId ? await options.runtime.lastTurn(request.sessionId) : null;
-        return { text: last ? turnText(last.turn.prompt, last.deltas, last.turn.unmeasured) : 'This chat has no turn yet.' };
+    const turn = async (request: LauncherRequest, typed: string): Promise<LauncherAnswer> => {
+        const back = typed ? Number(typed) : 1;
+        if (!Number.isInteger(back) || back < 1) {
+            return { text: 'Which turn? /code-xr turn is the last one, /code-xr turn 2 the one before it.' };
+        }
+        const done = request.sessionId ? await options.runtime.turn(request.sessionId, back) : null;
+        if (done) {
+            return { text: turnText(done.turn, done.deltas, back) };
+        }
+        return { text: back === 1 ? 'This chat has no turn yet.' : 'That turn was not kept: the last 20 are, from the first /code-xr in this repository on.' };
     };
 
     const headset = async (agreed: boolean): Promise<LauncherAnswer> => {
@@ -289,6 +304,8 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
                 return withFile(rest, '/code-xr metrics <file>', true, async (record) => ({
                     text: metricsText(record, await runtime.functionsOf(record.relativePath)),
                 }));
+            case 'turn':
+                return turn(request, rest);
             case 'replay':
                 return replay(request, rest);
             case 'export':
@@ -313,8 +330,6 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
                 return { text: describeStatus(await runtime.status()) };
             case 'refresh':
                 return refresh();
-            case 'turn':
-                return turn(request);
             case 'hotspots':
                 return { text: hotspotsText(await runtime.fileMetrics({ fresh: true })) };
             case 'stop': {
@@ -327,6 +342,7 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
     };
 
     return async (request) => {
+        options.runtime.keepTurns();
         const typed = request.args.trim();
         const [word = ''] = typed.split(/\s/, 1);
         try {
@@ -362,6 +378,8 @@ export function launcherHandler(options: LauncherOptions): McpToolHandler {
                     session: { type: 'string' },
                     confirmed: { type: 'boolean' },
                     reply: { type: 'string', enum: ['answer', 'hook'] },
+                    event: { type: 'string', enum: ['prompt'] },
+                    prompt: { type: 'string' },
                 },
             },
             annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
@@ -369,6 +387,10 @@ export function launcherHandler(options: LauncherOptions): McpToolHandler {
         },
         async call(args): Promise<McpToolResult> {
             const session = typeof args['session'] === 'string' ? args['session'].trim() : '';
+            if (args['event'] === 'prompt') {
+                await options.runtime.promptSent(session, typeof args['prompt'] === 'string' ? args['prompt'] : '');
+                return { content: [{ type: 'text', text: '{}' }] };
+            }
             const answer = await run({
                 args: typeof args['args'] === 'string' ? args['args'] : '',
                 sessionId: session || null,
