@@ -34,6 +34,7 @@ import type { ProjectPaths } from '../host/kitPaths';
 import { claudeCodeTranscriptFile, readLastTurn, type LastTurn } from './lastTurn';
 import { lanAddresses, type LanAddress } from './lanAddress';
 import { exportSession } from './sceneExport';
+import { TurnSnapshots } from './turnSnapshots';
 import { isProcessAlive, processAncestors, stopSceneProcess, type SceneOwner } from './sceneStop';
 
 /**
@@ -174,12 +175,14 @@ export class KitRuntime implements AgentActions {
     private chatWait: NodeJS.Timeout | null = null;
     private revision = 0;
     private pendingLaunch: ((launch: { url: string; serverId: string }) => void) | null = null;
+    private readonly turns: TurnSnapshots;
     /** One analysis at a time: a second call waits for the first. */
     private queue: Promise<unknown> = Promise.resolve();
 
     public constructor(options: KitRuntimeOptions) {
         this.options = options;
         const host = options.host;
+        this.turns = new TurnSnapshots(options.root, options.paths.turnsDir);
         this.context = {
             extensionPath: host.paths.installRoot,
             extensionMode: host.paths.mode === 'development' ? EXTENSION_MODE.Development : EXTENSION_MODE.Production,
@@ -480,10 +483,28 @@ export class KitRuntime implements AgentActions {
         return parseFunctionMetrics(payload)[0]?.functions ?? [];
     }
 
-    /** What a Claude Code chat's last turn did to the files it wrote (#1148); null when it has no turn yet. Needs no scene. */
-    public async lastTurn(sessionId: string): Promise<MeasuredTurn | null> {
+    /** The person used /code-xr here: from now on the files are kept as each prompt finds them (#1152). */
+    public keepTurns(): void {
+        this.turns.enable();
+    }
+
+    /** The person sent a prompt to Claude; done when the files are kept as they were (#1152). */
+    public promptSent(sessionId: string, prompt: string): Promise<void> {
+        return this.turns.promptSent(sessionId, prompt);
+    }
+
+    public forgetTurns(sessionIds: readonly string[]): void {
+        this.turns.forget(sessionIds);
+    }
+
+    /**
+     * What a chat's `back`th last turn (1: the last) did to the files
+     * (#1148, #1152); null when it is not known. Needs no scene.
+     */
+    public async turn(sessionId: string, back: number): Promise<MeasuredTurn | null> {
         await this.ready;
-        const turn = readLastTurn(this.options.root, sessionId);
+        const kept = await this.turns.turn(sessionId, back).catch(() => null);
+        const turn = kept ?? (back === 1 ? readLastTurn(this.options.root, sessionId) : null);
         if (!turn?.files.length) {
             return turn && { turn, deltas: [] };
         }
