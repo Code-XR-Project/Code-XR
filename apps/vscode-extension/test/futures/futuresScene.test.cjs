@@ -204,6 +204,20 @@ function writeSession(dir, session) {
     fs.writeFileSync(path.join(dir, `${session.id}.json`), JSON.stringify(session));
 }
 
+/**
+ * Saves the session until the watcher has shown it. macOS starts delivering file events a moment after
+ * fs.watch returns, so a single save right after it can go unseen.
+ */
+async function saveUntil(dir, session, predicate) {
+    writeSession(dir, session);
+    const again = setInterval(() => writeSession(dir, session), 500);
+    try {
+        await waitFor(predicate, 10000);
+    } finally {
+        clearInterval(again);
+    }
+}
+
 test('the service writes the dataset, publishes the entity and follows the session file live', async () => {
     const { staticRoot, dir } = setup();
     const entities = [];
@@ -216,12 +230,10 @@ test('the service writes the dataset, publishes the entity and follows the sessi
         assert.equal(typeof none.datasetUrl, 'string', 'the base city is still drawn');
         assert.equal(entities[0].status, 'loading');
         const running = sample.session([sample.future(0, { status: 'running', report: null, tests: null }), sample.future(1)], 'running');
-        writeSession(dir, running);
-        await waitFor(() => svc.getEntity().status === 'ready');
+        await saveUntil(dir, running, () => svc.getEntity().status === 'ready');
         assert.equal(svc.getEntity().sessionId, running.id);
         assert.equal(svc.getDataset().cities[1].status, 'running');
-        writeSession(dir, sample.session([sample.future(0), sample.future(1)]));
-        await waitFor(() => svc.getDataset().cities[1].status === 'ready');
+        await saveUntil(dir, sample.session([sample.future(0), sample.future(1)]), () => svc.getDataset().cities[1].status === 'ready');
         const entity = svc.getEntity();
         const written = JSON.parse(fs.readFileSync(path.join(staticRoot, entity.datasetUrl), 'utf8'));
         assert.equal(written.revision, entity.revision);
