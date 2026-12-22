@@ -83,9 +83,11 @@ test('the voice tools are served only with --launcher, hidden from the model, an
 /** Loads plugin/hooks/voice.js (launcher.js registers it) and its hooks, over a stand-in `$`. */
 async function loadModule(script) {
     const source = fs.readFileSync(path.join(PLUGIN, 'hooks', 'voice.js'), 'utf8');
-    const { registerVoice } = await import(`data:text/javascript,${encodeURIComponent(source)}#${Math.random()}`);
+    const { registerVoice, startVoice } = await import(`data:text/javascript,${encodeURIComponent(source)}#${Math.random()}`);
     const hooks = {};
     registerVoice((event, handler) => { hooks[event] = handler; return { catch: () => undefined }; });
+    // launcher.js's session.start hook starts it.
+    hooks['session.start'] = async ($, e, next) => { const started = await next(e); startVoice($); return started; };
     const calls = [];
     const submitted = [];
     let listens = 0;

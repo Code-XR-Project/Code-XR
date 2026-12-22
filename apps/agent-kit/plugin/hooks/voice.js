@@ -75,15 +75,18 @@ async function listen($) {
   }
 }
 
-/** Adds the voice hooks; launcher.js, the plugin's one hooks module, calls it from its own register. */
-export const registerVoice = (on) => {
-  on('session.start', async ($, e, next) => {
-    const started = await next(e);
-    ended = false;
-    void listen($);
-    return started;
-  });
+/**
+ * Starts listening for the scene; launcher.js calls it from its session.start
+ * hook (a hooks module may register each event once without a matcher, and
+ * other parts of the plugin start there too).
+ */
+export function startVoice($) {
+  ended = false;
+  void listen($);
+}
 
+/** Adds the other voice hooks; launcher.js, the plugin's one hooks module, calls it from its own register. */
+export const registerVoice = (on) => {
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined && pending && e.text === pending.text) {
       answering = { ...pending, turnId: e.turnId };
