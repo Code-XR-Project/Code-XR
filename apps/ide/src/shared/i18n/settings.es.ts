@@ -13,6 +13,7 @@ export const SETTING_CATEGORIES_ES: Readonly<Record<string, string>> = {
     Outline: 'Esquema',
     Breadcrumbs: 'Rutas de navegación',
     Files: 'Archivos',
+    Analysis: 'Análisis',
     Problems: 'Problemas',
     Application: 'Aplicación',
     Git: 'Git',
@@ -230,7 +231,7 @@ export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
     // #714: voz en la escena XR (compartido con codeXR.voice.* de la extensión).
     'voice.enabled': {
         title: 'Hablar con tu chat de IA',
-        description: 'Habla desde las escenas XR con el chat de IA que tengas abierto (una sesión de Claude Code con el plugin de Code-XR, o un chat del IDE Code-XR): el botón de micrófono y el cuadro de texto envían lo que dices a ese chat, y su respuesta vuelve a la escena. Solo aparecen mientras haya un chat así abierto para el proyecto. Desactivado los oculta en las escenas generadas después del cambio; nunca se graba nada hasta que pulsas el botón o mantienes V.',
+        description: 'Habla desde las escenas XR con el chat de IA que tengas abierto (una sesión de Claude Code con el plugin de Code-XR, o un chat del IDE Code-XR): el botón de micrófono y el cuadro de texto envían lo que dices a ese chat, y su respuesta vuelve a la escena. Solo aparecen mientras haya un chat así abierto para el proyecto. Desactivado los oculta; nunca se graba nada hasta que pulsas el botón o mantienes V.',
     },
     'voice.language': {
         title: 'Idioma de voz',
@@ -241,6 +242,11 @@ export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
         title: 'Reconocimiento de voz',
         description: 'Qué convierte la voz en texto. Automático usa el servicio de voz del navegador donde funciona y el motor local en el resto (el IDE Code-XR, visores sin servicio). Local siempre transcribe en este equipo, tras una descarga única del modelo que confirmas; Navegador siempre usa el servicio del navegador, que puede enviar el audio a su proveedor.',
         optionLabels: ['Automático', 'El servicio de voz del navegador', 'Motor local en este equipo'],
+    },
+    'voice.readAloud': {
+        title: 'Leer las respuestas en voz alta',
+        description: 'Qué lee la voz propia de Code-XR: todo lo que escribe el chat, también mientras trabaja; solo su respuesta final; o nada. En la escena se muestra siempre, y su botón del altavoz sigue activando y desactivando la lectura.',
+        optionLabels: ['Todo', 'Solo la respuesta final', 'Nada'],
     },
     // #1013: cómo aparecen las personas en la ciudad del pronóstico (compartido con codeXR.team.authorNames de la extensión).
     'team.authorNames': {
@@ -274,5 +280,19 @@ export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
     'agentFlow.heat': {
         title: 'Agent Flow: calor',
         description: 'Abre Agent Flow con el calor activado: se colorean los archivos que más leen y buscan los agentes.',
+    },
+    'agentFlow.aiFace': {
+        title: 'Agent Flow: videollamada con la IA',
+        description: 'Mientras nadie comparte pantalla, la pantalla virtual muestra la cara de la IA, que se mueve al hablar, escuchar y trabajar. Desactivado, la pantalla mantiene su panel de siempre.',
+    },
+    'agentFlow.aiRobot': {
+        title: 'Agent Flow: robot de la IA',
+        description: 'El color del robot de la IA en la videollamada. Original mantiene los colores propios del robot, que no tiene ningún participante.',
+        optionLabels: ['Original', 'Azul celeste', 'Ámbar', 'Esmeralda', 'Violeta', 'Rosa', 'Pizarra'],
+    },
+    // #1168: compartido con codeXR.analysis.excludedFolders de la extensión y con /config de Claude Code.
+    'analysis.excludedFolders': {
+        title: 'Carpetas que no se analizan',
+        description: 'Carpetas que se saltan todos los análisis, por nombre y estén donde estén, separadas por comas (vendor, docs). Las habituales (node_modules, dist, build y similares) se saltan siempre. Se aplica desde el siguiente análisis.',
     },
 };

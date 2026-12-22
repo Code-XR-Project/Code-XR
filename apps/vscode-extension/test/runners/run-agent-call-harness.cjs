@@ -227,6 +227,23 @@ async function runChecks(page) {
     await page.evaluate(() => window.CodeXRVirtualScreenRuntime.expand());
     assert.equal((await parts(page)).face, true);
 
+    // #1168: the settings, changed with the scene open.
+    const settle = (agentFlow, voice = {}) => page.evaluate((payload) => window.CodeXRAgentFlowHarness.roomSays('scene-preferences', payload), { version: 1, voice, agentFlow });
+    await settle({ aiFace: true, aiRobot: 'violet' });
+    await until(page, () => window.CodeXRAgentCallRuntime.getState().robot === 'violet');
+    await sleep(400);
+    await shot(page, '6-violet');
+    await settle({ aiFace: false, aiRobot: 'violet' });
+    await until(page, () => !window.CodeXRAgentCallRuntime.getState().active);
+    seen = await parts(page);
+    assert.deepEqual([seen.face, seen.status], [false, true], 'no video call: the plain panel');
+    await settle({ aiFace: true, aiRobot: 'original' }, { enabled: false });
+    await until(page, () => { const state = window.CodeXRAgentCallRuntime.getState(); return state.shown && /\|$/.test(state.caption); });
+    assert.equal(await page.isVisible('[data-codexr-voice="mic"]'), false, 'voice turned off: no microphone');
+    await shot(page, '7-voice-off');
+    await settle({ aiFace: true, aiRobot: 'original' }, { enabled: true });
+    await until(page, () => /Hold V to talk/.test(window.CodeXRAgentCallRuntime.getState().caption));
+
     await checkCrew(page);
 
     await page.evaluate(() => { window.__chat.agents = []; });

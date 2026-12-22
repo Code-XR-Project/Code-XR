@@ -49,6 +49,8 @@
     disabledByHost: false,
     // #714: the recognizer picked in this page (setEngine), over the host's default.
     engineChoice: null,
+    // #1168: the host's preferences as they changed since the page loaded.
+    hostPayload: null,
     lang: 'en',
     consented: false,
     pendingStart: false,
@@ -82,20 +84,53 @@
     try { root.localStorage?.setItem(key, value); } catch (error) { /* private mode: keep it in memory */ }
   }
 
-  /** #714: { enabled, language, engine } from the scene's preferences element. */
+  /** #714: { enabled, language, engine, readAloud } from the scene's preferences element, or from the last change of them (#1168). */
   function hostPreferences() {
-    var parsed = null;
+    var parsed = voice.hostPayload;
     try {
       var node = root.document?.getElementById?.(SCENE_PREFERENCES_ID);
       var text = node ? String(node.textContent || '').trim() : '';
-      parsed = text ? JSON.parse(text) : null;
+      parsed = parsed || (text ? JSON.parse(text) : null);
     } catch (error) { parsed = null; }
     var prefs = parsed && typeof parsed.voice === 'object' && parsed.voice ? parsed.voice : {};
     return {
       enabled: prefs.enabled !== false,
       language: prefs.language === 'en' || prefs.language === 'es' ? prefs.language : 'auto',
-      engine: prefs.engine === 'browser' || prefs.engine === 'local' ? prefs.engine : 'auto'
+      engine: prefs.engine === 'browser' || prefs.engine === 'local' ? prefs.engine : 'auto',
+      readAloud: prefs.readAloud === 'answer' || prefs.readAloud === 'off' ? prefs.readAloud : 'all'
     };
+  }
+
+  /** #1168: the person changed the settings with the scene open. Only what changed is applied: the rest stays as they left it here. */
+  function onHostPreferences(payload) {
+    var before = hostPreferences();
+    voice.hostPayload = payload && typeof payload === 'object' ? payload : null;
+    var next = hostPreferences();
+    if (next.language !== before.language && next.language !== 'auto') { setLang(next.language); }
+    if (next.engine !== before.engine) {
+      voice.engineChoice = null;
+      if (voice.mounted) { voice.listener?.abort?.(); useEngine(); }
+    }
+    if (next.readAloud !== before.readAloud && voice.speaker) {
+      voice.speaker.setEnabled(next.readAloud !== 'off');
+      voice.hud?.setReadAloud(voice.speaker.enabled());
+    }
+    if (next.enabled !== before.enabled) { setVoiceEnabled(next.enabled); }
+  }
+
+  function setVoiceEnabled(enabled) {
+    voice.disabledByHost = !enabled;
+    if (!voice.mounted) { if (enabled) { mount(); } return; }
+    if (enabled) {
+      voice.link.start();
+      onAgents(voice.link.agents(), voice.link.current());
+      return;
+    }
+    voice.link.stop();
+    voice.speaker.stop();
+    voice.hud.closeCommandBox();
+    voice.hud.hideReply();
+    onAgents([], null);
   }
 
   function initialLanguage() {
@@ -183,6 +218,8 @@
     voice.hud.showReply(prose.text, message.agent?.label, false, true);
     var last = voice.history[voice.history.length - 1];
     if (last && last.result?.ok) { last.progress = (last.progress || []).concat([text]); }
+    // #1168: shown, but the person wants to hear the final answer alone.
+    if (hostPreferences().readAloud === 'answer') { return Promise.resolve(null); }
     voice.lastSpoken = prose.text;
     return readAloud(prose.text, last);
   }
@@ -316,6 +353,8 @@
   }
 
   function onAgents(agents, current) {
+    // Turned off while a check was on its way: nothing is offered.
+    if (voice.disabledByHost) { agents = []; current = null; }
     voice.agents = agents;
     voice.agent = current || null;
     if (!voice.agent) {
@@ -638,7 +677,7 @@
     }, function () { return speechTransport(root); });
     voice.hud.setLang(voice.lang);
     voice.hud.setAgent(null, 0);
-    voice.speaker = createAgentSpeaker(root, { onError: onSpeechError });
+    voice.speaker = createAgentSpeaker(root, { onError: onSpeechError, setting: function () { return hostPreferences().readAloud; } });
     voice.hud.setReadAloud(voice.speaker.enabled());
     useEngine();
     voice.link = createAgentLink(root, { onAgents: onAgents, onProgress: onProgress, onReply: onReply });
@@ -652,6 +691,7 @@
   function autoInit() {
     var doc = root.document;
     if (!doc) { return; }
+    root.CodeXRCommonRuntime?.onScenePreferencesChange?.(onHostPreferences);
     if (doc.readyState === 'loading') {
       doc.addEventListener('DOMContentLoaded', mount, { once: true });
     } else {
@@ -716,6 +756,7 @@
       speechChunks: speechChunks,
       onReply: onReply,
       onProgress: onProgress,
+      onHostPreferences: onHostPreferences,
       /** Tests: a stand-in speaker (the real one exists only once mounted). */
       setSpeakerForTests: function (speaker) { voice.speaker = speaker; },
       downsampleTo16k: downsampleTo16k,

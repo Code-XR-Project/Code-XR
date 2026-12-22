@@ -665,6 +665,9 @@ export class KitRuntime implements AgentActions {
      */
     public async focusFile(file: string, options: FocusFileOptions): Promise<PointInfo> {
         await this.ready;
+        if (this.settings['pointing'] === false) {
+            throw new AgentActionError('The person turned pointing off. Just answer, and do not call focus_file again.', { expected: true });
+        }
         const scene = this.scene;
         if (!scene) {
             throw new AgentActionError('No Code-XR scene is open from this chat, so there is nothing to point at. Just answer; the person opens one with /code-xr.', { expected: true });

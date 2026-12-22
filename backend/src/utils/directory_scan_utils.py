@@ -9,6 +9,7 @@ ignore rules used by directory XR and LivePanel coordinators.
 from __future__ import annotations
 
 import os
+from functools import lru_cache
 from typing import Iterable, Iterator, Sequence
 
 from metric_language_contract import get_supported_metric_extensions
@@ -27,11 +28,21 @@ EXCLUDED_DIRECTORIES = {
     'tmp', '.tmp', 'temp', 'logs', 'log', 'cache', '.cache',
 }
 
+# The folders the person leaves out, by name (#1168): the host's setting.
+EXCLUDED_FOLDERS_VARIABLE = 'CODEXR_EXCLUDED_FOLDERS'
+
+
+@lru_cache(maxsize=4)
+def _folder_names(value: str) -> frozenset[str]:
+    return frozenset(name.strip().lower() for name in value.split(',') if name.strip())
+
 
 def should_skip_directory_name(name: str) -> bool:
     if not name or name in {'.', '..'}:
         return True
     if name in EXCLUDED_DIRECTORIES:
+        return True
+    if name.lower() in _folder_names(os.environ.get(EXCLUDED_FOLDERS_VARIABLE, '')):
         return True
     return name.startswith('.')
 

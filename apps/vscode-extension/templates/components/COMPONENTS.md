@@ -110,6 +110,7 @@ its parts directory. Manual harnesses load assembled copies from
 - `codexr/agent-call/codexrAgentCallRuntime.js` (loads right after the voice runtime)
   - The video call with the AI (#1165): in Agent Flow, with a chat on the table and nobody sharing, the main virtual screen shows the shared sessions' avatar in its own colours. It speaks while Code-XR's voice sounds, is still while the person talks and looks up while the chat works. See `docs/agent-flow/video-call.md`.
   - Reads only: `CodeXRAgentFlowRuntime.representedChat()`, `CodeXRVoiceRuntime.getPresence()`, `CodeXRAvatarRuntime.getAssetManager()`. The panel belongs to the virtual screen, which mounts it through `setIdleContent` / `setIdleContentActive`. Pinned by `test/analysis/agentCallRuntime.test.cjs`; browser path `test/runners/run-agent-call-harness.cjs`.
+  - Host preferences `agentFlow.aiFace` / `agentFlow.aiRobot` (#1168), read with the common runtime's `embeddedScenePreferences()` and followed live with `onScenePreferencesChange(listener)`, which the voice runtime uses too.
 - `codexr/historical-comparison/historicalComparisonRuntime.js`
   - Owns historical Git source selection and two-zone comparison rendering.
 - `codexr/project-evolution/projectEvolutionRuntime.js`

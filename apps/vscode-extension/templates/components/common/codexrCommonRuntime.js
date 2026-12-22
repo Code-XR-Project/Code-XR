@@ -2143,14 +2143,24 @@
     return !!(payload && typeof payload === 'object' && payload.motion && payload.motion.reduce === true);
   }
 
-  function embeddedHostReducedMotion() {
+  /** The host's preferences as the page was served with them; null without them. */
+  function embeddedScenePreferences() {
     try {
       const node = doc()?.getElementById?.(SCENE_PREFERENCES_ID);
       const text = node ? String(node.textContent || '').trim() : '';
-      return hostReducedMotionOf(text ? JSON.parse(text) : null);
+      return text ? JSON.parse(text) : null;
     } catch {
-      return false;
+      return null;
     }
+  }
+
+  const preferenceListeners = new Set();
+
+  /** #1168: calls `listener(payload)` whenever the host's preferences change in this open scene; returns the unsubscribe. */
+  function onScenePreferencesChange(listener) {
+    preferenceListeners.add(listener);
+    registerScenePreferencesMessage(0);
+    return function () { preferenceListeners.delete(listener); };
   }
 
   function osReducedMotion() {
@@ -2167,7 +2177,7 @@
 
   function hostReducedMotion() {
     if (motionState.host === null) {
-      motionState.host = embeddedHostReducedMotion();
+      motionState.host = hostReducedMotionOf(embeddedScenePreferences());
       mirrorReducedMotionAttribute();
     }
     return motionState.host;
@@ -2222,6 +2232,9 @@
     motionState.registered = true;
     client.onMessage(SCENE_PREFERENCES_MESSAGE, function (message) {
       setHostReducedMotion(hostReducedMotionOf(message?.payload));
+      preferenceListeners.forEach(function (listener) {
+        try { listener(message?.payload || null); } catch (error) { root.console?.error?.('[CodeXR] A scene preferences listener failed:', error); }
+      });
     });
   }
 
@@ -3038,6 +3051,8 @@
     isEditableTarget: isEditableTarget,
     prefersReducedMotion: prefersReducedMotion,
     onReducedMotionChange: onReducedMotionChange,
+    embeddedScenePreferences: embeddedScenePreferences,
+    onScenePreferencesChange: onScenePreferencesChange,
     setHostReducedMotion: setHostReducedMotion,
     watchViewerTakeover: watchViewerTakeover,
     rerootBoatsTree: rerootBoatsTree,
