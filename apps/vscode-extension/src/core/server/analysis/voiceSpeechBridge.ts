@@ -1,7 +1,7 @@
 import { Buffer } from 'buffer';
 import { getHost } from '../../host/hostRegistry';
 import { getLogger } from '../../../platform/logging/sink';
-import { localSpeechFor, type LocalSpeechService, type SpeechStatus } from '../../voice/localSpeech';
+import { localSpeechFor, speechForTranscribing, type LocalSpeechService, type SpeechStatus } from '../../voice/localSpeech';
 import {
     SPEECH_MAX_BYTES,
     VOICE_TRANSCRIBE_PARTIAL_RESULT_MESSAGE,
@@ -14,6 +14,8 @@ import {
     parseTranscribeChunk,
     pcm16ToFloat32,
     prepareSpeechAudio,
+    SPEECH_MODELS,
+    type SpeechModelKey,
     type TranscribeChunk,
 } from '../../voice/speechProtocol';
 
@@ -35,8 +37,18 @@ export interface VoiceSpeechSender {
     send(payload: Record<string, unknown>): void;
 }
 
-function speechService(): LocalSpeechService {
-    return localSpeechFor(getHost().paths);
+/**
+ * #1164: the service of one model ('accurate' = large-v3-turbo, 'fast' = small). `forUse` is true when it is about to
+ * run (transcribe or warm up): the other model's loaded engine is released first.
+ */
+export type SpeechServiceFor = (model: SpeechModelKey, forUse?: boolean) => LocalSpeechService;
+
+const speechService: SpeechServiceFor = (model, forUse) => (forUse ? speechForTranscribing(getHost().paths, model) : localSpeechFor(getHost().paths, model));
+
+/** #1164: both models' states, for the download card's two choices. */
+function choicesOf(service: SpeechServiceFor): Record<SpeechModelKey, { state: string; label: string; megabytes: number }> {
+    const choice = (key: SpeechModelKey) => ({ state: service(key).status().state, label: SPEECH_MODELS[key].label, megabytes: SPEECH_MODELS[key].approxMegabytes });
+    return { accurate: choice('accurate'), fast: choice('fast') };
 }
 
 function sendStatus(sender: VoiceSpeechSender, requestId: string, status: SpeechStatus | Record<string, unknown>): void {
@@ -44,7 +56,7 @@ function sendStatus(sender: VoiceSpeechSender, requestId: string, status: Speech
 }
 
 /** Answers one `voice-speech` message. Always returns true: the message is ours. */
-export async function handleVoiceSpeechMessage(sender: VoiceSpeechSender, payload: unknown, service: () => LocalSpeechService = speechService): Promise<boolean> {
+export async function handleVoiceSpeechMessage(sender: VoiceSpeechSender, payload: unknown, service: SpeechServiceFor = speechService): Promise<boolean> {
     if (!sender.local) {
         logger.warn('voice-speech refused: the sender is not on this machine');
         sendStatus(sender, echoRequestId(payload), { state: 'refused' });
@@ -55,27 +67,28 @@ export async function handleVoiceSpeechMessage(sender: VoiceSpeechSender, payloa
         sendStatus(sender, echoRequestId(payload), { state: 'failed', detail: 'malformed request' });
         return true;
     }
-    const speech = service();
+    const speech = service(request.model);
     if (request.action === 'status') {
-        sendStatus(sender, request.requestId, speech.status());
+        sendStatus(sender, request.requestId, { ...speech.status(), key: request.model, choices: choicesOf(service) });
         // #692: the scene asks on the first press, so the engine loads while the person speaks.
-        speech.warm();
+        service(request.model, true).warm();
         return true;
     }
-    logger.info('Downloading the speech model at the scene\'s request (the person accepted its consent card)');
-    const progress = (status: SpeechStatus) => sendStatus(sender, request.requestId, status);
+    logger.info(`Downloading the ${request.model} speech model at the scene's request (the person accepted its consent card)`);
+    const progress = (status: SpeechStatus) => sendStatus(sender, request.requestId, { ...status, key: request.model });
     const pending = speech.download(progress);
     progress(speech.status());
     const final = await pending;
     if (final.state === 'failed') {
         logger.warn(`Speech model download failed: ${final.detail ?? ''}`);
     }
-    sendStatus(sender, request.requestId, final);
+    sendStatus(sender, request.requestId, { ...final, key: request.model, choices: choicesOf(service) });
     return true;
 }
 
 interface PendingAudio {
     readonly requestId: string;
+    readonly model: SpeechModelKey;
     readonly lang: TranscribeChunk['lang'];
     readonly total: number;
     readonly parts: Buffer[];
@@ -93,7 +106,7 @@ function replyTranscript(sender: VoiceSpeechSender, requestId: string, payload: 
 function collect(peerId: string, chunk: TranscribeChunk): PendingAudio | string | null {
     let pending = pendingByPeer.get(peerId);
     if (chunk.index === 0) {
-        pending = { requestId: chunk.requestId, lang: chunk.lang, total: chunk.total, parts: [], bytes: 0 };
+        pending = { requestId: chunk.requestId, model: chunk.model, lang: chunk.lang, total: chunk.total, parts: [], bytes: 0 };
         pendingByPeer.set(peerId, pending);
     }
     if (!pending || pending.requestId !== chunk.requestId || pending.parts.length !== chunk.index || pending.total !== chunk.total) {
@@ -115,7 +128,7 @@ function collect(peerId: string, chunk: TranscribeChunk): PendingAudio | string 
 }
 
 /** Answers one `voice-transcribe` chunk; the last one is transcribed. Always returns true. */
-export async function handleVoiceTranscribeMessage(sender: VoiceSpeechSender, payload: unknown, service: () => LocalSpeechService = speechService): Promise<boolean> {
+export async function handleVoiceTranscribeMessage(sender: VoiceSpeechSender, payload: unknown, service: SpeechServiceFor = speechService): Promise<boolean> {
     if (!sender.local) {
         logger.warn('voice-transcribe refused: the sender is not on this machine');
         replyTranscript(sender, echoRequestId(payload), { ok: false, reason: 'refused' });
@@ -135,7 +148,7 @@ export async function handleVoiceTranscribeMessage(sender: VoiceSpeechSender, pa
         replyTranscript(sender, chunk.requestId, { ok: false, reason: collected === 'too-long' ? 'too-long' : 'failed', detail: collected });
         return true;
     }
-    await transcribeCollected(sender, collected, service());
+    await transcribeCollected(sender, collected, service(collected.model, true));
     return true;
 }
 
@@ -202,12 +215,13 @@ function replyPartial(sender: VoiceSpeechSender, requestId: string, text: string
  * Errors are silent: the final transcript on release still says what went
  * wrong. Always returns true.
  */
-export async function handleVoicePartialMessage(sender: VoiceSpeechSender, payload: unknown, service: () => LocalSpeechService = speechService): Promise<boolean> {
+export async function handleVoicePartialMessage(sender: VoiceSpeechSender, payload: unknown, service: SpeechServiceFor = speechService): Promise<boolean> {
     if (!sender.local) {
         return true;
     }
     const piece = parsePartialPiece(payload);
-    if (!piece) {
+    // #1164: the accurate model takes several times the sentence's length: no live transcript with it.
+    if (!piece || piece.model === 'accurate') {
         liveByPeer.delete(sender.peerId);
         return true;
     }
@@ -230,7 +244,7 @@ export async function handleVoicePartialMessage(sender: VoiceSpeechSender, paylo
         live.dirty = true;
         return true;
     }
-    await runPartial(sender, live, service());
+    await runPartial(sender, live, service('fast', true));
     return true;
 }
 

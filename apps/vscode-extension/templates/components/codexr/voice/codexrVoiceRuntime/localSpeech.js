@@ -21,6 +21,8 @@
   var LOCAL_SILENT_PEAK = 0.0005;
   var LOCAL_CHUNK_BYTES = LOCAL_SAMPLE_RATE * 2 * 3;
   var LOCAL_RESULT_TIMEOUT_MS = 45000;
+  // #1164: the accurate model (large-v3-turbo) takes several times the sentence's length on a CPU.
+  var LOCAL_ACCURATE_RESULT_TIMEOUT_MS = 180000;
   var LOCAL_STATUS_TIMEOUT_MS = 8000;
   // #697: while the key is held, the new audio goes to the host this often for a live transcript.
   var LOCAL_PIECE_SECONDS = 0.8;
@@ -92,15 +94,15 @@
 
   /**
    * The host: a test or embedder hook (window.CodeXRVoiceSpeechHost with
-   * status(), download(onStatus), transcribe(request)) first, else the
+   * status(model), download(onStatus, model), transcribe(request)) first, else the
    * collaboration room to the analysis server. Null when neither is there.
    */
   function speechTransport(scope) {
     var hook = scope.CodeXRVoiceSpeechHost;
     if (typeof hook?.transcribe === 'function' && typeof hook?.status === 'function') {
       return {
-        status: function () { return Promise.resolve(hook.status()); },
-        download: function (onStatus) { return Promise.resolve(hook.download(onStatus)); },
+        status: function (model) { return Promise.resolve(hook.status(model)); },
+        download: function (onStatus, model) { return Promise.resolve(hook.download(onStatus, model)); },
         transcribe: function (request) { return Promise.resolve(hook.transcribe(request)); },
         partial: function (piece, onText) {
           if (typeof hook.partial !== 'function') { return null; }
@@ -112,7 +114,8 @@
     var client = scope.CodeXRCollaborationRuntime?.getClient?.(scope);
     if (typeof client?.sendMessage !== 'function' || typeof client?.onMessage !== 'function') { return null; }
 
-    function speechRequest(action, onStatus, timeoutMs) {
+    // #1164: `model` is 'accurate' or 'fast' (speechProtocol.ts SPEECH_MODELS); every request names it.
+    function speechRequest(action, onStatus, timeoutMs, model) {
       return new Promise(function (resolve) {
         var requestId = speechRequestId('vs');
         var timer = null;
@@ -125,13 +128,13 @@
           resolve(payload);
         });
         if (timeoutMs) { timer = scope.setTimeout(function () { off(); resolve({ state: 'no-connection' }); }, timeoutMs); }
-        if (client.sendMessage('voice-speech', { requestId: requestId, action: action }) === false) { off(); resolve({ state: 'no-connection' }); }
+        if (client.sendMessage('voice-speech', { requestId: requestId, action: action, model: model === 'accurate' ? 'accurate' : 'fast' }) === false) { off(); resolve({ state: 'no-connection' }); }
       });
     }
 
     return {
-      status: function () { return speechRequest('status', null, LOCAL_STATUS_TIMEOUT_MS); },
-      download: function (onStatus) { return speechRequest('download', onStatus, 0); },
+      status: function (model) { return speechRequest('status', null, LOCAL_STATUS_TIMEOUT_MS, model); },
+      download: function (onStatus, model) { return speechRequest('download', onStatus, 0, model); },
       transcribe: function (request) {
         return new Promise(function (resolve) {
           var off = client.onMessage('voice-transcribe-result', function (message) {
@@ -141,7 +144,7 @@
             resolve(payload);
           });
           for (var index = 0; index < request.chunks.length; index++) {
-            var sent = client.sendMessage('voice-transcribe', { requestId: request.requestId, lang: request.lang, index: index, total: request.chunks.length, pcm: request.chunks[index] });
+            var sent = client.sendMessage('voice-transcribe', { requestId: request.requestId, model: request.model, lang: request.lang, index: index, total: request.chunks.length, pcm: request.chunks[index] });
             if (sent === false) { off(); resolve({ ok: false, reason: 'no-connection' }); return; }
           }
         });
@@ -267,7 +270,9 @@
 
   /**
    * handlers: onStart(), onFinal(alternatives), onError(code, detail), onEnd(delivered),
-   * onModel(status) when the model is not ready, onTranscribing().
+   * onModel(status) when the model is not ready (or none was chosen yet), onTranscribing().
+   * #1164: handlers.model() names the chosen Whisper ('accurate' | 'fast'), handlers.modelChosen() says
+   * whether the person chose one (if not, the choice card shows even when a model is already there).
    * getTransport() is asked on every press (the room client connects after mount).
    */
   function createLocalSpeechListener(scope, handlers, getTransport) {
@@ -280,6 +285,8 @@
     // #697: the live transcript of the press being recorded.
     var live = null;
 
+    function modelKey() { return handlers.model?.() === 'accurate' ? 'accurate' : 'fast'; }
+
     function stopLive() {
       if (live?.off) { try { live.off(); } catch (error) { /* gone */ } }
       live = null;
@@ -288,9 +295,12 @@
     /** One piece of the audio being recorded, to the host; its text comes back through handlers.onPartial. */
     function sendPiece(samples) {
       var transport = live && state === 'recording' ? getTransport() : null;
-      if (!transport || typeof transport.partial !== 'function' || !samples.length) { return; }
+      // #1164: no live transcript with the accurate model: it could not keep up.
+      if (!transport || typeof transport.partial !== 'function' || !samples.length || modelKey() === 'accurate') { return; }
       var current = live;
-      var off = transport.partial({ requestId: current.requestId, lang: lang, seq: current.seq++, pcm: bytesToBase64(encodePcm16(samples)) }, function (text) {
+      current.sent += 1;
+      var off = transport.partial({ requestId: current.requestId, model: 'fast', lang: lang, seq: current.seq++, pcm: bytesToBase64(encodePcm16(samples)) }, function (text) {
+        current.heard += 1;
         if (live === current && state === 'recording') { handlers.onPartial?.(text); }
       });
       if (typeof off === 'function') { current.off = off; }
@@ -309,20 +319,21 @@
 
     function checkModel(transport) {
       if (modelReady) { return Promise.resolve(true); }
-      return transport.status().then(function (status) {
-        if (status?.state === 'ready') { modelReady = true; return true; }
+      var chosen = handlers.modelChosen ? handlers.modelChosen() : true;
+      return transport.status(modelKey()).then(function (status) {
+        if (status?.state === 'ready' && chosen) { modelReady = true; return true; }
         if (status?.state === 'unavailable' || status?.state === 'refused' || status?.state === 'no-connection') {
           fail('local-' + status.state, status.detail);
           return false;
         }
         state = 'idle';
-        handlers.onModel?.(status || { state: 'absent' });
+        handlers.onModel?.(status && status.state === 'ready' ? Object.assign({}, status, { state: 'unchosen' }) : status || { state: 'absent' });
         return false;
       });
     }
 
     function record() {
-      live = { requestId: speechRequestId('vp'), seq: 0, off: null };
+      live = { requestId: speechRequestId('vp'), seq: 0, off: null, sent: 0, heard: 0 };
       capture = createAudioCapture(scope, function () { if (state === 'recording') { finish(); } }, handlers.onPartial ? sendPiece : null);
       return capture.start().then(function () {
         if (state !== 'starting') { capture.abort(); return; }
@@ -339,12 +350,13 @@
     }
 
     function finish() {
+      var liveCounts = live ? { sent: live.sent, heard: live.heard } : null;
       stopLive();
       var recorded = capture.stop();
       capture = null;
       var samples = downsampleTo16k(recorded.samples, recorded.rate);
       var brave = typeof scope.navigator?.brave?.isBrave === 'function';
-      lastCapture = { seconds: Math.round((recorded.samples.length / recorded.rate) * 100) / 100, rate: recorded.rate, blocks: recorded.blocks, peak: Math.round(recorded.peak * 10000) / 10000, contextState: recorded.contextState, brave: brave };
+      lastCapture = { seconds: Math.round((recorded.samples.length / recorded.rate) * 100) / 100, rate: recorded.rate, blocks: recorded.blocks, peak: Math.round(recorded.peak * 10000) / 10000, contextState: recorded.contextState, brave: brave, live: liveCounts, model: modelKey() };
       // #1164: say which part failed. No audio block at all: the browser never ran the audio (autoplay blocked, a
       // suspended context). Blocks of pure silence: the microphone or the browser gave zeros. Only then is it the speaker.
       if (recorded.blocks === 0) { fail(brave ? 'local-no-audio-brave' : 'local-no-audio', 'audio context ' + recorded.contextState); return; }
@@ -356,10 +368,14 @@
       handlers.onTranscribing?.();
       var requestId = speechRequestId('vt');
       var settled = false;
-      var timer = scope.setTimeout(function () { settle({ ok: false, reason: 'timeout' }); }, LOCAL_RESULT_TIMEOUT_MS);
+      var model = modelKey();
+      var timer = scope.setTimeout(function () { settle({ ok: false, reason: 'timeout' }); }, model === 'accurate' ? LOCAL_ACCURATE_RESULT_TIMEOUT_MS : LOCAL_RESULT_TIMEOUT_MS);
+      var sentAt = Date.now();
       function settle(answer) {
         if (settled) { return; }
         settled = true;
+        // #1164: how long the host took, for getState() (a slow host vs a lost connection).
+        if (lastCapture) { lastCapture.transcribeMs = Date.now() - sentAt; lastCapture.result = answer?.ok ? 'ok' : String(answer?.reason || 'failed'); }
         scope.clearTimeout(timer);
         if (answer?.ok === true && typeof answer.text === 'string' && answer.text.trim()) {
           handlers.onFinal?.([answer.text.trim()]);
@@ -370,7 +386,7 @@
         fail(answer?.reason === 'empty' ? 'no-speech' : 'local-' + (answer?.reason || 'failed'), answer?.detail);
       }
       try {
-        transport.transcribe({ requestId: requestId, lang: lang, chunks: chunkPcm(encodePcm16(samples)) })
+        transport.transcribe({ requestId: requestId, model: model, lang: lang, chunks: chunkPcm(encodePcm16(samples)) })
           .then(settle, function (error) { settle({ ok: false, reason: 'failed', detail: String(error?.message || error) }); });
       } catch (error) {
         settle({ ok: false, reason: 'failed', detail: String(error?.message || error) });

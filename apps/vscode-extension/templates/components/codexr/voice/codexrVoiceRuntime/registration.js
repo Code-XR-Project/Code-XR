@@ -17,6 +17,8 @@
   // a browser engine that failed with no service behind it is remembered for the session.
   var ENGINE_KEY = 'codexr:voice:engine';
   var BROWSER_FAILED_KEY = 'codexr:voice:browser-failed';
+  // #1164: which Whisper transcribes where the scene does it itself: 'accurate' (large-v3-turbo) or 'fast' (small).
+  var SPEECH_MODEL_KEY = 'codexr:voice:speech-model';
   var NO_SERVICE_ERRORS = { network: true, 'service-not-allowed': true, silent: true };
   // A browser recognizer that ends this many presses in a row with no text and no error has no service behind it (Brave).
   var SILENT_ENDS_TO_SWITCH = 2;
@@ -51,6 +53,7 @@
     engineChoice: null,
     // #1168: the host's preferences as they changed since the page loaded.
     hostPayload: null,
+    speechModelChoice: null,
     lang: 'en',
     consented: false,
     pendingStart: false,
@@ -84,7 +87,7 @@
     try { root.localStorage?.setItem(key, value); } catch (error) { /* private mode: keep it in memory */ }
   }
 
-  /** #714: { enabled, language, engine, readAloud } from the scene's preferences element, or from the last change of them (#1168). */
+  /** #714: { enabled, language, engine, readAloud, speechModel } from the scene's preferences element, or from the last change of them (#1168). */
   function hostPreferences() {
     var parsed = voice.hostPayload;
     try {
@@ -97,7 +100,9 @@
       enabled: prefs.enabled !== false,
       language: prefs.language === 'en' || prefs.language === 'es' ? prefs.language : 'auto',
       engine: prefs.engine === 'browser' || prefs.engine === 'local' ? prefs.engine : 'auto',
-      readAloud: prefs.readAloud === 'answer' || prefs.readAloud === 'off' ? prefs.readAloud : 'all'
+      readAloud: prefs.readAloud === 'answer' || prefs.readAloud === 'off' ? prefs.readAloud : 'all',
+      // #1164: a host setting for the model, when the host has one; else the scene's own choice.
+      speechModel: prefs.speechModel === 'accurate' || prefs.speechModel === 'fast' ? prefs.speechModel : null
     };
   }
 
@@ -114,6 +119,11 @@
     if (next.readAloud !== before.readAloud && voice.speaker) {
       voice.speaker.setEnabled(next.readAloud !== 'off');
       voice.hud?.setReadAloud(voice.speaker.enabled());
+    }
+    if (next.speechModel !== before.speechModel && next.speechModel) {
+      voice.speechModelChoice = null;
+      voice.localListener?.setModelReady(false);
+      if (voice.listener === voice.localListener) { voice.hud?.setSpeechModel(speechModel()); }
     }
     if (next.enabled !== before.enabled) { setVoiceEnabled(next.enabled); }
   }
@@ -132,6 +142,15 @@
     voice.hud.hideReply();
     onAgents([], null);
   }
+
+  /** #1164: the model the person chose (this page, then the host's setting, then the last scene's), or null. */
+  function speechModelChoice() {
+    var stored = readStorage(SPEECH_MODEL_KEY);
+    return voice.speechModelChoice || hostPreferences().speechModel || (stored === 'accurate' || stored === 'fast' ? stored : null);
+  }
+
+  /** Accurate unless the person chose Fast: Spanish needs it (Adrián, 22-dic). */
+  function speechModel() { return speechModelChoice() || 'accurate'; }
 
   function initialLanguage() {
     // #714: a language the host chose wins; 'auto' keeps the scene's last choice.
@@ -549,6 +568,7 @@
     var local = voice.localListener?.supported && wantsLocal();
     voice.listener = local ? voice.localListener : voice.browserListener;
     voice.hud?.setSupported(!!voice.listener?.supported);
+    voice.hud?.setSpeechModel?.(local ? speechModel() : null);
     return local ? 'local' : 'browser';
   }
 
@@ -556,11 +576,12 @@
     voice.hud?.showResult({ ok: !!ok, intent: 'speech', message: message });
   }
 
-  function downloadModel() {
+  function downloadModel(key) {
     var transport = speechTransport(root);
     if (!transport) { speechNotice(describeRecognitionError('local-no-connection', voice.lang)); return; }
     voice.hud.setDownload({ received: 0, total: 0 });
-    transport.download(function (status) { voice.hud.setDownload(status); }).then(function (status) {
+    transport.download(function (status) { voice.hud.setDownload(status); }, key).then(function (status) {
+      if (speechModel() !== key) { voice.hud.clearCaption(); return; }
       if (status?.state === 'ready') {
         voice.localListener.setModelReady(true);
         voice.hud.clearCaption();
@@ -588,14 +609,46 @@
       return;
     }
     if (status?.state === 'failed' && status.detail) { speechNotice(String(status.detail).slice(0, 200)); }
-    voice.hud.showSpeechConsent(status?.model, function (accepted) {
-      if (!accepted) {
+    offerSpeechModels(status?.choices, speechModel());
+  }
+
+  /** #1164: both models on one card, `preferred` first; a host that sends no choices is asked as if none were there. */
+  function offerSpeechModels(choices, preferred) {
+    var known = choices || { accurate: { state: 'absent', megabytes: 760 }, fast: { state: 'absent', megabytes: 250 } };
+    voice.hud.showSpeechChoice(known, preferred, function (key) {
+      if (!key) {
         voice.speechDeclined = true;
         voice.hud.setHint(voice.hud.text('localDeclined'));
         return;
       }
-      downloadModel();
+      useSpeechModel(key, known[key]?.state === 'ready');
     });
+  }
+
+  /** #1164: remembers the choice and gets the model ready (downloading it when it is not there yet). */
+  function useSpeechModel(key, ready) {
+    voice.speechModelChoice = key;
+    writeStorage(SPEECH_MODEL_KEY, key);
+    voice.hud.setSpeechModel(key);
+    voice.localListener.setModelReady(!!ready);
+    if (ready) {
+      speechNotice(voice.hud.text('modelSwitched', { name: voice.hud.text(key === 'accurate' ? 'modelAccurate' : 'modelFast') }) + ' ' + voice.hud.text('localReady'), true);
+      return;
+    }
+    downloadModel(key);
+  }
+
+  /** #1164: the model chip: switch to the other model at once when it is there, else offer it. */
+  function toggleSpeechModel() {
+    var other = speechModel() === 'accurate' ? 'fast' : 'accurate';
+    var transport = speechTransport(root);
+    if (!transport) { speechNotice(describeRecognitionError('local-no-connection', voice.lang)); return; }
+    voice.speechDeclined = false;
+    transport.status(other).then(function (status) {
+      if (status?.state === 'ready') { useSpeechModel(other, true); return; }
+      if (status?.state === 'downloading') { voice.hud.setDownload(status); return; }
+      offerSpeechModels(status?.choices, other);
+    }, function (error) { speechNotice(describeRecognitionError('local-failed', voice.lang, String(error?.message || error))); });
   }
 
   /** The browser said its service is not there: remember it, use the local engine from now on. */
@@ -632,6 +685,7 @@
       onMicDown: onMicDown,
       onMicUp: onMicUp,
       onLangToggle: function () { setLang(voice.lang === 'en' ? 'es' : 'en'); },
+      onSpeechModelToggle: toggleSpeechModel,
       onAgentNext: function () { voice.link?.next(); },
       onReadAloudToggle: toggleReadAloud,
       onSubmit: function (text) { voice.speaker?.prime(); sendToAgent([text], { typed: true }); },
@@ -673,6 +727,8 @@
         voice.hud.showResult({ ok: false, intent: 'error', message: describeRecognitionError(code, voice.lang, detail) });
       },
       onModel: onModelStatus,
+      model: speechModel,
+      modelChosen: function () { return !!speechModelChoice(); },
       onEnd: function () { voice.hud.setListening(false); }
     }, function () { return speechTransport(root); });
     voice.hud.setLang(voice.lang);
@@ -730,6 +786,9 @@
         agents: voice.agents.map(function (agent) { return { id: agent.id, kind: agent.kind, label: agent.label }; }),
         supported: !!voice.listener?.supported,
         engine: voice.listener && voice.listener === voice.localListener ? 'local' : 'browser',
+        // #1164: the Whisper the scene transcribes with, and whether the person chose it.
+        speechModel: speechModel(),
+        speechModelChosen: !!speechModelChoice(),
         transcribing: !!voice.listener?.isBusy?.(),
         listening: !!voice.listener?.isListening(),
         sending: voice.sending,

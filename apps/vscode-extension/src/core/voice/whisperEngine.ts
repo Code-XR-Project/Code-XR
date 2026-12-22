@@ -136,7 +136,7 @@ export async function createSynthesizer(options: SynthesizerOptions): Promise<{ 
     };
 }
 
-export async function createTranscriber(options: EngineOptions): Promise<{ transcribe(audio: Float32Array, lang: string): Promise<string> }> {
+export async function createTranscriber(options: EngineOptions): Promise<{ transcribe(audio: Float32Array, lang: string): Promise<string>; release(): Promise<void> }> {
     const transformers = await loadTransformers(options.modelRoot, options.threads);
     const asr = await transformers.pipeline('automatic-speech-recognition', options.modelId, {
         dtype: options.dtype,
@@ -144,6 +144,10 @@ export async function createTranscriber(options: EngineOptions): Promise<{ trans
         local_files_only: true,
     });
     return {
+        /** #1164: frees the model's ONNX sessions, when the person switches to the other model. */
+        async release(): Promise<void> {
+            await (asr as unknown as { dispose?: () => Promise<void> }).dispose?.();
+        },
         async transcribe(audio: Float32Array, lang: string): Promise<string> {
             // Greedy decoding (transformers.js has no beam search), in the chosen language, capped to the audio's length (#692).
             const result = await asr(audio, {

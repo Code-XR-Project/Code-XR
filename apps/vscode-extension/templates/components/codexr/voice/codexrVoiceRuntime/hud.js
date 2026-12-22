@@ -37,6 +37,10 @@
     'html[data-codexr-reduce-motion] .cxv-mic[data-state="listening"] .cxv-ring{animation:none;opacity:.9;transform:none}html[data-codexr-reduce-motion] .cxv-mic[data-state="listening"] .cxv-ring2{display:none}',
     '.cxv-lang{pointer-events:auto;font:600 11px/1 inherit;letter-spacing:.06em;color:#cbd5e1;background:rgba(11,18,32,.86);border:1px solid rgba(148,163,184,.3);border-radius:999px;padding:7px 9px;cursor:pointer}',
     '.cxv-lang:focus-visible{outline:2px solid ' + ACCENT + ';outline-offset:2px}',
+    // #1164: which Whisper transcribes (only while the scene transcribes itself); a click switches.
+    '.cxv-model{pointer-events:auto;font:600 11px/1 inherit;color:#cbd5e1;background:rgba(11,18,32,.86);border:1px solid rgba(148,163,184,.3);border-radius:999px;padding:7px 9px;cursor:pointer}',
+    '.cxv-model:not([data-model]){display:none}',
+    '.cxv-model:focus-visible{outline:2px solid ' + ACCENT + ';outline-offset:2px}',
     '.cxv-caption{padding:9px 14px;font-size:15px;line-height:1.35;max-width:440px;display:none}',
     '.cxv-caption[data-kind]{display:block}',
     '.cxv-caption[data-kind="interim"]{font-style:italic;color:#cbd5e1}',
@@ -133,6 +137,12 @@
       speechConsentTitle: 'Download the speech model?',
       speechConsentBody: 'This browser cannot turn speech into text here, so Code-XR can do it on this computer with {label}: about {mb} MB, downloaded once from {source} and kept on this computer. It only transcribes: what you say then goes to your open chat. Your audio never leaves this computer and is never stored.',
       speechConsentYes: 'Download', speechConsentNo: 'Not now',
+      speechChoiceTitle: 'Choose the speech model',
+      speechChoiceBody: 'This browser cannot turn speech into text here, so Code-XR does it on this computer with Whisper, downloaded once from huggingface.co and kept on this computer. Accurate understands far better (Spanish above all) but is much slower: about 10 to 30 seconds per sentence depending on the computer, with no text while you speak. Fast takes a few seconds and shows your words as you speak, but makes more mistakes. Your audio never leaves this computer and is never stored. You can switch later with the model button next to the microphone.',
+      speechChoiceAccurate: 'Accurate \u00b7 {size}', speechChoiceFast: 'Fast \u00b7 {size}', speechChoiceDownloaded: 'downloaded', speechChoiceNo: 'Not now',
+      modelAccurate: 'Accurate', modelFast: 'Fast',
+      modelTitle: 'Speech model: {name}. Click to switch.',
+      modelSwitched: 'Speech model: {name}.',
       localReady: 'The speech model is ready: hold V (or click the microphone) and speak.',
       localSwitch: 'The browser speech service does not work here: Code-XR transcribes on this computer instead.',
       localDeclined: 'Voice needs the speech model. Press / to type instead.',
@@ -181,6 +191,12 @@
       speechConsentTitle: '¿Descargar el modelo de voz?',
       speechConsentBody: 'Este navegador no puede convertir la voz en texto aquí, así que Code-XR puede hacerlo en este ordenador con {label}: unos {mb} MB, descargados una sola vez desde {source} y guardados en este ordenador. Solo transcribe: lo que digas va después a tu chat abierto. Tu audio nunca sale de este ordenador ni se guarda.',
       speechConsentYes: 'Descargar', speechConsentNo: 'Ahora no',
+      speechChoiceTitle: 'Elige el modelo de voz',
+      speechChoiceBody: 'Este navegador no puede convertir la voz en texto aquí, así que Code-XR lo hace en este ordenador con Whisper, descargado una sola vez desde huggingface.co y guardado en este ordenador. Preciso entiende mucho mejor (sobre todo en español), pero es bastante más lento: de unos 10 a 30 segundos por frase según el ordenador, y sin texto mientras hablas. Rápido tarda unos pocos segundos y muestra tus palabras mientras hablas, pero se equivoca más. Tu audio nunca sale de este ordenador ni se guarda. Puedes cambiarlo luego con el botón del modelo junto al micrófono.',
+      speechChoiceAccurate: 'Preciso \u00b7 {size}', speechChoiceFast: 'Rápido \u00b7 {size}', speechChoiceDownloaded: 'descargado', speechChoiceNo: 'Ahora no',
+      modelAccurate: 'Preciso', modelFast: 'Rápido',
+      modelTitle: 'Modelo de voz: {name}. Haz clic para cambiarlo.',
+      modelSwitched: 'Modelo de voz: {name}.',
       localReady: 'El modelo de voz está listo: mantén V (o haz clic en el micrófono) y habla.',
       localSwitch: 'El servicio de voz del navegador no funciona aquí: Code-XR transcribe en este ordenador.',
       localDeclined: 'La voz necesita el modelo de voz. Pulsa / para escribir.',
@@ -307,6 +323,9 @@
     var row = el(doc, 'div', 'cxv-row');
     var mic = el(doc, 'button', 'cxv-mic', { type: 'button', 'data-codexr-voice': 'mic', 'data-state': 'idle' });
     var langChip = el(doc, 'button', 'cxv-lang', { type: 'button', 'data-codexr-voice': 'lang' });
+    var modelChip = el(doc, 'button', 'cxv-model', { type: 'button', 'data-codexr-voice': 'speech-model' });
+    var speechModel = null;
+    var transcribingTimer = null;
     var agentChip = el(doc, 'button', 'cxv-agent', { type: 'button', 'data-codexr-voice': 'agent' });
     var speakChip = el(doc, 'button', 'cxv-speak', { type: 'button', 'data-codexr-voice': 'read-aloud' });
     var replyPanel = el(doc, 'div', 'cxv-reply cxv-panel', { 'data-codexr-voice': 'reply', 'aria-live': 'polite' });
@@ -314,6 +333,7 @@
     row.appendChild(agentChip);
     row.appendChild(speakChip);
     row.appendChild(langChip);
+    row.appendChild(modelChip);
     hud.appendChild(replyPanel);
     hud.appendChild(toast);
     hud.appendChild(consent);
@@ -366,6 +386,7 @@
       if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); callbacks.onMicDown?.(); }
     });
     langChip.addEventListener('click', function () { callbacks.onLangToggle?.(); });
+    modelChip.addEventListener('click', function () { callbacks.onSpeechModelToggle?.(); });
     agentChip.addEventListener('click', function () { callbacks.onAgentNext?.(); });
     speakChip.addEventListener('click', function () { callbacks.onReadAloudToggle?.(); });
 
@@ -392,6 +413,15 @@
       mic.setAttribute('aria-pressed', listening ? 'true' : 'false');
       langChip.textContent = lang.toUpperCase();
       langChip.setAttribute('title', lang === 'es' ? 'Idioma de reconocimiento: español' : 'Recognition language: English');
+      if (speechModel) {
+        var modelName = hudText(lang, speechModel === 'accurate' ? 'modelAccurate' : 'modelFast');
+        modelChip.setAttribute('data-model', speechModel);
+        modelChip.textContent = modelName;
+        modelChip.setAttribute('title', hudText(lang, 'modelTitle', { name: modelName }));
+      } else {
+        modelChip.removeAttribute('data-model');
+        modelChip.textContent = '';
+      }
       input.setAttribute('placeholder', hudText(lang, 'boxPlaceholder', fill));
       note.textContent = hudText(lang, supported ? 'boxNote' : 'boxNoteUnsupported', fill);
     }
@@ -441,7 +471,8 @@
 
     // The consent card: `kind` '' is the voice consent (#619), 'speech' the model download (#687).
     var pendingCardAnswer = null;
-    function showCard(kind, prefix, answer, bodyText) {
+    // #1164: `buttons` ([{ value, text, primary }]) replaces Yes with one button per choice; the answer is that value.
+    function showCard(kind, prefix, answer, bodyText, buttons) {
       if (pendingCardAnswer) { var previous = pendingCardAnswer; pendingCardAnswer = null; previous(false); }
       consent.innerHTML = '';
       var dataPrefix = kind ? kind + '-' : '';
@@ -450,19 +481,24 @@
       var text = el(doc, 'span', '');
       text.textContent = bodyText || hudText(lang, prefix + 'Body');
       var actions = el(doc, 'div', 'cxv-actions');
-      var yes = el(doc, 'button', 'cxv-btn cxv-primary', { type: 'button', 'data-codexr-voice': dataPrefix + 'consent-yes' });
-      yes.textContent = hudText(lang, prefix + 'Yes');
-      var no = el(doc, 'button', 'cxv-btn', { type: 'button', 'data-codexr-voice': dataPrefix + 'consent-no' });
-      no.textContent = hudText(lang, prefix + 'No');
       function reply(accepted) {
         if (pendingCardAnswer !== answer) { return; }
         pendingCardAnswer = null;
         consent.setAttribute('data-shown', 'false');
         answer(accepted);
       }
-      yes.addEventListener('click', function () { reply(true); });
+      var choices = buttons || [{ value: true, text: hudText(lang, prefix + 'Yes'), primary: true, id: 'consent-yes' }];
+      var first = null;
+      choices.forEach(function (choice) {
+        var button = el(doc, 'button', choice.primary ? 'cxv-btn cxv-primary' : 'cxv-btn', { type: 'button', 'data-codexr-voice': dataPrefix + (choice.id || 'consent-' + choice.value) });
+        button.textContent = choice.text;
+        button.addEventListener('click', function () { reply(choice.value); });
+        actions.appendChild(button);
+        if (choice.primary || !first) { first = button; }
+      });
+      var no = el(doc, 'button', 'cxv-btn', { type: 'button', 'data-codexr-voice': dataPrefix + 'consent-no' });
+      no.textContent = hudText(lang, prefix + 'No');
       no.addEventListener('click', function () { reply(false); });
-      actions.appendChild(yes);
       actions.appendChild(no);
       consent.appendChild(title);
       consent.appendChild(text);
@@ -470,7 +506,7 @@
       consent.setAttribute('data-kind', kind || 'voice');
       consent.setAttribute('data-shown', 'true');
       pendingCardAnswer = answer;
-      yes.focus?.();
+      first?.focus?.();
     }
 
     var api = {
@@ -558,6 +594,20 @@
         updateVr();
       },
       showConsent: function () { showCard('', 'consent', function (accepted) { callbacks.onConsent?.(accepted); }); },
+      /**
+       * #1164: the two Whisper models, Accurate first and preselected unless `preferred` is 'fast'; `choices` is the
+       * host's { accurate, fast } ({ state, megabytes }). `answer('accurate' | 'fast' | false)`.
+       */
+      showSpeechChoice: function (choices, preferred, answer) {
+        function button(key) {
+          var choice = choices?.[key] || {};
+          var size = choice.state === 'ready' ? hudText(lang, 'speechChoiceDownloaded') : '~' + String(choice.megabytes || '?') + ' MB';
+          return { value: key, text: hudText(lang, key === 'accurate' ? 'speechChoiceAccurate' : 'speechChoiceFast', { size: size }), primary: key === (preferred === 'fast' ? 'fast' : 'accurate'), id: 'model-' + key };
+        }
+        showCard('speech', 'speechChoice', answer, hudText(lang, 'speechChoiceBody'), [button('accurate'), button('fast')]);
+      },
+      /** #1164: the model chip ('accurate' | 'fast'), or null to hide it (the browser transcribes). */
+      setSpeechModel: function (key) { speechModel = key === 'accurate' || key === 'fast' ? key : null; renderMic(); },
       /** #687: the one-time model download, with its size and source; `answer(accepted)`. */
       showSpeechConsent: function (model, answer) {
         var body = hudText(lang, 'speechConsentBody')
@@ -576,7 +626,25 @@
         showCard('tts', 'ttsConsent', answer, body);
       },
       /** #687: the local recognizer is working on the recording. */
-      setTranscribing: function () { setCaptionContent(hudText(lang, 'transcribing'), '\u2026', 'thinking'); },
+      // #1164: the seconds so far, so a slow transcription (the accurate model, a busy computer) never looks stuck.
+      setTranscribing: function () {
+        if (transcribingTimer) { scope.clearInterval(transcribingTimer); }
+        var startedAt = Date.now();
+        var label = hudText(lang, 'transcribing');
+        var shown = -1;
+        function render() {
+          var seconds = Math.floor((Date.now() - startedAt) / 1000);
+          if (seconds === shown) { return; }
+          shown = seconds;
+          setCaptionContent(label, seconds ? '\u2026 ' + seconds + ' s' : '\u2026', 'thinking');
+        }
+        render();
+        transcribingTimer = scope.setInterval(function () {
+          // Anything else took the caption (the text, an error): stop counting.
+          if (caption.getAttribute('data-kind') !== 'thinking' || captionState.label !== label) { scope.clearInterval(transcribingTimer); transcribingTimer = null; return; }
+          render();
+        }, 250);
+      },
       /** #687: model download progress (`received`/`total` in bytes). */
       setDownload: function (status, labelKey) {
         var total = Number(status?.total) || 0;
