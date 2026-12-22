@@ -9,10 +9,12 @@
   - A panel compares them side by side, names the best future per criterion and suggests a balanced one with its reason. Adopt one (merged into your branch) or discard all; every worktree and branch is then removed.
   - Each future is a real Claude Code session you can resume in a terminal. Shared with the Code-XR IDE. Details: `docs/futures/README.md`.
 - **Add MCP Server from Catalog…** (Command Palette, #709): pick a well-known MCP server (GitHub, Playwright, Context7, Postgres, Notion and a dozen more, grouped by category, each saying what it needs) and Code-XR puts its entry into your VS Code MCP configuration (`mcp.json`) for you to review and save. Secrets are declared as VS Code inputs, so VS Code asks for them when the server starts and keeps them in its secret storage; Code-XR never sees or writes them. Nothing is saved for you. On a VS Code without MCP, or when your `mcp.json` has comments, the entry opens in a new untitled document with a short explanation instead. The catalogue is shared with the Code-XR IDE (`packages/mcp-config`).
-- **Voice defaults in Settings** (`codeXR.voice.*`, shared with the Code-XR IDE, #714): turn the scene's voice off, pick the recognition language (auto, English, Spanish) and the speech engine (auto, the browser's service, the local engine). They apply to scenes generated after the change; the scene's own switches still change language and engine until the page reloads.
+- **Voice defaults in Settings** (`codeXR.voice.*`, shared with the Code-XR IDE, #714): turn the scene's voice off, pick the recognition language (auto, English, Spanish) and the speech engine (auto, the browser's service, the local engine). An open scene follows a change at once; the scene's own switches still change language and engine until the page reloads.
 - **Video call with the AI** (#1165): in Agent Flow, while nobody shares anything on the virtual screen, it shows the face of the AI whose chat is on the table.
   - Its mouth follows Code-XR's voice, it is quiet and still while you talk, and it looks up while the chat thinks or works.
   - Sharing a screen takes the panel; the face comes back when the share ends.
+  - It calls from the cockpit of its UFO.
+  - Sub-agents split the screen: each has its own tile and character, in its colour of the scene, with what it is doing. Up to six tiles.
 - **Talk to your AI chat from the scene** (#1159): the scene's microphone (V, Y/B in a headset) and typed box (`/`) send what you say, as said, to the AI chat open on that folder: Claude Code with the Code-XR plugin, or a chat of the Code-XR IDE.
   - With no chat open, the scene shows no microphone.
   - The chat's answer is shown in the scene and read aloud; code, diffs, tables, commands and links are left out. Read aloud can be turned off.
@@ -23,6 +25,11 @@
   - Your words go to the chat that opened the scene with `/code-xr`, never to another chat on their own; a chat in a folder that only contains the project never hears them; with several chats and no opener, you choose (#1169).
   - Whisper on this computer still transcribes where the browser has no speech service (the Code-XR IDE, Firefox, Brave, #1164).
   - The answer is read in the language it is written in (English or Spanish); when it cannot be read aloud, the scene says why (#1164).
+- **More settings** (#1168), shared with the Code-XR IDE and the Claude Code plugin:
+  - Folders to leave out of every analysis, by name (`codeXR.analysis.excludedFolders`).
+  - What is read aloud: everything, only the final answer, or nothing (`codeXR.voice.readAloud`).
+  - The video call with the AI on or off, and the color of its robot (`codeXR.agentFlow.aiFace`, `codeXR.agentFlow.aiRobot`).
+  - An open scene follows a change of the voice settings at once, without a reload.
 - **How Agent Flow starts, in Settings** (`codeXR.agentFlow.*`, shared with the Code-XR IDE and the Claude Code plugin, #1154): real time, speed, Director camera, see-through neighbors and heat. An open scene follows a change at once.
 - **One Claude Code session everywhere.** Continue the same Claude Code chat from Code-XR, claude.ai/code, the Claude mobile app or the terminal.
   - **Import a chat from claude.ai** in the AI Agents section: paste the claude.ai/code link and Code-XR brings the session into the folder with `claude --teleport`, branch included.

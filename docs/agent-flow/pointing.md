@@ -46,6 +46,13 @@ fallback pre-approves the tool only for its own
 turn, so **the first time Claude points in a later turn, Claude Code asks for
 permission**; choose "don't ask again" to keep it allowed in that project.
 
+## Turning it off (#1168)
+
+`/code-xr config pointing off`, or `Claude Points at Buildings` in `/config`.
+Claude gets no note when the scene opens, and `focus_file` answers that the
+person turned pointing off (not an error). `/code-xr focus <file>`, typed by
+the person, keeps working.
+
 ## The way to the scene
 
 1. `KitRuntime.focusFile` checks that the file is in the analysed folder and
