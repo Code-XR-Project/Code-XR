@@ -1,13 +1,11 @@
 {
   "output": "codexrVoiceRuntime.js",
   "parts": [
-    "grammar.js",
-    "nameMatcher.js",
-    "interpreter.js",
-    "executor.js",
     "recognition.js",
     "localSpeech.js",
     "hud.js",
+    "agentLink.js",
+    "agentSpeech.js",
     "registration.js"
   ]
 }

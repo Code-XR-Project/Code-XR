@@ -693,6 +693,8 @@
     "components/codexr/virtual-screen/virtualScreenRuntime/visibilityAndLayout.js",
     "components/codexr/virtual-screen/virtualScreenRuntime/webrtcPeers.js",
     "components/codexr/virtual-screen/virtualScreenRuntime/wiringAndApi.js",
+    "components/codexr/voice/codexrVoiceRuntime/agentLink.js",
+    "components/codexr/voice/codexrVoiceRuntime/agentSpeech.js",
     "components/codexr/voice/codexrVoiceRuntime/executor.js",
     "components/codexr/voice/codexrVoiceRuntime/grammar.js",
     "components/codexr/voice/codexrVoiceRuntime/hud.js",

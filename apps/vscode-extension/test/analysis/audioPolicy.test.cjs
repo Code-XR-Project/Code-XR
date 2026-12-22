@@ -73,7 +73,12 @@ const narrationAllowance = new Set(['speech synthesis']);
 // own test below: on only when asked (a question said aloud, or the viewer's
 // "Read aloud" toggle, off by default), local voices only, speech only.
 const buildingTalkFile = path.join(projectRoot, 'templates', 'components', 'codexr', 'drill-down', 'drillDownRuntime', 'buildingTalk.js');
-const speechFiles = new Set([narrationFile, buildingTalkFile]);
+// #1159: the open chat's answer read aloud in the scene (Adrián asked for it,
+// 22-dic: only the prose, never code or terminal output). Same three
+// conditions, pinned below: a toggle the viewer can turn off, local voices
+// only, speech only.
+const agentSpeechFile = path.join(projectRoot, 'templates', 'components', 'codexr', 'voice', 'codexrVoiceRuntime', 'agentSpeech.js');
+const speechFiles = new Set([narrationFile, buildingTalkFile, agentSpeechFile]);
 
 // #687: local speech-to-text records the push-to-talk microphone with Web
 // Audio (getUserMedia into a ScriptProcessor) to send it to the host's
@@ -195,6 +200,15 @@ test('the buildings read their answers aloud only when asked, with local voices 
     assert.match(source, /function speakOn\(\) \{ return talkStorage\(TALK_SPEAK_KEY\) === 'on'; \}/, 'reading aloud defaults to off');
     assert.match(source, /voice\.localService === true/, 'only local voices are considered');
     assert.match(source, /utterance\.voice = voice;/, 'every utterance is given the local voice it was picked with');
+    assert.doesNotMatch(source, /\b(?:webkit)?AudioContext\b|new\s+Audio\s*\(|createElement\s*\(\s*['"]audio['"]/);
+});
+
+test('the chat\'s answers are read aloud with local voices only, and can be turned off (#1159)', () => {
+    const source = fs.readFileSync(agentSpeechFile, 'utf8');
+    assert.match(source, /getItem\(READ_ALOUD_KEY\) !== 'off'/, 'a viewer can turn reading aloud off');
+    assert.match(source, /voice\.localService === true/, 'only local voices are considered');
+    assert.match(source, /utterance\.voice = voice;/, 'every utterance is given the local voice it was picked with');
+    assert.match(source, /if \(!voice\) \{ return false; \}/, 'no local voice, no speech');
     assert.doesNotMatch(source, /\b(?:webkit)?AudioContext\b|new\s+Audio\s*\(|createElement\s*\(\s*['"]audio['"]/);
 });
 

@@ -14,7 +14,7 @@ import type { AgentView } from '../src/shared/agentSession.ts';
 const NEW_KEYS = [
     'workbench.accentColor', 'workbench.density', 'workbench.interfaceSize', 'workbench.reduceMotion', 'workbench.interfaceFont',
     'chat.fontSize', 'chat.sendKey', 'chat.toolCalls', 'agents.defaultAgent', 'notifications.agentSound', 'notifications.onlyWhenUnfocused',
-    'voice.enabled', 'voice.language', 'voice.engine', 'voice.aiInterpretation',
+    'voice.enabled', 'voice.language', 'voice.engine',
 ];
 
 describe('preference settings (#712, #713, #714)', () => {
@@ -193,6 +193,6 @@ describe('XR scene and voice defaults shared with the extension (#714)', () => {
 
     it('builds the scene payload from the settings in force', () => {
         const { effective } = resolveSettings({ 'voice.enabled': false, 'voice.language': 'es' }, null);
-        assert.deepEqual(scenePreferencesPayload((key) => effective[key]), { version: 1, voice: { enabled: false, language: 'es', engine: 'auto', aiInterpretation: 'ask' }, team: { authorNames: 'initials', aiNarrator: false } });
+        assert.deepEqual(scenePreferencesPayload((key) => effective[key]), { version: 1, voice: { enabled: false, language: 'es', engine: 'auto' }, team: { authorNames: 'initials', aiNarrator: false } });
     });
 });

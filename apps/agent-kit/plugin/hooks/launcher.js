@@ -8,6 +8,8 @@
 // Claude Code versions without mods ignore this file: there the
 // UserPromptExpansion hook in hooks.json answers instead.
 
+import { registerVoice } from './voice.js';
+
 const SERVER = 'plugin:code-xr:code-xr';
 const TOOL = 'run_command';
 /** The server may still be starting when /code-xr is the first thing typed. */
@@ -42,6 +44,8 @@ async function ask($, confirm) {
 }
 
 export const register = (on) => {
+  // #1159: the scene's microphone talks to this session (voice.js).
+  registerVoice(on);
   on('command.run', { command: 'code-xr:code-xr' }, async ($, e) => {
     const { server, problem } = await connect($);
     if (!server) {

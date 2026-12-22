@@ -26,6 +26,7 @@ import { SessionStore } from './sessionStore.ts';
 import { parseSystemNotice } from './systemNotices.ts';
 import { AgentFlowFeed } from './agentFlowFeed.ts';
 import { ChatSyncWatcher } from './chatSyncWatcher.ts';
+import { AgentVoiceChats } from './agentVoiceChats.ts';
 import type { ChatSyncToolId } from '@codexr/core/chat-sync/chatSync';
 import type { McpServer } from '@agentclientprotocol/sdk';
 import { CODEXR_MCP_SERVER_NAME, codexrMcpServerSpec } from './codexrMcpSpec.ts';
@@ -449,6 +450,18 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
         })
         : null;
     chatSyncWatcher?.start();
+
+    // #1159: the scene's microphone talks to the open chats; what the agent says goes back to the scene.
+    if (!options.isSmoke) {
+        const voiceChats = new AgentVoiceChats({
+            chats: () => service.voiceChats(),
+            prompt: (chat, text) => service.prompt(chat.window, chat.sessionId, text, []),
+            answer: (sessionId) => service.lastAnswer(sessionId),
+            log: (line) => log.info(`[agent] ${line}`),
+        });
+        voiceChats.start();
+        app.once('will-quit', () => void voiceChats.stop());
+    }
 
     // #523: a click on a chat's system notification (the core focused the window): the window opens the chat.
     app.on('notification-click', (_event: unknown, win: BrowserWindow, chat: string | null) => {

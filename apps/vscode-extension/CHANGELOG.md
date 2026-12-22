@@ -9,7 +9,12 @@
   - A panel compares them side by side, names the best future per criterion and suggests a balanced one with its reason. Adopt one (merged into your branch) or discard all; every worktree and branch is then removed.
   - Each future is a real Claude Code session you can resume in a terminal. Shared with the Code-XR IDE. Details: `docs/futures/README.md`.
 - **Add MCP Server from Catalog…** (Command Palette, #709): pick a well-known MCP server (GitHub, Playwright, Context7, Postgres, Notion and a dozen more, grouped by category, each saying what it needs) and Code-XR puts its entry into your VS Code MCP configuration (`mcp.json`) for you to review and save. Secrets are declared as VS Code inputs, so VS Code asks for them when the server starts and keeps them in its secret storage; Code-XR never sees or writes them. Nothing is saved for you. On a VS Code without MCP, or when your `mcp.json` has comments, the entry opens in a new untitled document with a short explanation instead. The catalogue is shared with the Code-XR IDE (`packages/mcp-config`).
-- **Voice defaults in Settings** (`codeXR.voice.*`, shared with the Code-XR IDE, #714): turn voice commands off, pick the recognition language (auto, English, Spanish) and the speech engine (auto, the browser's service, the local engine), and turn AI interpretation of unknown commands off. They apply to scenes generated after the change; the scene's own switches still change language and engine until the page reloads.
+- **Voice defaults in Settings** (`codeXR.voice.*`, shared with the Code-XR IDE, #714): turn the scene's voice off, pick the recognition language (auto, English, Spanish) and the speech engine (auto, the browser's service, the local engine). They apply to scenes generated after the change; the scene's own switches still change language and engine until the page reloads.
+- **Talk to your AI chat from the scene** (#1159): the scene's microphone (V, Y/B in a headset) and typed box (`/`) send what you say, as said, to the AI chat open on that folder: Claude Code with the Code-XR plugin, or a chat of the Code-XR IDE.
+  - With no chat open, the scene shows no microphone.
+  - The chat's answer is shown in the scene and read aloud with the computer's own voices; code, diffs, tables, commands and links are left out. Read aloud can be turned off.
+  - Only from this computer: a guest or a headset on the LAN cannot talk to the chat.
+  - Whisper on this computer still transcribes where the browser has no speech service (the Code-XR IDE, Firefox).
 - **One Claude Code session everywhere.** Continue the same Claude Code chat from Code-XR, claude.ai/code, the Claude mobile app or the terminal.
   - **Import a chat from claude.ai** in the AI Agents section: paste the claude.ai/code link and Code-XR brings the session into the folder with `claude --teleport`, branch included.
   - Right-click a Claude Code session of the workspace: **Continue on claude.ai** (Remote Control, after you confirm) or **Continue in the terminal**.
@@ -168,6 +173,7 @@
 
 #### Removed
 
+- **Voice commands in the scene** (#619, #682): the spoken and typed scene commands ("show dependency graph", "fly to", "reset view", "play"...), their local interpreter and the AI interpretation of free sentences, with the `codeXR.voice.aiInterpretation` setting. The microphone now talks to your AI chat (#1159).
 - The SSE endpoint `/events` and its server and browser code.
 
 #### Security

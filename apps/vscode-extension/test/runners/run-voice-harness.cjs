@@ -1,13 +1,17 @@
 /**
- * Voice commands harness (#619): loads the voice runtime into the existing
- * mode-cycle and Agent Flow harness pages in Playwright Chromium and checks
- * that spoken and typed commands really change the scene, including (#682)
- * free sentences through the local scorer and a fake host AI.
+ * Voice harness (#1159, was the voice commands of #619): loads the voice
+ * runtime into the mode-cycle harness page in Playwright Chromium and checks,
+ * as a person would, that the microphone talks to the AI chat the person has
+ * open: no chat, no microphone; with one, what is said reaches it as said, and
+ * its answer is shown and read aloud without its code.
  *
  * The real SpeechRecognition cannot run headless (no microphone, no speech
  * service), so a fake recognizer is installed before the page loads: it is a
  * stand-in for `webkitSpeechRecognition` that emits the transcripts the test
- * asks for, interim first, then the final result, exactly as Chrome does.
+ * asks for, interim first, then the final result, exactly as Chrome does. The
+ * chat is a fake `window.CodeXRAgentVoiceHost` (the server's
+ * agent-voice-status / agent-voice-send answers) and `speechSynthesis` records
+ * what it was asked to say.
  *
  *   node test/runners/run-voice-harness.cjs              run the scenarios
  *   node test/runners/run-voice-harness.cjs --shots DIR  also write showcase screenshots into DIR
@@ -18,7 +22,6 @@ const path = require('node:path');
 const { startStaticServer } = require('../helpers/staticHttpServer.cjs');
 const { buildAssembledRuntimes } = require('../manual/buildAssembledRuntimes.cjs');
 const { launchHarnessChromium, VENDOR } = require('../helpers/harnessBrowser.cjs');
-const { readFlight, waitForFlightEnd, assertFramed, assertHandBack } = require('../helpers/cameraFlightHarness.cjs');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const shotsFlag = process.argv.indexOf('--shots');
@@ -54,6 +57,50 @@ function installFakeRecognition({ supported = true } = {}) {
     window.__voiceFake = fake;
 }
 
+/**
+ * The open chat, as the server would report it, and a speech synthesizer that
+ * records what it says. `agents` is the list of open chats; the answer to a
+ * sentence comes back on the next status poll.
+ */
+function installFakeAgent({ agents = [] } = {}) {
+    const chat = { agents, sent: [], answer: null, statusCalls: 0 };
+    window.__chat = chat;
+    window.CodeXRAgentVoiceHost = {
+        status: (request) => {
+            chat.statusCalls++;
+            const result = { requestId: request.requestId, ok: true, agents: chat.agents };
+            if (request.agentId && chat.answer) {
+                result.reply = { text: chat.answer, at: Date.now() };
+                chat.answer = null;
+            }
+            return result;
+        },
+        send: (request) => {
+            chat.sent.push({ text: request.text, lang: request.lang, agentId: request.agentId });
+            const agent = chat.agents.find((entry) => entry.id === request.agentId);
+            return agent ? { requestId: request.requestId, ok: true, agent, utteranceId: 'u' + chat.sent.length, at: Date.now() } : { requestId: request.requestId, ok: false, reason: 'no-agent' };
+        },
+    };
+    const spoken = [];
+    window.__spoken = spoken;
+    const voices = [
+        { name: 'Local English', lang: 'en-US', localService: true, default: true },
+        { name: 'Local Spanish', lang: 'es-ES', localService: true, default: false },
+        { name: 'Cloud English', lang: 'en-GB', localService: false, default: false },
+    ];
+    const synth = {
+        speaking: false,
+        getVoices: () => voices,
+        speak: (utterance) => { spoken.push({ text: utterance.text, voice: utterance.voice?.name ?? null, lang: utterance.lang }); },
+        cancel: () => { spoken.push({ cancelled: true }); },
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+    };
+    Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true });
+    // The real one only takes real SpeechSynthesisVoice objects as its voice.
+    window.SpeechSynthesisUtterance = function SpeechSynthesisUtterance(text) { this.text = text; };
+}
+
 async function routeFonts(page) {
     await page.route(/cdn\.aframe\.io\/fonts\/Roboto-msdf\.(json|png)/, (route) => {
         const name = route.request().url().endsWith('.png') ? 'Roboto-msdf.png' : 'Roboto-msdf.json';
@@ -67,6 +114,7 @@ async function openPage(browser, url, options = {}) {
     page.on('pageerror', (error) => errors.push(error.message));
     await routeFonts(page);
     await page.addInitScript(installFakeRecognition, { supported: options.supported !== false });
+    await page.addInitScript(installFakeAgent, { agents: options.agents || [] });
     if (options.initScript) { await page.addInitScript(options.initScript); }
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     await page.addScriptTag({ url: '/test/manual/assembled/codexrVoiceRuntime.js' });
@@ -102,379 +150,158 @@ async function hideHarnessChrome(page) {
     await page.addStyleTag({ content: '#test-status,#test-controls,[data-testid="agent-flow-harness-status"],#controls{display:none!important}' });
 }
 
-async function runModeScenario(browser, server) {
-    const page = await openPage(browser, server.url('test/manual/xr-mode-cycle-harness.html'), {
-        // Clean slate: no stored consent, English.
-        initScript: () => { try { globalThis.localStorage.removeItem('codexr:voice:consent'); globalThis.localStorage.setItem('codexr:voice:lang', 'en'); } catch { /* ignore */ } },
-    });
-    await page.waitForFunction(() => document.getElementById('scene')?.hasLoaded, null, { timeout: 10000 });
-    await page.waitForFunction(() => !!window.CodeXRAnalysisModeRuntime?.selectModeOption, null, { timeout: 10000 });
-    await hideHarnessChrome(page);
-    // Closer to the table than the harness default, for legible screenshots.
-    await page.evaluate(() => {
-        const rig = document.getElementById('rig');
-        rig.setAttribute('position', '1.2 2.7 -12.6');
-        rig.setAttribute('rotation', '-16 8 0');
-    });
-    let state = await page.evaluate(() => window.CodeXRVoiceRuntime.getState());
-    assert.equal(state.supported, true, 'the fake recognizer counts as supported');
-    assert.equal(state.consented, false);
-    assert.equal(await page.getAttribute('[data-codexr-voice="mic"]', 'data-state'), 'idle');
+const CHAT = { id: 'cc-1', kind: 'claude-code', label: 'Claude Code · demo' };
+const IDE_CHAT = { id: 'ide-1', kind: 'ide-chat', label: 'Claude Code · Parser review' };
+const ANSWER = [
+    'The parser is complex because **parseExpression** has 40 branches.',
+    '',
+    '```ts',
+    'function parseExpression(tokens) { /* ... */ }',
+    '```',
+    '',
+    '| file | CCN |',
+    '| --- | --- |',
+    '| parser.ts | 40 |',
+    '',
+    'See https://example.com/docs and run `npm test` to check it.',
+].join('\n');
 
-    // First press asks for consent; nothing listens until it is given.
+async function openScene(browser, server, options) {
+    const page = await openPage(browser, server.url('test/manual/xr-mode-cycle-harness.html'), options);
+    await page.waitForFunction(() => document.getElementById('scene')?.hasLoaded, null, { timeout: 10000 });
+    await hideHarnessChrome(page);
+    return page;
+}
+
+const cleanSlate = () => {
+    try {
+        globalThis.localStorage.removeItem('codexr:voice:consent');
+        globalThis.localStorage.removeItem('codexr:voice:read-aloud');
+        globalThis.localStorage.setItem('codexr:voice:lang', 'en');
+    } catch { /* ignore */ }
+};
+
+async function runNoAgentScenario(browser, server) {
+    const page = await openScene(browser, server, { initScript: cleanSlate });
+    await page.waitForFunction(() => window.__chat.statusCalls > 0, null, { timeout: 5000 });
+    const state = await page.evaluate(() => window.CodeXRVoiceRuntime.getState());
+    assert.equal(state.available, false, 'no open chat: the voice is not offered');
+    assert.equal(state.agent, null);
+    assert.equal(await page.isVisible('[data-codexr-voice="mic"]'), false, 'no microphone without a chat');
+    await page.keyboard.down('v');
+    await sleep(200);
+    await page.keyboard.up('v');
+    await page.keyboard.press('/');
+    await sleep(100);
+    assert.equal(await page.evaluate(() => window.__voiceFake.instances.length), 0, 'V does not open the microphone');
+    assert.notEqual(await page.getAttribute('[data-codexr-voice="command-box"]', 'data-shown'), 'true', '/ does not open the typed box');
+    await shot(page, '01-no-agent');
+    assert.deepEqual(page.voiceErrors, [], 'no page errors');
+    await page.close();
+}
+
+async function runAgentScenario(browser, server) {
+    const page = await openScene(browser, server, { initScript: cleanSlate, agents: [CHAT] });
+    await page.waitForSelector('[data-codexr-voice="mic"]', { state: 'visible', timeout: 6000 });
+    assert.equal(await page.textContent('[data-codexr-voice="agent"]'), CHAT.label, 'the chip names the chat');
+    await shot(page, '02-agent-detected');
+
+    // First use: the consent card; nothing is listened to before it.
     await page.keyboard.down('v');
     await page.waitForSelector('[data-codexr-voice="consent"][data-shown="true"]', { timeout: 5000 });
     await page.keyboard.up('v');
-    assert.equal((await page.evaluate(() => window.CodeXRVoiceRuntime.getState())).listening, false, 'no listening before consent');
-    await shot(page, '00-consent');
+    assert.equal(await page.evaluate(() => window.__voiceFake.instances.length), 0);
     await page.click('[data-codexr-voice="consent-yes"]');
-    await page.waitForFunction(() => window.CodeXRVoiceRuntime.getState().listening === true, null, { timeout: 5000 });
-    await page.evaluate(() => window.__voiceFake.current.abort());
-    await page.waitForFunction(() => window.CodeXRVoiceRuntime.getState().listening === false);
-    assert.equal(await page.evaluate(() => globalThis.localStorage.getItem('codexr:voice:consent')), 'granted');
+    await page.evaluate(() => window.__voiceFake.current?.abort());
+    await page.waitForFunction(() => window.CodeXRVoiceRuntime.getState().listening === false, null, { timeout: 5000 });
 
-    // "show dependency graph" switches the analysis through the selector option.
-    const last = await speak(page, 'show dependency graph', {
-        interim: 'show dependency',
-        holdForShot: async () => {
-            assert.equal(await page.getAttribute('[data-codexr-voice="mic"]', 'data-state'), 'listening');
-            assert.match(await page.textContent('[data-codexr-voice="caption"]'), /show dependency/);
-            await shot(page, '01-listening-caption');
-        },
-    });
-    assert.equal(last.command.intent, 'mode');
-    assert.equal(last.result.ok, true, last.result.message);
-    await page.waitForFunction(() => window.CodeXRAnalysisModeRuntime.getState().mode === 'dependency-graph', null, { timeout: 10000 });
-    await page.waitForFunction(() => {
-        const graph = document.querySelector('[codexr-dependency-graph]')?.components?.['codexr-dependency-graph'];
-        return graph && Object.keys(graph.nodes || {}).length > 0;
-    }, null, { timeout: 15000 });
-    await sleep(900);
-    assert.match(await page.textContent('[data-codexr-voice="toast"]'), /Opening Dependency graph/);
-    await shot(page, '02-toast-dependency-graph');
+    // Spoken: the words reach the chat exactly as said.
+    await speak(page, 'why is the parser so complex?', { interim: 'why is the parser', holdForShot: () => shot(page, '03-listening') });
+    await page.waitForFunction(() => window.__chat.sent.length === 1, null, { timeout: 5000 });
+    assert.deepEqual(await page.evaluate(() => window.__chat.sent[0]), { text: 'why is the parser so complex?', lang: 'en', agentId: CHAT.id });
+    assert.equal((await page.evaluate(() => window.CodeXRVoiceRuntime.getState())).waitingForReply, true);
 
-    // "focus on server" finds src/server.ts among the graph's nodes, pins + marks
-    // it and (#635) flies the desktop camera there.
-    const flightsBefore = (await readFlight(page)).flights;
-    const focus = await speak(page, ['focus on server', 'focus on serve']);
-    assert.equal(focus.command.intent, 'focus');
-    assert.equal(focus.result.ok, true, focus.result.message);
-    assert.equal(focus.result.path, 'src/server.ts');
-    assert.equal(focus.result.flown, true, 'the camera flies on a desktop screen');
-    assert.equal(focus.result.message, 'Flying to src/server.ts');
-    await page.waitForSelector('#codexr-reveal-marker', { state: 'attached', timeout: 5000 });
-    const graphFlight = await waitForFlightEnd(page, flightsBefore);
-    assertFramed(graphFlight, 'voice fly to (dependency graph)');
-    await sleep(500);
-    await shot(page, '03-focus-marker');
-    // Any input of the viewer's own hands the camera back mid-flight.
-    await assertHandBack(page, () => speak(page, 'fly to analysis'), 'voice fly to');
+    // The answer: shown as prose, read aloud without code, table, link or command, in a local voice.
+    await page.evaluate((text) => { window.__chat.answer = text; }, ANSWER);
+    await page.waitForSelector('[data-codexr-voice="reply"][data-shown="true"]', { timeout: 6000 });
+    const shown = await page.textContent('[data-codexr-voice="reply"]');
+    assert.match(shown, /40 branches/);
+    await page.waitForFunction(() => window.__spoken.some((entry) => entry.text), null, { timeout: 3000 });
+    const said = await page.evaluate(() => window.__spoken.filter((entry) => entry.text));
+    assert.equal(said.length, 1);
+    assert.match(said[0].text, /The parser is complex because parseExpression has 40 branches/);
+    // Code blocks, tables and links go; a short inline name stays, as a word of the sentence.
+    assert.doesNotMatch(said[0].text, /function|parser\.ts|CCN|https?:|example\.com|```|`|\*\*/, `only the prose is read: ${said[0].text}`);
+    assert.equal(said[0].voice, 'Local English', 'only a voice on this computer reads it');
+    await shot(page, '04-answer');
 
-    // Typed fallback: "/" opens the box; Spanish works too.
+    // Escape stops reading and hides the answer.
+    await page.keyboard.press('Escape');
+    assert.equal(await page.getAttribute('[data-codexr-voice="reply"]', 'data-shown'), 'false');
+    assert.ok(await page.evaluate(() => window.__spoken.some((entry) => entry.cancelled)));
+
+    // Read aloud off: the next answer is shown, not spoken; the choice is remembered.
+    await page.click('[data-codexr-voice="read-aloud"]');
+    assert.equal(await page.getAttribute('[data-codexr-voice="read-aloud"]', 'aria-pressed'), 'false');
+    assert.equal(await page.evaluate(() => globalThis.localStorage.getItem('codexr:voice:read-aloud')), 'off');
+    const before = await page.evaluate(() => window.__spoken.filter((entry) => entry.text).length);
     await page.keyboard.press('/');
-    await page.waitForSelector('[data-codexr-voice="command-box"][data-shown="true"]');
-    await page.keyboard.type('restablece la vista');
+    await page.waitForSelector('[data-codexr-voice="command-box"][data-shown="true"]', { timeout: 3000 });
+    await page.keyboard.type('and the tests?');
     await page.keyboard.press('Enter');
-    state = await page.evaluate(() => window.CodeXRVoiceRuntime.getState());
-    assert.equal(state.last.typed, true);
-    assert.equal(state.last.result.intent, 'reset-view');
-    assert.equal(state.last.result.message, 'Vista restablecida');
-    assert.equal(await page.evaluate(() => document.getElementById('codexr-reveal-marker')), null, 'reset clears the marker');
-    // Typed keys must not reach the scene's WASD controls.
-    await page.keyboard.type('wwww');
-    const rigZ = await page.evaluate(() => document.getElementById('rig').getAttribute('position').z);
-    await sleep(300);
-    assert.equal(await page.evaluate(() => document.getElementById('rig').getAttribute('position').z), rigZ, 'typing does not walk the rig');
-    // A movement key held while "/" opens the box is released inside it: the
-    // release must still reach the scene, or the camera walks on by itself.
-    await page.keyboard.press('Escape');
-    await page.mouse.click(700, 120);
-    const headZ = () => page.evaluate(() => document.getElementById('head').object3D.position.z);
-    await page.keyboard.down('w');
-    await sleep(150);
-    await page.keyboard.press('/');
-    await page.waitForSelector('[data-codexr-voice="command-box"][data-shown="true"]');
-    await page.keyboard.up('w');
-    // wasd-controls eases out for a moment after a release; held, it never stops.
-    await sleep(1500);
-    const releasedAt = await headZ();
-    await sleep(500);
-    assert.ok(Math.abs((await headZ()) - releasedAt) < 0.01, 'a key released in the command box stops the walk');
-    await page.fill('[data-codexr-voice="command-box"] input', '');
-    await page.keyboard.type('vuelve al análisis clásico');
-    await page.keyboard.press('Enter');
-    await page.waitForFunction(() => window.CodeXRAnalysisModeRuntime.getState().mode === 'single', null, { timeout: 10000 });
-    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => window.__chat.sent.length === 2, null, { timeout: 5000 });
+    assert.equal(await page.evaluate(() => window.__chat.sent[1].text), 'and the tests?');
+    await page.evaluate(() => { window.__chat.answer = 'They pass.'; });
+    await page.waitForSelector('[data-codexr-voice="reply"][data-shown="true"]', { timeout: 6000 });
+    await sleep(200);
+    assert.equal(await page.evaluate(() => window.__spoken.filter((entry) => entry.text).length), before, 'read aloud off: nothing spoken');
 
-    assert.equal((await page.evaluate(() => window.CodeXRVoiceRuntime.getState())).commandBoxOpen, false);
-
-    // Playback outside a timeline answers instead of failing silently.
-    const play = await speak(page, 'play');
-    assert.equal(play.result.ok, false);
-    assert.equal(play.result.message, 'Playback works in project evolution, agent flow and the Team layer of the Code forecast');
-
-    // Help overlay.
-    await speak(page, 'what can I say');
-    await page.waitForSelector('[data-codexr-voice="help"][data-shown="true"]');
-    await shot(page, '04-help-overlay');
-    await page.keyboard.press('Escape');
-    assert.equal((await page.evaluate(() => window.CodeXRVoiceRuntime.getState())).helpOpen, false);
-
-    // #707 N10: in a headset the help card is invisible. Entering VR closes an open
-    // one; "help" there opens none and puts example phrases on the VR caption.
-    await speak(page, 'what can I say');
-    await page.waitForSelector('[data-codexr-voice="help"][data-shown="true"]');
-    await page.evaluate(() => {
-        const scene = document.querySelector('a-scene');
-        scene.__isBeforeVr = scene.is;
-        scene.is = (state) => state === 'vr-mode' || scene.__isBeforeVr.call(scene, state);
-        scene.emit('enter-vr');
-    });
-    assert.equal((await page.evaluate(() => window.CodeXRVoiceRuntime.getState())).helpOpen, false, 'enter-vr closes the help card');
-    const vrHelp = await speak(page, 'help');
-    assert.equal(vrHelp.result.ok, true);
-    assert.equal((await page.evaluate(() => window.CodeXRVoiceRuntime.getState())).helpOpen, false, 'no help card in VR');
-    const vrCaption = await page.evaluate(() => document.querySelector('[data-codexr-voice="vr-caption"] a-text').getAttribute('value'));
-    assert.match(vrCaption, /Try saying: “show dependency graph”/, `the VR caption carries examples: ${vrCaption}`);
-    // (The glyph check is in test/analysis/vrVoiceHelp.test.cjs: this page does not load the Code-XR font.)
-    // "turn on AI interpretation" in VR: no DOM consent card, a VR notice instead.
-    await speak(page, 'turn on AI interpretation');
-    await sleep(50);
-    assert.notEqual(await page.evaluate(() => document.querySelector('[data-codexr-voice="consent"]').getAttribute('data-shown')), 'true', 'no AI consent card in VR');
-    assert.match(await page.evaluate(() => document.querySelector('[data-codexr-voice="vr-caption"] a-text').getAttribute('value')), /outside the headset/);
-    await page.evaluate(() => {
-        const scene = document.querySelector('a-scene');
-        scene.is = scene.__isBeforeVr;
-        scene.emit('exit-vr');
-    });
-
+    // The chat closes: the microphone goes with it.
+    await page.evaluate(() => { window.__chat.agents = []; });
+    await page.waitForSelector('[data-codexr-voice="mic"]', { state: 'hidden', timeout: 8000 });
     assert.deepEqual(page.voiceErrors, [], 'no page errors');
     await page.close();
 }
 
-async function runAgentFlowScenario(browser, server) {
-    const page = await openPage(browser, server.url('test/manual/agent-flow-harness.html'), {
-        initScript: () => {
-            try { globalThis.localStorage.setItem('codexr:voice:consent', 'granted'); globalThis.localStorage.setItem('codexr:voice:lang', 'en'); } catch { /* ignore */ }
-            const subscribers = new Set();
-            const snapshot = { quality: 'full', averageFps: 60, frameTimeP95: 16.7, targetFps: 60, xrSession: false };
-            window.CodeXRRenderBudgetRuntime = {
-                getSnapshot: () => ({ ...snapshot }),
-                subscribe: (fn) => { subscribers.add(fn); fn({ ...snapshot }); return () => subscribers.delete(fn); },
-                start: () => {},
-            };
-        },
+async function runTwoChatsScenario(browser, server) {
+    const page = await openScene(browser, server, {
+        initScript: () => { try { globalThis.localStorage.setItem('codexr:voice:consent', 'granted'); globalThis.localStorage.setItem('codexr:voice:lang', 'es'); } catch { /* ignore */ } },
+        agents: [IDE_CHAT, CHAT],
     });
-    await page.waitForFunction(() => window.CodeXRAgentFlowRuntime?.getState?.().active === true && window.CodeXRAgentFlowRuntime.getState().sources > 0, null, { timeout: 15000 });
-    await page.evaluate(() => window.CodeXRAgentFlowHarness.hideControls());
-    await hideHarnessChrome(page);
-    await page.evaluate(() => window.CodeXRAgentFlowHarness.camera('overview'));
-    await page.evaluate(() => window.CodeXRAgentFlowHarness.openSample());
-    await page.waitForFunction(() => window.CodeXRAgentFlowRuntime.getState().steps > 0, null, { timeout: 15000 });
-    const agent = () => page.evaluate(() => window.CodeXRAgentFlowRuntime.getState());
-
-    let result = await speak(page, 'jump to start');
-    assert.equal(result.result.ok, true);
-    assert.equal((await agent()).stepIndex, -1);
-    result = await speak(page, 'play', { interim: 'pla' });
-    assert.equal(result.result.message, 'Playing');
-    assert.equal((await agent()).playing, true);
-    result = await speak(page, 'faster');
-    assert.equal((await agent()).speed, 2);
-    result = await speak(page, 'más rápido');
-    assert.equal(result.result.message, 'Velocidad 4x');
-    assert.equal((await agent()).speed, 4);
-    await sleep(1500);
-    result = await speak(page, 'pause');
-    const paused = await agent();
-    assert.equal(paused.playing, false);
-    assert.ok(paused.stepIndex > -1, 'playback advanced while playing');
-    result = await speak(page, 'show heat map');
-    assert.equal((await agent()).toggles.heat, true);
-    result = await speak(page, 'turn off real time');
-    assert.equal((await agent()).realTime, false);
-    result = await speak(page, 'go to the end');
-    const end = await agent();
-    assert.equal(end.stepIndex, end.steps - 1);
-    await sleep(900);
-    await shot(page, '05-agent-flow-toast');
-    assert.deepEqual(page.voiceErrors, [], 'no page errors');
-    await page.close();
-}
-
-// Night audit r2: the help dialog and the command box are the body's
-// children, outside the HUD's border-box rule, so their padding and border
-// came on top of `calc(100vw - 32px)`: in the IDE's scene pane (320-560 px
-// wide) the help card ran 18 px past the right edge. Both must stay inside a
-// narrow scene with the same 16 px margin as the HUD.
-async function runNarrowPaneScenario(browser, server) {
-    const page = await openPage(browser, server.url('test/manual/xr-mode-cycle-harness.html'), {
-        initScript: () => { try { globalThis.localStorage.setItem('codexr:voice:lang', 'en'); } catch { /* ignore */ } },
-    });
-    await page.waitForFunction(() => document.getElementById('scene')?.hasLoaded, null, { timeout: 10000 });
-    await hideHarnessChrome(page);
-    const inside = (selector) => page.evaluate((sel) => {
-        const box = document.querySelector(sel).getBoundingClientRect();
-        return { left: Math.round(box.left), right: Math.round(window.innerWidth - box.right), width: Math.round(box.width), viewport: window.innerWidth };
-    }, selector);
-    for (const width of [320, 531]) {
-        await page.setViewportSize({ width, height: 640 });
-        await page.evaluate(() => window.CodeXRVoiceRuntime.run('help'));
-        await page.waitForSelector('[data-codexr-voice="help"][data-shown="true"]');
-        const card = await inside('[data-codexr-voice="help"] .cxv-card');
-        assert.ok(card.left >= 15 && card.right >= 15, `${width} px: the help card keeps its margin inside the scene ${JSON.stringify(card)}`);
-        if (width === 320) { await shot(page, '07-narrow-help'); }
-        await page.keyboard.press('Escape');
-        await page.evaluate(() => window.CodeXRVoiceRuntime.openCommandBox());
-        await page.waitForSelector('[data-codexr-voice="command-box"][data-shown="true"]');
-        const box = await inside('[data-codexr-voice="command-box"]');
-        assert.ok(box.left >= 15 && box.right >= 15, `${width} px: the command box keeps its margin inside the scene ${JSON.stringify(box)}`);
-        await page.keyboard.press('Escape');
-    }
+    await page.waitForSelector('[data-codexr-voice="agent"]', { state: 'visible', timeout: 6000 });
+    assert.equal(await page.textContent('[data-codexr-voice="agent"]'), IDE_CHAT.label, 'the newest chat first');
+    await page.click('[data-codexr-voice="agent"]');
+    assert.equal(await page.textContent('[data-codexr-voice="agent"]'), CHAT.label, 'a click switches chat');
+    await speak(page, '¿por qué es tan complejo el parser?');
+    await page.waitForFunction(() => window.__chat.sent.length === 1, null, { timeout: 5000 });
+    assert.deepEqual(await page.evaluate(() => window.__chat.sent[0]), { text: '¿por qué es tan complejo el parser?', lang: 'es', agentId: CHAT.id });
+    await page.evaluate(() => { window.__chat.answer = 'Porque tiene 40 ramas.'; });
+    await page.waitForFunction(() => window.__spoken.some((entry) => entry.text), null, { timeout: 6000 });
+    const said = await page.evaluate(() => window.__spoken.find((entry) => entry.text));
+    assert.equal(said.voice, 'Local Spanish', 'Spanish answer, Spanish local voice');
+    await shot(page, '05-two-chats-es');
     assert.deepEqual(page.voiceErrors, [], 'no page errors');
     await page.close();
 }
 
 async function runUnsupportedScenario(browser, server) {
-    // No recognizer and no microphone API either (#687: with a microphone the local engine would take over).
-    const page = await openPage(browser, server.url('test/manual/xr-mode-cycle-harness.html'), {
-        supported: false,
-        initScript: () => { try { Object.defineProperty(globalThis.navigator, 'mediaDevices', { value: undefined, configurable: true }); } catch { /* ignore */ } },
-    });
-    await page.waitForFunction(() => document.getElementById('scene')?.hasLoaded, null, { timeout: 10000 });
-    await hideHarnessChrome(page);
-    assert.equal((await page.evaluate(() => window.CodeXRVoiceRuntime.getState())).supported, false);
-    assert.equal(await page.getAttribute('[data-codexr-voice="mic"]', 'data-state'), 'unsupported');
-    // V opens the typed box with the reason, instead of a silent button.
-    await page.keyboard.press('v');
-    await page.waitForSelector('[data-codexr-voice="command-box"][data-shown="true"]');
-    assert.match(await page.textContent('[data-codexr-voice="command-box"]'), /not available in this browser/);
-    await page.keyboard.type('show dependency graph');
-    await sleep(200);
-    await shot(page, '06-unsupported-typed-box');
+    // Firefox-like: no recognizer and no local engine host: the typed box still talks to the chat.
+    const page = await openScene(browser, server, { initScript: cleanSlate, agents: [CHAT], supported: false });
+    await page.waitForSelector('[data-codexr-voice="mic"]', { state: 'visible', timeout: 6000 });
+    await page.keyboard.press('/');
+    await page.waitForSelector('[data-codexr-voice="command-box"][data-shown="true"]', { timeout: 3000 });
+    await page.keyboard.type('explain the hotspots');
     await page.keyboard.press('Enter');
-    await page.waitForFunction(() => window.CodeXRAnalysisModeRuntime.getState().mode === 'dependency-graph', null, { timeout: 10000 });
+    await page.waitForFunction(() => window.__chat.sent.length === 1, null, { timeout: 5000 });
+    assert.equal(await page.evaluate(() => window.__chat.sent[0].text), 'explain the hotspots');
     assert.deepEqual(page.voiceErrors, [], 'no page errors');
     await page.close();
 }
 
-/**
- * #682 free language: the local scorer and, behind the consent card, a fake
- * host interpreter standing in for the editor's AI (window.CodeXRVoiceAiHost,
- * the hook the runtime prefers over the collaboration room). It records every
- * request, so the test checks what would leave the scene.
- */
-async function runFreeLanguageScenario(browser, server) {
-    const page = await openPage(browser, server.url('test/manual/xr-mode-cycle-harness.html'), {
-        initScript: () => {
-            try {
-                globalThis.localStorage.setItem('codexr:voice:consent', 'granted');
-                globalThis.localStorage.setItem('codexr:voice:lang', 'es');
-                globalThis.localStorage.removeItem('codexr:voice:ai-consent');
-            } catch { /* ignore */ }
-            window.__aiRequests = [];
-            window.CodeXRVoiceAiHost = {
-                interpret(request) {
-                    window.__aiRequests.push(request);
-                    return new Promise((resolve) => setTimeout(() => resolve({ ok: true, actions: [{ intent: 'mode', mode: 'single' }, { intent: 'run_shell', cmd: 'rm -rf /' }], reply: 'Vuelvo al análisis clásico' }), 1500));
-                },
-            };
-        },
-    });
-    await page.waitForFunction(() => document.getElementById('scene')?.hasLoaded, null, { timeout: 10000 });
-    await page.waitForFunction(() => !!window.CodeXRAnalysisModeRuntime?.selectModeOption, null, { timeout: 10000 });
-    await hideHarnessChrome(page);
-    const voiceState = () => page.evaluate(() => window.CodeXRVoiceRuntime.getState());
-    const lastDone = async (count) => {
-        await page.waitForFunction((n) => window.CodeXRVoiceRuntime.getState().history.filter((entry) => entry.done).length >= n, count, { timeout: 15000 });
-        return (await voiceState()).last;
-    };
-
-    // Local scorer: no AI involved, the caption says what was understood.
-    let last = await speak(page, 'enséñame cómo se relacionan los módulos, quién importa a quién');
-    assert.equal(last.source, 'local');
-    assert.equal(last.command.mode, 'dependency-graph');
-    assert.match(await page.textContent('[data-codexr-voice="caption"]'), /Entendido\s*abrir el grafo de dependencias/);
-    await page.waitForFunction(() => window.CodeXRAnalysisModeRuntime.getState().mode === 'dependency-graph', null, { timeout: 15000 });
-    await shot(page, '07-free-language-understood');
-    assert.equal((await page.evaluate(() => window.__aiRequests.length)), 0, 'the scorer answered locally');
-
-    // An unanswered AI card goes away with the next command: it neither stays
-    // over the scene nor sends the old sentence later (night 11-dic).
-    await speak(page, 'blorp sin sentido');
-    await page.waitForSelector('[data-codexr-voice="consent"][data-shown="true"][data-kind="ai"]', { timeout: 5000 });
-    last = await speak(page, 'vuelve al análisis clásico');
-    assert.equal(last.command.intent, 'mode');
-    assert.equal(await page.getAttribute('[data-codexr-voice="consent"]', 'data-shown'), 'false', 'the next command closes the stale AI card');
-    assert.equal(await page.evaluate(() => window.__aiRequests.length), 0, 'the stale sentence is never sent');
-    assert.equal(await page.evaluate(() => globalThis.localStorage.getItem('codexr:voice:ai-consent')), null, 'no consent stored');
-    await page.waitForFunction(() => window.CodeXRAnalysisModeRuntime.getState().mode === 'single', null, { timeout: 15000 });
-    await speak(page, 'enséñame cómo se relacionan los módulos, quién importa a quién');
-    await page.waitForFunction(() => window.CodeXRAnalysisModeRuntime.getState().mode === 'dependency-graph', null, { timeout: 15000 });
-
-    // Nothing local fits: the AI consent card, nothing sent before the answer.
-    await speak(page, 'lo de las cositas que se mueven solas');
-    await page.waitForSelector('[data-codexr-voice="consent"][data-shown="true"][data-kind="ai"]', { timeout: 5000 });
-    assert.match(await page.textContent('[data-codexr-voice="consent"]'), /nunca su contenido/);
-    assert.equal(await page.evaluate(() => window.__aiRequests.length), 0, 'no request before consent');
-    await shot(page, '08-ai-consent');
-    await page.click('[data-codexr-voice="ai-consent-yes"]');
-    await page.waitForSelector('[data-codexr-voice="caption"][data-kind="thinking"]', { timeout: 3000 });
-    const thinkingState = await voiceState();
-    assert.equal(thinkingState.aiPending, true, JSON.stringify(thinkingState.last?.result));
-    await shot(page, '09-ai-thinking');
-    last = await lastDone(5);
-    assert.equal(last.source, 'ai');
-    assert.equal(last.result.ok, true, last.result.message);
-    assert.deepEqual(last.actions.map((action) => action.intent), ['mode'], 'the invalid action never runs');
-    await page.waitForFunction(() => window.CodeXRAnalysisModeRuntime.getState().mode === 'single', null, { timeout: 15000 });
-    assert.equal(await page.evaluate(() => globalThis.localStorage.getItem('codexr:voice:ai-consent')), 'granted');
-    const request = await page.evaluate(() => window.__aiRequests[0]);
-    assert.deepEqual(Object.keys(request).sort(), ['files', 'lang', 'mode', 'requestId', 'utterance']);
-    assert.equal(request.utterance, 'lo de las cositas que se mueven solas');
-    assert.equal(request.lang, 'es');
-    assert.equal(request.mode, 'dependency-graph');
-    assert.ok(request.files.includes('src/server.ts'), 'the file names of the view go along, nothing else');
-    assert.ok(Array.isArray(request.files) && request.files.every((file) => typeof file === 'string'));
-
-    // A slow host: the scene gives up at 15 s with a clear message.
-    await page.evaluate(() => { window.CodeXRVoiceAiHost.interpret = (req) => { window.__aiRequests.push(req); return new Promise(() => {}); }; });
-    await speak(page, 'blorp zibble wobble');
-    await page.waitForFunction(() => window.CodeXRVoiceRuntime.getState().aiPending === false, null, { timeout: 20000 });
-    last = await lastDone(6);
-    assert.equal(last.result.reason, 'timeout');
-    assert.match(last.result.message, /15 segundos/);
-
-    // Revoking: "desactiva la IA", then an unknown sentence is not sent.
-    const sent = await page.evaluate(() => window.__aiRequests.length);
-    last = await speak(page, 'desactiva la IA');
-    assert.equal(last.result.intent, 'ai');
-    assert.equal(await page.evaluate(() => globalThis.localStorage.getItem('codexr:voice:ai-consent')), 'revoked');
-    last = await speak(page, 'blorp zibble wobble otra vez');
-    assert.match(last.result.message, /desactivada/);
-    assert.equal(await page.evaluate(() => window.__aiRequests.length), sent, 'nothing sent after revoking');
-
-    // The help card says free language works.
-    await speak(page, 'ayuda');
-    await page.waitForSelector('[data-codexr-voice="help-free"]');
-    assert.match(await page.textContent('[data-codexr-voice="help-free"]'), /Dilo a tu manera/);
-    await page.keyboard.press('Escape');
-
-    assert.deepEqual(page.voiceErrors, [], 'no page errors');
-    await page.close();
-}
-
-/**
- * #687 local speech-to-text, as in the Code-XR IDE's WebView2: the browser's
- * recognizer exists but fails with `network`. The scene switches to the local
- * engine, asks before the one-time model download (size and source on the
- * card), records a real Web Audio signal through a fake getUserMedia, and sends
- * 16 kHz PCM to a fake host (window.CodeXRVoiceSpeechHost, the hook the
- * runtime prefers over the collaboration room); the returned text runs
- * through the normal pipeline.
- */
 async function runLocalSpeechScenario(browser, server) {
-    const page = await openPage(browser, server.url('test/manual/xr-mode-cycle-harness.html'), {
+    // The IDE's webview (WebView2) has a recognizer with no service: Whisper, on this computer, transcribes.
+    const page = await openScene(browser, server, {
+        agents: [CHAT],
         initScript: () => {
             try {
                 globalThis.localStorage.setItem('codexr:voice:consent', 'granted');
@@ -525,9 +352,7 @@ async function runLocalSpeechScenario(browser, server) {
             };
         },
     });
-    await page.waitForFunction(() => document.getElementById('scene')?.hasLoaded, null, { timeout: 10000 });
-    await page.waitForFunction(() => !!window.CodeXRAnalysisModeRuntime?.selectModeOption, null, { timeout: 10000 });
-    await hideHarnessChrome(page);
+    await page.waitForSelector('[data-codexr-voice="mic"]', { state: 'visible', timeout: 6000 });
     const voiceState = () => page.evaluate(() => window.CodeXRVoiceRuntime.getState());
     assert.equal((await voiceState()).engine, 'browser', 'Web Speech is tried first');
 
@@ -542,38 +367,38 @@ async function runLocalSpeechScenario(browser, server) {
     assert.match(card, /huggingface\.co\/onnx-community\/whisper-small/);
     assert.match(card, /nunca sale de este ordenador/);
     assert.equal(await page.evaluate(() => window.__speech.downloads + window.__micCalls), 0, 'nothing downloaded, microphone untouched before consent');
-    await shot(page, '10-speech-model-consent');
+    await shot(page, '06-speech-model-consent');
 
     // Consent: the download, with progress, then ready.
     await page.click('[data-codexr-voice="speech-consent-yes"]');
     await page.waitForFunction(() => /Descargando el modelo de voz/.test(document.querySelector('[data-codexr-voice="caption"]')?.textContent || ''), null, { timeout: 3000 });
-    await shot(page, '11-speech-model-download');
+    await shot(page, '07-speech-model-download');
     await page.waitForFunction(() => /modelo de voz está listo/.test(document.querySelector('[data-codexr-voice="toast"]')?.textContent || document.body.textContent), null, { timeout: 5000 });
     assert.equal(await page.evaluate(() => window.__speech.downloads), 1);
 
-    // Push to talk: record, "Transcribiendo...", the text runs as a spoken command.
+    // Push to talk: record, "Transcribiendo...", the text goes to the chat.
     await page.keyboard.down('v');
     await page.waitForSelector('[data-codexr-voice="mic"][data-state="listening"]', { timeout: 5000 });
-    // #697: while the key is held, the words so far and the command they already make.
-    await page.waitForFunction(() => /muestra el grafo/.test(document.querySelector('[data-codexr-voice="caption"]')?.textContent || ''), null, { timeout: 3000 });
-    // The second piece (0.8 s in) brings the whole phrase and, with it, the command it makes.
-    await page.waitForFunction(() => /muestra el grafo de dependencias\u2026 \u2192 \S/.test(document.querySelector('[data-codexr-voice="caption"]')?.textContent || ''), null, { timeout: 5000 })
-        .catch(async () => { throw new Error(`the understood command is not shown live: ${await page.textContent('[data-codexr-voice="caption"]')}`); });
+    // #697: while the key is held, the words so far.
+    await page.waitForFunction(() => /muestra el grafo de dependencias/.test(document.querySelector('[data-codexr-voice="caption"]')?.textContent || ''), null, { timeout: 5000 })
+        .catch(async () => { throw new Error(`the words so far are not shown live: ${await page.textContent('[data-codexr-voice="caption"]')}`); });
     await sleep(300);
-    await shot(page, '12a-local-live-transcript');
+    await shot(page, '08-local-live-transcript');
     await page.keyboard.up('v');
     await page.waitForFunction(() => /Transcribiendo/.test(document.querySelector('[data-codexr-voice="caption"]')?.textContent || ''), null, { timeout: 3000 });
     assert.equal((await voiceState()).transcribing, true);
-    await shot(page, '12-local-transcribing');
-    await page.waitForFunction(() => window.CodeXRAnalysisModeRuntime.getState().mode === 'dependency-graph', null, { timeout: 15000 });
+    await shot(page, '09-local-transcribing');
+    await page.waitForFunction(() => window.__chat.sent.length === 1, null, { timeout: 15000 });
+    assert.deepEqual(await page.evaluate(() => window.__chat.sent[0]), { text: 'muestra el grafo de dependencias', lang: 'es', agentId: CHAT.id });
     const last = (await voiceState()).last;
-    assert.equal(last.heard, 'muestra el grafo de dependencias');
+    assert.equal(last.text, 'muestra el grafo de dependencias');
     assert.equal(last.typed, false);
     const request = await page.evaluate(() => window.__speech.requests[0]);
     assert.deepEqual(Object.keys(request).sort(), ['chunks', 'lang', 'requestId']);
     assert.equal(request.lang, 'es');
     const bytes = await page.evaluate((chunks) => chunks.reduce((sum, chunk) => sum + atob(chunk).length, 0), request.chunks);
-    assert.ok(bytes > 0.8 * 32000 && bytes < 3 * 32000, `about 1.2 s of 16 kHz 16-bit audio, got ${bytes} bytes`);
+    // About 1.2 s, longer when screenshots are taken while the key is held.
+    assert.ok(bytes > 0.8 * 32000 && bytes < 5 * 32000, `about 1.2 s of 16 kHz 16-bit audio, got ${bytes} bytes`);
     assert.equal(await page.evaluate(() => window.__micCalls), 1);
     assert.ok(await page.evaluate(() => window.__speech.pieces >= 2), 'pieces were streamed while recording');
 
@@ -592,17 +417,16 @@ async function main() {
     const server = await startStaticServer(projectRoot);
     const browser = await launchHarnessChromium(chromium);
     try {
-        await runModeScenario(browser, server);
-        await runAgentFlowScenario(browser, server);
+        await runNoAgentScenario(browser, server);
+        await runAgentScenario(browser, server);
+        await runTwoChatsScenario(browser, server);
         await runUnsupportedScenario(browser, server);
-        await runNarrowPaneScenario(browser, server);
-        await runFreeLanguageScenario(browser, server);
         await runLocalSpeechScenario(browser, server);
     } finally {
         await browser.close();
         await server.close();
     }
-    console.log('[voice-harness] voice command validation passed.');
+    console.log('[voice-harness] voice to agent validation passed.');
 }
 
 main().catch((error) => {

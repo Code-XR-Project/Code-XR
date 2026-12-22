@@ -228,23 +228,18 @@ export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
     },
     // #714: voz en la escena XR (compartido con codeXR.voice.* de la extensión).
     'voice.enabled': {
-        title: 'Comandos de voz',
-        description: 'Muestra el botón de micrófono y el cuadro de órdenes escritas en las escenas XR, para decir o escribir órdenes como "muestra el grafo de dependencias". Desactivado los oculta en las escenas generadas después del cambio; nunca se graba nada hasta que pulsas el botón o mantienes V.',
+        title: 'Hablar con tu chat de IA',
+        description: 'Habla desde las escenas XR con el chat de IA que tengas abierto (una sesión de Claude Code con el plugin de Code-XR, o un chat del IDE Code-XR): el botón de micrófono y el cuadro de texto envían lo que dices a ese chat, y su respuesta vuelve a la escena. Solo aparecen mientras haya un chat así abierto para el proyecto. Desactivado los oculta en las escenas generadas después del cambio; nunca se graba nada hasta que pulsas el botón o mantienes V.',
     },
     'voice.language': {
         title: 'Idioma de voz',
-        description: 'El idioma en que se reconocen los comandos de voz al abrir una escena. Automático mantiene el último idioma elegido en la escena, o si no el del navegador. El selector EN/ES de la escena lo sigue cambiando hasta que se recarga la página.',
+        description: 'El idioma en que se reconoce la voz al abrir una escena. Automático mantiene el último idioma elegido en la escena, o si no el del navegador. El selector EN/ES de la escena lo sigue cambiando hasta que se recarga la página.',
         optionLabels: ['Automático (la última elección de la escena, o el idioma del navegador)', 'Inglés', 'Español'],
     },
     'voice.engine': {
         title: 'Reconocimiento de voz',
         description: 'Qué convierte la voz en texto. Automático usa el servicio de voz del navegador donde funciona y el motor local en el resto (el IDE Code-XR, visores sin servicio). Local siempre transcribe en este equipo, tras una descarga única del modelo que confirmas; Navegador siempre usa el servicio del navegador, que puede enviar el audio a su proveedor.',
         optionLabels: ['Automático', 'El servicio de voz del navegador', 'Motor local en este equipo'],
-    },
-    'voice.aiInterpretation': {
-        title: 'Interpretación con IA de los comandos de voz',
-        description: 'Cuando una orden dicha o escrita no se entiende, ofrece preguntar a un agente de IA qué significa (la escena pregunta antes de la primera vez). Desactivado nunca envía una orden a un agente.',
-        optionLabels: ['Preguntar antes del primer uso', 'Desactivado'],
     },
     // #1013: cómo aparecen las personas en la ciudad del pronóstico (compartido con codeXR.team.authorNames de la extensión).
     'team.authorNames': {

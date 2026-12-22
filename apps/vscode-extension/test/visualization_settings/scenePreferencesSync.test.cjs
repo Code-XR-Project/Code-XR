@@ -30,11 +30,10 @@ test('the payload is read from codeXR.* on activation and follows a configuratio
         const { registerScenePreferences } = requireOut('features/visualization-settings/scenePreferencesSync.js');
         const context = fakeExtensionContext();
         registerScenePreferences(context);
-        assert.deepEqual(holder.getScenePreferences(), { version: 1, voice: { enabled: true, language: 'es', engine: 'auto', aiInterpretation: 'ask' }, team: { authorNames: 'initials', aiNarrator: false } });
+        assert.deepEqual(holder.getScenePreferences(), { version: 1, voice: { enabled: true, language: 'es', engine: 'auto' }, team: { authorNames: 'initials', aiNarrator: false } });
         fake.setConfig('codeXR.voice.enabled', false);
-        fake.setConfig('codeXR.voice.aiInterpretation', 'off');
         fake.fireConfigChange('codeXR.voice.enabled');
-        assert.deepEqual(holder.getScenePreferences().voice, { enabled: false, language: 'es', engine: 'auto', aiInterpretation: 'off' });
+        assert.deepEqual(holder.getScenePreferences().voice, { enabled: false, language: 'es', engine: 'auto' });
         // A change elsewhere does not rebuild it (nor break it).
         fake.setConfig('codeXR.voice.language', 'en');
         fake.fireConfigChange('codeXR.debug.verboseLogs');
@@ -49,5 +48,5 @@ test('the shared validation rejects values outside each definition', () => {
     assert.equal(shared.validScenePreference('voice.language', 'es'), 'es');
     assert.equal(shared.validScenePreference('voice.unknown', true), undefined);
     const payload = shared.scenePreferencesPayload(() => undefined);
-    assert.deepEqual(payload.voice, { enabled: true, language: 'auto', engine: 'auto', aiInterpretation: 'ask' });
+    assert.deepEqual(payload.voice, { enabled: true, language: 'auto', engine: 'auto' });
 });

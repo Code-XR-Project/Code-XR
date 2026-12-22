@@ -17,7 +17,7 @@ const logger = getLogger('BUILDING_TALK');
  * question, lang, ai, turns }) and the server answers that peer only with
  * `building-answer` { requestId, ok, stage, answer, facts, ... }: first the
  * local answer (stage 'local', when the AI will follow), then the final one.
- * Shared by every host, like voice-interpret (voiceInterpretBridge.ts); the
+ * Shared by every host, like agent-voice (agentVoiceBridge.ts); the
  * host's part is `CodeXRHost.interpretWithAi`.
  *
  * Only a peer on this machine may ask: the answer carries author names and

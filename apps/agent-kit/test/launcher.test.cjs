@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { startMcp, textOf, KIT_BIN } = require('./helpers/mcpClient.cjs');
 
 const skip = fs.existsSync(KIT_BIN) ? false : 'dist/codexr.js is not built (npm run build)';
@@ -97,14 +98,15 @@ test('/code-xr clean-chats deletes only once confirmed, never this chat, a live 
 
 /** Runs the hooks module's command hook over a stand-in for `$`. */
 async function runHook({ args = '', answers, choose, connected = true }) {
-    const source = fs.readFileSync(path.join(PLUGIN, 'hooks', 'launcher.js'), 'utf8');
-    const { register } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+    // By its file: it imports voice.js beside it (#1159).
+    const { register } = await import(pathToFileURL(path.join(PLUGIN, 'hooks', 'launcher.js')).href);
     let hook;
     let matcher;
     register((event, match, handler) => {
-        assert.equal(event, 'command.run');
-        matcher = match;
-        hook = handler;
+        if (event === 'command.run') {
+            matcher = match;
+            hook = handler;
+        }
         return { catch: () => undefined };
     });
     assert.deepEqual(matcher, { command: 'code-xr:code-xr' });
@@ -151,7 +153,7 @@ test('with its server down the hooks module says so and still does not spend a t
 
 test('hooks.json wires both ways to the same tool, and the MCP server is started with --launcher', () => {
     const { modules, hooks } = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'hooks', 'hooks.json'), 'utf8'));
-    assert.deepEqual(modules, ['./launcher.js']);
+    assert.deepEqual(modules, ['./launcher.js'], 'a plugin has one hooks module: launcher.js imports voice.js (#1159)');
     const [entry] = hooks.UserPromptExpansion;
     assert.equal(entry.matcher, 'code-xr:code-xr');
     assert.deepEqual(entry.hooks[0].input, { args: '${command_args}', session: '${session_id}', reply: 'hook' });

@@ -545,16 +545,3 @@ test('#697 the scene streams pieces while recording, shows the live text, and ig
     assert.deepEqual(JSON.parse(JSON.stringify(events)), ['start', ['partial', 'abre el'], 'transcribing', ['final', ['abre el agent flow']], ['end', true]]);
     assert.equal(unsubscribed, 1, 'the live results are unsubscribed on release');
 });
-
-test('#697 the caption shows the live words and the command they already make', () => {
-    const shown = [];
-    const runtime = browserRuntime();
-    const live = runtime.__testing.showLive;
-    assert.equal(typeof live, 'function');
-    runtime.__testing.setHudForTests({ setInterim: (text, understood) => shown.push([text, understood]) });
-    live('muestra el grafo de');
-    live('Muestra el grafo de dependencias.');
-    assert.equal(shown.length, 2);
-    assert.equal(shown[0][0], 'muestra el grafo de');
-    assert.ok(shown[1][1], 'the command is named once the words make one');
-});

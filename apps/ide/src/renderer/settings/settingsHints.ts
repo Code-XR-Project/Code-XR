@@ -68,7 +68,6 @@ const HINTS: Readonly<Record<string, SettingHint>> = {
     'voice.enabled': { keywords: ['microphone', 'speech', 'voice commands'] },
     'voice.language': { keywords: ['speech', 'locale', 'language'] },
     'voice.engine': { keywords: ['speech to text', 'stt', 'recognition', 'whisper'] },
-    'voice.aiInterpretation': { keywords: ['ai', 'interpret', 'llm', 'commands'] },
 };
 
 /** The setting with the editor's hints filled in where the schema leaves them out. */

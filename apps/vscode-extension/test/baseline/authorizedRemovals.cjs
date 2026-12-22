@@ -50,6 +50,12 @@ const AUTHORIZED_REMOVALS = {
         'components/common/codexrVisualStyleRuntime.js',
         // R6: unreferenced live-reload client (W2-53).
         'xr/html/htmlLiveReload.js',
+        // #1159 (Adrián, 22 Dec 2026: the scene's voice talks to the open AI chat, not to a local model of ours):
+        // the spoken scene commands and their local interpreter are gone.
+        'components/codexr/voice/codexrVoiceRuntime/executor.js',
+        'components/codexr/voice/codexrVoiceRuntime/grammar.js',
+        'components/codexr/voice/codexrVoiceRuntime/interpreter.js',
+        'components/codexr/voice/codexrVoiceRuntime/nameMatcher.js',
     ],
     pythonCli: [
         // R7: the unread --output flag and the 'project' --type alias (W2-62).
@@ -65,6 +71,8 @@ const AUTHORIZED_REMOVALS = {
         // The settings stay; only their default changed from false to true.
         'codeXR.agents.chatSync.claude | boolean | false',
         'codeXR.agents.chatSync.codex | boolean | false',
+        // #1159: no AI interprets voice commands any more; what is said goes to the person's own chat.
+        'codeXR.voice.aiInterpretation | string | "ask"',
     ],
     menus: [
         // #1119 (Adrián, 21 Dec 2026: only Agent Flow stays): Ask This File is paused, not removed.
