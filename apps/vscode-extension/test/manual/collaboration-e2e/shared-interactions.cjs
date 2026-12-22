@@ -4,13 +4,15 @@
 // analysis. The host on this machine, a guest on the LAN and one through the
 // stand-in tunnel; each step is done by one of them and read on all three.
 // From apps/vscode-extension, after `npm run compile-tests`:
-//   node test/manual/collaboration-e2e/shared-interactions.cjs [agent-flow] [city] [graph] [evolution]
-// Starts and stops its own server and tunnel. Screenshots: $SHARED_SHOT_DIR.
+//   node test/manual/collaboration-e2e/shared-interactions.cjs [--in extension|claude|codex|gemini|ide] [section...]
+// Sections: agent-flow city charts drill-down graph evolution history file dom.
+// Starts and stops the place it opens the scene from (openers.cjs) and the
+// tunnel. Screenshots: $SHARED_SHOT_DIR.
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
 const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { launch, host, lanGuest, tunnelGuest } = require('./lib.cjs');
+const { openers, stopEverything } = require('./openers.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..', '..', '..', '..');
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-shared-'));
@@ -18,8 +20,8 @@ const demo = path.join(work, 'demo-lab');
 const shots = process.env.SHARED_SHOT_DIR || path.join(work, 'shots');
 const SECRET = 'secret-words-of-the-chat';
 const wanted = process.argv.slice(2);
+const place = wanted[0] === '--in' ? wanted.splice(0, 2)[1] : 'extension';
 const runs = (section) => !wanted.length || wanted.includes(section);
-const children = [];
 
 /** A finished Claude Code chat about the demo: four turns that read and edit its files. */
 function writeChat() {
@@ -43,19 +45,9 @@ function writeChat() {
   fs.writeFileSync(path.join(dir, 'shared-demo.jsonl'), lines.join('\n') + '\n');
 }
 
-function start(script, args, ready, env) {
-  const child = spawn(process.execPath, [path.join(__dirname, script), ...args], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
-  children.push(child);
-  const log = fs.createWriteStream(path.join(work, script + '.log'));
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(script + ' did not start, see ' + work)), 90000);
-    const read = (chunk) => { log.write(chunk); if (String(chunk).includes(ready)) { clearTimeout(timer); resolve(); } };
-    child.stdout.on('data', read); child.stderr.on('data', read);
-  });
-}
-
 let people = {};
 let browsers = [];
+let scene = null;
 const logs = [];
 const each = (work) => Promise.all(Object.entries(people).map(([name, page]) => work(page, name)));
 async function everyone(what, read, expected, only = Object.keys(people)) {
@@ -93,6 +85,9 @@ const press = (page, label) => page.evaluate((text) => {
   at.emit('click', {}, true);
 }, label);
 const mode = () => { const s = window.CodeXRAnalysisModeRuntime.getState(); return s.transitioning ? 'changing' : s.mode; };
+
+/** Somebody who opens the scene when things already happened in it. */
+const joinLate = () => (scene.lan ? lanGuest(browsers[3], logs, 'late', scene.lan) : host(browsers[3], logs, 'late', scene.url));
 
 /** Each person at their own side of the table, so nobody's avatar covers the picture. */
 const spread = () => each((page, name) => page.evaluate((x) => { const { position } = document.getElementById('rig').object3D; position.x = x; }, { host: 0, lan: -3.2, tunnel: 3.2 }[name] ?? 0));
@@ -151,7 +146,7 @@ async function agentFlow() {
   await people.host.mouse.click(spot.x, spot.y);
   await everyone('clicked with the mouse, it opens for everyone', pin, (value) => !!value?.path);
   const clicked = await people.host.evaluate(pin);
-  people.late = await lanGuest(browsers[3], logs, 'late');
+  people.late = await joinLate();
   await everyone('somebody who joins now sees the same legend', pin, clicked);
   await everyone('and the same step', flow, [turn + 1, false]);
   await people.late.context().close(); delete people.late;
@@ -252,32 +247,197 @@ async function evolution() {
   await shoot('evolution-legend');
 }
 
+// ---- Classic city: its eight charts -----------------------------------------
+const chart = () => { const ui = window.CodeXRMappingUiRuntime.getState(); const el = document.getElementById('chart'); return [ui.chartId, [...el.getAttributeNames()].find((name) => /^babia-(bars|barsmap|cyls|cylsmap|doughnut|pie|bubbles|boats)$/.test(name))]; };
+const CHARTS = { bars: 'babia-bars', barsmap: 'babia-barsmap', cyls: 'babia-cyls', cylsmap: 'babia-cylsmap', donut: 'babia-doughnut', pie: 'babia-pie', bubbles: 'babia-bubbles', boats: 'babia-boats' };
+async function charts() {
+  await people.host.evaluate(() => window.CodeXRAnalysisModeRuntime.selectModeOption('single'));
+  await everyone('the classic city is on every table', mode, 'single');
+  const who = Object.keys(people);
+  for (const [index, [id, component]] of Object.entries(CHARTS).entries()) {
+    const by = who[index % who.length];
+    await people[by].evaluate((wantedChart) => window.CodeXRMappingUiRuntime.selectChart(wantedChart), id);
+    await everyone(`${by} picks the chart "${id}"`, chart, [id, component]);
+    await everyone('and it is drawn', () => { const el = document.getElementById('chart'); const box = new window.THREE.Box3().setFromObject(el.object3D); return !box.isEmpty(); }, true);
+    // Only the city of boats has cards; on the others a click changes nothing for anybody.
+    const clickable = await people[by].evaluate(() => [...document.getElementById('chart').querySelectorAll('.babiaxraycasterclass')].slice(0, 3).map((el) => { el.emit('click', {}, true); return !!el.babiaRawData; }));
+    if (id !== 'boats') { assert.ok(!clickable.includes(true), id + ' has buildings with a card'); }
+    if (index % 3 === 0) { await shoot('chart-' + id); }
+  }
+  // Another field for one dimension, by clicking its button on the controller.
+  const field = () => JSON.stringify(window.CodeXRMappingUiRuntime.getState().lastKnownGoodMapping);
+  const before = await people.host.evaluate(field);
+  await people.tunnel.evaluate(() => {
+    const free = [...document.querySelectorAll('.codexr-mapping-ui-option')].filter((el) => el.getAttribute('color') === '#1e3a5f');
+    free[0].emit('click', {}, false);
+  });
+  await everyone('the tunnel guest maps another field', field, (value) => value !== before);
+  const after = await people.tunnel.evaluate(field);
+  await everyone('the same one for everyone', field, after);
+}
+
+// ---- Inside a folder and a file (drill-down) ---------------------------------
+const drilled = () => { const { active, entity, chartBuilt } = window.CodeXRDrillDownRuntime.getState(); return active && chartBuilt && entity.status === 'ready' ? [entity.target.kind, entity.target.relativePath] : null; };
+const clickCard = (page, name) => page.evaluate((label) => {
+  const root = document.querySelector('[id^="codexrDrillDownChart"]') || document.getElementById('chart');
+  const box = [...root.querySelectorAll('*')].find((el) => el.babiaRawData && !el.babiaRawData.children && [el.babiaRawData.fileName, el.babiaRawData.functionName, el.babiaRawData.name].includes(label));
+  if (!box) { throw new Error('no building ' + label); }
+  box.emit('click', {}, true);
+}, name);
+const labels = () => window.CodeXRDrillDownRuntime.getState().cards.map((card) => card.label).sort();
+async function drillDown() {
+  await people.host.evaluate(() => window.CodeXRAnalysisModeRuntime.selectModeOption('single'));
+  await everyone('the classic city is on every table', mode, 'single');
+  await people.host.evaluate(() => window.CodeXRDrillDownRuntime.goto('backend/services', 'directory'));
+  await everyone('the host enters a folder', drilled, (value) => /services$/.test(value?.[1] || ''));
+  await quiet();
+  await clickCard(people.host, 'reports.py');
+  await everyone('a card the host opens inside', labels, ['reports.py']);
+  await shoot('drill-folder');
+  await clickCard(people.lan, 'reports.py');
+  await everyone('closed by the LAN guest', labels, []);
+  await people.lan.evaluate(() => window.CodeXRDrillDownRuntime.goto('backend/services/reports.py', 'file'));
+  await everyone('a guest enters a file', drilled, (value) => /reports\.py$/.test(value?.[1] || ''));
+  await quiet();
+  await clickCard(people.tunnel, 'report_section_4');
+  await everyone('the card of a function the tunnel guest opens', labels, ['report_section_4']);
+  await shoot('drill-file');
+  people.late = await joinLate();
+  await everyone('somebody who joins now sees the same file and card', labels, ['report_section_4']);
+  await people.late.context().close(); delete people.late;
+  await people.lan.evaluate(() => window.CodeXRDrillDownRuntime.back());
+  await everyone('back to the folder, for everyone', drilled, (value) => /services$/.test(value?.[1] || ''));
+  await everyone('with no card of the file', labels, []);
+  await people.tunnel.evaluate(() => window.CodeXRDrillDownRuntime.home());
+  await everyone('and home', mode, 'single');
+}
+
+// ---- Historical comparison ---------------------------------------------------
+const compared = () => { const { result } = window.CodeXRHistoricalComparisonRuntime.getState(); const sides = ['Left', 'Right'].map((side) => document.getElementById('codexrComparisonChart' + side)); return result && sides.every((el) => el?.components['babia-boats']?.boxes?.size > 3) ? [result.left.source.id, result.right.source.id] : null; };
+const openBoxes = () => ['Left', 'Right'].map((side) => [...(document.getElementById('codexrComparisonChart' + side)?.components['babia-boats']?.boxes?.values() || [])].filter((box) => box.alreadyActive).map((box) => String(box.babiaRawData?.name ?? box.id).split('/').pop()).sort());
+const clickSide = (page, side, name) => page.evaluate(([which, file]) => {
+  const boxes = [...document.getElementById('codexrComparisonChart' + which).components['babia-boats'].boxes.values()];
+  const box = boxes.find((el) => String(el.babiaRawData?.name ?? el.id).endsWith(file));
+  if (!box) { throw new Error('no ' + file + ' among ' + boxes.map((el) => el.id).slice(0, 5)); }
+  box.emit('click', {}, true);
+}, [side, name]);
+async function history() {
+  await people.host.evaluate(() => window.CodeXRHistoricalComparisonRuntime.activate());
+  await everyone('the comparison is on every table', mode, 'historical-compare');
+  const compare = async (by, left, right) => {
+    await by.waitForFunction(() => window.CodeXRHistoricalComparisonRuntime.__testing.state.references?.sources?.length > 2, null, { timeout: 60000 });
+    const picked = await by.evaluate(([a, b]) => {
+      const { state } = window.CodeXRHistoricalComparisonRuntime.__testing;
+      const commits = state.references.sources.filter((source) => source.kind === 'gitRef');
+      state.selected = { left: commits[a].id, right: commits[b].id };
+      return state.selected;
+    }, [left, right]);
+    await press(by, 'Compare');
+    await everyone('a guest compares two commits, everyone sees both cities', compared, [picked.left, picked.right]);
+    await quiet();
+  };
+  await compare(people.lan, 1, 0);
+  await clickSide(people.host, 'Left', 'reports.py');
+  await everyone('a legend the host opens on the left', openBoxes, [['reports.py'], []]);
+  await clickSide(people.tunnel, 'Right', 'validation.py');
+  await everyone('and one of the tunnel guest on the right', openBoxes, [['reports.py'], ['validation.py']]);
+  await shoot('history-legends');
+  people.late = await joinLate();
+  await everyone('somebody who joins now sees both', openBoxes, [['reports.py'], ['validation.py']]);
+  await people.late.context().close(); delete people.late;
+  await clickSide(people.lan, 'Left', 'reports.py');
+  await everyone('closed by the LAN guest', openBoxes, [[], ['validation.py']]);
+}
+
+// ---- One file ------------------------------------------------------------------
+async function oneFile() {
+  await each((page) => page.waitForFunction(() => [...(document.getElementById('chart')?.querySelectorAll('*') || [])].some((el) => el.babiaRawData?.functionName), null, { timeout: 60000 }));
+  await clickCard(people.host, 'report_section_4');
+  await everyone('the card of a function the host opens', labels, ['report_section_4']);
+  await clickCard(people.tunnel, 'report_section_9');
+  await everyone('and one of the tunnel guest', labels, ['report_section_4', 'report_section_9']);
+  await shoot('file-cards');
+  await clickCard(people.lan, 'report_section_4');
+  await everyone('closed by the LAN guest', labels, ['report_section_9']);
+  await people.lan.evaluate(() => window.CodeXRMappingUiRuntime.selectChart('cylsmap'));
+  await everyone('a guest picks another chart', chart, ['cylsmap', 'babia-cylsmap']);
+}
+
+// ---- The DOM of a page -----------------------------------------------------------
+const domBoxes = () => [...document.getElementById('htmlDOM').children].filter((el) => el.tagName.toLowerCase() === 'a-box');
+const DOM = `(${domBoxes})()`;
+const openDom = `[${DOM}.length > 5, ${DOM}.flatMap((el, index) => (el.classList.contains('clicked') && el.permanentPlane ? [index] : []))]`;
+const clickDom = (page, index) => page.evaluate(`${DOM}[${index}].emit('click', {}, true)`);
+const turned = () => { const { x, y, z } = document.getElementById('htmlDOM').getAttribute('rotation'); return [x, y, z]; };
+async function dom() {
+  await everyone('the page is drawn for everyone', openDom, [true, []]);
+  await people.host.evaluate(() => document.getElementById('rotateY').emit('click', {}, true));
+  await everyone('the host turns it', turned, [0, 90, 0]);
+  await clickDom(people.lan, 3);
+  await everyone('the HTML a guest clicks open', openDom, [true, [3]]);
+  await clickDom(people.tunnel, 5);
+  await everyone('and the tunnel guest\'s', openDom, [true, [3, 5]]);
+  await shoot('dom-open');
+  await people.host.evaluate(() => document.getElementById('collapse').emit('click', {}, true));
+  await everyone('collapsed by the host', () => document.getElementById('htmlDOM').getAttribute('babia-html')?.distanceLevels, 0.01);
+  await quiet();
+  await everyone('with the same HTML open', openDom, [true, [3, 5]]);
+  people.late = await joinLate();
+  await everyone('somebody who joins now sees the same', openDom, [true, [3, 5]]);
+  await people.late.context().close(); delete people.late;
+  await clickDom(people.host, 3);
+  await everyone('closed by the host', openDom, [true, [5]]);
+}
+
+const SECTIONS = {
+  'directory-deep': [['agent-flow', agentFlow], ['city', city], ['charts', charts], ['drill-down', drillDown], ['graph', dependencies], ['evolution', evolution], ['history', history]],
+  file: [['file', oneFile]],
+  dom: [['dom', dom]],
+};
+const PAGE = '<!DOCTYPE html>\n<html><head><title>Demo</title></head><body>\n<header><h1>Library</h1><nav><a href="#a">Books</a><a href="#b">Loans</a></nav></header>\n<main><section id="a"><h2>Books</h2><ul><li>One</li><li>Two</li></ul></section><section id="b"><p>None</p></section></main>\n</body></html>\n';
+
+/** Opens one kind of scene in the place under test, brings the three people in and runs its sections. */
+async function session(kind, sections) {
+  const target = { file: path.join(demo, 'backend', 'services', 'reports.py'), dom: path.join(demo, 'page.html') }[kind] || demo;
+  scene = await openers[place]({ target, kind, folder: demo, work });
+  if (!scene) { console.log(`-- ${sections.map(([name]) => name)}: ${place} does not open it`); return; }
+  try {
+    browsers = await Promise.all([launch(), launch(), launch(), launch()]);
+    people = {};
+    people.host = await host(browsers[0], logs, 'host', scene.url);
+    people.lan = scene.lan ? await lanGuest(browsers[1], logs, 'lan', scene.lan) : await host(browsers[1], logs, 'lan', scene.url);
+    people.tunnel = scene.invite ? await tunnelGuest(browsers[2], logs, 'tunnel', scene) : await host(browsers[2], logs, 'tunnel', scene.url);
+    console.log(`== ${place}, ${kind}: host, ${scene.lan ? 'LAN guest' : 'second person on this computer'}, ${scene.invite ? 'tunnel guest' : 'third person on this computer'}`);
+    await each((page) => page.waitForFunction(() => window.CodeXRCollaborationRuntime?.getClient?.()?.getState?.().peerId, null, { timeout: 60000 }));
+    if (kind !== 'dom') { await spread(); }
+    for (const [name, section] of sections) { console.log('-- ' + name); await section(); }
+    await scene.shot?.(path.join(shots, `${place}-${kind}-window.png`));
+  } catch (error) {
+    await shoot('failure').catch(() => {});
+    throw error;
+  } finally {
+    await Promise.all(browsers.map((browser) => browser.close()));
+    await scene.stop();
+  }
+}
+
 (async () => {
   fs.mkdirSync(shots, { recursive: true });
   const { createDemoLab } = await import(pathToFileURL(path.join(REPO, 'acceptance', 'fixtures', 'createDemoLab.mjs')).href);
   createDemoLab(demo, { force: true });
+  fs.writeFileSync(path.join(demo, 'page.html'), PAGE);
   writeChat();
-  await Promise.all([
-    start('launch-server.cjs', [demo], 'CONTROL', { CLAUDE_CONFIG_DIR: path.join(work, 'claude') }),
-    start('tunnel-proxy.cjs', [], 'TUNNEL', { LATENCY_MS: '80' }),
-  ]);
   let failed = null;
   try {
-    browsers = await Promise.all([launch(), launch(), launch(), launch()]);
-    people.host = await host(browsers[0], logs);
-    people.lan = await lanGuest(browsers[1], logs);
-    people.tunnel = await tunnelGuest(browsers[2], logs, 'tunnel');
-    await each((page) => page.waitForFunction(() => window.CodeXRCollaborationRuntime?.getClient?.()?.getState?.().peerId, null, { timeout: 60000 }));
-    await spread();
-    for (const [name, section] of [['agent-flow', agentFlow], ['city', city], ['graph', dependencies], ['evolution', evolution]]) {
-      if (runs(name)) { console.log('-- ' + name); await section(); }
+    for (const [kind, all] of Object.entries(SECTIONS)) {
+      const sections = all.filter(([name]) => runs(name));
+      if (sections.length) { await session(kind, sections); }
     }
-  } catch (error) { failed = error; await shoot('failure').catch(() => {}); }
+  } catch (error) { failed = error; }
   fs.writeFileSync(path.join(work, 'pages.log'), logs.join('\n'));
   // A-Frame's own: an animation about to begin on a chart that has just left the table.
   const errors = logs.filter((entry) => /PAGEERROR|Shared interaction/.test(entry) && !/at beginAnimation \(.*aframe/.test(entry));
-  await Promise.all(browsers.map((browser) => browser.close()));
-  children.forEach((child) => child.kill());
+  stopEverything();
   if (errors.length) { console.log(errors.slice(0, 10).join('\n')); }
   console.log(failed ? 'FAILED ' + (failed.stack || failed) : 'ALL SHARED', '\nlogs and screenshots:', work);
   process.exit(failed || errors.length ? 1 : 0);
