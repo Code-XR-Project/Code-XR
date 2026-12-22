@@ -741,7 +741,7 @@ export class HttpServer {
         return `${protocol}://${req.headers.host || `localhost:${this.config.port}`}`;
     }
 
-    /** Room messages for the analysis; #16 "Open in editor", #682 "voice-interpret" and #1000 "building-ask" are answered for every analysis and every host. */
+    /** Room messages for the analysis; #16 "Open in editor", #1159 "agent-voice-*" and #1000 "building-ask" are answered for every analysis and every host. */
     private handleRoomMessage(
         messageContext: CollaborationApplicationMessageContext,
         message: CollaborationMessage,

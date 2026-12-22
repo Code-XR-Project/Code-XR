@@ -31,6 +31,8 @@ function loadWithFont() {
 }
 
 const { font, voice, timers } = loadWithFont();
+// #1159: the controller talks only while a chat is open for the project.
+voice.__testing.setAgentsForTests([{ id: 'session-1', kind: 'claude-code', label: 'Claude Code · demo' }]);
 const { buildVrCaption } = voice.__testing;
 
 function assertAllSupported(value) {
@@ -83,47 +85,21 @@ test('VR caption: at most two parts of two lines each, and the plane holds them'
     assert.equal(buildVrCaption({}, font).value, '');
 });
 
-test('VR consent notice clears when the consent window closes', () => {
-    const notices = [];
-    voice.__testing.setHudForTests({ setVrNotice: (key) => notices.push(key) });
-    voice.__testing.setListenerForTests({ supported: true, local: false, isListening: () => false });
-    timers.length = 0;
-    voice.__testing.onControllerDown();
-    assert.deepEqual(notices, ['vrConsent']);
-    const timer = timers.find((entry) => entry.ms === voice.__testing.VR_CONSENT_WINDOW_MS);
-    assert.ok(timer, 'a timer for the consent window is armed');
-    timer.fn();
-    assert.deepEqual(notices, ['vrConsent', ''], 'the notice is cleared when the window expires');
-    // A later press arms a fresh window; the old timer must not clear the new notice.
-    voice.__testing.onControllerDown();
-    timer.fn();
-    assert.deepEqual(notices, ['vrConsent', '', 'vrConsent'], 'a stale timer leaves a newer notice alone');
-    // Its own timer closes the newer window too (and leaves no armed consent for the next test).
-    timers.filter((entry) => entry.ms === voice.__testing.VR_CONSENT_WINDOW_MS).at(-1).fn();
-    assert.deepEqual(notices, ['vrConsent', '', 'vrConsent', '']);
-});
-
 test('every VR notice timer clears only its own notice, never a newer one', () => {
     const notices = [];
     voice.__testing.setHudForTests({ setVrNotice: (key) => notices.push(key) });
-    // No recognizer: the 4 s "unsupported" notice.
+    // No microphone capture on this page: the 4 s "unsupported" notice.
     voice.__testing.setListenerForTests({ supported: false });
     timers.length = 0;
     voice.__testing.onControllerDown();
     const unsupportedTimer = timers.find((entry) => entry.ms === 4000);
     assert.ok(unsupportedTimer, 'the unsupported notice arms its 4 s timer');
-    // A recognizer now, still no consent: the consent notice replaces it.
-    voice.__testing.setListenerForTests({ supported: true, local: false, isListening: () => false });
-    voice.__testing.onControllerDown();
-    const consentTimer = timers.find((entry) => entry.ms === voice.__testing.VR_CONSENT_WINDOW_MS);
-    assert.deepEqual(notices, ['vrUnsupported', 'vrConsent']);
-    unsupportedTimer.fn();
-    assert.deepEqual(notices, ['vrUnsupported', 'vrConsent'], 'the stale 4 s timer leaves the consent notice up');
-    // The model notice (5 s) over a fresh one, then an older timer fires.
+    assert.deepEqual(notices, ['vrUnsupported']);
+    // #1175: there is no consent notice any more (one local engine); the model notice (5 s) replaces it.
     voice.__testing.showVrNotice('vrModel', 5000);
     const modelTimer = timers.find((entry) => entry.ms === 5000);
-    consentTimer.fn();
-    assert.equal(notices.at(-1), 'vrModel', 'the stale consent timer leaves the model notice up');
+    unsupportedTimer.fn();
+    assert.equal(notices.at(-1), 'vrModel', 'the stale 4 s timer leaves the model notice up');
     modelTimer.fn();
     assert.equal(notices.at(-1), '', 'a notice still showing is cleared by its own timer');
     const count = notices.length;

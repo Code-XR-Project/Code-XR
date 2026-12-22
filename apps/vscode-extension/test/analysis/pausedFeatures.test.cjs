@@ -92,7 +92,7 @@ test('the paused commands are hidden from the Command Palette and still register
     }
 });
 
-test('#1119 the editor menus, the risk CodeLens, the scene\'s "Ask" and the voice question read the switch', () => {
+test('#1119 the editor menus, the risk CodeLens and the scene\'s "Ask" read the switch (#1159: voice no longer asks buildings)', () => {
     const pkg = JSON.parse(read('package.json'));
     for (const location of ['editor/context', 'editor/title/context']) {
         const entry = pkg.contributes.menus[location].find((item) => item.command === 'codeXR.editor.askFile');
@@ -104,6 +104,4 @@ test('#1119 the editor menus, the risk CodeLens, the scene\'s "Ask" and the voic
     const talk = read('templates/components/codexr/drill-down/drillDownRuntime/buildingTalk.js');
     assert.match(talk, /return !talkPaused\(\) && !!target/);
     assert.match(talk, /isModePaused\?\.\('buildingTalk'\)/);
-    const executor = read('templates/components/codexr/voice/codexrVoiceRuntime/executor.js');
-    assert.match(executor, /isModePaused\?\.\('buildingTalk'\) === true\) \{ return done\('ask', false, say\(lang, 'askPaused'\)/);
 });

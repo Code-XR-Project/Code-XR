@@ -10,7 +10,7 @@ type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: un
  * #951: dictation in the chat composer, the main-process side. Each message
  * of the speech protocol goes to the shared host (`@codexr/core/server/
  * analysis/dictationHost`), which answers with the scene's own handlers: the local
- * Whisper model under the core's storage (`speech-models/`, the one the
+ * speech model under the core's storage (`speech-models/`, the one the
  * scene's consent card downloads), its audio preparation and transcript
  * cleaning. Answers go to the calling window only. The call returns at once:
  * a transcription can take seconds and its answer comes as an event.

@@ -3,8 +3,8 @@
 // commits; "Reveal Active File in XR Scene" from the command palette flies in
 // the classic analysis and the dependency graph, the risk lens's "Show in XR"
 // switches the scene to the Code forecast and flies once the city is drawn,
-// the viewer's W key takes the camera back mid-flight, and a typed voice
-// "fly to <file>" flies too. The flights are read in the IDE's scene opened in
+// and the viewer's W key takes the camera back mid-flight (the typed voice
+// "fly to <file>" went with the voice commands, #1159). The flights are read in the IDE's scene opened in
 // Chromium on the same local server (a page on this machine, so it reacts to
 // the IDE like the IDE's own scene pane); the IDE window is captured as well.
 import assert from 'node:assert/strict';
@@ -91,7 +91,7 @@ async function flownBy(page, label, action, timeout = 20000, { sameLayout = true
 
 export default {
     id: 'ide-fly-to',
-    title: 'IDE: Reveal in XR, the risk lens\'s Show in XR and voice "fly to" fly the scene\'s desktop camera to the file',
+    title: 'IDE: Reveal in XR, the risk lens\'s Show in XR fly the scene\'s desktop camera to the file',
     layer: 'ide',
     issues: [635],
     manual: [
@@ -157,15 +157,6 @@ export default {
             await page.waitForTimeout(800);
             await evidence.shot(page, 'fly-dependency-graph', `The camera after Reveal in XR on ${FILE} in the dependency graph: its node's card pinned and framed`);
 
-            await evidence.check('In the dependency graph, a typed voice "fly to loans" (this view leads) lands framing the node', async () => {
-                await page.waitForFunction(() => window.CodeXRVoiceRuntime?.getState?.().mounted === true, undefined, { timeout: 30000 });
-                const flight = await flownBy(page, 'dependency graph (voice)', () => page.evaluate(() => window.CodeXRVoiceRuntime.run('fly to loans')));
-                assert.equal(flight.reason, 'landed');
-                return flight;
-            });
-            await page.waitForTimeout(800);
-            await evidence.shot(page, 'fly-dependency-graph-voice', 'Voice "fly to loans" in the dependency graph: the camera framing the loans.py node');
-
             // The Code forecast is learned once (its first visit), then the scene goes back to the graph.
             await evidence.check('The scene learns the Code forecast once', async () => {
                 assert.equal((await ide.exec(() => window.codexr.codexr.switchSceneMode('forecast')))?.ok, true);
@@ -194,19 +185,9 @@ export default {
             await evidence.shot(page, 'fly-forecast-risk-lens', `The camera after the risk lens's Show in XR on ${RISKY}: the Code forecast city, its building framed from above`);
             await evidence.shot(ide.screenTarget(), 'ide-risk-lens-forecast', `The IDE window after Show in XR from the risk lens on ${RISKY}`);
 
-            await evidence.check('A typed voice "fly to loans" flies to the file in the forecast city', async () => {
-                await page.waitForFunction(() => window.CodeXRVoiceRuntime?.getState?.().mounted === true, undefined, { timeout: 30000 });
-                await page.evaluate(() => window.CodeXRVoiceRuntime.openCommandBox());
-                const flight = await flownBy(page, 'voice', () => page.evaluate(() => window.CodeXRVoiceRuntime.run('fly to loans')));
-                const last = await page.evaluate(() => window.CodeXRVoiceRuntime.getState().last);
-                assert.match(JSON.stringify(last), /Flying to/, JSON.stringify(last));
-                return { ...flight, last };
-            });
-            await page.waitForTimeout(800);
-            await evidence.shot(page, 'fly-voice', 'The typed voice command "fly to loans": the camera on loans.py in the forecast city, the command box saying "Flying to"');
             await evidence.check('W in the scene mid-flight hands the camera back to the viewer, and nothing moves after', async () => {
                 await page.evaluate(() => { document.activeElement?.blur?.(); return true; });
-                await assertHandBack(page, () => page.evaluate(() => window.CodeXRVoiceRuntime.run('fly to billing')), 'voice fly to');
+                await assertHandBack(page, () => page.evaluate((file) => window.CodeXRForecastRuntime.flyToFile(file), RISKY), 'forecast fly to');
                 return (await readFlight(page)).reason;
             });
             await clickEl(ide, 'button[data-view="explorer"]', 'the Explorer').catch(() => undefined);

@@ -9,6 +9,7 @@
  *     lib/codexr.js (+ lazy chunks)                                     (the kit's bundle)
  *     runtime/templates, runtime/resources                              (from apps/vscode-extension)
  *     runtime/dist/code_analysis/python                                 (from backend/src)
+ *     runtime/dist/speech                                               (the speech engine, #1164)
  *
  * and dist/.claude-plugin/marketplace.json, a local marketplace naming it,
  * so the plugin installs from the repository folder:
@@ -58,6 +59,15 @@ function stageBundle(target) {
     copyTree(path.join(extensionRoot, 'templates'), path.join(runtime, 'templates'));
     copyTree(path.join(extensionRoot, 'resources'), path.join(runtime, 'resources'));
     copyTree(path.join(repoRoot, 'backend', 'src'), path.join(runtime, 'dist', 'code_analysis', 'python'));
+    // #1164, #1175: the speech engines (webpack's `speech` bundle). Without them the
+    // scene's microphone and Code-XR's voice report "unavailable".
+    const speech = path.join(dist, 'speech');
+    for (const file of ['recognizerEngine.js', 'voiceEngine.js', path.join('sherpa-onnx', 'sherpa-onnx-wasm-nodejs.wasm')]) {
+        if (!fs.existsSync(path.join(speech, file))) {
+            throw new Error(`dist/speech/${file} is missing: run webpack first (npm run build).`);
+        }
+    }
+    copyTree(speech, path.join(runtime, 'dist', 'speech'));
     for (const license of ['LICENSE', 'LICENSE.md']) {
         const file = path.join(repoRoot, license);
         if (fs.existsSync(file)) {
