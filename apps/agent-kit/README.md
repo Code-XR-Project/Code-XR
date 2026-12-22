@@ -131,6 +131,16 @@ can still use the MCP tools when asked ("which file is riskiest?"). The plugin
 has deliberately only this command (Adrián, 2026-12-21); its arguments were
 added at his request (#1148). Its MCP server follows `CLAUDE_PROJECT_DIR`.
 
+**Tab completes it (#1158).** While a `/code-xr` command is typed, the rest of it
+shows dim after the cursor and a menu lists every match; Tab writes it. It
+completes the commands, the files of the open scene (after `focus` and
+`metrics`, by path or by name), and the names and values of `config`. The dim
+text is not part of the prompt. `plugin/hooks/completion.js` draws it, and asks
+the server once per command typed what there is
+(`src/mcp/launcherCompletion.ts`, from the lists of `help` and `config`). It
+needs Claude Code's hooks modules: checked on 2.1.355; on 2.1.352 and before
+the fixed hint stays.
+
 **The command costs no tokens (#1144).** `/code-xr` and all its arguments are
 answered before they reach Claude:
 
@@ -138,7 +148,8 @@ answered before they reach Claude:
    (`command.run`), calls the `run_command` tool of the plugin's MCP server
    and prints its answer. Questions (create the Python environment, delete
    the chats, open the scene to the network) are Claude Code's own dialog.
-2. Where hooks modules are not available (older versions, or switched off),
+2. Where hooks modules are not available (older versions, or switched off)
+   or cannot reach that tool (2.1.352 and before),
    the `UserPromptExpansion` hook in `hooks.json` calls the same tool and
    blocks the command with the answer. Claude Code prints it under
    "operation blocked by hook". There is no dialog: the answer names what to

@@ -11,6 +11,7 @@ import { defaultExportFolder } from '../runtime/sceneExport';
 import { normalizeSettings, type KitSettings, type SettingValue } from '../settings/kitSettings';
 import { cleanChats, chatsOf, failedClause, keptClause } from './cleanChats';
 import { runConfig } from './launcherConfig';
+import { completionTable } from './launcherCompletion';
 import { helpText, hotspotsText, matchFile, metricsText, turnText } from './launcherReports';
 
 /**
@@ -407,7 +408,7 @@ export function launcherHandler(options: LauncherOptions): McpToolHandler {
                     session: { type: 'string' },
                     confirmed: { type: 'boolean' },
                     reply: { type: 'string', enum: ['answer', 'hook'] },
-                    event: { type: 'string', enum: ['prompt', 'settings'] },
+                    event: { type: 'string', enum: ['prompt', 'settings', 'complete'] },
                     prompt: { type: 'string' },
                     settings: { type: 'object' },
                 },
@@ -426,6 +427,12 @@ export function launcherHandler(options: LauncherOptions): McpToolHandler {
             }
             if (args['event'] === 'settings') {
                 return { content: [{ type: 'text', text: '{}' }] };
+            }
+            if (args['event'] === 'complete') {
+                // No scene, no files: the commands that name one need it open too.
+                const records = await options.runtime.fileMetrics({ fresh: false }).catch(() => []);
+                const table = completionTable(options.runtime.currentSettings(), records.map((record) => record.relativePath));
+                return { content: [{ type: 'text', text: JSON.stringify(table) }] };
             }
             const answer = await run({
                 args: typeof args['args'] === 'string' ? args['args'] : '',
