@@ -133,6 +133,8 @@
     }
 
     return {
+      // #1164: { open, closes, lastCloseCode } of the room socket, or null on an older client.
+      connection: function () { return typeof client.connection === 'function' ? client.connection() : null; },
       status: function (model) { return speechRequest('status', null, LOCAL_STATUS_TIMEOUT_MS, model); },
       download: function (onStatus, model) { return speechRequest('download', onStatus, 0, model); },
       transcribe: function (request) {
@@ -371,9 +373,15 @@
       var model = modelKey();
       var timer = scope.setTimeout(function () { settle({ ok: false, reason: 'timeout' }); }, model === 'accurate' ? LOCAL_ACCURATE_RESULT_TIMEOUT_MS : LOCAL_RESULT_TIMEOUT_MS);
       var sentAt = Date.now();
+      var closesAtSend = transport.connection?.()?.closes;
       function settle(answer) {
         if (settled) { return; }
         settled = true;
+        // #1164: no answer and the room socket dropped meanwhile: the answer was lost with it, say so.
+        var link = transport.connection?.();
+        var dropped = link && typeof closesAtSend === 'number' && link.closes > closesAtSend;
+        if (lastCapture && link) { lastCapture.socketCloses = dropped ? link.closes - closesAtSend : 0; lastCapture.lastCloseCode = link.lastCloseCode; }
+        if (answer?.reason === 'timeout' && dropped) { answer = { ok: false, reason: 'disconnected', detail: 'code ' + link.lastCloseCode }; }
         // #1164: how long the host took, for getState() (a slow host vs a lost connection).
         if (lastCapture) { lastCapture.transcribeMs = Date.now() - sentAt; lastCapture.result = answer?.ok ? 'ok' : String(answer?.reason || 'failed'); }
         scope.clearTimeout(timer);

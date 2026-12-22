@@ -176,8 +176,12 @@ async function transcribeCollected(sender: VoiceSpeechSender, audio: PendingAudi
         return;
     }
     transcribing.add(sender.peerId);
+    const startedAt = Date.now();
+    // #1164: in the log, so a slow or stuck transcription can be told from a lost answer.
+    logger.info(`Transcribing ${(speechOnly.length / 16_000).toFixed(1)} s of audio (${audio.lang}, ${audio.model} model)`);
     try {
         const text = cleanTranscript(await speech.transcribe(speechOnly, audio.lang));
+        logger.info(`Transcribed in ${Date.now() - startedAt} ms (${text ? `${text.length} characters` : 'no text'})`);
         replyTranscript(sender, audio.requestId, text ? { ok: true, text } : { ok: false, reason: 'empty' });
     } catch (error) {
         logger.warn('Local transcription failed:', error);
