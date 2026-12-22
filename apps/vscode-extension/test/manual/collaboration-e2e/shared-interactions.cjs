@@ -261,9 +261,9 @@ async function evolution() {
     start('launch-server.cjs', [demo], 'CONTROL', { CLAUDE_CONFIG_DIR: path.join(work, 'claude') }),
     start('tunnel-proxy.cjs', [], 'TUNNEL', { LATENCY_MS: '80' }),
   ]);
-  browsers = await Promise.all([launch(), launch(), launch(), launch()]);
   let failed = null;
   try {
+    browsers = await Promise.all([launch(), launch(), launch(), launch()]);
     people.host = await host(browsers[0], logs);
     people.lan = await lanGuest(browsers[1], logs);
     people.tunnel = await tunnelGuest(browsers[2], logs, 'tunnel');
