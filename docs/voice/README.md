@@ -17,6 +17,20 @@ Which chats count:
 | Headset (Quest browser, any WebXR session) | Hold **Y** (left controller) or **B** (right controller). The caption and the answer appear on a small panel under your view. | n/a |
 | Browser without a working speech recognizer (Firefox, the Code-XR IDE's WebView2, WebKitGTK and WKWebView views) | The same keys, with **local speech-to-text** (Whisper, below): the scene records the audio and the editor transcribes it on this computer. | Same as desktop. |
 
+### Per browser: what transcribes and what can fail (#1173, 22 Dec 2026)
+
+| Browser | Transcribes with | What can fail, and what the scene does |
+|---|---|---|
+| Chrome, Edge (desktop) | The browser's own service (Google, Microsoft), online | No network or a blocked service: `network` / `service-not-allowed` switches to local Whisper for the session. |
+| Chromium builds without Google's key (Linux distros), Opera, Vivaldi, Arc | A recognizer object with no service behind it | `network` at once, or nothing heard twice in a row (`silent`): switches to local Whisper. |
+| Brave | Local Whisper (detected up front by `navigator.brave`: it ships the recognizer but blocks its service) | Autoplay off kept the AudioContext suspended (fixed: made and resumed inside the key press). 22 Dec: the sentence did not come back and Brave opened new room sockets mid-test; answers now follow the view to its new socket, the close code is logged as a warning, and a lost answer is reported instead of waiting in silence. Root cause of the drops not confirmed yet. |
+| Firefox | Local Whisper (no recognizer) | Works (Adrián, 22 Dec). |
+| Safari (macOS) | Its own recognizer (Siri) | Siri off: `service-not-allowed` switches to local Whisper. Not tested on a Mac. |
+| Code-XR IDE (WebView2, WebKitGTK, WKWebView) | Local Whisper | WebView2's recognizer has no service (`network`); the IDE grants the microphone to the scene's own loopback page only. |
+| Quest browser, LAN or tunnel guests | n/a | Voice is local-only: a guest is refused (`refused`), and over plain http the browser offers no microphone at all. |
+
+Common to every local case: the microphone prompt (`not-allowed`), no audio blocks (`local-no-audio`, autoplay or a suspended context), pure silence (`local-silent`), the engine missing from the install (`local-unavailable`), the model not downloaded (the card), a slow host (the caption counts the seconds; a live transcript that takes more than 2.5 s stops for that press so the final one is not held up; the chosen model is loaded when a chat appears, not on the first press), and the room socket dropping (`local-disconnected`). Measured end to end here (real kit server, Chromium with a fake microphone playing a 5 s Spanish recording, Whisper small on 3 threads): first press 8 s (14 s before the model was loaded ahead), then 7-8 s; the text reached the chat's inbox word for word.
+
 Next to the microphone: a chip with the chat's name (when several chats are open, a click moves to the next one; the choice is only ever the person's), the **read aloud** toggle and the **EN/ES** chip, which sets the recognition language (`localStorage` `codexr:voice:lang`; the first default follows `navigator.language`).
 
 The answer appears in a panel above the microphone and is read aloud. While the chat works, what it writes between its steps ("First I read the tests.") is shown and read too, marked as working, so you hear what it is doing before the final answer:

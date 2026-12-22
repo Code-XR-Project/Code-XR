@@ -20,6 +20,12 @@ import {
 } from '../../voice/speechProtocol';
 
 const logger = getLogger('VOICE_SPEECH');
+const SLOW_TRANSCRIPTION_MS = 15_000;
+/**
+ * #1173: a live transcript that takes longer than this cannot keep up with the speaker; the press stops making
+ * them, so the final transcription (which waits for the one in flight) is not held up by more of them.
+ */
+const PARTIAL_TOO_SLOW_MS = 2_500;
 
 /**
  * #687: the scene's local speech-to-text over the collaboration room, shared
@@ -152,6 +158,16 @@ export async function handleVoiceTranscribeMessage(sender: VoiceSpeechSender, pa
     return true;
 }
 
+/** A slow transcription is in the log even without verbose logging. */
+function logTranscribed(took: number, text: string): void {
+    const line = `Transcribed in ${took} ms (${text ? `${text.length} characters` : 'no text'})`;
+    if (took > SLOW_TRANSCRIPTION_MS) {
+        logger.warn(`${line}: slow`);
+    } else {
+        logger.info(line);
+    }
+}
+
 async function transcribeCollected(sender: VoiceSpeechSender, audio: PendingAudio, speech: LocalSpeechService): Promise<void> {
     // #697: the key is released, the live transcript of this press ends here.
     liveByPeer.delete(sender.peerId);
@@ -181,7 +197,7 @@ async function transcribeCollected(sender: VoiceSpeechSender, audio: PendingAudi
     logger.info(`Transcribing ${(speechOnly.length / 16_000).toFixed(1)} s of audio (${audio.lang}, ${audio.model} model)`);
     try {
         const text = cleanTranscript(await speech.transcribe(speechOnly, audio.lang));
-        logger.info(`Transcribed in ${Date.now() - startedAt} ms (${text ? `${text.length} characters` : 'no text'})`);
+        logTranscribed(Date.now() - startedAt, text);
         replyTranscript(sender, audio.requestId, text ? { ok: true, text } : { ok: false, reason: 'empty' });
     } catch (error) {
         logger.warn('Local transcription failed:', error);
@@ -202,6 +218,8 @@ interface LiveAudio {
     running: boolean;
     /** Audio arrived while it ran: transcribe again when it ends. */
     dirty: boolean;
+    /** #1173: a run took longer than PARTIAL_TOO_SLOW_MS: no more live transcripts for this press. */
+    tooSlow: boolean;
     lastText: string;
 }
 
@@ -229,13 +247,8 @@ export async function handleVoicePartialMessage(sender: VoiceSpeechSender, paylo
         liveByPeer.delete(sender.peerId);
         return true;
     }
-    let live = liveByPeer.get(sender.peerId);
-    if (piece.seq === 0) {
-        live = { requestId: piece.requestId, lang: piece.lang, parts: [], bytes: 0, running: false, dirty: false, lastText: '' };
-        liveByPeer.set(sender.peerId, live);
-    }
-    if (!live || live.requestId !== piece.requestId || live.parts.length !== piece.seq) {
-        liveByPeer.delete(sender.peerId);
+    const live = liveStreamFor(sender.peerId, piece);
+    if (!live) {
         return true;
     }
     const part = Buffer.from(piece.pcm, 'base64');
@@ -244,12 +257,42 @@ export async function handleVoicePartialMessage(sender: VoiceSpeechSender, paylo
     }
     live.parts.push(part);
     live.bytes += part.length;
-    if (live.running) {
-        live.dirty = true;
+    if (live.running || live.tooSlow) {
+        live.dirty = !live.tooSlow;
         return true;
     }
     await runPartial(sender, live, service('fast', true));
     return true;
+}
+
+/** The live stream this piece continues (a new one for piece 0), or null when it is out of order. */
+function liveStreamFor(peerId: string, piece: { requestId: string; lang: TranscribeChunk['lang']; seq: number }): LiveAudio | null {
+    let live = liveByPeer.get(peerId);
+    if (piece.seq === 0) {
+        live = { requestId: piece.requestId, lang: piece.lang, parts: [], bytes: 0, running: false, dirty: false, tooSlow: false, lastText: '' };
+        liveByPeer.set(peerId, live);
+    }
+    if (!live || live.requestId !== piece.requestId || live.parts.length !== piece.seq) {
+        liveByPeer.delete(peerId);
+        return null;
+    }
+    return live;
+}
+
+/** The live audio so far, transcribed once; '' when it holds no speech. Marks the stream too slow to keep up. */
+async function transcribeLive(live: LiveAudio, speech: LocalSpeechService): Promise<string> {
+    const samples = pcm16ToFloat32(Buffer.concat(live.parts));
+    const speechOnly = samples ? prepareSpeechAudio(samples) : null;
+    if (!speechOnly) {
+        return '';
+    }
+    const startedAt = Date.now();
+    const text = cleanTranscript(await speech.transcribe(speechOnly, live.lang));
+    if (Date.now() - startedAt > PARTIAL_TOO_SLOW_MS) {
+        live.tooSlow = true;
+        live.dirty = false;
+    }
+    return text;
 }
 
 async function runPartial(sender: VoiceSpeechSender, live: LiveAudio, speech: LocalSpeechService): Promise<void> {
@@ -261,12 +304,7 @@ async function runPartial(sender: VoiceSpeechSender, live: LiveAudio, speech: Lo
     try {
         do {
             live.dirty = false;
-            const samples = pcm16ToFloat32(Buffer.concat(live.parts));
-            const speechOnly = samples ? prepareSpeechAudio(samples) : null;
-            if (!speechOnly) {
-                continue;
-            }
-            const text = cleanTranscript(await speech.transcribe(speechOnly, live.lang));
+            const text = await transcribeLive(live, speech);
             if (isCurrent() && text && text !== live.lastText) {
                 live.lastText = text;
                 replyPartial(sender, live.requestId, text);

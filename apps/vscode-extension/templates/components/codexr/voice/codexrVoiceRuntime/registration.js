@@ -385,6 +385,16 @@
     voice.hud?.setAgent(voice.agent, agents.length);
     // #1164: a chat is there, so answers will come: learn whether Code-XR's voice is on this computer (and warm it up).
     if (voice.agent && voice.speaker && !voice.speaker.voice()) { voice.speaker.status(); }
+    // #1173: the same for the chosen speech model, so the first press does not wait for it to load (~3-15 s).
+    if (voice.agent && !voice.speechWarmed && voice.listener && voice.listener === voice.localListener && speechModelChoice()) {
+      var transport = speechTransport(root);
+      if (transport) {
+        voice.speechWarmed = true;
+        transport.status(speechModel()).then(function (status) {
+          if (status?.state === 'ready') { voice.localListener.setModelReady(true); }
+        }, function () { voice.speechWarmed = false; });
+      }
+    }
   }
 
   // ---- Listening ------------------------------------------------------------
