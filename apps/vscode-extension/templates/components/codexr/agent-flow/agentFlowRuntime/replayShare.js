@@ -620,6 +620,8 @@
     share.take = null;
     clearShareTimers();
     if (!take) { return; }
+    // What the others did while this screen was being filmed (#1177).
+    shared.playback?.retry();
     if (take.directorOn && director.enabled && reason !== 'immersive' && reason !== 'closed') { setDirector(false, 'user'); }
   }
 

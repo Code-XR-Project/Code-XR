@@ -36,6 +36,8 @@ export const SERVER_OWNED_ENTITY_KINDS: ReadonlySet<string> = new Set([
     'drill-down',
     'forecast',
     'futures',
+    // Written through `shared-interaction` only (sharedInteractions.ts).
+    'interaction',
 ]);
 
 /** Shared entities a room may hold; a peer cannot add more (COLLAB-ROOM-5). */

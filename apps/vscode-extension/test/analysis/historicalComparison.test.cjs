@@ -689,8 +689,9 @@ test('project evolution builds a chronological Git movie and publishes shared XR
     // movie remembers whether it was playing and resumes on re-entry.
     assert.match(runtime, /function releaseEvolutionOnLeave\(\)/);
     assert.match(runtime, /deactivate: function \(\) \{\s*releaseEvolutionOnLeave\(\);/);
-    // Leaving preserves the running flag before stop() so re-entry can resume.
-    assert.match(runtime, /state\.resumePlayback = state\.resumePlayback \|\| state\.playing/);
+    // Leaving preserves the running flag before stop() so re-entry can resume
+    // (only on the page that drives the movie, #1177).
+    assert.match(runtime, /state\.resumePlayback = state\.resumePlayback \|\| \(state\.playing && !state\.follows\)/);
     // Resume is deferred, not one-shot: re-entry re-applies the chart mapping,
     // whose safety lock silently rejected a plain play(); the flag survives and
     // setMappingApplying(false) retries once the change settles.
@@ -735,8 +736,8 @@ test('project evolution builds a chronological Git movie and publishes shared XR
     assert.match(portablePaths, /toPortableRelativePath\(analyzedTargetPath, sourcePath\)/, 'canary: the service still routes paths through the shared helper');
     assert.match(portablePaths, /if \(!isAbsoluteOnAnyPlatform\(candidate\)\)/);
     assert.ok(portablePaths.includes(".replace(/\\\\/g, '/')"));
-    assert.match(runtime, /play: play/);
-    assert.match(runtime, /seek: seek/);
+    assert.match(runtime, /play: function \(\) \{ return movieByPerson\(play\); \}/);
+    assert.match(runtime, /seek: function \(index\) \{ return movieByPerson\(seek, index\); \}/);
     assert.doesNotMatch(runtime, /data\.data = prepared\.payload/);
     assert.doesNotMatch(runtime, /buildEvolutionVisualPayload/);
     assert.match(runtime, /beginChartDataTransition/);

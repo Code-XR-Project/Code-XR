@@ -244,7 +244,7 @@
     var divider = entity('a-plane', { width: W - 0.12, height: 0.004, material: 'color: ' + ACCENT + '; opacity: 0.45; transparent: true; shader: flat' });
     var close = entity('a-plane', { width: 0.11, height: 0.085, material: 'color: #334155; shader: flat' });
     close.appendChild(text('X', '0 0 0.002', 0.5, '#f8fafc', 'center', 8));
-    clickable(close, function () { hideTurnSummary(v); });
+    clickable(close, function () { hideTurnSummaryByPerson(v); });
     [frame, backing, bar, title, subtitle, divider, close].forEach(function (node) { inner.appendChild(node); });
     var lines = [];
     for (var i = 0; i < 6; i += 1) {
@@ -452,7 +452,7 @@
    */
   function focusSummaryFile(v, fileIndex) {
     if (!v?.files?.[fileIndex]) { return null; }
-    if (!(v.pin && !v.pin.station && v.pin.file === fileIndex)) { togglePin(v, fileIndex, -1); }
+    if (!(v.pin && !v.pin.station && v.pin.file === fileIndex)) { togglePinByPerson(v, fileIndex, -1); }
     var box = highlightBoxOf(v, fileIndex);
     var flyTo = root.CodeXRCommonRuntime?.flyCameraTo;
     var flight = { flown: false, reason: box ? 'no-runtime' : 'no-target' };

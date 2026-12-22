@@ -1,0 +1,288 @@
+'use strict';
+
+/**
+ * #1177: what one person does on the table reaches everyone in the room, and
+ * what they only look at does not. The real room server and the real browser
+ * client (one per page), joined by real sockets; the analyses are stand-ins.
+ */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const path = require('node:path');
+const WebSocket = require('ws');
+
+const projectRoot = path.resolve(__dirname, '..', '..');
+const { requireAssembledRuntime } = require('../helpers/runtimeAssembly.cjs');
+const { CollaborationRoomServer } = require(path.join(projectRoot, 'out', 'core', 'server', 'collaboration', 'collaborationRoomServer.js'));
+const { GuestView } = require(path.join(projectRoot, 'out', 'core', 'server', 'remote', 'guestView.js'));
+const collaborationRuntime = requireAssembledRuntime('collaboration', 'codexrCollaborationRuntime.js');
+
+const FACET = 'test:pins';
+
+async function until(check, what) {
+    for (let i = 0; i < 300; i += 1) {
+        const value = check();
+        if (value) { return value; }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error(`Timed out waiting for ${what}`);
+}
+
+/** Long enough for a message to go around the room, to assert that nothing did. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 80));
+
+async function room(t) {
+    const server = http.createServer((_request, response) => { response.writeHead(404); response.end(); });
+    const collaboration = new CollaborationRoomServer(server);
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const host = `127.0.0.1:${server.address().port}`;
+    const clients = [];
+    t.after(async () => {
+        clients.forEach((client) => client.disconnect?.());
+        collaboration.dispose();
+        server.closeAllConnections?.();
+        await new Promise((resolve) => server.close(resolve));
+    });
+    return {
+        collaboration,
+        url: `ws://${host}/codexr-room`,
+        /** A page of the scene, with its own client. `document`: for the charts it shows. */
+        async page(document) {
+            const client = collaborationRuntime.createClient({
+                document: { readyState: 'complete', addEventListener() {}, querySelector: () => null, getElementById: () => null, dispatchEvent: () => true, ...document },
+                location: { protocol: 'http:', host, pathname: '/', search: '' },
+                WebSocket,
+                CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+                addEventListener() {},
+                setTimeout, clearTimeout, setInterval, clearInterval,
+                console: { log() {}, warn() {}, error() {} },
+            });
+            clients.push(client);
+            client.connect({ presenceEnabled: false, cursorPresenceEnabled: false });
+            await until(() => client.getState().peerId, 'the page to join');
+            return client;
+        },
+    };
+}
+
+/** An analysis with pinned cards: `click` is a person, `show` is what stands on the table. */
+function pinnedCards(client, { context = 'folder@1', ready = true } = {}) {
+    const table = { cards: new Set(), context, ready, applied: 0 };
+    table.shared = client.createSharedInteraction({
+        facet: FACET,
+        context: () => table.context,
+        items: () => Object.fromEntries([...table.cards].map((card) => [card, 1])),
+        apply(state) {
+            if (!table.ready) { return false; }
+            table.applied += 1;
+            table.cards = new Set(Object.keys(state.items));
+            return true;
+        },
+    });
+    table.click = (card) => {
+        const open = !table.cards.has(card);
+        table.cards[open ? 'add' : 'delete'](card);
+        return table.shared.shareItem(card, open ? 1 : null);
+    };
+    table.shows = (...cards) => [...table.cards].sort().join() === cards.sort().join();
+    return table;
+}
+
+test('a card one person opens is open for everyone, and any of them can close it', async (t) => {
+    const { page } = await room(t);
+    const [ana, ben, eva] = [pinnedCards(await page()), pinnedCards(await page()), pinnedCards(await page())];
+    ana.click('a.ts');
+    await until(() => ben.shows('a.ts') && eva.shows('a.ts'), 'the card on the other pages');
+    ben.click('b.ts');
+    await until(() => [ana, ben, eva].every((table) => table.shows('a.ts', 'b.ts')), 'both cards everywhere');
+    eva.click('a.ts');
+    await until(() => [ana, ben, eva].every((table) => table.shows('b.ts')), 'the card closed everywhere');
+});
+
+test('what is applied from the room is never sent again', async (t) => {
+    const { page, url } = await room(t);
+    const first = await page();
+    const witness = await socket(t, url, first.getState().roomId);
+    const ana = pinnedCards(first);
+    const ben = pinnedCards(await page());
+    ana.click('a.ts');
+    await until(() => ben.shows('a.ts'), 'the card');
+    await settle();
+    assert.equal(witness.states().length, 1, 'one action, one message');
+});
+
+test('two people acting at the same moment end up with the same table', async (t) => {
+    const { page } = await room(t);
+    const tables = [pinnedCards(await page()), pinnedCards(await page())];
+    for (let i = 0; i < 6; i += 1) {
+        tables[0].click(`a${i}`);
+        tables[1].click(`b${i}`);
+        if (i % 2) { tables[0].click(`a${i - 1}`); }
+    }
+    await settle();
+    await until(() => tables[0].shows(...tables[1].cards), 'the same cards on both');
+    assert.deepEqual([...tables[0].cards].sort(), ['a1', 'a3', 'a5', 'b0', 'b1', 'b2', 'b3', 'b4', 'b5']);
+});
+
+test('a person who joins later sees the cards, even when their scene is ready after the room', async (t) => {
+    const { page } = await room(t);
+    const ana = pinnedCards(await page());
+    ana.click('a.ts');
+    const late = pinnedCards(await page(), { ready: false });
+    await settle();
+    assert.equal(late.cards.size, 0);
+    late.ready = true;
+    late.shared.retry();
+    await until(() => late.shows('a.ts'), 'the card on the late page');
+});
+
+test('a card of another table is ignored, and the first card of a new one starts its list again', async (t) => {
+    const { page } = await room(t);
+    const ana = pinnedCards(await page());
+    const ben = pinnedCards(await page());
+    ana.click('a.ts');
+    await until(() => ben.shows('a.ts'), 'the card');
+    ana.context = ben.context = 'folder@2';
+    ana.cards.clear(); ben.cards.clear();
+    ana.click('z.ts');
+    await until(() => ben.shows('z.ts'), 'only the new table\'s card');
+    ana.context = null;
+    ana.cards.clear();
+    assert.equal(ana.click('private.ts'), false, 'nothing leaves a page that shows something of its own');
+    await settle();
+    assert.ok(ben.shows('z.ts'));
+});
+
+/** A replay: `read` says where it is, `apply` moves it. */
+function replay(client, at = {}) {
+    const film = { state: { playing: false, index: 0, ...at } };
+    film.shared = client.createSharedPlayback({
+        facet: 'test:playback', context: () => 'film', everyMs: 40, silenceMs: 200,
+        read: () => ({ ...film.state }),
+        apply(state) { film.state = { ...state.value }; return true; },
+    });
+    film.person = (state) => { Object.assign(film.state, state); return film.shared.acted(); };
+    return film;
+}
+
+test('the replay follows whoever touched it last, and its ticks correct the others', async (t) => {
+    const { page } = await room(t);
+    const [ana, ben] = [replay(await page()), replay(await page())];
+    ana.person({ playing: true, index: 3 });
+    await until(() => ben.state.playing && ben.state.index === 3, 'the play');
+    assert.equal(ana.shared.leads(), true);
+    ana.state.index = 9;
+    await until(() => ben.state.index === 9, 'the tick');
+    ben.person({ playing: false, index: 5 });
+    await until(() => !ana.state.playing && ana.state.index === 5, 'the pause of the other person');
+    assert.equal(ana.shared.leads(), false);
+    assert.equal(ben.shared.leads(), true);
+});
+
+test('when the page that leads is closed, another one leads', async (t) => {
+    const { page } = await room(t);
+    const leader = await page();
+    const ana = replay(leader);
+    const ben = replay(await page());
+    ana.person({ playing: true, index: 1 });
+    await until(() => ben.state.playing, 'the play');
+    ana.shared.dispose();
+    await until(() => ben.shared.leads(), 'the other page to lead');
+    ben.state.index = 7;
+    const eva = replay(await page());
+    await until(() => eva.state.index === 7, 'a late page at the right step');
+});
+
+/** Babia charts on a page, as the scene has them. */
+function charts(legendScale, root = 'boat:home/ana/shop') {
+    const listeners = [];
+    // The ids as Babia writes them; a guest of the tunnel has the folders above the project rewritten.
+    const byPath = new Map(['', '/src', '/src/a.ts', '/src/b.ts'].map((below) => [below.slice(1), { id: root + below, alreadyActive: false }]));
+    const boxes = new Map([...byPath.values()].map((box) => [box.id, box]));
+    const boats = {
+        data: { legend_scale: legendScale }, boxes,
+        interactions: { togglePin(box) { box.alreadyActive = !box.alreadyActive; }, drop(box) { box.alreadyActive = false; } },
+    };
+    return {
+        open: (file) => byPath.get(file).alreadyActive,
+        click(file) { boats.interactions.togglePin(byPath.get(file)); listeners.forEach((listener) => listener({ target: byPath.get(file) })); },
+        document: {
+            querySelectorAll: () => [{ id: 'chart', components: { 'babia-boats': boats } }],
+            addEventListener(type, listener) { if (type === 'click') { listeners.push(listener); } },
+        },
+    };
+}
+
+test('the legends BabiaXR pins on a click are open on every chart; where Code-XR mutes them, none travels', async (t) => {
+    const { page, url } = await room(t);
+    const [ana, ben, muted] = [charts(1), charts(1, 'boat:-/-/shop'), charts(0)];
+    let first = null;
+    for (const chart of [ana, ben, muted]) { const client = await page(chart.document); first ||= client; }
+    const witness = await socket(t, url, first.getState().roomId);
+    ana.click('src/a.ts');
+    await until(() => ben.open('src/a.ts'), 'the legend on the other chart');
+    assert.deepEqual(Object.keys(witness.states()[0].items), ['chart|/src/a.ts'], 'no folder above the project travels');
+    ben.click('src/a.ts');
+    await until(() => !ana.open('src/a.ts'), 'the legend closed');
+    muted.click('src/b.ts');
+    await settle();
+    assert.equal(ana.open('src/b.ts'), false);
+    assert.equal(muted.open('src/a.ts'), false);
+});
+
+/** A bare socket in the room, to send what no runtime would. */
+async function socket(t, url, roomId = 'main') {
+    const ws = new WebSocket(url);
+    const messages = [];
+    ws.on('message', (raw) => messages.push(JSON.parse(raw.toString())));
+    await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
+    t.after(() => ws.terminate());
+    ws.send(JSON.stringify({ type: 'room-join', roomId }));
+    await until(() => messages.some((message) => message.type === 'room-snapshot'), 'the room');
+    return {
+        messages,
+        send: (payload, type = 'shared-interaction') => ws.send(JSON.stringify({ type, roomId, payload })),
+        states: () => messages.filter((message) => message.type === 'entity-updated' && message.payload.entityKind === 'interaction').map((message) => message.payload),
+        errors: () => messages.filter((message) => message.type === 'error'),
+    };
+}
+
+test('the server obeys a tick only when nobody acted since, and holds every facet to its limits', async (t) => {
+    const { url } = await room(t);
+    const peer = await socket(t, url);
+    const base = { facet: 'test:playback', context: 'film', source: 'page-1' };
+    peer.send({ ...base, value: { index: 1 } });
+    const [first] = await until(() => peer.states().length === 1 && peer.states(), 'the first state');
+    assert.equal(first.version, 1);
+    assert.ok(first.byPeerId);
+    peer.send({ ...base, value: { index: 2 }, tick: true, version: 1 });
+    peer.send({ ...base, value: { index: 9 } });
+    peer.send({ ...base, value: { index: 3 }, tick: true, version: 1 });
+    peer.send({ ...base, context: 'another film', value: { index: 4 }, tick: true, version: 2 });
+    await settle();
+    assert.deepEqual(peer.states().map((state) => [state.value.index, state.version, state.tick]), [[1, 1, false], [2, 1, true], [9, 2, false]]);
+
+    peer.send({ facet: 'Not A Facet', context: 'x', value: 1 });
+    peer.send({ ...base, value: 'x'.repeat(20 * 1024) });
+    peer.send({ ...base, items: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`k${i}`, 1])) });
+    await until(() => peer.errors().length === 3, 'the refusals');
+    const sent = peer.states().length;
+    for (let i = 0; i < 40; i += 1) { peer.send({ facet: `test:f${i}`, context: 'x', value: i }); }
+    await until(() => peer.errors().length === 12, 'the facets past the limit');
+    assert.equal(peer.states().length, sent + 31);
+});
+
+test('nobody can write the shared state behind the server\'s back', async (t) => {
+    const { url } = await room(t);
+    const peer = await socket(t, url);
+    peer.send({ entityKind: 'interaction', entityId: 'test:pins', context: 'x', version: 99, items: { fake: 1 } }, 'entity-updated');
+    await settle();
+    assert.equal(peer.states().length, 0);
+});
+
+test('a card travels to a guest of the tunnel without the folders above the project', () => {
+    const view = new GuestView(() => '/home/ana/work/shop');
+    const sent = view.message({ type: 'entity-updated', payload: { entityKind: 'interaction', items: { 'file:/home/ana/work/shop/a.ts:': { path: '/home/ana/work/shop/a.ts' } } } });
+    assert.doesNotMatch(sent, /ana|work/);
+    assert.match(view.received(sent), /\/home\/ana\/work\/shop\/a\.ts/);
+});

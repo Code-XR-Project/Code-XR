@@ -81,10 +81,10 @@ ICE uses only `stun:stun.cloudflare.com:3478`; there is no TURN server. That is 
 |---|---|
 | Analysis mode switch | shared (server entity with a revision floor), spoofable (SYNC-1) |
 | Chart mapping panel | shared, but SYNC-3 and SYNC-5 |
-| Dependency graph settings | shared, but SYNC-4; selection and tooltips are per person by design |
+| Dependency graph settings | shared, but SYNC-4; tooltips are per person by design; clicked cards are shared since #1177 |
 | Historical comparison | shared jobs; picker per person; SYNC-7 |
-| Project evolution | half shared: SYNC-2 |
-| Agent Flow | shared entity; open/close host machine only (correct); playhead per person by design |
+| Project evolution | half shared: SYNC-2 (whole since #1177) |
+| Agent Flow | shared entity; open/close host machine only (correct); playhead and clicked legends shared since #1177 ([shared interactions](../shared-interactions.md)) |
 | Drill-down | shared; SYNC-8 |
 | Live reload | shared for every client, tunnel guests and reconnects included |
 | Guide screen, pointer policy, debug | per person by design |
@@ -143,7 +143,7 @@ Plugin and core, on `v1.3.0`. Each fix has an automated test; the multi-client r
 | COLLAB-ROOM-10 | fixed: a notice after six failed reconnects | `clientCore.js`, `disconnectScreen.js` |
 | COLLAB-ROOM-11, SYNC-9 | fixed: a snapshot removes what is not in it | `entitySync.js` |
 | COLLAB-ROOM-12 | fixed: one socket attempt shared by every caller | `clientCore.js` |
-| COLLAB-SYNC-2 | partly: other people's frames are no longer dropped. Play/pause is still per person and the frame is not in the snapshot. | `frameApplication.js` |
+| COLLAB-SYNC-2 | fixed: other people's frames are no longer dropped; play, pause, speed and the frame are the room's, for late joiners too (#1177) | `frameApplication.js`, `sharedMovie.js` |
 | COLLAB-SYNC-3 | fixed: kept and applied on pause | `xrChartMappingUiRuntime` |
 | COLLAB-SYNC-6 | fixed: clear and cancel are host (or local) only | `analysisMessageRouter.ts` |
 | COLLAB-SYNC-4, -5, -7, -8 | open (minor) | |

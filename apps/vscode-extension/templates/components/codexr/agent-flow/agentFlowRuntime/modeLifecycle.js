@@ -107,6 +107,7 @@
   }
 
   function deactivate() {
+    leaveSharedPlayback();
     state.active = false;
     setDirector(false, 'closed');
     clearPointer();
@@ -204,8 +205,9 @@
     state.disposables.push(connection.onMessage?.('agent-flow-sources', handleSources));
     state.disposables.push(connection.onMessage?.('agent-flow-error', handleError));
     state.disposables.push(connection.onMessage?.('agent-flow-deleted', handleDeleted));
-    state.disposables.push(connection.onMessage?.(SCENE_PREFERENCES_MESSAGE, function (message) { applyHostPreferences(message?.payload); }));
+    state.disposables.push(connection.onMessage?.(SCENE_PREFERENCES_MESSAGE, function (message) { applyHostPreferences(message?.payload, true); }));
     registerRefactorMessages(connection);
+    registerSharedTable(connection);
     connection.registerEntityRuntime?.({
       entityKind: ENTITY_KIND,
       entityId: ENTITY_ID,
@@ -298,6 +300,7 @@
       activeEffects: view ? view.effects.length : 0,
       turnRings: view ? view.rings.mesh.count : 0,
       turnSummary: view ? turnSummarySnapshot(view) : null,
+      pin: sharedPinOf(view),
       deltaCaps: view ? view.caps.mesh.count : 0,
       unreadDependents: view ? view.unreadCount || 0 : 0,
       timelineTicks: view?.lectern ? view.lectern.meshes.reduce(function (sum, mesh) { return sum + mesh.count; }, 0) : 0,
@@ -358,7 +361,7 @@
   function playbackCall(name) {
     return function () {
       var playback = state.playback;
-      return playback ? playback[name].apply(null, arguments) : undefined;
+      return playback ? playbackByPerson(name, arguments[0]) : undefined;
     };
   }
 
@@ -381,7 +384,7 @@
     setSpeed: playbackCall('setSpeed'),
     setRealTime: playbackCall('setRealTime'),
     setFollowLive: playbackCall('setFollowLive'),
-    setToggle: setToggle,
+    setToggle: setToggleByPerson,
     setDirector: function (enabled) { return setDirector(enabled, 'user'); },
     toggleDirector: toggleDirector,
     getState: debugSnapshot,
@@ -393,8 +396,12 @@
     pointAt: pointAt,
     clearPointer: clearPointer,
     // #1127: a turn's summary card (null when the dataset has none for it), closed with hideTurnSummary.
-    showTurnSummary: function (turnIndex) { return view ? showTurnSummary(view, Number(turnIndex), 'manual') : null; },
-    hideTurnSummary: function () { if (view) { hideTurnSummary(view); } },
+    showTurnSummary: function (turnIndex) {
+      var model = view ? showTurnSummary(view, Number(turnIndex), 'manual') : null;
+      if (model) { shareTurnCard(view); }
+      return model;
+    },
+    hideTurnSummary: function () { if (view) { hideTurnSummaryByPerson(view); } },
     __testing: {
       turnSummaryModel: turnSummaryModel,
       turnSummaryTrigger: turnSummaryTrigger,
@@ -411,6 +418,12 @@
       setTurnChipHover: setTurnChipHover,
       dismissTurnHint: dismissTurnHint,
       handleMetricsExport: handleMetricsExport,
+      // #1177: the shared table.
+      shared: shared,
+      playbackByPerson: playbackByPerson,
+      togglePinByPerson: togglePinByPerson,
+      setToggleByPerson: setToggleByPerson,
+      sharedPinOf: sharedPinOf,
       POINTER: POINTER,
       pointerFileIndex: pointerFileIndex,
       crewAt: crewAt,

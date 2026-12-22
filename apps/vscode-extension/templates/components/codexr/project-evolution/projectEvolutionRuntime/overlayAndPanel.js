@@ -199,10 +199,10 @@
     });
     refs.panel.appendChild(refs.mappingButton);
     refs.transportRoot = entity('a-entity', { position: '0 0 0.02' });
-    refs.transportRoot.appendChild(transportButton('Prev', '-1.65 0 0', previousFrame));
-    refs.playButton = transportButton('Play', '0 0 0', togglePlay);
+    refs.transportRoot.appendChild(transportButton('Prev', '-1.65 0 0', previousFrameByPerson));
+    refs.playButton = transportButton('Play', '0 0 0', togglePlayByPerson);
     refs.transportRoot.appendChild(refs.playButton);
-    refs.transportRoot.appendChild(transportButton('Next', '1.65 0 0', nextFrame));
+    refs.transportRoot.appendChild(transportButton('Next', '1.65 0 0', nextFrameByPerson));
     refs.panel.appendChild(refs.transportRoot);
     refs.speedRoot = entity('a-entity', { position: '0 0 0.02' });
     refs.speedRoot.appendChild(speedButton('0.5x', '-1.35 0 0', 0.5));

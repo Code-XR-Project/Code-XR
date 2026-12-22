@@ -22,14 +22,17 @@
     return result;
   }
 
-  function applyHostPreferences(payload) {
+  /** `live`: the person changed a setting with the scene open; at the start, what the room already shows wins. */
+  function applyHostPreferences(payload, live) {
+    var pace = live ? playbackByPerson : function (action, value) { state.playback?.[action](value); };
+    var toggle = live ? setToggleByPerson : setToggle;
     var next = normalizeHostPreferences(payload);
     var before = hostPreferences;
     hostPreferences = next;
-    if (next.realTime !== before.realTime) { state.playback?.setRealTime(next.realTime); }
-    if (next.speed !== before.speed) { state.playback?.setSpeed(next.speed); }
+    if (next.realTime !== before.realTime) { pace('setRealTime', next.realTime); }
+    if (next.speed !== before.speed) { pace('setSpeed', next.speed); }
     ['seeThrough', 'heat'].forEach(function (key) {
-      if (next[key] !== before[key]) { setToggle(key, next[key]); }
+      if (next[key] !== before[key]) { toggle(key, next[key]); }
     });
     if (next.director !== before.director) {
       directorPending = next.director;

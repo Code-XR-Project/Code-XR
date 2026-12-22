@@ -7,6 +7,7 @@
       if (getDocument()) {
         ensureCursorTracking();
         ensurePresenceLoop();
+        shareChartPins();
       }
       void ensureSocket();
       return client;
@@ -87,6 +88,10 @@
         }
       },
       sendEntityState,
+      // #1177: what one person does on the table, seen by everyone (sharedInteractions.js).
+      createSharedInteraction,
+      createSharedPlayback,
+      tableEpoch,
       /** #1164: { open, closes, lastCloseCode }: whether the room socket is up and how often it dropped. */
       connection() {
         return {
