@@ -26,12 +26,12 @@ export function shareLine(share: ShareStatus): string {
     return `Shared on the internet: ${share.url} (inside: ${people(share.guests)}${share.waiting.length ? `; waiting: ${people(share.waiting.map((guest) => guest.name))}` : ''})`;
 }
 
-function describeShare(share: ShareStatus, fresh: boolean): string {
+function describeShare(share: ShareStatus): string {
     return [
-        share.advice ? 'The scene is shared, but its link does not open yet:' : fresh ? 'The scene is on the internet. Send this link to whoever you want in it:' : 'The scene is shared. The link:',
+        share.advice ? 'The scene is shared. Its link does not open for now:' : 'The scene is shared. Send this link to whoever you want in it:',
         share.url,
-        qrTerminalText(share.url),
-        ...(share.advice ? [share.advice] : fresh ? ['Checked: it opens from this computer. Another network can need a minute more.'] : []),
+        // No QR code yet: a phone that opens the link too early is told for a while that it does not exist.
+        ...(share.advice ? [share.advice, 'Then /code-xr share shows it with its QR code.'] : [qrTerminalText(share.url), 'Checked: it opens from this computer. Another network can need a minute more.']),
         'Whoever opens it writes a name and waits. You get a code for them here and in your scene: give it to them only if you know who it is.',
         `Inside: ${people(share.guests)}.`,
         ...share.waiting.map(({ name, code }) => (code ? `Waiting: ${name}, code ${code}` : `Waiting: ${name}, who failed too many codes and has to open the link again.`)),
@@ -46,10 +46,10 @@ async function open(runtime: ShareActions, agreed: boolean): Promise<LauncherAns
         return { text: 'No Code-XR scene is open from this chat. Open it with /code-xr first.' };
     }
     if (share) {
-        return { text: describeShare(share, false), shared: true };
+        return { text: describeShare(share), shared: true };
     }
     if (agreed) {
-        return { text: describeShare(await runtime.share(), true), shared: true };
+        return { text: describeShare(await runtime.share()), shared: true };
     }
     const download = await runtime.shareDownload();
     const terms = [
@@ -60,7 +60,7 @@ async function open(runtime: ShareActions, agreed: boolean): Promise<LauncherAns
         ...(download ? [`It first downloads cloudflared ${download.version}, Cloudflare's tunnel program (${download.size}, once, from its GitHub, checked by its SHA-256).`] : []),
         'It ends with /code-xr share stop, /code-xr stop, or this chat.',
     ].join('\n');
-    return { text: terms, confirm: { question: terms, yes: download ? 'Download and share' : 'Share it', destructive: true, typed: '/code-xr share confirm', busy: 'Code-XR: waiting until the link works, up to two minutes' } };
+    return { text: terms, confirm: { question: terms, yes: download ? 'Download and share' : 'Share it', destructive: true, typed: '/code-xr share confirm', busy: 'Code-XR: asking Cloudflare for a link' } };
 }
 
 async function openChat(runtime: ShareActions, agreed: boolean): Promise<LauncherAnswer> {

@@ -526,6 +526,10 @@ export class AnalysisService {
             return STOPPED;
         }
         this.publishShare(serverId);
+        const advice = getActiveServerRegistry().getServer(serverId)?.remoteAccess?.linkAdvice;
+        if (advice) {
+            void getHost().notifier.notify('info', advice);
+        }
         return state;
     }
 
