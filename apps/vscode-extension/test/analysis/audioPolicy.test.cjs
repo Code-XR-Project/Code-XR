@@ -208,7 +208,7 @@ test('the chat\'s answers are read aloud with local voices only, and can be turn
     assert.match(source, /getItem\(READ_ALOUD_KEY\) !== 'off'/, 'a viewer can turn reading aloud off');
     assert.match(source, /voice\.localService === true/, 'only local voices are considered');
     assert.match(source, /utterance\.voice = voice;/, 'every utterance is given the local voice it was picked with');
-    assert.match(source, /if \(!voice\) \{ return false; \}/, 'no local voice, no speech');
+    assert.match(source, /if \(!voice\) \{ return \{ spoken: false, reason: 'no-voice'/, 'no local voice, no speech (and the scene is told why)');
     assert.doesNotMatch(source, /\b(?:webkit)?AudioContext\b|new\s+Audio\s*\(|createElement\s*\(\s*['"]audio['"]/);
 });
 

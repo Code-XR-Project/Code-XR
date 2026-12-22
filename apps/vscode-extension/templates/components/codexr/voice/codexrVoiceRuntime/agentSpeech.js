@@ -69,17 +69,93 @@
     try { return scope.localStorage?.getItem(READ_ALOUD_KEY) !== 'off'; } catch (error) { return true; }
   }
 
-  /** { speak(text, lang) → boolean, stop(), enabled(), setEnabled(on) }: local voices only. */
-  function createAgentSpeaker(scope) {
+  var SPANISH_HINTS = /[ñ¿¡áéíóú]|\b(el|la|los|las|que|de|del|en|un|una|es|por|para|con|ya|he|está|también|archivo)\b/gi;
+  var ENGLISH_HINTS = /\b(the|and|is|are|of|to|in|it|this|that|with|for|have|has|i've|file|done)\b/gi;
+
+  /** 'es' or 'en': the language the answer is written in, by its common words (the chat may answer in either). */
+  function answerLanguage(text, fallback) {
+    var source = String(text || '');
+    var spanish = (source.match(SPANISH_HINTS) || []).length;
+    var english = (source.match(ENGLISH_HINTS) || []).length;
+    if (spanish === english) { return fallback === 'es' ? 'es' : 'en'; }
+    return spanish > english ? 'es' : 'en';
+  }
+
+  /** Sentences grouped up to ~200 characters: long utterances are cut short by some engines. */
+  function speechChunks(text, size) {
+    var limit = size || 200;
+    var parts = String(text || '').match(/[^.!?…]+[.!?…]*\s*/g) || [];
+    var chunks = [];
+    var current = '';
+    parts.forEach(function (part) {
+      if (current && (current + part).length > limit) { chunks.push(current.trim()); current = ''; }
+      current += part;
+    });
+    if (current.trim()) { chunks.push(current.trim()); }
+    return chunks;
+  }
+
+  var VOICES_WAIT_MS = 2000;
+
+  /**
+   * { speak(text, lang) → Promise<{ spoken, reason?, lang, voices, local }>,
+   * stop(), enabled(), setEnabled(on) }: local voices only. `reason` is one of
+   * off | empty | no-synth | no-voice. `handlers.onError(code)` hears an
+   * utterance the browser refused or broke off once it had started.
+   */
+  function createAgentSpeaker(scope, handlers) {
     var synth = scope.speechSynthesis || null;
     var Utterance = scope.SpeechSynthesisUtterance || null;
 
-    function localVoices(lang) {
+    function allVoices() {
       if (!synth || typeof synth.getVoices !== 'function') { return []; }
+      try { return synth.getVoices() || []; } catch (error) { return []; }
+    }
+
+    function localVoices(lang) {
       var prefix = lang === 'es' ? 'es' : 'en';
-      return (synth.getVoices() || []).filter(function (voice) {
+      return allVoices().filter(function (voice) {
         return voice && voice.localService === true && String(voice.lang || '').toLowerCase().indexOf(prefix) === 0;
       });
+    }
+
+    /** Some browsers (Chromium, Firefox at first) list no voices until `voiceschanged`. */
+    function voicesReady() {
+      if (allVoices().length || !synth || typeof synth.addEventListener !== 'function') { return Promise.resolve(); }
+      return new Promise(function (resolve) {
+        var done = false;
+        function finish() {
+          if (done) { return; }
+          done = true;
+          try { synth.removeEventListener('voiceschanged', finish); } catch (error) { /* gone */ }
+          resolve();
+        }
+        synth.addEventListener('voiceschanged', finish);
+        scope.setTimeout(finish, VOICES_WAIT_MS);
+      });
+    }
+
+    function say(text, voice) {
+      var busy = false;
+      try { busy = !!(synth.speaking || synth.pending); } catch (error) { busy = false; }
+      // Cancelling an idle synthesizer right before speak() drops the new utterance in some engines.
+      if (busy) { try { synth.cancel(); } catch (error) { /* nothing was speaking */ } }
+      var reported = false;
+      speechChunks(text).forEach(function (chunk) {
+        var utterance = new Utterance(chunk);
+        utterance.voice = voice;
+        utterance.lang = voice.lang;
+        utterance.onerror = function (event) {
+          var code = String(event?.error || 'failed');
+          // Our own cancel (talking again, Esc, the speaker chip) is not a failure.
+          if (reported || code === 'interrupted' || code === 'canceled') { return; }
+          reported = true;
+          handlers?.onError?.(code);
+        };
+        synth.speak(utterance);
+      });
+      // Chromium can leave the queue paused after a tab was hidden.
+      try { if (synth.paused) { synth.resume(); } } catch (error) { /* not supported */ }
     }
 
     return {
@@ -88,17 +164,18 @@
         try { scope.localStorage?.setItem(READ_ALOUD_KEY, on ? 'on' : 'off'); } catch (error) { /* private mode: this page only */ }
         if (!on) { this.stop(); }
       },
-      /** True when it started speaking: on, a synthesizer, and a local voice for `lang`. */
       speak: function (text, lang) {
-        if (!readAloudOn(scope) || !synth || !Utterance || !text) { return false; }
-        var voice = localVoices(lang)[0];
-        if (!voice) { return false; }
-        try { synth.cancel(); } catch (error) { /* nothing was speaking */ }
-        var utterance = new Utterance(String(text));
-        utterance.voice = voice;
-        utterance.lang = voice.lang;
-        try { synth.speak(utterance); } catch (error) { return false; }
-        return true;
+        var language = answerLanguage(text, lang);
+        if (!readAloudOn(scope)) { return Promise.resolve({ spoken: false, reason: 'off', lang: language }); }
+        if (!text) { return Promise.resolve({ spoken: false, reason: 'empty', lang: language }); }
+        if (!synth || !Utterance) { return Promise.resolve({ spoken: false, reason: 'no-synth', lang: language }); }
+        return voicesReady().then(function () {
+          var voice = localVoices(language)[0];
+          var counts = { voices: allVoices().length, local: allVoices().filter(function (entry) { return entry && entry.localService === true; }).length };
+          if (!voice) { return { spoken: false, reason: 'no-voice', lang: language, voices: counts.voices, local: counts.local }; }
+          try { say(String(text), voice); } catch (error) { return { spoken: false, reason: 'no-synth', lang: language, voices: counts.voices, local: counts.local }; }
+          return { spoken: true, lang: language, voice: String(voice.name || ''), voices: counts.voices, local: counts.local };
+        });
       },
       stop: function () { try { synth?.cancel(); } catch (error) { /* nothing was speaking */ } }
     };
