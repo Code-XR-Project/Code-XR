@@ -349,16 +349,21 @@ async function runLocalSpeechScenario(browser, server) {
                 oscillator.start();
                 return destination.stream;
             };
-            window.__speech = { state: 'absent', downloads: 0, requests: [] };
+            // #1164: two models, each with its own state; the requests name the one they are for.
+            window.__speech = { states: { accurate: 'absent', fast: 'absent' }, downloads: [], requests: [] };
+            const choices = () => ({
+                accurate: { state: window.__speech.states.accurate, label: 'Whisper large-v3-turbo (multilingual, accurate)', megabytes: 760 },
+                fast: { state: window.__speech.states.fast, label: 'Whisper small (multilingual)', megabytes: 250 },
+            });
             window.CodeXRVoiceSpeechHost = {
-                status: () => ({ state: window.__speech.state, model: { label: 'Whisper small (multilingual)', megabytes: 250, source: 'huggingface.co/onnx-community/whisper-small' } }),
-                download: (onStatus) => new Promise((resolve) => {
-                    window.__speech.downloads++;
+                status: (model) => ({ state: window.__speech.states[model], key: model, choices: choices() }),
+                download: (onStatus, model) => new Promise((resolve) => {
+                    window.__speech.downloads.push(model);
                     let received = 0;
                     const timer = setInterval(() => {
                         received += 20e6;
                         onStatus({ state: 'downloading', received, total: 80e6 });
-                        if (received >= 80e6) { clearInterval(timer); window.__speech.state = 'ready'; resolve({ state: 'ready' }); }
+                        if (received >= 80e6) { clearInterval(timer); window.__speech.states[model] = 'ready'; resolve({ state: 'ready', key: model }); }
                     }, 150);
                 }),
                 // #697: the live transcript of the audio so far, piece by piece.
@@ -368,7 +373,7 @@ async function runLocalSpeechScenario(browser, server) {
                 },
                 transcribe: (request) => new Promise((resolve) => {
                     window.__speech.requests.push(request);
-                    setTimeout(() => resolve({ ok: true, text: 'muestra el grafo de dependencias' }), 800);
+                    setTimeout(() => resolve({ ok: true, text: 'muestra el grafo de dependencias' }), 1800);
                 }),
             };
         },
@@ -384,18 +389,24 @@ async function runLocalSpeechScenario(browser, server) {
     assert.equal((await voiceState()).engine, 'local');
     assert.equal(await page.evaluate(() => globalThis.sessionStorage.getItem('codexr:voice:browser-failed')), 'true');
     const card = await page.textContent('[data-codexr-voice="consent"]');
-    assert.match(card, /250 MB/);
-    assert.match(card, /huggingface\.co\/onnx-community\/whisper-small/);
+    // #1164: both models, the accurate one first and preselected.
+    assert.match(card, /Preciso · ~760 MB/);
+    assert.match(card, /Rápido · ~250 MB/);
+    assert.match(card, /huggingface\.co/);
     assert.match(card, /nunca sale de este ordenador/);
-    assert.equal(await page.evaluate(() => window.__speech.downloads + window.__micCalls), 0, 'nothing downloaded, microphone untouched before consent');
+    assert.equal(await page.getAttribute('[data-codexr-voice="speech-model-accurate"]', 'class'), 'cxv-btn cxv-primary');
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-codexr-voice')), 'speech-model-accurate');
+    assert.equal(await page.evaluate(() => window.__speech.downloads.length + window.__micCalls), 0, 'nothing downloaded, microphone untouched before consent');
     await shot(page, '06-speech-model-consent');
 
-    // Consent: the download, with progress, then ready.
-    await page.click('[data-codexr-voice="speech-consent-yes"]');
+    // The fast one is chosen here (it gives the live transcript): the download, with progress, then ready.
+    await page.click('[data-codexr-voice="speech-model-fast"]');
     await page.waitForFunction(() => /Descargando el modelo de voz/.test(document.querySelector('[data-codexr-voice="caption"]')?.textContent || ''), null, { timeout: 3000 });
     await shot(page, '07-speech-model-download');
     await page.waitForFunction(() => /modelo de voz está listo/.test(document.querySelector('[data-codexr-voice="toast"]')?.textContent || document.body.textContent), null, { timeout: 5000 });
-    assert.equal(await page.evaluate(() => window.__speech.downloads), 1);
+    assert.deepEqual(await page.evaluate(() => window.__speech.downloads), ['fast']);
+    assert.equal(await page.textContent('[data-codexr-voice="speech-model"]'), 'Rápido');
+    assert.equal(await page.evaluate(() => globalThis.localStorage.getItem('codexr:voice:speech-model')), 'fast');
 
     // Push to talk: record, "Transcribiendo...", the text goes to the chat.
     await page.keyboard.down('v');
@@ -408,6 +419,8 @@ async function runLocalSpeechScenario(browser, server) {
     await page.keyboard.up('v');
     await page.waitForFunction(() => /Transcribiendo/.test(document.querySelector('[data-codexr-voice="caption"]')?.textContent || ''), null, { timeout: 3000 });
     assert.equal((await voiceState()).transcribing, true);
+    // #1164: the seconds so far, so a slow host never looks stuck.
+    await page.waitForFunction(() => /Transcribiendo.*1 s/.test(document.querySelector('[data-codexr-voice="caption"]')?.textContent || ''), null, { timeout: 3000 });
     await shot(page, '09-local-transcribing');
     await page.waitForFunction(() => window.__chat.sent.length === 1, null, { timeout: 15000 });
     assert.deepEqual(await page.evaluate(() => window.__chat.sent[0]), { text: 'muestra el grafo de dependencias', lang: 'es', agentId: CHAT.id });
@@ -415,13 +428,35 @@ async function runLocalSpeechScenario(browser, server) {
     assert.equal(last.text, 'muestra el grafo de dependencias');
     assert.equal(last.typed, false);
     const request = await page.evaluate(() => window.__speech.requests[0]);
-    assert.deepEqual(Object.keys(request).sort(), ['chunks', 'lang', 'requestId']);
+    assert.deepEqual(Object.keys(request).sort(), ['chunks', 'lang', 'model', 'requestId']);
+    assert.equal(request.model, 'fast');
     assert.equal(request.lang, 'es');
     const bytes = await page.evaluate((chunks) => chunks.reduce((sum, chunk) => sum + atob(chunk).length, 0), request.chunks);
     // About 1.2 s, longer when screenshots are taken while the key is held.
     assert.ok(bytes > 0.8 * 32000 && bytes < 5 * 32000, `about 1.2 s of 16 kHz 16-bit audio, got ${bytes} bytes`);
     assert.equal(await page.evaluate(() => window.__micCalls), 1);
     assert.ok(await page.evaluate(() => window.__speech.pieces >= 2), 'pieces were streamed while recording');
+
+    // #1164: the model chip switches. The accurate one is not there: the card offers it, preselected; then it transcribes.
+    await page.click('[data-codexr-voice="speech-model"]');
+    await page.waitForSelector('[data-codexr-voice="consent"][data-shown="true"][data-kind="speech"]', { timeout: 5000 });
+    assert.match(await page.textContent('[data-codexr-voice="consent"]'), /Rápido · descargado/);
+    assert.equal(await page.getAttribute('[data-codexr-voice="speech-model-accurate"]', 'class'), 'cxv-btn cxv-primary');
+    await shot(page, '09b-speech-model-switch');
+    await page.click('[data-codexr-voice="speech-model-accurate"]');
+    await page.waitForFunction(() => window.__speech.states.accurate === 'ready' && document.querySelector('[data-codexr-voice="speech-model"]')?.textContent === 'Preciso', null, { timeout: 5000 });
+    const piecesBefore = await page.evaluate(() => window.__speech.pieces);
+    await page.keyboard.down('v');
+    await page.waitForSelector('[data-codexr-voice="mic"][data-state="listening"]', { timeout: 5000 });
+    await sleep(1800);
+    await page.keyboard.up('v');
+    await page.waitForFunction(() => window.__chat.sent.length === 2, null, { timeout: 15000 });
+    assert.equal(await page.evaluate(() => window.__speech.requests[1].model), 'accurate');
+    assert.equal(await page.evaluate(() => window.__speech.pieces), piecesBefore, 'no live transcript with the accurate model');
+    // Back to the fast one: it is there, so the chip switches at once, with no card.
+    await page.click('[data-codexr-voice="speech-model"]');
+    await page.waitForFunction(() => document.querySelector('[data-codexr-voice="speech-model"]')?.textContent === 'Rápido', null, { timeout: 3000 });
+    assert.equal(await page.getAttribute('[data-codexr-voice="consent"]', 'data-shown'), 'false');
 
     assert.deepEqual(page.voiceErrors, [], 'no page errors');
     await page.close();

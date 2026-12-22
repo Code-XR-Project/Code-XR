@@ -150,7 +150,10 @@ test('protocol validation: ids, languages, indexes, base64 and size', () => {
     ]) {
         assert.equal(protocol.parseTranscribeChunk(bad), null, JSON.stringify(bad)?.slice(0, 80));
     }
-    assert.deepEqual(protocol.parseSpeechRequest({ requestId: 'vs-1', action: 'download' }), { requestId: 'vs-1', action: 'download' });
+    assert.deepEqual(protocol.parseSpeechRequest({ requestId: 'vs-1', action: 'download' }), { requestId: 'vs-1', action: 'download', model: 'fast' });
+    // #1164: the accurate model is named; anything else is the fast one (a scene from before the choice).
+    assert.deepEqual(protocol.parseSpeechRequest({ requestId: 'vs-2', action: 'status', model: 'accurate' }), { requestId: 'vs-2', action: 'status', model: 'accurate' });
+    assert.equal(protocol.parseSpeechRequest({ requestId: 'vs-3', action: 'status', model: 'huge' }).model, 'fast');
     assert.equal(protocol.parseSpeechRequest({ requestId: 'vs-1', action: 'delete' }), null);
     assert.equal(protocol.cleanTranscript(42), '');
     assert.match(protocol.speechModelUrl('onnx/encoder_model_quantized.onnx'), /^https:\/\/huggingface\.co\/onnx-community\/whisper-small\/resolve\/main\/onnx\/encoder_model_quantized\.onnx$/);
@@ -248,6 +251,69 @@ test('transcription: only with the model, through the engine bundle, one at a ti
     service.warm();
     await service.transcribe(new Float32Array(4000), 'es');
     assert.equal(seen.length, 4, 'warm is a no-op once warm');
+});
+
+test('#1164 two models: accurate (large-v3-turbo q4, pinned) and fast (small), each in its own folder, both kept', async (t) => {
+    const accurate = protocol.SPEECH_MODELS.accurate;
+    assert.equal(protocol.SPEECH_MODELS.fast, protocol.SPEECH_MODEL, 'small stays the fast one');
+    assert.equal(accurate.id, 'onnx-community/whisper-large-v3-turbo');
+    assert.match(accurate.revision, /^[0-9a-f]{40}$/, 'pinned to a commit');
+    assert.equal(accurate.dtype, 'q4');
+    assert.ok(accurate.files.includes('onnx/encoder_model_q4.onnx') && accurate.files.includes('onnx/decoder_model_merged_q4.onnx'));
+    assert.equal(protocol.speechModelUrl('config.json', accurate), `https://huggingface.co/onnx-community/whisper-large-v3-turbo/resolve/${accurate.revision}/config.json`);
+
+    const calls = [];
+    const modelRoot = tempDir(t);
+    const engineDir = withEngineDir(t);
+    const fast = localSpeech.createLocalSpeechService({ engineDir, modelRoot, fetchImpl: fakeFetch(calls) });
+    await fast.download();
+    const options = [];
+    const released = [];
+    const loadEngine = () => ({
+        async createTranscriber(given) {
+            options.push(given);
+            return { async transcribe() { return 'hola'; }, async release() { released.push(given.modelId); } };
+        },
+    });
+    const precise = localSpeech.createLocalSpeechService({ engineDir, modelRoot, fetchImpl: fakeFetch(calls), loadEngine, model: accurate });
+    assert.equal(precise.status().state, 'absent', 'small being there does not make the accurate one ready');
+    assert.equal(precise.status().model.megabytes, 760);
+    calls.length = 0;
+    assert.equal((await precise.download()).state, 'ready');
+    assert.ok(calls.every((url) => url.includes('/whisper-large-v3-turbo/resolve/')));
+    assert.equal(fast.status().state, 'ready', 'downloading the accurate model keeps small');
+    assert.ok(fs.existsSync(localSpeech.speechModelDir(modelRoot, accurate)));
+    assert.equal(await precise.transcribe(new Float32Array(16000), 'es'), 'hola');
+    assert.deepEqual(options.map((value) => [value.modelId, value.dtype]), [['onnx-community/whisper-large-v3-turbo', 'q4']]);
+    precise.release();
+    await precise.transcribe(new Float32Array(16000), 'es');
+    assert.deepEqual(released, ['onnx-community/whisper-large-v3-turbo'], 'release frees the loaded sessions');
+    assert.equal(options.length, 2, 'used again after a release, the engine loads again');
+});
+
+test('#1164 room handlers: the request names the model; status lists both; accurate gets no live transcript', async (t) => {
+    t.after(() => bridge.resetVoiceSpeechBridgeForTests());
+    const services = { accurate: fakeService('absent'), fast: fakeService('ready') };
+    const asked = [];
+    const pick = (model, forUse) => { asked.push([model, !!forUse]); return services[model]; };
+    const local = sender();
+    await bridge.handleVoiceSpeechMessage(local.value, { requestId: 'vs-1', action: 'status', model: 'accurate' }, pick);
+    const status = local.sent.at(-1).payload;
+    assert.equal(status.state, 'absent');
+    assert.equal(status.key, 'accurate');
+    assert.deepEqual(Object.keys(status.choices), ['accurate', 'fast']);
+    assert.equal(status.choices.fast.state, 'ready');
+    assert.equal(status.choices.accurate.megabytes, 760);
+    await sendAudio(local.value, services.fast, 'vt-1', chunksOf(2));
+    assert.equal(services.fast.audio.length, 1, 'no model named: the fast one (a scene from before the choice)');
+    for (const [index, pcm] of chunksOf(2).entries()) {
+        await bridge.handleVoiceTranscribeMessage(local.value, { requestId: 'vt-2', model: 'accurate', lang: 'es', index, total: 1, pcm }, pick);
+    }
+    assert.deepEqual(asked.at(-1), ['accurate', true], 'transcribing asks for the model in use (the other is released)');
+    assert.equal(local.sent.at(-1).payload.reason, 'model-missing');
+    const before = asked.length;
+    await bridge.handleVoicePartialMessage(local.value, { requestId: 'vp-1', model: 'accurate', lang: 'es', seq: 0, pcm: chunksOf(1)[0] }, pick);
+    assert.equal(asked.length, before, 'no live transcript with the accurate model');
 });
 
 function sender(local = true, peerId = 'peer-1') {
@@ -463,7 +529,7 @@ test('the scene\'s local errors are worded in both languages', () => {
 test('#697 partial pieces: validation', () => {
     const pcm = Buffer.from([1, 2, 3, 4]).toString('base64');
     const good = { requestId: 'vp-1', lang: 'es', seq: 0, pcm };
-    assert.deepEqual(protocol.parsePartialPiece(good), good);
+    assert.deepEqual(protocol.parsePartialPiece(good), { ...good, model: 'fast' });
     for (const bad of [null, { ...good, seq: -1 }, { ...good, seq: 0.5 }, { ...good, seq: protocol.SPEECH_MAX_PARTIAL_PIECES }, { ...good, lang: 'fr' }, { ...good, requestId: 'a b' }, { ...good, pcm: 'A'.repeat(128004) }, { ...good, pcm: '' }]) {
         assert.equal(protocol.parsePartialPiece(bad), null, JSON.stringify(bad)?.slice(0, 60));
     }

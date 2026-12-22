@@ -2,9 +2,9 @@ import {
     handleVoicePartialMessage,
     handleVoiceSpeechMessage,
     handleVoiceTranscribeMessage,
+    type SpeechServiceFor,
     type VoiceSpeechSender,
 } from './voiceSpeechBridge';
-import type { LocalSpeechService } from '../../voice/localSpeech';
 import { VOICE_SPEECH_MESSAGE, VOICE_TRANSCRIBE_MESSAGE, VOICE_TRANSCRIBE_PARTIAL_MESSAGE } from '../../voice/speechProtocol';
 
 /**
@@ -28,7 +28,7 @@ export interface DictationPage {
     send(message: { type: string; payload: Record<string, unknown> }): void;
 }
 
-export async function handleDictationMessage(page: DictationPage, message: unknown, service?: () => LocalSpeechService): Promise<boolean> {
+export async function handleDictationMessage(page: DictationPage, message: unknown, service?: SpeechServiceFor): Promise<boolean> {
     if (!message || typeof message !== 'object' || Array.isArray(message)) {
         return false;
     }
