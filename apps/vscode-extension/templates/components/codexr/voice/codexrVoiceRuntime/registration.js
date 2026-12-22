@@ -45,6 +45,9 @@
     hud: null,
     link: null,
     speaker: null,
+    // #1175 follow-up: what the chat said that is still to be read, in order, and the one being read now.
+    readQueue: [],
+    reading: null,
     agents: [],
     agent: null,
     listener: null,
@@ -104,7 +107,7 @@
       return;
     }
     voice.link.stop();
-    voice.speaker.stop();
+    stopReading();
     voice.hud.closeCommandBox();
     voice.hud.hideReply();
     onAgents([], null);
@@ -192,13 +195,12 @@
     if (!text || !voice.hud) { return Promise.resolve(null); }
     var prose = speakableText(text);
     if (!prose.text) { return Promise.resolve(null); }
-    voice.hud.showReply(prose.text, message.agent?.label, false, true);
     var last = voice.history[voice.history.length - 1];
     if (last && last.result?.ok) { last.progress = (last.progress || []).concat([text]); }
     // #1168: shown, but the person wants to hear the final answer alone.
     if (hostPreferences().readAloud === 'answer') { return Promise.resolve(null); }
     voice.lastSpoken = prose.text;
-    return readAloud(prose.text, last);
+    return queueReading({ text: prose.text, from: message.agent?.label, more: false, working: true, last: last });
   }
 
   /** The chat answered: its prose is shown and, unless turned off, read aloud with a local voice (#1159). */
@@ -206,20 +208,94 @@
     var text = String(reply?.text || '');
     if (!text || !voice.hud) { return; }
     var prose = speakableText(text);
-    voice.hud.showReply(prose.text, reply.agent?.label, prose.cut);
     var last = voice.history[voice.history.length - 1];
     if (last && last.result?.ok) { last.reply = text; last.spoken = false; }
     // Already read while the chat worked (its last message was also its answer): not read twice.
     var heardAlready = prose.text && prose.text === voice.lastSpoken;
     voice.lastSpoken = null;
-    if (!prose.text || !voice.speaker || heardAlready) { return Promise.resolve(null); }
-    return readAloud(prose.text, last);
+    var item = { text: prose.text, from: reply.agent?.label, more: prose.cut, working: false, last: last };
+    if (!prose.text || !voice.speaker || heardAlready) {
+      // Nothing to read: shown at once, unless messages are still waiting to be read (it then shows when they are done).
+      if (heardAlready) { markAnswer(item); } else if (!voice.reading) { showReading(item); } else { voice.readQueue.push(item); renderPending(); }
+      return Promise.resolve(null);
+    }
+    return queueReading(item);
   }
 
-  /** Reads one piece of the chat's words after the ones before it; says why when it cannot. */
-  function readAloud(text, last) {
+  /**
+   * #1175 follow-up (Adrián, 22 Dec): the chat's messages are read one after another, none lost. A message that
+   * arrives while another is read waits its turn; the panel shows the one being read with "+N" for those waiting
+   * and a button (or N) that skips to the next. Read aloud off: each message is just shown, the newest on top.
+   */
+  function queueReading(item) {
+    if (!voice.speaker || !voice.speaker.enabled()) {
+      showReading(item);
+      return readAloud(item.text, item.last);
+    }
+    var started = new Promise(function (resolve) { item.started = resolve; });
+    voice.readQueue.push(item);
+    if (voice.reading) { renderPending(); } else { readNext(); }
+    return started;
+  }
+
+  function showReading(item) {
+    voice.hud?.showReply(item.text, item.from, item.more, item.working);
+    renderPending();
+  }
+
+  /** The answer was the message being read: its panel loses the "working" label without reading it again. */
+  function markAnswer(item) {
+    var queued = voice.readQueue.filter(function (waiting) { return waiting.text === item.text; });
+    queued.forEach(function (waiting) { waiting.working = false; });
+    if (voice.reading && voice.reading.text === item.text) { voice.reading.working = false; showReading(voice.reading); return; }
+    // Already read to the end: the panel shows it as the answer.
+    if (!voice.reading && !queued.length) { showReading(item); }
+  }
+
+  function renderPending() {
+    voice.hud?.setPending?.(voice.readQueue.length);
+  }
+
+  function readNext() {
+    var item = voice.readQueue.shift() || null;
+    voice.reading = item;
+    if (!item) { renderPending(); return; }
+    showReading(item);
+    readAloud(item.text, item.last, function () {
+      if (voice.reading === item) { readNext(); }
+    }).then(function (outcome) {
+      item.started?.(outcome);
+      // No voice (or no connection): the rest cannot be read either; they are shown, the newest last, and the notice says why.
+      if (outcome && !outcome.spoken && voice.reading === item) {
+        var waiting = voice.readQueue.splice(0);
+        voice.reading = null;
+        waiting.forEach(function (next) { next.started?.(null); });
+        if (waiting.length) { showReading(waiting[waiting.length - 1]); } else { renderPending(); }
+      }
+    });
+  }
+
+  /** The person skips what is being read: the next message, if any, is read at once. */
+  function skipReading() {
+    if (!voice.reading) { return false; }
+    voice.speaker?.stop();
+    readNext();
+    return true;
+  }
+
+  /** The person talks again or presses Esc: reading stops and what was waiting is dropped (it is still in the chat). */
+  function stopReading() {
+    var waiting = voice.readQueue.splice(0);
+    voice.reading = null;
+    voice.speaker?.stop();
+    waiting.forEach(function (item) { item.started?.(null); });
+    renderPending();
+  }
+
+  /** Reads one piece of the chat's words; `onDone` once it has been heard to the end. Says why when it cannot. */
+  function readAloud(text, last, onDone) {
     if (!voice.speaker) { return Promise.resolve(null); }
-    return voice.speaker.speak(text, voice.lang, { queue: true }).then(function (outcome) {
+    return voice.speaker.speak(text, voice.lang, { onDone: onDone }).then(function (outcome) {
       if (last && last.result?.ok) { last.spoken = !!outcome.spoken; last.speech = outcome; }
       voice.lastSpeech = outcome;
       // Silence is never left unexplained: say why the answer is only shown (the chip turned off is the person's own choice).
@@ -378,7 +454,7 @@
   function onMicDown() {
     if (!voice.agent) { return; }
     // Talking again: the previous answer stops reading. The click also lets the page play the next one.
-    voice.speaker?.stop();
+    stopReading();
     voice.speaker?.prime();
     if (!voice.listener?.supported) {
       voice.hud.setHint(voice.hud.text('micUnsupported'));
@@ -410,7 +486,7 @@
       // The box stays open after a sentence; once a click took the focus out of it, Esc still closes it.
       voice.hud.closeCommandBox();
       if (voice.hud.isReplyShown()) { voice.hud.hideReply(); }
-      voice.speaker?.stop();
+      stopReading();
       if (voice.hud.isConsentOpen()) { voice.hud.hideConsent(); }
       voice.listener?.abort();
       return;
@@ -420,6 +496,12 @@
     if (event.key === '/') {
       event.preventDefault();
       voice.hud.openCommandBox();
+      return;
+    }
+    // #1175 follow-up: N skips to the next message waiting to be read.
+    if ((event.key === 'n' || event.key === 'N') && !event.repeat && voice.readQueue.length) {
+      event.preventDefault();
+      skipReading();
       return;
     }
     if ((event.key === 'v' || event.key === 'V') && !event.repeat) {
@@ -552,6 +634,7 @@
       onLangToggle: function () { setLang(voice.lang === 'en' ? 'es' : 'en'); },
       onAgentNext: function () { voice.link?.next(); },
       onReadAloudToggle: toggleReadAloud,
+      onReplyNext: skipReading,
       onSubmit: function (text) { voice.speaker?.prime(); sendToAgent([text], { typed: true }); }
     });
     var heard = '';
@@ -598,6 +681,8 @@
     /** #1159: asks the server again which chats are open; resolves the list. */
     refreshAgents: function () { return voice.link ? voice.link.refresh() : Promise.resolve([]); },
     /** #1159: whether answers are read aloud (stored in this browser). */
+    /** #1175 follow-up: skip to the next message of the chat waiting to be read (false when none is being read). */
+    skipReading: skipReading,
     setReadAloud: function (on) { voice.speaker?.setEnabled(!!on); voice.hud?.setReadAloud(!!on); return !!on; },
     /** #1159: picks the chat the words go to, by its id. */
     selectAgent: function (id) { return voice.link ? voice.link.select(id) : null; },
@@ -624,6 +709,9 @@
         waitingForReply: !!voice.link?.waiting(),
         replyShown: !!voice.hud?.isReplyShown(),
         readAloud: voice.speaker ? voice.speaker.enabled() : true,
+        // #1175 follow-up: the message being read (its text) and how many wait after it.
+        reading: voice.reading ? voice.reading.text : null,
+        pendingReplies: voice.readQueue.length,
         speech: voice.lastSpeech || null,
         // #1164: what the last press received (blocks 0 = the browser ran no audio; peak ~0 = silence) and, #1175,
         // how many pieces went out and live texts came back, and how long the final text took after the release.
@@ -645,6 +733,8 @@
       onReply: onReply,
       onProgress: onProgress,
       onHostPreferences: onHostPreferences,
+      skipReading: skipReading,
+      stopReading: stopReading,
       /** Tests: a stand-in speaker (the real one exists only once mounted). */
       setSpeakerForTests: function (speaker) { voice.speaker = speaker; },
       downsampleTo16k: downsampleTo16k,
