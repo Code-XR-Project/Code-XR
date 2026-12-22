@@ -74,7 +74,7 @@ export interface LauncherActions extends AgentActions {
     lastTurn(sessionId: string): Promise<MeasuredTurn | null>;
     showFile(relativePath: string): Promise<PageAnswer>;
     replayTurns(sessionId: string, turns: number): Promise<PageAnswer>;
-    openForHeadset(sessionId: string | null): Promise<HeadsetAccess>;
+    openForHeadset(): Promise<HeadsetAccess>;
     exportScene(destination: string): Promise<string>;
 }
 
@@ -142,7 +142,7 @@ function describeHeadset(access: HeadsetAccess): string {
         qrTerminalText(access.url),
         ...(access.others.length ? [`If it does not load, try: ${access.others.map((other) => `${other.url} (${other.name})`).join(', ')}`] : []),
         'The first time the browser warns about the certificate, which this computer made: choose Advanced, then Proceed.',
-        'If this computer\'s firewall asks, allow it on private networks. The pages open on this computer lost the scene: /code-xr opens it again.',
+        'If this computer\'s firewall asks, allow it on private networks. The pages open on this computer stay in the same scene.',
         'Anyone on this network can open it until /code-xr stop.',
     ].join('\n');
 }
@@ -248,7 +248,7 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
         return { text: last ? turnText(last.turn.prompt, last.deltas, last.turn.unmeasured) : 'This chat has no turn yet.' };
     };
 
-    const headset = async (request: LauncherRequest, agreed: boolean): Promise<LauncherAnswer> => {
+    const headset = async (agreed: boolean): Promise<LauncherAnswer> => {
         const status = await options.runtime.status();
         if (!status.scene || !status.servedHere) {
             return { text: 'No Code-XR scene is open from this chat. Open it with /code-xr first.' };
@@ -262,7 +262,7 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
                 },
             };
         }
-        return { text: describeHeadset(status.headset ?? await options.runtime.openForHeadset(request.sessionId)) };
+        return { text: describeHeadset(status.headset ?? await options.runtime.openForHeadset()) };
     };
 
     const refresh = async (): Promise<LauncherAnswer> => {
@@ -296,7 +296,7 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
             case 'clean-chats':
                 return rest && !agreed ? null : clean(request, agreed);
             case 'vr':
-                return rest && !agreed ? null : headset(request, agreed);
+                return rest && !agreed ? null : headset(agreed);
         }
         // The rest take no argument: a word more is a mistake, not something to ignore.
         if (rest) {

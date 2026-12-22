@@ -198,6 +198,7 @@
   // A page opened by the request itself takes some seconds to join; one that
   // joins later (a reload, a guest's) must not replay an old request.
   var REPLAY_REQUEST_MS = 60000;
+  var ASKED_REPLAY_MAX_GAP_MS = 2500;
 
   function isHostPage() {
     var host = String(root.location?.hostname || '');
@@ -230,7 +231,9 @@
     if (start < 0) { return false; }
     state.replayedAt = request.at;
     state.playback.seek(start - 1);
-    return state.playback.play();
+    // Claude can think for a minute between two steps: at the real pace the
+    // replay looks stuck on its first step (#1150).
+    return state.playback.play(ASKED_REPLAY_MAX_GAP_MS);
   }
 
   function syncDataset(options) {
@@ -342,7 +345,12 @@
     }
     playback.reset(plan.index);
     renderAt(plan.index, { animate: false });
-    if (plan.animateFrom !== null) { playback.datasetGrew(plan.animateFrom); }
+    if (plan.animateFrom !== null) {
+      playback.datasetGrew(plan.animateFrom);
+    } else if (before.playing && plan.index < dataset.steps.length - 1) {
+      // The city was rebuilt (a file came or went) in the middle of a replay: it goes on (#1150).
+      playback.play(before.maxGapMs);
+    }
     setStatus(dataset.warnings.length ? compact(dataset.warnings[0], 90) : '', false);
     renderPanel();
     return true;

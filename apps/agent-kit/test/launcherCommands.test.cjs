@@ -81,7 +81,7 @@ test('vr opens nothing before the yes, and then shows the QR code without asking
     assert.equal(ask.confirm.destructive, true, 'Cancel comes first in the dialog');
     assert.deepEqual(calls, []);
     const open = await run('vr', { confirmed: true });
-    assert.deepEqual(calls, [['openForHeadset', 'chat-1']]);
+    assert.deepEqual(calls, [['openForHeadset']]);
     assert.match(open.text, /https:\/\/192\.168\.1\.20:3000\/\n█/);
     assert.match(open.text, /172\.20\.0\.1:3000\/ \(vEthernet \(WSL\)\)/);
     assert.equal((await run('vr')).confirm, undefined);

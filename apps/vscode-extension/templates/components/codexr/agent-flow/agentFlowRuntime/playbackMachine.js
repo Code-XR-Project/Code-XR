@@ -25,7 +25,8 @@
     var p = {
       dueAt: 0,
       index: -1, playing: false, speed: 1, realTime: true, followLive: true, live: false,
-      hopBusy: false, waitingForHop: false, timer: null, generation: 0, catchingUp: false
+      hopBusy: false, waitingForHop: false, timer: null, generation: 0, catchingUp: false,
+      maxGapMs: null // The longest real wait of a replay asked from outside (play(maxGapMs)); null: none.
     };
 
     function count() { return Math.max(0, Math.floor(Number(o.getCount?.()) || 0)); }
@@ -42,6 +43,7 @@
       var previous = timing(index - 1);
       if (!current || !previous || current.at < previous.at) { return BASE_STEP_MS; }
       var gap = current.at - previous.at;
+      if (p.maxGapMs !== null) { gap = Math.min(gap, p.maxGapMs); }
       return current.turn !== previous.turn ? Math.min(gap, REAL_TURN_GAP_MS) : gap;
     }
     /** The wait before step `index` (default: the next one) at the current timing and speed. */
@@ -86,6 +88,7 @@
         // a finished replay stops.
         if (!(p.followLive && p.live)) { p.playing = false; }
         p.catchingUp = false;
+        p.maxGapMs = null;
         changed();
         return;
       }
@@ -96,9 +99,11 @@
       scheduleNext(Math.max(full / 2, full - late - (now() - shownAt)));
       changed();
     }
-    function play() {
+    /** `maxGapMs` caps the real waits until this replay ends or the person moves the playhead. */
+    function play(maxGapMs) {
       var total = count();
       if (!total) { return false; }
+      if (maxGapMs > 0) { p.maxGapMs = maxGapMs; }
       p.playing = true;
       p.generation += 1;
       p.catchingUp = false;
@@ -122,6 +127,7 @@
     function seek(index) {
       if (!Number.isFinite(Number(index))) { return p.index; }
       pause();
+      p.maxGapMs = null;
       emit(clampIndex(index), false, 'seek');
       changed();
       return p.index;
@@ -155,6 +161,7 @@
     /** Real time on: steps keep the session's own gaps; off: a fixed step. */
     function setRealTime(enabled) {
       p.realTime = enabled !== false;
+      p.maxGapMs = null;
       if (p.playing && p.timer !== null) { scheduleNext(); }
       changed();
       return p.realTime;
@@ -196,13 +203,14 @@
       p.waitingForHop = false;
       p.hopBusy = false;
       p.catchingUp = false;
+      p.maxGapMs = null;
       clearTimer();
       p.index = clampIndex(index === undefined ? -1 : index);
     }
     function snapshot() {
       return {
         index: p.index, playing: p.playing, speed: p.speed, realTime: p.realTime, followLive: p.followLive,
-        live: p.live, hopBusy: p.hopBusy, count: count()
+        live: p.live, hopBusy: p.hopBusy, count: count(), maxGapMs: p.maxGapMs
       };
     }
     function dispose() { reset(-1); }

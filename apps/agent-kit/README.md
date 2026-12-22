@@ -111,7 +111,7 @@ arguments of the one command, not commands of their own:
 |---|---|
 | `/code-xr help` | Lists these commands |
 | `/code-xr focus <file>` | The camera flies to the file's building, which stays marked. Desktop pages of this computer only; a headset keeps its view |
-| `/code-xr replay [n]` | Agent Flow plays the chat's last turn (or last `n`) again |
+| `/code-xr replay [n]` | Agent Flow plays the chat's last turn (or last `n`) again, with Claude's long waits cut to 2.5 s |
 | `/code-xr turn` | What the last turn did to the code: complexity, lines and functions of each file, before and after. Needs no scene |
 | `/code-xr hotspots` | The ten files with the most complexity times recent commits |
 | `/code-xr metrics <file>` | A file's measurements and its functions, the most complex first |
@@ -176,9 +176,11 @@ sub-agents included, is measured against the file on disk now
 shell command are listed as not measured.
 
 **What `vr` opens (#1148).** A scene is served to this computer only, over HTTP.
-WebXR in a headset needs a secure page, so after the yes the scene is served again
-on every network interface over HTTPS, with the certificate Code-XR makes
-(the headset warns about it once). Anyone on the network can open it, with the
+WebXR in a headset needs a secure page, so after the yes the same scene also gets an
+HTTPS address on every network interface, with the certificate Code-XR makes
+(the headset warns about it once). The pages open on this computer keep their address
+and their session, and the headset joins their room (`core/server/networkListener.ts`,
+#1151). Anyone on the network can open it, with the
 project's file names and the chat's activity; `/code-xr stop` closes it and the next
 `/code-xr` is private again. The address is that of the first real network adapter;
 WSL, Hyper-V, Docker and VPN ones are listed as alternatives (`src/runtime/lanAddress.ts`).
