@@ -198,8 +198,8 @@ function loadEvolutionTransitions(stubs) {
         ensureDeclarativeEvolutionPipeline: async () => ({ chart: {}, chartId: 'bars', componentName: 'babia-bars', dataSourceCreated: false }),
         captureEvolutionChartTransition: () => null,
         configureEvolutionChart: () => true,
-        refreshEvolutionDataSource: () => 2,
-        beginInitialEvolutionDataLoad: () => 2,
+        refreshEvolutionDataSource: () => ++sandbox.state.dataRefreshGeneration,
+        beginInitialEvolutionDataLoad: () => ++sandbox.state.dataRefreshGeneration,
         waitForEvolutionDataRefresh: async () => true,
         waitForEvolutionChartAnimation: async () => true,
         waitForEvolutionContainmentStable: async () => true,
@@ -246,6 +246,17 @@ test('EVO-16: the happy paths finish exactly once and never cancel', async () =>
     const refused = loadEvolutionTransitions({ waitForEvolutionDataRefresh: async () => false });
     assert.equal(await refused.sandbox.applyBridgeFrameToChart({ index: 0 }, '/bridge.json', 1), false);
     assert.deepEqual(refused.calls.map(([kind]) => kind), ['begin', 'cancel'], 'a soft failure cancels once, not twice');
+});
+
+test('a frame overtaken by a newer one is not drawn, and leaves the newer one\'s transition alone (#1177)', async () => {
+    for (const step of ['waitForEvolutionDataRefresh', 'waitForEvolutionChartAnimation', 'waitForEvolutionContainmentStable']) {
+        const { sandbox, calls } = loadEvolutionTransitions({
+            [step]: async () => { sandbox.state.dataRefreshGeneration += 1; return true; },
+        });
+        assert.equal(await sandbox.applyBridgeFrameToChart({ index: 0 }, '/bridge.json', 1), false, step);
+        assert.equal(sandbox.state.appliedFrameIndex, undefined, step);
+        assert.ok(!calls.some(([kind]) => kind === 'cancel'), step);
+    }
 });
 
 // ── LIFECYCLE-11 ─────────────────────────────────────────────────────
