@@ -14,6 +14,7 @@
 
 import { completeAsTyped, startCompletion } from './completion.js';
 import { callServer, connect, tellServer } from './server.js';
+import { registerVoice, startVoice } from './voice.js';
 
 const PLUGIN_KEY = 'code-xr.';
 /** What to print: the answer, never sent to Claude; the note, if any, goes with the person's next message. */
@@ -47,8 +48,11 @@ export const register = (on, options = {}) => {
     const started = await next(e);
     // #1158: the Tab completion table.
     startCompletion($, options);
+    // #1159: the scene's microphone talks to this session (voice.js).
+    startVoice($);
     return started;
   }).catch((_$, e, next) => next(e));
+  registerVoice(on);
 
   // A change made in /config. A change of this module's own does not come here.
   on('config.set', { key: /^code-xr\./ }, async ($, e, next) => {

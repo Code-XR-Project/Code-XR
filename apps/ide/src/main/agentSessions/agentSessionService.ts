@@ -379,6 +379,16 @@ function withPageElements(message: PreparedMessage, acceptsImages: boolean): { c
     return { contexts: [...message.contexts, { label: 'picked elements', text: pageElementsPrompt(message.pageElements.map((entry) => entry.element), shots) }], images };
 }
 
+/** #1159: an open chat, as the scene's voice sees it. */
+export interface VoiceChat {
+    readonly sessionId: string;
+    readonly window: WindowPort;
+    readonly root: string;
+    readonly label: string;
+    readonly updatedAt: number;
+    readonly busy: boolean;
+}
+
 interface Live {
     state: AgentSessionState;
     readonly root: string;
@@ -1115,6 +1125,60 @@ export class AgentSessionService {
         this.broadcast({ kind: 'agents-changed' });
         this.options.chatSync.changed?.();
         return this.withChatSync(await this.options.catalog.view(definition));
+    }
+
+    /**
+     * #1159: the chats the scene's voice can talk to: open in a window that
+     * still shows their folder (trusted), and able to continue. The newest
+     * first, so the chat in use is the one a sentence goes to.
+     */
+    voiceChats(): VoiceChat[] {
+        const chats: VoiceChat[] = [];
+        for (const live of this.live.values()) {
+            const port = live.ownerId === null ? undefined : this.ports.get(live.ownerId);
+            if (!port || port.isDestroyed() || this.options.rootOf(port) !== live.root || !this.options.isTrusted(port) || live.state.worktree?.removed) {
+                continue;
+            }
+            chats.push({ sessionId: live.state.id, window: port, root: live.root, label: `${live.state.agentName} · ${live.state.title}`, updatedAt: Date.parse(live.state.updatedAt) || 0, busy: live.turnActive });
+        }
+        return chats.sort((a, b) => b.updatedAt - a.updatedAt);
+    }
+
+    /** #1159: what the agent said after the chat's last message from the person (its prose; tools and diffs are other items). */
+    /**
+     * #1164: what the agent wrote in its current (or last) turn, message by
+     * message; `settled` once something came after it (a tool call, another
+     * message), so its text will not grow any more.
+     */
+    turnMessages(sessionId: string): { readonly text: string; readonly settled: boolean }[] {
+        const items = this.live.get(sessionId)?.state.items ?? [];
+        let userIndex = -1;
+        for (let index = items.length - 1; index >= 0; index -= 1) {
+            if (items[index]?.kind === 'user') {
+                userIndex = index;
+                break;
+            }
+        }
+        const messages: { text: string; settled: boolean }[] = [];
+        for (let index = userIndex + 1; index < items.length; index += 1) {
+            const item = items[index];
+            if (item?.kind === 'assistant' && item.text) {
+                messages.push({ text: item.text, settled: index < items.length - 1 });
+            }
+        }
+        return messages;
+    }
+
+    lastAnswer(sessionId: string): string {
+        const items = this.live.get(sessionId)?.state.items ?? [];
+        let userIndex = -1;
+        for (let index = items.length - 1; index >= 0; index -= 1) {
+            if (items[index]?.kind === 'user') {
+                userIndex = index;
+                break;
+            }
+        }
+        return items.slice(userIndex + 1).map((item) => (item.kind === 'assistant' ? item.text : '')).filter(Boolean).join('\n\n');
     }
 
     /** #953: the windows whose folder may sync now: open, with a folder, trusted. */

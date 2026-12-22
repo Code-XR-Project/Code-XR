@@ -73,6 +73,15 @@ const narrationAllowance = new Set(['speech synthesis']);
 // own test below: on only when asked (a question said aloud, or the viewer's
 // "Read aloud" toggle, off by default), local voices only, speech only.
 const buildingTalkFile = path.join(projectRoot, 'templates', 'components', 'codexr', 'drill-down', 'drillDownRuntime', 'buildingTalk.js');
+// #1159/#1164: the open chat's words read aloud in the scene (Adrián asked for
+// it, 22-dic: only the prose, never code or terminal output; read with
+// Code-XR's own voice, the same everywhere, never a voice of the system or the
+// browser). The voice is synthesized on this computer by the scene's server
+// and played here with Web Audio: playback of that audio only, pinned below
+// (a toggle the viewer can turn off, no browser speech synthesis, no
+// oscillator, no <audio>, nothing but the buffers the voice sent).
+const agentSpeechFile = path.join(projectRoot, 'templates', 'components', 'codexr', 'voice', 'codexrVoiceRuntime', 'agentSpeech.js');
+const agentVoicePlaybackAllowance = new Set(['Web Audio API']);
 const speechFiles = new Set([narrationFile, buildingTalkFile]);
 
 // #687: local speech-to-text records the push-to-talk microphone with Web
@@ -115,6 +124,9 @@ test('plugin-owned audio APIs stay scoped to screen sharing broadcast only', () 
                 continue;
             }
             if (speechCaptureFiles.has(filePath) && speechCaptureAllowance.has(pattern.label)) {
+                continue;
+            }
+            if (filePath === agentSpeechFile && agentVoicePlaybackAllowance.has(pattern.label)) {
                 continue;
             }
             if (pattern.regex.test(source)) {
@@ -196,6 +208,17 @@ test('the buildings read their answers aloud only when asked, with local voices 
     assert.match(source, /voice\.localService === true/, 'only local voices are considered');
     assert.match(source, /utterance\.voice = voice;/, 'every utterance is given the local voice it was picked with');
     assert.doesNotMatch(source, /\b(?:webkit)?AudioContext\b|new\s+Audio\s*\(|createElement\s*\(\s*['"]audio['"]/);
+});
+
+test('the chat\'s answers are read aloud with Code-XR\'s own voice only, and can be turned off (#1159, #1164)', () => {
+    const source = fs.readFileSync(agentSpeechFile, 'utf8');
+    assert.match(source, /getItem\(READ_ALOUD_KEY\) !== 'off'/, 'a viewer can turn reading aloud off');
+    assert.match(source, /if \(!readAloudOn\(scope\)\) \{ return Promise\.resolve\(\{ spoken: false, reason: 'off'/, 'off: nothing is asked or played');
+    assert.doesNotMatch(source, /\b(?:speechSynthesis|SpeechSynthesisUtterance)\b/, 'never a voice of the browser or the system');
+    assert.match(source, /createBufferSource\(\)/, 'plays the buffers Code-XR\'s voice sent');
+    for (const forbidden of [/createOscillator/, /createMediaElementSource/, /new\s+Audio\s*\(/, /createElement\s*\(\s*['"]audio['"]/, /getUserMedia/]) {
+        assert.doesNotMatch(source, forbidden, String(forbidden));
+    }
 });
 
 test('local speech-to-text uses Web Audio for microphone capture only, never as a sound source (#687)', () => {

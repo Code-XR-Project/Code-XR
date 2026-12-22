@@ -174,7 +174,7 @@ test('with its server down the hooks module says so and still does not spend a t
 
 test('hooks.json wires both ways to the same tool, and the MCP server is started with --launcher', () => {
     const { modules, hooks } = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'hooks', 'hooks.json'), 'utf8'));
-    assert.deepEqual(modules, ['./launcher.js']);
+    assert.deepEqual(modules, ['./launcher.js'], 'a plugin has one hooks module: launcher.js imports voice.js (#1159)');
     const [entry] = hooks.UserPromptExpansion;
     assert.equal(entry.matcher, 'code-xr:code-xr');
     assert.deepEqual(entry.hooks[0].input, { args: '${command_args}', session: '${session_id}', reply: 'hook' });

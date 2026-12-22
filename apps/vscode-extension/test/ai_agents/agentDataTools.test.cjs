@@ -35,7 +35,7 @@ test('the switch pauses the data tools, and the environment can turn them on for
     assert.equal(AGENT_DATA_TOOLS_PAUSED, true);
     assert.equal(agentDataToolsPaused({}), true);
     assert.equal(agentDataToolsPaused({ CODEXR_AGENT_DATA_TOOLS: '1' }), false);
-    assert.deepEqual([...LAUNCH_ACTION_TOOLS], ['analyze_project', 'open_scene', 'focus_file', 'stop_scene', 'clean_chats', 'run_command', 'plugin_event']);
+    assert.deepEqual([...LAUNCH_ACTION_TOOLS], ['analyze_project', 'open_scene', 'focus_file', 'stop_scene', 'clean_chats', 'run_command', 'plugin_event', 'voice_listen', 'voice_reply', 'voice_leave']);
 });
 
 test('the agents\' server is the launcher: answers with the scene and nothing about the code', async () => {

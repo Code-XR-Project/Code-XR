@@ -9,6 +9,7 @@
  */
 const path = require('path');
 const webpack = require('webpack');
+const CopyPlugin = require('copy-webpack-plugin');
 
 const extensionSrc = path.resolve(__dirname, '..', 'vscode-extension', 'src');
 
@@ -41,9 +42,8 @@ const node = {
     libraryTarget: 'commonjs2',
     clean: false,
   },
-  // The core never loads vscode; the voice engine's optional transformers
-  // import is only reached from a scene's speech request, which the kit
-  // does not serve (no local speech models here).
+  // The core never loads vscode. The speech engine is the `speech` bundle
+  // below, loaded from disk at run time, never part of codexr.js.
   externals: { vscode: 'commonjs vscode', '@huggingface/transformers': 'commonjs @huggingface/transformers' },
   resolve: {
     extensions: ['.ts', '.js'],
@@ -72,4 +72,47 @@ const node = {
   devtool: false,
 };
 
-module.exports = [view, node];
+/**
+ * #1164: the local speech engine (Whisper and Code-XR's own voice, ONNX
+ * Runtime's WebAssembly build, no native code), the same source and build as
+ * the extension's dist/speech (apps/vscode-extension/webpack.config.js). The
+ * scene of /code-xr asks the kit's server for transcription where the
+ * browser has none (Firefox, Brave) and for every answer read aloud; without
+ * this folder both answered "unavailable". stagePlugin.cjs puts it at
+ * runtime/dist/speech, where core/voice/localSpeech.ts and localVoice.ts look.
+ * @type {import('webpack').Configuration}
+ */
+const speech = {
+  name: 'speech',
+  target: 'node',
+  mode: 'none',
+  entry: { whisperEngine: path.join(extensionSrc, 'core', 'voice', 'whisperEngine.ts') },
+  output: { path: path.resolve(__dirname, 'dist', 'speech'), filename: '[name].js', chunkFilename: '[id].speech.js', libraryTarget: 'commonjs2', clean: true },
+  resolve: {
+    extensions: ['.ts', '.js'],
+    alias: { '@huggingface/transformers$': require.resolve('@huggingface/transformers') },
+  },
+  module: {
+    rules: [
+      {
+        test: /\.ts$/,
+        exclude: /node_modules/,
+        use: [{ loader: 'ts-loader', options: { transpileOnly: true, configFile: path.resolve(__dirname, 'tsconfig.json') } }],
+      },
+      {
+        test: /[\\/]@huggingface[\\/]transformers[\\/]dist[\\/]transformers\.node\.cjs$/,
+        use: [{ loader: path.resolve(__dirname, '..', 'vscode-extension', 'scripts', 'webpack', 'transformersNodeLoader.cjs') }],
+      },
+    ],
+  },
+  plugins: [
+    new CopyPlugin({
+      patterns: [{ context: path.dirname(require.resolve('onnxruntime-web')), from: 'ort-wasm-simd-threaded.{wasm,mjs}', to: '[name][ext]', noErrorOnMissing: false }],
+    }),
+  ],
+  ignoreWarnings: [{ module: /[\\/]@huggingface[\\/]transformers[\\/]dist[\\/]transformers\.node\.cjs$/, message: /Critical dependency: require function is used/ }],
+  performance: { hints: false },
+  devtool: false,
+};
+
+module.exports = [view, node, speech];

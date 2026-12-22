@@ -308,6 +308,23 @@
     };
   }
 
+  /**
+   * The chat on the table, or null (#1165, the AI's video call). Cheap, unlike
+   * getState(): it is polled. `working`: a live chat in the middle of a turn.
+   */
+  function representedChat() {
+    var session = state.dataset?.session;
+    if (!state.active || !session || !view || state.entity?.status === 'idle') { return null; }
+    var turns = state.dataset.turns || [];
+    var last = turns[turns.length - 1];
+    return {
+      id: session.id,
+      agent: session.agent || '',
+      live: !!session.live,
+      working: !!session.live && !!last && last.endedAt == null
+    };
+  }
+
   function playbackCall(name) {
     return function () {
       var playback = state.playback;
@@ -337,6 +354,7 @@
     setDirector: function (enabled) { return setDirector(enabled, 'user'); },
     toggleDirector: toggleDirector,
     getState: debugSnapshot,
+    representedChat: representedChat,
     // #541: read by "Show in scene" (analysis-table sceneHighlight.js).
     highlightEntities: function () { return highlightEntitiesOf(view); },
     highlightBox: function (index, floor) { return highlightBoxOf(view, index, floor); },

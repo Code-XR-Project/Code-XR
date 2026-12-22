@@ -17,6 +17,7 @@ import { AGENT_FLOW_RUNTIME_OUTPUT_NAME, copyAgentFlowRuntimeToOutput } from '..
 import { FORECAST_RUNTIME_OUTPUT_NAME, copyForecastRuntimeToOutput } from '../scene-assets/forecastComponentAsset';
 import { FUTURES_RUNTIME_OUTPUT_NAME, copyFuturesRuntimeToOutput } from '../scene-assets/futuresComponentAsset';
 import { DRILL_DOWN_RUNTIME_OUTPUT_NAME, copyDrillDownRuntimeToOutput } from '../scene-assets/drillDownComponentAsset';
+import { AGENT_CALL_RUNTIME_OUTPUT_NAME, copyAgentCallRuntimeToOutput } from '../scene-assets/agentCallComponentAsset';
 import { VOICE_RUNTIME_OUTPUT_NAME, copyVoiceRuntimeToOutput } from '../scene-assets/voiceComponentAsset';
 import { CODEXR_COMMON_RUNTIME_OUTPUT_NAME, copyCodeXrCommonRuntimeToOutput } from '../scene-assets/commonComponentAsset';
 import { CODEXR_AVATAR_RUNTIME_OUTPUT_NAME, copyCodeXrAvatarRuntimeToOutput } from '../scene-assets/avatarComponentAsset';
@@ -67,6 +68,7 @@ const FILE_XR_COPY_STEPS: ReadonlyArray<(extensionPath: string, outputDirectory:
     copyFuturesRuntimeToOutput,
     copyDrillDownRuntimeToOutput,
     copyVoiceRuntimeToOutput,
+    copyAgentCallRuntimeToOutput,
     copyCodeXrDebugRuntimeToOutput,
     copyAnalysisTableRuntimeToOutput,
     copyAnalysisModeRuntimeToOutput,
@@ -106,6 +108,7 @@ const FILE_XR_REQUIRED_OUTPUTS: readonly string[] = [
     FUTURES_RUNTIME_OUTPUT_NAME,
     DRILL_DOWN_RUNTIME_OUTPUT_NAME,
     VOICE_RUNTIME_OUTPUT_NAME,
+    AGENT_CALL_RUNTIME_OUTPUT_NAME,
     ANALYSIS_TABLE_RUNTIME_OUTPUT_NAME,
     ANALYSIS_MODE_RUNTIME_OUTPUT_NAME,
     HISTORICAL_COMPARISON_RUNTIME_OUTPUT_NAME,
