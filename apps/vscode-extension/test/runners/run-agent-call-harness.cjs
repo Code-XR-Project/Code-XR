@@ -128,6 +128,52 @@ async function talk(page, words) {
     return async () => { await page.evaluate((text) => window.__voiceFake.current.emit(text), words); await page.keyboard.up('v'); };
 }
 
+const tiles = (page) => page.evaluate(() => window.CodeXRAgentCallRuntime.getState().tiles);
+const tilesReady = (page, count) => until(page, (n) => {
+    const seen = window.CodeXRAgentCallRuntime.getState().tiles;
+    return seen.length === n && seen.every((tile) => tile.ready);
+}, count, 20000);
+/** The table as if `count` sub-agents were out: the sample session has two. */
+const fakeCrew = (page, count) => page.evaluate((n) => {
+    const runtime = window.CodeXRAgentFlowRuntime;
+    window.__representedChat = window.__representedChat || runtime.representedChat;
+    const kinds = ['read', 'write', 'search', 'execute', '', 'mcp'];
+    runtime.representedChat = !n ? window.__representedChat : () => Object.assign(window.__representedChat(), {
+        crew: Array.from({ length: n }, (_, i) => ({ actor: i + 1, id: `s${i}`, label: ['Map the tooltip code', 'Write the parser tests', 'Find the callers', 'Run the suite', 'Review the design', 'Check the docs', 'Last one'][i], color: runtime.__testing.actorColor(i + 1), docked: false, kind: kinds[i % 6], file: i < 2 ? 'parser.ts' : '' })),
+    });
+}, count);
+
+/** Sub-agents split the panel, each in its scene colour, and leave it when they are back. */
+async function checkCrew(page) {
+    await page.evaluate(() => { window.CodeXRAgentFlowRuntime.pause(); window.CodeXRAgentFlowRuntime.seek(4); });
+    await tilesReady(page, 3);
+    let seen = await tiles(page);
+    assert.deepEqual(seen.map((tile) => tile.name), ['Claude Code \u00b7 demo-lab', 'Map the tooltip code', 'Find the dependency tests']);
+    assert.deepEqual(seen.map((tile) => tile.color), await page.evaluate(() => [0, 1, 2].map(window.CodeXRAgentFlowRuntime.__testing.actorColor)), 'the colours of the scene');
+    assert.match(seen[1].caption, /^Reading \S+/);
+    assert.equal(seen[2].caption, 'Searching');
+    await sleep(3200);
+    await shot(page, '6-two-subagents');
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.seek(9));
+    await until(page, () => window.CodeXRAgentCallRuntime.getState().tiles[1]?.caption === 'Done');
+    await until(page, () => window.CodeXRAgentCallRuntime.getState().tiles.length === 2, null, 8000);
+    seen = await tiles(page);
+    assert.equal(seen[1].name, 'Find the dependency tests', 'the one that is back leaves; the other stays');
+    await sleep(500);
+    await shot(page, '7-one-subagent');
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.seek(30));
+    await until(page, () => window.CodeXRAgentCallRuntime.getState().tiles.length === 1, null, 8000);
+    for (const [out, shown] of [[3, 4], [4, 5], [7, 6]]) {
+        await fakeCrew(page, out);
+        await tilesReady(page, shown);
+        await sleep(2600);
+        await shot(page, `8-${out}-subagents`);
+    }
+    assert.match((await tiles(page))[5].name, /^\+2 /, 'the ones without a tile are counted');
+    await fakeCrew(page, 0);
+    await until(page, () => window.CodeXRAgentCallRuntime.getState().tiles.length === 1, null, 8000);
+}
+
 async function runChecks(page) {
     assert.deepEqual([(await parts(page)).face, (await parts(page)).status], [false, true], 'no chat on the table: the plain panel');
     await shot(page, '0-no-chat');
@@ -181,6 +227,8 @@ async function runChecks(page) {
     await page.evaluate(() => window.CodeXRVirtualScreenRuntime.expand());
     assert.equal((await parts(page)).face, true);
 
+    await checkCrew(page);
+
     await page.evaluate(() => { window.__chat.agents = []; });
     await until(page, () => /Not connected/.test(window.CodeXRAgentCallRuntime.getState().caption));
 
@@ -213,7 +261,15 @@ async function recordDemo(page) {
     await page.evaluate(() => { window.__chat.answer = 'It reads each file and builds the scene from its metrics.'; });
     await phase(page, 'speaking');
     await phase(page, 'idle');
-    await sleep(1200);
+    await sleep(700);
+    // Two sub-agents are sent out, work and come back, one after the other.
+    await page.evaluate(() => { window.CodeXRAgentFlowRuntime.pause(); window.CodeXRAgentFlowRuntime.seek(2); });
+    for (const step of [3, 4, 7, 8, 9, 10, 12]) {
+        await sleep(step === 3 ? 2500 : 1700);
+        await page.evaluate((at) => window.CodeXRAgentFlowRuntime.seek(at), step);
+    }
+    await until(page, () => window.CodeXRAgentCallRuntime.getState().tiles.length === 1, null, 9000);
+    await sleep(1000);
     running = false;
     await camera;
     fs.writeFileSync(path.join(framesDir, 'frames.txt'), taken.map((frame, i) => `file ${frame.file}\nduration ${(((taken[i + 1]?.at ?? frame.at + 100) - frame.at) / 1000).toFixed(3)}`).join('\n'));

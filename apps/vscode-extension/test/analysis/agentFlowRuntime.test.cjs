@@ -1143,3 +1143,27 @@ test('#1141 pointing finds the building by path (exact, then another case) and t
     assert.equal(pointerFloorIndex(file, 'missing'), -1);
     assert.equal(pointerFloorIndex({}, 'parse'), -1);
 });
+
+test('crewAt lists the sub-agents out at the playhead, in their scene colour, for the video call (#1165)', () => {
+    const { __testing: t } = loadPure();
+    const crewAt = (raw, at, live = false) => {
+        const dataset = t.normalizeDataset(raw);
+        const timeline = t.buildTimeline(dataset);
+        return clone(t.crewAt({ timeline, files: dataset.files, workerInfo: t.workersAt(timeline, at), cityState: { stepIndex: at } }, live));
+    };
+    assert.deepEqual(crewAt(sample, 0), []);
+    assert.deepEqual(crewAt(sample, 2).map((member) => member.docked), [true, true]);
+    const out = crewAt(sample, 4);
+    assert.deepEqual(out.map((member) => [member.label, member.kind, member.color]), [
+        ['Map the tooltip code', 'read', t.actorColor(1)], ['Find the dependency tests', 'search', t.actorColor(2)],
+    ]);
+    assert.ok(out[0].file && !out[0].file.includes('/'));
+    assert.deepEqual(crewAt(sample, 32), []);
+
+    // Live: its last known step is over but the main agent still waits for it, so it is thinking, not back.
+    const live = clone(sample);
+    live.steps = live.steps.slice(0, 10);
+    live.steps[1].status = 'running';
+    assert.deepEqual(crewAt(live, 9, true).filter((member) => member.actor === 1).map((member) => member.kind), ['']);
+    assert.equal(crewAt(live, 9, false).some((member) => member.actor === 1), false);
+});

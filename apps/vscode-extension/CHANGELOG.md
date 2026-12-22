@@ -13,6 +13,8 @@
 - **Video call with the AI** (#1165): in Agent Flow, while nobody shares anything on the virtual screen, it shows the face of the AI whose chat is on the table.
   - Its mouth follows Code-XR's voice, it is quiet and still while you talk, and it looks up while the chat thinks or works.
   - Sharing a screen takes the panel; the face comes back when the share ends.
+  - It calls from the cockpit of its UFO.
+  - Sub-agents split the screen: each has its own tile and character, in its colour of the scene, with what it is doing. Up to six tiles.
 - **Talk to your AI chat from the scene** (#1159): the scene's microphone (V, Y/B in a headset) and typed box (`/`) send what you say, as said, to the AI chat open on that folder: Claude Code with the Code-XR plugin, or a chat of the Code-XR IDE.
   - With no chat open, the scene shows no microphone.
   - The chat's answer is shown in the scene and read aloud; code, diffs, tables, commands and links are left out. Read aloud can be turned off.

@@ -312,7 +312,8 @@
 
   /**
    * The chat on the table, or null (#1165, the AI's video call). Cheap, unlike
-   * getState(): it is polled. `working`: a live chat in the middle of a turn.
+   * getState(): it is polled. `working`: a live chat in the middle of a turn;
+   * `crew`: its sub-agents out at the playhead (crewAt).
    */
   function representedChat() {
     var session = state.dataset?.session;
@@ -323,8 +324,35 @@
       id: session.id,
       agent: session.agent || '',
       live: !!session.live,
-      working: !!session.live && !!last && last.endedAt == null
+      working: !!session.live && !!last && last.endedAt == null,
+      color: actorColor(0),
+      crew: crewAt(view, !!session.live)
     };
+  }
+
+  /**
+   * The sub-agents out at the playhead, for their tiles in the video call:
+   * { actor, id, label, color, docked, kind, file }. `kind` is the action in
+   * progress ('' between two). In a live chat a sub-agent whose delegate step
+   * still runs is out even when its last known step is over: it is thinking.
+   */
+  function crewAt(v, live) {
+    var timeline = v.timeline;
+    var at = v.cityState?.stepIndex ?? -1;
+    return (v.workerInfo || []).filter(function (info) {
+      var lane = timeline.actors[info.actor];
+      if (!lane || lane.kind === 'main') { return false; }
+      var spawn = timeline.steps[lane.spawnIndex];
+      return info.present || info.docked || (live && info.finished && spawn?.status === 'running' && at >= timeline.count - 1);
+    }).map(function (info) {
+      var lane = timeline.actors[info.actor];
+      var step = info.active ? info.step : null;
+      var file = step && step.files.length === 1 ? v.files[step.files[0]] : null;
+      return {
+        actor: info.actor, id: lane.id, label: lane.label, color: lane.color, docked: !!info.docked,
+        kind: step ? step.kind : '', file: file ? String(file.path).split('/').pop() : ''
+      };
+    });
   }
 
   function playbackCall(name) {
@@ -385,6 +413,7 @@
       handleMetricsExport: handleMetricsExport,
       POINTER: POINTER,
       pointerFileIndex: pointerFileIndex,
+      crewAt: crewAt,
       pointerFloorIndex: pointerFloorIndex,
       replayStart: replayStart,
       settleView: settleView,
