@@ -12,6 +12,7 @@
  *   node test/runners/run-agent-flow-harness.cjs --forecast only the Code Forecast weather section
  *   node test/runners/run-agent-flow-harness.cjs --turn-summary only the turn summary card section
  *   node test/runners/run-agent-flow-harness.cjs --share    only the record and share section
+ *   node test/runners/run-agent-flow-harness.cjs --legend-approach only the building legend up close and behind taller neighbours (#1140)
  *
  * Screenshots go to $AGENT_FLOW_SHOT_DIR when set, else
  * output/agent-flow-harness/screenshots.
@@ -447,6 +448,8 @@ async function runScenario(browser, port) {
             width: legend.width,
             leader: legend.leader.line.object3D.visible,
             skyline: runtime.skylineY(view), band: runtime.legendAltitude(view), ufo: runtime.ufoAltitude(view),
+            // The roof as it stands (the opened accordion's top): the card's home is just over it (#1140).
+            roof: runtime.legendTarget(view, legend.file, -1).y,
         };
     }, role);
     // Screenshots step back so the sky band is in frame; the hover poll is
@@ -519,7 +522,11 @@ async function runScenario(browser, port) {
     assert.ok(legend.width > legend.height, 'a legend with a floor is wider than tall');
     assert.ok(legend.skyline > 0.3, 'a skyline is measured');
     assert.ok(legend.ufo > legend.skyline && legend.band > legend.ufo, 'bands: skyline < UFO lane < legends');
-    assert.ok(legend.y >= legend.band - 1e-6, 'the hover card floats above the skyline, not among the roofs');
+    // #1140: the card stands on its own roof, like every object legend, not
+    // in the band over the whole skyline (the placer may lift it by about its size).
+    const objectGap = await page.evaluate(() => window.CodeXRCommonRuntime.OBJECT_LEGEND.gap);
+    assert.ok(legend.y >= legend.roof + objectGap - 1e-6 && legend.y <= legend.roof + objectGap + 1.3 * legend.height,
+        `the hover card stands on its building's roof (${legend.y.toFixed(3)} vs roof ${legend.roof.toFixed(3)})`);
     await skyShot('16-legend-hover-floor');
     hover.floor = legend.floor;
 
@@ -620,7 +627,9 @@ async function runScenario(browser, port) {
     await waitFor(page, () => !window.CodeXRAgentFlowRuntime.__testing.getView().pin, undefined, 5000);
     assert.equal(await legendState('pinned'), null, 'a second click on the building unpins it');
     assert.equal((await legendState('hover'))?.file, hover.index, 'the pointer is still on it: the hover card takes over');
-    await page.mouse.move(5, 5);
+    // Off the city and off the card: up close the card on the roof fills the
+    // top of the view, and a pointer resting on a card holds it (#1140).
+    await page.mouse.move(5, 895);
     await waitFor(page, () => window.CodeXRAgentFlowRuntime.__testing.getView().hoverFile === -1, undefined, 5000);
 
     // See-through: from low in front of the city, the blocks that hide the
@@ -1778,6 +1787,363 @@ async function runForecastScenario(browser, port) {
 }
 
 /**
+ * Building legends up close (#1140, docs/agent-flow/legends.md): the card of a
+ * hovered or pinned building is anchored on its own roof. The pointer moving
+ * up from the building to its card keeps it (it used to land on the buildings
+ * behind and swap or close it); walking the camera up to a pinned building
+ * leaves the card where it is (no jitter) and makes it bigger on screen.
+ * Screenshots at deviceScaleFactor 1: legend-approach-*.
+ */
+async function runLegendApproachScenario(browser, port) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await routeFonts(page);
+    await page.goto(`http://127.0.0.1:${port}/test/manual/agent-flow-harness.html?bust=${Date.now()}`, { waitUntil: 'domcontentloaded' });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime?.getState?.().active === true && window.CodeXRAgentFlowRuntime.getState().sources > 0);
+    await page.evaluate(() => { window.CodeXRAgentFlowHarness.hideControls(); window.CodeXRAgentFlowHarness.openSample(); });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.getState().steps > 0);
+    await waitFor(page, () => !window.CodeXRAgentFlowRuntime.getState().moving, undefined, 60000);
+    // Standing at the table, as in the room.
+    await page.evaluate(() => window.CodeXRAgentFlowHarness.lookAt({ x: 0, y: 1.75, z: -14.2 }, { x: 0, y: 1.2, z: -18 }));
+    await sleep(1500);
+    // Hover the building under the middle of the view with the real pointer.
+    const aim = await page.evaluate(() => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const T = window.AFRAME.THREE;
+        const camera = document.querySelector('a-scene').camera;
+        let best = null;
+        view.files.forEach((file, index) => {
+            if (view.city.getHeight(index) < 0.05) { return; }
+            const top = view.city.getBuildingTop(index);
+            const p = view.rootEl.object3D.localToWorld(new T.Vector3(top.x, top.y * 0.6, top.z)).project(camera);
+            const score = Math.hypot(p.x, p.y + 0.15);
+            if (!best || score < best.score) { best = { score, x: (p.x + 1) / 2 * window.innerWidth, y: (1 - p.y) / 2 * window.innerHeight }; }
+        });
+        return best;
+    });
+    await page.mouse.move(aim.x, aim.y);
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.__testing.getView().legends?.hover?.file >= 0, undefined, 15000);
+    await sleep(800);
+    const hovered = await page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.getView().legends.hover.file);
+    const card = await page.evaluate(() => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const T = window.AFRAME.THREE;
+        const legend = view.legends.hover;
+        const at = legend.wrap.object3D.getWorldPosition(new T.Vector3());
+        at.y += legend.height / 2;
+        const p = at.project(document.querySelector('a-scene').camera);
+        return { x: (p.x + 1) / 2 * window.innerWidth, y: (1 - p.y) / 2 * window.innerHeight };
+    });
+    assert.ok(card.x > 0 && card.x < 1280 && card.y > 0 && card.y < 800, `the card is in view (${JSON.stringify(card)})`);
+    await shot(page, 'legend-approach-01-hover');
+    for (let k = 1; k <= 4; k += 1) {
+        await page.mouse.move(aim.x + (card.x - aim.x) * k / 4, aim.y + (card.y - aim.y) * k / 4);
+        await sleep(600);
+        const now = await page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.getView().legends.hover.file);
+        assert.equal(now, hovered, `reaching for the card (${k}/4) keeps it on its building`);
+    }
+    await shot(page, 'legend-approach-02-pointer-on-card');
+    // Pin it, then walk up to the building at eye height.
+    await page.mouse.move(5, 5);
+    const roof = await page.evaluate((index) => {
+        const t = window.CodeXRAgentFlowRuntime.__testing;
+        const view = t.getView();
+        view.lastHoverPoll = Number.MAX_SAFE_INTEGER;
+        t.showTooltip(view, -1, -1);
+        t.togglePin(view, index, -1);
+        const top = view.city.getBuildingTop(index);
+        const world = view.rootEl.object3D.localToWorld(new window.AFRAME.THREE.Vector3(top.x, top.y, top.z));
+        return { x: world.x, y: world.y, z: world.z };
+    }, hovered);
+    await sleep(600);
+    // The camera glides from 6 m to 1.2 m in front of the roof; the card is sampled every frame.
+    const glide = await page.evaluate((r) => new Promise((resolve) => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const T = window.AFRAME.THREE;
+        const samples = [];
+        let frame = 0;
+        const frames = 90;
+        const step = () => {
+            const d = 6 - (6 - 1.2) * frame / frames;
+            window.CodeXRAgentFlowHarness.lookAt({ x: r.x + 0.15, y: 1.6, z: r.z + d }, { x: r.x, y: r.y + 0.25, z: r.z });
+            const at = view.legends.pinned.wrap.object3D.getWorldPosition(new T.Vector3());
+            samples.push([at.x, at.y, at.z]);
+            frame += 1;
+            if (frame <= frames) { window.requestAnimationFrame(step); } else { resolve(samples); }
+        };
+        window.requestAnimationFrame(step);
+    }), roof);
+    const first = glide[0];
+    const drift = Math.max(...glide.map((p) => Math.hypot(p[0] - first[0], p[1] - first[1], p[2] - first[2])));
+    let jump = 0;
+    for (let i = 1; i < glide.length; i += 1) { jump = Math.max(jump, Math.hypot(glide[i][0] - glide[i - 1][0], glide[i][1] - glide[i - 1][1], glide[i][2] - glide[i - 1][2])); }
+    assert.ok(drift < 0.01 && jump < 0.005, `the pinned card stays put while the camera moves (drift ${drift.toFixed(4)} m, largest frame step ${jump.toFixed(4)} m)`);
+    assert.ok(first[1] > roof.y && first[1] < roof.y + 0.3, `anchored on its roof (${first[1].toFixed(3)} vs roof ${roof.y.toFixed(3)})`);
+    // Walking round it: the card used to slide across the line of sight to
+    // clear the step label, jumping most of a metre in one frame.
+    const orbit = await page.evaluate((r) => new Promise((resolve) => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const T = window.AFRAME.THREE;
+        const samples = [];
+        let frame = 0;
+        const step = () => {
+            const angle = -1.2 + 2.4 * frame / 120;
+            window.CodeXRAgentFlowHarness.lookAt({ x: r.x + 3.5 * Math.sin(angle), y: 1.9, z: r.z + 3.5 * Math.cos(angle) }, { x: r.x, y: r.y + 0.25, z: r.z });
+            const at = view.legends.pinned.wrap.object3D.getWorldPosition(new T.Vector3());
+            samples.push([at.x, at.y, at.z]);
+            frame += 1;
+            if (frame <= 120) { window.requestAnimationFrame(step); } else { resolve(samples); }
+        };
+        window.requestAnimationFrame(step);
+    }), roof);
+    const orbitDrift = Math.max(...orbit.map((p) => Math.hypot(p[0] - orbit[0][0], p[1] - orbit[0][1], p[2] - orbit[0][2])));
+    assert.ok(orbitDrift < 0.01, `walking round the building leaves the card where it is (moved ${orbitDrift.toFixed(4)} m)`);
+    // At a few distances: on screen it grows as the camera comes closer.
+    const sizes = [];
+    for (const distance of [6, 4, 2.5, 1.5]) {
+        await page.evaluate(([r, d]) => window.CodeXRAgentFlowHarness.lookAt({ x: r.x + 0.15, y: 1.6, z: r.z + d }, { x: r.x, y: r.y + 0.25, z: r.z }), [roof, distance]);
+        await sleep(900);
+        const size = await page.evaluate(() => {
+            const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+            const T = window.AFRAME.THREE;
+            const camera = document.querySelector('a-scene').camera;
+            const legend = view.legends.pinned;
+            const bottom = legend.wrap.object3D.getWorldPosition(new T.Vector3());
+            const top = bottom.clone();
+            top.y += legend.height;
+            const eye = camera.getWorldPosition(new T.Vector3());
+            const px = (v) => (1 - v.clone().project(camera).y) / 2 * window.innerHeight;
+            return { px: px(bottom) - px(top), metres: +bottom.distanceTo(eye).toFixed(2) };
+        });
+        sizes.push({ distance, ...size });
+        await shot(page, `legend-approach-03-pinned-${String(distance).replace('.', '_')}m`);
+    }
+    console.log(`[agent-flow-harness] legend approach: ${JSON.stringify(sizes)}`);
+    for (let i = 1; i < sizes.length; i += 1) {
+        assert.ok(sizes[i].px > sizes[i - 1].px, `bigger on screen at ${sizes[i].distance} m (${sizes[i].px.toFixed(0)} px) than at ${sizes[i - 1].distance} m (${sizes[i - 1].px.toFixed(0)} px)`);
+        assert.ok(sizes[i].metres < sizes[i - 1].metres, 'and nearer the eye');
+    }
+    assert.deepEqual(errors, [], 'no page errors');
+    await page.close();
+}
+
+/**
+ * Building legends behind taller neighbours (#1140 follow-up, Adrian's test
+ * of 2026-12-21): on its roof, a card had the tall buildings between the
+ * viewer and it cut through its lower half and its "Open in editor" button.
+ * The camera stands so a taller neighbour is between it and a pinned card
+ * (a ray from the eye meets the neighbour before the card); the card must
+ * still show whole (rendered with and without it, every sample inside it
+ * changes), be drawn over the city (no depth test, after it), stay anchored,
+ * and its button must take a real click (the host bridge opens the file;
+ * the neighbour gets neither the hover nor the pin).
+ * Screenshots at deviceScaleFactor 1: neighbours-*.
+ */
+async function runLegendNeighboursScenario(browser, port) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await routeFonts(page);
+    await page.goto(`http://127.0.0.1:${port}/test/manual/agent-flow-harness.html?bust=${Date.now()}`, { waitUntil: 'domcontentloaded' });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime?.getState?.().active === true && window.CodeXRAgentFlowRuntime.getState().sources > 0);
+    await page.evaluate(() => {
+        window.CodeXRAgentFlowHarness.hideControls();
+        // The Code-XR IDE's bridge: "Open in editor" shows, and a press is recorded.
+        window.__opened = [];
+        window.CodeXRHostBridge = { openInEditor: (request) => window.__opened.push(request) };
+        window.CodeXRAgentFlowHarness.openSample();
+    });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime.getState().steps > 0);
+    await waitFor(page, () => !window.CodeXRAgentFlowRuntime.getState().moving, undefined, 60000);
+    // See-through off: it ghosts only what hides the building itself, and a
+    // card is several buildings wide, so the neighbours beside that sight
+    // line stay solid in front of it; the classic city has no see-through at
+    // all. Off, every neighbour in the way is solid: the worst case.
+    await page.evaluate(() => window.CodeXRAgentFlowRuntime.setToggle('seeThrough', false));
+    await sleep(800);
+    // A short building with a much taller neighbour, and the eye placed beyond
+    // the neighbour at the height of the card: the neighbour stands in front.
+    // The card's height in the world (about the same for every building): one pinned first.
+    await page.evaluate(() => {
+        const t = window.CodeXRAgentFlowRuntime.__testing;
+        const view = t.getView();
+        view.lastHoverPoll = Number.MAX_SAFE_INTEGER;
+        t.showTooltip(view, -1, -1);
+        t.togglePin(view, view.files.findIndex((file, index) => !file.deleted && view.city.getHeight(index) >= 0.02), -1);
+    });
+    await sleep(600);
+    const setup = await page.evaluate(() => {
+        const t = window.CodeXRAgentFlowRuntime.__testing;
+        const view = t.getView();
+        const T = window.AFRAME.THREE;
+        const world = (p) => view.rootEl.object3D.localToWorld(new T.Vector3(p.x, p.y, p.z));
+        const tops = view.files.map((file, index) => (file.deleted || view.city.getHeight(index) < 0.02 ? null : world(view.city.getBuildingTop(index))));
+        const first = view.pin.file;
+        const panel = view.legends.pinned.building.background.getObject3D('mesh');
+        panel.updateWorldMatrix(true, false);
+        const size = new T.Box3().setFromObject(panel).getSize(new T.Vector3());
+        t.togglePin(view, first, -1);
+        let best = null;
+        tops.forEach((low, i) => {
+            tops.forEach((high, j) => {
+                if (!low || !high || i === j) { return; }
+                const rise = high.y - low.y;
+                const apart = Math.hypot(high.x - low.x, high.z - low.z);
+                // Tall enough to hide most of the card, near enough to stand in front of it.
+                if (rise < 0.7 * size.y || apart < 0.15 || apart > 2.5) { return; }
+                const score = apart - 2 * Math.min(rise, size.y);
+                if (!best || score < best.score) { best = { score, low: i, high: j }; }
+            });
+        });
+        if (!best) { return { size: size.y }; }
+        t.togglePin(view, best.low, -1);
+        return { low: best.low, high: best.high, roof: tops[best.low], tall: tops[best.high], path: view.files[best.low].path, size: size.y };
+    });
+    assert.ok(setup.low >= 0, `the sample city has a short building with a much taller neighbour (card ${setup.size} m tall)`);
+    await sleep(600);
+    const panelBox = await page.evaluate(() => {
+        const T = window.AFRAME.THREE;
+        const panel = window.CodeXRAgentFlowRuntime.__testing.getView().legends.pinned.building.background.getObject3D('mesh');
+        panel.updateWorldMatrix(true, false);
+        const box = new T.Box3().setFromObject(panel);
+        const c = box.getCenter(new T.Vector3());
+        return { x: c.x, y: c.y, z: c.z, bottom: box.min.y, top: box.max.y };
+    });
+    const centre = { x: panelBox.x, y: panelBox.y, z: panelBox.z };
+    const away = { x: setup.tall.x - setup.roof.x, z: setup.tall.z - setup.roof.z };
+    const length = Math.hypot(away.x, away.z);
+    // Beyond the neighbour, low enough that the sight line over its roof
+    // meets the card at 55% of its height: the lower half (the button
+    // included) is behind the neighbour.
+    const behind = 1.4;
+    const toTall = behind;
+    const toCard = behind + length;
+    const graze = panelBox.bottom + 0.55 * (panelBox.top - panelBox.bottom);
+    const eyeY = (setup.tall.y * toCard - graze * toTall) / (toCard - toTall);
+    const eye = { x: setup.tall.x + away.x / length * behind, y: Math.max(setup.roof.y, Math.min(eyeY, graze)), z: setup.tall.z + away.z / length * behind };
+    await page.evaluate(([e, c]) => window.CodeXRAgentFlowHarness.lookAt(e, c), [eye, centre]);
+    await sleep(1500);
+
+    // What the eye sees: the card's samples, the neighbour in front, the render state.
+    const measure = () => page.evaluate(() => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const T = window.AFRAME.THREE;
+        const sceneEl = document.querySelector('a-scene');
+        const camera = sceneEl.camera;
+        const renderer = sceneEl.renderer;
+        const legend = view.legends.pinned;
+        const card = legend.building;
+        const cardMesh = card.background.getObject3D('mesh');
+        cardMesh.updateWorldMatrix(true, false);
+        const box = new T.Box3().setFromObject(cardMesh);
+        const points = [];
+        // A 5 x 3 grid inside the card's panel (its plane, in its own frame), then the button.
+        for (let gy = 0; gy < 3; gy += 1) {
+            for (let gx = 0; gx < 5; gx += 1) {
+                const geometry = cardMesh.geometry.parameters;
+                const local = new T.Vector3((-0.42 + 0.21 * gx) * geometry.width, (-0.4 + 0.4 * gy) * geometry.height, 0);
+                points.push(cardMesh.localToWorld(local));
+            }
+        }
+        const buttonMesh = card.editorButton?.el?.getObject3D('mesh') || null;
+        if (buttonMesh) { points.push(buttonMesh.getWorldPosition(new T.Vector3())); }
+        const eye = camera.getWorldPosition(new T.Vector3());
+        // Rays from the eye: is a building nearer than the card at that point?
+        const raycaster = new T.Raycaster();
+        const covered = points.map((point) => {
+            const direction = point.clone().sub(eye);
+            const distance = direction.length();
+            raycaster.set(eye, direction.normalize());
+            raycaster.far = distance - 0.01;
+            return raycaster.intersectObject(view.buildingsEl.object3D, true).length > 0;
+        });
+        const canvas = renderer.domElement;
+        const screen = points.map((point) => {
+            const p = point.clone().project(camera);
+            return { x: Math.round((p.x + 1) / 2 * canvas.width), y: Math.round((1 - p.y) / 2 * canvas.height) };
+        });
+        const gl = renderer.getContext();
+        const pixel = new Uint8Array(4);
+        const read = () => {
+            renderer.render(sceneEl.object3D, camera);
+            return screen.map((s) => { gl.readPixels(s.x, canvas.height - 1 - s.y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); return Array.from(pixel.slice(0, 3)); });
+        };
+        const shown = read();
+        legend.wrap.object3D.visible = false;
+        const hidden = read();
+        legend.wrap.object3D.visible = true;
+        const seen = shown.map((rgb, i) => Math.abs(rgb[0] - hidden[i][0]) + Math.abs(rgb[1] - hidden[i][1]) + Math.abs(rgb[2] - hidden[i][2]) > 12);
+        let cityOrder = -Infinity;
+        view.buildingsEl.object3D.traverse((node) => { if (node.isMesh) { cityOrder = Math.max(cityOrder, node.renderOrder); } });
+        const cardMeshes = [];
+        legend.wrap.object3D.traverse((node) => { if (node.isMesh && node.material) { cardMeshes.push(node); } });
+        const at = legend.wrap.object3D.getWorldPosition(new T.Vector3());
+        return {
+            covered, seen, buttonScreen: buttonMesh ? screen[screen.length - 1] : null,
+            overScene: cardMeshes.every((mesh) => mesh.material.depthTest === false && mesh.renderOrder > cityOrder),
+            cardMeshes: cardMeshes.length, cityOrder, cardTop: box.max.y, at: [at.x, at.y, at.z],
+        };
+    });
+    // A sample a building stands in front of and that does not change when the card is hidden: the city covers the card there.
+    const coveredUnseen = (m) => m.seen.filter((seen, i) => m.covered[i] && !seen).length;
+    const before = await measure();
+    await shot(page, 'neighbours-01-pinned-behind-taller');
+    console.log(`[agent-flow-harness] neighbours: building ${setup.low} behind ${setup.high}; a building in front of ${before.covered.filter(Boolean).length}/${before.covered.length} samples; card seen ${before.seen.filter(Boolean).length}/${before.seen.length} (hidden by the city ${coveredUnseen(before)}); button seen ${before.seen[before.seen.length - 1]}; over the scene ${before.overScene} (${before.cardMeshes} meshes, city renderOrder ${before.cityOrder})`);
+    assert.ok(before.covered.filter(Boolean).length >= 3, 'the scenario really has a taller neighbour between the eye and the card');
+    assert.ok(before.covered[before.covered.length - 1], 'and between the eye and its button');
+    assert.equal(before.overScene, true, 'every mesh of the card is drawn after the city with no depth test');
+    assert.equal(coveredUnseen(before), 0, `no building covers the card (seen ${before.seen.map((x) => (x ? 1 : 0)).join('')})`);
+    assert.equal(before.seen.every(Boolean), true, `the whole card shows over the neighbour, its button included (${before.seen.map((x) => (x ? 1 : 0)).join('')})`);
+
+    // Anchored: a sidestep of the eye leaves the card where it is.
+    const drift = await page.evaluate(([e, c]) => new Promise((resolve) => {
+        const view = window.CodeXRAgentFlowRuntime.__testing.getView();
+        const T = window.AFRAME.THREE;
+        const samples = [];
+        let frame = 0;
+        const step = () => {
+            const side = 0.3 * Math.sin(frame / 60 * Math.PI * 2);
+            window.CodeXRAgentFlowHarness.lookAt({ x: e.x + side, y: e.y + side / 3, z: e.z }, c);
+            const at = view.legends.pinned.wrap.object3D.getWorldPosition(new T.Vector3());
+            samples.push([at.x, at.y, at.z]);
+            frame += 1;
+            if (frame <= 60) { window.requestAnimationFrame(step); } else { resolve(samples); }
+        };
+        window.requestAnimationFrame(step);
+    }), [eye, centre]);
+    const moved = Math.max(...drift.map((p) => Math.hypot(p[0] - drift[0][0], p[1] - drift[0][1], p[2] - drift[0][2])));
+    console.log(`[agent-flow-harness] neighbours: drift while the eye sidesteps ${moved.toFixed(4)} m`);
+    assert.ok(moved < 0.001, `the card stays anchored behind the neighbour (moved ${moved.toFixed(4)} m)`);
+    await page.evaluate(([e, c]) => window.CodeXRAgentFlowHarness.lookAt(e, c), [eye, centre]);
+    await sleep(700);
+
+    // The button takes a real click, through the neighbour standing in front of it.
+    const after = await measure();
+    assert.ok(after.buttonScreen, 'the pinned card has its Open in editor button');
+    await page.mouse.move(after.buttonScreen.x, after.buttonScreen.y);
+    await sleep(700);
+    const hover = await page.evaluate(() => window.CodeXRAgentFlowRuntime.__testing.getView().legends.hover?.file ?? -1);
+    assert.notEqual(hover, setup.high, 'the pointer on the button does not hover the neighbour in front of it');
+    await shot(page, 'neighbours-02-pointer-on-button');
+    await page.mouse.click(after.buttonScreen.x, after.buttonScreen.y);
+    await sleep(400);
+    const clicked = await page.evaluate(() => ({ opened: window.__opened.slice(), pin: window.CodeXRAgentFlowRuntime.__testing.getView().pin }));
+    console.log(`[agent-flow-harness] neighbours: button click opened ${JSON.stringify(clicked.opened)}; pin ${JSON.stringify(clicked.pin)}`);
+    assert.deepEqual(clicked.opened, [{ path: setup.path }], 'the click on the button opens the card\'s file');
+    assert.equal(clicked.pin?.file, setup.low, 'and pins nothing else: the neighbour in front does not take the click');
+    // Whole card, from further back too (the overview of the street).
+    await page.evaluate(([e, c]) => window.CodeXRAgentFlowHarness.lookAt({ x: e.x + (e.x - c.x) * 0.8, y: e.y + 0.4, z: e.z + (e.z - c.z) * 0.8 }, c), [eye, centre]);
+    await sleep(900);
+    const far = await measure();
+    await shot(page, 'neighbours-03-further-back');
+    // From further back the card is small and its panel nearly the sky's colour: only what a building stands in front of is checked.
+    assert.equal(coveredUnseen(far), 0, `from further back no building covers it either (covered ${far.covered.map((x) => (x ? 1 : 0)).join('')}, seen ${far.seen.map((x) => (x ? 1 : 0)).join('')})`);
+    assert.deepEqual(errors, [], 'no page errors');
+    await page.close();
+}
+
+/**
  * Turn summary card (#1127, docs/agent-flow/turn-summary.md): stepping onto
  * the last step of a turn opens its card over the table, a file row flies the
  * camera to its building and pins its legend, the next step closes it, a
@@ -2121,6 +2487,13 @@ async function main() {
             return;
         }
         const browser = await launchChromium(chromium);
+        if (process.argv.includes('--legend-approach')) {
+            try {
+                await runLegendApproachScenario(browser, port);
+                await runLegendNeighboursScenario(browser, port);
+            } finally { await browser.close(); }
+            return;
+        }
         try {
             // --mcp runs only the MCP planets section (#601); --director only the Director camera (#620);
             // --forecast only the Code Forecast weather (#633).
@@ -2131,6 +2504,12 @@ async function main() {
             if (!only || only === '--forecast') { await runForecastScenario(browser, port); }
             if (!only || only === '--turn-summary') { await runTurnSummaryScenario(browser, port); }
             if (!only || only === '--share') { await runShareScenario(browser, port); }
+
+            // #1140: also alone with --legend-approach (handled before the other flags).
+            if (!only) {
+                await runLegendApproachScenario(browser, port);
+                await runLegendNeighboursScenario(browser, port);
+            }
         } catch (error) {
             const logFile = path.join(outputRoot, 'browser-console.log');
             console.error(`[agent-flow-harness] failed; browser console in ${logFile}`);

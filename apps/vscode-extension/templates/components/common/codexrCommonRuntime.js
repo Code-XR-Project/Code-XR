@@ -1038,7 +1038,8 @@
    * solveLabelPlacements(items, context) -> [{ id, dx, dy, x, y, z, clear, blocked, overlaps }]
    * items: { id, home {x,y,z} (world, at the label's pivot), width, height
    *   (world), pivot, priority (lower places first and keeps its home),
-   *   current {dx, dy} (the spot it holds now), candidates, allowBelow, gap }
+   *   current {dx, dy} (the spot it holds now), candidates, allowBelow, gap,
+   *   overScene (drawn over the scene: never covered by it, only other labels move it) }
    * context: { eye, forward, isBlocked(eye, point) -> bool, maxRays, view ({x, y}
    *   half-extents of the viewport in tan units; overlaps off screen do not count) }
    * An item may give `right` (a flat world unit vector) when it does not turn
@@ -1110,7 +1111,8 @@
         }
         return {
           dx: dx, dy: dy, origin: origin, screen: screen, blocked: 0, overlaps: overlaps, offscreen: false, unknown: false,
-          seen: viewShare(screen, context.view), samples: overlaps ? null : labelSamplePoints(rect), sample: 0,
+          // A label drawn over the scene (overScene) is never covered by it: no rays.
+          seen: viewShare(screen, context.view), samples: overlaps || item.overScene ? null : labelSamplePoints(rect), sample: 0,
         };
       }
       /**
@@ -1279,6 +1281,154 @@
     });
   }
 
+  // -- Object legends (#1140) ---------------------------------------------------
+  // The card a picked object (a building, a district, a station) shows on
+  // hover or click is placed by the same rules in every analysis:
+  //  - home just above the object's own top (objectLegendHome), not over the
+  //    whole skyline or chart: it sits beside what it describes, and the
+  //    viewer walking up to the object walks up to the card;
+  //  - the placer's near ring only (OBJECT_LEGEND.candidates): covered, it
+  //    steps aside by about its own size and never walks away to a far spot;
+  //  - the pointer on the card holds it (placer.labelOnRay): a card does not
+  //    catch the pointer, so a mouse, gaze or controller ray moving from the
+  //    object up to its card would land on whatever stands behind and swap
+  //    the card for one further back, or close it, as the viewer reached for it.
+  //  - it is drawn over the scene (drawOverScene, #1140 follow-up): on its own
+  //    roof, the neighbours between the viewer and it cut through the card
+  //    and its buttons. Like a HUD, it paints after the city with no depth
+  //    test, so no building ever covers it, and the placer does not move it
+  //    for buildings (overScene) but only to part it from another label: it
+  //    stays anchored. A pointer on the card takes it before any building
+  //    (buttonOnRay), so what is seen on top is what is clicked.
+  const OBJECT_LEGEND = Object.freeze({ gap: 0.05, candidates: 'near', rayMargin: 0.02, overScene: true, renderOrder: 1000 });
+
+  /**
+   * Home of an object's legend: over `top` (the object's top centre, in the
+   * label's parent coordinates) by OBJECT_LEGEND.gap. options.lift adds to it
+   * (half the card's height for a card whose origin is its centre); null
+   * without a usable top.
+   */
+  function objectLegendHome(top, options) {
+    if (!top || !Number.isFinite(top.x) || !Number.isFinite(top.y) || !Number.isFinite(top.z)) {
+      return null;
+    }
+    const gap = options && Number.isFinite(options.gap) ? options.gap : OBJECT_LEGEND.gap;
+    const lift = options && Number.isFinite(options.lift) ? options.lift : 0;
+    return { x: top.x, y: top.y + gap + lift, z: top.z };
+  }
+
+  /** Puts a material in the overlay state, writing only what differs (a flip of `transparent` recompiles once). */
+  function overlayMaterial(material) {
+    if (!material) {
+      return;
+    }
+    if (material.transparent !== true) {
+      material.transparent = true;
+      material.needsUpdate = true;
+    }
+    if (material.depthTest !== false) {
+      material.depthTest = false;
+    }
+    if (material.depthWrite !== false) {
+      material.depthWrite = false;
+    }
+  }
+
+  function isEntityRoot(node) {
+    return !!node?.el && node.el.object3D === node;
+  }
+
+  function drawNodeOverScene(node, order) {
+    let next = order;
+    if (node.isMesh || node.isLine || node.isPoints || node.isSprite) {
+      node.renderOrder = next;
+      next += 1;
+      if (Array.isArray(node.material)) {
+        node.material.forEach(overlayMaterial);
+      } else {
+        overlayMaterial(node.material);
+      }
+    }
+    const children = node.children || [];
+    // An entity's own meshes (its plane, its text) come before its child
+    // entities: A-Frame adds them once the children have loaded, so the
+    // order in `children` would draw a button's plane over its own label.
+    for (let pass = 0; pass < 2; pass += 1) {
+      for (let i = 0; i < children.length; i += 1) {
+        if (isEntityRoot(children[i]) === (pass === 1)) {
+          next = drawNodeOverScene(children[i], next);
+        }
+      }
+    }
+    return next;
+  }
+
+  /**
+   * Draws a card (an Object3D tree) over the scene: every mesh paints after
+   * the scene (transparent queue, renderOrder from `base`, default
+   * OBJECT_LEGEND.renderOrder) with no depth test, in the card's own order
+   * (an entity's meshes, then its child entities in document order: back
+   * to front), so no building between the viewer and the card cuts it. A
+   * material component resets depthTest and transparent on each update, so
+   * call it again after a card changes (cheap: it writes only what differs).
+   * Returns the next free renderOrder.
+   */
+  function drawOverScene(object3D, base) {
+    const order = Number.isFinite(base) ? base : OBJECT_LEGEND.renderOrder;
+    return object3D ? drawNodeOverScene(object3D, order) : order;
+  }
+
+  /**
+   * The first of `elements` (button entities) whose mesh a three.js
+   * Raycaster's ray crosses, among those shown in the scene, or null. A card
+   * drawn over the scene takes the pointer before any building: the click a
+   * cursor delivers to the building in front of a button is the button's.
+   */
+  function buttonOnRay(raycaster, elements) {
+    if (!raycaster?.intersectObject || !elements) {
+      return null;
+    }
+    for (let i = 0; i < elements.length; i += 1) {
+      const el = elements[i];
+      const mesh = el?.getObject3D?.('mesh');
+      if (!mesh || !isShownInScene(mesh)) {
+        continue;
+      }
+      mesh.updateWorldMatrix?.(true, false);
+      if (raycaster.intersectObject(mesh, false).length) {
+        return el;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Where a ray (origin, direction) crosses a label's rectangle (labelWorldRect
+   * of `width` x `height`), as a distance along the ray, or null when it
+   * misses (grown by `margin` on each side). The rectangle stands upright
+   * across its own right axis.
+   */
+  function labelRayHit(origin, direction, rect, width, height, margin) {
+    const length = vlen(direction);
+    if (!rect || !(length > 1e-9)) {
+      return null;
+    }
+    const d = { x: direction.x / length, y: direction.y / length, z: direction.z / length };
+    const normal = { x: -rect.right.z, y: 0, z: rect.right.x };
+    const denom = vdot(d, normal);
+    if (Math.abs(denom) < 1e-6) {
+      return null;
+    }
+    const t = vdot(vsub(rect.center, origin), normal) / denom;
+    if (!(t > 0)) {
+      return null;
+    }
+    const offset = vsub({ x: origin.x + d.x * t, y: origin.y + d.y * t, z: origin.z + d.z * t }, rect.center);
+    const pad = Number.isFinite(margin) ? margin : OBJECT_LEGEND.rayMargin;
+    const across = Math.abs(offset.x * rect.right.x + offset.z * rect.right.z);
+    return across <= width / 2 + pad && Math.abs(offset.y) <= height / 2 + pad ? t : null;
+  }
+
   /**
    * createLabelPlacer(options) -> placer
    * options.camera(): the camera (default: the scene's), options.occluders():
@@ -1293,7 +1443,8 @@
    *   priority, allowBelow, candidates ([[dx, dy]...] in label sizes, or 'near'
    *   to stay beside what it names), gap, facing ('viewer', the default, for a
    *   label that turns to the eye; 'fixed' for a plane that keeps its own
-   *   orientation, measured from its world matrix), onPlace(localPosition) })
+   *   orientation, measured from its world matrix), overScene (a card drawn over
+   *   the scene, drawOverScene: no rays, it moves only off another label), onPlace(localPosition) })
    * Each check passes the camera's viewport to the solver, so labels that only
    *   meet off screen do not move.
    * placer.setHome(id, {x, y, z}) in the label's parent coordinates: the label
@@ -1303,7 +1454,10 @@
    * placer.remove(id); placer.tick(timeMs, dtMs) every frame (cheap: eases;
    *   a check every intervalMs); placer.refresh() checks on the next tick;
    * placer.settle() runs a whole check now (harnesses); placer.stats();
-   * placer.snapshot() -> [{ id, dx, dy, clear, blocked, overlaps }].
+   * placer.snapshot() -> [{ id, dx, dy, clear, blocked, overlaps }];
+   * placer.labelOnRay(origin, direction, ids) -> { id, distance } of the
+   *   nearest shown label (among `ids` when given) whose drawn rectangle a
+   *   world-space ray crosses, or null: a pointer on a card (#1140).
    */
   function createLabelPlacer(options) {
     const opts = options || {};
@@ -1486,6 +1640,17 @@
       return (Math.abs(s.x) + Math.abs(s.y)) / 2 || 1;
     }
 
+    /** A 'fixed' label's own right axis, flat, from its world matrix; null for a label that faces the viewer. */
+    function fixedRightOf(entry) {
+      if (entry.facing !== 'fixed' || !entry.object3D?.matrixWorld) {
+        return null;
+      }
+      entry.object3D.updateWorldMatrix?.(true, false);
+      const axis = new T.Vector3().setFromMatrixColumn(entry.object3D.matrixWorld, 0);
+      const flat = Math.hypot(axis.x, axis.z);
+      return flat > 1e-6 ? { x: axis.x / flat, y: 0, z: axis.z / flat } : null;
+    }
+
     function apply(entry) {
       if (!entry.home || !entry.object3D) {
         return;
@@ -1528,16 +1693,10 @@
         const home = parent.localToWorld(new T.Vector3(entry.home.x, entry.home.y, entry.home.z));
         const scale = worldScale(entry);
         const current = entry.placed || { dx: 0, dy: 0 };
-        let right = null;
-        if (entry.facing === 'fixed' && entry.object3D.matrixWorld) {
-          entry.object3D.updateWorldMatrix?.(true, false);
-          const axis = new T.Vector3().setFromMatrixColumn(entry.object3D.matrixWorld, 0);
-          const flat = Math.hypot(axis.x, axis.z);
-          right = flat > 1e-6 ? { x: axis.x / flat, y: 0, z: axis.z / flat } : null;
-        }
+        const right = fixedRightOf(entry);
         parentItems.push({
           id: id, home: home, width: entry.width * scale, height: entry.height * scale, pivot: entry.pivot, right: right,
-          priority: entry.priority, allowBelow: entry.allowBelow, candidates: entry.candidates,
+          priority: entry.priority, allowBelow: entry.allowBelow, candidates: entry.candidates, overScene: entry.overScene,
           gap: (Number.isFinite(entry.gap) ? entry.gap : 0.02) * scale, current: current,
         });
       });
@@ -1655,6 +1814,7 @@
           object3D: object3D, el: el, width: Number(s.width) || 0.1, height: Number(s.height) || 0.05,
           pivot: s.pivot || { x: 0.5, y: 0.5 }, priority: Number(s.priority) || 0, allowBelow: !!s.allowBelow,
           candidates: s.candidates || null, gap: s.gap, onPlace: s.onPlace || null, facing: s.facing === 'fixed' ? 'fixed' : 'viewer',
+          overScene: !!s.overScene,
           home: previous?.home || null, offset: previous?.offset || { x: 0, y: 0, z: 0 },
           target: previous?.target || null, placed: previous?.placed || null, status: previous?.status || null,
         };
@@ -1666,6 +1826,8 @@
         return placer;
       },
       has(id) { return entries.has(id); },
+      /** The candidates a label was added with (null: the default ring). */
+      candidatesOf(id) { return entries.get(id)?.candidates || null; },
       remove(id) {
         const entry = entries.get(id);
         if (entry?.object3D) {
@@ -1740,6 +1902,31 @@
           ease(entry, dt);
           apply(entry);
         });
+      },
+      labelOnRay(origin, direction, ids) {
+        if (!T?.Vector3 || !origin || !direction) {
+          return null;
+        }
+        scratch = scratch || { scale: new T.Vector3() };
+        // Labels turn to the camera: their rectangles are measured from it (the ray may leave a hand).
+        const cam = camera();
+        const eye = cam?.getWorldPosition ? cam.getWorldPosition(new T.Vector3()) : origin;
+        let best = null;
+        entries.forEach(function (entry, id) {
+          const parent = parentOf(entry);
+          if ((ids && ids.indexOf(id) === -1) || !entry.applied || !parent || !isShownInScene(entry.object3D)) {
+            return;
+          }
+          parent.updateWorldMatrix?.(true, false);
+          const at = parent.localToWorld(new T.Vector3(entry.applied.x, entry.applied.y, entry.applied.z));
+          const scale = worldScale(entry);
+          const rect = labelWorldRect(eye, at, entry.width * scale, entry.height * scale, entry.pivot, fixedRightOf(entry));
+          const t = labelRayHit(origin, direction, rect, entry.width * scale, entry.height * scale);
+          if (t !== null && (!best || t < best.distance)) {
+            best = { id: id, distance: t };
+          }
+        });
+        return best;
       },
       snapshot() {
         const out = [];
@@ -2826,6 +3013,12 @@
     createLabelPlacer: createLabelPlacer,
     solveLabelPlacements: solveLabelPlacements,
     createLabelSolve: createLabelSolve,
+    // Object legends (#1140): the hover/click card of a building, district or station.
+    OBJECT_LEGEND: OBJECT_LEGEND,
+    objectLegendHome: objectLegendHome,
+    labelRayHit: labelRayHit,
+    drawOverScene: drawOverScene,
+    buttonOnRay: buttonOnRay,
     labelViewFromProjection: labelViewFromProjection,
     resolvePanelPlacement: resolvePanelPlacement,
     createTooltip: createTooltip,

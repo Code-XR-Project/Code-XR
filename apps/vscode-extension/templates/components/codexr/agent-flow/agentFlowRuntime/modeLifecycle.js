@@ -463,6 +463,8 @@
       editorTargetOf: editorTargetOf,
       togglePin: togglePin,
       layoutLegends: layoutLegends,
+      bindLegendClicks: bindLegendClicks,
+      pointerOnLegend: pointerOnLegend,
       skylineY: skylineY,
       cloudAltitude: cloudAltitude,
       FORECAST_SKY: FORECAST_SKY,
