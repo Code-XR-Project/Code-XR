@@ -67,7 +67,8 @@ export const register = (on, options = {}) => {
       const { server } = await connect($, 1);
       const settings = { ...options, [e.key.slice(PLUGIN_KEY.length)]: done?.value ?? e.value };
       if (server) {
-        await $.mcp.call(server, EVENT_TOOL, { event: 'settings', settings }, { asApp: true });
+        // An older server does not know the event; it takes the settings with the next command.
+        await $.mcp.call(server, EVENT_TOOL, { event: 'settings', settings }, { asApp: true }).catch(() => undefined);
       }
     }
     return done;
