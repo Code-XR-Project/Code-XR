@@ -30,12 +30,10 @@ export interface NetworkListenerOptions {
     onUpgrade(request: http.IncomingMessage, socket: Duplex, head: Buffer): void;
 }
 
-const PORT_RANGE = 100;
-
 export async function openNetworkListener(options: NetworkListenerOptions): Promise<NetworkListener> {
     const { certPath, keyPath } = await new GeneratedHttpsCertificateManager(options.context).ensureDefaultCertificatePair();
     const [cert, key] = await Promise.all([fs.promises.readFile(certPath, 'utf8'), fs.promises.readFile(keyPath, 'utf8')]);
-    const port = await PortManager.findAvailablePort(options.fromPort, options.fromPort + PORT_RANGE);
+    const port = await PortManager.findPortNear(options.fromPort);
     const server = https.createServer(buildTlsServerOptions(cert, key), options.onRequest);
     server.on('upgrade', options.onUpgrade);
     await new Promise<void>((resolve, reject) => {
