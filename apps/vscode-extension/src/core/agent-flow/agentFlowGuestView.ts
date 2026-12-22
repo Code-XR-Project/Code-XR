@@ -70,7 +70,7 @@ interface TurnSummary extends Json {
     readonly tests?: readonly { readonly seq: number; readonly result: string }[];
 }
 
-const guestSummary = (summary?: TurnSummary): { summary?: TurnSummary } => (summary ? {
+const guestSummary = (summary?: TurnSummary): object => (summary ? {
     summary: {
         ...pick(summary, [
             'closed', 'created', 'edited', 'deleted', 'moved', 'files', 'floors', 'linesAdded', 'linesRemoved',
