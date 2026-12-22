@@ -177,6 +177,14 @@ it (its answer is empty, so nothing is added to the prompt), and the server keep
 project's files are at that moment (`src/runtime/turnSnapshots.ts`). `turn` measures the
 difference, whatever made it: Claude's edit tools, a script, `sed`, a formatter.
 
+**Only what is typed opens the scene (#1162).** What the hooks tell the server by themselves
+(a prompt, a changed setting) goes to a tool of its own, `plugin_event`, and `run_command`
+runs nothing without `args`. The plugin can be updated while a chat is open: Claude Code takes
+the new hooks, but the chat's server is the old one until it restarts. An old server ignored
+the unknown `event` of `run_command`, ran a bare `/code-xr` and opened the browser at each
+prompt or background notification. Now it answers that it has no such tool. After an update,
+open a new chat to use the new version.
+
 - It starts with the first `/code-xr` command in a repository; before that nothing is kept.
   For an older turn, the chat's transcript is read (`src/runtime/lastTurn.ts`): it has the
   files Claude's edit tools changed, not those of a shell command, and `turn` says so.

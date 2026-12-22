@@ -158,7 +158,7 @@ test('a setting changed by the command is stored in Claude Code, and one changed
     const change = { key: 'code-xr.port', value: 4000 };
     const menu = await runHook({ change, answers: [{}], options: { palette: 'foxy', port: 3000 } });
     assert.deepEqual(menu.result, { value: 4000 });
-    assert.deepEqual(menu.calls, [{ tool: 'run_command', event: 'settings', settings: { palette: 'foxy', port: 4000 } }]);
+    assert.deepEqual(menu.calls, [{ tool: 'plugin_event', event: 'settings', settings: { palette: 'foxy', port: 4000 } }]);
     assert.equal((await runHook({ change, answers: [], deny: 'managed' })).calls.length, 0);
     assert.deepEqual((await runHook({ change, answers: [], connected: false })).result, { value: 4000 });
 });
@@ -183,9 +183,28 @@ test('hooks.json wires both ways to the same tool, and the MCP server is started
 test('a prompt is announced to the server, and its answer adds nothing to it (#1152)', { skip }, async () => {
     const { hooks } = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'hooks', 'hooks.json'), 'utf8'));
     const [hook] = hooks.UserPromptSubmit[0].hooks;
-    assert.deepEqual([hook.type, hook.tool, hook.input], ['mcp_tool', 'run_command', { event: 'prompt', prompt: '${prompt}', session: '${session_id}' }]);
+    assert.deepEqual([hook.type, hook.tool, hook.input], ['mcp_tool', 'plugin_event', { event: 'prompt', prompt: '${prompt}', session: '${session_id}' }]);
     const f = project();
-    await withServer({ root: f.root, env: f.env, args: ['--launcher'] }, async (_client, run) => {
-        assert.deepEqual(await run({ event: 'prompt', prompt: 'stop', session: 's1' }), {}, 'not run as a command either');
+    await withServer({ root: f.root, env: f.env, args: ['--launcher'] }, async (client) => {
+        assert.deepEqual(JSON.parse(textOf(await client.call('plugin_event', { event: 'prompt', prompt: 'stop', session: 's1' }))), {}, 'not run as a command either');
+    });
+});
+
+test('only what was typed runs a command: hooks and server of different versions never open the scene (#1162)', { skip }, async () => {
+    // New hooks, old server: whatever nobody typed names a tool that a server before #1162 does not have.
+    const { hooks } = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'hooks', 'hooks.json'), 'utf8'));
+    const toolHooks = Object.entries(hooks).flatMap(([event, entries]) => entries.flatMap((entry) => entry.hooks).filter((hook) => hook.type === 'mcp_tool').map((hook) => [event, hook]));
+    assert.deepEqual(toolHooks.map(([event, hook]) => [event, hook.tool]), [['UserPromptExpansion', 'run_command'], ['UserPromptSubmit', 'plugin_event']]);
+    for (const [, hook] of toolHooks) {
+        assert.equal(hook.tool === 'run_command', 'args' in hook.input);
+    }
+    // Old hooks, new server: run_command without args does nothing.
+    const f = project();
+    await withServer({ root: f.root, env: f.env, args: ['--launcher'] }, async (client) => {
+        for (const input of [{ event: 'prompt', prompt: 'hello', session: 's1' }, { event: 'settings', settings: {} }, { event: 'later' }, {}]) {
+            const answer = await client.call('run_command', input);
+            assert.equal(answer.isError, true);
+            assert.match(textOf(answer), /^Nothing was run/);
+        }
     });
 });

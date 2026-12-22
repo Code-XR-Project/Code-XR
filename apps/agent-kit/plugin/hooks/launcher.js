@@ -14,6 +14,8 @@
 
 const SERVER = 'plugin:code-xr:code-xr';
 const TOOL = 'run_command';
+/** For what nobody typed: a server older than this file must fail on it, not open the scene (#1162). */
+const EVENT_TOOL = 'plugin_event';
 const PLUGIN_KEY = 'code-xr.';
 /** The server may still be starting when /code-xr is the first thing typed. */
 const CONNECT_TRIES = 20;
@@ -65,7 +67,7 @@ export const register = (on, options = {}) => {
       const { server } = await connect($, 1);
       const settings = { ...options, [e.key.slice(PLUGIN_KEY.length)]: done?.value ?? e.value };
       if (server) {
-        await $.mcp.call(server, TOOL, { event: 'settings', settings }, { asApp: true });
+        await $.mcp.call(server, EVENT_TOOL, { event: 'settings', settings }, { asApp: true });
       }
     }
     return done;
@@ -77,7 +79,7 @@ export const register = (on, options = {}) => {
       return print(`The Code-XR server of this plugin is not connected${problem ? ` (${problem})` : ''}. See /mcp.`);
     }
     const run = async (confirmed) => {
-      const result = await $.mcp.call(server, TOOL, { args: e.args, session: await $.session.id(), confirmed, reply: 'answer', settings: { ...options } }, { asApp: true });
+      const result = await $.mcp.call(server, TOOL, { args: e.args ?? '', session: await $.session.id(), confirmed, reply: 'answer', settings: { ...options } }, { asApp: true });
       const text = result.content.map((block) => block.text ?? '').join('');
       return result.isError ? { text: `Code-XR: ${text}` } : JSON.parse(text);
     };
