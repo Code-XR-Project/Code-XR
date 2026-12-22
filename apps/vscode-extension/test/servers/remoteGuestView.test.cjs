@@ -156,6 +156,10 @@ test('through the tunnel: the link and a code to enter, no chat, no role of host
             assert.equal(server.notifyLocalViews('Ana wants to enter: 123456'), 1);
             await until(() => guest.received.some((message) => message.type === 'entity-updated') && local.received.some((message) => message.type === 'host-notice'));
             assert.equal(guest.received.some((message) => message.type === 'host-notice'), false);
+            // Closing the local network leaves them in (#1181).
+            await server.openToNetwork('k7m2qxab');
+            assert.equal(server.closeToNetwork(), true);
+            assert.equal(guest.closed, null);
             const late = await join(port, headers);
             assert.doesNotMatch(JSON.stringify([guest.received, late.received]), new RegExp(SECRET));
             assert.equal(late.received.find((message) => message.type === 'room-snapshot').payload.entities.find((entity) => entity.entityKind === 'agent-flow').datasetUrl, url);

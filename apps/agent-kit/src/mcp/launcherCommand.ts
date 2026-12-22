@@ -87,7 +87,7 @@ export interface LauncherRequest {
     readonly confirmed: boolean;
 }
 
-/** Whether a page shows what a command did: one opened now, or the ones already open; `headset` when the network can open it too. */
+/** Whether a page shows what a command did: one opened now, or the ones already open; `elsewhere` when another device has it too. */
 type PageAnswer = Awaited<ReturnType<KitRuntime['showFile']>>;
 
 /** The runtime's actions, and what only the person's own commands do (KitRuntime). */
@@ -153,14 +153,14 @@ function describeOpened(scene: SceneInfo, waiting: boolean): string {
 const seconds = (since: number): string => `${((Date.now() - since) / 1000).toFixed(1)} s`;
 
 /** Where the person sees what a command did in the scene. */
-function inPages({ opened, viewers, headset }: PageAnswer): string {
+function inPages({ opened, viewers, elsewhere }: PageAnswer): string {
     if (opened) {
         return ' The scene opened in the browser.';
     }
     if (!viewers) {
         return ' No page shows the scene: open it with /code-xr.';
     }
-    return headset ? ' On the pages of this computer: a headset keeps its own view.' : '';
+    return elsewhere ? ' On the pages of this computer: other devices keep their own view.' : '';
 }
 
 function describeStatus(status: RuntimeStatus): string {
@@ -173,19 +173,20 @@ function describeStatus(status: RuntimeStatus): string {
         `Scene of ${path.basename(scene.target)}: ${scene.url} (${scene.files ?? '?'} files, since ${started})`,
         status.servedHere ? `Watching: ${status.viewers === 0 ? 'no page open' : `${status.viewers} ${status.viewers === 1 ? 'page' : 'pages'}`}` : `Served by another chat or terminal (process ${scene.pid})`,
         ...(status.agentFlow ? [status.agentFlow.summary] : []),
-        ...(status.headset ? [`Open to this network, for a headset: ${status.headset.url}`] : status.servedHere && !status.share ? ['Only this computer can open it.'] : []),
+        ...(status.headset ? [`Open to this network: ${status.headset.url}`] : status.servedHere && !status.share ? ['Only this computer can open it.'] : []),
         ...(status.share ? [shareLine(status.share)] : []),
     ].join('\n');
 }
 
 function describeHeadset(access: HeadsetAccess): string {
     return [
-        `Open this in the headset's browser, on the same network: ${access.url}`,
+        `A headset, a phone or another computer on this network opens it with: ${access.url}`,
         qrTerminalText(access.url),
         ...(access.others.length ? [`If it does not load, try: ${access.others.map((other) => `${other.url} (${other.name})`).join(', ')}`] : []),
         'The first time the browser warns about the certificate, which this computer made: choose Advanced, then Proceed.',
-        'If this computer\'s firewall asks, allow it on private networks. The pages open on this computer stay in the same scene.',
-        'Anyone on this network can open it until /code-xr stop.',
+        'If this computer\'s firewall asks, allow it on private networks.',
+        'Only who has this link gets in. They see the project\'s files and measurements, its Git history and this chat in Agent Flow (your prompts, the commands Claude runs), and can move things in the scene. They cannot talk to Claude, or open or change a file.',
+        '/code-xr vr shows this again. /code-xr vr off closes it, and it stays closed until /code-xr vr on.',
     ].join('\n');
 }
 
@@ -242,7 +243,12 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
         if (note) {
             noted.add(chat);
         }
-        return { text: describeOpened(scene, waiting), ...(note ? { note } : {}) };
+        const opened = describeOpened(scene, waiting);
+        const onNetwork = options.runtime.currentSettings()['network'] === false
+            ? 'Only this computer can open it: the network is off. /code-xr vr on turns it on.'
+            // The scene is open either way: a computer on no network, or a port it cannot take, is only said.
+            : await options.runtime.openForHeadset().then(describeHeadset, (error: unknown) => `Not open to the network: ${error instanceof Error ? error.message : String(error)}`);
+        return { text: `${opened}\n\n${onNetwork}`, ...(note ? { note } : {}) };
     };
 
     const clean = (request: LauncherRequest, agreed: boolean): LauncherAnswer => {
@@ -307,21 +313,35 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
         return { text: back === 1 ? 'This chat has no turn yet.' : 'That turn was not kept: the last 20 are, from the first /code-xr in this repository on.' };
     };
 
-    const headset = async (agreed: boolean): Promise<LauncherAnswer> => {
-        const status = await options.runtime.status();
-        if (!status.scene || !status.servedHere) {
-            return { text: 'No Code-XR scene is open from this chat. Open it with /code-xr first.' };
+    /** Turns `network` on or off for good; the answer stores it in Claude Code. */
+    const setNetwork = async (network: boolean): Promise<Pick<LauncherAnswer, 'set'>> => {
+        const settings = options.runtime.currentSettings();
+        if (settings['network'] === network) {
+            return {};
         }
-        if (!status.headset && !agreed) {
+        await options.runtime.applySettings({ ...settings, network });
+        return { set: { network } };
+    };
+
+    /** `/code-xr vr [on|off]` (#1181), the same words as `share`. */
+    const vr = async (word: string): Promise<LauncherAnswer> => {
+        if (!['', 'on', 'off'].includes(word)) {
+            return { text: 'How to use it: /code-xr vr, /code-xr vr on, /code-xr vr off.' };
+        }
+        const { scene, servedHere, headset } = await options.runtime.status();
+        const stored = await setNetwork(word !== 'off');
+        if (word === 'off') {
             return {
-                text: 'A headset opens the scene over this network. The scene shows this project\'s files and this chat\'s activity.',
-                confirm: {
-                    question: 'Open the scene to this network, so a headset can load it? Anyone on the network can open it too, with this project\'s file names and this chat\'s activity, until /code-xr stop.',
-                    yes: 'Open it', destructive: true, typed: '/code-xr vr confirm',
-                },
+                text: headset || stored.set
+                    ? `${headset ? 'The network cannot open the scene any more, and who came in that way is out. It stays open on this computer.' : 'The network is off.'} /code-xr keeps it closed until /code-xr vr on.`
+                    : 'The network was already off. /code-xr vr on turns it on.',
+                ...stored,
             };
         }
-        return { text: describeHeadset(status.headset ?? await options.runtime.openForHeadset()) };
+        if (!scene || !servedHere) {
+            return { text: `No Code-XR scene is open from this chat. /code-xr opens it${stored.set ? ', on your network too' : ''}.`, ...stored };
+        }
+        return { text: describeHeadset(headset ?? await options.runtime.openForHeadset()), ...stored };
     };
 
     const refresh = async (): Promise<LauncherAnswer> => {
@@ -373,7 +393,7 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
             case 'clean-chats':
                 return rest && !agreed ? null : clean(request, agreed);
             case 'vr':
-                return rest && !agreed ? null : headset(agreed);
+                return vr(rest.toLowerCase());
         }
         // The rest take no argument: a word more is a mistake, not something to ignore.
         if (rest) {
