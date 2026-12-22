@@ -46,6 +46,7 @@ function launcher(overrides = {}, root = ROOT) {
         exportScene: async (folder) => { calls.push(['exportScene', folder]); return folder; },
         stopScene: does('stopScene', { stopped: true, url: SCENE.url, servedBy: 'this' }),
         shareDownload: async () => null,
+        replaceOther: async () => {},
         ...overrides,
     };
     const run = createLauncher({ root, runtime });
