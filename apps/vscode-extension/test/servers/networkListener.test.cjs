@@ -76,6 +76,11 @@ test('#1151 a running scene opens to the network without closing the page of thi
             const joined = headset.received.find((message) => message.type === 'room-joined');
             assert.equal(joined.payload.linkedView, true, 'one room for both addresses');
 
+            // `/code-xr share off` ends the guests of the tunnel, not the local network (#1180).
+            server.endRemoteSessions();
+            assert.equal(await health(network), 200);
+            assert.deepEqual([local, headset].map(({ socket }) => socket.readyState), [WebSocket.OPEN, WebSocket.OPEN]);
+
             const closed = new Promise((resolve) => { local.socket.once('close', resolve); });
             await server.stop();
             await closed;
