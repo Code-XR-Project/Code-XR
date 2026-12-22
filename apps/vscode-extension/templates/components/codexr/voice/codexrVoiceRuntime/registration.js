@@ -197,10 +197,14 @@
     if (!prose.text) { return Promise.resolve(null); }
     var last = voice.history[voice.history.length - 1];
     if (last && last.result?.ok) { last.progress = (last.progress || []).concat([text]); }
-    // #1168: shown, but the person wants to hear the final answer alone.
-    if (hostPreferences().readAloud === 'answer') { return Promise.resolve(null); }
+    var item = { text: prose.text, from: message.agent?.label, more: false, working: true, last: last };
+    // #1168: shown, never read: the person wants to hear the final answer alone (the queue holds only what is read).
+    if (hostPreferences().readAloud === 'answer') {
+      if (!voice.reading) { showReading(item); }
+      return Promise.resolve(null);
+    }
     voice.lastSpoken = prose.text;
-    return queueReading({ text: prose.text, from: message.agent?.label, more: false, working: true, last: last });
+    return queueReading(item);
   }
 
   /** The chat answered: its prose is shown and, unless turned off, read aloud with a local voice (#1159). */
