@@ -41,16 +41,6 @@ export const SCENE_PREFERENCES = Object.freeze([
         default: 'auto',
     },
     {
-        key: 'voice.engine',
-        category: 'Voice',
-        title: 'Speech recognition',
-        description: 'What turns speech into text. Auto uses the browser\'s speech service where it works and the local engine elsewhere (the Code-XR IDE, headsets without a service). Local always transcribes on this computer, after a one-time model download you confirm; Browser always uses the browser\'s service, which may send audio to its vendor.',
-        type: 'enum',
-        options: ['auto', 'browser', 'local'],
-        optionLabels: ['Auto', 'The browser\'s speech service', 'Local engine on this computer'],
-        default: 'auto',
-    },
-    {
         key: 'voice.readAloud',
         category: 'Voice',
         title: 'Read answers aloud',
@@ -196,7 +186,6 @@ export function scenePreferencesPayload(read) {
         voice: {
             enabled: /** @type {boolean} */ (valueOf('voice.enabled', read)),
             language: /** @type {'auto' | 'en' | 'es'} */ (valueOf('voice.language', read)),
-            engine: /** @type {'auto' | 'browser' | 'local'} */ (valueOf('voice.engine', read)),
             readAloud: /** @type {'all' | 'answer' | 'off'} */ (valueOf('voice.readAloud', read)),
         },
         team: {

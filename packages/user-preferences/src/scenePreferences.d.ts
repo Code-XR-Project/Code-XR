@@ -20,7 +20,6 @@ export interface ScenePreferencesPayload {
     readonly voice: {
         readonly enabled: boolean;
         readonly language: 'auto' | 'en' | 'es';
-        readonly engine: 'auto' | 'browser' | 'local';
         /** #1168: everything the chat writes, only its final answer, or nothing. */
         readonly readAloud: 'all' | 'answer' | 'off';
     };

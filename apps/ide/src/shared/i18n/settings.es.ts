@@ -238,11 +238,6 @@ export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
         description: 'El idioma en que se reconoce la voz al abrir una escena. Automático mantiene el último idioma elegido en la escena, o si no el del navegador. El selector EN/ES de la escena lo sigue cambiando hasta que se recarga la página.',
         optionLabels: ['Automático (la última elección de la escena, o el idioma del navegador)', 'Inglés', 'Español'],
     },
-    'voice.engine': {
-        title: 'Reconocimiento de voz',
-        description: 'Qué convierte la voz en texto. Automático usa el servicio de voz del navegador donde funciona y el motor local en el resto (el IDE Code-XR, visores sin servicio). Local siempre transcribe en este equipo, tras una descarga única del modelo que confirmas; Navegador siempre usa el servicio del navegador, que puede enviar el audio a su proveedor.',
-        optionLabels: ['Automático', 'El servicio de voz del navegador', 'Motor local en este equipo'],
-    },
     'voice.readAloud': {
         title: 'Leer las respuestas en voz alta',
         description: 'Qué lee la voz propia de Code-XR: todo lo que escribe el chat, también mientras trabaja; solo su respuesta final; o nada. En la escena se muestra siempre, y su botón del altavoz sigue activando y desactivando la lectura.',
