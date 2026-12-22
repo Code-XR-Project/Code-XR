@@ -252,7 +252,11 @@ export class CollaborationRoomServer {
 
         this.registry.peers.set(peerId, peer);
         socket.on('message', (raw: RawData) => this.handleMessage(peer, raw));
-        socket.on('close', () => this.handleDisconnect(peer));
+        socket.on('close', (code: number, reason: Buffer) => {
+            // #1164: a view that drops and comes back is otherwise invisible; the code says who closed it and why.
+            logger.info(`Room socket closed: peer ${peer.id}, code ${code}${reason?.length ? `, ${reason.toString().slice(0, 80)}` : ''}`);
+            this.handleDisconnect(peer);
+        });
         socket.on('error', () => this.handleDisconnect(peer));
     }
 
@@ -323,10 +327,16 @@ export class CollaborationRoomServer {
                 roomId: room.id,
                 local: peer.local,
                 role: room.participants.get(participantIdOf(peer))?.role ?? 'guest',
-                send: (payload) => send(peer, {
-                    ...payload,
-                    roomId: room.id,
-                }),
+                // #1164: an answer that outlives its socket (a transcription while the view reconnected) goes to the
+                // same view's new socket; replies carry their request id, so another view of the person ignores it.
+                send: (payload) => {
+                    const target = peer.socket.readyState === WebSocket.OPEN
+                        ? peer
+                        : socketsOf(this.registry, room, participantIdOf(peer)).find((candidate) => candidate.socket.readyState === WebSocket.OPEN);
+                    if (target) {
+                        send(target, { ...payload, roomId: room.id });
+                    }
+                },
                 broadcast: (payload) => this.registry.broadcast(room, {
                     ...payload,
                     roomId: room.id,

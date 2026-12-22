@@ -37,6 +37,7 @@
     'local-refused': { en: 'Local speech recognition only works on the computer that runs Code-XR', es: 'El reconocimiento de voz local solo funciona en el ordenador que ejecuta Code-XR' },
     'local-no-connection': { en: 'Not connected to the editor, so your voice cannot be transcribed', es: 'No hay conexión con el editor, así que no se puede transcribir tu voz' },
     'local-busy': { en: 'Still transcribing what you said before', es: 'Todavía se está transcribiendo lo que dijiste antes' },
+    'local-disconnected': { en: 'The connection to Code-XR dropped while your words were being transcribed ({detail}), so the text was lost. Try again', es: 'La conexión con Code-XR se cortó mientras se transcribía ({detail}) y el texto se perdió. Inténtalo de nuevo' },
     'local-timeout': { en: 'The transcription took too long. Try again with a shorter sentence', es: 'La transcripción ha tardado demasiado. Inténtalo de nuevo con una frase más corta' },
     'local-too-long': { en: 'That was longer than 30 seconds. Try a shorter sentence', es: 'Ha durado más de 30 segundos. Prueba con una frase más corta' },
     'local-failed': { en: 'The local transcription failed', es: 'La transcripción local ha fallado' },
@@ -51,7 +52,7 @@
   function describeRecognitionError(code, lang, detail) {
     var entry = ERROR_MESSAGES[code];
     var suffix = /^local-(failed|capture)$/.test(code) && typeof detail === 'string' && detail ? ': ' + detail.slice(0, 120) : '';
-    if (entry) { return (entry[lang] || entry.en) + suffix; }
+    if (entry) { return (entry[lang] || entry.en).replace('{detail}', typeof detail === 'string' && detail ? detail.slice(0, 40) : '?') + suffix; }
     return lang === 'es' ? 'Error de reconocimiento de voz: ' + code : 'Speech recognition error: ' + code;
   }
 

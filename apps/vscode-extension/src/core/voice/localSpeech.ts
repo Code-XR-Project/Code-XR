@@ -1,7 +1,6 @@
 import * as fs from 'fs';
-import * as os from 'os';
-import { createRequire } from 'module';
 import * as path from 'path';
+import { defaultEngineThreads, loadEngineInWorker } from './engineWorker';
 import { SPEECH_MODEL, SPEECH_MODELS, SUPERSEDED_SPEECH_MODELS, speechModelSummary, speechModelUrl, type SpeechLang, type SpeechModelKey, type SpeechModelSpec } from './speechProtocol';
 
 /**
@@ -84,14 +83,12 @@ function isModelComplete(modelRoot: string, model: SpeechModelSpec): boolean {
     return fs.existsSync(path.join(dir, COMPLETE_MARKER)) && model.files.every((file) => fs.existsSync(path.join(dir, file)));
 }
 
+/**
+ * Resolved at run time, so neither webpack nor Vite pulls the engine into the host bundle. #1164: in a worker
+ * thread, so a transcription never blocks the server (see engineWorker.ts).
+ */
 function defaultLoadEngine(file: string): SpeechEngineModule {
-    // Resolved at run time, so neither webpack nor Vite pulls the engine into the host bundle.
-    return createRequire(file)(file) as SpeechEngineModule;
-}
-
-/** Up to four threads, leaving one core to the editor and the scene. */
-function defaultThreads(): number {
-    return Math.max(1, Math.min(4, (os.cpus().length || 2) - 1));
+    return loadEngineInWorker(file);
 }
 
 function errorText(error: unknown): string {
@@ -261,7 +258,7 @@ class LocalSpeech implements LocalSpeechService {
                 modelRoot: this.options.modelRoot,
                 modelId: this.model.id,
                 dtype: this.model.dtype,
-                threads: this.options.threads ?? defaultThreads(),
+                threads: this.options.threads ?? defaultEngineThreads(),
             }))
             .catch((error: unknown) => {
                 this.transcriber = null;

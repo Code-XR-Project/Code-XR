@@ -1,7 +1,6 @@
 import * as fs from 'fs';
-import * as os from 'os';
-import { createRequire } from 'module';
 import * as path from 'path';
+import { defaultEngineThreads, loadEngineInWorker } from './engineWorker';
 import { SPEECH_ENGINE_FILE, downloadFile, type SpeechModelState } from './localSpeech';
 import { VOICE_MODEL, voiceModelSummary, voiceModelUrl, type VoiceLang } from './voiceOutputProtocol';
 
@@ -158,12 +157,13 @@ class LocalVoice implements LocalVoiceService {
     }
 
     private engine(): Promise<VoiceSynthesizer> {
-        const loadEngine = this.options.loadEngine ?? ((file: string) => createRequire(file)(file) as VoiceEngineModule);
+        // #1164: in a worker thread, so synthesizing never blocks the server (engineWorker.ts).
+        const loadEngine = this.options.loadEngine ?? ((file: string) => loadEngineInWorker(file) as VoiceEngineModule);
         this.synthesizer ??= Promise.resolve()
             .then(() => loadEngine(this.engineFile).createSynthesizer({
                 modelRoot: this.options.modelRoot,
                 modelId: VOICE_MODEL.id,
-                threads: this.options.threads ?? Math.max(1, Math.min(4, (os.cpus().length || 2) - 1)),
+                threads: this.options.threads ?? defaultEngineThreads(),
                 voiceFile: path.join(voiceModelDir(this.options.modelRoot), VOICE_MODEL.voice),
                 steps: VOICE_MODEL.steps,
                 speed: VOICE_MODEL.speed,
