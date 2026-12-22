@@ -2,7 +2,7 @@ import * as http from 'http';
 import type { HostDisposable } from '../host/codeXRHost';
 import { fileToServerMap } from './fileToServerMap';
 import { NetworkUtils } from './networkUtils';
-import { NetworkAccess } from './networkListener';
+import { NetworkAccess, type NetworkCertificate, type NetworkOpening } from './networkListener';
 import { ScreenBroadcastSignalingServer } from './broadcast/screenBroadcastSignalingServer';
 import { CollaborationApplicationMessageContext, CollaborationMessage, CollaborationRoomServer } from './collaboration/collaborationRoomServer';
 import type { ParticipantRemovalResult } from './collaboration/roomTypes';
@@ -247,10 +247,10 @@ export class HttpServer {
         });
     }
 
-    /** #1151: also serves this scene to the local network, over HTTPS, to who has the link with `key`, until it stops; gives the port. */
-    public async openToNetwork(key: string): Promise<number> {
+    /** #1151: also serves this scene to the local network, at this computer's `addresses`, to who has the link with `key` (networkListener.ts). */
+    public async openToNetwork(key: string, addresses: readonly string[], certificate: NetworkCertificate): Promise<NetworkOpening> {
         return this.network.open({
-            context: this.config.extensionContext, fromPort: this.config.port + 1, key,
+            context: this.config.extensionContext, port: this.config.port, addresses, key, certificate,
             onRequest: (request, response) => this.handleRequest(request, response),
             onUpgrade: (request, socket, head) => { this.server?.emit('upgrade', request, socket, head); },
         }, () => this.isRunning);

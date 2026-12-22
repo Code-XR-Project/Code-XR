@@ -26,7 +26,7 @@ import { VenvManager } from '@codexr/core/python-env/venvManager';
 import { revealInScene, scenePathOf, sceneViewerCount } from '@codexr/core/server/analysis/sceneReveal';
 import { RemoteAccessManager } from '@codexr/core/remote-access/remoteAccessManager';
 import { isLoopbackAddress } from '@codexr/core/server/analysis/editorNavigation';
-import { createNetworkKey } from '@codexr/core/server/networkListener';
+import { createNetworkKey, type NetworkCertificate, type NetworkOpening } from '@codexr/core/server/networkListener';
 import { setLaunchNotifier } from '@codexr/core/server/launchNotifier';
 import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServerRegistry';
 import { setServerBindHost } from '@codexr/core/server/serverBindHost';
@@ -42,6 +42,7 @@ import { lanAddresses, type LanAddress } from './lanAddress';
 import { exportSession } from './sceneExport';
 import { SceneShare, type ShareNews, type ShareStatus } from './sceneShare';
 import { TurnSnapshots } from './turnSnapshots';
+import { SceneLink, askSceneLink, type SceneLinkAddress, type SceneLinkAnswer, type SceneLinkRequest } from './sceneLink';
 import { isProcessAlive, processAncestors, stopSceneProcess, type SceneOwner } from './sceneStop';
 
 /**
@@ -91,6 +92,8 @@ export interface SceneRecord {
     readonly startedAt: string;
     /** Which agent session started it, for the plugin's SessionEnd hook (#1126). */
     readonly owner?: SceneOwner;
+    /** Where the project's other chats ask for this scene (#1188). */
+    readonly link?: SceneLinkAddress;
 }
 
 interface RunningScene extends SceneRecord {
@@ -105,6 +108,12 @@ interface RunningScene extends SceneRecord {
 
 /** Where a headset opens the scene (#1148). */
 export interface HeadsetAccess {
+    /** What it is served with. */
+    readonly certificate: NetworkOpening['certificate'];
+    /** Why the person's own certificate is not used. */
+    readonly problem?: string;
+    /** The same link by the names the person's certificate is for, when it is not for the address. */
+    readonly named: readonly string[];
     /** The likeliest address of this computer. */
     readonly url: string;
     /** The same scene at its other networks' addresses. */
@@ -174,6 +183,9 @@ export function countAnalysedFiles(analysisDir: string | null): number | null {
     }
 }
 
+/** How long the process of a chat that ended may take to close its scene (main.ts gives it 5 s). */
+const OTHER_CLOSING_MS = 6000;
+
 let coreInitialized = false;
 
 export class KitRuntime implements AgentActions {
@@ -193,6 +205,12 @@ export class KitRuntime implements AgentActions {
     private settings: KitSettings;
     /** The path of the local network's link: the same for this chat's next scene, new after the network or the scene was closed. */
     private networkKey: string | null = null;
+    /** What the network was opened with: another one is seen by opening it again. */
+    private networkCertificate = '';
+    /** Answers the project's other chats (#1188), and where they ask. */
+    private answerOthers: ((request: SceneLinkRequest) => Promise<string>) | null = null;
+    private link: SceneLink | null = null;
+    private answeringOther = false;
     /** One analysis at a time: a second call waits for the first. */
     private queue: Promise<unknown> = Promise.resolve();
 
@@ -353,6 +371,8 @@ export class KitRuntime implements AgentActions {
             headset: null,
             madeWith: launchFingerprint(this.settings),
         };
+        // Without it another chat starts a scene of its own, as before.
+        this.link ??= this.answerOthers && await SceneLink.open((asked) => this.answerOther(asked)).catch(() => null);
         await this.publish();
         // The view is set before a browser opens, so the page lands in it.
         if (request.view === 'agent-flow') {
@@ -391,7 +411,7 @@ export class KitRuntime implements AgentActions {
             summary,
         };
         // The session asked for by id is the one that started this scene.
-        if (resolution.exact && candidate?.kind === 'claude-code' && follow && candidate.id.endsWith(follow)) {
+        if (!this.answeringOther && resolution.exact && candidate?.kind === 'claude-code' && follow && candidate.id.endsWith(follow)) {
             this.ownerSessionId = candidate.id.slice(candidate.id.indexOf(':') + 1);
             await this.publish();
         }
@@ -608,18 +628,24 @@ export class KitRuntime implements AgentActions {
     public openForHeadset(): Promise<HeadsetAccess> {
         return this.enqueue(async () => {
             const scene = this.sceneOrExplain();
-            if (scene.headset) {
-                return scene.headset;
-            }
-            if (lanAddresses().length === 0) {
+            // Asked each time: the computer may be on another network since.
+            const addresses = lanAddresses();
+            if (addresses.length === 0) {
                 throw new AgentActionError('This computer is not on any network, so no other device can reach the scene.', { expected: true });
             }
             const key = this.networkKey ??= createNetworkKey();
-            const port = await getActiveServerRegistry().getServer(scene.serverId)?.serverInstance?.openToNetwork?.(key);
-            if (!port) {
+            const server = getActiveServerRegistry().getServer(scene.serverId)?.serverInstance;
+            const certificate = networkCertificate(this.settings);
+            if (scene.headset && this.networkCertificate !== JSON.stringify(certificate)) {
+                server?.closeToNetwork?.();
+            }
+            const opening = await server?.openToNetwork?.(key, addresses.map((entry) => entry.address), certificate);
+            if (!opening) {
                 throw new AgentActionError('This scene cannot be opened to the network. Run /code-xr stop and /code-xr again.');
             }
-            const headset = headsetAccess(scene.url, port, key);
+            const headset = headsetAccess(addresses, scene.url, opening, key);
+            // Files that could not be used may be right the next time.
+            this.networkCertificate = opening.problem ? '' : JSON.stringify(certificate);
             if (this.scene === scene) {
                 this.scene = { ...scene, headset };
             }
@@ -748,7 +774,52 @@ export class KitRuntime implements AgentActions {
         await this.publish();
     }
 
+    /** How this process answers the project's other chats while it serves the scene (#1188). */
+    public setAnswerOthers(answer: (request: SceneLinkRequest) => Promise<string>): void {
+        this.answerOthers = answer;
+    }
+
+    private async answerOther(request: SceneLinkRequest): Promise<SceneLinkAnswer> {
+        if (!this.scene || !this.answerOthers) {
+            return null;
+        }
+        // The scene stays with the chat that opened it: when the other one ends, it does not.
+        this.answeringOther = true;
+        try {
+            return await this.answerOthers(request);
+        } finally {
+            this.answeringOther = false;
+        }
+    }
+
+    /** Asks the process that serves the project's scene; null when this one does, nobody does, or it does not answer. */
+    public async askOwner(request: SceneLinkRequest): Promise<SceneLinkAnswer> {
+        const record = this.scene ? null : readSceneRecord(this.options.paths.sceneFile);
+        return record?.link && record.pid !== process.pid ? askSceneLink(record.link, request) : null;
+    }
+
+    /**
+     * Before this process starts the project's scene: the one of a process
+     * that did not answer goes first, so there are never two and the port is
+     * free. It is closing with its chat, or a version from before the link.
+     */
+    public async replaceOther(): Promise<void> {
+        const record = this.scene ? null : readSceneRecord(this.options.paths.sceneFile);
+        if (!record || record.pid === process.pid) {
+            return;
+        }
+        // One from before the link is not closing on its own.
+        for (let waited = 0; record.link && waited < OTHER_CLOSING_MS && isProcessAlive(record.pid); waited += 100) {
+            await new Promise((resolve) => { setTimeout(resolve, 100); });
+        }
+        // Serving nothing, it is another program with the number of a process that is gone.
+        if (isProcessAlive(record.pid) && await fetch(record.url, { method: 'HEAD' }).then(() => true, () => false)) {
+            await stopSceneProcess(this.options.paths.sceneFile, { selfPid: process.pid });
+        }
+    }
+
     public async dispose(): Promise<void> {
+        this.link?.close();
         await this.ready.catch(() => undefined);
         await this.closeScene();
         RemoteAccessManager.getInstance()?.dispose();
@@ -777,23 +848,30 @@ export class KitRuntime implements AgentActions {
                 sessionId: this.ownerSessionId ?? this.options.followContext?.().envSessionId ?? null,
                 ancestors: processAncestors(process.pid, 3),
             };
-            await fs.promises.writeFile(sceneFile, JSON.stringify({ ...record, owner }, null, 2));
-        } else {
+            await fs.promises.writeFile(sceneFile, JSON.stringify({ ...record, owner, ...(this.link ? { link: this.link.address } : {}) }, null, 2), { mode: 0o600 });
+        } else if ((readSceneRecord(sceneFile)?.pid ?? process.pid) === process.pid) {
+            // Never another process' one.
             await fs.promises.rm(sceneFile, { force: true });
         }
     }
 }
 
+function networkCertificate(settings: KitSettings): NetworkCertificate {
+    switch (settings['certificate']) {
+        case 'own':
+            return { kind: 'own', certPath: String(settings['certificateFile']), keyPath: String(settings['certificateKey']) };
+        case 'none':
+            return { kind: 'none' };
+        default:
+            return { kind: 'generated' };
+    }
+}
+
 /** The scene's address for each network of this computer. */
-function headsetAccess(localUrl: string, port: number, key: string): HeadsetAccess {
-    const [best, ...others] = lanAddresses().map((entry) => {
-        const url = new URL(localUrl.replace(/^http:/, 'https:'));
-        url.hostname = entry.address;
-        url.port = String(port);
-        url.pathname = `/${key}`;
-        return { ...entry, url: url.toString() };
-    });
-    return { url: best?.url ?? localUrl, others };
+function headsetAccess(addresses: readonly LanAddress[], localUrl: string, { port, certificate, problem, names }: NetworkOpening, key: string): HeadsetAccess {
+    const at = (host: string): string => `${certificate === 'none' ? 'http' : 'https'}://${host}:${port}/${key}`;
+    const [best, ...others] = addresses.map((entry) => ({ ...entry, url: at(entry.address) }));
+    return { url: best?.url ?? localUrl, others, certificate, named: names.map(at), ...(problem ? { problem } : {}) };
 }
 
 /** The scene another `codexr` process serves for a project, when it is still alive. */

@@ -208,7 +208,7 @@
   function createAgentSpeaker(scope, handlers) {
     function setting() { return handlers?.setting?.() || 'all'; }
     // firstStart: when the first queued sentence starts sounding (getPresence's 'speaking' begins there, not at the request).
-    var state = { voice: null, context: null, analyser: null, samples: null, playhead: 0, firstStart: 0, sources: [], generation: 0, chain: Promise.resolve() };
+    var state = { voice: null, context: null, analyser: null, samples: null, playhead: 0, firstStart: 0, wallEnd: 0, sources: [], generation: 0, chain: Promise.resolve() };
 
     function audioContext() {
       if (state.context) { return state.context; }
@@ -259,15 +259,22 @@
       source.start(startAt);
       if (!state.sources.length) { state.firstStart = startAt; }
       state.playhead = startAt + buffer.duration;
+      // The same end by the wall clock: an audio clock that stops (a suspended or interrupted context, a tab put away) must not hold reading forever.
+      state.wallEnd = Date.now() + (state.playhead - context.currentTime) * 1000;
       state.sources.push(source);
       source.onended = function () { state.sources = state.sources.filter(function (entry) { return entry !== source; }); };
       return true;
     }
 
-    /** Calls `then` once what is scheduled has played, or at once when reading was stopped since `generation`. */
+    /**
+     * Calls `then` once what is scheduled has played, or at once when reading was stopped since `generation`.
+     * #1178: by the audio clock, or by the wall clock with a margin when the audio clock does not move.
+     */
+    var SILENT_MARGIN_MS = 1500;
     function untilSilent(generation, then) {
       var context = state.context;
-      if (generation !== state.generation || !context || !(context.currentTime < state.playhead)) { then(); return; }
+      var playing = context && context.state !== 'closed' && context.currentTime < state.playhead;
+      if (generation !== state.generation || !playing || Date.now() > state.wallEnd + SILENT_MARGIN_MS) { then(); return; }
       var wait = Math.min(250, Math.max(20, (state.playhead - context.currentTime) * 1000));
       scope.setTimeout(function () { untilSilent(generation, then); }, wait);
     }
@@ -350,6 +357,7 @@
         state.sources.forEach(function (source) { try { source.stop(); } catch (error) { /* already ended */ } });
         state.sources = [];
         state.playhead = 0;
+        state.wallEnd = 0;
       },
       sounding: sounding,
       level: level

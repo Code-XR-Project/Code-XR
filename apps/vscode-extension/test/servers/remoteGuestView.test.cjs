@@ -163,8 +163,11 @@ test('through the tunnel: the link and a code to enter, no chat, no role of host
             await until(() => guest.received.some((message) => message.type === 'entity-updated') && local.received.some((message) => message.type === 'host-notice'));
             assert.equal(guest.received.some((message) => message.type === 'host-notice'), false);
             // Closing the local network leaves them in (#1181).
-            await server.openToNetwork('k7m2qxab');
-            assert.equal(server.closeToNetwork(), true);
+            const ownAddress = Object.values(os.networkInterfaces()).flat().find((entry) => entry && entry.family === 'IPv4' && !entry.internal)?.address;
+            if (ownAddress) {
+                await server.openToNetwork('k7m2qxab', [ownAddress], { kind: 'generated' });
+                assert.equal(server.closeToNetwork(), true);
+            }
             assert.equal(guest.closed, null);
             const late = await join(port, headers);
             assert.doesNotMatch(JSON.stringify([guest.received, late.received]), new RegExp(SECRET));

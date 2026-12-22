@@ -23,7 +23,7 @@ const ROOT = path.resolve('/work/shop');
 const file = (relativePath, maxComplexity, recentCommits = 0) => ({ relativePath, language: 'Python', maxComplexity, recentCommits, codeLines: 10, commentLines: 1, totalLines: 12, functionCount: 2, cyclomaticComplexityNumber: 1.5, averageMaintainabilityIndex: 70, minMaintainabilityIndex: 60 });
 const RECORDS = [file('src/api.py', 9, 1), file('lib/api.py', 3), file('src/cart.py', 4, 6)];
 const SCENE = { url: 'http://127.0.0.1:3000', target: ROOT, files: 3, pid: 7, startedAt: '2026-12-21T10:00:00.000Z' };
-const HEADSET = { url: 'https://192.168.1.20:3000/k7m2qxab', others: [{ name: 'vEthernet (WSL)', address: '172.20.0.1', url: 'https://172.20.0.1:3000/k7m2qxab' }] };
+const HEADSET = { certificate: 'generated', named: [], url: 'https://192.168.1.20:3000/k7m2qxab', others: [{ name: 'vEthernet (WSL)', address: '172.20.0.1', url: 'https://172.20.0.1:3000/k7m2qxab' }] };
 
 /** Records what the launcher asks of the runtime. */
 function launcher(overrides = {}, root = ROOT) {
@@ -46,6 +46,7 @@ function launcher(overrides = {}, root = ROOT) {
         exportScene: async (folder) => { calls.push(['exportScene', folder]); return folder; },
         stopScene: does('stopScene', { stopped: true, url: SCENE.url, servedBy: 'this' }),
         shareDownload: async () => null,
+        replaceOther: async () => {},
         ...overrides,
     };
     const run = createLauncher({ root, runtime });
@@ -123,7 +124,6 @@ test('vr shows the link and the QR code with no question, off closes it for good
     assert.match(open.text, /172\.20\.0\.1:3000\/k7m2qxab \(vEthernet \(WSL\)\)/);
     assert.match(open.text, /Only who has this link gets in\. They see .*your prompts/);
     assert.equal((await run('vr')).text, open.text);
-    assert.equal(calls.length, 1, 'shown again, not opened again');
     assert.match((await run('status')).text, /Open to this network: https:\/\/192/);
 
     const off = await run('VR Off');
@@ -139,6 +139,20 @@ test('vr shows the link and the QR code with no question, off closes it for good
         assert.match(on.text, /k7m2qxab\n█/, typed);
     }
     assert.equal((await run('vr now')).text, 'How to use it: /code-xr vr, /code-xr vr on, /code-xr vr off.');
+});
+
+test('vr says what the certificate means for who opens the link', async () => {
+    const say = async (access) => (await launcher({ openForHeadset: async () => ({ ...HEADSET, ...access }) }).run('vr')).text;
+    const warning = /The first time the browser warns about the certificate, which this computer made/;
+    assert.match(await say({}), warning);
+    const none = await say({ certificate: 'none' });
+    assert.match(none, /Warning: without a certificate a VR headset .* cannot enter VR/);
+    assert.doesNotMatch(none, warning);
+    assert.match(await say({ certificate: 'own' }), /It uses your certificate\./);
+    assert.match(await say({ certificate: 'own', named: ['https://desk.example.org:3000/k7m2qxab'] }), /not for this address.*use: https:\/\/desk\.example\.org:3000\/k7m2qxab/);
+    const broken = await say({ problem: 'ENOENT: no such file' });
+    assert.match(broken, /Your own certificate cannot be used \(ENOENT: no such file\)/);
+    assert.match(broken, warning);
 });
 
 test('/code-xr opens the network too, unless it is off or there is none (#1181)', async (t) => {

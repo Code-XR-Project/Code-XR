@@ -6,13 +6,14 @@ import { CollaborationProfileManager } from '../collaboration/collaborationProfi
 import { ActiveServer } from '../server/registry/activeServerModel';
 import { getActiveServerRegistry } from '../server/registry/activeServerRegistry';
 import { ServerSettingsManager } from '../server/serverSettingsManager';
-import { DEFAULT_REMOTE_ACCESS_STATE, RemoteAccessState, tunnelOriginUrl, withCloudflaredOutput } from './remoteAccessModel';
+import { DEFAULT_REMOTE_ACCESS_STATE, RemoteAccessState, tunnelOriginUrl } from './remoteAccessModel';
 import {
     PairingFailureEvent,
     PairingRequestCreatedEvent,
     RemoteSessionAuthority,
 } from './remoteSessionAuthority';
 import { CloudflaredBinaryManager, type CloudflaredDownload } from './cloudflaredBinaryManager';
+import { NoTunnelAddressError, quickTunnelAddress } from './quickTunnelAddress';
 import { linkAdvice, watchPublicLink, type LinkNews } from './publicLinkCheck';
 import { getLogger } from '../../platform/logging/sink';
 import { getHost } from '../host/hostRegistry';
@@ -127,25 +128,13 @@ export class RemoteAccessManager implements HostDisposable {
         }
 
         this.updateState(serverId, { status: 'starting', pendingRequests: 0 });
-        const child = this.spawnTunnel(binaryPath, server.url);
         const authority = remoteServer.getRemoteSessionAuthority();
-        const record: ShareRecord = { process: child, stopping: false, ...this.listenToPairing(serverId, authority, onDemand) };
+        const record: ShareRecord = { process: this.spawnTunnel(binaryPath, server.url), stopping: false, ...this.listenToPairing(serverId, authority, onDemand) };
         this.shares.set(serverId, record);
-
-        child.once('error', (error) => {
-            this.failShare(serverId, error.message);
-        });
-        child.once('exit', (code, signal) => {
-            if (!record.stopping) {
-                this.failShare(
-                    serverId,
-                    `cloudflared exited unexpectedly (${signal || code || 'no exit code'}).`,
-                );
-            }
-        });
+        this.failWithTunnel(serverId, record);
 
         try {
-            const publicUrl = await this.waitForPublicUrl(child);
+            const publicUrl = await this.tunnelAddress(serverId, record, () => this.spawnTunnel(binaryPath, server.url));
             remoteServer.setRemotePublicUrl(publicUrl);
             if (this.shares.get(serverId) !== record) {
                 // Stopped, or fallen, before anybody had the link.
@@ -160,8 +149,41 @@ export class RemoteAccessManager implements HostDisposable {
         } catch (error) {
             await this.stopSharing(serverId, false);
             const message = error instanceof Error ? error.message : String(error);
+            logger.warn(`The scene was not shared: ${message}`);
             this.updateState(serverId, { status: 'error', pendingRequests: 0, error: message });
             throw error;
+        }
+    }
+
+    /** Ends the share when its tunnel falls; one that was replaced ends nothing. */
+    private failWithTunnel(serverId: string, record: ShareRecord): void {
+        const child = record.process;
+        child.once('error', (error) => {
+            if (record.process === child) {
+                this.failShare(serverId, error.message);
+            }
+        });
+        child.once('exit', (code, signal) => {
+            if (!record.stopping && record.process === child) {
+                this.failShare(serverId, `cloudflared exited unexpectedly (${signal || code || 'no exit code'}).`);
+            }
+        });
+    }
+
+    /** The address of the share's tunnel. One that has none, seen now and then, is replaced once without a word. */
+    private async tunnelAddress(serverId: string, record: ShareRecord, another: () => ChildProcessWithoutNullStreams): Promise<string> {
+        try {
+            return await quickTunnelAddress(record.process);
+        } catch (error) {
+            if (!(error instanceof NoTunnelAddressError) || this.shares.get(serverId) !== record) {
+                throw error;
+            }
+            logger.warn(`${error.message}\nOpening another tunnel.`);
+            const old = record.process;
+            record.process = another();
+            this.failWithTunnel(serverId, record);
+            old.kill();
+            return quickTunnelAddress(record.process);
         }
     }
 
@@ -492,46 +514,6 @@ export class RemoteAccessManager implements HostDisposable {
         } catch {
             return null;
         }
-    }
-
-    private waitForPublicUrl(child: ChildProcessWithoutNullStreams): Promise<string> {
-        return new Promise((resolve, reject) => {
-            let settled = false;
-            let output = '';
-            const inspect = (chunk: Buffer) => {
-                // Kept (bounded) so a failure can say what cloudflared reported.
-                output = (output + chunk.toString('utf8')).slice(-4000);
-                // The whole output: an address can arrive in two pieces. `api.` is the service that gives them.
-                const match = output.match(/https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com/i);
-                if (match && !settled) {
-                    settled = true;
-                    clearTimeout(timer);
-                    resolve(match[0]);
-                }
-            };
-            child.stdout.on('data', inspect);
-            child.stderr.on('data', inspect);
-            child.once('error', (error) => {
-                if (!settled) {
-                    settled = true;
-                    clearTimeout(timer);
-                    reject(error);
-                }
-            });
-            child.once('exit', () => {
-                if (!settled) {
-                    settled = true;
-                    clearTimeout(timer);
-                    reject(new Error(withCloudflaredOutput('cloudflared exited before publishing the link.', output)));
-                }
-            });
-            const timer = setTimeout(() => {
-                if (!settled) {
-                    settled = true;
-                    reject(new Error(withCloudflaredOutput('Cloudflare did not publish a temporary link within 30 seconds.', output)));
-                }
-            }, 30_000);
-        });
     }
 
     private handlePairingRequest(serverId: string, event: PairingRequestCreatedEvent): void {
