@@ -315,7 +315,7 @@ change the same values, cost no tokens and hold for all your projects.
 | Analysis | `excludedFolders` (names, at any depth: `vendor, docs`) | The next `/code-xr` |
 | Opening | `openBrowser`, `firstView` (Agent Flow or the city), `port` | The next `/code-xr` |
 | Agent Flow | `realTime`, `speed`, `director`, `seeThrough`, `flowHeat` | At once; what you did not change stays as you left it in the scene |
-| Your AI | `voice` (the microphone and the typed box), `voiceLanguage`, `speechRecognition`, `readAloud` (all, answer, off), `aiFace`, `aiRobot`, `pointing` | At once |
+| Your AI | `voice` (the microphone and the typed box), `voiceLanguage`, `readAloud` (all, answer, off), `aiFace`, `aiRobot`, `pointing` | At once |
 | You | `name`, `avatar` | When its page is reloaded |
 
 - **One list**, `src/settings/kitSettings.ts`. `userConfig` in `plugin.json` (the rows) and `env` in `.mcp.json` (what the server starts with) must equal it; `test/settings.test.cjs` compares them. The Agent Flow and AI ones, except `pointing`, come from `packages/user-preferences`, shared with the extension (`codeXR.agentFlow.*`, `codeXR.voice.*`) and the IDE; `excludedFolders` is `codeXR.analysis.excludedFolders` there.

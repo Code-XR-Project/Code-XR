@@ -88,7 +88,6 @@ const SHARED_KEYS: Readonly<Record<string, string>> = {
     'agentFlow.aiRobot': 'aiRobot',
     'voice.enabled': 'voice',
     'voice.language': 'voiceLanguage',
-    'voice.engine': 'speechRecognition',
     'voice.readAloud': 'readAloud',
 };
 /** Claude Code shows the values themselves: `2x`, not `2`. */

@@ -747,21 +747,6 @@
           "default": "auto",
           "markdownDescription": "The language voice is recognised in when a scene opens. Auto keeps the language last chosen in the scene, else the browser's language. The scene's own EN/ES switch still changes it until the page reloads."
         },
-        "codeXR.voice.engine": {
-          "type": "string",
-          "enum": [
-            "auto",
-            "browser",
-            "local"
-          ],
-          "enumItemLabels": [
-            "Auto",
-            "The browser's speech service",
-            "Local engine on this computer"
-          ],
-          "default": "auto",
-          "markdownDescription": "What turns speech into text. Auto uses the browser's speech service where it works and the local engine elsewhere (the Code-XR IDE, headsets without a service). Local always transcribes on this computer, after a one-time model download you confirm; Browser always uses the browser's service, which may send audio to its vendor."
-        },
         "codeXR.voice.readAloud": {
           "type": "string",
           "enum": [
