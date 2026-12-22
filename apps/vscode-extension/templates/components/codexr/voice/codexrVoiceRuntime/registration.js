@@ -209,19 +209,26 @@
       if (last && last.result?.ok) { last.spoken = !!outcome.spoken; last.speech = outcome; }
       voice.lastSpeech = outcome;
       // Silence is never left unexplained: say why the answer is only shown (the chip turned off is the person's own choice).
-      if (!outcome.spoken && outcome.reason === 'no-voice') {
-        speechNotice(voice.hud.text('noVoice'));
-      } else if (!outcome.spoken && outcome.reason !== 'off' && outcome.reason !== 'empty') {
-        speechNotice(voice.hud.text('speakFailed', { code: outcome.reason || 'failed' }));
+      if (!outcome.spoken && outcome.reason !== 'off' && outcome.reason !== 'empty') {
+        speechNotice(speechFailureText(outcome));
       }
       return outcome;
     });
   }
 
+  /** Why the answer is only shown, and what to do about it (#1164: never a bare code). */
+  var SPEECH_FAILURE_KEYS = { 'no-voice': 'noVoice', 'unavailable': 'speakUnavailable', 'no-connection': 'speakNoConnection', 'timeout': 'speakTimeout' };
+  function speechFailureText(outcome) {
+    var key = SPEECH_FAILURE_KEYS[outcome.reason];
+    if (key) { return voice.hud.text(key); }
+    if (outcome.detail) { return voice.hud.text('speakFailedDetail', { detail: outcome.detail }); }
+    return voice.hud.text('speakFailed', { code: outcome.reason || 'failed' });
+  }
+
   /** A later sentence of the answer could not be said. */
   function onSpeechError(code) {
     voice.lastSpeech = { spoken: false, reason: 'error', code: code };
-    speechNotice(voice.hud ? voice.hud.text('speakFailed', { code: code }) : code);
+    speechNotice(voice.hud ? speechFailureText({ reason: code }) : code);
   }
 
   // ---- Code-XR's own voice (#1164) ----------------------------------------------

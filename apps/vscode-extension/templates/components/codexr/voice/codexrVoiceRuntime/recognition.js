@@ -33,7 +33,7 @@
     'network': { en: 'The browser speech service is unreachable', es: 'El servicio de voz del navegador no responde' },
     'language-not-supported': { en: 'This language is not supported by the browser', es: 'El navegador no admite este idioma' },
     // #687: the local recognizer (localSpeech.js).
-    'local-unavailable': { en: 'Local speech recognition is not installed with this editor: type instead', es: 'El reconocimiento de voz local no está instalado en este editor: escribe en su lugar' },
+    'local-unavailable': { en: 'This browser cannot recognise speech and this Code-XR install has no speech engine. Update Code-XR (make update), restart Claude Code or the editor and reload this page; meanwhile press / to type', es: 'Este navegador no reconoce la voz y esta instalación de Code-XR no tiene el motor de voz. Actualiza Code-XR (make update), reinicia Claude Code o el editor y recarga esta página; mientras tanto, pulsa / para escribir' },
     'local-refused': { en: 'Local speech recognition only works on the computer that runs Code-XR', es: 'El reconocimiento de voz local solo funciona en el ordenador que ejecuta Code-XR' },
     'local-no-connection': { en: 'Not connected to the editor, so your voice cannot be transcribed', es: 'No hay conexión con el editor, así que no se puede transcribir tu voz' },
     'local-busy': { en: 'Still transcribing what you said before', es: 'Todavía se está transcribiendo lo que dijiste antes' },
