@@ -762,6 +762,21 @@
           "default": "auto",
           "markdownDescription": "What turns speech into text. Auto uses the browser's speech service where it works and the local engine elsewhere (the Code-XR IDE, headsets without a service). Local always transcribes on this computer, after a one-time model download you confirm; Browser always uses the browser's service, which may send audio to its vendor."
         },
+        "codeXR.voice.speechModel": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "accurate",
+            "fast"
+          ],
+          "enumItemLabels": [
+            "Ask in the scene",
+            "Accurate",
+            "Fast"
+          ],
+          "default": "ask",
+          "markdownDescription": "The model the local engine transcribes with. Accurate (about 760 MB) understands Spanish far better but is slower; Fast (about 250 MB) answers sooner and shows the words as you speak. Ask offers both in the scene and remembers what you choose there. Nothing is downloaded until you accept it in the scene."
+        },
         "codeXR.voice.readAloud": {
           "type": "string",
           "enum": [

@@ -70,6 +70,7 @@ test('/code-xr config lists, explains, changes and resets', () => {
     assert.deepEqual(set('ground-color 445566'), { groundColor: '#445566' });
     assert.deepEqual(set('name "Ada Lovelace"'), { name: 'Ada Lovelace' });
     assert.deepEqual(set('voice off'), { voice: false });
+    assert.deepEqual(set('speech-model Accurate'), { speechModel: 'accurate' });
     assert.deepEqual(set('ai-robot Violet'), { aiRobot: 'violet' });
     assert.deepEqual(set('excluded-folders vendor, docs/'), { excludedFolders: 'vendor, docs' });
     assert.deepEqual(set('excludedFolders default', { ...defaults, excludedFolders: 'vendor' }), { excludedFolders: '' });

@@ -30,10 +30,10 @@ test('the payload is read from codeXR.* on activation and follows a configuratio
         const { registerScenePreferences } = requireOut('features/visualization-settings/scenePreferencesSync.js');
         const context = fakeExtensionContext();
         registerScenePreferences(context);
-        assert.deepEqual(holder.getScenePreferences(), { version: 1, voice: { enabled: true, language: 'es', engine: 'auto', readAloud: 'all' }, team: { authorNames: 'initials', aiNarrator: false }, agentFlow: { realTime: true, speed: 1, director: false, seeThrough: true, heat: false, aiFace: true, aiRobot: 'original' } });
+        assert.deepEqual(holder.getScenePreferences(), { version: 1, voice: { enabled: true, language: 'es', engine: 'auto', speechModel: 'ask', readAloud: 'all' }, team: { authorNames: 'initials', aiNarrator: false }, agentFlow: { realTime: true, speed: 1, director: false, seeThrough: true, heat: false, aiFace: true, aiRobot: 'original' } });
         fake.setConfig('codeXR.voice.enabled', false);
         fake.fireConfigChange('codeXR.voice.enabled');
-        assert.deepEqual(holder.getScenePreferences().voice, { enabled: false, language: 'es', engine: 'auto', readAloud: 'all' });
+        assert.deepEqual(holder.getScenePreferences().voice, { enabled: false, language: 'es', engine: 'auto', speechModel: 'ask', readAloud: 'all' });
         // A change elsewhere does not rebuild it (nor break it).
         fake.setConfig('codeXR.voice.language', 'en');
         fake.fireConfigChange('codeXR.debug.verboseLogs');
@@ -48,7 +48,7 @@ test('the shared validation rejects values outside each definition', () => {
     assert.equal(shared.validScenePreference('voice.language', 'es'), 'es');
     assert.equal(shared.validScenePreference('voice.unknown', true), undefined);
     const payload = shared.scenePreferencesPayload(() => undefined);
-    assert.deepEqual(payload.voice, { enabled: true, language: 'auto', engine: 'auto', readAloud: 'all' });
+    assert.deepEqual(payload.voice, { enabled: true, language: 'auto', engine: 'auto', speechModel: 'ask', readAloud: 'all' });
 });
 
 test('#1168 the AI robot takes the colors of the participants, by name', () => {

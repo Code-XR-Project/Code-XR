@@ -101,7 +101,7 @@
       language: prefs.language === 'en' || prefs.language === 'es' ? prefs.language : 'auto',
       engine: prefs.engine === 'browser' || prefs.engine === 'local' ? prefs.engine : 'auto',
       readAloud: prefs.readAloud === 'answer' || prefs.readAloud === 'off' ? prefs.readAloud : 'all',
-      // #1164: a host setting for the model, when the host has one; else the scene's own choice.
+      // #1164: the transcribing model the person picked in the settings, or null: the scene asks.
       speechModel: prefs.speechModel === 'accurate' || prefs.speechModel === 'fast' ? prefs.speechModel : null
     };
   }
@@ -116,14 +116,15 @@
       voice.engineChoice = null;
       if (voice.mounted) { voice.listener?.abort?.(); useEngine(); }
     }
+    if (next.speechModel !== before.speechModel) {
+      voice.speechModelChoice = null;
+      // Whether that one is on this computer is asked at the next press.
+      voice.localListener?.setModelReady(false);
+      if (voice.mounted) { useEngine(); }
+    }
     if (next.readAloud !== before.readAloud && voice.speaker) {
       voice.speaker.setEnabled(next.readAloud !== 'off');
       voice.hud?.setReadAloud(voice.speaker.enabled());
-    }
-    if (next.speechModel !== before.speechModel && next.speechModel) {
-      voice.speechModelChoice = null;
-      voice.localListener?.setModelReady(false);
-      if (voice.listener === voice.localListener) { voice.hud?.setSpeechModel(speechModel()); }
     }
     if (next.enabled !== before.enabled) { setVoiceEnabled(next.enabled); }
   }
