@@ -66,15 +66,14 @@
     return root.CodeXRDomCollaborationHelpers || null;
   }
 
+  // A-Frame reads an angle back from radians (990.0000000000001): unrounded, a
+  // collapse would travel with a turn nobody made, over somebody else's.
+  function round(number) {
+    return Math.round((Number(number) || 0) * 1e6) / 1e6;
+  }
+
   function cloneVector(vector) {
-    if (!vector || typeof vector !== 'object') {
-      return { x: 0, y: 0, z: 0 };
-    }
-    return {
-      x: Number(vector.x) || 0,
-      y: Number(vector.y) || 0,
-      z: Number(vector.z) || 0,
-    };
+    return { x: round(vector?.x), y: round(vector?.y), z: round(vector?.z) };
   }
 
   function getBabiaHtmlState() {

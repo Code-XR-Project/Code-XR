@@ -8,7 +8,7 @@ import { sendErrorResponse } from '../http/httpRespond';
  * or message cannot forget it:
  * - where the project is on this computer (the folders above it, a Windows
  *   user name among them) never leaves it: `C:\Users\Ana\shop\src` reads
- *   `-\-\-\shop\src`. As many folders as before, so the city is laid out the
+ *   `C:\-\-\shop\src`. As many folders as before, so the city is laid out the
  *   same for everyone; a guest's own messages are read back the other way;
  * - without the chat (`chatVisible: false`), Agent Flow is the reduced one of
  *   agentFlowGuestView.ts.
@@ -29,11 +29,19 @@ const inJson = (text: string): string => JSON.stringify(text).slice(1, -1);
 export function guestRoot(root: string): string {
     const parts = root.replace(/[\\/]+$/, '').split(/([\\/])/);
     const last = parts.length - 1;
-    return parts.map((part, index) => (index === last || index % 2 === 1 || part === '' ? part : '-')).join('');
+    // The drive letter stays: the scene takes it off a path by itself, and names nobody.
+    return parts.map((part, index) => (index === last || index % 2 === 1 || part === '' || /^[a-z]:$/i.test(part) ? part : '-')).join('');
+}
+
+/** `/home/ana` and `/home/ana/work` for `/home/ana/work/shop`. A single name (`/home`) says nothing about anybody. */
+function foldersAbove(root: string): string[] {
+    const ends = Array.from(root.matchAll(/[\\/]/g), (match) => match.index).filter((index) => index > 0);
+    return ends.slice(1).map((end) => root.slice(0, end));
 }
 
 function rewrites(root: string): { toGuest: Rewrite[]; fromGuest: Rewrite[] } {
-    const clean = root.replace(/[\\/]+$/, '');
+    // Without the drive letter: some of what a scene gets has none (`normalizeBabiaPath`), and the rest matches as well.
+    const clean = root.replace(/[\\/]+$/, '').replace(/^[a-z]:(?=[\\/])/i, '');
     const toGuest: Rewrite[] = [];
     const fromGuest: Rewrite[] = [];
     for (const shape of new Set([clean, clean.replace(/\\/g, '/')])) {
@@ -45,6 +53,10 @@ function rewrites(root: string): { toGuest: Rewrite[]; fromGuest: Rewrite[] } {
         const whole = (text: string): RegExp => new RegExp(`${escapeRegExp(inJson(text))}(?![\\w.-])`, 'gi');
         toGuest.push({ from: whole(shape), to: inJson(alias) });
         fromGuest.push({ from: whole(alias), to: inJson(shape) });
+        // A folder above the project by itself (the repository it is in).
+        for (const above of foldersAbove(shape)) {
+            toGuest.push({ from: new RegExp(`(?<="(?:[a-z]:)?)${escapeRegExp(inJson(above))}(?=")`, 'gi'), to: inJson(above.replace(/[^\\/]+/g, '-')) });
+        }
     }
     return { toGuest, fromGuest };
 }
@@ -59,7 +71,7 @@ export class GuestView {
     public chatVisible = true;
     private cached: { root: string; toGuest: Rewrite[]; fromGuest: Rewrite[] } | null = null;
 
-    /** `getRoot`: the analysed folder, once it is known. */
+    /** `getRoot`: the folder of the project, once it is known. */
     constructor(private readonly getRoot: () => string | null) {}
 
     private paths(): { toGuest: Rewrite[]; fromGuest: Rewrite[] } {

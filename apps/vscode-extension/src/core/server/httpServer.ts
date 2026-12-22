@@ -14,10 +14,10 @@ import { BUILDING_ASK_MESSAGE, handleBuildingAskMessage, pythonFunctionsMeasure 
 import { REVEAL_IN_SCENE_MESSAGE, revealPayloadOptions, scenePathOf, type RevealInSceneOptions } from './analysis/sceneReveal';
 import { buildSceneHighlightPayload, clearSceneHighlightPayload, HIGHLIGHT_IN_SCENE_MESSAGE, type SceneHighlightInput } from './analysis/sceneHighlight';
 import { sceneNoteMarkersPayload } from './analysis/sceneNotes';
-import { SCENE_NOTE_MARKERS_MESSAGE } from '../agent-prompts/sceneNotes';
+import { SCENE_NOTE_MARKERS_KIND } from '../agent-prompts/sceneNotes';
 import { hostMessageContext, sceneModeOptions, switchSceneMode, type SceneModeResult, type SceneModes } from './analysis/sceneModeControl';
 import { refactorMarkersPayload, type AbsoluteRefactorMarker } from './analysis/handsRefactor';
-import { REFACTOR_MARKERS_MESSAGE } from '../agent-prompts/handsRefactor';
+import { REFACTOR_MARKERS_KIND } from '../agent-prompts/handsRefactor';
 import { configPayload, statusPayload } from './http/serverInfo';
 import { addCorsHeaders, sendErrorResponse, sendJsonResponse } from './http/httpRespond';
 import { StaticAssetServer } from './http/staticAssets';
@@ -81,10 +81,10 @@ export class HttpServer {
     private collaborationProfileSubscription: HostDisposable | null = null;
     private readonly remoteSessionAuthority = new RemoteSessionAuthority();
     private remotePublicUrl: string | null = null;
-    private readonly guestView = new GuestView(() => sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId));
+    private readonly guestView = new GuestView(() => this.projectRoot());
     private readonly network = new NetworkAccess();
     /** #1181: the local network reads the chat in Agent Flow, but not where the project is on this computer. */
-    private readonly networkView = new GuestView(() => sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId));
+    private readonly networkView = new GuestView(() => this.projectRoot());
     private readonly analysisHost: AnalysisFeatureHost;
     private readonly dependencyBridge: DependencyGraphBridge;
     private readonly historicalBridge: HistoricalComparisonBridge;
@@ -266,7 +266,13 @@ export class HttpServer {
         if (this.policy.isRemoteRequest(request)) {
             return this.guestView;
         }
-        return this.network.brought(request) && !this.policy.isLocalRequest(request, isLoopbackAddress) ? this.networkView : undefined;
+        return this.policy.isLocalRequest(request, isLoopbackAddress) ? undefined : this.networkView;
+    }
+
+    /** Whether the request came through the tunnel or with the local network's link. */
+    private cameWithLink(request: http.IncomingMessage): boolean {
+        return this.policy.isRemoteRequest(request)
+            || (this.network.brought(request) && !this.policy.isLocalRequest(request, isLoopbackAddress));
     }
 
     /**
@@ -413,30 +419,19 @@ export class HttpServer {
 
     /** #178: sends `reveal-in-scene` to the room when `absolutePath` is under the analysed folder (#637: with the mode to show it in). */
     public revealInScene(absolutePath: string, options: RevealInSceneOptions = {}): boolean {
-        const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
+        const root = this.analysedFolder();
         // #1013: a team action names no file, so it reaches every scene of this server.
         const teamAction = options.mode === 'forecast' && !!options.team;
         const scenePath = teamAction ? '' : (root === null ? null : scenePathOf(root, absolutePath));
-        if (scenePath === null || !this.collaborationRoomServer) {
+        if (scenePath === null) {
             return false;
         }
-        this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), {
-            type: REVEAL_IN_SCENE_MESSAGE,
-            payload: { path: scenePath, ...revealPayloadOptions(options) },
-        });
-        return true;
+        return this.tellRoom(REVEAL_IN_SCENE_MESSAGE, { path: scenePath, ...revealPayloadOptions(options) });
     }
 
     /** #934: sends `scene-preferences` (the host's payload) to the room, so an open scene follows a change; false without a room. */
     public sendScenePreferences(payload: object): boolean {
-        if (!this.collaborationRoomServer) {
-            return false;
-        }
-        this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), {
-            type: SCENE_PREFERENCES_MESSAGE,
-            payload: { ...payload },
-        });
-        return true;
+        return this.tellRoom(SCENE_PREFERENCES_MESSAGE, { ...payload });
     }
 
     /**
@@ -445,23 +440,16 @@ export class HttpServer {
      * when no file is under it (nothing is sent then) or there is no room.
      */
     public highlightInScene(inputs: readonly SceneHighlightInput[] | null): boolean {
-        if (!this.collaborationRoomServer) {
-            return false;
-        }
         let payload = clearSceneHighlightPayload();
         if (inputs !== null) {
-            const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
+            const root = this.analysedFolder();
             const built = root === null ? null : buildSceneHighlightPayload(root, inputs);
             if (built === null) {
                 return false;
             }
             payload = built;
         }
-        this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), {
-            type: HIGHLIGHT_IN_SCENE_MESSAGE,
-            payload,
-        });
-        return true;
+        return this.tellRoom(HIGHLIGHT_IN_SCENE_MESSAGE, payload);
     }
 
     /**
@@ -470,7 +458,7 @@ export class HttpServer {
      * False without a room.
      */
     public showSceneNoteMarkers(absolutePaths: readonly string[]): boolean {
-        return this.broadcastWithRoot(SCENE_NOTE_MARKERS_MESSAGE, (root) => sceneNoteMarkersPayload(root, absolutePaths));
+        return this.publishWithRoot(SCENE_NOTE_MARKERS_KIND, (root) => sceneNoteMarkersPayload(root, absolutePaths));
     }
 
     /**
@@ -479,16 +467,31 @@ export class HttpServer {
      * False without a room.
      */
     public showRefactorMarkers(entries: readonly AbsoluteRefactorMarker[]): boolean {
-        return this.broadcastWithRoot(REFACTOR_MARKERS_MESSAGE, (root) => refactorMarkersPayload(root, entries));
+        return this.publishWithRoot(REFACTOR_MARKERS_KIND, (root) => refactorMarkersPayload(root, entries));
     }
 
-    /** Broadcasts a message whose payload needs the session's analysed folder; false without a room or a folder. */
-    private broadcastWithRoot(type: string, payloadOf: (root: string) => unknown): boolean {
-        const root = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
+    private analysedFolder(): string | null {
+        return sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
+    }
+
+    /** Says something to everyone in the room now; false without a room. */
+    private tellRoom(type: string, payload: object): boolean {
+        this.collaborationRoomServer?.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), { type, payload });
+        return !!this.collaborationRoomServer;
+    }
+
+    /** The outermost folder a scene names: the one the drill-down may go up to, which holds the analysed one. */
+    private projectRoot(): string | null {
+        return this.analysisHost.drillDown.service?.root ?? this.analysedFolder();
+    }
+
+    /** Publishes a server-owned entity that needs the session's analysed folder; false without a room or a folder. Who joins later gets it too. */
+    private publishWithRoot(entityKind: string, payloadOf: (root: string) => object): boolean {
+        const root = this.analysedFolder();
         if (!this.collaborationRoomServer || root === null) {
             return false;
         }
-        this.collaborationRoomServer.broadcastServerMessage(this.sessionApi.getCollaborationRoomId(), { type, payload: payloadOf(root) });
+        this.collaborationRoomServer.upsertServerEntity(this.sessionApi.getCollaborationRoomId(), { ...payloadOf(root), entityKind, entityId: 'main' });
         return true;
     }
 
@@ -756,7 +759,7 @@ export class HttpServer {
         messageContext: CollaborationApplicationMessageContext,
         message: CollaborationMessage,
     ): Promise<boolean> | boolean {
-        const folder = sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId);
+        const folder = this.analysedFolder();
         const withRoot = ROOM_HANDLERS_WITH_ROOT.get(message.type);
         if (withRoot) {
             return withRoot(messageContext, message.payload, folder);
@@ -788,6 +791,7 @@ export class HttpServer {
             resolveSession: (request) => this.remoteSessionAuthority.resolveCookie(request.headers.cookie),
             isLocalRequest: (request) => this.policy.isLocalRequest(request, isLoopbackAddress),
             guestViewOf: (request) => this.viewOf(request),
+            cameWithLink: (request) => this.cameWithLink(request),
             handleApplicationMessage: (messageContext, message) => this.handleRoomMessage(messageContext, message),
         });
         this.collaborationRoomServer.onParticipantRemoved((_roomId, result) => this.handleParticipantRemoved(result));

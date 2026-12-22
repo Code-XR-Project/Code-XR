@@ -146,10 +146,10 @@ test('only a page that may send offers the gesture: the IDE bridge, a page on th
     assert.equal(route({ location: { hostname: 'localhost' }, CodeXRCollaborationRuntime: { getClient: () => offline } }), null, 'an offline export');
 });
 
-test('marker messages keep only well-formed entries', () => {
+test('the markers of the room keep only well-formed entries', () => {
     const fresh = load();
-    fresh.handleRefactorMarkers({ payload: { items: [{ source: 'a.ts', name: 'f', target: 'b.ts' }, { source: 1 }, null] } });
+    fresh.applyRefactorMarkers({ items: [{ source: 'a.ts', name: 'f', target: 'b.ts' }, { source: 1 }, null] });
     assert.deepEqual(JSON.parse(JSON.stringify(fresh.refactorSnapshot().markers)), [{ source: 'a.ts', name: 'f', target: 'b.ts' }]);
-    fresh.handleRefactorMarkers({ payload: {} });
+    fresh.applyRefactorMarkers({});
     assert.equal(fresh.refactorSnapshot().markers.length, 0);
 });

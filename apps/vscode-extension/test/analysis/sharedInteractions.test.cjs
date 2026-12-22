@@ -291,6 +291,21 @@ test('two people changing two things of a screen at once keep both, on every pag
     await until(() => [ana, ben].every(({ shown }) => shown.width === 3 && shown.lookAt === true), 'both changes on both pages');
 });
 
+test('a change made before an earlier one came back reaches its writer again, after it', async (t) => {
+    const { url } = await room(t);
+    const [ana, ben] = [await socket(t, url), await socket(t, url)];
+    const write = ({ send }, width, seenRevision) => send({ entityKind: 'screen', entityId: 'screen-1', width }, 'entity-updated', { seenRevision });
+    const widths = ({ messages }) => messages.filter((message) => message.type === 'entity-updated').map((message) => message.payload.width);
+    write(ben, 1);
+    await until(() => widths(ana).length === 1, 'the screen of the other person');
+    const seen = ana.messages.at(-1).revision;
+    write(ana, 2, seen - 1); // It crossed with the other person's.
+    write(ana, 3, seen); // And this one with the first coming back.
+    await until(() => widths(ben).includes(3), 'the last one');
+    await settle();
+    assert.equal(widths(ana).at(-1), 3, 'the page that wrote it does not stay at the one before');
+});
+
 test('a screen that followed a person stays where it was when they leave', async (t) => {
     const { page } = await room(t);
     const leaving = await page();
@@ -342,8 +357,62 @@ test('when the page that leads is closed, another one leads', async (t) => {
     await until(() => eva.state.index === 7, 'a late page at the right step');
 });
 
+/** Repeatable choices, so a failure can be run again: `random(n)` gives 0..n-1. */
+const randomFrom = (seed) => { let at = seed; return (n) => { at = (at * 48271) % 2147483647; return at % n; }; };
+
+for (const seed of [11, 202, 3003, 40004]) {
+    test(`four people doing everything at once, one of them with a bad connection, end up with the same table (${seed})`, async (t) => {
+        const random = randomFrom(seed);
+        const { page } = await room(t);
+        const pages = await Promise.all([page(), page(), page(), page()]);
+        const people = pages.map((client) => ({ cards: pinnedCards(client, { maxItems: 3 }), film: replay(client) }));
+        for (let step = 0; step < 160; step += 1) {
+            const { cards, film } = people[random(4)];
+            const act = [
+                () => cards.click('f' + random(6)),
+                () => film.person({ index: random(100) }),
+                () => film.person({ playing: !film.state.playing }),
+                () => new Promise((resolve) => setTimeout(resolve, random(12))),
+            ][random(4)];
+            await act();
+            if (step % 50 === 20) { pages[3].cut(); }
+            if (step % 50 === 35) { pages[3].restore(); }
+        }
+        // Whoever was offline is back first: what they did there reaches the room before the last pause.
+        await until(() => pages[3].sendMessage('presence-update', {}), 'everybody online');
+        await settle();
+        people[0].film.person({ playing: false, index: 77 });
+        const late = await page();
+        people.push({ cards: pinnedCards(late, { maxItems: 3 }), film: replay(late) });
+        const tables = () => people.map(({ cards, film }) => JSON.stringify([[...cards.cards].sort(), film.state]));
+        await until(() => new Set(tables()).size === 1, 'the same table on every page: ' + tables().join(' ')).catch(() => assert.fail(tables().join('\n')));
+        await settle();
+        assert.equal(new Set(tables()).size, 1, tables().join('\n'));
+        assert.deepEqual(people[4].film.state, { playing: false, index: 77 });
+    });
+}
+
+for (const seed of [5, 66, 777, 8888]) {
+    test(`four people turning and resizing one object at once see it the same at the end (${seed})`, async (t) => {
+        const random = randomFrom(seed);
+        const { page } = await room(t);
+        const people = (await Promise.all([page(), page(), page(), page()])).map((client) => screen(client));
+        for (let step = 0; step < 160; step += 1) {
+            const { shown, set } = people[random(4)];
+            await [
+                () => set({ width: (shown.width || 0) + 1 }),
+                () => set({ follow: !shown.follow }),
+                () => new Promise((resolve) => setTimeout(resolve, random(6))),
+            ][random(3)]();
+        }
+        const views = () => people.map(({ shown }) => JSON.stringify([shown.width, shown.follow]));
+        await settle();
+        await until(() => new Set(views()).size === 1, 'the same object').catch(() => assert.fail(views().join('\n')));
+    });
+}
+
 /** Babia charts on a page, as the scene has them. */
-function charts(legendScale, root = 'boat:home/ana/shop') {
+function charts(legendScale, root = 'boat:home/ana/shop', object3D = { visible: true }) {
     const listeners = [];
     // The ids as Babia writes them; a guest of the tunnel has the folders above the project rewritten.
     const byPath = new Map(['', '/src', '/src/a.ts', '/src/b.ts'].map((below) => [below.slice(1), { id: root + below, alreadyActive: false }]));
@@ -356,17 +425,17 @@ function charts(legendScale, root = 'boat:home/ana/shop') {
         open: (file) => byPath.get(file).alreadyActive,
         click(file) { boats.interactions.togglePin(byPath.get(file)); listeners.forEach((listener) => listener({ target: byPath.get(file) })); },
         document: {
-            querySelectorAll: () => [{ id: 'chart', components: { 'babia-boats': boats } }],
+            querySelectorAll: () => [{ id: 'chart', object3D, components: { 'babia-boats': boats } }],
             addEventListener(type, listener) { if (type === 'click') { listeners.push(listener); } },
         },
     };
 }
 
-test('the legends BabiaXR pins on a click are open on every chart; where Code-XR mutes them, none travels', async (t) => {
+test('the legends BabiaXR pins on a click are open on every chart; where Code-XR mutes them, or on the hidden chart of another analysis, none travels', async (t) => {
     const { page, url } = await room(t);
-    const [ana, ben, muted] = [charts(1), charts(1, 'boat:-/-/shop'), charts(0)];
+    const [ana, ben, muted, hidden] = [charts(1), charts(1, 'boat:-/-/shop'), charts(0), charts(1, undefined, { visible: true, parent: { visible: false } })];
     let first = null;
-    for (const chart of [ana, ben, muted]) { const client = await page(chart.document); first ||= client; }
+    for (const chart of [ana, ben, muted, hidden]) { const client = await page(chart.document); first ||= client; }
     const witness = await socket(t, url, first.getState().roomId);
     ana.click('src/a.ts');
     await until(() => ben.open('src/a.ts'), 'the legend on the other chart');
@@ -374,9 +443,10 @@ test('the legends BabiaXR pins on a click are open on every chart; where Code-XR
     ben.click('src/a.ts');
     await until(() => !ana.open('src/a.ts'), 'the legend closed');
     muted.click('src/b.ts');
+    hidden.click('src/b.ts');
     await settle();
     assert.equal(ana.open('src/b.ts'), false);
-    assert.equal(muted.open('src/a.ts'), false);
+    assert.equal(muted.open('src/a.ts') || hidden.open('src/a.ts'), false);
 });
 
 /** A bare socket in the room, to send what no runtime would. */
@@ -390,7 +460,7 @@ async function socket(t, url, roomId = 'main') {
     await until(() => messages.some((message) => message.type === 'room-snapshot'), 'the room');
     return {
         messages,
-        send: (payload, type = 'shared-interaction') => ws.send(JSON.stringify({ type, roomId, payload })),
+        send: (payload, type = 'shared-interaction', more = {}) => ws.send(JSON.stringify({ type, roomId, payload, ...more })),
         states: () => messages.filter((message) => message.type === 'entity-updated' && message.payload.entityKind === 'interaction').map((message) => message.payload),
         errors: () => messages.filter((message) => message.type === 'error'),
     };
@@ -413,12 +483,17 @@ test('the server obeys a tick only when nobody acted since, and holds every face
 
     peer.send({ facet: 'Not A Facet', context: 'x', value: 1 });
     peer.send({ ...base, value: 'x'.repeat(20 * 1024) });
-    peer.send({ ...base, items: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`k${i}`, 1])) });
-    await until(() => peer.errors().length === 3, 'the refusals');
+    await until(() => peer.errors().length === 2, 'the refusals');
+    const entries = (length, name) => Object.fromEntries(Array.from({ length }, (_, i) => [name(i), 1]));
+    const cards = async (items) => { const before = peer.states().length; peer.send({ facet: 'test:cards', context: 'x', items }); await until(() => peer.states().length > before, 'the cards'); return Object.keys(peer.states().at(-1).items); };
+    const many = await cards(entries(70, (i) => `k${i}`));
+    assert.deepEqual([many.length, many[0], many.at(-1)], [64, 'k6', 'k69'], 'past the limit the oldest go: refused, the newest would stay on one page only');
+    const long = await cards(entries(50, (i) => `${i}/${'folder/'.repeat(60)}`));
+    assert.ok(long.length < 50 && long.at(-1).startsWith('49/'), 'the same by size');
     const sent = peer.states().length;
     for (let i = 0; i < 40; i += 1) { peer.send({ facet: `test:f${i}`, context: 'x', value: i }); }
     await until(() => peer.errors().length === 12, 'the facets past the limit');
-    assert.equal(peer.states().length, sent + 31);
+    assert.equal(peer.states().length, sent + 30);
 });
 
 test('nobody can write the shared state behind the server\'s back', async (t) => {

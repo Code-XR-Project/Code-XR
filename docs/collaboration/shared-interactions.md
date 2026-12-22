@@ -15,7 +15,11 @@ An interaction is **shared** when somebody does it on purpose and it changes wha
 | **Agent Flow**: a legend clicked open on a building, a floor or a station | x | |
 | **Agent Flow**: a turn card opened by hand, the view switches (trail, see-through...) | x | |
 | **Agent Flow**: a replay file opened on this screen, a building the chat or the editor points at | | x |
+| **Agent Flow**: a function carried with the hands, and over which building | x | |
+| **Agent Flow**: the card to send that move to the AI | | x |
 | **Classic city and drill-down**: cards clicked open (up to the scene's limit) | x | |
+| **Classic city and drill-down**: the mark of a building with a note | x | |
+| **Classic city and drill-down**: what a note says | | x |
 | **Dependency graph**: cards of nodes and edges, architecture smells shown, focused, and the page of their board | x | |
 | **Project evolution**: play, pause, speed, frame, the anomaly somebody jumps to | x | |
 | **Project evolution and historical comparison**: legends BabiaXR keeps open after a click | x | |
@@ -52,9 +56,9 @@ One entity per **facet** (one kind of interaction, `<analysis>:<what>`) in the r
 
 | File | What it does |
 |---|---|
-| `src/core/server/collaboration/sharedInteractions.ts` | The `shared-interaction` message: merge, versions, ticks, limits (32 facets per room, 32 entries and 16 KiB per facet). Peers cannot write the entity any other way. |
+| `src/core/server/collaboration/sharedInteractions.ts` | The `shared-interaction` message: merge, versions, ticks, limits (32 facets per room, 64 entries and 16 KiB per facet: of more entries, the newest). Peers cannot write the entity any other way. |
 | `collaboration/codexrCollaborationRuntime/sharedInteractions.js` | The common component of the scene: `createSharedInteraction`, `createSharedPlayback`, `tableEpoch`, and the BabiaXR legends (`charts:pins`), which need nothing from an analysis. |
-| `agent-flow/agentFlowRuntime/sharedTable.js` | `agent-flow:playback`, `:pin`, `:turn-card`, `:view` |
+| `agent-flow/agentFlowRuntime/sharedTable.js` | `agent-flow:playback`, `:pin`, `:view`, `:carry`. A turn card goes away with its step, so it travels inside `:playback` |
 | `drill-down/drillDownRuntime/sharedPins.js` | `drill-down:pins` |
 | `dependency-graph/dependencyGraphRuntime/sharedSelection.js` | `dependency-graph:pins`, `:smells` |
 | `project-evolution/projectEvolutionRuntime/sharedMovie.js` | `project-evolution:playback` |
@@ -86,12 +90,12 @@ When one click changes several entries (a new card that takes the oldest one's p
 
 ## Guests from other networks
 
-What travels is positions, indexes, switches and paths below the project, never words of the chat. Room messages also go through the guest view (`core/server/remote/guestView.ts`), which rewrites the folders above the project. BabiaXR's element ids hold the absolute path **without its first slash**, which that rewriting does not recognise, so legends travel by their path below the chart's root.
+What travels is positions, indexes, switches and paths below the project, never words of the chat. Room messages also go through the guest view (`core/server/remote/guestView.ts`), which rewrites the folders above the project for whoever is not on this computer, the local network included. BabiaXR's element ids hold the absolute path **without its first slash**, which that rewriting does not recognise, so legends travel by their path below the chart's root.
 
 Guests can move the table, as they already could change the analysis or the mapping. Opening or closing a chat is still only for the host's machine.
 
 ## Tests
 
 - `test/analysis/sharedInteractions.test.cjs`: the real room server with several real browser clients.
-- `test/manual/collaboration-e2e/shared-interactions.cjs`: the host, a LAN guest and a tunnel guest (stand-in tunnel) in Chromium over a real analysis, each acting in turn, with a real mouse for the hover and the click, somebody joining late, two people at once and a lost connection. `--in extension|claude|codex|gemini|ide` opens the scene from each host.
+- `test/manual/collaboration-e2e/shared-interactions.cjs`: the host, a LAN guest and a tunnel guest (stand-in tunnel) in Chromium over a real analysis, each acting in turn, with a real mouse for the hover and the click, somebody joining late and a lost connection. Its `crowd` section has all of them doing random things at the same moment, in every analysis. `--in extension|claude|codex|gemini|ide` opens the scene from each host.
 - Not covered: a real Cloudflare tunnel, a headset.

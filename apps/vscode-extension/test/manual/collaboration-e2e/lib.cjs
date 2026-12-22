@@ -20,6 +20,13 @@ function watch(page, tag, logs) {
   page.on('websocket', (ws) => { logs.push(`[${tag}] WS open ${ws.url()}`); if (/broadcast/.test(ws.url())) { ws.on('framesent', (f) => { if (typeof f.payload !== 'string') { const k = f.payload[3] & 15; (global.__kinds ||= {})[tag] ||= {}; global.__kinds[tag]['s' + k] = (global.__kinds[tag]['s' + k] || 0) + 1; } if (typeof f.payload === 'string') {logs.push(`[${tag}] >> ${f.payload.slice(0, 220)}`);} }); ws.on('framereceived', (f) => { if (typeof f.payload !== 'string') { const k = f.payload[3] & 15; (global.__kinds ||= {})[tag] ||= {}; global.__kinds[tag]['r' + k] = (global.__kinds[tag]['r' + k] || 0) + 1; } if (typeof f.payload === 'string') {logs.push(`[${tag}] << ${f.payload.slice(0, 220)}`);} }); }
     ws.on('close', () => logs.push(`[${tag}] WS close ${ws.url()}`)); ws.on('socketerror', (e) => logs.push(`[${tag}] WS error ${ws.url()} ${e}`)); });
 }
+/** Logs whatever reaches a guest that says one of `private_` (where the project is on this computer): the answers and the room's messages. */
+function watchPrivate(page, tag, logs, private_) {
+  if (!private_) { return; }
+  const check = (text, where) => { const at = Math.max(...private_.map((words) => String(text).indexOf(words))); if (at >= 0) { logs.push(`[${tag}] PRIVATE ${where}: ...${String(text).slice(Math.max(0, at - 80), at + 60)}`); } };
+  page.on('response', (response) => { if (MINE.test(response.url())) { response.text().then((text) => check(text, response.url()), () => {}); } });
+  page.on('websocket', (ws) => ws.on('framereceived', (frame) => { if (typeof frame.payload === 'string') { check(frame.payload, ws.url()); } }));
+}
 async function host(browser, logs, tag = 'host', url = LOCAL + '/') {
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1000, height: 700 } });
   await routeLibs(ctx); const page = await ctx.newPage(); watch(page, tag, logs);
@@ -30,7 +37,7 @@ let guestN = 10;
 /** `scene` says where the invitation and the code come from (openers.cjs); without it, launch-server.cjs. */
 async function tunnelGuest(browser, logs, tag = 'guest', scene = null) {
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1000, height: 700 }, extraHTTPHeaders: { 'x-guest-ip': '198.51.100.' + (guestN++) } });
-  await routeLibs(ctx); const page = await ctx.newPage(); watch(page, tag, logs);
+  await routeLibs(ctx); const page = await ctx.newPage(); watch(page, tag, logs); watchPrivate(page, tag, logs, scene?.private);
   const url = scene ? await scene.invite() : (await ctl('/invite')).url;
   await page.goto(url);
   await page.waitForFunction(() => !document.getElementById('request').disabled, null, { timeout: 15000 });
@@ -45,9 +52,9 @@ async function tunnelGuest(browser, logs, tag = 'guest', scene = null) {
   await page.waitForLoadState('load');
   return page;
 }
-async function lanGuest(browser, logs, tag = 'lan', url = 'https://' + LAN_HOST + ':3000/') {
+async function lanGuest(browser, logs, tag = 'lan', url = 'https://' + LAN_HOST + ':3000/', private_ = null) {
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1000, height: 700 } });
-  await routeLibs(ctx); const page = await ctx.newPage(); watch(page, tag, logs);
+  await routeLibs(ctx); const page = await ctx.newPage(); watch(page, tag, logs); watchPrivate(page, tag, logs, private_);
   await page.goto(url, { waitUntil: 'load' });
   return page;
 }

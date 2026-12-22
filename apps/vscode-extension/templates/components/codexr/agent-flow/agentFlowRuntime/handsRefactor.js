@@ -13,7 +13,9 @@
   // host computes the impact (scene-refactor-preview) and only "Send to
   // agent" sends it: through CodeXRHostBridge.proposeRefactor in the Code-XR
   // IDE's scene view, else as the room message `scene-refactor` from a page on
-  // this machine. A guest's page never offers the gesture. Nothing here edits
+  // this machine. A guest's page never offers the gesture, but everyone in the
+  // room sees what is carried and over which building (sharedTable.js); the
+  // card stays with who carried it. Nothing here edits
   // code: the agent does, through its own permission prompt.
   //
   // Proposals still waiting (scene-refactor-markers) leave a dashed frame on
@@ -43,9 +45,9 @@
     previewResult: 'scene-refactor-preview-result',
     propose: 'scene-refactor',
     added: 'scene-refactor-added',
-    refused: 'scene-refactor-refused',
-    markers: 'scene-refactor-markers'
+    refused: 'scene-refactor-refused'
   };
+  var REFACTOR_MARKERS_KIND = 'scene-refactor-markers';
   var REFACTOR_COLORS = { ghost: '#38bdf8', target: '#38bdf8', bar: '#facc15', marker: '#d6a74a', source: '#94a3b8', send: '#0f766e', cancel: '#475569' };
 
   // -- Pure parts ---------------------------------------------------------------
@@ -383,14 +385,14 @@
 
   /**
    * The carried floor's ghost, the target frame and the insertion bar for where
-   * the pointer is now. `hitFile` is the building the ray hit, when it hit one:
+   * `carry` is now (this person's, or somebody else's of the room).
+   * `hitFile` is the building the ray hit, when it hit one:
    * it wins over the footprint test, which cannot tell two touching lots apart.
    */
-  function updateCarry(v, local, hitFile) {
+  function updateCarry(v, carry, local, hitFile) {
     var visuals = ensureRefactorVisuals(v);
-    var r = v.refactor;
-    if (!visuals || !r?.carry) { return; }
-    var carry = r.carry;
+    if (!visuals || !carry) { return; }
+    carry.at = local;
     var foot = v.city.getFootprint(carry.file);
     var height = carry.height;
     var ghostW = foot.w * REFACTOR.ghostScale;
@@ -436,24 +438,31 @@
     renderRefactorMarkers(v);
   }
 
-  function startCarry(v, pick, pointer) {
+  /** A carried floor, outlined where it was taken from. */
+  function createCarry(v, pick) {
     var rect = floorRect(v, pick.file, pick.floor);
-    var foot = v.city.getFootprint(pick.file);
-    v.refactor.carry = { file: pick.file, floor: pick.floor, pointer: pointer, height: rect ? Math.max(0.012, rect.y1 - rect.y0) : 0.03, target: -1, slot: null, local: null };
     var visuals = ensureRefactorVisuals(v);
     if (visuals && rect) {
       frameBuilding(v, visuals.source, pick.file, rect.y0, rect.y1, 0.006);
-      visuals.source.scale.x = foot.w + 0.012;
+      visuals.source.scale.x = v.city.getFootprint(pick.file).w + 0.012;
     }
+    return { file: pick.file, floor: pick.floor, height: rect ? Math.max(0.012, rect.y1 - rect.y0) : 0.03, target: -1, slot: null, at: null };
+  }
+
+  function startCarry(v, pick, pointer) {
+    v.refactor.seen = null;
+    v.refactor.carry = Object.assign(createCarry(v, pick), { pointer: pointer, local: null });
     v.refactor.carry.lookWas = pointer?.kind === 'mouse' ? pauseLookControls() : null;
     v.refactor.suppressClickUntil = now() + 400;
     setStatus('Carrying ' + (v.files[pick.file]?.floors?.[pick.floor]?.name || 'function') + '(): drop it on another building, or press Escape.');
-    updateCarry(v, null);
+    updateCarry(v, v.refactor.carry, null);
+    shareCarry(v);
   }
 
   function endCarry(v) {
     resumeLookControls(v.refactor?.carry?.lookWas);
     if (v.refactor) {
+      if (v.refactor.carry) { shareCarryEnd(); }
       v.refactor.carry = null;
       v.refactor.suppressClickUntil = now() + 400;
     }
@@ -753,6 +762,7 @@
 
   /** Per frame: the hold timer, a pending grip, the carried ghost following its pointer. */
   function tickRefactor(v) {
+    drawSeenCarry(v);
     var r = v.refactor;
     var gesture = r?.gesture;
     if (!gesture) { return; }
@@ -777,7 +787,8 @@
       local = hit ? toLocal(v, hit.point) : rayOnTable(v, r.carry.pointer?.el, v.city.getBuildingBase(r.carry.file).y);
       hitFile = hit ? hit.file : -1;
     }
-    updateCarry(v, local, hitFile);
+    updateCarry(v, r.carry, local, hitFile);
+    tellCarry(v);
   }
 
   function faceRefactorCard(v, camera) {
@@ -823,9 +834,8 @@
     renderRefactorCard(view);
   }
 
-  function handleRefactorMarkers(message) {
-    var payload = message?.payload || message || {};
-    refactorState.markers = (Array.isArray(payload.items) ? payload.items : []).filter(function (item) {
+  function applyRefactorMarkers(entity) {
+    refactorState.markers = (Array.isArray(entity.items) ? entity.items : []).filter(function (item) {
       return item && typeof item.source === 'string' && typeof item.name === 'string' && typeof item.target === 'string';
     }).map(function (item) { return { source: item.source, name: item.name, target: item.target }; });
     if (view) { renderRefactorMarkers(view); }
@@ -835,7 +845,7 @@
     state.disposables.push(connection.onMessage?.(REFACTOR_MESSAGES.previewResult, handleRefactorPreviewResult));
     state.disposables.push(connection.onMessage?.(REFACTOR_MESSAGES.added, handleRefactorAdded));
     state.disposables.push(connection.onMessage?.(REFACTOR_MESSAGES.refused, handleRefactorRefused));
-    state.disposables.push(connection.onMessage?.(REFACTOR_MESSAGES.markers, handleRefactorMarkers));
+    connection.registerEntityRuntime?.({ entityKind: REFACTOR_MARKERS_KIND, entityId: 'main', applySharedState: applyRefactorMarkers });
   }
 
   /** For the harness and the acceptance scenarios: the gesture's state and what the scene shows. */
@@ -845,6 +855,7 @@
     return {
       gesture: r?.gesture?.state || 'idle',
       carrying: r?.carry ? { file: r.carry.file, floor: r.carry.floor, target: r.carry.target, slot: r.carry.slot, hit: r.carry.hit ?? -1 } : null,
+      seen: r?.seen ? { file: v.files[r.seen.file].path, over: v.files[r.seen.over]?.path || null } : null,
       ghost: !!visuals?.ghost?.visible,
       targetFrame: !!visuals?.target?.visible,
       bar: !!visuals?.bar?.visible,

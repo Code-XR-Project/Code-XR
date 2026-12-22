@@ -22,7 +22,7 @@ import { codeSpan } from './hotspotPrompt';
 /** Room message, scene to server: `{ kind, path, metrics, text }` (VS Code, and scenes opened outside the IDE's view). */
 export const SCENE_NOTE_MESSAGE = 'scene-note';
 /** Room message, server to scene: `{ paths }`, files (relative to the analysed folder) that carry a note not sent yet. */
-export const SCENE_NOTE_MARKERS_MESSAGE = 'scene-note-markers';
+export const SCENE_NOTE_MARKERS_KIND = 'scene-note-markers';
 
 export const SCENE_NOTE_MAX_TEXT = 2000;
 export const SCENE_NOTE_MAX_METRICS = 8;

@@ -36,7 +36,7 @@ What is true of each way of travelling, so the tables do not repeat it:
 | Interaction | Seen by | Travels | Code |
 |---|---|---|---|
 | Picking an analysis | Everyone | server | `analysis-mode/analysisModeRuntime/selectorAndPanel.js`, `src/core/server/analysis/analysisMessageRouter.ts` |
-| Opening the "Analyses" menu | Everyone goes to the empty selector (open question 1) | server | `selectorAndPanel.js`, message `analysis-mode-selection` |
+| Opening the "Analyses" menu | Everyone goes to the empty selector (decided, see below) | server | `selectorAndPanel.js`, message `analysis-mode-selection` |
 | Showing or hiding the controller panel, changing its page | Me | no | `xr-chart-mapping-ui/xrChartMappingUiRuntime/dimensionAndViews.js` |
 | Chart type | Everyone | shared, `mapping:<context>` | `sharedMapping.js`, `panelUi.js` |
 | Field of an axis | Everyone | shared, `mapping:<context>`, one entry per axis | `sharedMapping.js`, `pendingValidation.js` |
@@ -50,7 +50,8 @@ Each table (classic, drill-down, evolution, comparison) keeps its own mapping. A
 | Click on a building: its card stays open | Everyone | shared, `drill-down:pins` | `drill-down/drillDownRuntime/sharedPins.js` |
 | Enter, breadcrumbs, Back, Forward, Home, Analyze | Everyone | server | `breadcrumbBar.js`, `inspectorCard.js`, `src/core/server/analysis/drillDownBridge.ts` |
 | Open in editor | Host | no | `openInEditor` in `../common/codexrCommonRuntime.js` |
-| Add a note, its markers | Host | no | `sceneNotes.js` |
+| Add a note | Host: what it says goes to their AI chat | no | `sceneNotes.js`, `src/core/server/analysis/sceneNotes.ts` |
+| The mark over a building with a note | Everyone | server, entity `scene-note-markers` | the same |
 | Click on the other seven charts | Nothing to open | no | only `babia-boats` has cards |
 
 ## Dependency graph
@@ -70,14 +71,16 @@ Each table (classic, drill-down, evolution, comparison) keeps its own mapping. A
 |---|---|---|---|
 | Timeline, Prev turn, Back, Play, Next, Next turn, speed, Real time, Follow live | Everyone | shared, `agent-flow:playback` | `agent-flow/agentFlowRuntime/sharedTable.js`, `tableTimeline.js`, `controllerPanel.js` |
 | Click on a building, a floor, a station: its legend stays open | Everyone | shared, `agent-flow:pin` | `sharedTable.js` |
-| Turn card opened or closed by hand | Everyone | shared, `agent-flow:turn-card` | `sharedTable.js`, `turnSummary.js` |
+| Turn card opened or closed by hand | Everyone | shared, inside `agent-flow:playback` (a card belongs to its step) | `sharedTable.js`, `turnSummary.js` |
 | View switches (trail, heat, blast radius, rings, see-through) | Everyone | shared, `agent-flow:view` | `sharedTable.js` |
 | Open a chat, Close, Delete | Host; everyone sees the result | server, this computer only | `datasetAndProtocol.js`, `src/core/server/analysis/agentFlowBridge.ts` |
 | Page of the list of chats, Refresh | Me. A guest only ever gets the open chat | no | `controllerPanel.js`, `agentFlowBridge.ts` |
 | Director camera (button, C key) | Me | no | `directorCamera.js` |
 | Building the chat or the editor points at, Escape to clear it | Host | no | `pointer.js`, `analysis-table/.../sceneHighlight.js` |
 | Record a video, export or open a replay, metrics | Me; the last two only on the host | no | `replayShare.js`, `metricsExport.js` |
-| Refactor with the hands: hold (mouse, touch, trigger), grip, pinch, then Send or Cancel | Host | no | `handsRefactor.js` |
+| Refactor with the hands: hold (mouse, touch, trigger), grip or pinch a floor, carry it, let it go | Done by the host; everyone sees the floor, its way and the building under it | shared, `agent-flow:carry` | `handsRefactor.js`, `sharedTable.js` |
+| Its card: impact, Send, Cancel | Host | no | `handsRefactor.js` |
+| The frames of proposals still waiting | Everyone | server, entity `scene-refactor-markers` | `handsRefactor.js`, `src/core/server/analysis/handsRefactor.ts` |
 
 ## Project evolution and historical comparison
 
@@ -139,10 +142,26 @@ What the chat does because of it reaches everyone as steps of Agent Flow.
 | F14 | Adding a private note closed the cards of everybody | The cards stay open |
 | F15 | "Open in editor" failed when another building was in front of the card | A shadowed name in `clickOnLegend` |
 | F16 | On any table but the first, what was done offline was lost: the page did not know yet which table it was on | `handleSnapshotEntities`: the whole room is known before it is applied |
+| F17 | A card of a function opened in a scene of one file never reached a guest: only the folder of the file was taken for the project, so the project's own folder kept its real path and theirs did not match | The guest view starts at the outermost folder a scene names (`projectRoot` in `httpServer.ts`) |
+| F18 | On Windows, paths without the drive letter reached guests with every folder name above the project, the user's among them | The guest view matches a path with and without its drive |
+| F19 | The repository above the analysed folder, by itself, reached guests with its real path | `foldersAbove` in `guestView.ts` |
+| F20 | A device of the local network got the real paths from the extension and the IDE, and not from `/code-xr` | One rule for every place: whoever is not on this computer gets the guest view |
+| F21 | The marks of notes and of waiting proposals were lost for who joined later or reloaded | Entities of the room instead of messages |
+| F22 | A turn card opened while the replay was being paused stayed on one page only | The card travels with the step it belongs to, inside `agent-flow:playback` |
+| F23 | When a connection came back, or the analysis was refreshed, the controller went back to the first chart and fields (or to the ones from the last time the city was left) while the table kept the others | `performTransition` in `selectorAndPanel.js` restores a saved state only when coming from another analysis |
+| F24 | Two changes in a row by one person, the first crossing with somebody else's: the first came back after the second was made, and that person's page stayed at the first | The server sends the second one back too (`commitEntity` in `roomSharedState.ts`) |
+| F25 | With many legends open in the evolution and then in a comparison, the server refused new ones, which stayed on one page only | Only the charts on the table travel, and past the limit the oldest entries go instead of refusing the newest |
+| F26 | DOM scene: a collapse could undo a turn somebody made at the same moment | The angle is rounded, so only a real turn travels as one |
 
-## Open questions (taste, for the maintainer)
+F17 to F20 were found with a check that now runs on every step of the harness: nothing a guest receives, over HTTP or a WebSocket, may name the folder above the project or say what a note says.
 
-1. Opening the "Analyses" menu takes everyone to the empty selector. Proposal: only who opens it sees it until they pick.
+F22 to F26 were found by the `crowd` section of the harness: in every analysis, all the people do random things at the same moment, twice, then once more with one of them offline, and when they stop every page, the one that came back and somebody who joins then have to show the same. The common component has the same test without a browser (`sharedInteractions.test.cjs`); 300 random orders ended the same for everybody.
+
+## Decided by the maintainer
+
+- Opening the "Analyses" menu keeps taking everyone to the selector.
+- The mark of a note is seen by everyone, its text only by who wrote it.
+- What somebody carries with their hands is seen by everyone; sending it stays with them.
 
 ## Not covered
 

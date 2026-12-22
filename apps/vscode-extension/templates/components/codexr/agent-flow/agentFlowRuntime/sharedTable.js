@@ -2,14 +2,18 @@
   // Agent Flow for several people (#1177): what one of them does on purpose is
   // seen by everyone in the room, through the shared interactions of the
   // collaboration runtime. Shared: the transport (timeline, turns, play, pace),
-  // the clicked legend, a turn card opened by hand and the view switches.
+  // the clicked legend, a turn card opened by hand, the view switches and the
+  // function somebody carries in their hands.
   // Private: hovering, the camera and the Director, and a replay file opened
   // on this screen. The scene's own code calls the plain functions; whatever a
   // person presses goes through the *ByPerson ones here.
 
   // While both play, this many steps apart is the network, not a drift.
   var SHARED_DRIFT_STEPS = 3;
-  var shared = { playback: null, pin: null, turnCard: null, toggles: null };
+  // A carried function: how often its page says where it is while it moves and
+  // while it does not, and the silence after which its page is gone.
+  var CARRY = { movingMs: 100, stillMs: 1500, silenceMs: 5000, follow: 0.25 };
+  var shared = { playback: null, pin: null, toggles: null, carry: null };
 
   /** The session on the table, as a guest without the chat knows it too (its id is not the same for them). */
   function sharedContext() {
@@ -26,15 +30,28 @@
     var p = sharedReady() ? state.playback?.getState() : null;
     return p ? {
       index: p.index, playing: p.playing, speed: p.speed, realTime: p.realTime, followLive: p.followLive,
-      maxGapMs: p.maxGapMs, asked: state.replayedAt || 0
+      maxGapMs: p.maxGapMs, asked: state.replayedAt || 0, card: readTurnCard(view)
     } : null;
+  }
+
+  /** The turn card belongs to the step it stands at, so both travel together: { turn, auto } or null. */
+  function readTurnCard(v) {
+    var card = v.turnSummary;
+    return card?.turn >= 0 ? { turn: card.turn, auto: card.how === 'auto' } : null;
   }
 
   function applySharedPlayback(entry, meta) {
     // A recording films this screen: the room waits until it ends.
     if (!sharedReady() || isRecording()) { return false; }
-    var playback = state.playback;
     var there = entry.value || {};
+    moveSharedPlayback(there, meta);
+    // While it plays, every page opens the cards of the turns that end by itself.
+    if (!meta?.tick || !there.playing) { applySharedTurnCard(there.card); }
+    return true;
+  }
+
+  function moveSharedPlayback(there, meta) {
+    var playback = state.playback;
     var here = playback.getState();
     if (there.speed !== here.speed) { playback.setSpeed(there.speed); }
     if (there.realTime !== here.realTime) { playback.setRealTime(there.realTime); }
@@ -42,18 +59,23 @@
     // A replay asked from the chat, already started by another page: not again here.
     if (there.asked > state.replayedAt) { state.replayedAt = there.asked; }
     var index = Math.max(-1, Math.min(here.count - 1, Math.floor(Number(there.index))));
-    if (!Number.isFinite(index)) { return true; }
+    if (!Number.isFinite(index)) { return; }
     var apart = Math.abs(index - here.index);
-    if (meta?.tick && here.playing && apart <= SHARED_DRIFT_STEPS) { return true; }
+    if (meta?.tick && here.playing && apart <= SHARED_DRIFT_STEPS) { return; }
     if (!there.playing) {
       if (!here.playing && index === here.index + 1) { playback.stepForward(); }
       else if (here.playing || apart) { playback.seek(index); }
-      return true;
+      return;
     }
     if (apart) { playback.seek(index); }
     // Playing at the last step of a finished session is having finished.
     if (index < here.count - 1 || (here.live && there.followLive)) { playback.play(there.maxGapMs || undefined); }
-    return true;
+  }
+
+  function applySharedTurnCard(card) {
+    if (!(card?.turn >= 0)) { hideTurnSummary(view); return; }
+    var here = readTurnCard(view);
+    if (here?.turn !== card.turn || here.auto !== !!card.auto) { showTurnSummary(view, card.turn, card.auto ? 'auto' : 'manual'); }
   }
 
   /** The person pressed something of the transport: this screen does it, and the room follows. */
@@ -76,19 +98,24 @@
     return file ? { path: file.path, floor: pin.floor, name: file.floors?.[pin.floor]?.name || '' } : null;
   }
 
-  function applySharedPin(entry) {
-    if (!sharedReady()) { return false; }
-    var wanted = entry.value;
-    if (!wanted) { setPin(view, null); return true; }
-    if (wanted.station) { setPin(view, { file: -1, floor: -1, station: String(wanted.station) }); return true; }
+  /** The same floor in this page's dataset, or null when its file is not there. */
+  function floorHere(wanted) {
     var file = pointerFileIndex(view.files, wanted.path);
-    if (file < 0) { setPin(view, null); return true; }
+    if (file < 0) { return null; }
     var floors = view.files[file].floors || [];
     var floor = Number.isInteger(wanted.floor) ? wanted.floor : -1;
     if (floor >= 0 && floors[floor]?.name !== wanted.name) {
       floor = floors.findIndex(function (candidate) { return candidate?.name === wanted.name; });
     }
-    setPin(view, { file: file, floor: floor });
+    return { file: file, floor: floor };
+  }
+
+  function applySharedPin(entry) {
+    if (!sharedReady()) { return false; }
+    var wanted = entry.value;
+    if (!wanted) { setPin(view, null); return true; }
+    if (wanted.station) { setPin(view, { file: -1, floor: -1, station: String(wanted.station) }); return true; }
+    setPin(view, floorHere(wanted));
     return true;
   }
 
@@ -101,31 +128,17 @@
 
   // -- Turn card ---------------------------------------------------------------
 
-  function shareTurnCard(v) {
-    var turn = v?.turnSummary?.turn;
-    shared.turnCard?.share({ turn: Number.isInteger(turn) ? turn : -1, step: v?.cityState?.stepIndex ?? -1 });
-  }
-
-  function applySharedTurnCard(entry) {
-    if (!sharedReady()) { return false; }
-    var wanted = entry.value || {};
-    if (!(wanted.turn >= 0)) { hideTurnSummary(view); return true; }
-    // A card goes with the step it was opened at: past it, everyone's is closed.
-    var here = state.playback.getState();
-    if (wanted.step !== view.cityState.stepIndex && !here.playing) { return true; }
-    if (view.turnSummary?.turn !== wanted.turn) { showTurnSummary(view, wanted.turn, 'manual'); }
-    return true;
-  }
+  function shareTurnCard() { shared.playback?.acted({ did: 'card' }); }
 
   function toggleTurnSummaryByPerson(v, turnIndex) {
     var model = toggleTurnSummary(v, turnIndex);
-    shareTurnCard(v);
+    shareTurnCard();
     return model;
   }
 
   function hideTurnSummaryByPerson(v) {
     hideTurnSummary(v);
-    shareTurnCard(v);
+    shareTurnCard();
   }
 
   // -- View switches -----------------------------------------------------------
@@ -143,7 +156,79 @@
     if (Object.prototype.hasOwnProperty.call(state.toggles, key)) { shared.toggles?.shareItem(key, state.toggles[key]); }
   }
 
+  // -- A function in somebody's hands (handsRefactor.js) -------------------------
+
+  /** What this person carries: which floor, over which building, and where on the table. */
+  function readCarry(v) {
+    var carry = v.refactor.carry;
+    var file = v.files[carry.file];
+    return {
+      path: file.path, floor: carry.floor, name: file.floors[carry.floor].name,
+      over: v.files[carry.target]?.path || null,
+      at: carry.at ? [carry.at.x, carry.at.y, carry.at.z].map(function (n) { return Math.round(n * 1000) / 1000; }) : null
+    };
+  }
+
+  function shareCarry(v) { shared.carry?.share(readCarry(v)); }
+
+  function shareCarryEnd() { shared.carry?.share(null); }
+
+  /** While it is carried: the others see it move. */
+  function tellCarry(v) {
+    var value = readCarry(v);
+    var said = JSON.stringify(value);
+    var carry = v.refactor.carry;
+    var since = Date.now() - (carry.toldAt || 0);
+    if (since < CARRY.movingMs || (said === carry.told && since < CARRY.stillMs)) { return; }
+    carry.toldAt = Date.now();
+    carry.told = said;
+    shared.carry?.tick(value);
+  }
+
+  function applySharedCarry(entry) {
+    if (!sharedReady() || !view.refactor) { return false; }
+    // This person's own hands are full.
+    if (view.refactor.carry) { return true; }
+    var pick = entry.value ? floorHere(entry.value) : null;
+    if (!pick || pick.floor < 0) { endSeenCarry(view); return true; }
+    var seen = view.refactor.seen;
+    if (seen?.file !== pick.file || seen?.floor !== pick.floor) {
+      seen = view.refactor.seen = createCarry(view, pick);
+    }
+    seen.over = entry.value.over ? pointerFileIndex(view.files, entry.value.over) : -1;
+    seen.to = entry.value.at;
+    seen.heardAt = Date.now();
+    return true;
+  }
+
+  function endSeenCarry(v) {
+    if (v.refactor?.seen) {
+      v.refactor.seen = null;
+      hideCarry(v);
+    }
+  }
+
+  /** Per frame: what somebody else carries goes smoothly to where they last said. */
+  function drawSeenCarry(v) {
+    var seen = v.refactor?.seen;
+    if (!seen) { return; }
+    if (Date.now() - seen.heardAt > CARRY.silenceMs) { endSeenCarry(v); return; }
+    if (v.refactor.carry || !seen.to) { return; }
+    var from = seen.at || { x: seen.to[0], y: seen.to[1], z: seen.to[2] };
+    updateCarry(v, seen, {
+      x: from.x + (seen.to[0] - from.x) * CARRY.follow,
+      y: from.y + (seen.to[1] - from.y) * CARRY.follow,
+      z: from.z + (seen.to[2] - from.z) * CARRY.follow
+    }, seen.over);
+  }
+
   // -- The room ----------------------------------------------------------------
+
+  function describePlayback(entry) {
+    var there = entry.value || {};
+    if (there.did === 'card') { return there.card ? 'opened a turn card' : ''; }
+    return there.playing ? 'plays the session' : 'moved the session';
+  }
 
   function registerSharedTable(connection) {
     if (!connection.createSharedPlayback || shared.playback) { return; }
@@ -152,7 +237,7 @@
       context: sharedContext,
       read: readSharedPlayback,
       apply: applySharedPlayback,
-      describe: function (entry) { return entry.value?.playing ? 'plays the session' : 'moved the session'; }
+      describe: describePlayback
     });
     shared.pin = connection.createSharedInteraction({
       facet: 'agent-flow:pin',
@@ -160,18 +245,18 @@
       apply: applySharedPin,
       describe: function (entry) { return entry.value ? 'opened a card' : 'closed a card'; }
     });
-    shared.turnCard = connection.createSharedInteraction({
-      facet: 'agent-flow:turn-card',
-      context: sharedContext,
-      apply: applySharedTurnCard,
-      describe: function (entry) { return entry.value?.turn >= 0 ? 'opened a turn card' : ''; }
-    });
     shared.toggles = connection.createSharedInteraction({
       facet: 'agent-flow:view',
       context: function () { return 'view'; },
       items: function () { return Object.assign({}, state.toggles); },
       apply: applySharedToggles,
       describe: function () { return 'changed the view'; }
+    });
+    shared.carry = connection.createSharedInteraction({
+      facet: 'agent-flow:carry',
+      context: sharedContext,
+      apply: applySharedCarry,
+      describe: function (entry) { return entry.value ? 'picked up ' + entry.value.name + '()' : ''; }
     });
     state.disposables.push(function () {
       Object.keys(shared).forEach(function (name) { shared[name]?.dispose(); shared[name] = null; });
@@ -182,7 +267,6 @@
   function reopenSharedCards() {
     shared.playback?.retry();
     shared.pin?.reapply();
-    shared.turnCard?.retry();
   }
 
   /** The mode is being left, by everyone: who led the replay leaves it paused for whoever joins later. */

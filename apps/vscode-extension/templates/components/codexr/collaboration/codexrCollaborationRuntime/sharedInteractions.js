@@ -374,13 +374,24 @@
     // cards over a chart, Babia's are switched off (legend_scale 0).
     let chartPins = null;
 
+    /** An analysis that is not on the table keeps its chart, hidden. */
+    function onTheTable(el) {
+      for (let at = el.object3D; at; at = at.parent) {
+        if (at.visible === false) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    /** The charts on the table whose legends BabiaXR shows. */
     function sharedCharts() {
       const nodes = getDocument()?.querySelectorAll?.('[babia-boats]');
       return Array.from(nodes || []).map(function (el) {
         return { el, boats: el.components?.['babia-boats'] };
       }).filter(function (chart) {
         return chart.el.id && chart.boats?.interactions?.togglePin && chart.boats.boxes?.get
-          && Number(chart.boats.data?.legend_scale ?? 1) !== 0;
+          && Number(chart.boats.data?.legend_scale ?? 1) !== 0 && onTheTable(chart.el);
       });
     }
 

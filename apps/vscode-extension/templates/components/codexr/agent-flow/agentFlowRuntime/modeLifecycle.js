@@ -398,7 +398,7 @@
     // #1127: a turn's summary card (null when the dataset has none for it), closed with hideTurnSummary.
     showTurnSummary: function (turnIndex) {
       var model = view ? showTurnSummary(view, Number(turnIndex), 'manual') : null;
-      if (model) { shareTurnCard(view); }
+      if (model) { shareTurnCard(); }
       return model;
     },
     hideTurnSummary: function () { if (view) { hideTurnSummaryByPerson(view); } },
@@ -453,8 +453,9 @@
       refactorCardModel: refactorCardModel,
       createRefactorGesture: createRefactorGesture,
       refactorSnapshot: function () { return refactorSnapshot(view); },
+      refactorGesture: function () { return view?.refactor?.gesture || null; },
       floorNearLocal: function (point, reach) { return view ? floorNearLocal(view, point, reach) : null; },
-      handleRefactorMarkers: handleRefactorMarkers,
+      applyRefactorMarkers: applyRefactorMarkers,
       handleRefactorPreviewResult: handleRefactorPreviewResult,
       handleRefactorAdded: handleRefactorAdded,
       handleRefactorRefused: handleRefactorRefused,

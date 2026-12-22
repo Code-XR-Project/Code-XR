@@ -1,5 +1,5 @@
 'use strict';
-/* global window, document -- evaluated in the IDE's page */
+/* global window -- evaluated in the IDE's page */
 // Every place that opens a scene, for shared-interactions.cjs (#1177). Each
 // opener starts the real thing on a folder or a file and answers:
 //   { url, lan, invite(), code() , stop() }
@@ -132,7 +132,7 @@ async function ide({ target, kind, folder, work }) {
   const PATH = standInCloudflared(work);
   const window_ = await IdeDriver.launch({ folder, profile: path.join(work, 'ide-profile-' + kind), env: { PATH, CLAUDE_CONFIG_DIR: path.join(work, 'claude'), CODEXR_ACCEPTANCE_XVFB: '1' } });
   try {
-    await window_.exec(() => { window.__said = []; window.__scene = null; window.codexr.app.onNotification((note) => window.__said.push(note.message)); window.codexr.analysis.onDidOpenScene((scene) => { window.__scene = scene; }); });
+    await window_.exec(() => { window.__scene = null; window.codexr.analysis.onDidOpenScene((scene) => { window.__scene = scene; }); });
     await window_.waitFor(async () => (await window.codexr.python.status()).state === 'ready', { timeout: 240000, interval: 2000, what: 'the IDE\'s Python environment' });
     const ideKind = { 'directory-deep': 'project-xr-deep', directory: 'project-xr', file: 'file-xr', dom: 'dom' }[kind];
     const inside = path.relative(folder, target).split(path.sep).join('/');
@@ -147,7 +147,8 @@ async function ide({ target, kind, folder, work }) {
         if (state.status !== 'shared') { throw new Error('the IDE does not share: ' + JSON.stringify(state)); }
         return until('invitation of the IDE', () => window_.exec(() => window.codexr.analysis.headsetLink()));
       },
-      code: () => window_.exec(() => (window.__said.join(' ') + ' ' + document.body.innerText).match(/\b\d{6}\b/g)?.pop() || null),
+// The IDE asks with a window of the system, which no page can read; its log says the same.
+      code: async () => window_.log.join('').match(/emporary code: (\d{6})/g)?.pop().slice(-6) || null,
       shot: (file) => window_.screenshotScreen(file),
       stop: () => window_.close(),
     };

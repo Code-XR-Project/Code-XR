@@ -36,6 +36,8 @@ export const SERVER_OWNED_ENTITY_KINDS: ReadonlySet<string> = new Set([
     'drill-down',
     'forecast',
     'futures',
+    'scene-note-markers',
+    'scene-refactor-markers',
     // Written through `shared-interaction` only (sharedInteractions.ts).
     'interaction',
 ]);
@@ -93,9 +95,10 @@ function keepForeignBroadcast(
 
 /**
  * Puts the entity in the room and tells everyone. Its writer has it already,
- * unless somebody else changed it after the revision they knew
- * (`seenRevision`): that message reached them without this change, so they
- * get the merged state too and everyone ends up with the same (#1177).
+ * unless they were sent another state of it after the one they knew
+ * (`seenRevision`): somebody else's change, or an earlier one of their own
+ * that came back. That one reaches them without this change, so they get the
+ * merged state too and everyone ends up with the same (#1177).
  */
 function commitEntity(
     context: RoomContext,
@@ -107,9 +110,11 @@ function commitEntity(
     const committed = { ...entity, updatedAt: new Date().toISOString() };
     room.entities.set(key, committed);
     room.revision += 1;
-    const others = (room.entityWriters.get(key) ?? []).filter((writer) => writer.writerId !== event.writerId);
-    const missedOne = others.some((writer) => writer.revision > (event.seenRevision ?? Infinity));
-    room.entityWriters.set(key, [{ writerId: event.writerId, revision: room.revision }, ...others].slice(0, 2));
+    const writers = room.entityWriters.get(key) ?? [];
+    const isMine = (writer: { writerId: string }): boolean => writer.writerId === event.writerId;
+    const missedOne = writers.some((writer) => (writer.echoed || !isMine(writer)) && writer.revision > (event.seenRevision ?? 0));
+    const others = writers.filter((writer) => !isMine(writer));
+    room.entityWriters.set(key, [{ writerId: event.writerId, revision: room.revision, echoed: missedOne }, ...others].slice(0, 2));
     context.broadcast(room, {
         type: event.type,
         peerId: event.fromPeerId ?? event.writerId,
