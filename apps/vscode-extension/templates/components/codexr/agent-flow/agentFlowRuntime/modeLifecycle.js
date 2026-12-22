@@ -94,6 +94,7 @@
     if (!ensureRoot()) { return false; }
     bindRenderBudget();
     buildPanel();
+    startPendingDirector();
     if (!state.sources.length && !client()?.isOfflineExport?.()) { requestSources(); }
     if (state.dataset && (!state.entity || state.entity.status === 'ready')) {
       ensureView();
@@ -203,6 +204,7 @@
     state.disposables.push(connection.onMessage?.('agent-flow-sources', handleSources));
     state.disposables.push(connection.onMessage?.('agent-flow-error', handleError));
     state.disposables.push(connection.onMessage?.('agent-flow-deleted', handleDeleted));
+    state.disposables.push(connection.onMessage?.(SCENE_PREFERENCES_MESSAGE, function (message) { applyHostPreferences(message?.payload); }));
     registerRefactorMessages(connection);
     connection.registerEntityRuntime?.({
       entityKind: ENTITY_KIND,
@@ -246,6 +248,7 @@
     if (state.initialized || !doc()) { return; }
     state.initialized = true;
     state.playback = createRuntimePlayback();
+    readHostPreferences();
     registerComponent();
     bindDirectorInput();
     bindPointerInput();

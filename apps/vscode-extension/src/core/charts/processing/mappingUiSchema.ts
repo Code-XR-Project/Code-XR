@@ -269,3 +269,9 @@ export function withOptionalDimensionDefaults(
     }
     return filled;
 }
+
+/** A directory analysis' mapping for a chart: the preferred field of each of its dimensions (#1154: a host that offers the chart as a setting). */
+export function defaultDirectoryMapping(chartId: string): Record<string, string> {
+    const chart = chartTemplates.find((candidate) => candidate.id === chartId);
+    return Object.fromEntries((chart?.dimensions ?? []).map((dimension) => [dimension.name, DIRECTORY_PREFERRED_FIELDS[dimension.name]?.[0] ?? NO_FIELD]));
+}

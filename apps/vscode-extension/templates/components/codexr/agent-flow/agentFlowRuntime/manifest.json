@@ -33,6 +33,7 @@
     "replayShare.js",
     "datasetAndProtocol.js",
     "highlightBoxes.js",
+    "hostPreferences.js",
     "modeLifecycle.js"
   ]
 }

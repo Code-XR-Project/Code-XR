@@ -255,6 +255,7 @@
     ],
     "features/visualization-settings": [
       "core/charts",
+      "core/server",
       "platform"
     ],
     "features/visualize-data": [

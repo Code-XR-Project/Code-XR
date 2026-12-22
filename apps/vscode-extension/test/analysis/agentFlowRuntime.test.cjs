@@ -24,7 +24,7 @@ function loadPure() {
  * client that records what it is sent and the handlers it is given, and a
  * fetch spy. No DOM entity is ever created on these paths.
  */
-function loadWired({ mode = 'single', capabilities = { agentFlow: true } } = {}) {
+function loadWired({ mode = 'single', capabilities = { agentFlow: true }, preferences = null } = {}) {
     const sent = [];
     const handlers = {};
     const entityRuntimes = [];
@@ -47,7 +47,7 @@ function loadWired({ mode = 'single', capabilities = { agentFlow: true } } = {})
         document: {
             readyState: 'complete',
             addEventListener() {},
-            getElementById() { return null; },
+            getElementById(id) { return id === 'codexr-scene-preferences' && preferences !== null ? { textContent: preferences } : null; },
             querySelector() { return null; },
             querySelectorAll() { return []; },
         },
@@ -107,6 +107,31 @@ test('the runtime is a manifest-assembled multi-part runtime that parses and exp
         assert.equal(typeof runtime[name], 'function', name);
     }
     assert.equal(api.MODE, 'agent-flow');
+});
+
+test('Agent Flow starts as the person\'s settings say, and follows a change of them without undoing the viewer\'s own (#1154)', () => {
+    const chosen = { realTime: false, speed: 2, director: false, seeThrough: false, heat: true };
+    const { runtime, handlers } = loadWired({ preferences: JSON.stringify({ version: 1, agentFlow: chosen }) });
+    const now = () => { const { realTime, speed, toggles } = runtime.getState(); return { realTime, speed, seeThrough: toggles.seeThrough, heat: toggles.heat }; };
+    assert.deepEqual(now(), { realTime: false, speed: 2, seeThrough: false, heat: true });
+    runtime.setToggle('heat', false);
+    const push = (agentFlow) => handlers['scene-preferences']({ payload: { agentFlow } });
+    push({ ...chosen, speed: 4 });
+    assert.deepEqual(now(), { realTime: false, speed: 4, seeThrough: false, heat: false }, 'only the speed changed');
+    // The Director waits for the mode; turned off by hand, it stays off.
+    push({ ...chosen, speed: 4, director: true });
+    assert.equal(runtime.getState().director.enabled, false);
+    push({ ...chosen, speed: 4 });
+    runtime.__testing.state.active = true;
+    push({ ...chosen, speed: 4, director: true });
+    assert.equal(runtime.getState().director.enabled, true);
+    runtime.setDirector(false);
+    push({ ...chosen, speed: 1, director: true });
+    assert.equal(runtime.getState().director.enabled, false);
+    for (const preferences of [null, 'not json', '{}', '{"agentFlow":{"speed":"fast","heat":1}}']) {
+        const { realTime, speed, toggles } = loadWired({ preferences }).runtime.getState();
+        assert.deepEqual([realTime, speed, toggles.seeThrough, toggles.heat], [true, 1, true, false], String(preferences));
+    }
 });
 
 test('normalizeDataset rejects non-datasets and drops step file indexes that point nowhere', () => {

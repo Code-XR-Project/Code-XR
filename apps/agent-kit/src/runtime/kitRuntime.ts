@@ -31,6 +31,8 @@ import { ServerSettingsManager } from '@codexr/core/server/serverSettingsManager
 import { attachLogTarget, setVerboseLogging } from '@codexr/platform/logging/sink';
 import type { HeadlessHost } from '../host/headlessHost';
 import type { ProjectPaths } from '../host/kitPaths';
+import { applyToCore, storeSettings } from '../settings/applySettings';
+import { DEFAULT_KIT_SETTINGS, launchFingerprint, type KitSettings } from '../settings/kitSettings';
 import { claudeCodeTranscriptFile, readLastTurn, type LastTurn } from './lastTurn';
 import { lanAddresses, type LanAddress } from './lanAddress';
 import { exportSession } from './sceneExport';
@@ -68,6 +70,8 @@ export interface KitRuntimeOptions {
     readonly agentFlowTimeoutMs?: number;
     /** How often followWhenStarted looks for the chat (ms). */
     readonly chatPollMs?: number;
+    /** The person's settings (#1154); null leaves the core's own as they are. */
+    readonly settings?: KitSettings | null;
 }
 
 /** What `codexr status` reads from another process. */
@@ -90,6 +94,8 @@ interface RunningScene extends SceneRecord {
     readonly sessionId: string | null;
     /** Its addresses for a headset, when it is served to the network (`/code-xr vr`). */
     readonly headset: HeadsetAccess | null;
+    /** The settings it was made with, of those that need a new one to be seen. */
+    readonly madeWith: string;
 }
 
 /** Where a headset opens the scene (#1148). */
@@ -176,12 +182,14 @@ export class KitRuntime implements AgentActions {
     private revision = 0;
     private pendingLaunch: ((launch: { url: string; serverId: string }) => void) | null = null;
     private readonly turns: TurnSnapshots;
+    private settings: KitSettings;
     /** One analysis at a time: a second call waits for the first. */
     private queue: Promise<unknown> = Promise.resolve();
 
     public constructor(options: KitRuntimeOptions) {
         this.options = options;
         const host = options.host;
+        this.settings = options.settings ?? DEFAULT_KIT_SETTINGS;
         this.turns = new TurnSnapshots(options.root, options.paths.turnsDir);
         this.context = {
             extensionPath: host.paths.installRoot,
@@ -235,7 +243,27 @@ export class KitRuntime implements AgentActions {
             launch: { ...current.launch, openMode: 'lateralPanel', autoOpen: true },
             remoteAccess: { ...current.remoteAccess, enabled: false, enabledByDefaultApplied: true },
         });
+        if (this.options.settings) {
+            await applyToCore(this.context, this.settings);
+        }
         await writeLiveState(this.options.paths.stateFile, NO_SCENE_STATE);
+    }
+
+    public currentSettings(): KitSettings {
+        return this.settings;
+    }
+
+    /** The person changed settings in Claude Code (#1154): the core has them when this is done, and so do the open pages for what they can take. */
+    public applySettings(settings: KitSettings): Promise<void> {
+        return this.enqueue(async () => {
+            await this.ready;
+            if (JSON.stringify(settings) === JSON.stringify(this.settings)) {
+                return;
+            }
+            this.settings = settings;
+            await applyToCore(this.context, settings);
+            await storeSettings(this.options.host.paths.globalStorageDir, settings);
+        });
     }
 
     /** Whether the Code-XR Python environment exists. */
@@ -308,6 +336,7 @@ export class KitRuntime implements AgentActions {
             request,
             sessionId: session?.id ?? null,
             headset: null,
+            madeWith: launchFingerprint(this.settings),
         };
         await this.publish();
         // The view is set before a browser opens, so the page lands in it.
@@ -399,6 +428,11 @@ export class KitRuntime implements AgentActions {
         await this.ready;
         if (!this.scene) {
             throw new AgentActionError('No Code-XR scene is running yet. Call analyze_project first.', { expected: true });
+        }
+        if (this.scene.madeWith !== launchFingerprint(this.settings)) {
+            // Another look, city or port since (#1154): the same analysis in a new scene.
+            const { view: _view, follow: _follow, ...request } = this.scene.request;
+            return this.analyze({ ...request, ...options, setupPython: false });
         }
         if (options.view === 'agent-flow') {
             await this.followAgent(options.follow ?? null);
@@ -668,7 +702,7 @@ export class KitRuntime implements AgentActions {
             ? { analysisDir: scene.analysisDir, targetRoot: scene.target, refreshState: 'settled', revision: this.revision, following: true }
             : { ...NO_SCENE_STATE, revision: this.revision });
         if (scene) {
-            const { request: _request, sessionId: _sessionId, headset: _headset, ...record } = scene;
+            const { request: _request, sessionId: _sessionId, headset: _headset, madeWith: _madeWith, ...record } = scene;
             const owner: SceneOwner = {
                 sessionId: this.ownerSessionId ?? this.options.followContext?.().envSessionId ?? null,
                 ancestors: processAncestors(process.pid, 3),

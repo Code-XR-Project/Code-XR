@@ -2,7 +2,29 @@
   "mcpServers": {
     "code-xr": {
       "command": "node",
-      "args": ["${CLAUDE_PLUGIN_ROOT}/lib/codexr.js", "mcp", "--root", "${CLAUDE_PROJECT_DIR}", "--launcher"]
+      "args": ["${CLAUDE_PLUGIN_ROOT}/lib/codexr.js", "mcp", "--root", "${CLAUDE_PROJECT_DIR}", "--launcher"],
+      "env": {
+        "CODEXR_SETTING_environment": "${user_config.environment}",
+        "CODEXR_SETTING_palette": "${user_config.palette}",
+        "CODEXR_SETTING_backgroundColor": "${user_config.backgroundColor}",
+        "CODEXR_SETTING_groundColor": "${user_config.groundColor}",
+        "CODEXR_SETTING_chart": "${user_config.chart}",
+        "CODEXR_SETTING_height": "${user_config.height}",
+        "CODEXR_SETTING_area": "${user_config.area}",
+        "CODEXR_SETTING_color": "${user_config.color}",
+        "CODEXR_SETTING_autoRefresh": "${user_config.autoRefresh}",
+        "CODEXR_SETTING_refreshDelay": "${user_config.refreshDelay}",
+        "CODEXR_SETTING_openBrowser": "${user_config.openBrowser}",
+        "CODEXR_SETTING_firstView": "${user_config.firstView}",
+        "CODEXR_SETTING_port": "${user_config.port}",
+        "CODEXR_SETTING_realTime": "${user_config.realTime}",
+        "CODEXR_SETTING_speed": "${user_config.speed}",
+        "CODEXR_SETTING_director": "${user_config.director}",
+        "CODEXR_SETTING_seeThrough": "${user_config.seeThrough}",
+        "CODEXR_SETTING_flowHeat": "${user_config.flowHeat}",
+        "CODEXR_SETTING_name": "${user_config.name}",
+        "CODEXR_SETTING_avatar": "${user_config.avatar}"
+      }
     }
   }
 }
