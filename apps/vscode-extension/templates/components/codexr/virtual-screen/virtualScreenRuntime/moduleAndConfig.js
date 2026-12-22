@@ -320,6 +320,8 @@
       // broadcaster changes. Local preference — never travels in the entity.
       viewerOptOut: false,
       infoOverlayVisible: false,
+      // Whether the idle content (setIdleContent) wants the empty panel (#1165).
+      idleContentActive: false,
       screenWidth: DEFAULT_CONFIG.sizeSteps[DEFAULT_CONFIG.defaultSizeIndex],
       sizeIndex: DEFAULT_CONFIG.defaultSizeIndex,
       lastIntent: 'screen',
@@ -363,6 +365,13 @@
       joinButton: null,
       infoOverlay: null,
       infoOverlayTimer: null,
+      // What fills the panel while nobody shares (#1165): its builder, the
+      // entity it was mounted into, and the timer that clears a passing notice.
+      idleContentBuild: null,
+      idleRoot: null,
+      idleNoticeTimer: null,
+      idleNotice: '',
+      idleLaidOut: false,
       audioUnlockButton: null,
       headerButtons: {},
       cornerHandles: {},

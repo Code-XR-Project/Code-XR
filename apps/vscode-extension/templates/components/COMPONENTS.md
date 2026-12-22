@@ -107,6 +107,9 @@ its parts directory. Manual harnesses load assembled copies from
   - Uses the browser's Web Speech engine only after an explicit consent card (stored as `codexr:voice:consent`); unsupported browsers get the typed box.
   - Host side: `core/server/analysis/agentVoiceBridge.ts` (local peers only) over the file mailbox `core/voice/agentVoiceMailbox.ts` (`~/.codexr/agent-voice/`). Listeners: the Agent Kit plugin (`apps/agent-kit/plugin/hooks/voice.js` + the app-only MCP tools of `apps/agent-kit/src/mcp/agentVoice.ts`) and the IDE (`apps/ide/src/main/agentSessions/agentVoiceChats.ts`).
   - Local speech-to-text (#687): `localSpeech.js` (after `recognition.js`) records push-to-talk audio with `getUserMedia` (ScriptProcessor, no worklet module), downsamples it to 16 kHz mono 16-bit PCM and sends it in 3-second chunks as `voice-transcribe` over the collaboration room (or to `window.CodeXRVoiceSpeechHost`); `voice-speech` asks for the Whisper model's status or starts its one-time download after the model consent card. Used where Web Speech is missing, inside the Code-XR IDE, after a `network` / `service-not-allowed` error (remembered for the session) or when `setEngine('local')` chose it. Host side: `core/server/analysis/voiceSpeechBridge.ts`, `core/voice/localSpeech.ts`; the engine bundle is `dist/speech/`. See `docs/voice/README.md`.
+- `codexr/agent-call/codexrAgentCallRuntime.js` (loads right after the voice runtime)
+  - The video call with the AI (#1165): in Agent Flow, with a chat on the table and nobody sharing, the main virtual screen shows the shared sessions' avatar in its own colours. It speaks while Code-XR's voice sounds, is still while the person talks and looks up while the chat works. See `docs/agent-flow/video-call.md`.
+  - Reads only: `CodeXRAgentFlowRuntime.representedChat()`, `CodeXRVoiceRuntime.getPresence()`, `CodeXRAvatarRuntime.getAssetManager()`. The panel belongs to the virtual screen, which mounts it through `setIdleContent` / `setIdleContentActive`. Pinned by `test/analysis/agentCallRuntime.test.cjs`; browser path `test/runners/run-agent-call-harness.cjs`.
 - `codexr/historical-comparison/historicalComparisonRuntime.js`
   - Owns historical Git source selection and two-zone comparison rendering.
 - `codexr/project-evolution/projectEvolutionRuntime.js`
@@ -220,7 +223,7 @@ its parts directory. Manual harnesses load assembled copies from
 4. CodeXR charts, mapping UI, chart debug and analysis table.
 5. Analysis mode and mode-specific runtimes (historical comparison, then project evolution).
 6. Render budgets before visualizations that consume them.
-7. Dependency graph and other CodeXR graphs (agent flow, drill-down), then `codexr/voice` (calls the others' APIs only at command time).
+7. Dependency graph and other CodeXR graphs (agent flow, drill-down), then `codexr/voice` (calls the others' APIs only at command time), then `codexr/agent-call` (reads Agent Flow, the voice and the virtual screen).
 8. Debug runtimes last.
 
 Generated scene filenames are intentionally flat (`codexrCommonRuntime.js`, `dependencyGraphRuntime.js`, etc.) so existing analysis output remains simple and self-contained — multi-part runtimes are assembled back into these flat names at injection time.
