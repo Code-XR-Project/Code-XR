@@ -17,6 +17,8 @@
   var LOCAL_SAMPLE_RATE = 16000;
   var LOCAL_MAX_SECONDS = 30;
   var LOCAL_MIN_SECONDS = 0.3;
+  // #1164: below this the recording is silence (a working microphone's noise floor is far above it).
+  var LOCAL_SILENT_PEAK = 0.0005;
   var LOCAL_CHUNK_BYTES = LOCAL_SAMPLE_RATE * 2 * 3;
   var LOCAL_RESULT_TIMEOUT_MS = 45000;
   var LOCAL_STATUS_TIMEOUT_MS = 8000;
@@ -175,6 +177,9 @@
     var limitTimer = null;
     var sentFrames = 0;
     var unsentLength = 0;
+    // #1164: what the press actually received, to tell a blocked or silent microphone from a quiet speaker.
+    var blocks = 0;
+    var peak = 0;
 
     /** #697: the audio recorded since the last piece, at 16 kHz, to onPiece. */
     function flushPiece(rate) {
@@ -206,10 +211,17 @@
         length = 0;
         sentFrames = 0;
         unsentLength = 0;
+        blocks = 0;
+        peak = 0;
+        // #1164: the context is made and resumed inside the key press (a user gesture): created after the
+        // microphone prompt, a browser that blocks autoplay (Brave) can keep it suspended, and nothing is recorded.
+        var Context = scope.AudioContext || scope.webkitAudioContext;
+        context = new Context();
+        try { context.resume?.(); } catch (error) { /* resumed below */ }
+        var opened = context;
         return scope.navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(function (media) {
           stream = media;
-          var Context = scope.AudioContext || scope.webkitAudioContext;
-          context = new Context();
+          if (context !== opened) { media.getTracks?.().forEach(function (track) { track.stop(); }); throw new Error('aborted'); }
           source = context.createMediaStreamSource(media);
           // ScriptProcessor rather than an AudioWorklet: a worklet module is a script the scene's CSP would have to allow.
           processor = context.createScriptProcessor(4096, 1, 1);
@@ -218,6 +230,11 @@
             // A block can still arrive after release (the context is closing): it is not part of the press.
             if (!context) { return; }
             var input = event.inputBuffer.getChannelData(0);
+            blocks += 1;
+            for (var index = 0; index < input.length; index++) {
+              var level = input[index] < 0 ? -input[index] : input[index];
+              if (level > peak) { peak = level; }
+            }
             frames.push(new Float32Array(input));
             length += input.length;
             unsentLength += input.length;
@@ -231,15 +248,20 @@
       },
       stop: function () {
         var rate = context?.sampleRate || 48000;
+        var contextState = context?.state || 'closed';
         var samples = new Float32Array(length);
         var offset = 0;
         frames.forEach(function (frame) { samples.set(frame, offset); offset += frame.length; });
         frames = [];
         length = 0;
         release();
-        return { samples: samples, rate: rate };
+        return { samples: samples, rate: rate, blocks: blocks, peak: peak, contextState: contextState };
       },
-      abort: function () { frames = []; length = 0; release(); }
+      abort: function () {
+        frames = []; length = 0;
+        if (!stream && context) { try { context.close?.(); } catch (error) { /* closed */ } context = null; }
+        release();
+      }
     };
   }
 
@@ -251,6 +273,7 @@
   function createLocalSpeechListener(scope, handlers, getTransport) {
     var state = 'idle';
     var capture = null;
+    var lastCapture = null;
     var stopWanted = false;
     var modelReady = false;
     var lang = 'en';
@@ -308,6 +331,8 @@
         if (stopWanted) { finish(); }
       }, function (error) {
         capture = null;
+        // Released while the microphone prompt was open: the press is already over.
+        if (state !== 'starting') { return; }
         var name = String(error?.name || '');
         fail(name === 'NotAllowedError' || name === 'SecurityError' ? 'not-allowed' : name === 'NotFoundError' ? 'audio-capture' : 'local-capture', String(error?.message || name));
       });
@@ -318,6 +343,12 @@
       var recorded = capture.stop();
       capture = null;
       var samples = downsampleTo16k(recorded.samples, recorded.rate);
+      var brave = typeof scope.navigator?.brave?.isBrave === 'function';
+      lastCapture = { seconds: Math.round((recorded.samples.length / recorded.rate) * 100) / 100, rate: recorded.rate, blocks: recorded.blocks, peak: Math.round(recorded.peak * 10000) / 10000, contextState: recorded.contextState, brave: brave };
+      // #1164: say which part failed. No audio block at all: the browser never ran the audio (autoplay blocked, a
+      // suspended context). Blocks of pure silence: the microphone or the browser gave zeros. Only then is it the speaker.
+      if (recorded.blocks === 0) { fail(brave ? 'local-no-audio-brave' : 'local-no-audio', 'audio context ' + recorded.contextState); return; }
+      if (recorded.peak < LOCAL_SILENT_PEAK) { fail(brave ? 'local-silent-brave' : 'local-silent', 'peak ' + recorded.peak); return; }
       if (samples.length < LOCAL_MIN_SECONDS * LOCAL_SAMPLE_RATE) { fail('no-speech'); return; }
       var transport = getTransport();
       if (!transport) { fail('local-no-connection'); return; }
@@ -373,6 +404,8 @@
       },
       isListening: function () { return state === 'starting' || state === 'recording'; },
       isBusy: function () { return state === 'transcribing'; },
+      /** #1164: what the last press received ({ seconds, rate, blocks, peak, contextState, brave }), for getState(). */
+      lastCapture: function () { return lastCapture; },
       /** The model became ready (downloaded): the next press records at once. */
       setModelReady: function (ready) { modelReady = !!ready; }
     };

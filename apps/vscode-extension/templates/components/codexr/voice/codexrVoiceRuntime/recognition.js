@@ -41,6 +41,10 @@
     'local-too-long': { en: 'That was longer than 30 seconds. Try a shorter sentence', es: 'Ha durado más de 30 segundos. Prueba con una frase más corta' },
     'local-failed': { en: 'The local transcription failed', es: 'La transcripción local ha fallado' },
     'local-capture': { en: 'The microphone could not be opened', es: 'No se ha podido abrir el micrófono' },
+    'local-no-audio': { en: 'The browser did not let this page record audio. Allow sound for this site in the browser\'s site settings (autoplay), reload and try again', es: 'El navegador no ha dejado grabar audio a esta página. Permite el sonido para este sitio en los ajustes del sitio (reproducción automática), recarga e inténtalo de nuevo' },
+    'local-no-audio-brave': { en: 'Brave did not let this page record audio. Click the lion (Brave Shields) and turn Shields off for this site, or allow autoplay for it in brave://settings/content/autoplay, then reload', es: 'Brave no ha dejado grabar audio a esta página. Pulsa el león (Brave Shields) y desactiva los escudos para este sitio, o permite la reproducción automática en brave://settings/content/autoplay, y recarga' },
+    'local-silent': { en: 'The microphone only gave silence. Check it is not muted and that the right microphone is chosen for this site', es: 'El micrófono solo ha dado silencio. Comprueba que no está silenciado y que este sitio usa el micrófono correcto' },
+    'local-silent-brave': { en: 'Brave only gave silence from the microphone. Click the lion (Brave Shields) and turn Shields off for this site (its fingerprinting protection alters audio), and check the microphone chosen in brave://settings/content/microphone', es: 'Brave solo ha dado silencio del micrófono. Pulsa el león (Brave Shields) y desactiva los escudos para este sitio (su protección contra huellas altera el audio), y comprueba el micrófono elegido en brave://settings/content/microphone' },
     'local-model-missing': { en: 'The speech model is not downloaded yet', es: 'El modelo de voz todavía no está descargado' }
   };
 
