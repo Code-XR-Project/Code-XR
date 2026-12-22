@@ -22,7 +22,7 @@
   - Only from this computer: a guest or a headset on the LAN cannot talk to the chat.
   - Whisper on this computer still transcribes where the browser has no speech service (the Code-XR IDE, Firefox, Brave, #1164).
   - The answer is read in the language it is written in (English or Spanish); when it cannot be read aloud, the scene says why (#1164).
-- **The invitation link is given once it works** (#1174): Code-XR waits until Cloudflare has published the address, says why when it does not open, and tells you as soon as it does.
+- **The invitation link says when it works** (#1174, #1179): you get it in seconds, and Code-XR tells you when Cloudflare has opened it, why when it does not open, and when it stops working.
 - **A scene opens to the network whatever its port** (#1176): it failed when the port was close to 65535.
 - **Guests from other networks see less of your computer** (#1166): the folders above the project no longer reach them, and they never become host by themselves.
   - Claude Code plugin: `/code-xr share` opens the scene to other networks after asking, with one code per guest and without the chat's words.

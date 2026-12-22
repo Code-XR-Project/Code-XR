@@ -53,6 +53,8 @@ test('share opens nothing before the yes, and the question says who enters, what
     assert.deepEqual(calls, ['share']);
     assert.ok(open.text.includes(LINK) && /█/.test(open.text), 'the link and its QR code');
     assert.equal(open.shared, true);
+    const early = await launcher({ share: { ...SHARE, advice: 'Do not open or send it yet.' } }).run('share');
+    assert.ok(early.text.includes(LINK) && early.text.includes('Do not open or send it yet.') && !/█/.test(early.text), 'no QR code until the link opens (#1179)');
     assert.equal(open.note, undefined, 'nothing for Claude');
     const again = await run('share');
     assert.equal(again.confirm, undefined);
@@ -150,10 +152,9 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
     await settings.ensureInitialized();
     await settings.updateServerSettings({ remoteAccess: { ...settings.getServerSettings().remoteAccess, enabled: false } });
     const manager = RemoteAccessManager.initialize(context);
-    // No link here is real (#1174): what the check says is what the person is told.
-    let reach = 'unlisted';
-    manager.recheckMs = 20;
-    manager.checkLink = async () => reach;
+    // No link here is real (#1179): what the watch says is what the person is told.
+    let say;
+    manager.watchLink = async (_url, alive, tell) => { say = (advice) => alive() && tell({ advice, after: 1, lost: false }); };
     const port = await new Promise((resolve) => { const probe = net.createServer().listen(0, '127.0.0.1', () => { const { port: free } = probe.address(); probe.close(() => resolve(free)); }); });
     const server = new HttpServer({ port, host: '127.0.0.1', staticRoot: folder, extensionContext: context });
     await server.start();
@@ -167,13 +168,17 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
     assert.equal((await share.news(0)).active, false);
     assert.equal(await share.missingDownload(), null, 'the one on PATH is used');
     const { url, advice } = await share.start(id);
-    assert.match(advice, /do not send it/);
-    assert.match((await share.news(0)).status, /does not open yet/);
-    // It is checked again until it opens, and the person is told.
+    // The link comes at once, not to be opened yet; the person is told when it works, and when it stops.
+    assert.match(advice, /Do not open or send it yet/);
+    assert.match((await share.news(0)).status, /does not open/);
     const opened = share.news(10_000);
-    reach = 'ok';
+    say(null);
     assert.match((await opened).notices[0], /The link works now/);
     assert.equal(share.status().advice, null);
+    say('The link stopped working.');
+    assert.deepEqual((await share.news(0)).notices, ['The link stopped working.']);
+    say(null);
+    assert.match((await share.news(0)).notices[0], /The link works now/);
     assert.equal(share.status().url, url);
     const { pid, args } = tunnel();
     assert.deepEqual(args.slice(0, 4), ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`]);
@@ -234,23 +239,17 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
     // A tunnel that falls by itself is told, and another share is another link.
     const second = await share.start(id);
     assert.notEqual(second.url, url);
-    assert.equal(second.advice, null);
     process.kill(tunnel().pid);
     await until(() => share.status() === null, 'the fall is noticed');
     const fall = await share.news(0);
     assert.equal(fall.active, false);
     assert.match(fall.notices.at(-1), /not shared any more: cloudflared exited/);
 
-    // Closed while its link was still being checked (#1174): nobody gets it, and nothing stays up.
-    let checking;
-    const checked = new Promise((resolve) => { manager.checkLink = (_url, alive) => new Promise((done) => { checking = () => done(alive() ? 'ok' : 'unlisted'); resolve(); }); });
-    const third = share.start(id);
-    third.catch(() => undefined);
-    await checked;
+    // Closed before its link opened: nothing is told any more, and nothing stays up.
+    await share.start(id);
     const last = tunnel().pid;
     await manager.stopSharing(id, false);
-    checking();
-    await assert.rejects(third, /was not shared: it was stopped/);
+    say(null);
     assert.equal(share.status(), null);
     await until(() => !alive(last), 'no tunnel left');
 });

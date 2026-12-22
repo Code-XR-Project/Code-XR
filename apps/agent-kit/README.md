@@ -268,12 +268,15 @@ before the yes. macOS has no pinned binary: there `share` says to run
 | `/code-xr share kick <name>` | Puts a guest out |
 | `/code-xr share stop` | Closes the link and puts everybody out. The scene stays open here |
 
-**When the link is shown (#1174).** Not at once: a new Cloudflare address takes from seconds
-to more than a minute to exist, and a network that looks it up too early goes on answering
-that it does not exist. The command waits for it (two minutes at most) and opens it once from
-this computer. When it does not open yet, the answer says why, Code-XR keeps checking, and a
-notice says when it works. What cloudflared reports is in the project's `codexr.log`, under `~/.codexr`
-(`core/remote-access/publicLinkCheck.ts`, the same in the extension and the IDE).
+**When the link works (#1179).** The command gives it in about five seconds, but Cloudflare
+opens a new address later: 130 to 140 s in the tests that got there, more in others, and
+nothing here makes it faster. Opened before, the link fails, and that network goes on
+answering for a while that it does not exist. So the first answer says not to open it yet
+and has no QR code. Code-XR keeps checking and a notice says when it works; then
+`/code-xr share` shows it with its QR code. Another notice says when it stops working, for
+example after the computer slept. How long a slow link took and what cloudflared warned of
+are in the project's `codexr.log`, under `~/.codexr` (`core/remote-access/publicLinkCheck.ts`,
+the same in the extension and the IDE).
 
 **Who gets in.** The link only opens a page to knock at. Each guest gets a six-digit
 code that only the person sees (a toast and the status line in Claude Code, a notice on
