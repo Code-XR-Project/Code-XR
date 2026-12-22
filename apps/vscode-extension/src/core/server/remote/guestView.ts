@@ -1,0 +1,155 @@
+import type * as http from 'http';
+import { guestDataset, guestEntity, guestSources, isAgentFlowDataset } from '../../agent-flow/agentFlowGuestView';
+import { sendErrorResponse } from '../http/httpRespond';
+
+/**
+ * What a guest from another network gets of what this server says (#1166).
+ * One place for every HTTP answer and every room message, so a new endpoint
+ * or message cannot forget it:
+ * - where the project is on this computer (the folders above it, a Windows
+ *   user name among them) never leaves it: `C:\Users\Ana\shop\src` reads
+ *   `-\-\-\shop\src`. As many folders as before, so the city is laid out the
+ *   same for everyone; a guest's own messages are read back the other way;
+ * - without the chat (`chatVisible: false`), Agent Flow is the reduced one of
+ *   agentFlowGuestView.ts.
+ */
+
+type Json = Record<string, unknown>;
+
+interface Rewrite {
+    readonly from: RegExp;
+    readonly to: string;
+}
+
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** `text` as it stands inside a JSON string. */
+const inJson = (text: string): string => JSON.stringify(text).slice(1, -1);
+
+/** The project folder's path without the names of the folders above it. */
+export function guestRoot(root: string): string {
+    const parts = root.replace(/[\\/]+$/, '').split(/([\\/])/);
+    const last = parts.length - 1;
+    return parts.map((part, index) => (index === last || index % 2 === 1 || part === '' ? part : '-')).join('');
+}
+
+function rewrites(root: string): { toGuest: Rewrite[]; fromGuest: Rewrite[] } {
+    const clean = root.replace(/[\\/]+$/, '');
+    const toGuest: Rewrite[] = [];
+    const fromGuest: Rewrite[] = [];
+    for (const shape of new Set([clean, clean.replace(/\\/g, '/')])) {
+        const alias = guestRoot(shape);
+        if (alias === shape) {
+            continue;
+        }
+        // Whole folder names only: `/work/shop` is not the start of `/work/shop-old`.
+        const whole = (text: string): RegExp => new RegExp(`${escapeRegExp(inJson(text))}(?![\\w.-])`, 'gi');
+        toGuest.push({ from: whole(shape), to: inJson(alias) });
+        fromGuest.push({ from: whole(alias), to: inJson(shape) });
+    }
+    return { toGuest, fromGuest };
+}
+
+const apply = (text: string, list: readonly Rewrite[]): string => list.reduce((done, { from, to }) => done.replace(from, () => to), text);
+
+/** As in the room, where only the host cancels (hostOnlyMessages.test.cjs). */
+const HOST_ONLY_PATHS = new Set(['/api/historical/cancel']);
+
+export class GuestView {
+    /** Whether guests see the words of the chat in Agent Flow. */
+    public chatVisible = true;
+    private cached: { root: string; toGuest: Rewrite[]; fromGuest: Rewrite[] } | null = null;
+
+    /** `getRoot`: the analysed folder, once it is known. */
+    constructor(private readonly getRoot: () => string | null) {}
+
+    private paths(): { toGuest: Rewrite[]; fromGuest: Rewrite[] } {
+        const root = this.getRoot();
+        if (!root) {
+            return { toGuest: [], fromGuest: [] };
+        }
+        if (this.cached?.root !== root) {
+            this.cached = { root, ...rewrites(root) };
+        }
+        return this.cached;
+    }
+
+    /** A room message as a guest gets it. */
+    public message(payload: Json): string {
+        return apply(JSON.stringify(this.chatVisible ? payload : withoutChat(payload)), this.paths().toGuest);
+    }
+
+    /** The text of a guest's room message, with this computer's paths again. */
+    public received(text: string): string {
+        return apply(text, this.paths().fromGuest);
+    }
+
+    /** The text of an HTTP answer as a guest gets it; anything but JSON stays as it is. */
+    public document(text: string, url: string): string {
+        if (!/^\s*[[{]/.test(text)) {
+            return text;
+        }
+        return apply(this.chatVisible ? text : withoutChatDocument(text, url), this.paths().toGuest);
+    }
+
+    /** Makes every JSON body `response` ends with pass through `document`; false when the request was refused here. */
+    public guard(request: http.IncomingMessage, response: http.ServerResponse): boolean {
+        if (HOST_ONLY_PATHS.has(new URL(request.url ?? '/', 'http://codexr.local').pathname)) {
+            sendErrorResponse(response, 403, 'Only the host can do this.');
+            return false;
+        }
+        const end = response.end.bind(response) as (...values: unknown[]) => http.ServerResponse;
+        response.end = ((...values: unknown[]) => {
+            const [body, ...rest] = values;
+            const first = Buffer.isBuffer(body) ? body.subarray(0, 64).toString('utf8') : typeof body === 'string' ? body : '';
+            if (!/^\s*[[{]/.test(first)) {
+                return end(...values);
+            }
+            return end(this.document(String(body), request.url ?? '/'), ...rest);
+        }) as typeof response.end;
+        return true;
+    }
+}
+
+function withoutChatDocument(text: string, url: string): string {
+    // Known by what it holds, not by its address: a file has more than one spelling.
+    if (text.includes('"steps"') && text.includes('"turns"')) {
+        try {
+            const parsed: unknown = JSON.parse(text);
+            if (isAgentFlowDataset(parsed)) {
+                return JSON.stringify(guestDataset(parsed));
+            }
+        } catch {
+            // Read while it was being written: the page asks again with the next revision.
+            return '{}';
+        }
+    }
+    return /agent-flow/i.test(safeDecode(url)) ? '{}' : text;
+}
+
+function safeDecode(url: string): string {
+    try {
+        return decodeURIComponent(url);
+    } catch {
+        return url;
+    }
+}
+
+const isAgentFlowEntity = (value: unknown): value is Json => !!value && typeof value === 'object' && (value as Json)['entityKind'] === 'agent-flow';
+
+function withoutChat(message: Json): Json {
+    const payload = message['payload'];
+    if (message['type'] === 'agent-flow-sources') {
+        return { ...message, payload: guestSources((payload ?? {}) as Json) };
+    }
+    if (message['type'] === 'agent-flow-error') {
+        return { ...message, payload: { message: 'The host\'s agent session is not available.' } };
+    }
+    if (isAgentFlowEntity(payload)) {
+        return { ...message, payload: message['type'] === 'entity-removed' ? payload : guestEntity(payload) };
+    }
+    const entities = (payload as Json | undefined)?.['entities'];
+    if (Array.isArray(entities)) {
+        return { ...message, payload: { ...(payload as Json), entities: entities.map((entity) => (isAgentFlowEntity(entity) ? guestEntity(entity) : entity)) } };
+    }
+    return message;
+}

@@ -39,6 +39,12 @@ const ASSETS: Record<string, CloudflaredAsset> = {
 /** Sealed after the user accepts the download modal once. */
 export const CLOUDFLARED_CONSENT_KEY = 'codexr.cloudflaredDownloadConsented';
 
+/** What has to be downloaded before a share, for the question that asks. */
+export interface CloudflaredDownload {
+    readonly version: string;
+    readonly size: string;
+}
+
 export class CloudflaredBinaryManager {
     private readonly binaryDirectory: string;
 
@@ -82,6 +88,11 @@ export class CloudflaredBinaryManager {
         }
         await this.download(asset, managedPath);
         return managedPath;
+    }
+
+    public async missingDownload(): Promise<CloudflaredDownload | null> {
+        const asset = await this.resolveBinary(false) ? null : this.getAsset();
+        return asset && { version: CLOUDFLARED_VERSION, size: asset.sizeLabel };
     }
 
     private getAsset(): CloudflaredAsset | null {

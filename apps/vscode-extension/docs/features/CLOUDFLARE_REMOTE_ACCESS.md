@@ -34,6 +34,21 @@ Stopping the share, closing the server or deactivating CodeXR terminates
 `cloudflared`, the random URL ceases to exist, and CodeXR revokes remote
 invitations, sessions and credentials.
 
+## What a guest does not get (#1166)
+
+Whatever application shares (the extension, the IDE or `/code-xr share`):
+
+- Where the project is on the host's computer. The folders above it read `-` in
+  every answer and message to a guest from another network, and a guest's own
+  messages are read back the other way (`core/server/remote/guestView.ts`).
+- The host role by default. A guest from another network never becomes host
+  because the host left or arrived later; the host can still hand it over.
+
+`/code-xr share` also leaves the words of the chat out of Agent Flow until the
+person agrees to `/code-xr share chat`
+([agent-kit README](../../../agent-kit/README.md#sharing-across-networks-1166)).
+The extension and the IDE show Agent Flow whole to their guests.
+
 ## Why it is free
 
 Cloudflare presents Quick Tunnels as a way to try Cloudflare Tunnel without

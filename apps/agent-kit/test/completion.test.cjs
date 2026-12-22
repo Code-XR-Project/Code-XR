@@ -164,7 +164,7 @@ test('the server says what can be typed: every command of help, every setting wi
         for (const { name, takes = '' } of table.commands) {
             assert.equal(dim(`/code-xr ${name.slice(0, -1)}`).startsWith(name.slice(-1)) || complete(`/code-xr ${name.slice(0, -1)}`, table).rows.some((row) => row.text === name), true, name);
             // Another kind of argument needs a decision in completion.js (and here): what can be offered for it.
-            const offers = { '': ['', ''], '<file>': ['src/a', 'pi.ts'], '[setting] [value]': ['pal', 'ette'], '[n]': ['', '[n]'], '[folder]': ['', '[folder]'] }[takes];
+            const offers = { '': ['', ''], '<file>': ['src/a', 'pi.ts'], '[setting] [value]': ['pal', 'ette'], '[n]': ['', '[n]'], '[folder]': ['', '[folder]'], '[chat | kick | stop]': ['ch', 'at'] }[takes];
             assert.ok(offers, `${name} takes ${takes}`);
             assert.equal(dim(`/code-xr ${name} ${offers[0]}`), offers[1], name);
         }

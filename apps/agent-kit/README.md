@@ -21,6 +21,7 @@ plus a Claude Code plugin that wraps it.
 | No tokens | #1144 | `/code-xr` and its arguments run without a model turn: `plugin/hooks/launcher.js`, `src/mcp/launcherCommand.ts` (below) |
 | More commands | KX5 #1148 | `/code-xr help`, `focus`, `replay`, `turn`, `hotspots`, `metrics`, `refresh`, `vr`, `export`, `status` (below), and `codexr export` (part of K7 #1108) |
 | Settings | KX6 #1154 | Rows in Claude Code's `/config` and `/code-xr config` (below): `src/settings/` |
+| Share | #1166 | `/code-xr share` (below): guests from other networks, one code each, without the chat |
 | Clean chats | #1139 | `/code-xr clean-chats`, `clean_chats`, `codexr clean-chats`: delete this repository's old Claude Code chats, after a confirmation |
 
 ## Build and run
@@ -118,6 +119,7 @@ arguments of the one command, not commands of their own:
 | `/code-xr metrics <file>` | A file's measurements and its functions, the most complex first |
 | `/code-xr refresh` | Measures the project again now, in the open scene. The scene already does it by itself a few seconds after a file is saved; this does not wait |
 | `/code-xr vr` | After a yes, serves the scene to the local network over HTTPS and prints its address and a QR code for a headset |
+| `/code-xr share` | After a yes, opens the scene to people on other networks through a Cloudflare tunnel (below, #1166). `share chat`, `share kick <name>` and `share stop` |
 | `/code-xr export [folder]` | Saves the scene (city and dependency graph) as a folder any static web server opens. Default `~/codexr-exports/<project>-<date>` |
 | `/code-xr config [setting] [value]` | Your settings (below): alone it lists them, with a setting its values, with a value it changes it. `config reset` puts all back |
 | `/code-xr status` | The scene's address, how many pages show it, which chat it follows |
@@ -157,7 +159,7 @@ answered before they reach Claude:
    blocks the command with the answer. Claude Code prints it under
    "operation blocked by hook". There is no dialog: the answer names what to
    type to agree (`/code-xr setup`, `/code-xr clean-chats confirm`,
-   `/code-xr vr confirm`).
+   `/code-xr vr confirm`, `/code-xr share confirm`, `/code-xr share chat confirm`).
 3. Only if neither hook runs (`disableAllHooks`, or a version without that
    event) does Claude read `commands/code-xr.md`, as before. It opens and
    stops scenes and cleans chats there; for the other arguments it only says
@@ -246,6 +248,53 @@ default view. Details and the full `follow` table:
 From a terminal: `codexr analyze --agent-flow` (the current agent session:
 inside Claude Code its own, else the newest live one of the project) or
 `codexr analyze --follow <claude-code|codex|newest|session id>`.
+
+## Sharing across networks (#1166)
+
+`/code-xr share` lets people on other networks into the scene. It is the
+Cloudflare Quick Tunnel of the extension and the IDE (`core/remote-access/`,
+[CLOUDFLARE_REMOTE_ACCESS.md](../vscode-extension/docs/features/CLOUDFLARE_REMOTE_ACCESS.md)).
+
+**It always asks.** The question says what a guest sees and Cancel comes first. If
+`cloudflared` is not on this computer the same question offers its download (pinned
+version, checked by SHA-256, with its size and origin). Nothing is downloaded or opened
+before the yes. macOS has no pinned binary: there `share` says to run
+`brew install cloudflared`.
+
+| Command | What it does |
+|---|---|
+| `/code-xr share` | Asks, then prints the link and a QR code. While shared: the link, who is inside, who waits and their codes |
+| `/code-xr share chat` | Asks, then lets guests read this chat in Agent Flow |
+| `/code-xr share kick <name>` | Puts a guest out |
+| `/code-xr share stop` | Closes the link and puts everybody out. The scene stays open here |
+
+**Who gets in.** The link only opens a page to knock at. Each guest gets a six-digit
+code that only the person sees (a toast and the status line in Claude Code, a notice on
+the scene's pages of this computer, `/code-xr share`), and passes it on. A wrong code is
+burnt and replaced, three times at most; then the guest has to knock again.
+
+**What a guest gets.**
+
+| Sees | Does not see | Can | Cannot |
+|---|---|---|---|
+| The city: names of folders, files and functions, their measurements and dependencies, and the Git history (commit messages and authors) | The code inside the files | Move and share their own screen | Talk to the chat by voice or text, or hear its answers |
+| Agent Flow: which file is read, edited or searched, and when | The chat's words: prompts, commands, titles, sub-agent and MCP names | Change which analysis everybody sees and start comparisons | Open or change a file, delete chats, choose another chat |
+| The project folder's name, and any screen the person shares in the scene | Where the project is on this computer (the folders above it read `-`) | | Become the host by themselves |
+
+After `share chat` the words of the chat are seen too, until the share stops.
+
+**How it ends.** `share stop`, `/code-xr stop`, or closing the
+chat. The tunnel process, the link, the codes and the sessions end with it,
+and a new share is a new link. The guests' pages say that the session ended.
+
+**Where it is.** `src/runtime/sceneShare.ts` (guests, codes, news),
+`src/mcp/launcherShare.ts` (the command and its texts), `plugin/hooks/share.js` (toasts
+and status line). What leaves for a guest is decided in one place of the core,
+`core/server/remote/guestView.ts`, for every HTTP answer and every room message; Agent
+Flow without the chat is a list of what may go (`core/agent-flow/agentFlowGuestView.ts`),
+so a new field stays home until somebody adds it there.
+
+Claude reads none of it: not the link, not the codes, not who came.
 
 ## Settings (KX6, #1154)
 
@@ -381,7 +430,8 @@ src/cli/args.ts        argv parsing (pure)
 src/host/              headless CodeXRHost, paths
 src/runtime/           KitRuntime: the AgentActions over the core (analysis queue, scene, focus, Agent Flow);
                        sceneStop.ts stops another process' scene (codexr stop, the SessionEnd hook);
-                       lastTurn.ts, lanAddress.ts, sceneExport.ts serve /code-xr turn, vr and export
+                       lastTurn.ts, lanAddress.ts, sceneExport.ts serve /code-xr turn, vr and export;
+                       sceneShare.ts serves /code-xr share
 src/mcp/               the MCP server: core tools + show_city + the view resource
 src/view/              the city view (Canvas2D, no network) and its HTML template
 plugin/                Claude Code plugin sources (commands/, hooks/, .mcp.json)

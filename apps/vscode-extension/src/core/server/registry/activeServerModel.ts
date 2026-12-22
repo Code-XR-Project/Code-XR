@@ -5,6 +5,8 @@
 
 import type { SceneModeResult, SceneModes } from '../analysis/sceneModeControl';
 import type { SceneHighlightInput } from '../analysis/sceneHighlight';
+import type { ConnectedParticipantSummary } from '../../collaboration/connectedParticipant';
+import type { RemoteSessionAuthority } from '../../remote-access/remoteSessionAuthority';
 
 /**
  * Certificate mode used by the server
@@ -83,7 +85,13 @@ export interface ActiveServerRuntime {
     /** #1151: also serves the scene to the local network over HTTPS; the port (httpServer.ts). */
     openToNetwork?(): Promise<number>;
     /** The people in the scene's room right now (httpServer.ts). */
-    getConnectedParticipants?(): readonly unknown[];
+    getConnectedParticipants?(): readonly ConnectedParticipantSummary[];
+    removeParticipant?(peerId: string): { readonly removed: boolean };
+    onConnectedParticipantsChanged?(listener: () => void): () => void;
+    /** #1166: sharing with other networks (httpServer.ts, remote/guestView.ts). */
+    setRemoteChatVisible?(visible: boolean): void;
+    getRemoteSessionAuthority?(): RemoteSessionAuthority;
+    notifyLocalViews?(message: string): number;
     /** #541: outlines files (and functions) of its analysed folder in the scene, or clears (null); false when none is in it. */
     highlightInScene?(inputs: readonly SceneHighlightInput[] | null): boolean;
     /** #591: marks the files of its analysed folder that carry a scene note not sent yet (absolute paths; empty clears). */

@@ -22,6 +22,8 @@
   - Only from this computer: a guest or a headset on the LAN cannot talk to the chat.
   - Whisper on this computer still transcribes where the browser has no speech service (the Code-XR IDE, Firefox, Brave, #1164).
   - The answer is read in the language it is written in (English or Spanish); when it cannot be read aloud, the scene says why (#1164).
+- **Guests from other networks see less of your computer** (#1166): the folders above the project no longer reach them, and they never become host by themselves.
+  - Claude Code plugin: `/code-xr share` opens the scene to other networks after asking, with one code per guest and without the chat's words.
 - **How Agent Flow starts, in Settings** (`codeXR.agentFlow.*`, shared with the Code-XR IDE and the Claude Code plugin, #1154): real time, speed, Director camera, see-through neighbors and heat. An open scene follows a change at once.
 - **One Claude Code session everywhere.** Continue the same Claude Code chat from Code-XR, claude.ai/code, the Claude mobile app or the terminal.
   - **Import a chat from claude.ai** in the AI Agents section: paste the claude.ai/code link and Code-XR brings the session into the folder with `claude --teleport`, branch included.

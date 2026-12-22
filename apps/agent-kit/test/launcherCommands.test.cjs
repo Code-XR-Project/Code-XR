@@ -44,6 +44,7 @@ function launcher(overrides = {}) {
         openForHeadset: async (...args) => { calls.push(['openForHeadset', ...args]); headset = HEADSET; return HEADSET; },
         exportScene: async (folder) => { calls.push(['exportScene', folder]); return folder; },
         stopScene: does('stopScene', { stopped: true, url: SCENE.url, servedBy: 'this' }),
+        shareDownload: async () => null,
         ...overrides,
     };
     const run = createLauncher({ root: ROOT, runtime });
@@ -53,7 +54,7 @@ function launcher(overrides = {}) {
 test('every command of the help is a command, and none hands Claude anything', async () => {
     const { run } = launcher();
     for (const [usage] of COMMANDS.slice(1)) {
-        const typed = usage.replace('/code-xr ', '').replace('<file>', 'cart.py').replace('[n]', '2').replace('[folder]', '').replace('[setting] [value]', 'palette sunset');
+        const typed = usage.replace('/code-xr ', '').replace('<file>', 'cart.py').replace('[n]', '2').replace('[folder]', '').replace(/ \[chat.*/, '').replace('[setting] [value]', 'palette sunset');
         const answer = await run(typed);
         assert.doesNotMatch(answer.text, /^Unknown argument|^Code-XR: /, usage);
         assert.equal(answer.note, undefined, usage);
