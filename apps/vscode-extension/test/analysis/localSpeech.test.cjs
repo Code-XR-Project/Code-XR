@@ -434,7 +434,7 @@ test('the scene\'s local listener: model check, recording, 16 kHz chunks to the 
 test('the scene\'s local errors are worded in both languages', () => {
     const runtime = browserRuntime();
     const describe = runtime.__testing.describeRecognitionError;
-    assert.match(describe('local-unavailable', 'es'), /no está instalado/);
+    assert.match(describe('local-unavailable', 'es'), /no tiene el motor de voz\. Actualiza Code-XR \(make update\)/, '#1164: says what to do');
     assert.match(describe('local-too-long', 'en'), /30 seconds/);
     assert.match(describe('local-failed', 'en', 'engine crashed'), /failed: engine crashed$/);
     assert.match(describe('network', 'es'), /no responde/);
