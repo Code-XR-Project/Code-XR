@@ -475,9 +475,23 @@ async function runVoiceOfferScenario(browser, server) {
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => window.__chat.sent.length === 2, null, { timeout: 5000 });
     // #1164: what the chat says while it works is read too, then its answer.
-    await page.evaluate(() => { window.__chat.progress = ['Primero leo las pruebas.']; window.__chat.answer = 'Pasan todas.'; });
-    await page.waitForFunction(() => window.__spoken.filter((entry) => entry.text).length >= 2, null, { timeout: 6000 });
-    assert.deepEqual(await page.evaluate(() => window.__spoken.filter((entry) => entry.text).map((entry) => entry.text)), ['Primero leo las pruebas.', 'Pasan todas.']);
+    await page.evaluate(() => { window.__chat.progress = ['Primero leo las pruebas.', 'Ahora las paso.']; window.__chat.answer = 'Pasan todas.'; });
+    // #1175 follow-up: one at a time, in order, with "+N" for those waiting; none is lost and Next skips to the following one.
+    await page.waitForFunction(() => window.__spoken.filter((entry) => entry.text).length >= 1, null, { timeout: 6000 });
+    await page.waitForSelector('[data-codexr-voice="reply-pending"][data-count="2"]', { timeout: 3000 });
+    assert.equal(await page.textContent('[data-codexr-voice="reply-pending-count"]'), '+2');
+    assert.match(await page.textContent('[data-codexr-voice="reply"]'), /Primero leo las pruebas/, 'the panel shows the one being read');
+    assert.deepEqual(await page.evaluate(() => window.__spoken.filter((entry) => entry.text).map((entry) => entry.text)), ['Primero leo las pruebas.'], 'the next waits until this one has been heard');
+    await shot(page, '13-reading-queue');
+    await page.click('[data-codexr-voice="reply-next"]');
+    await page.waitForFunction(() => window.__spoken.filter((entry) => entry.text).length >= 2, null, { timeout: 3000 });
+    assert.match(await page.textContent('[data-codexr-voice="reply"]'), /Ahora las paso/);
+    assert.equal(await page.getAttribute('[data-codexr-voice="reply-pending"]', 'data-count'), '1');
+    await page.keyboard.press('n');
+    await page.waitForFunction(() => window.__spoken.filter((entry) => entry.text).length >= 3, null, { timeout: 3000 });
+    assert.deepEqual(await page.evaluate(() => window.__spoken.filter((entry) => entry.text).map((entry) => entry.text)), ['Primero leo las pruebas.', 'Ahora las paso.', 'Pasan todas.']);
+    assert.equal(await page.getAttribute('[data-codexr-voice="reply-pending"]', 'data-count'), '0');
+    assert.equal((await page.evaluate(() => window.CodeXRVoiceRuntime.getState())).reading, 'Pasan todas.');
     assert.deepEqual(page.voiceErrors, [], 'no page errors');
     await page.close();
 }

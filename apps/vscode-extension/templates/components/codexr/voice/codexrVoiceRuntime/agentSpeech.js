@@ -254,6 +254,14 @@
       return true;
     }
 
+    /** Calls `then` once what is scheduled has played, or at once when reading was stopped since `generation`. */
+    function untilSilent(generation, then) {
+      var context = state.context;
+      if (generation !== state.generation || !context || !(context.currentTime < state.playhead)) { then(); return; }
+      var wait = Math.min(250, Math.max(20, (state.playhead - context.currentTime) * 1000));
+      scope.setTimeout(function () { untilSilent(generation, then); }, wait);
+    }
+
     function status() {
       var transport = voiceTransport(scope);
       if (!transport) { state.voice = { state: 'no-connection' }; return Promise.resolve(state.voice); }
@@ -282,10 +290,14 @@
       },
       speak: function (text, lang, options) {
         var language = answerLanguage(text, lang);
-        if (!readAloudOn(scope)) { return Promise.resolve({ spoken: false, reason: 'off', lang: language }); }
-        if (!text) { return Promise.resolve({ spoken: false, reason: 'empty', lang: language }); }
+        // #1175 follow-up: `options.onDone()` once the whole text has been heard (or reading stopped or failed).
+        var doneCalled = false;
+        function done() { if (!doneCalled) { doneCalled = true; options?.onDone?.(); } }
+        function refuse(reason) { done(); return Promise.resolve({ spoken: false, reason: reason, lang: language }); }
+        if (!readAloudOn(scope)) { return refuse('off'); }
+        if (!text) { return refuse('empty'); }
         var transport = voiceTransport(scope);
-        if (!transport) { return Promise.resolve({ spoken: false, reason: 'no-connection', lang: language }); }
+        if (!transport) { return refuse('no-connection'); }
         if (!options?.queue) { this.stop(); }
         var generation = state.generation;
         var chunks = speechChunks(text);
@@ -315,6 +327,8 @@
           state.chain = said.then(function (outcome) { if (position > 0 && outcome && !outcome.spoken) { fail(outcome.reason); } }, function () { /* next sentence */ });
           if (!first) { first = said; }
         });
+        // Done when the last sentence has been asked for and the audio scheduled so far has played.
+        state.chain.then(function () { untilSilent(generation, done); });
         return (first || Promise.resolve(null)).then(function (outcome) {
           if (!outcome) { return { spoken: false, reason: 'off', lang: language }; }
           return Object.assign({ lang: language }, outcome);

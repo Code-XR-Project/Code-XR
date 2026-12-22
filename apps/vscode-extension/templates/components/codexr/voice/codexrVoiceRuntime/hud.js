@@ -83,7 +83,11 @@
     '.cxv-reply[data-shown="true"]{display:block}',
     '.cxv-reply .cxv-label{display:block;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:' + ACCENT + ';margin-bottom:4px}',
     '.cxv-reply .cxv-more{display:block;font-size:12px;color:#94a3b8;margin-top:6px}',
-    '.cxv-reply .cxv-close{float:right;margin:-4px -6px 0 8px;min-height:28px;padding:4px 8px}'
+    '.cxv-reply .cxv-close{float:right;margin:-4px -6px 0 8px;min-height:28px;padding:4px 8px}',
+    '.cxv-reply .cxv-pending{display:none;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:#94a3b8}',
+    '.cxv-reply .cxv-pending[data-count]:not([data-count="0"]){display:flex}',
+    '.cxv-reply .cxv-pending-count{font-weight:600;color:' + ACCENT + '}',
+    '.cxv-reply .cxv-next{min-height:28px;padding:4px 10px}'
   ].join('\n');
 
   var MIC_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/></svg>';
@@ -109,6 +113,7 @@
       answer: 'Answer from {agent}',
       working: '{agent} is working',
       answerMore: 'The whole answer is in the chat.',
+      pendingMore: '{count} more to read', replyNext: 'Next (N)', replyNextHint: 'Skip to the next message',
       answerCodeOnly: 'The answer is code or commands: see it in the chat.',
       readAloudOn: 'Answers are read aloud. Click to stop reading them',
       readAloudOff: 'Answers are not read aloud. Click to read them aloud',
@@ -152,6 +157,7 @@
       answer: 'Respuesta de {agent}',
       working: '{agent} está trabajando',
       answerMore: 'La respuesta completa está en el chat.',
+      pendingMore: '{count} más por leer', replyNext: 'Siguiente (N)', replyNextHint: 'Saltar al siguiente mensaje',
       answerCodeOnly: 'La respuesta es código u órdenes: mírala en el chat.',
       readAloudOn: 'Las respuestas se leen en voz alta. Haz clic para dejar de leerlas',
       readAloudOff: 'Las respuestas no se leen en voz alta. Haz clic para leerlas',
@@ -284,6 +290,9 @@
     var readAloud = true;
     // The chat's answer as the headset shows it (a notice: the DOM panel is invisible there).
     var replyVr = '';
+    // #1175 follow-up: messages of the chat waiting to be read after the one shown.
+    var pendingCount = 0;
+    var pendingRow = null;
 
     if (!doc.getElementById(STYLE_ID)) {
       var style = el(doc, 'style', '', { id: STYLE_ID });
@@ -420,7 +429,7 @@
     function updateVr() {
       if (!vrPanel || !vrPanel.immersive) { return; }
       var built = buildVrCaption({
-        override: vrPanel.override || replyVr,
+        override: vrPanel.override || (replyVr && pendingCount ? replyVr + ' (+' + pendingCount + ')' : replyVr),
         listening: listening,
         label: caption.getAttribute('data-kind') ? captionState.label : '',
         text: caption.getAttribute('data-kind') ? captionState.text : '',
@@ -514,9 +523,29 @@
           tail.textContent = hudText(lang, 'answerMore');
           replyPanel.appendChild(tail);
         }
+        pendingRow = el(doc, 'div', 'cxv-pending', { 'data-codexr-voice': 'reply-pending' });
+        var count = el(doc, 'span', 'cxv-pending-count', { 'data-codexr-voice': 'reply-pending-count' });
+        var next = el(doc, 'button', 'cxv-btn cxv-next', { type: 'button', 'data-codexr-voice': 'reply-next', title: hudText(lang, 'replyNextHint') });
+        next.textContent = hudText(lang, 'replyNext');
+        next.addEventListener('click', function () { callbacks.onReplyNext?.(); });
+        pendingRow.appendChild(count);
+        pendingRow.appendChild(next);
+        replyPanel.appendChild(pendingRow);
         replyPanel.setAttribute('data-shown', 'true');
         replyPanel.setAttribute('data-working', working ? 'true' : 'false');
         replyVr = title + ': ' + String(text || '');
+        api.setPending(pendingCount);
+      },
+      /** #1175 follow-up: "+N" (and the Next button) for the chat's messages still waiting to be read. */
+      setPending: function (value) {
+        pendingCount = Math.max(0, Number(value) || 0);
+        if (pendingRow) {
+          pendingRow.setAttribute('data-count', String(pendingCount));
+          var label = pendingRow.firstChild;
+          label.textContent = '+' + pendingCount;
+          label.setAttribute('title', hudText(lang, 'pendingMore', { count: pendingCount }));
+          label.setAttribute('aria-label', hudText(lang, 'pendingMore', { count: pendingCount }));
+        }
         updateVr();
       },
       hideReply: function () { replyPanel.setAttribute('data-shown', 'false'); replyVr = ''; updateVr(); },
