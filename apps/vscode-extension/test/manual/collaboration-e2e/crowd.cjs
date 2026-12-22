@@ -38,7 +38,7 @@ async function settled(people, read) {
   let same = 0; let values = {};
   while (Date.now() - since < 60000) {
     values = Object.fromEntries(await Promise.all(Object.entries(people).map(async ([name, page]) => [name, JSON.stringify(await page.evaluate(read))])));
-    same = new Set(Object.values(values)).size === 1 && !/^(null|undefined)$/.test(Object.values(values)[0]) ? same + 1 : 0;
+    same = new Set(Object.values(values)).size === 1 && !/^(null|undefined|false|"not yet.*)$/.test(Object.values(values)[0]) ? same + 1 : 0;
     if (same === 5) { return { values, ms: Date.now() - since }; }
     await new Promise((resolve) => { setTimeout(resolve, 500); });
   }

@@ -268,7 +268,7 @@
         },
         /** The scene was drawn again from nothing: put the room's state on it. */
         reapply() {
-          if (latest && waiting === 0) {
+          if (latest && waiting === 0 && !unconfirmed) {
             settled = false;
             latestMeta = { own: false, tick: false, late: true, by: '' };
             retries = 0;
@@ -372,6 +372,7 @@
     // not see (guestView.ts) and has rewritten on their own page: what travels
     // is the path below the chart's root. Where Code-XR draws its own
     // cards over a chart, Babia's are switched off (legend_scale 0).
+    const CHART_PINS_CHECK_MS = 1000;
     let chartPins = null;
 
     /** An analysis that is not on the table keeps its chart, hidden. */
@@ -452,6 +453,19 @@
       return wanted.every(function (key) { return boxes.has(key); });
     }
 
+    /** A chart drawn again (its analysis was refreshed, a connection came back) has no legend open: the room's are put back. */
+    function keepChartPins() {
+      const room = chartPins.current();
+      const wanted = room?.context === 'table@' + tableEpoch() ? Object.keys(room.items || {}) : [];
+      if (!wanted.length) {
+        return;
+      }
+      const boxes = chartBoxes(sharedCharts());
+      if (wanted.some(function (key) { return boxes.has(key) && !boxes.get(key).box.alreadyActive; })) {
+        chartPins.reapply();
+      }
+    }
+
     function handleChartClick(event) {
       const target = event?.target;
       if (!target?.id || !sharedCharts().some(function (chart) { return chart.boats.boxes.get(target.id) === target; })) {
@@ -478,4 +492,5 @@
         describe() { return 'changed the open legends'; },
       });
       doc.addEventListener('click', handleChartClick);
+      win.setInterval?.(keepChartPins, CHART_PINS_CHECK_MS)?.unref?.();
     }

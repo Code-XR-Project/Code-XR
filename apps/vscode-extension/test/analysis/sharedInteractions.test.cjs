@@ -423,6 +423,8 @@ function charts(legendScale, root = 'boat:home/ana/shop', object3D = { visible: 
     };
     return {
         open: (file) => byPath.get(file).alreadyActive,
+        /** Drawn from nothing, as after a refresh. */
+        redraw() { byPath.forEach((box) => { box.alreadyActive = false; }); },
         click(file) { boats.interactions.togglePin(byPath.get(file)); listeners.forEach((listener) => listener({ target: byPath.get(file) })); },
         document: {
             querySelectorAll: () => [{ id: 'chart', object3D, components: { 'babia-boats': boats } }],
@@ -440,6 +442,8 @@ test('the legends BabiaXR pins on a click are open on every chart; where Code-XR
     ana.click('src/a.ts');
     await until(() => ben.open('src/a.ts'), 'the legend on the other chart');
     assert.deepEqual(Object.keys(witness.states()[0].items), ['chart|/src/a.ts'], 'no folder above the project travels');
+    ben.redraw();
+    await until(() => ben.open('src/a.ts'), 'the legend back on a chart drawn again');
     ben.click('src/a.ts');
     await until(() => !ana.open('src/a.ts'), 'the legend closed');
     muted.click('src/b.ts');

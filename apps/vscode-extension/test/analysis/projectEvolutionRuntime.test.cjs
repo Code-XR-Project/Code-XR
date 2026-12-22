@@ -709,3 +709,39 @@ test('pausing or leaving the movie clears the playback countdown from the status
     stop();
     assert.equal(getStatus(), 'Project evolution finished.');
 });
+
+test('two people move the movie at the same time: the last frame the server gave stays (#1177)', async () => {
+    const handlers = {};
+    const sent = [];
+    let mode = 'project-evolution';
+    const sandbox = {
+        document: { readyState: 'loading', addEventListener() {}, getElementById: () => null },
+        console, setTimeout, clearTimeout,
+        CodeXRAnalysisModeRuntime: { getState: () => ({ mode }), changeAnalysis: async () => true, register: () => () => {} },
+        CodeXRCollaborationRuntime: {
+            getClient: () => ({
+                onMessage(type, handler) { handlers[type] = handler; },
+                registerEntityRuntime(runtime) { handlers.entity = runtime; },
+                sendMessage(type, payload) { sent.push({ type, payload }); return true; },
+            }),
+        },
+    };
+    sandbox.window = sandbox;
+    vm.runInNewContext(runtimeSource
+        .replace('autoInit: autoInit,', 'autoInit: autoInit, connect: registerCollaboration,'), sandbox, { filename: 'projectEvolutionRuntime.js' });
+    const runtime = sandbox.CodeXRProjectEvolutionRuntime;
+    runtime.connect();
+    handlers.entity.applySharedState({
+        entityKind: 'project-evolution',
+        result: { revision: 1, frames: [0, 1, 2, 3, 4, 5].map((index) => ({ index })) },
+    });
+    const seeking = runtime.seek(5);
+    mode = 'normal'; // Only the frame counts here: no chart is drawn.
+    const mine = sent.find((message) => message.type === 'project-evolution-apply-frame').payload;
+    assert.equal(mine.frameIndex, 5);
+    handlers['project-evolution-frame-applied']({ payload: { revision: 1, frameIndex: 0, requestId: 'somebody-else' } });
+    assert.equal(runtime.getState().frameIndex, 0);
+    handlers['project-evolution-frame-applied']({ payload: { revision: 1, frameIndex: 5, requestId: mine.requestId } });
+    await seeking;
+    assert.equal(runtime.getState().frameIndex, 5);
+});
