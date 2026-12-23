@@ -40,7 +40,7 @@
     var index = Math.max(0, Math.min(frames.length - 1, Math.floor(Number(there.frameIndex)) || 0));
     if (!isEvolutionViewCurrent(state.viewGeneration) || state.appliedFrameIndex < 0) {
       // Not on the table yet: it opens on the frame the others are watching.
-      if (frames.length) { state.frameIndex = index; }
+      if (frames.length && !state.seekInFlight) { state.frameIndex = index; }
       return false;
     }
     if (state.applyingMapping) { return false; }
@@ -51,8 +51,10 @@
       followMovie();
     }
     // The frames themselves come from the server; this only mends a page that
-    // missed one, or that has just arrived.
-    if ((meta.tick || meta.late) && there.settled && !state.seekInFlight && index !== state.frameIndex) {
+    // missed one, or that has just arrived (nobody may move the movie again,
+    // so it does not wait for the frame to be `settled`).
+    if (index !== state.frameIndex && (meta.late || (meta.tick && there.settled))) {
+      if (state.seekInFlight) { return false; }
       handleFrameApplied({ payload: { revision: state.result.revision, frameIndex: index } });
     }
     return true;

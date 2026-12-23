@@ -710,33 +710,40 @@ test('pausing or leaving the movie clears the playback countdown from the status
     assert.equal(getStatus(), 'Project evolution finished.');
 });
 
-test('two people move the movie at the same time: the last frame the server gave stays (#1177)', async () => {
+/** The runtime with a room and no chart, and what it sent. */
+function runtimeInARoom() {
     const handlers = {};
     const sent = [];
-    let mode = 'project-evolution';
     const sandbox = {
         document: { readyState: 'loading', addEventListener() {}, getElementById: () => null },
         console, setTimeout, clearTimeout,
-        CodeXRAnalysisModeRuntime: { getState: () => ({ mode }), changeAnalysis: async () => true, register: () => () => {} },
+        noChart: async () => null,
+        CodeXRAnalysisModeRuntime: { getState: () => ({ mode: 'project-evolution' }), changeAnalysis: async () => true, register: () => () => {} },
         CodeXRCollaborationRuntime: {
             getClient: () => ({
                 onMessage(type, handler) { handlers[type] = handler; },
                 registerEntityRuntime(runtime) { handlers.entity = runtime; },
+                createSharedPlayback(options) { handlers.movie = options; return { acted() {}, retry() {}, dispose() {} }; },
                 sendMessage(type, payload) { sent.push({ type, payload }); return true; },
             }),
         },
     };
     sandbox.window = sandbox;
     vm.runInNewContext(runtimeSource
-        .replace('autoInit: autoInit,', 'autoInit: autoInit, connect: registerCollaboration,'), sandbox, { filename: 'projectEvolutionRuntime.js' });
+        .replace('autoInit: autoInit,', 'autoInit: autoInit, connect: registerCollaboration, inner: state,')
+        .replaceAll('var pipeline = await ensureDeclarativeEvolutionPipeline(', 'var pipeline = await noChart('), sandbox, { filename: 'projectEvolutionRuntime.js' });
     const runtime = sandbox.CodeXRProjectEvolutionRuntime;
     runtime.connect();
     handlers.entity.applySharedState({
         entityKind: 'project-evolution',
         result: { revision: 1, frames: [0, 1, 2, 3, 4, 5].map((index) => ({ index })) },
     });
+    return { runtime, handlers, sent };
+}
+
+test('two people move the movie at the same time: the last frame the server gave stays (#1177)', async () => {
+    const { runtime, handlers, sent } = runtimeInARoom();
     const seeking = runtime.seek(5);
-    mode = 'normal'; // Only the frame counts here: no chart is drawn.
     const mine = sent.find((message) => message.type === 'project-evolution-apply-frame').payload;
     assert.equal(mine.frameIndex, 5);
     handlers['project-evolution-frame-applied']({ payload: { revision: 1, frameIndex: 0, requestId: 'somebody-else' } });
@@ -744,4 +751,18 @@ test('two people move the movie at the same time: the last frame the server gave
     handlers['project-evolution-frame-applied']({ payload: { revision: 1, frameIndex: 5, requestId: mine.requestId } });
     await seeking;
     assert.equal(runtime.getState().frameIndex, 5);
+});
+
+test('who joins a paused movie goes to its frame, once their own first frame is there (#1177)', () => {
+    const { runtime, handlers } = runtimeInARoom();
+    const paused = { value: { playing: false, speed: 1, frameIndex: 2, settled: false } };
+    const late = { late: true };
+    runtime.inner.seekInFlight = 1;
+    assert.equal(handlers.movie.apply(paused, late), false, 'not on the table yet');
+    assert.equal(runtime.getState().frameIndex, 0, 'the frame on its way is not called off');
+    runtime.inner.appliedFrameIndex = 0;
+    assert.equal(handlers.movie.apply(paused, late), false, 'tried again later');
+    runtime.inner.seekInFlight = 0;
+    assert.equal(handlers.movie.apply(paused, late), true);
+    assert.equal(runtime.getState().frameIndex, 2);
 });

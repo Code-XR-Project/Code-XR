@@ -343,6 +343,20 @@ test('the replay follows whoever touched it last, and its ticks correct the othe
     assert.equal(ben.shared.leads(), true);
 });
 
+test('paused, where it really stopped is told once it is there, also to who joins later', async (t) => {
+    const { page } = await room(t);
+    const [ana, ben] = [replay(await page()), replay(await page())];
+    ana.person({ playing: false, index: 3, settled: false });
+    await until(() => ben.state.index === 3, 'the step');
+    ana.state.index = 4; // Another person's step reached this page last.
+    await settle();
+    assert.equal(ben.state.index, 3, 'not while it is on its way');
+    ana.state.settled = true;
+    await until(() => ben.state.index === 4, 'where it stopped');
+    const eva = replay(await page());
+    await until(() => eva.state.index === 4, 'the same for a late page');
+});
+
 test('when the page that leads is closed, another one leads', async (t) => {
     const { page } = await room(t);
     const leader = await page();

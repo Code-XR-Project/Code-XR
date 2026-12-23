@@ -291,7 +291,8 @@
      * the others correct a drift and a late joiner starts at the right place.
      * When the leader goes silent (its tab was closed) another page leads.
      * options, besides those of createSharedInteraction:
-     *   read()    how the playback stands ({ playing, ... }), or null
+     *   read()    how the playback stands ({ playing, ... }), or null;
+     *             `settled: false` while it is on its way somewhere
      *   everyMs, silenceMs
      *   onSilence() (optional) takes over, instead of only leading
      */
@@ -316,8 +317,10 @@
           return;
         }
         if (!now.playing) {
-          // It reached its end by itself: said once, for whoever joins later.
-          if (leads && !endTold) {
+          // It stopped, by itself or by hand: where it ended is said once, for
+          // whoever joins later and for a page that heard two people at once
+          // in another order.
+          if (leads && !endTold && now.settled !== false) {
             endTold = true;
             interaction.tick(now);
           }
@@ -349,7 +352,7 @@
             return false;
           }
           leads = true;
-          endTold = !now.playing;
+          endTold = false;
           heardAt = Date.now();
           return true;
         },
