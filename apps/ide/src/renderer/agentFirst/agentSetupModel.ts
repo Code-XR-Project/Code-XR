@@ -1,5 +1,6 @@
 import { t } from '../../shared/i18n/i18n.ts';
 import type { AgentView, InstallDescription, InstallProgress } from '../../shared/agentSession.ts';
+import { formatSize } from '../../shared/formatSize.ts';
 
 /**
  * Pure helpers of setting agents up: the install actions of the agents list
@@ -33,21 +34,6 @@ export function setupActions(agent: AgentView): SetupAction[] {
         actions.push('update', 'remove');
     }
     return actions;
-}
-
-/** "3.4 MB". */
-export function formatSize(bytes: number): string {
-    if (bytes < 1024) {
-        return `${bytes} B`;
-    }
-    const units = ['KB', 'MB', 'GB'];
-    let value = bytes / 1024;
-    let unit = 0;
-    while (value >= 1024 && unit < units.length - 1) {
-        value /= 1024;
-        unit += 1;
-    }
-    return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[unit] ?? 'GB'}`;
 }
 
 /** The rows of the inline description shown before the native consent dialog. */
