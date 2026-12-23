@@ -135,8 +135,26 @@ export function latestWorkflowJobs(workflow, branch = 'ide') {
     const runs = JSON.parse(gh(['run', 'list', '-R', 'Code-XR-Project/Code-XR', '--workflow', workflow, '--branch', branch, '--status', 'completed', '-L', '1', '--json', 'databaseId,headSha,url,conclusion,createdAt']));
     if (!runs.length) { throw new Error(`no completed ${workflow} run on ${branch}`); }
     const run = runs[0];
-    const jobs = JSON.parse(gh(['api', `repos/Code-XR-Project/Code-XR/actions/runs/${run.databaseId}/jobs`, '--jq', '[.jobs[] | {id, name, conclusion, steps: [.steps[] | {name, conclusion}]}]']));
+    const jobs = workflowJobs(run.databaseId);
+    if (workflow === 'ide-tauri.yml' && !jobs.some((job) => /macos/.test(job.name))) { jobs.push(...latestMacIdeJobs(branch)); }
     return { run: { id: run.databaseId, sha: run.headSha, url: run.url, conclusion: run.conclusion, createdAt: run.createdAt }, jobs };
+}
+
+function workflowJobs(runId) {
+    return JSON.parse(gh(['api', `repos/Code-XR-Project/Code-XR/actions/runs/${runId}/jobs?per_page=100`, '--jq', '[.jobs[] | {id, name, conclusion, steps: [.steps[] | {name, conclusion}]}]']));
+}
+
+/**
+ * ide-tauri.yml's macOS jobs, which macos.yml runs after each merge (#1206), under the names
+ * they have in ide-tauri.yml: from the newest run where they got a machine (a job without one has no steps).
+ */
+function latestMacIdeJobs(branch) {
+    const runs = JSON.parse(gh(['run', 'list', '-R', 'Code-XR-Project/Code-XR', '--workflow', 'macos.yml', '--branch', branch, '--status', 'completed', '-L', '10', '--json', 'databaseId']));
+    for (const run of runs) {
+        const jobs = workflowJobs(run.databaseId).filter((job) => job.name.startsWith('ide / ') && /macos/.test(job.name) && job.steps.length > 0);
+        if (jobs.length) { return jobs.map((job) => ({ ...job, name: job.name.slice('ide / '.length) })); }
+    }
+    return [];
 }
 
 /** The latest successful ide-bench.yml run (any branch) and its compare tables per OS, parsed from the job logs. */
@@ -197,10 +215,10 @@ export function latestPluginGate() {
 /** A check every Tauri story needs: "the VS Code plugin is untouched or keeps passing its gate". */
 export async function checkPluginGate(evidence, issues) {
     if (!ghAvailable()) {
-        evidence.needsHuman('The VS Code plugin keeps passing its gate', '`gh` cannot read the repository here: check the last ci.yml run on `ide` (npm test on the three OS) is green', { issues });
+        evidence.needsHuman('The VS Code plugin keeps passing its gate', '`gh` cannot read the repository here: check the last ci.yml run on `ide` (npm test on Windows and Linux) is green', { issues });
         return;
     }
-    await evidence.check('The VS Code plugin keeps passing its gate: the last ci.yml run in this history is green (npm test on every OS: the extension\'s typecheck, lint and tests)', () => {
+    await evidence.check('The VS Code plugin keeps passing its gate: the last ci.yml run in this history is green (npm test on Windows and Linux: the extension\'s typecheck, lint and tests)', () => {
         const { run, jobs } = latestPluginGate();
         const gates = jobs.filter((j) => /^npm test/.test(j.name));
         if (gates.length === 0) { throw new Error(`no npm test job in ${run.url}`); }
