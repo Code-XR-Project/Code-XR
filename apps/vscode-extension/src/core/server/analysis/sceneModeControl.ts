@@ -101,6 +101,7 @@ export function hostMessageContext(room: HostRoomPort, roomId: string, replies: 
         broadcastToOthers: (payload) => room.broadcastServerMessage(roomId, payload),
         upsertSharedEntity: (entity) => room.upsertServerEntity(roomId, entity),
         removeSharedEntity: () => undefined,
+        welcomeOnce: () => null,
     };
 }
 

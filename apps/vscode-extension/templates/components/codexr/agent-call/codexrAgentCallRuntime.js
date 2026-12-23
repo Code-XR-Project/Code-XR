@@ -11,7 +11,11 @@
 // splits: each has its own tile, tinted (character and cockpit lights) in the
 // colour it has in the scene, saying what it is doing.
 //
-// Reads, never drives: CodeXRAgentFlowRuntime.representedChat() (who is on the
+// Whoever starts or joins the session is greeted by name (#1200): their page asks
+// the server once (`agent-greet-me`), and everybody gets the words, shown over the
+// face, and their sound (core/voice/agentGreeting.ts).
+//
+// Otherwise it reads, never drives: CodeXRAgentFlowRuntime.representedChat() (who is on the
 // table), CodeXRVoiceRuntime.getPresence() (what the voice is doing) and
 // CodeXRAvatarRuntime (the model). The panel itself, and who owns it, belongs to
 // the virtual screen (setIdleContent). The face is drawn by its own small camera
@@ -37,6 +41,10 @@
   let SETTLE_MS = 900;
   // How much of an agent's own colour, or of the picked one, its skin takes.
   let TINT = 0.75;
+  // How long the words of a greeting stay, at least (they stay while it sounds).
+  let GREETING_MS = 6000;
+  let TAB_KEY = 'codexr:agent-call:tab';
+  let MET_KEY = 'codexr:agent-call:met';
   let WAVE_CLIP = 'Wave';
   let IDLE_CLIP = 'Idle';
 
@@ -94,6 +102,11 @@
     tiles: [],
     crew: [],
     slots: null,
+    // #1200: this page has asked to be greeted; the greeting on the panel, { text, until }, and what shows it.
+    asked: false,
+    client: null,
+    greeting: null,
+    banner: null,
     design: null,
     wanted: true,
     robot: 'original'
@@ -676,6 +689,8 @@
     container.appendChild(pictures);
     state.design = { width: design.width, height: design.height };
     state.slots = [];
+    state.banner = buildBanner(container, design);
+    renderGreeting();
     for (let index = 0; index < MAX_TILES; index += 1) { state.slots.push(buildBar(container)); }
     renderTexts();
   }
@@ -747,6 +762,71 @@
     renderTexts();
   }
 
+  // ---- The greeting (#1200) ---------------------------------------------------------
+
+  /** Kept by the browser under `key`: what is there, and `value` from now on when given. */
+  function kept(storage, key, value) {
+    try {
+      let before = root[storage].getItem(key);
+      if (value) { root[storage].setItem(key, value); }
+      return before;
+    } catch (error) { return null; /* private mode */ }
+  }
+
+  /** Follows the room's greetings, and asks for this person's once they can hear it. */
+  function meet() {
+    let client = root.CodeXRCollaborationRuntime?.getClient?.(root);
+    if (typeof client?.onMessage !== 'function') { return; }
+    if (state.client !== client) {
+      state.client = client;
+      client.onMessage('agent-greeting', function (message) { showGreeting(message?.payload); });
+    }
+    if (state.asked || !client.getState?.().peerId || root.CodeXRVoiceRuntime?.canSound?.() === false) { return; }
+    // The tab keeps its own id: a reload is not a new arrival.
+    let tab = kept('sessionStorage', TAB_KEY) || Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+    // Back under the name they had: a random one changes each time, and "welcome back" to a new name is nobody's.
+    // Not counting the number that tells two of the same name apart.
+    let name = String(client.getParticipant?.(client.getState().peerId)?.displayName || '').replace(/ \d+$/, '');
+    let sent = client.sendMessage('agent-greet-me', { lang: state.lang, tab: tab, back: !!name && kept('localStorage', MET_KEY) === name });
+    if (sent === false) { return; }
+    state.asked = true;
+    kept('sessionStorage', TAB_KEY, tab);
+    kept('localStorage', MET_KEY, name);
+  }
+
+  function showGreeting(payload) {
+    let text = String(payload?.text || '').slice(0, 120);
+    if (!text || !state.active) { return; }
+    state.greeting = { text: text, until: Date.now() + GREETING_MS };
+    if (state.faces[0]) { state.faces[0].greeted = false; state.faces[0].dirty = true; }
+    renderGreeting();
+  }
+
+  /** The words over the face, along the top of the panel, until they have been said and read. */
+  function renderGreeting() {
+    if (state.greeting && Date.now() > state.greeting.until && state.phase !== 'speaking') { state.greeting = null; }
+    if (!state.banner) { return; }
+    let text = state.greeting ? state.greeting.text : '';
+    if (state.banner.text === text) { return; }
+    state.banner.text = text;
+    state.banner.bar.setAttribute('visible', String(!!text));
+    if (!text) { return; }
+    let width = Math.min(state.design.width - 0.3, (text.length * 0.088) + 0.4);
+    state.banner.plate.setAttribute('width', String(width));
+    state.banner.words.setAttribute('value', common().sceneText(text));
+  }
+
+  function buildBanner(container, design) {
+    let entity = common().createEntity;
+    let bar = entity('a-entity', { visible: 'false', position: '0 ' + ((design.height / 2) - 0.32) + ' 0.014' });
+    let plate = entity('a-plane', { width: 1, height: 0.36, material: 'color: #0b1220; opacity: 0.82; transparent: true; shader: flat' });
+    let words = entity('a-text', { value: '', color: '#f8fafc', width: 4.4, 'wrap-count': 52, position: '0 0 0.004', align: 'center', baseline: 'center' });
+    bar.appendChild(plate);
+    bar.appendChild(words);
+    container.appendChild(bar);
+    return { bar: bar, plate: plate, words: words, text: '' };
+  }
+
   /** Who is on the table and with whom one can talk; decides whether the call is on. */
   function refresh() {
     let chat = root.CodeXRAgentFlowRuntime?.representedChat?.() || null;
@@ -770,6 +850,7 @@
       state.active = active;
       screen()?.setIdleContentActive?.(active);
     }
+    if (active) { meet(); renderGreeting(); }
   }
 
   function mount() {
@@ -791,6 +872,8 @@
     screen()?.setIdleContent?.(null);
     screen()?.setIdleContentActive?.(false);
     state.slots = null;
+    state.banner = null;
+    state.greeting = null;
     state.tiles = [];
     state.crew = [];
     state.faces.forEach(disposeFace);
@@ -812,11 +895,12 @@
         mouth: state.faces[0] ? state.faces[0].eased.mouth : 0,
         caption: state.tiles[0] ? state.tiles[0].name + '|' + state.tiles[0].caption : '',
         tiles: state.tiles.map(function (tile) { return { key: tile.key, name: tile.name, caption: tile.caption, phase: tile.phase, color: tile.color || state.chat?.color || '', ready: !!tile.face }; }),
+        greeting: state.greeting ? state.greeting.text : '',
         chat: state.chat,
         robot: state.robot
       };
     },
-    __testing: { crewNow: crewNow, crewPhase: crewPhase, crewCaption: crewCaption, layoutTiles: layoutTiles, barOf: barOf, MAX_TILES: MAX_TILES, FAREWELL_MS: FAREWELL_MS, phaseOf: phaseOf, captionOf: captionOf, readPresence: readPresence, animateFace: animateFace, POSES: POSES, state: state, refresh: refresh, applyPreferences: applyPreferences }
+    __testing: { crewNow: crewNow, crewPhase: crewPhase, crewCaption: crewCaption, layoutTiles: layoutTiles, barOf: barOf, MAX_TILES: MAX_TILES, FAREWELL_MS: FAREWELL_MS, phaseOf: phaseOf, captionOf: captionOf, readPresence: readPresence, animateFace: animateFace, POSES: POSES, state: state, refresh: refresh, applyPreferences: applyPreferences, meet: meet, showGreeting: showGreeting }
   };
 
   if (root.document) {

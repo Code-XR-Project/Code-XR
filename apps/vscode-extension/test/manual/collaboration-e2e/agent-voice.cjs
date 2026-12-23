@@ -3,7 +3,7 @@
 // #1191: everybody in the scene hears the AI chat, and each person mutes it for
 // themselves. The host on this computer, a guest on the LAN and one through the
 // stand-in tunnel, with Code-XR's real voice; what counts as heard is what each
-// page sends to its loudspeakers.
+// page sends to its loudspeakers. First (#1200), each is greeted by name as they arrive.
 // From apps/vscode-extension, after `npm run compile-tests` and `npm run compile`
 // (for the plugin, `npm run build --workspace code-xr-agent-kit`):
 //   node test/manual/collaboration-e2e/agent-voice.cjs [--in extension|claude]
@@ -12,7 +12,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { launch, host, lanGuest, tunnelGuest } = require('./lib.cjs');
+const { launch, host, lanGuest, tunnelGuest, watch } = require('./lib.cjs');
 const { openers, stopEverything } = require('./openers.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..', '..', '..', '..');
@@ -64,10 +64,20 @@ function tapLoudspeakers() {
     taps.forEach((tap) => { const wave = new Float32Array(tap.fftSize); tap.getFloatTimeDomainData(wave); window.__peak = Math.max(window.__peak, ...wave.map(Math.abs)); });
   }, 30);
 }
+/** Keeps the greetings the page gets, from the first: a scene may open in Agent Flow. */
+function keepGreetings() {
+  window.__greetings = [];
+  const timer = window.setInterval(() => {
+    const client = window.CodeXRCollaborationRuntime?.getClient?.();
+    if (!client) { return; }
+    window.clearInterval(timer);
+    client.onMessage('agent-greeting', (message) => window.__greetings.push(message.payload));
+  }, 20);
+}
 async function browser() {
   const made = await launch();
   const newContext = made.newContext.bind(made);
-  made.newContext = async (options) => { const context = await newContext(options); await context.addInitScript(tapLoudspeakers); return context; };
+  made.newContext = async (options) => { const context = await newContext(options); await context.addInitScript(tapLoudspeakers); await context.addInitScript(keepGreetings); return context; };
   return made;
 }
 /** Who hears something, and whose picture of the chat moves its mouth, in the next `ms`. */
@@ -113,7 +123,30 @@ async function say(mailbox) {
   return until('the chat gets what the host said', () => mailbox.take(CHAT.id));
 }
 
-async function run(mailbox) {
+/** #1200: every arrival is greeted by name, for everybody; a reload is not an arrival, a new tab is one. */
+async function greetings(reopenLan) {
+  const seen = () => people.host.evaluate(() => window.__greetings);
+  const names = await people.host.evaluate(() => window.CodeXRCollaborationRuntime.getClient().getParticipants().map((person) => person.displayName));
+  assert.equal(names.length, 3);
+  await until('the three are greeted by name', async () => { const said = await seen(); return names.every((name) => said.some((greeting) => greeting.text.includes(name))); }, 60000);
+  if (place === 'extension') { await hears('the greetings', { host: true, lan: true, tunnel: true }); }
+  await people.host.screenshot({ path: path.join(shots, `${place}-greeting-host.png`) });
+  await silence('the greetings end');
+  console.log('    ' + (await seen()).map((greeting) => greeting.text).join(' | '));
+  assert.equal((await seen()).length, 3, 'one each');
+  await people.lan.reload({ waitUntil: 'load' });
+  await until('the LAN guest reloads the page', () => onTheCall(people.lan));
+  await sleep(4000);
+  assert.equal((await seen()).length, 3, 'a reload is not an arrival');
+  people.lan = await reopenLan();
+  await until('the LAN guest comes in again from a new tab and is greeted', async () => (await seen()).length === 4, 60000);
+  await hears('that greeting', { host: true, lan: true, tunnel: true });
+  console.log('    ' + (await seen())[3].text);
+  await silence('it ends');
+}
+const onTheCall = (page) => page.evaluate(() => !!window.CodeXRAgentCallRuntime?.getState().shown);
+
+async function run(mailbox, reopenLan) {
   await until('the host can talk to the chat', () => people.host.evaluate(() => window.CodeXRVoiceRuntime.getState().available));
   await until('the guests can hear it, and only that', async () => (await Promise.all([people.lan, people.tunnel].map((page) => page.evaluate(() => {
     const s = window.CodeXRVoiceRuntime.getState();
@@ -131,6 +164,9 @@ async function run(mailbox) {
   await until('the chat is on every table', async () => (await Promise.all(Object.values(people).map((page) => page.evaluate(() => { const s = window.CodeXRAgentFlowRuntime.getState(); return s.active && s.buildings > 0; })))).every(Boolean));
   // At their own side of the table, so nobody covers the tunnel guest's picture.
   await Promise.all(Object.entries({ host: -4, lan: 4, tunnel: 0 }).map(([name, x]) => people[name].evaluate((at) => { document.getElementById('rig').object3D.position.x = at; }, x)));
+
+  await greetings(reopenLan);
+  await people.lan.evaluate(() => { document.getElementById('rig').object3D.position.x = 4; });
 
   let said = await say(mailbox);
   await mailbox.reply(CHAT.id, said.id, WORKING, Date.now(), false);
@@ -193,7 +229,14 @@ async function run(mailbox) {
     people.lan = await lanGuest(browsers[1], logs, 'lan', scene.lan, PRIVATE);
     people.tunnel = await tunnelGuest(browsers[2], logs, 'tunnel', { ...scene, private: PRIVATE });
     await Promise.all(Object.values(people).map((page) => page.waitForFunction(() => window.CodeXRCollaborationRuntime?.getClient?.()?.getState?.().peerId && window.CodeXRVoiceRuntime?.getState().mounted, null, { timeout: 60000 })));
-    await run(mailbox);
+    await run(mailbox, async () => {
+      const page = await people.lan.context().newPage();
+      await people.lan.close();
+      watch(page, 'lan again', logs);
+      await page.goto(scene.lan, { waitUntil: 'load' });
+      await until('the LAN guest is on the call again', () => onTheCall(page));
+      return page;
+    });
   } catch (error) {
     failed = error;
     for (const [name, page] of Object.entries(people)) {

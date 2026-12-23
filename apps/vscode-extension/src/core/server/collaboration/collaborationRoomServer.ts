@@ -38,6 +38,7 @@ import {
 import { CollaborationRoomRegistry } from './roomRegistry';
 import * as audience from './roomAudience';
 import * as sharedState from './roomSharedState';
+import { welcomeOnce } from './roomWelcome';
 import { shareInteraction } from './sharedInteractions';
 import { isRemoteParticipant, resolveRejoin, socketsOf } from './roomRejoin';
 import {
@@ -94,6 +95,8 @@ export interface CollaborationApplicationMessageContext {
     broadcast: (payload: Record<string, unknown>) => void;
     /** Everybody in the room but the view that sent the message (#1191). */
     broadcastToOthers: (payload: Record<string, unknown>) => void;
+    /** The sender as a participant if they have just arrived, once; else null (#1200). */
+    welcomeOnce: (tab: string) => ParticipantState | null;
     upsertSharedEntity: (entity: SharedEntityState) => void;
     removeSharedEntity: (entityKind: string, entityId: string) => void;
 }
@@ -374,6 +377,7 @@ export class CollaborationRoomServer {
                     roomId: room.id,
                 }),
                 broadcastToOthers: (payload) => this.registry.broadcast(room, { ...payload, roomId: room.id }, peer.id),
+                welcomeOnce: (tab) => welcomeOnce(room, participantIdOf(peer), tab),
                 upsertSharedEntity: (entity) => this.upsertAuthoritativeEntity(room, entity, peer.id),
                 removeSharedEntity: (entityKind, entityId) => this.removeAuthoritativeEntity(room, entityKind, entityId, peer.id),
             }, message);
