@@ -16,7 +16,7 @@ const { loadTs } = require('./helpers/loadTs.cjs');
 const { createLauncher, exportDestination } = loadTs('mcp/launcherCommand.ts');
 const { COMMANDS, hotspotsText, matchFile, metricsText, turnText } = loadTs('mcp/launcherReports.ts');
 const { DEFAULT_KIT_SETTINGS } = loadTs('settings/kitSettings.ts');
-const { readLastTurn } = loadTs('runtime/lastTurn.ts');
+const { readLastTurn } = loadTs('../../vscode-extension/src/core/server/analysis/lastTurn.ts');
 const { lanAddresses } = loadTs('runtime/lanAddress.ts');
 
 const ROOT = path.resolve('/work/shop');

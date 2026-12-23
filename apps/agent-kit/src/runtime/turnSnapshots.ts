@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { LastTurn } from './lastTurn';
+import type { LastTurn } from '@codexr/core/server/analysis/lastTurn';
 
 /**
  * How the project's files were at each prompt of a chat (#1152), so

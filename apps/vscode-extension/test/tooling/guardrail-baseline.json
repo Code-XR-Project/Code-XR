@@ -87,9 +87,9 @@
     }
   },
   "informational": {
-    "src.files": 596,
-    "src.lines": 103513,
-    "src.functions": 8864,
+    "src.files": 603,
+    "src.lines": 104346,
+    "src.functions": 8988,
     "src.unreachableLines": 2700,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -296,12 +296,12 @@
         "lines": 659
       },
       {
-        "file": "src/features/active-servers/views/handleServerActions.ts",
-        "lines": 629
+        "file": "src/core/remote-access/remoteSessionAuthority.ts",
+        "lines": 642
       },
       {
-        "file": "src/core/remote-access/remoteSessionAuthority.ts",
-        "lines": 627
+        "file": "src/features/active-servers/views/handleServerActions.ts",
+        "lines": 629
       },
       {
         "file": "src/core/analysis/python/executePython.ts",

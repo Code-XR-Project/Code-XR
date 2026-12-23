@@ -3,6 +3,7 @@ import { registerAllCommands } from './app/commands/registerAllCommands';
 import { registerMetricsInEditor } from './features/metrics-in-editor/metricsInEditor';
 import { registerCommitAutomations } from './features/automations/commitAutomations';
 import { registerCodexrMcpProvider } from './features/ai-agents/services/codexrMcpProvider';
+import { registerPointingTool } from './features/ai-agents/services/pointingTool';
 import { registerRiskLens } from './features/ai-agents/services/riskLens';
 import { isFeaturePaused, PAUSABLE_FEATURES } from './core/analysis/launch/pausedFeatures';
 import { registerFirstView } from './features/analysis/services/firstViewSync';
@@ -38,6 +39,14 @@ const startupLogger = CodeXRLogger.getLogger('STARTUP');
 
 let globalModularTreeDataProvider: ModularTreeDataProvider | null = null;
 
+/** What AI agents can call in this VS Code (feature-detected: an older one gets nothing). */
+function registerAgentTools(context: vscode.ExtensionContext): void {
+    // #632: the Code-XR MCP server.
+    registerCodexrMcpProvider(context);
+    // #1223: VS Code's own AI chat points at the building of the file it talks about.
+    registerPointingTool(context);
+}
+
 export async function activate(context: vscode.ExtensionContext) {
     const activationStartedAt = Date.now();
 
@@ -72,8 +81,7 @@ export async function activate(context: vscode.ExtensionContext) {
         registerAllCommands(context, modularTreeDataProvider, undefined);
         // #173/#178: the Code-XR IDE's metric checks and lenses, from the same core.
         registerMetricsInEditor(context);
-        // #632: the Code-XR MCP server for AI agents (feature-detected; older VS Code gets nothing).
-        registerCodexrMcpProvider(context);
+        registerAgentTools(context);
         // #637: the same file-risk briefing as a CodeLens on line 1 of every analysed file (#1119: not while paused).
         if (!isFeaturePaused('fileRisk')) {
             registerRiskLens(context);

@@ -9,10 +9,8 @@ import { NO_SCENE_STATE, writeLiveState } from '@codexr/core/agent-context/analy
 import { AnalysisOrchestrator } from '@codexr/core/analysis/analysisOrchestrator';
 import { AnalysisConfigurationStorage } from '@codexr/core/analysis/configuration/analysisConfigurationStorage';
 import { ExecutePython } from '@codexr/core/analysis/python/executePython';
-import { analysisRefreshCoordinator } from '@codexr/core/analysis/refresh/analysisRefreshCoordinator';
 import type { UnifiedAnalysisSession } from '@codexr/core/analysis/session/analysisSession';
 import { UnifiedSessionRegistry } from '@codexr/core/analysis/session/sessionRegistry';
-import { SessionWatcherManager } from '@codexr/core/analysis/watchers/sessionWatcherManager';
 import { initializeSettingsAccessors } from '@codexr/core/charts/settings/settingsAccessors';
 import { CollaborationProfileManager } from '@codexr/core/collaboration/collaborationProfileManager';
 import type { CloudflaredDownload } from '@codexr/core/remote-access/cloudflaredBinaryManager';
@@ -23,6 +21,7 @@ import type { FileVersionDelta } from '@codexr/core/metrics/fileVersionMetrics';
 import { parseFunctionMetrics, type FunctionMetric } from '@codexr/core/metrics/functionMetrics';
 import { PythonEnvStorage } from '@codexr/core/python-env/pythonEnvStorage';
 import { VenvManager } from '@codexr/core/python-env/venvManager';
+import { PAGE_JOIN_RETRIES_MS, measureAgain, refreshInPlace, showInPages } from '@codexr/core/server/analysis/openScene';
 import { revealInScene, scenePathOf, sceneViewerCount } from '@codexr/core/server/analysis/sceneReveal';
 import { RemoteAccessManager } from '@codexr/core/remote-access/remoteAccessManager';
 import { isLoopbackAddress } from '@codexr/core/server/analysis/editorNavigation';
@@ -37,7 +36,7 @@ import type { HeadlessHost } from '../host/headlessHost';
 import type { ProjectPaths } from '../host/kitPaths';
 import { applyToCore, storeSettings } from '../settings/applySettings';
 import { DEFAULT_KIT_SETTINGS, launchFingerprint, type KitSettings } from '../settings/kitSettings';
-import { claudeCodeTranscriptFile, readLastTurn, type LastTurn } from './lastTurn';
+import { claudeCodeTranscriptFile, readLastTurn, type LastTurn } from '@codexr/core/server/analysis/lastTurn';
 import { lanAddresses, type LanAddress } from './lanAddress';
 import { exportSession } from './sceneExport';
 import { SceneShare, type ShareNews, type ShareStatus } from './sceneShare';
@@ -148,9 +147,6 @@ export interface ShownInPages {
     /** Some of them are on another device, whose view these commands never move. */
     readonly elsewhere: boolean;
 }
-
-/** A page opened by a command joins the scene's room some seconds later: what it has to see is sent again then. */
-const PAGE_JOIN_RETRIES_MS = [3000, 7000] as const;
 
 /** Resolves an agent's path argument against the project; refuses what does not exist. */
 export function resolveTarget(root: string, value: string | null, kind: 'directory' | 'file'): string {
@@ -509,12 +505,7 @@ export class KitRuntime implements AgentActions {
     /** Measures what changed on disk since the last time; `force` even when nothing seems to have. */
     private async remeasure(scene: RunningScene, force: boolean): Promise<void> {
         const { id } = this.sessionOf(scene);
-        await SessionWatcherManager.reconcileSession(id);
-        if (force) {
-            await analysisRefreshCoordinator.forceRefreshModeAndWait(id, 'single', this.options.launchTimeoutMs ?? 300_000);
-        } else {
-            await analysisRefreshCoordinator.refreshMode(id, 'single');
-        }
+        await measureAgain(id, { force, timeoutMs: this.options.launchTimeoutMs });
     }
 
     /**
@@ -525,9 +516,7 @@ export class KitRuntime implements AgentActions {
     public refreshInPlace(): Promise<SceneInfo> {
         return this.enqueue(async () => {
             const scene = this.sceneOrExplain();
-            await this.remeasure(scene, true);
-            // Agent Flow's city is laid out from the same measurements.
-            await analysisRefreshCoordinator.forceRefreshMode(scene.sessionId as string, 'agent-flow').catch(() => undefined);
+            await refreshInPlace(this.sessionOf(scene).id, this.options.launchTimeoutMs);
             if (this.scene === scene) {
                 this.scene = { ...scene, files: countAnalysedFiles(scene.analysisDir) };
                 await this.publish();
@@ -609,13 +598,8 @@ export class KitRuntime implements AgentActions {
     }
 
     private async showInPages(scene: RunningScene, send: (() => unknown) | null): Promise<ShownInPages> {
-        const viewers = sceneViewerCount([scene.serverId]);
-        const opened = viewers === 0 && await this.options.host.openExternal(scene.url);
-        send?.();
-        for (const delay of opened && send ? PAGE_JOIN_RETRIES_MS : []) {
-            setTimeout(send as () => unknown, delay).unref();
-        }
-        return { opened, viewers, elsewhere: this.visitorsOf(scene) };
+        const shown = await showInPages(scene.serverId, () => this.options.host.openExternal(scene.url), send);
+        return { ...shown, elsewhere: this.visitorsOf(scene) };
     }
 
     /**

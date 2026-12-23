@@ -229,6 +229,12 @@ export class AgentFlowService {
         return deleted;
     }
 
+    /** Chats of this folder were deleted by a command (#1222): the table stops showing one of them, and the picker drops them. */
+    public forgetSources(sourceIds: readonly string[]): void {
+        if (this.entity.sourceId && sourceIds.includes(this.entity.sourceId)) { this.close(); }
+        this.setEntity({ sourcesRevision: (this.entity.sourcesRevision ?? 0) + 1 });
+    }
+
     /** Opens a source object directly (the IDE's live chats, tests). */
     public openSource(source: AgentTraceSource): AgentFlowEntity {
         this.close(false);

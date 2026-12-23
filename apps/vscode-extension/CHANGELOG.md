@@ -16,6 +16,17 @@
   - Active Servers > Start remote connection shares one server, whatever the setting says.
   - Server Configuration > Internet link with every analysis brings the old behaviour back. It is off in a new installation; a value you already have saved is kept.
 - **Open Project in Agent Flow** (AI AGENTS, Command Palette, #1218): analyses the whole project and follows your newest live Claude Code or Codex chat. Run it again and the scene that is running opens.
+- **Commands on the open scene** (AI AGENTS > On the open scene..., Command Palette, #1221), what `/code-xr` does in Claude Code:
+  - Go to File in XR Scene: the camera flies to the building. Also in the menus of the editor and the explorer.
+  - Replay the Last Turns in Agent Flow: the last one, or up to ten.
+  - Measure Again in the Open XR Scene: now, in place, at the same address.
+  - Show Hotspots, Show Metrics of This File and Show What the Last Prompt Changed: lists whose rows open the code.
+  - The last prompt is read from your Claude Code chat, which does not record what shell commands change: the list says so.
+  - The chat that Agent Flow shows is marked in AI AGENTS.
+- **Delete Old Claude Code Chats of This Project** (AI AGENTS > Agent chats, Command Palette, #1222): says how many there are and asks first. A chat that is running is always kept.
+- **VS Code's AI chat points at buildings** (#1223): when an answer is mainly about one file, or one function, its building lights up in the open scene.
+  - It only points: the chat gets no measurement of your code.
+  - Setting `codeXR.agents.pointing`, on by default.
 - **Explore Alternative Futures...** (Command Palette, #997): describe a change and Claude Code implements it in two to four ways at once (Minimal change, Clean structure, Defensive and tested, or your own strategies), each in its own disposable git worktree.
   - Every result is committed on its own branch and measured against the same commit: complexity added to product code and to tests, lines of code, functions, files, lines added and removed, the file that grows most, and your test command.
   - A panel compares them side by side, names the best future per criterion and suggests a balanced one with its reason. Adopt one (merged into your branch) or discard all; every worktree and branch is then removed.
@@ -244,6 +255,8 @@
   - Pointers (mouse, gaze, both lasers) are no longer re-tested against the scene every frame: a still pointer about ten times a second, a moving one every other frame, and a click always lands on what the pointer showed. Instanced objects (Agent Flow's buildings and floors) skip the instances a ray cannot reach.
   - The label placer (Agent Flow's floating cards and plates) only ray-tests what can actually hide a label, the largest JavaScript cost of an Agent Flow replay.
   - `npm run bench:xr` also reports the CPU time of a whole frame and the pointer raycasting per frame.
+- **Dependency graph from the first second** (#1217): choosing it while it is still being made waits for it, instead of saying that an analysis is already running.
+- **Ending a share** (#1229): only its guests lose access. A page of this computer keeps its place, and a link of it not opened yet still works.
 
 #### Removed
 
