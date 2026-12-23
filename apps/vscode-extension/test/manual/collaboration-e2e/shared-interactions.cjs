@@ -348,6 +348,8 @@ async function charts() {
   await everyone('and the cylinders stand', () => { const el = document.getElementById('chart'); return !new window.THREE.Box3().setFromObject(el.object3D).isEmpty(); }, true);
   await quiet();
   await everyone('with the same fields', field, await people.host.evaluate(field));
+  await pickChart(people.host, 'boats');
+  await everyone('and the city again', chart, ['boats', 'babia-boats']);
 }
 
 // ---- The room itself: the guide, a screen that follows, a lost connection -------
@@ -408,7 +410,7 @@ async function room() {
   await clickBox(people.host, 'validation.py');
   await quiet();
   await people.lan.evaluate(() => window.reconnect());
-  await everyone('somebody else acted meanwhile: the room\'s table counts', cards, ['reports.py', 'validation.py']);
+  await everyone('the card they closed meanwhile and the one the host opened both count', cards, ['validation.py']);
 }
 
 // ---- Inside a folder and a file (drill-down) ---------------------------------
