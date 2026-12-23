@@ -3,7 +3,7 @@ import type { ServerSettings } from '../../../core/server/serverSettingsManager'
 import type { LaunchMode } from '../../../core/server/registry/activeServerModel';
 import { openServerInBrowser, openServerInPanel } from '../services/serverOpenActions';
 import { showFirstView } from '../../../core/server/analysis/firstView';
-import { NetworkUtils } from '../../../core/server/networkUtils';
+import { getActiveServerRegistry } from '../../../core/server/registry/activeServerRegistry';
 import { getLogger } from '../../../platform/logging/sink';
 
 const logger = getLogger('SERVER');
@@ -75,26 +75,14 @@ export async function handleAutoOpening(
     if (!isAutoOpenEnabled) {
         logger.debug('Auto-open is disabled, showing success notification only');
         
-        // Extract port from serverUrl to generate network URLs
-        const portMatch = serverUrl.match(/:(\d+)/);
-        const port = portMatch ? parseInt(portMatch[1]) : null;
-        const protocol = serverUrl.startsWith('https') ? 'https' : 'http';
-        
-        let notificationMessage = `Server launched successfully on ${serverUrl}`;
-        
-        // Add network access information if port is available
-        if (port) {
-            const localIP = NetworkUtils.getLocalIPAddress();
-            if (localIP !== 'localhost') {
-                const networkUrl = `${protocol}://${localIP}:${port}`;
-                notificationMessage = `Server launched successfully! Network: ${networkUrl} Local: ${serverUrl}`;
-                logger.debug(() => `Network access URL: ${networkUrl}`);
-            }
-        }
+        const networkUrl = getActiveServerRegistry().getServer(activeServerId)?.lan?.url;
+        const notificationMessage = networkUrl
+            ? `Server launched successfully! Network: ${networkUrl} Local: ${serverUrl}`
+            : `Server launched successfully on ${serverUrl}`;
         
         void vscode.window.showInformationMessage(
             notificationMessage,
-            'Open Now', 'Copy Network URL'
+            'Open Now', ...(networkUrl ? ['Copy Network URL'] : [])
         ).then(action => {
             if (action === 'Open Now') {
                 // Use the active server action handler to respect the configured mode
@@ -103,13 +91,9 @@ export async function handleAutoOpening(
                 } else {
                     void openLaunchedServerInPanel(activeServerId);
                 }
-            } else if (action === 'Copy Network URL' && port) {
-                const localIP = NetworkUtils.getLocalIPAddress();
-                if (localIP !== 'localhost') {
-                    const networkUrl = `${protocol}://${localIP}:${port}`;
-                    void vscode.env.clipboard.writeText(networkUrl);
-                    void vscode.window.showInformationMessage('Network URL copied to clipboard');
-                }
+            } else if (action === 'Copy Network URL' && networkUrl) {
+                void vscode.env.clipboard.writeText(networkUrl);
+                void vscode.window.showInformationMessage('Network URL copied to clipboard');
             }
         });
         return;

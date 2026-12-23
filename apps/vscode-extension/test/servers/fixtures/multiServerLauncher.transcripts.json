@@ -756,7 +756,7 @@
       "log: SERVER: Determined server type: [\"http\"]",
       "log: SERVER: Checking availability of port 3000...",
       "log: SERVER: Port 3000 is available",
-      "log: SERVER: DEBUG - Configuring server to listen on 0.0.0.0:3000 for network access",
+      "log: SERVER: DEBUG - Configuring server to listen on 127.0.0.1:3000 for network access",
       "log: SERVER: Using static root: <fixture>/scene",
       "log: SERVER: Main file configured: index.html",
       "log: SERVER: Creating HTTP server...",
@@ -780,15 +780,14 @@
       "log: SERVER: Successfully registered server server_<time>_<random> (active ID: server-3000-<time>) via registrar service",
       "log: SERVER: Currently managing 1 server(s)",
       "log: SERVER: Auto-open configuration: enabled=false, mode=browser",
-      "log: SERVER: Auto-open is disabled, showing success notification only",
-      "log: SERVER: Network access URL: http://192.0.2.10:3000"
+      "log: SERVER: Auto-open is disabled, showing success notification only"
     ],
     "constructed": [
       {
         "kind": "http",
         "config": {
           "port": 3000,
-          "host": "0.0.0.0",
+          "host": "127.0.0.1",
           "staticRoot": "<fixture>/scene",
           "enableCors": true,
           "allowedOrigins": [
@@ -827,7 +826,7 @@
     "messages": [
       {
         "kind": "info",
-        "message": "Server launched successfully! Network: http://192.0.2.10:3000 Local: http://localhost:3000",
+        "message": "Server launched successfully! Network: http://192.0.2.10:3000/k7m2qxab Local: http://localhost:3000",
         "items": [
           "Open Now",
           "Copy Network URL"
@@ -840,7 +839,7 @@
       }
     ],
     "executedCommands": [],
-    "clipboard": "http://192.0.2.10:3000"
+    "clipboard": "http://192.0.2.10:3000/k7m2qxab"
   },
   "no auto-open, answered \"Open Now\" in browser mode": {
     "console": [
@@ -876,7 +875,6 @@
       "log: SERVER: Currently managing 1 server(s)",
       "log: SERVER: Auto-open configuration: enabled=false, mode=browser",
       "log: SERVER: Auto-open is disabled, showing success notification only",
-      "log: SERVER: Network access URL: http://192.0.2.10:3000",
       "log: SERVER: Opening server server-3000-<time> in browser via shared handler",
       "log: ACTIVE_SERVER: Opening server server-3000-<time> in browser",
       "log: ACTIVE_SERVER: Opened http://localhost:3000 in browser"
@@ -931,10 +929,9 @@
     "messages": [
       {
         "kind": "info",
-        "message": "Server launched successfully! Network: http://192.0.2.10:3000 Local: http://localhost:3000",
+        "message": "Server launched successfully on http://localhost:3000",
         "items": [
-          "Open Now",
-          "Copy Network URL"
+          "Open Now"
         ]
       },
       {
@@ -980,7 +977,6 @@
       "log: SERVER: Currently managing 1 server(s)",
       "log: SERVER: Auto-open configuration: enabled=false, mode=lateralPanel",
       "log: SERVER: Auto-open is disabled, showing success notification only",
-      "log: SERVER: Network access URL: http://192.0.2.10:3000",
       "log: SERVER: Opening server server-3000-<time> in lateral panel via shared handler",
       "log: ACTIVE_SERVER: Opening server server-3000-<time> in lateral panel",
       "log: ACTIVE_SERVER: Opening HTTP server server-3000-<time> (http://localhost:3000) in lateral panel",
@@ -1037,10 +1033,9 @@
     "messages": [
       {
         "kind": "info",
-        "message": "Server launched successfully! Network: http://192.0.2.10:3000 Local: http://localhost:3000",
+        "message": "Server launched successfully on http://localhost:3000",
         "items": [
-          "Open Now",
-          "Copy Network URL"
+          "Open Now"
         ]
       },
       {
@@ -1061,7 +1056,7 @@
       "log: SERVER: Determined server type: [\"https-default\"]",
       "log: SERVER: Checking availability of port 3000...",
       "log: SERVER: Port 3000 is available",
-      "log: SERVER: DEBUG - Configuring server to listen on 0.0.0.0:3000 for network access",
+      "log: SERVER: DEBUG - Configuring server to listen on 127.0.0.1:3000 for network access",
       "log: SERVER: Using static root: <fixture>/scene",
       "log: SERVER: Main file configured: index.html",
       "log: SERVER: Creating HTTPS server with generated local certificates...",
@@ -1084,6 +1079,7 @@
       "log: SERVER: Registered server customName: [\"<undefined>\"]",
       "log: SERVER: Successfully registered server server_<time>_<random> (active ID: server-3000-<time>) via registrar service",
       "log: SERVER: Currently managing 1 server(s)",
+      "warn: SERVER: The server is not open to the network: [\"<Error: This computer is not on any network, so no other device can reach the scene.>\"]",
       "log: SERVER: Auto-open configuration: enabled=false, mode=browser",
       "log: SERVER: Auto-open is disabled, showing success notification only"
     ],
@@ -1092,7 +1088,7 @@
         "kind": "https-default",
         "config": {
           "port": 3000,
-          "host": "0.0.0.0",
+          "host": "127.0.0.1",
           "staticRoot": "<fixture>/scene",
           "enableCors": true,
           "allowedOrigins": [
@@ -1133,8 +1129,7 @@
         "kind": "info",
         "message": "Server launched successfully on https://localhost:3000",
         "items": [
-          "Open Now",
-          "Copy Network URL"
+          "Open Now"
         ]
       }
     ],

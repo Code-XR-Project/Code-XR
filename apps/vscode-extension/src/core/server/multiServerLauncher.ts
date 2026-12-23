@@ -1,4 +1,5 @@
 import { PortManager } from './portManager';
+import { openToLanAtLaunch } from './lanLinks';
 import { getServerBindHost } from './serverBindHost';
 import { ServerSettingsManager } from './serverSettingsManager';
 import { LaunchMode, CertMode } from './registry/activeServerModel';
@@ -157,7 +158,7 @@ export class MultiServerLauncher {
             const requestedPort = settings.defaultPort;
             const finalPort = await this.findAvailablePortWithLogging(requestedPort);
 
-            // Every interface (LAN headsets) unless the host restricted it (serverBindHost.ts).
+            // This computer; the network has a door of its own (lanLinks.ts), or every interface where the host has none (serverBindHost.ts).
             const host = getServerBindHost();
             logger.debug(() => `DEBUG - Configuring server to listen on ${host}:${finalPort} for network access`);
             const result = await launchServerByType(
@@ -244,6 +245,8 @@ export class MultiServerLauncher {
                         httpsOverridden: isHttpsOverridden
                     };
                 }
+
+                await openToLanAtLaunch(serverInfo.activeServerId);
 
                 // Handle auto-opening based on configuration. A failure to open
                 // the page does not undo a server that is running and listed.

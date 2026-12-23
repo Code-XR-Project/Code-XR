@@ -1,3 +1,4 @@
+import type { LanLink } from '../lanLinks';
 import { EventEmitter } from 'events';
 import { ActiveServer, ActiveServerMetadata, ActiveServerRuntime, RegistryEvent, RegistryEventType, LaunchMode, CertMode } from './activeServerModel';
 import { RemoteAccessState } from '../../remote-access/remoteAccessModel';
@@ -170,6 +171,15 @@ export class ActiveServerRegistry {
         server.remoteAccess = { ...state };
         this.emitEvent('serverUpdated', serverId, server);
         return true;
+    }
+
+    /** The local network's link of a server changed; null when it is closed. */
+    public updateLanLink(serverId: string, link: LanLink | null): void {
+        const server = this.servers.get(serverId);
+        if (server && server.lan?.url !== link?.url) {
+            server.lan = link ?? undefined;
+            this.emitEvent('serverUpdated', serverId, server);
+        }
     }
 
     /**

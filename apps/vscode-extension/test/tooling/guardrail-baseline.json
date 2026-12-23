@@ -83,13 +83,13 @@
     "commands.internalByKind": {
       "legacy-alias": 2,
       "programmatic": 3,
-      "tree-item": 33
+      "tree-item": 34
     }
   },
   "informational": {
-    "src.files": 611,
-    "src.lines": 105361,
-    "src.functions": 9119,
+    "src.files": 613,
+    "src.lines": 105579,
+    "src.functions": 9146,
     "src.unreachableLines": 2700,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -255,7 +255,7 @@
       },
       {
         "ccn": 15,
-        "lines": 157,
+        "lines": 159,
         "function": "launchServer",
         "file": "src/core/server/multiServerLauncher.ts"
       },
@@ -277,7 +277,7 @@
       },
       {
         "file": "src/core/server/httpServer.ts",
-        "lines": 824
+        "lines": 826
       },
       {
         "file": "src/core/server/collaboration/collaborationRoomServer.ts",
@@ -296,12 +296,12 @@
         "lines": 659
       },
       {
-        "file": "src/core/remote-access/remoteSessionAuthority.ts",
-        "lines": 642
+        "file": "src/features/active-servers/views/handleServerActions.ts",
+        "lines": 647
       },
       {
-        "file": "src/features/active-servers/views/handleServerActions.ts",
-        "lines": 629
+        "file": "src/core/remote-access/remoteSessionAuthority.ts",
+        "lines": 642
       },
       {
         "file": "src/core/analysis/python/executePython.ts",

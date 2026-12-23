@@ -6,7 +6,7 @@ import { openServerInBrowser, openServerInPanel, openServerWhereLaunched } from 
 import { confirmGuestsReadChat, confirmSharing } from '../../../core/remote-access/sharingConsent';
 import { withServer } from '../services/withServer';
 import { showHeadsetQrPanel } from '../services/headsetQrPanel';
-import { NetworkUtils } from '../../../core/server/networkUtils';
+import { closeToLan, currentLanLink, NO_NETWORK, openToLan } from '../../../core/server/lanLinks';
 import { RemoteAccessManager } from '../../../core/remote-access/remoteAccessManager';
 import { COLLABORATION_AVATARS } from '../../../core/collaboration/collaborationProfile';
 import { ConnectedParticipantSummary } from '../../../core/collaboration/connectedParticipant';
@@ -90,17 +90,10 @@ export class ServerActionHandlers {
         
         return withServer(serverId, async (server) => {
             try {
-                // Extract port and protocol from server URL
-                const portMatch = server.url.match(/:(\d+)/);
-                const port = portMatch ? parseInt(portMatch[1]) : null;
-                const protocol = server.url.startsWith('https') ? 'https' : 'http';
+                const networkUrl = (await currentLanLink(serverId))?.url;
             
-                const localIP = NetworkUtils.getLocalIPAddress();
-                const hasNetworkAccess = localIP !== 'localhost' && port;
-            
-                if (hasNetworkAccess) {
+                if (networkUrl) {
                     // Show options for localhost vs network URL
-                    const networkUrl = `${protocol}://${localIP}:${port}`;
                     const choice = await vscode.window.showQuickPick([
                         {
                             label: 'Local URL',
@@ -110,7 +103,7 @@ export class ServerActionHandlers {
                         {
                             label: 'Network URL', 
                             description: networkUrl,
-                            detail: 'For access from other devices on the network'
+                            detail: 'For other devices on the network: only who has this link gets in'
                         }
                     ], {
                         placeHolder: 'Choose URL type to copy'
@@ -122,7 +115,7 @@ export class ServerActionHandlers {
                 
                     const urlToCopy = choice.label.includes('Network') ? networkUrl : server.url;
                     await vscode.env.clipboard.writeText(urlToCopy);
-                    logger.debug(() => `Copied ${urlToCopy} to clipboard`);
+                    logger.debug('Copied the URL to the clipboard');
                     void vscode.window.showInformationMessage(`Copied ${choice.label.includes('Network') ? 'Network' : 'Local'} URL to clipboard`);
                 } else {
                     // Fallback to original behavior if no network access available
@@ -143,10 +136,29 @@ export class ServerActionHandlers {
             void vscode.window.showErrorMessage(`Server not found: ${serverId}`);
             return;
         }
-        const protocol = server.url.startsWith('https') ? 'https' : 'http';
-        const lanUrl = NetworkUtils.getPrimaryExternalUrl(server.port, protocol);
+        const lanUrl = (await currentLanLink(serverId))?.url;
+        if (!lanUrl) {
+            void vscode.window.showWarningMessage(server.lan ? NO_NETWORK : 'This server is closed to the local network.');
+            return;
+        }
         await vscode.env.clipboard.writeText(lanUrl);
         void vscode.window.showInformationMessage(`Network address copied: ${lanUrl}`);
+    }
+
+    /** #1220: a link for the local network, copied, or the end of the one there was. */
+    public static async toggleLan(serverId: string): Promise<void> {
+        if (getActiveServerRegistry().getServer(serverId)?.lan) {
+            closeToLan(serverId);
+            void vscode.window.showInformationMessage('Only this computer opens this server now. The link you gave does not work any more.');
+            return;
+        }
+        try {
+            const { url } = await openToLan(serverId);
+            await vscode.env.clipboard.writeText(url);
+            void vscode.window.showInformationMessage(`Your local network opens this server with this link, copied: ${url}`);
+        } catch (error) {
+            void vscode.window.showWarningMessage(error instanceof Error ? error.message : String(error));
+        }
     }
 
     /** #19: the address a standalone headset opens to join this server's scene, and its QR code. */
@@ -253,7 +265,7 @@ export class ServerActionHandlers {
         const isRemote = participant.connectionScope === 'remote';
         const consequence = isRemote
             ? 'Their remote session will be revoked: they will need a new invitation and pairing code to join again.'
-            : 'They are on the local network, so they can open the server address again unless you stop the server.';
+            : 'They are on the local network, so they can open its link again unless you close the server to the local network.';
         const confirmation = await vscode.window.showWarningMessage(
             `Remove ${participant.displayName} from the session?`,
             { modal: true, detail: `${consequence}\n\nThey will see a message explaining they were removed.` },
@@ -533,6 +545,11 @@ export class ServerActionHandlers {
 
         actions.push(
             {
+                label: server.lan ? 'Close to the local network' : 'Open to the local network',
+                description: server.lan ? 'The link you gave stops working' : 'Get a link for a headset, a phone or another computer',
+                action: 'toggleLan'
+            },
+            {
                 label: 'Copy URL',
                 description: 'Copy server URL to clipboard',
                 action: 'copyUrl'
@@ -609,6 +626,7 @@ export class ServerActionHandlers {
             openInBrowser: (serverId) => this.openInBrowser(serverId),
             openInPanel: (serverId) => this.openInPanel(serverId),
             copyUrl: (serverId) => this.copyUrl(serverId),
+            toggleLan: (serverId) => this.toggleLan(serverId),
             showDetails: (serverId) => this.showServerDetails(serverId),
             startRemoteAccess: (serverId) => this.startRemoteAccess(serverId),
             copyRemoteInvitation: (serverId) => this.copyRemoteInvitation(serverId),

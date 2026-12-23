@@ -26,6 +26,8 @@ export interface ServerSettings {
         autoOpen: boolean;
         openMode: 'browser' | 'lateralPanel';
     };
+    /** Whether a server that starts opens to the local network, for who has its link (lanLinks.ts, #1220). */
+    localNetwork: boolean;
     remoteAccess: RemoteAccessSettings;
     configNonce: string;
     version: string;
@@ -46,6 +48,7 @@ export const DEFAULT_SERVER_SETTINGS: ServerSettings = {
         autoOpen: true,
         openMode: 'browser',
     },
+    localNetwork: true,
     remoteAccess: { ...DEFAULT_REMOTE_ACCESS_SETTINGS },
     configNonce: generateNonce(),
     version: '1.2.0',
@@ -226,6 +229,7 @@ export class ServerSettingsManager {
         port: number;
         autoOpen: boolean;
         openMode: string;
+        localNetwork: boolean;
         remoteAccessEnabled: boolean;
     } {
         let httpModeDisplay: string;
@@ -246,6 +250,7 @@ export class ServerSettingsManager {
             port: this.settings.defaultPort,
             autoOpen: this.settings.launch.autoOpen,
             openMode: this.settings.launch.openMode === 'browser' ? 'Browser' : 'Lateral Panel',
+            localNetwork: this.settings.localNetwork,
             remoteAccessEnabled: this.settings.remoteAccess.enabled,
         };
     }

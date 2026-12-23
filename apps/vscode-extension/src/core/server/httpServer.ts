@@ -69,13 +69,14 @@ export interface HttpServerConfig {
  */
 export class HttpServer {
     private server: http.Server | null = null;
+    /** Whose requests this one answers: its own server, or the one of an HTTPS server (httpsServerBase.ts). */
+    private nodeServer: http.Server | null = null;
     private readonly staticAssets: StaticAssetServer;
     private readonly policy: RemoteAccessPolicy;
     private readonly pairingApi: RemotePairingApi;
     private readonly sessionApi: CollaborationSessionApi;
     private config: HttpServerConfig;
     private isRunning: boolean = false;
-    private upgradeAttached = false;
     private broadcastSignalingServer: ScreenBroadcastSignalingServer | null = null;
     private collaborationRoomServer: CollaborationRoomServer | null = null;
     private liveChannelEndpoint: LiveChannelEndpoint | null = null;
@@ -244,13 +245,14 @@ export class HttpServer {
         });
     }
 
-    /** #1151: also serves this scene to the local network, at this computer's `addresses`, to who has the link with `key` (networkListener.ts). */
-    public async openToNetwork(key: string, addresses: readonly string[], certificate: NetworkCertificate): Promise<NetworkOpening> {
+    /** #1151: also serves this scene to the local network, at this computer's `addresses`, to who has the link with `key` (networkListener.ts); without a certificate unless one is given. */
+    public async openToNetwork(key: string, addresses: readonly string[], certificate: NetworkCertificate = { kind: 'none' }): Promise<NetworkOpening> {
+        const server = this.nodeServer;
         return this.network.open({
-            context: this.config.extensionContext, port: this.config.port, addresses, key, certificate,
+            context: this.config.extensionContext, port: this.getListeningPort() ?? this.config.port, addresses, key, certificate,
             onRequest: (request, response) => this.handleRequest(request, response),
-            onUpgrade: (request, socket, head) => { this.server?.emit('upgrade', request, socket, head); },
-        }, () => this.isRunning);
+            onUpgrade: (request, socket, head) => { server?.emit('upgrade', request, socket, head); },
+        }, () => !!server?.listening);
     }
 
     /** #1181: only this computer (and who came through the tunnel) keeps the scene; false when the network did not have it. */
@@ -291,7 +293,7 @@ export class HttpServer {
 
     /** The port the listener is actually bound to, or null when not listening. */
     public getListeningPort(): number | null {
-        const address = this.server?.address();
+        const address = this.nodeServer?.address();
         return address && typeof address === 'object' ? address.port : null;
     }
 
@@ -775,10 +777,10 @@ export class HttpServer {
     }
 
     public attachToNodeServer(server: http.Server): void {
-        if (this.upgradeAttached) {
+        if (this.nodeServer) {
             return;
         }
-        this.upgradeAttached = true;
+        this.nodeServer = server;
         // Live updates (live reload, LivePanel) share the upgrade event and the
         // room's authorisation policy; channels are keyed like the watchers publish.
         this.liveChannelEndpoint = attachLiveChannelEndpoint(server, {

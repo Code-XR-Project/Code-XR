@@ -3,7 +3,6 @@ import * as vscode from 'vscode';
 import { ActiveServer } from '../../../core/server/registry/activeServerModel';
 import { COLLABORATION_AVATARS } from '../../../core/collaboration/collaborationProfile';
 import { ConnectedParticipantSummary } from '../../../core/collaboration/connectedParticipant';
-import { NetworkUtils } from '../../../core/server/networkUtils';
 import { CollaborationTreeItem } from '../../collaboration/views/collaborationItems';
 import { getLogger } from '../../../platform/logging/sink';
 
@@ -167,18 +166,7 @@ export class ActiveServerItemFactory {
         server: ActiveServer,
         participants: ConnectedParticipantSummary[],
     ): ActiveServerTreeItem[] {
-        const protocol = server.certMode === 'http' ? 'http' : 'https';
-        const lanUrl = NetworkUtils.getPrimaryExternalUrl(server.port, protocol);
-        const children = [
-            this.createCommandItem(
-                'Local network address',
-                lanUrl,
-                'globe',
-                'codeXR.activeServers.copyLanUrl',
-                server,
-                'info-item',
-            ),
-        ];
+        const children = [this.createLanItem(server)];
 
         // While shared, the invitation URL sits right below the local address:
         // one click copies the link to hand out.
@@ -230,6 +218,15 @@ export class ActiveServerItemFactory {
             server,
         ));
         return children;
+    }
+
+    /** #1220: the link the local network needs, or the way to open it. */
+    private static createLanItem(server: ActiveServer): ActiveServerTreeItem {
+        return server.lan
+            ? this.createCommandItem('Local network address', server.lan.url, 'globe', 'codeXR.activeServers.copyLanUrl', server, 'info-item',
+                `Only who has this link or its QR code gets in. Click to copy.\n${server.lan.url}`)
+            : this.createCommandItem('Local network: closed', 'click to open it', 'circle-slash', 'codeXR.activeServers.toggleLan', server, 'info-item',
+                'Only this computer opens this server. Click to get a link for a headset, a phone or another computer of your network.');
     }
 
     static createParticipantItems(
@@ -405,6 +402,7 @@ export class ActiveServerItemFactory {
             actions.push(['Open in panel', 'codeXR.activeServers.openInPanel', 'open-preview']);
         }
         actions.push(
+            [server.lan ? 'Close to the local network' : 'Open to the local network', 'codeXR.activeServers.toggleLan', server.lan ? 'circle-slash' : 'globe'],
             ['Copy address', 'codeXR.activeServers.copyUrl', 'copy'],
             ['Server information', 'codeXR.activeServers.showDetails', 'info'],
             ['Stop server', 'codeXR.activeServers.stopServer', 'stop-circle'],

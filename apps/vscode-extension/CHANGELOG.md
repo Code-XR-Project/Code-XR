@@ -15,6 +15,11 @@
 - **An internet link opens only when you ask for it** (#1226): starting an analysis no longer opens a public Cloudflare link or offers to download `cloudflared` by itself.
   - Active Servers > Start remote connection shares one server, whatever the setting says.
   - Server Configuration > Internet link with every analysis brings the old behaviour back. It is off in a new installation; a value you already have saved is kept.
+- **Your local network enters only with the link** (#1220): the address of a server ends in a key, and without it every address answers a refusal that says nothing about the project.
+  - The QR code, the copied address, the details and the notification carry the key. An address without it, saved from before, no longer opens.
+  - Server Configuration > Local network opens or closes it for every server, also the ones that are running. Open by default.
+  - Close to the local network, in the actions of a server, ends its visits at once. Opened again, the link is another one.
+  - HTTPS with Code-XR's certificate or your own, and HTTP. The address of WSL, Docker or a VPN is no longer offered first.
 - **Open Project in Agent Flow** (AI AGENTS, Command Palette, #1218): analyses the whole project and follows your newest live Claude Code or Codex chat. Run it again and the scene that is running opens.
 - **Commands on the open scene** (AI AGENTS > On the open scene..., Command Palette, #1221), what `/code-xr` does in Claude Code:
   - Go to File in XR Scene: the camera flies to the building. Also in the menus of the editor and the explorer.

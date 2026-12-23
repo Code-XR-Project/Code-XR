@@ -66,6 +66,21 @@ export class ServerItemFactory {
         );
     }
     
+    /** #1220: whether servers open to the local network, for who has their link. */
+    private static localNetworkOption(open: boolean): ServerTreeItem {
+        return new ServerTreeItem(
+            `Local network: ${open ? 'Open with the link' : 'Closed'}`,
+            vscode.TreeItemCollapsibleState.None,
+            'config-option',
+            {
+                command: 'codexr.server.open',
+                title: 'Open servers to the local network, or keep them on this computer',
+            },
+            new vscode.ThemeIcon(open ? 'broadcast' : 'circle-slash'),
+            'Open: a headset, a phone or another computer of your network enters with the link or QR code of each server, and nobody without it.\nClosed: only this computer opens your servers.\nClick to change it, also for the servers that are running.',
+        );
+    }
+
     /**
      * Create configuration option items
      */
@@ -119,6 +134,7 @@ export class ServerItemFactory {
                 new vscode.ThemeIcon('window'),
                 `Click to change open mode (currently: ${config.openMode})`
             ),
+            this.localNetworkOption(config.localNetwork),
             new ServerTreeItem(
                 `Internet link with every analysis: ${config.remoteAccessEnabled ? 'On' : 'Off'}`,
                 vscode.TreeItemCollapsibleState.None,

@@ -121,7 +121,7 @@ test('the page opens after the view is set, also with Auto-Open off, and a comma
             firstView.setFirstView('historical-compare');
             await handleAutoOpening({ launch: { autoOpen: false } }, 'http://localhost:3000', undefined, 'browser', id);
             assert.match(fake.messages[0].message, /^Code-XR: Historical comparison is not shown first: This folder has no Git history\.$/);
-            assert.deepEqual(fake.messages[1].items, ['Open Now', 'Copy Network URL']);
+            assert.deepEqual(fake.messages[1].items, ['Open Now'], 'closed to the network: no address to copy');
             assert.deepEqual(activated, []);
             await firstView.withFirstView(path.resolve('/p'), 'single', () => handleAutoOpening({ launch: { autoOpen: false } }, 'http://localhost:3000', undefined, 'browser', id));
             assert.deepEqual(activated, ['single']);

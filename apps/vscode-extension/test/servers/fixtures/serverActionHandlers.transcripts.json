@@ -41,6 +41,11 @@
         "items": []
       },
       {
+        "kind": "warning",
+        "message": "This server cannot be opened to the network.",
+        "items": []
+      },
+      {
         "kind": "info",
         "message": "This participant is no longer connected.",
         "items": []
@@ -94,6 +99,10 @@
       ],
       [
         "copyLanUrl",
+        "missing-id"
+      ],
+      [
+        "toggleLan",
         "missing-id"
       ],
       [
@@ -161,6 +170,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -205,6 +215,11 @@
             "action": "openInPanel"
           },
           {
+            "label": "Close to the local network",
+            "description": "The link you gave stops working",
+            "action": "toggleLan"
+          },
+          {
             "label": "Copy URL",
             "description": "Copy server URL to clipboard",
             "action": "copyUrl"
@@ -230,7 +245,7 @@
         "message": "Server Information — Scene A",
         "options": {
           "modal": true,
-          "detail": "Status     Running · up 1h 2m\nAddress    http://localhost:3000\nNetwork    http://192.0.2.10:3000\nPort       3000\nSecurity   HTTP\nMode       Browser\n\nServing    index.html\nFolder     …/demo/scene\nType       http\nDetails    Classic analysis of demo"
+          "detail": "Status     Running · up 1h 2m\nAddress    http://localhost:3000\nNetwork    the link before this network\nPort       3000\nSecurity   HTTP\nMode       Browser\n\nServing    index.html\nFolder     …/demo/scene\nType       http\nDetails    Classic analysis of demo"
         },
         "items": []
       }
@@ -247,6 +262,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -269,7 +285,7 @@
       "log: ACTIVE_SERVER: Showing actions for server server-3000-1768474677000",
       "log: ACTIVE_SERVER: Executing action 'copyUrl' on server server-3000-1768474677000",
       "log: ACTIVE_SERVER: Copying URL for server server-3000-1768474677000",
-      "log: ACTIVE_SERVER: Copied http://192.0.2.10:3000 to clipboard"
+      "log: ACTIVE_SERVER: Copied the URL to the clipboard"
     ],
     "ui": [
       {
@@ -289,6 +305,11 @@
             "label": "Open in Panel",
             "description": "Open server in VS Code lateral panel",
             "action": "openInPanel"
+          },
+          {
+            "label": "Close to the local network",
+            "description": "The link you gave stops working",
+            "action": "toggleLan"
           },
           {
             "label": "Copy URL",
@@ -321,8 +342,8 @@
           },
           {
             "label": "Network URL",
-            "description": "http://192.0.2.10:3000",
-            "detail": "For access from other devices on the network"
+            "description": "http://192.0.2.10:3000/k7m2qxab",
+            "detail": "For other devices on the network: only who has this link gets in"
           }
         ],
         "options": {
@@ -347,6 +368,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -361,7 +383,7 @@
       "refreshServers"
     ],
     "executedCommands": [],
-    "clipboard": "http://192.0.2.10:3000",
+    "clipboard": "http://192.0.2.10:3000/k7m2qxab",
     "unusedAnswers": 0
   },
   "quick pick on an HTTP server: Open in Panel": {
@@ -390,6 +412,11 @@
             "label": "Open in Panel",
             "description": "Open server in VS Code lateral panel",
             "action": "openInPanel"
+          },
+          {
+            "label": "Close to the local network",
+            "description": "The link you gave stops working",
+            "action": "toggleLan"
           },
           {
             "label": "Copy URL",
@@ -437,6 +464,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -478,6 +506,11 @@
             "action": "openInPanel"
           },
           {
+            "label": "Close to the local network",
+            "description": "The link you gave stops working",
+            "action": "toggleLan"
+          },
+          {
             "label": "Copy URL",
             "description": "Copy server URL to clipboard",
             "action": "copyUrl"
@@ -511,6 +544,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -563,6 +597,11 @@
             "action": "stopRemoteAccess"
           },
           {
+            "label": "Close to the local network",
+            "description": "The link you gave stops working",
+            "action": "toggleLan"
+          },
+          {
             "label": "Copy URL",
             "description": "Copy server URL to clipboard",
             "action": "copyUrl"
@@ -605,6 +644,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -659,6 +699,11 @@
             "action": "stopRemoteAccess"
           },
           {
+            "label": "Close to the local network",
+            "description": "The link you gave stops working",
+            "action": "toggleLan"
+          },
+          {
             "label": "Copy URL",
             "description": "Copy server URL to clipboard",
             "action": "copyUrl"
@@ -708,6 +753,11 @@
             "action": "stopRemoteAccess"
           },
           {
+            "label": "Close to the local network",
+            "description": "The link you gave stops working",
+            "action": "toggleLan"
+          },
+          {
             "label": "Copy URL",
             "description": "Copy server URL to clipboard",
             "action": "copyUrl"
@@ -753,6 +803,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -800,6 +851,11 @@
             "action": "openInPanel"
           },
           {
+            "label": "Close to the local network",
+            "description": "The link you gave stops working",
+            "action": "toggleLan"
+          },
+          {
             "label": "Copy URL",
             "description": "Copy server URL to clipboard",
             "action": "copyUrl"
@@ -842,6 +898,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -882,6 +939,11 @@
             "label": "Open in Panel",
             "description": "Open server in VS Code lateral panel",
             "action": "openInPanel"
+          },
+          {
+            "label": "Close to the local network",
+            "description": "The link you gave stops working",
+            "action": "toggleLan"
           },
           {
             "label": "Copy URL",
@@ -937,6 +999,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -986,6 +1049,11 @@
             "action": "stopRemoteAccess"
           },
           {
+            "label": "Close to the local network",
+            "description": "The link you gave stops working",
+            "action": "toggleLan"
+          },
+          {
             "label": "Copy URL",
             "description": "Copy server URL to clipboard",
             "action": "copyUrl"
@@ -1011,7 +1079,7 @@
         "message": "Server Information — localhost:3444",
         "options": {
           "modal": true,
-          "detail": "Status          Running · up 5s\nAddress         https://localhost:3444\nNetwork         https://192.0.2.10:3444\nPort            3444\nSecurity        HTTPS (custom certificate)\nMode            Panel\n\nCross-network   Starting..."
+          "detail": "Status          Running · up 5s\nAddress         https://localhost:3444\nNetwork         the link before this network\nPort            3444\nSecurity        HTTPS (custom certificate)\nMode            Panel\n\nCross-network   Starting..."
         },
         "items": []
       }
@@ -1028,6 +1096,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -1094,6 +1163,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -1167,6 +1237,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -1233,6 +1304,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -1253,7 +1325,7 @@
   "copy URL: Local, cancelled, and on localhost": {
     "console": [
       "log: ACTIVE_SERVER: Copying URL for server server-3443-1768478358000",
-      "log: ACTIVE_SERVER: Copied https://localhost:3443 to clipboard",
+      "log: ACTIVE_SERVER: Copied the URL to the clipboard",
       "log: ACTIVE_SERVER: Copying URL for server server-3443-1768478358000",
       "log: ACTIVE_SERVER: Copying URL for server server-3443-1768478358000",
       "log: ACTIVE_SERVER: Copied https://localhost:3443 to clipboard"
@@ -1269,8 +1341,8 @@
           },
           {
             "label": "Network URL",
-            "description": "https://192.0.2.10:3443",
-            "detail": "For access from other devices on the network"
+            "description": "https://192.0.2.10:3443/k7m2qxab",
+            "detail": "For other devices on the network: only who has this link gets in"
           }
         ],
         "options": {
@@ -1292,8 +1364,8 @@
           },
           {
             "label": "Network URL",
-            "description": "https://192.0.2.10:3443",
-            "detail": "For access from other devices on the network"
+            "description": "https://192.0.2.10:3443/k7m2qxab",
+            "detail": "For other devices on the network: only who has this link gets in"
           }
         ],
         "options": {
@@ -1326,6 +1398,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -1348,12 +1421,12 @@
     "ui": [
       {
         "kind": "info",
-        "message": "Network address copied: http://192.0.2.10:3000",
+        "message": "Network address copied: http://192.0.2.10:3000/k7m2qxab",
         "items": []
       },
       {
         "kind": "info",
-        "message": "Network address copied: https://192.0.2.10:3443",
+        "message": "Network address copied: https://192.0.2.10:3443/k7m2qxab",
         "items": []
       }
     ],
@@ -1373,6 +1446,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -1387,7 +1461,88 @@
       "refreshServers"
     ],
     "executedCommands": [],
-    "clipboard": "https://192.0.2.10:3443",
+    "clipboard": "https://192.0.2.10:3443/k7m2qxab",
+    "unusedAnswers": 0
+  },
+  "the local network of one server: closed, opened with another link, and on no network": {
+    "console": [],
+    "ui": [
+      {
+        "kind": "info",
+        "message": "Only this computer opens this server now. The link you gave does not work any more.",
+        "items": []
+      },
+      {
+        "kind": "warning",
+        "message": "This server is closed to the local network.",
+        "items": []
+      },
+      {
+        "kind": "info",
+        "message": "Your local network opens this server with this link, copied: https://192.0.2.10:3443/newkey22",
+        "items": []
+      },
+      {
+        "kind": "info",
+        "message": "Only this computer opens this server now. The link you gave does not work any more.",
+        "items": []
+      },
+      {
+        "kind": "warning",
+        "message": "This computer is not on any network, so no other device can reach the scene.",
+        "items": []
+      }
+    ],
+    "calls": [
+      [
+        "toggleLan",
+        "server-3443-1768478358000"
+      ],
+      [
+        "closeToNetwork"
+      ],
+      [
+        "copyLanUrl",
+        "server-3443-1768478358000"
+      ],
+      [
+        "toggleLan",
+        "server-3443-1768478358000"
+      ],
+      [
+        "toggleLan",
+        "server-3443-1768478358000"
+      ],
+      [
+        "closeToNetwork"
+      ],
+      [
+        "toggleLan",
+        "server-3443-1768478358000"
+      ]
+    ],
+    "publicStatics": [
+      "showServerActions",
+      "openInBrowser",
+      "openInPanel",
+      "copyUrl",
+      "copyLanUrl",
+      "toggleLan",
+      "startRemoteAccess",
+      "copyRemoteInvitation",
+      "stopRemoteAccess",
+      "toggleGuestChat",
+      "showParticipantDetails",
+      "removeParticipant",
+      "regeneratePairingCode",
+      "showRemoteStatus",
+      "stopServer",
+      "showServerDetails",
+      "stopAllServers",
+      "refreshServers"
+    ],
+    "executedCommands": [],
+    "clipboard": "https://192.0.2.10:3443/newkey22",
     "unusedAnswers": 0
   },
   "remote access through the manager": {
@@ -1442,6 +1597,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -1490,6 +1646,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -1534,6 +1691,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -1617,6 +1775,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -1682,6 +1841,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -1751,6 +1911,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -1781,7 +1942,7 @@
         "message": "Remove Linus from the session?",
         "options": {
           "modal": true,
-          "detail": "They are on the local network, so they can open the server address again unless you stop the server.\n\nThey will see a message explaining they were removed."
+          "detail": "They are on the local network, so they can open its link again unless you close the server to the local network.\n\nThey will see a message explaining they were removed."
         },
         "items": [
           "Remove"
@@ -1792,7 +1953,7 @@
         "message": "Remove Linus from the session?",
         "options": {
           "modal": true,
-          "detail": "They are on the local network, so they can open the server address again unless you stop the server.\n\nThey will see a message explaining they were removed."
+          "detail": "They are on the local network, so they can open its link again unless you close the server to the local network.\n\nThey will see a message explaining they were removed."
         },
         "items": [
           "Remove"
@@ -1841,6 +2002,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -1916,6 +2078,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -1971,6 +2134,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -2054,6 +2218,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -2135,6 +2300,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -2167,7 +2333,7 @@
         "message": "Server Information — Scene A",
         "options": {
           "modal": true,
-          "detail": "Status     Running · up 1h 2m\nAddress    http://localhost:3000\nNetwork    http://192.0.2.10:3000\nPort       3000\nSecurity   HTTP\nMode       Browser\n\nServing    index.html\nFolder     …/demo/scene\nType       http\nDetails    Classic analysis of demo"
+          "detail": "Status     Running · up 1h 2m\nAddress    http://localhost:3000\nNetwork    the link before this network\nPort       3000\nSecurity   HTTP\nMode       Browser\n\nServing    index.html\nFolder     …/demo/scene\nType       http\nDetails    Classic analysis of demo"
         },
         "items": []
       },
@@ -2176,7 +2342,7 @@
         "message": "Server Information — localhost:3444",
         "options": {
           "modal": true,
-          "detail": "Status     Running · up 5s\nAddress    https://localhost:3444\nNetwork    https://192.0.2.10:3444\nPort       3444\nSecurity   HTTPS (custom certificate)\nMode       Panel"
+          "detail": "Status     Running · up 5s\nAddress    https://localhost:3444\nNetwork    the link before this network\nPort       3444\nSecurity   HTTPS (custom certificate)\nMode       Panel"
         },
         "items": []
       },
@@ -2185,7 +2351,7 @@
         "message": "Server Information — localhost:3443",
         "options": {
           "modal": true,
-          "detail": "Status          Running · up 42s\nAddress         https://localhost:3443\nNetwork         https://192.0.2.10:3443\nPort            3443\nSecurity        HTTPS (self-signed)\nMode            Browser\n\nFolder          short/root\n\nCross-network   Shared · 1 request waiting\nInvitation      https://example.trycloudflare.com/invite#t"
+          "detail": "Status          Running · up 42s\nAddress         https://localhost:3443\nNetwork         the link before this network\nPort            3443\nSecurity        HTTPS (self-signed)\nMode            Browser\n\nFolder          short/root\n\nCross-network   Shared · 1 request waiting\nInvitation      https://example.trycloudflare.com/invite#t"
         },
         "items": []
       }
@@ -2210,6 +2376,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -2341,6 +2508,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -2385,6 +2553,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -2503,6 +2672,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -2564,6 +2734,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
@@ -2602,6 +2773,7 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",

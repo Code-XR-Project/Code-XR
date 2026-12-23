@@ -255,7 +255,7 @@ this computer until `/code-xr share on`.
   scene and change what everybody sees. They hear what Code-XR's voice reads of Claude, and each
   mutes it for themselves (#1191). They cannot talk to Claude, or open or change a file, never become host by themselves, and do not see the folders above the project.
 - The address is that of the first real network adapter; WSL, Hyper-V, Docker and VPN ones
-  are listed as alternatives (`src/runtime/lanAddress.ts`). On no network the scene opens
+  are listed as alternatives (`core/server/lanAddress.ts`). On no network the scene opens
   the same, and it says so.
 
 **What `export` leaves out (#1148).** Agent Flow and its data, which quote the
@@ -504,7 +504,7 @@ src/cli/args.ts        argv parsing (pure)
 src/host/              headless CodeXRHost, paths
 src/runtime/           KitRuntime: the AgentActions over the core (analysis queue, scene, focus, Agent Flow);
                        sceneStop.ts stops another process' scene (codexr stop, the SessionEnd hook);
-                       lastTurn.ts, lanAddress.ts, sceneExport.ts serve /code-xr turn, vr and export;
+                       lastTurn.ts, sceneExport.ts serve /code-xr turn, vr and export;
                        sceneShare.ts serves /code-xr share internet
 src/mcp/               the MCP server: core tools + show_city + the view resource
 src/view/              the city view (Canvas2D, no network) and its HTML template

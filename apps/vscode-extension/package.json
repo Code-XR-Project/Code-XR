@@ -125,6 +125,11 @@
         "enablement": "!codeXR.pythonEnv.uiLocked"
       },
       {
+        "command": "codexr.server.config.localNetwork",
+        "title": "Open Servers to the Local Network, or Close Them",
+        "enablement": "!codeXR.pythonEnv.uiLocked"
+      },
+      {
         "command": "codexr.server.config.remoteAccess",
         "title": "Configure Cross-Network Connections",
         "enablement": "!codeXR.pythonEnv.uiLocked"

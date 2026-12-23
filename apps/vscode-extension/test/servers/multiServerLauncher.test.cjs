@@ -9,7 +9,7 @@
  * real active-server registry, with these seams replaced:
  * - the three server classes, by recorders (constructor config, start());
  * - ServerSettingsManager.getInstance, by the scenario's settings;
- * - PortManager's probe and search, NetworkUtils.getLocalIPAddress;
+ * - PortManager's probe and search, lanAddresses;
  * - PreviewRenderer.openPreview, the last step of "open in browser/panel".
  *
  * Each scenario yields one transcript: the normalized console lines of the
@@ -97,7 +97,7 @@ const customCertSettings = {
 /**
  * Scenario fields: settings, answers (toast answers, FIFO), portFree,
  * portSearch ('ok' | 'fail'), startFails, registrarFails, previewFails,
- * registryLookupFailsOnce, localIp, launches ([htmlFile, customName, metadata]).
+ * registryLookupFailsOnce, lan (open to the network at launch, #1220), localIp, launches ([htmlFile, customName, metadata]).
  */
 const SCENARIOS = {
     'http, browser, auto-open, scene file and metadata': {
@@ -136,6 +136,7 @@ const SCENARIOS = {
     },
     'no auto-open on a LAN address, answered "Copy Network URL"': {
         settings: baseSettings({ launch: { autoOpen: false, openMode: 'browser' } }),
+        lan: true,
         answers: ['Copy Network URL'],
         launches: [[htmlFile, undefined, undefined]],
     },
@@ -151,6 +152,7 @@ const SCENARIOS = {
     },
     'no auto-open without a LAN address: plain toast, "Copy Network URL" copies nothing': {
         settings: baseSettings({ mode: 'HTTPS', launch: { autoOpen: false, openMode: 'browser' } }),
+        lan: true,
         localIp: 'localhost',
         answers: ['Copy Network URL'],
         launches: [[htmlFile, undefined, undefined]],
@@ -252,6 +254,10 @@ async function runScenario(scenario) {
                     return `${scheme}://localhost:${this.config.port}`;
                 }
 
+                async openToNetwork() {
+                    return { port: this.config.port, certificate: this.kind === 'http' ? 'none' : 'generated', names: [] };
+                }
+
                 createAuthenticatedBrowserUrl(url) {
                     return `${url}/?codexr_token=fixture`;
                 }
@@ -282,8 +288,11 @@ async function runScenario(scenario) {
                 return args[0];
             };
 
-            const { NetworkUtils } = loaded('core/server/networkUtils.js');
-            NetworkUtils.getLocalIPAddress = () => scenario.localIp || '192.0.2.10';
+            loaded('core/server/networkListener.js').createNetworkKey = () => 'k7m2qxab';
+            loaded('core/server/lanAddress.js').lanAddresses = () => (scenario.localIp === 'localhost' ? [] : [{ name: 'eth0', address: '192.0.2.10' }]);
+            if (scenario.lan) {
+                loaded('core/server/lanLinks.js').serveNetworkByLink(() => true);
+            }
 
             const { PreviewRenderer } = loaded('features/active-servers/services/previewRenderer.js');
             PreviewRenderer.openPreview = async (...args) => {
@@ -383,7 +392,7 @@ test('launcher: the key behaviours, stated outright', () => {
     assert.equal(busy.messages[0].message, `Port ${REQUESTED_PORT} was busy, launching server on port ${REQUESTED_PORT + 1} instead.`);
 
     const copy = transcripts['no auto-open on a LAN address, answered "Copy Network URL"'];
-    assert.equal(copy.clipboard, `http://192.0.2.10:${REQUESTED_PORT}`);
+    assert.equal(copy.clipboard, `http://192.0.2.10:${REQUESTED_PORT}/k7m2qxab`);
 
     const lost = transcripts['registration fails: the server is stopped and the launch fails'];
     // XR epic S4 (audit LAUNCHER-16): an unregistered server could never be

@@ -138,7 +138,7 @@ Put a scene on a Quest (or any standalone headset) by scanning a QR code.
 WebXR needs a secure (HTTPS) address, so the panel picks one for you:
 
 - **Shared server** (*Start Remote Access*): the Cloudflare invitation link, which works from any network.
-- **HTTPS server**: its local network address. The headset must be on the same Wi-Fi and accept the certificate.
+- **HTTPS server**: its local network link, with the key that lets in. The headset must be on the same Wi-Fi and accept the certificate.
 - **Plain HTTP server, not shared**: the panel asks you to start remote access first.
 
 ## What's New in v1.2.0: "Threads, Timelines & Global Networks"
@@ -267,7 +267,7 @@ A wrong code is burnt immediately on the server, so it can never be retried. The
 
 Click any of them to open their card: display name, role, avatar, when they connected, whether they arrived through the tunnel or from your local network, and the IP address they connected from. Guests carry a **Remove from Session** action; the host cannot be removed.
 
-Removing a remote guest also revokes their session, so the link they have stops working and they need both a new invitation and a new code to come back. Someone on your local network can still reopen the server address, since nothing is gating that beyond the server itself, so stop the server if that is what you want. Either way the person sees a message telling them they were removed rather than the session dying on them.
+Removing a remote guest also revokes their session, so the link they have stops working and they need both a new invitation and a new code to come back. Someone on your local network still has the link, so use **Close to the local network** on the server if that is what you want: opened again, the link is another one. Either way the person sees a message telling them they were removed rather than the session dying on them.
 
 **Stop remote connection** ends everything at once: invitations, sessions and credentials are revoked, and the random `trycloudflare.com` address simply stops existing.
 

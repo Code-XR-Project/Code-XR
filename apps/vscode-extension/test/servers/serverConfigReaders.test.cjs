@@ -21,28 +21,30 @@ test('both server-config readers answer the legacy config of the settings manage
         const { ServerItemFactory } = requireOut('features/servers/views/serverItems.js');
         const configurationItems = requireOut('features/servers/views/configurationItems.js');
 
-        let config = { httpMode: 'HTTP', port: 4100, autoOpen: true, openMode: 'browser', remoteAccessEnabled: false };
+        let config = { httpMode: 'HTTP', port: 4100, autoOpen: true, openMode: 'browser', localNetwork: true, remoteAccessEnabled: false };
         const originalGetInstance = ServerSettingsManager.getInstance;
         ServerSettingsManager.getInstance = () => ({ getLegacyConfig: () => config });
         try {
             assert.equal(configurationItems.getServerConfig(), config);
             const labels = ServerItemFactory.createConfigurationOptions().map((item) => item.label);
-            assert.deepEqual(labels.slice(0, 5), [
+            assert.deepEqual(labels.slice(0, 6), [
                 'HTTP Mode: HTTP',
                 'Default Port: 4100',
                 'Auto-Open: Enabled',
                 'Open Mode: browser',
+                'Local network: Open with the link',
                 'Internet link with every analysis: Off',
             ]);
 
-            config = { httpMode: 'HTTPS', port: 4200, autoOpen: false, openMode: 'vscode', remoteAccessEnabled: true };
+            config = { httpMode: 'HTTPS', port: 4200, autoOpen: false, openMode: 'vscode', localNetwork: false, remoteAccessEnabled: true };
             assert.equal(configurationItems.getServerConfig(), config);
             const next = ServerItemFactory.createConfigurationOptions().map((item) => item.label);
-            assert.deepEqual(next.slice(0, 5), [
+            assert.deepEqual(next.slice(0, 6), [
                 'HTTP Mode: HTTPS',
                 'Default Port: 4200',
                 'Auto-Open: Disabled',
                 'Open Mode: vscode',
+                'Local network: Closed',
                 'Internet link with every analysis: On',
             ]);
         } finally {

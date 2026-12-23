@@ -14,6 +14,7 @@ import { initializePythonEnvOnStartup } from './features/python-env/commands/pyt
 import { XRFieldSchemaService } from './core/analysis/python/xrFieldSchemaService';
 import { ModularTreeDataProvider } from './app/sidebar/ModularTreeDataProvider';
 import { CommonCommands } from './app/sidebar/commonCommands';
+import { serveNetworkByLink } from './core/server/lanLinks';
 import { ServerSettingsManager } from './core/server/serverSettingsManager';
 import { GeneratedHttpsCertificateManager } from './core/server/generatedHttpsCertificateManager';
 import { getActiveServerRegistry } from './core/server/registry/activeServerRegistry';
@@ -53,6 +54,13 @@ function registerAgentTools(context: vscode.ExtensionContext): void {
     registerPointingTool(context);
 }
 
+/** #1220: a server answers on this computer, and on the network only to who has its link. */
+function serveWithLinks(context: vscode.ExtensionContext): ServerSettingsManager {
+    const settings = ServerSettingsManager.getInstance(context);
+    serveNetworkByLink(() => settings.getServerSettings().localNetwork);
+    return settings;
+}
+
 export async function activate(context: vscode.ExtensionContext) {
     const activationStartedAt = Date.now();
 
@@ -69,7 +77,7 @@ export async function activate(context: vscode.ExtensionContext) {
         CollaborationProfileManager.initialize(context);
         RemoteAccessManager.initialize(context);
 
-        const settingsManager = ServerSettingsManager.getInstance(context);
+        const settingsManager = serveWithLinks(context);
         getActiveServerRegistry();
         ServerControl.initialize(context);
 
