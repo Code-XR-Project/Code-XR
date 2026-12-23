@@ -125,8 +125,9 @@ export function askYesNo(question: string, input: NodeJS.ReadableStream = proces
     const rl = readline.createInterface({ input, output });
     return new Promise((resolve) => {
         rl.question(`${question} [y/N] `, (answer) => {
-            rl.close();
+            // Before closing: "close" comes at once, and it means nobody answered.
             resolve(/^\s*y(es)?\s*$/i.test(answer));
+            rl.close();
         });
         rl.once('close', () => resolve(false));
     });

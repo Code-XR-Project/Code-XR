@@ -5,10 +5,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { PassThrough } = require('node:stream');
 const { loadTs } = require('./helpers/loadTs.cjs');
 
 const { resolveInstallRoot, storageDirOf, projectKey, projectPaths } = loadTs('host/kitPaths.ts');
-const { JsonFileStore, HeadlessHost, openerFor } = loadTs('host/headlessHost.ts');
+const { askYesNo, JsonFileStore, HeadlessHost, openerFor } = loadTs('host/headlessHost.ts');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-kit-'));
 
@@ -107,4 +108,18 @@ test('openerFor picks the system opener; on Windows the URL is one argument, wit
     assert.deepEqual(openerFor('darwin', 'http://a'), { command: 'open', args: ['http://a'] });
     assert.deepEqual(openerFor('linux', 'http://a'), { command: 'xdg-open', args: ['http://a'] });
     assert.deepEqual(openerFor('win32', 'http://a/?x=1&y=2'), { command: 'rundll32', args: ['url.dll,FileProtocolHandler', 'http://a/?x=1&y=2'] });
+});
+
+test('a question on the terminal is a yes only for y or yes, and a no when nobody answers', async () => {
+    const answer = (typed) => {
+        const input = new PassThrough();
+        const asked = askYesNo('Delete it?', input, new PassThrough());
+        input.end(typed);
+        return asked;
+    };
+    assert.equal(await answer('y\n'), true);
+    assert.equal(await answer(' YES \n'), true);
+    assert.equal(await answer('yesterday\n'), false);
+    assert.equal(await answer('\n'), false);
+    assert.equal(await answer(''), false, 'the input closed');
 });
