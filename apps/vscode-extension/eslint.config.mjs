@@ -283,7 +283,7 @@ export default [{
             "acquireVsCodeApi", "vscode",
             "applyTheme", "getStoredTheme", "toggleTheme", "createLivePanelLiveChannel",
             "showUpdateNotification", "showReloadNotification", "upsertDataTable",
-            "escapeHtml", "formatMetricValue", "formatRatio", "codexrSeriesClass",
+            "escapeHtml", "formatMetricValue", "formatRatio", "formatFileSize", "complexityBand", "COMPLEXITY_BANDS", "codexrSeriesClass",
             "numericColumn", "DataTable",
             "CodexrBarChart", "CodexrDonutChart", "CodexrPairedBarChart",
             "CodexrDependencySummaryPanel", "CodexrHistoricalPanel",
