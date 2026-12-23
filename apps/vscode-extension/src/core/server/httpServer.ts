@@ -93,20 +93,15 @@ export class HttpServer {
     private readonly analysisRouter: AnalysisMessageRouter;
 
     constructor(config: HttpServerConfig) {
-        // Ensure port is a number and create clean config
-        const cleanConfig: HttpServerConfig = {
-            ...config,
-            port: Number(config.port)
-        };
-        
         this.config = {
             host: '0.0.0.0',  //  Listen on all network interfaces for VR/mobile access
-            staticRoot: cleanConfig.extensionContext
-                ? resolveTemplatePath(cleanConfig.extensionContext.extensionPath)
+            staticRoot: config.extensionContext
+                ? resolveTemplatePath(config.extensionContext.extensionPath)
                 : undefined,
             enableCors: true,
             allowedOrigins: ['*'],
-            ...cleanConfig
+            ...config,
+            port: Number(config.port),
         };
         if (!this.config.staticRoot) {
             throw new Error('SERVER: HttpServer needs a staticRoot or an extension context');
