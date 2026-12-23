@@ -20,7 +20,7 @@ export function createFirstViewItem(): CodeAnalysisTreeItem {
         'analysis-result',
         { command: CHOOSE_FIRST_VIEW_COMMAND, title: 'Choose the First View' },
         new vscode.ThemeIcon('eye'),
-        `What a new analysis shows first (${label}), and whether its page opens by itself (${opens ? 'yes' : 'no'}). Click to change either.`,
+        `What a new analysis shows first in the XR scene, not in the LivePanel (${label}), and whether its page opens by itself (${opens ? 'yes' : 'no'}). Click to change either.`,
         opens ? 'opens by itself' : 'does not open by itself',
         'firstViewSetting',
     );

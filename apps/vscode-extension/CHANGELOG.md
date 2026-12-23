@@ -289,6 +289,7 @@
 - **Dependency graph from the first second** (#1217): choosing it while it is still being made waits for it, instead of saying that an analysis is already running.
 - **Changing the chart** (#1230): a new chart comes with its dimensions already mapped, so the next analysis opens. A configuration left without a mapping recovers by itself.
 - **Saving a file keeps its recent activity** (#1233): the building lost its recent commits and its glow until the project was measured again.
+- **LivePanel of a project** (#1238): Max Complexity is the one of its most complex function, not the highest average of a file, and the date is the newest of its files.
 - **Open Babia examples view** opens the Code-XR side bar (#1236): it did nothing.
 - **Exports** (#1232): the folder no longer carries the path of the project or of the home folder of the computer that made it.
 - **Failed analyses** (#1231): counted apart ("1 failed"), and choosing one offers the reason, Try Again and removing it.

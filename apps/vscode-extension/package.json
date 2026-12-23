@@ -742,7 +742,7 @@
             "Agent Flow on the newest live chat of Claude Code or Codex in the folder, or its last one. XR, folders and projects only."
           ],
           "default": "default",
-          "markdownDescription": "What a new analysis shows first. When that analysis is not available, the scene keeps its default start and a notification says why. Whether the page opens by itself is **Auto-Open** in the Server Configuration. Applies from the next analysis."
+          "markdownDescription": "What a new analysis shows first in the XR scene; the LivePanel does not use it. When that analysis is not available, the scene keeps its default start and a notification says why. Whether the page opens by itself is **Auto-Open** in the Server Configuration. Applies from the next analysis."
         },
         "codeXR.analysis.excludedFolders": {
           "type": "array",
