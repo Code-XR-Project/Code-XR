@@ -1,3 +1,4 @@
+import { agentDataToolAllowed } from '@codexr/core/agent-context/agentDataTools';
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -168,9 +169,15 @@ describe('Code-XR MCP server (AF10)', () => {
         });
         const client = new Client({ name: 'test', version: '0' });
         await client.connect(transport);
-        assert.equal((await client.listTools()).tools.length, ANALYSIS_QUERIES.length);
-        assert.match(text(await client.callTool({ name: 'get_metrics', arguments: { path: 'src/b.ts' } })), /^\[Code-XR analysis from [^\]]+\]\nsrc\/b\.ts \(TypeScript\): codeLines=40/);
-        await client.close();
+        try {
+            // #1215: the entry is the agents' server: while the rest is paused, the data tools of the kinds allowed (all by default).
+            const tools = (await client.listTools()).tools.map((tool) => tool.name).sort();
+            assert.deepEqual(tools, ANALYSIS_QUERIES.map((query) => query.name).filter((name) => agentDataToolAllowed(name)).sort());
+            assert.deepEqual(tools, ['get_agent_turns', 'get_functions', 'get_hotspots', 'get_metrics', 'get_scene_selection']);
+            assert.match(text(await client.callTool({ name: 'get_metrics', arguments: { path: 'src/b.ts' } })), /^\[Code-XR analysis from [^\]]+\]\nsrc\/b\.ts \(TypeScript\): codeLines=40/);
+        } finally {
+            await client.close();
+        }
     });
 });
 
