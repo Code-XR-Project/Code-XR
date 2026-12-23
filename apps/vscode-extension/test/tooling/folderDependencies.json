@@ -64,6 +64,7 @@
       "core/forecast",
       "core/history",
       "core/host",
+      "core/i18n",
       "core/json",
       "core/metrics"
     ],
@@ -100,7 +101,8 @@
       "core/artefacts",
       "core/dependencies",
       "core/forecast",
-      "core/history"
+      "core/history",
+      "core/i18n"
     ],
     "core/charts": [
       "core/host",
@@ -132,7 +134,8 @@
       "platform"
     ],
     "core/forecast": [
-      "core/history"
+      "core/history",
+      "core/i18n"
     ],
     "core/futures": [
       "core/metrics",
@@ -144,6 +147,7 @@
       "core/host"
     ],
     "core/host": [],
+    "core/i18n": [],
     "core/json": [],
     "core/metrics": [],
     "core/python-env": [
@@ -180,6 +184,7 @@
     "core/voice": [
       "core/agent-cli",
       "core/host",
+      "core/i18n",
       "core/json"
     ],
     "core/worktrees": [],
@@ -203,6 +208,7 @@
       "core/chat-sync",
       "core/claude-sessions",
       "core/host",
+      "core/i18n",
       "core/metrics",
       "core/server",
       "core/voice",
@@ -236,6 +242,7 @@
     "features/experiment": [
       "core/agent-flow",
       "core/experiment",
+      "core/i18n",
       "platform"
     ],
     "features/futures": [

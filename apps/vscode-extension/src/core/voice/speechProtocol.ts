@@ -20,6 +20,7 @@
  */
 
 import { asRecord } from '../json/jsonRecord';
+import type { Lang } from '../i18n/lang';
 
 export const VOICE_SPEECH_MESSAGE = 'voice-speech';
 export const VOICE_SPEECH_STATUS_MESSAGE = 'voice-speech-status';
@@ -37,7 +38,7 @@ const MAX_PIECE_BASE64 = Math.ceil(SPEECH_PIECE_MAX_BYTES / 3) * 4;
 /** Pieces are sent every 0.25 s or so; twenty a second over the limit leaves room for a jittery timer. */
 export const SPEECH_MAX_PIECES = SPEECH_MAX_SECONDS * 20;
 
-export type SpeechLang = 'en' | 'es';
+export type SpeechLang = Lang;
 
 export interface SpeechModelFile {
     readonly name: string;
