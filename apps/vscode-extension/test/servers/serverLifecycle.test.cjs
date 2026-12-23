@@ -645,3 +645,12 @@ test('PortManager #111: the get-port fallback scan probes the same three address
         }
     });
 });
+
+test('opening the browser never shows the address with its one-time token', async () => {
+    const fake = createFakeVscode();
+    await withFakeVscode(fake, async ({ requireOut }) => {
+        const { PreviewRenderer } = requireOut('features/active-servers/services/previewRenderer.js');
+        await PreviewRenderer.openPreview('https://localhost:3000/api/remote/browser?token=secret', '', 'browser');
+        assert.deepEqual(fake.messages, []);
+    });
+});

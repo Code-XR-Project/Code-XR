@@ -68,6 +68,9 @@ function copyNetworkUrl(url: string): void {
     void vscode.window.showInformationMessage('Network URL copied to clipboard');
 }
 
+/** VS Code shows no more than three notifications that come together; the rest go to the bell. */
+const AFTER_THE_OTHERS_MS = 1500;
+
 /** Generated HTTPS is what a headset needs for XR: its link, when the server is open to the network (#1220). */
 function notifyHeadsetLink(serverId: string): void {
     const lan = getActiveServerRegistry().getServer(serverId)?.lan;
@@ -147,7 +150,7 @@ export async function handleAutoOpening(
             }
         });
     }
-    notifyHeadsetLink(activeServerId);
+    setTimeout(() => notifyHeadsetLink(activeServerId), AFTER_THE_OTHERS_MS);
 }
 
 // 1.3.0: the toast callbacks above start these two helpers with `void`, but

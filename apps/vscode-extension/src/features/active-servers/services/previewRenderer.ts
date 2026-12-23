@@ -24,7 +24,7 @@ export class PreviewRenderer {
         openMode: 'browser' | 'lateralPanel',
         serverId?: string
     ): Promise<void> {
-        logger.debug(() => `Opening preview for ${htmlFilePath} at ${serverUrl} in ${openMode} mode`);
+        logger.debug(() => `Opening preview for ${htmlFilePath} in ${openMode} mode`);
         
         try {
             if (openMode === 'browser') {
@@ -44,13 +44,12 @@ export class PreviewRenderer {
     }
     
     /**
-     * Open URL in external browser
+     * Open URL in external browser. The address may carry a one-time token: neither shown nor logged.
      * @private
      */
     private static async openInBrowser(serverUrl: string): Promise<void> {
-        logger.debug(() => `Opening ${serverUrl} in external browser`);
+        logger.debug('Opening the scene in the external browser');
         await vscode.env.openExternal(vscode.Uri.parse(serverUrl));
-        void vscode.window.showInformationMessage(`Opened ${serverUrl} in browser`);
     }
     
     /**
@@ -58,7 +57,7 @@ export class PreviewRenderer {
      * @private
      */
     private static async openInWebviewPanel(serverUrl: string, htmlFilePath: string, serverId: string): Promise<void> {
-        logger.debug(() => `ACTIVE_SERVER_PANEL: Opening ${serverUrl} in VS Code webview panel for server ${serverId}`);
+        logger.debug(() => `ACTIVE_SERVER_PANEL: Opening server ${serverId} in VS Code webview panel`);
         
         try {
             const fileName = path.basename(htmlFilePath);
@@ -111,7 +110,7 @@ export class PreviewRenderer {
                 // Panel manager will automatically clean up via its disposal listener
             });
             
-            logger.debug(() => `Created webview panel for ${serverUrl}`);
+            logger.debug(() => `Created webview panel for server ${serverId}`);
             void vscode.window.showInformationMessage(`Opened ${fileName} in VS Code panel`);
             
         } catch (error) {

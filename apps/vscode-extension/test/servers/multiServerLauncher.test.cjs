@@ -144,6 +144,7 @@ const SCENARIOS = {
         settings: baseSettings({ mode: 'HTTPS' }),
         lan: true,
         answers: [undefined, 'Copy Network URL'],
+        later: true,
         launches: [[htmlFile, undefined, undefined]],
     },
     'no auto-open, answered "Open Now" in browser mode': {
@@ -335,6 +336,9 @@ async function runScenario(scenario) {
                     await flush();
                 }
                 transcript.results.push(normalize(result, context));
+            }
+            if (scenario.later) {
+                await new Promise((resolve) => { setTimeout(resolve, 1700); });
             }
             transcript.runningCount = launcher.getRunningServerCount();
         });
