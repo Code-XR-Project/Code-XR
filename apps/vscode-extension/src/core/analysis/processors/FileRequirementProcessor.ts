@@ -1,4 +1,3 @@
-import { ThemeUtils } from '../utils/themeUtils';
 import { UnifiedAnalysisSession } from '../session/analysisSession';
 import { AnalysisBootstrap, BootstrapProcessedRequirements } from './analysisBootstrap';
 import { getLogger } from '../../../platform/logging/sink';
@@ -21,8 +20,6 @@ export class FileRequirementProcessor {
     constructor(context: CoreContext) {
         logger.debug('Initializing FileRequirementProcessor...');
         this.analysisBootstrap = new AnalysisBootstrap(context);
-        ThemeUtils.initialize(context);
-        logger.debug('ThemeUtils initialized');
         logger.debug('AnalysisBootstrap initialized');
     }
 
