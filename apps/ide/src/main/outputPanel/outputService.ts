@@ -1,8 +1,8 @@
-import { BrowserWindow } from '../host/desktop.ts';
 import { attachLogTarget, setVerboseLogging } from '@codexr/logging/sink';
 import { IPC_EVENTS, type OutputAppended } from '../../shared/api.ts';
 import { channelForScope, isOutputChannel, MAX_OUTPUT_LINES, OUTPUT_CHANNELS, OutputBuffer, outputLines, type OutputChannelId } from '../../shared/output.ts';
 import { setLogSink } from '../log.ts';
+import { broadcast } from '../broadcast.ts';
 
 /**
  * The Output panel's lines (#174). Every main-process log line (`log.ts`)
@@ -63,7 +63,7 @@ export class OutputService {
         }
         this.buffers.get(channel)?.clear();
         this.pending.delete(channel);
-        this.broadcast({ channel, lines: [], cleared: true });
+        broadcast(IPC_EVENTS.outputAppended, { channel, lines: [], cleared: true } satisfies OutputAppended);
     }
 
     private flush(): void {
@@ -72,15 +72,7 @@ export class OutputService {
         this.pending = new Map();
         for (const [channel, lines] of pending) {
             // A burst larger than the buffer only needs its tail.
-            this.broadcast({ channel, lines: lines.slice(-MAX_OUTPUT_LINES), cleared: false });
-        }
-    }
-
-    private broadcast(payload: OutputAppended): void {
-        for (const win of BrowserWindow.getAllWindows()) {
-            if (!win.webContents.isDestroyed()) {
-                win.webContents.send(IPC_EVENTS.outputAppended, payload);
-            }
+            broadcast(IPC_EVENTS.outputAppended, { channel, lines: lines.slice(-MAX_OUTPUT_LINES), cleared: false } satisfies OutputAppended);
         }
     }
 }

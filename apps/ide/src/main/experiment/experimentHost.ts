@@ -11,6 +11,7 @@ import { EXPERIMENT_IPC_CHANNELS, EXPERIMENT_IPC_EVENTS, RENDERER_EXPERIMENT_EVE
 import { getLocale } from '../../shared/i18n/i18n.ts';
 import { channelLog } from '../log.ts';
 import type { IpcHandle } from '../ipcHandle.ts';
+import { broadcast } from '../broadcast.ts';
 
 const log = channelLog('ide');
 
@@ -19,14 +20,6 @@ export interface ExperimentHost {
     record(kind: EnvKind, data?: Readonly<Record<string, unknown>>): void;
     sceneAllowed(): boolean;
     status(): ExperimentStatus;
-}
-
-function broadcast(channel: string, payload: unknown): void {
-    for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.webContents.isDestroyed()) {
-            win.webContents.send(channel, payload);
-        }
-    }
 }
 
 function ownerOf(contents: WebContents | null): BrowserWindow | null {

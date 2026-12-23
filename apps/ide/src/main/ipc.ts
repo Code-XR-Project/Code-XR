@@ -59,6 +59,7 @@ import { COLOR_THEME_SETTING, EXCLUDED_FOLDERS_SETTING, menuToggles } from '../s
 import type { AnalysisStartResult, KeybindingsReport, SettingsReport } from '../shared/api.ts';
 import { ownerOf, type IpcHandle } from './ipcHandle.ts';
 import { setWorkspaceTrust, trustInfoOf } from './trust/workspaceTrust.ts';
+import { broadcast } from './broadcast.ts';
 
 /** #487: the largest text a page may put on the clipboard (16 MiB of UTF-16 units). */
 const MAX_CLIPBOARD_TEXT = 16 * 1024 * 1024;
@@ -210,11 +211,7 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     handle(IPC_CHANNELS.outputClear, (_event, channel) => output.clear(channel));
     handle(IPC_CHANNELS.keybindingsGet, () => keybindings.snapshot());
     const keybindingsChanged = (report: KeybindingsReport): KeybindingsReport => {
-        for (const win of BrowserWindow.getAllWindows()) {
-            if (!win.webContents.isDestroyed()) {
-                win.webContents.send(IPC_EVENTS.keybindingsChanged, report);
-            }
-        }
+        broadcast(IPC_EVENTS.keybindingsChanged, report);
         return report;
     };
     handle(IPC_CHANNELS.keybindingsUpdate, async (_event, entries) => keybindingsChanged(await keybindings.update(entries)));
