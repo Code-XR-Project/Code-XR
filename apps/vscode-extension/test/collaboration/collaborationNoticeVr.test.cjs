@@ -16,7 +16,6 @@ function createElement(tag) {
         attributes: {},
         children: [],
         textContent: '',
-        addEventListener(name, listener) { this[`on${name}`] = listener; },
         appendChild(child) { this.children.push(child); child.parentNode = this; return child; },
         setAttribute(name, value) { this.attributes[name] = String(value); },
         getAttribute(name) { return this.attributes[name]; },
@@ -45,7 +44,6 @@ function createHarness(states) {
     body.appendChild(head);
     const scene = { is: (state) => states.includes(state) };
     const timers = [];
-    const copied = [];
     const fakeWindow = {
         document: {
             body, readyState: 'complete', createElement,
@@ -57,7 +55,6 @@ function createHarness(states) {
             },
             addEventListener() {}, dispatchEvent() { return true; },
         },
-        navigator: { clipboard: { writeText: async (text) => { copied.push(text); } } },
         location: { protocol: 'http:', host: '127.0.0.1:7777' },
         WebSocket: FakeWebSocket, CustomEvent: class {}, addEventListener() {},
         setTimeout(callback, ms) { timers.push({ callback, ms }); return timers.length; },
@@ -66,7 +63,7 @@ function createHarness(states) {
     };
     const client = collaborationRuntime.createClient(fakeWindow);
     return {
-        body, head, timers, copied,
+        body, head, timers,
         async connect() {
             client.connect({ presenceEnabled: false, cursorPresenceEnabled: false });
             await new Promise((resolve) => setImmediate(resolve));
@@ -130,23 +127,4 @@ test('PNL-4 on a screen only the DOM toast shows (no panel is built)', async () 
     socket.onmessage({ data: JSON.stringify({ type: 'error', payload: { code: 'forbidden', message: 'Only the host can do this.' } }) });
     assert.equal(findById(harness.body, 'codexrCollaborationNotice').style.display, 'block');
     assert.equal(harness.head.children.length, 0);
-});
-
-test('#1199 the notice of a guest who waits has a button that copies their code, and other notices have none', async () => {
-    const harness = createHarness([]);
-    const socket = await harness.connect();
-    socket.onmessage({ data: JSON.stringify({ type: 'host-notice', payload: { message: 'Luis wants to enter: 123456', code: '123456' } }) });
-    const notice = findById(harness.body, 'codexrCollaborationNotice');
-    const [button] = notice.children;
-    assert.equal(button.textContent, 'Copy code');
-    assert.equal(button.style.pointerEvents, 'auto', 'the rest of the notice lets clicks through to the scene');
-    button.onclick();
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.deepEqual(harness.copied, ['123456']);
-    assert.equal(button.textContent, 'Copied');
-    assert.equal(harness.timers.at(-1).ms, 60000);
-
-    const plain = createHarness([]);
-    (await plain.connect()).onmessage({ data: JSON.stringify({ type: 'host-notice', payload: { message: 'The link is active.' } }) });
-    assert.equal(findById(plain.body, 'codexrCollaborationNotice').children.length, 0);
 });

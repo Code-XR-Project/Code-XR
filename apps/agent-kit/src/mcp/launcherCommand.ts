@@ -110,10 +110,10 @@ export interface LauncherActions extends AgentActions {
     exportScene(destination: string): Promise<string>;
     shareDownload(): ReturnType<KitRuntime['shareDownload']>;
     share(): Promise<ShareStatus>;
-    shareChat(): void;
+    shareChat(visible: boolean): void;
     removeGuest(name: string): ReturnType<KitRuntime['removeGuest']>;
     stopSharing(): Promise<boolean>;
-    shareNews(waitMs: number): Promise<ShareNews>;
+    shareNews(waitMs: number, chat: string, since: number): Promise<ShareNews>;
     askOwner: KitRuntime['askOwner'];
     replaceOther(): Promise<void>;
     currentSettings(): KitSettings;
@@ -447,6 +447,7 @@ export function pluginEventHandler(options: LauncherOptions, asksOwner = true): 
                 properties: {
                     event: { type: 'string', enum: ['prompt', 'settings', 'complete', 'share'] },
                     wait_ms: { type: 'number' },
+                    since: { type: 'number' },
                     session: { type: 'string' },
                     prompt: { type: 'string' },
                     settings: { type: 'object' },
@@ -470,7 +471,7 @@ export function pluginEventHandler(options: LauncherOptions, asksOwner = true): 
             if (args['event'] === 'share') {
                 // Shown to the person by share.js; the codes in it never go to Claude.
                 const wait = Math.min(Math.max(Number(args['wait_ms']) || 0, 0), MAX_NEWS_WAIT_MS);
-                return { content: [{ type: 'text', text: JSON.stringify(await options.runtime.shareNews(wait)) }] };
+                return { content: [{ type: 'text', text: JSON.stringify(await options.runtime.shareNews(wait, sessionOf(args), Number(args['since']) || 0)) }] };
             }
             if (args['event'] === 'complete') {
                 // No scene, no files: the commands that name one need it open too.

@@ -182,7 +182,7 @@ test('through the tunnel: the link and a code to enter, no chat, no role of host
             const conversation = (page) => page.received.filter((message) => message.type === 'entity-updated' && message.payload.entityKind === 'agent-chat').at(-1)?.payload.entries.map((entry) => entry.text);
             await until(() => conversation(local) && conversation(guest));
             assert.deepEqual([conversation(local), conversation(guest)], [[SECRET], []]);
-            assert.equal(server.notifyLocalViews('Ana wants to enter: 123456'), 1);
+            assert.equal(server.notifyLocalViews('Ana wants to enter the scene.'), 1);
             await until(() => guest.received.some((message) => message.type === 'entity-updated') && local.received.some((message) => message.type === 'host-notice'));
             assert.equal(guest.received.some((message) => message.type === 'host-notice'), false);
             // Closing the local network leaves them in (#1181).

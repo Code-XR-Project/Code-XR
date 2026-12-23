@@ -2,8 +2,8 @@
 /* global window, document -- evaluated in the browser pages through Playwright */
 // #1202: who reads the conversation with the AI beside the shared screen. The
 // host on this computer and four phones: two that are in before `/code-xr share
-// chat` (local network and stand-in tunnel) and two that come in after it.
-// The local network reads it always; the internet, from that command on.
+// chat on` (local network and stand-in tunnel) and two that come in after it.
+// The local network reads it always; the internet, from that command to `share chat off`.
 // Needs no voice models: the host types. From apps/vscode-extension, after
 // `npm run compile-tests` and `npm run build --workspace code-xr-agent-kit`:
 //   node test/manual/collaboration-e2e/conversation.cjs
@@ -59,7 +59,7 @@ async function run(mailbox, scene, phone) {
   await people.host.waitForTimeout(1500);
   assert.deepEqual((await panel(people.internet))?.texts, [], 'the internet, not before the chat is shared');
 
-  console.log((await scene.shareChat()).text);
+  console.log((await scene.shareChat('on')).text);
   await reads('internet', '28 languages');
   await shot('internet', 'phone-internet');
   await talk(mailbox, 'And the tests?', 'They all pass.');
@@ -70,6 +70,12 @@ async function run(mailbox, scene, phone) {
   for (const name of ['lanLater', 'internetLater']) { await reads(name, 'They all pass'); await reads(name, '28 languages'); }
   for (const name of ['lan', 'internet', 'internetLater']) { await until(`whole panel in the view of ${name}`, async () => (await inside(people[name])).join() === 'true,true', 20000); }
   await shot('internetLater', 'phone-internet-later');
+
+  console.log((await scene.shareChat('off')).text);
+  for (const name of ['internet', 'internetLater']) { await until(`${name} without the conversation`, async () => (await panel(people[name]))?.texts.length === 0, 15000); console.log(`ok  ${name} reads it no more`); }
+  await reads('lan', 'They all pass');
+  await scene.shareChat('on');
+  await reads('internet', 'They all pass');
 
   await people.host.evaluate(() => window.CodeXRAnalysisModeRuntime.selectModeOption('agent-flow'));
   await until('call on every page', async () => (await Promise.all(Object.values(people).map((page) => page.evaluate(() => { window.CodeXRAgentFlowRuntime?.requestSources?.(); return !!window.CodeXRAgentCallRuntime?.getState().shown; })))).every(Boolean));

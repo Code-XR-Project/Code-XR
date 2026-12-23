@@ -3,8 +3,8 @@
 //
 // While the scene is shared, one call to the plugin's server stays open and
 // comes back when somebody asks to enter, comes in or leaves. A notice and the
-// status line show it; the six-digit code in them lets that person in, so
-// nothing of this goes to Claude. Claude Code versions without mods do not run
+// row above the prompt show it, in every chat of the project (#1211); the
+// six-digit code lets that person in, so nothing of this goes to Claude. Claude Code versions without mods do not run
 // this file: there /code-xr share again lists who waits.
 
 import { showWaiting } from './links.js';
@@ -18,9 +18,15 @@ const NOTICE_MS = 30000;
 
 let watching = false;
 
-async function news($, waitMs) {
+/** A click on a notice only takes it away: the code to click is in the row above the prompt. */
+function withoutCode(notice, waiting = []) {
+  const guest = waiting.find(({ code }) => notice.endsWith(` ${code}`));
+  return guest ? `${notice.slice(0, -guest.code.length)}click it above the prompt.` : notice;
+}
+
+async function news($, waitMs, from) {
   const { server } = await connect($);
-  const result = server && await tellServer($, server, { event: 'share', wait_ms: waitMs });
+  const result = server && await tellServer($, server, { event: 'share', wait_ms: waitMs, ...from });
   if (!result || result.isError) {
     throw new Error('no answer');
   }
@@ -39,10 +45,12 @@ export async function watchShare($) {
   // The first answer comes at once: is anything shared at all?
   let waitMs = 0;
   try {
+    // Which chat asks, and from which load of this module: the newest one goes on.
+    const from = { session: await $.session.id(), since: await $.clock.now() };
     for (;;) {
       let answer;
       try {
-        answer = await news($, waitMs);
+        answer = await news($, waitMs, from);
         errors = 0;
       } catch {
         errors += 1;
@@ -59,7 +67,7 @@ export async function watchShare($) {
       }
       for (const notice of answer.notices ?? []) {
         // No `key`: Claude Code drops a toast that has one, unless it is a line of the bar.
-        await $.ui.toast(notice, { timeoutMs: NOTICE_MS });
+        await $.ui.toast(withoutCode(notice, answer.waiting), { timeoutMs: NOTICE_MS });
       }
       if (!answer.active) {
         return;

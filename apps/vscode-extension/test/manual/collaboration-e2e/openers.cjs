@@ -112,7 +112,7 @@ async function claude(options) {
       if (!link) { throw new Error('/code-xr share internet on: ' + shared.text); }
       return link[0];
     },
-    shareChat: () => run('share chat', true),
+    shareChat: (word) => run('share chat ' + word, word === 'on'),
     async code() {
       news += textOf(await ask(events, { event: 'share', wait_ms: 500 }));
       return news.match(/\b\d{6}\b/g)?.pop() || null;

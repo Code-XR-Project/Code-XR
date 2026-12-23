@@ -196,8 +196,8 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
         return this.httpHandler.endRemoteSessions();
     }
 
-    public notifyLocalViews(message: string, code?: string): number {
-        return this.httpHandler.notifyLocalViews(message, code);
+    public notifyLocalViews(message: string): number {
+        return this.httpHandler.notifyLocalViews(message);
     }
 
     public getRemoteSessionAuthority(): RemoteSessionAuthority {
