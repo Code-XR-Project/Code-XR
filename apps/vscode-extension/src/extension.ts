@@ -92,7 +92,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
         context.subscriptions.push(modularTreeView);
         CommonCommands.setModularTreeProvider(modularTreeDataProvider);
-        registerAllCommands(context, modularTreeDataProvider, undefined);
+        registerAllCommands(context, modularTreeDataProvider);
         // #173/#178: the Code-XR IDE's metric checks and lenses, from the same core.
         registerMetricsInEditor(context);
         registerAgentTools(context);

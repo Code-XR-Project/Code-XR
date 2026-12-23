@@ -72,6 +72,12 @@ export class BabiaExamplesSectionProvider extends BaseSectionProvider<BabiaExamp
         }
     }
 
+    /** Look at the examples folder again, whatever the cache says, and redraw the section. */
+    async rescan(): Promise<void> {
+        await this.exampleLauncher.scanExamples();
+        this.refresh();
+    }
+
     async handleClick(item: BabiaExampleTreeItem): Promise<void> {
         await this.clickHandler.handleBabiaExampleClick(item);
     }
