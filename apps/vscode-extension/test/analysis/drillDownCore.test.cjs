@@ -436,7 +436,7 @@ test('the wiring makes home current only when the room really leaves the drilled
 test('a save while the table is drilled re-analyses in the background and refreshes the drilled view', async () => {
     const { wireDrillDown, releaseDrillDown } = out('server', 'analysis', 'drillDownHostWiring.js');
     const { analysisRefreshCoordinator } = out('analysis', 'refresh', 'analysisRefreshCoordinator.js');
-    const { analysisUpdateEvents } = out('history', 'analysisUpdateEvents.js');
+    const { analysisUpdateEvents } = out('analysis', 'refresh', 'analysisUpdateEvents.js');
     const project = makeProject();
     const sessionId = `drill-watch-${Date.now()}`;
     const disposables = [];

@@ -25,7 +25,7 @@ import {
     withRootRelativePaths,
     XRAnalysisData,
 } from './directoryReanalysisData';
-import { analysisUpdateEvents } from '../../history/analysisUpdateEvents';
+import { analysisUpdateEvents } from '../refresh/analysisUpdateEvents';
 import { liveChannelHub } from '../../server/live/liveChannelHub';
 import { getLogger } from '../../../platform/logging/sink';
 import { getHost } from '../../host/hostRegistry';

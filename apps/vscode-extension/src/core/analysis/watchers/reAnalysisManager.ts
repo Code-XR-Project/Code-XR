@@ -10,7 +10,7 @@ import { ExecutePython } from '../python/executePython';
 import { liveChannelHub } from '../../server/live/liveChannelHub';
 import { FileRequirementProcessor } from '../processors/FileRequirementProcessor';
 import { SaveFiles } from '../utils/saveFiles';
-import { analysisUpdateEvents } from '../../history/analysisUpdateEvents';
+import { analysisUpdateEvents } from '../refresh/analysisUpdateEvents';
 import { getLogger } from '../../../platform/logging/sink';
 import type { CoreContext } from '../../host/hostPaths';
 
