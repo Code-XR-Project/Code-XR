@@ -58,4 +58,4 @@ async function lanGuest(browser, logs, tag = 'lan', url = 'https://' + LAN_HOST 
   await page.goto(url, { waitUntil: 'load' });
   return page;
 }
-module.exports = { launch, ctl, host, tunnelGuest, lanGuest, TUNNEL, LOCAL, LAN_HOST };
+module.exports = { launch, watch, ctl, host, tunnelGuest, lanGuest, TUNNEL, LOCAL, LAN_HOST };

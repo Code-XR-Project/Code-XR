@@ -731,7 +731,8 @@
     }, function () { return speechTransport(root); });
     voice.hud.setLang(voice.lang);
     voice.hud.setAgent(null, 0);
-    voice.speaker = createAgentSpeaker(root, { onError: onSpeechError, setting: function () { return hostPreferences().readAloud; }, others: othersInRoom, onBlocked: onBlocked });
+    voice.speaker = createAgentSpeaker(root, { onError: onSpeechError, setting: function () { return hostPreferences().readAloud; }, others: othersInRoom, onBlocked: onBlocked,
+      listening: function () { return !!voice.listener.isListening(); } });
     voice.hud.setSupported(!!voice.listener.supported);
     voice.link = createAgentLink(root, { onAgents: onAgents, onProgress: onProgress, onReply: onReply, onHear: onHear });
     voice.link.start();
@@ -776,6 +777,8 @@
     /** #714: the host's voice defaults as this page reads them. */
     hostPreferences: hostPreferences,
     getPresence: getPresence,
+    /** #1200: whether a greeting said now would be heard here, or would stay silent anyway (muted, turned off). */
+    canSound: function () { return voice.disabledByHost || !voice.speaker || voice.speaker.canSound(); },
     getState: function () {
       return {
         mounted: voice.mounted,
