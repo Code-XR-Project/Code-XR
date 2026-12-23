@@ -1,4 +1,3 @@
-import * as path from 'path';
 import { TemplateHTMLProcessor, HTMLTemplateData } from '../../charts/processing/templateHTMLProcessor';
 import { CODEXR_AVATAR_RUNTIME_OUTPUT_NAME, readCodeXrAvatarRuntimeContent } from '../scene-assets/avatarComponentAsset';
 import { CODEXR_COLLABORATION_RUNTIME_OUTPUT_NAME, CODEXR_DOM_SCENE_COLLAB_RUNTIME_OUTPUT_NAME, readCodeXrCollaborationRuntimeContent, readCodeXrDomSceneCollaborationRuntimeContent } from '../scene-assets/collaborationComponentAsset';
@@ -141,34 +140,4 @@ export class VisualizeDOMParser {
             throw error;
         }
     }
-
-    /**
-     * Get supported file extensions for DOM visualization
-     */
-    public static getSupportedExtensions(): string[] {
-        return TemplateHTMLProcessor.getSupportedExtensions();
-    }
-
-    /**
-     * Validate if a file can be processed for DOM visualization
-     */
-    public static canProcessFile(filePath: string): boolean {
-        const supportedExtensions = this.getSupportedExtensions();
-        const fileExtension = path.extname(filePath).toLowerCase();
-        
-        logger.debug(() => `Checking if file can be processed: ${filePath}`);
-        logger.debug(() => `File extension: ${fileExtension}`);
-        
-        const canProcess = supportedExtensions.includes(fileExtension);
-        if (canProcess) {
-            logger.debug(() => `File ${filePath} can be processed`);
-        } else {
-            logger.debug(() => `File ${filePath} cannot be processed. Supported: ${supportedExtensions.join(', ')}`);
-        }
-        
-        return canProcess;
-    }
 }
-
-
-

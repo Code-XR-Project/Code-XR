@@ -175,15 +175,3 @@ export interface AnalysisConfigurationFile {
     metadata: ConfigurationMetadata;
     configuration: AnalysisConfiguration;
 }
-
-/**
- * Default configuration file structure
- */
-export const DEFAULT_CONFIGURATION_FILE: AnalysisConfigurationFile = {
-    metadata: {
-        version: '1.0.0',
-        lastModified: Date.now(),
-        createdBy: 'Code-XR New Code Analysis'
-    },
-    configuration: DEFAULT_ANALYSIS_CONFIGURATION
-};

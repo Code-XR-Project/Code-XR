@@ -34,28 +34,6 @@ export class ConfigurationConverter {
                 return 3000;
         }
     }
-
-    /**
-     * Obtiene una descripción legible del delay
-     */
-    public static getDisplayName(config: AutoAnalysisDelayConfig): string {
-        switch (config.type) {
-            case 'RealTime':
-                return 'Real-time';
-            case '1s':
-                return '1 second';
-            case '3s':
-                return '3 seconds';
-            case '5s':
-                return '5 seconds';
-            case '10s':
-                return '10 seconds';
-            case 'Custom':
-                return `${config.customMs || 3000}ms custom`;
-            default:
-                return 'Unknown';
-        }
-    }
 }
 
 export default ConfigurationConverter;

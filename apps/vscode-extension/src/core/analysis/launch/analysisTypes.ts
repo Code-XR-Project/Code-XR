@@ -140,10 +140,6 @@ export const ANALYSIS_TYPES: ReadonlyArray<AnalysisTypeDescriptor> = Object.free
 /** The menu every surface opens on; not an analysis itself. */
 export const SELECTION_MODE = Object.freeze({ id: 'selection', controllerView: 'visualization-menu' });
 
-export function getAnalysisType(id: string): AnalysisTypeDescriptor | undefined {
-    return ANALYSIS_TYPES.find((type) => type.id === id);
-}
-
 /** The server features a surface must attach for the analyses it serves. */
 export function getServerFeaturesForSurface(surface: string | undefined): Set<AnalysisServerFeature> {
     const features = new Set<AnalysisServerFeature>();

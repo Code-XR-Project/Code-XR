@@ -275,14 +275,6 @@ export class AnalysisConfigurationStorage {
     }
 
     /**
-     * Reset configuration to defaults
-     */
-    public async resetConfiguration(): Promise<void> {
-        await this.saveConfiguration(DEFAULT_ANALYSIS_CONFIGURATION);
-        this.cachedConfiguration = null; // Clear cache
-    }
-
-    /**
      * Get configuration file path for debugging
      */
     public getConfigurationFilePath(): string {
@@ -313,14 +305,6 @@ export class AnalysisConfigurationStorage {
             logger.warn('Configuration file not found or error reading:', error);
             return null;
         }
-    }
-
-    /**
-     * Force reload configuration from disk (bypassing cache)
-     */
-    public async forceReloadConfiguration(): Promise<AnalysisConfiguration> {
-        this.cachedConfiguration = null;
-        return await this.loadConfiguration();
     }
 
     /**
@@ -375,13 +359,6 @@ export class AnalysisConfigurationStorage {
      */
     public async getAnalysisMode(): Promise<AnalysisFileMode> {
         return await this.getAnalysisFileMode();
-    }
-
-    /**
-     * Set analysis mode (alias for setAnalysisFileMode for compatibility)
-     */
-    public async setAnalysisMode(mode: AnalysisFileMode): Promise<void> {
-        await this.setAnalysisFileMode(mode);
     }
 
     /**
@@ -460,4 +437,3 @@ export class AnalysisConfigurationStorage {
     }
 
 }
-
