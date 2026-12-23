@@ -174,43 +174,6 @@ export class TemplateProcessor {
     }
 
     /**
-     * Get available charts (delegated to CreateChart)
-     */
-    public static getAvailableCharts() {
-        return CreateChart.getAvailableCharts();
-    }
-
-    /**
-     * Create default XR analysis mappings (delegated to CreateChart)
-     */
-    public static createDefaultXRMappings(): DimensionMapping[] {
-        return CreateChart.createDefaultXRMappings();
-    }
-
-    /**
-     * Create structural placeholders for any analysis type (delegated to CreateStructure)
-     */
-    public static async createStructuralPlaceholders(
-        title: string,
-        dataSource: string,
-        analysisType: 'xr' | 'dom' | 'none',
-        context: CoreContext,
-        chartType?: string,
-        isDirectoryAnalysis?: boolean
-    ) {
-        const visualizationSettings = await this.getVisualizationSettings();
-        return CreateStructure.createStructuralPlaceholders(
-            title,
-            dataSource,
-            visualizationSettings,
-            analysisType,
-            context,
-            chartType,
-            isDirectoryAnalysis
-        );
-    }
-
-    /**
      * Detect if this is a directory analysis by examining the data structure
      * Directory analysis has 'fileName' field, file analysis has 'functionName' field
      */

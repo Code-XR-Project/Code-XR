@@ -152,91 +152,9 @@ export class CreateStructure {
     }
 
     /**
-     * Create environment-specific placeholders
-     */
-    public static createEnvironmentPlaceholders(
-        visualizationSettings: TemplateVisualizationSettings
-    ): Map<string, string> {
-        const placeholders = new Map<string, string>();
-
-        placeholders.set('ENVIRONMENT_PRESET', visualizationSettings.environment);
-        placeholders.set('BACKGROUND_COLOR', visualizationSettings.backgroundColor);
-        placeholders.set('GROUND_COLOR', visualizationSettings.groundColor);
-        placeholders.set('PALETTE', visualizationSettings.palette);
-
-        logger.debug(`Created environment placeholders`);
-        return placeholders;
-    }
-
-    /**
-     * Create data source placeholders
-     */
-    public static createDataSourcePlaceholders(dataSource: string): Map<string, string> {
-        const placeholders = new Map<string, string>();
-
-        placeholders.set('DATA_SOURCE', dataSource);
-        placeholders.set('DATA_PATH', dataSource);
-        placeholders.set('JSON_SOURCE', dataSource);
-
-        logger.debug(`Created data source placeholders`);
-        return placeholders;
-    }
-
-    /**
-     * Create metadata placeholders
-     */
-    public static createMetadataPlaceholders(
-        title: string, 
-        analysisType: string = 'unknown'
-    ): Map<string, string> {
-        const placeholders = new Map<string, string>();
-
-        placeholders.set('TITLE', title);
-        placeholders.set('PAGE_TITLE', title);
-        placeholders.set('ANALYSIS_TYPE', analysisType);
-        placeholders.set('TIMESTAMP', new Date().toISOString());
-        placeholders.set('NONCE', generateNonce());
-
-        logger.debug(`Created metadata placeholders`);
-        return placeholders;
-    }
-
-    /**
-     * Combine multiple placeholder maps
-     */
-    public static combinePlaceholders(...placeholderMaps: Map<string, string>[]): Map<string, string> {
-        const combined = new Map<string, string>();
-
-        for (const map of placeholderMaps) {
-            for (const [key, value] of map) {
-                combined.set(key, value);
-            }
-        }
-
-        logger.debug(() => `Combined ${combined.size} total placeholders`);
-        return combined;
-    }
-
-    /**
      * Escape special regex characters
      */
     private static escapeRegex(str: string): string {
         return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     }
-
-    /**
-     * Get available analysis types
-     */
-    public static getAvailableAnalysisTypes(): string[] {
-        return ['xr', 'dom', 'none'];
-    }
-
-    /**
-     * Validate analysis type
-     */
-    public static isValidAnalysisType(type: string): type is 'xr' | 'dom' | 'none' {
-        return ['xr', 'dom', 'none'].includes(type);
-    }
 }
-
-

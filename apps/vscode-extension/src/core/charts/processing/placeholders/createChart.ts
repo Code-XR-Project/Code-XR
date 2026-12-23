@@ -251,13 +251,6 @@ export class CreateChart {
     }
 
     /**
-     * Get chart metadata by ID
-     */
-    public static getChartMetadata(chartId: string): ChartMetadata | null {
-        return chartTemplates.find(c => c.id === chartId) ?? null;
-    }
-
-    /**
      * Create default mappings for XR analysis (boats chart)
      */
     public static createDefaultXRMappings(): DimensionMapping[] {
@@ -268,4 +261,3 @@ export class CreateChart {
         ];
     }
 }
-
