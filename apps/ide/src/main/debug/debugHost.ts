@@ -13,7 +13,7 @@ import { channelLog } from '../log.ts';
 import type { PythonEnvironmentService } from '../python/pythonEnvironment.ts';
 import type { SettingsService } from '../settings/settingsService.ts';
 import { workspacePath } from '../tasks/problemMatchers.ts';
-import { isWorkspaceTrusted } from '../trust/workspaceTrust.ts';
+import { isWorkspaceTrusted, trustedWorkspace } from '../trust/workspaceTrust.ts';
 import type { Workspace } from '../workspace/workspace.ts';
 import { workspaceOrNull } from '../workspace/workspaceWindows.ts';
 import { DebugSession, type DebugAdapter } from './debugSession.ts';
@@ -21,6 +21,7 @@ import { startNodeAdapter } from './nodeAdapter.ts';
 import type { IpcHandle } from '../ipcHandle.ts';
 
 const log = channelLog('debug');
+const NO_FOLDER_MESSAGE = 'Open a folder to debug its code.';
 
 /**
  * #180: the debugger in the main process. One session per window at a time.
@@ -72,7 +73,7 @@ export function registerDebugHandlers(handle: IpcHandle, settings: SettingsServi
         return start(event.sender, settings, python(), last.name, last.activeFile);
     });
     handle(DEBUG_IPC_CHANNELS.debugInstallAdapter, async (event, adapter) => {
-        requireTrusted(event.sender);
+        trustedWorkspace(event.sender, NO_FOLDER_MESSAGE, RESTRICTED_DEBUG_MESSAGE);
         if (adapter !== 'debugpy') {
             throw new Error('Unknown debug adapter.');
         }
@@ -115,14 +116,7 @@ export function registerDebugHandlers(handle: IpcHandle, settings: SettingsServi
         if (!workspace) {
             throw new Error('Open a folder to configure its debugging.');
         }
-        const existing = await workspace.readFile(LAUNCH_PATH).then(() => true, () => false);
-        if (!existing) {
-            const [dir = '', name = ''] = LAUNCH_PATH.split('/');
-            await workspace.createEntry('', dir, 'directory').catch(() => undefined);
-            await workspace.createEntry(dir, name, 'file').catch(() => undefined);
-            await workspace.writeFile(LAUNCH_PATH, LAUNCH_TEMPLATE);
-        }
-        return LAUNCH_PATH;
+        return workspace.ensureFile(LAUNCH_PATH, LAUNCH_TEMPLATE);
     });
 }
 
@@ -142,17 +136,6 @@ async function readLaunch(workspace: Workspace): Promise<{ configurations: Launc
     return parseLaunchJson(content.text);
 }
 
-function requireTrusted(contents: WebContents): Workspace {
-    const workspace = workspaceOrNull(contents);
-    if (!workspace) {
-        throw new Error('Open a folder to debug its code.');
-    }
-    if (!isWorkspaceTrusted(contents)) {
-        throw new Error(RESTRICTED_DEBUG_MESSAGE);
-    }
-    return workspace;
-}
-
 function sessionOf(contents: WebContents): DebugSession {
     const session = stateOf(contents).session;
     if (!session || session.ended) {
@@ -168,7 +151,7 @@ async function start(
     name: string | null,
     activeFile: string | null,
 ): Promise<DebugStartResult> {
-    const workspace = requireTrusted(contents);
+    const workspace = trustedWorkspace(contents, NO_FOLDER_MESSAGE, RESTRICTED_DEBUG_MESSAGE);
     const state = stateOf(contents);
     let configuration: LaunchConfiguration;
     if (name !== null) {

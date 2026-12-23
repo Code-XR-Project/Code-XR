@@ -196,6 +196,18 @@ export class Workspace {
         return null;
     }
 
+    /** Writes `text` to `file` (`<folder>/<name>`) unless it is there already; returns its workspace path. */
+    async ensureFile(file: string, text: string): Promise<string> {
+        const existing = await this.readFile(file).then(() => true, () => false);
+        if (!existing) {
+            const [dir = '', name = ''] = file.split('/');
+            await this.createEntry('', dir, 'directory').catch(() => undefined);
+            await this.createEntry(dir, name, 'file').catch(() => undefined);
+            await this.writeFile(file, text);
+        }
+        return file;
+    }
+
     /**
      * Creates an empty file or a folder named `name` in the folder `parent`
      * and returns its workspace path. Never overwrites: an existing entry of

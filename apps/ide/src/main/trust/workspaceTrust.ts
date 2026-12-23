@@ -4,6 +4,7 @@ import { IPC_EVENTS, type WorkspaceTrustInfo } from '../../shared/api.ts';
 import { log } from '../log.ts';
 import { workspaceOrNull } from '../workspace/workspaceWindows.ts';
 import { parseDecisions, trustedThrough, trustOf, withDecision, type TrustDecision } from './trustModel.ts';
+import type { Workspace } from '../workspace/workspace.ts';
 
 /**
  * #177: workspace trust in the main process. The decisions live in the
@@ -51,6 +52,18 @@ export function trustInfoOf(contents: WebContents): WorkspaceTrustInfo {
 
 export function isWorkspaceTrusted(contents: WebContents): boolean {
     return trustInfoOf(contents).state === 'trusted';
+}
+
+/** The window's folder, for something that runs what the folder defines: refused without one, and in one that is not trusted. */
+export function trustedWorkspace(contents: WebContents, noFolder: string, restricted: string): Workspace {
+    const workspace = workspaceOrNull(contents);
+    if (!workspace) {
+        throw new Error(noFolder);
+    }
+    if (!isWorkspaceTrusted(contents)) {
+        throw new Error(restricted);
+    }
+    return workspace;
 }
 
 export async function setWorkspaceTrust(contents: WebContents, choice: unknown): Promise<WorkspaceTrustInfo> {
