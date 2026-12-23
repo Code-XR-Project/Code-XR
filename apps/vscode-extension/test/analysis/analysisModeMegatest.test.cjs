@@ -82,7 +82,9 @@ test('XR mode panel exposes one labelled Analyses button and no dependency heade
   assert.match(modeRuntime, /await invokeSafely\(lifecycles\[previousMode\], 'deactivate'/);
   assert.doesNotMatch(modeRuntime, /invokeSafely\(lifecycles\[mode\], 'disposeView'/);
   assert.match(historyRuntime, /whenPanelReady\?\.\(function \(\) \{/);
-  assert.match(dependencyRuntime, /whenPanelReady\?\.\(function \(\) \{/);
+  // The others ask through common's controllerPanelReady (commonSceneHelpers.test.cjs).
+  assert.match(dependencyRuntime, /controllerPanelReady\(refs, buildPanel\)/);
+  assert.match(evolutionRuntime, /controllerPanelReady\(refs, buildPanel\)/);
   assert.match(tableRuntime, /oneOf: \['selection', 'single', 'historical-compare', 'project-evolution', 'dependency-graph', 'agent-flow', 'drill-down', 'forecast', 'futures'\]/);
   assert.match(tableRuntime, /selection[\s\S]*#f8fafc/);
   assert.match(tableRuntime, /MODE_THEME_BY_ID = \{/);

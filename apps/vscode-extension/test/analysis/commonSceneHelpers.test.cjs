@@ -307,3 +307,19 @@ test('rerootBoatsTree drops the empty districts above the analysed folder, nothi
     assert.equal(common.rerootBoatsTree([], [], 'filePath').length, 0);
 });
 
+test('controllerPanelReady: a view waits for the panel once and is registered as soon as it exists', () => {
+    const waiting = [];
+    let ready = false;
+    const common = load({ CodeXRMappingUiRuntime: { isPanelReady: () => ready, whenPanelReady: (callback) => waiting.push(callback) } });
+    const refs = {};
+    let retried = 0;
+    assert.equal(common.controllerPanelReady(refs, () => { retried += 1; }), false);
+    assert.equal(common.controllerPanelReady(refs, () => { retried += 1; }), false);
+    assert.equal(waiting.length, 1, 'asked for once, however often the mount retries');
+    ready = true;
+    waiting[0]();
+    assert.equal(retried, 1);
+    assert.equal(refs.panelMountQueued, false);
+    assert.equal(common.controllerPanelReady(refs, () => { retried += 1; }), true);
+    assert.equal(retried, 1);
+});

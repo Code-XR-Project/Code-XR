@@ -245,16 +245,7 @@
   function buildPanel() {
     var mapping = root.CodeXRMappingUiRuntime;
     if (refs.panel || !mapping?.registerPanelView) { return !!refs.panel; }
-    if (mapping.isPanelReady && !mapping.isPanelReady()) {
-      if (!refs.panelMountQueued) {
-        refs.panelMountQueued = true;
-        mapping.whenPanelReady?.(function () {
-          refs.panelMountQueued = false;
-          buildPanel();
-        });
-      }
-      return false;
-    }
+    if (!common().controllerPanelReady(refs, buildPanel)) { return false; }
     refs.panel = buildPanelContent();
     state.unregisterPanel = mapping.registerPanelView({
       id: MODE,

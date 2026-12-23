@@ -81,7 +81,9 @@
     // Health timeline (#654).
     healthStripModel: healthStripModel,
     healthWindowAt: healthWindowAt,
-    createHealthStrip: createHealthStrip
+    createHealthStrip: createHealthStrip,
+    // The analysis modes' shell.
+    controllerPanelReady: controllerPanelReady
   };
 
   root.CodeXRCommonRuntime = root.CodeXRCommonRuntime || api;

@@ -131,17 +131,7 @@
     if (refs.panel || !root.CodeXRMappingUiRuntime?.registerPanelView || !root.CodeXRGitRefPickerRuntime?.createPicker) {
       return !!refs.panel;
     }
-    if (!root.CodeXRMappingUiRuntime.isPanelReady?.()) {
-      // Event-driven: register as soon as the controller panel exists.
-      if (!refs.panelMountQueued) {
-        refs.panelMountQueued = true;
-        root.CodeXRMappingUiRuntime.whenPanelReady?.(function () {
-          refs.panelMountQueued = false;
-          buildPanel();
-        });
-      }
-      return false;
-    }
+    if (!common().controllerPanelReady(refs, buildPanel)) { return false; }
     refs.panel = entity('a-entity', { position: '0 0 0.04' });
     // No title here: the controller's own header already names the view. It was
     // printed twice.

@@ -21,6 +21,7 @@
     "cameraFlight.js",
     "panelDucker.js",
     "healthStrip.js",
+    "modeShell.js",
     "api.js"
   ]
 }
