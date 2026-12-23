@@ -126,8 +126,9 @@ test('VisualizeDOM runtime mounts babia-html from a JSON payload so full documen
     assert.doesNotMatch(template, /babia-html="renderHTML: true; renderHTMLOnlyLeafs: true; distanceLevels: 0\.7; html: \$\{HTML_CONTENT\}"/);
     assert.doesNotMatch(template, /data\.json/);
 
-    assert.match(liveReloadClient, /window\.__CODEXR_DOM_HTML_PAYLOAD__ = htmlContent;/);
-    assert.match(liveReloadClient, /entity\.setAttribute\('babia-html', \{[\s\S]*renderHTML: true,[\s\S]*renderHTMLOnlyLeafs: true,[\s\S]*html: htmlContent,[\s\S]*distanceLevels,[\s\S]*\}\);/);
+    // The live client goes through the template's helper pinned above; what a save
+    // writes is asserted by running both in liveReloadClient.test.cjs.
+    assert.match(liveReloadClient, /helpers\.applyBabiaHtml\(helpers\.getCurrentBabiaHtmlState\(\)\.distanceLevels, htmlContent\);/);
     assert.doesNotMatch(liveReloadClient, /data\.json/);
 
     assert.match(reanalysisManager, /window\\\.__CODEXR_DOM_HTML_PAYLOAD__\\s\*=\\s\*\(\"\(\?:\\\\\.\|\[\^\"\\\\\]\)\*\"\);/);

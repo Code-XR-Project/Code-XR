@@ -12,6 +12,11 @@ const { LIVE_CHANNEL_RUNTIME, createFakeWebSocketClass, createTimers, mathWithou
 // What the generated main.js holds: the shared runtime, then the page script (liveReloadScripts.ts).
 const xrSource = `${LIVE_CHANNEL_RUNTIME}\n\n${fs.readFileSync(path.join(projectRoot, 'templates', 'xr', 'live', 'liveReloadXR.js'), 'utf8')}`;
 const domSource = `${LIVE_CHANNEL_RUNTIME}\n\n${fs.readFileSync(path.join(projectRoot, 'templates', 'xr', 'live', 'liveReloadDOM.js'), 'utf8')}`;
+// The page's own script around babia-html, which runs before main.js.
+const domPageScript = [...fs.readFileSync(path.join(projectRoot, 'templates', 'xr', 'html', 'dom-visualization-template.html'), 'utf8')
+    .matchAll(/<script>\r?\n([\s\S]*?)<\/script>/g)]
+    .map((match) => match[1])
+    .find((body) => body.includes('function applyBabiaHtml'));
 const WATCHDOG_MS = 45000;
 
 function createDataEntity(id, value) {
@@ -194,7 +199,7 @@ test('XR live reload: an offline export never opens a connection', () => {
     assert.deepEqual(statuses, ['disabled']);
 });
 
-function loadDomClient({ htmlEntity = null } = {}) {
+function loadDomClient({ htmlEntity = null, pageCopies = [] } = {}) {
     const sources = [];
     const timers = createTimers();
     const reloads = [];
@@ -206,14 +211,18 @@ function loadDomClient({ htmlEntity = null } = {}) {
         requestAnimationFrame: (fn) => fn(),
         location: { protocol: 'https:', host: 'abc.trycloudflare.com', reload: () => reloads.push(Date.now()) },
         document: {
+            getElementById: () => null,
             querySelector(selector) { return selector === '#htmlDOM' ? htmlEntity : null; },
+            querySelectorAll(selector) { return selector === '#babiaHtmlDiv' ? [...pageCopies] : []; },
             addEventListener() {},
         },
     };
     context.WebSocket = createFakeWebSocketClass(sources);
     context.window = context;
-    vm.runInNewContext(domSource, context, { filename: 'main.js' });
-    return { sources, timers, reloads };
+    vm.createContext(context);
+    vm.runInContext(domPageScript, context, { filename: 'dom-visualization-template.html' });
+    vm.runInContext(domSource, context, { filename: 'main.js' });
+    return { sources, timers, reloads, context };
 }
 
 test('DOM live reload: wss behind HTTPS; drops never reload in a loop; one reload when a reconnect missed an update', () => {
@@ -237,14 +246,34 @@ test('DOM live reload: a reconnect that missed nothing does not reload; HTML upd
         removeAttribute() {},
         setAttribute: (name, value) => attributes.push([name, value]),
     };
-    const { sources, timers, reloads } = loadDomClient({ htmlEntity });
+    const { sources, timers, reloads, context } = loadDomClient({ htmlEntity });
     sources[0].greet(1);
     sources[0].drop();
     timers.fire(1000);
     sources[1].greet(1);
     assert.equal(reloads.length, 0);
     sources[1].receive({ type: 'htmlUpdated', action: 'reload-html', htmlContent: '<p>new</p>' });
-    // Re-added after a scene frame (the page's afterSceneFrame, absent here: a timer).
-    timers.fire(16);
+    timers.runAll([WATCHDOG_MS]);
     assert.deepEqual(JSON.parse(JSON.stringify(attributes)), [['babia-html', { renderHTML: true, renderHTMLOnlyLeafs: true, html: '<p>new</p>', distanceLevels: 0.5 }]]);
+    assert.equal(context.__CODEXR_DOM_HTML_PAYLOAD__, '<p>new</p>');
+});
+
+test('DOM live reload: a save removes the page copy BabiaXR measured for the previous model (XR-B2)', () => {
+    const pageCopies = [];
+    const htmlEntity = {
+        getAttribute: () => ({ distanceLevels: 0.5 }),
+        removeAttribute() {},
+        // babia-html appends one hidden copy of the page every time it starts.
+        setAttribute() {
+            const copy = { remove: () => pageCopies.splice(pageCopies.indexOf(copy), 1) };
+            pageCopies.push(copy);
+        },
+    };
+    const { sources, timers } = loadDomClient({ htmlEntity, pageCopies });
+    sources[0].greet(1);
+    for (let save = 1; save <= 3; save += 1) {
+        sources[0].receive({ type: 'htmlUpdated', action: 'reload-html', htmlContent: `<p>${save}</p>` });
+        timers.runAll([WATCHDOG_MS]);
+    }
+    assert.equal(pageCopies.length, 1, 'only the copy of the model on screen is left');
 });

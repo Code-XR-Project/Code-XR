@@ -53,10 +53,10 @@ const DOM_SCENE_RUNTIMES = [
 
 // The scene's own script (the SSE live-reload client); the pipeline resolves it.
 // It runs in the same page as the runtimes, so it is held to the same rule. Its
-// identity is the payload global it shares with the template's inline script,
+// identity is the helper global it takes from the template's inline script,
 // which tells it apart from the XR scene's live-reload client.
 const SCENE_SCRIPT_PLACEHOLDER = '${scriptUri}';
-const SCENE_SCRIPT_IDENTITY = /__CODEXR_DOM_HTML_PAYLOAD__/;
+const SCENE_SCRIPT_IDENTITY = /\bCodeXRDomCollaborationHelpers\b/;
 
 // Only the DOM scene loads the dom-scene glue, so this tag proves that a haystack
 // is the DOM template and still holds its runtime <script> block.
