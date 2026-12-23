@@ -24,18 +24,17 @@
     },
     "catch.consoleOnly": 0,
     "catch.emptyNoComment": 0,
-    "any.total": 80,
+    "any.total": 78,
     "any.byModule": {
       "app": 8,
       "core/analysis": 12,
       "core/charts": 6,
       "core/python-env": 5,
-      "core/server": 8,
+      "core/server": 7,
       "features/active-servers": 1,
       "features/analysis": 10,
       "features/examples": 3,
       "features/learn-more": 1,
-      "features/servers": 1,
       "features/visualization-settings": 3,
       "features/visualize-data": 10,
       "platform": 12
@@ -58,8 +57,8 @@
       "src/features/analysis/sections/active-analyses/activeAnalysesCommands.ts"
     ],
     "functions.over80Lines": 30,
-    "complexity.over10": 50,
-    "complexity.over15": 8,
+    "complexity.over10": 49,
+    "complexity.over15": 7,
     "complexity.over20": 0,
     "complexity.over30": 0,
     "reachability.unreachable": [
@@ -89,8 +88,8 @@
   },
   "informational": {
     "src.files": 622,
-    "src.lines": 106243,
-    "src.functions": 9244,
+    "src.lines": 106135,
+    "src.functions": 9240,
     "src.unreachableLines": 2722,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -120,7 +119,7 @@
       "src/core/server/httpsTlsOptions.ts": 1,
       "src/core/server/multiServerLauncher.ts": 1,
       "src/core/server/serverFactory.ts": 1,
-      "src/core/server/serverSettingsManager.ts": 4,
+      "src/core/server/serverSettingsManager.ts": 3,
       "src/features/active-servers/views/activeServerItems.ts": 1,
       "src/features/analysis/commands/analysisCommandRegistrations.ts": 5,
       "src/features/analysis/commands/dom/uriPathConverter.ts": 1,
@@ -130,7 +129,6 @@
       "src/features/analysis/views/AnalysisSectionProvider.ts": 1,
       "src/features/examples/views/handleBabiaExampleClicks.ts": 3,
       "src/features/learn-more/views/handleLearnMoreClicks.ts": 1,
-      "src/features/servers/views/configurationItems.ts": 1,
       "src/features/visualization-settings/views/VisualizationSettingsSectionProvider.ts": 2,
       "src/features/visualization-settings/views/visualizationSettingsItems.ts": 1,
       "src/features/visualize-data/services/jsonFieldAnalyzer.ts": 5,
@@ -168,15 +166,15 @@
         "count": 5
       },
       {
-        "file": "src/core/server/serverSettingsManager.ts",
-        "count": 4
-      },
-      {
         "file": "src/core/analysis/parsers/fileXRParser.ts",
         "count": 3
       },
       {
         "file": "src/core/charts/settings/settingsStorage.ts",
+        "count": 3
+      },
+      {
+        "file": "src/core/server/serverSettingsManager.ts",
         "count": 3
       },
       {
@@ -236,12 +234,6 @@
         "file": "src/core/server/broadcast/screenBroadcastSignalingServer.ts"
       },
       {
-        "ccn": 17,
-        "lines": 55,
-        "function": "updateFromLegacyConfig",
-        "file": "src/core/server/serverSettingsManager.ts"
-      },
-      {
         "ccn": 16,
         "lines": 46,
         "function": "handleMessage",
@@ -264,6 +256,12 @@
         "lines": 37,
         "function": "handlePairingRequest",
         "file": "src/core/server/remote/remotePairingApi.ts"
+      },
+      {
+        "ccn": 15,
+        "lines": 88,
+        "function": "startLocalServer",
+        "file": "src/features/servers/commands/serverCommands.ts"
       }
     ],
     "size.largest10": [
