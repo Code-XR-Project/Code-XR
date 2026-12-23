@@ -12,7 +12,6 @@ export interface ConfigAnswer {
 const WHEN: Readonly<Record<SettingApplies, string>> = {
     launch: 'An open scene takes it the next time you type /code-xr.',
     now: 'An open scene takes it at once.',
-    page: 'An open scene takes it when you reload its page.',
     command: 'It counts from the next /code-xr or /code-xr share.',
 };
 

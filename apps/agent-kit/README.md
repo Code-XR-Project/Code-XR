@@ -380,7 +380,7 @@ change the same values, cost no tokens and hold for all your projects.
 | Network | `network`, `certificate`, `certificateFile`, `certificateKey` (above, #1186) | The next `/code-xr` or `/code-xr share`; a new certificate at once when the network is open |
 | Agent Flow | `realTime`, `speed`, `director`, `seeThrough`, `flowHeat` | At once; what you did not change stays as you left it in the scene |
 | Your AI | `voice` (the microphone and the typed box), `voiceLanguage`, `readAloud` (all, answer, off), `aiFace`, `aiRobot`, `pointing` | At once |
-| You | `name`, `avatar` | When its page is reloaded |
+| You | `name`, `avatar` | At once |
 
 - **One list**, `src/settings/kitSettings.ts`. `userConfig` in `plugin.json` (the rows) and `env` in `.mcp.json` (what the server starts with) must equal it; `test/settings.test.cjs` compares them. The Agent Flow and AI ones, except `pointing`, come from `packages/user-preferences`, shared with the extension (`codeXR.agentFlow.*`, `codeXR.voice.*`) and the IDE; `excludedFolders` is `codeXR.analysis.excludedFolders` there.
 - **Who stores them:** Claude Code, in its `settings.json` (`pluginConfigs`). `applySettings.ts` writes them to the core's own files under `~/.codexr`; `claude-code-settings.json` there keeps the last ones, so `codexr` in a terminal looks the same.

@@ -24,8 +24,6 @@ export type SettingApplies =
     | 'launch'
     /** At once, in the open scene too. */
     | 'now'
-    /** When a page of the scene is loaded. */
-    | 'page'
     /** The next `/code-xr`. */
     | 'command';
 
@@ -213,12 +211,12 @@ export const KIT_SETTINGS: readonly KitSetting[] = [
         description: 'When an answer is mainly about one file, Claude lights its building up in the open scene. Off, only you move the scene, with /code-xr focus.', default: true,
     },
     {
-        key: 'name', group: 'You', title: 'Your Name', type: 'string', applies: 'page',
+        key: 'name', group: 'You', title: 'Your Name', type: 'string', applies: 'now',
         description: 'Your name for others in the same scene, 2 to 32 characters. Empty: anonymous.',
         default: '', parse: (text) => (text.trim() ? sanitizeCollaborationName(text) || undefined : ''), expects: 'a name of 2 to 32 characters',
     },
     {
-        key: 'avatar', group: 'You', title: 'Your Avatar', type: 'string', applies: 'page',
+        key: 'avatar', group: 'You', title: 'Your Avatar', type: 'string', applies: 'now',
         description: 'The color of your robot. auto picks one nobody else has.',
         options: Object.keys(AVATAR_IDS), default: 'auto',
     },

@@ -125,7 +125,7 @@ export class HttpServer {
             isRemoteRequest: (req) => this.policy.isRemoteRequest(req),
             getRoom: () => this.collaborationRoomServer,
         });
-        this.visitorNames = new VisitorNames(this.config.port, (req) => this.isNetworkVisitor(req));
+        this.visitorNames = new VisitorNames(this.config.port, (req) => this.policy.isLocalRequest(req, isLoopbackAddress), (req) => this.isNetworkVisitor(req));
         this.sessionApi = new CollaborationSessionApi({
             port: this.config.port, authority: this.remoteSessionAuthority, visitorNames: this.visitorNames,
             getAnalysisAvailability: () => this.analysisHost.getAnalysisAvailability(),
@@ -810,6 +810,7 @@ export class HttpServer {
             for (const session of sessions) {
                 this.collaborationRoomServer?.updateSessionProfile(session.sessionId, session.profile);
             }
+            this.collaborationRoomServer?.updateLocalProfile(configuration.profile);
         }) ?? null;
         this.broadcastSignalingServer = new ScreenBroadcastSignalingServer(
             server,
