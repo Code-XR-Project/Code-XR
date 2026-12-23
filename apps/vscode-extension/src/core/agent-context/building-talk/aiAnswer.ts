@@ -11,6 +11,7 @@
  * What is sent: the question, the file's path, the facts (metrics, dates,
  * author names, commit subjects). Never file contents.
  */
+import { parseRecord } from '../../json/jsonRecord';
 import type { FileDossier } from './fileDossier';
 import { dossierText } from './fileDossier';
 import type { BuildingAnswer } from './localAnswer';
@@ -70,12 +71,7 @@ function firstJsonObject(text: string): Record<string, unknown> | null {
     if (start < 0 || end <= start) {
         return null;
     }
-    try {
-        const value = JSON.parse(text.slice(start, end + 1)) as unknown;
-        return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
-    } catch {
-        return null;
-    }
+    return parseRecord(text.slice(start, end + 1));
 }
 
 const ID_IN_TEXT = /\s*[[(]\s*(F\d+(?:\s*[,;]\s*F\d+)*)\s*[\])]/g;

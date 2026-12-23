@@ -64,9 +64,12 @@
       "core/forecast",
       "core/history",
       "core/host",
+      "core/json",
       "core/metrics"
     ],
-    "core/agent-flow": [],
+    "core/agent-flow": [
+      "core/json"
+    ],
     "core/agent-prompts": [
       "core/metrics"
     ],
@@ -141,6 +144,7 @@
       "core/host"
     ],
     "core/host": [],
+    "core/json": [],
     "core/metrics": [],
     "core/python-env": [
       "core/host",
@@ -166,6 +170,7 @@
       "core/futures",
       "core/history",
       "core/host",
+      "core/json",
       "core/metrics",
       "core/remote-access",
       "core/voice",
@@ -174,7 +179,8 @@
     ],
     "core/voice": [
       "core/agent-cli",
-      "core/host"
+      "core/host",
+      "core/json"
     ],
     "core/worktrees": [],
     "core/xr": [],

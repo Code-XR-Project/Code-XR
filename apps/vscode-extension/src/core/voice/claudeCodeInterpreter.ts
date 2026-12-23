@@ -5,6 +5,7 @@ import * as path from 'path';
 import { StringDecoder } from 'string_decoder';
 import { processInvocation, type ProcessInvocation } from '../agent-cli/windowsCommand';
 import type { HostAiAnswer, HostAiRequest } from '../host/codeXRHost';
+import { asRecord } from '../json/jsonRecord';
 
 /**
  * #682: Claude Code as the interpreter of free-language scene commands,
@@ -98,7 +99,7 @@ export function parseClaudePrintOutput(stdout: string): { text: string } | { err
     } catch {
         return { error: 'Claude Code did not answer with JSON' };
     }
-    const record: Record<string, unknown> = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+    const record = asRecord(parsed) ?? {};
     const result = typeof record['result'] === 'string' ? record['result'] : '';
     const failed = printError(record, result);
     if (failed) {

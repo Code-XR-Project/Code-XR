@@ -174,7 +174,7 @@ export interface Companion {
  * `<session>/subagents/agent-<id>.jsonl`, with `agent-<id>.meta.json` naming
  * the Agent/Task call that spawned it (`toolUseId`) and its `description`.
  */
-export function claudeSubagentTranscripts(sessionFile: string): Companion[] {
+export function claudeSubagentTranscripts(sessionFile: string): Array<{ file: string; createParser: () => ClaudeCodeTranscriptParser }> {
     const dir = path.join(sessionFile.replace(/\.jsonl$/, ''), 'subagents');
     let names: string[];
     try {

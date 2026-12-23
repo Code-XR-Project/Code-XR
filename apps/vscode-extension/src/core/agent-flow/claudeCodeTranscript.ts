@@ -12,6 +12,7 @@ import { MAIN_ACTOR_ID, type AgentStepKind, type AgentTraceEvent, type AgentTrac
 import { classifyShellCommand, grepLinePaths, searchHitsFromOutput } from './shellCommandClassifier';
 import { touchFromCreatedContent, touchFromPatch, touchFromReadWindow } from './lineTouches';
 import { mcpServersOfToolNames, parseMcpToolName } from './mcpServers';
+import { asRecord, parseRecord, type JsonRecord as Json } from '../json/jsonRecord';
 
 const PROMPT_LABEL_MAX = 160;
 
@@ -20,12 +21,6 @@ interface ToolUse {
     kind: AgentStepKind;
     /** The shell command, for a Bash call (its output names a search's hits). */
     command?: string;
-}
-
-type Json = Record<string, unknown>;
-
-function asObject(value: unknown): Json | null {
-    return value && typeof value === 'object' && !Array.isArray(value) ? value as Json : null;
 }
 
 function str(value: unknown): string | undefined {
@@ -60,10 +55,10 @@ export function promptText(content: unknown): string | null {
     if (!Array.isArray(content)) {
         return null;
     }
-    if (content.some((block) => asObject(block)?.type === 'tool_result')) {
+    if (content.some((block) => asRecord(block)?.type === 'tool_result')) {
         return null;
     }
-    const text = content.map((block) => str(asObject(block)?.text) ?? '').join(' ').trim();
+    const text = content.map((block) => str(asRecord(block)?.text) ?? '').join(' ').trim();
     return text || null;
 }
 
@@ -107,7 +102,7 @@ type StepEvent = Extract<AgentTraceEvent, { type: 'step' }>;
 function blocksOf(message: Json, type: string): Json[] {
     const blocks: Json[] = [];
     for (const raw of Array.isArray(message.content) ? message.content : []) {
-        const block = asObject(raw);
+        const block = asRecord(raw);
         if (block?.type === type) { blocks.push(block); }
     }
     return blocks;
@@ -152,7 +147,7 @@ function applyToolResult(update: StepEvent, tool: ToolUse, result: Json): void {
 /** The lines a Read, Edit, MultiEdit or Write result states (feeds the function floors). */
 function lineTouchOf(tool: ToolUse, result: Json): AgentTraceLineTouch | null {
     if (tool.kind === 'read') {
-        const file = asObject(result.file);
+        const file = asRecord(result.file);
         const filePath = file ? str(file.filePath) : undefined;
         return filePath ? touchFromReadWindow(filePath, file?.startLine, file?.numLines) : null;
     }
@@ -172,8 +167,8 @@ function editLineCounts(name: string, input: Json): { added?: number; removed?: 
         let added = 0;
         let removed = 0;
         for (const edit of input.edits) {
-            added += linesOf(asObject(edit)?.new_string);
-            removed += linesOf(asObject(edit)?.old_string);
+            added += linesOf(asRecord(edit)?.new_string);
+            removed += linesOf(asRecord(edit)?.old_string);
         }
         return { added, removed };
     }
@@ -294,12 +289,7 @@ export class ClaudeCodeTranscriptParser {
         if (!trimmed) {
             return [];
         }
-        let entry: Json | null;
-        try {
-            entry = asObject(JSON.parse(trimmed));
-        } catch {
-            return [];
-        }
+        const entry = parseRecord(trimmed);
         return entry ? this.pushEntry(entry) : [];
     }
 
@@ -309,9 +299,9 @@ export class ClaudeCodeTranscriptParser {
         this.sessionId ??= str(entry.sessionId) ?? null;
         this.cwd ??= str(entry.cwd) ?? null;
         if (entry.type === 'attachment') {
-            return this.attachmentEntry(asObject(entry.attachment), at);
+            return this.attachmentEntry(asRecord(entry.attachment), at);
         }
-        const message = asObject(entry.message);
+        const message = asRecord(entry.message);
         if (!message) {
             return [];
         }
@@ -364,7 +354,7 @@ export class ClaudeCodeTranscriptParser {
         if (text !== null) {
             return this.promptEntry(entry, text, at, subagent);
         }
-        const result = asObject(entry.toolUseResult);
+        const result = asRecord(entry.toolUseResult);
         const events: AgentTraceEvent[] = [];
         for (const block of blocksOf(message, 'tool_result')) {
             const update = this.toolResult(block, result, at, subagent);
@@ -433,7 +423,7 @@ export class ClaudeCodeTranscriptParser {
             if (!id) {
                 continue;
             }
-            const input = asObject(block.input) ?? {};
+            const input = asRecord(block.input) ?? {};
             events.push(this.toolStep(id, name, input, at, subagent));
         }
         if (message.stop_reason === 'end_turn' && !subagent && this.turnOpen) {

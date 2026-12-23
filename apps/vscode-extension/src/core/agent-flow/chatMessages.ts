@@ -7,6 +7,7 @@
  */
 import { isSyntheticPrompt, promptText, slashCommandLabel, WRAPPED_CONTEXT } from './claudeCodeTranscript';
 import { rolloutPrompt } from './codexRollout';
+import { asRecord, parseRecord, type JsonRecord as Json } from '../json/jsonRecord';
 
 export interface AgentChatMessage {
     readonly id: string;
@@ -17,22 +18,8 @@ export interface AgentChatMessage {
     readonly final: boolean;
 }
 
-type Json = Record<string, unknown>;
-
-function asObject(value: unknown): Json | null {
-    return value && typeof value === 'object' && !Array.isArray(value) ? value as Json : null;
-}
-
-function parsed(line: string): Json | null {
-    try {
-        return asObject(JSON.parse(line));
-    } catch {
-        return null;
-    }
-}
-
 function textOf(content: unknown, type: string): string {
-    return (Array.isArray(content) ? content : []).map(asObject)
+    return (Array.isArray(content) ? content : []).map(asRecord)
         .map((block) => (block?.type === type && typeof block.text === 'string' ? block.text : '')).filter(Boolean).join('\n\n').trim();
 }
 
@@ -60,9 +47,9 @@ const HIDDEN = ['isMeta', 'isSidechain', 'isCompactSummary'];
 
 /** What the person typed; while it was working, it goes in as an attachment and not as a message. */
 function claudePrompt(entry: Json): string | null {
-    const attachment = entry.type === 'attachment' ? asObject(entry.attachment) : null;
+    const attachment = entry.type === 'attachment' ? asRecord(entry.attachment) : null;
     const queued = attachment?.type === 'queued_command' ? attachment.prompt : null;
-    const typed = entry.type === 'user' ? asObject(entry.message)?.content : queued;
+    const typed = entry.type === 'user' ? asRecord(entry.message)?.content : queued;
     return typed ? personPrompt(typed) : null;
 }
 
@@ -70,12 +57,12 @@ export class ClaudeChatReader {
     private readonly stamp = new Stamp();
 
     public pushLine(line: string): AgentChatMessage[] {
-        const entry = line.trim() ? parsed(line) : null;
+        const entry = line.trim() ? parseRecord(line) : null;
         if (!entry || HIDDEN.some((mark) => entry[mark] === true)) {
             return [];
         }
         if (entry.type === 'assistant') {
-            const message = asObject(entry.message);
+            const message = asRecord(entry.message);
             const text = textOf(message?.content, 'text');
             return text ? [this.stamp.message(entry, 'agent', text, message?.stop_reason === 'end_turn')] : [];
         }
@@ -89,8 +76,8 @@ export class CodexChatReader {
     private last = '';
 
     public pushLine(line: string): AgentChatMessage[] {
-        const entry = line.trim() ? parsed(line) : null;
-        const payload = asObject(entry?.payload);
+        const entry = line.trim() ? parseRecord(line) : null;
+        const payload = asRecord(entry?.payload);
         if (!entry || !payload) {
             return [];
         }
