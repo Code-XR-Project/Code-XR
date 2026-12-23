@@ -251,20 +251,30 @@ function initializeLiveUpdates() {
   });
 }
 
+function fetchAnalysisData(url) {
+  return fetch(url).then(response => {
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    }
+    return response.json();
+  });
+}
+
+// The first load says nothing on the page: until it arrives, the "no data" notice is there.
+function loadInitialAnalysisData() {
+  fetchAnalysisData('./data.json')
+    .then(loadAnalysisData)
+    .catch(error => console.error('DIRECTORY_ANALYSIS: Failed to load data.json:', error));
+}
+
 /**
  * Reload analysis data after a live update notification
  */
 function reloadAnalysisData() {
   debugLog('DIRECTORY_ANALYSIS: Reloading analysis data due to a live update...');
   
-  // Add cache busting to ensure fresh data
-  fetch('./data.json?t=' + Date.now())
-    .then(response => {
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-      }
-      return response.json();
-    })
+  // Cache busting ensures fresh data
+  fetchAnalysisData('./data.json?t=' + Date.now())
     .then(data => {
       debugLog('DIRECTORY_ANALYSIS: Successfully reloaded data.json after a live update');
       loadAnalysisData(data);
@@ -294,25 +304,6 @@ function reloadAnalysisData() {
         errorDiv.remove();
       }, 5000);
     });
-}
-
-// Add CSS for animations if not already present
-if (!document.getElementById('live-animations')) {
-  const style = document.createElement('style');
-  style.id = 'live-animations';
-  style.textContent = `
-    @keyframes slideIn {
-      from {
-        transform: translateX(100%);
-        opacity: 0;
-      }
-      to {
-        transform: translateX(0);
-        opacity: 1;
-      }
-    }
-  `;
-  document.head.appendChild(style);
 }
 
 // Update header information (directory path, file counts, timestamp)
@@ -723,20 +714,8 @@ document.addEventListener('DOMContentLoaded', function() {
   // why the feature is unavailable for this target).
   historicalPanel.initialize();
 
-  // Listen for the analysisDataLoaded event from the template
-  window.addEventListener('analysisDataLoaded', function(event) {
-    debugLog(' Received analysisDataLoaded event, initializing...');
-    loadAnalysisData(event.detail);
-  });
-  
-  // Check if we have analysis data available immediately (fallback)
-  if (window.analysisData) {
-    debugLog(' Found window.analysisData immediately, initializing...');
-    loadAnalysisData(window.analysisData);
-  } else {
-    debugLog('Waiting for analysisDataLoaded event...');
-  }
-  
+  loadInitialAnalysisData();
+
   // Live updates arrive over the live channel; the tables re-render themselves on reload.
   initializeLiveUpdates();
 });

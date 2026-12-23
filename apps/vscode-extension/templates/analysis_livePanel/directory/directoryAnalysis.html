@@ -327,27 +327,6 @@
     // Inject theme from server
     window.initialTheme = '${theme}';
     console.log('DIRECTORY_ANALYSIS_TEMPLATE: Injected theme:', window.initialTheme);
-    
-    // Ensure data.json is loaded on startup
-    document.addEventListener('DOMContentLoaded', function() {
-      console.log('Template: Attempting to load data.json...');
-      fetch('./data.json')
-        .then(response => {
-          if (!response.ok) {
-            throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-          }
-          return response.json();
-        })
-        .then(data => {
-          console.log('Template: Successfully loaded data.json', data);
-          window.analysisData = data;
-          // Dispatch event to notify main script
-          window.dispatchEvent(new CustomEvent('analysisDataLoaded', { detail: data }));
-        })
-        .catch(error => {
-          console.error('Template: Failed to load data.json:', error);
-        });
-    });
   </script>
   <script nonce="${nonce}" src="${scriptUri}"></script>
 </body>
