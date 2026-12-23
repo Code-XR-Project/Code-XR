@@ -6,6 +6,7 @@
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -112,4 +113,17 @@ test('each runtime draws its texts, buttons, cards and hints as it always did', 
         for (const atom of Object.keys(golden[runtime])) { assert.deepEqual(now[runtime][atom], golden[runtime][atom], `${runtime}: ${atom}`); }
     }
     assert.deepEqual(Object.keys(now), Object.keys(golden));
+});
+
+test('the lightning bolts keep every vertex: two crossed ribbons and a branch', () => {
+    const T = {
+        BufferGeometry: class { setAttribute(name, attribute) { this[name] = attribute; } },
+        Float32BufferAttribute: class { constructor(values, size) { this.values = values; this.size = size; } },
+    };
+    const seeded = () => { let value = 7; return () => { value = (value * 16807) % 2147483647; return value / 2147483647; }; };
+    const digest = ({ position }) => [position.size, position.values.length, crypto.createHash('sha256').update(JSON.stringify(position.values)).digest('hex').slice(0, 16)];
+    const { unitBoltGeometry } = atomsOf('agent-flow', 'agentFlowRuntime.js', ['unitBoltGeometry']);
+    const { boltGeometry } = atomsOf('forecast', 'forecastRuntime.js', ['boltGeometry']);
+    assert.deepEqual(digest(unitBoltGeometry(T, seeded())), [3, 360, '952eeda572055a13']);
+    assert.deepEqual(digest(boltGeometry(T, { x: 0.4, y: 1.3, z: -0.2 }, { x: 0.1, y: 0.2, z: 0.3 }, seeded())), [3, 324, '3a5ecbfe6bce9651']);
 });
