@@ -303,6 +303,7 @@ before the yes. macOS has no pinned binary: there it says to run
 | `/code-xr share off` | Only this computer: closes the local network, now and in later scenes, and the internet link when there is one |
 | `/code-xr share internet on` | Asks, then prints the internet link and its QR code |
 | `/code-xr share internet off` | Closes that link, puts out who came through it and leaves the local network as it was, on or off |
+| `/code-xr share copy` | Copies the link: the internet's while it is on, the local network's otherwise |
 | `/code-xr share chat` | Asks, then lets guests from the internet read this chat in Agent Flow |
 | `/code-xr share kick <name>` | Puts a guest from the internet out |
 
@@ -319,6 +320,10 @@ the same in the extension and the IDE).
 **A split link (#1195).** A terminal narrower than the link prints it on two lines, and a copy of both
 brings spaces along. The server ignores them; half a link is told that it is incomplete
 (`core/remote-access/invitationLink.ts`).
+
+**Copying it (#1197).** The links to send have a colour of their own, and in Claude Code's
+full-screen layout a click copies them (`plugin/hooks/links.js`). In the other layout the
+terminal keeps the clicks for itself: `share copy` does it there.
 
 **Who gets in.** The link only opens a page to knock at. Each guest gets a six-digit
 code that only the person sees (a toast and the status line in Claude Code, a notice on

@@ -34,6 +34,7 @@
   - What the chat says after its answer when it goes on by itself (background sub-agents finishing) is read too, until you type in the terminal; reading never stalls on a message whose audio or synthesis failed (#1189).
 - **The invitation link says when it works** (#1174, #1179): you get it in seconds, and Code-XR tells you when Cloudflare has opened it, why when it does not open, and when it stops working.
 - **Sharing no longer fails now and then** (#1184): the link is found however `cloudflared` reports it, and a tunnel without a link is replaced by another.
+- **Claude Code plugin: the links to share a scene stand out** (#1197): a click copies them, and `/code-xr share copy` does it in any terminal.
 - **A shared link copied from a terminal works** (#1195): a narrow terminal splits it into two lines, and the copy answered that the invitation was no longer valid. The link is shorter too, and one that was copied in part says so.
 - **A scene opens to the network whatever its port** (#1176): it failed when the port was close to 65535.
 - **Guests from other networks see less of your computer** (#1166): the folders above the project no longer reach them, and they never become host by themselves.
