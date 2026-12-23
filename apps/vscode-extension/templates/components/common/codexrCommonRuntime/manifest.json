@@ -6,6 +6,7 @@
     "textBox.js",
     "hostPage.js",
     "dataAndResources.js",
+    "normalChart.js",
     "tooltip.js",
     "legendsAndPicking.js",
     "panelPlacement.js",

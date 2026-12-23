@@ -65,7 +65,7 @@
       if (!roots.length) {
         getNormalVisualizationRoots().forEach(function (element) { roots.push(element); });
       }
-      roots = uniqueElements(roots);
+      roots = root.CodeXRCommonRuntime.uniqueElements(roots);
       rememberNormalRoots(roots);
       return roots;
     }
@@ -88,7 +88,7 @@
       surface?.querySelectorAll?.('[data-codexr-analysis-mode="' + mode + '"]')?.forEach(function (element) {
         roots.push(element);
       });
-      return uniqueElements(roots);
+      return root.CodeXRCommonRuntime.uniqueElements(roots);
     }
 
     function mountRoot(mode, element) {

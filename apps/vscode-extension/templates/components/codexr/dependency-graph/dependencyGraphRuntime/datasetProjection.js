@@ -1,27 +1,5 @@
 // == dependencyGraphRuntime.js | datasetProjection (assembled per manifest.json; see COMPONENTS.md) ==
-  function getNormalVisualizationRoots() {
-    var document = doc();
-    if (!document) { return []; }
-    var cfg = config();
-    var roots = [];
-    collectConfiguredIds(cfg, [
-      'normalEntityIds',
-      'visualizationEntityIds',
-      'chartEntityIds',
-      'chartEntityId',
-      'chartId'
-    ]).forEach(function (id) {
-      var element = document.getElementById?.(id);
-      if (element) { roots.push(element); }
-    });
-    if (cfg?.chartSelector && typeof document.querySelector === 'function') {
-      var selected = document.querySelector(cfg.chartSelector);
-      if (selected) { roots.push(selected); }
-    }
-    document.querySelectorAll?.('[data-codexr-normal-root="true"], [data-codexr-normal-visualization="true"]')
-      .forEach(function (element) { roots.push(element); });
-    return uniqueElements(roots);
-  }
+  function getNormalVisualizationRoots() { return common().getNormalChartRoots(config()); }
   // A-Frame's raycaster still intersects entities hidden via `visible`, so a
   // parked chart must also give up its raycast classes or its invisible nodes
   // keep stealing clicks from the graph. Suspended classes are marked on the

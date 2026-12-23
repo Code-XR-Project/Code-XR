@@ -880,7 +880,7 @@ test('XR historical runtime renders two contained charts and restores the single
     assert.match(runtime, /function getNormalMappingTargetIds\(config\)/);
     assert.match(runtime, /function parkOriginalChart\(original\)/);
     assert.doesNotMatch(runtime, /originalChartParent|originalChartNextSibling/);
-    assert.match(runtime, /refs\.originalCharts = uniqueElements\(roots\)/);
+    assert.match(runtime, /refs\.originalCharts = root\.CodeXRCommonRuntime\.uniqueElements\(roots\)/);
     assert.match(runtime, /element\.setAttribute\?\.\('visible', false\)/);
     assert.match(runtime, /function restoreOriginalChart\(\)/);
     assert.match(runtime, /getState\?\.\(\)\.mode === 'single'/);

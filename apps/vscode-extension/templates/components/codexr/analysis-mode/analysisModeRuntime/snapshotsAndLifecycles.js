@@ -17,7 +17,7 @@
     var queue = [];
     var visited = new Set();
     var dataEntities = [];
-    collectConfiguredIds(config, [
+    root.CodeXRCommonRuntime.collectConfiguredIds(config, [
       'normalDataEntityIds',
       'dataEntityIds',
       'dataEntityId'

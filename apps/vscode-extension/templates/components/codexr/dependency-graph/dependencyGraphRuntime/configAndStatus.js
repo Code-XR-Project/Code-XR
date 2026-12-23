@@ -239,20 +239,3 @@
     refs.status.setAttribute('color', error ? '#fca5a5' : '#fde68a');
     refs.status.setAttribute('visible', !!message);
   }
-  function collectConfiguredIds(cfg, keys) {
-    var ids = [];
-    keys.forEach(function (key) {
-      var value = cfg?.[key];
-      if (Array.isArray(value)) {
-        value.forEach(function (id) { if (id) { ids.push(String(id)); } });
-      } else if (value) {
-        ids.push(String(value));
-      }
-    });
-    return ids;
-  }
-  function uniqueElements(elements) {
-    return elements.filter(function (element, index) {
-      return !!element && elements.indexOf(element) === index;
-    });
-  }

@@ -7,7 +7,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { readAssembledRuntime, installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 
 const quietConsole = { error() {}, warn() {}, log() {}, table() {} };
 const tick = (ms = 0) => new Promise(resolve => setTimeout(resolve, ms));
@@ -66,6 +66,7 @@ function bootRuntime(options = {}) {
       },
     },
   };
+  installCommonRuntime(context);
   vm.runInNewContext(readAssembledRuntime('analysis-mode', 'analysisModeRuntime.js'), context);
   const runtime = context.CodeXRAnalysisModeRuntime;
   return {

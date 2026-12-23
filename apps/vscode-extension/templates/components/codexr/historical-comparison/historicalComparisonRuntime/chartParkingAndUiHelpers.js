@@ -10,7 +10,7 @@
     if (original && !roots.includes(original)) {
       roots.push(original);
     }
-    refs.originalCharts = uniqueElements(roots);
+    refs.originalCharts = root.CodeXRCommonRuntime.uniqueElements(roots);
     refs.originalCharts.forEach(function (element) {
       suspendRaycastInteraction(element);
       element.setAttribute?.('visible', false);

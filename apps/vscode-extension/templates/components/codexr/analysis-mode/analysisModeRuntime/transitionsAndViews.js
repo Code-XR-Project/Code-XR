@@ -83,60 +83,12 @@
     try { return JSON.parse(script?.textContent || '{}'); } catch { return {}; }
   }
 
-  function collectConfiguredIds(config, keys) {
-    var ids = [];
-    keys.forEach(function (key) {
-      var value = config?.[key];
-      if (Array.isArray(value)) {
-        value.forEach(function (id) { if (id) { ids.push(String(id)); } });
-      } else if (value) {
-        ids.push(String(value));
-      }
-    });
-    return ids;
-  }
-
-  function uniqueElements(elements) {
-    return elements.filter(function (element, index) {
-      return !!element && elements.indexOf(element) === index;
-    });
-  }
-
   function getNormalVisualizationRoots() {
-    var document = root.document;
-    if (!document) {
-      return [];
-    }
-    var config = getConfig();
-    var roots = [];
-    collectConfiguredIds(config, [
-      'normalRootId',
-      'normalEntityIds',
-      'visualizationEntityIds',
-      'chartEntityIds',
-      'chartEntityId',
-      'chartId'
-    ]).forEach(function (id) {
-      var element = document.getElementById?.(id);
-      if (element) {
-        roots.push(element);
-      }
-    });
-    if (config?.chartSelector && typeof document.querySelector === 'function') {
-      var selected = document.querySelector(config.chartSelector);
-      if (selected) {
-        roots.push(selected);
-      }
-    }
-    document.querySelectorAll?.('[data-codexr-normal-root="true"], [data-codexr-normal-visualization="true"]')
-      .forEach(function (element) {
-        roots.push(element);
-      });
-    return uniqueElements(roots);
+    return root.CodeXRCommonRuntime.getNormalChartRoots(getConfig(), ['normalRootId']);
   }
 
   function getNormalMappingTargetIds(config) {
-    var ids = collectConfiguredIds(config, ['chartEntityIds', 'chartEntityId', 'chartId']);
+    var ids = root.CodeXRCommonRuntime.collectConfiguredIds(config, ['chartEntityIds', 'chartEntityId', 'chartId']);
     if (!ids.length) {
       var containedChartIds = [];
       getNormalVisualizationRoots().forEach(function (element) {
