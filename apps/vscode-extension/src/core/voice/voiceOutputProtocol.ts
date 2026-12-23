@@ -37,7 +37,7 @@ export type VoiceLang = 'en' | 'es';
  * The voice, downloaded once after the person consents in the scene and kept
  * under the host's per-user storage. Supertonic 2: Spanish and English (also
  * Korean, Portuguese, French), 66M parameters, ONNX weights loaded by the
- * transformers.js already shipped for Whisper. Weights under the OpenRAIL-M
+ * transformers.js bundle (dist/speech/voiceEngine.js). Weights under the OpenRAIL-M
  * licence (use restrictions, no fee), downloaded from Hugging Face by the
  * person, never redistributed with Code-XR. Pinned to a commit, so a new
  * upload cannot change what was consented to.

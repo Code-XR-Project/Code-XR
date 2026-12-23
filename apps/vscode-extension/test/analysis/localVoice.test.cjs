@@ -14,7 +14,7 @@ const path = require('node:path');
 const projectRoot = path.resolve(__dirname, '..', '..');
 const protocol = require(path.join(projectRoot, 'out', 'core', 'voice', 'voiceOutputProtocol.js'));
 const localVoice = require(path.join(projectRoot, 'out', 'core', 'voice', 'localVoice.js'));
-const { SPEECH_ENGINE_FILE } = require(path.join(projectRoot, 'out', 'core', 'voice', 'localSpeech.js'));
+const { VOICE_ENGINE_FILE } = localVoice;
 const bridge = require(path.join(projectRoot, 'out', 'core', 'server', 'analysis', 'voiceOutputBridge.js'));
 
 function tempDir(t) {
@@ -35,7 +35,7 @@ function fakeFetch(calls, { failOn } = {}) {
 
 function engineDir(t) {
     const dir = tempDir(t);
-    fs.writeFileSync(path.join(dir, SPEECH_ENGINE_FILE), '// fake engine');
+    fs.writeFileSync(path.join(dir, VOICE_ENGINE_FILE), '// fake engine');
     return dir;
 }
 

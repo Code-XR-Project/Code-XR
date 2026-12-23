@@ -37,6 +37,7 @@
     'html[data-codexr-reduce-motion] .cxv-mic[data-state="listening"] .cxv-ring{animation:none;opacity:.9;transform:none}html[data-codexr-reduce-motion] .cxv-mic[data-state="listening"] .cxv-ring2{display:none}',
     '.cxv-lang{pointer-events:auto;font:600 11px/1 inherit;letter-spacing:.06em;color:#cbd5e1;background:rgba(11,18,32,.86);border:1px solid rgba(148,163,184,.3);border-radius:999px;padding:7px 9px;cursor:pointer}',
     '.cxv-lang:focus-visible{outline:2px solid ' + ACCENT + ';outline-offset:2px}',
+    // #1164: which Whisper transcribes (only while the scene transcribes itself); a click switches.
     '.cxv-caption{padding:9px 14px;font-size:15px;line-height:1.35;max-width:440px;display:none}',
     '.cxv-caption[data-kind]{display:block}',
     '.cxv-caption[data-kind="interim"]{font-style:italic;color:#cbd5e1}',
@@ -45,6 +46,7 @@
     '.cxv-caption[data-kind="understood"]{color:#f8fafc}',
     '.cxv-caption[data-kind="thinking"]{color:#cbd5e1;font-style:italic}',
     '.cxv-caption .cxv-label{display:block;font-size:10px;font-style:normal;letter-spacing:.12em;text-transform:uppercase;color:' + ACCENT + ';margin-bottom:3px}',
+    '.cxv-row[data-choosing="true"] > :not(.cxv-agent){display:none}',
     '.cxv-toast{display:none;align-items:flex-start;gap:9px;padding:10px 14px;font-size:14px;line-height:1.35;max-width:460px}',
     '.cxv-toast[data-shown="true"]{display:flex}',
     '.cxv-toast .cxv-icon{flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;margin-top:1px}',
@@ -81,7 +83,11 @@
     '.cxv-reply[data-shown="true"]{display:block}',
     '.cxv-reply .cxv-label{display:block;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:' + ACCENT + ';margin-bottom:4px}',
     '.cxv-reply .cxv-more{display:block;font-size:12px;color:#94a3b8;margin-top:6px}',
-    '.cxv-reply .cxv-close{float:right;margin:-4px -6px 0 8px;min-height:28px;padding:4px 8px}'
+    '.cxv-reply .cxv-close{float:right;margin:-4px -6px 0 8px;min-height:28px;padding:4px 8px}',
+    '.cxv-reply .cxv-pending{display:none;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:#94a3b8}',
+    '.cxv-reply .cxv-pending[data-count]:not([data-count="0"]){display:flex}',
+    '.cxv-reply .cxv-pending-count{font-weight:600;color:' + ACCENT + '}',
+    '.cxv-reply .cxv-next{min-height:28px;padding:4px 10px}'
   ].join('\n');
 
   var MIC_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/></svg>';
@@ -100,11 +106,14 @@
       boxNoteUnsupported: 'Voice is not available in this browser: what you type here goes to {agent}.',
       agentTitle: 'Your words go to this chat',
       agentTitleMany: 'Your words go to this chat. Click to switch ({count} open)',
+      agentChoose: 'Choose a chat ({count})',
+      agentChooseTitle: '{count} chats work on this project and none opened this scene. Click to choose the one your words go to',
       sending: 'Sending to {agent}',
       sent: 'Sent to {agent}',
       answer: 'Answer from {agent}',
       working: '{agent} is working',
       answerMore: 'The whole answer is in the chat.',
+      pendingMore: '{count} more to read', replyNext: 'Next (N)', replyNextHint: 'Skip to the next message',
       answerCodeOnly: 'The answer is code or commands: see it in the chat.',
       readAloudOn: 'Answers are read aloud. Click to stop reading them',
       readAloudOff: 'Answers are not read aloud. Click to read them aloud',
@@ -123,18 +132,13 @@
       ttsFailed: 'Code-XR\'s voice could not be downloaded',
       langEn: 'English', langEs: 'Spanish',
       replyClose: 'Close',
-      consentTitle: 'Use voice?',
-      consentBody: 'Your browser turns speech into text with its own speech service (in Chrome that service is online). The text goes to your open chat, as if you had typed it there. Code-XR records nothing.',
-      consentYes: 'Enable voice', consentNo: 'Not now',
-      transcribing: 'Transcribing', downloading: 'Downloading the speech model',
+      transcribing: 'Finishing', downloading: 'Downloading the speech model',
       speechConsentTitle: 'Download the speech model?',
-      speechConsentBody: 'This browser cannot turn speech into text here, so Code-XR can do it on this computer with {label}: about {mb} MB, downloaded once from {source} and kept on this computer. It only transcribes: what you say then goes to your open chat. Your audio never leaves this computer and is never stored.',
+      speechConsentBody: 'Code-XR turns what you say into text on this computer, the same in every browser, and shows it while you speak: {label}, about {mb} MB, downloaded once from {source} (licence {licence}) and kept on this computer. It only transcribes: what you say then goes to your open chat. Your audio never leaves this computer and is never stored.',
       speechConsentYes: 'Download', speechConsentNo: 'Not now',
       localReady: 'The speech model is ready: hold V (or click the microphone) and speak.',
-      localSwitch: 'The browser speech service does not work here: Code-XR transcribes on this computer instead.',
       localDeclined: 'Voice needs the speech model. Press / to type instead.',
       vrModel: 'Download the speech model outside the headset first',
-      vrConsent: 'Voice uses the browser speech service. Press again to enable.',
       vrUnsupported: 'Voice is not available in this browser'
     },
     es: {
@@ -146,11 +150,14 @@
       boxNoteUnsupported: 'La voz no está disponible en este navegador: lo que escribas aquí va a {agent}.',
       agentTitle: 'Tus palabras van a este chat',
       agentTitleMany: 'Tus palabras van a este chat. Haz clic para cambiar ({count} abiertos)',
+      agentChoose: 'Elige un chat ({count})',
+      agentChooseTitle: 'Hay {count} chats en este proyecto y ninguno abrió esta escena. Haz clic para elegir a cuál van tus palabras',
       sending: 'Enviando a {agent}',
       sent: 'Enviado a {agent}',
       answer: 'Respuesta de {agent}',
       working: '{agent} está trabajando',
       answerMore: 'La respuesta completa está en el chat.',
+      pendingMore: '{count} más por leer', replyNext: 'Siguiente (N)', replyNextHint: 'Saltar al siguiente mensaje',
       answerCodeOnly: 'La respuesta es código u órdenes: mírala en el chat.',
       readAloudOn: 'Las respuestas se leen en voz alta. Haz clic para dejar de leerlas',
       readAloudOff: 'Las respuestas no se leen en voz alta. Haz clic para leerlas',
@@ -169,18 +176,13 @@
       ttsFailed: 'No se ha podido descargar la voz de Code-XR',
       langEn: 'inglés', langEs: 'español',
       replyClose: 'Cerrar',
-      consentTitle: '¿Usar la voz?',
-      consentBody: 'Tu navegador convierte la voz en texto con su propio servicio (en Chrome, un servicio en línea). El texto va a tu chat abierto, como si lo hubieras escrito allí. Code-XR no graba nada.',
-      consentYes: 'Activar voz', consentNo: 'Ahora no',
-      transcribing: 'Transcribiendo', downloading: 'Descargando el modelo de voz',
+      transcribing: 'Terminando', downloading: 'Descargando el modelo de voz',
       speechConsentTitle: '¿Descargar el modelo de voz?',
-      speechConsentBody: 'Este navegador no puede convertir la voz en texto aquí, así que Code-XR puede hacerlo en este ordenador con {label}: unos {mb} MB, descargados una sola vez desde {source} y guardados en este ordenador. Solo transcribe: lo que digas va después a tu chat abierto. Tu audio nunca sale de este ordenador ni se guarda.',
+      speechConsentBody: 'Code-XR convierte lo que dices en texto en este ordenador, igual en todos los navegadores, y lo muestra mientras hablas: {label}, unos {mb} MB, descargados una sola vez desde {source} (licencia {licence}) y guardados en este ordenador. Solo transcribe: lo que digas va después a tu chat abierto. Tu audio nunca sale de este ordenador ni se guarda.',
       speechConsentYes: 'Descargar', speechConsentNo: 'Ahora no',
       localReady: 'El modelo de voz está listo: mantén V (o haz clic en el micrófono) y habla.',
-      localSwitch: 'El servicio de voz del navegador no funciona aquí: Code-XR transcribe en este ordenador.',
       localDeclined: 'La voz necesita el modelo de voz. Pulsa / para escribir.',
       vrModel: 'Descarga primero el modelo de voz fuera del casco',
-      vrConsent: 'La voz usa el servicio de voz del navegador. Pulsa otra vez para activarla.',
       vrUnsupported: 'La voz no está disponible en este navegador'
     }
   };
@@ -288,6 +290,9 @@
     var readAloud = true;
     // The chat's answer as the headset shows it (a notice: the DOM panel is invisible there).
     var replyVr = '';
+    // #1175 follow-up: messages of the chat waiting to be read after the one shown.
+    var pendingCount = 0;
+    var pendingRow = null;
 
     if (!doc.getElementById(STYLE_ID)) {
       var style = el(doc, 'style', '', { id: STYLE_ID });
@@ -302,6 +307,7 @@
     var row = el(doc, 'div', 'cxv-row');
     var mic = el(doc, 'button', 'cxv-mic', { type: 'button', 'data-codexr-voice': 'mic', 'data-state': 'idle' });
     var langChip = el(doc, 'button', 'cxv-lang', { type: 'button', 'data-codexr-voice': 'lang' });
+    var transcribingTimer = null;
     var agentChip = el(doc, 'button', 'cxv-agent', { type: 'button', 'data-codexr-voice': 'agent' });
     var speakChip = el(doc, 'button', 'cxv-speak', { type: 'button', 'data-codexr-voice': 'read-aloud' });
     var replyPanel = el(doc, 'div', 'cxv-reply cxv-panel', { 'data-codexr-voice': 'reply', 'aria-live': 'polite' });
@@ -369,9 +375,11 @@
     function renderMic() {
       var fill = { agent: agentName(), count: agentCount };
       // #1159: no open chat, no microphone and no typed box.
-      row.setAttribute('data-shown', agent ? 'true' : 'false');
-      agentChip.textContent = agentName();
-      agentChip.setAttribute('title', hudText(lang, agentCount > 1 ? 'agentTitleMany' : 'agentTitle', fill));
+      var choosing = !agent && agentCount > 0;
+      row.setAttribute('data-shown', agent || choosing ? 'true' : 'false');
+      row.setAttribute('data-choosing', choosing ? 'true' : 'false');
+      agentChip.textContent = choosing ? hudText(lang, 'agentChoose', fill) : agentName();
+      agentChip.setAttribute('title', hudText(lang, choosing ? 'agentChooseTitle' : agentCount > 1 ? 'agentTitleMany' : 'agentTitle', fill));
       agentChip.setAttribute('data-single', agentCount > 1 ? 'false' : 'true');
       speakChip.innerHTML = readAloud ? SPEAK_ICON : MUTED_ICON;
       speakChip.setAttribute('aria-pressed', readAloud ? 'true' : 'false');
@@ -421,7 +429,7 @@
     function updateVr() {
       if (!vrPanel || !vrPanel.immersive) { return; }
       var built = buildVrCaption({
-        override: vrPanel.override || replyVr,
+        override: vrPanel.override || (replyVr && pendingCount ? replyVr + ' (+' + pendingCount + ')' : replyVr),
         listening: listening,
         label: caption.getAttribute('data-kind') ? captionState.label : '',
         text: caption.getAttribute('data-kind') ? captionState.text : '',
@@ -432,7 +440,7 @@
       vrPanel.panel.setAttribute('visible', built.value ? 'true' : 'false');
     }
 
-    // The consent card: `kind` '' is the voice consent (#619), 'speech' the model download (#687).
+    // The consent card: `kind` 'speech' is the speech model's download (#687), 'tts' Code-XR's voice (#1164).
     var pendingCardAnswer = null;
     function showCard(kind, prefix, answer, bodyText) {
       if (pendingCardAnswer) { var previous = pendingCardAnswer; pendingCardAnswer = null; previous(false); }
@@ -443,19 +451,19 @@
       var text = el(doc, 'span', '');
       text.textContent = bodyText || hudText(lang, prefix + 'Body');
       var actions = el(doc, 'div', 'cxv-actions');
-      var yes = el(doc, 'button', 'cxv-btn cxv-primary', { type: 'button', 'data-codexr-voice': dataPrefix + 'consent-yes' });
-      yes.textContent = hudText(lang, prefix + 'Yes');
-      var no = el(doc, 'button', 'cxv-btn', { type: 'button', 'data-codexr-voice': dataPrefix + 'consent-no' });
-      no.textContent = hudText(lang, prefix + 'No');
       function reply(accepted) {
         if (pendingCardAnswer !== answer) { return; }
         pendingCardAnswer = null;
         consent.setAttribute('data-shown', 'false');
         answer(accepted);
       }
-      yes.addEventListener('click', function () { reply(true); });
+      var first = el(doc, 'button', 'cxv-btn cxv-primary', { type: 'button', 'data-codexr-voice': dataPrefix + 'consent-yes' });
+      first.textContent = hudText(lang, prefix + 'Yes');
+      first.addEventListener('click', function () { reply(true); });
+      actions.appendChild(first);
+      var no = el(doc, 'button', 'cxv-btn', { type: 'button', 'data-codexr-voice': dataPrefix + 'consent-no' });
+      no.textContent = hudText(lang, prefix + 'No');
       no.addEventListener('click', function () { reply(false); });
-      actions.appendChild(yes);
       actions.appendChild(no);
       consent.appendChild(title);
       consent.appendChild(text);
@@ -463,7 +471,7 @@
       consent.setAttribute('data-kind', kind || 'voice');
       consent.setAttribute('data-shown', 'true');
       pendingCardAnswer = answer;
-      yes.focus?.();
+      first?.focus?.();
     }
 
     var api = {
@@ -473,7 +481,8 @@
       /** #1159: the chat the words go to (null: none open, the HUD hides) and how many are open. */
       setAgent: function (next, count) {
         agent = next && next.label ? next : null;
-        agentCount = agent ? Math.max(1, Number(count) || 1) : 0;
+        // #1164: chats there but none chosen: only the chip shows, asking the person to pick one (no microphone).
+        agentCount = agent ? Math.max(1, Number(count) || 1) : Math.max(0, Number(count) || 0);
         if (!agent) { api.closeCommandBox(); }
         renderMic();
       },
@@ -514,9 +523,29 @@
           tail.textContent = hudText(lang, 'answerMore');
           replyPanel.appendChild(tail);
         }
+        pendingRow = el(doc, 'div', 'cxv-pending', { 'data-codexr-voice': 'reply-pending' });
+        var count = el(doc, 'span', 'cxv-pending-count', { 'data-codexr-voice': 'reply-pending-count' });
+        var next = el(doc, 'button', 'cxv-btn cxv-next', { type: 'button', 'data-codexr-voice': 'reply-next', title: hudText(lang, 'replyNextHint') });
+        next.textContent = hudText(lang, 'replyNext');
+        next.addEventListener('click', function () { callbacks.onReplyNext?.(); });
+        pendingRow.appendChild(count);
+        pendingRow.appendChild(next);
+        replyPanel.appendChild(pendingRow);
         replyPanel.setAttribute('data-shown', 'true');
         replyPanel.setAttribute('data-working', working ? 'true' : 'false');
         replyVr = title + ': ' + String(text || '');
+        api.setPending(pendingCount);
+      },
+      /** #1175 follow-up: "+N" (and the Next button) for the chat's messages still waiting to be read. */
+      setPending: function (value) {
+        pendingCount = Math.max(0, Number(value) || 0);
+        if (pendingRow) {
+          pendingRow.setAttribute('data-count', String(pendingCount));
+          var label = pendingRow.firstChild;
+          label.textContent = '+' + pendingCount;
+          label.setAttribute('title', hudText(lang, 'pendingMore', { count: pendingCount }));
+          label.setAttribute('aria-label', hudText(lang, 'pendingMore', { count: pendingCount }));
+        }
         updateVr();
       },
       hideReply: function () { replyPanel.setAttribute('data-shown', 'false'); replyVr = ''; updateVr(); },
@@ -543,19 +572,21 @@
         if (toastTimer) { scope.clearTimeout(toastTimer); }
         toastTimer = scope.setTimeout(function () {
           toast.setAttribute('data-shown', 'false');
-          api.clearCaption();
+          // #1175: a press or a sentence that started since keeps its caption (the live words, "Finishing", "Sending").
+          var kind = caption.getAttribute('data-kind');
+          if (kind !== 'interim' && kind !== 'thinking') { api.clearCaption(); }
           updateVr();
         // #1164: advice on what to change needs time to read: longer notices stay longer (about 15 characters a second).
         }, Math.max(TOAST_MS, Math.min(15000, toastState.message.length * 65)));
         updateVr();
       },
-      showConsent: function () { showCard('', 'consent', function (accepted) { callbacks.onConsent?.(accepted); }); },
-      /** #687: the one-time model download, with its size and source; `answer(accepted)`. */
+      /** #687, #1175: the one-time download of the speech model, with its size, source and licence; `answer(accepted)`. */
       showSpeechConsent: function (model, answer) {
         var body = hudText(lang, 'speechConsentBody')
-          .replace('{label}', String(model?.label || 'Whisper'))
+          .replace('{label}', String(model?.label || 'Parakeet TDT 0.6B v3'))
           .replace('{mb}', String(model?.megabytes || '?'))
-          .replace('{source}', String(model?.source || 'huggingface.co'));
+          .replace('{source}', String(model?.source || 'huggingface.co'))
+          .replace('{licence}', String(model?.licence || 'CC-BY-4.0'));
         showCard('speech', 'speechConsent', answer, body);
       },
       /** #1164: offer Code-XR's own voice (its size, source and licence) before the microphone starts. */
@@ -567,8 +598,29 @@
           .replace('{licence}', String(model?.licence || 'OpenRAIL-M'));
         showCard('tts', 'ttsConsent', answer, body);
       },
-      /** #687: the local recognizer is working on the recording. */
-      setTranscribing: function () { setCaptionContent(hudText(lang, 'transcribing'), '\u2026', 'thinking'); },
+      /**
+       * #1175: the key is released and the last words are being transcribed: the text heard so far stays shown.
+       * #1164: past two seconds the seconds are counted, so a busy computer never looks stuck.
+       */
+      setTranscribing: function (heard) {
+        if (transcribingTimer) { scope.clearInterval(transcribingTimer); }
+        var startedAt = Date.now();
+        var label = hudText(lang, 'transcribing');
+        var words = heard ? '\u201C' + heard + '\u201D ' : '';
+        var shown = -1;
+        function render() {
+          var seconds = Math.floor((Date.now() - startedAt) / 1000);
+          if (seconds === shown) { return; }
+          shown = seconds;
+          setCaptionContent(label, words + (seconds >= 2 ? '\u2026 ' + seconds + ' s' : '\u2026'), 'thinking');
+        }
+        render();
+        transcribingTimer = scope.setInterval(function () {
+          // Anything else took the caption (the text, an error): stop counting.
+          if (caption.getAttribute('data-kind') !== 'thinking' || captionState.label !== label) { scope.clearInterval(transcribingTimer); transcribingTimer = null; return; }
+          render();
+        }, 250);
+      },
       /** #687: model download progress (`received`/`total` in bytes). */
       setDownload: function (status, labelKey) {
         var total = Number(status?.total) || 0;
