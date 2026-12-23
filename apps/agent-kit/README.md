@@ -304,6 +304,7 @@ before the yes. macOS has no pinned binary: there it says to run
 | `/code-xr share internet on` | Asks, then prints the internet link and its QR code |
 | `/code-xr share internet off` | Closes that link, puts out who came through it and leaves the local network as it was, on or off |
 | `/code-xr share copy` | Copies the link: the internet's while it is on, the local network's otherwise |
+| `/code-xr share copy code` | Copies the code of the last person who asked to enter |
 | `/code-xr share chat` | Asks, then lets guests from the internet read this chat in Agent Flow |
 | `/code-xr share kick <name>` | Puts a guest from the internet out |
 
@@ -327,7 +328,9 @@ terminal keeps the clicks for itself: `share copy` does it there.
 
 **Who gets in.** The link only opens a page to knock at. Each guest gets a six-digit
 code that only the person sees (a toast and the status line in Claude Code, a notice on
-the scene's pages of this computer, `/code-xr share`), and passes it on. A wrong code is
+the scene's pages of this computer, `/code-xr share`), and passes it on. It is copied like
+the link (#1199): a click on it in the row above the prompt or in `/code-xr share`, the button
+of the scene's notice, or `/code-xr share copy code`. A wrong code is
 burnt and replaced, three times at most; then the guest has to knock again.
 
 **What a guest gets.**

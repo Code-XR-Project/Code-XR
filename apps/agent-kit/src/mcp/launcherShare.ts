@@ -27,12 +27,12 @@ export const SHARE_WORDS: readonly ShareWord[] = [
         name: 'internet', does: 'let people on other networks in', takes: '[on|off]',
         words: [{ name: 'on', does: 'a link and a code for each person (asks first)' }, { name: 'off', does: 'close that link; your local network stays as it is' }],
     },
-    { name: 'copy', does: 'copy the link to the clipboard' },
+    { name: 'copy', does: 'copy the link to the clipboard', takes: '[code]', words: [{ name: 'code', does: 'copy the code of the last person who asked to enter' }] },
     { name: 'chat', does: 'let guests from the internet read this chat in Agent Flow too (asks first)' },
     { name: 'kick', does: 'put a guest from the internet out', takes: '<name>' },
 ];
 
-export const SHARE_USAGE = 'How to use it: /code-xr share, /code-xr share on, /code-xr share off, /code-xr share internet on, /code-xr share internet off, /code-xr share copy, /code-xr share chat, /code-xr share kick <name>.';
+export const SHARE_USAGE = 'How to use it: /code-xr share, /code-xr share on, /code-xr share off, /code-xr share internet on, /code-xr share internet off, /code-xr share copy, /code-xr share copy code, /code-xr share chat, /code-xr share kick <name>.';
 
 type ShareActions = Pick<LauncherActions, 'status' | 'currentSettings' | 'applySettings' | 'openForHeadset' | 'shareDownload' | 'share' | 'shareChat' | 'removeGuest' | 'stopSharing'>;
 
@@ -111,8 +111,17 @@ async function copy(runtime: ShareActions): Promise<LauncherAnswer> {
     const { scene, servedHere, share, headset } = await runtime.status();
     const url = scene && servedHere ? share?.url ?? headset?.url : undefined;
     return url
-        ? { text: `Copy it from here, both lines if it takes two:\n${url}`, copy: url }
+        ? { text: `Copy it from here, both lines if it takes two:\n${url}`, copy: { value: url, done: `Copied:\n${url}` } }
         : { text: 'There is no link to copy: only this computer can open the scene, or none is open. See /code-xr share.' };
+}
+
+/** The code of the last person who asked to enter (#1199). */
+async function copyCode(runtime: ShareActions): Promise<LauncherAnswer> {
+    const { share } = await runtime.status();
+    const last = share?.waiting.filter((guest) => guest.code).at(-1);
+    return last?.code
+        ? { text: `The code of ${last.name}: ${last.code}`, copy: { value: last.code, done: `Copied the code of ${last.name}: ${last.code}` } }
+        : { text: 'There is no code to copy: nobody waits to enter.' };
 }
 
 /** Turns the local network on or off for good; the answer stores it in Claude Code. */
@@ -223,7 +232,7 @@ export async function runShare(runtime: ShareActions, rest: string, confirmed: b
                     return null;
             }
         case 'copy':
-            return typed ? null : copy(runtime);
+            return !typed ? copy(runtime) : typed.toLowerCase() === 'code' ? copyCode(runtime) : null;
         case 'chat':
             return typed && !agreed ? null : openChat(runtime, agreed);
         case 'kick': {

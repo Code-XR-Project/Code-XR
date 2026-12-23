@@ -150,15 +150,18 @@ test('the hooks module confirms in a dialog: Cancel first for a deletion, nothin
 
 test('#1197 the links to send have a colour, a click copies them whole, and share copy does it without one', async () => {
     const LINK = 'https://some-words.trycloudflare.com/join?invite=abc';
-    const { registerLinks } = await import(pathToFileURL(path.join(PLUGIN, 'hooks', 'links.js')).href);
-    let render;
-    registerLinks((_event, match, handler) => { render = handler; assert.deepEqual(match, { component: 'CommandOutput' }); return { catch: () => undefined }; });
+    const { registerLinks, showWaiting } = await import(pathToFileURL(path.join(PLUGIN, 'hooks', 'links.js')).href);
+    const renders = {};
+    registerLinks((_event, match, handler) => { renders[match.component] = handler; return { catch: () => undefined }; });
+    const render = renders.CommandOutput;
+    let redrawn = 0;
     const copied = [];
     const toasts = [];
     const $ = { ui: {
         resolve: () => ({ Box: 'Box', Button: 'Button', Text: 'Text' }),
         copy: async (what) => { copied.push(what); return { isCopied: copied.length === 1 }; },
         toast: async (text) => { toasts.push(text); },
+        invalidate: () => { redrawn++; },
     } };
     globalThis.h = (type, props, ...children) => ({ type, props, children });
     try {
@@ -175,12 +178,26 @@ test('#1197 the links to send have a colour, a click copies them whole, and shar
         const still = draw({ text: `Send it:\n${LINK}` }, false);
         assert.deepEqual(still.children.map((part) => part.type), ['Text', 'Text'], 'no click is promised where the terminal keeps them');
         assert.equal(draw({ text: 'No link here.' }), 'as it came');
+        // #1199: the code of who waits, whatever name they wrote.
+        const [, row] = draw({ text: 'Inside: nobody yet.\nWaiting: Eva, code 111111, code 123456' }).children;
+        assert.deepEqual([row.children[0].children[0], row.children[1].props.label], ['Waiting: Eva, code 111111, code ', '123456']);
+        const band = (isFullscreen = true) => renders.AbovePrompt($, { surface: 'terminal', viewport: { isFullscreen }, props: { hasSurvey: false } }, () => 'no row');
+        assert.equal(band(), 'no row');
+        showWaiting($, [{ name: 'Luis', code: '654321' }]);
+        showWaiting($, [{ name: 'Luis', code: '654321' }]);
+        assert.equal(redrawn, 1);
+        const [, code] = band().children[0].children;
+        await code.props.onPress({ surface: 'terminal' });
+        assert.deepEqual(copied.at(-1), { text: '654321', surface: 'terminal' });
+        assert.match(JSON.stringify(band(false)), /Luis wants to enter.+share copy code/);
+        showWaiting($);
+        assert.equal(band(), 'no row');
         assert.equal(draw({ text: LINK, command: 'other' }), 'as it came');
     } finally {
         delete globalThis.h;
     }
-    const answers = [{ text: `Copy it from here:\n${LINK}`, copy: LINK }];
-    assert.equal((await runHook({ args: 'share copy', answers, copy: async () => ({ isCopied: true }) })).result.text, `Copied:\n${LINK}`);
+    const answers = [{ text: `Copy it from here:\n${LINK}`, copy: { value: LINK, done: 'Copied it.' } }];
+    assert.equal((await runHook({ args: 'share copy', answers, copy: async () => ({ isCopied: true }) })).result.text, 'Copied it.');
     assert.match((await runHook({ args: 'share copy', answers })).result.text, /^Copy it from here/, 'an older Claude Code');
 });
 

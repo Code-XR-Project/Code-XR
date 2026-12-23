@@ -86,7 +86,8 @@
       return code === 'forbidden' || code === 'forbidden-entity' || code === 'session-unreachable';
     }
 
-    function showNotice(message, shownMs) {
+    // `code`: what a guest has to be given (#1199); a button copies it.
+    function showNotice(message, shownMs, code) {
       const doc = getDocument();
       if (!doc?.body || !message) {
         return;
@@ -114,6 +115,10 @@
         doc.body.appendChild(notice);
       }
       notice.textContent = String(message);
+      // Only a button takes clicks: the rest lets them through to the scene.
+      if (code) {
+        notice.appendChild(createCopyButton(doc, String(code)));
+      }
       notice.style.display = 'block';
       const vrNotice = showVrNotice(String(message));
       if (shared.noticeTimer) {
@@ -124,6 +129,30 @@
         vrNotice?.setAttribute('visible', 'false');
         shared.noticeTimer = null;
       }, shownMs || 6000);
+    }
+
+    function createCopyButton(doc, code) {
+      const button = doc.createElement('button');
+      button.type = 'button';
+      button.textContent = 'Copy code';
+      Object.assign(button.style, {
+        marginLeft: '12px',
+        padding: '6px 12px',
+        border: '0',
+        borderRadius: '8px',
+        background: '#2563eb',
+        color: '#ffffff',
+        font: 'inherit',
+        fontWeight: '600',
+        cursor: 'pointer',
+        pointerEvents: 'auto',
+      });
+      button.addEventListener('click', function () {
+        // The page of this computer is on localhost, where the clipboard is allowed.
+        const copying = win.navigator?.clipboard?.writeText(code) || Promise.reject(new Error('no clipboard'));
+        copying.then(function () { button.textContent = 'Copied'; }, function () { button.textContent = 'Not copied: type it'; });
+      });
+      return button;
     }
 
     // Text for the in-headset mirror: the scene font (CodeXRTextFont,
