@@ -10,7 +10,7 @@ export interface RemoteAccessSettings {
     /** Every server that starts is shared by itself. Off by default (#1226); one server can be shared either way. */
     enabled: boolean;
     provider: RemoteAccessProvider;
-    /** Left by versions whose default was on; saved values are kept as they are, and the IDE still reads it. */
+    /** Left by versions whose default was on; still written, so that such a version keeps the person's choice. */
     enabledByDefaultApplied?: boolean;
 }
 

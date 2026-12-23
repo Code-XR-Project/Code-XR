@@ -41,7 +41,7 @@ import { ENTER_XR_IN_SCENE_MESSAGE, inIdeXrUnavailable, unsupportedXrMessage } f
 import { sceneTargetToWorkspacePath } from './sceneEditorTarget.ts';
 import type { SceneEditorTarget } from '../../shared/sceneBridge.ts';
 import { localSceneOrigin, sceneTitle, targetName } from './sceneUrl.ts';
-import { isQuickTunnelUrl, sameShareState, SerialQueue, startShareOnce, STOPPED, toSceneShareState } from './sceneShare.ts';
+import { isQuickTunnelUrl, sameShareState, SerialQueue, STOPPED, toSceneShareState } from './sceneShare.ts';
 
 const log = channelLog('core');
 
@@ -63,8 +63,8 @@ const DEFAULT_AUTO_START: AutoStartMode = 'xr-deep';
  * #400: whether scenes may be shared beyond this computer ("Cross-network
  * connections" in the Code-XR view's Settings; on unless turned off). The
  * core's own `remoteAccess.enabled` cannot hold it: in the core it means
- * "share every new server", which the IDE keeps off and turns on only for
- * the duration of one share request (#155, startShareOnce).
+ * "share every new server", which the IDE keeps off: a scene is shared when
+ * the person asks for it (#155).
  */
 const SHARING_ALLOWED_KEY = 'ide.remoteAccess.allowed';
 
@@ -114,7 +114,7 @@ export class AnalysisService {
     private ownerFolder = '';
     private ownerKind: AnalysisKind = 'project-xr-deep';
     private ownerTarget = '';
-    /** #155: analysis launches and share requests never overlap (see `startShareOnce`). */
+    /** #155: analysis launches and share requests never overlap. */
     private readonly launches = new SerialQueue();
     /** Per window (by webContents id): the scene it last opened. */
     private readonly scenes = new Map<number, WindowScene>();
@@ -168,19 +168,12 @@ export class AnalysisService {
         if (current.launch.openMode !== 'lateralPanel' || !current.launch.autoOpen) {
             await settings.updateServerSettings({ launch: { ...current.launch, openMode: 'lateralPanel', autoOpen: true } });
         }
-        // #155: the core shares every new server on its own while cross-network
-        // connections are enabled (its default). In the IDE a scene is shared
-        // only from its header's button, so the setting stays off and is turned
-        // on only for the duration of that request (startShareOnce).
-        if (current.remoteAccess.enabled || !current.remoteAccess.enabledByDefaultApplied) {
-            await this.setRemoteAccessEnabled(false);
+        // #155: while this setting is on, the core shares every new server on
+        // its own (older versions of the IDE could leave it on). In the IDE a
+        // scene is shared only when the person asks for it, so it stays off.
+        if (current.remoteAccess.enabled) {
+            await settings.updateServerSettings({ remoteAccess: { ...current.remoteAccess, enabled: false } });
         }
-    }
-
-    private async setRemoteAccessEnabled(enabled: boolean): Promise<void> {
-        const settings = ServerSettingsManager.getInstance(this.context);
-        const remoteAccess = settings.getServerSettings().remoteAccess;
-        await settings.updateServerSettings({ remoteAccess: { ...remoteAccess, enabled, enabledByDefaultApplied: true } });
     }
 
     /** #400: whether sharing through Cloudflare is allowed (the Settings section's cross-network switch). */
@@ -495,9 +488,8 @@ export class AnalysisService {
 
     /**
      * #397: shares one running server through a Cloudflare quick tunnel (the
-     * Code-XR view's Servers section), with the same one-request policy as a
-     * scene's header (`startShareOnce`). The id comes from a snapshot the main
-     * process made; a server that is gone is refused.
+     * Code-XR view's Servers section), as a scene's header does. The id comes
+     * from a snapshot the main process made; a server that is gone is refused.
      */
     async shareServer(serverId: string): Promise<SceneShareState> {
         const manager = RemoteAccessManager.getInstance();
@@ -511,10 +503,7 @@ export class AnalysisService {
         this.assertSharingAllowed();
         let state: SceneShareState;
         try {
-            state = await this.launches.run(() => startShareOnce({
-                setEnabled: (enabled) => this.setRemoteAccessEnabled(enabled),
-                start: () => manager.startSharing(serverId),
-            }));
+            state = toSceneShareState(await this.launches.run(() => manager.startSharing(serverId)));
         } catch (error) {
             this.publishShare(serverId);
             throw error;
