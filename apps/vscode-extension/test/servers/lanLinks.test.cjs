@@ -77,7 +77,7 @@ for (const kind of KINDS) {
 
                     opens = true;
                     await lan.openToLanAtLaunch(id);
-                    const link = await lan.openToLan(id, LAN);
+                    const link = await lan.openToLan(id, { addresses: LAN });
                     assert.equal(link.certificate, kind.certificate);
                     assert.match(link.url, new RegExp(`^${protocol}://${ownAddress.replaceAll('.', '\\.')}:${port}/[a-z2-9]{8}$`));
                     for (const path of ['/', '/health', '/api/status', '/index.html']) {
@@ -88,13 +88,13 @@ for (const kind of KINDS) {
                     const [cookie] = String((await get(link.url)).headers['set-cookie']).split(';');
                     assert.equal((await get(health, { cookie })).status, 200);
 
-                    assert.equal((await lan.openToLan(id, LAN)).url, link.url, 'asked again, the same link');
+                    assert.equal((await lan.openToLan(id, { addresses: LAN })).url, link.url, 'asked again, the same link');
                     await lan.openAllToLan(false);
                     assert.equal(server.lan, undefined);
                     assert.equal((await get(health, { cookie })).status, 'ECONNREFUSED');
-                    assert.notEqual((await lan.openToLan(id, LAN)).url, link.url, 'the link that was given is worth nothing');
+                    assert.notEqual((await lan.openToLan(id, { addresses: LAN })).url, link.url, 'the link that was given is worth nothing');
                     assert.equal((await get(health, { cookie })).status, 403);
-                    await assert.rejects(lan.openToLan(id, []), /not on any network/);
+                    await assert.rejects(lan.openToLan(id, { addresses: [] }), /not on any network/);
                 } finally {
                     await instance.stop();
                 }

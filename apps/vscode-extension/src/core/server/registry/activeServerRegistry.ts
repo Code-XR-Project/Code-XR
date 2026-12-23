@@ -173,11 +173,15 @@ export class ActiveServerRegistry {
         return true;
     }
 
-    /** The local network's link of a server changed; null when it is closed. */
+    /** The local network's link of a server as it is now; null when it is closed. Another address is news, the rest is only kept. */
     public updateLanLink(serverId: string, link: LanLink | null): void {
         const server = this.servers.get(serverId);
-        if (server && server.lan?.url !== link?.url) {
-            server.lan = link ?? undefined;
+        if (!server) {
+            return;
+        }
+        const moved = server.lan?.url !== link?.url;
+        server.lan = link ?? undefined;
+        if (moved) {
             this.emitEvent('serverUpdated', serverId, server);
         }
     }

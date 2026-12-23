@@ -6,7 +6,8 @@ import { AgentVoiceMailbox } from '@codexr/core/voice/agentVoiceMailbox';
 import type { McpToolHandler, McpToolResult } from '@codexr/core/agent-context/mcpProtocol';
 import type { FileMetrics } from '@codexr/core/agent-context/analysisFiles';
 import type { FunctionMetric } from '@codexr/core/metrics/functionMetrics';
-import type { HeadsetAccess, KitRuntime, MeasuredTurn, RuntimeStatus } from '../runtime/kitRuntime';
+import type { LanLink } from '@codexr/core/server/lanLinks';
+import type { KitRuntime, MeasuredTurn, RuntimeStatus } from '../runtime/kitRuntime';
 import { defaultExportFolder } from '../runtime/sceneExport';
 import type { SceneLinkRequest } from '../runtime/sceneLink';
 import type { ShareNews, ShareStatus } from '../runtime/sceneShare';
@@ -107,7 +108,7 @@ export interface LauncherActions extends AgentActions {
     forgetTurns(sessionIds: readonly string[]): void;
     showFile(relativePath: string): Promise<PageAnswer>;
     replayTurns(sessionId: string, turns: number): Promise<PageAnswer>;
-    openForHeadset(): Promise<HeadsetAccess>;
+    openForHeadset(): Promise<LanLink>;
     exportScene(destination: string): Promise<string>;
     shareDownload(): ReturnType<KitRuntime['shareDownload']>;
     share(): Promise<ShareStatus>;

@@ -52,6 +52,7 @@ test('the link: the likeliest address, the others, the names of the certificate 
         others: [{ name: 'vEthernet (WSL)', address: '172.20.0.1', url: `https://172.20.0.1:4100/${key}` }],
         certificate: 'generated',
         named: [`https://desk.lan:4100/${key}`],
+        key,
         problem: 'it expired',
     });
     assert.deepEqual(await headset(), access);
@@ -70,6 +71,12 @@ test('asked again it only brings the link up to date; another certificate closes
     latest().calls.length = 0;
     const before = await headset();
     assert.deepEqual(await kit.runtime.openForHeadset(), before);
+    networks = { 'Wi-Fi': NETWORKS['Wi-Fi'] };
+    const { others } = await kit.runtime.openForHeadset();
+    assert.deepEqual([others, (await headset()).others], [[], []], 'the other network is gone');
+    networks = NETWORKS;
+    latest().calls.length = 0;
+    await kit.runtime.openForHeadset();
     await kit.runtime.applySettings({ ...kit.settings, certificate: 'none' });
     const plain = await kit.runtime.openForHeadset();
     assert.equal(plain.url, before.url.replace('https:', 'http:'), 'the same key');

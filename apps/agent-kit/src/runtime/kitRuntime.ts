@@ -25,7 +25,8 @@ import { PAGE_JOIN_RETRIES_MS, measureAgain, refreshInPlace, showInPages } from 
 import { revealInScene, scenePathOf, sceneViewerCount } from '@codexr/core/server/analysis/sceneReveal';
 import { RemoteAccessManager } from '@codexr/core/remote-access/remoteAccessManager';
 import { isLoopbackAddress } from '@codexr/core/server/analysis/editorNavigation';
-import { createNetworkKey, type NetworkCertificate, type NetworkOpening } from '@codexr/core/server/networkListener';
+import { NO_NETWORK, closeToLan, openToLan, type LanLink } from '@codexr/core/server/lanLinks';
+import { createNetworkKey, type NetworkCertificate } from '@codexr/core/server/networkListener';
 import { setLaunchNotifier } from '@codexr/core/server/launchNotifier';
 import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServerRegistry';
 import { setServerBindHost } from '@codexr/core/server/serverBindHost';
@@ -37,7 +38,7 @@ import type { ProjectPaths } from '../host/kitPaths';
 import { applyToCore, storeSettings } from '../settings/applySettings';
 import { DEFAULT_KIT_SETTINGS, launchFingerprint, type KitSettings } from '../settings/kitSettings';
 import { claudeCodeTranscriptFile, readLastTurn, type LastTurn } from '@codexr/core/server/analysis/lastTurn';
-import { lanAddresses, type LanAddress } from '@codexr/core/server/lanAddress';
+import { lanAddresses } from '@codexr/core/server/lanAddress';
 import { exportSession } from './sceneExport';
 import { SceneShare, type ShareNews, type ShareStatus } from './sceneShare';
 import { TurnSnapshots } from './turnSnapshots';
@@ -100,24 +101,8 @@ interface RunningScene extends SceneRecord {
     readonly request: AnalyzeRequest;
     /** The core's analysis session, for refreshing and exporting it. */
     readonly sessionId: string | null;
-    /** Its addresses for the local network, when it is open to it (`/code-xr`, `/code-xr share on`). */
-    readonly headset: HeadsetAccess | null;
     /** The settings it was made with, of those that need a new one to be seen. */
     readonly madeWith: string;
-}
-
-/** Where a headset opens the scene (#1148). */
-export interface HeadsetAccess {
-    /** What it is served with. */
-    readonly certificate: NetworkOpening['certificate'];
-    /** Why the person's own certificate is not used. */
-    readonly problem?: string;
-    /** The same link by the names the person's certificate is for, when it is not for the address. */
-    readonly named: readonly string[];
-    /** The likeliest address of this computer. */
-    readonly url: string;
-    /** The same scene at its other networks' addresses. */
-    readonly others: readonly (LanAddress & { readonly url: string })[];
 }
 
 /** What `/code-xr status` tells (#1148). */
@@ -129,7 +114,8 @@ export interface RuntimeStatus {
     /** Pages showing it now; null when another process serves it. */
     readonly viewers: number | null;
     readonly agentFlow: AgentFlowFollowInfo | null;
-    readonly headset: HeadsetAccess | null;
+    /** The scene's link for the local network, when it is open to it (`/code-xr`, `/code-xr share on`). */
+    readonly headset: LanLink | null;
     /** The scene's link for other networks (`/code-xr share internet on`). */
     readonly share: ShareStatus | null;
 }
@@ -365,7 +351,6 @@ export class KitRuntime implements AgentActions {
             startedAt: new Date().toISOString(),
             request,
             sessionId: session?.id ?? null,
-            headset: null,
             madeWith: launchFingerprint(this.settings),
         };
         // Without it another chat starts a scene of its own, as before.
@@ -498,7 +483,7 @@ export class KitRuntime implements AgentActions {
             servedHere: !!own,
             viewers: own ? sceneViewerCount([own.serverId]) : null,
             agentFlow: own ? this.agentFlow : null,
-            headset: own?.headset ?? null,
+            headset: own ? getActiveServerRegistry().getServer(own.serverId)?.lan ?? null : null,
             share: own ? this.sharing.status() : null,
         };
     }
@@ -610,43 +595,36 @@ export class KitRuntime implements AgentActions {
      * with a certificate made here; the pages open now keep theirs, in the
      * same scene.
      */
-    public openForHeadset(): Promise<HeadsetAccess> {
+    public openForHeadset(): Promise<LanLink> {
         return this.enqueue(async () => {
             const scene = this.sceneOrExplain();
             // Asked each time: the computer may be on another network since.
             const addresses = lanAddresses();
             if (addresses.length === 0) {
-                throw new AgentActionError('This computer is not on any network, so no other device can reach the scene.', { expected: true });
+                throw new AgentActionError(NO_NETWORK, { expected: true });
             }
             const key = this.networkKey ??= createNetworkKey();
-            const server = getActiveServerRegistry().getServer(scene.serverId)?.serverInstance;
-            const certificate = networkCertificate(this.settings);
-            if (scene.headset && this.networkCertificate !== JSON.stringify(certificate)) {
-                server?.closeToNetwork?.();
-            }
-            const opening = await server?.openToNetwork?.(key, addresses.map((entry) => entry.address), certificate);
-            if (!opening) {
+            const server = getActiveServerRegistry().getServer(scene.serverId);
+            if (!server?.serverInstance?.openToNetwork) {
                 throw new AgentActionError('This scene cannot be opened to the network. Run /code-xr stop and /code-xr again.');
             }
-            const headset = headsetAccess(addresses, scene.url, opening, key);
-            // Files that could not be used may be right the next time.
-            this.networkCertificate = opening.problem ? '' : JSON.stringify(certificate);
-            if (this.scene === scene) {
-                this.scene = { ...scene, headset };
+            const certificate = networkCertificate(this.settings);
+            if (server.lan && this.networkCertificate !== JSON.stringify(certificate)) {
+                closeToLan(scene.serverId);
             }
-            return headset;
+            const link = await openToLan(scene.serverId, { addresses, key, certificate });
+            // Files that could not be used may be right the next time.
+            this.networkCertificate = link.problem ? '' : JSON.stringify(certificate);
+            return link;
         });
     }
 
-    /** `/code-xr share off` (#1181): this computer keeps the scene, and the link that was given is worth nothing. False when it was not open. */
-    private closeNetwork(): boolean {
+    /** `/code-xr share off` (#1181): this computer keeps the scene, and the link that was given is worth nothing. */
+    private closeNetwork(): void {
         this.networkKey = null;
-        const scene = this.scene;
-        if (!scene?.headset) {
-            return false;
+        if (this.scene && getActiveServerRegistry().getServer(this.scene.serverId)?.lan) {
+            closeToLan(this.scene.serverId);
         }
-        this.scene = { ...scene, headset: null };
-        return getActiveServerRegistry().getServer(scene.serverId)?.serverInstance?.closeToNetwork?.() ?? false;
     }
 
     private visitorsOf(scene: RunningScene): boolean {
@@ -828,7 +806,7 @@ export class KitRuntime implements AgentActions {
             ? { analysisDir: scene.analysisDir, targetRoot: scene.target, refreshState: 'settled', revision: this.revision, following: true }
             : { ...NO_SCENE_STATE, revision: this.revision });
         if (scene) {
-            const { request: _request, sessionId: _sessionId, headset: _headset, madeWith: _madeWith, ...record } = scene;
+            const { request: _request, sessionId: _sessionId, madeWith: _madeWith, ...record } = scene;
             const owner: SceneOwner = {
                 sessionId: this.ownerSessionId ?? this.options.followContext?.().envSessionId ?? null,
                 ancestors: processAncestors(process.pid, 3),
@@ -850,13 +828,6 @@ function networkCertificate(settings: KitSettings): NetworkCertificate {
         default:
             return { kind: 'generated' };
     }
-}
-
-/** The scene's address for each network of this computer. */
-function headsetAccess(addresses: readonly LanAddress[], localUrl: string, { port, certificate, problem, names }: NetworkOpening, key: string): HeadsetAccess {
-    const at = (host: string): string => `${certificate === 'none' ? 'http' : 'https'}://${host}:${port}/${key}`;
-    const [best, ...others] = addresses.map((entry) => ({ ...entry, url: at(entry.address) }));
-    return { url: best?.url ?? localUrl, others, certificate, named: names.map(at), ...(problem ? { problem } : {}) };
 }
 
 /** The scene another `codexr` process serves for a project, when it is still alive. */
