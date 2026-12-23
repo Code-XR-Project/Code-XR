@@ -58,3 +58,21 @@ test('ANA-B9: two directory launches at once do not share their temporary folder
         assert.equal(fs.existsSync(folders[2]), false);
     });
 });
+
+test('ANA-B12: a wrong XR configuration is reported once', async () => {
+    await withContext(async ({ fake, context, requireOut }) => {
+        const { AnalysisConfigurationStorage } = requireOut('core/analysis/configuration/analysisConfigurationStorage.js');
+        AnalysisConfigurationStorage.getInstance = () => ({
+            getChartTypeFile: async () => 'nope', getDimensionMappingFile: async () => ({ area: 'x' }),
+        });
+        const statuses = [];
+        const { UnifiedSessionRegistry } = requireOut('core/analysis/session/sessionRegistry.js');
+        UnifiedSessionRegistry.getInstance = () => ({ updateSessionStatus: (...args) => statuses.push(args) });
+        const { LauncherXRAnalysis } = requireOut('core/analysis/launchers/launcherXRAnalysis.js');
+        const session = { id: 's', targetName: 'a.ts', targetPath: '/tmp/a.ts', hash256: 'f'.repeat(64), filesToHash: [], metadata: {} };
+        await LauncherXRAnalysis.launchFileXRAnalysis(session, context).catch(() => undefined);
+        const message = "File XR Analysis Error: Unknown chart type 'nope'. Please select a valid chart type.";
+        assert.deepEqual(fake.messages.map(({ kind, message: text }) => [kind, text]), [['error', `Failed to start analysis: ${message}`]]);
+        assert.deepEqual([statuses.at(-1)[1], statuses.at(-1)[3]], ['error', message]);
+    });
+});

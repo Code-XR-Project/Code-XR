@@ -138,7 +138,7 @@ export class LauncherXRAnalysis {
         );
 
         if (!result.isValid) {
-            void getHost().notifier.notify('error', result.error!);
+            // The launch pipeline reports the error, once.
             throw new Error(result.error!);
         }
 
