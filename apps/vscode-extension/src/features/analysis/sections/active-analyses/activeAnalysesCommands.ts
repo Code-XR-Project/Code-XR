@@ -46,6 +46,7 @@ import {
     publishExportPackage,
     validateExportPackage,
 } from '../../../../core/export/exportPackageTransaction';
+import { hideLocalPaths } from '../../../../core/export/localPaths';
 import { getLogger } from '../../../../platform/logging/sink';
 
 const logger = getLogger('ACTIVE_ANALYSES_COMMANDS');
@@ -602,6 +603,7 @@ export class ActiveAnalysesCommands {
                 gitCounts = await this.completeXrExport(session, stagingPath, plan, capturedViewState);
             }
 
+            await hideLocalPaths(stagingPath, session);
             await publishExportPackage(transaction);
             this.reportExportPublished(destinationPath, gitCounts.analyzedRevisions, gitCounts.partialGitSources);
         } catch (error) {
