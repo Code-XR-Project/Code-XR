@@ -6,7 +6,7 @@ import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServ
 import type { ActiveServerRuntime } from '@codexr/core/server/registry/activeServerModel';
 
 /**
- * `/code-xr share` (#1166): the running scene for people on other networks,
+ * `/code-xr share internet` (#1166): the running scene for people on other networks,
  * through the core's temporary Cloudflare tunnel. The tunnel, the invitation,
  * the codes and what a guest may see are the core's
  * (docs/remote-access/CLOUDFLARE_REMOTE_ACCESS.md); this keeps what the
@@ -41,6 +41,8 @@ export interface ShareNews {
     readonly notices: readonly string[];
     /** One line for the status bar. */
     readonly status: string;
+    /** Who waits with a code that works, for the row above the prompt (plugin/hooks/links.js). */
+    readonly waiting: readonly { readonly name: string; readonly code: string }[];
 }
 
 interface Waiting {
@@ -99,7 +101,7 @@ export class SceneShare {
         server.setRemoteChatVisible(false);
         const state = await this.manager().startSharing(serverId, { onDemand: true });
         if (state.status !== 'shared' || !state.invitationUrl) {
-            throw new AgentActionError(`The scene was not shared: ${state.error?.split('\n', 1)[0] ?? 'it was stopped while it started, or cloudflared is missing'}. /code-xr share on tries again.`);
+            throw new AgentActionError(`The scene was not shared: ${state.error?.split('\n', 1)[0] ?? 'it was stopped while it started, or cloudflared is missing'}. /code-xr share internet on tries again.`);
         }
         const share: Share = { serverId, server, url: state.invitationUrl, advice: state.linkAdvice ?? null, waiting: new Map(), release: [], chat: false, inside: new Map() };
         const changes = getActiveServerRegistry().onRegistryChange((event) => {
@@ -191,12 +193,17 @@ export class SceneShare {
                 this.listener = done;
             });
             if (why === 'superseded') {
-                return { active: false, superseded: true, notices: [], status: '' };
+                return { active: false, superseded: true, notices: [], status: '', waiting: [] };
             }
         }
         const notices = this.notices;
         this.notices = [];
-        return { active: this.share !== null, notices, status: this.statusLine() };
+        return { active: this.share !== null, notices, status: this.statusLine(), waiting: this.withCode() };
+    }
+
+    /** Who waits with a code to give them, the last one who asked at the end. */
+    private withCode(): { readonly name: string; readonly code: string }[] {
+        return (this.status()?.waiting ?? []).flatMap(({ name, code }) => (code ? [{ name, code }] : []));
     }
 
     private statusLine(): string {
@@ -204,7 +211,7 @@ export class SceneShare {
         if (!status) {
             return '';
         }
-        const waiting = status.waiting.filter((guest) => guest.code).map((guest) => `${guest.name} wants to enter: ${guest.code}`);
+        const waiting = this.withCode().map((guest) => `${guest.name} wants to enter: ${guest.code}`);
         if (!waiting.length && status.advice) {
             return 'Code-XR: share link not open yet, checking';
         }
@@ -225,7 +232,7 @@ export class SceneShare {
         const notice = before
             ? `${name} typed a wrong code. New code: ${event.code}`
             : `${name} wants to enter the scene. Give them this code if you know them: ${event.code}`;
-        share.server.notifyLocalViews?.(notice);
+        share.server.notifyLocalViews?.(notice, event.code);
         this.tell(notice);
     }
 
@@ -281,7 +288,7 @@ export class SceneShare {
         }
         const reason = getActiveServerRegistry().getServer(share.serverId)?.remoteAccess?.error;
         this.close(share);
-        this.tell(`The scene is not shared any more${reason ? `: ${reason.split('\n', 1)[0]}` : '.'} /code-xr share on makes a new link.`);
+        this.tell(`The scene is not shared any more${reason ? `: ${reason.split('\n', 1)[0]}` : '.'} /code-xr share internet on makes a new link.`);
     }
 
     private close(share: Share): void {

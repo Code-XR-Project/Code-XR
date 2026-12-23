@@ -78,6 +78,13 @@ test('/code-xr config lists, explains, changes and resets', () => {
     for (const typed of ['port 80', 'palette pink', 'groundColor red', 'name x', 'colour red', 'director maybe', 'excludedFolders src/vendor', 'readAloud loud', 'palette ubuntu', 'reset']) {
         assert.equal(set(typed), undefined, typed);
     }
+    // A file of the person's: a whole path, spaces and quotes included.
+    const file = path.resolve('/my certs/desk.pem');
+    assert.deepEqual(set(`certificate-file "${file}"`), { certificateFile: file });
+    assert.deepEqual(set(`certificateKey ${file}`), { certificateKey: file });
+    assert.deepEqual(set('certificateKey ~/desk.key'), { certificateKey: `${os.homedir()}/desk.key` });
+    assert.deepEqual(set('certificate None'), { certificate: 'none' });
+    assert.equal(set('certificateFile desk.pem'), undefined);
     assert.match(runConfig('palette pink', defaults).text, /^"pink" is not a value of palette\. Values: ubuntu, blues/);
 });
 

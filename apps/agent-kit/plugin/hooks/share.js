@@ -7,6 +7,7 @@
 // nothing of this goes to Claude. Claude Code versions without mods do not run
 // this file: there /code-xr share again lists who waits.
 
+import { showWaiting } from './links.js';
 import { connect, tellServer } from './server.js';
 
 const WAIT_MS = 20000;
@@ -64,6 +65,7 @@ export async function watchShare($) {
         return;
       }
       await $.ui.status(answer.status);
+      showWaiting($, answer.waiting);
       shown = true;
       waitMs = WAIT_MS;
     }
@@ -72,6 +74,7 @@ export async function watchShare($) {
   } finally {
     watching = false;
     if (shown) {
+      showWaiting($, []);
       await $.ui.status(undefined);
     }
   }

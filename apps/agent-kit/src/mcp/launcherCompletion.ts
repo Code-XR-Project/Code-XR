@@ -28,7 +28,7 @@ export interface CompletionTable {
 export function completionTable(settings: KitSettings, files: readonly string[], guests: readonly string[] = []): CompletionTable {
     // One word is completed at a time, and `kick` takes a part of the name.
     const kick = [...new Set(guests.map((name) => name.split(/\s/)[0] ?? ''))].filter(Boolean).map((name) => ({ name, does: 'inside now' }));
-    const share = SHARE_WORDS.map(([name, does, takes]) => ({ name, does, ...(takes ? { takes } : {}), ...(name === 'kick' && kick.length ? { words: kick } : {}) }));
+    const share = SHARE_WORDS.map((word) => (word.name === 'kick' && kick.length ? { ...word, words: kick } : word));
     const commands = COMMANDS.flatMap(([usage, does]) => {
         const [, name, ...takes] = usage.split(' ');
         return name ? [{ name, does, ...(takes.length ? { takes: takes.join(' ') } : {}), ...(name === 'share' ? { words: share } : {}) }] : [];

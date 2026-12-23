@@ -6,6 +6,7 @@ import { HeadlessHost, openWithSystem } from './host/headlessHost';
 import { projectPaths, resolveInstallRoot, storageDirOf } from './host/kitPaths';
 import { cleanChats, describeCleanChats } from './mcp/cleanChats';
 import { createKitMcpServer } from './mcp/kitMcp';
+import { answerOtherChats } from './mcp/launcherCommand';
 import { KitRuntime, readSceneRecord } from './runtime/kitRuntime';
 import { defaultExportFolder } from './runtime/sceneExport';
 import { readStoredSettings } from './settings/applySettings';
@@ -77,6 +78,7 @@ async function analysisRuntime(line: CommandLine): Promise<KitRuntime | null> {
         // Run from Claude Code's Bash tool, "current" is that session.
         followContext: () => ({ clientName: process.env['CLAUDECODE'] === '1' ? 'claude-code' : null, envSessionId: envSessionId() }),
     });
+    runtime.setAnswerOthers(answerOtherChats({ root: line.root, runtime }));
     if (!runtime.pythonReady()) {
         const agreed = line.yes || (interactive && await host.notifier.confirm(
             'Code-XR needs its Python environment. Creating it needs Python 3.9+ and downloads the analysis packages from PyPI (about 50 MB, once).',
@@ -160,7 +162,8 @@ function status(line: CommandLine): number {
     const paths = projectPaths(storageDir, line.root);
     const scene = readSceneRecord(paths.sceneFile);
     const python = new PythonEnvStorage({ globalStorageUri: { fsPath: storageDir } }).isVenvValid();
-    const report = { project: line.root, storage: paths.workspaceStorageDir, pythonReady: python, scene };
+    const { link: _link, ...shown } = scene ?? {};
+    const report = { project: line.root, storage: paths.workspaceStorageDir, pythonReady: python, scene: scene && shown };
     if (line.json) {
         process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     } else {
@@ -287,6 +290,7 @@ async function mcp(line: CommandLine): Promise<number> {
         root: line.root, host, paths, verbose: line.verbose, settings: personSettings(),
         followContext: () => ({ clientName: server?.clientInfo()?.name ?? null, envSessionId: envSessionId() }),
     });
+    runtime?.setAnswerOthers(answerOtherChats({ root: line.root, runtime }));
     server = createKitMcpServer({ root: line.root, stateFile: paths.stateFile, runtime, sessionId: () => envSessionId(), launcher: line.launcher });
     await server.connect(createStdioTransport());
     // The client went away: it closed stdin, closed the terminal (SIGHUP),

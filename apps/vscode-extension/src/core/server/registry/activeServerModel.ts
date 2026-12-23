@@ -6,6 +6,7 @@
 import type { SceneModeResult, SceneModes } from '../analysis/sceneModeControl';
 import type { SceneHighlightInput } from '../analysis/sceneHighlight';
 import type { ConnectedParticipantSummary } from '../../collaboration/connectedParticipant';
+import type { NetworkCertificate, NetworkOpening } from '../networkListener';
 import type { RemoteSessionAuthority } from '../../remote-access/remoteSessionAuthority';
 
 /**
@@ -82,8 +83,9 @@ export interface ActiveServerRuntime {
     /** #934: the host's scene preferences changed: tell the open scene (httpServer.ts). */
     sendScenePreferences?(payload: object): boolean;
     revealInScene?(absolutePath: string, options?: { readonly mode?: 'forecast' | 'dependency-graph' | 'evolution' | 'futures'; readonly fly?: boolean; readonly tour?: true; readonly team?: 'show' | 'replay' | 'tour'; readonly by?: string; readonly function?: string; readonly moveCamera?: true }): boolean;
-    /** #1151: also serves the scene to the local network over HTTPS; the port (httpServer.ts). */
-    openToNetwork?(): Promise<number>;
+    /** #1151: also serves the scene to the local network to who has the link with `key` (networkListener.ts). */
+    openToNetwork?(key: string, addresses: readonly string[], certificate: NetworkCertificate): Promise<NetworkOpening>;
+    closeToNetwork?(): boolean;
     /** The people in the scene's room right now (httpServer.ts). */
     getConnectedParticipants?(): readonly ConnectedParticipantSummary[];
     removeParticipant?(peerId: string): { readonly removed: boolean };
@@ -91,7 +93,7 @@ export interface ActiveServerRuntime {
     /** #1166: sharing with other networks (httpServer.ts, remote/guestView.ts). */
     setRemoteChatVisible?(visible: boolean): void;
     getRemoteSessionAuthority?(): RemoteSessionAuthority;
-    notifyLocalViews?(message: string): number;
+    notifyLocalViews?(message: string, code?: string): number;
     /** #541: outlines files (and functions) of its analysed folder in the scene, or clears (null); false when none is in it. */
     highlightInScene?(inputs: readonly SceneHighlightInput[] | null): boolean;
     /** #591: marks the files of its analysed folder that carry a scene note not sent yet (absolute paths; empty clears). */

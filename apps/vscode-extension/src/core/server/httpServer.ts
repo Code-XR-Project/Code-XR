@@ -2,7 +2,7 @@ import * as http from 'http';
 import type { HostDisposable } from '../host/codeXRHost';
 import { fileToServerMap } from './fileToServerMap';
 import { NetworkUtils } from './networkUtils';
-import { openNetworkListener, type NetworkListener } from './networkListener';
+import { NetworkAccess, type NetworkCertificate, type NetworkOpening } from './networkListener';
 import { ScreenBroadcastSignalingServer } from './broadcast/screenBroadcastSignalingServer';
 import { CollaborationApplicationMessageContext, CollaborationMessage, CollaborationRoomServer } from './collaboration/collaborationRoomServer';
 import type { ParticipantRemovalResult } from './collaboration/roomTypes';
@@ -82,7 +82,9 @@ export class HttpServer {
     private readonly remoteSessionAuthority = new RemoteSessionAuthority();
     private remotePublicUrl: string | null = null;
     private readonly guestView = new GuestView(() => sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId));
-    private networkListener: NetworkListener | null = null;
+    private readonly network = new NetworkAccess();
+    /** #1181: the local network reads the chat in Agent Flow, but not where the project is on this computer. */
+    private readonly networkView = new GuestView(() => sessionAnalysisRoot(this.config.extensionContext, this.config.analysisSessionId));
     private readonly analysisHost: AnalysisFeatureHost;
     private readonly dependencyBridge: DependencyGraphBridge;
     private readonly historicalBridge: HistoricalComparisonBridge;
@@ -245,23 +247,26 @@ export class HttpServer {
         });
     }
 
-    /** #1151: also serves this scene to the local network, over HTTPS, until it stops; gives the port (networkListener.ts). */
-    public async openToNetwork(): Promise<number> {
-        const context = this.config.extensionContext;
-        if (!this.isRunning || !context) {
-            throw new Error('SERVER: Only a running scene can be opened to the network');
-        }
-        const listener = this.networkListener ?? await openNetworkListener({
-            context, fromPort: this.config.port + 1,
+    /** #1151: also serves this scene to the local network, at this computer's `addresses`, to who has the link with `key` (networkListener.ts). */
+    public async openToNetwork(key: string, addresses: readonly string[], certificate: NetworkCertificate): Promise<NetworkOpening> {
+        return this.network.open({
+            context: this.config.extensionContext, port: this.config.port, addresses, key, certificate,
             onRequest: (request, response) => this.handleRequest(request, response),
             onUpgrade: (request, socket, head) => { this.server?.emit('upgrade', request, socket, head); },
-        });
-        if (!this.isRunning) {
-            listener.close();
-            throw new Error('SERVER: The scene stopped while it was being opened to the network');
+        }, () => this.isRunning);
+    }
+
+    /** #1181: only this computer (and who came through the tunnel) keeps the scene; false when the network did not have it. */
+    public closeToNetwork(): boolean {
+        return this.network.close(() => this.collaborationRoomServer?.endNetworkSessions());
+    }
+
+    /** What a visitor gets of what this server says; undefined for this computer, which gets everything. */
+    private viewOf(request: http.IncomingMessage): GuestView | undefined {
+        if (this.policy.isRemoteRequest(request)) {
+            return this.guestView;
         }
-        this.networkListener = listener;
-        return listener.port;
+        return this.network.brought(request) && !this.policy.isLocalRequest(request, isLoopbackAddress) ? this.networkView : undefined;
     }
 
     /**
@@ -401,9 +406,9 @@ export class HttpServer {
         return guests;
     }
 
-    /** #1166: a notice on the pages open on this computer, and on no other; how many got it. */
-    public notifyLocalViews(message: string): number {
-        return this.collaborationRoomServer?.sendToLocalViews(this.sessionApi.getCollaborationRoomId(), { type: 'host-notice', payload: { message } }) ?? 0;
+    /** #1166: a notice on the pages open on this computer, and on no other; how many got it. `code`: what its button copies. */
+    public notifyLocalViews(message: string, code?: string): number {
+        return this.collaborationRoomServer?.sendToLocalViews(this.sessionApi.getCollaborationRoomId(), { type: 'host-notice', payload: { message, code } }) ?? 0;
     }
 
     /** #178: sends `reveal-in-scene` to the room when `absolutePath` is under the analysed folder (#637: with the mode to show it in). */
@@ -547,8 +552,7 @@ export class HttpServer {
     }
 
     public disposeRuntimeFeatures(): void {
-        this.networkListener?.close();
-        this.networkListener = null;
+        this.network.close();
         this.collaborationProfileSubscription?.dispose();
         this.collaborationProfileSubscription = null;
         this.collaborationRoomServer?.dispose();
@@ -579,7 +583,8 @@ export class HttpServer {
             return;
         }
 
-        if (this.policy.isRemoteRequest(req) && !this.guestView.guard(req, res)) {
+        const visitor = this.viewOf(req);
+        if (visitor && !visitor.guard(req, res)) {
             return;
         }
 
@@ -782,7 +787,7 @@ export class HttpServer {
             authorizeUpgrade: (request) => this.policy.isWebSocketAuthorized(request),
             resolveSession: (request) => this.remoteSessionAuthority.resolveCookie(request.headers.cookie),
             isLocalRequest: (request) => this.policy.isLocalRequest(request, isLoopbackAddress),
-            guestViewOf: (request) => (this.policy.isRemoteRequest(request) ? this.guestView : undefined),
+            guestViewOf: (request) => this.viewOf(request),
             handleApplicationMessage: (messageContext, message) => this.handleRoomMessage(messageContext, message),
         });
         this.collaborationRoomServer.onParticipantRemoved((_roomId, result) => this.handleParticipantRemoved(result));

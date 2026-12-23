@@ -118,6 +118,14 @@ test('through the tunnel: the link and a code to enter, no chat, no role of host
             assert.equal((await request(port, url)).status, 404);
             assert.equal((await request(port, '/')).status, 404);
             assert.equal((await request(port, `/join?invite=${invite}`)).status, 200);
+            // As a terminal that splits the link into two lines leaves it in a copy (#1195).
+            for (const pasted of [`/join?invite=${invite.slice(0, 9)}%20%20%20%20%20${invite.slice(9)}`, `/join?i%20%20%20%20%20nvite=${invite}`]) {
+                assert.equal((await request(port, pasted)).status, 200, pasted);
+            }
+            const half = await request(port, `/join?invite=${invite.slice(0, 9)}`);
+            assert.equal(half.status, 404);
+            assert.match(half.text, /This link is incomplete/);
+            assert.match((await request(port, `/join?invite=${'a'.repeat(invite.length)}`)).text, /no longer valid/);
             const codes = [];
             server.getRemoteSessionAuthority().onPairingRequest((event) => codes.push(event.code));
             const enter = async () => {
@@ -156,6 +164,13 @@ test('through the tunnel: the link and a code to enter, no chat, no role of host
             assert.equal(server.notifyLocalViews('Ana wants to enter: 123456'), 1);
             await until(() => guest.received.some((message) => message.type === 'entity-updated') && local.received.some((message) => message.type === 'host-notice'));
             assert.equal(guest.received.some((message) => message.type === 'host-notice'), false);
+            // Closing the local network leaves them in (#1181).
+            const ownAddress = Object.values(os.networkInterfaces()).flat().find((entry) => entry && entry.family === 'IPv4' && !entry.internal)?.address;
+            if (ownAddress) {
+                await server.openToNetwork('k7m2qxab', [ownAddress], { kind: 'generated' });
+                assert.equal(server.closeToNetwork(), true);
+            }
+            assert.equal(guest.closed, null);
             const late = await join(port, headers);
             assert.doesNotMatch(JSON.stringify([guest.received, late.received]), new RegExp(SECRET));
             assert.equal(late.received.find((message) => message.type === 'room-snapshot').payload.entities.find((entity) => entity.entityKind === 'agent-flow').datasetUrl, url);
