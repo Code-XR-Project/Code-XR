@@ -28,7 +28,7 @@
       host: 'Administrator', guest: 'Guest', local: 'This computer', network: 'Local network', remote: 'Another network',
       rename: 'Change name', manage: 'Manage', close: 'Close', expel: 'Expel', sure: 'Sure? Expel', promote: 'Make administrator', takeBack: 'Be administrator again',
       wants: 'Wants to join', giveCode: 'Wants to join: give them this code', newCode: 'New code', expelled: 'Expelled', letBack: 'Let back in',
-      mute: 'Mute me', unmute: 'Unmute me', allowMic: 'Allow microphone', noMic: 'No microphone', silence: 'Silence', hear: 'Hear',
+      mute: 'Mute me', unmute: 'Unmute me', allowMic: 'Allow microphone', silence: 'Silence', hear: 'Hear',
       nameTitle: 'Your name in this scene', nameDetail: 'The others see it over your avatar. Leave it empty to go without a name.',
       save: 'Save', cancel: 'Cancel', erase: 'Delete', space: 'Space', shift: 'Capitals',
       badName: 'A name has between 2 and 32 characters.', failed: 'The name could not be changed. Try again.'
@@ -38,7 +38,7 @@
       host: 'Administrador', guest: 'Invitado', local: 'Este equipo', network: 'Red local', remote: 'Otra red',
       rename: 'Cambiar nombre', manage: 'Gestionar', close: 'Cerrar', expel: 'Expulsar', sure: '¿Seguro? Expulsar', promote: 'Hacer administrador', takeBack: 'Volver a administrar',
       wants: 'Quiere entrar', giveCode: 'Quiere entrar: dale este código', newCode: 'Nuevo código', expelled: 'Expulsado', letBack: 'Dejar volver',
-      mute: 'Silenciarme', unmute: 'Activar micro', allowMic: 'Permitir micro', noMic: 'Sin micrófono', silence: 'Silenciar', hear: 'Oír',
+      mute: 'Silenciarme', unmute: 'Activar micro', allowMic: 'Permitir micro', silence: 'Silenciar', hear: 'Oír',
       nameTitle: 'Tu nombre en esta escena', nameDetail: 'Los demás lo ven sobre tu avatar. Déjalo vacío para ir sin nombre.',
       save: 'Guardar', cancel: 'Cancelar', erase: 'Borrar', space: 'Espacio', shift: 'Mayúsculas',
       badName: 'Un nombre tiene entre 2 y 32 caracteres.', failed: 'No se ha podido cambiar el nombre. Prueba otra vez.'
@@ -77,9 +77,9 @@
   function ownButtons(person, model) {
     const list = [];
     const mic = model.microphone;
-    if (mic?.state === 'unavailable') { list.push(button('mic', say('noMic'), 1.2, { on: false })); }
-    else if (mic?.state === 'prompt') { list.push(button('mic', say('allowMic'), 1.4, { tone: 'accent' })); }
-    else if (mic) { list.push(button('mic', say(mic.muted ? 'unmute' : 'mute'), 1.15, { tone: mic.muted ? null : 'accent' })); }
+    // 'opening' waits for the browser's permission; 'prompt' is an open microphone whose words go to the AI.
+    if (mic?.state === 'opening') { list.push(button('mic', say('allowMic'), 1.4, { tone: 'accent' })); }
+    else if (mic) { list.push(button('mic', say(mic.muted ? 'unmute' : 'mute'), 1.15, { tone: mic.muted ? null : mic.state === 'prompt' ? 'live' : 'accent' })); }
     list.push(button('rename', say('rename'), 1.25));
     return list;
   }
@@ -117,8 +117,10 @@
     const origin = model.admin?.origins[person.peerId];
     return {
       title: own ? say('you', { name: person.displayName }) : person.displayName,
-      detail: [say(person.role === 'host' ? 'host' : 'guest'), origin && say(origin)].filter(Boolean).join(' · '),
+      // Why one's own microphone does not open goes first.
+      detail: [own && model.microphone?.reason, say(person.role === 'host' ? 'host' : 'guest'), origin && say(origin)].filter(Boolean).join(' · '),
       speaking: !!person.speaking,
+      prompting: !!person.prompting,
       buttons: own ? ownButtons(person, model) : otherButtons(person, model),
       more: own ? takingBack(person, model) : managing(person, model)
     };
@@ -220,7 +222,7 @@
       ctx.fillStyle = colors.bar;
       ctx.fillRect(0, row.y, design.width, row.height);
     }
-    ctx.fillStyle = row.accent || row.speaking ? colors.accent : colors.edge;
+    ctx.fillStyle = row.prompting ? colors.live : row.accent || row.speaking ? colors.accent : colors.edge;
     kit().roundedBox(ctx, kit().MARGIN - 0.04, row.y + 0.1, 0.07, ROW - 0.2, 0.03);
     ctx.fill();
     let room = end - left - 0.08;
@@ -333,7 +335,7 @@
     cancel: function () { state.typing = null; },
     save: function () { const text = state.typing.text; rename(text).then(function (done) { if (done) { state.typing = null; } refresh(); }); },
     // Straight from the press: the browser asks for the microphone only then.
-    mic: function () { const voice = roomVoice(); const mic = voice?.microphone(); voice?.setMuted(mic?.state === 'prompt' ? false : !mic?.muted); },
+    mic: function () { const voice = roomVoice(); const mic = voice?.microphone(); voice?.setMuted(!mic?.muted); },
     silence: function (peerId) { const voice = roomVoice(); voice?.setSilenced(peerId, !voice.person(peerId)?.silenced); },
     quieter: function (peerId) { changeVolume(peerId, -VOLUME_STEP); },
     louder: function (peerId) { changeVolume(peerId, VOLUME_STEP); },
@@ -360,13 +362,14 @@
     return {
       peerId: room.peerId, admin: state.admin, folded: state.folded, first: state.first, managed: state.managed, typing: state.typing,
       confirm: state.confirm?.peerId || '', notice: state.notice?.text || '',
-      microphone: mic && { muted: !!mic.muted, state: mic.state },
+      microphone: mic && { muted: !!mic.muted, state: mic.state, reason: mic.state === 'unavailable' ? mic.reason : '' },
       participants: room.participants.map(function (person) {
         const own = person.peerId === room.peerId;
         const heard = own ? null : voice?.person(person.peerId) || null;
         return {
           peerId: person.peerId, displayName: person.displayName, role: person.role,
           speaking: own ? !!mic && !mic.muted && mic.level > 0.05 : !!heard?.speaking,
+          prompting: own ? mic?.state === 'prompt' : !!heard?.prompting,
           voice: heard && { silenced: !!heard.silenced, volume: heard.volume ?? 1 }
         };
       })

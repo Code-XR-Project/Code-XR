@@ -75,7 +75,7 @@
   const CANVAS_FONT = '"Segoe UI", system-ui, -apple-system, "Noto Sans", sans-serif';
   const CANVAS_COLORS = {
     back: '#0b1220', bar: '#111c30', edge: '#22304a', text: '#f1f5f9', muted: '#9fb0c6',
-    accent: '#38bdf8', button: '#22304a', danger: '#b4232f'
+    accent: '#38bdf8', button: '#22304a', danger: '#b4232f', live: '#22c55e'
   };
   // Metres of the header, which every one of these panels has, and of a button in it.
   const CANVAS_HEADER = 0.42;
@@ -128,11 +128,11 @@
 
   /**
    * A button: { x, y, width, height, on } in metres from the panel's top left corner, with a `label` or an `arrow`
-   * ('up', 'down'). `tone`: 'accent', 'danger' or none. One that is not `on` is faint, and takes no press.
+   * ('up', 'down'). `tone`: 'accent', 'live', 'danger' or none. One that is not `on` is faint, and takes no press.
    */
   function drawCanvasButton(ctx, button) {
     const tone = button.tone;
-    const color = tone === 'accent' ? CANVAS_COLORS.back : CANVAS_COLORS.text;
+    const color = tone === 'accent' || tone === 'live' ? CANVAS_COLORS.back : CANVAS_COLORS.text;
     const x = button.x + (button.width / 2);
     const y = button.y + (button.height / 2);
     ctx.save();

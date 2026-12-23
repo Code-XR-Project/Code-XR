@@ -65,7 +65,11 @@ test('with the voices, each person is silenced or made louder, and one\'s own mi
     const on = Object.fromEntries(view.buttons.map((item) => [item.id, item.on]));
     assert.deepEqual(on, { fold: true, mic: true, rename: true, 'silence:ada': true, 'quieter:ada': true, 'louder:ada': false, 'silence:eva': true, 'quieter:eva': false, 'louder:eva': false });
     assert.equal(view.rows[1].buttons.find(({ id }) => id === 'volume').label, '200%');
-    assert.equal(viewOf(model({ participants, microphone: { muted: false, state: 'prompt' } }), design).buttons.find(({ id }) => id === 'mic').label, 'Allow microphone');
+    const mic = (microphone) => { const { rows, buttons } = viewOf(model({ participants, microphone }), design); const { label, tone } = buttons.find(({ id }) => id === 'mic'); return [label, tone, rows[0].detail]; };
+    assert.deepEqual(mic({ muted: false, state: 'opening' }), ['Allow microphone', 'accent', 'Guest']);
+    assert.deepEqual(mic({ muted: false, state: 'on' }), ['Mute me', 'accent', 'Guest']);
+    assert.deepEqual(mic({ muted: false, state: 'prompt' }), ['Mute me', 'live', 'Guest'], 'open, and heard for the AI');
+    assert.deepEqual(mic({ muted: true, state: 'unavailable', reason: 'No secure page.' }), ['Unmute me', null, 'No secure page. · Guest'], 'why, and it can be tried again');
 });
 
 test('no button is over another or out of the panel, in either language, with everything open', () => {
@@ -74,7 +78,7 @@ test('no button is over another or out of the panel, in either language, with ev
     for (const lang of ['en', 'es']) {
         state.lang = lang;
         for (const view of [
-            viewOf(model({ peerId: 'ada', participants: [{ ...ada, role: 'guest' }, ...participants.slice(1)], admin: admin(), managed: 'bob', confirm: 'bob', microphone: { muted: true, state: 'prompt' } }), design),
+            viewOf(model({ peerId: 'ada', participants: [{ ...ada, role: 'guest' }, ...participants.slice(1)], admin: admin(), managed: 'bob', confirm: 'bob', microphone: { muted: false, state: 'opening' } }), design),
             viewOf(model({ typing: { text: 'Ada', capitals: false } }), design),
         ]) {
             for (const [index, a] of view.buttons.entries()) {
@@ -143,6 +147,18 @@ test('expelling needs a second press; what is asked for goes to the server', () 
     press('code:r1');
     press('back:x1');
     assert.deepEqual(sent.slice(1), [['kick', 'bob'], ['host', 'bob'], ['people-new-code', 'r1'], ['people-let-back', 'x1']]);
+});
+
+test('a press on the open microphone mutes it, also while the AI is listening', () => {
+    room([ada], 'ada');
+    const asked = [];
+    const mic = { muted: false, state: 'prompt' };
+    sandbox.CodeXRRoomVoice = { isAvailable: () => true, microphone: () => mic, setMuted: (muted) => asked.push(muted), person: () => null };
+    press('mic');
+    Object.assign(mic, { muted: true, state: 'off' });
+    press('mic');
+    delete sandbox.CodeXRRoomVoice;
+    assert.deepEqual(asked, [true, false]);
 });
 
 test('who stops being administrator forgets the codes; the person of the computer keeps them', () => {
