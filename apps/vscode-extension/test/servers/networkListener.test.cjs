@@ -160,6 +160,10 @@ test('#1181 the network gets in with the link only, sees no folder of this compu
             assert.equal(await join(visitor), 'guest');
             const local = await openRoom(`ws://127.0.0.1:${port}/codexr-room`);
             assert.equal(await join(local), 'host');
+            // #1202: the network reads the conversation beside the shared screen, with nothing to turn on.
+            server.collaborationRoomServer.upsertServerEntity(`codexr-session:port-${port}`, { entityKind: 'agent-chat', entityId: 'main', entries: [{ id: '1', who: 'person', name: 'Ana', text: 'Why is it so complex?', at: 1, final: true }] });
+            await until(() => visitor.received.some((message) => message.type === 'entity-updated' && message.payload.entityKind === 'agent-chat'));
+            assert.deepEqual(visitor.received.filter((message) => message.payload?.entityKind === 'agent-chat').at(-1).payload.entries.map((entry) => entry.text), ['Why is it so complex?']);
             for (const type of ['agent-voice-send', 'open-in-editor', 'scene-note', 'refactor-propose']) {
                 const before = visitor.received.length;
                 visitor.socket.send(JSON.stringify({ type, payload: { requestId: 'r', text: 'hi', path: 'a.ts' } }));

@@ -12,7 +12,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { launch, host, lanGuest, tunnelGuest, watch } = require('./lib.cjs');
+const { launch, host, lanGuest, tunnelGuest, watch, writeChat } = require('./lib.cjs');
 const { openers, stopEverything } = require('./openers.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..', '..', '..', '..');
@@ -28,25 +28,11 @@ const WORKING = 'I am reading the reports service now, and then I will check its
 const ANSWER = 'The reports service is ready. I moved the totals to their own function, and the tests pass. '
   + 'The next step would be to do the same with the loans, because they repeat the same sum in three places.';
 const PRIVATE = [ASKED, 'reading the reports service', 'moved the totals', path.basename(work)];
+// The local network reads the conversation beside the screen (#1202); a guest through the tunnel does not.
+const PRIVATE_LAN = [path.basename(work)];
 const logs = [];
 const people = {};
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
-
-/** The Claude Code chat that Agent Flow draws. */
-function writeChat() {
-  const dir = path.join(work, 'claude', 'projects', demo.replace(/[^A-Za-z0-9]/g, '-'));
-  const file = path.join(demo, 'backend', 'services', 'reports.py');
-  const say_ = (role, content) => ({ type: role, message: { role, content } });
-  const records = [
-    say_('user', 'words of the terminal'),
-    say_('assistant', [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: file } }]),
-    say_('user', [{ type: 'tool_result', tool_use_id: 't1', content: '...' }]),
-    say_('assistant', [{ type: 'tool_use', id: 't2', name: 'Edit', input: { file_path: file, old_string: 'a', new_string: 'a\nb' } }]),
-    say_('user', [{ type: 'tool_result', tool_use_id: 't2', content: 'done' }]),
-  ];
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, CHAT.id + '.jsonl'), records.map((record, index) => JSON.stringify({ sessionId: CHAT.id, cwd: demo, uuid: 'u' + index, timestamp: new Date(Date.now() - 60000 + index * 1500).toISOString(), ...record })).join('\n') + '\n');
-}
 
 /** Listens to what the page sends to the loudspeakers: `__heard()` is its loudness now. */
 function tapLoudspeakers() {
@@ -213,7 +199,7 @@ async function run(mailbox, reopenLan, click) {
 /** #1200, #1203: a browser that wants a click. The one on the page that asks the name is enough; a page opened with none waits, and does not ask for it. */
 async function firstClick(made, address) {
   const greeted = (text) => people.host.evaluate((name) => window.__greetings.filter((greeting) => greeting.text.includes(name)).length, text);
-  const page = await lanGuest(made, logs, 'click', address, PRIVATE, 'Hera Syndulla');
+  const page = await lanGuest(made, logs, 'click', address, PRIVATE_LAN, 'Hera Syndulla');
   await until('the click that gave the name is enough to be greeted', async () => (await greeted('Hera Syndulla')) === 1, 60000);
   await until('and the greeting sounds there', async () => page.evaluate(() => { const loud = window.__peak > 0.01; window.__peak = 0; return loud; }), 20000);
   const tab = await page.context().newPage();
@@ -245,7 +231,7 @@ async function firstClick(made, address) {
   fs.mkdirSync(shots, { recursive: true });
   const { createDemoLab } = await import(pathToFileURL(path.join(REPO, 'acceptance', 'fixtures', 'createDemoLab.mjs')).href);
   createDemoLab(demo, { force: true });
-  writeChat();
+  writeChat(work, demo, CHAT.id);
   process.env.CODEXR_HOME = home;
   fs.mkdirSync(home, { recursive: true });
   fs.symlinkSync(path.resolve(models), path.join(home, 'speech-models'), 'dir');
@@ -259,7 +245,7 @@ async function firstClick(made, address) {
     const scene = await openers[place]({ target: demo, kind: 'directory-deep', folder: demo, work, name: 'Paco' });
     browsers.push(...await Promise.all([browser(), browser(), browser(), browser({ sound: 'click' })]));
     people.host = await host(browsers[0], logs, 'host', scene.url);
-    people.lan = await lanGuest(browsers[1], logs, 'lan', scene.lan, PRIVATE);
+    people.lan = await lanGuest(browsers[1], logs, 'lan', scene.lan, PRIVATE_LAN);
     people.tunnel = await tunnelGuest(browsers[2], logs, 'tunnel', { ...scene, private: PRIVATE });
     await Promise.all(Object.values(people).map((page) => page.waitForFunction(() => window.CodeXRCollaborationRuntime?.getClient?.()?.getState?.().peerId && window.CodeXRVoiceRuntime?.getState().mounted, null, { timeout: 60000 })));
     await run(mailbox, async () => {

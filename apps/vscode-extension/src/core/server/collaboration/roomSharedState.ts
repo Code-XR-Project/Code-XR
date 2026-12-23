@@ -38,6 +38,7 @@ export const SERVER_OWNED_ENTITY_KINDS: ReadonlySet<string> = new Set([
     'futures',
     'scene-note-markers',
     'scene-refactor-markers',
+    'agent-chat',
     // Written through `shared-interaction` only (sharedInteractions.ts).
     'interaction',
 ]);

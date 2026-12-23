@@ -90,7 +90,7 @@ function liveRuntime(initial = {}, storage = {}) {
     const seen = [];
     const speaker = runtime.__testing.createAgentSpeaker({ localStorage: { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, String(value)) } }, { setting: () => runtime.hostPreferences().readAloud });
     runtime.__testing.setSpeakerForTests(speaker);
-    runtime.__testing.setHudForTests({ setLang() {}, isReplyShown: () => false, isCommandBoxOpen: () => false, showReply: (text) => seen.push(text), setAgent() {} });
+    runtime.__testing.setHudForTests({ setLang() {}, isCommandBoxOpen: () => false, announce: (_kind, text) => seen.push(text), setAgent() {} });
     return { runtime, store, seen, speaker, change: (voice) => runtime.__testing.onHostPreferences({ voice: { ...initial, ...voice } }) };
 }
 

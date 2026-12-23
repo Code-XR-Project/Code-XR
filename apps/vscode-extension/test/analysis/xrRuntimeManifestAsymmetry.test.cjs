@@ -50,6 +50,8 @@ const RUNTIME_ASSETS_COPIED_BY_FILE_XR = [
     'agentFlowRuntime.js',
     // #1165: the video call with the AI on the virtual screen; a runtime of its own, loaded by both scenes.
     'codexrAgentCallRuntime.js',
+    // #1202: the conversation beside it.
+    'codexrAgentChatRuntime.js',
     'drillDownRuntime.js',
     'forecastRuntime.js',
     'futuresRuntime.js',

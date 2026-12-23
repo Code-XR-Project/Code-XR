@@ -308,7 +308,7 @@ before the yes. macOS has no pinned binary: there it says to run
 | `/code-xr share internet off` | Closes that link, puts out who came through it and leaves the local network as it was, on or off |
 | `/code-xr share copy` | Copies the link: the internet's while it is on, the local network's otherwise |
 | `/code-xr share copy code` | Copies the code of the last person who asked to enter |
-| `/code-xr share chat` | Asks, then lets guests from the internet read this chat in Agent Flow |
+| `/code-xr share chat` | Asks, then lets guests from the internet read this chat in Agent Flow, and the conversation beside the shared screen (#1202) |
 | `/code-xr share kick <name>` | Puts a guest from the internet out |
 
 **When the link works (#1179).** The command gives it in about five seconds, but Cloudflare
@@ -344,7 +344,7 @@ burnt and replaced, three times at most; then the guest has to knock again.
 | Agent Flow: which file is read, edited or searched, and when | The chat's words: prompts, commands, titles, sub-agent and MCP names | Change which analysis everybody sees and start comparisons | Open or change a file, delete chats, choose another chat |
 | The project folder's name, and any screen the person shares in the scene | Where the project is on this computer (the folders above it read `-`) | | Become the host by themselves |
 
-After `share chat` the words of the chat are seen too, until the share stops.
+After `share chat` the words of the chat are seen too, with the conversation beside the shared screen (#1202), until the share stops.
 
 **What a guest hears** (#1191). When the person talks to Claude from the scene, what Code-XR's
 voice reads (Claude's messages while it works and its answers, prose only) sounds for everybody in

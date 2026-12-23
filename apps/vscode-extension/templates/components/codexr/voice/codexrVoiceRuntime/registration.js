@@ -8,7 +8,6 @@
 
   var LANG_KEY = 'codexr:voice:lang';
   var HOLD_TO_TALK_MS = 400;
-  var VR_SENT_MS = 4000;
   var HISTORY_LIMIT = 20;
   var CONTROLLER_BUTTONS = [['leftController', 'ybutton'], ['rightController', 'bbutton']];
   // #714: the host's defaults (codeXR.voice.* in VS Code, Settings > Voice in
@@ -56,6 +55,8 @@
     listener: null,
     speechDeclined: false,
     sending: false,
+    // #1202: what is being said, before it is in the conversation.
+    draft: '',
     history: []
   };
 
@@ -111,7 +112,6 @@
     voice.link.stop();
     stopReading();
     voice.hud.closeCommandBox();
-    voice.hud.hideReply();
     onHear(false);
     onAgents([], null);
   }
@@ -169,16 +169,13 @@
       return Promise.resolve(entry.result);
     }
     voice.sending = true;
-    voice.hud?.hideReply();
-    voice.hud?.setSending(text);
+    voice.draft = text;
     return voice.link.send(text, lang).then(function (result) {
       voice.sending = false;
       if (result.ok) {
         entry.agent = result.agent?.label || entry.agent;
-        entry.result = { ok: true, agent: entry.agent, message: voice.hud ? voice.hud.text('sent', { agent: entry.agent }) : 'sent' };
-        voice.hud?.setHeard(text, typed);
-        voice.hud?.showResult(entry.result);
-        if (voice.hud && isImmersive()) { showVrNotice('sent', VR_SENT_MS, null, entry.result.message + ': \u201C' + text + '\u201D'); }
+        entry.result = { ok: true, agent: entry.agent };
+        voice.hud?.announce('sent', text, entry.agent);
       } else {
         entry.result = { ok: false, reason: result.reason, message: sendFailure(result.reason, lang) };
         voice.hud?.showResult(entry.result, text);
@@ -190,7 +187,7 @@
 
   /**
    * #1164: something the chat wrote while it works ("I'll read the parser
-   * first"): shown, and read after whatever is still being read, so the
+   * first"): read after whatever is still being read, so the
    * person hears what it is doing. Prose only, like the answer.
    */
   function onProgress(message) {
@@ -200,17 +197,14 @@
     if (!prose.text) { return Promise.resolve(null); }
     var last = voice.history[voice.history.length - 1];
     if (last && last.result?.ok) { last.progress = (last.progress || []).concat([text]); }
-    var item = { text: prose.text, from: message.agent?.label, more: false, working: true, last: last };
-    // #1168: shown, never read: the person wants to hear the final answer alone (the queue holds only what is read).
-    if (hostPreferences().readAloud === 'answer') {
-      if (!voice.reading) { showReading(item); }
-      return Promise.resolve(null);
-    }
+    voice.hud.announce('working', prose.text, message.agent?.label, false);
+    // #1168: in the chat, never read: the person wants to hear the final answer alone (the queue holds only what is read).
+    if (hostPreferences().readAloud === 'answer') { return Promise.resolve(null); }
     voice.lastSpoken = prose.text;
-    return queueReading(item);
+    return queueReading({ text: prose.text, last: last, at: message.at });
   }
 
-  /** The chat answered: its prose is shown and, unless turned off, read aloud with a local voice (#1159). */
+  /** The chat answered: unless turned off, its prose is read aloud with a local voice (#1159). */
   function onReply(reply) {
     var text = String(reply?.text || '');
     if (!text || !voice.hud) { return; }
@@ -220,47 +214,30 @@
     // Already read while the chat worked (its last message was also its answer): not read twice.
     var heardAlready = prose.text && prose.text === voice.lastSpoken;
     voice.lastSpoken = null;
-    var item = { text: prose.text, from: reply.agent?.label, more: prose.cut, working: false, last: last };
-    if (!prose.text || !voice.speaker || heardAlready) {
-      // Nothing to read: shown at once, unless messages are still waiting to be read (it then shows when they are done).
-      if (heardAlready) { markAnswer(item); } else if (!voice.reading) { showReading(item); } else { voice.readQueue.push(item); renderPending(); }
-      return Promise.resolve(null);
-    }
-    return queueReading(item);
+    if (heardAlready) { markAnswer(prose.text, reply.at); return Promise.resolve(null); }
+    voice.hud.announce('answer', prose.text, reply.agent?.label, prose.cut);
+    if (!prose.text || !voice.speaker) { return Promise.resolve(null); }
+    return queueReading({ text: prose.text, last: last, at: reply.at });
   }
 
   /**
    * #1175 follow-up (Adrián, 22 Dec): the chat's messages are read one after another, none lost. A message that
-   * arrives while another is read waits its turn; the panel shows the one being read with "+N" for those waiting
-   * and a button (or N) that skips to the next. Read aloud off: each message is just shown, the newest on top.
+   * arrives while another is read waits its turn; the chat marks the one being read and offers the next one (or N).
+   * Read aloud off: nothing waits.
    */
   function queueReading(item) {
     if (!voice.speaker || !voice.speaker.reads()) {
-      showReading(item);
       return readAloud(item.text, item.last);
     }
     var started = new Promise(function (resolve) { item.started = resolve; });
     voice.readQueue.push(item);
-    if (voice.reading) { renderPending(); } else { readNext(); }
+    if (!voice.reading) { readNext(); }
     return started;
   }
 
-  function showReading(item) {
-    voice.hud?.showReply(item.text, item.from, item.more, item.working);
-    renderPending();
-  }
-
-  /** The answer was the message being read: its panel loses the "working" label without reading it again. */
-  function markAnswer(item) {
-    var queued = voice.readQueue.filter(function (waiting) { return waiting.text === item.text; });
-    queued.forEach(function (waiting) { waiting.working = false; });
-    if (voice.reading && voice.reading.text === item.text) { voice.reading.working = false; showReading(voice.reading); return; }
-    // Already read to the end: the panel shows it as the answer.
-    if (!voice.reading && !queued.length) { showReading(item); }
-  }
-
-  function renderPending() {
-    voice.hud?.setPending?.(voice.readQueue.length);
+  /** The answer was a message already read or waiting: not read again, and the chat marks it by the answer's time. */
+  function markAnswer(text, at) {
+    [voice.reading].concat(voice.readQueue).forEach(function (item) { if (item?.text === text) { item.at = at; } });
   }
 
   var READ_ON_AFTER = { failed: true, timeout: true, 'no-audio': true, empty: true };
@@ -268,19 +245,17 @@
   function readNext() {
     var item = voice.readQueue.shift() || null;
     voice.reading = item;
-    if (!item) { renderPending(); return; }
-    showReading(item);
+    if (!item) { return; }
     readAloud(item.text, item.last, function () {
       if (voice.reading === item) { readNext(); }
     }).then(function (outcome) {
       item.started?.(outcome);
-      // No voice (or no connection): the rest cannot be read either; they are shown, the newest last, and the notice says why.
+      // No voice (or no connection): the rest cannot be read either; the notice says why.
       // A failure of this message alone (a synthesis that failed or timed out) moves on to the next instead (#1178).
       if (outcome && !outcome.spoken && !READ_ON_AFTER[outcome.reason] && voice.reading === item) {
         var waiting = voice.readQueue.splice(0);
         voice.reading = null;
         waiting.forEach(function (next) { next.started?.(null); });
-        if (waiting.length) { showReading(waiting[waiting.length - 1]); } else { renderPending(); }
       }
     });
   }
@@ -299,7 +274,6 @@
     voice.reading = null;
     voice.speaker?.stop();
     waiting.forEach(function (item) { item.started?.(null); });
-    renderPending();
   }
 
   /** Reads one piece of the chat's words; `onDone` once it has been heard to the end. Says why when it cannot. */
@@ -565,7 +539,6 @@
     if (event.key === 'Escape') {
       // The box stays open after a sentence; once a click took the focus out of it, Esc still closes it.
       voice.hud.closeCommandBox();
-      if (voice.hud.isReplyShown()) { voice.hud.hideReply(); }
       stopReading();
       if (voice.hud.isConsentOpen()) { voice.hud.hideConsent(); }
       voice.listener?.abort();
@@ -714,14 +687,13 @@
     voice.hud = createVoiceHud(root, {
       onMicDown: onMicDown,
       onMicUp: onMicUp,
-      onReplyNext: skipReading,
       onSubmit: function (text) { voice.speaker?.prime(); sendToAgent([text], { typed: true }); }
     });
     var heard = '';
     voice.listener = createLocalSpeechListener(root, {
-      onStart: function () { heard = ''; voice.hud.setListening(true); },
-      onPartial: function (text) { if (String(text || '').trim()) { heard = String(text).trim(); voice.hud.setInterim(heard); } },
-      onTranscribing: function () { voice.hud.setListening(false); voice.hud.setTranscribing(heard); },
+      onStart: function () { heard = ''; voice.draft = ''; voice.hud.setListening(true); },
+      onPartial: function (text) { if (String(text || '').trim()) { heard = String(text).trim(); voice.draft = heard; } },
+      onTranscribing: function () { voice.hud.setListening(false); },
       onFinal: function (alternatives) { sendToAgent(alternatives, { typed: false }); },
       onError: function (code, detail) {
         voice.hud.showResult({ ok: false, intent: 'error', message: describeRecognitionError(code, voice.lang, detail) });
@@ -796,10 +768,12 @@
         sending: voice.sending,
         waitingForReply: !!voice.link?.waiting(),
         followingChat: !!voice.link?.following?.(),
-        replyShown: !!voice.hud?.isReplyShown(),
         readAloud: voice.speaker ? voice.speaker.enabled() : true,
         // #1175 follow-up: the message being read (its text) and how many wait after it.
         reading: voice.reading ? voice.reading.text : null,
+        readingAt: voice.reading ? voice.reading.at || 0 : 0,
+        // #1202: the person's words while they are said, transcribed or sent.
+        draft: voice.draft,
         pendingReplies: voice.readQueue.length,
         speech: voice.lastSpeech || null,
         // #1164: what the last press received (blocks 0 = the browser ran no audio; peak ~0 = silence) and, #1175,

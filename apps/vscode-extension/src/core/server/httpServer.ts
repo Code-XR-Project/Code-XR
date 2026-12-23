@@ -84,8 +84,8 @@ export class HttpServer {
     private remotePublicUrl: string | null = null;
     private readonly guestView = new GuestView(() => this.projectRoot());
     private readonly network = new NetworkAccess();
-    /** #1181: the local network reads the chat in Agent Flow, but not where the project is on this computer. */
-    private readonly networkView = new GuestView(() => this.projectRoot());
+    /** #1181: the local network reads the chat in Agent Flow and the conversation (#1202), but not where the project is on this computer. */
+    private readonly networkView = new GuestView(() => this.projectRoot(), true);
     private readonly visitorNames: VisitorNames;
     private readonly analysisHost: AnalysisFeatureHost;
     private readonly dependencyBridge: DependencyGraphBridge;
@@ -93,20 +93,15 @@ export class HttpServer {
     private readonly analysisRouter: AnalysisMessageRouter;
 
     constructor(config: HttpServerConfig) {
-        // Ensure port is a number and create clean config
-        const cleanConfig: HttpServerConfig = {
-            ...config,
-            port: Number(config.port)
-        };
-        
         this.config = {
             host: '0.0.0.0',  //  Listen on all network interfaces for VR/mobile access
-            staticRoot: cleanConfig.extensionContext
-                ? resolveTemplatePath(cleanConfig.extensionContext.extensionPath)
+            staticRoot: config.extensionContext
+                ? resolveTemplatePath(config.extensionContext.extensionPath)
                 : undefined,
             enableCors: true,
             allowedOrigins: ['*'],
-            ...cleanConfig
+            ...config,
+            port: Number(config.port),
         };
         if (!this.config.staticRoot) {
             throw new Error('SERVER: HttpServer needs a staticRoot or an extension context');
@@ -401,9 +396,11 @@ export class HttpServer {
         this.remotePublicUrl = publicUrl;
     }
 
-    /** #1166: whether guests from other networks see the words of the chat in Agent Flow (guestView.ts); they do unless told otherwise. */
+    /** #1166: whether guests from other networks see the words of the chat in Agent Flow (guestView.ts); they do unless told otherwise. And, only once told so, the conversation from the scene (#1202). */
     public setRemoteChatVisible(visible: boolean): void {
-        this.guestView.chatVisible = visible;
+        this.guestView.chatVisible = this.guestView.conversationVisible = visible;
+        // #1202: who is already here gets the conversation, or loses it, now.
+        this.collaborationRoomServer?.republishConversation(this.sessionApi.getCollaborationRoomId());
     }
 
     /** #1166: ends the sessions of the guests from other networks, who see it on their page; how many there were. */

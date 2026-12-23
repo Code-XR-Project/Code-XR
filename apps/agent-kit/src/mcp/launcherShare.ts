@@ -199,7 +199,7 @@ async function openChat(runtime: ShareActions, agreed: boolean): Promise<Launche
         return { text: terms, confirm: { question: terms, yes: 'Let them read it', destructive: true, typed: '/code-xr share chat confirm' } };
     }
     runtime.shareChat();
-    return { text: 'Guests can read this chat in Agent Flow, from its next step on or as soon as they reload the page.', shared: true };
+    return { text: 'Guests can read the conversation beside the shared screen now, and this chat in Agent Flow from its next step on or as soon as they reload the page.', shared: true };
 }
 
 async function closeInternet(runtime: ShareActions): Promise<LauncherAnswer> {

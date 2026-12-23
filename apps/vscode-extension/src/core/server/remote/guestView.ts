@@ -1,5 +1,6 @@
 import type * as http from 'http';
 import { guestDataset, guestEntity, guestSources, isAgentFlowDataset } from '../../agent-flow/agentFlowGuestView';
+import { withoutConversation } from '../analysis/agentChatLog';
 import { sendErrorResponse } from '../http/httpRespond';
 
 /**
@@ -11,7 +12,10 @@ import { sendErrorResponse } from '../http/httpRespond';
  *   `C:\-\-\shop\src`. As many folders as before, so the city is laid out the
  *   same for everyone; a guest's own messages are read back the other way;
  * - without the chat (`chatVisible: false`), Agent Flow is the reduced one of
- *   agentFlowGuestView.ts.
+ *   agentFlowGuestView.ts;
+ * - the conversation of the panel beside the shared screen (#1202) is empty
+ *   until the host says otherwise (`conversationVisible`), except for the
+ *   local network, which has a view of its own and always reads it.
  */
 
 type Json = Record<string, unknown>;
@@ -69,10 +73,14 @@ const HOST_ONLY_PATHS = new Set(['/api/historical/cancel']);
 export class GuestView {
     /** Whether guests see the words of the chat in Agent Flow. */
     public chatVisible = true;
+    /** Whether they read what is said to the chat from the scene, and its answers. */
+    public conversationVisible: boolean;
     private cached: { root: string; toGuest: Rewrite[]; fromGuest: Rewrite[] } | null = null;
 
-    /** `getRoot`: the folder of the project, once it is known. */
-    constructor(private readonly getRoot: () => string | null) {}
+    /** `getRoot`: the folder of the project, once it is known. `fromNetwork`: people of the local network, who read the conversation always. */
+    constructor(private readonly getRoot: () => string | null, fromNetwork = false) {
+        this.conversationVisible = fromNetwork;
+    }
 
     private paths(): { toGuest: Rewrite[]; fromGuest: Rewrite[] } {
         const root = this.getRoot();
@@ -87,7 +95,8 @@ export class GuestView {
 
     /** A room message as a guest gets it. */
     public message(payload: Json): string {
-        return apply(JSON.stringify(this.chatVisible ? payload : withoutChat(payload)), this.paths().toGuest);
+        const seen = this.conversationVisible ? payload : withoutTheConversation(payload);
+        return apply(JSON.stringify(this.chatVisible ? seen : withoutChat(seen)), this.paths().toGuest);
     }
 
     /** The text of a guest's room message, with this computer's paths again. */
@@ -164,4 +173,13 @@ function withoutChat(message: Json): Json {
         return { ...message, payload: { ...(payload as Json), entities: entities.map((entity) => (isAgentFlowEntity(entity) ? guestEntity(entity) : entity)) } };
     }
     return message;
+}
+
+function withoutTheConversation(message: Json): Json {
+    const payload = message['payload'] as Json | undefined;
+    if (!payload) {
+        return message;
+    }
+    const entities = payload['entities'];
+    return { ...message, payload: Array.isArray(entities) ? { ...payload, entities: entities.map(withoutConversation) } : withoutConversation(payload) };
 }

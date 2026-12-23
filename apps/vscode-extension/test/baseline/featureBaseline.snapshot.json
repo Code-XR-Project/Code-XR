@@ -547,6 +547,7 @@
     "analysis_livePanel/file/fileAnalysisstyle.css",
     "components/COMPONENTS.md",
     "components/codexr/agent-call/codexrAgentCallRuntime.js",
+    "components/codexr/agent-chat/codexrAgentChatRuntime.js",
     "components/codexr/agent-flow/agentFlowRuntime/agentEffects.js",
     "components/codexr/agent-flow/agentFlowRuntime/airfield.js",
     "components/codexr/agent-flow/agentFlowRuntime/cityFloors.js",
