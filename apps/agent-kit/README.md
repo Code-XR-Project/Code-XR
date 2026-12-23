@@ -342,7 +342,7 @@ burnt and replaced, three times at most; then the guest has to knock again.
 
 | Sees | Does not see | Can | Cannot |
 |---|---|---|---|
-| The city: names of folders, files and functions, their measurements and dependencies, and the Git history (commit messages and authors) | The code inside the files | Move and share their own screen | Talk to the chat by voice or text |
+| The city: names of folders, files and functions, their measurements and dependencies, and the Git history (commit messages and authors) | The code inside the files | Move, share their own screen and talk to the others | Talk to the chat by voice or text |
 | Agent Flow: which file is read, edited or searched, and when | The chat's words: prompts, commands, titles, sub-agent and MCP names | Change which analysis everybody sees and start comparisons | Open or change a file, delete chats, choose another chat |
 | The project folder's name, and any screen the person shares in the scene | Where the project is on this computer (the folders above it read `-`) | | Become the host by themselves |
 
@@ -353,6 +353,11 @@ voice reads (Claude's messages while it works and its answers, prose only) sound
 the scene. Guests get the sound, never the text, and each mutes it for themselves with **Mute sound**
 under the shared screen. The question before sharing says so. `readAloud off`
 reads nothing to anybody.
+
+**Talking to each other** (#367). Everybody arrives with the microphone muted; whoever opens it is
+heard by the rest of the scene, guests included. Only the person of this computer can give Claude a
+prompt by voice, holding **V** or saying "Code XR" with the microphone open (#1227). Design:
+`docs/voice/room-voice.md`.
 
 **How it ends.** `share internet off`, `share off`, `/code-xr stop`, or closing the
 chat. The tunnel process, the link, the codes and the sessions end with it,

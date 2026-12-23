@@ -84,12 +84,14 @@ const agentSpeechFile = path.join(projectRoot, 'templates', 'components', 'codex
 const agentVoicePlaybackAllowance = new Set(['Web Audio API']);
 const speechFiles = new Set([narrationFile, buildingTalkFile]);
 
-// #687: local speech-to-text records the push-to-talk microphone with Web
-// Audio (getUserMedia into a ScriptProcessor) to send it to the host's
-// Whisper. Capture only, never a sound source: the test after the next one
-// pins that the part creates no oscillator, no buffer source, no <audio>, and
-// never writes the processor's output buffer (it stays silent).
-const speechCaptureFile = path.join(projectRoot, 'templates', 'components', 'codexr', 'voice', 'codexrVoiceRuntime', 'localSpeech.js');
+// #687, #367: the scene's microphone is recorded with Web Audio (getUserMedia
+// into an AudioWorklet), in one part that everything that listens shares.
+// Capture only, never a sound source: the last test pins that the part creates
+// no oscillator, no buffer source, no <audio>, and never writes the
+// processor's output (it stays silent).
+const speechCaptureFile = path.join(projectRoot, 'templates', 'components', 'codexr', 'voice', 'codexrVoiceRuntime', 'microphone.js');
+// #367: the voices of the others in the room, played as they arrive: only what the room sent, pinned below.
+const roomVoiceFile = path.join(projectRoot, 'templates', 'components', 'codexr', 'voice', 'codexrVoiceRuntime', 'roomVoice.js');
 // #951: dictation (the IDE's chat composer, the extension's Dictate Prompt) records the same way, in the shared core.
 const dictationCaptureFile = path.join(projectRoot, 'src', 'core', 'voice', 'dictationCapture.ts');
 const speechCaptureFiles = new Set([speechCaptureFile, dictationCaptureFile]);
@@ -126,7 +128,7 @@ test('plugin-owned audio APIs stay scoped to screen sharing broadcast only', () 
             if (speechCaptureFiles.has(filePath) && speechCaptureAllowance.has(pattern.label)) {
                 continue;
             }
-            if (filePath === agentSpeechFile && agentVoicePlaybackAllowance.has(pattern.label)) {
+            if ((filePath === agentSpeechFile || filePath === roomVoiceFile) && agentVoicePlaybackAllowance.has(pattern.label)) {
                 continue;
             }
             if (pattern.regex.test(source)) {
@@ -225,13 +227,23 @@ test('the chat\'s answers are read aloud with Code-XR\'s own voice only, and can
     }
 });
 
-test('local speech-to-text uses Web Audio for microphone capture only, never as a sound source (#687)', () => {
+test('the room\'s voices are the frames the room sent and nothing else, silent for whoever silenced them (#367)', () => {
+    const source = fs.readFileSync(roomVoiceFile, 'utf8');
+    assert.equal(source.match(/createBufferSource\(\)/g).length, 1);
+    assert.match(source, /getChannelData\(0\)\.set\(frame\.samples\)/);
+    assert.match(source, /ear\?\.silenced \? 0 : ear\?\.volume \?\? 1/);
+    for (const forbidden of [/createOscillator/, /createMediaElementSource/, /new\s+Audio\s*\(/, /createElement\s*\(\s*['"]audio['"]/, /getUserMedia/, /speechSynthesis/]) {
+        assert.doesNotMatch(source, forbidden, String(forbidden));
+    }
+});
+
+test('the microphone is recorded with Web Audio for capture only, never as a sound source (#687)', () => {
     for (const file of speechCaptureFiles) {
         const source = fs.readFileSync(file, 'utf8');
         assert.match(source, /getUserMedia\(/);
         assert.match(source, /createMediaStreamSource\(/);
-        assert.match(source, /createScriptProcessor\(/);
-        for (const forbidden of [/createOscillator/, /createBufferSource/, /outputBuffer/, /\.play\s*\(/, /new\s+Audio\s*\(/, /createElement\s*\(\s*['"]audio['"]/, /speechSynthesis/]) {
+        assert.match(source, file === speechCaptureFile ? /AudioWorkletNode\(/ : /createScriptProcessor\(/);
+        for (const forbidden of [/createOscillator/, /createBufferSource/, /outputBuffer/, /process\(inputs,/, /\.play\s*\(/, /new\s+Audio\s*\(/, /createElement\s*\(\s*['"]audio['"]/, /speechSynthesis/]) {
             assert.doesNotMatch(source, forbidden, `${toProjectRelative(file)}: ${forbidden}`);
         }
     }

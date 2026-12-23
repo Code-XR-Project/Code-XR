@@ -4,7 +4,8 @@
  * checks, as a person would, that the microphone talks to the AI chat the
  * person has open: no chat, no microphone; with one, what is said is known
  * live while the key is held and reaches the chat as said, and its answer is
- * read aloud without its code.
+ * read aloud without its code. #1227: with the microphone open, "Code XR" does
+ * the same with no hands, and the sign around the page says that the AI listens.
  *
  * #1175: every browser takes the same path, the local speech model on this
  * computer, so the harness drives that path: a fake microphone (a tone
@@ -17,6 +18,7 @@
  *
  *   node test/runners/run-voice-harness.cjs              run the scenarios
  *   node test/runners/run-voice-harness.cjs --shots DIR  also write showcase screenshots into DIR
+ *   node test/runners/run-voice-harness.cjs --only Brave only the scenarios with that in their name
  */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -28,6 +30,7 @@ const { launchHarnessChromium, VENDOR } = require('../helpers/harnessBrowser.cjs
 const projectRoot = path.resolve(__dirname, '..', '..');
 const shotsFlag = process.argv.indexOf('--shots');
 const shotsDir = shotsFlag > 0 ? path.resolve(process.argv[shotsFlag + 1]) : null;
+const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : '';
 
 buildAssembledRuntimes();
 
@@ -49,7 +52,8 @@ function installFakeSpeech({ supported = true, state = 'ready' } = {}) {
         const context = new globalThis.AudioContext();
         const oscillator = context.createOscillator();
         const destination = context.createMediaStreamDestination();
-        oscillator.connect(destination);
+        window.__tone = context.createGain();
+        oscillator.connect(window.__tone).connect(destination);
         oscillator.start();
         return destination.stream;
     };
@@ -181,6 +185,13 @@ async function speak(page, finalText, { partials = [], holdForShot } = {}) {
         .catch(async () => { throw new Error(`nothing reached the chat: ${JSON.stringify(await page.evaluate(() => window.CodeXRVoiceRuntime.getState().capture))}`); });
     await page.waitForFunction(() => window.CodeXRVoiceRuntime.getState().listening === false, null, { timeout: 5000 });
     return page.evaluate(() => window.CodeXRVoiceRuntime.getState().last);
+}
+
+/** The microphone button kept pressed: push-to-talk with the mouse. `page.mouse.up()` lets it go. */
+async function holdMicrophone(page) {
+    await page.hover('[data-codexr-voice="mic"]');
+    await page.mouse.down();
+    await sleep(400);
 }
 
 /** The conversation shows in its panel (run-agent-call-harness.cjs --chat); here, what a screen reader gets of it. */
@@ -330,7 +341,8 @@ async function runTwoChatsScenario(browser, server) {
     await page.waitForFunction(() => window.__buttons?.chat(), null, { timeout: 6000 });
     // #1164: two chats and none opened the scene: the button asks to choose, and the microphone says where.
     assert.equal(await onScreen(page, 'chat'), 'Elige un chat (2)');
-    await page.click('[data-codexr-voice="mic"]');
+    await holdMicrophone(page);
+    await page.mouse.up();
     assert.equal(await page.evaluate(() => window.__micCalls), 0, 'the microphone stays closed while no chat is chosen');
     assert.match(await page.textContent('[data-codexr-voice="caption"]'), /debajo de la pantalla compartida/);
     await shot(page, '05a-choose-chat');
@@ -453,6 +465,57 @@ async function runBraveScenario(browser, server) {
     await page.close();
 }
 
+async function runSpokenPromptScenario(browser, server) {
+    // #1227: the microphone open and "Code XR": the prompt with no hands. The tone comes and goes as a person speaks.
+    const page = await openScene(browser, server, { initScript: cleanSlate, agents: [CHAT] });
+    await page.waitForSelector('[data-codexr-voice="mic"][data-state="muted"]', { state: 'visible', timeout: 6000 });
+    const light = () => page.evaluate(() => Number(document.querySelector('[data-codexr-voice="prompt-sign"]').style.opacity || 0));
+    const say = async (partials, final, ms = 1500) => {
+        await page.evaluate((words) => { Object.assign(window.__speech, words, { finalDelay: 100 }); window.__tone.gain.value = 0.3; }, { partials, final });
+        await sleep(ms);
+        await page.evaluate(() => { window.__tone.gain.value = 0; });
+    };
+    await page.click('[data-codexr-voice="mic"]');
+    await page.waitForSelector('[data-codexr-voice="mic"][data-state="open"]', { timeout: 5000 });
+    assert.equal(await page.evaluate(() => window.CodeXRRoomVoice.microphone().state), 'on');
+    await page.evaluate(() => { window.__tone.gain.value = 0; });
+    await sleep(1500);
+    await shot(page, '14-microphone-open');
+    await say(['the tests are slow'], 'The tests are slow.');
+    await sleep(3000);
+    assert.equal(await page.evaluate(() => window.__chat.sent.length), 0, 'talking is not a prompt');
+    assert.equal(await light(), 0);
+
+    await page.evaluate(() => { window.__tone.gain.value = 0.3; Object.assign(window.__speech, { partials: ['code', 'Code XR', 'Code XR, show me'], final: 'Code XR, show me the slow tests.', finalDelay: 100 }); });
+    await page.waitForSelector('[data-codexr-voice="mic"][data-state="listening"]', { timeout: 5000 });
+    await sleep(700);
+    assert.ok(await light() > 0.6, `the sign is lit (${await light()})`);
+    assert.equal(await page.evaluate(() => window.CodeXRRoomVoice.microphone().state), 'prompt');
+    await page.waitForFunction(() => window.CodeXRVoiceRuntime.getState().draft === 'show me', null, { timeout: 5000 });
+    await shot(page, '15-prompt-sign');
+    await page.evaluate(() => { window.__tone.gain.value = 0; });
+    await page.waitForFunction(() => window.__chat.sent.length === 1, null, { timeout: 6000 });
+    assert.equal(await page.evaluate(() => window.__chat.sent[0].text), 'show me the slow tests.');
+    await sleep(500);
+    assert.equal(await light(), 0, 'and out when it is sent');
+    assert.equal(await page.getAttribute('[data-codexr-voice="mic"]', 'data-state'), 'open', 'the room still hears them');
+
+    // Esc drops it; M mutes, and lets the computer's microphone go.
+    await page.evaluate(() => { window.__tone.gain.value = 0.3; });
+    await page.waitForSelector('[data-codexr-voice="mic"][data-state="listening"]', { timeout: 5000 });
+    await page.evaluate(() => { Object.assign(window.__speech, { partials: [], final: 'and the rest of it' }); });
+    await page.keyboard.press('Escape');
+    await sleep(500);
+    await page.evaluate(() => { window.__tone.gain.value = 0; });
+    await sleep(3000);
+    assert.equal(await page.evaluate(() => window.__chat.sent.length), 1);
+    await page.keyboard.press('m');
+    await page.waitForSelector('[data-codexr-voice="mic"][data-state="muted"]', { timeout: 3000 });
+    assert.equal(await page.evaluate(() => window.CodeXRRoomVoice.microphone().muted), true);
+    assert.deepEqual(page.voiceErrors, [], 'no page errors');
+    await page.close();
+}
+
 async function runVoiceOfferScenario(browser, server) {
     // #1164: Code-XR's voice is not on this computer: offered before the microphone opens; declined, the answer is shown and the scene says why.
     const page = await openScene(browser, server, {
@@ -463,8 +526,9 @@ async function runVoiceOfferScenario(browser, server) {
         },
     });
     await page.waitForSelector('[data-codexr-voice="mic"]', { state: 'visible', timeout: 6000 });
-    await page.click('[data-codexr-voice="mic"]');
+    await holdMicrophone(page);
     await page.waitForSelector('[data-codexr-voice="consent"][data-shown="true"][data-kind="tts"]', { timeout: 5000 });
+    await page.mouse.up();
     const card = await page.textContent('[data-codexr-voice="consent"]');
     assert.match(card, /264 MB/);
     assert.match(card, /huggingface\.co\/onnx-community\/Supertonic-TTS-2-ONNX/);
@@ -473,10 +537,12 @@ async function runVoiceOfferScenario(browser, server) {
     await shot(page, '10-voice-offer');
     await page.evaluate(() => { window.__speech.final = 'simplifica el parser'; });
     await page.click('[data-codexr-voice="tts-consent-no"]');
+    await sleep(500);
+    assert.deepEqual(await page.evaluate(() => [window.__voice.downloads, window.__micCalls, window.CodeXRVoiceRuntime.getState().listening]), [0, 0, false], 'nobody holds the button any more: it does not start by itself');
+    await holdMicrophone(page);
     await page.waitForSelector('[data-codexr-voice="mic"][data-state="listening"]', { timeout: 5000 });
-    assert.equal(await page.evaluate(() => window.__voice.downloads), 0);
     await sleep(700);
-    await page.click('[data-codexr-voice="mic"]');
+    await page.mouse.up();
     await page.waitForFunction(() => window.__chat.sent.length === 1, null, { timeout: 5000 });
     await page.evaluate(() => { window.__chat.answer = 'He simplificado el parser y ya pasan las pruebas.'; });
     await logged(page, 'He simplificado el parser');
@@ -530,13 +596,9 @@ async function main() {
     const server = await startStaticServer(projectRoot);
     const browser = await launchHarnessChromium(chromium);
     try {
-        await runNoAgentScenario(browser, server);
-        await runAgentScenario(browser, server);
-        await runTwoChatsScenario(browser, server);
-        await runUnsupportedScenario(browser, server);
-        await runLocalSpeechScenario(browser, server);
-        await runBraveScenario(browser, server);
-        await runVoiceOfferScenario(browser, server);
+        for (const scenario of [runNoAgentScenario, runAgentScenario, runTwoChatsScenario, runUnsupportedScenario, runLocalSpeechScenario, runBraveScenario, runSpokenPromptScenario, runVoiceOfferScenario]) {
+            if (!only || scenario.name.includes(only)) { await scenario(browser, server); }
+        }
     } finally {
         await browser.close();
         await server.close();

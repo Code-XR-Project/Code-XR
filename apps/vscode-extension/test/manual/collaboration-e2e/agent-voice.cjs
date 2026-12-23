@@ -11,15 +11,13 @@
 // downloaded (~264 MB; Code-XR's storage folder). Screenshots: $SHARED_SHOT_DIR.
 const assert = require('node:assert/strict');
 const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
-const { pathToFileURL } = require('node:url');
-const { launch, host, lanGuest, tunnelGuest, watch, writeChat } = require('./lib.cjs');
+const { launch, host, lanGuest, tunnelGuest, watch, sleep, until, tapLoudspeakers } = require('./lib.cjs');
 const { openers, stopEverything } = require('./openers.cjs');
+const { openChat } = require('./voiceScene.cjs');
 
-const REPO = path.resolve(__dirname, '..', '..', '..', '..', '..');
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-voice-'));
 const demo = path.join(work, 'demo-lab');
 const shots = process.env.SHARED_SHOT_DIR || path.join(work, 'shots');
-const models = process.env.CODEXR_SPEECH_MODELS;
 const place = process.argv[2] === '--in' ? process.argv[3] : 'extension';
 const home = place === 'claude' ? path.join(work, 'kit-home-claude-plugin') : path.join(work, 'home');
 const CHAT = { id: 'shared-demo', kind: 'claude-code', label: 'Claude Code · codexr-demo-lab', root: demo };
@@ -32,24 +30,7 @@ const PRIVATE = [ASKED, 'reading the reports service', 'moved the totals', path.
 const PRIVATE_LAN = [path.basename(work)];
 const logs = [];
 const people = {};
-const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
-/** Listens to what the page sends to the loudspeakers: `__heard()` is its loudness now. */
-function tapLoudspeakers() {
-  const connect = window.AudioNode.prototype.connect;
-  const taps = new Map();
-  window.AudioNode.prototype.connect = function (to, ...rest) {
-    if (to === this.context.destination) {
-      if (!taps.has(this.context)) { taps.set(this.context, this.context.createAnalyser()); }
-      connect.call(this, taps.get(this.context));
-    }
-    return connect.call(this, to, ...rest);
-  };
-  window.__peak = 0;
-  window.setInterval(() => {
-    taps.forEach((tap) => { const wave = new Float32Array(tap.fftSize); tap.getFloatTimeDomainData(wave); window.__peak = Math.max(window.__peak, ...wave.map(Math.abs)); });
-  }, 30);
-}
 /** Keeps the greetings the page gets, from the first: a scene may open in Agent Flow. */
 function keepGreetings() {
   window.__greetings = [];
@@ -78,14 +59,6 @@ async function listen(ms = 1500) {
     return [name, { hears: peak > 0.01, mouth: mouth > 0.01 }];
   }));
   return Object.fromEntries(heard);
-}
-async function until(what, check, timeout = 40000) {
-  for (const end = Date.now() + timeout; ;) {
-    const value = await check();
-    if (value) { console.log('ok  ' + what); return value; }
-    if (Date.now() > end) { assert.fail(what); }
-    await sleep(150);
-  }
 }
 const hears = (what, expected) => until(`${what}: ${JSON.stringify(expected)}`, async () => {
   const now = await listen(700);
@@ -230,18 +203,8 @@ async function firstClick(made, address) {
 }
 
 (async () => {
-  if (!models) { throw new Error('set CODEXR_SPEECH_MODELS (see the top of this file)'); }
   fs.mkdirSync(shots, { recursive: true });
-  const { createDemoLab } = await import(pathToFileURL(path.join(REPO, 'acceptance', 'fixtures', 'createDemoLab.mjs')).href);
-  createDemoLab(demo, { force: true });
-  writeChat(work, demo, CHAT.id);
-  process.env.CODEXR_HOME = home;
-  fs.mkdirSync(home, { recursive: true });
-  fs.symlinkSync(path.resolve(models), path.join(home, 'speech-models'), 'dir');
-  const { AgentVoiceMailbox } = require(path.join(REPO, 'apps', 'vscode-extension', 'out', 'core', 'voice', 'agentVoiceMailbox.js'));
-  const mailbox = new AgentVoiceMailbox(path.join(home, 'agent-voice'));
-  await mailbox.announce(CHAT);
-  const beat = setInterval(() => { void mailbox.announce(CHAT); }, 10000);
+  const { mailbox, close } = await openChat({ work, demo, home, chat: CHAT });
   let failed = null;
   const browsers = [];
   try {
@@ -266,7 +229,7 @@ async function firstClick(made, address) {
       await page.screenshot({ path: path.join(shots, `${place}-failure-${name}.png`) }).catch(() => {});
     }
   }
-  clearInterval(beat);
+  close();
   await Promise.all(browsers.map((made) => made.close()));
   stopEverything();
   fs.writeFileSync(path.join(work, 'pages.log'), logs.join('\n'));

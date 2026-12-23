@@ -26,6 +26,15 @@
   - A connection that comes back, or a refreshed analysis, no longer takes the controller to the first chart and fields.
   - A guest no longer sees buttons that only the host's computer can use; a refused request says why.
   - A short notice says who changed the table.
+- **Talk to each other in the scene** (#367): the people of a session hear each other, on the same network and from other networks.
+  - Everybody arrives muted. A click on the microphone, M, or a short press of Y or B in a headset mutes and unmutes.
+  - Each voice comes from where its avatar stands, and the name over whoever speaks lights up.
+  - Silencing somebody or changing their volume is only for you.
+  - The voices go through the session itself, with no other service and nothing stored.
+- **Say "Code XR" to talk to your AI chat** (#1227): with your microphone open, what you say after "Code XR" is the prompt, until you are silent for two seconds. Esc cancels it.
+  - Only the person of the computer that runs Code-XR can do it, never a guest, not even through your loudspeakers.
+  - A green light tells you that the AI is listening: around the window, and in a headset a thin still ring around you. The others see your name in green.
+  - Holding V, the microphone or Y/B still talks to the AI alone.
 - **The conversation with the AI, beside the shared screen** (#1202): what you say or type to your AI chat and what it answers stay in a chat panel attached to the right of the screen, next to the video call. The pop-ups that showed it before are gone. The answers keep their format: tables, lists, titles and code. You can scroll back, and everybody on your network reads it, also on a phone. Guests from other networks see it only with `/code-xr share chat on`, until `/code-xr share chat off`.
 - **Whoever joins appears beside you, not on top of you** (#1208): everybody opened the scene on the same spot, and the avatar of who was already there covered the shared screen and the chat.
 - **Your name when you join from the same network** (#1203): a headset, phone or computer on your local network is asked for a name before the scene, as guests from other networks already were. It is asked once per scene, remembers the last one you used there, and you can enter without a name. This computer is not asked.
