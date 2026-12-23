@@ -1,6 +1,7 @@
 import type { ToolInfo } from '../../../shared/agents.ts';
 import type { AgentTool } from './toolTypes.ts';
 import { ANALYSIS_TOOLS } from './analysisTools.ts';
+import { agentDataToolsPaused } from '@codexr/core/agent-context/agentDataTools';
 import { runCommandTool, type CommandRunner } from './commandTool.ts';
 import { delegateTaskTool } from './delegateTool.ts';
 import { EDIT_TOOLS } from './editTools.ts';
@@ -31,7 +32,9 @@ export class ToolCatalog {
 
     /** The catalogue of the running IDE: every built-in tool, with commands run by `runner`. */
     static standard(runner: CommandRunner | null): ToolCatalog {
-        return new ToolCatalog([...WORKSPACE_TOOLS, ...ANALYSIS_TOOLS, ...EDIT_TOOLS, ...(runner ? [runCommandTool(runner)] : []), delegateTaskTool]);
+        // #1120: no analysis tools while the agents' data tools are paused.
+        const analysis = agentDataToolsPaused() ? [] : ANALYSIS_TOOLS;
+        return new ToolCatalog([...WORKSPACE_TOOLS, ...analysis, ...EDIT_TOOLS, ...(runner ? [runCommandTool(runner)] : []), delegateTaskTool]);
     }
 
     /** Tools that change at run time (MCP servers); a name clashing with a built-in is dropped. */
