@@ -14,16 +14,6 @@ function liveReloadDebugLog(...args) {
   }
 }
 
-let isXRMode = false;
-
-function checkXRMode() {
-  isXRMode = !!document.querySelector('a-scene');
-  liveReloadDebugLog(isXRMode ? 'XR mode detected' : 'Standard mode detected');
-  return isXRMode;
-}
-
-document.addEventListener('DOMContentLoaded', checkXRMode);
-
 // Live updates arrive over the shared live channel (CodeXRLiveChannel,
 // templates/components/live/liveChannel.js, bundled ahead of this script). It
 // reconnects with back-off on its own; when a reconnect shows that an update

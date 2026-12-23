@@ -25,7 +25,6 @@
     // bundled ahead of this script): one WebSocket to /codexr-live that
     // reconnects with back-off and reports missed updates (onResync).
     let liveChannel = null;
-    let isXRMode = false;
 
     if (liveReloadDisabled) {
       liveReloadDebugLog(' Offline export detected: live reload disabled.');
@@ -78,15 +77,6 @@
         detail: { generation: generation, reason: reason }
       }));
     }
-
-    // Check if we're in an A-Frame scene
-    function checkXRMode() {
-      isXRMode = !!document.querySelector('a-scene');
-      liveReloadDebugLog(isXRMode ? ' XR mode detected' : ' Standard mode detected');
-      return isXRMode;
-    }
-
-    document.addEventListener('DOMContentLoaded', checkXRMode);
 
     function getChartEntities() {
       const unique = new Set();
