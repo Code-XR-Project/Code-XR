@@ -43,13 +43,13 @@ Logs go to `$TMPDIR` (`codexr-e2e-server.log`, `codexr-e2e-proxy.log`, `codexr-e
 `reconnect-and-kick.cjs`:
 
 ```
-START Anakin:host, Anakin 2:guest
+START User1:host, User2:guest
 IDLE-CLOSES after 60 s quiet (tunnel closes at 40 s idle): 0
-AFTER-IDLE Anakin:host, Anakin 2:guest
-AFTER-HOST-RELOAD Anakin:host, Anakin 2:guest
-AFTER-TUNNEL-DROP Anakin:host, Anakin 2:guest
+AFTER-IDLE User1:host, User2:guest
+AFTER-HOST-RELOAD User1:host, User2:guest
+AFTER-TUNNEL-DROP User1:host, User2:guest
 KICK {"removed":true,"sessionRevoked":true}
-AFTER-KICK Anakin:host
+AFTER-KICK User1:host
 GUEST SOCKET EVENTS AFTER KICK: room, broadcast and live closed
 REMOVED SCREEN: true
 REOPENED AFTER KICK: 0

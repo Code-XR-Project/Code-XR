@@ -1,4 +1,5 @@
 import type { WebSocket } from 'ws';
+import type { NameLanguage } from '../../collaboration/anonymousName';
 import type { CollaborationProfile } from '../../collaboration/collaborationProfile';
 import type { AuthenticatedCollaborationSession } from '../../remote-access/remoteAccessModel';
 
@@ -64,7 +65,10 @@ export interface CollaborationPeer {
     profile?: CollaborationProfile | null;
     joinedRoom: boolean;
     roomId: string | null;
+    /** What they are called while they have no name, once they have been given it. */
     anonymousDisplayName: string;
+    /** Of their browser: the word of that name. */
+    language?: NameLanguage;
     remoteAddress: string;
     /** On this machine, not through a tunnel or the LAN: the only peers that may act on the host's editor. */
     local: boolean;
@@ -88,7 +92,6 @@ export interface CollaborationRoomState {
     presence: Map<string, SharedPresenceState>;
     participants: Map<string, ParticipantState>;
     presenterPeerId: string | null;
-    nextDisplayNameIndex: number;
     /** The participant of the person on this machine, shared by all their local views (#352). */
     localParticipantId?: string | null;
     /** That person's camera as their last active view left it, for a view opened later. */

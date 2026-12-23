@@ -38,7 +38,7 @@
     "aiFace": { "type": "boolean", "title": "Code-XR: Agent Flow: Video Call With The AI", "description": "While nobody shares a screen, the virtual screen shows the AI's face, which moves as it speaks, listens and works. Off, the screen keeps its usual panel.", "default": true },
     "aiRobot": { "type": "string", "title": "Code-XR: Agent Flow: AI Robot", "description": "The color of the AI's robot in the video call. Original keeps the robot's own colors, which no participant has.", "options": ["original", "azure", "amber", "emerald", "violet", "rose", "slate"], "default": "original" },
     "pointing": { "type": "boolean", "title": "Code-XR: Claude Points at Buildings", "description": "When an answer is mainly about one file, Claude lights its building up in the open scene. Off, only you move the scene, with /code-xr focus.", "default": true },
-    "name": { "type": "string", "title": "Code-XR: Your Name", "description": "Your name for others in the same scene, 2 to 32 characters. Empty: anonymous.", "default": "" },
+    "name": { "type": "string", "title": "Code-XR: Your Name", "description": "Your name for others in the same scene, 2 to 32 characters. Empty: User1, User2...", "default": "" },
     "avatar": { "type": "string", "title": "Code-XR: Your Avatar", "description": "The color of your robot. auto picks one nobody else has.", "options": ["auto", "azure", "amber", "emerald", "violet", "rose", "slate"], "default": "auto" }
   }
 }

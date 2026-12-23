@@ -212,7 +212,7 @@ export const KIT_SETTINGS: readonly KitSetting[] = [
     },
     {
         key: 'name', group: 'You', title: 'Your Name', type: 'string', applies: 'now',
-        description: 'Your name for others in the same scene, 2 to 32 characters. Empty: anonymous.',
+        description: 'Your name for others in the same scene, 2 to 32 characters. Empty: User1, User2...',
         default: '', parse: (text) => (text.trim() ? sanitizeCollaborationName(text) || undefined : ''), expects: 'a name of 2 to 32 characters',
     },
     {
