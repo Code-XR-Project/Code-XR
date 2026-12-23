@@ -96,24 +96,3 @@
       ids: function () { return ducked.map(function (entry) { return entry.el.id || entry.el.className || entry.el.tagName; }); }
     };
   }
-
-  /** Flies to the world bounds of these entities / Object3Ds together (see flyCameraTo). */
-  function flyCameraToObjects(objects, options) {
-    return flyCameraTo(worldBoundsOf(objects), options);
-  }
-
-  function getCameraFlightState() {
-    const mover = fly.mover;
-    return {
-      active: fly.active,
-      reason: fly.reason,
-      label: fly.label,
-      flights: fly.flights,
-      handBacks: fly.handBacks,
-      moves: mover ? mover.moves : 0,
-      t: mover ? mover.flight.t : 1,
-      target: Object.assign({}, fly.target),
-      goal: mover ? Object.assign({}, mover.goal) : null,
-      cur: mover ? Object.assign({}, mover.cur) : null
-    };
-  }

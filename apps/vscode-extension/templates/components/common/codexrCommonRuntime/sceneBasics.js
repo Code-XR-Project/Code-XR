@@ -67,3 +67,9 @@
     });
     return el;
   }
+
+  /** True when a key event's target is a text field (input, textarea, select, contenteditable): page shortcuts must leave it alone. */
+  function isEditableTarget(target) {
+    const tag = String(target?.tagName || '').toLowerCase();
+    return tag === 'input' || tag === 'textarea' || tag === 'select' || !!target?.isContentEditable;
+  }
