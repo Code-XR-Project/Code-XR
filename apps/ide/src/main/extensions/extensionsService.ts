@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, net, type IpcMainInvokeEvent, type WebContents } from '../host/desktop.ts';
+import { BrowserWindow, dialog, net, type WebContents } from '../host/desktop.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,8 +14,7 @@ import { ExtensionStore, resolveInExtension, type LoadedExtension } from './exte
 import { engineSupported, summarizeContributions, type ExtensionManifest } from './manifest.ts';
 import { GalleryError, normalizeGalleryUrl, OpenVsxClient, type FetchLike } from './openVsx.ts';
 import { extensionRunState, mayRunCode } from './runState.ts';
-
-type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void;
+import type { IpcHandle } from '../ipcHandle.ts';
 
 const extLog = channelLog('extensions');
 
@@ -100,9 +99,9 @@ export class ExtensionsService {
     }
 
     /** #259: the extension host's IPC handlers, registered with the service's own. */
-    private hostHandlers: ((handle: Handle) => void) | null = null;
+    private hostHandlers: ((handle: IpcHandle) => void) | null = null;
 
-    attachHost(register: (handle: Handle) => void): void {
+    attachHost(register: (handle: IpcHandle) => void): void {
         this.hostHandlers = register;
     }
 
@@ -328,7 +327,7 @@ export class ExtensionsService {
         extLog[event.level](event.message);
     }
 
-    register(handle: Handle): void {
+    register(handle: IpcHandle): void {
         this.hostHandlers?.(handle);
         handle(EXTENSION_IPC_CHANNELS.extensionsList, (event) => this.list(event.sender));
         handle(EXTENSION_IPC_CHANNELS.extensionsSearch, async (_event, query) => {

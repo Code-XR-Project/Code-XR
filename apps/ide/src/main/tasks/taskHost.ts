@@ -1,4 +1,4 @@
-import type { IpcMainInvokeEvent, WebContents } from '../host/desktop.ts';
+import type { WebContents } from '../host/desktop.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { settingOf } from '../../shared/settings.ts';
@@ -14,8 +14,7 @@ import { isWorkspaceTrusted } from '../trust/workspaceTrust.ts';
 import type { Workspace } from '../workspace/workspace.ts';
 import { workspaceOrNull } from '../workspace/workspaceWindows.ts';
 import { matchProblems } from './problemMatchers.ts';
-
-type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void;
+import type { IpcHandle } from '../ipcHandle.ts';
 
 /**
  * #176: tasks in the main process. The renderer names a task by the id this
@@ -28,7 +27,7 @@ type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: un
 const MAKEFILES = ['GNUmakefile', 'makefile', 'Makefile'];
 const MAX_MATCHED_OUTPUT = 4 * 1024 * 1024;
 
-export function registerTaskHandlers(handle: Handle, terminal: TerminalHost, settings: SettingsService): void {
+export function registerTaskHandlers(handle: IpcHandle, terminal: TerminalHost, settings: SettingsService): void {
     handle(TASK_IPC_CHANNELS.tasksList, (event) => listTasks(event.sender, terminal));
     handle(TASK_IPC_CHANNELS.tasksRun, async (event, taskId, cols, rows) => {
         const workspace = requireTrusted(event.sender);

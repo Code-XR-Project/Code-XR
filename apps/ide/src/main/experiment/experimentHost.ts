@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BrowserWindow, dialog, type IpcMainInvokeEvent, type WebContents } from '../host/desktop.ts';
+import { app, BrowserWindow, dialog, type WebContents } from '../host/desktop.ts';
 import { createExperimentController, type ExperimentController, type ExperimentStatus } from '@codexr/experiment-mode/controller.js';
 import { createFileStorage, writeExportBundle } from '@codexr/experiment-mode/fileStorage.js';
 import { toViewMessage, type ExperimentViewModel } from '@codexr/experiment-mode/viewModel.js';
@@ -10,8 +10,7 @@ import { agentFlowExperimentFiles } from '@codexr/core/agent-flow/agentFlowRepor
 import { EXPERIMENT_IPC_CHANNELS, EXPERIMENT_IPC_EVENTS, RENDERER_EXPERIMENT_EVENTS, type ExperimentSnapshot } from '../../shared/experiment.ts';
 import { getLocale } from '../../shared/i18n/i18n.ts';
 import { channelLog } from '../log.ts';
-
-type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void;
+import type { IpcHandle } from '../ipcHandle.ts';
 
 const log = channelLog('ide');
 
@@ -40,7 +39,7 @@ function ownerOf(contents: WebContents | null): BrowserWindow | null {
  * page's messages are checked by the shared `toViewMessage`; the pickers
  * open on the window that asked.
  */
-export function registerExperimentHandlers(handle: Handle, isSmoke: boolean): ExperimentHost {
+export function registerExperimentHandlers(handle: IpcHandle, isSmoke: boolean): ExperimentHost {
     const dir = isSmoke ? path.join(os.tmpdir(), `codexr-ide-smoke-experiments-${process.pid}`) : path.join(app.getPath('userData'), 'experiments');
     const protocolFile = path.join(dir, 'last-protocol.json');
     /** The window whose message is being handled: the pickers open on it. */

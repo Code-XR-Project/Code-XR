@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, shellVersionList, type IpcMainInvokeEvent, type WebContents } from './host/desktop.ts';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, shellVersionList, type WebContents } from './host/desktop.ts';
 import path from 'node:path';
 import type { CoreServices } from './core/coreRuntime.ts';
 import { isAnalysisKind } from '../shared/analysisKinds.ts';
@@ -57,13 +57,12 @@ import { applyColorTheme, previewColorTheme } from './settings/theme.ts';
 import { applyScenePreferences, isScenePreference } from './settings/scenePreferences.ts';
 import { COLOR_THEME_SETTING, EXCLUDED_FOLDERS_SETTING, menuToggles } from '../shared/settings.ts';
 import type { AnalysisStartResult, KeybindingsReport, SettingsReport } from '../shared/api.ts';
+import { ownerOf, type IpcHandle } from './ipcHandle.ts';
 import { setWorkspaceTrust, trustInfoOf } from './trust/workspaceTrust.ts';
 
 /** #487: the largest text a page may put on the clipboard (16 MiB of UTF-16 units). */
 const MAX_CLIPBOARD_TEXT = 16 * 1024 * 1024;
 const MAX_CONFIRM_TEXT = 8 * 1024;
-
-type Handler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown;
 
 /**
  * Registers the main-process side of `window.codexr`. Every handler goes
@@ -73,7 +72,7 @@ type Handler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown;
 export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment: boolean, core: CoreServices, terminal: TerminalHost, settings: SettingsService, keybindings: KeybindingsService, output: OutputService, agents: AgentServices, lsp: LspHost, agentSessions: AgentSessionsRuntime, extensions: ExtensionsService, isSmoke: boolean): void {
     // #485: the Rust core answers the native channels itself, so they count as served.
     const registered = new Set<string>(NATIVE_IPC_CHANNELS);
-    const handle = (channel: string, handler: Handler): void => {
+    const handle: IpcHandle = (channel, handler) => {
         if (!ALLOWED_IPC_CHANNELS.has(channel)) {
             throw new Error(`IPC channel ${channel} is not in IPC_CHANNELS.`);
         }
@@ -613,12 +612,4 @@ function routeRoomRefactors(): void {
             showRefactorMarkers([]);
         });
     });
-}
-
-function ownerOf(event: IpcMainInvokeEvent): BrowserWindow {
-    const win = BrowserWindow.fromWebContents(event.sender);
-    if (!win) {
-        throw new Error('The request came from no window.');
-    }
-    return win;
 }

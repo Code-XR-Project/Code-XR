@@ -1,4 +1,4 @@
-import type { IpcMainInvokeEvent, WebContents } from '../host/desktop.ts';
+import type { WebContents } from '../host/desktop.ts';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,8 +18,7 @@ import type { Workspace } from '../workspace/workspace.ts';
 import { workspaceOrNull } from '../workspace/workspaceWindows.ts';
 import { DebugSession, type DebugAdapter } from './debugSession.ts';
 import { startNodeAdapter } from './nodeAdapter.ts';
-
-type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void;
+import type { IpcHandle } from '../ipcHandle.ts';
 
 const log = channelLog('debug');
 
@@ -61,7 +60,7 @@ export async function stopAllDebugSessions(): Promise<void> {
     await Promise.all([...windows.values()].map((state) => state.session?.stop()));
 }
 
-export function registerDebugHandlers(handle: Handle, settings: SettingsService, python: () => PythonEnvironmentService): void {
+export function registerDebugHandlers(handle: IpcHandle, settings: SettingsService, python: () => PythonEnvironmentService): void {
     handle(DEBUG_IPC_CHANNELS.debugConfigurations, (event) => listConfigurations(event.sender));
     handle(DEBUG_IPC_CHANNELS.debugStart, (event, name, activeFile) =>
         start(event.sender, settings, python(), optionalString(name), optionalString(activeFile)));
