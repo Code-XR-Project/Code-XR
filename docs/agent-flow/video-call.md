@@ -108,8 +108,11 @@ AI answered on the left, the newest below.
   the scene. Guests from other networks do not see it unless the host runs
   `/code-xr share chat`; the extension and the IDE never send it to them.
 - Only what is said from the scene and its answers: a message typed in the
-  terminal or in the chat of the IDE is not there. Code blocks are named, not
-  shown: they are in the chat.
+  terminal or in the chat of the IDE is not there.
+- What the AI writes in Markdown reads as such: titles, bold, italic, lists,
+  tasks, quotes, links (their words), code and tables. A table with too many
+  columns for the panel reads row by row, each value with its title. A message
+  over 4000 characters is cut; the whole of it is in the chat.
 
 ## How it is built
 
