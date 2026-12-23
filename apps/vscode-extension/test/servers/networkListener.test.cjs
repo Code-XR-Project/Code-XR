@@ -92,7 +92,7 @@ test('#1151 a running scene opens to the network on its own port, without closin
             }
             assert.equal(server.getConnectedParticipants().length, 2, 'both are in one room');
 
-            // `/code-xr share off` ends the guests of the tunnel, not the local network (#1180).
+            // `/code-xr share internet off` ends the guests of the tunnel, not the local network (#1180).
             server.endRemoteSessions();
             assert.equal(await health(network), 200);
             assert.deepEqual([local, headset].map(({ socket }) => socket.readyState), [WebSocket.OPEN, WebSocket.OPEN]);

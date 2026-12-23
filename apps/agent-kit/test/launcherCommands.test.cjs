@@ -46,7 +46,7 @@ function launcher(overrides = {}, root = ROOT) {
         exportScene: async (folder) => { calls.push(['exportScene', folder]); return folder; },
         stopScene: does('stopScene', { stopped: true, url: SCENE.url, servedBy: 'this' }),
         shareDownload: async () => null,
-        replaceOther: async () => {},
+        replaceOther: async () => {}, stopSharing: async () => false,
         ...overrides,
     };
     const run = createLauncher({ root, runtime });
@@ -115,34 +115,33 @@ test('focus and metrics ask which file when the name is missing, unknown or of s
     assert.equal(calls.some(([name]) => name === 'showFile' || name === 'functionsOf'), false);
 });
 
-test('vr shows the link and the QR code with no question, off closes it for good, and on opens it again (#1181)', async () => {
+test('share shows the local link and the QR code with no question, off is this computer only for good, and on opens it again (#1181, #1194)', async () => {
     const { run, calls } = launcher();
-    const open = await run('vr');
+    const open = await run('share');
     assert.deepEqual([open.confirm, open.set], [undefined, undefined]);
     assert.deepEqual(calls, [['openForHeadset']]);
     assert.match(open.text, /https:\/\/192\.168\.1\.20:3000\/k7m2qxab\n█/);
     assert.match(open.text, /172\.20\.0\.1:3000\/k7m2qxab \(vEthernet \(WSL\)\)/);
     assert.match(open.text, /Only who has this link gets in\. They see .*your prompts/);
-    assert.equal((await run('vr')).text, open.text);
+    assert.equal((await run('share on')).text, open.text);
     assert.match((await run('status')).text, /Open to this network: https:\/\/192/);
 
-    const off = await run('VR Off');
+    const off = await run('SHARE Off');
     assert.deepEqual(off.set, { network: false }, 'Claude Code stores it for the next chats');
     assert.equal(calls.at(-1)[0], 'applySettings');
-    assert.match(off.text, /cannot open the scene any more.*until \/code-xr vr on\./);
-    const again = await run('vr off');
+    assert.match(off.text, /^Only this computer can open the scene\. Who came in from your local network is out\..*until \/code-xr share on\./);
+    const again = await run('share off');
     assert.deepEqual([again.set, /already off/.test(again.text)], [undefined, true]);
-    for (const typed of ['vr on', 'vr']) {
-        await run('vr off');
-        const on = await run(typed);
-        assert.deepEqual(on.set, { network: true }, typed);
-        assert.match(on.text, /k7m2qxab\n█/, typed);
-    }
-    assert.equal((await run('vr now')).text, 'How to use it: /code-xr vr, /code-xr vr on, /code-xr vr off.');
+    const shown = await run('share');
+    assert.deepEqual([shown.set, /^Only this computer can open it\./.test(shown.text)], [undefined, true], 'showing it changes nothing');
+    const on = await run('share on');
+    assert.deepEqual(on.set, { network: true });
+    assert.match(on.text, /k7m2qxab\n█/);
+    assert.match((await run('vr')).text, /^Unknown argument "vr"/, 'one command for it');
 });
 
-test('vr says what the certificate means for who opens the link', async () => {
-    const say = async (access) => (await launcher({ openForHeadset: async () => ({ ...HEADSET, ...access }) }).run('vr')).text;
+test('share says what the certificate means for who opens the link', async () => {
+    const say = async (access) => (await launcher({ openForHeadset: async () => ({ ...HEADSET, ...access }) }).run('share')).text;
     const warning = /The first time the browser warns about the certificate, which this computer made/;
     assert.match(await say({}), warning);
     const none = await say({ certificate: 'none' });
@@ -165,20 +164,24 @@ test('/code-xr opens the network too, unless it is off or there is none (#1181)'
     const opened = await run('', voice);
     assert.equal(opened.confirm, undefined);
     assert.match(opened.text, /^Code-XR scene of shop: http:\/\/127[^]*k7m2qxab\n█/);
-    await run('vr off');
+    await run('share off');
     calls.length = 0;
-    assert.match((await run('', voice)).text, /Only this computer can open it: the network is off\. \/code-xr vr on/);
+    assert.match((await run('', voice)).text, /Only this computer can open it\. \/code-xr share on/);
     assert.equal(calls.some(([name]) => name === 'openForHeadset'), false);
     const alone = launcher({ ...scene, openForHeadset: async () => { throw new Error('This computer is not on any network.'); } }, repository);
     assert.match((await alone.run('', voice)).text, /^Code-XR scene of shop[^]*Not open to the network: This computer is not on any network\./);
 });
 
-test('vr without a scene of this chat says to open it first, and remembers off and on', async () => {
+test('share without a scene of this chat says to open it first, and remembers off and on', async () => {
     const { run, calls } = launcher({ status: async () => ({ pythonReady: true, scene: null, servedHere: false, viewers: null, agentFlow: null, headset: null }) });
-    assert.match((await run('vr')).text, /\/code-xr opens it\.$/);
-    const off = await run('vr off');
-    assert.deepEqual([off.set, off.text], [{ network: false }, 'The network is off. /code-xr keeps it closed until /code-xr vr on.']);
-    assert.match((await run('vr on')).text, /\/code-xr opens it, on your network too\.$/);
+    assert.match((await run('share')).text, /\/code-xr opens it, on your local network too\.$/);
+    const off = await run('share off');
+    assert.deepEqual(off.set, { network: false });
+    assert.match(off.text, /^Only this computer can open the scene\. It stays so/);
+    assert.match((await run('share')).text, /\/code-xr opens it, only on this computer\.$/);
+    const on = await run('share on');
+    assert.deepEqual(on.set, { network: true });
+    assert.match(on.text, /\/code-xr opens it, on your local network too\.$/);
     assert.equal(calls.some(([name]) => name === 'openForHeadset'), false);
 });
 

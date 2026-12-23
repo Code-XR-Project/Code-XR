@@ -1,7 +1,7 @@
 import * as os from 'node:os';
 
 /**
- * The address a headset on the same network opens (#1148, `/code-xr vr`).
+ * The address a headset on the same network opens (#1148, `/code-xr share`).
  * Computers list more addresses than the one that works: WSL, Hyper-V,
  * Docker and VPN adapters come first on many Windows machines.
  */

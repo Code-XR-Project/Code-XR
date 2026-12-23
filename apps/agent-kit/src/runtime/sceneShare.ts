@@ -6,7 +6,7 @@ import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServ
 import type { ActiveServerRuntime } from '@codexr/core/server/registry/activeServerModel';
 
 /**
- * `/code-xr share` (#1166): the running scene for people on other networks,
+ * `/code-xr share internet` (#1166): the running scene for people on other networks,
  * through the core's temporary Cloudflare tunnel. The tunnel, the invitation,
  * the codes and what a guest may see are the core's
  * (docs/remote-access/CLOUDFLARE_REMOTE_ACCESS.md); this keeps what the
@@ -99,7 +99,7 @@ export class SceneShare {
         server.setRemoteChatVisible(false);
         const state = await this.manager().startSharing(serverId, { onDemand: true });
         if (state.status !== 'shared' || !state.invitationUrl) {
-            throw new AgentActionError(`The scene was not shared: ${state.error?.split('\n', 1)[0] ?? 'it was stopped while it started, or cloudflared is missing'}. /code-xr share on tries again.`);
+            throw new AgentActionError(`The scene was not shared: ${state.error?.split('\n', 1)[0] ?? 'it was stopped while it started, or cloudflared is missing'}. /code-xr share internet on tries again.`);
         }
         const share: Share = { serverId, server, url: state.invitationUrl, advice: state.linkAdvice ?? null, waiting: new Map(), release: [], chat: false, inside: new Map() };
         const changes = getActiveServerRegistry().onRegistryChange((event) => {
@@ -281,7 +281,7 @@ export class SceneShare {
         }
         const reason = getActiveServerRegistry().getServer(share.serverId)?.remoteAccess?.error;
         this.close(share);
-        this.tell(`The scene is not shared any more${reason ? `: ${reason.split('\n', 1)[0]}` : '.'} /code-xr share on makes a new link.`);
+        this.tell(`The scene is not shared any more${reason ? `: ${reason.split('\n', 1)[0]}` : '.'} /code-xr share internet on makes a new link.`);
     }
 
     private close(share: Share): void {
