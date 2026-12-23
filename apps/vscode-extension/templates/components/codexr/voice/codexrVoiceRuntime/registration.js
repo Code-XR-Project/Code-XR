@@ -36,6 +36,8 @@
   var voice = {
     mounted: false,
     disabledByHost: false,
+    // #1168: the host's preferences as they changed since the page loaded.
+    hostPayload: null,
     lang: 'en',
     vrNoticeToken: 0,
     vrNoticeKey: '',
@@ -67,19 +69,47 @@
     try { root.localStorage?.setItem(key, value); } catch (error) { /* private mode: keep it in memory */ }
   }
 
-  /** #714: { enabled, language } from the scene's preferences element. */
+  /** #714: { enabled, language, readAloud } from the scene's preferences element, or from the last change of them (#1168). */
   function hostPreferences() {
-    var parsed = null;
+    var parsed = voice.hostPayload;
     try {
       var node = root.document?.getElementById?.(SCENE_PREFERENCES_ID);
       var text = node ? String(node.textContent || '').trim() : '';
-      parsed = text ? JSON.parse(text) : null;
+      parsed = parsed || (text ? JSON.parse(text) : null);
     } catch (error) { parsed = null; }
     var prefs = parsed && typeof parsed.voice === 'object' && parsed.voice ? parsed.voice : {};
     return {
       enabled: prefs.enabled !== false,
-      language: prefs.language === 'en' || prefs.language === 'es' ? prefs.language : 'auto'
+      language: prefs.language === 'en' || prefs.language === 'es' ? prefs.language : 'auto',
+      readAloud: prefs.readAloud === 'answer' || prefs.readAloud === 'off' ? prefs.readAloud : 'all'
     };
+  }
+
+  /** #1168: the person changed the settings with the scene open. Only what changed is applied: the rest stays as they left it here. */
+  function onHostPreferences(payload) {
+    var before = hostPreferences();
+    voice.hostPayload = payload && typeof payload === 'object' ? payload : null;
+    var next = hostPreferences();
+    if (next.language !== before.language && next.language !== 'auto') { setLang(next.language); }
+    if (next.readAloud !== before.readAloud && voice.speaker) {
+      setReadAloud(next.readAloud !== 'off');
+    }
+    if (next.enabled !== before.enabled) { setVoiceEnabled(next.enabled); }
+  }
+
+  function setVoiceEnabled(enabled) {
+    voice.disabledByHost = !enabled;
+    if (!voice.mounted) { if (enabled) { mount(); } return; }
+    if (enabled) {
+      voice.link.start();
+      onAgents(voice.link.agents(), voice.link.current());
+      return;
+    }
+    voice.link.stop();
+    stopReading();
+    voice.hud.closeCommandBox();
+    voice.hud.hideReply();
+    onAgents([], null);
   }
 
   function initialLanguage() {
@@ -166,8 +196,14 @@
     if (!prose.text) { return Promise.resolve(null); }
     var last = voice.history[voice.history.length - 1];
     if (last && last.result?.ok) { last.progress = (last.progress || []).concat([text]); }
+    var item = { text: prose.text, from: message.agent?.label, more: false, working: true, last: last };
+    // #1168: shown, never read: the person wants to hear the final answer alone (the queue holds only what is read).
+    if (hostPreferences().readAloud === 'answer') {
+      if (!voice.reading) { showReading(item); }
+      return Promise.resolve(null);
+    }
     voice.lastSpoken = prose.text;
-    return queueReading({ text: prose.text, from: message.agent?.label, more: false, working: true, last: last });
+    return queueReading(item);
   }
 
   /** The chat answered: its prose is shown and, unless turned off, read aloud with a local voice (#1159). */
@@ -375,7 +411,14 @@
     if (voice.speaker.enabled()) { offerVoiceFirst(function () {}); }
   }
 
+  function setReadAloud(on) {
+    voice.speaker?.setEnabled(!!on);
+    voice.hud?.setReadAloud(!!on);
+  }
+
   function onAgents(agents, current) {
+    // Turned off while a check was on its way: nothing is offered.
+    if (voice.disabledByHost) { agents = []; current = null; }
     voice.agents = agents;
     voice.agent = current || null;
     if (!voice.agent) {
@@ -619,7 +662,7 @@
     }, function () { return speechTransport(root); });
     voice.hud.setLang(voice.lang);
     voice.hud.setAgent(null, 0);
-    voice.speaker = createAgentSpeaker(root, { onError: onSpeechError });
+    voice.speaker = createAgentSpeaker(root, { onError: onSpeechError, setting: function () { return hostPreferences().readAloud; } });
     voice.hud.setReadAloud(voice.speaker.enabled());
     voice.hud.setSupported(!!voice.listener.supported);
     voice.link = createAgentLink(root, { onAgents: onAgents, onProgress: onProgress, onReply: onReply });
@@ -633,6 +676,7 @@
   function autoInit() {
     var doc = root.document;
     if (!doc) { return; }
+    root.CodeXRCommonRuntime?.onScenePreferencesChange?.(onHostPreferences);
     if (doc.readyState === 'loading') {
       doc.addEventListener('DOMContentLoaded', mount, { once: true });
     } else {
@@ -650,7 +694,7 @@
     /** #1159: whether answers are read aloud (stored in this browser). */
     /** #1175 follow-up: skip to the next message of the chat waiting to be read (false when none is being read). */
     skipReading: skipReading,
-    setReadAloud: function (on) { voice.speaker?.setEnabled(!!on); voice.hud?.setReadAloud(!!on); return !!on; },
+    setReadAloud: function (on) { setReadAloud(on); return !!on; },
     /** #1159: picks the chat the words go to, by its id. */
     selectAgent: function (id) { return voice.link ? voice.link.select(id) : null; },
     startListening: startListening,
@@ -700,6 +744,7 @@
       speechChunks: speechChunks,
       onReply: onReply,
       onProgress: onProgress,
+      onHostPreferences: onHostPreferences,
       skipReading: skipReading,
       stopReading: stopReading,
       /** Tests: a stand-in speaker (the real one exists only once mounted). */

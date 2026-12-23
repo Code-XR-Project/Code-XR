@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { AnalysisConfiguration, ChartType } from '@codexr/core/analysis/configuration/analysisConfiguration';
 import { AnalysisConfigurationStorage } from '@codexr/core/analysis/configuration/analysisConfigurationStorage';
+import { setExcludedFolders } from '@codexr/core/analysis/watchers/excludedFolders';
 import { defaultDirectoryMapping } from '@codexr/core/charts/processing/mappingUiSchema';
 import { setScenePreferences } from '@codexr/core/charts/scenePreferences';
 import type { ChartPalette, EnvironmentPreset } from '@codexr/core/charts/settings/settingsModel';
@@ -46,6 +47,7 @@ function analysisUpdates(settings: KitSettings): Partial<AnalysisConfiguration> 
 }
 
 export async function applyToCore(context: CoreContext, settings: KitSettings): Promise<void> {
+    setExcludedFolders(settings['excludedFolders']);
     await new VisualizationSettingsStorage(context).saveSettings({
         backgroundColor: String(settings['backgroundColor']),
         groundColor: String(settings['groundColor']),

@@ -4,7 +4,7 @@ User preferences that both hosts offer (#714), defined once: key, type, default,
 
 | Module | What it holds |
 |---|---|
-| `src/scenePreferences.js` (+ `.d.ts`) | The XR scene's voice defaults (`voice.enabled`, `voice.language`, `voice.engine`), how Agent Flow starts (`agentFlow.*`, #1154), `scenePreferencesPayload` (what the core writes into every scene as `#codexr-scene-preferences`), and `extensionConfigurationProperties` (what the extension's `package.json` must contribute under `codeXR.*`) |
+| `src/scenePreferences.js` (+ `.d.ts`) | The XR scene's voice defaults (`voice.enabled`, `voice.language`, `voice.readAloud`), how Agent Flow starts (`agentFlow.*`, #1154), `scenePreferencesPayload` (what the core writes into every scene as `#codexr-scene-preferences`), and `extensionConfigurationProperties` (what the extension's `package.json` must contribute under `codeXR.*`) |
 
 ## Consumers
 

@@ -26,7 +26,7 @@ export const SCENE_PREFERENCES = Object.freeze([
         key: 'voice.enabled',
         category: 'Voice',
         title: 'Talk to your AI chat',
-        description: 'Talk to the AI chat you have open (a Claude Code session with the Code-XR plugin, or a chat of the Code-XR IDE) from XR scenes: the microphone button and the typed box send what you say to that chat, and its answer comes back to the scene. They only appear while such a chat is open for the project. Off hides them in the scenes generated after the change; nothing is ever recorded until you press the button or hold V.',
+        description: 'Talk to the AI chat you have open (a Claude Code session with the Code-XR plugin, or a chat of the Code-XR IDE) from XR scenes: the microphone button and the typed box send what you say to that chat, and its answer comes back to the scene. They only appear while such a chat is open for the project. Off hides them; nothing is ever recorded until you press the button or hold V.',
         type: 'boolean',
         default: true,
     },
@@ -41,14 +41,14 @@ export const SCENE_PREFERENCES = Object.freeze([
         default: 'auto',
     },
     {
-        key: 'voice.engine',
+        key: 'voice.readAloud',
         category: 'Voice',
-        title: 'Speech recognition',
-        description: 'What turns speech into text. Auto uses the browser\'s speech service where it works and the local engine elsewhere (the Code-XR IDE, headsets without a service). Local always transcribes on this computer, after a one-time model download you confirm; Browser always uses the browser\'s service, which may send audio to its vendor.',
+        title: 'Read answers aloud',
+        description: 'What Code-XR\'s own voice reads: everything the chat writes, also while it works; only its final answer; or nothing. It is shown in the scene either way, and the scene\'s speaker button still turns the reading on and off.',
         type: 'enum',
-        options: ['auto', 'browser', 'local'],
-        optionLabels: ['Auto', 'The browser\'s speech service', 'Local engine on this computer'],
-        default: 'auto',
+        options: ['all', 'answer', 'off'],
+        optionLabels: ['Everything', 'Only the final answer', 'Nothing'],
+        default: 'all',
     },
     {
         key: 'team.authorNames',
@@ -111,6 +111,24 @@ export const SCENE_PREFERENCES = Object.freeze([
         type: 'boolean',
         default: false,
     },
+    {
+        key: 'agentFlow.aiFace',
+        category: 'Agent Flow',
+        title: 'Agent Flow: Video Call With The AI',
+        description: 'While nobody shares a screen, the virtual screen shows the AI\'s face, which moves as it speaks, listens and works. Off, the screen keeps its usual panel.',
+        type: 'boolean',
+        default: true,
+    },
+    {
+        key: 'agentFlow.aiRobot',
+        category: 'Agent Flow',
+        title: 'Agent Flow: AI Robot',
+        description: 'The color of the AI\'s robot in the video call. Original keeps the robot\'s own colors, which no participant has.',
+        type: 'enum',
+        options: ['original', 'azure', 'amber', 'emerald', 'violet', 'rose', 'slate'],
+        optionLabels: ['Original', 'Azure', 'Amber', 'Emerald', 'Violet', 'Rose', 'Slate'],
+        default: 'original',
+    },
 ]);
 
 /** @type {ReadonlyMap<string, import('./scenePreferences').ScenePreferenceDefinition>} */
@@ -168,7 +186,7 @@ export function scenePreferencesPayload(read) {
         voice: {
             enabled: /** @type {boolean} */ (valueOf('voice.enabled', read)),
             language: /** @type {'auto' | 'en' | 'es'} */ (valueOf('voice.language', read)),
-            engine: /** @type {'auto' | 'browser' | 'local'} */ (valueOf('voice.engine', read)),
+            readAloud: /** @type {'all' | 'answer' | 'off'} */ (valueOf('voice.readAloud', read)),
         },
         team: {
             authorNames: /** @type {'initials' | 'names' | 'anonymous'} */ (valueOf('team.authorNames', read)),
@@ -180,6 +198,8 @@ export function scenePreferencesPayload(read) {
             director: /** @type {boolean} */ (valueOf('agentFlow.director', read)),
             seeThrough: /** @type {boolean} */ (valueOf('agentFlow.seeThrough', read)),
             heat: /** @type {boolean} */ (valueOf('agentFlow.heat', read)),
+            aiFace: /** @type {boolean} */ (valueOf('agentFlow.aiFace', read)),
+            aiRobot: /** @type {string} */ (valueOf('agentFlow.aiRobot', read)),
         },
     };
 }

@@ -6,6 +6,7 @@ import { VenvManager } from '../../python-env/venvManager';
 import { getBackendScriptCandidates, resolveBackendScriptPath } from '../../host/backendScriptPath';
 import { hostPathsFromContext, type ExtensionContextPaths } from '../../host/hostPaths';
 import { classifyStderrLine } from './pythonStderrStream';
+import { EXCLUDED_FOLDERS_VARIABLE, excludedFoldersValue } from '../watchers/excludedFolders';
 import { currentLaunchSignal } from '../launch/launchControl';
 import { getLogger } from '../../../platform/logging/sink';
 import type { HostProgress } from '../../host/codeXRHost';
@@ -481,7 +482,7 @@ export class ExecutePython {
                 // UTF-8 on every platform: a piped stdout on Windows otherwise
                 // uses the ANSI code page, and the DOM backend crashed writing
                 // `→` or any non-Latin text (LAUNCHER-15).
-                env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1', PYTHONHASHSEED: '0' },
+                env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1', PYTHONHASHSEED: '0', [EXCLUDED_FOLDERS_VARIABLE]: excludedFoldersValue() },
                 stdio: ['pipe', 'pipe', 'pipe'],
             });
 

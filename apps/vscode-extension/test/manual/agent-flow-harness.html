@@ -126,6 +126,7 @@
         getSessionInfoAsync: function () { return Promise.resolve({ capabilities: { agentFlow: true, agentFlowReason: null } }); },
         isOfflineExport: function () { return false; }
       };
+      win.__roomSays = deliver;
       win.CodeXRCollaborationRuntime = { getClient: function () { return connection; } };
 
       var lifecycles = {};
@@ -249,6 +250,8 @@
           var target = { x: point.x, y: 0.935 + point.y, z: -18 + point.z };
           harness.lookAt({ x: target.x + offset.x, y: target.y + offset.y, z: target.z + offset.z }, target);
         },
+        /** What the server would send to the room. */
+        roomSays: win.__roomSays,
         hideControls: function () { document.getElementById('controls').classList.add('hidden'); },
         activate: function () {
           return win.CodeXRAnalysisModeRuntime.changeAnalysis('agent-flow');
