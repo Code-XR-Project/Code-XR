@@ -66,21 +66,21 @@ export function publishMicrophone(registry: CollaborationRoomRegistry, room: Col
 /** One binary message of a page: its voice, to everybody else in the room. Anything else is dropped. */
 export function relayVoice(registry: CollaborationRoomRegistry, peer: CollaborationPeer, raw: RawData, now = Date.now()): void {
     const room = registry.getRoomForPeer(peer);
-    const frame = Buffer.isBuffer(raw) ? raw : null;
-    if (!room || frame?.length !== VOICE_FRAME_BYTES || frame[0] !== VOICE_FRAME_MARK) {
-        return;
-    }
     // A muted microphone is muted here too, whatever its page sends.
-    if ((peer.microphone ?? 'off') === 'off' || !withinRate(peer, now)) {
+    if (!room || !isVoiceFrame(raw) || (peer.microphone ?? 'off') === 'off' || !withinRate(peer, now)) {
         return;
     }
     const speaker = Buffer.from(participantIdOf(peer), 'utf8');
-    const message = Buffer.concat([Buffer.from([speaker.length]), speaker, frame]);
+    const message = Buffer.concat([Buffer.from([speaker.length]), speaker, raw]);
     for (const listener of listenersOf(registry, room, participantIdOf(peer))) {
         if (listener.socket.readyState === WebSocket.OPEN && listener.socket.bufferedAmount < MAX_WAITING_BYTES) {
             listener.socket.send(message, { binary: true });
         }
     }
+}
+
+function isVoiceFrame(raw: RawData): raw is Buffer {
+    return Buffer.isBuffer(raw) && raw.length === VOICE_FRAME_BYTES && raw[0] === VOICE_FRAME_MARK;
 }
 
 function withinRate(peer: CollaborationPeer, now: number): boolean {

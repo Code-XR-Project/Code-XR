@@ -658,12 +658,10 @@ export class CollaborationRoomServer {
         const room = this.registry.getRoomForPeer(peer);
         if (!room || otherViewsOf(this.registry, peer, room).length > 0) {
             // Another view of the same person is still here: only this socket goes.
+            peer.joinedRoom = false;
             if (room) {
                 sharedState.releaseEntityLocks(this.registry, room, peer.id);
                 sharedState.releaseScreensOf(this.registry, room, [peer.id]);
-            }
-            peer.joinedRoom = false;
-            if (room) {
                 publishMicrophone(this.registry, room, peer);
             }
             peer.roomId = null;
