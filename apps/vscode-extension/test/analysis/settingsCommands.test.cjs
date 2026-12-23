@@ -19,6 +19,8 @@ const path = require('node:path');
 
 const { withSettingsCommands } = require('../helpers/settingsCommands.cjs');
 
+const MAP_FILE = 'codeXR.analysis.selectDimensionMappingFile';
+const MAP_DIRECTORY = 'codeXR.analysis.selectDimensionMappingDirectory';
 const RESET = ['codeXR.analysis.resetToDefaults', ['Reset to Defaults']];
 
 test('ANA-B2: choosing a delay leaves auto-analysis off when the person turned it off', async () => {
@@ -68,27 +70,32 @@ test('ANA-B4: Reset to Defaults stores the defaults of a new installation', asyn
     });
 });
 
-for (const [command, answers, failure] of [
+for (const [command, answers, failure, args] of [
     ['codeXR.analysis.toggleAnalysisFileMode', [], 'Failed to toggle analysis file mode: Error: disk full'],
     ['codeXR.analysis.selectAnalysisDirectoryMode', ['LivePanel'], 'Failed to select directory analysis mode: disk full'],
     ['codeXR.analysis.toggleViewTheme', [], 'Failed to toggle view theme: Error: disk full'],
     ['codeXR.analysis.toggleAutoAnalysisEnabled', [], 'Failed to toggle auto-analysis state: Error: disk full'],
     ['codeXR.analysis.selectAutoAnalysisDelay', ['5 Seconds'], 'Failed to set auto-analysis delay to 5s: Error: disk full'],
+    ['codeXR.analysis.selectAutoAnalysisDelay', ['Custom Value...', '5'], 'Failed to set custom auto-analysis delay: Error: disk full'],
+    ['codeXR.analysis.selectChartTypeFile', ['Pie Chart'], 'Failed to select chart type: disk full'],
+    ['codeXR.analysis.selectChartTypeDirectory', ['Pie Chart'], 'Failed to select chart type: disk full'],
+    [MAP_FILE, ['Nesting', 'Proceed'], 'Failed to select dimension mapping: disk full', ['color']],
+    [MAP_DIRECTORY, ['Nesting'], 'Failed to show dimension mapping selection: disk full', ['color']],
+    ['codeXR.analysis.resetToDefaults', ['Reset to Defaults'], 'Failed to reset to defaults: disk full'],
 ]) {
     test(`${command} says so when the setting cannot be saved`, async () => {
         await withSettingsCommands(async ({ fake, run, storage, stored }) => {
             const before = stored();
             storage.saveConfiguration = async () => { throw new Error('disk full'); };
-            await run(command, answers);
-            assert.deepEqual(fake.messages.map(({ kind, message }) => [kind, message]), [['error', failure]]);
+            await run(command, answers, args);
+            const said = fake.messages.filter(({ kind }) => kind !== 'warning').map(({ kind, message }) => [kind, message]);
+            assert.deepEqual(said, [['error', failure]]);
             assert.deepEqual(stored(), before);
         });
     });
 }
 
 const goldenPath = path.join(__dirname, 'settingsCommands.golden.json');
-const MAP_FILE = 'codeXR.analysis.selectDimensionMappingFile';
-const MAP_DIRECTORY = 'codeXR.analysis.selectDimensionMappingDirectory';
 
 /** [command, answers (the label of a row or button, or a text; undefined cancels), arguments]. */
 const WALK = [

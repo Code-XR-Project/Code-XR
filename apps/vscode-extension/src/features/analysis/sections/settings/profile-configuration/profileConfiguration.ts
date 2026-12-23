@@ -119,18 +119,8 @@ export class ProfileConfigurationSetting {
      */
     async resetToDefaults(): Promise<void> {
         logger.debug('Resetting to default values');
-        
-        try {
-            await this.storage.updateConfiguration(DEFAULT_ANALYSIS_CONFIGURATION);
-
-            logger.debug('Successfully reset to defaults');
-            void vscode.window.showInformationMessage('Analysis settings reset to default values');
-            
-        } catch (error) {
-            logger.error('Error resetting to defaults:', error);
-            void vscode.window.showErrorMessage(`Failed to reset to defaults: ${error}`);
-            throw error;
-        }
+        await this.storage.updateConfiguration(DEFAULT_ANALYSIS_CONFIGURATION);
+        void vscode.window.showInformationMessage('Analysis settings reset to default values');
     }
 }
 
