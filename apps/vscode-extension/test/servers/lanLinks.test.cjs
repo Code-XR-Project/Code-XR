@@ -106,6 +106,32 @@ for (const kind of KINDS) {
     });
 }
 
+test('SRV-11: a custom server that fell back to the certificate Code-XR makes says so in its link', async (t) => {
+    if (!ownAddress) {
+        t.skip('no network here');
+        return;
+    }
+    const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-lan-'));
+    try {
+        await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+            const { HttpsCustomServer } = requireOut('core/server/httpsCustomServer.js');
+            const missing = path.join(storage, 'missing.pem');
+            const instance = new HttpsCustomServer({
+                port: await freePort(), host: '127.0.0.1', staticRoot: templatesRoot(),
+                extensionContext: fakeExtensionContext({ root: storage }), certPath: missing, keyPath: missing,
+            });
+            await instance.start();
+            try {
+                assert.equal((await instance.openToNetwork('k7m2qxab', [ownAddress])).certificate, 'generated');
+            } finally {
+                await instance.stop();
+            }
+        });
+    } finally {
+        fs.rmSync(storage, { recursive: true, force: true });
+    }
+});
+
 function makeServer(lan) {
     return { id: 'srv-1', port: 5555, url: 'https://localhost:5555', certMode: 'https-default', status: 'running', timestamp: Date.now(), metadata: {}, lan };
 }

@@ -86,7 +86,7 @@ export class HttpsCustomServer extends HttpsServerBase<HttpsCustomServerConfig> 
     }
 
     protected override networkCertificate(): NetworkCertificate {
-        return { kind: 'own', certPath: this.config.certPath, keyPath: this.config.keyPath };
+        return this.usingFallbackCerts ? { kind: 'generated' } : { kind: 'own', certPath: this.config.certPath, keyPath: this.config.keyPath };
     }
 
     public getConfig(): HttpsCustomServerConfig {
