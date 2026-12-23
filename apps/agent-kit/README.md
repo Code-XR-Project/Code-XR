@@ -332,10 +332,10 @@ terminal keeps the clicks for itself: `share copy` does it there.
 
 **Who gets in.** The link only opens a page to knock at. Each guest gets a six-digit
 code that only the person sees (a row above the prompt and the status line in Claude Code, in
-every chat of the project that was opened or ran `/code-xr share` while it is shared, #1211; a notice on
-the scene's pages of this computer, `/code-xr share`), and passes it on. It is copied like
-the link (#1199): a click on it in the row above the prompt or in `/code-xr share`, the button
-of the scene's notice, or `/code-xr share copy code`. A wrong code is
+every chat of the project that was opened or ran `/code-xr share` while it is shared, #1211;
+and `/code-xr share`), and passes it on. The scene only says who waits, never the code. It is copied like
+the link (#1199): a click on it in the row above the prompt or in `/code-xr share`, or
+`/code-xr share copy code`. A wrong code is
 burnt and replaced, three times at most; then the guest has to knock again.
 
 **What a guest gets.**

@@ -52,7 +52,7 @@ function describeInternet(share: ShareStatus): string {
         // Before the QR code: a phone that opens the link too early is told for a while that it does not exist.
         share.advice ? `WARNING: ${share.advice}` : 'The link is active: it opens from this computer. Another network can need a minute more.',
         qrTerminalText(share.url),
-        'Whoever opens it writes a name and waits. You get a code for them here and in your scene: give it to them only if you know who it is.',
+        'Whoever opens it writes a name and waits. You get a code for them here, above the prompt: give it to them only if you know who it is.',
         `Inside: ${people(share.guests)}.`,
         ...share.waiting.map(({ name, code }) => (code ? `Waiting: ${name}, code ${code}` : `Waiting: ${name}, who failed too many codes and has to open the link again.`)),
         share.chat ? 'Guests can read this chat. /code-xr share chat off takes it back.' : 'Guests hear what Code-XR\'s voice reads of Claude, but cannot read this chat. /code-xr share chat on lets them.',

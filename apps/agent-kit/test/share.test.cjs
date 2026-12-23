@@ -207,6 +207,8 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
     const id = typeof serverId === 'string' ? serverId : registry.getServerByPort(port).id;
     t.after(async () => { manager.dispose(); await server.stop(); });
 
+    const inScene = [];
+    server.notifyLocalViews = (message) => inScene.push(message);
     const share = new SceneShare();
     await assert.rejects(manager.startSharing(id), /Enable "Cross-network/, 'on its own it shares nothing');
     assert.equal((await share.news(0)).active, false);
@@ -239,6 +241,7 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
     assert.match(knock.status, new RegExp(code));
     assert.deepEqual(knock.waiting.map((guest) => guest.code), [code], 'for the row above the prompt (#1199)');
     assert.equal(log.some((line) => line.includes(code)), false, 'no code in the server\'s log');
+    assert.match(inScene.at(-1), /^Ana.* wants to enter the scene\. Their code is in Claude Code\.$/);
 
     // A wrong code is burnt, and a new one comes on its own.
     assert.notEqual((await post(port, '/api/remote/pair/confirm', { requestId, code: code === '000000' ? '000001' : '000000' })).status, 200);
@@ -263,6 +266,7 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
     const reloaded = share.news(10_000, 'chat-c', 6);
     assert.equal((await others[1]).superseded, true);
     assert.equal((await share.news(0, 'chat-c', 5)).superseded, true, 'the old one cannot take it back');
+    assert.equal(inScene.some((message) => /\d{6}/.test(message)), false, 'nor in the scene (#1211)');
     const page = await enter();
     await until(() => share.status().guests.length === 1, 'Ana is inside');
     assert.deepEqual(share.status().waiting, []);

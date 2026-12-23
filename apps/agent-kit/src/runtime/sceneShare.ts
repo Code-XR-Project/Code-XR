@@ -270,7 +270,10 @@ export class SceneShare {
         const notice = before
             ? `${name} typed a wrong code. New code: ${event.code}`
             : `${name} wants to enter the scene. Give them this code if you know them: ${event.code}`;
-        share.server.notifyLocalViews?.(notice, event.code);
+        // The code itself is only for Claude Code (#1211): the scene may be on a screen others see.
+        if (!before) {
+            share.server.notifyLocalViews?.(`${name} wants to enter the scene. Their code is in Claude Code.`);
+        }
         this.tell(notice);
     }
 
