@@ -24,6 +24,7 @@ export const COMMANDS: readonly (readonly [usage: string, does: string])[] = [
     ['/code-xr metrics <file>', 'a file\'s measurements and its functions'],
     ['/code-xr refresh', 'measure the project again now, in the open scene'],
     ['/code-xr vr', 'open the scene in a headset: address and QR code (asks first)'],
+    ['/code-xr share [on | off | chat | kick]', 'let people on other networks in: a link and a code for each (asks first)'],
     ['/code-xr export [folder]', 'save the scene as a folder that opens without Code-XR'],
     ['/code-xr config [setting] [value]', 'your settings: see them, change one'],
     ['/code-xr status', 'what is running, which chat it follows, who is watching'],

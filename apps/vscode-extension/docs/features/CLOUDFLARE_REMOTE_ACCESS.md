@@ -34,6 +34,47 @@ Stopping the share, closing the server or deactivating CodeXR terminates
 `cloudflared`, the random URL ceases to exist, and CodeXR revokes remote
 invitations, sessions and credentials.
 
+## When the link works (#1174, #1179)
+
+`cloudflared` prints the address in about 5 s, but Cloudflare opens it later. Measured on
+22 December 2026 from one computer in Spain, with cloudflared 2026.5.2 and an empty page:
+129 and 139 s in two of seven tunnels, more than 150 s in the other five. Until then the name
+is not in DNS, and Cloudflare's edge answers 530 even by IP address. QUIC or HTTP/2, and
+asking for the name early or late, made no visible difference.
+
+The address is read from what `cloudflared` prints and, if that was missed, asked to its
+local metrics server (`quickTunnelAddress.ts`). A tunnel that connects without an address
+is replaced once by another.
+
+The link is given at once, with the warning not to open it yet: a name looked up too early
+is answered "does not exist", and the system, the router or the provider repeats that for a
+while (60 s measured at 1.1.1.1 and a Spanish provider). `publicLinkCheck.ts` then follows
+it while the tunnel lives. It asks the zone's own name servers (never this computer's
+resolver) and, once they have the name, opens the link from here.
+
+| What happens | What the person is told |
+|---|---|
+| It opens | It works: send it |
+| The name does not exist yet, or answers 5xx | Not to open or send it yet (said with the link) |
+| This computer's DNS does not find it | It may work on other networks; try mobile data |
+| The name is found, nothing answers | A firewall, a VPN or the provider may block it (in Spain, some block Cloudflare addresses during football matches); port 7844 |
+| It opened and stopped, three checks in a row | It may come back by itself; if not, share again for a new link |
+
+## What a guest does not get (#1166)
+
+Whatever application shares (the extension, the IDE or `/code-xr share`):
+
+- Where the project is on the host's computer. The folders above it read `-` in
+  every answer and message to a guest from another network, and a guest's own
+  messages are read back the other way (`core/server/remote/guestView.ts`).
+- The host role by default. A guest from another network never becomes host
+  because the host left or arrived later; the host can still hand it over.
+
+`/code-xr share` also leaves the words of the chat out of Agent Flow until the
+person agrees to `/code-xr share chat`
+([agent-kit README](../../../agent-kit/README.md#sharing-across-networks-1166)).
+The extension and the IDE show Agent Flow whole to their guests.
+
 ## Why it is free
 
 Cloudflare presents Quick Tunnels as a way to try Cloudflare Tunnel without

@@ -15,6 +15,7 @@ import { UnifiedSessionRegistry } from '@codexr/core/analysis/session/sessionReg
 import { SessionWatcherManager } from '@codexr/core/analysis/watchers/sessionWatcherManager';
 import { initializeSettingsAccessors } from '@codexr/core/charts/settings/settingsAccessors';
 import { CollaborationProfileManager } from '@codexr/core/collaboration/collaborationProfileManager';
+import type { CloudflaredDownload } from '@codexr/core/remote-access/cloudflaredBinaryManager';
 import { EXTENSION_MODE, type CoreContext } from '@codexr/core/host/hostPaths';
 import { initializeHost } from '@codexr/core/host/hostRegistry';
 import { measureFileVersions } from '@codexr/core/metrics/fileVersionMeasure';
@@ -23,6 +24,7 @@ import { parseFunctionMetrics, type FunctionMetric } from '@codexr/core/metrics/
 import { PythonEnvStorage } from '@codexr/core/python-env/pythonEnvStorage';
 import { VenvManager } from '@codexr/core/python-env/venvManager';
 import { revealInScene, scenePathOf, sceneViewerCount } from '@codexr/core/server/analysis/sceneReveal';
+import { RemoteAccessManager } from '@codexr/core/remote-access/remoteAccessManager';
 import { setLaunchNotifier } from '@codexr/core/server/launchNotifier';
 import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServerRegistry';
 import { setServerBindHost } from '@codexr/core/server/serverBindHost';
@@ -36,6 +38,7 @@ import { DEFAULT_KIT_SETTINGS, launchFingerprint, type KitSettings } from '../se
 import { claudeCodeTranscriptFile, readLastTurn, type LastTurn } from './lastTurn';
 import { lanAddresses, type LanAddress } from './lanAddress';
 import { exportSession } from './sceneExport';
+import { SceneShare, type ShareNews, type ShareStatus } from './sceneShare';
 import { TurnSnapshots } from './turnSnapshots';
 import { isProcessAlive, processAncestors, stopSceneProcess, type SceneOwner } from './sceneStop';
 
@@ -116,6 +119,8 @@ export interface RuntimeStatus {
     readonly viewers: number | null;
     readonly agentFlow: AgentFlowFollowInfo | null;
     readonly headset: HeadsetAccess | null;
+    /** The scene's link for other networks (`/code-xr share`). */
+    readonly share: ShareStatus | null;
 }
 
 /** A chat's last turn with what it did to each file (#1148). */
@@ -182,6 +187,7 @@ export class KitRuntime implements AgentActions {
     private revision = 0;
     private pendingLaunch: ((launch: { url: string; serverId: string }) => void) | null = null;
     private readonly turns: TurnSnapshots;
+    private readonly sharing = new SceneShare();
     private settings: KitSettings;
     /** One analysis at a time: a second call waits for the first. */
     private queue: Promise<unknown> = Promise.resolve();
@@ -243,6 +249,8 @@ export class KitRuntime implements AgentActions {
             launch: { ...current.launch, openMode: 'lateralPanel', autoOpen: true },
             remoteAccess: { ...current.remoteAccess, enabled: false, enabledByDefaultApplied: true },
         });
+        // With the setting off it shares nothing on its own: only what /code-xr share asks for (#1166).
+        RemoteAccessManager.initialize(this.context);
         if (this.options.settings) {
             await applyToCore(this.context, this.settings);
         }
@@ -467,6 +475,7 @@ export class KitRuntime implements AgentActions {
             viewers: own ? sceneViewerCount([own.serverId]) : null,
             agentFlow: own ? this.agentFlow : null,
             headset: own?.headset ?? null,
+            share: own ? this.sharing.status() : null,
         };
     }
 
@@ -610,6 +619,36 @@ export class KitRuntime implements AgentActions {
         });
     }
 
+    /** What `/code-xr share` would have to download on this computer, or null. */
+    public async shareDownload(): Promise<CloudflaredDownload | null> {
+        await this.ready;
+        return this.sharing.missingDownload();
+    }
+
+    /** `/code-xr share` (#1166), after the person agreed to all of it: a temporary public link to the scene. */
+    public share(): Promise<ShareStatus> {
+        return this.enqueue(async () => {
+            const scene = this.sceneOrExplain();
+            return this.sharing.status() ?? this.options.host.withConsent(() => this.sharing.start(scene.serverId));
+        });
+    }
+
+    public shareChat(): void {
+        this.sharing.showChat();
+    }
+
+    public removeGuest(name: string): ReturnType<SceneShare['remove']> {
+        return this.sharing.remove(name);
+    }
+
+    public stopSharing(): Promise<boolean> {
+        return this.sharing.stop();
+    }
+
+    public shareNews(waitMs: number): Promise<ShareNews> {
+        return this.sharing.news(waitMs);
+    }
+
     /** `/code-xr export` and `codexr export` (#1148, #1108): the scene as a folder that opens without Code-XR. */
     public exportScene(destination: string): Promise<string> {
         return this.enqueue(async () => {
@@ -662,6 +701,7 @@ export class KitRuntime implements AgentActions {
         await this.ready;
         const own = this.scene;
         if (own) {
+            await this.sharing.stop();
             await this.closeScene();
             await ServerControl.stopAllServers().catch(() => undefined);
             return { stopped: true, url: own.url, servedBy: 'this' };
@@ -676,6 +716,7 @@ export class KitRuntime implements AgentActions {
         this.stopWaitingForChat();
         this.scene = null;
         this.agentFlow = null;
+        await this.sharing.stop('The scene is not shared any more: another one took its place. /code-xr share makes a new link.');
         if (scene) {
             await ServerControl.stopServer(scene.serverId, { silent: true }).catch(() => false);
         }
@@ -685,6 +726,7 @@ export class KitRuntime implements AgentActions {
     public async dispose(): Promise<void> {
         await this.ready.catch(() => undefined);
         await this.closeScene();
+        RemoteAccessManager.getInstance()?.dispose();
         await ServerControl.stopAllServers().catch(() => undefined);
     }
 

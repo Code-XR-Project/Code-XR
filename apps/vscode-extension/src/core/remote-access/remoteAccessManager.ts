@@ -6,13 +6,15 @@ import { CollaborationProfileManager } from '../collaboration/collaborationProfi
 import { ActiveServer } from '../server/registry/activeServerModel';
 import { getActiveServerRegistry } from '../server/registry/activeServerRegistry';
 import { ServerSettingsManager } from '../server/serverSettingsManager';
-import { DEFAULT_REMOTE_ACCESS_STATE, RemoteAccessState, tunnelOriginUrl, withCloudflaredOutput } from './remoteAccessModel';
+import { DEFAULT_REMOTE_ACCESS_STATE, RemoteAccessState, tunnelOriginUrl } from './remoteAccessModel';
 import {
     PairingFailureEvent,
     PairingRequestCreatedEvent,
     RemoteSessionAuthority,
 } from './remoteSessionAuthority';
-import { CloudflaredBinaryManager } from './cloudflaredBinaryManager';
+import { CloudflaredBinaryManager, type CloudflaredDownload } from './cloudflaredBinaryManager';
+import { NoTunnelAddressError, quickTunnelAddress } from './quickTunnelAddress';
+import { linkAdvice, watchPublicLink, type LinkNews } from './publicLinkCheck';
 import { getLogger } from '../../platform/logging/sink';
 import { getHost } from '../host/hostRegistry';
 import type { CoreContext } from '../host/hostPaths';
@@ -27,7 +29,25 @@ interface ShareRecord {
     disposeFailureListener: () => void;
 }
 
+/** How long a guest's page has to learn that the session ended before the tunnel goes. */
+const GOODBYE_MS = 300;
+
+/** A link that takes longer to open is written to the log whatever its level. */
+const SLOW_LINK_S = 30;
+
+const NOTHING = (): void => { /* a share on demand shows its codes itself */ };
+
+export interface StartSharingOptions {
+    /**
+     * The person asked for this one share and agreed to its download, whatever
+     * the setting says (`/code-xr share`, #1166). The application shows the
+     * codes itself: this manager notifies nothing.
+     */
+    readonly onDemand?: boolean;
+}
+
 interface RemoteCapableServer {
+    endRemoteSessions?(): number;
     createInvitation(): string;
     getRemoteSessionAuthority(): RemoteSessionAuthority;
     setRemotePublicUrl(publicUrl: string | null): void;
@@ -48,6 +68,8 @@ export class RemoteAccessManager implements HostDisposable {
     private readonly shares = new Map<string, ShareRecord>();
     private readonly guestConnections = new Map<string, GuestConnection>();
     private readonly registrySubscription: HostDisposable;
+    /** Says when the link opens and when it stops (#1179); replaced in tests, where no link is real. */
+    public watchLink: typeof watchPublicLink = watchPublicLink;
     private disposed = false;
     private autoStartSuppressed = false;
 
@@ -79,10 +101,15 @@ export class RemoteAccessManager implements HostDisposable {
         return RemoteAccessManager.instance;
     }
 
-    public async startSharing(serverId: string): Promise<RemoteAccessState> {
+    /** The download a share needs on this computer, or null when cloudflared is here; throws where there is none to download. */
+    public missingDownload(): Promise<CloudflaredDownload | null> {
+        return this.binaryManager.missingDownload();
+    }
+
+    public async startSharing(serverId: string, { onDemand = false }: StartSharingOptions = {}): Promise<RemoteAccessState> {
         const settings = ServerSettingsManager.getInstance(this.context);
         await settings.ensureInitialized();
-        if (!settings.getServerSettings().remoteAccess.enabled) {
+        if (!onDemand && !settings.getServerSettings().remoteAccess.enabled) {
             throw new Error('Enable "Cross-network connections" in Server Configuration first.');
         }
         const registry = getActiveServerRegistry();
@@ -91,102 +118,177 @@ export class RemoteAccessManager implements HostDisposable {
             throw new Error('The active server no longer exists.');
         }
         if (this.shares.has(serverId)) {
-            return server.remoteAccess ?? { ...DEFAULT_REMOTE_ACCESS_STATE };
+            return this.stateOf(serverId);
         }
         const remoteServer = this.asRemoteCapableServer(server);
         const binaryPath = await this.binaryManager.resolveBinary(true);
         if (!binaryPath) {
-            // Declining the cloudflared download means "not right now": treat
-            // it the same as an explicit disable, so the Server Configuration
-            // row reflects reality instead of sitting on a silently broken
-            // Enabled state. Re-enabling later (which calls startAllEligible)
-            // offers the download again.
-            await settings.updateServerSettings({
-                remoteAccess: { ...settings.getServerSettings().remoteAccess, enabled: false },
-            });
-            void getHost().notifier.notify('info',
-                'Cross-network connections were turned off: cloudflared was not installed. '
-                + 'Re-enable it in Server Configuration to be asked again.',
-            );
+            await this.declined(settings, onDemand);
             return { ...DEFAULT_REMOTE_ACCESS_STATE };
         }
 
         this.updateState(serverId, { status: 'starting', pendingRequests: 0 });
-        const isolatedHome = path.join(
-            this.context.globalStorageUri.fsPath,
-            'remote-access',
-            'quick-tunnel-home',
+        const authority = remoteServer.getRemoteSessionAuthority();
+        const record: ShareRecord = { process: this.spawnTunnel(binaryPath, server.url), stopping: false, ...this.listenToPairing(serverId, authority, onDemand) };
+        this.shares.set(serverId, record);
+        this.failWithTunnel(serverId, record);
+
+        try {
+            const publicUrl = await this.tunnelAddress(serverId, record, () => this.spawnTunnel(binaryPath, server.url));
+            remoteServer.setRemotePublicUrl(publicUrl);
+            if (this.shares.get(serverId) !== record) {
+                // Stopped, or fallen, before anybody had the link.
+                return this.stateOf(serverId);
+            }
+            const state = this.sharedState(remoteServer, publicUrl);
+            this.updateState(serverId, state);
+            // The link is given at once; whether it opens is told as it is known.
+            void this.watchLink(publicUrl, () => this.shares.get(serverId) === record, (news) => this.linkChanged(serverId, news, onDemand))
+                .catch((error: unknown) => logger.warn('The link is not followed any more:', error));
+            return state;
+        } catch (error) {
+            await this.stopSharing(serverId, false);
+            const message = error instanceof Error ? error.message : String(error);
+            logger.warn(`The scene was not shared: ${message}`);
+            this.updateState(serverId, { status: 'error', pendingRequests: 0, error: message });
+            throw error;
+        }
+    }
+
+    /** Ends the share when its tunnel falls; one that was replaced ends nothing. */
+    private failWithTunnel(serverId: string, record: ShareRecord): void {
+        const child = record.process;
+        child.once('error', (error) => {
+            if (record.process === child) {
+                this.failShare(serverId, error.message);
+            }
+        });
+        child.once('exit', (code, signal) => {
+            if (!record.stopping && record.process === child) {
+                this.failShare(serverId, `cloudflared exited unexpectedly (${signal || code || 'no exit code'}).`);
+            }
+        });
+    }
+
+    /** The address of the share's tunnel. One that has none, seen now and then, is replaced once without a word. */
+    private async tunnelAddress(serverId: string, record: ShareRecord, another: () => ChildProcessWithoutNullStreams): Promise<string> {
+        try {
+            return await quickTunnelAddress(record.process);
+        } catch (error) {
+            if (!(error instanceof NoTunnelAddressError) || this.shares.get(serverId) !== record) {
+                throw error;
+            }
+            logger.warn(`${error.message}\nOpening another tunnel.`);
+            const old = record.process;
+            record.process = another();
+            this.failWithTunnel(serverId, record);
+            old.kill();
+            return quickTunnelAddress(record.process);
+        }
+    }
+
+    /** The link opened, stopped working, or does not open for another reason. */
+    private linkChanged(serverId: string, { advice, after, lost }: LinkNews, onDemand: boolean): void {
+        const { linkAdvice: _before, ...state } = this.stateOf(serverId);
+        this.updateState(serverId, advice ? { ...state, linkAdvice: advice } : state);
+        const line = advice ? `The link ${lost ? 'stopped working' : 'does not open'} after ${after} s: ${advice}` : `The link opens after ${after} s.`;
+        logger[advice || after > SLOW_LINK_S ? 'warn' : 'info'](line);
+        if (!onDemand) {
+            this.notifyLink(advice, state.invitationUrl);
+        }
+    }
+
+    private notifyLink(advice: string | null, invitationUrl: string | undefined): void {
+        if (advice) {
+            void getHost().notifier.notify('warning', advice);
+        } else {
+            void getHost().notifier.notify('info', 'The invitation link works now: you can send it.', 'Copy invitation link').then((answer) => {
+                if (answer === 'Copy invitation link' && invitationUrl) {
+                    void getHost().clipboardWrite(invitationUrl);
+                }
+            });
+        }
+    }
+
+    private stateOf(serverId: string): RemoteAccessState {
+        return getActiveServerRegistry().getServer(serverId)?.remoteAccess ?? { ...DEFAULT_REMOTE_ACCESS_STATE };
+    }
+
+    private sharedState(server: RemoteCapableServer, publicUrl: string): RemoteAccessState {
+        const invitationUrl = new URL('/join', publicUrl);
+        invitationUrl.searchParams.set('invite', server.createInvitation());
+        return {
+            status: 'shared',
+            publicUrl,
+            invitationUrl: invitationUrl.toString(),
+            pendingRequests: server.getRemoteSessionAuthority().getPendingRequestCount(),
+            linkAdvice: linkAdvice('publishing') ?? undefined,
+        };
+    }
+
+    /** Keeps the server's pending count, and tells the person who knocks unless the application does. */
+    private listenToPairing(serverId: string, authority: RemoteSessionAuthority, onDemand: boolean): Omit<ShareRecord, 'process' | 'stopping'> {
+        return {
+            disposePairingListener: onDemand ? NOTHING : authority.onPairingRequest((event) => this.handlePairingRequest(serverId, event)),
+            disposePendingListener: authority.onPendingRequestsChanged((pendingRequests) => {
+                const current = getActiveServerRegistry().getServer(serverId)?.remoteAccess;
+                if (current) {
+                    this.updateState(serverId, { ...current, pendingRequests });
+                }
+            }),
+            disposeFailureListener: onDemand ? NOTHING : authority.onPairingFailed((event) => this.handlePairingFailure(serverId, event)),
+        };
+    }
+
+    /**
+     * Declining the cloudflared download means "not right now": treat it the
+     * same as an explicit disable, so the Server Configuration row reflects
+     * reality instead of sitting on a silently broken Enabled state. Re-enabling
+     * later (which calls startAllEligible) offers the download again. A share on demand changes no setting.
+     */
+    private async declined(settings: ServerSettingsManager, onDemand: boolean): Promise<void> {
+        if (onDemand) {
+            return;
+        }
+        await settings.updateServerSettings({
+            remoteAccess: { ...settings.getServerSettings().remoteAccess, enabled: false },
+        });
+        void getHost().notifier.notify('info',
+            'Cross-network connections were turned off: cloudflared was not installed. '
+            + 'Re-enable it in Server Configuration to be asked again.',
         );
-        await fs.promises.mkdir(isolatedHome, { recursive: true });
-        const args = ['tunnel', '--no-autoupdate', '--url', tunnelOriginUrl(server.url)];
-        if (server.url.startsWith('https://')) {
+    }
+
+    /** cloudflared with a home of its own, never the person's; it ends with this process. Synchronous, so its first event finds a listener. */
+    private spawnTunnel(binaryPath: string, serverUrl: string): ChildProcessWithoutNullStreams {
+        const isolatedHome = path.join(this.context.globalStorageUri.fsPath, 'remote-access', 'quick-tunnel-home');
+        fs.mkdirSync(isolatedHome, { recursive: true });
+        const args = ['tunnel', '--no-autoupdate', '--url', tunnelOriginUrl(serverUrl)];
+        if (serverUrl.startsWith('https://')) {
             args.push('--no-tls-verify');
         }
         const child = spawn(binaryPath, args, {
             shell: false,
             windowsHide: true,
             stdio: ['pipe', 'pipe', 'pipe'],
-            env: {
-                ...process.env,
-                HOME: isolatedHome,
-                USERPROFILE: isolatedHome,
-            },
+            env: { ...process.env, HOME: isolatedHome, USERPROFILE: isolatedHome },
         });
         child.stdin.end();
-        const authority = remoteServer.getRemoteSessionAuthority();
-        const disposePairingListener = authority.onPairingRequest((event) => {
-            this.handlePairingRequest(serverId, event);
-        });
-        const disposePendingListener = authority.onPendingRequestsChanged((pendingRequests) => {
-            const current = getActiveServerRegistry().getServer(serverId)?.remoteAccess;
-            if (current) {
-                this.updateState(serverId, { ...current, pendingRequests });
+        // Why a link is slow or falls later; cloudflared never sees an invitation or a code.
+        child.stderr.on('data', (chunk: Buffer) => {
+            for (const line of chunk.toString('utf8').split(/\r?\n/)) {
+                const text = `cloudflared: ${line.trim().slice(0, 300)}`;
+                if (line.includes(' WRN ') || line.includes(' ERR ')) {
+                    logger.warn(text);
+                } else if (line.includes('egistered tunnel connection')) {
+                    logger.info(text);
+                }
             }
         });
-        const disposeFailureListener = authority.onPairingFailed((event) => {
-            this.handlePairingFailure(serverId, event);
-        });
-        const record: ShareRecord = {
-            process: child,
-            stopping: false,
-            disposePairingListener,
-            disposePendingListener,
-            disposeFailureListener,
-        };
-        this.shares.set(serverId, record);
-
-        child.once('error', (error) => {
-            this.failShare(serverId, error.message);
-        });
-        child.once('exit', (code, signal) => {
-            if (!record.stopping) {
-                this.failShare(
-                    serverId,
-                    `cloudflared exited unexpectedly (${signal || code || 'no exit code'}).`,
-                );
-            }
-        });
-
-        try {
-            const publicUrl = await this.waitForPublicUrl(child);
-            remoteServer.setRemotePublicUrl(publicUrl);
-            const invitationToken = remoteServer.createInvitation();
-            const invitationUrl = new URL('/join', publicUrl);
-            invitationUrl.searchParams.set('invite', invitationToken);
-            const state: RemoteAccessState = {
-                status: 'shared',
-                publicUrl,
-                invitationUrl: invitationUrl.toString(),
-                pendingRequests: authority.getPendingRequestCount(),
-            };
-            this.updateState(serverId, state);
-            return state;
-        } catch (error) {
-            await this.stopSharing(serverId, false);
-            const message = error instanceof Error ? error.message : String(error);
-            this.updateState(serverId, { status: 'error', pendingRequests: 0, error: message });
-            throw error;
-        }
+        const killWithProcess = (): void => { child.kill(); };
+        process.once('exit', killWithProcess);
+        child.once('exit', () => process.off('exit', killWithProcess));
+        return child;
     }
 
     /**
@@ -235,7 +337,7 @@ export class RemoteAccessManager implements HostDisposable {
                 const label = server?.customName?.trim() || `localhost:${server?.port ?? '?'}`;
                 const invitationUrl = state.invitationUrl;
                 void getHost().notifier.notify('info',
-                    `Server ${label} is now shared across networks.`,
+                    `Server ${label} is now shared across networks.${state.linkAdvice ? ` ${state.linkAdvice}` : ''}`,
                     'Copy invitation link',
                 ).then((answer) => {
                     if (answer === 'Copy invitation link') {
@@ -258,13 +360,23 @@ export class RemoteAccessManager implements HostDisposable {
             share.disposePendingListener();
             share.disposeFailureListener();
             this.shares.delete(serverId);
-            share.process.kill();
         }
-        this.getRemoteServer(server)?.setRemotePublicUrl(null);
-        this.getAuthority(server)?.revokeAll();
+        await this.closeToGuests(server);
+        share?.process.kill();
         this.updateState(serverId, { ...DEFAULT_REMOTE_ACCESS_STATE });
         if (notify && (share || server?.remoteAccess?.status === 'shared')) {
             void getHost().notifier.notify('info', 'The remote connection was stopped and its sessions revoked.');
+        }
+    }
+
+    /** The server answers no guest from here on; those in the scene get a moment to be told. */
+    private async closeToGuests(server: Parameters<RemoteAccessManager['getRemoteServer']>[0]): Promise<void> {
+        const remoteServer = this.getRemoteServer(server);
+        const guests = remoteServer?.endRemoteSessions?.() ?? 0;
+        remoteServer?.setRemotePublicUrl(null);
+        this.getAuthority(server)?.revokeAll();
+        if (guests > 0 && !this.disposed) {
+            await new Promise((resolve) => { setTimeout(resolve, GOODBYE_MS); });
         }
     }
 
@@ -402,45 +514,6 @@ export class RemoteAccessManager implements HostDisposable {
         } catch {
             return null;
         }
-    }
-
-    private waitForPublicUrl(child: ChildProcessWithoutNullStreams): Promise<string> {
-        return new Promise((resolve, reject) => {
-            let settled = false;
-            let output = '';
-            const inspect = (chunk: Buffer) => {
-                // Kept (bounded) so a failure can say what cloudflared reported.
-                output = (output + chunk.toString('utf8')).slice(-4000);
-                const match = chunk.toString('utf8').match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
-                if (match && !settled) {
-                    settled = true;
-                    clearTimeout(timer);
-                    resolve(match[0]);
-                }
-            };
-            child.stdout.on('data', inspect);
-            child.stderr.on('data', inspect);
-            child.once('error', (error) => {
-                if (!settled) {
-                    settled = true;
-                    clearTimeout(timer);
-                    reject(error);
-                }
-            });
-            child.once('exit', () => {
-                if (!settled) {
-                    settled = true;
-                    clearTimeout(timer);
-                    reject(new Error(withCloudflaredOutput('cloudflared exited before publishing the link.', output)));
-                }
-            });
-            const timer = setTimeout(() => {
-                if (!settled) {
-                    settled = true;
-                    reject(new Error(withCloudflaredOutput('Cloudflare did not publish a temporary link within 30 seconds.', output)));
-                }
-            }, 30_000);
-        });
     }
 
     private handlePairingRequest(serverId: string, event: PairingRequestCreatedEvent): void {

@@ -28,6 +28,13 @@ export function socketsOf(
         && participantIdOf(candidate) === participantId);
 }
 
+/** Somebody who came in through the tunnel. They can be made host, but never become it on their own (#1166). */
+export function isRemoteParticipant(registry: CollaborationRoomRegistry, room: CollaborationRoomState, participantId: string): boolean {
+    return socketsOf(registry, room, participantId).some((candidate) => candidate.session?.remote === true);
+}
+
+const hasHost = (room: CollaborationRoomState): boolean => Array.from(room.participants.values()).some((participant) => participant.role === 'host');
+
 export interface RejoinHooks {
     /** Drops a participant's sockets at once and runs the leave path. */
     evict(room: CollaborationRoomState, participantId: string): void;
@@ -62,7 +69,7 @@ export function resolveRejoin(
         room = registry.ensureRoom(roomId);
     }
     const resumed = takeResumable(room, resumeToken);
-    let role: CollaborationRole = room.participants.size === 0 ? 'host' : 'guest';
+    let role: CollaborationRole = !peer.session?.remote && !hasHost(room) ? 'host' : 'guest';
     if (resumed?.wasHost && reclaimHostRole(room, hooks)) {
         role = 'host';
     }
@@ -86,5 +93,5 @@ function reclaimHostRole(room: CollaborationRoomState, hooks: RejoinHooks): bool
         }
         return true;
     }
-    return !Array.from(room.participants.values()).some((participant) => participant.role === 'host');
+    return !hasHost(room);
 }

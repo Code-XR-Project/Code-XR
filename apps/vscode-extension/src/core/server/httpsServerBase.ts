@@ -188,6 +188,18 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
         this.httpHandler.setRemotePublicUrl(publicUrl);
     }
 
+    public setRemoteChatVisible(visible: boolean): void {
+        this.httpHandler.setRemoteChatVisible(visible);
+    }
+
+    public endRemoteSessions(): number {
+        return this.httpHandler.endRemoteSessions();
+    }
+
+    public notifyLocalViews(message: string): number {
+        return this.httpHandler.notifyLocalViews(message);
+    }
+
     public getRemoteSessionAuthority(): RemoteSessionAuthority {
         return this.httpHandler.getRemoteSessionAuthority();
     }
@@ -226,7 +238,7 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
             return;
         }
         logger.debug(() => `Looking for available port starting from ${this.config.port} on host ${this.config.host}...`);
-        const availablePort = await PortManager.findAvailablePort(this.config.port, this.config.port + 100, this.config.host);
+        const availablePort = await PortManager.findPortNear(this.config.port, this.config.host);
 
         if (availablePort !== this.config.port) {
             logger.debug(() => `Port ${this.config.port} was busy, using ${availablePort} instead on host ${this.config.host}`);

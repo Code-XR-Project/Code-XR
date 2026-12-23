@@ -82,6 +82,16 @@ export class PortManager {
     }
 
     /**
+     * A free port close to `startPort`, staying inside the valid ports: a
+     * scene the system gave a port near 65535 would otherwise ask for a range
+     * past the end (#1176). With nothing above it, the default range serves.
+     */
+    public static findPortNear(startPort: number, host?: string): Promise<number> {
+        const start = startPort > 65535 ? PortManager.DEFAULT_START_PORT : startPort;
+        return PortManager.findAvailablePort(start, Math.min(65535, start + 100), host);
+    }
+
+    /**
      * Find the first available port starting from a given port number
      * @param startPort - The starting port number (default: 3000)
      * @param endPort - The ending port number (default: 8080)

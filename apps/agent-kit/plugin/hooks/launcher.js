@@ -12,9 +12,10 @@
 // Claude Code versions without mods ignore this file: there the
 // UserPromptExpansion hook in hooks.json answers instead.
 
-import { registerVoice, startVoice } from './voice.js';
 import { completeAsTyped, startCompletion } from './completion.js';
 import { callServer, connect, tellServer } from './server.js';
+import { watchShare } from './share.js';
+import { registerVoice, startVoice } from './voice.js';
 
 const PLUGIN_KEY = 'code-xr.';
 /** What to print: the answer, never sent to Claude; the note, if any, goes with the person's next message. */
@@ -46,10 +47,12 @@ export const register = (on, options = {}) => {
   // The one session.start hook of the plugin: every part that starts with the session starts here.
   on('session.start', async ($, e, next) => {
     const started = await next(e);
-    // #1159: the scene's microphone talks to this session (voice.js).
-    startVoice($);
     // #1158: the Tab completion table.
     startCompletion($, options);
+    // #1159: the scene's microphone talks to this session (voice.js).
+    startVoice($);
+    // #1166: this module is loaded again when a setting changes, with a scene that may be shared.
+    void watchShare($);
     return started;
   }).catch((_$, e, next) => next(e));
   registerVoice(on);
@@ -93,7 +96,20 @@ export const register = (on, options = {}) => {
       if (agreed !== 'yes') {
         return print(agreed === 'no' ? 'Cancelled: nothing was changed.' : `${answer.text}\nTo agree, type: ${answer.confirm.typed}`);
       }
-      answer = await run(true);
+      const { busy } = answer.confirm;
+      if (busy) {
+        await $.ui.status(busy);
+      }
+      try {
+        answer = await run(true);
+      } finally {
+        if (busy) {
+          await $.ui.status(undefined);
+        }
+      }
+    }
+    if (answer.shared) {
+      void watchShare($);
     }
     if (answer.set) {
       const problem = await store($, answer.set);

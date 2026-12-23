@@ -58,6 +58,14 @@ export function complete(text, table) {
     hint = command.takes;
   } else if (words.length === 1 && name === 'config') {
     rows = from(table.settings);
+  } else if (command?.words) {
+    // `share kick <name>`: each word may have its own after it.
+    let at = command;
+    for (const word of words.slice(1)) {
+      at = at?.words?.find((entry) => entry.name.toLowerCase() === word.toLowerCase());
+    }
+    rows = from(at?.words ?? []);
+    hint = words.length > 1 ? at?.takes ?? '' : '';
   } else if (words.length === 1) {
     hint = command?.takes ?? '';
   } else if (words.length === 2 && setting) {
