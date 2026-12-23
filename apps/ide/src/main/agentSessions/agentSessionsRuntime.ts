@@ -12,7 +12,7 @@ import { log } from '../log.ts';
 import type { AgentProfiles } from '../agents/agentProfiles.ts';
 import type { UsageLedger } from '../agents/usageLedger.ts';
 import type { TerminalHost } from '../terminal/terminalHost.ts';
-import { terminalEnvironment } from '../terminal/terminalService.ts';
+import { terminalEnvironment } from '../terminal/pty.ts';
 import { isWorkspaceTrusted } from '../trust/workspaceTrust.ts';
 import { addFolderChangeListener, currentWorkspaceInfo } from '../workspace/workspaceWindows.ts';
 import { AgentCatalog } from './agentCatalog.ts';

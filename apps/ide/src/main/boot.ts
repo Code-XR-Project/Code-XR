@@ -26,7 +26,7 @@ import { folderArgument } from './workspace/workspacePath.ts';
 import { initRecentFolders, openRecentFolder, recentFolderList, setWorkspace } from './workspace/workspaceWindows.ts';
 import { chooseStartupFolder } from './workspace/startupFolder.ts';
 import type { RecentFolderStore } from './recentFolders.ts';
-import { createTerminalHost, type TerminalHost } from './terminal/terminalHost.ts';
+import type { TerminalHost } from './terminal/terminalHost.ts';
 import { startAgents, type AgentServices } from './agents/agentsRuntime.ts';
 import { startAgentSessions, type AgentSessionsRuntime } from './agentSessions/agentSessionsRuntime.ts';
 import { agentMcpSpecs } from './agents/mcp/agentMcpServers.ts';
@@ -50,8 +50,8 @@ export interface BootOptions {
     readonly isBench: boolean;
     /** The extension host script. */
     readonly extensionHostPath: string;
-    /** #485: the terminal host, when the shell owns the ptys (the Tauri core); node-pty otherwise. */
-    readonly createTerminalHost?: (options: { readonly isSmoke: boolean }) => TerminalHost;
+    /** #485: this side's terminals, over the ptys the Rust core owns. */
+    readonly createTerminalHost: () => TerminalHost;
     /** #485: the recent folders, when the shell keeps them (the Tauri core); a file here otherwise. */
     readonly createRecentFolders?: (onChange: (list: readonly string[]) => void) => RecentFolderStore;
 }
@@ -112,7 +112,7 @@ export async function startServices(options: BootOptions): Promise<BootedService
     // #174: the Output panel collects from the first line on.
     const output = new OutputService();
     output.install();
-    const terminalHost = (options.createTerminalHost ?? createTerminalHost)({ isSmoke });
+    const terminalHost = options.createTerminalHost();
     terminals = terminalHost;
     const core = startCore({ isSmoke });
     setAboutDependencies({

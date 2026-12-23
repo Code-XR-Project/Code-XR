@@ -1,6 +1,5 @@
-//! The ptys behind the terminal panel (#137, served in Rust since #485): the
-//! port of src/main/terminal/terminalService.ts on `portable-pty` (ConPTY on
-//! Windows, a Unix pty elsewhere). The renderer addresses a terminal by the
+//! The ptys behind the terminal panel (#137, served in Rust since #485): on
+//! `portable-pty` (ConPTY on Windows, a Unix pty elsewhere). The renderer addresses a terminal by the
 //! number `create` returned, and only the window that created it can write
 //! to it, resize it, kill it or hear from it. The sidecar starts terminals
 //! here too (tasks, an agent's login program, an agent's commands), so there
@@ -9,7 +8,7 @@
 //! Each terminal has a reader thread (output, decoded as UTF-8 across reads),
 //! a writer thread (input never blocks the IPC call), a waiter thread (the
 //! exit code) and a flusher that gathers output for 5 ms (or 64 KiB) so a
-//! burst is a handful of events, as the Node service does.
+//! burst is a handful of events.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -23,7 +22,7 @@ use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, Pt
 use serde_json::Value;
 
 pub const MAX_TERMINALS_PER_WINDOW: usize = 20;
-/// In UTF-16 units, as the Node service measured `data.length`.
+/// In UTF-16 units, as the page's `data.length` counts (src/bridge/orderedInput.ts holds the same limit).
 pub const MAX_INPUT_LENGTH: usize = 1_000_000;
 const MAX_DIMENSION: u64 = 1000;
 const FLUSH_BYTES: usize = 64 * 1024;
@@ -460,7 +459,7 @@ impl Terminals {
         })
     }
 
-    /// Kills a terminal of `owner`; anything else is ignored, as in the Node service.
+    /// Kills a terminal of `owner`; anything else is ignored.
     pub fn kill(&self, owner: Option<&str>, id: &Value) {
         let Some(id) = id.as_u64() else { return };
         let mut running = self.running.lock().unwrap();

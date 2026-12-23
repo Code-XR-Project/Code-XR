@@ -1,10 +1,8 @@
-//! Shell profiles for the terminal panel (#137, served in Rust since #485):
-//! the port of src/main/terminal/shellProfiles.ts and profileRegistry.ts.
+//! Shell profiles for the terminal panel (#137, served in Rust since #485).
 //! Which shells exist on this machine, in the order the default is picked
 //! from, plus the custom profiles the person saved; the default and the
 //! custom profiles are kept in `terminal-settings.json` in the user-data
-//! folder, the same file and keys as the Node implementation, so both
-//! shells share it. Detection is pure (the file system, the environment and
+//! folder. Detection is pure (the file system, the environment and
 //! the Windows registry are passed in), so every OS is tested on every OS.
 
 use std::collections::HashSet;

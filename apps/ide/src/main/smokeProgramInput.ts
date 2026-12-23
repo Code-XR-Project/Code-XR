@@ -1,7 +1,7 @@
 import type { WebContents } from './host/desktop.ts';
 import type { TerminalHost } from './terminal/terminalHost.ts';
 import type { SmokeResult } from './smoke.ts';
-import { terminalEnvironment } from './terminal/terminalService.ts';
+import { terminalEnvironment } from './terminal/pty.ts';
 
 /**
  * #297: a sign-in runs a console program in a terminal of its own, with no
