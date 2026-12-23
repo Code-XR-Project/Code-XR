@@ -20,7 +20,7 @@ import {
     DEFAULT_ANALYSIS_CONFIGURATION
 } from './analysisConfiguration';
 import { getLogger } from '../../../platform/logging/sink';
-import { withOptionalDimensionDefaults } from '../../charts/processing/mappingUiSchema';
+import { defaultChartMapping, usableMapping } from '../../charts/processing/mappingUiSchema';
 import type { GlobalStorageContext } from '../../host/hostPaths';
 
 const logger = getLogger('ANALYSIS');
@@ -344,7 +344,7 @@ export class AnalysisConfigurationStorage {
     public async getDimensionMappingFile(): Promise<DimensionMapping> {
         const config = await this.loadConfiguration();
         // A mapping saved before boats had windows/glow gets their defaults (#383).
-        return withOptionalDimensionDefaults(String(config.chartTypeFile), config.dimensionMappingFile, false);
+        return usableMapping(String(await this.getChartTypeFile()), config.dimensionMappingFile, false);
     }
 
     /**
@@ -352,6 +352,22 @@ export class AnalysisConfigurationStorage {
      */
     public async setDimensionMappingFile(mapping: DimensionMapping): Promise<void> {
         await this.updateConfiguration({ dimensionMappingFile: mapping });
+    }
+
+    /**
+     * The person chose a chart (#1230): it comes with its own mapping, saved
+     * together, so the next analysis opens. The chart already set keeps theirs.
+     */
+    public async chooseChart(target: 'file' | 'directory', chart: ChartType): Promise<void> {
+        const directory = target === 'directory';
+        const current = directory ? await this.getDirectoryChartType() : await this.getChartTypeFile();
+        if (current === chart) {
+            return;
+        }
+        const mapping = defaultChartMapping(String(chart), directory);
+        await this.updateConfiguration(directory
+            ? { chartTypeDirectory: chart, dimensionMappingDirectory: mapping }
+            : { chartTypeFile: chart, dimensionMappingFile: mapping });
     }
 
     /**
@@ -412,7 +428,7 @@ export class AnalysisConfigurationStorage {
      */
     public async getDimensionMappingDirectory(): Promise<DimensionMapping> {
         const config = await this.loadConfiguration();
-        return withOptionalDimensionDefaults(String(config.chartTypeDirectory), config.dimensionMappingDirectory, true);
+        return usableMapping(String(await this.getDirectoryChartType()), config.dimensionMappingDirectory, true);
     }
 
     /**

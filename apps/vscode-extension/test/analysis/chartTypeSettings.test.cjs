@@ -139,10 +139,10 @@ test('both offer every registered chart; the directory list is filtered by its m
     });
 });
 
-test('file: setChartType validates, reads the old mappings, saves the chart, then clears the mappings', async () => {
+test('file: setChartType validates, then saves the chart with its mapping', async () => {
     await withSetting(FILE, FILE_VALUES, async ({ setting, calls }) => {
         await setting.setChartType('bars');
-        assert.deepEqual(calls, [['getDimensionMappingFile'], ['setChartTypeFile', 'bars'], ['setDimensionMappingFile', {}]]);
+        assert.deepEqual(calls, [['chooseChart', 'file', 'bars']]);
     });
     await withSetting(FILE, FILE_VALUES, async ({ setting, calls }) => {
         await assert.rejects(setting.setChartType('nope'), { message: 'Invalid chart type: nope' });
@@ -150,10 +150,10 @@ test('file: setChartType validates, reads the old mappings, saves the chart, the
     });
 });
 
-test('directory: setChartType saves without validation, then clears the mappings', async () => {
+test('directory: setChartType saves without validation, with its mapping', async () => {
     await withSetting(DIRECTORY, DIRECTORY_VALUES, async ({ setting, calls }) => {
         await setting.setChartType('nope');
-        assert.deepEqual(calls, [['setDirectoryChartType', 'nope'], ['setDimensionMappingDirectory', {}]]);
+        assert.deepEqual(calls, [['chooseChart', 'directory', 'nope']]);
     });
 });
 
@@ -162,7 +162,7 @@ const PICKS = [
         kind: FILE, values: FILE_VALUES, mode: 'LivePanel', supports: 'XR, LivePanel',
         placeHolder: 'Select a chart type for file analysis visualization',
         title: 'Chart Type Selection for LivePanel Analysis',
-        writes: (id) => [['getDimensionMappingFile'], ['setChartTypeFile', id], ['setDimensionMappingFile', {}]],
+        writes: (id) => [['chooseChart', 'file', id]],
         confirmation: (name) => `Chart type set to: ${name} for LivePanel mode`,
         modeRead: ['getAnalysisMode'],
     },
@@ -170,7 +170,7 @@ const PICKS = [
         kind: DIRECTORY, values: DIRECTORY_VALUES, mode: 'XRDeep', supports: 'XR, XRDeep, LivePanel, LivePanelDeep',
         placeHolder: 'Select a chart type for directory analysis visualization',
         title: 'Chart Type Selection for XRDeep Directory Analysis',
-        writes: (id) => [['setDirectoryChartType', id], ['setDimensionMappingDirectory', {}]],
+        writes: (id) => [['chooseChart', 'directory', id]],
         confirmation: (name) => `Chart type set to: ${name} for XRDeep directory analysis`,
         modeRead: ['getAnalysisDirectoryMode'],
     },
@@ -210,7 +210,7 @@ for (const pick of PICKS) {
         await withSetting(pick.kind, pick.values, async ({ setting, fake }) => {
             setting.storage = new Proxy({}, {
                 get: (_target, name) => async () => {
-                    if (String(name).startsWith('set')) {
+                    if (name === 'chooseChart') {
                         throw new Error('disk full');
                     }
                     return pick.values[name];

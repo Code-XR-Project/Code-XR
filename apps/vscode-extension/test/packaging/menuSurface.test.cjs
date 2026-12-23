@@ -55,6 +55,7 @@ const MENU_SURFACE = {
         'codeXR.analysis.activeAnalyses.viewInBrowser',
         'codeXR.analysis.activeAnalyses.exportFolder',
         'codeXR.analysis.activeAnalyses.close',
+        'codeXR.analysis.activeAnalyses.retry',
         'codeXR.activeServers.removeParticipant',
         // #953: a chat row of AI AGENTS > Agent chats.
         'codeXR.agentChats.openIn',

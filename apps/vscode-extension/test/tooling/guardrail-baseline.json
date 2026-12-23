@@ -88,8 +88,8 @@
   },
   "informational": {
     "src.files": 603,
-    "src.lines": 104346,
-    "src.functions": 8988,
+    "src.lines": 104423,
+    "src.functions": 8995,
     "src.unreachableLines": 2700,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -218,8 +218,8 @@
         "file": "src/core/server/analysis/analysisMessageRouter.ts"
       },
       {
-        "ccn": 18,
-        "lines": 47,
+        "ccn": 19,
+        "lines": 51,
         "function": "closeAnalysis",
         "file": "src/features/analysis/sections/active-analyses/activeAnalysesCommands.ts"
       },
@@ -272,12 +272,12 @@
         "lines": 887
       },
       {
-        "file": "src/core/server/httpServer.ts",
-        "lines": 824
+        "file": "src/features/analysis/sections/active-analyses/activeAnalysesCommands.ts",
+        "lines": 849
       },
       {
-        "file": "src/features/analysis/sections/active-analyses/activeAnalysesCommands.ts",
-        "lines": 803
+        "file": "src/core/server/httpServer.ts",
+        "lines": 824
       },
       {
         "file": "src/core/server/collaboration/collaborationRoomServer.ts",

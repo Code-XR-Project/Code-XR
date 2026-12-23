@@ -595,6 +595,11 @@
         "enablement": "!codeXR.pythonEnv.uiLocked"
       },
       {
+        "command": "codeXR.analysis.activeAnalyses.retry",
+        "title": "Try Again",
+        "category": "Code-XR"
+      },
+      {
         "command": "codeXR.analysis.activeAnalyses.close",
         "title": "Close Analysis",
         "icon": "$(close)",
@@ -1119,6 +1124,11 @@
           "command": "codeXR.analysis.activeAnalyses.exportFolder",
           "when": "view == codexrTree && viewItem =~ /^activeAnalysis\\.(creating|analyzing|monitoring|completed|error|failed)$/ && !codeXR.pythonEnv.uiLocked",
           "group": "activeAnalyses@3"
+        },
+        {
+          "command": "codeXR.analysis.activeAnalyses.retry",
+          "when": "view == codexrTree && viewItem =~ /^activeAnalysis\\.(error|failed)$/ && !codeXR.pythonEnv.uiLocked",
+          "group": "activeAnalyses@5"
         },
         {
           "command": "codeXR.analysis.activeAnalyses.close",
