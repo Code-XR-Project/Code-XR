@@ -1,4 +1,5 @@
 import { spawn as nodeSpawn, type ChildProcessWithoutNullStreams, type SpawnOptionsWithoutStdio } from 'node:child_process';
+import { processInvocation } from '@codexr/core/agent-cli/windowsCommand';
 import type { JsonRpcMessage, McpTransport } from './mcpClient.ts';
 
 /**
@@ -11,27 +12,6 @@ const MAX_LINE_CHARS = 8 * 1024 * 1024;
 const STDERR_TAIL_CHARS = 2000;
 
 export type SpawnProcess = (command: string, args: readonly string[], options: SpawnOptionsWithoutStdio) => ChildProcessWithoutNullStreams;
-
-const CMD_META = /([()\][%!^"`<>&|;, *?])/g;
-
-/**
- * How to start `command` without a shell, except on Windows for anything but
- * an .exe: npx, npm, uvx… are .cmd scripts there, which Node only starts
- * through cmd.exe, so the line is escaped for it the way cross-spawn does.
- */
-export function processInvocation(command: string, args: readonly string[], platform: NodeJS.Platform = process.platform): { readonly file: string; readonly args: readonly string[]; readonly verbatim: boolean } {
-    if (platform !== 'win32' || /\.exe$/i.test(command)) {
-        return { file: command, args, verbatim: false };
-    }
-    const line = [command.replace(CMD_META, '^$1'), ...args.map(quoteForCmd)].join(' ');
-    return { file: process.env['ComSpec'] ?? 'cmd.exe', args: ['/d', '/s', '/c', `"${line}"`], verbatim: true };
-}
-
-/** One argument for cmd.exe: quoted for the C runtime, then every metacharacter (quotes included) caret-escaped for cmd. */
-export function quoteForCmd(arg: string): string {
-    const quoted = `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
-    return quoted.replace(CMD_META, '^$1');
-}
 
 export function stdioTransport(command: string, args: readonly string[], options: {
     readonly cwd: string;

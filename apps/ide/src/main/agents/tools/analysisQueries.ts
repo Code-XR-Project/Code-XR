@@ -10,7 +10,8 @@
  * one path; there is no query code left in apps/ide.
  */
 export { ANALYSIS_QUERIES, analysisStatusReport, findQuery, type AnalysisQuery, type QueryParameter, type QuerySources } from '@codexr/core/agent-context/analysisQueries';
-export { NO_ANALYSIS, normalize, readEvolution, readMetrics, type FileMetrics } from '@codexr/core/agent-context/analysisFiles';
+export { normalize } from '@codexr/core/artefacts/readings';
+export { NO_ANALYSIS, readEvolution, readMetrics, type FileMetrics } from '@codexr/core/agent-context/analysisFiles';
 export {
     dependenciesReport, evolutionReport, functionMetricOf, functionsReport, hotspotsReport, KEY_METRICS, metricsReport, NO_FUNCTION_METRICS, summarize,
     FUNCTION_METRICS, type FunctionMetricName,

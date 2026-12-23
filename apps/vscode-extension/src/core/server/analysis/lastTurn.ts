@@ -1,8 +1,10 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { AgentTraceEvent } from '../../agent-flow/agentFlowModels';
-import { claudeConfigDir, claudeSubagentTranscripts } from '../../agent-flow/agentTraceSources';
+import { claudeSubagentTranscripts } from '../../agent-flow/agentTraceSources';
 import { ClaudeCodeTranscriptParser } from '../../agent-flow/claudeCodeTranscript';
+import { claudeCodeTranscriptFile } from '../../agent-flow/sessionStores';
+import { asRecord, parseRecord } from '../../json/jsonRecord';
 import type { FileVersions } from '../../metrics/fileVersionMetrics';
 
 /**
@@ -24,22 +26,6 @@ export interface LastTurn {
     /** False when a shell command may have changed files that are not here. */
     readonly complete: boolean;
 }
-
-/** A chat's transcript (`<config>/projects/<folder>/<id>.jsonl`), or null while Claude Code has not written it. */
-export function claudeCodeTranscriptFile(sessionId: string, configDir: string = claudeConfigDir()): string | null {
-    const projects = path.join(configDir, 'projects');
-    try {
-        return fs.readdirSync(projects)
-            .map((folder) => path.join(projects, folder, `${sessionId}.jsonl`))
-            .find((file) => fs.existsSync(file)) ?? null;
-    } catch {
-        return null;
-    }
-}
-
-type Json = Record<string, unknown>;
-
-const asObject = (value: unknown): Json | null => (value && typeof value === 'object' && !Array.isArray(value) ? value as Json : null);
 
 /** Collects one turn; a new one starts over. */
 class TurnFiles {
@@ -75,7 +61,7 @@ class TurnFiles {
 
     /** The first edit of a file in the turn carries the text the turn found. */
     public result(value: unknown): void {
-        const result = asObject(value);
+        const result = asRecord(value);
         const file = result?.['filePath'];
         if (!result || typeof file !== 'string' || this.before.has(file)) {
             return;
@@ -119,19 +105,11 @@ function readText(file: string): string | null {
     }
 }
 
-function parseLine(line: string): Json | null {
-    try {
-        return asObject(JSON.parse(line));
-    } catch {
-        return null;
-    }
-}
-
 /** The chat's own transcript: a prompt starts the turn over, so the last one stays. */
 function readMain(file: string, turn: TurnFiles): void {
     const parser = new ClaudeCodeTranscriptParser();
     for (const line of (readText(file) ?? '').split('\n')) {
-        const entry = parseLine(line);
+        const entry = parseRecord(line);
         for (const event of entry ? parser.pushEntry(entry) : []) {
             if (event.type === 'turn-start') {
                 turn.start(event.prompt ?? '', event.at);
@@ -147,8 +125,8 @@ function readMain(file: string, turn: TurnFiles): void {
 function readSubagent(companion: ReturnType<typeof claudeSubagentTranscripts>[number], turn: TurnFiles): void {
     const parser = companion.createParser();
     for (const line of (readText(companion.file) ?? '').split('\n')) {
-        const entry = parseLine(line);
-        const events = parser.pushLine(line);
+        const entry = parseRecord(line);
+        const events = entry ? parser.pushEntry(entry) : [];
         if (!(Date.parse(String(entry?.['timestamp'] ?? '')) >= turn.startedAt)) {
             continue;
         }

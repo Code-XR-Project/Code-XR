@@ -33,6 +33,7 @@
       "platform"
     ],
     "app": [
+      "core/agent-cli",
       "core/agent-context",
       "core/host",
       "core/python-env",
@@ -55,16 +56,23 @@
       "platform"
     ],
     "core/agent-board": [],
+    "core/agent-cli": [],
     "core/agent-context": [
       "core/analysis",
+      "core/artefacts",
       "core/briefing",
       "core/dependencies",
       "core/forecast",
       "core/history",
       "core/host",
+      "core/i18n",
+      "core/json",
       "core/metrics"
     ],
-    "core/agent-flow": [],
+    "core/agent-flow": [
+      "core/artefacts",
+      "core/json"
+    ],
     "core/agent-prompts": [
       "core/metrics"
     ],
@@ -82,15 +90,20 @@
       "platform",
       "shared"
     ],
+    "core/artefacts": [
+      "core/json"
+    ],
     "core/automations": [
       "core/dependencies",
       "core/metrics"
     ],
     "core/briefing": [
       "core/analysis",
+      "core/artefacts",
       "core/dependencies",
       "core/forecast",
-      "core/history"
+      "core/history",
+      "core/i18n"
     ],
     "core/charts": [
       "core/host",
@@ -122,11 +135,16 @@
       "platform"
     ],
     "core/forecast": [
-      "core/history"
+      "core/artefacts",
+      "core/history",
+      "core/i18n",
+      "core/json"
     ],
     "core/futures": [
+      "core/agent-cli",
+      "core/artefacts",
+      "core/json",
       "core/metrics",
-      "core/voice",
       "core/worktrees"
     ],
     "core/history": [
@@ -134,6 +152,8 @@
       "core/host"
     ],
     "core/host": [],
+    "core/i18n": [],
+    "core/json": [],
     "core/metrics": [],
     "core/python-env": [
       "core/host",
@@ -159,6 +179,7 @@
       "core/futures",
       "core/history",
       "core/host",
+      "core/json",
       "core/metrics",
       "core/remote-access",
       "core/voice",
@@ -166,7 +187,10 @@
       "shared"
     ],
     "core/voice": [
-      "core/host"
+      "core/agent-cli",
+      "core/host",
+      "core/i18n",
+      "core/json"
     ],
     "core/worktrees": [],
     "core/xr": [],
@@ -180,6 +204,7 @@
     ],
     "features/ai-agents": [
       "core/agent-board",
+      "core/agent-cli",
       "core/agent-context",
       "core/agent-flow",
       "core/agent-prompts",
@@ -189,9 +214,9 @@
       "core/chat-sync",
       "core/claude-sessions",
       "core/host",
+      "core/i18n",
       "core/metrics",
       "core/server",
-      "core/voice",
       "platform"
     ],
     "features/analysis": [
@@ -222,14 +247,15 @@
     "features/experiment": [
       "core/agent-flow",
       "core/experiment",
+      "core/i18n",
       "platform"
     ],
     "features/futures": [
+      "core/agent-cli",
       "core/analysis",
       "core/futures",
       "core/metrics",
       "core/server",
-      "core/voice",
       "platform"
     ],
     "features/learn-more": [

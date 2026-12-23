@@ -19,13 +19,14 @@ import { buildAgentFlowForecast, type AgentFlowForecastState } from './agentFlow
 import type { CityLayout } from './agentFlowLayout';
 import { type AgentTraceSource, type DiscoveryOptions, listAgentTraceSources, onLiveAgentTraceSourcesChanged, summarizeSource } from './agentTraceSources';
 import type { AgentChatMessage } from './chatMessages';
+import { readAnalysisRows, readArtefact, rowPath } from '../artefacts/analysisRows';
+import type { JsonRecord } from '../json/jsonRecord';
 import { deleteClaudeCodeChatOrExplain, type DeletedClaudeCodeChat } from './claudeCodeChats';
 
 export const AGENT_FLOW_FOLDER = 'agent-flow';
 const REBUILD_THROTTLE_MS = 600;
 /** Dataset files kept on disk; older revisions are removed (a viewer mid-fetch still finds the previous one). */
 const KEEP_REVISIONS = 3;
-const MAX_JSON_BYTES = 64 * 1024 * 1024;
 
 /**
  * The functions of files as they are now (the backend's functions mode),
@@ -70,20 +71,12 @@ function numberField(record: Record<string, unknown>, ...names: string[]): numbe
     return undefined;
 }
 
-function readJsonFile(file: string): unknown {
-    const stat = fs.statSync(file);
-    if (stat.size > MAX_JSON_BYTES) { throw new Error(`${path.basename(file)} is too large.`); }
-    return JSON.parse(fs.readFileSync(file, 'utf8')) as unknown;
-}
-
 /** One classic analysis record as city metrics, or null when it names no file. */
-function recordMetrics(item: unknown): AgentFlowFileMetrics | null {
-    if (!item || typeof item !== 'object') { return null; }
-    const record = item as Record<string, unknown>;
-    const rel = typeof record.relativePath === 'string' ? record.relativePath : (typeof record.filePath === 'string' ? record.filePath : null);
-    if (!rel) { return null; }
+function recordMetrics(record: JsonRecord): AgentFlowFileMetrics | null {
+    const rel = rowPath(record);
+    if (rel === null) { return null; }
     const metrics: AgentFlowFileMetrics = {
-        path: rel.replace(/\\/g, '/').replace(/^\.?\/+/, ''),
+        path: rel,
         loc: numberField(record, 'codeLines', 'linesCount', 'totalLines') ?? 0,
     };
     const complexity = numberField(record, 'cyclomaticComplexityNumber', 'maxComplexity', 'complexity');
@@ -96,19 +89,7 @@ function recordMetrics(item: unknown): AgentFlowFileMetrics | null {
 
 /** The classic analysis records as city metrics. */
 export function readAnalysisMetrics(staticRoot: string): AgentFlowFileMetrics[] {
-    let data: unknown;
-    try {
-        data = readJsonFile(path.join(staticRoot, 'data.json'));
-    } catch {
-        return [];
-    }
-    if (!Array.isArray(data)) { return []; }
-    const out: AgentFlowFileMetrics[] = [];
-    for (const item of data) {
-        const metrics = recordMetrics(item);
-        if (metrics) { out.push(metrics); }
-    }
-    return out;
+    return readAnalysisRows(staticRoot).map(recordMetrics).filter((metrics) => metrics !== null);
 }
 
 interface DependencyGraphJson {
@@ -118,13 +99,7 @@ interface DependencyGraphJson {
 
 /** The scene's dependency graph file, when it ran and has nodes and edges. */
 function readDependencyGraph(staticRoot: string): DependencyGraphJson | undefined {
-    let data: unknown;
-    try {
-        data = readJsonFile(path.join(staticRoot, 'dependency-graph.json'));
-    } catch {
-        return undefined;
-    }
-    const graph = data as Partial<DependencyGraphJson> | null;
+    const graph = readArtefact(staticRoot, 'dependency-graph.json') as Partial<DependencyGraphJson> | null | undefined;
     if (!Array.isArray(graph?.nodes) || !Array.isArray(graph?.edges)) { return undefined; }
     return graph as DependencyGraphJson;
 }

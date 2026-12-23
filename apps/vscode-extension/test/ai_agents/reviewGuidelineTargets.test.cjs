@@ -38,3 +38,36 @@ test('the command is contributed and registered once (#590)', () => {
     assert.match(source, /vscode\.extensions\.getExtension<GitExtensionExports>\('vscode\.git'\)/);
     assert.match(source, /vscode\.workspace\.findFiles\(`\*\*\/\$\{REVIEW_FILE_NAME\}`/);
 });
+
+test('AI-4: without the Git extension, a changed file and a new file with ñ in their names find their REVIEW.md', async (t) => {
+    const { execFileSync } = require('node:child_process');
+    const os = require('node:os');
+    const { createFakeVscode, withFakeVscode } = require('../helpers/fakeVscode.cjs');
+    const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-review-')));
+    t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+    const git = (...args) => execFileSync('git', ['-C', folder, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args]);
+    for (const name of ['año', 'señal']) {
+        fs.mkdirSync(path.join(folder, name));
+        fs.writeFileSync(path.join(folder, name, 'REVIEW.md'), 'rules\n');
+    }
+    fs.writeFileSync(path.join(folder, 'año', 'ñ.ts'), '1\n');
+    git('init', '-q');
+    git('add', '.');
+    git('commit', '-qm', 'first');
+    fs.writeFileSync(path.join(folder, 'año', 'ñ.ts'), '2\n');
+    fs.writeFileSync(path.join(folder, 'señal', 'nueva.ts'), '1\n');
+
+    const workspaceFolder = { uri: { fsPath: folder, toString: () => 'folder' }, name: 'app', index: 0 };
+    const offered = [];
+    const fake = createFakeVscode({ overrides: {
+        extensions: { getExtension: () => undefined },
+        workspace: {
+            workspaceFolders: [workspaceFolder],
+            getWorkspaceFolder: () => workspaceFolder,
+            findFiles: async () => ['año', 'señal'].map((name) => ({ fsPath: path.join(folder, name, 'REVIEW.md') })),
+        },
+        window: { showQuickPick: async (items) => { offered.push(...items.map((item) => [item.label, item.detail])); return undefined; } },
+    } });
+    await withFakeVscode(fake, ({ requireOut }) => requireOut('features/ai-agents/commands/reviewGuidelinesCommand.js').openReviewGuidelines());
+    assert.deepEqual(offered, [['año/REVIEW.md', 'año/ñ.ts'], ['señal/REVIEW.md', 'señal/nueva.ts']]);
+});

@@ -13,14 +13,13 @@
  *
  * Pure apart from `readFileDossier`. Shared by both hosts.
  */
+import { normalize, numeric, percent } from '../../artefacts/readings';
 import { isFeaturePaused } from '../../analysis/launch/pausedFeatures';
 import * as path from 'path';
-import { analysedFolderOf, normalize, type FileMetrics } from '../analysisFiles';
+import { analysedFolderOf, type FileMetrics } from '../analysisFiles';
 import { readAnalysisInputs } from './analysisInputs';
 import type { FunctionRecord, FunctionsSnapshot } from '../analysisState';
-import { numeric } from '../metricReports';
 import { assessFileRisk, type FileRiskAssessment, type FileRiskInputs } from '../riskReports';
-import { percent } from '../queryArgs';
 import type { ForecastDataset, ForecastFile } from '../../forecast/forecastModels';
 import { parseFunctionMetrics } from '../../metrics/functionMetrics';
 import { emptyFileHistory, readFileHistory, type FileHistory, type FileHistoryGit } from './fileHistory';

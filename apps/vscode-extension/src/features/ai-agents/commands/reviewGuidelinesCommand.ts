@@ -52,9 +52,10 @@ async function gitApi(): Promise<GitApi | null> {
     }
 }
 
+/** Names come back as they are: Git's default quotes the ones that are not plain ASCII. */
 function runGit(root: string, args: readonly string[]): Promise<string> {
     return new Promise((resolve) => {
-        childProcess.execFile('git', ['-C', root, ...args], { maxBuffer: 16 * 1024 * 1024, timeout: 15_000, windowsHide: true },
+        childProcess.execFile('git', ['-C', root, '-c', 'core.quotepath=false', ...args], { maxBuffer: 16 * 1024 * 1024, timeout: 15_000, windowsHide: true },
             (error, stdout) => resolve(error ? '' : String(stdout)));
     });
 }

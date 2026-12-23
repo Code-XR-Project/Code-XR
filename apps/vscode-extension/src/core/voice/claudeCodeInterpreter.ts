@@ -1,8 +1,9 @@
-import { spawn, type ChildProcess, type SpawnOptions } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { firstLineOf, runClaude, type ClaudeCodeLaunch, type ClaudeRun, type SpawnLike } from '../agent-cli/claudeCli';
 import type { HostAiAnswer, HostAiRequest } from '../host/codeXRHost';
+import { asRecord } from '../json/jsonRecord';
 
 /**
  * #682: Claude Code as the interpreter of free-language scene commands,
@@ -19,57 +20,19 @@ import type { HostAiAnswer, HostAiRequest } from '../host/codeXRHost';
  * minimal `-p --output-format json`, still in the empty folder.
  */
 
-export interface ClaudeCodeLaunch {
-    /** The program to start: the `claude` command, or a Node binary when `prefixArgs` names the CLI script. */
-    readonly command: string;
-    readonly prefixArgs?: readonly string[];
-    /** A `.cmd` shim on Windows needs a shell; then every argument must be shell-safe. */
-    readonly shell?: boolean;
-}
-
-export type SpawnLike = (command: string, args: readonly string[], options: SpawnOptions) => ChildProcess;
-
 const MAX_OUTPUT_BYTES = 1024 * 1024;
-
-/** The first executable called `name` on PATH (with PATHEXT on Windows), or null. */
-export function findOnPath(name: string, env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string | null {
-    const entries = String(env['PATH'] ?? env['Path'] ?? '').split(platform === 'win32' ? ';' : ':').filter(Boolean);
-    const extensions = platform === 'win32' ? String(env['PATHEXT'] || '.EXE;.CMD;.BAT').split(';').filter(Boolean) : [''];
-    for (const directory of entries) {
-        for (const extension of extensions) {
-            const candidate = path.join(directory, name + extension.toLowerCase());
-            try {
-                if (fs.statSync(candidate).isFile()) {
-                    return candidate;
-                }
-            } catch {
-                // Not in this directory.
-            }
-        }
-    }
-    return null;
-}
-
-/** How to start the `claude` found on PATH, or null when there is none. */
-export function claudeOnPath(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): ClaudeCodeLaunch | null {
-    const found = findOnPath('claude', env, platform);
-    if (!found) {
-        return null;
-    }
-    return { command: found, shell: platform === 'win32' && /\.(?:cmd|bat)$/i.test(found) };
-}
 
 /**
  * The arguments of one interpretation. With `shell` (a Windows `.cmd` shim)
- * nothing with spaces or quotes may be an argument, so the system prompt and
- * the schema move into the prompt text instead.
+ * a long text with line breaks and quotes may not be an argument, so the
+ * system prompt and the schema move into the prompt text instead.
  */
 export function claudeCodeArgs(request: Pick<HostAiRequest, 'system' | 'schema'>, options: { shell?: boolean; minimal?: boolean } = {}): string[] {
     const base = ['-p', '--output-format', 'json'];
     if (options.minimal) {
         return base;
     }
-    const safe = [...base, '--model', 'haiku', '--tools', options.shell ? '""' : '', '--strict-mcp-config', '--no-session-persistence'];
+    const safe = [...base, '--model', 'haiku', '--tools', '', '--strict-mcp-config', '--no-session-persistence'];
     return options.shell ? safe : [...safe, '--system-prompt', request.system, '--json-schema', JSON.stringify(request.schema)];
 }
 
@@ -90,7 +53,7 @@ export function parseClaudePrintOutput(stdout: string): { text: string } | { err
     } catch {
         return { error: 'Claude Code did not answer with JSON' };
     }
-    const record: Record<string, unknown> = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+    const record = asRecord(parsed) ?? {};
     const result = typeof record['result'] === 'string' ? record['result'] : '';
     const failed = printError(record, result);
     if (failed) {
@@ -112,10 +75,6 @@ function printError(record: Record<string, unknown>, result: string): string | n
     return (result || subtype || 'error').slice(0, 200);
 }
 
-function firstLine(text: string): string {
-    return text.split(/\r?\n/).map((line) => line.trim()).find(Boolean)?.slice(0, 200) ?? '';
-}
-
 interface RunOutcome {
     readonly code: number | null;
     readonly stdout: string;
@@ -124,55 +83,18 @@ interface RunOutcome {
     readonly missing: boolean;
 }
 
-interface RunContext {
-    readonly launch: ClaudeCodeLaunch;
-    readonly cwd: string;
-    readonly spawnImpl: SpawnLike;
-    readonly env: NodeJS.ProcessEnv;
-}
-
-function runOnce(context: RunContext, args: readonly string[], input: string, timeoutMs: number): Promise<RunOutcome> {
-    const { launch, cwd, spawnImpl, env } = context;
-    return new Promise((resolve) => {
-        let stdout = '';
-        let stderr = '';
-        let settled = false;
-        let timedOut = false;
-        const finish = (outcome: Omit<RunOutcome, 'stdout' | 'stderr' | 'timedOut'>): void => {
-            if (settled) {
-                return;
-            }
-            settled = true;
-            clearTimeout(timer);
-            resolve({ ...outcome, stdout, stderr, timedOut });
-        };
-        let child: ChildProcess;
-        try {
-            child = spawnImpl(launch.command, [...(launch.prefixArgs ?? []), ...args], { cwd, env, shell: launch.shell === true, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-        } catch {
-            resolve({ code: null, stdout, stderr, timedOut, missing: true });
-            return;
-        }
-        const timer = setTimeout(() => {
-            timedOut = true;
-            child.kill();
-            finish({ code: null, missing: false });
-        }, timeoutMs);
-        child.stdout?.on('data', (chunk: Buffer) => {
-            if (stdout.length < MAX_OUTPUT_BYTES) {
-                stdout += chunk.toString('utf8');
-            }
-        });
-        child.stderr?.on('data', (chunk: Buffer) => {
-            if (stderr.length < MAX_OUTPUT_BYTES) {
-                stderr += chunk.toString('utf8');
-            }
-        });
-        child.on('error', (error: NodeJS.ErrnoException) => finish({ code: null, missing: error.code === 'ENOENT' }));
-        child.on('close', (code) => finish({ code, missing: false }));
-        child.stdin?.on('error', () => { /* the process exited before reading: its exit code says why */ });
-        child.stdin?.end(input);
+async function runOnce(target: Pick<ClaudeRun, 'launch' | 'cwd' | 'spawnImpl' | 'env'>, args: readonly string[], input: string, timeoutMs: number): Promise<RunOutcome> {
+    let stdout = '';
+    let stderr = '';
+    const end = await runClaude({
+        ...target, args, input, timeoutMs,
+        onStdout: (text) => { stdout += stdout.length < MAX_OUTPUT_BYTES ? text : ''; },
+        onStderr: (text) => { stderr += stderr.length < MAX_OUTPUT_BYTES ? text : ''; },
     });
+    return {
+        code: end.how === 'closed' ? end.code : null, stdout, stderr, timedOut: end.how === 'timeout',
+        missing: end.how === 'spawn-threw' || (end.how === 'error' && end.error.code === 'ENOENT'),
+    };
 }
 
 function outcomeToAnswer(outcome: RunOutcome): HostAiAnswer {
@@ -182,7 +104,7 @@ function outcomeToAnswer(outcome: RunOutcome): HostAiAnswer {
     if (outcome.timedOut) {
         return { ok: false, reason: 'timeout', detail: 'Claude Code did not answer in time' };
     }
-    const parsed = outcome.stdout.trim() ? parseClaudePrintOutput(outcome.stdout) : { error: firstLine(outcome.stderr) || `Claude Code exited with code ${outcome.code}` };
+    const parsed = outcome.stdout.trim() ? parseClaudePrintOutput(outcome.stdout) : { error: firstLineOf(outcome.stderr, 200) || `Claude Code exited with code ${outcome.code}` };
     return 'error' in parsed ? { ok: false, reason: 'failed', detail: parsed.error } : { ok: true, text: parsed.text, provider: 'claude-code' };
 }
 
@@ -205,19 +127,14 @@ export async function interpretWithClaudeCode(
     options: { spawnImpl?: SpawnLike; env?: NodeJS.ProcessEnv } = {},
 ): Promise<HostAiAnswer> {
     const folder = emptyFolder();
-    const context: RunContext = {
-        launch,
-        cwd: folder ?? os.tmpdir(),
-        spawnImpl: options.spawnImpl ?? ((command, args, spawnOptions) => spawn(command, [...args], spawnOptions)),
-        env: options.env ?? process.env,
-    };
+    const target = { launch, cwd: folder ?? os.tmpdir(), spawnImpl: options.spawnImpl, env: options.env ?? process.env };
     const started = Date.now();
     try {
         const shell = launch.shell === true;
-        let outcome = await runOnce(context, claudeCodeArgs(request, { shell }), claudeCodeInput(request, shell), request.timeoutMs);
+        let outcome = await runOnce(target, claudeCodeArgs(request, { shell }), claudeCodeInput(request, shell), request.timeoutMs);
         if (rejectedAFlag(outcome)) {
             const left = Math.max(1_000, request.timeoutMs - (Date.now() - started));
-            outcome = await runOnce(context, claudeCodeArgs(request, { minimal: true }), claudeCodeInput(request, true), left);
+            outcome = await runOnce(target, claudeCodeArgs(request, { minimal: true }), claudeCodeInput(request, true), left);
         }
         return outcomeToAnswer(outcome);
     } finally {

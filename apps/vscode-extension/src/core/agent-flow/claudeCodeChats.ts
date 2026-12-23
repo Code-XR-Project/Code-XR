@@ -18,7 +18,8 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
-import { type AgentTraceSource, claudeCodeTranscriptFiles, claudeCodeTranscriptLive, claudeConfigDir, type DiscoveryOptions, isWithinRoot } from './agentTraceSources';
+import { type AgentTraceSource, claudeCodeTranscriptFiles, claudeCodeTranscriptLive, type DiscoveryOptions, isWithinRoot } from './agentTraceSources';
+import { claudeConfigDir } from './sessionStores';
 
 export interface DeleteClaudeCodeChatsOptions {
     /** The analysed folder: chats whose working directory is it or a folder inside it. */

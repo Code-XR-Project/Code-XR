@@ -1,6 +1,6 @@
 /**
  * Argument helpers and result clipping shared by every Code-XR agent query
- * (#632). Ported from the IDE's agents/tools/toolTypes.ts (branch `ide`),
+ * (#632). Ported from the IDE's agents/tools/toolTypes.ts (apps/ide),
  * which keeps its own host types; only the pure helpers live here.
  */
 
@@ -46,5 +46,3 @@ export const round = (value: number, digits = 2): number => {
     const scale = 10 ** digits;
     return Math.round(value * scale) / scale;
 };
-
-export const percent = (value: number): string => `${Math.round(value * 100)}%`;

@@ -41,25 +41,34 @@ export function isProcessAlive(pid: number): boolean {
     }
 }
 
-function readRegistry(configDir: string, isAlive: (pid: number) => boolean): RegistrySnapshot {
+/** The records of `<config dir>/sessions`, each with the pid its file is named after; null when there is no such folder. */
+function readRecords(configDir: string): { filePid: number; record: Record<string, unknown> }[] | null {
     const dir = path.join(configDir, 'sessions');
     let names: string[];
     try {
         names = fs.readdirSync(dir).filter((name) => /^\d+\.json$/.test(name));
     } catch {
-        return { readAt: Date.now(), present: false, running: new Set() };
+        return null;
     }
-    const running = new Set<string>();
-    for (const name of names) {
+    return names.flatMap((name) => {
         try {
-            const record = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')) as { pid?: unknown; sessionId?: unknown };
-            const pid = typeof record.pid === 'number' ? record.pid : Number.parseInt(name, 10);
-            if (typeof record.sessionId === 'string' && record.sessionId && isAlive(pid)) { running.add(record.sessionId); }
+            const record = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')) as Record<string, unknown> | null;
+            return record ? [{ filePid: Number.parseInt(name, 10), record }] : [];
         } catch {
             // Half-written or unreadable: the next read sees it whole.
+            return [];
         }
+    });
+}
+
+function readRegistry(configDir: string, isAlive: (pid: number) => boolean): RegistrySnapshot {
+    const records = readRecords(configDir);
+    const running = new Set<string>();
+    for (const { filePid, record } of records ?? []) {
+        const pid = typeof record['pid'] === 'number' ? record['pid'] : filePid;
+        if (typeof record['sessionId'] === 'string' && record['sessionId'] && isAlive(pid)) { running.add(record['sessionId']); }
     }
-    return { readAt: Date.now(), present: true, running };
+    return { readAt: Date.now(), present: records !== null, running };
 }
 
 /** A running `claude`, as its own record says. */
@@ -73,23 +82,10 @@ export interface ClaudeCodeProcess {
 
 /** The sessions a person drives by hand (not `claude -p`), read now: what one is doing changes from one second to the next. */
 export function interactiveClaudeCodeProcesses(configDir: string, isAlive: (pid: number) => boolean = isProcessAlive): ClaudeCodeProcess[] {
-    const dir = path.join(configDir, 'sessions');
-    let names: string[];
-    try {
-        names = fs.readdirSync(dir).filter((name) => /^\d+\.json$/.test(name));
-    } catch {
-        return [];
-    }
-    return names.flatMap((name) => {
-        try {
-            const { pid, sessionId, cwd, status, kind } = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')) as Record<string, unknown>;
-            return kind === 'interactive' && typeof pid === 'number' && typeof sessionId === 'string' && typeof cwd === 'string' && isAlive(pid)
-                ? [{ pid, sessionId, cwd, status: typeof status === 'string' ? status : null }] : [];
-        } catch {
-            // Half-written: the next read sees it whole.
-            return [];
-        }
-    });
+    return (readRecords(configDir) ?? []).flatMap(({ record: { pid, sessionId, cwd, status, kind } }) => (
+        kind === 'interactive' && typeof pid === 'number' && typeof sessionId === 'string' && typeof cwd === 'string' && isAlive(pid)
+            ? [{ pid, sessionId, cwd, status: typeof status === 'string' ? status : null }] : []
+    ));
 }
 
 export interface RegistryOptions {

@@ -1,4 +1,5 @@
 import type { BriefingHealth, BriefingItemKind, BriefingLevel, BriefingSource, BriefingXrMode } from './briefingModels';
+import { langOf, type Lang } from '../i18n/lang';
 
 /**
  * Every word of the Project briefing (#646) a person reads, in English and
@@ -15,14 +16,11 @@ import type { BriefingHealth, BriefingItemKind, BriefingLevel, BriefingSource, B
  * Erasable TypeScript only: the Code-XR IDE strips the types.
  */
 
-export type BriefingLocale = 'en' | 'es';
+export type BriefingLocale = Lang;
 
 export const BRIEFING_LOCALES: readonly BriefingLocale[] = ['en', 'es'];
 
-/** 'es' for any Spanish tag ("es", "es-ES", "es-419"), else 'en'. */
-export function briefingLocaleOf(value: unknown): BriefingLocale {
-    return typeof value === 'string' && /^es(?:[-_]|$)/i.test(value.trim()) ? 'es' : 'en';
-}
+export const briefingLocaleOf = langOf;
 
 /** The stable id of a reason: what the ranking logic reads, whatever the locale says. */
 export type BriefingReasonKey =

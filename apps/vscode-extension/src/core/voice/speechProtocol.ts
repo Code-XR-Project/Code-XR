@@ -19,6 +19,9 @@
  * empty) closes the recording; the host then answers one `final: true` message. Pure: no I/O.
  */
 
+import { asRecord } from '../json/jsonRecord';
+import type { Lang } from '../i18n/lang';
+
 export const VOICE_SPEECH_MESSAGE = 'voice-speech';
 export const VOICE_SPEECH_STATUS_MESSAGE = 'voice-speech-status';
 export const VOICE_STREAM_MESSAGE = 'voice-stream';
@@ -35,7 +38,7 @@ const MAX_PIECE_BASE64 = Math.ceil(SPEECH_PIECE_MAX_BYTES / 3) * 4;
 /** Pieces are sent every 0.25 s or so; twenty a second over the limit leaves room for a jittery timer. */
 export const SPEECH_MAX_PIECES = SPEECH_MAX_SECONDS * 20;
 
-export type SpeechLang = 'en' | 'es';
+export type SpeechLang = Lang;
 
 export interface SpeechModelFile {
     readonly name: string;
@@ -99,13 +102,9 @@ export function speechModelSummary(model: SpeechModelSpec = SPEECH_MODEL): { lab
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
-function record(payload: unknown): Record<string, unknown> | null {
-    return payload && typeof payload === 'object' && !Array.isArray(payload) ? (payload as Record<string, unknown>) : null;
-}
-
 /** The requestId to echo in a refusal, even for a malformed message. */
 export function echoRequestId(payload: unknown): string {
-    const id = record(payload)?.['requestId'];
+    const id = asRecord(payload)?.['requestId'];
     return typeof id === 'string' ? id.slice(0, 64) : '';
 }
 
@@ -115,7 +114,7 @@ export interface SpeechRequest {
 }
 
 export function parseSpeechRequest(payload: unknown): SpeechRequest | null {
-    const value = record(payload);
+    const value = asRecord(payload);
     const requestId = value?.['requestId'];
     const action = value?.['action'];
     if (typeof requestId !== 'string' || !REQUEST_ID.test(requestId) || (action !== 'status' && action !== 'download')) {
@@ -143,7 +142,7 @@ function validPcm(pcm: unknown, end: boolean): pcm is string {
 
 /** #1175: one piece of the audio being recorded, or null when malformed. */
 export function parseStreamPiece(payload: unknown): StreamPiece | null {
-    const value = record(payload);
+    const value = asRecord(payload);
     if (!value) {
         return null;
     }

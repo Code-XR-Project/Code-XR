@@ -13,6 +13,7 @@
  * inputs and requires the same output.
  */
 import { AGENT_FLOW_SCHEMA_VERSION, type AgentFlowDataset } from './agentFlowModels';
+import { asRecord, type JsonRecord as Json } from '../json/jsonRecord';
 
 export const AGENT_FLOW_REPLAY_KIND = 'codexr-agent-flow-replay';
 export const AGENT_FLOW_REPLAY_SCHEMA_VERSION = 1;
@@ -139,8 +140,6 @@ export function replayIdTag(value: string): string {
     return hash.toString(16).padStart(8, '0');
 }
 
-type Json = Record<string, unknown>;
-
 /** Every string in `value`, at any depth, with its absolute paths taken out (in place). */
 function redactDeep(value: unknown): unknown {
     if (typeof value === 'string') { return redactAbsolutePaths(value); }
@@ -176,10 +175,6 @@ export function sanitizeReplayDataset(dataset: AgentFlowDataset): AgentFlowDatas
     }
     redactDeep(copy);
     return copy as unknown as AgentFlowDataset;
-}
-
-function asRecord(value: unknown): Json | null {
-    return value && typeof value === 'object' && !Array.isArray(value) ? value as Json : null;
 }
 
 /** The session's title becomes `<agent> session`, its transcript id a hash. */

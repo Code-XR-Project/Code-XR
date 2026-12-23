@@ -1,6 +1,7 @@
+import { normalize } from '../artefacts/readings';
 import type { FunctionsSnapshot } from './analysisState';
 import {
-    NO_EVOLUTION, NO_FORECAST, NO_GRAPH, normalize, readDependencyGraph, readEvolution, readEvolutionManifest, readForecast, readMetrics,
+    NO_EVOLUTION, NO_FORECAST, NO_GRAPH, readAnalysisArtefacts, readDependencyGraph, readEvolution, readEvolutionManifest, readForecast, readMetrics,
 } from './analysisFiles';
 import { dependenciesReport, evolutionReport, functionMetricOf, functionsReport, hotspotsReport, KEY_METRICS, metricsReport, NO_FUNCTION_METRICS } from './metricReports';
 import { anomaliesReport, fileRiskReport, forecastReport, smellKindOf, smellsReport } from './riskReports';
@@ -19,8 +20,8 @@ import { agentTurnsReport, readAgentFlowDataset, readSceneSelection, sceneSelect
  * Code-XR's analysis queries for AI agents (#632): one definition per query
  * (name, description, JSON Schema, run), shared by every surface that offers
  * them — the Code-XR MCP server the VS Code extension registers
- * (core/agent-context/mcpServer.ts), and the IDE's built-in agent and MCP
- * server (apps/ide, branch `ide`), which import this module as
+ * (core/agent-context/codexrMcpServer.ts), and the IDE's built-in agent and
+ * MCP server (apps/ide), which import this module as
  * `@codexr/core/agent-context/analysisQueries`. Each query only reads what an
  * analysis already wrote into its static folder; none starts an analysis or
  * opens a socket. One, get_file_story (#995), also reads one file's Git log
@@ -95,9 +96,9 @@ export const ALL_ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
         },
         summary: () => 'the project briefing',
         async run(args, root) {
-            const [records, forecast, graph, movie] = await Promise.all([readMetrics(root), readForecast(root), readDependencyGraph(root), readEvolutionManifest(root)]);
+            const artefacts = await readAnalysisArtefacts(root);
             const locale = briefingLocaleOf(stringArg(args, 'locale', false));
-            return clip(briefingText(buildProjectBriefing({ records, forecast, graph, movie }, { limit: limitArg(args, 8, 30), locale })));
+            return clip(briefingText(buildProjectBriefing(artefacts, { limit: limitArg(args, 8, 30), locale })));
         },
     },
     {
@@ -108,10 +109,8 @@ export const ALL_ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
         summary: (args) => `risk of ${pathOf(args)}`,
         async run(args, root, sources) {
             const file = stringArg(args, 'path', true) ?? '';
-            const [records, forecast, graph, movie, functions] = await Promise.all([
-                readMetrics(root), readForecast(root), readDependencyGraph(root), readEvolutionManifest(root), functionsOf(sources),
-            ]);
-            return clip(fileRiskReport({ path: file, records, forecast, graph, movie, functions }));
+            const [artefacts, functions] = await Promise.all([readAnalysisArtefacts(root), functionsOf(sources)]);
+            return clip(fileRiskReport({ path: file, ...artefacts, functions }));
         },
     },
     {

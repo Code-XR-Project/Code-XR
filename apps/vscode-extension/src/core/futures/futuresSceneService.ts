@@ -10,6 +10,8 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
+import { readAnalysisRows, rowPath } from '../artefacts/analysisRows';
+import { asRecord } from '../json/jsonRecord';
 import type { MergeResult } from '../worktrees/worktreeManager';
 import { isFutureActive, type FuturesSession } from './futuresModels';
 import { FuturesController, worktreeWorkspaces, type FuturesPorts } from './futuresOrchestrator';
@@ -17,7 +19,6 @@ import { isFuturesId } from './futuresPlan';
 import { buildFuturesScene, FUTURES_NONE_MESSAGE, FUTURES_SCENE_FOLDER, type FuturesBaseFile, type FuturesSceneDataset } from './futuresScene';
 import { listFuturesSessions, resolveFuturesDir } from './futuresStore';
 
-const MAX_DATA_JSON_BYTES = 64 * 1024 * 1024;
 /** Session writes come in bursts (one per status change of every future): rebuild once they settle. */
 export const FUTURES_WATCH_DEBOUNCE_MS = 300;
 /** How long after a watch starts it is trusted (FSEvents on macOS starts late). */
@@ -50,12 +51,9 @@ export interface FuturesSceneServiceOptions {
 
 /** One classic analysis row as a base file (path relative to the root), or null. */
 export function baseFileOf(row: unknown, root: string): FuturesBaseFile | null {
-    if (!row || typeof row !== 'object') { return null; }
-    const record = row as Record<string, unknown>;
-    const raw = [record.relativePath, record.filePath].find((value) => typeof value === 'string') as string | undefined;
-    if (!raw) { return null; }
-    const relative = (path.isAbsolute(raw) ? path.relative(root, raw) : raw).replace(/\\/g, '/').replace(/^\.?\/+/, '');
-    if (!relative || relative.startsWith('../')) { return null; }
+    const record = asRecord(row);
+    const relative = record && rowPath(record, root);
+    if (!record || !relative || relative.startsWith('../')) { return null; }
     const loc = [record.codeLines, record.totalLines].find((value) => typeof value === 'number') as number | undefined;
     return { path: relative, loc: loc ?? 0, complexity: totalComplexity(record) };
 }
@@ -77,16 +75,8 @@ function totalComplexity(record: Record<string, unknown>): number | null {
 
 /** The classic analysis of the folder (`<staticRoot>/data.json`), one entry per file. */
 export function readBaseFiles(staticRoot: string, root: string): FuturesBaseFile[] {
-    const file = path.join(staticRoot, 'data.json');
-    let rows: unknown;
-    try {
-        if (fs.statSync(file).size > MAX_DATA_JSON_BYTES) { return []; }
-        rows = JSON.parse(fs.readFileSync(file, 'utf8'));
-    } catch {
-        return [];
-    }
     const byPath = new Map<string, FuturesBaseFile>();
-    for (const row of Array.isArray(rows) ? rows : []) {
+    for (const row of readAnalysisRows(staticRoot)) {
         const entry = baseFileOf(row, root);
         if (entry) { byPath.set(entry.path, entry); }
     }

@@ -1,6 +1,7 @@
+import { normalize } from '../artefacts/readings';
 import * as fs from 'fs';
 import * as path from 'path';
-import { analysedFolderOf, NO_ANALYSIS, normalize, readMetrics } from './analysisFiles';
+import { analysedFolderOf, NO_ANALYSIS, readMetrics } from './analysisFiles';
 import { analysisPreamble, functionsFileOf, readFunctionsSnapshot, readLiveState, staleFileWarning, type AnalysisLiveState } from './analysisState';
 import { agentActionHandlers, type AgentActions } from './agentActions';
 import { ANALYSIS_QUERIES, type AnalysisQuery } from './analysisQueries';

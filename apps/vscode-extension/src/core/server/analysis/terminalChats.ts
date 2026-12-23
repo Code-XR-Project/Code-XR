@@ -1,14 +1,13 @@
 import * as path from 'node:path';
-import { claudeConfigDir } from '../../agent-flow/agentTraceSources';
 import { ClaudeChatReader, type AgentChatMessage } from '../../agent-flow/chatMessages';
 import { interactiveClaudeCodeProcesses, type ClaudeCodeProcess } from '../../agent-flow/claudeCodeSessionRegistry';
 import { JsonlTail } from '../../agent-flow/jsonlTail';
+import { claudeCodeTranscriptFile, claudeConfigDir } from '../../agent-flow/sessionStores';
 import { ancestorsOf, isInForeground } from '../../host/processTree';
 import { AgentVoiceChats, type VoiceChat } from '../../voice/agentVoiceChats';
 import { AgentVoiceMailbox, isListenerId } from '../../voice/agentVoiceMailbox';
 import { VoiceRefusal } from '../../voice/voiceRefusal';
 import { wordsOf } from './agentChatLog';
-import { claudeCodeTranscriptFile } from './lastTurn';
 
 /**
  * Talking from the scene to the Claude Code of a terminal of this host

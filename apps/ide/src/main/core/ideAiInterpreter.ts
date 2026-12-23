@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { HostAiAnswer, HostAiRequest } from '@codexr/core/host/codeXRHost';
-import { claudeOnPath, interpretWithClaudeCode, type ClaudeCodeLaunch } from '@codexr/core/voice/claudeCodeInterpreter';
+import { claudeOnPath, type ClaudeCodeLaunch } from '@codexr/core/agent-cli/claudeCli';
+import { interpretWithClaudeCode } from '@codexr/core/voice/claudeCodeInterpreter';
 
 /**
  * #682: the IDE adapter of `CodeXRHost.interpretWithAi` (the extension's is

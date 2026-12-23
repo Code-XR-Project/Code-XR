@@ -1,3 +1,5 @@
+import { reviewLines, splitHunks } from '@codexr/core/agent-review/hunkReview';
+
 /**
  * Line diff for agent edits (epic #189, A8): the hunks a proposed change is
  * made of, so the person can accept or reject each one. Pure, used by the
@@ -15,78 +17,19 @@ export interface Hunk {
     readonly lines: readonly string[];
 }
 
-/** Above this many cells the middle part is one hunk instead of an exact diff. */
-const MAX_CELLS = 4_000_000;
-
-export function splitLines(text: string): string[] {
-    return text.split('\n');
-}
-
-/** The hunks that turn `original` into `proposed`, in order. */
+/** The hunks that turn `original` into `proposed`, in order: the ones the per-hunk review of the shared core finds. */
 export function diffLines(original: string, proposed: string): Hunk[] {
-    const a = splitLines(original);
-    const b = splitLines(proposed);
-    let start = 0;
-    while (start < a.length && start < b.length && a[start] === b[start]) {
-        start += 1;
-    }
-    let endA = a.length;
-    let endB = b.length;
-    while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
-        endA -= 1;
-        endB -= 1;
-    }
-    const n = endA - start;
-    const m = endB - start;
-    if (n === 0 && m === 0) {
-        return [];
-    }
-    if (n === 0 || m === 0 || (n + 1) * (m + 1) > MAX_CELLS) {
-        return [{ originalStart: start, originalCount: n, modifiedStart: start, lines: b.slice(start, endB) }];
-    }
-    // Longest common subsequence over the middle, from the end so the walk goes forwards.
-    const width = m + 1;
-    const table = new Uint32Array((n + 1) * width);
-    for (let i = n - 1; i >= 0; i -= 1) {
-        for (let j = m - 1; j >= 0; j -= 1) {
-            table[i * width + j] = a[start + i] === b[start + j]
-                ? (table[(i + 1) * width + j + 1] ?? 0) + 1
-                : Math.max(table[(i + 1) * width + j] ?? 0, table[i * width + j + 1] ?? 0);
-        }
-    }
-    const hunks: Hunk[] = [];
-    let i = 0;
-    let j = 0;
-    let open: { originalStart: number; modifiedStart: number; originalCount: number; lines: string[] } | null = null;
-    const close = (): void => {
-        if (open) {
-            hunks.push(open);
-            open = null;
-        }
-    };
-    while (i < n || j < m) {
-        if (i < n && j < m && a[start + i] === b[start + j]) {
-            close();
-            i += 1;
-            j += 1;
-            continue;
-        }
-        open ??= { originalStart: start + i, modifiedStart: start + j, originalCount: 0, lines: [] };
-        if (j < m && (i >= n || (table[i * width + j + 1] ?? 0) >= (table[(i + 1) * width + j] ?? 0))) {
-            open.lines.push(b[start + j] ?? '');
-            j += 1;
-        } else {
-            open.originalCount += 1;
-            i += 1;
-        }
-    }
-    close();
-    return hunks;
+    return splitHunks(original, proposed).map((hunk) => ({
+        originalStart: hunk.baseStart,
+        originalCount: hunk.baseLines.length,
+        modifiedStart: hunk.diskStart,
+        lines: hunk.diskLines,
+    }));
 }
 
 /** The original with only the `accepted` hunks (by index) applied. */
 export function applyHunks(original: string, hunks: readonly Hunk[], accepted: ReadonlySet<number>): string {
-    const lines = splitLines(original);
+    const lines = reviewLines(original);
     const out: string[] = [];
     let cursor = 0;
     hunks.forEach((hunk, index) => {

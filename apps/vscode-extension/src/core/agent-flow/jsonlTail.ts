@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import { StringDecoder } from 'string_decoder';
 
 /** What reads the lines of a transcript: events (Agent Flow) or messages (the chat panel). */
 export interface LineReader<T> {
@@ -9,6 +10,8 @@ export interface LineReader<T> {
 export class JsonlTail<T> {
     private offset = 0;
     private remainder = '';
+    /** Holds the first bytes of a character the last read cut in two. */
+    private decoder = new StringDecoder('utf8');
     private started = false;
     private readonly file: string;
     private readonly parser: LineReader<T>;
@@ -25,7 +28,7 @@ export class JsonlTail<T> {
         const read: T[] = [];
         try {
             const size = fs.statSync(this.file).size;
-            if (size < this.offset) { this.offset = 0; this.remainder = ''; } // truncated / rewritten
+            if (size < this.offset) { this.offset = 0; this.remainder = ''; this.decoder = new StringDecoder('utf8'); } // truncated / rewritten
             if (size === this.offset) { return read; }
             const skipped = !this.started && size > this.lastBytes;
             if (skipped) { this.offset = size - this.lastBytes; }
@@ -35,7 +38,7 @@ export class JsonlTail<T> {
                 fs.readSync(fd, buffer, 0, buffer.length, this.offset);
                 this.offset = size;
                 this.started = true;
-                const lines = (this.remainder + buffer.toString('utf8')).split('\n');
+                const lines = (this.remainder + this.decoder.write(buffer)).split('\n');
                 this.remainder = lines.pop() ?? '';
                 // It starts in the middle of a line.
                 if (skipped) { lines.shift(); }

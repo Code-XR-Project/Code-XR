@@ -27,11 +27,6 @@ export interface ContextMention {
     readonly argument?: string;
 }
 
-/** The kinds whose data lives with the host's UI (the Problems panel, the terminal's screen): the UI sends a snapshot. */
-export function isSnapshotKind(kind: ContextMentionKind): boolean {
-    return kind === 'problems' || kind === 'terminal';
-}
-
 /** A project-relative path as mentions write it: forward slashes, no leading `./` or `/`. */
 export function normalizeMentionPath(value: string): string {
     return value.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '').replace(/^\/+/, '').trim();
