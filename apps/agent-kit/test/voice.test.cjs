@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { startMcp, textOf, KIT_BIN } = require('./helpers/mcpClient.cjs');
 
 const skip = fs.existsSync(KIT_BIN) ? false : 'dist/codexr.js is not built (npm run build)';
@@ -83,10 +84,12 @@ test('the voice tools are served only with --launcher, hidden from the model, an
     }
 });
 
+let copies = 0;
+
 /** Loads plugin/hooks/voice.js (launcher.js registers it) and its hooks, over a stand-in `$`. */
 async function loadModule(script) {
-    const source = fs.readFileSync(path.join(PLUGIN, 'hooks', 'voice.js'), 'utf8');
-    const { registerVoice, startVoice } = await import(`data:text/javascript,${encodeURIComponent(source)}#${Math.random()}`);
+    // A copy of its own each time: the module keeps which turn it answers.
+    const { registerVoice, startVoice } = await import(`${pathToFileURL(path.join(PLUGIN, 'hooks', 'voice.js')).href}?copy=${copies++}`);
     const hooks = {};
     registerVoice((event, handler) => { hooks[event] = handler; return { catch: () => undefined }; });
     // launcher.js's session.start hook starts it.

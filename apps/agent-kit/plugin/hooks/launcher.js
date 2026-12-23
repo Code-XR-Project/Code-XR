@@ -14,7 +14,7 @@
 
 import { completeAsTyped, startCompletion } from './completion.js';
 import { copyText, registerLinks } from './links.js';
-import { callServer, connect, tellServer } from './server.js';
+import { callServer, connect, tellServer, textOf } from './server.js';
 import { watchShare } from './share.js';
 import { registerVoice, startVoice } from './voice.js';
 
@@ -82,7 +82,7 @@ export const register = (on, options = {}) => {
     }
     const run = async (confirmed) => {
       const result = await callServer($, server, { args: e.args ?? '', session: await $.session.id(), confirmed, reply: 'answer', settings: { ...options } });
-      const text = result.content.map((block) => block.text ?? '').join('');
+      const text = textOf(result);
       return result.isError ? { text: `Code-XR: ${text}` } : JSON.parse(text);
     };
     let answer;

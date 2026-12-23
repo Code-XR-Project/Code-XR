@@ -18,6 +18,7 @@ import { runConfig, showValue } from './launcherConfig';
 import { describeHeadset, describeSharing, runShare, SHARE_USAGE, shareLine } from './launcherShare';
 import { completionTable } from './launcherCompletion';
 import { helpText, hotspotsText, isCommand, matchFile, metricsText, turnText } from './launcherReports';
+import { sessionOf, unquote } from '../cli/typedText';
 
 /**
  * `/code-xr` and its arguments (launcherReports.ts lists them) in Claude Code,
@@ -186,7 +187,7 @@ function describeStatus(status: RuntimeStatus): string {
 
 /** The folder an export goes to: a new one, or a dated one inside a folder that exists. */
 export function exportDestination(typed: string, root: string, target: string): string {
-    const bare = typed.replace(/^@/, '').replace(/^(["'])(.*)\1$/, '$2');
+    const bare = unquote(typed.replace(/^@/, ''));
     const dated = defaultExportFolder(target);
     if (!bare) {
         return dated;
@@ -434,8 +435,6 @@ export function answerOtherChats(options: LauncherOptions): (request: SceneLinkR
 
 /** These are about the chat they are typed in, not about the scene. */
 const OF_THE_CHAT = new Set(['help', 'turn', 'clean-chats']);
-
-const sessionOf = (args: Record<string, unknown>): string => (typeof args['session'] === 'string' ? args['session'].trim() : '');
 
 /** What the plugin tells its server without anybody typing /code-xr: it can never open a scene (#1162). */
 export function pluginEventHandler(options: LauncherOptions, asksOwner = true): McpToolHandler {

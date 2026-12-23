@@ -5,6 +5,7 @@ import type { FileVersionDelta } from '@codexr/core/metrics/fileVersionMetrics';
 import type { FunctionMetric } from '@codexr/core/metrics/functionMetrics';
 import type { LastTurn } from '@codexr/core/server/analysis/lastTurn';
 import { complexityChange, formatFunctionDelta, type FunctionDelta } from '@codexr/core/metrics/functionMetricsDelta';
+import { unquote } from '../cli/typedText';
 
 /**
  * What the `/code-xr` commands print (#1148): plain text for a terminal, for
@@ -146,7 +147,7 @@ export type FileMatch = { readonly record: FileMetrics } | { readonly error: str
  * with or without Claude Code's `@`), or just the end of it (`api.ts`).
  */
 export function matchFile(records: readonly FileMetrics[], typed: string, target: string): FileMatch {
-    const bare = typed.trim().replace(/^@/, '').replace(/^(["'])(.*)\1$/, '$2');
+    const bare = unquote(typed.trim().replace(/^@/, ''));
     const relative = path.isAbsolute(bare) ? path.relative(target, bare) : path.normalize(bare);
     const wanted = relative.replace(/\\/g, '/').replace(/^\.\//, '').toLowerCase();
     const exact = records.filter((record) => record.relativePath.toLowerCase() === wanted);

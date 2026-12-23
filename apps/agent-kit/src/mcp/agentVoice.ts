@@ -1,6 +1,7 @@
 import * as path from 'node:path';
 import type { McpToolHandler, McpToolResult } from '@codexr/core/agent-context/mcpProtocol';
 import { AgentVoiceMailbox, isListenerId } from '@codexr/core/voice/agentVoiceMailbox';
+import { sessionOf } from '../cli/typedText';
 
 /**
  * Talking to Claude from the scene (#1159): the plugin's hooks module
@@ -37,9 +38,9 @@ function json(value: unknown): McpToolResult {
     return { content: [{ type: 'text', text: JSON.stringify(value) }] };
 }
 
-function sessionOf(args: Record<string, unknown>): string | null {
-    const value = typeof args['session'] === 'string' ? args['session'].trim() : '';
-    return isListenerId(value) ? value : null;
+function listenerOfCall(args: Record<string, unknown>): string | null {
+    const session = sessionOf(args);
+    return isListenerId(session) ? session : null;
 }
 
 const APP_ONLY = { ui: { visibility: ['app'] } } as const;
@@ -60,7 +61,7 @@ export function agentVoiceHandlers(options: AgentVoiceOptions): McpToolHandler[]
             _meta: APP_ONLY,
         },
         async call(args) {
-            const session = sessionOf(args);
+            const session = listenerOfCall(args);
             if (!session) {
                 return { content: [{ type: 'text', text: 'voice_listen needs the session id.' }], isError: true };
             }
@@ -93,7 +94,7 @@ export function agentVoiceHandlers(options: AgentVoiceOptions): McpToolHandler[]
             _meta: APP_ONLY,
         },
         async call(args) {
-            const session = sessionOf(args);
+            const session = listenerOfCall(args);
             const text = typeof args['text'] === 'string' ? args['text'] : '';
             if (!session) {
                 return { content: [{ type: 'text', text: 'voice_reply needs the session id.' }], isError: true };
@@ -113,7 +114,7 @@ export function agentVoiceHandlers(options: AgentVoiceOptions): McpToolHandler[]
             _meta: APP_ONLY,
         },
         async call(args) {
-            const session = sessionOf(args);
+            const session = listenerOfCall(args);
             if (session) {
                 waits.get(session)?.abort();
                 await mailbox.withdraw(session);

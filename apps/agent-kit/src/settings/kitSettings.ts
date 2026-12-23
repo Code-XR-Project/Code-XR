@@ -4,6 +4,7 @@ import { DEFAULT_COLLABORATION_PROFILE, COLLABORATION_AVATARS, sanitizeCollabora
 import { CHART_PALETTES, DEFAULT_VISUALIZATION_SETTINGS, ENVIRONMENT_PRESETS, isValidHexColor } from '@codexr/core/charts/settings/settingsModel';
 import { chartTemplates } from '@codexr/core/charts/templateCharts';
 import { parseExcludedFolders } from '@codexr/core/analysis/watchers/excludedFolders';
+import { unquote } from '../cli/typedText';
 import { SCENE_PREFERENCES } from '../../../../packages/user-preferences/src/scenePreferences.js';
 
 /**
@@ -77,7 +78,7 @@ const parseColor = (text: string): string | undefined => {
 };
 /** A whole path: these hold for all projects, so there is no folder to start from. */
 const parseFile = (text: string): string | undefined => {
-    const file = text.trim().replace(/^(["'])(.*)\1$/, '$2').replace(/^~(?=[\\/])/, os.homedir());
+    const file = unquote(text.trim()).replace(/^~(?=[\\/])/, os.homedir());
     return !file || path.isAbsolute(file) ? file : undefined;
 };
 const CITY = 'The city view (Code analysis), not the one of Agent Flow.';

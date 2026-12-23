@@ -17,13 +17,13 @@
 // at turn.start by its text, and its answer at turn.complete by the turn id.) Claude Code versions without mods ignore this
 // file, so no session listens there and the scene offers no microphone.
 
+import { connect, textOf } from './server.js';
+
 const TOOL_LISTEN = 'voice_listen';
 const TOOL_REPLY = 'voice_reply';
 const TOOL_LEAVE = 'voice_leave';
 const LISTEN_MS = 20000;
 const RETRY_MS = 5000;
-const CONNECT_TRIES = 20;
-const CONNECT_WAIT_MS = 500;
 /** The sentence submitted, until its turn starts; then that turn, whose answer goes back to the scene. */
 let pending = null;
 let answering = null;
@@ -37,23 +37,15 @@ let ended = false;
 let following = null;
 const FOLLOW_MS = 15 * 60 * 1000;
 
-async function connect($) {
-  for (let tries = 0; tries < CONNECT_TRIES && !ended; tries++) {
-    const connection = await $.mcp.connect('code-xr');
-    if (connection.isConnected) {
-      return connection.server ?? 'plugin:code-xr:code-xr';
-    }
-    await $.clock.sleep(CONNECT_WAIT_MS);
-  }
-  return null;
-}
+/** The plugin's server, waited for while the session runs; undefined when it does not come. */
+const connectWhileOpen = async ($) => (await connect($, undefined, () => ended)).server;
 
 async function call($, server, tool, args) {
   const result = await $.mcp.call(server, tool, args, { asApp: true });
   if (result.isError) {
-    throw new Error(result.content.map((block) => block.text ?? '').join(''));
+    throw new Error(textOf(result));
   }
-  return JSON.parse(result.content.map((block) => block.text ?? '').join('') || '{}');
+  return JSON.parse(textOf(result) || '{}');
 }
 
 /** Runs for the session's life: one open voice_listen at a time; a newer loop (a reload) supersedes this one. */
@@ -62,7 +54,7 @@ async function listen($) {
   let server = null;
   while (!ended) {
     try {
-      server = server ?? await connect($);
+      server = server ?? await connectWhileOpen($);
       if (!server) {
         await $.clock.sleep(RETRY_MS);
         continue;
@@ -98,7 +90,7 @@ export function startVoice($) {
 /** Sends one message of the answering turn to the scene, after the ones before it. */
 function sendToScene($, turn, text, final) {
   turn.chain = turn.chain.then(async () => {
-    const server = await connect($);
+    const server = await connectWhileOpen($);
     if (server) {
       await call($, server, TOOL_REPLY, { session: await $.session.id(), utterance: turn.id ?? '', text, final });
     }
@@ -157,9 +149,9 @@ export const registerVoice = (on) => {
   on('session.end', async ($, e, next) => {
     ended = true;
     try {
-      const connection = await $.mcp.connect('code-xr');
-      if (connection.isConnected) {
-        await call($, connection.server ?? 'plugin:code-xr:code-xr', TOOL_LEAVE, { session: await $.session.id() });
+      const { server } = await connect($, 1);
+      if (server) {
+        await call($, server, TOOL_LEAVE, { session: await $.session.id() });
       }
     } catch {
       // The server is already gone: the scene drops this chat within a minute anyway.

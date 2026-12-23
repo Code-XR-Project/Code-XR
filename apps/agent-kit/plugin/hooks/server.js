@@ -8,18 +8,24 @@ const EVENT_TOOL = 'plugin_event';
 const CONNECT_TRIES = 20;
 const CONNECT_WAIT_MS = 500;
 
-export async function connect($, tries = CONNECT_TRIES) {
+/** `isOver` stops waiting for a session that ended meanwhile. */
+export async function connect($, tries = CONNECT_TRIES, isOver = () => false) {
   let problem = '';
-  for (let left = tries; left > 0; left--) {
+  for (let left = tries; left > 0 && !isOver(); left--) {
     const connection = await $.mcp.connect('code-xr');
     if (connection.isConnected) {
       return { server: connection.server ?? SERVER };
     }
     problem = connection.message ?? connection.reason ?? '';
-    await $.clock.sleep(CONNECT_WAIT_MS);
+    if (left > 1) {
+      await $.clock.sleep(CONNECT_WAIT_MS);
+    }
   }
   return { problem };
 }
+
+/** The text of what a tool answered. */
+export const textOf = (result) => result.content.map((block) => block.text ?? '').join('');
 
 /** Runs what the person typed after /code-xr. */
 export async function callServer($, server, input) {
