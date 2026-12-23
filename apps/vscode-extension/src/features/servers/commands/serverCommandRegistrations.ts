@@ -1,6 +1,5 @@
 import * as vscode from 'vscode';
 import {
-    configureServer,
     startLocalServer,
     configureHttpMode,
     configurePort,
@@ -26,7 +25,7 @@ export function getServerCommandRegistrations(
             id: 'codexr.server.configure',
             module: 'SERVER',
             description: 'Server configuration',
-            handler: configureServer,
+            handler: configureHttpMode,
             errorMessage: 'Failed to configure server'
         },
         {

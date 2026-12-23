@@ -12,19 +12,6 @@ import { getLogger } from '../../../platform/logging/sink';
 
 const logger = getLogger('SERVER');
 
-/**
- * Current server configuration state (legacy)
- */
-export interface LegacyServerConfig {
-    mode: string;
-    description: string;
-}
-
-let currentServerConfig: LegacyServerConfig = {
-    mode: 'HTTPS (generated local certificates)',
-    description: 'HTTPS with generated local certificates'
-};
-
 // Global multi-server launcher instance
 let multiServerLauncher: MultiServerLauncher | null = null;
 
@@ -43,45 +30,6 @@ function requireExtensionContext(
         return false;
     }
     return true;
-}
-
-/**
- * Opens server configuration panel
- */
-export async function configureServer(): Promise<void> {
-    logger.debug('Server configuration triggered');
-    
-    const options = [
-        'HTTPS (generated local certificates)',
-        'HTTPS (custom certificates)',
-        'HTTP (development only)'
-    ];
-    
-    const selected = await vscode.window.showQuickPick(options, {
-        placeHolder: 'Select server mode',
-        canPickMany: false
-    });
-    
-    if (selected) {
-        currentServerConfig.mode = selected;
-        switch (selected) {
-            case 'HTTPS (generated local certificates)':
-                currentServerConfig.description = 'HTTPS with generated local certificates';
-                break;
-            case 'HTTPS (custom certificates)':
-                currentServerConfig.description = 'HTTPS with custom certificates';
-                break;
-            case 'HTTP (development only)':
-                currentServerConfig.description = 'HTTP for development only';
-                break;
-        }
-        
-        logger.debug(() => `Configuration changed to ${currentServerConfig.mode}`);
-        void vscode.window.showInformationMessage(`SERVER: Configuration updated to ${currentServerConfig.mode}`);
-        
-        // Refresh the tree view
-        void vscode.commands.executeCommand('codexr.servers.refresh');
-    }
 }
 
 /**
