@@ -5,6 +5,7 @@ import type { HostDisposable } from '../host/codeXRHost';
 import { CollaborationProfileManager } from '../collaboration/collaborationProfileManager';
 import { ActiveServer } from '../server/registry/activeServerModel';
 import { getActiveServerRegistry } from '../server/registry/activeServerRegistry';
+import { ServerControl } from '../server/serverControl';
 import { ServerSettingsManager } from '../server/serverSettingsManager';
 import { DEFAULT_REMOTE_ACCESS_STATE, RemoteAccessState, tunnelOriginUrl } from './remoteAccessModel';
 import {
@@ -70,6 +71,7 @@ export class RemoteAccessManager implements HostDisposable {
     private readonly shares = new Map<string, ShareRecord>();
     private readonly guestConnections = new Map<string, GuestConnection>();
     private readonly registrySubscription: HostDisposable;
+    private readonly beforeStopSubscription: HostDisposable;
     /** Says when the link opens and when it stops (#1179); replaced in tests, where no link is real. */
     public watchLink: typeof watchPublicLink = watchPublicLink;
     private disposed = false;
@@ -77,6 +79,12 @@ export class RemoteAccessManager implements HostDisposable {
 
     private constructor(private readonly context: CoreContext) {
         this.binaryManager = new CloudflaredBinaryManager(context);
+        // The guests are told and the tunnel ends while the server still answers.
+        this.beforeStopSubscription = ServerControl.onBeforeStop(async (serverId) => {
+            if (this.shares.has(serverId)) {
+                await this.stopSharing(serverId, false);
+            }
+        });
         this.registrySubscription = getActiveServerRegistry().onRegistryChange((event) => {
             if (event.type === 'serverRemoved' && event.serverId) {
                 void this.stopSharing(event.serverId, false);
@@ -492,6 +500,7 @@ export class RemoteAccessManager implements HostDisposable {
         }
         this.disposed = true;
         this.registrySubscription.dispose();
+        this.beforeStopSubscription.dispose();
         for (const connection of this.guestConnections.values()) {
             connection.profileSubscription.dispose();
         }

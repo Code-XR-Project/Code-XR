@@ -298,6 +298,7 @@
 #### Fixed
 
 - **Server Configuration command and the Configure buttons** of a missing certificate: they ask for the mode and its files, and save them. They said that the configuration was updated and changed nothing.
+- **Guests from other networks are told that the session ended** however its server stops: also when its analysis is closed or launched again.
 
 #### Removed
 
