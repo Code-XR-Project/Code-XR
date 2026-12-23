@@ -332,6 +332,22 @@ async function charts() {
   await everyone('two people map two dimensions at once, both stay', mapped, (value) => changed(value) === 2);
   const both = await people.host.evaluate(field);
   await everyone('and everyone has the same', field, both);
+  // On cylinders, a field that is zero everywhere would leave no row to draw.
+  await pickChart(people.host, 'cyls');
+  await everyone('back to the cylinders', chart, ['cyls', 'babia-cyls']);
+  const refused = await people.lan.evaluate(() => {
+    const labels = () => [...document.querySelectorAll('a-text, [text]')].map((el) => String(el.getAttribute('value') || el.getAttribute('text')?.value || ''));
+    const count = document.querySelectorAll('.codexr-mapping-ui-option').length;
+    for (let at = 0; at < count; at += 1) {
+      document.querySelectorAll('.codexr-mapping-ui-option')[at]?.emit('click', {}, false);
+      if (labels().some((text) => text.includes('would be empty'))) { return true; }
+    }
+    return false;
+  });
+  assert.ok(refused, 'a field without a value above zero is refused, and the panel says why');
+  await everyone('and the cylinders stand', () => { const el = document.getElementById('chart'); return !new window.THREE.Box3().setFromObject(el.object3D).isEmpty(); }, true);
+  await quiet();
+  await everyone('with the same fields', field, await people.host.evaluate(field));
 }
 
 // ---- The room itself: the guide, a screen that follows, a lost connection -------

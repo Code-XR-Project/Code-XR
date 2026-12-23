@@ -267,6 +267,24 @@ test('a card opened offline does not stay when the room left that table and came
     assert.ok(ben.shows());
 });
 
+test('cards of a table the room left are closed, even if it is back at the same place', async (t) => {
+    const { page } = await room(t);
+    const link = await page();
+    const ana = pinnedCards(link);
+    const ben = pinnedCards(await page());
+    ana.click('a.ts');
+    await until(() => ben.shows('a.ts'), 'the first card');
+    link.cut();
+    await settle();
+    ana.click('b.ts');
+    ana.context = 'folder@3';
+    link.restore();
+    await until(() => ana.shows(), 'no card, as for who joins now');
+    // Without anything of its own to send, too.
+    ben.context = 'folder@3';
+    await until(() => ben.shows(), 'no card on the other page either');
+});
+
 test('a field picked offline on an analysis that is off the table is sent when it is back on it', async (t) => {
     const { page } = await room(t);
     const link = await page();

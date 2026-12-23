@@ -158,11 +158,13 @@ What the chat does because of it reaches everyone as steps of Agent Flow.
 | F30 | Drill-down: opening again the folder that was already open closed its cards on some pages only | The common component looks once a second whether a page still shows what the room has (`strayed`), and applies it again. F27 uses it too, and the cards of the dependency graph |
 | F31 | Agent Flow: who got the connection back could stay at another step than the room, paused, when the session was drawn again after the step was applied | The same check on the replay and on the movie of the evolution |
 | F32 | A field, a switch or a card changed offline while somebody else changed another one was not sent, but stayed on that page alone | What was done offline is compared with the room entry by entry: only what somebody else changed is dropped |
-| F33 | Drill-down: a card opened offline stayed on that page alone when the others went to another folder and came back | What the room holds nothing about is closed on the page that comes back |
+| F33 | Drill-down: a card opened offline stayed on that page alone when the others went to another folder and came back | Once a second the common component closes the cards of a table the room has left, on any page |
+| F34 | On cylinders, bubbles and pies, picking a field that is zero everywhere left that person's chart broken, without a word and without telling the room | The pick is refused and the panel says why |
+| F35 | Drill-down: going quickly from a folder to a file raised an error on the page, because the folder's city received the rows of the file | The city ignores rows that have no path (`babiaCompat.js`) |
 
 F17 to F20 were found with a check that now runs on every step of the harness: nothing a guest receives, over HTTP or a WebSocket, may name the folder above the project or say what a note says.
 
-F22 to F33 were found by the `crowd` section of the harness: in every analysis, all the people do random things at the same moment, twice, then once more with one of them offline, and when they stop every page, the one that came back and somebody who joins then have to show the same. The common component has the same test without a browser (`sharedInteractions.test.cjs`); 300 random orders ended the same for everybody.
+F22 to F35 were found by the `crowd` section of the harness: in every analysis, all the people do random things at the same moment, twice, then once more with one of them offline, and when they stop every page, the one that came back and somebody who joins then have to show the same. The common component has the same test without a browser (`sharedInteractions.test.cjs`); 300 random orders ended the same for everybody.
 
 ## Decided by the maintainer
 

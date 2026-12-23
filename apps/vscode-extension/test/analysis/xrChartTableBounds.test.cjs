@@ -204,6 +204,9 @@ test('the boats tree starts at the analysed folder, not at the root of the disk 
     assert.equal(builder.notiBuffer.data[0].uid, 'home/ana/proj', 'uids are untouched');
     assert.deepEqual(builder.notiBuffer.data[0].children.map((node) => node.name), ['src', 'lib']);
     assert.equal(Object.prototype.hasOwnProperty.call(builder.notiBuffer, 'set'), true, 'the buffer keeps its own set');
+    // The rows of a file (functions, without this path) behind the same source: the tree stays as it was.
+    builder.processData([{ drillPath: 'reports.py/add' }]);
+    assert.equal(builder.notiBuffer.data[0].name, 'proj');
     // build_root trees are left to Babia.
     const rooted = new TreeBuilder();
     rooted.data = { field: 'filePath', build_root: true };

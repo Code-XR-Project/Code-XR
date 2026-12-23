@@ -37,6 +37,10 @@
       state.selectedByDimension = nextMapping;
       confirmMapping();
     } else {
+      if (leavesChartEmpty(config, nextMapping)) {
+        setStatusMessage('Nothing here has a value above zero in "' + humanizeFieldName(fieldName) + '": the chart would be empty.', 'info', 4800);
+        return false;
+      }
       applyMappingSnapshot(config, nextMapping, 'mapping-ui-change');
       state.pendingMappingToken += 1;
       state.pendingMapping = {

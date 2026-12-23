@@ -144,7 +144,7 @@
         if (good && resend(good)) {
           return;
         }
-        if (lost && !options.read && entity.context !== currentContext() && lost.context === currentContext()) {
+        if (lost && !options.read && currentContext() !== null && entity.context !== currentContext()) {
           clearTable();
         }
         if (known && settled && !lost) {
@@ -223,8 +223,16 @@
           unconfirmed = null;
           reapply();
         }
-        if (latest && waiting === 0 && !unconfirmed && retryTimer === null
-          && currentContext() === latest.context && options.strayed?.(latest)) {
+        const context = currentContext();
+        if (!latest || waiting > 0 || unconfirmed || kept || context === null) {
+          return;
+        }
+        if (context !== latest.context) {
+          // Entries of a table the room left, even if it is back at the same place.
+          if (options.items && Object.keys(options.items()).length > 0) {
+            clearTable();
+          }
+        } else if (retryTimer === null && options.strayed?.(latest)) {
           reapply();
         }
       }
@@ -502,9 +510,21 @@
       return byKey;
     }
 
+    function openLegends(charts) {
+      let open = 0;
+      charts.forEach(function (chart) {
+        chart.boats.boxes.forEach(function (box) { open += box?.alreadyActive ? 1 : 0; });
+      });
+      return open;
+    }
+
     function chartPinItems() {
       const items = {};
-      chartBoxes(sharedCharts()).forEach(function (entry, key) {
+      const charts = sharedCharts();
+      if (openLegends(charts) === 0) {
+        return items;
+      }
+      chartBoxes(charts).forEach(function (entry, key) {
         if (entry.box.alreadyActive) {
           items[key] = 1;
         }
@@ -531,12 +551,8 @@
     function chartPinsStrayed(room) {
       const wanted = Object.keys(room.items || {});
       const charts = sharedCharts();
-      let open = 0;
-      charts.forEach(function (chart) {
-        chart.boats.boxes.forEach(function (box) { open += box?.alreadyActive ? 1 : 0; });
-      });
       // The usual case, told without working out every building's key.
-      if (open >= wanted.length) {
+      if (openLegends(charts) >= wanted.length) {
         return false;
       }
       const boxes = chartBoxes(charts);
