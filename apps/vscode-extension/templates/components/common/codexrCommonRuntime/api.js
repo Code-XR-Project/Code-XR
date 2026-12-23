@@ -83,7 +83,9 @@
     healthWindowAt: healthWindowAt,
     createHealthStrip: createHealthStrip,
     // The analysis modes' shell.
-    controllerPanelReady: controllerPanelReady
+    controllerPanelReady: controllerPanelReady,
+    loadModeDataset: loadModeDataset,
+    createAnalysisModeShell: createAnalysisModeShell
   };
 
   root.CodeXRCommonRuntime = root.CodeXRCommonRuntime || api;
