@@ -70,3 +70,23 @@ test('Active Servers follows the room of every server, once, and lets go of it w
         assert.equal(late.following(), 0, 'nothing is followed after the section goes');
     });
 });
+
+test('a server whose room cannot be followed does not stop the others from being followed', async () => {
+    await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+        const { getActiveServerRegistry } = requireOut('core/server/registry/activeServerRegistry.js');
+        const { followRooms } = requireOut('core/server/registry/roomFollower.js');
+        const registry = getActiveServerRegistry();
+        const broken = room();
+        broken.runtime.onConnectedParticipantsChanged = () => { throw new Error('closed'); };
+        register(registry, 4000, broken.runtime);
+        const fine = room();
+        register(registry, 4001, fine.runtime);
+
+        let changes = 0;
+        const following = followRooms(() => { changes++; });
+        fine.someoneMoves();
+        assert.equal(changes, 1);
+        following.dispose();
+        assert.equal(fine.following(), 0);
+    });
+});

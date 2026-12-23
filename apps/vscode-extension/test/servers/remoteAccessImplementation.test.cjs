@@ -178,8 +178,8 @@ test('active servers exposes expandable information, participants, and condition
     assert.match(items, /Local network address/);
     assert.match(items, /Connected users/);
     assert.match(items, /server\.remoteAccess\?\.status === 'shared'/);
-    assert.match(provider, /getConnectedParticipants\(\)/);
-    assert.match(provider, /onConnectedParticipantsChanged/);
+    assert.match(provider, /getConnectedParticipants\?\.\(\)/);
+    assert.match(provider, /followRooms\(/);
     assert.match(actions, /clipboard\.writeText\(state\.invitationUrl\)/);
 });
 
