@@ -10,7 +10,7 @@ import { PortManager } from './portManager';
 import type { CoreContext } from '../host/hostPaths';
 
 /**
- * A second door to a scene that is already served (#1151, `/code-xr vr`): a
+ * A second door to a scene that is already served (#1151, `/code-xr share`): a
  * listener that hands its requests and its WebSocket upgrades to the scene's
  * own HTTP server. The scene, its room and the pages open on this computer
  * stay as they are, and a headset joins them.

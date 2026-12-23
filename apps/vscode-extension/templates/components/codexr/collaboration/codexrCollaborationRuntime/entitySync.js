@@ -42,7 +42,7 @@
           return;
         case 'host-notice':
           // #1166: somebody waits to enter, with their code; the server sends it to this computer's pages only.
-          showNotice(message.payload?.message, 20000);
+          showNotice(message.payload?.message, message.payload?.code ? 60000 : 20000, false, message.payload?.code);
           return;
         case 'session-ended':
           shared.sessionEnded = true;

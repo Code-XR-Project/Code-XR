@@ -18,7 +18,7 @@ test('the link answers who has its token, and nobody once it is closed', async (
     const asked = [];
     let answer = 'done';
     const link = await SceneLink.open(async (request) => { asked.push(request); return answer; });
-    const request = { tool: 'run_command', args: { args: 'vr', prompt: 'línea\nnueva' } };
+    const request = { tool: 'run_command', args: { args: 'share', prompt: 'línea\nnueva' } };
     assert.equal(await askSceneLink(link.address, request), 'done');
     assert.deepEqual(asked, [request], 'without the token');
     assert.equal(await askSceneLink({ ...link.address, token: 'x'.repeat(48) }, request), null);
@@ -38,6 +38,7 @@ function chat(owner = null) {
         keepTurns: () => {}, currentSettings: () => settings,
         applySettings: async (given) => { settings = given; headset = given.network ? headset : null; },
         askOwner: async ({ tool, args }) => { calls.push(['askOwner', args.args ?? args.event]); return owner && owner({ tool, args }); },
+        stopSharing: async () => false,
         replaceOther: async () => { calls.push(['replaceOther']); },
         status: async () => ({ pythonReady: true, scene: headset && {}, servedHere: !!headset, headset }),
         openForHeadset: async () => {
@@ -55,8 +56,8 @@ test('a command typed in another chat runs in the one that has the scene, and it
     const first = chat();
     await first.options.runtime.openForHeadset();
     const second = chat(answerOtherChats(first.options));
-    const off = await second.run('vr off');
-    assert.match(off.text, /The network cannot open the scene any more/);
+    const off = await second.run('share off');
+    assert.match(off.text, /Who came in from your local network is out/);
     assert.deepEqual([off.set, first.settings().network, second.settings().network], [{ network: false }, false, false]);
     assert.deepEqual(first.calls, [], 'the one that answers never asks another');
     // What is about the chat itself is answered in it.
@@ -71,8 +72,8 @@ test('a command typed in another chat runs in the one that has the scene, and it
 
 test('with nobody to ask, the command runs in its own chat', async () => {
     const alone = chat();
-    assert.match((await alone.run('vr')).text, /No Code-XR scene is open from this chat/);
-    assert.deepEqual(alone.calls, [['askOwner', 'vr']]);
+    assert.match((await alone.run('share')).text, /No Code-XR scene is open from this chat/);
+    assert.deepEqual(alone.calls, [['askOwner', 'share']]);
 });
 
 test('another certificate opens the network again at once, only when it changes what is used', async () => {

@@ -62,7 +62,7 @@ resolver) and, once they have the name, opens the link from here.
 
 ## What a guest does not get (#1166)
 
-Whatever application shares (the extension, the IDE or `/code-xr share`):
+Whatever application shares (the extension, the IDE or `/code-xr share internet on`):
 
 - Where the project is on the host's computer. The folders above it read `-` in
   every answer and message to a guest from another network, and a guest's own
@@ -70,7 +70,7 @@ Whatever application shares (the extension, the IDE or `/code-xr share`):
 - The host role by default. A guest from another network never becomes host
   because the host left or arrived later; the host can still hand it over.
 
-`/code-xr share` also leaves the words of the chat out of Agent Flow until the
+`/code-xr share internet on` also leaves the words of the chat out of Agent Flow until the
 person agrees to `/code-xr share chat`
 ([agent-kit README](../../../agent-kit/README.md#sharing-across-networks-1166)).
 The extension and the IDE show Agent Flow whole to their guests.
