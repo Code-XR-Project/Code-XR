@@ -1,8 +1,8 @@
+import { percent } from '../artefacts/readings';
 import { readDependencyGraph, readEvolutionManifest, readForecast, readMetrics } from './analysisFiles';
 import { isFeaturePaused } from '../analysis/launch/pausedFeatures';
 import type { FileRiskInputs, FileRiskAssessment, RiskFinding, RiskFindingKind } from './riskReports';
 import { assessFileRisk, fileRiskText } from './riskReports';
-import { percent } from './queryArgs';
 
 /**
  * The risk lens (#637): the get_file_risk briefing (#632) as an editor shows

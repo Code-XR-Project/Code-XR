@@ -1,5 +1,6 @@
+import { nodePath, normalize, numeric } from '../artefacts/readings';
 import type { FunctionRecord, FunctionsSnapshot } from './analysisState';
-import { inScope, nodePath, normalize, type DependencyGraph, type EvolutionFrame, type FileMetrics, frameWhen } from './analysisFiles';
+import { inScope, type DependencyGraph, type EvolutionFrame, type FileMetrics, frameWhen } from './analysisFiles';
 import { round } from './queryArgs';
 
 /**
@@ -16,11 +17,6 @@ export const KEY_METRICS = [
     'maxFunctionLines', 'averageFunctionLines', 'maxFunctionParameters', 'averageFunctionNestingDepth',
     'maxCognitiveComplexity', 'averageMaintainabilityIndex', 'totalHalsteadBugs',
 ] as const;
-
-export function numeric(record: FileMetrics, metric: string): number | null {
-    const value = record[metric];
-    return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
 
 /** Totals and averages over `records`: what "how big / how complex is this folder" asks. */
 export function summarize(records: readonly FileMetrics[]): Record<string, number> {

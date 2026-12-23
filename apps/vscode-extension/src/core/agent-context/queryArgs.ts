@@ -46,5 +46,3 @@ export const round = (value: number, digits = 2): number => {
     const scale = 10 ** digits;
     return Math.round(value * scale) / scale;
 };
-
-export const percent = (value: number): string => `${Math.round(value * 100)}%`;

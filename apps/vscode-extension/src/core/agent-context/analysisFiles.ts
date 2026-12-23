@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { normalize } from '../artefacts/readings';
 import type { ArchitectureSmellsReport } from '../dependencies/architectureSmells';
 import type { ForecastDataset } from '../forecast/forecastModels';
 import type { EvolutionAnomaly } from '../history/evolutionAnomalies';
@@ -36,16 +37,8 @@ export async function readJson(file: string): Promise<unknown> {
     return JSON.parse(await fs.promises.readFile(file, 'utf8')) as unknown;
 }
 
-export const normalize = (value: string | undefined): string => (value ?? '').replace(/\\/g, '/').replace(/^\.?\/+/, '').replace(/\/+$/, '');
-
 export function inScope(file: string, scope: string): boolean {
     return !scope || file === scope || file.startsWith(`${scope}/`);
-}
-
-/** Whether `file` (a path as some artefact spells it: relative, anchored or absolute) is `relative`. */
-export function samePath(file: string, relative: string): boolean {
-    const spelled = file.replace(/\\/g, '/');
-    return !!relative && (normalize(spelled) === relative || spelled.endsWith(`/${relative}`));
 }
 
 export function recordsOf(data: unknown): FileMetrics[] {
@@ -111,12 +104,6 @@ export async function readDependencyGraph(root: string): Promise<DependencyGraph
     } catch {
         return null;
     }
-}
-
-/** A node's display path: its relative path for a project file, else its label or id. */
-export function nodePath(graph: DependencyGraph, id: string): string {
-    const node = graph.nodes.find((candidate) => candidate.id === id);
-    return node?.relativePath ? normalize(node.relativePath) : node?.label ?? id;
 }
 
 /** The last forecast, or null when none was computed (or the file is not one). */

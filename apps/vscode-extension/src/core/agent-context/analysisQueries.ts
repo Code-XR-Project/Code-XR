@@ -1,6 +1,7 @@
+import { normalize } from '../artefacts/readings';
 import type { FunctionsSnapshot } from './analysisState';
 import {
-    NO_EVOLUTION, NO_FORECAST, NO_GRAPH, normalize, readDependencyGraph, readEvolution, readEvolutionManifest, readForecast, readMetrics,
+    NO_EVOLUTION, NO_FORECAST, NO_GRAPH, readDependencyGraph, readEvolution, readEvolutionManifest, readForecast, readMetrics,
 } from './analysisFiles';
 import { dependenciesReport, evolutionReport, functionMetricOf, functionsReport, hotspotsReport, KEY_METRICS, metricsReport, NO_FUNCTION_METRICS } from './metricReports';
 import { anomaliesReport, fileRiskReport, forecastReport, smellKindOf, smellsReport } from './riskReports';
