@@ -115,12 +115,6 @@ export function buildCrumbs(target: DrillTarget, home: DrillTarget, rootLabel: s
     return crumbs;
 }
 
-/** The folder that holds a target ('' for top-level entries). */
-export function parentOf(relativePath: string): string {
-    const index = relativePath.lastIndexOf('/');
-    return index < 0 ? '' : relativePath.slice(0, index);
-}
-
 export function sameTarget(left: DrillTarget | null | undefined, right: DrillTarget | null | undefined): boolean {
     return !!left && !!right && left.kind === right.kind && left.relativePath === right.relativePath;
 }

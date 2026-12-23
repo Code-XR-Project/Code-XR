@@ -375,80 +375,6 @@ export class ActiveAnalysesDataService {
     }
 
     /**
-     * Get analysis by ID
-     */
-    public getAnalysisById(id: string): UnifiedAnalysisSession | undefined | null {
-        try {
-            if (!this.sessionRegistry) {
-                logger.warn('Session registry not initialized');
-                return null;
-            }
-
-            return this.sessionRegistry.getSession(id);
-        } catch (error) {
-            logger.error(`Error getting analysis ${id}:`, error);
-            return null;
-        }
-    }
-
-    /**
-     * Get analysis count by status
-     */
-    public getAnalysisCountByStatus(): { creating: number; analyzing: number; monitoring: number; completed: number; error: number; failed: number; closed: number; closing: number; total: number } {
-        const analyses = this.getAllActiveAnalyses();
-        
-        const counts = {
-            creating: 0,
-            analyzing: 0,
-            monitoring: 0,
-            completed: 0,
-            error: 0,
-            failed: 0,
-            closed: 0,
-            closing: 0,
-            total: analyses.length
-        };
-
-        for (const analysis of analyses) {
-            switch (analysis.status) {
-                case 'creating':
-                    counts.creating++;
-                    break;
-                case 'analyzing':
-                    counts.analyzing++;
-                    break;
-                case 'monitoring':
-                    counts.monitoring++;
-                    break;
-                case 'completed':
-                    counts.completed++;
-                    break;
-                case 'error':
-                    counts.error++;
-                    break;
-                case 'failed':
-                    counts.failed++;
-                    break;
-                case 'closed':
-                    counts.closed++;
-                    break;
-                case 'closing':
-                    counts.closing++;
-                    break;
-            }
-        }
-
-        return counts;
-    }
-
-    /**
-     * Get active analyses (alias for getAllActiveAnalyses for compatibility)
-     */
-    public getActiveAnalyses(): ActiveAnalysisItem[] {
-        return this.getAllActiveAnalyses();
-    }
-
-    /**
      * Get subsection item for the tree (SIMPLIFIED integration)
      */
     public getSubsectionItem(): CodeAnalysisTreeItem {
@@ -483,4 +409,3 @@ export class ActiveAnalysesDataService {
         }
     }
 }
-

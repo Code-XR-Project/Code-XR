@@ -28,10 +28,6 @@ export class DrillHistory {
         return this.entries[this.index];
     }
 
-    public get position(): number {
-        return this.index;
-    }
-
     public get length(): number {
         return this.entries.length;
     }
@@ -46,16 +42,6 @@ export class DrillHistory {
 
     public get atHome(): boolean {
         return sameTarget(this.current, this.home);
-    }
-
-    /** What back would show, without moving. */
-    public peekBack(): DrillTarget | null {
-        return this.canBack ? this.entries[this.index - 1] : null;
-    }
-
-    /** What forward would show, without moving. */
-    public peekForward(): DrillTarget | null {
-        return this.canForward ? this.entries[this.index + 1] : null;
     }
 
     /** Opens a target: a new entry after the current one, the forward stack is dropped. */

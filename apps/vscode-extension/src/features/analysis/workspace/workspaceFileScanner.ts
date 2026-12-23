@@ -1,13 +1,10 @@
 /**
- * Workspace File Scanner
- * Scans workspace for files and groups them by programming language
+ * The files of a workspace grouped by programming language, and each language's icon.
+ * The scan itself is in workspaceSnapshotService.ts.
  */
 
 import * as vscode from 'vscode';
-import { getLanguageForFile, LanguageInfo } from '../../../core/analysis/languages/languageMetadata';
-import { CodeXRLogger } from '../../../platform/logging/logger';
-
-const logger = CodeXRLogger.getLogger('WORKSPACE_FILE_SCANNER');
+import { LanguageInfo } from '../../../core/analysis/languages/languageMetadata';
 
 export interface FilesByLanguage {
     [languageName: string]: {
@@ -16,113 +13,7 @@ export interface FilesByLanguage {
     };
 }
 
-export interface WorkspaceFilesSummary {
-    supportedFiles: FilesByLanguage;
-    unsupportedFiles: string[];
-    totalLanguages: number;
-    totalFiles: number;
-}
-
 export class WorkspaceFileScanner {
-    /**
-     * Scan workspace for all files and group by programming language.
-     */
-    static async scanWorkspaceFiles(): Promise<WorkspaceFilesSummary> {
-        const supportedFiles: FilesByLanguage = {};
-        const unsupportedFiles: string[] = [];
-
-        try {
-            const workspaceFolders = vscode.workspace.workspaceFolders;
-            if (!workspaceFolders || workspaceFolders.length === 0) {
-                return {
-                    supportedFiles,
-                    unsupportedFiles,
-                    totalLanguages: 0,
-                    totalFiles: 0,
-                };
-            }
-
-            const excludePatterns = [
-                '**/node_modules/**',
-                '**/.*/**',
-                '**/.git/**',
-                '**/dist/**',
-                '**/build/**',
-                '**/out/**',
-                '**/coverage/**',
-                '**/.vscode/**',
-                '**/target/**',
-                '**/__pycache__/**',
-                '**/*.pyc',
-                '**/*.pyo',
-                '**/*.min.js',
-                '**/*.min.css',
-                '**/package-lock.json',
-                '**/yarn.lock',
-                '**/Cargo.lock',
-                '**/Gemfile.lock',
-            ];
-
-            for (const folder of workspaceFolders) {
-                const files = await vscode.workspace.findFiles(
-                    new vscode.RelativePattern(folder, '**/*'),
-                    `{${excludePatterns.join(',')}}`,
-                    10000,
-                );
-
-                for (const fileUri of files) {
-                    try {
-                        const stat = await vscode.workspace.fs.stat(fileUri);
-                        if (stat.type === vscode.FileType.Directory) {
-                            continue;
-                        }
-                    } catch {
-                        continue;
-                    }
-
-                    const filePath = fileUri.fsPath;
-                    const relativePath = vscode.workspace.asRelativePath(fileUri);
-                    const languageInfo = getLanguageForFile(filePath);
-
-                    if (languageInfo) {
-                        if (!supportedFiles[languageInfo.name]) {
-                            supportedFiles[languageInfo.name] = {
-                                language: languageInfo,
-                                files: [],
-                            };
-                        }
-                        supportedFiles[languageInfo.name].files.push(relativePath);
-                    } else {
-                        unsupportedFiles.push(relativePath);
-                    }
-                }
-            }
-
-            Object.values(supportedFiles).forEach((languageGroup) => {
-                languageGroup.files.sort();
-            });
-            unsupportedFiles.sort();
-
-            const totalLanguages = Object.keys(supportedFiles).length;
-            const totalFiles = Object.values(supportedFiles).reduce((sum, group) => sum + group.files.length, 0) + unsupportedFiles.length;
-
-            return {
-                supportedFiles,
-                unsupportedFiles,
-                totalLanguages,
-                totalFiles,
-            };
-        } catch (error) {
-            logger.warn('Workspace file scan failed.', error);
-            return {
-                supportedFiles,
-                unsupportedFiles,
-                totalLanguages: 0,
-                totalFiles: 0,
-            };
-        }
-    }
-
     /**
      * Get icon URI for a programming language.
      */
