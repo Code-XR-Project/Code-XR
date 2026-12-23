@@ -33,6 +33,7 @@
       "platform"
     ],
     "app": [
+      "core/agent-cli",
       "core/agent-context",
       "core/host",
       "core/python-env",
@@ -138,8 +139,8 @@
       "core/i18n"
     ],
     "core/futures": [
+      "core/agent-cli",
       "core/metrics",
-      "core/voice",
       "core/worktrees"
     ],
     "core/history": [
@@ -199,6 +200,7 @@
     ],
     "features/ai-agents": [
       "core/agent-board",
+      "core/agent-cli",
       "core/agent-context",
       "core/agent-flow",
       "core/agent-prompts",
@@ -211,7 +213,6 @@
       "core/i18n",
       "core/metrics",
       "core/server",
-      "core/voice",
       "platform"
     ],
     "features/analysis": [
@@ -246,11 +247,11 @@
       "platform"
     ],
     "features/futures": [
+      "core/agent-cli",
       "core/analysis",
       "core/futures",
       "core/metrics",
       "core/server",
-      "core/voice",
       "platform"
     ],
     "features/learn-more": [

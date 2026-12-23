@@ -1,7 +1,5 @@
 import { randomUUID } from 'crypto';
-import { spawn, type ChildProcess } from 'child_process';
-import { StringDecoder } from 'string_decoder';
-import { claudeInvocation, type ClaudeCodeLaunch, type SpawnLike } from '../voice/claudeCodeInterpreter';
+import { firstLineOf, runClaude, type ClaudeCodeLaunch, type ClaudeRunEnd, type SpawnLike } from '../agent-cli/claudeCli';
 import type { FutureAgentResult, FutureAgentRun, FutureAgentRunner } from './futuresOrchestrator';
 
 /**
@@ -193,8 +191,7 @@ class StreamReader {
                 agentSessionId: result.sessionId ?? sessionId,
             };
         }
-        const firstError = stderr.split(/\r?\n/).map((line) => line.trim()).find(Boolean);
-        return { ok: false, error: firstError ? firstError.slice(0, 300) : `Claude Code exited with code ${code}.`, summary: this.lastText.slice(0, MAX_SUMMARY), agentSessionId: sessionId };
+        return { ok: false, error: firstLineOf(stderr, 300) || `Claude Code exited with code ${code}.`, summary: this.lastText.slice(0, MAX_SUMMARY), agentSessionId: sessionId };
     }
 }
 
@@ -217,56 +214,36 @@ function cleanEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 
 /** The futures' agent port backed by headless Claude Code. Never throws: a failure is a result with `ok: false`. */
 export function claudeCodeFutureAgent(options: ClaudeFutureAgentOptions): FutureAgentRunner {
-    const spawnImpl: SpawnLike = options.spawnImpl ?? ((command, args, spawnOptions) => spawn(command, [...args], spawnOptions));
     const timeoutMs = options.timeoutMs ?? FUTURE_AGENT_TIMEOUT_MS;
-    return (run: FutureAgentRun) => new Promise<FutureAgentResult>((resolve) => {
+    return async (run: FutureAgentRun) => {
         const sessionId = (options.newSessionId ?? randomUUID)();
         run.report({ agentSessionId: sessionId, activity: 'Starting Claude Code' });
         const reader = new StreamReader((activity) => run.report({ activity }));
-        let child: ChildProcess;
-        try {
-            const invocation = claudeInvocation(options.launch, claudeFutureArgs(sessionId, options.model, run.testCommand));
-            child = spawnImpl(invocation.file, invocation.args, {
-                cwd: run.cwd, env: cleanEnv(options.env ?? process.env), windowsHide: true, windowsVerbatimArguments: invocation.verbatim, stdio: ['pipe', 'pipe', 'pipe'],
-            });
-        } catch (error) {
-            resolve({ ok: false, error: `Claude Code could not start: ${error instanceof Error ? error.message : String(error)}`, agentSessionId: null });
-            return;
-        }
-        let settled = false;
         let stderr = '';
-        const finish = (result: FutureAgentResult): void => {
-            if (!settled) {
-                settled = true;
-                clearTimeout(timer);
-                run.signal.removeEventListener('abort', onAbort);
-                resolve(result);
-            }
-        };
-        const onAbort = (): void => {
-            child.kill();
-            finish({ ok: false, error: 'Cancelled.', agentSessionId: sessionId });
-        };
-        const timer = setTimeout(() => {
-            child.kill();
-            finish({ ok: false, error: `Claude Code did not finish within ${Math.round(timeoutMs / 60_000)} minutes.`, summary: reader.lastText.slice(0, MAX_SUMMARY), agentSessionId: sessionId });
-        }, timeoutMs);
-        run.signal.addEventListener('abort', onAbort, { once: true });
-        // A character can fall across two reads.
-        const out = new StringDecoder('utf8');
-        const err = new StringDecoder('utf8');
-        child.stdout?.on('data', (chunk: Buffer) => reader.push(out.write(chunk)));
-        child.stderr?.on('data', (chunk: Buffer) => {
-            stderr = (stderr + err.write(chunk)).slice(-4000);
+        const end = await runClaude({
+            launch: options.launch, args: claudeFutureArgs(sessionId, options.model, run.testCommand), input: run.prompt,
+            cwd: run.cwd, env: cleanEnv(options.env ?? process.env), timeoutMs, spawnImpl: options.spawnImpl, signal: run.signal,
+            onStdout: (text) => reader.push(text),
+            onStderr: (text) => { stderr = (stderr + text).slice(-4000); },
         });
-        child.on('error', (error: NodeJS.ErrnoException) => {
-            finish({ ok: false, error: error.code === 'ENOENT' ? 'Claude Code (the claude command) was not found.' : error.message, agentSessionId: null });
-        });
-        child.on('close', (code) => {
-            reader.end();
-            finish(reader.outcome(code, stderr, sessionId));
-        });
-        child.stdin?.on('error', () => undefined);
-        child.stdin?.end(run.prompt);
-    });
+        if (end.how !== 'closed') {
+            return unfinished(end, sessionId, timeoutMs, reader.lastText);
+        }
+        reader.end();
+        return reader.outcome(end.code, stderr, sessionId);
+    };
+}
+
+/** The result of a run that did not reach its own end. */
+function unfinished(end: Exclude<ClaudeRunEnd, { how: 'closed' }>, sessionId: string, timeoutMs: number, said: string): FutureAgentResult {
+    switch (end.how) {
+        case 'aborted':
+            return { ok: false, error: 'Cancelled.', agentSessionId: sessionId };
+        case 'timeout':
+            return { ok: false, error: `Claude Code did not finish within ${Math.round(timeoutMs / 60_000)} minutes.`, summary: said.slice(0, MAX_SUMMARY), agentSessionId: sessionId };
+        case 'spawn-threw':
+            return { ok: false, error: `Claude Code could not start: ${end.error instanceof Error ? end.error.message : String(end.error)}`, agentSessionId: null };
+        case 'error':
+            return { ok: false, error: end.error.code === 'ENOENT' ? 'Claude Code (the claude command) was not found.' : end.error.message, agentSessionId: null };
+    }
 }

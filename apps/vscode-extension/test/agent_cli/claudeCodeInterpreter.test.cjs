@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
-const { interpretWithClaudeCode, findOnPath, claudeOnPath } = require('../../out/core/voice/claudeCodeInterpreter.js');
+const { findOnPath, claudeOnPath } = require('../../out/core/agent-cli/claudeCli.js');
+const { interpretWithClaudeCode } = require('../../out/core/voice/claudeCodeInterpreter.js');
 
 /** How Code-XR starts the person's own Claude Code for one answer (#682): what it runs, sends and reads. */
 

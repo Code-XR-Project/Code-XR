@@ -13,7 +13,7 @@ import { branchMetricsMeasure, FuturesController, gitTextIn, shellTestRunner, wo
 import { futuresPageHtml, parseFuturesAction, type FuturesPageAction, type FuturesPageState } from '../../core/futures/futuresPage';
 import { latestFuturesSession, resolveFuturesDir } from '../../core/futures/futuresStore';
 import { getActiveServerRegistry } from '../../core/server/registry/activeServerRegistry';
-import { claudeOnPath } from '../../core/voice/claudeCodeInterpreter';
+import { claudeOnPath } from '../../core/agent-cli/claudeCli';
 import { getLogger } from '../../platform/logging/sink';
 
 /**
