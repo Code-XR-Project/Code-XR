@@ -4,7 +4,7 @@ import type { AgentTraceEvent } from '../../agent-flow/agentFlowModels';
 import { claudeSubagentTranscripts } from '../../agent-flow/agentTraceSources';
 import { ClaudeCodeTranscriptParser } from '../../agent-flow/claudeCodeTranscript';
 import { claudeCodeTranscriptFile } from '../../agent-flow/sessionStores';
-import { asRecord, parseRecord } from '../../json/jsonRecord';
+import { asRecord, parseRecord } from '../../common/jsonRecord';
 import type { FileVersions } from '../../metrics/fileVersionMetrics';
 
 /**

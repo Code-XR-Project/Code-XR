@@ -20,7 +20,7 @@ import type { CityLayout } from './agentFlowLayout';
 import { type AgentTraceSource, type DiscoveryOptions, listAgentTraceSources, onLiveAgentTraceSourcesChanged, summarizeSource } from './agentTraceSources';
 import type { AgentChatMessage } from './chatMessages';
 import { readAnalysisRows, readArtefact, rowPath } from '../artefacts/analysisRows';
-import type { JsonRecord } from '../json/jsonRecord';
+import type { JsonRecord } from '../common/jsonRecord';
 import { deleteClaudeCodeChatOrExplain, type DeletedClaudeCodeChat } from './claudeCodeChats';
 
 export const AGENT_FLOW_FOLDER = 'agent-flow';

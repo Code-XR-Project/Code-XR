@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { asRecord, type JsonRecord } from '../json/jsonRecord';
+import { asRecord, type JsonRecord } from '../common/jsonRecord';
 
 /**
  * The files an analysis leaves in its folder, read by the services that draw

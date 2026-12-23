@@ -11,7 +11,7 @@
  * What is sent: the question, the file's path, the facts (metrics, dates,
  * author names, commit subjects). Never file contents.
  */
-import { parseRecord } from '../../json/jsonRecord';
+import { parseRecord } from '../../common/jsonRecord';
 import type { FileDossier } from './fileDossier';
 import { dossierText } from './fileDossier';
 import type { BuildingAnswer } from './localAnswer';

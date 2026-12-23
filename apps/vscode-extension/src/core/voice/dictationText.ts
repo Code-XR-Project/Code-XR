@@ -1,5 +1,5 @@
 import { SPEECH_PIECE_MAX_BYTES, float32ToPcm16, type SpeechLang } from './speechProtocol';
-import { langOf } from '../i18n/lang';
+import { langOf } from '../common/lang';
 
 /**
  * #951: the text side of dictation, shared by the Code-XR IDE's chat composer

@@ -1,5 +1,5 @@
 import type { BriefingHealth, BriefingItemKind, BriefingLevel, BriefingSource, BriefingXrMode } from './briefingModels';
-import { langOf, type Lang } from '../i18n/lang';
+import { langOf, type Lang } from '../common/lang';
 
 /**
  * Every word of the Project briefing (#646) a person reads, in English and

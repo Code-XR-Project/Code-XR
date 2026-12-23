@@ -22,7 +22,7 @@ const { AcpSessionEventMapper } = out('acpSessionEvents.js');
 const { layoutCity } = out('agentFlowLayout.js');
 const { buildAgentFlowDataset, relativeToRoot } = out('agentFlowBuilder.js');
 const { AgentFlowService, readAnalysisMetrics, readDependencyEdges, openAgentFlowInScenes, replayAgentFlowInScenes, registerAgentFlowController } = out('agentFlowService.js');
-const { PushAgentTraceSource, registerLiveAgentTraceSource, listAgentTraceSources, discoverClaudeCodeSessions, discoverCodexSessions, isWithinRoot, coveredByLive, hideAgentTraceSessions, onLiveAgentTraceSourcesChanged } = out('agentTraceSources.js');
+const { PushAgentTraceSource, registerLiveAgentTraceSource, listAgentTraceSources, discoverClaudeCodeSessions, discoverCodexSessions, coveredByLive, hideAgentTraceSessions, onLiveAgentTraceSourcesChanged } = out('agentTraceSources.js');
 const { sampleEvents, sampleBaseMetrics, EXT_ROOT, T0 } = require('../manual/agent-flow/sampleSession.cjs');
 
 const ROOT = '/work/demo';
@@ -548,8 +548,6 @@ test('Claude Code and Codex sessions of a folder are discovered from the local h
     assert.equal(listAgentTraceSources(root, options).length, 2);
     assert.equal(coveredByLive('codex:rollout-2026-11-28T10-00-00-abc', ['abc']), true);
     assert.equal(coveredByLive('claude-code:one', ['on']), false);
-    assert.equal(isWithinRoot(root, path.join(root, 'a')), true);
-    assert.equal(isWithinRoot(root, path.join(home, 'work')), false);
     assert.deepEqual(discoverClaudeCodeSessions(path.join(home, 'nothing'), options), []);
 });
 

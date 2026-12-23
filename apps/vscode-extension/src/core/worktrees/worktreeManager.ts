@@ -1,11 +1,13 @@
 import { promises as fs } from 'fs';
 import * as path from 'path';
+import { isSameOrInside, relativeInside } from '../common/containment';
+import { KeyedSerialQueue } from '../common/serialTasks';
 import { GitCommandError, GitNotFoundError, runWorktreeGit, type WorktreeGitOptions, type WorktreeGitResult } from './worktreeGit';
 import {
     agentBranchName, isAgentBranch, isSafeSessionId, parseNameStatus, parseNulList, parsePorcelain, parseWorktreeList, repoHash,
 } from './worktreeModel';
 import { assertMergeable, assertNoOperationInProgress, mainTreeStatus, MERGE_TIMEOUT_MS, runMerge, statusArgs } from './worktreeMerge';
-import { comparablePath, exists, isInside, isWorktreeFolder, readSidecar, sidecarPath, writeSidecar } from './worktreeFiles';
+import { comparablePath, exists, isWorktreeFolder, readSidecar, sidecarPath, writeSidecar } from './worktreeFiles';
 
 /**
  * Agent worktrees (AF12, #277): a chat can run in its own `git worktree`, on
@@ -123,10 +125,10 @@ export async function createWorktree(options: CreateWorktreeOptions): Promise<Cr
     }
     const context = await repoContext(projectRoot);
     const storageDir = path.resolve(options.storageDir);
-    if (isInside(storageDir, context.repoRoot)) {
+    if (isSameOrInside(context.repoRoot, storageDir)) {
         throw new WorktreeError('storage-inside-project', 'Agent worktrees must be stored outside the repository.');
     }
-    return withRepoLock(context.commonDir, async () => {
+    return repoLocks.run(context.commonDir, async () => {
         const repoDir = path.join(storageDir, repoHash(context.commonDir));
         await fs.mkdir(repoDir, { recursive: true });
         // Registered by its real path, so later comparisons with git's output hold (macOS /var -> /private/var).
@@ -221,7 +223,7 @@ export async function mergeIntoCurrent(info: WorktreeInfo, options: MergeOptions
         throw new WorktreeError('not-ours', `${info.branch} is not an agent branch.`);
     }
     const context = await repoContext(info.repoRoot);
-    return withRepoLock(context.commonDir, async () => {
+    return repoLocks.run(context.commonDir, async () => {
         const root = context.repoRoot;
         const branchRef = `refs/heads/${info.branch}`;
         if ((await git(root, ['rev-parse', '--verify', '-q', branchRef], { okExitCodes: [1] })).exitCode !== 0) {
@@ -259,7 +261,7 @@ export async function removeWorktree(info: WorktreeInfo, options: RemoveOptions)
         throw new WorktreeError('not-ours', `${info.branch} is not an agent branch; it is never deleted.`);
     }
     const context = await repoContext(info.repoRoot);
-    return withRepoLock(context.commonDir, async () => {
+    return repoLocks.run(context.commonDir, async () => {
         const root = context.repoRoot;
         const registered = await registeredWorktree(root, info.path);
         if (registered && registered.branch !== null && !isAgentBranch(registered.branch)) {
@@ -340,21 +342,8 @@ function git(cwd: string, args: readonly string[], options: WorktreeGitOptions =
     return runWorktreeGit(cwd, args, options);
 }
 
-const repoLocks = new Map<string, Promise<unknown>>();
-
-/** Runs `task` after every earlier task on the same repository has settled. */
-function withRepoLock<T>(key: string, task: () => Promise<T>): Promise<T> {
-    const previous = repoLocks.get(key) ?? Promise.resolve();
-    const next = previous.then(task, task);
-    const settled = next.then(() => undefined, () => undefined);
-    repoLocks.set(key, settled);
-    void settled.then(() => {
-        if (repoLocks.get(key) === settled) {
-            repoLocks.delete(key);
-        }
-    });
-    return next;
-}
+/** Everything that changes one repository runs alone. */
+const repoLocks = new KeyedSerialQueue<string>();
 
 async function repoContext(projectRoot: string): Promise<RepoContext> {
     let stdout: string;
@@ -373,7 +362,7 @@ async function repoContext(projectRoot: string): Promise<RepoContext> {
     const repoRoot = path.resolve(top);
     const realProject = await fs.realpath(projectRoot).catch(() => path.resolve(projectRoot));
     const realRepo = await fs.realpath(repoRoot).catch(() => repoRoot);
-    const subdir = isInside(realProject, realRepo) ? path.relative(realRepo, realProject) : '';
+    const subdir = relativeInside(realRepo, realProject) ?? '';
     return { repoRoot, commonDir: await fs.realpath(path.resolve(common)).catch(() => path.resolve(common)), subdir };
 }
 

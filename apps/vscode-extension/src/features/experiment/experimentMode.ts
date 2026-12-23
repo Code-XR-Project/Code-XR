@@ -11,7 +11,7 @@ import { getLogger } from '../../platform/logging/sink';
 import { recordExperimentEvent, setExperimentGate } from '../../core/experiment/sceneGate';
 import { watchExternalAgentPrompts } from '../../core/experiment/externalAgentPrompts';
 import { agentFlowExperimentFiles } from '../../core/agent-flow/agentFlowReportArchive';
-import { langOf, type Lang } from '../../core/i18n/lang';
+import { langOf, type Lang } from '../../core/common/lang';
 
 /**
  * #1028: "Code-XR: Open Experiment Mode". The study screens are the shared

@@ -9,7 +9,7 @@
  * question the classifier recognises.
  */
 
-import type { Lang } from '../../i18n/lang';
+import type { Lang } from '../../common/lang';
 
 export type TalkIntent = 'complexity' | 'history' | 'authors' | 'bugs' | 'risk' | 'dependencies' | 'refactor' | 'size' | 'summary';
 export type TalkLang = Lang;

@@ -11,7 +11,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { readAnalysisRows, rowPath } from '../artefacts/analysisRows';
-import { asRecord } from '../json/jsonRecord';
+import { asRecord } from '../common/jsonRecord';
 import type { MergeResult } from '../worktrees/worktreeManager';
 import { isFutureActive, type FuturesSession } from './futuresModels';
 import { FuturesController, worktreeWorkspaces, type FuturesPorts } from './futuresOrchestrator';

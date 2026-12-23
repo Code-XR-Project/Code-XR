@@ -10,8 +10,8 @@ Branch `claude/project-thread-g1bab1`, from `6f11d9c19`. Findings: [`audit-ai-ag
 | AI-21 | Comments that named a file, a branch and a rule that no longer exist. |
 | AI-10 | The IDE's chat diff is computed by the core's per-hunk review (`splitHunks`); its own copy of the algorithm is gone. |
 | AI-12 | `core/artefacts/readings.ts`: paths, numbers, graph nodes and back-tests are read the same way by the agent queries and the briefing. One `readAnalysisArtefacts` for the four files that the risk, the briefing and "ask this file" each read on their own. |
-| AI-15 | `core/json/jsonRecord.ts` (`asRecord`, `parseRecord`) for the transcript parsers, the chat readers, the MCP server and the voice protocol. A sub-agent's transcript is parsed once per line, not twice. |
-| AI-17 | `core/i18n/lang.ts` (`Lang`, `langOf`) decides whether a tag is Spanish. The catalogues of texts stay as they were. |
+| AI-15 | `core/common/jsonRecord.ts` (`asRecord`, `parseRecord`) for the transcript parsers, the chat readers, the MCP server and the voice protocol. A sub-agent's transcript is parsed once per line, not twice. |
+| AI-17 | `core/common/lang.ts` (`Lang`, `langOf`) decides whether a tag is Spanish. The catalogues of texts stay as they were. |
 | AI-6 | `core/agent-flow/sessionStores.ts` is the only module that knows where Claude Code and Codex keep their sessions. |
 | AI-7 | `core/voice/localModelService.ts`: the speech model and the voice are one kind of service. Each one gives its files, its check, its engine and how it is warmed. |
 | AI-14 | `core/agent-cli/claudeCli.ts` finds and runs the `claude` command, for voice interpretation, futures and both hosts. |

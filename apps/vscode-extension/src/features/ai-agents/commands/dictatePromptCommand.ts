@@ -4,7 +4,7 @@ import * as vscode from 'vscode';
 import { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
 import { handleDictationMessage } from '../../../core/server/analysis/dictationHost';
 import { getLogger } from '../../../platform/logging/sink';
-import { langOf, type Lang } from '../../../core/i18n/lang';
+import { langOf, type Lang } from '../../../core/common/lang';
 
 /**
  * #951: "Code-XR: Dictate Prompt". A small webview records through the same

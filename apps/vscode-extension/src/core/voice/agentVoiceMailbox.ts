@@ -2,6 +2,8 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { isSameOrInside } from '../common/containment';
+import { replaceFile } from '../common/replaceFile';
 
 /**
  * Talking to the agent from the scene (#1159): the scene's microphone sends
@@ -97,11 +99,7 @@ function samePath(a: string, b: string): boolean {
 }
 
 function inside(child: string, parent: string): boolean {
-    if (samePath(child, parent)) {
-        return true;
-    }
-    const relative = path.relative(path.resolve(parent), path.resolve(child));
-    return !!relative && !relative.startsWith('..') && !path.isAbsolute(relative);
+    return samePath(child, parent) || isSameOrInside(parent, child);
 }
 
 /** The top of the Git repository holding `folder` (`.git` is a folder, or a file in a worktree), or null. */
@@ -149,12 +147,8 @@ export function cleanMultiline(value: unknown, max: number): string {
     return value.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]+/g, ' ').trim().slice(0, max);
 }
 
-/** Written to a temporary name first: a reader never sees half a file. */
-async function writeJson(file: string, value: unknown): Promise<void> {
-    await fs.promises.mkdir(path.dirname(file), { recursive: true });
-    const temporary = `${file}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`;
-    await fs.promises.writeFile(temporary, JSON.stringify(value), 'utf8');
-    await fs.promises.rename(temporary, file);
+function writeJson(file: string, value: unknown): Promise<void> {
+    return replaceFile(file, JSON.stringify(value));
 }
 
 function isListenerRecord(value: Record<string, unknown>): value is Record<string, unknown> & { id: string; kind: AgentVoiceKind; root: string } {

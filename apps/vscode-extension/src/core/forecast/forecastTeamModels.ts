@@ -12,7 +12,7 @@
  */
 
 /** How authors are shown (the `team.authorNames` preference, packages/user-preferences). */
-import type { Lang } from '../i18n/lang';
+import type { Lang } from '../common/lang';
 
 export type TeamAuthorNames = 'initials' | 'names' | 'anonymous';
 

@@ -3,7 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { firstLineOf, runClaude, type ClaudeCodeLaunch, type ClaudeRun, type SpawnLike } from '../agent-cli/claudeCli';
 import type { HostAiAnswer, HostAiRequest } from '../host/codeXRHost';
-import { asRecord } from '../json/jsonRecord';
+import { asRecord } from '../common/jsonRecord';
 
 /**
  * #682: Claude Code as the interpreter of free-language scene commands,

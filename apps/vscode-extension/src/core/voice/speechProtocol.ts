@@ -19,8 +19,8 @@
  * empty) closes the recording; the host then answers one `final: true` message. Pure: no I/O.
  */
 
-import { asRecord } from '../json/jsonRecord';
-import type { Lang } from '../i18n/lang';
+import { asRecord } from '../common/jsonRecord';
+import type { Lang } from '../common/lang';
 
 export const VOICE_SPEECH_MESSAGE = 'voice-speech';
 export const VOICE_SPEECH_STATUS_MESSAGE = 'voice-speech-status';

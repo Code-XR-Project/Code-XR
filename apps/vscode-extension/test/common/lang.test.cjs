@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { langOf } = require('../../out/core/i18n/lang.js');
+const { langOf } = require('../../out/core/common/lang.js');
 const { briefingLocaleOf } = require('../../out/core/briefing/briefingLocale.js');
 const { dictationLanguage } = require('../../out/core/voice/dictationText.js');
 

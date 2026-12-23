@@ -12,7 +12,7 @@ import { MAIN_ACTOR_ID, type AgentStepKind, type AgentTraceEvent, type AgentTrac
 import { classifyShellCommand, grepLinePaths, searchHitsFromOutput } from './shellCommandClassifier';
 import { touchFromCreatedContent, touchFromPatch, touchFromReadWindow } from './lineTouches';
 import { mcpServersOfToolNames, parseMcpToolName } from './mcpServers';
-import { asRecord, parseRecord, type JsonRecord as Json } from '../json/jsonRecord';
+import { asRecord, parseRecord, type JsonRecord as Json } from '../common/jsonRecord';
 
 const PROMPT_LABEL_MAX = 160;
 

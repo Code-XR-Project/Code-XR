@@ -7,7 +7,7 @@
 import type { AgentTraceEvent } from './agentFlowModels';
 import { classifyShellCommand, parseApplyPatch, searchHitsFromOutput, unwrapShell } from './shellCommandClassifier';
 import { parseCodexMcpToolName } from './mcpServers';
-import { asRecord, parseRecord, type JsonRecord as Json } from '../json/jsonRecord';
+import { asRecord, parseRecord, type JsonRecord as Json } from '../common/jsonRecord';
 
 function str(value: unknown): string | undefined {
     return typeof value === 'string' && value.length > 0 ? value : undefined;

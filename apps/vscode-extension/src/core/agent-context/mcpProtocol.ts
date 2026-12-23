@@ -13,7 +13,7 @@
  * state between calls beyond what the client said in `initialize`.
  */
 
-import { asRecord } from '../json/jsonRecord';
+import { asRecord } from '../common/jsonRecord';
 
 export const LATEST_PROTOCOL_VERSION = '2025-06-18';
 export const SUPPORTED_PROTOCOL_VERSIONS: readonly string[] = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];

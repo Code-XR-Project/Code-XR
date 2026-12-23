@@ -7,7 +7,7 @@
  */
 import { isSyntheticPrompt, promptText, slashCommandLabel, WRAPPED_CONTEXT } from './claudeCodeTranscript';
 import { rolloutPrompt } from './codexRollout';
-import { asRecord, parseRecord, type JsonRecord as Json } from '../json/jsonRecord';
+import { asRecord, parseRecord, type JsonRecord as Json } from '../common/jsonRecord';
 
 export interface AgentChatMessage {
     readonly id: string;

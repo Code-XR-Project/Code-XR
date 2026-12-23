@@ -21,8 +21,9 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { isSameOrInside } from '../common/containment';
 import { claudeConfigDir, claudeProjectFolders, codexHomeDir, newestCodexDays, type StoreLocationOptions } from '../agent-flow/sessionStores';
-import { discoverClaudeCodeSessions, discoverCodexSessions, isWithinRoot, type AgentTraceSource, type DiscoveryOptions } from '../agent-flow/agentTraceSources';
+import { discoverClaudeCodeSessions, discoverCodexSessions, type AgentTraceSource, type DiscoveryOptions } from '../agent-flow/agentTraceSources';
 
 /** The tools Code-XR knows how to sync with (the IDE's preset agents). */
 export const CHAT_SYNC_TOOL_IDS = ['claude', 'codex', 'gemini'] as const;
@@ -273,7 +274,7 @@ function takesSession(root: string, session: ListedToolSession, seen: Set<string
  * add, which changes were the host's own, and which were made in the tool.
  */
 export function planChatSync(root: string, chats: readonly SyncedChatState[], listed: readonly ListedToolSession[], options: PlanOptions = {}): ChatSyncPlan {
-    const inside = options.isInside ?? isWithinRoot;
+    const inside = options.isInside ?? isSameOrInside;
     const byId = new Map(chats.map((chat) => [chat.agentSessionId, chat]));
     const add: ListedToolSession[] = [];
     const adopt: { agentSessionId: string; updatedAt: string }[] = [];

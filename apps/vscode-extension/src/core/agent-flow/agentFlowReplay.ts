@@ -13,7 +13,7 @@
  * inputs and requires the same output.
  */
 import { AGENT_FLOW_SCHEMA_VERSION, type AgentFlowDataset } from './agentFlowModels';
-import { asRecord, type JsonRecord as Json } from '../json/jsonRecord';
+import { asRecord, type JsonRecord as Json } from '../common/jsonRecord';
 
 export const AGENT_FLOW_REPLAY_KIND = 'codexr-agent-flow-replay';
 export const AGENT_FLOW_REPLAY_SCHEMA_VERSION = 1;

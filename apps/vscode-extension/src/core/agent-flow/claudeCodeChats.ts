@@ -18,7 +18,8 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
-import { type AgentTraceSource, claudeCodeTranscriptFiles, claudeCodeTranscriptLive, type DiscoveryOptions, isWithinRoot } from './agentTraceSources';
+import { isSameOrInside } from '../common/containment';
+import { type AgentTraceSource, claudeCodeTranscriptFiles, claudeCodeTranscriptLive, type DiscoveryOptions } from './agentTraceSources';
 import { claudeConfigDir } from './sessionStores';
 
 export interface DeleteClaudeCodeChatsOptions {
@@ -69,7 +70,7 @@ function safeEntry(entry: string, projects: string, kind: 'file' | 'dir'): strin
     if (stat.isSymbolicLink() || (kind === 'file' ? !stat.isFile() : !stat.isDirectory())) { return null; }
     let real: string;
     try { real = fs.realpathSync(entry); } catch { return null; }
-    return real !== projects && isWithinRoot(projects, real) ? real : null;
+    return real !== projects && isSameOrInside(projects, real) ? real : null;
 }
 
 type Skip = DeleteClaudeCodeChatsResult['skipped'][number];
@@ -126,7 +127,7 @@ export function deleteClaudeCodeChats(options: DeleteClaudeCodeChatsOptions): De
     const discoveryOptions = { claudeConfigDir: configDir, limit: ALL };
     const transcripts = claudeCodeTranscriptFiles(options.root, discoveryOptions)
         // Only a transcript that says where it ran: the folder name alone is lossy.
-        .filter((transcript) => transcript.cwd !== null && isWithinRoot(options.root, transcript.cwd) && SESSION_ID.test(transcript.sessionId));
+        .filter((transcript) => transcript.cwd !== null && isSameOrInside(options.root, transcript.cwd) && SESSION_ID.test(transcript.sessionId));
     const byId = new Map(transcripts.map((transcript) => [transcript.sessionId, transcript.file]));
     const except = options.exceptSessionId ? normalizeId(options.exceptSessionId) : null;
     for (const sessionId of requestedIds(options.sessionIds, () => [...byId.keys()])) {

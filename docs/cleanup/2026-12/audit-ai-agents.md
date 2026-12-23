@@ -136,7 +136,7 @@ Overall: the area is in good shape. There is no abandoned module. The value is i
 - `briefingLocale.ts:23`, `features/experiment/experimentMode.ts:52`, `dictatePromptCommand.ts:67`, `askFileCommands.ts:68`, `core/collaboration/anonymousName.ts:7` (reads Accept-Language). The type `'en' | 'es'` has at least nine names.
 - They differ on `es_ES`: only the briefing takes it as Spanish. VS Code sends `es`, so nobody sees it today.
 - Mechanisms: key catalogues (briefing, experiment, IDE), `{en, es}` pairs (mcp-config, `VoiceRefusal`), per-language functions (building-talk).
-- Change: one `X/core/i18n/lang.ts` with `Lang` and `langOf(tag)`. Do NOT force one catalogue format: the pairs suit data, the functions suit sentences that change shape, and nothing is broken.
+- Change: one `X/core/common/lang.ts` with `Lang` and `langOf(tag)`. Do NOT force one catalogue format: the pairs suit data, the functions suit sentences that change shape, and nothing is broken.
 - Covered by `projectBriefing.test.cjs`, `askFileCommand.test.cjs`, `anonymousNames.test.cjs`.
 
 ### AI-18 Small helpers with no home | duplicate | risk low | -50 lines

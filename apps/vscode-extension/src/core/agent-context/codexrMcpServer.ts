@@ -1,6 +1,7 @@
 import { normalize } from '../artefacts/readings';
 import * as fs from 'fs';
 import * as path from 'path';
+import { isSameOrInside } from '../common/containment';
 import { analysedFolderOf, NO_ANALYSIS, readMetrics } from './analysisFiles';
 import { analysisPreamble, functionsFileOf, readFunctionsSnapshot, readLiveState, staleFileWarning, type AnalysisLiveState } from './analysisState';
 import { agentActionHandlers, type AgentActions } from './agentActions';
@@ -85,11 +86,6 @@ export function parseArgs(argv: readonly string[]): CodexrMcpOptions {
     return { root: path.resolve(root), analysisDir: analysis, ...(state ? { stateFile: state } : {}) };
 }
 
-const isInside = (parent: string, child: string): boolean => {
-    const relative = path.relative(parent, child);
-    return !relative.startsWith('..') && !path.isAbsolute(relative);
-};
-
 /**
  * A `path` argument as the analysis spells it (relative to the analysed
  * folder): agents pass project-relative or absolute paths, and the analysed
@@ -99,10 +95,10 @@ export function toAnalysisPath(value: string, projectRoot: string, targetRoot: s
     const target = targetRoot ?? projectRoot;
     if (path.isAbsolute(value)) {
         const absolute = path.resolve(value);
-        return isInside(target, absolute) ? normalize(path.relative(target, absolute)) : normalize(value);
+        return isSameOrInside(target, absolute) ? normalize(path.relative(target, absolute)) : normalize(value);
     }
     const relative = normalize(value);
-    const prefix = isInside(projectRoot, target) ? normalize(path.relative(projectRoot, target)) : '';
+    const prefix = isSameOrInside(projectRoot, target) ? normalize(path.relative(projectRoot, target)) : '';
     if (prefix && (relative === prefix || relative.startsWith(`${prefix}/`))) {
         return relative.slice(prefix.length + 1);
     }
@@ -122,7 +118,7 @@ async function fileModifiedAt(target: string, relative: string): Promise<Date | 
         return null;
     }
     const absolute = path.resolve(target, relative);
-    if (!isInside(target, absolute)) {
+    if (!isSameOrInside(target, absolute)) {
         return null;
     }
     try {

@@ -27,7 +27,7 @@
  * under the room's 256 KB limit. Pure: no I/O.
  */
 
-import type { Lang } from '../i18n/lang';
+import type { Lang } from '../common/lang';
 
 export const VOICE_TTS_MESSAGE = 'voice-tts';
 export const VOICE_TTS_STATUS_MESSAGE = 'voice-tts-status';

@@ -1,4 +1,5 @@
 import * as path from 'path';
+import { isSameOrInside } from '../common/containment';
 import type { AnalysisSceneState } from './analysisState';
 
 /**
@@ -20,11 +21,6 @@ export interface SessionSummary {
 
 const LIVE_STATUSES: readonly string[] = ['analyzing', 'monitoring'];
 
-const isInside = (parent: string, child: string): boolean => {
-    const relative = path.relative(parent, child);
-    return !relative.startsWith('..') && !path.isAbsolute(relative);
-};
-
 export function pickAnalysisState(
     folder: string,
     sessions: readonly SessionSummary[],
@@ -33,7 +29,7 @@ export function pickAnalysisState(
 ): AnalysisSceneState {
     const candidates = sessions
         .filter((session) => session.targetType === 'directory' && LIVE_STATUSES.includes(session.status) && !!session.staticDir)
-        .filter((session) => isInside(path.resolve(folder), path.resolve(session.targetPath)))
+        .filter((session) => isSameOrInside(path.resolve(folder), path.resolve(session.targetPath)))
         .filter((session) => hasData(session.staticDir as string))
         .slice()
         // The widest analysis first (the whole folder beats a sub-folder), then the newest.
@@ -72,7 +68,7 @@ export function pickAnalysisForFile(
     const absolute = path.resolve(file);
     const picked = sessions
         .filter((session) => session.targetType === 'directory' && LIVE_STATUSES.includes(session.status) && !!session.staticDir)
-        .filter((session) => isInside(path.resolve(session.targetPath), absolute) && path.resolve(session.targetPath) !== absolute)
+        .filter((session) => isSameOrInside(path.resolve(session.targetPath), absolute) && path.resolve(session.targetPath) !== absolute)
         .filter((session) => hasData(session.staticDir as string))
         .slice()
         .sort((a, b) => a.targetPath.length - b.targetPath.length || b.startedAt - a.startedAt)[0];

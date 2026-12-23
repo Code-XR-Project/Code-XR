@@ -18,6 +18,7 @@ Every `*.test.cjs` below `test/` is collected by `npm run test:unit`, except und
 - `test/automations`: the host-neutral automations of the core (`core/automations`): triggers, schedule maths, HEAD-move rules, metric thresholds, prompt templates and the engine on a fake clock, shared with the Code-XR IDE (#950).
 - `test/baseline`: the feature baseline of the cleanup epic (#26): a snapshot of everything a user can see, invoke or rely on, and the register of the only removals the maintainer authorized. `node test/baseline/featureSurface.cjs --write` regenerates it and refuses to drop an unauthorized entry.
 - `test/collaboration`: collaborative XR sessions.
+- `test/common`: the small helpers the whole core shares (`core/common`): whether a path is inside a folder (on both platforms), whole-file writes, serial tasks and the language tag.
 - `test/commands`: command registration contract tests (the real `registerAllCommands` under the fake vscode, tied to package.json).
 - `test/directory_analysis`: directory watcher and reanalysis data tests.
 - `test/host`: the `CodeXRHost` seam of the core (#13): `core/host` stays vscode-free, and the VS Code adapter (`app/host/vscodeHost.ts`) forwards each member to the call the core makes today.

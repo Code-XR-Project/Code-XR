@@ -1,5 +1,6 @@
 import { promises as fs } from 'fs';
 import * as path from 'path';
+import { replaceFile } from '../common/replaceFile';
 import { runWorktreeGit } from '../worktrees/worktreeGit';
 import { FUTURES_SESSION_VERSION, type FuturesSession } from './futuresModels';
 import { isFuturesId } from './futuresPlan';
@@ -40,11 +41,7 @@ function sessionFile(dir: string, id: string): string {
 }
 
 export async function saveFuturesSession(dir: string, session: FuturesSession): Promise<void> {
-    const target = sessionFile(dir, session.id);
-    await fs.mkdir(dir, { recursive: true });
-    const temporary = `${target}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
-    await fs.writeFile(temporary, `${JSON.stringify(session, null, 2)}\n`, 'utf8');
-    await fs.rename(temporary, target);
+    await replaceFile(sessionFile(dir, session.id), `${JSON.stringify(session, null, 2)}\n`);
 }
 
 /** A stored session, checked loosely: the shape the readers rely on. */

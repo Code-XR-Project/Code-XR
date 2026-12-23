@@ -6,8 +6,9 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
+import { relativeInside } from '../common/containment';
 import { readAnalysisRows, rowPath } from '../artefacts/analysisRows';
-import type { JsonRecord } from '../json/jsonRecord';
+import type { JsonRecord } from '../common/jsonRecord';
 import { streamGitLines } from '../history/gitLineStream';
 import { ForecastLogParser, forecastGitArgs } from './forecastGitLog';
 import { buildForecastDataset, isForecastCodePath, type ForecastFileMetrics } from './forecastBuilder';
@@ -393,8 +394,7 @@ export class ForecastService {
 
 /** A path as the scene shows it: relative to the analysed folder when inside it. */
 function relativeLabel(root: string, file: string): string {
-    const relative = path.relative(root, file);
-    return (relative && !relative.startsWith('..') && !path.isAbsolute(relative) ? relative : file).replace(/\\/g, '/');
+    return (relativeInside(root, file) || file).replace(/\\/g, '/');
 }
 
 /** Largest external predictions file read (#992). */

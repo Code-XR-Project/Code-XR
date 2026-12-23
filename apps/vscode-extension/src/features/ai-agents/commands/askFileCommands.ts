@@ -8,7 +8,7 @@ import { getHost } from '../../../core/host/hostRegistry';
 import { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
 import { currentRiskLens } from '../services/riskLens';
 import { isFeaturePaused, pausedFeatureMessage } from '../../../core/analysis/launch/pausedFeatures';
-import { langOf } from '../../../core/i18n/lang';
+import { langOf } from '../../../core/common/lang';
 
 /**
  * #1005: "Code-XR: Ask This File..." — the editor half of "talk to the

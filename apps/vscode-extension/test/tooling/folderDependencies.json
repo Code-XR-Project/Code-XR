@@ -61,17 +61,16 @@
       "core/analysis",
       "core/artefacts",
       "core/briefing",
+      "core/common",
       "core/dependencies",
       "core/forecast",
       "core/history",
       "core/host",
-      "core/i18n",
-      "core/json",
       "core/metrics"
     ],
     "core/agent-flow": [
       "core/artefacts",
-      "core/json"
+      "core/common"
     ],
     "core/agent-prompts": [
       "core/metrics"
@@ -91,7 +90,7 @@
       "shared"
     ],
     "core/artefacts": [
-      "core/json"
+      "core/common"
     ],
     "core/automations": [
       "core/dependencies",
@@ -100,10 +99,10 @@
     "core/briefing": [
       "core/analysis",
       "core/artefacts",
+      "core/common",
       "core/dependencies",
       "core/forecast",
-      "core/history",
-      "core/i18n"
+      "core/history"
     ],
     "core/charts": [
       "core/host",
@@ -111,13 +110,15 @@
       "shared"
     ],
     "core/chat-sync": [
-      "core/agent-flow"
+      "core/agent-flow",
+      "core/common"
     ],
     "core/claude-sessions": [],
     "core/collaboration": [
       "core/host",
       "platform"
     ],
+    "core/common": [],
     "core/dependencies": [
       "core/analysis",
       "core/host"
@@ -136,14 +137,13 @@
     ],
     "core/forecast": [
       "core/artefacts",
-      "core/history",
-      "core/i18n",
-      "core/json"
+      "core/common",
+      "core/history"
     ],
     "core/futures": [
       "core/agent-cli",
       "core/artefacts",
-      "core/json",
+      "core/common",
       "core/metrics",
       "core/worktrees"
     ],
@@ -152,8 +152,6 @@
       "core/host"
     ],
     "core/host": [],
-    "core/i18n": [],
-    "core/json": [],
     "core/metrics": [],
     "core/python-env": [
       "core/host",
@@ -173,13 +171,13 @@
       "core/briefing",
       "core/charts",
       "core/collaboration",
+      "core/common",
       "core/dependencies",
       "core/drilldown",
       "core/forecast",
       "core/futures",
       "core/history",
       "core/host",
-      "core/json",
       "core/metrics",
       "core/remote-access",
       "core/voice",
@@ -188,11 +186,12 @@
     ],
     "core/voice": [
       "core/agent-cli",
-      "core/host",
-      "core/i18n",
-      "core/json"
+      "core/common",
+      "core/host"
     ],
-    "core/worktrees": [],
+    "core/worktrees": [
+      "core/common"
+    ],
     "core/xr": [],
     "features/active-servers": [
       "core/collaboration",
@@ -213,8 +212,8 @@
       "core/briefing",
       "core/chat-sync",
       "core/claude-sessions",
+      "core/common",
       "core/host",
-      "core/i18n",
       "core/metrics",
       "core/server",
       "platform"
@@ -246,8 +245,8 @@
     ],
     "features/experiment": [
       "core/agent-flow",
+      "core/common",
       "core/experiment",
-      "core/i18n",
       "platform"
     ],
     "features/futures": [

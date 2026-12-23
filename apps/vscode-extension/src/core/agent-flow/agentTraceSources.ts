@@ -14,6 +14,7 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
+import { isSameOrInside } from '../common/containment';
 import type { AgentTraceEvent, AgentTraceSourceKind, AgentTraceSourceSummary } from './agentFlowModels';
 import { ClaudeCodeTranscriptParser } from './claudeCodeTranscript';
 import { claudeCodeSessionRunning } from './claudeCodeSessionRegistry';
@@ -72,12 +73,6 @@ function sameRoot(a: string, b: string): boolean {
         return process.platform === 'win32' || process.platform === 'darwin' ? resolved.toLowerCase() : resolved;
     };
     return norm(a) === norm(b);
-}
-
-/** True when `child` is `root` or inside it. */
-export function isWithinRoot(root: string, child: string): boolean {
-    const rel = path.relative(path.resolve(root), path.resolve(child));
-    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
 /** Registers a live source for a root; returns the unregister function. */
@@ -345,7 +340,7 @@ export function claudeCodeTranscriptFiles(root: string, options: DiscoveryOption
     for (const file of newestFirst(dirs.flatMap(listJsonl), options.limit ?? MAX_LIST)) {
         const { cwd, prompt } = peekTranscript(file, () => new ClaudeCodeTranscriptParser(), CLAUDE_PEEK_BYTES);
         // The encoded name is lossy (`a-b` and `a/b` collide): confirm with the recorded cwd.
-        if (cwd && !isWithinRoot(root, cwd)) { continue; }
+        if (cwd && !isSameOrInside(root, cwd)) { continue; }
         found.push({ file, sessionId: path.basename(file, '.jsonl'), cwd, prompt });
     }
     return found;
@@ -381,7 +376,7 @@ export function discoverCodexSessions(root: string, options: DiscoveryOptions = 
     for (const file of candidates) {
         if (sources.length >= limit) { break; }
         const { cwd, prompt } = peekTranscript(file, () => new CodexRolloutParser());
-        if (!cwd || !isWithinRoot(root, cwd)) { continue; }
+        if (!cwd || !isSameOrInside(root, cwd)) { continue; }
         const id = `codex:${path.basename(file, '.jsonl')}`;
         sources.push(new JsonlFileAgentTraceSource({
             id, kind: 'codex', agent: 'Codex', file, title: titleFrom(prompt, 'Codex session'), createParser: () => new CodexRolloutParser(),
@@ -402,7 +397,7 @@ export function coveredByLive(sourceId: string, agentSessionIds: readonly string
 
 /** Every source for a root: live ones first, then transcripts, newest first (a transcript a live chat already shows is left out). */
 export function listAgentTraceSources(root: string, options: DiscoveryOptions = {}): AgentTraceSource[] {
-    const live = [...liveSources.values()].filter((entry) => sameRoot(entry.root, root) || isWithinRoot(root, entry.root)).map((entry) => entry.source);
+    const live = [...liveSources.values()].filter((entry) => sameRoot(entry.root, root) || isSameOrInside(root, entry.root)).map((entry) => entry.source);
     const covered = [...live.map((source) => source.agentSessionId?.() ?? null).filter((id): id is string => !!id), ...hiddenAgentSessions];
     const files = [...discoverClaudeCodeSessions(root, options), ...discoverCodexSessions(root, options)]
         .filter((source) => !coveredByLive(source.id, covered))
