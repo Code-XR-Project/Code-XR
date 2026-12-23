@@ -460,7 +460,16 @@
       if (!wanted.length) {
         return;
       }
-      const boxes = chartBoxes(sharedCharts());
+      const charts = sharedCharts();
+      let open = 0;
+      charts.forEach(function (chart) {
+        chart.boats.boxes.forEach(function (box) { open += box?.alreadyActive ? 1 : 0; });
+      });
+      // The usual case, told without working out every building's key.
+      if (open >= wanted.length) {
+        return;
+      }
+      const boxes = chartBoxes(charts);
       if (wanted.some(function (key) { return boxes.has(key) && !boxes.get(key).box.alreadyActive; })) {
         chartPins.reapply();
       }

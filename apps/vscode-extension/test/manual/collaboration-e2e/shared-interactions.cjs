@@ -448,6 +448,8 @@ async function compare(by, left, right) {
     state.selected = { left: commits[a].id, right: commits[b].id };
     return state.selected;
   }, [left, right]);
+  // After another comparison the controller shows its charts, not the picker.
+  await by.evaluate(() => window.CodeXRMappingUiRuntime.showPanelView('historical-selection'));
   await press(by, 'Compare');
   await everyone('a guest compares two commits, everyone sees both cities', compared, [picked.left, picked.right]);
   await quiet();
@@ -661,7 +663,10 @@ async function session(kind, sections) {
   } catch (error) { failed = error; }
   fs.writeFileSync(path.join(work, 'pages.log'), logs.join('\n'));
   // A-Frame's and BabiaXR's own: an animation that begins or ends on a chart that has just left the table.
-  const errors = logs.filter((entry) => /PAGEERROR|Shared interaction|PRIVATE/.test(entry) && !/at beginAnimation \(.*aframe|reading 'removeChild'[^]*aframe-babia-components/.test(entry));
+  // A frame asked for just as a new movie replaced the old one is gone: the only 404 that is right.
+  const theirs = /at beginAnimation \(.*aframe|reading 'removeChild'[^]*aframe-babia-components|Error: 404\s+at getJSON/;
+  const errors = logs.filter((entry) => /PAGEERROR|Shared interaction|PRIVATE|status of 404/.test(entry) && !theirs.test(entry)
+    && !/404.*\/(codexr-export-manifest\.json|evolution\/revision-\d+\/data\d+\.json)/.test(entry));
   stopEverything();
   failures.forEach((entry) => console.log('NOT THE SAME  ' + entry));
   if (errors.length) { console.log(errors.slice(0, 10).join('\n')); }
