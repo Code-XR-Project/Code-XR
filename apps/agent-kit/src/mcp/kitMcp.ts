@@ -8,7 +8,8 @@ import cityViewScript from '@codexr-kit-view/cityView.js?raw';
 import cityViewTemplate from '@codexr-kit-assets/cityView.html?raw';
 import type { KitRuntime } from '../runtime/kitRuntime';
 import { cityPayload, cityText } from './cityPayload';
-import { agentDataToolsPaused } from '@codexr/core/agent-context/agentDataTools';
+import { AGENT_DATA_KINDS, agentDataToolsPaused, type AgentDataKind } from '@codexr/core/agent-context/agentDataTools';
+import { DEFAULT_KIT_SETTINGS, sharedPreference, type KitSettings } from '../settings/kitSettings';
 import { cleanChatsHandler } from './cleanChats';
 import { launcherHandler, pluginEventHandler } from './launcherCommand';
 import { agentVoiceHandlers } from './agentVoice';
@@ -55,6 +56,13 @@ export interface KitMcpOptions {
     readonly sessionId?: () => string | null;
     /** Also serve the tool the Claude Code plugin's hooks answer /code-xr with (#1144). */
     readonly launcher?: boolean;
+    /** The person's settings when the server started (#1154); the defaults when nothing gave any. */
+    readonly settings?: KitSettings | null;
+}
+
+/** #1215: the kinds of data the person's settings let Claude ask for. */
+export function agentDataKindsOf(settings: KitSettings): readonly AgentDataKind[] {
+    return AGENT_DATA_KINDS.filter((kind) => sharedPreference(settings, `agentData.${kind}`) !== false);
 }
 
 function showCityHandler(options: KitMcpOptions, server: () => McpToolServer | null): McpToolHandler {
@@ -108,6 +116,9 @@ export function createKitMcpServer(options: KitMcpOptions): McpToolServer {
         ANALYSIS_QUERIES,
         {
             ...(options.runtime ? { actions: options.runtime } : {}),
+            // #1215: the data Claude may ask for, as the person set it in /config (or /code-xr config while it runs).
+            dataKinds: agentDataKindsOf(options.settings ?? DEFAULT_KIT_SETTINGS),
+            dataAllowed: (kind) => agentDataKindsOf(options.runtime?.currentSettings() ?? options.settings ?? DEFAULT_KIT_SETTINGS).includes(kind),
             handlers: [
                 // #1139: an action like the scene's, left out of --read-only with them.
                 ...(options.runtime ? [cleanChatsHandler(options.root, options.sessionId ?? (() => null))] : []),

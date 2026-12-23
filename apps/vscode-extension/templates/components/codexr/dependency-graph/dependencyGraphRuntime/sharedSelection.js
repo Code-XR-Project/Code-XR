@@ -55,6 +55,21 @@
     component.togglePinnedSelection(selection);
     // With it, the oldest card when this one took its place.
     sharedCards?.shareItemsSince(before);
+    reportSelectedNode(component, selection);
+  }
+
+  /** #1215: a file or symbol the person pinned is what "this one" means to their AI chat. */
+  function reportSelectedNode(component, selection) {
+    if (selection?.type !== 'node' || !component.isPinned?.(selection)) { return; }
+    var data = component.recordFor?.(selection)?.data;
+    if (!data || data.external || data.syntheticExternal || data.syntheticKind || !data.relativePath) { return; }
+    if (data.kind !== 'file' && data.kind !== 'symbol' && data.kind !== 'group') { return; }
+    root.CodeXRCommonRuntime?.reportSceneSelection?.({
+      path: String(data.relativePath),
+      view: 'dependency-graph',
+      line: data.kind === 'symbol' && Number(data.lineStart) > 0 ? Number(data.lineStart) : undefined,
+      function: data.kind === 'symbol' && data.label ? String(data.label) : undefined
+    });
   }
 
   function shareSmells() {

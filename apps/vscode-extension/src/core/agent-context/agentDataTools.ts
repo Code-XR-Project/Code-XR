@@ -15,7 +15,12 @@
  *   run_command (#1144) and plugin_event (#1162), which the kit's own plugin calls;
  * - the VS Code extension registers no MCP server (codexrMcpProvider.ts), so
  *   Copilot and other chats in VS Code get no Code-XR tools;
- * - the Agent Kit offers no show_city and no ui:// view.
+ * - the Agent Kit offers no show_city and no ui:// view;
+ * - the IDE gives its agent chats no Code-XR MCP server and its built-in
+ *   agent no analysis tools (the person's own @hotspots / @metrics stay).
+ *
+ * #1215 lifts it for three kinds of data the person chooses in settings
+ * (below); everything else stays paused.
  *
  * To give the agents the data again, set it to false. CODEXR_AGENT_DATA_TOOLS=1
  * in the environment turns them on for one process (the tests of the paused
@@ -32,4 +37,66 @@ export const LAUNCH_ACTION_TOOLS: readonly string[] = Object.freeze(['analyze_pr
 
 export function agentDataToolsPaused(env: NodeJS.ProcessEnv = process.env): boolean {
     return AGENT_DATA_TOOLS_PAUSED && env['CODEXR_AGENT_DATA_TOOLS'] !== '1';
+}
+
+/**
+ * #1215: the data Claude (or any agent) may ask Code-XR for while the rest is
+ * paused, chosen by the person in each host's settings (`agentData.*` of
+ * packages/user-preferences). The kinds come from the experiments of
+ * 2026-12-23 (round 2): each one is something the agent cannot work out by
+ * itself from the code, and each one changed what it did.
+ *
+ * - sceneSelection: the building or record the person last clicked in the scene;
+ * - agentTurns: what each turn of the agent's chat changed (Agent Flow);
+ * - metrics: complexity hot spots and per-file (and, where measured, per-function) metrics.
+ */
+export type AgentDataKind = 'sceneSelection' | 'agentTurns' | 'metrics';
+
+export const AGENT_DATA_KINDS: readonly AgentDataKind[] = Object.freeze(['sceneSelection', 'agentTurns', 'metrics']);
+
+/** The query tools each kind opens. */
+export const AGENT_DATA_TOOLS: Readonly<Record<AgentDataKind, readonly string[]>> = Object.freeze({
+    sceneSelection: Object.freeze(['get_scene_selection']),
+    agentTurns: Object.freeze(['get_agent_turns']),
+    metrics: Object.freeze(['get_hotspots', 'get_metrics', 'get_functions']),
+});
+
+/** The environment variable a host hands its MCP server: the kinds on, separated by commas (`none` for none). */
+export const AGENT_DATA_VARIABLE = 'CODEXR_AGENT_DATA';
+
+const isKind = (value: string): value is AgentDataKind => (AGENT_DATA_KINDS as readonly string[]).includes(value);
+
+/** The kinds a process may serve: from CODEXR_AGENT_DATA, or all three when nothing says otherwise. */
+export function agentDataKinds(env: NodeJS.ProcessEnv = process.env): readonly AgentDataKind[] {
+    const given = env[AGENT_DATA_VARIABLE];
+    if (given === undefined) {
+        return AGENT_DATA_KINDS;
+    }
+    return AGENT_DATA_KINDS.filter((kind) => given.split(',').map((part) => part.trim()).filter(isKind).includes(kind));
+}
+
+/** The kinds a host's scene preferences (`scenePreferencesPayload`, `agentData`) turn on; all of them when it set none. */
+export function agentDataKindsOfPreferences(preferences: object): readonly AgentDataKind[] {
+    const agentData = (preferences as { agentData?: Partial<Record<AgentDataKind, unknown>> }).agentData;
+    return AGENT_DATA_KINDS.filter((kind) => agentData?.[kind] !== false);
+}
+
+/** The value of CODEXR_AGENT_DATA for the kinds a host's settings turn on. */
+export function agentDataVariable(enabled: (kind: AgentDataKind) => boolean): string {
+    const kinds = AGENT_DATA_KINDS.filter(enabled);
+    return kinds.length ? kinds.join(',') : 'none';
+}
+
+/** The kind a query tool belongs to; undefined for a tool no kind opens. */
+export function agentDataKindOf(tool: string): AgentDataKind | undefined {
+    return AGENT_DATA_KINDS.find((kind) => AGENT_DATA_TOOLS[kind].includes(tool));
+}
+
+/** Whether a host offers a query tool: every one when nothing is paused, else only those of the kinds on. */
+export function agentDataToolAllowed(tool: string, kinds: readonly AgentDataKind[] = agentDataKinds(), env: NodeJS.ProcessEnv = process.env): boolean {
+    if (!agentDataToolsPaused(env)) {
+        return true;
+    }
+    const kind = agentDataKindOf(tool);
+    return kind !== undefined && kinds.includes(kind);
 }

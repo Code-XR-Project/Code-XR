@@ -76,6 +76,17 @@
     var record = togglePinned(pick);
     // With it, the oldest card when this one took its place.
     sharedPins?.shareItemsSince(before);
+    // #1215: what the person opened a card on is what "this one" means to their AI chat.
+    var target = record?.target;
+    var selected = target ? (target.type === 'folder' ? target.path : target.filePath) : null;
+    if (selected) {
+      root.CodeXRCommonRuntime?.reportSceneSelection?.({
+        path: selected,
+        view: 'city',
+        line: target.line || undefined,
+        function: target.type === 'function' ? target.label : undefined
+      });
+    }
     return record;
   }
 

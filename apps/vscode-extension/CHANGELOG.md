@@ -31,6 +31,12 @@
 - **Your name when you join from the same network** (#1203): a headset, phone or computer on your local network is asked for a name before the scene, as guests from other networks already were. It is asked once per scene, remembers the last one you used there, and you can enter without a name. This computer is not asked.
 - **The AI greets you by name** (#1200): when somebody starts or joins the session, the AI's face on the video call of Agent Flow says hello with their name, in Spanish or English, with different phrases for who comes back. Everybody hears it. It waits until you can: a browser that keeps new pages silent plays it with your first click, key or touch, whatever it is for. Without Code-XR's voice downloaded, or with `readAloud` off, the greeting is only shown. On your computer it is the name of your settings, which now counts however you open the scene and changes at once. Who has set no name is called "User" ("Usuario" in Spanish).
 - **No more Star Wars names** (#1210): who enters without a name is User1, User2 and so on over their avatar and everywhere else, or Usuario1, Usuario2 when their browser is in Spanish. Everybody sees the same name for the same person.
+- **Your AI chat can ask Code-XR for three things, and you choose which** (#1215):
+  - What you last selected in the scene, so "this one" means the same to both of you.
+  - What each turn of the chat changed (files, lines, functions, tests), from Agent Flow: a starting point, not a review.
+  - The complexity hot spots and the metrics of a file or folder.
+  - One setting each, on by default: `codeXR.agentData.*` in VS Code, Settings > AI Data in the IDE, `/config` in Claude Code. Off, the AI is not offered it, and the scene keeps your clicks to itself.
+  - Only clicks made on your own computer count, never a guest's.
 - **Everybody hears the AI agent** (#1191): what Code-XR's voice reads of your AI chat (its messages while it works and its answer) sounds for everybody in the scene: headsets and computers on your network, and guests from other networks.
   - Each person mutes it only for themselves with "Mute sound" under the shared screen, which also works in a headset. It becomes "Unmute sound" while muted.
   - The language and the AI chat are beside it (#1196). The page keeps only the microphone.

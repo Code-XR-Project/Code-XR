@@ -846,6 +846,21 @@
           ],
           "default": "original",
           "markdownDescription": "The color of the AI's robot in the video call. Original keeps the robot's own colors, which no participant has."
+        },
+        "codeXR.agentData.sceneSelection": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Your AI chat may ask Code-XR which building, function or record you last clicked in the scene, so \"this one\" means the same to both of you. It only asks when your question needs it. Off, the scene keeps your clicks to itself."
+        },
+        "codeXR.agentData.agentTurns": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Your AI chat may ask Code-XR which files each of its turns created, edited or deleted, with the lines and functions, and whether its tests passed (from Agent Flow). It is a starting point: the AI still reads the code. Off, it is not offered."
+        },
+        "codeXR.agentData.metrics": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Your AI chat may ask Code-XR for the complexity hot spots of the project and the metrics of a file or folder (lines, functions, complexity), the same numbers the city is built from. Off, it is not offered."
         }
       }
     },
