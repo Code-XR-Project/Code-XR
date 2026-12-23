@@ -53,6 +53,11 @@ test('the caption names the phase, or how to talk, in the language of the voice'
     assert.equal(captionOf('idle', { lang: 'en', agent: null }), 'Not connected');
     assert.equal(captionOf('idle', { lang: 'en', agent: null, voiceOff: true }), '', '#1168: turned off by the person, nothing is missing');
     assert.equal(captionOf('idle', { lang: 'en', agent: null, chats: 2 }), 'Choose a chat to talk');
+    // #1191: a guest hears it and cannot talk to it; muted, it goes on talking for the others.
+    assert.equal(captionOf('idle', { lang: 'en', agent: null, hears: true }), '');
+    assert.equal(captionOf('idle', { lang: 'es', agent: null, hears: true, muted: true }), 'Silenciado para ti');
+    assert.equal(captionOf('speaking', { lang: 'en', agent, muted: true }), 'Muted for you');
+    assert.equal(captionOf('idle', { lang: 'en', agent, muted: true }), 'Hold V to talk');
 });
 
 function fakeFace() {

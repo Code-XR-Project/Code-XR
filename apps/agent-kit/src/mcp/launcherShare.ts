@@ -52,7 +52,7 @@ function describeInternet(share: ShareStatus): string {
         'Whoever opens it writes a name and waits. You get a code for them here and in your scene: give it to them only if you know who it is.',
         `Inside: ${people(share.guests)}.`,
         ...share.waiting.map(({ name, code }) => (code ? `Waiting: ${name}, code ${code}` : `Waiting: ${name}, who failed too many codes and has to open the link again.`)),
-        share.chat ? 'Guests can read this chat in Agent Flow.' : 'Guests cannot read this chat. /code-xr share chat lets them.',
+        share.chat ? 'Guests can read this chat in Agent Flow.' : 'Guests hear what Code-XR\'s voice reads of Claude, but cannot read this chat. /code-xr share chat lets them.',
         '/code-xr share shows this again. /code-xr share copy copies the link. /code-xr share kick <name> puts somebody out. /code-xr share internet off closes the link and leaves your local network as it was. /code-xr share off closes both.',
     ].join('\n');
 }
@@ -173,8 +173,9 @@ async function openInternet(runtime: ShareActions, agreed: boolean): Promise<Lau
     const terms = [
         'Open this scene to the internet? Cloudflare gives it a temporary public link. To enter, each person needs the link and a code that only you see.',
         'They see: this project\'s name, its files and functions with their paths and measurements, its dependencies, its Git history (commit messages and authors), which files Claude reads and changes, and any screen you share in the scene.',
-        'They do not see: the code, this chat, the commands Claude runs, or where the project is on this computer.',
-        'They can move around, change which analysis everybody sees and start comparisons, and share their own screen. They cannot talk to Claude, hear its answers, or open or change a file.',
+        'They do not see: the code, the text of this chat, the commands Claude runs, or where the project is on this computer.',
+        'They can move around, change which analysis everybody sees and start comparisons, and share their own screen. They cannot talk to Claude, or open or change a file.',
+        'They hear Claude: when you talk to it from the scene, what Code-XR\'s voice reads (Claude\'s messages while it works and its answers, never your words) sounds for them too. Each can mute it. To have nothing read: /code-xr config readAloud off.',
         ...(download ? [`It first downloads cloudflared ${download.version}, Cloudflare's tunnel program (${download.size}, once, from its GitHub, checked by its SHA-256).`] : []),
         'It ends with /code-xr share internet off, /code-xr stop, or this chat.',
     ].join('\n');

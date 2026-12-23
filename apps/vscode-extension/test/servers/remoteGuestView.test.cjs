@@ -180,12 +180,14 @@ test('through the tunnel: the link and a code to enter, no chat, no role of host
             const late = await join(port, headers);
             assert.doesNotMatch(JSON.stringify([guest.received, late.received]), new RegExp(SECRET));
             assert.equal(late.received.find((message) => message.type === 'room-snapshot').payload.entities.find((entity) => entity.entityKind === 'agent-flow').datasetUrl, url);
-            for (const [type, payload] of [['agent-voice-status', {}], ['agent-voice-send', { text: 'hi' }], ['voice-tts', { action: 'status' }], ['building-ask', { path: 'src/a.ts', question: 'why?' }], ['open-in-editor', { path: 'src/a.ts' }]]) {
+            for (const [type, payload] of [['agent-voice-status', {}], ['agent-voice-send', { text: 'hi' }], ['voice-tts', { action: 'status' }], ['voice-tts', { action: 'speak', text: 'hi', stream: 'x' }], ['voice-tts', { action: 'hush', stream: 'x' }], ['building-ask', { path: 'src/a.ts', question: 'why?' }], ['open-in-editor', { path: 'src/a.ts' }]]) {
                 const before = guest.received.length;
                 guest.socket.send(JSON.stringify({ type, payload: { requestId: 'r', ...payload } }));
                 await until(() => guest.received.length > before);
                 assert.match(JSON.stringify(guest.received.slice(before)), /only|not on this|computer|machine|refused|unavailable|"available":false|"ok":false|not-local/i, `${type}: ${JSON.stringify(guest.received.slice(before))}`);
             }
+
+            assert.equal(local.received.some((message) => /^agent-voice/.test(message.type)), false, 'a guest says nothing to the room with the voice (#1191)');
 
             // With the chat, the same address says it all.
             server.setRemoteChatVisible(true);

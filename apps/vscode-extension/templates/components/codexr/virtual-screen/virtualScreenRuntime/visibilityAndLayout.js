@@ -182,6 +182,12 @@
         visible: 'false',
       });
       refs.audioUnlockButton = createButton('codexrEnableAudio', refs.config.labels.audioUnlock, 1.52, 0.34, 2.6, 18);
+      if (!isFixedContent(refs.config)) {
+        const rowButton = (id, size) => createButton(id, '', size.width, SOUND_ROW.height, size.text, size.wrap);
+        refs.soundButton = rowButton('codexrScreenSound', SOUND_ROW.sound);
+        refs.languageButton = rowButton('codexrScreenLanguage', SOUND_ROW.language);
+        refs.chatButton = rowButton('codexrScreenChat', SOUND_ROW.chat);
+      }
       refs.headerButtons.lookAt = createButton(HEADER_BUTTONS.lookAt, CHROME_GLYPHS.lookAt, 0.24, 0.24, 0.48, 3);
       refs.headerButtons.follow = createButton(HEADER_BUTTONS.follow, CHROME_GLYPHS.follow, 0.24, 0.24, 0.65, 3);
       refs.headerButtons.minimize = createButton(HEADER_BUTTONS.minimize, CHROME_GLYPHS.minimize, 0.24, 0.24, 0.70, 3);
@@ -217,6 +223,7 @@
       }
       refs.root.appendChild(refs.infoOverlay);
       refs.root.appendChild(refs.audioUnlockButton);
+      [refs.soundButton, refs.languageButton, refs.chatButton].filter(Boolean).forEach((button) => refs.root.appendChild(button));
       Object.values(refs.headerButtons).forEach((button) => refs.root.appendChild(button));
       Object.values(refs.cornerHandles).forEach((handle) => refs.root.appendChild(handle));
       Object.values(refs.edgeHandles).forEach((handle) => refs.root.appendChild(handle));
@@ -242,6 +249,9 @@
         refs.shareButton,
         refs.joinButton,
         refs.audioUnlockButton,
+        refs.soundButton,
+        refs.languageButton,
+        refs.chatButton,
         ...Object.values(refs.headerButtons),
         ...Object.values(refs.cornerHandles),
         ...Object.values(refs.edgeHandles),
@@ -428,6 +438,7 @@
       refs.legendText.setAttribute('position', `${-(legendWidth / 2) + legendMetrics.horizontalPadding} ${legendHeight / 2 - legendMetrics.verticalPadding} 0.02`);
       refs.legendToggle.setAttribute('position', `${legendToggleOffset} 0 0.03`);
 
+      refreshSoundRow();
       refs.headerButtons.lookAt.setAttribute('position', `${halfWidth - 0.80} ${headerY} 0.05`);
       refs.headerButtons.follow.setAttribute('position', `${halfWidth - 0.54} ${headerY} 0.05`);
       refs.headerButtons.minimize.setAttribute('position', `${halfWidth - 0.28} ${headerY} 0.05`);
@@ -467,7 +478,7 @@
       const showJoinButton = !fixedContent && expanded && foreignBroadcast && !watchingBroadcast;
       const showInfoOverlay = state.infoOverlayVisible && expanded && (foreignBroadcast || watchingBroadcast);
       const showStatus = !active && !minimized && !!getDisplayedStatusText();
-      const showAudioUnlock = state.audioUnlockRequired && state.streamSourceType === 'remote' && state.hasAudio;
+      const showAudioUnlock = state.audioUnlockRequired && state.streamSourceType === 'remote' && state.hasAudio && !state.soundMuted;
       const showLegend = (active || minimized || fixedContent) && chromeVisible;
 
       return {
@@ -545,6 +556,7 @@
       setButtonStyle(refs.shareButton, flags.showIdleContent ? 0.86 : 0.20, '#F8FAFC', '#0F172A');
       setButtonStyle(refs.joinButton, showJoinButton ? 0.92 : 0.0, '#16A34A', '#F8FAFC');
       setButtonStyle(refs.audioUnlockButton, showAudioUnlock ? 0.92 : 0.0, '#0EA5E9', '#F8FAFC');
+      refreshSoundRow();
       setMaterial(refs.legendPanel, `color: #020617; opacity: ${showLegend && !state.legendCollapsed ? 0.84 : 0.0}; transparent: true; shader: flat;`);
       setButtonStyle(refs.legendToggle, showLegend ? 0.88 : 0.0, state.legendCollapsed ? '#16A34A' : '#F59E0B', '#111827');
       setButtonStyle(refs.headerButtons.lookAt, headerVisible ? 0.82 : 0.0, state.lookAtCameraEnabled ? '#7C3AED' : '#C08497', state.lookAtCameraEnabled ? '#F8FAFC' : '#111827');

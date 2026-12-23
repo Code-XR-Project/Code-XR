@@ -9,32 +9,32 @@ Stories #1159 and #1175. Design: [README.md](README.md). About 15 minutes with a
 
 ## 1. No chat, no microphone
 
-1. Close Claude Code (and any Code-XR IDE chat on that folder). After about a minute the bottom-left microphone, the chat chip and the EN/ES chip disappear; V and `/` do nothing.
-2. Open Claude Code again in the folder: within a few seconds the microphone comes back with a chip saying *Claude Code · <folder>*.
+1. Close Claude Code (and any Code-XR IDE chat on that folder). After about a minute the bottom-left microphone and the buttons under the shared screen disappear; V and `/` do nothing.
+2. Open Claude Code again in the folder: within a few seconds the microphone comes back, and a button under the shared screen says *Claude Code · <folder>*.
 
 ## 2. Talk to Claude Code
 
 1. Hold **V**. The first time a card asks to download the speech model (Parakeet TDT 0.6B v3, about 672 MB, huggingface.co, CC-BY-4.0); click **Descargar**: progress, then *El modelo de voz está listo*. The browser may ask for the microphone.
 2. Hold V and say "why is the parser so complex?": the words appear above the microphone while you speak. Release: *Finishing* with the words, then the toast says *Sent to Claude Code · <folder>*.
 3. In Claude Code your sentence shows as your own prompt, exactly as said (no note added), and Claude answers.
-4. The first time, before the microphone opens, a card offers **Code-XR's voice** (Supertonic 2, about 264 MB, huggingface.co, OpenRAIL-M). Click **Descargar**: a caption shows the progress, then *Voz de Code-XR lista*. (Click **Ahora no** instead: the answer is only shown, with a notice; the speaker chip offers it again.)
+4. The first time, before the microphone opens, a card offers **Code-XR's voice** (Supertonic 2, about 264 MB, huggingface.co, OpenRAIL-M). Click **Descargar**: a caption shows the progress, then *Voz de Code-XR lista*. (Click **Ahora no** instead: the answer is only shown, with a notice; **Get voice** under the shared screen offers it again.)
 4b. Ask something that takes a few steps ("read the tests and tell me if they pass"): while Claude works, what it writes between steps shows in the panel as *working* and is read aloud; then the final answer.
 4c. Ask something that writes several messages quickly ("go through the three test files one by one and say what each checks"): each message is read to the end before the next, none is lost, and the panel shows **+1**, **+2**… with the ones waiting. Click **Siguiente (N)** or press **N**: the current one stops and the next is read. Hold V again: reading stops and the waiting ones are dropped (#1178).
 4d. Ask for work that runs in the background ("launch four sub-agents in parallel, one per module, and tell me as each ends"): the first answer says they are working; as each sub-agent ends, what Claude says about it is read in the scene too, in order. Then type something in the terminal: its answer is not read in the scene (#1189).
 4c. When Claude finishes, the answer appears in the scene above the microphone and is read aloud. Ask something that makes Claude show code or edit a file: the code, diffs, commands and links are not read or shown in the scene, only the sentences; *The whole answer is in the chat*.
 5. Press **Esc**: the reading stops and the panel closes.
-6. Click the speaker chip: read aloud off. The next answer is shown, not spoken. Reload: still off.
+6. Click **Mute sound** under the shared screen: it says **Unmute sound**. The next answer is shown, not spoken. Reload: still muted.
 7. While Claude is working on something you typed, say a sentence: it waits and enters after the current turn ends.
 
 ## 3. Typed box and Spanish
 
 1. Press `/`, type "and the tests?", Enter: it goes to the chat the same way.
-2. Click **EN** (now **ES**), hold V and say "¿por qué este fichero es tan grande?": the sentence arrives in Spanish and the answer is read with the same Code-XR voice, in Spanish.
+2. Click **EN** under the shared screen (now **ES**), hold V and say "¿por qué este fichero es tan grande?": the sentence arrives in Spanish and the answer is read with the same Code-XR voice, in Spanish.
 
 ## 4. Code-XR IDE
 
 1. In the IDE, open a project and a chat (any agent), and open the scene.
-2. The chip names the chat (*<agent> · <chat title>*). With two chats open, a click on the chip switches between them; the last one used comes first.
+2. The button under the shared screen names the chat (*<agent> · <chat title>*). With two chats open, a click on it switches between them; the last one used comes first.
 3. Hold V (the first time the IDE asks to download the speech model, see 6) and say a sentence: it appears in the chosen chat as your message, the agent answers and the answer comes back to the scene, spoken.
 
 ## 5. Headset (Quest Browser)
@@ -46,7 +46,7 @@ Stories #1159 and #1175. Design: [README.md](README.md). About 15 minutes with a
 
 The model is downloaded on first use (about 672 MB from huggingface.co), once per computer: every browser and the IDE share it.
 
-1. **Brave** (the browser that failed): ES chip, hold V. The first time a card asks *¿Descargar el modelo de voz?* (NVIDIA Parakeet TDT 0.6B v3, about 672 MB, huggingface.co/csukuangfj/..., licencia CC-BY-4.0). Nothing is downloaded and the microphone is not opened before you answer.
+1. **Brave** (the browser that failed): **ES** under the shared screen, hold V. The first time a card asks *¿Descargar el modelo de voz?* (NVIDIA Parakeet TDT 0.6B v3, about 672 MB, huggingface.co/csukuangfj/..., licencia CC-BY-4.0). Nothing is downloaded and the microphone is not opened before you answer.
 2. Click **Descargar**: progress, then the model is ready.
 3. Hold V and say a sentence of a few seconds: the words appear while you speak, about a second behind. Release: *Terminando* with those words, then the final text goes to the chat (about a second on a desktop).
 4. The same in **Firefox**, **Chrome** and the **Code-XR IDE** (Windows, WebView2): no download card (the model is already there), the same live words.

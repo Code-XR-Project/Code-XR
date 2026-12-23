@@ -989,8 +989,9 @@ const foreignBroadcast = {
 // Re-recorded for #828: only button label values and the label
 // widths of the look-at, share, join and Enable Audio buttons changed (atlas glyphs, same order
 // and number of writes).
+// #1191 re-recorded: only the writes of the new sound button were added.
 const SCREEN_CHROME_CHARACTERIZATION = {
-    broadcast: [2454, 'fe5a2ec9e91ff466677acf2145a3455bfe2f4f6425b7a3256a06a1a19c2945c6'],
+    broadcast: [3201, '55c8e99c46567d94aa5b3b32d8c9f6d5e810227ec5eecc2ee1fe58d4c76be12a'],
     fixed: [972, '77d7dcfaef3f4245adc21951061e34c12966fe32471b03a70c01f95bec285b0f'],
 };
 
@@ -1146,4 +1147,43 @@ test('a long or non-Latin sharer name is shortened and folded, never overflowing
     const cjk = chromeLabelReport('李雷');
     assert.deepEqual(cjk.missing, {}, 'a name outside the atlas is folded to "?"');
     assert.ok(cjk.texts.includes('→ Join · ??'), cjk.texts.join(' | '));
+});
+
+test('#1191 one button mutes what sounds in the screen, for this person only', () => {
+    const state = { voiceMuted: false, voice: false };
+    const seen = [];
+    screenChromeTranscript({ screenId: 'default' }, [
+        ['nothing sounds', (screen) => seen.push(screen.getState())],
+        ['the AI may talk', (screen) => {
+            screen.setSoundSource({ present: () => state.voice, muted: () => state.voiceMuted, setMuted: (muted) => { state.voiceMuted = muted; } });
+            state.voice = true;
+            screen.refreshSound();
+            seen.push(screen.getState());
+        }],
+        ['muted', (screen) => { screen.setSoundMuted(true); seen.push(screen.getState()); }],
+        ['heard again', (screen) => { screen.setSoundMuted(false); seen.push(screen.getState()); }],
+    ]);
+    assert.deepEqual(seen.map(({ soundPresent, soundMuted }) => [soundPresent, soundMuted]), [[false, false], [true, false], [true, true], [true, false]]);
+    assert.equal(state.voiceMuted, false);
+});
+
+test('#1196 the row under the screen: sound, language and chat, each only while it has something to do', () => {
+    const voice = { muted: false, missing: false, language: '', chat: '', offered: 0 };
+    const rows = [];
+    const look = (screen) => rows.push(screen.refreshSound().getState().soundRow);
+    screenChromeTranscript({ screenId: 'default' }, [
+        ['a guest', (screen) => {
+            screen.setSoundSource({ present: () => true, muted: () => voice.muted, setMuted: (muted) => { voice.muted = muted; }, missing: () => voice.missing, language: () => voice.language, chat: () => voice.chat });
+            look(screen);
+        }],
+        ['whoever talks to the chat', (screen) => { Object.assign(voice, { language: 'ES', chat: 'Claude Code · demo' }); look(screen); }],
+        ['muted, folded away', (screen) => { screen.setSoundMuted(true); screen.minimize(); look(screen); }],
+        ['without the voice on this computer', (screen) => { Object.assign(voice, { muted: false, missing: true }); look(screen); }],
+    ]);
+    assert.deepEqual(rows, [
+        ['Mute sound', '', ''],
+        ['Mute sound', 'ES', 'Claude Code · demo'],
+        ['Unmute sound', 'ES', 'Claude Code · demo'],
+        ['Get voice', 'ES', 'Claude Code · demo'],
+    ]);
 });

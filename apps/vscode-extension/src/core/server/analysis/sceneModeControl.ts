@@ -97,6 +97,8 @@ export function hostMessageContext(room: HostRoomPort, roomId: string, replies: 
             replies.push(payload);
         },
         broadcast: (payload) => room.broadcastServerMessage(roomId, payload),
+        // The host itself has no view in the room: the others are everybody.
+        broadcastToOthers: (payload) => room.broadcastServerMessage(roomId, payload),
         upsertSharedEntity: (entity) => room.upsertServerEntity(roomId, entity),
         removeSharedEntity: () => undefined,
     };

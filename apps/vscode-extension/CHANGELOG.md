@@ -26,6 +26,13 @@
   - A connection that comes back, or a refreshed analysis, no longer takes the controller to the first chart and fields.
   - A guest no longer sees buttons that only the host's computer can use; a refused request says why.
   - A short notice says who changed the table.
+- **Everybody hears the AI agent** (#1191): what Code-XR's voice reads of your AI chat (its messages while it works and its answer) sounds for everybody in the scene: headsets and computers on your network, and guests from other networks.
+  - Each person mutes it only for themselves with "Mute sound" under the shared screen, which also works in a headset. It becomes "Unmute sound" while muted.
+  - The language and the AI chat are beside it (#1196). The page keeps only the microphone.
+  - "Mute sound" also mutes the sound of a screen somebody else shares.
+  - Muting it on your computer does not silence it for the others. The read aloud setting set to off reads nothing to anybody.
+  - The face of the AI moves its mouth for everybody.
+  - Guests get only the sound, not the text of the chat, and cannot make the voice speak or stop it.
 - **Video call with the AI** (#1165): in Agent Flow, while nobody shares anything on the virtual screen, it shows the face of the AI whose chat is on the table.
   - Its mouth follows Code-XR's voice, it is quiet and still while you talk, and it looks up while the chat thinks or works.
   - Sharing a screen takes the panel; the face comes back when the share ends.

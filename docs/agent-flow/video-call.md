@@ -21,8 +21,9 @@ window, or browser tab in this XR scene.".
   or foreign, takes the whole panel and the face returns when it ends. Stop
   while the face shows minimizes the screen, as it always did.
 - **Where it runs**: any host that serves the scene (the extension, the IDE,
-  `/code-xr`); there is no host code. Each viewer has its own call, and nothing
-  travels to the room. Without the avatar model (exported scenes) the screen
+  `/code-xr`); there is no host code. Each viewer has its own call. The voice
+  sounds for everybody in the room (#1191), so the mouth moves on every page; the
+  caption says "Muted for you" to whoever muted it. Without the avatar model (exported scenes) the screen
   keeps its usual panel.
 
 ## Sub-agents

@@ -41,11 +41,15 @@ function engineDir(t) {
 
 test('protocol: requests are validated and the text cleaned to one line of speech, no markup', () => {
     assert.deepEqual(protocol.parseVoiceRequest({ requestId: 'vt-1', action: 'status' }), { requestId: 'vt-1', action: 'status' });
-    assert.deepEqual(protocol.parseVoiceRequest({ requestId: 'vt-2', action: 'speak', text: ' Hola\n<en>mundo</en> ', lang: 'es' }), { requestId: 'vt-2', action: 'speak', text: 'Hola en mundo /en', lang: 'es' });
+    assert.deepEqual(protocol.parseVoiceRequest({ requestId: 'vt-2', action: 'speak', text: ' Hola\n<en>mundo</en> ', lang: 'es' }), { requestId: 'vt-2', action: 'speak', text: 'Hola en mundo /en', lang: 'es', stream: null });
     assert.equal(protocol.parseVoiceRequest({ requestId: 'vt-3', action: 'speak', text: '   ' }), null);
     assert.equal(protocol.parseVoiceRequest({ requestId: 'bad id', action: 'status' }), null);
     assert.equal(protocol.parseVoiceRequest({ requestId: 'vt-4', action: 'speak', text: 'x'.repeat(5000), lang: 'fr' }).text.length, protocol.VOICE_TEXT_MAX_CHARS);
     assert.equal(protocol.parseVoiceRequest({ requestId: 'vt-4', action: 'speak', text: 'hi', lang: 'fr' }).lang, 'en');
+    assert.equal(protocol.parseVoiceRequest({ requestId: 'vt-5', action: 'speak', text: 'hi', stream: 'page-1' }).stream, 'page-1');
+    assert.equal(protocol.parseVoiceRequest({ requestId: 'vt-5', action: 'speak', text: 'hi', stream: '<b>' }).stream, null);
+    assert.deepEqual(protocol.parseVoiceRequest({ requestId: 'vt-6', action: 'hush', stream: 'page-1' }), { requestId: 'vt-6', action: 'hush', stream: 'page-1' });
+    assert.equal(protocol.parseVoiceRequest({ requestId: 'vt-6', action: 'hush' }), null);
 });
 
 test('protocol: 44.1 kHz from the model becomes 22.05 kHz 16-bit PCM, in pieces under the room limit', () => {
@@ -130,7 +134,8 @@ test('synthesis: only with the voice, through the engine bundle, one sentence at
 
 function sender(local = true) {
     const sent = [];
-    return { sent, value: { peerId: 'peer-1', local, send: (message) => sent.push(message) } };
+    const others = [];
+    return { sent, others, value: { peerId: 'peer-1', local, send: (message) => sent.push(message), broadcastToOthers: (message) => others.push(message) } };
 }
 
 function fakeService(state = 'ready') {
@@ -167,4 +172,25 @@ test('room handler: a guest is refused; status, download and the audio of a sent
     assert.deepEqual(service.said, [{ text: 'Ya está.', lang: 'es' }]);
     assert.ok(local.sent.every((message) => message.type === 'voice-tts-audio' && message.payload.ok && message.payload.sampleRate === 22050));
     assert.deepEqual(local.sent.map((message) => [message.payload.index, message.payload.total]), [[0, 3], [1, 3], [2, 3]], 'six seconds in three pieces');
+});
+
+test('#1191 room handler: a sentence for the room reaches the others as audio only, and only the computer of the chat speaks or stops it', async () => {
+    const service = fakeService();
+    const local = sender();
+    await bridge.handleVoiceOutputMessage(local.value, { requestId: 'vt-1', action: 'speak', text: 'Solo para mí.', lang: 'es' }, () => service);
+    assert.deepEqual(local.others, [], 'no stream: nobody else gets it');
+    await bridge.handleVoiceOutputMessage(local.value, { requestId: 'vt-2', action: 'speak', text: 'He leído el parser.', lang: 'es', stream: 'page-1' }, () => service);
+    assert.deepEqual(local.others.map((message) => [message.type, message.payload.stream, message.payload.index, message.payload.total]),
+        [0, 1, 2].map((index) => ['agent-voice-heard', 'page-1', index, 3]));
+    assert.deepEqual(Object.keys(local.others[0].payload).sort(), ['index', 'pcm', 'sampleRate', 'stream', 'total']);
+    assert.doesNotMatch(JSON.stringify(local.others), /parser/, 'never the words');
+    assert.deepEqual(local.others.map((message) => message.payload.pcm), local.sent.slice(-3).map((message) => message.payload.pcm), 'the same audio');
+    await bridge.handleVoiceOutputMessage(local.value, { requestId: 'vt-3', action: 'hush', stream: 'page-1' }, () => service);
+    assert.deepEqual(local.others.at(-1), { type: 'agent-voice-hushed', payload: { stream: 'page-1' } });
+
+    const guest = sender(false);
+    await bridge.handleVoiceOutputMessage(guest.value, { requestId: 'vt-4', action: 'speak', text: 'hola', lang: 'es', stream: 'x' }, () => service);
+    await bridge.handleVoiceOutputMessage(guest.value, { requestId: 'vt-5', action: 'hush', stream: 'page-1' }, () => service);
+    assert.deepEqual(guest.others, []);
+    assert.ok(guest.sent.every((message) => message.payload.state === 'refused'));
 });

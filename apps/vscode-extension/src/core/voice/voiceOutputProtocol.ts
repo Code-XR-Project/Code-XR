@@ -10,10 +10,17 @@
  * codexrVoiceRuntime/agentSpeech.js and must match):
  *
  *   voice-tts         { requestId, action: 'status' | 'download' }
- *                     { requestId, action: 'speak', text, lang }
+ *                     { requestId, action: 'speak', text, lang, stream? }
+ *                     { requestId, action: 'hush', stream }
  *   voice-tts-status  { requestId, state, received?, total?, detail?, model }
  *   voice-tts-audio   { requestId, ok: true, index, total, sampleRate, pcm }   one piece of the audio
  *                     { requestId, ok: false, reason, detail? }
+ *
+ * #1191: a sentence with a `stream` is for the whole room. Everybody else in it
+ * gets the same audio, and nothing but the audio (no text):
+ *
+ *   agent-voice-heard  { stream, index, total, sampleRate, pcm }
+ *   agent-voice-hushed { stream }   the reading was cut short (the person talked again, Esc, Next)
  *
  * The audio is mono 16-bit little-endian PCM at VOICE_SAMPLE_RATE, base64,
  * in pieces of at most VOICE_CHUNK_SECONDS so one room message stays well
@@ -23,6 +30,8 @@
 export const VOICE_TTS_MESSAGE = 'voice-tts';
 export const VOICE_TTS_STATUS_MESSAGE = 'voice-tts-status';
 export const VOICE_TTS_AUDIO_MESSAGE = 'voice-tts-audio';
+export const AGENT_VOICE_HEARD_MESSAGE = 'agent-voice-heard';
+export const AGENT_VOICE_HUSHED_MESSAGE = 'agent-voice-hushed';
 
 /** Half the model's 44.1 kHz: speech loses nothing audible, and a sentence costs half the bytes. */
 export const VOICE_SAMPLE_RATE = 22_050;
@@ -80,27 +89,45 @@ const REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
 export type VoiceRequest =
     | { readonly requestId: string; readonly action: 'status' }
     | { readonly requestId: string; readonly action: 'download' }
-    | { readonly requestId: string; readonly action: 'speak'; readonly text: string; readonly lang: VoiceLang };
+    | { readonly requestId: string; readonly action: 'speak'; readonly text: string; readonly lang: VoiceLang; readonly stream: string | null }
+    | { readonly requestId: string; readonly action: 'hush'; readonly stream: string };
 
 /** One `voice-tts` message, or null when malformed. The text is cleaned to one line of speech. */
 export function parseVoiceRequest(payload: unknown): VoiceRequest | null {
-    const value = payload && typeof payload === 'object' && !Array.isArray(payload) ? (payload as Record<string, unknown>) : null;
-    const requestId = value?.['requestId'];
-    const action = value?.['action'];
-    if (typeof requestId !== 'string' || !REQUEST_ID.test(requestId)) {
+    const value = payload && typeof payload === 'object' ? (payload as Record<string, unknown>) : {};
+    const requestId = idOf(value, 'requestId');
+    if (!requestId) {
         return null;
     }
-    if (action === 'status' || action === 'download') {
-        return action === 'status' ? { requestId, action } : { requestId, action };
+    const action = value['action'];
+    switch (action) {
+        case 'status':
+        case 'download':
+            return { requestId, action };
+        case 'hush':
+            return parseHush(requestId, value);
+        case 'speak':
+            return parseSpeak(requestId, value);
+        default:
+            return null;
     }
-    return action === 'speak' ? parseSpeak(requestId, value) : null;
+}
+
+function idOf(value: Record<string, unknown>, field: 'requestId' | 'stream'): string | null {
+    const id = value[field];
+    return typeof id === 'string' && REQUEST_ID.test(id) ? id : null;
+}
+
+function parseHush(requestId: string, value: Record<string, unknown>): VoiceRequest | null {
+    const stream = idOf(value, 'stream');
+    return stream ? { requestId, action: 'hush', stream } : null;
 }
 
 /** A `speak` request: one line of plain text (no markup reaches the model's language tags), and its language. */
-function parseSpeak(requestId: string, value: Record<string, unknown> | null): VoiceRequest | null {
-    const raw = value?.['text'];
+function parseSpeak(requestId: string, value: Record<string, unknown>): VoiceRequest | null {
+    const raw = value['text'];
     const text = typeof raw === 'string' ? raw.replace(/[\u0000-\u001f\u007f<>]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, VOICE_TEXT_MAX_CHARS) : '';
-    return text ? { requestId, action: 'speak', text, lang: value?.['lang'] === 'es' ? 'es' : 'en' } : null;
+    return text ? { requestId, action: 'speak', text, lang: value['lang'] === 'es' ? 'es' : 'en', stream: idOf(value, 'stream') } : null;
 }
 
 /** The model's float samples at `rate`, as 16-bit PCM at VOICE_SAMPLE_RATE (averaging pairs when the model runs at twice that). */

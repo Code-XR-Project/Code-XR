@@ -122,6 +122,9 @@
       sharedBy: 'is sharing this screen.',
       someone: 'Another participant',
       audioUnlock: 'Enable Audio',
+      soundMute: 'Mute sound',
+      soundUnmute: 'Unmute sound',
+      soundMissing: 'Get voice',
     },
   };
 
@@ -138,6 +141,14 @@
       pending: 'Choose the VS Code window in the native picker.',
       active: 'Sharing VS Code window',
     },
+  };
+
+  // The buttons under the screen (#1191, #1196): width of each in metres, and its text's width and wrap (smaller for the chat's name).
+  const SOUND_ROW = {
+    height: 0.4, gap: 0.12,
+    sound: { width: 1.6, text: 2.4, wrap: 18 },
+    language: { width: 0.6, text: 2.4, wrap: 18 },
+    chat: { width: 2.36, text: 2.4, wrap: 28 },
   };
 
   const HEADER_BUTTONS = {
@@ -317,6 +328,8 @@
       streamSourceType: null,
       hasAudio: false,
       audioUnlockRequired: false,
+      // #1191: this person muted the sound of what others share here.
+      soundMuted: false,
       // The viewer chose to leave this screen's broadcast: nothing may
       // auto-rejoin them until they press Join, the broadcast ends, or the
       // broadcaster changes. Local preference — never travels in the entity.
@@ -370,11 +383,16 @@
       // What fills the panel while nobody shares (#1165): its builder, the
       // entity it was mounted into, and the timer that clears a passing notice.
       idleContentBuild: null,
+      soundSource: null,
       idleRoot: null,
       idleNoticeTimer: null,
       idleNotice: '',
       idleLaidOut: false,
       audioUnlockButton: null,
+      soundButton: null,
+      // #1196: the language and the chat of the voice, beside it.
+      languageButton: null,
+      chatButton: null,
       headerButtons: {},
       cornerHandles: {},
       edgeHandles: {},
