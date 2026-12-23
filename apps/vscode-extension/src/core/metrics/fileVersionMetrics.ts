@@ -86,7 +86,7 @@ function sideOf(record: Record<string, unknown>): FileSideMetrics {
 }
 
 /** The per-function metrics of one side, paths below `prefix`. */
-function sideFunctions(payload: unknown, prefix: string): FileFunctionMetrics[] {
+export function sideFunctions(payload: unknown, prefix: string): FileFunctionMetrics[] {
     const lead = `${prefix}/`;
     return parseFunctionMetrics(payload)
         .filter((file) => file.path.startsWith(lead))

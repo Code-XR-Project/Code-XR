@@ -28,7 +28,7 @@ export function registerAutomationHandlers(handle: Handle, agentSessions: AgentS
         storageDir,
         git: runGit,
         measure: {
-            functionMetrics: (target, kind, root, signal) => python().functionMetrics(target, kind, root, signal),
+            measureFiles: (target, files, signal) => python().functionMetrics(target, 'directory', target, signal, files),
             dependencyGraph: (root, signal) => python().dependencyGraph(root, signal),
         },
         runsAllowed: !isSmoke,

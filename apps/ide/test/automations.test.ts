@@ -32,11 +32,11 @@ function repo(name: string): string {
 }
 
 /** A stand-in for the backend: each `if` adds one to the complexity of the single function `total`. */
-const fakeFunctionMetrics = async (target: string, _kind: 'file', root: string): Promise<unknown> => {
-    const text = fs.readFileSync(target, 'utf8');
+const fakeMeasureFiles = async (root: string, files: readonly string[]): Promise<unknown> => files.map((file) => {
+    const text = fs.readFileSync(file, 'utf8');
     const ifs = text.match(/\bif\b/g)?.length ?? 0;
-    return [{ relativePath: path.relative(root, target).replace(/\\/g, '/'), functions: [{ functionName: 'total', lineStart: 1, lineEnd: 10, lineCount: 4, complexity: 1 + ifs, parameters: 1 }] }];
-};
+    return { relativePath: path.relative(root, file).replace(/\\/g, '/'), functions: [{ functionName: 'total', lineStart: 1, lineEnd: 10, lineCount: 4, complexity: 1 + ifs, parameters: 1 }] };
+});
 
 function chatState(id: string, stopReason: 'end_turn' | 'error' | 'cancelled'): AgentSessionState {
     return { id, items: [{ kind: 'turn-end', id: 't', stopReason, at: '' }] } as unknown as AgentSessionState;
@@ -72,7 +72,7 @@ function service(storageDir: string): AutomationService {
     return new AutomationService({
         storageDir,
         git: runGit,
-        measure: { functionMetrics: fakeFunctionMetrics, dependencyGraph: async () => ({ nodes: [], edges: [] }) },
+        measure: { measureFiles: fakeMeasureFiles, dependencyGraph: async () => ({ nodes: [], edges: [] }) },
         runsAllowed: true,
         headIntervalMs: 60_000,
     });

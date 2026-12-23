@@ -29,7 +29,6 @@ function measured(file, root) {
 const isSource = (file) => file.endsWith('.py');
 const backend = {
     measureFiles: async (target, files) => files.filter(isSource).map((file) => measured(file, target)),
-    functionMetrics: async (file, _kind, root) => { if (!isSource(file)) { throw new Error('unsupported'); } return [measured(file, root)]; },
     dependencyGraph: async () => ({ nodes: [], edges: [] }),
 };
 
@@ -90,8 +89,8 @@ test('a lines trigger runs no backend, and a backend that fails keeps the lines'
     await withCommit(async (at) => {
         const fail = async () => { throw new Error('no Python'); };
         const lines = { 'src/changed.py': [[2, null], [3, null]] };
-        assert.deepEqual(brief(await run({ measureFiles: () => assert.fail('not needed'), functionMetrics: () => assert.fail('not needed') }, at, [LINES], ['src/changed.py'])), lines);
-        assert.deepEqual(brief(await run({ measureFiles: fail, functionMetrics: fail }, at, [COMPLEXITY], ['src/changed.py'])), lines);
+        assert.deepEqual(brief(await run({ measureFiles: () => assert.fail('not needed') }, at, [LINES], ['src/changed.py'])), lines);
+        assert.deepEqual(brief(await run({ measureFiles: fail }, at, [COMPLEXITY], ['src/changed.py'])), lines);
     });
 });
 
