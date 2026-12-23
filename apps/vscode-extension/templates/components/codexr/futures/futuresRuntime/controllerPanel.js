@@ -25,18 +25,11 @@
   var BUTTON_CONFIRM = '#b45309';
 
   function panelButton(label, x, y, width, onClick, color) {
-    var el = entity('a-plane', {
-      position: x + ' ' + y + ' 0.02', width: width, height: 0.32,
-      material: 'color: ' + (color || BUTTON_IDLE) + '; opacity: 0.97; shader: flat',
-      class: RAYCAST_CLASS + ' codexr-futures-button', 'data-codexr-interactive': 'true'
+    return common().panelButton({
+      label: label, x: x, y: y, width: width, height: 0.32, color: color || BUTTON_IDLE, className: 'codexr-futures-button',
+      text: text, textWidth: width * 1.6, wrapCount: Math.max(8, Math.round(width * 15)),
+      onPress: function () { onClick(); }
     });
-    var labelEl = text(label, '0 0 0.02', width * 1.6, '#ffffff', 'center', Math.max(8, Math.round(width * 15)));
-    el.appendChild(labelEl);
-    el.addEventListener('click', function (event) {
-      event?.stopPropagation?.();
-      onClick();
-    });
-    return { el: el, label: labelEl };
   }
 
   function buildRow(panel, index) {

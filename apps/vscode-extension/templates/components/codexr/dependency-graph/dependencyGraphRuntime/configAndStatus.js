@@ -160,13 +160,11 @@
   // loaded before this runtime in every A-Frame scene (COMPONENTS.md, load order).
   function common() { return root.CodeXRCommonRuntime; }
   function entity(tag, attributes) { return common().createEntity(tag, attributes); }
+  var TEXT = { position: '0 0 0.02', width: 5, color: '#fff', align: 'center', wrapCount: 42 };
   function text(value, position, width, color, align, wrapCount) {
-    return entity('a-text', {
-      value: value || '', position: position || '0 0 0.02', width: width || 5,
-      color: color || '#fff', align: align || 'center', baseline: 'center',
-      'wrap-count': wrapCount || 42
-    });
+    return common().createText(TEXT, value, position, width, color, align, wrapCount);
   }
+
   function button(label, position, width, onClick, color) {
     var el = entity('a-plane', {
       position: position, width: width || 1.5, height: 0.38,

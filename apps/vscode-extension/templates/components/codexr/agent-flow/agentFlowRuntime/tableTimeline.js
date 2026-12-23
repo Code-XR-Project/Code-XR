@@ -337,13 +337,10 @@
   // -- Table hint (idle, loading, error, empty) ---------------------------------
 
   function buildHint(rootEl) {
-    var hint = entity('a-entity', { position: '0 0.42 0', 'data-codexr-role': 'agent-flow hint' });
-    var title = text('Pick an agent session in the controller', '0 0.06 0', 3.4, '#e2e8f0', 'center', 40);
-    var detail = text('', '0 -0.12 0', 3.0, '#94a3b8', 'center', 56);
-    hint.appendChild(title);
-    hint.appendChild(detail);
-    rootEl.appendChild(hint);
-    return { el: hint, title: title, detail: detail };
+    return common().buildTableHint(rootEl, { position: '0 0.42 0', 'data-codexr-role': 'agent-flow hint' },
+      null,
+      text('Pick an agent session in the controller', '0 0.06 0', 3.4, '#e2e8f0', 'center', 40),
+      text('', '0 -0.12 0', 3.0, '#94a3b8', 'center', 56));
   }
 
   function showHint(title, detail, isError) {

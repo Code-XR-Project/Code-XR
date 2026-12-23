@@ -809,6 +809,7 @@
     "components/common/codexrCommonRuntime/scenePreferences.js",
     "components/common/codexrCommonRuntime/textBox.js",
     "components/common/codexrCommonRuntime/tooltip.js",
+    "components/common/codexrCommonRuntime/uiAtoms.js",
     "components/common/codexrGitRefPickerRuntime.js",
     "components/common/codexrVisualStyleRuntime.js",
     "components/live/liveChannel.js",

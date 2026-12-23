@@ -137,12 +137,9 @@
   function setNodeVisible(node, visible) { common().setNodeVisible(node, visible); }
   function compact(value, max) { return common().truncateText(value, max); }
 
+  var TEXT = { position: '0 0 0.02', width: 5, color: '#ffffff', align: 'center', wrapCount: 42, fold: true };
   function text(value, position, width, color, align, wrapCount) {
-    return entity('a-text', {
-      value: sceneText(value || ''), position: position || '0 0 0.02', width: width || 5,
-      color: color || '#ffffff', align: align || 'center', baseline: 'center',
-      'wrap-count': wrapCount || 42
-    });
+    return common().createText(TEXT, value, position, width, color, align, wrapCount);
   }
 
   function setText(node, value, color) {
