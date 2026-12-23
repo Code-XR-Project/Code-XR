@@ -24,7 +24,6 @@ export const SINGLE_FILE_RUNTIME_ASSETS = {
     peoplePanel: { outputName: 'codexrPeoplePanelRuntime.js', folder: ['codexr', 'people-panel'], label: 'Code-XR people panel runtime' },
     avatar: { outputName: 'codexrAvatarRuntime.js', folder: ['codexr', 'avatar'], label: 'Code-XR avatar runtime' },
     codexrDebug: { outputName: 'codexrDebugRuntime.js', folder: ['codexr', 'debug'], label: 'Code-XR debug runtime' },
-    common: { outputName: 'codexrCommonRuntime.js', folder: ['common'], label: 'Code-XR common runtime' },
     gitRefPicker: {
         outputName: 'codexrGitRefPickerRuntime.js', folder: ['common'], label: 'Code-XR Git ref picker runtime',
     },

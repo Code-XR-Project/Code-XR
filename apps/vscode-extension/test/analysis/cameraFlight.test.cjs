@@ -12,12 +12,10 @@
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 const vm = require('node:vm');
+const { readAssembledRuntime } = require('../helpers/runtimeAssembly.cjs');
 
-const projectRoot = path.resolve(__dirname, '..', '..');
-const source = fs.readFileSync(path.join(projectRoot, 'templates', 'components', 'common', 'codexrCommonRuntime.js'), 'utf8');
+const source = readAssembledRuntime('common', 'codexrCommonRuntime.js');
 
 // ---- a minimal THREE: just what the mover touches ---------------------------
 

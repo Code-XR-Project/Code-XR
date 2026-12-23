@@ -8,12 +8,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { readAssembledRuntime } = require('../helpers/runtimeAssembly.cjs');
 
 const components = path.resolve(__dirname, '..', '..', 'templates', 'components');
 const sandbox = vm.createContext({});
-for (const file of ['common/codexrCommonRuntime.js', 'codexr/people-panel/codexrPeoplePanelRuntime.js']) {
-    vm.runInContext(fs.readFileSync(path.join(components, file), 'utf8'), sandbox);
-}
+vm.runInContext(readAssembledRuntime('common', 'codexrCommonRuntime.js'), sandbox);
+vm.runInContext(fs.readFileSync(path.join(components, 'codexr/people-panel/codexrPeoplePanelRuntime.js'), 'utf8'), sandbox);
 const runtime = sandbox.CodeXRPeoplePanelRuntime;
 const { state, viewOf, pageOf, press, refresh } = runtime.__testing;
 const plain = (value) => JSON.parse(JSON.stringify(value));

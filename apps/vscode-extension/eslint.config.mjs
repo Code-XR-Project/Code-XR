@@ -38,6 +38,7 @@ export default [{
         // Multi-part runtimes: each part is a fragment of one function body,
         // concatenated in manifest.json order, and does not parse on its own.
         "templates/components/codexr/*/*Runtime/**",
+        "templates/components/common/*Runtime/**",
     ],
 }, {
     files: ["**/*.ts"],

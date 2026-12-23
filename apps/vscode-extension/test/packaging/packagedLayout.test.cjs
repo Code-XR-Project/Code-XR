@@ -250,10 +250,10 @@ test('the compiled resolvers find what they need in a materialized packaged layo
             const paths = hostPathsFromContext(context);
             const scripts = pythonEntryPoints.map((entry) => resolveBackendScriptPath(paths, entry.split(' | ')[0]));
 
-            const { assertCodeXrCommonRuntimeSourceExists } = requireOut(
+            const { readCodeXrCommonRuntimeContent } = requireOut(
                 'core/analysis/scene-assets/commonComponentAsset.js',
             );
-            const commonRuntime = assertCodeXrCommonRuntimeSourceExists(extensionRoot);
+            const commonRuntime = await readCodeXrCommonRuntimeContent(extensionRoot);
 
             const { ExampleLauncher } = requireOut('features/examples/services/exampleLauncher.js');
             const examples = await new ExampleLauncher(context).scanExamples();
@@ -274,7 +274,7 @@ test('the compiled resolvers find what they need in a materialized packaged layo
             assert.ok(script.startsWith(extensionRoot), `${script} resolved outside the installed extension`);
             assert.ok(fs.existsSync(script), `${script} is not in the packaged layout`);
         }
-        assert.ok(fs.existsSync(result.commonRuntime));
+        assert.match(result.commonRuntime, /CodeXRCommonRuntime/);
         assert.deepEqual(result.examples.errors, []);
         assert.ok(result.examples.validCount > 0, 'the installed extension lists no chart examples');
         assert.ok(

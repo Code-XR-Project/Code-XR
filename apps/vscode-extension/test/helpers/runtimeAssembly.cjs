@@ -2,7 +2,8 @@
  * Test-side mirror of src/core/analysis/scene-assets/runtimeAssembly.ts.
  *
  * Multi-part runtimes live as focused module files under
- * templates/components/codexr/<component>/<runtimeBase>/ with their
+ * templates/components/codexr/<component>/<runtimeBase>/ (the shared one under
+ * templates/components/common/<runtimeBase>/) with their
  * concatenation order declared in that directory's manifest.json. Tests read
  * the runtime source through this helper so they exercise exactly what the
  * extension assembles.
@@ -15,9 +16,8 @@ const projectRoot = path.resolve(__dirname, '..', '..');
 
 function readAssembledRuntime(componentFolder, outputName) {
     const runtimeBase = outputName.replace(/\.js$/, '');
-    const partsDir = path.join(
-        projectRoot, 'templates', 'components', 'codexr', componentFolder, runtimeBase,
-    );
+    const componentDir = path.join(projectRoot, 'templates', 'components', ...(componentFolder === 'common' ? ['common'] : ['codexr', componentFolder]));
+    const partsDir = path.join(componentDir, runtimeBase);
     if (fs.existsSync(partsDir)) {
         const manifest = JSON.parse(fs.readFileSync(path.join(partsDir, 'manifest.json'), 'utf8'));
         const orphans = fs.readdirSync(partsDir)
@@ -30,10 +30,7 @@ function readAssembledRuntime(componentFolder, outputName) {
             .join('\n');
     }
     // Single-file runtimes keep their flat layout.
-    const flatPath = path.join(
-        projectRoot, 'templates', 'components', 'codexr', componentFolder, outputName,
-    );
-    return fs.readFileSync(flatPath, 'utf8');
+    return fs.readFileSync(path.join(componentDir, outputName), 'utf8');
 }
 
 /**
@@ -48,8 +45,6 @@ function requireAssembledRuntime(componentFolder, outputName) {
     return moduleShim.exports;
 }
 
-const commonRuntimePath = path.join(projectRoot, 'templates', 'components', 'common', 'codexrCommonRuntime.js');
-
 /**
  * Evaluates the shared common runtime inside a vm sandbox, the way every
  * A-Frame scene loads it before the analysis runtimes that call into it
@@ -61,7 +56,7 @@ const commonRuntimePath = path.join(projectRoot, 'templates', 'components', 'com
 function installCommonRuntime(sandbox) {
     const stub = sandbox.CodeXRCommonRuntime;
     delete sandbox.CodeXRCommonRuntime;
-    vm.runInNewContext(fs.readFileSync(commonRuntimePath, 'utf8'), sandbox, { filename: 'codexrCommonRuntime.js' });
+    vm.runInNewContext(readAssembledRuntime('common', 'codexrCommonRuntime.js'), sandbox, { filename: 'codexrCommonRuntime.js' });
     if (stub) { sandbox.CodeXRCommonRuntime = Object.assign({}, sandbox.CodeXRCommonRuntime, stub); }
     return sandbox.CodeXRCommonRuntime;
 }

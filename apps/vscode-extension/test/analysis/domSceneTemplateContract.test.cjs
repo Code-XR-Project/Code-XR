@@ -1,9 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const { readSource, collectFiles, normalizeEol, assertAbsent } = require('../helpers/sourceText.cjs');
+const { readSource, normalizeEol, assertAbsent } = require('../helpers/sourceText.cjs');
+const { readAssembledRuntime } = require('../helpers/runtimeAssembly.cjs');
 const { createFakeVscode, fakeExtensionContext, withFakeVscode } = require('../helpers/fakeVscode.cjs');
 
 /*
@@ -30,6 +32,7 @@ const { createFakeVscode, fakeExtensionContext, withFakeVscode } = require('../h
  * runtime the template loads but the pipeline forgets to ship shows up too.
  */
 
+const projectRoot = path.resolve(__dirname, '..', '..');
 const DOM_SCENE_TEMPLATE = 'templates/xr/html/dom-visualization-template.html';
 const XR_SCENE_TEMPLATE = 'templates/xr/file/xr-visualization.html';
 const COMMON_RUNTIME_FOLDER = 'templates/components/common';
@@ -107,10 +110,11 @@ function codeLines(source) {
 
 /** The runtimes under common/ with the global each one publishes, read from the folder so the list cannot go stale. */
 function commonRuntimes() {
-    const runtimes = collectFiles(COMMON_RUNTIME_FOLDER, { extensions: ['.js'] }).map((posixPath) => {
-        const published = /\broot\.(CodeXR\w+)\s*=(?!=)/.exec(readSource(posixPath));
-        assert.ok(published, `${posixPath} does not publish a root.CodeXR* global the way its siblings do: teach this suite which global it defines`);
-        return { script: path.posix.basename(posixPath), global: published[1] };
+    const scripts = fs.readdirSync(path.join(projectRoot, COMMON_RUNTIME_FOLDER)).map((name) => `${path.basename(name, '.js')}.js`);
+    const runtimes = scripts.map((script) => {
+        const published = /\broot\.(CodeXR\w+)\s*=(?!=)/.exec(readAssembledRuntime('common', script));
+        assert.ok(published, `${COMMON_RUNTIME_FOLDER}/${script} does not publish a root.CodeXR* global the way its siblings do: teach this suite which global it defines`);
+        return { script, global: published[1] };
     });
 
     // Anchor: a derived list that silently lost the shared runtime would turn every guard below into a no-op.

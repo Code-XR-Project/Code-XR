@@ -1,0 +1,24 @@
+{
+  "output": "codexrCommonRuntime.js",
+  "parts": [
+    "sceneBasics.js",
+    "canvasPanel.js",
+    "textBox.js",
+    "hostPage.js",
+    "dataAndResources.js",
+    "tooltip.js",
+    "legendsAndPicking.js",
+    "panelPlacement.js",
+    "labelSolver.js",
+    "objectLegend.js",
+    "labelPlacer.js",
+    "cameraFlightMaths.js",
+    "sceneFrames.js",
+    "scenePreferences.js",
+    "cameraMover.js",
+    "cameraFlight.js",
+    "panelDucker.js",
+    "healthStrip.js",
+    "api.js"
+  ]
+}

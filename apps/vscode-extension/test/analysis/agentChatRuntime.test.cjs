@@ -8,10 +8,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { readAssembledRuntime } = require('../helpers/runtimeAssembly.cjs');
 
 const components = path.resolve(__dirname, '..', '..', 'templates', 'components');
 const sandbox = vm.createContext({});
-for (const file of ['common/codexrCommonRuntime.js', 'codexr/agent-chat/codexrAgentChatRuntime.js']) { vm.runInContext(fs.readFileSync(path.join(components, file), 'utf8'), sandbox); }
+vm.runInContext(readAssembledRuntime('common', 'codexrCommonRuntime.js'), sandbox);
+vm.runInContext(fs.readFileSync(path.join(components, 'codexr/agent-chat/codexrAgentChatRuntime.js'), 'utf8'), sandbox);
 const runtime = sandbox.CodeXRAgentChatRuntime;
 const chat = runtime.__testing;
 const { buttonAt } = sandbox.CodeXRCommonRuntime.canvasPanel;

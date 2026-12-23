@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * Behavioural characterization of the eight single-file scene runtimes the
- * customComponents barrel ships (avatar, CodeXR debug, common, Git ref picker,
+ * Behavioural characterization of the seven single-file scene runtimes the
+ * customComponents barrel ships (avatar, CodeXR debug, Git ref picker,
  * dependency visual budget, immersive rig, pointer policy, render budget):
  * for each, the exported output name, where the source lives under the
  * extension root, what copy*ToOutput writes and returns, what read*Content
@@ -31,12 +31,6 @@ const ASSETS = [
         folder: ['templates', 'components', 'codexr', 'debug'], label: 'Code-XR debug runtime',
         copy: 'copyCodeXrDebugRuntimeToOutput', read: 'readCodeXrDebugRuntimeContent',
         resolve: 'resolveCodeXrDebugRuntimeSourcePath',
-    },
-    {
-        outputConstant: 'CODEXR_COMMON_RUNTIME_OUTPUT_NAME', outputName: 'codexrCommonRuntime.js',
-        folder: ['templates', 'components', 'common'], label: 'Code-XR common runtime',
-        copy: 'copyCodeXrCommonRuntimeToOutput', read: 'readCodeXrCommonRuntimeContent',
-        resolve: 'resolveCodeXrCommonRuntimeSourcePath', assertExists: 'assertCodeXrCommonRuntimeSourceExists',
     },
     {
         outputConstant: 'CODEXR_GIT_REF_PICKER_OUTPUT_NAME', outputName: 'codexrGitRefPickerRuntime.js',

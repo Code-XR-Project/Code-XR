@@ -12,8 +12,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
-const common = require(path.join(projectRoot, 'templates', 'components', 'common', 'codexrCommonRuntime.js'));
+const { readAssembledRuntime, requireAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const common = requireAssembledRuntime('common', 'codexrCommonRuntime.js');
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 const day = (iso) => Date.parse(`${iso}T12:00:00Z`);

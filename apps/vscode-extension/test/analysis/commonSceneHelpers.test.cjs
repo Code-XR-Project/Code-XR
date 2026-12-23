@@ -2,14 +2,13 @@
 
 /**
  * Scene helpers the analysis runtimes used to copy and now share from
- * templates/components/common/codexrCommonRuntime.js (#844): sceneText,
+ * templates/components/common/codexrCommonRuntime/ (#844): sceneText,
  * setNodeVisible, trackResource/disposeTracked, isEditableTarget,
  * prefersReducedMotion and watchViewerTakeover, plus the createEntity/truncateText the runtimes now
  * delegate to. The last test pins that the copies stay deleted.
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
@@ -246,7 +245,7 @@ test('the analysis runtimes no longer carry their own copies of the shared helpe
             assert.doesNotMatch(source, pattern, `${output} has its own ${name}: call CodeXRCommonRuntime.${name}`);
         }
     }
-    const common = fs.readFileSync(path.join(projectRoot, 'templates', 'components', 'common', 'codexrCommonRuntime.js'), 'utf8');
+    const common = readAssembledRuntime('common', 'codexrCommonRuntime.js');
     for (const [name] of copies) {
         assert.match(common, new RegExp(`\\b${name}: ${name}\\b`), `common runtime exports ${name}`);
     }
