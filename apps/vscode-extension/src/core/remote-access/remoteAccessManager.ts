@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import type { HostDisposable } from '../host/codeXRHost';
 import { CollaborationProfileManager } from '../collaboration/collaborationProfileManager';
-import { ActiveServer } from '../server/registry/activeServerModel';
+import type { ActiveServer, ActiveServerRuntime } from '../server/registry/activeServerModel';
 import { getActiveServerRegistry } from '../server/registry/activeServerRegistry';
 import { ServerControl } from '../server/serverControl';
 import { ServerSettingsManager } from '../server/serverSettingsManager';
@@ -48,13 +48,9 @@ export interface StartSharingOptions {
     readonly onDemand?: boolean;
 }
 
-interface RemoteCapableServer {
-    endRemoteSessions?(): number;
-    createInvitation(): string;
-    getRemoteSessionAuthority(): RemoteSessionAuthority;
-    setRemotePublicUrl(publicUrl: string | null): void;
-    setRemoteChatVisible?(visible: boolean): void;
-}
+/** A server that can be shared: it has what a share needs. */
+type RemoteCapableServer = ActiveServerRuntime
+    & Required<Pick<ActiveServerRuntime, 'createInvitation' | 'getRemoteSessionAuthority' | 'setRemotePublicUrl'>>;
 
 interface GuestConnection {
     origin: string;
@@ -510,7 +506,7 @@ export class RemoteAccessManager implements HostDisposable {
     }
 
     private asRemoteCapableServer(server: ActiveServer): RemoteCapableServer {
-        const instance = server.serverInstance as Partial<RemoteCapableServer> | undefined;
+        const instance = server.serverInstance;
         if (
             !instance
             || typeof instance.createInvitation !== 'function'
