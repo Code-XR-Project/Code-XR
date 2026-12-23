@@ -5,7 +5,7 @@
 
 import * as vscode from 'vscode';
 import { AutoAnalysisDelaySetting } from './autoAnalysisDelay';
-import { CommandRegistration } from '../analysis-file-mode/analysisFileModeCommands';
+import type { ExtensionCommandRegistration } from '../../../../../platform/commands/commandRegistry';
 import { SessionWatcherManager } from '../../../../../core/analysis/watchers/sessionWatcherManager';
 import { getLogger } from '../../../../../platform/logging/sink';
 
@@ -26,13 +26,14 @@ export class AutoAnalysisDelayCommands {
         context: vscode.ExtensionContext, 
         autoAnalysisDelaySetting: AutoAnalysisDelaySetting,
         refreshCallback: () => void
-    ): CommandRegistration[] {
+    ): ExtensionCommandRegistration[] {
         const commands = new AutoAnalysisDelayCommands(context, autoAnalysisDelaySetting);
 
         return [
             {
-                commandId: 'codeXR.analysis.selectAutoAnalysisDelay',
-                callback: () => commands.selectAutoAnalysisDelay(refreshCallback),
+                id: 'codeXR.analysis.selectAutoAnalysisDelay',
+                module: 'ANALYSIS',
+                handler: () => commands.selectAutoAnalysisDelay(refreshCallback),
                 description: 'Select Auto-Analysis Delay from options'
             }
         ];

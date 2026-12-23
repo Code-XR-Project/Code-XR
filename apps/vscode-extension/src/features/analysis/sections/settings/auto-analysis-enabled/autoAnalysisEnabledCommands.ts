@@ -5,7 +5,7 @@
 
 import * as vscode from 'vscode';
 import { AutoAnalysisEnabledSetting } from './autoAnalysisEnabled';
-import { CommandRegistration } from '../analysis-file-mode/analysisFileModeCommands';
+import type { ExtensionCommandRegistration } from '../../../../../platform/commands/commandRegistry';
 import { SessionWatcherManager } from '../../../../../core/analysis/watchers/sessionWatcherManager';
 import { getLogger } from '../../../../../platform/logging/sink';
 
@@ -26,13 +26,14 @@ export class AutoAnalysisEnabledCommands {
         context: vscode.ExtensionContext, 
         autoAnalysisEnabledSetting: AutoAnalysisEnabledSetting,
         refreshCallback: () => void
-    ): CommandRegistration[] {
+    ): ExtensionCommandRegistration[] {
         const commands = new AutoAnalysisEnabledCommands(context, autoAnalysisEnabledSetting);
 
         return [
             {
-                commandId: 'codeXR.analysis.toggleAutoAnalysisEnabled',
-                callback: () => commands.toggleAutoAnalysisEnabled(refreshCallback),
+                id: 'codeXR.analysis.toggleAutoAnalysisEnabled',
+                module: 'ANALYSIS',
+                handler: () => commands.toggleAutoAnalysisEnabled(refreshCallback),
                 description: 'Toggle Auto-Analysis Enabled/Disabled state'
             }
         ];

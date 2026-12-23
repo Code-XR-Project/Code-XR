@@ -53,18 +53,18 @@ for (const entry of CASES) {
                 const registrations = Commands.getCommandRegistrations(context, setting, () => events.push('refresh'));
                 assert.equal(registrations.length, 1);
                 const [registration] = registrations;
-                assert.deepEqual(Object.keys(registration), ['commandId', 'callback', 'description']);
-                assert.equal(registration.commandId, entry.commandId);
+                assert.deepEqual(Object.keys(registration), ['id', 'module', 'handler', 'description']);
+                assert.equal(registration.id, entry.commandId);
                 assert.equal(registration.description, entry.description);
 
-                assert.equal(await registration.callback(), undefined);
+                assert.equal(await registration.handler(), undefined);
                 assert.deepEqual(events, ['select', 'refresh']);
                 assert.deepEqual(fake.messages, []);
 
                 setting.failure = new Error('boom');
-                await registration.callback();
+                await registration.handler();
                 setting.failure = 'plain failure';
-                await registration.callback();
+                await registration.handler();
                 assert.deepEqual(events, ['select', 'refresh', 'select', 'refresh', 'select', 'refresh']);
                 assert.deepEqual(fake.messages, [
                     { kind: 'error', message: entry.errorToast, items: [] },

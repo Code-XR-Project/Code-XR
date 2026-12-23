@@ -5,7 +5,7 @@
 
 import * as vscode from 'vscode';
 import { AnalysisDirectorySetting } from './analysisDirectoryMode';
-import { CommandRegistration } from '../analysis-file-mode/analysisFileModeCommands';
+import type { ExtensionCommandRegistration } from '../../../../../platform/commands/commandRegistry';
 import { getLogger } from '../../../../../platform/logging/sink';
 
 const logger = getLogger('ANALYSIS');
@@ -19,13 +19,14 @@ export class AnalysisDirectoryModeCommands {
         _context: vscode.ExtensionContext,
         analysisDirectorySetting: AnalysisDirectorySetting,
         refreshCallback: () => void
-    ): CommandRegistration[] {
+    ): ExtensionCommandRegistration[] {
         logger.debug('Collecting Analysis Directory Mode command registrations');
 
-        const commandRegistrations: CommandRegistration[] = [
+        const commandRegistrations: ExtensionCommandRegistration[] = [
             {
-                commandId: 'codeXR.analysis.selectAnalysisDirectoryMode',
-                callback: async () => {
+                id: 'codeXR.analysis.selectAnalysisDirectoryMode',
+                module: 'ANALYSIS',
+                handler: async () => {
                     try {
                         logger.debug('Select Analysis Directory Mode command executed');
                         

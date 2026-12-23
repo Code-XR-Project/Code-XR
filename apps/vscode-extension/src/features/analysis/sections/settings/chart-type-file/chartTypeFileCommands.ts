@@ -5,7 +5,7 @@
 
 import * as vscode from 'vscode';
 import { ChartTypeFileSetting } from './chartTypeFile';
-import { CommandRegistration } from '../analysis-file-mode/analysisFileModeCommands';
+import type { ExtensionCommandRegistration } from '../../../../../platform/commands/commandRegistry';
 import { createChartTypeCommands } from '../chartTypeCommandFactory';
 import { getLogger } from '../../../../../platform/logging/sink';
 
@@ -20,7 +20,7 @@ export class ChartTypeFileCommands {
         _context: vscode.ExtensionContext,
         chartTypeFileSetting: ChartTypeFileSetting,
         refreshCallback: () => void
-    ): CommandRegistration[] {
+    ): ExtensionCommandRegistration[] {
         return createChartTypeCommands({
             commandId: 'codeXR.analysis.selectChartTypeFile',
             description: 'Select chart type for file analysis visualization',

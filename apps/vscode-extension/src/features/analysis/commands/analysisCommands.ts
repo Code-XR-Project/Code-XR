@@ -12,7 +12,7 @@ import { FileAnalysisCommands } from './file/fileAnalysisCommands';
 import { DirectoryAnalysisCommands } from './directory/directoryAnalysisCommands';
 import { ProjectAnalysisCommands } from './directory/projectAnalysisCommands';
 import { DOMVisualizationCommands } from './dom/domVisualizationCommands';
-import { CommandRegistration } from '../sections/settings/analysis-file-mode/analysisFileModeCommands';
+import type { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
 import { AnalysisFileSetting } from '../sections/settings/analysis-file-mode/analysisFileMode';
 import { AnalysisDirectorySetting } from '../sections/settings/analysis-directory-mode/analysisDirectoryMode';
 import { ViewThemeSetting } from '../sections/settings/view-theme/viewTheme';
@@ -33,7 +33,7 @@ export class CodeAnalysisCommands {
     static getCommandRegistrations(
         context: vscode.ExtensionContext,
         refreshCallback?: () => void,
-    ): CommandRegistration[] {
+    ): ExtensionCommandRegistration[] {
         logger.debug('Collecting all command registrations');
 
         const defaultRefreshCallback = refreshCallback ?? (() => {
@@ -53,7 +53,7 @@ export class CodeAnalysisCommands {
         const storage = AnalysisConfigurationStorage.getInstance(context);
         const tempProfileConfigurationSetting = new ProfileConfigurationSetting(context, storage);
 
-        const registrations: CommandRegistration[] = [];
+        const registrations: ExtensionCommandRegistration[] = [];
         registrations.push(...AnalysisSettingsCommands.getCommandRegistrations(
             context,
             tempAnalysisFileSetting,

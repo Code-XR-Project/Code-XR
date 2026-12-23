@@ -11,7 +11,7 @@ import { UnifiedAnalysisSession } from '../../../../core/analysis/session/analys
 import { isFailedSession, UnifiedSessionRegistry } from '../../../../core/analysis/session/sessionRegistry';
 import { ServerWatcherIntegration } from '../../services/serverWatcherIntegration';
 import { ActiveAnalysesDataService } from './activeAnalysesDataService';
-import { CommandRegistration } from '../settings/analysis-file-mode/analysisFileModeCommands';
+import type { ExtensionCommandRegistration } from '../../../../platform/commands/commandRegistry';
 import { analysisRefreshCoordinator } from '../../../../core/analysis/refresh/analysisRefreshCoordinator';
 import {
     AnalysisServerCapabilities,
@@ -89,7 +89,7 @@ class ExportCancelledError extends Error {
 
 export class ActiveAnalysesCommands {
     private static instance: ActiveAnalysesCommands;
-    private commands: CommandRegistration[];
+    private commands: ExtensionCommandRegistration[];
 
     private constructor(
         private sessionRegistry: UnifiedSessionRegistry,
@@ -98,53 +98,53 @@ export class ActiveAnalysesCommands {
     ) {
         this.commands = [
             {
-                commandId: 'codeXR.analysis.activeAnalyses.showActions',
+                id: 'codeXR.analysis.activeAnalyses.showActions',
                 description: 'Show active analysis actions',
                 module: 'ANALYSIS',
                 errorMessage: 'Failed to show active analysis actions',
-                callback: this.showActions.bind(this),
+                handler: this.showActions.bind(this),
             },
             {
-                commandId: 'codeXR.analysis.activeAnalyses.showDetails',
+                id: 'codeXR.analysis.activeAnalyses.showDetails',
                 description: 'Show analysis details',
                 module: 'ANALYSIS',
                 errorMessage: 'Failed to show analysis details',
-                callback: this.showDetails.bind(this),
+                handler: this.showDetails.bind(this),
             },
             {
-                commandId: 'codeXR.analysis.activeAnalyses.retry',
+                id: 'codeXR.analysis.activeAnalyses.retry',
                 description: 'Try a failed analysis again',
                 module: 'ANALYSIS',
                 errorMessage: 'Failed to try the analysis again',
-                callback: this.retryAnalysis.bind(this),
+                handler: this.retryAnalysis.bind(this),
             },
             {
-                commandId: 'codeXR.analysis.activeAnalyses.close',
+                id: 'codeXR.analysis.activeAnalyses.close',
                 description: 'Close analysis',
                 module: 'ANALYSIS',
                 errorMessage: 'Failed to close analysis',
-                callback: this.closeAnalysis.bind(this),
+                handler: this.closeAnalysis.bind(this),
             },
             {
-                commandId: 'codeXR.analysis.activeAnalyses.viewInBrowser',
+                id: 'codeXR.analysis.activeAnalyses.viewInBrowser',
                 description: 'Open analysis in browser',
                 module: 'ANALYSIS',
                 errorMessage: 'Failed to open analysis in browser',
-                callback: this.viewInBrowser.bind(this),
+                handler: this.viewInBrowser.bind(this),
             },
             {
-                commandId: 'codeXR.analysis.activeAnalyses.exportFolder',
+                id: 'codeXR.analysis.activeAnalyses.exportFolder',
                 description: 'Export analysis folder',
                 module: 'ANALYSIS',
                 errorMessage: 'Failed to export analysis folder',
-                callback: this.exportFolder.bind(this),
+                handler: this.exportFolder.bind(this),
             },
             {
-                commandId: 'codeXR.analysis.activeAnalyses.refresh',
+                id: 'codeXR.analysis.activeAnalyses.refresh',
                 description: 'Refresh active analyses',
                 module: 'ANALYSIS',
                 errorMessage: 'Failed to refresh active analyses',
-                callback: this.refreshAnalyses.bind(this),
+                handler: this.refreshAnalyses.bind(this),
             },
         ];
     }
@@ -167,7 +167,7 @@ export class ActiveAnalysesCommands {
         return ActiveAnalysesCommands.instance;
     }
 
-    public getCommandRegistrations(): CommandRegistration[] {
+    public getCommandRegistrations(): ExtensionCommandRegistration[] {
         return [...this.commands];
     }
 

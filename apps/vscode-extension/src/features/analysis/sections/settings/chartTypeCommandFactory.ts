@@ -5,7 +5,7 @@
  * and error reporting, so the two error dialects stay as they were.
  */
 
-import { CommandRegistration } from './analysis-file-mode/analysisFileModeCommands';
+import type { ExtensionCommandRegistration } from '../../../../platform/commands/commandRegistry';
 import type { ScopedLogger } from '../../../../platform/logging/sink';
 
 export interface ChartTypeCommandOptions {
@@ -19,11 +19,12 @@ export interface ChartTypeCommandOptions {
     reportError: (error: unknown) => void;
 }
 
-export function createChartTypeCommands(options: ChartTypeCommandOptions): CommandRegistration[] {
+export function createChartTypeCommands(options: ChartTypeCommandOptions): ExtensionCommandRegistration[] {
     return [
         {
-            commandId: options.commandId,
-            callback: async () => {
+            id: options.commandId,
+            module: 'ANALYSIS',
+            handler: async () => {
                 options.logger.debug('Chart type selection command executed');
                 try {
                     // Use the chart type setting's built-in selection dialog

@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
 import { ProfileConfigurationSetting } from './profileConfiguration';
-import { CommandRegistration } from '../analysis-file-mode/analysisFileModeCommands';
+import type { ExtensionCommandRegistration } from '../../../../../platform/commands/commandRegistry';
 import { AnalysisConfigurationStorage } from '../../../../../core/analysis/configuration/analysisConfigurationStorage';
 import { getLogger } from '../../../../../platform/logging/sink';
 
@@ -35,14 +35,15 @@ export class ProfileConfigurationCommands {
         context: vscode.ExtensionContext, 
         profileConfigurationSetting: ProfileConfigurationSetting,
         refreshCallback: () => void
-    ): CommandRegistration[] {
+    ): ExtensionCommandRegistration[] {
         logger.debug('Creating command registrations');
         const commands = new ProfileConfigurationCommands(context, profileConfigurationSetting);
 
         const registrations = [
             {
-                commandId: 'codeXR.analysis.resetToDefaults',
-                callback: async () => {
+                id: 'codeXR.analysis.resetToDefaults',
+                module: 'ANALYSIS',
+                handler: async () => {
                     logger.debug(`Reset to defaults command TRIGGERED`);
                     await commands.resetToDefaults();
                     refreshCallback();
@@ -50,8 +51,9 @@ export class ProfileConfigurationCommands {
                 description: 'Reset analysis settings to default values'
             },
             {
-                commandId: 'codeXR.analysis.saveProfile',
-                callback: async () => {
+                id: 'codeXR.analysis.saveProfile',
+                module: 'ANALYSIS',
+                handler: async () => {
                     logger.debug(`Save profile command TRIGGERED`);
                     await commands.saveProfile();
                     refreshCallback();
@@ -59,8 +61,9 @@ export class ProfileConfigurationCommands {
                 description: 'Save current configuration as a named profile'
             },
             {
-                commandId: 'codeXR.analysis.loadProfile',
-                callback: async () => {
+                id: 'codeXR.analysis.loadProfile',
+                module: 'ANALYSIS',
+                handler: async () => {
                     logger.debug(`Load profile command TRIGGERED`);
                     await commands.loadProfile();
                     refreshCallback();
@@ -68,8 +71,9 @@ export class ProfileConfigurationCommands {
                 description: 'Load a previously saved configuration profile'
             },
             {
-                commandId: 'codeXR.analysis.deleteProfile',
-                callback: async () => {
+                id: 'codeXR.analysis.deleteProfile',
+                module: 'ANALYSIS',
+                handler: async () => {
                     logger.debug(`Delete profile command TRIGGERED`);
                     await commands.deleteProfile();
                     refreshCallback();

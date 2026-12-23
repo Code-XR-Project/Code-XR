@@ -1,6 +1,7 @@
 /**
  * Analysis Commands Registration
- * Converts analysis registrations to the shared command format.
+ * Adds what is around the analysis commands: the last analysis run, and the
+ * experiment mode gate.
  */
 import * as vscode from 'vscode';
 import { CodeAnalysisCommands } from './analysisCommands';
@@ -65,20 +66,16 @@ export function getAnalysisCommandRegistrations(
     context: vscode.ExtensionContext,
     refreshCallback?: () => void,
 ): ExtensionCommandRegistration[] {
-    const registrations = CodeAnalysisCommands.getCommandRegistrations(context, refreshCallback).map((registration) => ({
-        id: registration.commandId,
-        module: registration.module ?? 'ANALYSIS',
-        description: registration.description,
-        handler: async (...args: any[]) => {
-            const lastKind = ANALYSIS_KIND_BY_COMMAND.get(registration.commandId);
-            await registration.callback(...args);
-            if (lastKind) {
+    const registrations = CodeAnalysisCommands.getCommandRegistrations(context, refreshCallback).map((registration) => {
+        const lastKind = ANALYSIS_KIND_BY_COMMAND.get(registration.id);
+        return !lastKind ? registration : {
+            ...registration,
+            handler: async (...args: any[]) => {
+                await registration.handler(...args);
                 await setLastAnalysisKind(context, lastKind);
-            }
-        },
-        errorMessage: registration.errorMessage,
-        silentErrors: registration.silentErrors,
-    }));
+            },
+        };
+    });
     // #1028: experiment mode refuses these in a study block without the scene.
     // "Run last" is left out: it runs one of the gated commands, which records it.
     return [

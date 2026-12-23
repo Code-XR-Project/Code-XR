@@ -50,8 +50,8 @@ test('Active Analyses commands implement quick pick actions and recursive export
         'activeAnalysesCommands.ts',
     );
 
-    assert.match(source, /commandId: 'codeXR\.analysis\.activeAnalyses\.showActions'/);
-    assert.match(source, /commandId: 'codeXR\.analysis\.activeAnalyses\.exportFolder'/);
+    assert.match(source, /id: 'codeXR\.analysis\.activeAnalyses\.showActions'/);
+    assert.match(source, /id: 'codeXR\.analysis\.activeAnalyses\.exportFolder'/);
     assert.match(source, /showQuickPick\(quickPickItems/);
     assert.match(source, /session\.savedFilesPath && fs\.existsSync\(session\.savedFilesPath\)/);
     assert.match(source, /session\.outputPath && fs\.existsSync\(session\.outputPath\)/);

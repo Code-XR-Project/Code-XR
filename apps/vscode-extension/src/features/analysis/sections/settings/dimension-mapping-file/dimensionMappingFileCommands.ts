@@ -5,7 +5,7 @@
 
 import * as vscode from 'vscode';
 import { DimensionMappingFileSetting } from './dimensionMappingFile';
-import { CommandRegistration } from '../analysis-file-mode/analysisFileModeCommands';
+import type { ExtensionCommandRegistration } from '../../../../../platform/commands/commandRegistry';
 import { getLogger } from '../../../../../platform/logging/sink';
 
 const logger = getLogger('DIMENSION_MAPPING_FILE_COMMANDS');
@@ -17,14 +17,15 @@ export class DimensionMappingFileCommands {
         context: vscode.ExtensionContext,
         dimensionMappingSetting: DimensionMappingFileSetting,
         refreshCallback: () => void,
-    ): CommandRegistration[] {
+    ): ExtensionCommandRegistration[] {
         void context;
         const commands = new DimensionMappingFileCommands(dimensionMappingSetting);
 
         return [
             {
-                commandId: 'codeXR.analysis.selectDimensionMappingFile',
-                callback: async (dimensionName: string) => {
+                id: 'codeXR.analysis.selectDimensionMappingFile',
+                module: 'ANALYSIS',
+                handler: async (dimensionName: string) => {
                     await commands.selectDimensionMapping(dimensionName);
                     refreshCallback();
                 },

@@ -62,7 +62,7 @@ async function withCommands(fake, registry, watcher, body) {
     await withFakeVscode(fake, async ({ requireOut }) => {
         const { ActiveAnalysesCommands } = requireOut(MODULE);
         const commands = ActiveAnalysesCommands.getInstance(registry, watcher, fakeExtensionContext());
-        const byId = new Map(commands.getCommandRegistrations().map((entry) => [entry.commandId, entry.callback]));
+        const byId = new Map(commands.getCommandRegistrations().map((entry) => [entry.id, entry.handler]));
         await body((name, arg) => byId.get(COMMANDS[name])(arg));
     });
 }
@@ -323,8 +323,8 @@ async function runExportWizard({ answers, inspect, session }) {
             };
             const { ActiveAnalysesCommands } = requireOut(MODULE);
             const commands = ActiveAnalysesCommands.getInstance(registry, createWatcher(), fakeExtensionContext());
-            const exportFolder = commands.getCommandRegistrations().find((entry) => entry.commandId === COMMANDS.exportFolder);
-            await exportFolder.callback('sess');
+            const exportFolder = commands.getCommandRegistrations().find((entry) => entry.id === COMMANDS.exportFolder);
+            await exportFolder.handler('sess');
         });
         return { log, inspected, plans, folder };
     } finally {

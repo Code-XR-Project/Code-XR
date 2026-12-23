@@ -4,7 +4,7 @@
  */
 
 import * as vscode from 'vscode';
-import { CommandRegistration } from '../analysis-file-mode/analysisFileModeCommands';
+import type { ExtensionCommandRegistration } from '../../../../../platform/commands/commandRegistry';
 import { FilesByLanguageSortingSetting } from './filesByLanguageSorting';
 import { AnalysisConfigurationStorage } from '../../../../../core/analysis/configuration/analysisConfigurationStorage';
 import {
@@ -26,14 +26,15 @@ export class FilesByLanguageSortingCommands {
         context: vscode.ExtensionContext,
         filesByLanguageSortingSetting: FilesByLanguageSortingSetting,
         refreshCallback: () => void
-    ): CommandRegistration[] {
+    ): ExtensionCommandRegistration[] {
         logger.debug('Collecting Files by Language Sorting command registrations');
 
-        const commandRegistrations: CommandRegistration[] = [
+        const commandRegistrations: ExtensionCommandRegistration[] = [
             // Language Group Primary Sorting
             {
-                commandId: 'codeXR.analysis.selectLanguageGroupPrimarySorting',
-                callback: async () => {
+                id: 'codeXR.analysis.selectLanguageGroupPrimarySorting',
+                module: 'ANALYSIS',
+                handler: async () => {
                     await FilesByLanguageSortingCommands.selectLanguageGroupPrimarySorting(context, filesByLanguageSortingSetting, refreshCallback);
                 },
                 description: 'Select primary sorting for language groups'
@@ -41,8 +42,9 @@ export class FilesByLanguageSortingCommands {
 
             // Language Group Secondary Sorting
             {
-                commandId: 'codeXR.analysis.selectLanguageGroupSecondarySorting',
-                callback: async () => {
+                id: 'codeXR.analysis.selectLanguageGroupSecondarySorting',
+                module: 'ANALYSIS',
+                handler: async () => {
                     await FilesByLanguageSortingCommands.selectLanguageGroupSecondarySorting(context, filesByLanguageSortingSetting, refreshCallback);
                 },
                 description: 'Select secondary sorting for language groups'
@@ -50,8 +52,9 @@ export class FilesByLanguageSortingCommands {
 
             // Files Sorting
             {
-                commandId: 'codeXR.analysis.selectFilesSorting',
-                callback: async () => {
+                id: 'codeXR.analysis.selectFilesSorting',
+                module: 'ANALYSIS',
+                handler: async () => {
                     await FilesByLanguageSortingCommands.selectFilesSorting(filesByLanguageSortingSetting, refreshCallback);
                 },
                 description: 'Select sorting for files within language groups'

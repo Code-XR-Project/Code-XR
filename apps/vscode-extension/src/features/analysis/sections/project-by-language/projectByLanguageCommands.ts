@@ -5,7 +5,7 @@
 
 import * as vscode from 'vscode';
 import * as path from 'path';
-import { CommandRegistration } from '../settings/analysis-file-mode/analysisFileModeCommands';
+import type { ExtensionCommandRegistration } from '../../../../platform/commands/commandRegistry';
 import { AnalysisConfigurationStorage } from '../../../../core/analysis/configuration/analysisConfigurationStorage';
 import { AnalysisOrchestrator } from '../../../../core/analysis/analysisOrchestrator';
 import { getLanguageByExtension } from '../../../../core/analysis/languages/supportedLanguages';
@@ -23,14 +23,15 @@ export class ProjectByLanguageCommands {
     static getCommandRegistrations(
         context: vscode.ExtensionContext, 
         refreshCallback: () => void
-    ): CommandRegistration[] {
+    ): ExtensionCommandRegistration[] {
         logger.debug('ANALYSIS: Collecting Project Structure command registrations');
         const commands = new ProjectByLanguageCommands(context);
         
-        const commandRegistrations: CommandRegistration[] = [
+        const commandRegistrations: ExtensionCommandRegistration[] = [
             {
-                commandId: 'codeXR.analysis.projectStructure.analyzeFile',
-                callback: async (filePath: string) => {
+                id: 'codeXR.analysis.projectStructure.analyzeFile',
+                module: 'ANALYSIS',
+                handler: async (filePath: string) => {
                     logger.debug(() => `Analyze file command TRIGGERED for: ${filePath}`);
                     logger.debug(() => `Callback argument type: ${typeof filePath}`);
                     logger.debug(() => `Callback argument value: "${filePath}"`);
@@ -40,8 +41,9 @@ export class ProjectByLanguageCommands {
                 description: 'Analyze a file using the configured analysis mode from Project Structure'
             },
             {
-                commandId: 'codeXR.analysis.projectStructure.analyzeDirectory',
-                callback: async (directoryPath: string) => {
+                id: 'codeXR.analysis.projectStructure.analyzeDirectory',
+                module: 'ANALYSIS',
+                handler: async (directoryPath: string) => {
                     logger.debug(() => `Analyze directory command TRIGGERED for: ${directoryPath}`);
                     logger.debug(() => `Callback argument type: ${typeof directoryPath}`);
                     logger.debug(() => `Callback argument value: "${directoryPath}"`);

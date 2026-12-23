@@ -5,7 +5,7 @@
 
 import * as vscode from 'vscode';
 import { ChartTypeDirectorySetting } from './chartTypeDirectory';
-import { CommandRegistration } from '../analysis-file-mode/analysisFileModeCommands';
+import type { ExtensionCommandRegistration } from '../../../../../platform/commands/commandRegistry';
 import { createChartTypeCommands } from '../chartTypeCommandFactory';
 import { getLogger } from '../../../../../platform/logging/sink';
 
@@ -20,7 +20,7 @@ export class ChartTypeDirectoryCommands {
         _context: vscode.ExtensionContext,
         chartTypeDirectorySetting: ChartTypeDirectorySetting,
         refreshCallback: () => void
-    ): CommandRegistration[] {
+    ): ExtensionCommandRegistration[] {
         return createChartTypeCommands({
             commandId: 'codeXR.analysis.selectChartTypeDirectory',
             description: 'Select chart type for directory analysis visualization',

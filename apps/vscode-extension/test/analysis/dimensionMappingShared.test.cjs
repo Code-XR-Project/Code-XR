@@ -77,11 +77,11 @@ test('file and directory dimension mapping commands use the same dimension-name 
         'dimensionMappingDirectoryCommands.ts',
     );
 
-    assert.match(fileCommands, /callback: async \(dimensionName: string\) =>/);
+    assert.match(fileCommands, /handler: async \(dimensionName: string\) =>/);
     assert.match(fileCommands, /showDimensionMappingSelection\(dimensionName\)/);
     assert.doesNotMatch(fileCommands, /ChartDimension/);
 
-    assert.match(directoryCommands, /callback: async \(dimensionName: string\) =>/);
+    assert.match(directoryCommands, /handler: async \(dimensionName: string\) =>/);
     assert.match(directoryCommands, /showDimensionMappingSelection\(dimensionName\)/);
     assert.doesNotMatch(directoryCommands, /dimensionLabel/);
 });

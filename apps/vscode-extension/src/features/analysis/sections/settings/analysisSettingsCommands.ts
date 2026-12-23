@@ -15,7 +15,8 @@ import { DimensionMappingFileSetting } from './dimension-mapping-file/dimensionM
 import { DimensionMappingDirectorySetting } from './dimension-mapping-directory/dimensionMappingDirectory';
 import { FilesByLanguageSortingSetting } from './files-by-language-sorting/filesByLanguageSorting';
 import { ProfileConfigurationSetting } from './profile-configuration/profileConfiguration';
-import { AnalysisFileModeCommands, CommandRegistration } from './analysis-file-mode/analysisFileModeCommands';
+import { AnalysisFileModeCommands } from './analysis-file-mode/analysisFileModeCommands';
+import type { ExtensionCommandRegistration } from '../../../../platform/commands/commandRegistry';
 import { AnalysisDirectoryModeCommands } from './analysis-directory-mode/analysisDirectoryModeCommands';
 import { getFirstViewCommandRegistrations } from './first-view/firstViewCommands';
 import { ViewThemeCommands } from './view-theme/viewThemeCommands';
@@ -53,10 +54,10 @@ export class AnalysisSettingsCommands {
         filesByLanguageSortingSetting: FilesByLanguageSortingSetting,
         profileConfigurationSetting: ProfileConfigurationSetting,
         refreshCallback: () => void
-    ): CommandRegistration[] {
+    ): ExtensionCommandRegistration[] {
         logger.debug('Collecting Analysis Settings command registrations');
 
-        const commandRegistrations: CommandRegistration[] = [];
+        const commandRegistrations: ExtensionCommandRegistration[] = [];
 
         // Collect analysis file mode command registrations
         const fileModeCommands = AnalysisFileModeCommands.getCommandRegistrations(

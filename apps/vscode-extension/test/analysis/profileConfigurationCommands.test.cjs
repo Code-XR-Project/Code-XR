@@ -44,9 +44,9 @@ async function withProfileCommands(body) {
                     refreshes += 1;
                 });
                 const run = async (commandId) => {
-                    const registration = registrations.find((entry) => entry.commandId === commandId);
+                    const registration = registrations.find((entry) => entry.id === commandId);
                     assert.ok(registration, commandId);
-                    await registration.callback();
+                    await registration.handler();
                 };
                 const profilesDir = path.join(context.globalStorageUri.fsPath, 'analysis_settings');
                 await body({ fake, run, profilesDir, updates, refreshes: () => refreshes });

@@ -5,7 +5,7 @@
 
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { CommandRegistration } from '../settings/analysis-file-mode/analysisFileModeCommands';
+import type { ExtensionCommandRegistration } from '../../../../platform/commands/commandRegistry';
 import { AnalysisConfigurationStorage } from '../../../../core/analysis/configuration/analysisConfigurationStorage';
 import { AnalysisOrchestrator } from '../../../../core/analysis/analysisOrchestrator';
 import { CodeXRLogger } from '../../../../platform/logging/logger';
@@ -20,11 +20,12 @@ export class FilesByLanguageCommands {
      */
     static getCommandRegistrations(
         context: vscode.ExtensionContext,
-    ): CommandRegistration[] {
-        const commandRegistrations: CommandRegistration[] = [
+    ): ExtensionCommandRegistration[] {
+        const commandRegistrations: ExtensionCommandRegistration[] = [
             {
-                commandId: 'codeXR.analysis.runAndAnalyzeFile',
-                callback: async (filePath: string, languageName: string) => {
+                id: 'codeXR.analysis.runAndAnalyzeFile',
+                module: 'ANALYSIS',
+                handler: async (filePath: string, languageName: string) => {
                     await FilesByLanguageCommands.runAndAnalyzeFile(filePath, languageName, context);
                 },
                 description: 'Run and analyze file according to current analysis settings',

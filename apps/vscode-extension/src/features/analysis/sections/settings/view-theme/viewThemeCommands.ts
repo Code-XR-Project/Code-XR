@@ -5,7 +5,7 @@
 
 import * as vscode from 'vscode';
 import { ViewThemeSetting } from './viewTheme';
-import { CommandRegistration } from '../analysis-file-mode/analysisFileModeCommands';
+import type { ExtensionCommandRegistration } from '../../../../../platform/commands/commandRegistry';
 import { getLogger } from '../../../../../platform/logging/sink';
 
 const logger = getLogger('VIEW_THEME_COMMAND');
@@ -25,13 +25,14 @@ export class ViewThemeCommands {
         context: vscode.ExtensionContext, 
         viewThemeSetting: ViewThemeSetting,
         refreshCallback: () => void
-    ): CommandRegistration[] {
+    ): ExtensionCommandRegistration[] {
         const commands = new ViewThemeCommands(context, viewThemeSetting);
 
         return [
             {
-                commandId: 'codeXR.analysis.toggleViewTheme',
-                callback: () => commands.toggleViewTheme(refreshCallback),
+                id: 'codeXR.analysis.toggleViewTheme',
+                module: 'ANALYSIS',
+                handler: () => commands.toggleViewTheme(refreshCallback),
                 description: 'Toggle View Theme between Dark and Light'
             }
         ];

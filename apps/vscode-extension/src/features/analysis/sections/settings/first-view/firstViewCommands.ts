@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { FIRST_VIEWS, SCENE_DEFAULT_VIEW, firstViewLabel, getFirstView } from '../../../../../core/server/analysis/firstView';
-import type { CommandRegistration } from '../analysis-file-mode/analysisFileModeCommands';
+import type { ExtensionCommandRegistration } from '../../../../../platform/commands/commandRegistry';
 import { CHOOSE_FIRST_VIEW_COMMAND, opensByItself } from './firstView';
 
 const SECTION = 'codeXR';
@@ -58,10 +58,11 @@ async function chooseFirstView(refresh: () => void): Promise<void> {
     }
 }
 
-export function getFirstViewCommandRegistrations(refresh: () => void): CommandRegistration[] {
+export function getFirstViewCommandRegistrations(refresh: () => void): ExtensionCommandRegistration[] {
     return [{
-        commandId: CHOOSE_FIRST_VIEW_COMMAND,
-        callback: () => chooseFirstView(refresh),
+        id: CHOOSE_FIRST_VIEW_COMMAND,
+        module: 'ANALYSIS',
+        handler: () => chooseFirstView(refresh),
         description: 'Choose what a new analysis shows first, and whether its page opens by itself',
     }];
 }

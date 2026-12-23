@@ -148,12 +148,12 @@ test('the picker writes the setting where its value is, and can turn the opening
             const [command] = getFirstViewCommandRegistrations(() => { refreshed += 1; });
             assert.equal(createFirstViewItem().label, 'First View: Scene\'s default');
             fake.queueAnswer({ label: 'Agent flow', view: 'agent-flow' });
-            await command.callback();
+            await command.handler();
             fake.fireConfigChange('codeXR.analysis.firstView');
             assert.equal(createFirstViewItem().label, 'First View: Agent flow');
             assert.equal(refreshed, 2);
             fake.queueAnswer({ label: 'Open nothing', toggleOpening: true });
-            await command.callback();
+            await command.handler();
             assert.ok(fake.executedCommands.some(({ id }) => id === 'codexr.server.config.autoOpen'));
             assert.ok(fake.dialogs[0].options.items.some((item) => item.toggleOpening));
         });
