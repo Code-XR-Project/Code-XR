@@ -41,3 +41,17 @@ for (const [command, read] of [
         });
     });
 }
+
+test('ANA-B4: Reset to Defaults stores the defaults of a new installation', async () => {
+    await withSettingsCommands(async ({ run, stored }) => {
+        const fresh = stored();
+        await run('codeXR.analysis.toggleViewTheme');
+        await run('codeXR.analysis.toggleAutoAnalysisEnabled');
+        await run('codeXR.analysis.selectChartTypeDirectory', ['Pie Chart']);
+        await run('codeXR.analysis.selectLanguageGroupSecondarySorting', ['None']);
+        assert.notDeepEqual(stored(), fresh);
+
+        await run(...RESET);
+        assert.deepEqual(stored(), fresh);
+    });
+});

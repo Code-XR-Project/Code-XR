@@ -5,6 +5,7 @@
 
 import * as vscode from 'vscode';
 import { CodeAnalysisTreeItem } from '../../../views/analysisItems';
+import { DEFAULT_ANALYSIS_CONFIGURATION } from '../../../../../core/analysis/configuration/analysisConfiguration';
 import { AnalysisConfigurationStorage } from '../../../../../core/analysis/configuration/analysisConfigurationStorage';
 import { getLogger } from '../../../../../platform/logging/sink';
 
@@ -114,72 +115,15 @@ export class ProfileConfigurationSetting {
     }
 
     /**
-     * Get default configuration values
-     */
-    getDefaultConfiguration(): any {
-        return {
-            analysisFileMode: 'XR',
-            analysisDirectoryMode: 'XR', 
-            viewTheme: 'Dark', // Default theme
-            chartTypeFile: 'boats',
-            chartTypeDirectory: 'boats',
-            dimensionMappingFile: {
-                area: 'parameters',
-                height: 'lineCount',
-                color: 'complexity',
-                windows: 'maxNestingDepth',
-                glow: 'heat'
-            },
-            dimensionMappingDirectory: {
-                area: 'functionCount',
-                height: 'totalLines',
-                color: 'cyclomaticComplexityNumber',
-                windows: 'highComplexityFunctions',
-                glow: 'heat'
-            },
-            autoAnalysisDelay: {
-                type: 'RealTime',
-                customMs: undefined
-            },
-            autoAnalysisEnabled: true, // Default to enabled
-            filesByLanguageSorting: {
-                languageGroupSortBy: 'alphabetical',
-                languageGroupSortDirection: 'ascending',
-                filesSortBy: 'alphabetical',
-                filesSortDirection: 'ascending'
-            },
-            xrBabiaUi: {
-                visibleByDefault: true,
-            }
-        };
-    }
-
-    /**
      * Reset configuration to defaults
      */
     async resetToDefaults(): Promise<void> {
         logger.debug('Resetting to default values');
         
         try {
-            const defaults = this.getDefaultConfiguration();
-            
-            // Always use Dark theme as default
-            defaults.viewTheme = 'Dark';
-            
-            // Apply all default values
-            await this.storage.setAnalysisFileMode(defaults.analysisFileMode);
-            await this.storage.setAnalysisDirectoryMode(defaults.analysisDirectoryMode);
-            await this.storage.setViewTheme(defaults.viewTheme);
-            await this.storage.setChartTypeFile(defaults.chartTypeFile);
-            await this.storage.setDirectoryChartType(defaults.chartTypeDirectory);
-            await this.storage.setDimensionMappingFile(defaults.dimensionMappingFile);
-            await this.storage.setDimensionMappingDirectory(defaults.dimensionMappingDirectory);
-            await this.storage.setAutoAnalysisDelay(defaults.autoAnalysisDelay);
-            await this.storage.setAutoAnalysisEnabled(defaults.autoAnalysisEnabled);
-            await this.storage.setFilesByLanguageSorting(defaults.filesByLanguageSorting);
-            await this.storage.setXRBabiaUiConfig(defaults.xrBabiaUi);
-            
-            logger.debug('Successfully reset to defaults:', defaults);
+            await this.storage.updateConfiguration(DEFAULT_ANALYSIS_CONFIGURATION);
+
+            logger.debug('Successfully reset to defaults');
             void vscode.window.showInformationMessage('Analysis settings reset to default values');
             
         } catch (error) {
