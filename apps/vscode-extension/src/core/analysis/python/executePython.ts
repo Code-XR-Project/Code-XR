@@ -566,7 +566,7 @@ export class ExecutePython {
             }
             return {
                 success: false,
-                error: `Python script failed with exit code ${code}`,
+                error: this.backendMessage(stdout) ?? `Python script failed with exit code ${code}`,
                 stderr,
                 stdout,
             };
@@ -585,6 +585,16 @@ export class ExecutePython {
                 error: parseError instanceof Error ? parseError.message : String(parseError),
                 rawOutput: stdout,
             };
+        }
+    }
+
+    /** What the backend printed about its own failure: `{error: true, message}`, or the text in `error`. */
+    private backendMessage(stdout: string): string | undefined {
+        try {
+            const { error, message } = this.parsePythonOutput(stdout) as { error?: unknown; message?: unknown };
+            return [message, error].find((text): text is string => typeof text === 'string' && text !== '');
+        } catch {
+            return undefined;
         }
     }
 
