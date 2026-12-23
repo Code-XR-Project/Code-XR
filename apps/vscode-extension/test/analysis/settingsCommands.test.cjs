@@ -1,9 +1,21 @@
 'use strict';
 
-/** The Analysis Settings commands against the real settings file. */
+/**
+ * The Analysis Settings commands against the real settings file.
+ *
+ * The walk at the end goes through every command and keeps, in
+ * settingsCommands.golden.json, what a person sees and what is stored: the
+ * questions with all their rows, the messages, the settings that changed, the
+ * redraws and the rows of the sidebar. Written before ANA-3 put the settings in
+ * one table. To accept a wanted change:
+ *
+ *   CODEXR_WRITE_SETTINGS_GOLDEN=1 node --test test/analysis/settingsCommands.test.cjs
+ */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const { withSettingsCommands } = require('../helpers/settingsCommands.cjs');
 
@@ -73,3 +85,123 @@ for (const [command, answers, failure] of [
         });
     });
 }
+
+const goldenPath = path.join(__dirname, 'settingsCommands.golden.json');
+const MAP_FILE = 'codeXR.analysis.selectDimensionMappingFile';
+const MAP_DIRECTORY = 'codeXR.analysis.selectDimensionMappingDirectory';
+
+/** [command, answers (the label of a row or button, or a text; undefined cancels), arguments]. */
+const WALK = [
+    ['codeXR.analysis.toggleAnalysisFileMode'],
+    ['codeXR.analysis.toggleAnalysisFileMode'],
+    ['codeXR.analysis.toggleAnalysisFileMode'],
+    ...[undefined, 'LivePanel', 'LivePanel Deep', 'XR', 'XR Deep'].map((row) => ['codeXR.analysis.selectAnalysisDirectoryMode', [row]]),
+    ['codeXR.analysis.toggleViewTheme'],
+    ['codeXR.analysis.toggleViewTheme'],
+    ['codeXR.analysis.toggleViewTheme'],
+    ...[undefined, '1 Second', '3 Seconds', '5 Seconds', '10 Seconds', 'Real Time (0s)'].map((row) => ['codeXR.analysis.selectAutoAnalysisDelay', [row]]),
+    ...[undefined, '0', '1234', '20000'].map((text) => ['codeXR.analysis.selectAutoAnalysisDelay', ['Custom Value...', text]]),
+    ['codeXR.analysis.toggleAutoAnalysisEnabled'],
+    ['codeXR.analysis.toggleAutoAnalysisEnabled'],
+    ['codeXR.analysis.selectChartTypeFile', [undefined]],
+    ['codeXR.analysis.selectChartTypeFile', ['Pie Chart']],
+    [MAP_FILE, [undefined], ['size']],
+    [MAP_FILE, ['Lines'], ['size']],
+    [MAP_FILE, ['Function'], ['key']],
+    [MAP_FILE, ['$(clear-all) Clear mapping'], ['size']],
+    [MAP_FILE, [], ['no-such-dimension']],
+    ['codeXR.analysis.selectChartTypeFile', ['Babia Boats']],
+    [MAP_FILE, ['Lines', 'Cancel'], ['area']],
+    [MAP_FILE, ['Lines', 'Proceed'], ['area']],
+    [MAP_FILE, ['$(circle-slash) None'], ['windows']],
+    ['codeXR.analysis.selectChartTypeDirectory', [undefined]],
+    ['codeXR.analysis.selectChartTypeDirectory', ['Pie Chart']],
+    [MAP_DIRECTORY, ['Lines'], ['size']],
+    [MAP_DIRECTORY, [], ['no-such-dimension']],
+    ['codeXR.analysis.selectLanguageGroupPrimarySorting', [undefined]],
+    ['codeXR.analysis.selectLanguageGroupPrimarySorting', ['Alphabetical Descending']],
+    ['codeXR.analysis.selectLanguageGroupPrimarySorting', ['File Count Descending']],
+    ['codeXR.analysis.selectLanguageGroupSecondarySorting', [undefined]],
+    ['codeXR.analysis.selectLanguageGroupSecondarySorting', ['Alphabetical Descending']],
+    ['codeXR.analysis.selectLanguageGroupPrimarySorting', ['Alphabetical Ascending']],
+    ['codeXR.analysis.selectLanguageGroupSecondarySorting', ['File Count Ascending']],
+    ['codeXR.analysis.selectLanguageGroupSecondarySorting', ['None']],
+    ['codeXR.analysis.selectFilesSorting', [undefined]],
+    ['codeXR.analysis.selectFilesSorting', ['Last Modified Descending (Newest First)']],
+    ['codeXR.analysis.loadProfile'],
+    ['codeXR.analysis.deleteProfile'],
+    ['codeXR.analysis.saveProfile', [undefined]],
+    ['codeXR.analysis.saveProfile', [' Mine ']],
+    ['codeXR.analysis.saveProfile', ['Mine', 'Cancel']],
+    ['codeXR.analysis.saveProfile', ['Mine', 'Overwrite']],
+    ['codeXR.analysis.resetToDefaults', ['Cancel']],
+    ['codeXR.analysis.resetToDefaults', ['Reset to Defaults']],
+    ['codeXR.analysis.loadProfile', ['Mine', 'Cancel']],
+    ['codeXR.analysis.loadProfile', ['Mine', 'Load Profile']],
+    ['codeXR.analysis.deleteProfile', [undefined]],
+    ['codeXR.analysis.deleteProfile', ['Mine', 'Delete Profile']],
+];
+
+const INPUTS = ['', ' ', 'abc', '-1', '0', '20000', '20001', 'a/b', 'a:b'];
+
+/** What a question shows, with what it answers to a few texts in place of its validator. */
+function describeDialog({ kind, items, options }) {
+    const { validateInput, ...shown } = options;
+    return {
+        kind,
+        ...shown,
+        ...(items ? { rows: items.map(({ label, description, detail }) => [label, description?.replace(/^Saved: .*/, 'Saved: <date>'), detail]) } : {}),
+        ...(validateInput ? { validates: INPUTS.map((text) => [text, validateInput(text)]) } : {}),
+    };
+}
+
+function changes(before, after) {
+    return Object.fromEntries(Object.keys({ ...before, ...after })
+        .filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
+        .map((key) => [key, after[key]]));
+}
+
+test('every settings command asks, stores, says and redraws the same', async () => {
+    await withSettingsCommands(async ({ fake, context, requireOut, run, stored, refreshes }) => {
+        const { AnalysisSettingsSubsectionProvider } = requireOut('features/analysis/sections/settings/analysisSettingsSubsectionProvider.js');
+        const sidebar = new AnalysisSettingsSubsectionProvider(context);
+        const rows = async () => {
+            const drawn = {};
+            for (const row of await sidebar.getChildren()) {
+                for (const item of [row, ...await sidebar.getSettingChildren(row)]) {
+                    drawn[item.contextValue] = [
+                        item.label, item.description, item.tooltip, item.iconPath?.id, item.iconPath?.color?.id,
+                        item.command?.command, item.command?.title, item.command?.arguments, item.collapsibleState, item.analysisItemType,
+                    ];
+                }
+            }
+            return drawn;
+        };
+
+        let drawn = await rows();
+        const steps = [{ step: 'start', stored: stored(), rows: drawn }];
+        for (const [command, answers = [], args = []] of WALK) {
+            const before = stored();
+            const redraws = refreshes();
+            fake.dialogs.length = 0;
+            fake.messages.length = 0;
+            await run(command, answers, args);
+            const now = await rows();
+            steps.push({
+                step: [command.replace('codeXR.analysis.', ''), ...args, ...answers.map((answer) => answer ?? '(cancel)')].join(' > '),
+                dialogs: fake.dialogs.map(describeDialog),
+                messages: fake.messages.map(({ kind, message, items }) => [kind, message, ...items]),
+                stored: changes(before, stored()),
+                redraws: refreshes() - redraws,
+                rows: changes(drawn, now),
+            });
+            drawn = now;
+        }
+
+        const serialized = `[\n${steps.map((step) => JSON.stringify(step)).join(',\n')}\n]\n`;
+        if (process.env.CODEXR_WRITE_SETTINGS_GOLDEN === '1') {
+            fs.writeFileSync(goldenPath, serialized);
+        }
+        assert.deepEqual(JSON.parse(serialized), JSON.parse(fs.readFileSync(goldenPath, 'utf8')));
+    });
+});

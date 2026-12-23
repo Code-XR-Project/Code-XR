@@ -16,6 +16,8 @@ const FIELDS = [
     { id: 'parameters', label: 'Parameters', description: 'Parameter count', valueType: 'numeric' },
     { id: 'lineCount', label: 'Lines', description: 'Line count', valueType: 'numeric' },
     { id: 'complexity', label: 'Complexity', description: 'CCN', valueType: 'numeric' },
+    { id: 'maxNestingDepth', label: 'Nesting', description: 'Deepest level', valueType: 'numeric', valueKind: 'count' },
+    { id: 'heat', label: 'Heat', description: 'Recent work', valueType: 'numeric', valueKind: 'ratio' },
     { id: 'functionName', label: 'Function', description: 'Name', valueType: 'text' },
 ];
 
@@ -28,6 +30,7 @@ const FIELDS = [
  */
 async function withSettingsCommands(callback) {
     let answers = [];
+    let unknownRow;
     const next = () => answers.shift();
     const fake = createFakeVscode({
         overrides: {
@@ -37,7 +40,7 @@ async function withSettingsCommands(callback) {
                     const label = next();
                     const picked = items.find((item) => item.label.trim() === label);
                     if (label !== undefined && !picked) {
-                        throw new Error(`no row "${label}" among ${items.map((item) => item.label).join(', ')}`);
+                        unknownRow = `no row "${label}" among ${items.map((item) => item.label).join(', ')}`;
                     }
                     return Promise.resolve(picked);
                 },
@@ -57,11 +60,13 @@ async function withSettingsCommands(callback) {
         await withFakeVscode(fake, async ({ requireOut }) => {
             const { XRFieldSchemaService } = requireOut('core/analysis/python/xrFieldSchemaService.js');
             const { AnalysisConfigurationStorage } = requireOut('core/analysis/configuration/analysisConfigurationStorage.js');
+            // Before the commands: requireOut loads a fresh copy each time.
+            requireOut('core/server/serverSettingsManager.js').ServerSettingsManager.getInstance(context);
             const { getAnalysisCommandRegistrations } = requireOut('features/analysis/commands/analysisCommandRegistrations.js');
             const schema = {
                 getFields: async () => FIELDS,
-                getFieldsForDataType: async (_target, dataType) => FIELDS.filter((field) => dataType === 'any' || (dataType === 'text') === (field.valueType === 'text')),
-                getFieldTypeMap: async () => new Map(FIELDS.map((field) => [field.id, field.valueType])),
+                getFieldsForDataType: async (_target, dataType) => FIELDS.filter((field) => [field.valueType, field.valueKind, 'any'].includes(dataType)),
+                getFieldTypeMap: async () => Object.fromEntries(FIELDS.map((field) => [field.id, field.valueType])),
             };
             XRFieldSchemaService.getInstance = () => schema;
             const storage = AnalysisConfigurationStorage.initialize(context);
@@ -81,8 +86,11 @@ async function withSettingsCommands(callback) {
                 async run(commandId, given = [], args = []) {
                     answers = [...given];
                     await registrations.find((entry) => entry.id === commandId).handler(...args);
+                    if (unknownRow) {
+                        throw new Error(unknownRow);
+                    }
                     if (answers.length > 0) {
-                        throw new Error(`${commandId} did not ask for: ${answers.join(', ')}`);
+                        throw new Error(`${commandId} did not ask for: ${answers.join(', ')} (${JSON.stringify(fake.messages)})`);
                     }
                 },
             });
