@@ -161,7 +161,7 @@ export class BabiaExamplesCommands {
                 description: 'Open Babia examples view',
                 handler: async () => {
                     try {
-                        await vscode.commands.executeCommand('codeXR.babiaExamplesView.focus');
+                        await vscode.commands.executeCommand('codexrTree.focus');
                     } catch (error) {
                         logger.error('Error in open view command:', error);
                     }

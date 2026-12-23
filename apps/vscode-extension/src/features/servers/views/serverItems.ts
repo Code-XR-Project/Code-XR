@@ -73,7 +73,7 @@ export class ServerItemFactory {
             vscode.TreeItemCollapsibleState.None,
             'config-option',
             {
-                command: 'codexr.server.open',
+                command: 'codexr.server.config.localNetwork',
                 title: 'Open servers to the local network, or keep them on this computer',
             },
             new vscode.ThemeIcon(open ? 'broadcast' : 'circle-slash'),
