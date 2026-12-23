@@ -1,5 +1,5 @@
 import { percent } from '../artefacts/readings';
-import { readDependencyGraph, readEvolutionManifest, readForecast, readMetrics } from './analysisFiles';
+import { readAnalysisArtefacts } from './analysisFiles';
 import { isFeaturePaused } from '../analysis/launch/pausedFeatures';
 import type { FileRiskInputs, FileRiskAssessment, RiskFinding, RiskFindingKind } from './riskReports';
 import { assessFileRisk, fileRiskText } from './riskReports';
@@ -18,8 +18,7 @@ export type RiskSources = Omit<FileRiskInputs, 'path'>;
 
 /** Reads the analysis in `root` once for every file's lens; rejects when there is no data.json. */
 export async function readRiskSources(root: string): Promise<RiskSources> {
-    const [records, forecast, graph, movie] = await Promise.all([readMetrics(root), readForecast(root), readDependencyGraph(root), readEvolutionManifest(root)]);
-    return { records, forecast, graph, movie, functions: null };
+    return { ...await readAnalysisArtefacts(root), functions: null };
 }
 
 /** The assessment of `relativePath`, or null when the analysis does not know the file (no lens). */

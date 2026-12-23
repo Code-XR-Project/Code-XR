@@ -129,6 +129,7 @@ export interface EvolutionMovie {
     readonly anomalies: readonly EvolutionAnomaly[];
 }
 
+/** The last movie's number (the highest `revision-N`), or null. */
 async function latestEvolutionRevision(root: string): Promise<number | null> {
     try {
         const revisions = (await fs.promises.readdir(path.join(root, 'evolution')))
@@ -141,6 +142,16 @@ async function latestEvolutionRevision(root: string): Promise<number | null> {
     }
 }
 
+function evolutionManifestFile(root: string, revision: number): string {
+    return path.join(root, 'evolution', `revision-${revision}`, 'manifest.json');
+}
+
+/** Where the last movie's manifest is, or null when there is no movie. */
+export async function latestEvolutionManifestFile(root: string): Promise<string | null> {
+    const revision = await latestEvolutionRevision(root);
+    return revision === null ? null : evolutionManifestFile(root, revision);
+}
+
 /** The manifest of the last project-evolution movie under `root`, or null. */
 export async function readEvolutionManifest(root: string): Promise<EvolutionMovie | null> {
     const revision = await latestEvolutionRevision(root);
@@ -148,7 +159,7 @@ export async function readEvolutionManifest(root: string): Promise<EvolutionMovi
         return null;
     }
     try {
-        const manifest = await readJson(path.join(root, 'evolution', `revision-${revision}`, 'manifest.json')) as { frames?: unknown; anomalies?: unknown };
+        const manifest = await readJson(evolutionManifestFile(root, revision)) as { frames?: unknown; anomalies?: unknown };
         return {
             revision,
             frames: Array.isArray(manifest.frames) ? manifest.frames as EvolutionFrame[] : [],
@@ -157,6 +168,22 @@ export async function readEvolutionManifest(root: string): Promise<EvolutionMovi
     } catch {
         return null;
     }
+}
+
+/** What the risk, the briefing and the story of a file join; a part is null while the analysis does not have it. */
+export interface AnalysisArtefacts {
+    readonly records: readonly FileMetrics[];
+    readonly forecast: ForecastDataset | null;
+    readonly graph: DependencyGraph | null;
+    readonly movie: EvolutionMovie | null;
+}
+
+/** Reads them all at once; rejects like `readMetrics` when there is no analysis. */
+export async function readAnalysisArtefacts(root: string): Promise<AnalysisArtefacts> {
+    const [records, forecast, graph, movie] = await Promise.all([
+        readMetrics(root), readForecast(root), readDependencyGraph(root), readEvolutionManifest(root),
+    ]);
+    return { records, forecast, graph, movie };
 }
 
 /** The frames of the last movie with their records, oldest first. */
