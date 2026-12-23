@@ -28,12 +28,9 @@ export function socketsOf(
         && participantIdOf(candidate) === participantId);
 }
 
-/** Who came in through the tunnel or with the local network's link. */
-const isVisitor = (peer: CollaborationPeer): boolean => peer.session?.remote === true || peer.guestView !== undefined;
-
 /** Somebody who came in with a link. They can be made host, but never become it on their own (#1166, #1181). */
 export function isRemoteParticipant(registry: CollaborationRoomRegistry, room: CollaborationRoomState, participantId: string): boolean {
-    return socketsOf(registry, room, participantId).some(isVisitor);
+    return socketsOf(registry, room, participantId).some((peer) => peer.invited);
 }
 
 const hasHost = (room: CollaborationRoomState): boolean => Array.from(room.participants.values()).some((participant) => participant.role === 'host');
@@ -72,7 +69,7 @@ export function resolveRejoin(
         room = registry.ensureRoom(roomId);
     }
     const resumed = takeResumable(room, resumeToken);
-    let role: CollaborationRole = !isVisitor(peer) && !hasHost(room) ? 'host' : 'guest';
+    let role: CollaborationRole = !peer.invited && !hasHost(room) ? 'host' : 'guest';
     if (resumed?.wasHost && reclaimHostRole(room, hooks)) {
         role = 'host';
     }

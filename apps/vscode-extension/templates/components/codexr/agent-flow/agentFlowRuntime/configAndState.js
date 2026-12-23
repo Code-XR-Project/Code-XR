@@ -12,6 +12,8 @@
   var ENTITY_ID = 'main';
   var COMPONENT = 'codexr-agent-flow';
   var RAYCAST_CLASS = 'babiaxraycasterclass';
+  // The buttons of Agent Flow's panels and cards.
+  var BUTTON_CLASS = 'codexr-agent-flow-button';
   var ACCENT = '#10b981';
   // Same anchor as the dependency graph root ('0 1.02 -18'), lowered onto the
   // tabletop: the table's top slab ends at y = 0.92 and its glass sits about

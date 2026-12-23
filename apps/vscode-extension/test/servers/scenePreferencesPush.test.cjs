@@ -35,6 +35,6 @@ test('#934 every running server is told the payload; the server sends it to its 
         registry.getServersByStatus = original;
     }
     const server = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'core', 'server', 'httpServer.ts'), 'utf8');
-    assert.match(server, /type: SCENE_PREFERENCES_MESSAGE,\s*payload: \{ \.\.\.payload \},/);
+    assert.match(server, /this\.tellRoom\(SCENE_PREFERENCES_MESSAGE, \{ \.\.\.payload \}\)/);
     assert.match(server, /const rewriteHtml = \(html: string\): string => withCurrentScenePreferences\(localLibraries \? rewriteSceneLibraryUrls\(html\) : html\);/);
 });

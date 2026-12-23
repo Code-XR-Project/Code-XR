@@ -1,6 +1,7 @@
 'use strict';
 // Launches a real directory XR analysis (HTTPS server) through the core, no VS Code.
-// Usage: node launch-server.cjs <targetFolder>   -> prints "URL <url>" and stays alive.
+// Usage: node launch-server.cjs <targetFolder> [kind]   -> prints "URL <url>" and stays alive.
+// kind: directory-deep (default), directory, file, dom.
 // Needs `npm run compile-tests` first (it loads out/) and a Python venv with the
 // backend's requirements (CODEXR_VENV, default backend/artifacts/analysis-test-venv).
 // Control API on 127.0.0.1:3999: /invite /code /participants /kick?id= /touch /info
@@ -37,7 +38,8 @@ async function main() {
   require(out('core','remote-access','remoteAccessManager.js')).RemoteAccessManager.initialize(context);
   require(out('core','server','serverControl.js')).ServerControl.initialize(context);
   const { AnalysisOrchestrator } = require(out('core', 'analysis', 'analysisOrchestrator.js'));
-  await AnalysisOrchestrator.orchestrateAnalysis(target, 'XR', 'directory', context, true);
+  const kind = process.argv[3] || 'directory-deep';
+  await AnalysisOrchestrator.orchestrateAnalysis(target, kind === 'dom' ? 'VisualizeDOM' : 'XR', /^directory/.test(kind) ? 'directory' : 'file', context, kind === 'directory-deep');
   const reg = require(out('core', 'server', 'registry', 'activeServerRegistry.js'));
   const servers = reg.getActiveServerRegistry().getServers ? reg.getActiveServerRegistry().getServers() : [];
   console.log('SERVERS', JSON.stringify(servers.map(s => ({ id: s.id, url: s.url, port: s.port })), null, 0));

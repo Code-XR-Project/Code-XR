@@ -184,6 +184,39 @@ test('watchViewerTakeover: the one "viewer took the camera" detector (flight, br
     assert.equal(common.watchViewerTakeover(null, { active: () => true }), null, 'no scene, no watcher');
 });
 
+test('pressable: one kind of button, which keeps its click to itself (#1177)', () => {
+    const common = load();
+    const listeners = {};
+    const el = { ...element('a-plane'), addEventListener(type, listener) { listeners[type] = listener; } };
+    let pressed = 0;
+    let stopped = 0;
+    assert.equal(common.pressable(el, () => { pressed += 1; }, 'marker'), el);
+    assert.equal(el.attributes.class, 'babiaxraycasterclass marker');
+    assert.equal(el.attributes['data-codexr-interactive'], 'true');
+    listeners.click({ stopPropagation() { stopped += 1; } });
+    listeners.click();
+    assert.deepEqual([pressed, stopped], [2, 1]);
+});
+
+test('hostRoute: the IDE bridge, a page of this machine, never a guest or an export (#1177)', () => {
+    const sent = [];
+    const connection = { sendMessage: (...message) => { sent.push(message); return true; }, isOfflineExport: () => false };
+    const at = (hostname, client = connection, extra = {}) => load({ location: { hostname }, CodeXRCollaborationRuntime: { getClient: () => client }, ...extra });
+    ['localhost', '127.0.0.1', '127.1.2.3', '[::1]'].forEach((hostname) => assert.equal(at(hostname).hostRoute('openInEditor'), 'room', hostname));
+    ['192.168.1.20', 'abc.trycloudflare.com', '127.0.0.1.example.com', 'localhost.example.com'].forEach((hostname) => {
+        assert.equal(at(hostname).canOpenInEditor(), false, hostname);
+        assert.equal(at(hostname).openInEditor({ path: 'a.ts' }), false);
+    });
+    assert.equal(at('localhost', { ...connection, isOfflineExport: () => true }).hostRoute('openInEditor'), null);
+    assert.equal(sent.length, 0);
+    assert.equal(at('localhost').openInEditor({ path: 'a.ts', line: 3 }), true);
+    assert.deepEqual(sent, [['open-in-editor', { path: 'a.ts', line: 3 }]]);
+    const opened = [];
+    const ide = at('tauri.localhost', connection, { CodeXRHostBridge: { openInEditor: (target) => opened.push(target) } });
+    assert.equal(ide.openInEditor({ path: 'b.ts' }), true);
+    assert.deepEqual([opened, sent.length], [[{ path: 'b.ts' }], 1]);
+});
+
 test('the analysis runtimes no longer carry their own copies of the shared helpers', () => {
     const runtimes = [
         ['agent-flow', 'agentFlowRuntime.js'],
@@ -204,6 +237,8 @@ test('the analysis runtimes no longer carry their own copies of the shared helpe
         ['prefersReducedMotion', /try \{ return root\.matchMedia/],
         // The "viewer took the camera" detection: the movement keys and the drag threshold.
         ['watchViewerTakeover', /arrowup: 1, arrowdown: 1|> 4\) \{ stopTour|_DRAG_PX/],
+        ['isHostComputerPage', /=== 'localhost'/],
+        ['openInEditor', /'open-in-editor'/],
     ];
     for (const [folder, output] of runtimes) {
         const source = readAssembledRuntime(folder, output);

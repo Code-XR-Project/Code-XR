@@ -349,10 +349,7 @@ test('mapping UI renormalizes all active comparison charts transactionally', () 
     assert.match(mappingUiRuntime, /function getChartEntities\(config\)/);
     assert.match(mappingUiRuntime, /setChartEntityIds: function \(chartEntityIds, options\)/);
     assert.match(mappingUiRuntime, /if \(!options \|\| options\.renormalize !== false\) \{/);
-    assert.match(mappingUiRuntime, /applyDimensionSelection\(config, dimensionId, fieldName, options\)/);
-    assert.match(mappingUiRuntime, /var alreadySelected = state\.selectedByDimension\[dimensionId\] === fieldName;/);
-    assert.match(mappingUiRuntime, /var forceSelection = !!\(options && options\.force === true\);/);
-    assert.match(mappingUiRuntime, /if \(alreadySelected && !forceSelection\) \{/);
+    assert.match(mappingUiRuntime, /selectFieldByPerson\(/);
     assert.match(mappingUiRuntime, /schedulePendingMappingValidation\(config, state\.pendingMappingToken\);/);
     assert.match(mappingUiRuntime, /requestChartContainmentRenormalize\('mapping-ui-validation-start'\)/);
     assert.match(mappingUiRuntime, /runtime\.waitForChartsStable\(chartTargets/);

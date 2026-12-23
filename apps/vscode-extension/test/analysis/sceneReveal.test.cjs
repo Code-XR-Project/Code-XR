@@ -10,7 +10,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { readAssembledRuntime, installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 const tableSource = readAssembledRuntime('analysis-table', 'analysisTableRuntime.js');
 const graphSource = readAssembledRuntime('dependency-graph', 'dependencyGraphRuntime.js');
 
@@ -70,6 +70,7 @@ function loadScene({ hostname = 'localhost', mode = 'single', client } = {}) {
         CodeXRCollaborationRuntime: client ? { getClient: () => client } : undefined,
     };
     sandbox.window = sandbox;
+    installCommonRuntime(sandbox);
     vm.runInNewContext(tableSource, sandbox, { filename: 'analysisTableRuntime.js' });
     return { sandbox, scene, chart, timers, cursors, setGraph(value) { graph = value; } };
 }

@@ -540,8 +540,7 @@
   /** This machine's own page (loopback) or the IDE's scene view: may open a replay file. */
   function isLocalViewer() {
     if (root.CodeXRHostBridge && typeof root.CodeXRHostBridge === 'object') { return true; }
-    var host = String(root.location?.hostname || '');
-    return host === 'localhost' || host === '[::1]' || host === '::1' || /^127(?:\.\d{1,3}){3}$/.test(host);
+    return !!common()?.isHostComputerPage?.();
   }
 
   function sceneCanvas() { return sceneEl()?.canvas || null; }

@@ -12,6 +12,13 @@
     <script src="https://unpkg.com/aframe-environment-component@1.5.0/dist/aframe-environment-component.min.js"></script>
     <script src="https://unpkg.com/aframe-babia-components@1.5.0/dist/aframe-babia-components.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script>
+        // babia-html compares with `previousOldData`, which A-Frame no longer
+        // sets: its update threw, so Collapse and Expand drew a second model
+        // over the first and the page forgot its own configuration (#1177).
+        // Empty, every update draws the model again from nothing.
+        window.AFRAME.components['babia-html'].Component.prototype.previousOldData = {};
+    </script>
 </head>
 
 <body>
@@ -153,6 +160,8 @@
 
             window.__CODEXR_DOM_HTML_PAYLOAD__ = nextHtml;
             entity.removeAttribute('babia-html');
+            // The copies of the page BabiaXR measured for the previous model.
+            document.querySelectorAll('#babiaHtmlDiv').forEach((copy) => copy.remove());
             afterSceneFrame(() => {
                 entity.setAttribute('babia-html', {
                     renderHTML: true,

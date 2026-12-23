@@ -517,6 +517,7 @@
     };
   }
 
+  /** The person changed a setting: `patch` is that setting alone. */
   function publishState(patch) {
     if (!state.snapshot) { return; }
     if (state.transitionLocked) {
@@ -525,17 +526,14 @@
       setStatus(BUSY_STATUS_MESSAGE, false);
       return;
     }
-    state.snapshot = Object.assign({}, state.snapshot, patch || {});
-    client()?.sendMessage?.('dependency-graph-settings', {
-      layout: state.snapshot.layout,
-      showExternal: state.snapshot.showExternal,
-      edgeEncoding: state.snapshot.edgeEncoding || 'relation-type',
-      flowSize: state.snapshot.flowSize || FLOW_DEFAULTS.flowSize,
-      flowSpeed: state.snapshot.flowSpeed || FLOW_DEFAULTS.flowSpeed,
-      relationFilters: state.snapshot.relationFilters,
-      mapping: state.snapshot.mapping,
-      scope: state.snapshot.scope
+    // Only what the person changed: with the whole state, one of two people
+    // changing two settings at the same moment undid the other's.
+    client()?.sendMessage?.('dependency-graph-settings', patch);
+    var merged = Object.assign({}, patch);
+    ['relationFilters', 'mapping'].forEach(function (key) {
+      if (patch[key]) { merged[key] = Object.assign({}, state.snapshot[key], patch[key]); }
     });
+    state.snapshot = Object.assign({}, state.snapshot, merged);
     renderControls();
     renderGraph();
   }

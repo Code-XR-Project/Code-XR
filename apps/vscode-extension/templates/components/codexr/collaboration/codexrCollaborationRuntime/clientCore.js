@@ -22,6 +22,8 @@
       remotePresence: new Map(),
       presenterPeerId: null,
       roomEntities: new Map(),
+      // The room revision each entity was last heard at.
+      entityRevisions: new Map(),
       pendingEntities: new Map(),
       entityRuntimes: new Map(),
       messageListeners: new Map(),

@@ -31,19 +31,43 @@
       return runtime;
     }
 
+    /** `seenRevision` tells the server what this page knew: it answers when somebody changed it meanwhile. */
+    function sendAboutEntity(type, entityKind, entityId, change) {
+      return send({
+        type,
+        roomId: shared.roomId,
+        entityKind,
+        entityId,
+        seenRevision: shared.entityRevisions.get(getEntityKey(entityKind, entityId)),
+        payload: { ...change, entityKind, entityId },
+      });
+    }
+
     function sendEntityState(entityState, eventType) {
       if (!entityState?.entityKind || !entityState?.entityId) {
         return false;
       }
-      return send({
-        type: eventType || 'entity-updated',
-        roomId: shared.roomId,
-        payload: {
-          ...entityState,
-          transform: cloneTransform(entityState.transform),
-          updatedAt: new Date().toISOString(),
-        },
+      const key = getEntityKey(entityState.entityKind, entityState.entityId);
+      const known = shared.roomEntities.get(key);
+      // Only what changed: two people who change two things of one object at
+      // the same moment keep both. Where it stands has its own message.
+      const change = {};
+      Object.keys(entityState).forEach(function (field) {
+        if (field === 'transform' && known?.transform) {
+          return;
+        }
+        if (!known || JSON.stringify(known[field]) !== JSON.stringify(entityState[field])) {
+          change[field] = entityState[field];
+        }
       });
+      if (!Object.keys(change).length) {
+        return true;
+      }
+      const sent = sendAboutEntity(eventType || 'entity-updated', entityState.entityKind, entityState.entityId, change);
+      if (sent) {
+        shared.roomEntities.set(key, { ...known, ...entityState });
+      }
+      return sent;
     }
 
     const client = {
@@ -127,48 +151,26 @@
           }
         };
       },
-      sendEntityTransform(payload) {
-        if (!payload?.entityKind || !payload?.entityId) {
-          return false;
-        }
-        return send({
-          type: 'entity-transform',
-          roomId: shared.roomId,
-          entityKind: payload.entityKind,
-          entityId: payload.entityId,
-          payload: {
-            entityKind: payload.entityKind,
-            entityId: payload.entityId,
-            transform: cloneTransform(payload.transform),
-          },
+      /** The server said no to one of these messages: the panel must not go on waiting for it. */
+      onRefused(types, listener) {
+        return client.onMessage('error', function (message) {
+          if (types.includes(message?.payload?.messageType)) {
+            listener(message.payload.message);
+          }
         });
+      },
+      sendEntityTransform(payload) {
+        return !!payload?.entityKind && !!payload?.entityId
+          && sendAboutEntity('entity-transform', payload.entityKind, payload.entityId, { transform: cloneTransform(payload.transform) });
       },
       lockEntity(entityKind, entityId) {
-        return send({
-          type: 'entity-lock',
-          roomId: shared.roomId,
-          entityKind,
-          entityId,
-          payload: { entityKind, entityId },
-        });
+        return sendAboutEntity('entity-lock', entityKind, entityId);
       },
       unlockEntity(entityKind, entityId) {
-        return send({
-          type: 'entity-unlock',
-          roomId: shared.roomId,
-          entityKind,
-          entityId,
-          payload: { entityKind, entityId },
-        });
+        return sendAboutEntity('entity-unlock', entityKind, entityId);
       },
       removeEntity(entityKind, entityId) {
-        return send({
-          type: 'entity-removed',
-          roomId: shared.roomId,
-          entityKind,
-          entityId,
-          payload: { entityKind, entityId },
-        });
+        return sendAboutEntity('entity-removed', entityKind, entityId);
       },
       getPeerId() {
         return shared.peerId || '';

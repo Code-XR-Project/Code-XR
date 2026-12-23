@@ -40,7 +40,7 @@
     var index = Math.max(0, Math.min(frames.length - 1, Math.floor(Number(there.frameIndex)) || 0));
     if (!isEvolutionViewCurrent(state.viewGeneration) || state.appliedFrameIndex < 0) {
       // Not on the table yet: it opens on the frame the others are watching.
-      if (frames.length) { state.frameIndex = index; }
+      if (frames.length && !state.seekInFlight) { state.frameIndex = index; }
       return false;
     }
     if (state.applyingMapping) { return false; }
@@ -51,11 +51,20 @@
       followMovie();
     }
     // The frames themselves come from the server; this only mends a page that
-    // missed one, or that has just arrived.
-    if ((meta.tick || meta.late) && there.settled && !state.seekInFlight && index !== state.frameIndex) {
+    // missed one, or that has just arrived (nobody may move the movie again,
+    // so it does not wait for the frame to be `settled`).
+    if (index !== state.frameIndex && (meta.late || (meta.tick && there.settled))) {
+      if (state.seekInFlight) { return false; }
       handleFrameApplied({ payload: { revision: state.result.revision, frameIndex: index } });
     }
     return true;
+  }
+
+  /** Stopped at another frame than the room. */
+  function sharedMovieStrayed(entry) {
+    var there = entry.value || {};
+    return !there.playing && !state.playing && !state.seekInFlight && !state.applyingMapping && state.appliedFrameIndex >= 0
+      && isEvolutionViewCurrent(state.viewGeneration) && there.settled === true && there.frameIndex !== state.frameIndex;
   }
 
   /** The driver is gone (its page was closed): the movie goes on from here. */
@@ -95,6 +104,7 @@
       context: function () { return state.result ? 'movie@' + state.result.revision : null; },
       read: readSharedMovie,
       apply: applySharedMovie,
+      strayed: sharedMovieStrayed,
       everyMs: 3000,
       silenceMs: 12000,
       onSilence: takeOverMovie,

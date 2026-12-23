@@ -337,18 +337,19 @@
       if ((isMinimized() && kind === 'resize') || !global.THREE || !refs.root?.object3D) {
         return;
       }
-      if (state.follow) {
-        disableFollow();
-      }
-      const collaborationClient = getCollaborationClient();
-      state.gestureOwnerPeerId = collaborationClient?.getPeerId?.() || state.gestureOwnerPeerId || null;
-      collaborationClient?.lockEntity?.('screen', getScreenId());
       const pointerEl = getPointerEntity(evt);
       const startPoint = getWorldPointFromEvent(evt, pointerEl);
       const rootWorldPosition = getWorldPosition(refs.root);
       const planeNormal = getDragPlaneNormal();
       if (!pointerEl || !startPoint || !rootWorldPosition) {
         return;
+      }
+      state.gestureOwnerPeerId = getOwnPeerId() || state.gestureOwnerPeerId || null;
+      getCollaborationClient()?.lockEntity?.('screen', getScreenId());
+      if (state.follow) {
+        // Whoever it follows, their page lets go of it now.
+        disableFollow();
+        publishSharedScreenState();
       }
       state.drag = {
         kind,

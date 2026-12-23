@@ -18,9 +18,10 @@ import { CollaborationPeer, CollaborationRoomState, SharedEntityState } from './
 export const INTERACTION_ENTITY_KIND = 'interaction';
 /** Facets a room may hold: one per kind of interaction, never one per object. */
 const MAX_FACETS = 32;
-/** Entries of one facet (pinned cards, switches). */
-const MAX_ITEMS = 32;
+/** Entries of one facet (pinned cards, switches): of more, the newest. */
+const MAX_ITEMS = 64;
 const MAX_FACET_BYTES = 16 * 1024;
+const MAX_ITEMS_BYTES = 12 * 1024;
 const FACET_PATTERN = /^[a-z0-9-]{1,40}:[a-z0-9-]{1,40}$/;
 
 type Json = Record<string, unknown>;
@@ -47,8 +48,12 @@ function facetsOf(room: CollaborationRoomState): number {
     return Array.from(room.entities.values()).filter((entity) => entity.entityKind === INTERACTION_ENTITY_KIND).length;
 }
 
-/** `previous` with the changes of `patch`: an entry set to null goes. */
-function mergeItems(previous: Json, patch: Json): Json {
+/**
+ * `previous` with the changes of `patch`: an entry set to null goes, and so do
+ * the oldest ones past what the scene can show (`max`) or a facet can hold.
+ * Refused instead, the change would stay on its sender's table alone.
+ */
+function mergeItems(previous: Json, patch: Json, max: unknown): Json {
     const merged = new Map(Object.entries(previous));
     for (const [key, item] of Object.entries(patch)) {
         // Set again, an entry is the newest one: runtimes read them oldest first.
@@ -57,7 +62,12 @@ function mergeItems(previous: Json, patch: Json): Json {
             merged.set(key, item);
         }
     }
-    return Object.fromEntries(merged);
+    const limit = typeof max === 'number' && max > 0 ? Math.min(max, MAX_ITEMS) : MAX_ITEMS;
+    const kept = Array.from(merged).slice(-limit);
+    while (kept.length > 1 && JSON.stringify(kept).length > MAX_ITEMS_BYTES) {
+        kept.shift();
+    }
+    return Object.fromEntries(kept);
 }
 
 /** What every message says about itself. */
@@ -80,7 +90,6 @@ function afterTick(previous: SharedInteraction | undefined, payload: Json): Shar
 function afterAction(previous: SharedInteraction | undefined, facet: string, payload: Json, peer: CollaborationPeer): SharedInteraction {
     const context = text(payload.context, 1024);
     const before = previous?.context === context ? previous : { value: null, items: {} };
-    const kept = payload.replaceItems === true ? {} : before.items;
     return {
         ...stamp(payload),
         entityKind: INTERACTION_ENTITY_KIND,
@@ -88,7 +97,7 @@ function afterAction(previous: SharedInteraction | undefined, facet: string, pay
         context,
         version: (previous?.version ?? 0) + 1,
         value: payload.value === undefined ? before.value : payload.value,
-        items: isRecord(payload.items) ? mergeItems(kept, payload.items) : kept,
+        items: isRecord(payload.items) ? mergeItems(before.items, payload.items, payload.maxItems) : before.items,
         byPeerId: participantIdOf(peer),
         tick: false,
     };
@@ -98,7 +107,7 @@ function holds(room: CollaborationRoomState, next: SharedInteraction, isNew: boo
     if (isNew && (facetsOf(room) >= MAX_FACETS || room.entities.size >= MAX_ENTITIES_PER_ROOM)) {
         return false;
     }
-    return Object.keys(next.items).length <= MAX_ITEMS && JSON.stringify(next).length <= MAX_FACET_BYTES;
+    return JSON.stringify(next).length <= MAX_FACET_BYTES;
 }
 
 /** A peer's `shared-interaction` message: merges it and tells the whole room, the sender included. */

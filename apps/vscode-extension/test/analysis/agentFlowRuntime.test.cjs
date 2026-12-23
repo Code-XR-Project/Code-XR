@@ -662,8 +662,8 @@ test('only buildings, the timeline strip and panel buttons carry the raycaster c
     assert.deepEqual(classes, [
         'class: RAYCAST_CLASS',
         "class: RAYCAST_CLASS + ' codexr-agent-flow-timeline'",
-        "class: RAYCAST_CLASS + ' codexr-agent-flow-button'",
     ]);
+    assert.match(runtimeSource, /var BUTTON_CLASS = 'codexr-agent-flow-button'/, 'buttons get it from common.pressable');
     assert.match(runtimeSource, /raycastClass: ''/, 'the hover tooltip never swallows the pointer');
 });
 
@@ -682,8 +682,8 @@ test('registration: mode option gated on capabilities.agentFlow, lifecycle and e
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(typeof wired.lifecycles['agent-flow'].activate, 'function');
     assert.equal(typeof wired.lifecycles['agent-flow'].deactivate, 'function');
-    assert.equal(wired.entityRuntimes[0].entityKind, 'agent-flow');
-    assert.equal(wired.entityRuntimes[0].entityId, 'main');
+    const kinds = wired.entityRuntimes.map(({ entityKind, entityId }) => `${entityKind}:${entityId}`);
+    assert.ok(kinds.includes('agent-flow:main') && kinds.includes('scene-refactor-markers:main'), kinds.join());
     assert.equal(typeof wired.handlers['agent-flow-sources'], 'function');
     assert.equal(typeof wired.handlers['agent-flow-error'], 'function');
     wired.modeOptions.at(-1).onSelect();
@@ -743,7 +743,7 @@ test('deleting a Claude Code chat from the picker (#1139): ended Claude Code row
 test('passive entity contract: a ready entity never fetches nor changes the mode while another mode is showing', async () => {
     const wired = loadWired({ mode: 'dependency-graph' });
     const sentBefore = wired.sent.length;
-    const applied = await wired.entityRuntimes[0].applySharedState({
+    const applied = await wired.entityRuntimes.find((entry) => entry.entityKind === 'agent-flow').applySharedState({
         entityKind: 'agent-flow', entityId: 'main', status: 'ready', revision: 3,
         datasetUrl: '/agent-flow/agent-flow-3.json', sourceId: 'claude-code:abc', live: true,
     });

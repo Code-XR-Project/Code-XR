@@ -40,10 +40,10 @@
 
   function resetView() {
     if (state.transitionLocked) { return; }
-    var hadCards = Object.keys(selectionItems()).length > 0;
+    var cards = selectionItems();
     refs.graph?.components?.[COMPONENT]?.resetView?.();
     // The cards close for everyone; where each one stands is theirs.
-    if (hadCards) { sharedCards?.shareItems({}); }
+    sharedCards?.shareItemsSince(cards);
     var rig = doc()?.getElementById('rig');
     var spot = resetSpot(rig);
     rig?.setAttribute?.('position', spot.x + ' ' + spot.y + ' ' + spot.z);

@@ -109,6 +109,9 @@
       transitionSettled = true;
       cancelEvolutionDataTransition(reason);
     };
+    // Another frame was asked for meanwhile (somebody else's, or this
+    // person's next one): that one owns the chart and its transition now.
+    var superseded = function () { return !!refreshGeneration && refreshGeneration !== state.dataRefreshGeneration; };
     try {
       var refreshGeneration = pipeline.dataSourceCreated
         ? beginInitialEvolutionDataLoad(frameUrl)
@@ -124,6 +127,7 @@
         8000,
         pipeline.dataSourceCreated
       );
+      if (superseded()) { return false; }
       if (!refreshed || !isEvolutionViewCurrent(viewGeneration)) {
         cancelTransition('project-evolution-frame-refresh-failed');
         if (isEvolutionViewCurrent(viewGeneration)) {
@@ -138,6 +142,7 @@
         viewGeneration,
         previousTransition
       );
+      if (superseded()) { return false; }
       if (!animated || !isEvolutionViewCurrent(viewGeneration)) {
         cancelTransition('project-evolution-frame-animation-cancelled');
         if (isEvolutionViewCurrent(viewGeneration)) {
@@ -149,12 +154,12 @@
       finishEvolutionDataTransition('project-evolution-frame');
     } finally {
       // EVO-16: same guarantee as the chart selection above.
-      if (!transitionSettled) {
+      if (!transitionSettled && !superseded()) {
         cancelEvolutionDataTransition('project-evolution-frame-failed');
       }
     }
     await waitForEvolutionContainmentStable(viewGeneration);
-    if (!isEvolutionViewCurrent(viewGeneration)) {
+    if (superseded() || !isEvolutionViewCurrent(viewGeneration)) {
       return false;
     }
     state.appliedFrameIndex = Number(frame.index) || 0;

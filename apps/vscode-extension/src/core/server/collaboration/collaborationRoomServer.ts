@@ -75,6 +75,8 @@ export interface CollaborationRoomServerOptions {
     isLocalRequest?: (request: http.IncomingMessage) => boolean;
     /** How a connection sees the room's messages, when it is not to get them as they are (#1166). */
     guestViewOf?: (request: http.IncomingMessage) => CollaborationPeer['guestView'];
+    /** Who came through the tunnel or with the local network's link (#1181): never host on their own. */
+    cameWithLink?: (request: http.IncomingMessage) => boolean;
     handleApplicationMessage?: (
         context: CollaborationApplicationMessageContext,
         message: CollaborationMessage,
@@ -266,6 +268,7 @@ export class CollaborationRoomServer {
             ).slice(0, 120),
             local: this.options.isLocalRequest?.(request) ?? false,
             guestView: this.options.guestViewOf?.(request),
+            invited: this.options.cameWithLink?.(request) ?? false,
         };
         if (peer.session?.anonymousAlias) {
             peer.anonymousDisplayName = peer.session.anonymousAlias;
@@ -598,7 +601,7 @@ export class CollaborationRoomServer {
             // Another view of the same person is still here: only this socket goes.
             if (room) {
                 sharedState.releaseEntityLocks(this.registry, room, peer.id);
-                sharedState.endBroadcastsOf(this.registry, room, [peer.id]);
+                sharedState.releaseScreensOf(this.registry, room, [peer.id]);
             }
             peer.joinedRoom = false;
             peer.roomId = null;
@@ -623,7 +626,7 @@ export class CollaborationRoomServer {
         this.emitParticipantsChanged(room);
 
         sharedState.releaseEntityLocks(this.registry, room, peer.id);
-        sharedState.endBroadcastsOf(this.registry, room, [peer.id, participantId]);
+        sharedState.releaseScreensOf(this.registry, room, [peer.id, participantId]);
 
         room.revision += 1;
         this.registry.broadcast(room, {

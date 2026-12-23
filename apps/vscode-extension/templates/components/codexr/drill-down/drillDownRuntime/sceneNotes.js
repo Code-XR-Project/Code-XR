@@ -11,13 +11,13 @@
   //     `scene-note` (core/server/analysis/sceneNotes.ts), and VS Code keeps
   //     it for "Code-XR: Copy Scene Notes as Prompt".
   // Guests (tunnel, LAN) are never offered it: a note becomes part of a prompt.
+  // They see that a building has one (its marker), never what it says.
   // Files that carry a note not sent yet get a small marker over their
-  // building: the host sends `scene-note-markers` ({ paths } relative to the
-  // analysed folder) after every change, which replaces the list this page
-  // keeps from its own notes. The shape of a note is defined once, in
+  // building, for everyone in the room: the host keeps the entity
+  // `scene-note-markers` ({ paths } relative to the analysed folder). The shape of a note is defined once, in
   // core/agent-prompts/sceneNotes.ts (runtimes never import host code).
   var NOTE_MESSAGE = 'scene-note';
-  var NOTE_MARKERS_MESSAGE = 'scene-note-markers';
+  var NOTE_MARKERS_KIND = 'scene-note-markers';
   var NOTE_MAX_TEXT = 2000;
   var NOTE_MAX_METRICS = 8;
   var NOTE_EDITOR_ID = 'codexr-scene-note-editor';
@@ -27,21 +27,8 @@
   var NOTE_COLORS = { marker: '#d6a74a', stem: '#94a3b8' };
   var noteState = { paths: [], signature: '', watch: null, registered: false };
 
-  function isLocalScenePage() {
-    var host = String(root.location?.hostname || '');
-    return host === 'localhost' || host === '[::1]' || host === '::1' || /^127(?:\.\d{1,3}){3}$/.test(host);
-  }
-
-  /** Where a note goes from this page: the IDE's bridge, the room (this machine only), or nowhere. */
-  function noteSink() {
-    if (typeof root.CodeXRHostBridge?.addSceneNote === 'function') { return 'bridge'; }
-    var connection = client();
-    if (isLocalScenePage() && typeof connection?.sendMessage === 'function' && !connection.isOfflineExport?.()) { return 'room'; }
-    return null;
-  }
-
   function canAddNote(target) {
-    return !!target && (target.type === 'file' || target.type === 'folder') && noteSink() !== null;
+    return !!target && (target.type === 'file' || target.type === 'folder') && !!common()?.hostRoute?.('addSceneNote');
   }
 
   /** How many files a district holds (its tree, walked). */
@@ -85,23 +72,10 @@
 
   function sendNote(target, metrics, textValue) {
     var payload = notePayload(target, metrics, textValue);
-    var sink = noteSink();
-    if (sink === 'bridge') {
-      root.CodeXRHostBridge.addSceneNote(payload);
-    } else if (sink === 'room') {
-      if (client().sendMessage(NOTE_MESSAGE, payload) === false) {
-        showError('Not connected to the Code-XR server yet. Try again in a moment.');
-        return false;
-      }
-    } else {
+    if (!common()?.askHost?.('addSceneNote', NOTE_MESSAGE, payload)) {
+      showError('Not connected to the Code-XR server yet. Try again in a moment.');
       return false;
     }
-    if (payload.kind === 'file' && target.relativePath) {
-      setNoteMarkers(noteState.paths.concat([target.relativePath]));
-    }
-    var hadPins = (refs.pinned || []).length > 0;
-    closeCard();
-    if (hadPins) { sharedPins?.shareItems({}); }
     showNotice('Note added on ' + compactMiddle(payload.path === '.' ? (state.entity?.rootLabel || 'the project') : payload.path, 40) + '.');
     return true;
   }
@@ -203,7 +177,7 @@
 
   /** The buildings of the noted files on the classic or the drilled chart, with their tops. */
   function noteMarkerTargets() {
-    if (!noteState.paths.length || !isNavigableMode() || !isLocalScenePage()) { return []; }
+    if (!noteState.paths.length || !isNavigableMode()) { return []; }
     var targets = [];
     var context = viewContext();
     PICKABLE_CHART_IDS.forEach(function (id) {
@@ -268,16 +242,14 @@
     });
   }
 
-  function handleNoteMarkers(message) {
-    var payload = message?.payload && typeof message.payload === 'object' ? message.payload : (message || {});
-    if (!isLocalScenePage()) { return; }
-    setNoteMarkers(Array.isArray(payload.paths) ? payload.paths : []);
-  }
-
   function registerNoteMessages(connection) {
     if (noteState.registered || !connection?.onMessage) { return; }
     noteState.registered = true;
-    state.disposables.push(connection.onMessage(NOTE_MARKERS_MESSAGE, handleNoteMarkers));
+    connection.registerEntityRuntime?.({
+      entityKind: NOTE_MARKERS_KIND,
+      entityId: 'main',
+      applySharedState: function (entity) { setNoteMarkers(entity.paths); }
+    });
     state.disposables.push(connection.onMessage('scene-note-refused', function () {
       showError('The note was not added: only a scene on this computer can add one, for a file or folder of the open project.');
     }));

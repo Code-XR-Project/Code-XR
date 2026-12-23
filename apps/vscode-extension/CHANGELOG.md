@@ -13,10 +13,18 @@
 - **Everyone sees what one person does on the table** (#1177), in every analysis, for people on the same computer, the local network or another network:
   - Agent Flow: timeline, turns, play, speed and view switches.
   - Agent Flow: a legend or a turn card opened with a click. A legend shown by resting the pointer stays yours.
+  - Agent Flow: the function somebody carries with their hands, and over which building. Only they can send it.
+  - The mark of a building with a note. What the note says stays yours.
   - Classic city, drill-down and dependency graph: the cards opened with a click, and the architecture smells.
   - Project evolution: play, pause, speed and frame. Any person can pause or move the movie.
   - Project evolution and historical comparison: the building legends kept open with a click.
+  - Every chart: its type and each axis, at once. Two people changing two axes keep both.
+  - DOM scene: rotation, collapse and the boxes opened with a click.
+  - The guide's section and page. A screen that follows somebody follows the same person for everyone.
   - Somebody who joins later finds the same step and the same open cards.
+  - What you do while the connection is down counts when it comes back, unless somebody else acted meanwhile.
+  - A connection that comes back, or a refreshed analysis, no longer takes the controller to the first chart and fields.
+  - A guest no longer sees buttons that only the host's computer can use; a refused request says why.
   - A short notice says who changed the table.
 - **Video call with the AI** (#1165): in Agent Flow, while nobody shares anything on the virtual screen, it shows the face of the AI whose chat is on the table.
   - Its mouth follows Code-XR's voice, it is quiet and still while you talk, and it looks up while the chat thinks or works.
@@ -44,6 +52,7 @@
 - **Sharing no longer fails now and then** (#1184): the link is found however `cloudflared` reports it, and a tunnel without a link is replaced by another.
 - **A scene opens to the network whatever its port** (#1176): it failed when the port was close to 65535.
 - **Guests from other networks see less of your computer** (#1166): the folders above the project no longer reach them, and they never become host by themselves.
+  - The same for devices of the local network, and for every path of a project on Windows (#1177).
   - Claude Code plugin: `/code-xr share` (`on`, `off`) opens the scene to other networks after asking, with a link, its QR code and one code per guest, and without the chat's words (#1166, #1180).
   - Claude Code plugin: `/code-xr` opens the scene to your local network too and gives its link and QR code; only that link gets in, it is the same port, and `/code-xr vr off` keeps it on this computer (#1181). The setting `certificate` chooses the one Code-XR makes, your own or none (#1186). Every chat of a project uses the scene that is already open, so there is only one (#1188).
 - **More settings** (#1168), shared with the Code-XR IDE and the Claude Code plugin:

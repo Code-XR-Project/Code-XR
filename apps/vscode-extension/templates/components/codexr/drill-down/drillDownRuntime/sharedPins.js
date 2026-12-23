@@ -62,25 +62,27 @@
     return missing.every(function (key) { return !!picks[key]; });
   }
 
+  /** The same folder was opened again, or its chart redrawn: the cards were closed with it. */
+  function sharedPinsStrayed(entry) {
+    var shown = sharedCards();
+    var missing = Object.keys(entry.items || {}).filter(function (key) { return !shown[key]; });
+    var picks = missing.length ? picksByKey() : {};
+    return missing.some(function (key) { return !!picks[key]; });
+  }
+
   /** The person clicked a building or a district: its card opens (or closes) for everyone. */
   function togglePinnedByPerson(pick) {
     var before = sharedCards();
     var record = togglePinned(pick);
-    var card = sharedCardOf(pick.target);
-    // The oldest card gave way to this one: it goes for everyone too.
-    var after = sharedCards();
-    if (record && Object.keys(before).some(function (key) { return !after[key]; })) {
-      sharedPins?.shareItems(after);
-    } else {
-      sharedPins?.shareItem(card.key, record ? card.item : null);
-    }
+    // With it, the oldest card when this one took its place.
+    sharedPins?.shareItemsSince(before);
     return record;
   }
 
   function closeRecordByPerson(record) {
-    var pinned = record?.pinned;
+    var before = sharedCards();
     closeRecord(record);
-    if (pinned) { sharedPins?.shareItem(sharedCardOf(record.target).key, null); }
+    sharedPins?.shareItemsSince(before);
   }
 
   function registerSharedPins(connection) {
@@ -89,7 +91,9 @@
       facet: 'drill-down:pins',
       context: sharedPinsContext,
       items: sharedCards,
+      maxItems: MAX_PINNED,
       apply: applySharedPins,
+      strayed: sharedPinsStrayed,
       describe: function () { return 'changed the open cards'; }
     });
     state.disposables.push(function () { sharedPins?.dispose(); sharedPins = null; });

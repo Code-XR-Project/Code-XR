@@ -36,6 +36,8 @@ export const SERVER_OWNED_ENTITY_KINDS: ReadonlySet<string> = new Set([
     'drill-down',
     'forecast',
     'futures',
+    'scene-note-markers',
+    'scene-refactor-markers',
     // Written through `shared-interaction` only (sharedInteractions.ts).
     'interaction',
 ]);
@@ -92,37 +94,68 @@ function keepForeignBroadcast(
 }
 
 /**
- * Mark every screen broadcast by one of these ids as ended. The broadcast
- * server stops a share when its sender's socket closes, but the room entity
- * outlived it and kept saying "live": every later joiner, and the next
- * person to share, waited on that screen forever (COLLAB-SCREEN-8).
+ * Puts the entity in the room and tells everyone. Its writer has it already,
+ * unless they were sent another state of it after the one they knew
+ * (`seenRevision`): somebody else's change, or an earlier one of their own
+ * that came back. That one reaches them without this change, so they get the
+ * merged state too and everyone ends up with the same (#1177).
  */
-export function endBroadcastsOf(context: RoomContext, room: CollaborationRoomState, broadcasterIds: Iterable<string>): void {
-    const ids = new Set(Array.from(broadcasterIds).filter(Boolean));
-    if (ids.size === 0) {
-        return;
-    }
-    for (const [key, entity] of room.entities) {
-        const broadcast = entity.broadcast as ScreenBroadcast;
-        if (entity.entityKind !== 'screen' || broadcast?.active !== true || !ids.has(normalizeId(broadcast.broadcasterPeerId))) {
+function commitEntity(
+    context: RoomContext,
+    room: CollaborationRoomState,
+    entity: SharedEntityState,
+    event: { type: string; writerId: string; fromPeerId?: string; seenRevision?: number },
+): void {
+    const key = getEntityKey(String(entity.entityKind), String(entity.entityId));
+    const committed = { ...entity, updatedAt: new Date().toISOString() };
+    room.entities.set(key, committed);
+    room.revision += 1;
+    const writers = room.entityWriters.get(key) ?? [];
+    const isMine = (writer: { writerId: string }): boolean => writer.writerId === event.writerId;
+    const missedOne = writers.some((writer) => (writer.echoed || !isMine(writer)) && writer.revision > (event.seenRevision ?? 0));
+    const others = writers.filter((writer) => !isMine(writer));
+    room.entityWriters.set(key, [{ writerId: event.writerId, revision: room.revision, echoed: missedOne }, ...others].slice(0, 2));
+    context.broadcast(room, {
+        type: event.type,
+        peerId: event.fromPeerId ?? event.writerId,
+        roomId: room.id,
+        revision: room.revision,
+        payload: committed,
+    }, missedOne ? undefined : event.writerId);
+}
+
+function byPeer(type: string, peer: CollaborationPeer, message: CollaborationMessage): { type: string; writerId: string; seenRevision?: number } {
+    return { type, writerId: peer.id, seenRevision: message.seenRevision };
+}
+
+/**
+ * What a person who leaves was doing with the screens ends with them. The
+ * broadcast server stops a share when its sender's socket closes, but the room
+ * entity outlived it and kept saying "live": every later joiner, and the next
+ * person to share, waited on that screen forever (COLLAB-SCREEN-8). A screen
+ * that followed them stays where it was (#1177).
+ */
+export function releaseScreensOf(context: RoomContext, room: CollaborationRoomState, leavingIds: Iterable<string>): void {
+    const ids = new Set(Array.from(leavingIds).filter(Boolean));
+    for (const entity of Array.from(room.entities.values())) {
+        if (entity.entityKind !== 'screen') {
             continue;
         }
-        const nextEntity: SharedEntityState = {
+        const broadcast = entity.broadcast as ScreenBroadcast;
+        const shared = broadcast?.active === true && ids.has(normalizeId(broadcast.broadcasterPeerId));
+        const followed = entity.follow === true && ids.has(normalizeId(entity.followPeerId));
+        if (!shared && !followed) {
+            continue;
+        }
+        commitEntity(context, room, {
             ...entity,
-            broadcast: { ...(entity.broadcast as Record<string, unknown>), active: false, broadcasterPeerId: '', hasAudio: false },
-            broadcastStatus: 'idle',
-            hasAudio: false,
-            updatedAt: new Date().toISOString(),
-        };
-        room.entities.set(key, nextEntity);
-        room.revision += 1;
-        context.broadcast(room, {
-            type: 'entity-updated',
-            peerId: normalizeId(broadcast.broadcasterPeerId),
-            roomId: room.id,
-            revision: room.revision,
-            payload: nextEntity,
-        });
+            ...(shared ? {
+                broadcast: { ...broadcast, active: false, broadcasterPeerId: '', hasAudio: false },
+                broadcastStatus: 'idle',
+                hasAudio: false,
+            } : {}),
+            ...(followed ? { follow: false, followPeerId: '' } : {}),
+        }, { type: 'entity-updated', writerId: '' });
     }
 }
 
@@ -136,21 +169,8 @@ export function upsertAuthoritativeEntity(
     if (!normalized) {
         throw new Error('invalid-authoritative-entity');
     }
-    const key = getEntityKey(normalized.entityKind, normalized.entityId);
-    const nextEntity = {
-        ...(room.entities.get(key) ?? {}),
-        ...normalized,
-        updatedAt: new Date().toISOString(),
-    };
-    room.entities.set(key, nextEntity);
-    room.revision += 1;
-    context.broadcast(room, {
-        type: 'entity-updated',
-        peerId,
-        roomId: room.id,
-        revision: room.revision,
-        payload: nextEntity,
-    });
+    const previous = room.entities.get(getEntityKey(normalized.entityKind, normalized.entityId));
+    commitEntity(context, room, { ...previous, ...normalized }, { type: 'entity-updated', writerId: '', fromPeerId: peerId });
 }
 
 export function removeAuthoritativeEntity(
@@ -165,6 +185,7 @@ export function removeAuthoritativeEntity(
     if (!entityKind || !entityId || !room.entities.delete(getEntityKey(entityKind, entityId))) {
         return;
     }
+    room.entityWriters.delete(getEntityKey(entityKind, entityId));
 
     room.revision += 1;
     context.broadcast(room, {
@@ -203,23 +224,9 @@ export function upsertEntity(
         sendError(peer, 'too-many-entities', 'This room cannot hold more shared objects.');
         return;
     }
-    const nextEntity: SharedEntityState = keepForeignBroadcast(previous, {
-        ...(previous ?? {}),
-        ...entity,
-        entityKind: entity.entityKind,
-        entityId: entity.entityId,
-        updatedAt: new Date().toISOString(),
-    }, peer);
-
-    room.entities.set(key, nextEntity);
-    room.revision += 1;
-    context.broadcast(room, {
-        type: eventType,
-        peerId: peer.id,
-        roomId: room.id,
-        revision: room.revision,
-        payload: nextEntity,
-    }, peer.id);
+    // The lock is the server's (updateEntityLock), whatever the state says of it.
+    const next = { ...previous, ...entity, gestureOwnerPeerId: previous?.gestureOwnerPeerId ?? null };
+    commitEntity(context, room, keepForeignBroadcast(previous, next, peer), byPeer(eventType, peer, message));
 }
 
 export function updateEntityTransform(context: RoomContext, peer: CollaborationPeer, message: CollaborationMessage): void {
@@ -251,23 +258,7 @@ export function updateEntityTransform(context: RoomContext, peer: CollaborationP
         // precedes transforms in every runtime.
         return;
     }
-    const nextEntity: SharedEntityState = {
-        ...previous,
-        entityKind,
-        entityId,
-        transform: normalizeTransform(message.payload?.transform),
-        updatedAt: new Date().toISOString(),
-    };
-
-    room.entities.set(key, nextEntity);
-    room.revision += 1;
-    context.broadcast(room, {
-        type: 'entity-transform',
-        peerId: peer.id,
-        roomId: room.id,
-        revision: room.revision,
-        payload: nextEntity,
-    }, peer.id);
+    commitEntity(context, room, { ...previous, transform: normalizeTransform(message.payload?.transform) }, byPeer('entity-transform', peer, message));
 }
 
 export function removeEntity(context: RoomContext, peer: CollaborationPeer, message: CollaborationMessage): void {
@@ -319,19 +310,8 @@ export function updateEntityLock(context: RoomContext, peer: CollaborationPeer, 
         });
         return;
     }
-    if (!heldByOther) {
-        entity.gestureOwnerPeerId = isLock ? peer.id : null;
-    }
-
-    entity.updatedAt = new Date().toISOString();
-    room.revision += 1;
-    context.broadcast(room, {
-        type: isLock ? 'entity-lock' : 'entity-unlock',
-        peerId: peer.id,
-        roomId: room.id,
-        revision: room.revision,
-        payload: entity,
-    }, peer.id);
+    commitEntity(context, room, heldByOther ? entity : { ...entity, gestureOwnerPeerId: isLock ? peer.id : null },
+        byPeer(isLock ? 'entity-lock' : 'entity-unlock', peer, message));
 }
 
 export function updatePresence(context: RoomContext, peer: CollaborationPeer, payload: Record<string, unknown>): void {
@@ -433,19 +413,9 @@ export function broadcastPresenterEvent(
 
 /** A leaving peer drops every gesture lock it held; each release is broadcast. */
 export function releaseEntityLocks(context: RoomContext, room: CollaborationRoomState, peerId: string): void {
-    for (const entity of room.entities.values()) {
-        if (entity.gestureOwnerPeerId !== peerId) {
-            continue;
+    for (const entity of Array.from(room.entities.values())) {
+        if (entity.gestureOwnerPeerId === peerId) {
+            commitEntity(context, room, { ...entity, gestureOwnerPeerId: null }, { type: 'entity-unlock', writerId: peerId });
         }
-        entity.gestureOwnerPeerId = null;
-        entity.updatedAt = new Date().toISOString();
-        room.revision += 1;
-        context.broadcast(room, {
-            type: 'entity-unlock',
-            peerId,
-            roomId: room.id,
-            revision: room.revision,
-            payload: entity,
-        }, peerId);
     }
 }

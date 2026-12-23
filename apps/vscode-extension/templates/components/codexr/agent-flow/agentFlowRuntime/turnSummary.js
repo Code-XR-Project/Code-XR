@@ -220,16 +220,6 @@
 
   // -- The card in the scene -----------------------------------------------------
 
-  function clickable(el, onClick) {
-    // Set after creation: only these planes of the card catch the pointer.
-    el.setAttribute('class', RAYCAST_CLASS + ' codexr-agent-flow-button');
-    el.setAttribute('data-codexr-interactive', 'true');
-    el.addEventListener('click', function (event) {
-      event?.stopPropagation?.();
-      onClick();
-    });
-  }
-
   function buildSummaryCard(v) {
     var W = SUMMARY.width;
     var left = -W / 2 + SUMMARY.pad + 0.03;
@@ -244,7 +234,7 @@
     var divider = entity('a-plane', { width: W - 0.12, height: 0.004, material: 'color: ' + ACCENT + '; opacity: 0.45; transparent: true; shader: flat' });
     var close = entity('a-plane', { width: 0.11, height: 0.085, material: 'color: #334155; shader: flat' });
     close.appendChild(text('X', '0 0 0.002', 0.5, '#f8fafc', 'center', 8));
-    clickable(close, function () { hideTurnSummaryByPerson(v); });
+    common().pressable(close, function () { hideTurnSummaryByPerson(v); }, BUTTON_CLASS);
     [frame, backing, bar, title, subtitle, divider, close].forEach(function (node) { inner.appendChild(node); });
     var lines = [];
     for (var i = 0; i < 6; i += 1) {
@@ -263,7 +253,7 @@
       plate.appendChild(detail);
       inner.appendChild(plate);
       var row = { el: plate, badge: badge, name: name, detail: detail, file: -1 };
-      (function (entry) { clickable(entry.el, function () { if (entry.file >= 0) { focusSummaryFile(v, entry.file); } }); })(row);
+      (function (entry) { common().pressable(entry.el, function () { if (entry.file >= 0) { focusSummaryFile(v, entry.file); } }, BUTTON_CLASS); })(row);
       rows.push(row);
     }
     var more = text('', left + ' 0 0.003', W - 0.14, '#94a3b8', 'left', 50);
@@ -314,7 +304,7 @@
       setNodeVisible(row.el, !!entry);
       row.file = entry ? entry.file : -1;
       // A hidden row must not catch the pointer either.
-      row.el.setAttribute('class', entry && entry.file >= 0 ? RAYCAST_CLASS + ' codexr-agent-flow-button' : '');
+      row.el.setAttribute('class', entry && entry.file >= 0 ? RAYCAST_CLASS + ' ' + BUTTON_CLASS : '');
       if (!entry) { return; }
       setText(row.badge, entry.badge, entry.color);
       setText(row.name, compact(entry.name, 20));

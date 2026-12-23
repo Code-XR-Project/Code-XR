@@ -363,12 +363,10 @@
             ? 'Size selects the metric used to scale each node.'
             : mappingControl.key.toUpperCase() + ' selects the metric used for this spatial axis.';
       function updateMapping(direction) {
-        var mapping = Object.assign({}, state.snapshot.mapping);
         var candidates = mappingControl.key === 'color'
           ? ['language', 'degree', 'fanIn', 'fanOut', 'cycleSize']
           : numericMetrics;
-        mapping[mappingControl.key] = cycleValue(mapping[mappingControl.key], candidates, direction);
-        publishState({ mapping: mapping });
+        publishState({ mapping: { [mappingControl.key]: cycleValue(state.snapshot.mapping?.[mappingControl.key], candidates, direction) } });
       }
       refs.controls.appendChild(cycleButton(
         mappingControl.label + ': ' + state.snapshot.mapping?.[mappingControl.key],
@@ -383,9 +381,7 @@
     RELATIONS.forEach(function (relation, index) {
       var enabled = state.snapshot.relationFilters?.[relation] !== false;
       var toggleRelation = function () {
-        var filters = Object.assign({}, state.snapshot.relationFilters);
-        filters[relation] = !enabled;
-        publishState({ relationFilters: filters });
+        publishState({ relationFilters: { [relation]: !enabled } });
       };
       var filterButton = cycleButton(
         (enabled ? 'ON ' : 'OFF ') + relation,
