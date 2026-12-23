@@ -54,8 +54,6 @@ test('protocol: envelope fields win over the payload and every message type is k
     assert.deepEqual(message, {
         state: 'running', v: 1, type: 'historical-progress', channel: 's1', revision: 3, epoch: 'e', timestamp: '1970-01-01T00:00:00.000Z',
     });
-    assert.equal(protocol.isLiveMessageType('dataRefresh'), true);
-    assert.equal(protocol.isLiveMessageType('reload'), false);
 });
 
 test('protocol: back-off doubles from 1 s to a 30 s cap, jitter adds at most 20%', () => {

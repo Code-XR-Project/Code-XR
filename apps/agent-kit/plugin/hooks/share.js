@@ -8,7 +8,7 @@
 // this file: there /code-xr share again lists who waits.
 
 import { showWaiting } from './links.js';
-import { connect, tellServer } from './server.js';
+import { connect, tellServer, textOf } from './server.js';
 
 const WAIT_MS = 20000;
 const RETRY_MS = 3000;
@@ -31,7 +31,7 @@ async function news($, waitMs, from) {
     throw new Error('no answer');
   }
   // An older server answers {}: nothing is shared.
-  return JSON.parse(result.content.map((block) => block.text ?? '').join('') || '{}');
+  return JSON.parse(textOf(result) || '{}');
 }
 
 /** Follows a shared scene until it is not shared any more. Does nothing when none is. */

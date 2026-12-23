@@ -1,6 +1,6 @@
 import { guestChatTerms, guestTerms, HOW_GUESTS_ENTER } from '@codexr/core/remote-access/sharingTerms';
 import { qrTerminalText } from '@codexr/core/xr/headsetQr';
-import type { HeadsetAccess } from '../runtime/kitRuntime';
+import type { LanLink } from '@codexr/core/server/lanLinks';
 import type { ShareStatus } from '../runtime/sceneShare';
 import type { LauncherActions, LauncherAnswer } from './launcherCommand';
 
@@ -64,7 +64,7 @@ function describeInternet(share: ShareStatus): string {
 const NOT_ON_INTERNET = 'The scene is not shared on the internet.';
 
 /** What the person has to know about the certificate. */
-function certificateLines({ certificate, problem, named }: HeadsetAccess): string[] {
+function certificateLines({ certificate, problem, named }: LanLink): string[] {
     if (certificate === 'none') {
         return ['Warning: without a certificate a VR headset shows the scene in its browser, but cannot enter VR, and anybody on this network could read what is sent. For VR: /code-xr config certificate code-xr, then /code-xr share.'];
     }
@@ -80,7 +80,7 @@ function certificateLines({ certificate, problem, named }: HeadsetAccess): strin
 }
 
 /** The link for the local network (#1181). */
-export function describeHeadset(access: HeadsetAccess): string {
+export function describeHeadset(access: LanLink): string {
     return [
         `A headset, a phone or another computer on this network opens it with:`,
         access.url,

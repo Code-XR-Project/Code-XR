@@ -350,7 +350,7 @@ export class DependencyGraphBridge {
     /**
      * Coordinator handler: incremental re-analysis from a source change batch,
      * republishing the room entity (re-deriving a file scope when the room is
-     * scoped to one file) and pushing the LivePanel SSE update.
+     * scoped to one file) and pushing the LivePanel its update over the live channel.
      */
     private async refreshDependencyGraph(batch: AnalysisSourceChangeBatch): Promise<void> {
         if (!this.dependencyGraphService) {

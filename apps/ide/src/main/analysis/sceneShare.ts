@@ -57,13 +57,7 @@ export function sameShareState(a: SceneShareState, b: SceneShareState): boolean 
     return a.status === b.status && a.publicUrl === b.publicUrl && a.error === b.error;
 }
 
-/**
- * Runs tasks one after another. The IDE turns the core's "cross-network
- * connections" setting on only while the person's own share request runs
- * (see `startShareOnce`); serialising that with analysis launches means no
- * server is ever launched while it is on, so the core never shares a new
- * server on its own.
- */
+/** Runs tasks one after another, whether the one before finished or failed. */
 export class SerialQueue {
     private tail: Promise<unknown> = Promise.resolve();
 
@@ -71,27 +65,5 @@ export class SerialQueue {
         const result = this.tail.then(task, task);
         this.tail = result.catch(() => undefined);
         return result;
-    }
-}
-
-export interface ShareOnceDeps {
-    /** Turns the core's `remoteAccess.enabled` setting on or off. */
-    setEnabled(enabled: boolean): Promise<void>;
-    /** `RemoteAccessManager.startSharing(serverId)`. */
-    start(): Promise<unknown>;
-}
-
-/**
- * One explicit share: the core refuses `startSharing` unless cross-network
- * connections are enabled, and while they are enabled it shares every server
- * that starts. The IDE keeps the setting off and turns it on for exactly the
- * duration of the request the person clicked for.
- */
-export async function startShareOnce(deps: ShareOnceDeps): Promise<SceneShareState> {
-    await deps.setEnabled(true);
-    try {
-        return toSceneShareState(await deps.start());
-    } finally {
-        await deps.setEnabled(false);
     }
 }

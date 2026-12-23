@@ -2463,11 +2463,6 @@
         "server-3000-1768474677000"
       ],
       [
-        "stopSharing",
-        "server-3000-1768474677000",
-        false
-      ],
-      [
         "ServerControl.stopServer",
         "server-3000-1768474677000"
       ],
@@ -2476,22 +2471,12 @@
         "server-3000-1768474677000"
       ],
       [
-        "stopSharing",
-        "server-3000-1768474677000",
-        false
-      ],
-      [
         "ServerControl.stopServer",
         "server-3000-1768474677000"
       ],
       [
         "stopServer",
         "server-3000-1768474677000"
-      ],
-      [
-        "stopSharing",
-        "server-3000-1768474677000",
-        false
       ],
       [
         "ServerControl.stopServer",
@@ -2639,25 +2624,16 @@
         "stopAllServers"
       ],
       [
-        "stopAll"
-      ],
-      [
         "ServerControl.stopAllServers"
       ],
       [
         "stopAllServers"
       ],
       [
-        "stopAll"
-      ],
-      [
         "ServerControl.stopAllServers"
       ],
       [
         "stopAllServers"
-      ],
-      [
-        "stopAll"
       ],
       [
         "ServerControl.stopAllServers"

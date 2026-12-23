@@ -1,5 +1,4 @@
 import * as fs from 'fs';
-import { NetworkUtils } from './networkUtils';
 import type { NetworkCertificate } from './networkListener';
 import { HttpServer } from './httpServer';
 import { HttpsServerBase, HttpsServerBaseConfig } from './httpsServerBase';
@@ -66,7 +65,7 @@ export class HttpsCustomServer extends HttpsServerBase<HttpsCustomServerConfig> 
                 }
 
                 this.isRunning = true;
-                resolve(NetworkUtils.getLocalhostUrl(port, 'https'));
+                resolve(`https://localhost:${port}`);
             });
 
             server.on('tlsClientError', (err) => {
@@ -86,7 +85,7 @@ export class HttpsCustomServer extends HttpsServerBase<HttpsCustomServerConfig> 
     }
 
     protected override networkCertificate(): NetworkCertificate {
-        return { kind: 'own', certPath: this.config.certPath, keyPath: this.config.keyPath };
+        return this.usingFallbackCerts ? { kind: 'generated' } : { kind: 'own', certPath: this.config.certPath, keyPath: this.config.keyPath };
     }
 
     public getConfig(): HttpsCustomServerConfig {

@@ -165,7 +165,7 @@ export class ActiveServerItemFactory {
 
     static createServerChildren(
         server: ActiveServer,
-        participants: ConnectedParticipantSummary[],
+        participants: readonly ConnectedParticipantSummary[],
     ): ActiveServerTreeItem[] {
         const children = [this.createLanItem(server)];
 
@@ -232,7 +232,7 @@ export class ActiveServerItemFactory {
 
     static createParticipantItems(
         server: ActiveServer,
-        participants: ConnectedParticipantSummary[],
+        participants: readonly ConnectedParticipantSummary[],
     ): ActiveServerTreeItem[] {
         if (participants.length === 0) {
             return [new ActiveServerTreeItem(

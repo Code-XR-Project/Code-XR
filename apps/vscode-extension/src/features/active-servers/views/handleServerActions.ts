@@ -10,7 +10,6 @@ import { closeToLan, currentLanLink, NO_NETWORK, openToLan } from '../../../core
 import { RemoteAccessManager } from '../../../core/remote-access/remoteAccessManager';
 import { COLLABORATION_AVATARS } from '../../../core/collaboration/collaborationProfile';
 import { ConnectedParticipantSummary } from '../../../core/collaboration/connectedParticipant';
-import type { PairingRequestSummary } from '../../../core/remote-access/remoteSessionAuthority';
 import { formatDetailSections, formatDuration } from '../../../platform/ui/detailDialog';
 import {
     CONNECTION_LABELS,
@@ -22,19 +21,6 @@ import {
 import { getLogger } from '../../../platform/logging/sink';
 
 const logger = getLogger('ACTIVE_SERVER');
-
-/** Minimal shape needed to hand out pairing codes; kept structural so the
- *  handler does not depend on the concrete server runtime class. */
-interface PairingAuthority {
-    listPendingPairingRequests(): PairingRequestSummary[];
-    regeneratePairingCode(requestId: string): { code: string; expiresAt: number };
-}
-
-/** Minimal shape of a server runtime that hosts collaboration participants. */
-interface ParticipantHostRuntime {
-    getConnectedParticipants?: () => ConnectedParticipantSummary[];
-    removeParticipant?: (peerId: string) => { removed: boolean; keptOut: boolean };
-}
 
 const REMOVE_PARTICIPANT_ACTION = 'Remove from Session';
 
@@ -276,7 +262,7 @@ export class ServerActionHandlers {
             return;
         }
 
-        const runtime = this.getParticipantHostRuntime(serverId);
+        const runtime = getActiveServerRegistry().getServer(serverId)?.serverInstance;
         if (typeof runtime?.removeParticipant !== 'function') {
             void vscode.window.showWarningMessage('This server does not support removing participants.');
             return;
@@ -306,34 +292,19 @@ export class ServerActionHandlers {
         return manager;
     }
 
-    private static getParticipantHostRuntime(serverId: string): ParticipantHostRuntime | undefined {
-        const server = getActiveServerRegistry().getServer(serverId);
-        return server?.serverInstance as ParticipantHostRuntime | undefined;
-    }
-
     private static findConnectedParticipant(
         serverId: string,
         peerId: string,
     ): ConnectedParticipantSummary | undefined {
-        const runtime = this.getParticipantHostRuntime(serverId);
-        const participants = typeof runtime?.getConnectedParticipants === 'function'
-            ? runtime.getConnectedParticipants()
-            : [];
-        return participants.find((candidate) => candidate.peerId === peerId);
+        const participants = getActiveServerRegistry().getServer(serverId)?.serverInstance?.getConnectedParticipants?.();
+        return participants?.find((candidate) => candidate.peerId === peerId);
     }
 
     /**
      * Issue a new pairing code for a waiting guest, invalidating the old one
      */
     public static async regeneratePairingCode(serverId: string): Promise<void> {
-        const server = getActiveServerRegistry().getServer(serverId);
-        const runtime = server?.serverInstance as
-            | { getRemoteSessionAuthority?: () => PairingAuthority }
-            | undefined;
-        const authority = typeof runtime?.getRemoteSessionAuthority === 'function'
-            ? runtime.getRemoteSessionAuthority()
-            : undefined;
-
+        const authority = getActiveServerRegistry().getServer(serverId)?.serverInstance?.getRemoteSessionAuthority?.();
         if (!authority) {
             void vscode.window.showWarningMessage('This server does not support remote access.');
             return;
@@ -412,7 +383,6 @@ export class ServerActionHandlers {
 
             if (response === 'Stop') {
                 try {
-                    await RemoteAccessManager.getInstance()?.stopSharing(serverId, false);
                     logger.debug(() => `Stopping server ${serverId} (${server.url})`);
                     const success = await ServerControl.stopServer(serverId);
                 
@@ -479,7 +449,6 @@ export class ServerActionHandlers {
 
         if (response === 'Stop All') {
             try {
-                await RemoteAccessManager.getInstance()?.stopAll();
                 logger.debug(() => `Stopping ${runningCount} servers`);
                 const { requested, stopped } = await ServerControl.stopAllServers();
 

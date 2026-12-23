@@ -209,7 +209,12 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
 
     const inScene = [];
     server.notifyLocalViews = (message) => inScene.push(message);
+    const shown = [];
+    const setRemoteChatVisible = server.setRemoteChatVisible.bind(server);
+    server.setRemoteChatVisible = (visible) => { shown.push(visible); setRemoteChatVisible(visible); };
     const share = new SceneShare();
+    share.showChat(true);
+    assert.deepEqual(shown, [], 'with nothing shared, no chat to show');
     assert.equal((await share.news(0)).active, false, 'on its own it shares nothing');
     assert.equal(await share.missingDownload(), null, 'the one on PATH is used');
     const { url, advice } = await share.start(id);
@@ -225,6 +230,14 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
     say(null);
     assert.match((await share.news(0)).notices[0], /The link is active/);
     assert.equal(share.status().url, url);
+    // The chat: never at first, and the same answer for everybody who asks, Active Servers included.
+    assert.deepEqual([share.status().chat, shown.includes(true), shown.at(-1)], [false, false, false]);
+    for (const visible of [true, false]) {
+        share.showChat(visible);
+        assert.deepEqual([share.status().chat, shown.at(-1)], [visible, visible]);
+        assert.equal(registry.getServer(id).remoteAccess.guestsReadChat === true, visible);
+    }
+    assert.deepEqual((await share.news(0)).notices, [], 'the person did it: nothing to tell');
     const { pid, args } = tunnel();
     assert.deepEqual(args.slice(0, 4), ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`]);
     const invitationToken = new URL(url).searchParams.get('invite');

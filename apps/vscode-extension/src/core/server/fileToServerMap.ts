@@ -1,4 +1,3 @@
-import * as http from 'http';
 import { getLogger } from '../../platform/logging/sink';
 
 const logger = getLogger('REQUEST_UPDATE');
@@ -10,13 +9,12 @@ export interface ServerInfo {
     port: number;
     tempDir: string;
     fileUri: string;
-    serverRef: http.Server;
     activeServerId?: string;
 }
 
 /**
  * Central mapping between analysis files and their corresponding servers
- * This enables efficient lookup for SSE notifications and cleanup operations
+ * This enables efficient lookup for the live channel (WebSocket) and for cleanup
  */
 class FileToServerMapping {
     private static instance: FileToServerMapping | null = null;
@@ -90,71 +88,11 @@ class FileToServerMapping {
     }
 
     /**
-     * Find file URI by server reference
-     * @param serverRef - HTTP server reference
-     * @returns File URI or null if not found
-     */
-    findFileByServerRef(serverRef: http.Server): string | null {
-        for (const [fileUri, serverInfo] of this.fileToServer.entries()) {
-            if (serverInfo.serverRef === serverRef) {
-                return fileUri;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Find file URI by temp directory path
-     * @param tempDir - Temporary directory path
-     * @returns File URI or null if not found
-     */
-    findFileByTempDir(tempDir: string): string | null {
-        for (const [fileUri, serverInfo] of this.fileToServer.entries()) {
-            if (serverInfo.tempDir === tempDir) {
-                return fileUri;
-            }
-        }
-        return null;
-    }
-
-    /**
-     * Get all registered mappings
-     * @returns Array of [fileUri, ServerInfo] entries
-     */
-    getAllMappings(): [string, ServerInfo][] {
-        return Array.from(this.fileToServer.entries());
-    }
-
-    /**
-     * Get all file URIs that have servers
-     * @returns Array of file URIs
-     */
-    getAllFileUris(): string[] {
-        return Array.from(this.fileToServer.keys());
-    }
-
-    /**
-     * Check if a file has a registered server
-     * @param fileUri - URI of the analyzed file
-     * @returns True if mapping exists
-     */
-    hasMapping(fileUri: string): boolean {
-        return this.fileToServer.has(fileUri);
-    }
-
-    /**
      * Clear all mappings (useful for cleanup)
      */
     clearAll(): void {
         logger.debug(() => `[FILE_TO_SERVER_MAP] Clearing all ${this.fileToServer.size} mappings`);
         this.fileToServer.clear();
-    }
-
-    /**
-     * Get the number of registered mappings
-     */
-    size(): number {
-        return this.fileToServer.size;
     }
 }
 

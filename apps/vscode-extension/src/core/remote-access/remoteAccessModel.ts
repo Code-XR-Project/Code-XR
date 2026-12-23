@@ -10,7 +10,7 @@ export interface RemoteAccessSettings {
     /** Every server that starts is shared by itself. Off by default (#1226); one server can be shared either way. */
     enabled: boolean;
     provider: RemoteAccessProvider;
-    /** Left by versions whose default was on; saved values are kept as they are, and the IDE still reads it. */
+    /** Left by versions whose default was on; still written, so that such a version keeps the person's choice. */
     enabledByDefaultApplied?: boolean;
 }
 
@@ -48,7 +48,7 @@ export const DEFAULT_REMOTE_ACCESS_STATE: RemoteAccessState = {
 };
 
 /**
- * The origin cloudflared forwards to. Servers listen on 0.0.0.0 (IPv4 only),
+ * The origin cloudflared forwards to. Servers listen on 127.0.0.1 (IPv4 only),
  * and on Windows `localhost` resolves to `::1` first, where nothing listens:
  * the tunnel then comes up but every request through it fails (#159). The
  * IPv4 loopback is always where the server is.

@@ -127,7 +127,7 @@ test('registry dispose: clears the servers without delivering registryCleared', 
 
         registry.dispose();
 
-        assert.equal(registry.getServerCount(), 0);
+        assert.equal(registry.getAllServers().length, 0);
         assert.deepEqual(events, ['serverAdded']);
     });
 });

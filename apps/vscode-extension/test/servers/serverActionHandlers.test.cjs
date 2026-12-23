@@ -6,7 +6,7 @@
  * guard and the remote/participant actions).
  *
  * The real active-server registry holds the servers; these seams are
- * replaced: PreviewRenderer.openPreview, NetworkUtils.getLocalIPAddress,
+ * replaced: PreviewRenderer.openPreview,
  * ServerSettingsManager.getInstance (the cross-network setting),
  * RemoteAccessManager.getInstance, ServerControl.stopServer/stopAllServers,
  * and the window's toasts and quick picks (recorded WITH their modal detail,
@@ -628,7 +628,7 @@ test('server actions: the clipboard strings and stopAll, stated outright', () =>
         'codeXR.activeServers.refreshServers',
         'codeXR.activeServers.refreshServers',
     ]);
-    // The remote tunnels are closed before the servers are, every time.
+    // The core ends each server's tunnel before it (stopEndsShare.test.cjs), so nothing is left to do here.
     const order = stopAll.calls.map((entry) => entry[0]).filter((name) => name === 'stopAll' || name === 'ServerControl.stopAllServers');
-    assert.deepEqual(order, ['stopAll', 'ServerControl.stopAllServers', 'stopAll', 'ServerControl.stopAllServers', 'stopAll', 'ServerControl.stopAllServers']);
+    assert.deepEqual(order, ['ServerControl.stopAllServers', 'ServerControl.stopAllServers', 'ServerControl.stopAllServers']);
 });

@@ -6,7 +6,7 @@
  *
  * Every analysis type — XR, LivePanel, VisualizeDOM, and any mode added later —
  * shares ONE launch path (`MultiServerLauncher` → `HttpServer`). The server core
- * (static file serving, SSE live-reload, collaboration) is identical for all of
+ * (static file serving, live-reload, collaboration) is identical for all of
  * them. The only per-mode difference is which feature services get wired in, and
  * that decision lives here and nowhere else.
  *
@@ -44,7 +44,7 @@ export interface AnalysisServerCapabilities {
  * Resolve the feature services the shared server should attach for a mode.
  *
  * Unknown or undefined modes get no optional services: the server still launches
- * (static files + SSE + collaboration) but exposes no analysis feature endpoints,
+ * (static files + live channel + collaboration) but exposes no analysis feature endpoints,
  * which is the safe default for a brand-new mode until its capabilities are
  * declared in the analysis-type descriptors.
  */

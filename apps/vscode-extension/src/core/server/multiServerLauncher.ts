@@ -21,18 +21,6 @@ const logger = getLogger('SERVER');
 export type { ServerInstance, ServerType } from './serverFactory';
 
 /**
- * Launch result interface (consolidated from launcher.ts)
- */
-export interface LaunchResult {
-    success: boolean;
-    serverUrl?: string;
-    serverType?: ServerType;
-    error?: string;
-    port?: number;
-    httpsOverridden?: boolean; // Indicates if HTTPS was overridden to HTTP for lateral panel compatibility
-}
-
-/**
  * Multi-server launch result interface
  */
 export interface MultiServerLaunchResult {

@@ -15,8 +15,7 @@
  *
  * Everything binds 127.0.0.1 on an ephemeral port. The port search is
  * stubbed (it probes 0.0.0.0, which depends on the platform) and records
- * what it was asked for; NetworkUtils is stubbed so no LAN address leaks into
- * a transcript.
+ * what it was asked for.
  */
 
 const test = require('node:test');
@@ -98,7 +97,7 @@ function captureConsole() {
     };
 }
 
-/** Stubs NetworkUtils and PortManager (shared by every server module in this load). */
+/** Stubs PortManager (shared by every server module in this load). */
 function installNetworkStubs(requireOut, freePort) {
     const { PortManager } = requireOut('core/server/portManager.js');
     const calls = [];

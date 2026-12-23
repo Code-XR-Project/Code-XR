@@ -295,6 +295,11 @@
 - **Failed analyses** (#1231): counted apart ("1 failed"), and choosing one offers the reason, Try Again and removing it.
 - **Ending a share** (#1229): only its guests lose access. A page of this computer keeps its place, and a link of it not opened yet still works.
 
+#### Fixed
+
+- **Server Configuration command and the Configure buttons** of a missing certificate: they ask for the mode and its files, and save them. They said that the configuration was updated and changed nothing.
+- **Guests from other networks are told that the session ended** however its server stops: also when its analysis is closed or launched again.
+
 #### Removed
 
 - **Voice commands in the scene** (#619, #682): the spoken and typed scene commands ("show dependency graph", "fly to", "reset view", "play"...), their local interpreter and the AI interpretation of free sentences, with the `codeXR.voice.aiInterpretation` setting. The microphone now talks to your AI chat (#1159).

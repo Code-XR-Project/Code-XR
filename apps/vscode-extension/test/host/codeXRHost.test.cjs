@@ -206,6 +206,7 @@ const NOTIFYING_THROUGH_HOST = [
     'src/core/server/httpsCustomServer.ts',
     'src/core/python-env/venvManager.ts',
     'src/core/remote-access/remoteAccessManager.ts',
+    'src/core/remote-access/guestSession.ts',
 ];
 
 // Modules that only used vscode.window for progress or the status line; no notifier canary applies.

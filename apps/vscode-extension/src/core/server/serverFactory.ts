@@ -135,8 +135,18 @@ export async function launchServerByType(
         // Default server configuration
         const staticRoot = htmlFile ? path.dirname(htmlFile) : resolveTemplatePath(context.extensionPath);
         const mainFile = htmlFile ? path.basename(htmlFile) : undefined;
-        const enableCors = true;
-        const allowedOrigins = ['*'];
+        const config = {
+            port,
+            host,
+            staticRoot,
+            enableCors: true,
+            allowedOrigins: ['*'],
+            mainFile,
+            extensionContext: context,
+            analysisSessionId: typeof additionalMetadata?.sessionId === 'string'
+                ? additionalMetadata.sessionId
+                : undefined,
+        };
 
         logger.debug(() => `Using static root: ${staticRoot}`);
         if (mainFile) {
@@ -146,34 +156,12 @@ export async function launchServerByType(
         switch (serverType) {
             case 'http':
                 logger.debug('Creating HTTP server...');
-                server = new HttpServer({
-                    port,
-                    host,
-                    staticRoot,
-                    enableCors,
-                    allowedOrigins,
-                    mainFile,
-                    extensionContext: context,
-                    analysisSessionId: typeof additionalMetadata?.sessionId === 'string'
-                        ? additionalMetadata.sessionId
-                        : undefined,
-                });
+                server = new HttpServer(config);
                 break;
 
             case 'https-default':
                 logger.debug('Creating HTTPS server with generated local certificates...');
-                server = new HttpsDefaultServer({
-                    port,
-                    host,
-                    staticRoot,
-                    enableCors,
-                    allowedOrigins,
-                    mainFile,
-                    extensionContext: context,
-                    analysisSessionId: typeof additionalMetadata?.sessionId === 'string'
-                        ? additionalMetadata.sessionId
-                        : undefined,
-                });
+                server = new HttpsDefaultServer(config);
                 break;
 
             case 'https-custom':
@@ -181,20 +169,7 @@ export async function launchServerByType(
                 if (!settings.https?.certPath || !settings.https.keyPath) {
                     throw new Error('Custom certificate paths are required for custom HTTPS server');
                 }
-                server = new HttpsCustomServer({
-                    port,
-                    host,
-                    staticRoot,
-                    enableCors,
-                    allowedOrigins,
-                    mainFile,
-                    certPath: settings.https.certPath,
-                    keyPath: settings.https.keyPath,
-                    extensionContext: context,
-                    analysisSessionId: typeof additionalMetadata?.sessionId === 'string'
-                        ? additionalMetadata.sessionId
-                        : undefined,
-                });
+                server = new HttpsCustomServer({ ...config, certPath: settings.https.certPath, keyPath: settings.https.keyPath });
                 break;
 
             default:

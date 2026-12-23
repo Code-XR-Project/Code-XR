@@ -58,11 +58,11 @@ interface Share {
     readonly serverId: string;
     readonly server: ActiveServerRuntime;
     readonly url: string;
+    /** What the person was last told of the link; the registry has what is known now. */
     advice: string | null;
     /** Wrong codes typed, by request: who waits and with which code is the core's. */
     readonly failures: Map<string, number>;
     readonly release: (() => void)[];
-    chat: boolean;
     /** Names of the people inside, by their id. */
     inside: Map<string, string>;
 }
@@ -102,13 +102,11 @@ export class SceneShare {
         if (!server?.setRemoteChatVisible || !authority) {
             throw new AgentActionError('This scene cannot be shared. Run /code-xr stop and /code-xr again.');
         }
-        // Before anybody can come in.
-        server.setRemoteChatVisible(false);
         const state = await this.manager().startSharing(serverId, { onDemand: true });
         if (state.status !== 'shared' || !state.invitationUrl) {
             throw new AgentActionError(`The scene was not shared: ${state.error?.split('\n', 1)[0] ?? 'it was stopped while it started, or cloudflared is missing'}. /code-xr share internet on tries again.`);
         }
-        const share: Share = { serverId, server, url: state.invitationUrl, advice: state.linkAdvice ?? null, failures: new Map(), release: [], chat: false, inside: new Map() };
+        const share: Share = { serverId, server, url: state.invitationUrl, advice: state.linkAdvice ?? null, failures: new Map(), release: [], inside: new Map() };
         const changes = getActiveServerRegistry().onRegistryChange((event) => {
             if (event.serverId !== serverId) {
                 return;
@@ -137,8 +135,7 @@ export class SceneShare {
     /** Lets the guests read the chat's words, or not any more; no share starts with them. */
     public showChat(visible: boolean): void {
         if (this.share) {
-            this.share.server.setRemoteChatVisible?.(visible);
-            this.share.chat = visible;
+            this.manager().setGuestsReadChat(this.share.serverId, visible);
         }
     }
 
@@ -150,7 +147,7 @@ export class SceneShare {
         return {
             url: share.url,
             advice: share.advice,
-            chat: share.chat,
+            chat: getActiveServerRegistry().getServer(share.serverId)?.remoteAccess?.guestsReadChat === true,
             guests: [...share.inside.values()],
             waiting: this.pending(share).map(({ displayName, code }) => ({ name: plainName(displayName), code })),
         };

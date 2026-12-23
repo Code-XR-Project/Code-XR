@@ -6,7 +6,7 @@
  * still receives an `ExtensionContext` can hand its paths to an already
  * migrated helper without importing `vscode`.
  */
-import type { HostKeyValueStore, HostMode, HostPaths } from './codeXRHost';
+import type { CodeXRHost, HostKeyValueStore, HostMode, HostPaths } from './codeXRHost';
 
 /**
  * The numeric values of `vscode.ExtensionMode`. They are frozen public API
@@ -43,11 +43,22 @@ export type GlobalStateContext = GlobalStorageContext & {
 /**
  * Everything the core reads from the application's start-up context (#13,
  * step 9): the paths of `ExtensionContextPaths` and the key-value store of
- * `GlobalStateContext`. A `vscode.ExtensionContext` fits as it is; the IDE
- * builds one from its `CodeXRHost`. Modules that need less take the narrower
+ * `GlobalStateContext`. A `vscode.ExtensionContext` fits as it is; the IDE and
+ * the Agent Kit build one from their host (`contextFromHost`). Modules that need less take the narrower
  * types above.
  */
 export type CoreContext = ExtensionContextPaths & GlobalStateContext;
+
+/** The start-up context of an application that is not VS Code. */
+export function contextFromHost({ paths, globalState }: Pick<CodeXRHost, 'paths' | 'globalState'>): CoreContext {
+    return {
+        extensionPath: paths.installRoot,
+        extensionMode: paths.mode === 'development' ? EXTENSION_MODE.Development : EXTENSION_MODE.Production,
+        globalStorageUri: { fsPath: paths.globalStorageDir },
+        storageUri: paths.workspaceStorageDir === undefined ? undefined : { fsPath: paths.workspaceStorageDir },
+        globalState,
+    };
+}
 
 export function hostModeFromExtensionMode(mode: number): HostMode {
     switch (mode) {
