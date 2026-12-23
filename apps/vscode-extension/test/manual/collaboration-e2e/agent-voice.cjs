@@ -214,7 +214,7 @@ async function run(mailbox, reopenLan, click) {
 /** #1200, #1203: a browser that wants a click. The one on the page that asks the name is enough; a page opened with none waits, and does not ask for it. */
 async function firstClick(made, address) {
   const greeted = (text) => people.host.evaluate((name) => window.__greetings.filter((greeting) => greeting.text.includes(name)).length, text);
-  const page = await lanGuest(made, logs, 'click', address, PRIVATE, 'Hera Syndulla');
+  const page = await lanGuest(made, logs, 'click', address, PRIVATE_LAN, 'Hera Syndulla');
   await until('the click that gave the name is enough to be greeted', async () => (await greeted('Hera Syndulla')) === 1, 60000);
   await until('and the greeting sounds there', async () => page.evaluate(() => { const loud = window.__peak > 0.01; window.__peak = 0; return loud; }), 20000);
   const tab = await page.context().newPage();

@@ -1,3 +1,4 @@
+import { AGENT_CHAT_ID, AGENT_CHAT_KIND } from '../analysis/agentChatLog';
 import * as http from 'http';
 import { EventEmitter } from 'events';
 import { RawData, WebSocket } from 'ws';
@@ -211,9 +212,9 @@ export class CollaborationRoomServer {
         this.upsertAuthoritativeEntity(room, entity, 'server');
     }
 
-    /** Tells everybody again, each through what they may see now. */
-    public republishServerEntity(roomId: string, entityKind: string, entityId: string): void {
-        const entity = this.getServerEntity(roomId, entityKind, entityId);
+    /** Tells everybody the conversation with the AI again (#1202), each through what they may see now. */
+    public republishConversation(roomId: string): void {
+        const entity = this.getServerEntity(roomId, AGENT_CHAT_KIND, AGENT_CHAT_ID);
         if (entity) {
             this.upsertServerEntity(roomId, entity);
         }

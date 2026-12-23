@@ -17,7 +17,7 @@ import type { AgentVoiceMailbox, AgentVoiceReply } from '../../voice/agentVoiceM
  */
 
 export const AGENT_CHAT_KIND = 'agent-chat';
-const AGENT_CHAT_ID = 'main';
+export const AGENT_CHAT_ID = 'main';
 export const AGENT_CHAT_ENTRIES_KEPT = 40;
 /** What one message shows of itself; the whole of it is in the chat. */
 export const AGENT_CHAT_ENTRY_CHARS = 4_000;
