@@ -24,10 +24,10 @@
     },
     "catch.consoleOnly": 0,
     "catch.emptyNoComment": 0,
-    "any.total": 72,
+    "any.total": 66,
     "any.byModule": {
       "app": 8,
-      "core/analysis": 13,
+      "core/analysis": 7,
       "core/charts": 5,
       "core/python-env": 4,
       "core/server": 9,
@@ -51,11 +51,10 @@
       "src/core/server/collaboration/collaborationRoomServer.ts",
       "src/core/server/httpServer.ts",
       "src/features/active-servers/views/activeServerItems.ts",
-      "src/features/active-servers/views/handleServerActions.ts",
-      "src/features/analysis/sections/active-analyses/activeAnalysesCommands.ts"
+      "src/features/active-servers/views/handleServerActions.ts"
     ],
-    "functions.over80Lines": 28,
-    "complexity.over10": 49,
+    "functions.over80Lines": 26,
+    "complexity.over10": 48,
     "complexity.over15": 8,
     "complexity.over20": 0,
     "complexity.over30": 0,
@@ -84,9 +83,9 @@
     }
   },
   "informational": {
-    "src.files": 594,
-    "src.lines": 101395,
-    "src.functions": 8890,
+    "src.files": 567,
+    "src.lines": 99877,
+    "src.functions": 8780,
     "src.unreachableLines": 2700,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -101,13 +100,10 @@
       "src/app/commands/registerAllCommands.ts": 1,
       "src/app/sidebar/ModularTreeDataProvider.ts": 5,
       "src/app/sidebar/commonCommands.ts": 2,
-      "src/core/analysis/parsers/directoryXRParser.ts": 2,
-      "src/core/analysis/parsers/fileXRParser.ts": 3,
       "src/core/analysis/processors/analysisBootstrap.ts": 2,
       "src/core/analysis/python/executePython.ts": 2,
       "src/core/analysis/session-servers/serverLaunchOrchestrator.ts": 2,
       "src/core/analysis/session/analysisSession.ts": 1,
-      "src/core/analysis/utils/themeUtils.ts": 1,
       "src/core/charts/processing/templateProcessor.ts": 2,
       "src/core/charts/settings/settingsAccessors.ts": 1,
       "src/core/charts/settings/settingsStorage.ts": 2,
@@ -163,15 +159,7 @@
         "count": 4
       },
       {
-        "file": "src/core/analysis/parsers/fileXRParser.ts",
-        "count": 3
-      },
-      {
         "file": "src/app/sidebar/commonCommands.ts",
-        "count": 2
-      },
-      {
-        "file": "src/core/analysis/parsers/directoryXRParser.ts",
         "count": 2
       },
       {
@@ -192,6 +180,14 @@
       },
       {
         "file": "src/core/charts/settings/settingsStorage.ts",
+        "count": 2
+      },
+      {
+        "file": "src/features/analysis/sections/settings/settingModel.ts",
+        "count": 2
+      },
+      {
+        "file": "src/features/visualize-data/views/visualizeDataSectionItems.ts",
         "count": 2
       }
     ],
@@ -263,10 +259,6 @@
         "lines": 889
       },
       {
-        "file": "src/features/analysis/sections/active-analyses/activeAnalysesCommands.ts",
-        "lines": 851
-      },
-      {
         "file": "src/core/server/collaboration/collaborationRoomServer.ts",
         "lines": 814
       },
@@ -295,8 +287,12 @@
         "lines": 647
       },
       {
-        "file": "src/core/analysis/python/executePython.ts",
-        "lines": 614
+        "file": "src/core/server/analysis/analysisFeatureHost.ts",
+        "lines": 611
+      },
+      {
+        "file": "src/core/server/broadcast/screenBroadcastSignalingServer.ts",
+        "lines": 608
       }
     ]
   },
