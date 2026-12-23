@@ -68,7 +68,7 @@ function loadXrClient({ dataEntities = [], offlineExport = false } = {}) {
                 return { tagName: 'A-SCENE' };
             },
             querySelectorAll(selector) {
-                return selector === '[babia-queryjson]' ? dataEntities : [];
+                return selector.split(', ').includes('[babia-queryjson]') ? dataEntities : [];
             },
             addEventListener() {},
             dispatchEvent(event) {
@@ -197,6 +197,76 @@ test('XR live reload: an offline export never opens a connection', () => {
     const { sources, statuses } = loadXrClient({ offlineExport: true });
     assert.equal(sources.length, 0);
     assert.deepEqual(statuses, ['disabled']);
+});
+
+// Characterization (XR-8): everything a data update does, in order and with the
+// delay it was asked for, for the two messages that refresh an XR scene.
+function traceXrUpdate(type, { boats = false, data = true } = {}) {
+    const trace = [];
+    const entity = createDataEntity('data', { url: './data.json' });
+    const emit = entity.emit;
+    entity.emit = (name) => { trace.push(`emit ${name}`); emit(name); };
+    const chart = { id: 'chart', hasAttribute: (name) => boats && name === 'babia-boats' };
+    const { context, sources, timers } = loadXrClient({ dataEntities: data ? [entity] : [] });
+    const selected = context.document.querySelectorAll;
+    context.document.querySelectorAll = (selector) => (selector === (boats ? '[babia-boats]' : '[babia-bars]') ? [chart]
+        : selected(selector === '#data' ? '[babia-queryjson]' : selector));
+    context.document.dispatchEvent = (event) => trace.push(`event ${event.type} ${event.detail.generation} ${event.detail.reason}`);
+    context.console.warn = (message) => trace.push(`warn${message}`);
+    context.CodeXRNormalAnalysisRefreshRuntime = {
+        begin: (reason) => { trace.push(`begin ${reason}`); return 7; },
+        complete: (generation) => trace.push(`complete ${generation}`),
+    };
+    context.CodeXRMappingUiRuntime = {
+        getState: () => 'mapping',
+        restoreState: (value) => trace.push(`restore ${value}`),
+        refreshAdaptivePlacement: () => trace.push('place'),
+    };
+    context.CodeXRChartDebug = { getState: () => 'debug', restoreState: (value) => trace.push(`restore ${value}`) };
+    context.CodeXRAnalysisTableRuntime = { renormalizeAll: (reason) => { trace.push(`renormalize ${reason}`); return 1; } };
+    sources[0].receive({ type });
+    if (data) { assert.match(entity.value.url, /^\.\/data\.json\?t=\d+$/); }
+    timers.live().filter((timer) => timer.ms !== WATCHDOG_MS).forEach((timer) => { trace.push(`@${timer.ms}`); timer.fn(); });
+    return trace;
+}
+
+test('XR live reload: what analysis-updated does, step by step (characterization)', () => {
+    const settle = ['restore mapping', 'restore debug'];
+    assert.deepEqual(traceXrUpdate('analysis-updated'), [
+        'begin analysis-updated',
+        '@100', 'emit data-loaded',
+        '@260', ...settle, 'renormalize analysis-updated', 'place',
+        '@300', 'complete 7', 'event codexr-normal-analysis-refreshed 7 analysis-updated',
+    ]);
+    assert.deepEqual(traceXrUpdate('analysis-updated', { boats: true }), [
+        'begin analysis-updated',
+        '@100', 'emit data-loaded',
+        '@260', ...settle, 'renormalize analysis-updated', 'place',
+        '@900', ...settle, 'renormalize analysis-updated-boats-settled', 'place',
+        'complete 7', 'event codexr-normal-analysis-refreshed 7 analysis-updated-boats-settled',
+    ]);
+    assert.deepEqual(traceXrUpdate('analysis-updated', { data: false }), [
+        'begin analysis-updated', 'warn No data entities found for refresh',
+        'complete 7', 'event codexr-normal-analysis-refreshed 7 analysis-updated-no-data',
+    ]);
+});
+
+test('XR live reload: what dataRefresh does, step by step (characterization)', () => {
+    assert.deepEqual(traceXrUpdate('dataRefresh'), [
+        'begin dataRefresh',
+        '@240', 'renormalize dataRefresh', 'place',
+        '@300', 'complete 7', 'event codexr-normal-analysis-refreshed 7 dataRefresh',
+    ]);
+    assert.deepEqual(traceXrUpdate('dataRefresh', { boats: true }), [
+        'begin dataRefresh',
+        '@240', 'renormalize dataRefresh', 'place',
+        '@900', 'renormalize dataRefresh-boats-settled', 'place',
+        'complete 7', 'event codexr-normal-analysis-refreshed 7 dataRefresh-boats-settled',
+    ]);
+    assert.deepEqual(traceXrUpdate('dataRefresh', { data: false }), [
+        'begin dataRefresh', 'warn No babia-queryjson data entities found for refresh',
+        'complete 7', 'event codexr-normal-analysis-refreshed 7 dataRefresh-no-data',
+    ]);
 });
 
 function loadDomClient({ htmlEntity = null, pageCopies = [] } = {}) {
