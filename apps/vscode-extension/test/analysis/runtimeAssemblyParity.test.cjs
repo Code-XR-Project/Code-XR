@@ -189,28 +189,6 @@ for (const runtime of runtimes) {
     });
 }
 
-test('The runtime file written into an analysis output folder holds exactly the bytes the test helper returns', async (t) => {
-    // assembleRuntimeContent feeds the inlined scenes; this is the other
-    // production path, the flat <runtime>.js that lands next to a generated
-    // scene. A banner, a minifier or another encoding added there would drift
-    // from the suites just as silently.
-    const outputDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-runtime-parity-'));
-    t.after(() => fs.rmSync(outputDirectory, { recursive: true, force: true }));
-
-    assert.ok(runtimes.length > 0, 'no runtime was discovered, so the loop below would compare nothing');
-    for (const runtime of runtimes) {
-        const writtenPath = await production.writeAssembledRuntimeToOutput(
-            projectRoot, runtime.componentFolder, runtime.outputName, outputDirectory,
-        );
-        const tested = Buffer.from(helper.readAssembledRuntime(runtime.componentFolder, runtime.outputName), 'utf8');
-
-        // A generated scene loads the runtime by its flat name from its own
-        // folder, so the file must land directly in it, not merely be named so.
-        assert.equal(path.resolve(writtenPath), path.resolve(outputDirectory, runtime.outputName));
-        assertSameAssembly(tested, fs.readFileSync(writtenPath), runtime.label);
-    }
-});
-
 test('Both assemblers join awkward part contents (BOM, CRLF, multi-byte text, an empty part, no final newline) verbatim, in manifest order, one line feed apart', async (t) => {
     await assertFixtureAssemblesIdentically(createFixtureTree(t));
 });

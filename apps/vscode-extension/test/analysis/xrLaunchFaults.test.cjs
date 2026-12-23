@@ -5,6 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const { createFakeVscode, withFakeVscode, fakeExtensionContext } = require('../helpers/fakeVscode.cjs');
@@ -24,38 +25,17 @@ async function withContext(body) {
     }
 }
 
-test('ANA-B9: two directory launches at once do not share their temporary folder', async () => {
+test('ANA-B9: two directory launches at once each get their own page, and write nothing on the way', async () => {
     await withContext(async ({ context, requireOut }) => {
         const { XRFieldSchemaService } = requireOut('core/analysis/python/xrFieldSchemaService.js');
         XRFieldSchemaService.getInstance = () => ({ getFieldTypeMap: async () => ({}), getFieldKindMap: async () => ({}) });
-        const { TemplateProcessor } = requireOut('core/charts/processing/templateProcessor.js');
-        const folders = [];
-        let release;
-        const bothWaiting = new Promise((resolve) => { release = resolve; });
-        TemplateProcessor.generateXRVisualization = async (_chart, _mappings, title, _source, _context, outputPath) => {
-            folders.push(path.dirname(outputPath));
-            if (folders.length === 2) { release(); }
-            await bothWaiting;
-            fs.writeFileSync(outputPath, title);
-            return { success: true };
-        };
-        const { DirectoryXRParser } = requireOut('core/analysis/parsers/directoryXRParser.js');
-        const launch = (targetName) => new DirectoryXRParser().parseDirectoryForXR(
-            { targetName, targetPath: projectRoot, metadata: {} }, context, { payload: [], trackedFiles: [] },
-        );
-        const [one, two] = await Promise.all([launch('one'), launch('two')]);
-        assert.equal(one.error ?? two.error, undefined);
-        assert.equal(one.generatedFiles.get('index.html'), 'Directory Analysis: one');
-        assert.equal(two.generatedFiles.get('index.html'), 'Directory Analysis: two');
-        assert.deepEqual(folders.map((folder) => fs.existsSync(folder)), [false, false]);
-
-        // Nothing stays behind when the scene cannot be generated either.
-        TemplateProcessor.generateXRVisualization = async (...args) => {
-            folders.push(path.dirname(args[5]));
-            return { success: false, error: 'no chart' };
-        };
-        assert.equal((await launch('three')).error, 'HTML generation failed: no chart');
-        assert.equal(fs.existsSync(folders[2]), false);
+        const { buildXRSceneFiles } = requireOut('core/analysis/parsers/xrSceneParser.js');
+        const before = fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith('temp_xr_generation'));
+        const launch = (targetName) => buildXRSceneFiles({ targetName, targetType: 'directory', targetPath: projectRoot, metadata: {} }, context, []);
+        const pages = (await Promise.all([launch('one'), launch('two')])).map((files) => files.get('index.html').match(/<title>.*<\/title>/)[0]);
+        assert.deepEqual(pages, ['<title>Directory Analysis: one</title>', '<title>Directory Analysis: two</title>']);
+        assert.deepEqual(fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith('temp_xr_generation')), before);
+        assert.equal(fs.existsSync(context.storageUri.fsPath) && fs.readdirSync(context.storageUri.fsPath).some((name) => name.startsWith('temp_xr')), false);
     });
 });
 
@@ -80,13 +60,10 @@ test('ANA-B12: a wrong XR configuration is reported once', async () => {
 test('ANA-B13: a name with $& or $$ reaches the page as it is', async () => {
     await withContext(async ({ context, requireOut }) => {
         const { TemplateProcessor } = requireOut('core/charts/processing/templateProcessor.js');
-        const outputPath = path.join(context.globalStorageUri.fsPath, 'index.html');
-        fs.mkdirSync(path.dirname(outputPath), { recursive: true });
         const title = "File Analysis: $$cash$&-$'.ts";
         const mappings = [['area', 'loc'], ['height', 'loc'], ['color', 'loc']].map(([dimension, dataField]) => ({ dimension, dataField }));
-        const result = await TemplateProcessor.generateXRVisualization('boats', mappings, title, 'data.json', context, outputPath, [], { xrTargetType: 'file', fieldTypeMap: { loc: 'numeric' } });
-        assert.deepEqual(result, { success: true });
-        const html = fs.readFileSync(outputPath, 'utf8');
+        const { html, error } = await TemplateProcessor.generateXRVisualization('boats', mappings, title, 'data.json', context, [], { xrTargetType: 'file', fieldTypeMap: { loc: 'numeric' } });
+        assert.equal(error, undefined);
         assert.ok(html.includes(`<title>${title}</title>`), html.match(/<title>.*/)?.[0]);
         assert.equal(/\$\{TITLE\}|\{\{TITLE\}\}/.test(html), false);
     });

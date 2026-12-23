@@ -199,7 +199,7 @@ test('inside withFakeVscode, a core notification lands in fake.messages, and the
 const NOTIFYING_THROUGH_HOST = [
     'src/core/analysis/launchers/launchPipeline.ts',
     'src/core/analysis/launchers/launcherXRAnalysis.ts',
-    'src/core/analysis/parsers/fileXRParser.ts',
+    'src/core/analysis/parsers/xrSceneParser.ts',
     'src/core/analysis/analysisOrchestrator.ts',
     'src/core/analysis/watchers/fileWatcherOrchestrator.ts',
     'src/core/server/serverControl.ts',

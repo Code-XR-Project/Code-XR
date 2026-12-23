@@ -3,8 +3,7 @@ import { UnifiedAnalysisSession } from '../session/analysisSession';
 import { ExecutePython } from '../python/executePython';
 import { LivePanelParser } from '../parsers/livePanelParser';
 import { VisualizeDOMParser } from '../parsers/visualizeDOMParser';
-import { FileXRParser, ParsedXRFileAnalysis } from '../parsers/fileXRParser';
-import { directoryXRParser, DirectoryXRParsingResult } from '../parsers/directoryXRParser';
+import { buildXRSceneFiles } from '../parsers/xrSceneParser';
 import { SHA256Generator } from '../utils/sha256Generator';
 import { buildTrackedFileSnapshot } from '../watchers/directorySnapshot';
 import { resolveTrackedSystemPath } from '../watchers/directoryReanalysisData';
@@ -13,18 +12,9 @@ import type { CoreContext } from '../../host/hostPaths';
 
 const logger = getLogger('ANALYSIS_BOOTSTRAP');
 
-export interface BootstrapProcessedRequirements {
-    sessionId: string;
-    analysisMode: string;
-    targetPath: string;
+/** The page of an analysis: file name (or path in its folder) -> text. */
+export interface ProcessedRequirements {
     loadedFiles: Map<string, string>;
-    estimatedComplexity: 'low';
-    processingTime: Date;
-}
-
-export interface SharedPayloadBootstrapResult {
-    payload: any[];
-    trackedFiles?: { filePath: string; hash: string; size?: number; mtimeMs?: number }[];
 }
 
 interface VisualizeDOMAnalysisResult {
@@ -38,25 +28,19 @@ export class AnalysisBootstrap {
     private executePython: ExecutePython;
     private livePanelParser: LivePanelParser;
     private visualizeDOMParser: VisualizeDOMParser;
-    private fileXRParser: FileXRParser;
 
     constructor(private readonly context: CoreContext) {
         this.executePython = new ExecutePython(context);
         this.livePanelParser = new LivePanelParser(context);
         this.visualizeDOMParser = new VisualizeDOMParser(context);
-        this.fileXRParser = new FileXRParser(context);
     }
 
-    public async bootstrap(session: UnifiedAnalysisSession, theme?: string): Promise<BootstrapProcessedRequirements> {
+    public async bootstrap(session: UnifiedAnalysisSession, theme?: string): Promise<ProcessedRequirements> {
         switch (session.analysisMode) {
             case 'LivePanel':
-                return session.targetType === 'file'
-                    ? this.bootstrapLivePanelFile(session, theme)
-                    : this.bootstrapLivePanelDirectory(session, theme);
+                return this.bootstrapLivePanel(session, theme);
             case 'XR':
-                return session.targetType === 'file'
-                    ? this.bootstrapXRFile(session, theme)
-                    : this.bootstrapXRDirectory(session);
+                return this.bootstrapXR(session);
             case 'VisualizeDOM':
                 return this.bootstrapVisualizeDOM(session, theme);
             default:
@@ -64,57 +48,24 @@ export class AnalysisBootstrap {
         }
     }
 
-    private async bootstrapLivePanelFile(
-        session: UnifiedAnalysisSession,
-        theme?: string,
-    ): Promise<BootstrapProcessedRequirements> {
-        const shared = await this.buildSharedPayload(session);
+    private async bootstrapLivePanel(session: UnifiedAnalysisSession, theme?: string): Promise<ProcessedRequirements> {
+        const payload = await this.runAnalysis(session);
         const loadedFiles = await this.livePanelParser.loadTemplateFiles(session.targetType, session.analysisMode, theme);
-        loadedFiles.set('data.json', JSON.stringify(shared.payload, null, 2));
+        loadedFiles.set('data.json', JSON.stringify(payload, null, 2));
         this.assignMainHtmlFileName(session, loadedFiles);
-        return this.createProcessedRequirements(session, loadedFiles);
+        return { loadedFiles };
     }
 
-    private async bootstrapLivePanelDirectory(
-        session: UnifiedAnalysisSession,
-        theme?: string,
-    ): Promise<BootstrapProcessedRequirements> {
-        const shared = await this.buildSharedPayload(session);
-        const loadedFiles = await this.livePanelParser.loadTemplateFiles(session.targetType, session.analysisMode, theme);
-        loadedFiles.set('data.json', JSON.stringify(shared.payload, null, 2));
-        this.assignMainHtmlFileName(session, loadedFiles);
-        return this.createProcessedRequirements(session, loadedFiles);
-    }
-
-    private async bootstrapXRFile(
-        session: UnifiedAnalysisSession,
-        theme?: string,
-    ): Promise<BootstrapProcessedRequirements> {
-        const shared = await this.buildSharedPayload(session);
-        const result: ParsedXRFileAnalysis = await this.fileXRParser.parseFileAnalysis(session, theme, shared);
-        this.assignMainHtmlFileName(session, result.loadedFiles, 'index.html');
-        return this.createProcessedRequirements(session, result.loadedFiles);
-    }
-
-    private async bootstrapXRDirectory(session: UnifiedAnalysisSession): Promise<BootstrapProcessedRequirements> {
-        const shared = await this.buildSharedPayload(session);
-        const result: DirectoryXRParsingResult = await directoryXRParser.parseDirectoryForXR(session, this.context, shared);
-        if (!result.success || !result.generatedFiles) {
-            throw new Error(result.error || 'XR directory processing failed');
-        }
-
-        if (!result.generatedFiles.has('virtualScreenRuntime.js')) {
-            throw new Error('XR directory bootstrap failed: missing virtualScreenRuntime.js');
-        }
-
-        this.assignMainHtmlFileName(session, result.generatedFiles, 'index.html');
-        return this.createProcessedRequirements(session, result.generatedFiles);
+    private async bootstrapXR(session: UnifiedAnalysisSession): Promise<ProcessedRequirements> {
+        const loadedFiles = await buildXRSceneFiles(session, this.context, await this.runAnalysis(session));
+        this.assignMainHtmlFileName(session, loadedFiles, 'index.html');
+        return { loadedFiles };
     }
 
     private async bootstrapVisualizeDOM(
         session: UnifiedAnalysisSession,
         theme?: string,
-    ): Promise<BootstrapProcessedRequirements> {
+    ): Promise<ProcessedRequirements> {
         if (session.targetType !== 'file') {
             throw new Error(`VisualizeDOM analysis only supports files, not ${session.targetType}`);
         }
@@ -145,24 +96,19 @@ export class AnalysisBootstrap {
 
         this.ensureBootstrapFiles(session, loadedFiles, ['index.html', 'main.js', 'virtualScreenRuntime.js']);
         this.assignMainHtmlFileName(session, loadedFiles, 'index.html');
-        return this.createProcessedRequirements(session, loadedFiles);
+        return { loadedFiles };
     }
 
-    private async buildSharedPayload(session: UnifiedAnalysisSession): Promise<SharedPayloadBootstrapResult> {
+    /** Runs the backend, and gives the session what its watcher compares with later. */
+    private async runAnalysis(session: UnifiedAnalysisSession): Promise<any[]> {
         const analysisResult = await this.executePython.executeAnalysis(session);
         const payload = Array.isArray(analysisResult) ? analysisResult : [];
-
         if (session.targetType === 'file') {
             session.hash256 = await SHA256Generator.generateFileHash(session.targetPath);
-            return { payload };
+        } else {
+            session.filesToHash = await this.buildTrackedFiles(session, payload);
         }
-
-        const trackedFiles = await this.buildTrackedFiles(session, payload);
-        session.filesToHash = trackedFiles;
-        return {
-            payload,
-            trackedFiles,
-        };
+        return payload;
     }
 
     private async buildTrackedFiles(
@@ -239,19 +185,4 @@ export class AnalysisBootstrap {
             );
         }
     }
-
-    private createProcessedRequirements(
-        session: UnifiedAnalysisSession,
-        loadedFiles: Map<string, string>,
-    ): BootstrapProcessedRequirements {
-        return {
-            sessionId: session.id,
-            analysisMode: session.analysisMode,
-            targetPath: session.targetPath,
-            loadedFiles,
-            estimatedComplexity: 'low',
-            processingTime: new Date(),
-        };
-    }
 }
-

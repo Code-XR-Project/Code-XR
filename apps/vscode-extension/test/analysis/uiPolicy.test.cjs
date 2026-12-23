@@ -80,23 +80,19 @@ test('auto-analysis delay defaults to RealTime and selector labels are plain tex
 });
 
 test('XR mapping UI is always injected and no longer has an enabled config flag', () => {
-    const fileParser = readProjectFile('src', 'core', 'analysis', 'parsers', 'fileXRParser.ts');
-    const directoryParser = readProjectFile('src', 'core', 'analysis', 'parsers', 'directoryXRParser.ts');
+    const sceneParser = readProjectFile('src', 'core', 'analysis', 'parsers', 'xrSceneParser.ts');
     const storage = readProjectFile('src', 'core', 'analysis', 'configuration', 'analysisConfigurationStorage.ts');
     const model = readProjectFile('src', 'core', 'analysis', 'configuration', 'analysisConfiguration.ts');
     const templateProcessor = readProjectFile('src', 'core', 'charts', 'processing', 'templateProcessor.ts');
 
-    assert.match(fileParser, /babiaUiVisibleByDefault: babiaUiConfig\.visibleByDefault/);
-    assert.match(directoryParser, /babiaUiVisibleByDefault: babiaUiConfig\.visibleByDefault/);
+    assert.match(sceneParser, /babiaUiVisibleByDefault: babiaUi\.visibleByDefault/);
     const oldInjectionFlag = ['babia', 'Ui', 'Enabled'].join('');
     const oldConfigRead = ['babia', 'Ui', 'Config.enabled'].join('');
     const oldGetter = ['getXR', 'Babia', 'Ui', 'Enabled'].join('');
     const oldSetter = ['setXR', 'Babia', 'Ui', 'Enabled'].join('');
 
-    assert.equal(fileParser.includes(oldInjectionFlag), false);
-    assert.equal(fileParser.includes(oldConfigRead), false);
-    assert.equal(directoryParser.includes(oldInjectionFlag), false);
-    assert.equal(directoryParser.includes(oldConfigRead), false);
+    assert.equal(sceneParser.includes(oldInjectionFlag), false);
+    assert.equal(sceneParser.includes(oldConfigRead), false);
     assert.equal(storage.includes(oldGetter), false);
     assert.equal(storage.includes(oldSetter), false);
     assert.doesNotMatch(model, /enabled: boolean|enabled: true/);

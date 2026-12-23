@@ -85,6 +85,7 @@ async function launch(analysisMode, targetType, { payload, extensionPath = proje
             let runs = 0;
             ExecutePython.prototype.executeAnalysis = async () => { runs += 1; return payload; };
             requireOut('core/analysis/parsers/visualizeDOMParser.js');
+            requireOut('core/analysis/parsers/xrSceneParser.js');
             const { AnalysisBootstrap } = requireOut('core/analysis/processors/analysisBootstrap.js');
             const { SaveFiles } = requireOut('core/analysis/utils/saveFiles.js');
             const isFile = targetType === 'file';

@@ -20,7 +20,7 @@
 
 import { UnifiedAnalysisSession } from '../session/analysisSession';
 import { UnifiedSessionRegistry } from '../session/sessionRegistry';
-import { ProcessedRequirements } from '../processors/FileRequirementProcessor';
+import type { ProcessedRequirements } from '../processors/analysisBootstrap';
 import { SaveFiles } from '../utils/saveFiles';
 import { ServerLaunchOrchestrator } from '../session-servers/serverLaunchOrchestrator';
 import { SessionWatcherManager } from '../watchers/sessionWatcherManager';

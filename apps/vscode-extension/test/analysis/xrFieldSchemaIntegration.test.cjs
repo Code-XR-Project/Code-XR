@@ -81,7 +81,7 @@ test('XR launcher validates mappings with schema-provided field types before exe
 
     assert.match(source, /getFieldTypeMap\(analysisType, true\)/);
     assert.match(source, /Python field schema is not available yet/);
-    assert.match(source, /DimensionValidator\.validateMappings\(chartMetadata, mappingsArray, fieldTypes\)/);
+    assert.match(source, /DimensionValidator\.validateMappings\(chartMetadata, mappings, fieldTypes\)/);
 });
 
 test('boats chart metadata keeps numeric-only area and height with any-valued color', () => {

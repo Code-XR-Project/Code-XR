@@ -8,7 +8,8 @@
 
 import { UnifiedAnalysisSession } from '../session/analysisSession';
 import { UnifiedSessionRegistry } from '../session/sessionRegistry';
-import { FileRequirementProcessor, ProcessedRequirements } from '../processors/FileRequirementProcessor';
+import type { ProcessedRequirements } from '../processors/analysisBootstrap';
+import { FileRequirementProcessor } from '../processors/FileRequirementProcessor';
 import { SessionWatcherManager } from '../watchers/sessionWatcherManager';
 import { AnalysisConfigurationStorage } from '../configuration/analysisConfigurationStorage';
 import { executeLaunchPipeline } from './launchPipeline';

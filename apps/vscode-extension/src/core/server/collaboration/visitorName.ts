@@ -2,7 +2,7 @@ import { randomBytes } from 'crypto';
 import type * as http from 'http';
 import { AUTO_AVATAR_ID, DEFAULT_COLLABORATION_PROFILE, sanitizeCollaborationName, type CollaborationProfile } from '../../collaboration/collaborationProfile';
 import { CollaborationProfileManager } from '../../collaboration/collaborationProfileManager';
-import { CODEXR_COLLABORATION_RUNTIME_OUTPUT_NAME } from '../../analysis/scene-assets/collaborationComponentAsset';
+import { COLLABORATION_RUNTIME } from '../../analysis/scene-assets/sceneAssets';
 import { renderVisitorNamePage } from '../remote/pairingPage';
 
 /**
@@ -60,7 +60,7 @@ export class VisitorNames {
 
     /** The page that asks, in the place of one that joins a room, to a visitor who has not answered for this scene; else `html`. */
     public pageFor(request: http.IncomingMessage, html: string): string {
-        const asks = html.includes(CODEXR_COLLABORATION_RUNTIME_OUTPUT_NAME) && this.isVisitor(request) && this.answerOf(request)?.scene !== this.scene;
+        const asks = html.includes(COLLABORATION_RUNTIME.outputName) && this.isVisitor(request) && this.answerOf(request)?.scene !== this.scene;
         return asks ? renderVisitorNamePage() : html;
     }
 

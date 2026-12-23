@@ -28,7 +28,7 @@ interface XRVisualizationGenerationOptions {
 export class TemplateProcessor {
 
     /**
-     * Main method to generate complete XR visualization index.html
+     * The index.html of an XR scene, or why it could not be generated.
      * Uses both CreateChart and CreateStructure modules for modular processing
      */
     public static async generateXRVisualization(
@@ -37,10 +37,9 @@ export class TemplateProcessor {
         title: string,
         dataSource: string,
         context: CoreContext,
-        outputPath: string,
         analysisData?: any[], // Add optional analysis data to detect type
         options?: XRVisualizationGenerationOptions,
-    ): Promise<{ success: boolean; error?: string }> {
+    ): Promise<{ html?: string; error?: string }> {
         try {
             logger.debug('Starting modular XR visualization generation');
             logger.debug('Chart ID:', chartId);
@@ -65,10 +64,7 @@ export class TemplateProcessor {
             );
 
             if (!chartResult.success) {
-                return { 
-                    success: false, 
-                    error: `Chart creation failed: ${chartResult.error}` 
-                };
+                return { error: `Chart creation failed: ${chartResult.error}` };
             }
 
             const chartEntityId = this.extractChartEntityId(chartResult.chartHtml || '');
@@ -85,10 +81,7 @@ export class TemplateProcessor {
             );
 
             if (!structureResult.success) {
-                return { 
-                    success: false, 
-                    error: `Structure creation failed: ${structureResult.error}` 
-                };
+                return { error: `Structure creation failed: ${structureResult.error}` };
             }
 
             const babiaUiResult = this.buildBabiaUiPlaceholders(
@@ -105,7 +98,7 @@ export class TemplateProcessor {
             // Load XR base template
             const xrTemplate = await this.loadXRTemplate(context);
             if (!xrTemplate) {
-                return { success: false, error: 'Failed to load XR template' };
+                return { error: 'Failed to load XR template' };
             }
 
             // First, replace chart component placeholder
@@ -129,18 +122,11 @@ export class TemplateProcessor {
                 );
             }
 
-            // Write the final HTML file
-            fs.writeFileSync(outputPath, finalHtml, 'utf8');
-            logger.debug('Generated modular XR visualization HTML at:', outputPath);
-
-            return { success: true };
+            return { html: finalHtml };
 
         } catch (error) {
             logger.error('Error generating XR visualization:', error);
-            return { 
-                success: false, 
-                error: error instanceof Error ? error.message : String(error)
-            };
+            return { error: error instanceof Error ? error.message : String(error) };
         }
     }
 

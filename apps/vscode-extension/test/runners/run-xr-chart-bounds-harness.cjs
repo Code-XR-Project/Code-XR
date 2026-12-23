@@ -77,24 +77,25 @@ async function generateScene(outDir, chartId, rowCount) {
     const rows = makeRows(rowCount);
     await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
         const { TemplateProcessor } = requireOut('core/charts/processing/templateProcessor.js');
-        const { DIRECTORY_XR_RUNTIME_ASSETS } = requireOut('core/analysis/parsers/directoryXRParser.js');
-        const { readCodeXrRoomTextureContents } = requireOut('core/analysis/scene-assets/codexrRoomComponentAsset.js');
+        const { XR_SCENE_ASSETS, readSceneAssets, readRoomTextures } = requireOut('core/analysis/scene-assets/sceneAssets.js');
         const context = fakeExtensionContext({ extensionPath: projectRoot });
         requireOut('core/charts/settings/settingsAccessors.js').initializeSettingsAccessors(context);
         const mappings = Object.entries(MAPPINGS[chartId]).map(([dimension, dataField]) => ({ dimension, dataField }));
-        const result = await TemplateProcessor.generateXRVisualization(
-            chartId, mappings, 'Directory Analysis: proj', 'data.json', context, path.join(outDir, 'index.html'), rows,
+        const { html, error } = await TemplateProcessor.generateXRVisualization(
+            chartId, mappings, 'Directory Analysis: proj', 'data.json', context, rows,
             { babiaUiVisibleByDefault: true, xrTargetType: 'directory', fieldTypeMap: FIELD_TYPES },
         );
-        assert.ok(result.success, `scene generation failed for ${chartId}: ${result.error}`);
-        fs.writeFileSync(path.join(outDir, 'main.js'), requireOut('platform/liveReloadScripts.js').readLiveReloadScript(projectRoot, 'xr'));
-        for (const [outputName, readContent] of DIRECTORY_XR_RUNTIME_ASSETS) {
-            fs.writeFileSync(path.join(outDir, outputName), await readContent(projectRoot));
-        }
-        for (const asset of await readCodeXrRoomTextureContents(projectRoot)) {
-            const target = path.join(outDir, asset.relativeOutputPath);
+        assert.ok(html, `scene generation failed for ${chartId}: ${error}`);
+        const files = [
+            ['index.html', html],
+            ['main.js', requireOut('platform/liveReloadScripts.js').readLiveReloadScript(projectRoot, 'xr')],
+            ...await readSceneAssets(XR_SCENE_ASSETS, projectRoot),
+            ...await readRoomTextures(projectRoot),
+        ];
+        for (const [name, content] of files) {
+            const target = path.join(outDir, name);
             fs.mkdirSync(path.dirname(target), { recursive: true });
-            fs.writeFileSync(target, asset.content);
+            fs.writeFileSync(target, content);
         }
     });
     fs.writeFileSync(path.join(outDir, 'data.json'), JSON.stringify(rows));

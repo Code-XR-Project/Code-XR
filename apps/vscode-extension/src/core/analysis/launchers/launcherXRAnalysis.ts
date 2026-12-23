@@ -9,14 +9,15 @@
 
 import { UnifiedAnalysisSession } from '../session/analysisSession';
 import { UnifiedSessionRegistry } from '../session/sessionRegistry';
-import { FileRequirementProcessor, ProcessedRequirements } from '../processors/FileRequirementProcessor';
+import type { ProcessedRequirements } from '../processors/analysisBootstrap';
+import { FileRequirementProcessor } from '../processors/FileRequirementProcessor';
 import { SessionWatcherManager } from '../watchers/sessionWatcherManager';
-import { AnalysisConfigurationStorage } from '../configuration/analysisConfigurationStorage';
 import { DimensionValidator } from '../../charts/processing/dimensionValidator';
 import { BabiaChartRegistry } from '../../charts/chartRegistry';
 import { DimensionMapping } from '../../charts/chartModels';
 import { executeLaunchPipeline } from './launchPipeline';
 import { ANALYSIS_STORAGE_FOLDERS } from '../launch/storageFolders';
+import { readXRSceneConfiguration } from '../parsers/xrSceneParser';
 import { XRFieldSchemaService } from '../python/xrFieldSchemaService';
 import { getLogger } from '../../../platform/logging/sink';
 import { getHost } from '../../host/hostRegistry';
@@ -47,7 +48,7 @@ async function startSessionWatcher(
 export class LauncherXRAnalysis {
     private static async validateXRConfiguration(
         chartType: string,
-        dimensionMappings: Record<string, string>,
+        mappings: DimensionMapping[],
         analysisType: 'file' | 'directory',
         registry: UnifiedSessionRegistry,
         sessionId: string,
@@ -62,7 +63,7 @@ export class LauncherXRAnalysis {
             return { isValid: false, error: msg };
         }
 
-        if (!dimensionMappings || Object.keys(dimensionMappings).length === 0) {
+        if (mappings.length === 0) {
             const msg = `${label} XR Analysis Error: No dimension mappings configured. Please configure dimension mappings in Analysis Settings.`;
             registry.updateSessionStatus(sessionId, 'error', undefined, msg);
             return { isValid: false, error: msg };
@@ -83,11 +84,7 @@ export class LauncherXRAnalysis {
             return { isValid: false, error: msg };
         }
 
-        const mappingsArray: DimensionMapping[] = Object.entries(dimensionMappings).map(
-            ([dimension, dataField]) => ({ dimension, dataField }),
-        );
-
-        const validationResult = DimensionValidator.validateMappings(chartMetadata, mappingsArray, fieldTypes);
+        const validationResult = DimensionValidator.validateMappings(chartMetadata, mappings, fieldTypes);
         if (!validationResult.isValid) {
             const msg = `${label} XR Analysis Error: Invalid dimension mappings:\n${validationResult.errors.join('\n')}`;
             logger.error('Validation errors:', validationResult.errors);
@@ -104,33 +101,27 @@ export class LauncherXRAnalysis {
 
         logger.debug(() => `${LOG_PREFIX}: ${label} XR configuration validated successfully`);
         logger.debug(() => `Chart Type: ${chartType}`);
-        for (const [dimension, dataField] of Object.entries(dimensionMappings)) {
+        for (const { dimension, dataField } of mappings) {
             logger.debug(() => `      ${dimension}  ${dataField}`);
         }
 
         return { isValid: true };
     }
 
-    private static async validateAndGetXRConfiguration(
+    private static async checkXRConfiguration(
         analysisType: 'file' | 'directory',
         registry: UnifiedSessionRegistry,
         sessionId: string,
         context: CoreContext,
-    ): Promise<{ chartType: string; dimensionMappings: Record<string, string> }> {
+    ): Promise<void> {
         logger.debug(() => `${LOG_PREFIX}: STEP 0 - Validating ${analysisType} XR configuration...`);
         registry.updateSessionStatus(sessionId, 'analyzing', 10);
 
-        const storage = AnalysisConfigurationStorage.getInstance(context);
-        const chartType = analysisType === 'file'
-            ? await storage.getChartTypeFile()
-            : await storage.getDirectoryChartType();
-        const dimensionMappings = analysisType === 'file'
-            ? await storage.getDimensionMappingFile()
-            : await storage.getDimensionMappingDirectory();
+        const { chartType, mappings } = await readXRSceneConfiguration(context, analysisType);
 
         const result = await this.validateXRConfiguration(
             chartType,
-            dimensionMappings,
+            mappings,
             analysisType,
             registry,
             sessionId,
@@ -144,8 +135,6 @@ export class LauncherXRAnalysis {
 
         const label = analysisType.charAt(0).toUpperCase() + analysisType.slice(1);
         logger.debug(() => `${LOG_PREFIX}: STEP 0 completed - ${label} XR configuration validated`);
-
-        return { chartType, dimensionMappings };
     }
 
     static async launchFileXRAnalysis(
@@ -160,7 +149,7 @@ export class LauncherXRAnalysis {
             progress: { process: 30, save: 50, watcherOrServer: 70, serverOrWatcher: 90, done: 100 },
 
             preValidation: async () => {
-                await LauncherXRAnalysis.validateAndGetXRConfiguration('file', registry, session.id, context);
+                await LauncherXRAnalysis.checkXRConfiguration('file', registry, session.id, context);
             },
 
             processRequirements: () => processRequirements(session, context),
@@ -187,7 +176,7 @@ export class LauncherXRAnalysis {
 
             preValidation: async () => {
                 logger.debug(() => `${LOG_PREFIX}: Target: ${session.targetName}${session.isDeep ? ' (Deep mode)' : ' (Normal mode)'}`);
-                await LauncherXRAnalysis.validateAndGetXRConfiguration('directory', registry, session.id, context);
+                await LauncherXRAnalysis.checkXRConfiguration('directory', registry, session.id, context);
             },
 
             processRequirements: () => processRequirements(session, context),
