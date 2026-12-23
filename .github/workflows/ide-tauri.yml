@@ -1,12 +1,13 @@
 name: IDE on Tauri
 
 # The Code-XR IDE (Tauri 2 + a Node sidecar, docs/ide/tauri-migration.md sections 14-16)
-# built and tested on the three operating systems on every pull request and every push to
-# the IDE branches:
+# built and tested on Windows and Linux on every pull request and every merge into the IDE
+# branches, and on macOS after each merge (macos.yml calls this file, #1206). Work branches
+# (claude/**) run through their pull request only; start this by hand to try one without it:
 #
 # - the legacy-shell gate (apps/ide/scripts/legacyShellGate.mjs, R13 #491) and the IDE's unit
 #   tests, on pushes only and BEFORE the Rust build, so a TypeScript failure costs a minute, not
-#   a build: on pull requests ci.yml's `npm test` already runs both on the same three systems
+#   a build: on pull requests ci.yml's `npm test` already runs both
 #   (O14 #516);
 # - the Rust core: cargo clippy -D warnings and cargo test (release profile, reusing the
 #   release build's dependencies), with target/ and the registry cached by Swatinem/rust-cache;
@@ -29,6 +30,13 @@ name: IDE on Tauri
 
 on:
   workflow_dispatch:
+  # macos.yml runs this same file on macOS: `os` replaces the systems below.
+  workflow_call:
+    inputs:
+      os:
+        description: 'JSON list of runners'
+        type: string
+        default: ''
   pull_request:
     branches:
       - master
@@ -46,7 +54,7 @@ on:
   push:
     branches:
       - ide
-      - 'claude/**'
+      - 'feature/ide'
     paths:
       - '.github/workflows/ide-tauri.yml'
       - '.github/actions/ide-tauri-installers/**'
@@ -60,7 +68,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ide-tauri-${{ github.ref }}
+  group: ide-tauri-${{ github.ref }}-${{ inputs.os }}
   cancel-in-progress: true
 
 env:
@@ -76,10 +84,13 @@ jobs:
     name: tauri (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    # A macOS machine that GitHub never gives is not a failure: macos.yml's verdict decides.
+    continue-on-error: ${{ inputs.os != '' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        # Windows and Linux; macOS arrives from macos.yml through inputs.os.
+        os: ${{ fromJSON(inputs.os || '["windows-latest", "ubuntu-latest"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -93,8 +104,8 @@ jobs:
       - name: Install
         run: npm ci
 
-      # O14 (#516): on pull requests ci.yml's `npm test` runs these two on all three systems;
-      # pushes to ide and claude/** have no ci.yml run, so they run here, before any Rust.
+      # O14 (#516): on pull requests ci.yml's `npm test` runs these two;
+      # pushes to the IDE branches have no ci.yml run, so they run here, before any Rust.
       - name: Legacy-shell gate (R13 #491)
         if: github.event_name != 'pull_request'
         run: node apps/ide/scripts/legacyShellGate.mjs
@@ -194,6 +205,7 @@ jobs:
   # Formatting only (apps/ide/src-tauri/rustfmt.toml). No system libraries, no build.
   rustfmt:
     name: cargo fmt --check
+    if: ${{ !inputs.os }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -212,10 +224,13 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
+    # A macOS machine that GitHub never gives is not a failure: macos.yml's verdict decides.
+    continue-on-error: ${{ inputs.os != '' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        # Windows and Linux; macOS arrives from macos.yml through inputs.os.
+        os: ${{ fromJSON(inputs.os || '["windows-latest", "ubuntu-latest"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4

@@ -26,12 +26,19 @@ on:
     branches:
       - master
   workflow_dispatch:
+  # macos.yml runs this same file on macOS: `os` replaces the systems below.
+  workflow_call:
+    inputs:
+      os:
+        description: 'JSON list of runners'
+        type: string
+        default: ''
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ inputs.os }}
   cancel-in-progress: true
 
 env:
@@ -45,15 +52,19 @@ jobs:
   gate:
     name: npm test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # The repo is developed on Windows with a CRLF working tree; ubuntu and
-    # macOS are its LF/POSIX runs. All three block: the extension and the
-    # future IDE must work on each. (Making the checks *required* for merging
+    # The repo is developed on Windows with a CRLF working tree; ubuntu is its
+    # LF/POSIX run. Both block. macOS runs after each merge, in macos.yml (#1206):
+    # GitHub often has no macOS machine to give, and a pull request must not
+    # wait for one or fail without it. (Making the checks *required* for merging
     # is a branch-protection setting on GitHub, which only the maintainer can
     # change.)
+    # A macOS machine that GitHub never gives is not a failure: macos.yml's verdict decides.
+    continue-on-error: ${{ inputs.os != '' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        # Windows and Linux; macOS arrives from macos.yml through inputs.os.
+        os: ${{ fromJSON(inputs.os || '["windows-latest", "ubuntu-latest"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -77,10 +88,13 @@ jobs:
   python:
     name: python suites (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # A macOS machine that GitHub never gives is not a failure: macos.yml's verdict decides.
+    continue-on-error: ${{ inputs.os != '' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        # Windows and Linux; macOS arrives from macos.yml through inputs.os.
+        os: ${{ fromJSON(inputs.os || '["windows-latest", "ubuntu-latest"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -142,6 +156,7 @@ jobs:
     # Real A-Frame scenes in headless Chromium (S15, #87). The harnesses block
     # every non-local request and serve the scene libraries from the vendored
     # copies, so the only download here is Playwright's own Chromium.
+    if: ${{ !inputs.os }}
     runs-on: ubuntu-latest
     env:
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '0'
@@ -175,7 +190,7 @@ jobs:
 
   package:
     name: package the VSIX
-    if: github.event_name != 'push'
+    if: ${{ !inputs.os && github.event_name != 'push' }}
     runs-on: windows-latest
     steps:
       - name: Checkout
@@ -221,7 +236,7 @@ jobs:
     # activate, and which vscode APIs did it use that the host lacks. A
     # measurement for docs/ide/extensions-compatibility.md, not a gate: a
     # third-party release must not turn the build red, so it never fails it.
-    if: github.event_name != 'push'
+    if: ${{ !inputs.os && github.event_name != 'push' }}
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:

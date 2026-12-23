@@ -31,7 +31,7 @@ export default {
     issues: [516],
     manual: [
         { name: 'On GitHub Actions, a second run of ide-tauri.yml restores the Rust cache (Swatinem/rust-cache "Cache restored") and the tauri job is faster', why: 'cache hits and job times exist only on the hosted runners' },
-        { name: 'A push with a TypeScript unit-test failure fails at "Unit tests" before any Rust is built', why: 'needs a real push to ide or claude/**; the run checks the step order in the file' },
+        { name: 'A push with a TypeScript unit-test failure fails at "Unit tests" before any Rust is built', why: 'needs a real push to an IDE branch; the run checks the step order in the file' },
         { name: 'The few small timers left in those tests (e.g. agentSessions 10 ms yield, extensionHost 20 ms) are acceptable', why: 'the five sleeps named in the issue are gone; whether the remaining ones are races is a review judgement' },
     ],
     async run({ evidence }) {
