@@ -21,6 +21,19 @@
     return [scope.kind || 'directory', normalizeRelativePath(scope.relativePath), client()?.tableEpoch?.() || 0].join('|');
   }
 
+  function selectionOf(key) {
+    var cut = key.indexOf(':');
+    return { type: key.slice(0, cut), id: key.slice(cut + 1) };
+  }
+
+  /** The graph was drawn again, without its cards. */
+  function sharedCardsStrayed(entry) {
+    var component = graphComponent();
+    if (!component?.togglePinnedSelection) { return false; }
+    var shown = selectionItems();
+    return Object.keys(entry.items || {}).some(function (key) { return !shown[key] && !!component.recordFor(selectionOf(key)); });
+  }
+
   function applySharedCards(entry) {
     var component = graphComponent();
     if (!component?.togglePinnedSelection) { return false; }
@@ -28,8 +41,7 @@
     var shown = selectionItems();
     Object.keys(shown).concat(wanted).forEach(function (key) {
       if (!!shown[key] === (wanted.indexOf(key) >= 0)) { return; }
-      var cut = key.indexOf(':');
-      var selection = { type: key.slice(0, cut), id: key.slice(cut + 1) };
+      var selection = selectionOf(key);
       if (shown[key] || component.recordFor(selection)) { component.togglePinnedSelection(selection); }
     });
     // The layout may still be running: tried again until its nodes stand.
@@ -68,6 +80,7 @@
       items: selectionItems,
       maxItems: MAX_PINNED_LEGENDS,
       apply: applySharedCards,
+      strayed: sharedCardsStrayed,
       describe: function () { return 'changed the open cards'; }
     });
     sharedSmells = connection.createSharedInteraction({

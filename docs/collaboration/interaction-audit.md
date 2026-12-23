@@ -152,13 +152,15 @@ What the chat does because of it reaches everyone as steps of Agent Flow.
 | F24 | Two changes in a row by one person, the first crossing with somebody else's: the first came back after the second was made, and that person's page stayed at the first | The server sends the second one back too (`commitEntity` in `roomSharedState.ts`) |
 | F25 | With many legends open in the evolution and then in a comparison, the server refused new ones, which stayed on one page only | Only the charts on the table travel, and past the limit the oldest entries go instead of refusing the newest |
 | F26 | DOM scene: a collapse could undo a turn somebody made at the same moment | The angle is rounded, so only a real turn travels as one |
-| F27 | Evolution, comparison: after a reconnection, or when the analysis was refreshed, the charts were drawn again without the legends the room has open | Every page checks once a second that the room's legends are open on the charts it has, and opens the missing ones |
+| F27 | Evolution, comparison: after a reconnection, or when the analysis was refreshed, the charts were drawn again without the legends the room has open | The missing legends are opened again (see F30) |
 | F28 | Evolution: when two people moved the movie at the same moment, one page could stay on another frame, or name a frame that was not the one drawn | The last frame the server answered always wins, and a frame overtaken by a newer one never counts as drawn nor stops the newer one |
 | F29 | Evolution: somebody who joined while the movie was paused could stay on its first frame, when the last person to move it did so just before the pause | Who arrives goes to the room's frame even if it was still on its way, and whoever moved the movie last says once more where it really stopped |
+| F30 | Drill-down: opening again the folder that was already open closed its cards on some pages only | The common component looks once a second whether a page still shows what the room has (`strayed`), and applies it again. F27 uses it too, and the cards of the dependency graph |
+| F31 | Agent Flow: who got the connection back could stay at another step than the room, paused, when the session was drawn again after the step was applied | The same check on the replay and on the movie of the evolution |
 
 F17 to F20 were found with a check that now runs on every step of the harness: nothing a guest receives, over HTTP or a WebSocket, may name the folder above the project or say what a note says.
 
-F22 to F29 were found by the `crowd` section of the harness: in every analysis, all the people do random things at the same moment, twice, then once more with one of them offline, and when they stop every page, the one that came back and somebody who joins then have to show the same. The common component has the same test without a browser (`sharedInteractions.test.cjs`); 300 random orders ended the same for everybody.
+F22 to F31 were found by the `crowd` section of the harness: in every analysis, all the people do random things at the same moment, twice, then once more with one of them offline, and when they stop every page, the one that came back and somebody who joins then have to show the same. The common component has the same test without a browser (`sharedInteractions.test.cjs`); 300 random orders ended the same for everybody.
 
 ## Decided by the maintainer
 

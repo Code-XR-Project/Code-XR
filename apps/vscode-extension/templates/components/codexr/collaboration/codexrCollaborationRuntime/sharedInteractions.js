@@ -15,6 +15,8 @@
     // What the scene could not take yet (still loading, another mode) is tried again.
     const INTERACTION_RETRY_MS = 500;
     const INTERACTION_RETRIES = 60;
+    // How often a page looks whether it still shows what the room has.
+    const INTERACTION_CHECK_MS = 1000;
     const INTERACTION_NOTICE_MS = 2600;
     // This page among the room's: two views of one person are two pages.
     const interactionSource = 'page-' + Math.random().toString(36).slice(2, 12);
@@ -38,6 +40,9 @@
      *             when the scene cannot take it yet. meta: { own, tick, late, by }
      *   items()   (facets made of entries) every entry this page shows
      *   maxItems  (optional) how many entries the scene can show: of more, the room keeps the newest
+     *   strayed(state) (optional) whether this page could show the room's
+     *             state and does not: its scene was drawn again (a refresh, a
+     *             connection that came back). It is applied again then.
      *   describe(state) what to tell the others, after the person's name
      */
     function createSharedInteraction(options) {
@@ -47,6 +52,7 @@
       let settled = true;
       let waiting = 0;
       let sentAt = 0;
+      let sentOn = null;
       let applying = false;
       let retryTimer = null;
       let retries = 0;
@@ -171,9 +177,34 @@
         if (sent) {
           waiting += 1;
           sentAt = Date.now();
+          sentOn = shared.socket;
         }
         return sent;
       }
+
+      /** The scene was drawn again from nothing: the room's state goes on it. */
+      function reapply() {
+        if (latest && waiting === 0 && !unconfirmed) {
+          settled = false;
+          latestMeta = { own: false, tick: false, late: true, by: '' };
+          retries = 0;
+          applyLatest();
+        }
+      }
+
+      function checkStrayed() {
+        if (waiting > 0 && sentOn === shared.socket && sentOn?.readyState === 1 && Date.now() - sentAt > INTERACTION_ANSWER_MS) {
+          // Refused: the room's table is the good one.
+          waiting = 0;
+          unconfirmed = null;
+        }
+        if (latest && waiting === 0 && !unconfirmed && retryTimer === null
+          && currentContext() === latest.context && options.strayed(latest)) {
+          reapply();
+        }
+      }
+      const checkTimer = options.strayed ? win.setInterval?.(checkStrayed, INTERACTION_CHECK_MS) ?? null : null;
+      checkTimer?.unref?.();
 
       /** Sends again what the room never got, if it is still about what is on the table. */
       function resend(lost) {
@@ -266,20 +297,13 @@
           retries = 0;
           applyLatest();
         },
-        /** The scene was drawn again from nothing: put the room's state on it. */
-        reapply() {
-          if (latest && waiting === 0 && !unconfirmed) {
-            settled = false;
-            latestMeta = { own: false, tick: false, late: true, by: '' };
-            retries = 0;
-            applyLatest();
-          }
-        },
+        reapply,
         current() {
           return latest;
         },
         dispose() {
           clearRetry();
+          win.clearInterval?.(checkTimer);
           client.unregisterEntityRuntime(INTERACTION_KIND, facet);
         },
       };
@@ -375,7 +399,6 @@
     // not see (guestView.ts) and has rewritten on their own page: what travels
     // is the path below the chart's root. Where Code-XR draws its own
     // cards over a chart, Babia's are switched off (legend_scale 0).
-    const CHART_PINS_CHECK_MS = 1000;
     let chartPins = null;
 
     /** An analysis that is not on the table keeps its chart, hidden. */
@@ -456,13 +479,9 @@
       return wanted.every(function (key) { return boxes.has(key); });
     }
 
-    /** A chart drawn again (its analysis was refreshed, a connection came back) has no legend open: the room's are put back. */
-    function keepChartPins() {
-      const room = chartPins.current();
-      const wanted = room?.context === 'table@' + tableEpoch() ? Object.keys(room.items || {}) : [];
-      if (!wanted.length) {
-        return;
-      }
+    /** A chart drawn again has no legend open. */
+    function chartPinsStrayed(room) {
+      const wanted = Object.keys(room.items || {});
       const charts = sharedCharts();
       let open = 0;
       charts.forEach(function (chart) {
@@ -470,12 +489,10 @@
       });
       // The usual case, told without working out every building's key.
       if (open >= wanted.length) {
-        return;
+        return false;
       }
       const boxes = chartBoxes(charts);
-      if (wanted.some(function (key) { return boxes.has(key) && !boxes.get(key).box.alreadyActive; })) {
-        chartPins.reapply();
-      }
+      return wanted.some(function (key) { return boxes.has(key) && !boxes.get(key).box.alreadyActive; });
     }
 
     function handleChartClick(event) {
@@ -501,8 +518,8 @@
         context() { return 'table@' + tableEpoch(); },
         items: chartPinItems,
         apply: applyChartPins,
+        strayed: chartPinsStrayed,
         describe() { return 'changed the open legends'; },
       });
       doc.addEventListener('click', handleChartClick);
-      win.setInterval?.(keepChartPins, CHART_PINS_CHECK_MS)?.unref?.();
     }

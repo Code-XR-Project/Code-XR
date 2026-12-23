@@ -50,6 +50,14 @@
     return true;
   }
 
+  /** Stopped at another step than the room: this page drew the session again on its own. */
+  function sharedPlaybackStrayed(entry) {
+    var there = entry.value || {};
+    var here = readSharedPlayback();
+    if (!here || isRecording() || there.playing || here.playing || (there.followLive && state.playback.getState().live)) { return false; }
+    return Math.min(state.playback.getState().count - 1, there.index) !== here.index;
+  }
+
   function moveSharedPlayback(there, meta) {
     var playback = state.playback;
     var here = playback.getState();
@@ -237,6 +245,7 @@
       context: sharedContext,
       read: readSharedPlayback,
       apply: applySharedPlayback,
+      strayed: sharedPlaybackStrayed,
       describe: describePlayback
     });
     shared.pin = connection.createSharedInteraction({

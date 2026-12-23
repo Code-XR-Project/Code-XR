@@ -83,6 +83,8 @@ pins.shareItem(key, 1);    // where the person's click is handled, and nowhere e
 
 When one click changes several entries (a new card that takes the oldest one's place), keep what `items()` said before and call `pins.shareItemsSince(before)`. With `maxItems`, the room keeps only as many entries as the scene can show.
 
+A scene that is drawn again by itself (a refresh, a connection that came back) loses what was open on it. Give `strayed(state)`: whether this page could show the room's state and does not. It is asked once a second, so keep it cheap, and when it says yes the state is applied again. In a playback, answer only while both are paused.
+
 1. Share from the handler of the click or button (the `...ByPerson` functions), never from the function that draws. What came from the room calls the drawing function, so it cannot be sent again.
 2. Name things so every page understands them: a path below the project, not an index, an element id or an absolute path.
 3. Make the button with `CodeXRCommonRuntime.pressable(el, onPress)`. What only the computer that runs Code-XR may do goes through `askHost`, and its button is drawn only when `hostRoute` is not null. A request the server may refuse listens with `client.onRefused(types, listener)`.

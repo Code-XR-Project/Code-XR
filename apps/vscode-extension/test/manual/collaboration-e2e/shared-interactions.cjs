@@ -664,7 +664,7 @@ async function session(kind, sections) {
   fs.writeFileSync(path.join(work, 'pages.log'), logs.join('\n'));
   // A-Frame's and BabiaXR's own: an animation that begins or ends on a chart that has just left the table.
   // Asked for just as another movie or folder replaced it on the table: the only 404 that is right.
-  const theirs = /at beginAnimation \(.*aframe|reading 'removeChild'[^]*aframe-babia-components|Error: 404\s+at getJSON/;
+  const theirs = /at beginAnimation \(.*aframe|reading 'removeChild'[^]*aframe-babia-components|Error: 404\s+at (\w+\.)?getJSON/;
   const errors = logs.filter((entry) => /PAGEERROR|Shared interaction|PRIVATE|status of 404/.test(entry) && !theirs.test(entry)
     && !/404.*\/(codexr-export-manifest\.json|evolution\/revision-\d+\/data\d+\.json|drilldown\/drill-\d+\.json)/.test(entry));
   stopEverything();

@@ -324,6 +324,7 @@ function replay(client, at = {}) {
         facet: 'test:playback', context: () => 'film', everyMs: 40, silenceMs: 200,
         read: () => ({ ...film.state }),
         apply(state) { film.state = { ...state.value }; return true; },
+        strayed: (room) => !room.value.playing && !film.state.playing && room.value.index !== film.state.index,
     });
     film.person = (state) => { Object.assign(film.state, state); return film.shared.acted(); };
     return film;
@@ -355,6 +356,17 @@ test('paused, where it really stopped is told once it is there, also to who join
     await until(() => ben.state.index === 4, 'where it stopped');
     const eva = replay(await page());
     await until(() => eva.state.index === 4, 'the same for a late page');
+});
+
+test('a page whose scene was drawn again on its own goes back to what the room shows', async (t) => {
+    const { page } = await room(t);
+    const [ana, ben] = [replay(await page()), replay(await page())];
+    ana.person({ playing: false, index: 3 });
+    await until(() => ben.state.index === 3, 'the step');
+    await settle();
+    ben.state.index = 8;
+    await until(() => ben.state.index === 3, 'the step of the room');
+    assert.equal(ana.state.index, 3);
 });
 
 test('when the page that leads is closed, another one leads', async (t) => {

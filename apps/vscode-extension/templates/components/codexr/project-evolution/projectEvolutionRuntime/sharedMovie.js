@@ -60,6 +60,13 @@
     return true;
   }
 
+  /** Stopped at another frame than the room. */
+  function sharedMovieStrayed(entry) {
+    var there = entry.value || {};
+    return !there.playing && !state.playing && !state.seekInFlight && !state.applyingMapping && state.appliedFrameIndex >= 0
+      && isEvolutionViewCurrent(state.viewGeneration) && there.settled === true && there.frameIndex !== state.frameIndex;
+  }
+
   /** The driver is gone (its page was closed): the movie goes on from here. */
   function takeOverMovie() {
     if (!state.playing || !state.follows) { return; }
@@ -97,6 +104,7 @@
       context: function () { return state.result ? 'movie@' + state.result.revision : null; },
       read: readSharedMovie,
       apply: applySharedMovie,
+      strayed: sharedMovieStrayed,
       everyMs: 3000,
       silenceMs: 12000,
       onSilence: takeOverMovie,

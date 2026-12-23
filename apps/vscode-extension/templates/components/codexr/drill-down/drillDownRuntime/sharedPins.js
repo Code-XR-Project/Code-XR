@@ -62,6 +62,14 @@
     return missing.every(function (key) { return !!picks[key]; });
   }
 
+  /** The same folder was opened again, or its chart redrawn: the cards were closed with it. */
+  function sharedPinsStrayed(entry) {
+    var shown = sharedCards();
+    var missing = Object.keys(entry.items || {}).filter(function (key) { return !shown[key]; });
+    var picks = missing.length ? picksByKey() : {};
+    return missing.some(function (key) { return !!picks[key]; });
+  }
+
   /** The person clicked a building or a district: its card opens (or closes) for everyone. */
   function togglePinnedByPerson(pick) {
     var before = sharedCards();
@@ -85,6 +93,7 @@
       items: sharedCards,
       maxItems: MAX_PINNED,
       apply: applySharedPins,
+      strayed: sharedPinsStrayed,
       describe: function () { return 'changed the open cards'; }
     });
     state.disposables.push(function () { sharedPins?.dispose(); sharedPins = null; });
