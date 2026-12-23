@@ -128,7 +128,7 @@ async function say(mailbox) {
 /** #1200: every arrival is greeted by name, for everybody; a reload is not an arrival, a new tab is one. */
 async function greetings(reopenLan) {
   const seen = () => people.host.evaluate(() => window.__greetings);
-  const names = await people.host.evaluate(() => window.CodeXRCollaborationRuntime.getClient().getParticipants().map((person) => person.displayName));
+  const names = await people.host.evaluate(() => window.CodeXRCollaborationRuntime.getClient().getParticipants().map((person) => (person.identityMode === 'custom' ? person.displayName : 'User')));
   assert.equal(names.length, 3);
   if (place === 'claude') { assert.equal(names[0], 'Paco', 'the name of the settings'); }
   await until('the three are greeted by name', async () => { const said = await seen(); return names.every((name) => said.some((greeting) => greeting.text.includes(name))); }, 60000);

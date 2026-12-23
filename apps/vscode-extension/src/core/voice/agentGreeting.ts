@@ -54,6 +54,9 @@ const PHRASES: Readonly<Record<VoiceLang, { readonly arrived: readonly string[];
     },
 };
 
+/** Who has set no name. The room's own random one is for telling avatars apart, not for calling a person by it. */
+const UNNAMED: Readonly<Record<VoiceLang, string>> = { es: 'Usuario', en: 'User' };
+
 export interface GreetingRequest {
     readonly lang: VoiceLang;
     readonly tab: string;
@@ -80,10 +83,11 @@ export interface Greeting {
 
 const withName = (phrase: string, name: string): string => (name ? phrase.replace('{name}', () => name) : phrase.replace(/,? \{name\}/, ''));
 
-/** One of the phrases, never `previous` (the phrase of the last greeting). */
+/** `name` is empty for who has set none. One of the phrases, never `previous` (the phrase of the last greeting). */
 export function composeGreeting(request: Pick<GreetingRequest, 'lang' | 'back'>, name: string, previous: string | null, random: () => number = Math.random): Greeting & { phrase: string } {
     const phrases = PHRASES[request.lang][request.back ? 'back' : 'arrived'].filter((phrase) => phrase !== previous);
     const phrase = phrases[Math.floor(random() * phrases.length)] ?? phrases[0]!;
-    const sayable = name.replace(/[^\p{L}\p{M}\p{N} .'’-]+/gu, ' ').replace(/\s+/g, ' ').trim();
-    return { phrase, text: withName(phrase, name.trim()), spoken: withName(phrase, sayable) };
+    const shown = name.trim() || UNNAMED[request.lang];
+    const sayable = shown.replace(/[^\p{L}\p{M}\p{N} .'’-]+/gu, ' ').replace(/\s+/g, ' ').trim();
+    return { phrase, text: withName(phrase, shown), spoken: withName(phrase, sayable) };
 }

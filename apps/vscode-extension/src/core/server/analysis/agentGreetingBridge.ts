@@ -39,7 +39,7 @@ export async function handleAgentGreetMeMessage(sender: GreetingSender, payload:
     if (!request || !person) {
         return true;
     }
-    const greeting = composeGreeting(request, person.displayName, lastPhrase);
+    const greeting = composeGreeting(request, person.identityMode === 'custom' ? person.displayName : '', lastPhrase);
     lastPhrase = greeting.phrase;
     const pieces = await greetingAudio(greeting.spoken, request.lang, service);
     const stream = GREETING_STREAM_PREFIX + randomUUID();
