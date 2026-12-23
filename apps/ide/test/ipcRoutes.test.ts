@@ -121,14 +121,24 @@ before(async () => {
     tauriHost.attachCore(peer);
     win = tauriHost.TauriBrowserWindow.adopt('main-routes');
     await main.setWorkspace(win.webContents, root);
-    main.registerIpcHandlers(new Set([ORIGIN]), false, recorder('core', {
-        'core.analysis.openFromScene': { path: 'a.ts' },
-        'core.analysis.placeSceneNote': { kind: 'file', path: 'a.ts', metrics: [], text: 'why?' },
-        'core.analysis.checkSceneRefactor': Promise.resolve({ ok: true, proposal: MOVE, preview: PREVIEW }),
-    }), recorder('terminal'),
-        recorder('settings', { 'settings.snapshot': Promise.resolve(report), 'settings.update': Promise.resolve(report) }),
-        recorder('keybindings', { 'keybindings.update': Promise.resolve({ entries: [] }), 'keybindings.writeText': Promise.resolve({ entries: [] }) }),
-        recorder('output'), recorder('agents'), recorder('lsp'), recorder('agentSessions'), recorder('extensions', { 'extensions.register': registerExtensions }), true);
+    main.registerIpcHandlers({
+        origins: new Set([ORIGIN]),
+        isDevelopment: false,
+        isSmoke: true,
+        core: recorder('core', {
+            'core.analysis.openFromScene': { path: 'a.ts' },
+            'core.analysis.placeSceneNote': { kind: 'file', path: 'a.ts', metrics: [], text: 'why?' },
+            'core.analysis.checkSceneRefactor': Promise.resolve({ ok: true, proposal: MOVE, preview: PREVIEW }),
+        }),
+        terminal: recorder('terminal'),
+        settings: recorder('settings', { 'settings.snapshot': Promise.resolve(report), 'settings.update': Promise.resolve(report) }),
+        keybindings: recorder('keybindings', { 'keybindings.update': Promise.resolve({ entries: [] }), 'keybindings.writeText': Promise.resolve({ entries: [] }) }),
+        output: recorder('output'),
+        agents: recorder('agents'),
+        lsp: recorder('lsp'),
+        agentSessions: recorder('agentSessions'),
+        extensions: recorder('extensions', { 'extensions.register': registerExtensions }),
+    });
     tauriHost.openIpc();
 });
 after(() => fs.rmSync(base, { recursive: true, force: true }));

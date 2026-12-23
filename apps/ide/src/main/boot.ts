@@ -178,7 +178,10 @@ export async function startServices(options: BootOptions): Promise<BootedService
     const hostManager = new ExtensionHostManager({ service: extensions, hostScript: options.extensionHostPath, isDevelopment });
     extensionHosts = hostManager;
     extensions.attachHost((handle) => hostManager.register(handle));
-    registerIpcHandlers(options.origins, isDevelopment, core, terminalHost, settings, keybindings, output, agentServices, lsp, agentSessions, extensions, isSmoke);
+    registerIpcHandlers({
+        origins: options.origins, isDevelopment, isSmoke, core, terminal: terminalHost, settings, keybindings, output,
+        agents: agentServices, lsp, agentSessions, extensions,
+    });
     const userSettings = (await settings.snapshot(null)).effective;
     // #171: the stored theme, before the first window paints.
     applyColorTheme(userSettings[COLOR_THEME_SETTING]);

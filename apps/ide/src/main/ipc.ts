@@ -65,12 +65,30 @@ import { broadcast } from './broadcast.ts';
 const MAX_CLIPBOARD_TEXT = 16 * 1024 * 1024;
 const MAX_CONFIRM_TEXT = 8 * 1024;
 
+/** What the handlers answer with. */
+export interface IpcServices {
+    /** The origins whose pages may call. */
+    readonly origins: ReadonlySet<string>;
+    readonly isDevelopment: boolean;
+    readonly isSmoke: boolean;
+    readonly core: CoreServices;
+    readonly terminal: TerminalHost;
+    readonly settings: SettingsService;
+    readonly keybindings: KeybindingsService;
+    readonly output: OutputService;
+    readonly agents: AgentServices;
+    readonly lsp: LspHost;
+    readonly agentSessions: AgentSessionsRuntime;
+    readonly extensions: ExtensionsService;
+}
+
 /**
  * Registers the main-process side of `window.codexr`. Every handler goes
  * through `handle`, which refuses calls from frames outside the trusted
  * origins, so a handler never has to check its caller itself.
  */
-export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment: boolean, core: CoreServices, terminal: TerminalHost, settings: SettingsService, keybindings: KeybindingsService, output: OutputService, agents: AgentServices, lsp: LspHost, agentSessions: AgentSessionsRuntime, extensions: ExtensionsService, isSmoke: boolean): void {
+export function registerIpcHandlers(services: IpcServices): void {
+    const { origins, isDevelopment, core, terminal, settings, keybindings, output, agents, lsp, agentSessions, extensions, isSmoke } = services;
     // #485: the Rust core answers the native channels itself, so they count as served.
     const registered = new Set<string>(NATIVE_IPC_CHANNELS);
     const handle: IpcHandle = (channel, handler) => {
