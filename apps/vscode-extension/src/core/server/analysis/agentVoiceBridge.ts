@@ -1,4 +1,5 @@
 import { getLogger } from '../../../platform/logging/sink';
+import { catchUp, logSentence, type AgentChatRoom } from './agentChatLog';
 import { AgentVoiceMailbox, type AgentVoiceReply, UTTERANCE_MAX_CHARS, cleanText, isListenerId } from '../../voice/agentVoiceMailbox';
 
 const logger = getLogger('AGENT_VOICE');
@@ -31,6 +32,27 @@ export interface AgentVoiceSender {
     readonly peerId: string;
     readonly local: boolean;
     send(payload: Record<string, unknown>): void;
+    /** The name others see in the room. */
+    senderName?(): string;
+}
+
+/** The sender with its room, where the conversation is kept (#1202); null for a sender without one. */
+function chatRoomOf(sender: AgentVoiceSender & Partial<AgentChatRoom>): AgentChatRoom | null {
+    return sender.getSharedEntity && sender.upsertSharedEntity ? sender as AgentVoiceSender & AgentChatRoom : null;
+}
+
+async function catchUpWith(sender: AgentVoiceSender, box: AgentVoiceMailbox): Promise<void> {
+    const room = chatRoomOf(sender);
+    if (room) {
+        await catchUp(room, box);
+    }
+}
+
+function logPosted(sender: AgentVoiceSender, posted: NonNullable<Awaited<ReturnType<AgentVoiceMailbox['post']>>>): void {
+    const room = chatRoomOf(sender);
+    if (room) {
+        logSentence(room, sender.senderName?.() ?? '', posted.listener, posted.utterance);
+    }
 }
 
 let sharedMailbox: AgentVoiceMailbox | null = null;
@@ -71,6 +93,7 @@ export async function handleAgentVoiceStatusMessage(sender: AgentVoiceSender, pa
     try {
         const box = mailboxOf(mailbox);
         const listeners = await box.listeners(root);
+        await catchUpWith(sender, box);
         const replies = await repliesFor(box, fields);
         const owner = await box.owner(root);
         const reply = replies.filter((entry) => entry.final).at(-1) ?? null;
@@ -138,6 +161,7 @@ export async function handleAgentVoiceSendMessage(sender: AgentVoiceSender, payl
         if (!posted) {
             return answer({ ok: false, reason: 'no-agent' });
         }
+        logPosted(sender, posted);
         return answer({ ok: true, agent: { id: posted.listener.id, kind: posted.listener.kind, label: posted.listener.label }, utteranceId: posted.utterance.id, at: posted.utterance.at });
     } catch (error) {
         logger.warn('agent-voice-send failed:', error);

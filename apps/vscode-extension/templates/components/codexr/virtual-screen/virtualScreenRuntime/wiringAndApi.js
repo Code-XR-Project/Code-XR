@@ -206,6 +206,7 @@
         refs.idleNoticeTimer = null;
       }
       refs.idleRoot = null;
+      refs.sideRoot = null;
       closeSignalingSocket();
       getCollaborationClient()?.unregisterEntityRuntime?.('screen', getScreenId());
       if (refs.root?.parentElement) {
@@ -245,6 +246,9 @@
       setIdleContent,
       setIdleContentActive,
       isIdleContentShown,
+      setSidePanel,
+      setSidePanelActive,
+      isSidePanelShown,
       setSoundSource,
       setSoundMuted,
       refreshSound() {

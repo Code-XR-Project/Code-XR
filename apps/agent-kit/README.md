@@ -300,7 +300,7 @@ before the yes. macOS has no pinned binary: there `share` says to run
 |---|---|
 | `/code-xr share` | While shared: the link, its QR code, who is inside, who waits and their codes. Otherwise the same as `share on` |
 | `/code-xr share on` | Asks, then prints the link and its QR code |
-| `/code-xr share chat` | Asks, then lets guests read this chat in Agent Flow |
+| `/code-xr share chat` | Asks, then lets guests read this chat in Agent Flow, and the conversation beside the shared screen (#1202) |
 | `/code-xr share kick <name>` | Puts a guest out |
 | `/code-xr share off` | Closes the link and puts everybody out. The scene stays open here (`share stop` does the same) |
 
@@ -327,7 +327,7 @@ burnt and replaced, three times at most; then the guest has to knock again.
 | Agent Flow: which file is read, edited or searched, and when | The chat's words: prompts, commands, titles, sub-agent and MCP names | Change which analysis everybody sees and start comparisons | Open or change a file, delete chats, choose another chat |
 | The project folder's name, and any screen the person shares in the scene | Where the project is on this computer (the folders above it read `-`) | | Become the host by themselves |
 
-After `share chat` the words of the chat are seen too, until the share stops.
+After `share chat` the words of the chat are seen too, with the conversation beside the shared screen (#1202), until the share stops.
 
 **What a guest hears** (#1191). When the person talks to Claude from the scene, what Code-XR's
 voice reads (Claude's messages while it works and its answers, prose only) sounds for everybody in

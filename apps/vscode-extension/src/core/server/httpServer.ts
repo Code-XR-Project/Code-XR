@@ -32,6 +32,7 @@ import { ROOM_HANDLERS_WITH_ROOT, VOICE_ROOM_HANDLERS } from './analysis/roomMes
 import { AnalysisFeatureHost } from './analysis/analysisFeatureHost';
 import { AnalysisMessageRouter } from './analysis/analysisMessageRouter';
 import { DependencyGraphBridge } from './analysis/dependencyGraphBridge';
+import { AGENT_CHAT_KIND } from './analysis/agentChatLog';
 import { HistoricalComparisonBridge } from './analysis/historicalComparisonBridge';
 import { ProjectEvolutionBridge } from './analysis/projectEvolutionBridge';
 import { attachLiveChannelEndpoint, type LiveChannelEndpoint } from './live/liveChannelEndpoint';
@@ -399,9 +400,11 @@ export class HttpServer {
         this.remotePublicUrl = publicUrl;
     }
 
-    /** #1166: whether guests from other networks see the words of the chat in Agent Flow (guestView.ts); they do unless told otherwise. */
+    /** #1166: whether guests from other networks see the words of the chat in Agent Flow (guestView.ts); they do unless told otherwise. And, only once told so, the conversation from the scene (#1202). */
     public setRemoteChatVisible(visible: boolean): void {
-        this.guestView.chatVisible = visible;
+        this.guestView.chatVisible = this.guestView.conversationVisible = visible;
+        // #1202: who is already here gets the conversation, or loses it, now.
+        this.collaborationRoomServer?.republishServerEntity(this.sessionApi.getCollaborationRoomId(), AGENT_CHAT_KIND, 'main');
     }
 
     /** #1166: ends the sessions of the guests from other networks, who see it on their page; how many there were. */

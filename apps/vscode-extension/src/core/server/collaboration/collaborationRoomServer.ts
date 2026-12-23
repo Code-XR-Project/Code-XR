@@ -97,6 +97,9 @@ export interface CollaborationApplicationMessageContext {
     broadcastToOthers: (payload: Record<string, unknown>) => void;
     /** The sender as a participant if they have just arrived, once; else null (#1200). */
     welcomeOnce: (tab: string) => ParticipantState | null;
+    /** The sender's name in the room, '' when it is no participant. */
+    senderName: () => string;
+    getSharedEntity: (entityKind: string, entityId: string) => SharedEntityState | null;
     upsertSharedEntity: (entity: SharedEntityState) => void;
     removeSharedEntity: (entityKind: string, entityId: string) => void;
 }
@@ -204,6 +207,14 @@ export class CollaborationRoomServer {
     public upsertServerEntity(roomId: string, entity: SharedEntityState): void {
         const room = this.registry.ensureRoom(roomId);
         this.upsertAuthoritativeEntity(room, entity, 'server');
+    }
+
+    /** Tells everybody again, each through what they may see now. */
+    public republishServerEntity(roomId: string, entityKind: string, entityId: string): void {
+        const entity = this.getServerEntity(roomId, entityKind, entityId);
+        if (entity) {
+            this.upsertServerEntity(roomId, entity);
+        }
     }
 
     public getServerEntity(
@@ -378,6 +389,8 @@ export class CollaborationRoomServer {
                 }),
                 broadcastToOthers: (payload) => this.registry.broadcast(room, { ...payload, roomId: room.id }, peer.id),
                 welcomeOnce: (tab) => welcomeOnce(room, participantIdOf(peer), tab),
+                senderName: () => room.participants.get(participantIdOf(peer))?.displayName ?? '',
+                getSharedEntity: (entityKind, entityId) => this.getServerEntity(room.id, entityKind, entityId),
                 upsertSharedEntity: (entity) => this.upsertAuthoritativeEntity(room, entity, peer.id),
                 removeSharedEntity: (entityKind, entityId) => this.removeAuthoritativeEntity(room, entityKind, entityId, peer.id),
             }, message);

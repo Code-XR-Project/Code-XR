@@ -151,6 +151,10 @@
     chat: { width: 2.36, text: 2.4, wrap: 28 },
   };
 
+  // The panel attached to the right edge (#1202, setSidePanel): its width and the gap that leaves room for the handles,
+  // in metres at the default screen size, and how far it turns in towards whoever stands before the screen, in degrees.
+  const SIDE_PANEL = { width: 3.4, gap: 0.24, turn: 24 };
+
   const HEADER_BUTTONS = {
     lookAt: 'codexrHeaderLookAt',
     follow: 'codexrHeaderFollow',
@@ -337,6 +341,8 @@
       infoOverlayVisible: false,
       // Whether the idle content (setIdleContent) wants the empty panel (#1165).
       idleContentActive: false,
+      // Whether the panel beside the screen (setSidePanel) has something to show (#1202).
+      sidePanelActive: false,
       screenWidth: DEFAULT_CONFIG.sizeSteps[DEFAULT_CONFIG.defaultSizeIndex],
       sizeIndex: DEFAULT_CONFIG.defaultSizeIndex,
       lastIntent: 'screen',
@@ -385,6 +391,10 @@
       idleContentBuild: null,
       soundSource: null,
       idleRoot: null,
+      // The panel beside the screen (#1202): its builder, its entity and what the builder answered.
+      sidePanelBuild: null,
+      sideRoot: null,
+      sidePanel: null,
       idleNoticeTimer: null,
       idleNotice: '',
       idleLaidOut: false,

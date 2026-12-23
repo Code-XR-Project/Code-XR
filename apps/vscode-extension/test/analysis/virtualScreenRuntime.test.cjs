@@ -1167,6 +1167,27 @@ test('#1191 one button mutes what sounds in the screen, for this person only', (
     assert.equal(state.voiceMuted, false);
 });
 
+test('#1202 the panel beside the screen: shown while it has something, folded away with the screen, bigger with it', () => {
+    const told = [];
+    const seen = [];
+    let given = null;
+    const look = (screen) => seen.push([screen.isSidePanelShown(), told.at(-1)]);
+    const log = screenChromeTranscript({ screenId: 'default' }, [
+        ['mounted', (screen) => {
+            screen.setSidePanel((container, design) => { given = design; return { setShown: (shown) => told.push(shown) }; });
+            look(screen);
+        }],
+        ['something to show', (screen) => { screen.setSidePanelActive(true); look(screen); }],
+        ['minimized', (screen) => { screen.minimize(); look(screen); }],
+        ['expanded', (screen) => { screen.expand(); look(screen); }],
+        ['nothing to show', (screen) => { screen.setSidePanelActive(false); look(screen); }],
+        ['removed', (screen) => { screen.setSidePanelActive(true).setSidePanel(null); seen.push([screen.isSidePanelShown()]); }],
+    ]);
+    assert.deepEqual(seen, [[false, false], [true, true], [false, false], [true, true], [false, false], [false]]);
+    assert.ok(given.width > 0 && given.height > 0 && typeof given.setInteractive === 'function');
+    assert.match(JSON.stringify(log), /SidePanel/);
+});
+
 test('#1196 the row under the screen: sound, language and chat, each only while it has something to do', () => {
     const voice = { muted: false, missing: false, language: '', chat: '', offered: 0 };
     const rows = [];

@@ -127,9 +127,12 @@
         },
         registerEntityRuntime: function (runtime) { entityRuntimes[runtime.entityKind + ':' + runtime.entityId] = runtime; },
         getSessionInfoAsync: function () { return Promise.resolve({ capabilities: { agentFlow: true, agentFlowReason: null } }); },
+        getState: function () { return { peerId: 'me' }; },
+        getParticipant: function () { return { peerId: 'me', displayName: 'Host' }; },
         isOfflineExport: function () { return false; }
       };
       win.__roomSays = deliver;
+      win.__roomEntity = function (entity) { entityRuntimes[entity.entityKind + ':' + entity.entityId]?.applySharedState(entity, { source: 'room' }); };
       win.CodeXRCollaborationRuntime = { getClient: function () { return connection; } };
 
       var lifecycles = {};
@@ -255,6 +258,8 @@
         },
         /** What the server would send to the room. */
         roomSays: win.__roomSays,
+        /** An entity of the room as the server would publish it. */
+        roomEntity: win.__roomEntity,
         hideControls: function () { document.getElementById('controls').classList.add('hidden'); },
         activate: function () {
           return win.CodeXRAnalysisModeRuntime.changeAnalysis('agent-flow');

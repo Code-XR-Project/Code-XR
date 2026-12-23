@@ -26,6 +26,7 @@
   - A connection that comes back, or a refreshed analysis, no longer takes the controller to the first chart and fields.
   - A guest no longer sees buttons that only the host's computer can use; a refused request says why.
   - A short notice says who changed the table.
+- **The conversation with the AI, beside the shared screen** (#1202): what you say or type to your AI chat and what it answers stay in a chat panel attached to the right of the screen, next to the video call, instead of passing by in pop-ups. You can scroll back, and everybody on your network reads it. Guests from other networks see it only with `/code-xr share chat`.
 - **The AI greets you by name** (#1200): when somebody starts or joins the session, the AI's face on the video call of Agent Flow says hello with their name, in Spanish or English, with different phrases for who comes back. Everybody hears it. Without Code-XR's voice downloaded, or with `readAloud` off, the greeting is only shown.
 - **Everybody hears the AI agent** (#1191): what Code-XR's voice reads of your AI chat (its messages while it works and its answer) sounds for everybody in the scene: headsets and computers on your network, and guests from other networks.
   - Each person mutes it only for themselves with "Mute sound" under the shared screen, which also works in a headset. It becomes "Unmute sound" while muted.
