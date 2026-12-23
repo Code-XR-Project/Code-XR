@@ -72,6 +72,9 @@
     '.cxv-box input::placeholder{color:#64748b}',
     '.cxv-box .cxv-note{font-size:12px;color:#94a3b8;margin-top:4px}',
     '.cxv-row[data-shown="false"]{display:none}',
+    // #1191: a guest talks to nobody, but hears the chat: only the button that mutes it.
+    '.cxv-row[data-hearing="true"] > :not(.cxv-speak){display:none}',
+    '.cxv-row[data-hearing="true"] .cxv-speak{width:44px;height:44px}',
     '.cxv-agent{pointer-events:auto;font:600 12px/1.2 inherit;color:#e2e8f0;background:rgba(11,18,32,.86);border:1px solid rgba(148,163,184,.3);border-radius:999px;padding:7px 11px;cursor:pointer;max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
     '.cxv-agent:focus-visible{outline:2px solid ' + ACCENT + ';outline-offset:2px}',
     '.cxv-agent[data-single="true"]{cursor:default}',
@@ -115,8 +118,11 @@
       answerMore: 'The whole answer is in the chat.',
       pendingMore: '{count} more to read', replyNext: 'Next (N)', replyNextHint: 'Skip to the next message',
       answerCodeOnly: 'The answer is code or commands: see it in the chat.',
-      readAloudOn: 'Answers are read aloud. Click to stop reading them',
-      readAloudOff: 'Answers are not read aloud. Click to read them aloud',
+      readAloudOn: 'Answers are read aloud. Click to mute them, only for you',
+      readAloudOff: 'Muted for you. Click to hear the answers',
+      hearOn: 'You hear the AI agent. Click to mute it, only for you',
+      hearOff: 'The AI agent is muted for you. Click to hear it',
+      hearBlocked: 'The AI agent is talking: click anywhere to hear it',
       noVoice: 'The answer is only shown: Code-XR\'s voice is not downloaded. Click the speaker to download it.',
       noSynth: 'The answer is only shown: this browser cannot play sound.',
       speakFailed: 'Code-XR\'s voice could not read the answer ({code}).',
@@ -159,8 +165,11 @@
       answerMore: 'La respuesta completa está en el chat.',
       pendingMore: '{count} más por leer', replyNext: 'Siguiente (N)', replyNextHint: 'Saltar al siguiente mensaje',
       answerCodeOnly: 'La respuesta es código u órdenes: mírala en el chat.',
-      readAloudOn: 'Las respuestas se leen en voz alta. Haz clic para dejar de leerlas',
-      readAloudOff: 'Las respuestas no se leen en voz alta. Haz clic para leerlas',
+      readAloudOn: 'Las respuestas se leen en voz alta. Haz clic para silenciarlas, solo para ti',
+      readAloudOff: 'Silenciado para ti. Haz clic para oír las respuestas',
+      hearOn: 'Oyes al agente de IA. Haz clic para silenciarlo, solo para ti',
+      hearOff: 'El agente de IA está silenciado para ti. Haz clic para oírlo',
+      hearBlocked: 'El agente de IA está hablando: haz clic en cualquier sitio para oírlo',
       noVoice: 'La respuesta solo se muestra: la voz de Code-XR no está descargada. Haz clic en el altavoz para descargarla.',
       noSynth: 'La respuesta solo se muestra: este navegador no puede reproducir sonido.',
       speakFailed: 'La voz de Code-XR no ha podido leer la respuesta ({code}).',
@@ -288,6 +297,7 @@
     var agent = null;
     var agentCount = 0;
     var readAloud = true;
+    var hearing = false;
     // The chat's answer as the headset shows it (a notice: the DOM panel is invisible there).
     var replyVr = '';
     // #1175 follow-up: messages of the chat waiting to be read after the one shown.
@@ -376,15 +386,18 @@
       var fill = { agent: agentName(), count: agentCount };
       // #1159: no open chat, no microphone and no typed box.
       var choosing = !agent && agentCount > 0;
-      row.setAttribute('data-shown', agent || choosing ? 'true' : 'false');
+      var onlyHears = hearing && !agent && !choosing;
+      row.setAttribute('data-shown', agent || choosing || onlyHears ? 'true' : 'false');
+      row.setAttribute('data-hearing', onlyHears ? 'true' : 'false');
       row.setAttribute('data-choosing', choosing ? 'true' : 'false');
       agentChip.textContent = choosing ? hudText(lang, 'agentChoose', fill) : agentName();
       agentChip.setAttribute('title', hudText(lang, choosing ? 'agentChooseTitle' : agentCount > 1 ? 'agentTitleMany' : 'agentTitle', fill));
       agentChip.setAttribute('data-single', agentCount > 1 ? 'false' : 'true');
       speakChip.innerHTML = readAloud ? SPEAK_ICON : MUTED_ICON;
       speakChip.setAttribute('aria-pressed', readAloud ? 'true' : 'false');
-      speakChip.setAttribute('aria-label', hudText(lang, readAloud ? 'readAloudOn' : 'readAloudOff'));
-      speakChip.setAttribute('title', hudText(lang, readAloud ? 'readAloudOn' : 'readAloudOff'));
+      var speakText = hudText(lang, onlyHears ? (readAloud ? 'hearOn' : 'hearOff') : (readAloud ? 'readAloudOn' : 'readAloudOff'));
+      speakChip.setAttribute('aria-label', speakText);
+      speakChip.setAttribute('title', speakText);
       mic.innerHTML = (supported ? MIC_ICON : MIC_OFF_ICON) + '<span class="cxv-ring"></span><span class="cxv-ring cxv-ring2"></span>';
       mic.setAttribute('data-state', !supported ? 'unsupported' : listening ? 'listening' : 'idle');
       var label = supported ? hudText(lang, 'micIdle', fill) : hudText(lang, 'micUnsupported', fill);
@@ -487,6 +500,8 @@
         renderMic();
       },
       hasAgent: function () { return !!agent; },
+      /** #1191: a guest's page, where the chat of the scene may be heard. */
+      setHearing: function (value) { hearing = !!value; renderMic(); },
       setReadAloud: function (on) { readAloud = !!on; renderMic(); },
       setListening: function (value) {
         listening = !!value;

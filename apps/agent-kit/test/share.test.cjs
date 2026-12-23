@@ -45,7 +45,7 @@ test('share opens nothing before the yes, and the question says who enters, what
     const ask = await run('share');
     assert.equal(ask.confirm.destructive, true, 'Cancel comes first in the dialog');
     assert.equal(ask.confirm.yes, 'Download and share');
-    for (const said of [/temporary public link/, /a code that only you see/, /files and functions with their paths/, /commit messages and authors/, /do not see: the code, this chat, the commands/, /cannot talk to Claude/, /downloads cloudflared 2026\.5\.2.+51\.61 MiB.+SHA-256/, /ends with \/code-xr share off/]) {
+    for (const said of [/temporary public link/, /a code that only you see/, /files and functions with their paths/, /commit messages and authors/, /do not see: the code, the text of this chat, the commands/, /cannot talk to Claude/, /They hear Claude: .+Each can mute it/, /downloads cloudflared 2026\.5\.2.+51\.61 MiB.+SHA-256/, /ends with \/code-xr share off/]) {
         assert.match(ask.confirm.question, said);
     }
     assert.deepEqual(calls, []);

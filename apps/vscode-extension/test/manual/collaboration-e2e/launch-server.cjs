@@ -13,6 +13,8 @@ const target = path.resolve(process.argv[2] || path.join(repoRoot, 'backend', 'm
 const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-e2e-'));
 fs.mkdirSync(path.join(storage, 'python-env'), { recursive: true });
 fs.symlinkSync(process.env.CODEXR_VENV || path.join(repoRoot, 'backend', 'artifacts', 'analysis-test-venv'), path.join(storage, 'python-env', 'venv'), 'dir');
+// The voice models of this computer, for agent-voice.cjs.
+if (process.env.CODEXR_SPEECH_MODELS) { fs.symlinkSync(path.resolve(process.env.CODEXR_SPEECH_MODELS), path.join(storage, 'speech-models'), 'dir'); }
 const state = new Map();
 const globalState = { get: (k, f) => (state.has(k) ? state.get(k) : f), update: async (k, v) => { state.set(k, v); }, keys: () => [...state.keys()] };
 const stubHost = {

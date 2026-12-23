@@ -989,8 +989,9 @@ const foreignBroadcast = {
 // Re-recorded for #828: only button label values and the label
 // widths of the look-at, share, join and Enable Audio buttons changed (atlas glyphs, same order
 // and number of writes).
+// #1191 re-recorded: only the writes of the new sound button were added.
 const SCREEN_CHROME_CHARACTERIZATION = {
-    broadcast: [2454, 'fe5a2ec9e91ff466677acf2145a3455bfe2f4f6425b7a3256a06a1a19c2945c6'],
+    broadcast: [2626, '81d253697b08b683f2bf041af8c5f52aa0106ec360a803eb0f6e2e082faf41e1'],
     fixed: [972, '77d7dcfaef3f4245adc21951061e34c12966fe32471b03a70c01f95bec285b0f'],
 };
 
@@ -1146,4 +1147,22 @@ test('a long or non-Latin sharer name is shortened and folded, never overflowing
     const cjk = chromeLabelReport('李雷');
     assert.deepEqual(cjk.missing, {}, 'a name outside the atlas is folded to "?"');
     assert.ok(cjk.texts.includes('→ Join · ??'), cjk.texts.join(' | '));
+});
+
+test('#1191 one button mutes what sounds in the screen, for this person only', () => {
+    const state = { voiceMuted: false, voice: false };
+    const seen = [];
+    screenChromeTranscript({ screenId: 'default' }, [
+        ['nothing sounds', (screen) => seen.push(screen.getState())],
+        ['the AI may talk', (screen) => {
+            screen.setSoundSource({ present: () => state.voice, muted: () => state.voiceMuted, setMuted: (muted) => { state.voiceMuted = muted; } });
+            state.voice = true;
+            screen.refreshSound();
+            seen.push(screen.getState());
+        }],
+        ['muted', (screen) => { screen.setSoundMuted(true); seen.push(screen.getState()); }],
+        ['heard again', (screen) => { screen.setSoundMuted(false); seen.push(screen.getState()); }],
+    ]);
+    assert.deepEqual(seen.map(({ soundPresent, soundMuted }) => [soundPresent, soundMuted]), [[false, false], [true, false], [true, true], [true, false]]);
+    assert.equal(state.voiceMuted, false);
 });

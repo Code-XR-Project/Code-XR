@@ -250,8 +250,8 @@ computer until `/code-xr vr on`. `share` is apart: neither `off` closes the othe
   `/code-xr stop` or the end of the chat.
 - **Who has the link** sees the project's files and measurements, its Git history and the
   chat in Agent Flow (the prompts, the commands Claude runs), and can move things in the
-  scene and change what everybody sees. They cannot talk to Claude, hear its answers, or open or
-  change a file, never become host by themselves, and do not see the folders above the project.
+  scene and change what everybody sees. They hear what Code-XR's voice reads of Claude, and each
+  mutes it for themselves (#1191). They cannot talk to Claude, or open or change a file, never become host by themselves, and do not see the folders above the project.
 - The address is that of the first real network adapter; WSL, Hyper-V, Docker and VPN ones
   are listed as alternatives (`src/runtime/lanAddress.ts`). On no network the scene opens
   the same, and it says so.
@@ -323,11 +323,17 @@ burnt and replaced, three times at most; then the guest has to knock again.
 
 | Sees | Does not see | Can | Cannot |
 |---|---|---|---|
-| The city: names of folders, files and functions, their measurements and dependencies, and the Git history (commit messages and authors) | The code inside the files | Move and share their own screen | Talk to the chat by voice or text, or hear its answers |
+| The city: names of folders, files and functions, their measurements and dependencies, and the Git history (commit messages and authors) | The code inside the files | Move and share their own screen | Talk to the chat by voice or text |
 | Agent Flow: which file is read, edited or searched, and when | The chat's words: prompts, commands, titles, sub-agent and MCP names | Change which analysis everybody sees and start comparisons | Open or change a file, delete chats, choose another chat |
 | The project folder's name, and any screen the person shares in the scene | Where the project is on this computer (the folders above it read `-`) | | Become the host by themselves |
 
 After `share chat` the words of the chat are seen too, until the share stops.
+
+**What a guest hears** (#1191). When the person talks to Claude from the scene, what Code-XR's
+voice reads (Claude's messages while it works and its answers, prose only) sounds for everybody in
+the scene. Guests get the sound, never the text, and each mutes it for themselves with the speaker
+button or the one on the virtual screen. The question before sharing says so. `readAloud off`
+reads nothing to anybody.
 
 **How it ends.** `share off`, `/code-xr stop`, or closing the
 chat. The tunnel process, the link, the codes and the sessions end with it,

@@ -92,6 +92,8 @@ export interface CollaborationApplicationMessageContext {
     role: CollaborationRole;
     send: (payload: Record<string, unknown>) => void;
     broadcast: (payload: Record<string, unknown>) => void;
+    /** Everybody in the room but the view that sent the message (#1191). */
+    broadcastToOthers: (payload: Record<string, unknown>) => void;
     upsertSharedEntity: (entity: SharedEntityState) => void;
     removeSharedEntity: (entityKind: string, entityId: string) => void;
 }
@@ -371,6 +373,7 @@ export class CollaborationRoomServer {
                     ...payload,
                     roomId: room.id,
                 }),
+                broadcastToOthers: (payload) => this.registry.broadcast(room, { ...payload, roomId: room.id }, peer.id),
                 upsertSharedEntity: (entity) => this.upsertAuthoritativeEntity(room, entity, peer.id),
                 removeSharedEntity: (entityKind, entityId) => this.removeAuthoritativeEntity(room, entityKind, entityId, peer.id),
             }, message);

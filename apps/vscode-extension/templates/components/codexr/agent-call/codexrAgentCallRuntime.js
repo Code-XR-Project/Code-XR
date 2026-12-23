@@ -48,8 +48,8 @@
     idle: { color: '#94a3b8', en: '', es: '' }
   };
   let HINTS = {
-    en: { talk: 'Hold V to talk', talkVr: 'Hold Y or B to talk', offline: 'Not connected', choose: 'Choose a chat to talk' },
-    es: { talk: 'Mantén V para hablar', talkVr: 'Mantén Y o B para hablar', offline: 'Sin conexión', choose: 'Elige un chat para hablar' }
+    en: { talk: 'Hold V to talk', talkVr: 'Hold Y or B to talk', offline: 'Not connected', choose: 'Choose a chat to talk', muted: 'Muted for you' },
+    es: { talk: 'Mantén V para hablar', talkVr: 'Mantén Y o B para hablar', offline: 'Sin conexión', choose: 'Elige un chat para hablar', muted: 'Silenciado para ti' }
   };
   // What a sub-agent is doing, by the kind of its step.
   let ACTIONS = {
@@ -82,6 +82,8 @@
     lang: 'en',
     agent: null,
     chats: 0,
+    hears: false,
+    muted: false,
     active: false,
     timer: null,
     // Characters, made once and reused: faces[0] is the main agent's, the rest go to whichever sub-agent needs one.
@@ -123,8 +125,12 @@
 
   function captionOf(phase, options) {
     let lang = options.lang === 'es' ? 'es' : 'en';
+    // #1191: it goes on talking for the others.
+    if (phase === 'speaking' && options.muted) { return HINTS[lang].muted; }
     if (phase !== 'idle') { return PHASES[phase][lang]; }
     if (options.voiceOff) { return ''; }
+    // A guest cannot talk to it, only hear it.
+    if (!options.agent && options.hears) { return options.muted ? HINTS[lang].muted : ''; }
     // Several chats and none chosen (#1169): the voice's chip asks which one.
     if (!options.agent) { return options.chats ? HINTS[lang].choose : HINTS[lang].offline; }
     return options.immersive ? HINTS[lang].talkVr : HINTS[lang].talk;
@@ -715,7 +721,7 @@
     let chat = state.chat || {};
     let tiles = [{
       key: 'main', name: state.agent?.label || chat.agent || 'AI', phase: state.phase, dot: PHASES[state.phase].color,
-      caption: captionOf(state.phase, { lang: state.lang, agent: state.agent, chats: state.chats, immersive: immersive, voiceOff: state.voiceOff })
+      caption: captionOf(state.phase, { lang: state.lang, agent: state.agent, chats: state.chats, immersive: immersive, voiceOff: state.voiceOff, hears: state.hears, muted: state.muted })
     }];
     let shown = state.crew.slice(0, MAX_TILES - 1);
     let more = state.crew.length - shown.length;
@@ -754,6 +760,8 @@
       let seen = voice?.getState?.();
       state.chats = seen?.agents?.length || 0;
       state.voiceOff = !!seen?.disabledByHost;
+      state.hears = !!seen?.hears;
+      state.muted = seen?.readAloud === false;
       state.lang = seen?.lang === 'es' ? 'es' : 'en';
     }
     let active = !!chat && !!state.faces[0] && state.wanted;

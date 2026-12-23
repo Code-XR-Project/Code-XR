@@ -17,7 +17,9 @@ const logger = getLogger('AGENT_VOICE');
  *
  * Only a peer on this computer: a sentence becomes a prompt of the person's
  * own chat, which can edit files and run commands, so a collaboration guest
- * (LAN, tunnel) is never offered an agent and is refused one.
+ * (LAN, tunnel) is never offered an agent and is refused one. Its refused
+ * status says only whether a chat is open (`hear`, #1191): then it may hear
+ * that chat's voice, so its page offers the button that mutes it.
  */
 
 export const AGENT_VOICE_STATUS_MESSAGE = 'agent-voice-status';
@@ -62,7 +64,8 @@ export async function handleAgentVoiceStatusMessage(sender: AgentVoiceSender, pa
     const requestId = requestIdOf(fields);
     const reason = refusal(sender, root);
     if (reason || !root) {
-        sender.send({ type: AGENT_VOICE_STATUS_RESULT_MESSAGE, payload: { requestId, ok: false, agents: [], reason } });
+        const hear = await hears(reason, root, mailbox);
+        sender.send({ type: AGENT_VOICE_STATUS_RESULT_MESSAGE, payload: { requestId, ok: false, agents: [], reason, ...(hear ? { hear } : {}) } });
         return true;
     }
     try {
@@ -89,6 +92,18 @@ export async function handleAgentVoiceStatusMessage(sender: AgentVoiceSender, pa
         sender.send({ type: AGENT_VOICE_STATUS_RESULT_MESSAGE, payload: { requestId, ok: false, agents: [], reason: 'failed' } });
     }
     return true;
+}
+
+/** #1191: a guest may hear the voice of a chat open here. */
+async function hears(reason: string | null, root: string | null, mailbox?: AgentVoiceMailbox): Promise<boolean> {
+    if (reason !== 'not-local' || !root) {
+        return false;
+    }
+    try {
+        return (await mailboxOf(mailbox).listeners(root)).length > 0;
+    } catch {
+        return false;
+    }
 }
 
 /** What the asked-for chat said after `since`; read even while it is briefly missing from the list (a late heartbeat): its messages are still its own. */

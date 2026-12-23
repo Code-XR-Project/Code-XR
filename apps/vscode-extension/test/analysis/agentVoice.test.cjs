@@ -125,13 +125,16 @@ test('the room: only a peer on this computer sees chats and sends to them', asyn
     await mailbox.announce(claude);
     const guest = peer(false);
     await bridge.handleAgentVoiceStatusMessage(guest, { requestId: 'r1' }, repo, mailbox);
-    assert.deepEqual(guest.sent[0], { type: 'agent-voice-status-result', payload: { requestId: 'r1', ok: false, agents: [], reason: 'not-local' } });
+    assert.deepEqual(guest.sent[0], { type: 'agent-voice-status-result', payload: { requestId: 'r1', ok: false, agents: [], reason: 'not-local', hear: true } }, 'only that a chat may be heard (#1191), not which');
     await bridge.handleAgentVoiceSendMessage(guest, { requestId: 'r2', text: 'rm -rf', lang: 'en' }, repo, mailbox);
     assert.deepEqual(guest.sent[1], { type: 'agent-voice-sent', payload: { requestId: 'r2', ok: false, reason: 'not-local' } });
     assert.equal(await mailbox.take('session-1'), null, 'a guest\'s words never reach the chat');
     const noFolder = peer();
     await bridge.handleAgentVoiceStatusMessage(noFolder, { requestId: 'r3' }, null, mailbox);
     assert.equal(noFolder.sent[0].payload.reason, 'no-folder');
+    await mailbox.withdraw('session-1');
+    await bridge.handleAgentVoiceStatusMessage(guest, { requestId: 'r4' }, repo, mailbox);
+    assert.equal('hear' in guest.sent[2].payload, false, 'no chat open: nothing to hear');
 });
 
 test('the room: the scene lists the chats, sends a sentence and polls for the answer', async (t) => {

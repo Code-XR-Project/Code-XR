@@ -122,6 +122,8 @@
       sharedBy: 'is sharing this screen.',
       someone: 'Another participant',
       audioUnlock: 'Enable Audio',
+      soundMute: 'Mute sound',
+      soundUnmute: 'Unmute sound',
     },
   };
 
@@ -317,6 +319,8 @@
       streamSourceType: null,
       hasAudio: false,
       audioUnlockRequired: false,
+      // #1191: this person muted the sound of what others share here.
+      soundMuted: false,
       // The viewer chose to leave this screen's broadcast: nothing may
       // auto-rejoin them until they press Join, the broadcast ends, or the
       // broadcaster changes. Local preference — never travels in the entity.
@@ -370,11 +374,13 @@
       // What fills the panel while nobody shares (#1165): its builder, the
       // entity it was mounted into, and the timer that clears a passing notice.
       idleContentBuild: null,
+      soundSource: null,
       idleRoot: null,
       idleNoticeTimer: null,
       idleNotice: '',
       idleLaidOut: false,
       audioUnlockButton: null,
+      soundButton: null,
       headerButtons: {},
       cornerHandles: {},
       edgeHandles: {},

@@ -130,7 +130,7 @@ test('#1168 what is read aloud: the setting decides, the speaker button wins unt
 test('#1168 only the final answer: the messages before it are shown, not read', async () => {
     const { runtime, seen } = liveRuntime({ readAloud: 'answer' });
     const spoken = [];
-    runtime.__testing.setSpeakerForTests({ enabled: () => true, speak: async (text) => { spoken.push(text); return { spoken: true }; } });
+    runtime.__testing.setSpeakerForTests({ enabled: () => true, reads: () => true, speak: async (text) => { spoken.push(text); return { spoken: true }; } });
     await runtime.__testing.onProgress({ text: 'I will read the parser.' });
     await runtime.__testing.onProgress({ text: 'Done.' });
     await runtime.__testing.onReply({ text: 'Done.' });
