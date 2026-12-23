@@ -285,7 +285,8 @@ test('the hooks loop shows each notice and the status, and ends with the share',
         const asked = [];
         await watchShare({
             clock: { sleep: async () => undefined },
-            ui: { toast: async (text) => { seen.push(text); }, status: async (text) => { seen.push(text ?? 'cleared'); } },
+            // As Claude Code does: what it does not take is dropped, not shown.
+            ui: { toast: async (text, options = {}) => { if (!options.key && !options.priority) { seen.push(text); } }, status: async (text) => { seen.push(text ?? 'cleared'); } },
             mcp: {
                 connect: async () => ({ isConnected: true }),
                 call: async (_server, tool, input) => {

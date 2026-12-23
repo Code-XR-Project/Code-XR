@@ -57,7 +57,8 @@ export async function watchShare($) {
         return;
       }
       for (const notice of answer.notices ?? []) {
-        await $.ui.toast(notice, { timeoutMs: NOTICE_MS, key: `share-${notice}` });
+        // No `key`: Claude Code drops a toast that has one, unless it is a line of the bar.
+        await $.ui.toast(notice, { timeoutMs: NOTICE_MS });
       }
       if (!answer.active) {
         return;
