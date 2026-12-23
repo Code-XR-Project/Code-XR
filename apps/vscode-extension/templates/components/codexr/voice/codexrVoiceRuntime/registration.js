@@ -479,7 +479,7 @@
   /** Any click or key on a page that hears the chat lets it sound. */
   function wireSoundUnlock(doc) {
     ['pointerup', 'click', 'keydown', 'touchend'].forEach(function (type) {
-      doc.addEventListener(type, function () { if (voice.hears || voice.speaker?.blocked()) { voice.speaker.prime(); } }, true);
+      doc.addEventListener(type, function () { if (voice.hears || voice.speaker?.waiting()) { voice.speaker.prime(); } }, true);
     });
   }
 
@@ -650,7 +650,7 @@
     if (scene.hasLoaded) { ready(); } else { scene.addEventListener('loaded', ready, { once: true }); }
     scene.addEventListener('enter-vr', function () {
       voice.hud.setImmersive(true);
-      if (voice.hears) { voice.speaker.prime(); }
+      if (voice.hears || voice.speaker?.waiting()) { voice.speaker.prime(); }
     });
     scene.addEventListener('exit-vr', function () { voice.hud.setImmersive(false); });
   }

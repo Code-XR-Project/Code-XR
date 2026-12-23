@@ -232,7 +232,7 @@
     var state = { voice: null, context: null, analyser: null, samples: null, playhead: 0, firstStart: 0, wallEnd: 0, sources: [], generation: 0, chain: Promise.resolve(),
       // #1191: the volume of this page; the stream being read to the room; and what arrives from another page.
       volume: null, stream: null, unfinished: false, pieces: [], heardChain: Promise.resolve(), hushed: [], echo: false, blocked: false,
-      // #1200: the last greeting ({ stream, here }), and whether this page has asked for its sound.
+      // #1200: the last greeting ({ stream, here }), and whether this page has something to say as soon as it has sound.
       greeting: null, asked: false };
 
     function audioContext() {
@@ -315,13 +315,14 @@
 
     /**
      * #1200: whether something said now would be heard, or is not going to be anyway (muted, no voice on this computer).
-     * The browser is asked for sound the first time; until a click gives it, this is false.
+     * A browser that keeps a new page silent gives sound with the person's first click, key or touch, whatever it is for:
+     * until then this is false, and nothing asks for it on the screen.
      */
     function canSound() {
       if (!hearsIt() || (state.voice && state.voice.state !== 'ready' && state.voice.state !== 'no-connection')) { return true; }
       var context = audioContext();
       if (!context || context.state !== 'suspended') { return true; }
-      if (!state.asked) { state.asked = true; unlocked().then(function (sound) { setBlocked(!sound); }); }
+      if (!state.asked) { state.asked = true; unlocked(); }
       return false;
     }
 
@@ -332,9 +333,11 @@
       var pcm = String(payload.pcm || '');
       var rate = Number(payload.sampleRate) || 22050;
       state.heardChain = state.heardChain.then(unlocked).then(function (sound) {
-        setBlocked(!sound);
+        var greeting = stream.startsWith('greeting-');
+        // #1200: a greeting to somebody else is not worth asking for a click.
+        if (sound || !greeting) { setBlocked(!sound); }
         if (!sound || state.hushed.includes(stream)) { return; }
-        if (stream.startsWith('greeting-') && !greetsHere(stream)) { return; }
+        if (greeting && !greetsHere(stream)) { return; }
         state.echo = readByThisBrowser(stream);
         applyVolume();
         play(decodeVoicePcm(scope, pcm), rate, stream);
@@ -421,6 +424,8 @@
       hushed: hushed,
       canSound: canSound,
       blocked: function () { return state.blocked; },
+      /** Something is waiting for this page's sound: the next click, key or touch gives it. */
+      waiting: function () { return state.blocked || state.asked; },
       setEnabled: function (on) {
         try { scope.localStorage?.setItem(READ_ALOUD_KEY, (on ? 'on' : 'off') + (setting() === 'all' ? '' : ':' + setting())); } catch (error) { /* private mode: this page only */ }
         applyVolume();

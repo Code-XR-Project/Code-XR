@@ -773,7 +773,7 @@
     } catch (error) { return null; /* private mode */ }
   }
 
-  /** Follows the room's greetings, and asks for this person's once they can hear it. */
+  /** Follows the room's greetings, and asks for this person's once they are looking and can hear it: with their first click if the browser wants one. */
   function meet() {
     let client = root.CodeXRCollaborationRuntime?.getClient?.(root);
     if (typeof client?.onMessage !== 'function') { return; }
@@ -781,7 +781,7 @@
       state.client = client;
       client.onMessage('agent-greeting', function (message) { showGreeting(message?.payload); });
     }
-    if (state.asked || !client.getState?.().peerId || root.CodeXRVoiceRuntime?.canSound?.() === false) { return; }
+    if (state.asked || root.document?.visibilityState === 'hidden' || !client.getState?.().peerId || root.CodeXRVoiceRuntime?.canSound?.() === false) { return; }
     // The tab keeps its own id: a reload is not a new arrival.
     let tab = kept('sessionStorage', TAB_KEY) || Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
     // Back under the name they had: a random one changes each time, and "welcome back" to a new name is nobody's.
