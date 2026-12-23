@@ -4,6 +4,7 @@ import { AgentActionError, type AgentActions, type AgentFlowFollowInfo, type Ana
 import { agentOfClient, describeFollow, resolveFollow, type FollowContext } from '@codexr/core/agent-flow/agentFlowFollow';
 import { openAgentFlowInScenes, replayAgentFlowInScenes, waitForAgentFlowScene } from '@codexr/core/agent-flow/agentFlowService';
 import { listAgentTraceSources, summarizeSource } from '@codexr/core/agent-flow/agentTraceSources';
+import { claudeCodeTranscriptFile } from '@codexr/core/agent-flow/sessionStores';
 import { readMetrics, type FileMetrics } from '@codexr/core/agent-context/analysisFiles';
 import { NO_SCENE_STATE, writeLiveState } from '@codexr/core/agent-context/analysisState';
 import { AnalysisOrchestrator } from '@codexr/core/analysis/analysisOrchestrator';
@@ -36,7 +37,7 @@ import type { HeadlessHost } from '../host/headlessHost';
 import type { ProjectPaths } from '../host/kitPaths';
 import { applyToCore, storeSettings } from '../settings/applySettings';
 import { DEFAULT_KIT_SETTINGS, launchFingerprint, type KitSettings } from '../settings/kitSettings';
-import { claudeCodeTranscriptFile, readLastTurn, type LastTurn } from '@codexr/core/server/analysis/lastTurn';
+import { readLastTurn, type LastTurn } from '@codexr/core/server/analysis/lastTurn';
 import { lanAddresses, type LanAddress } from '@codexr/core/server/lanAddress';
 import { exportSession } from './sceneExport';
 import { SceneShare, type ShareNews, type ShareStatus } from './sceneShare';

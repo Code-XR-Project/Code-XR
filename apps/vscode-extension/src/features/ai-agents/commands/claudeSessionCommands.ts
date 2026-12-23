@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
+import { claudeConfigDir } from '../../../core/agent-flow/sessionStores';
 import {
     AUTO_REMOTE_CONTROL_CONSENT,
     AUTO_REMOTE_CONTROL_QUESTION,
@@ -40,7 +41,7 @@ export const TOGGLE_AUTO_REMOTE_CONTROL_COMMAND = 'codeXR.claudeSessions.toggleA
  * switch on or off rather than keeping a setting of its own.
  */
 export function claudeSettingsFile(env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string {
-    return path.join(env['CLAUDE_CONFIG_DIR'] || path.join(home, '.claude'), 'settings.json');
+    return path.join(claudeConfigDir({ env, home }), 'settings.json');
 }
 
 function readClaudeSettings(file: string): string | null {

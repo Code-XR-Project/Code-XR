@@ -21,7 +21,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { encodeClaudeProjectDir } from '../agent-flow/claudeCodeTranscript';
+import { claudeConfigDir, claudeProjectFolders, codexHomeDir, newestCodexDays, type StoreLocationOptions } from '../agent-flow/sessionStores';
 import { discoverClaudeCodeSessions, discoverCodexSessions, isWithinRoot, type AgentTraceSource, type DiscoveryOptions } from '../agent-flow/agentTraceSources';
 
 /** The tools Code-XR knows how to sync with (the IDE's preset agents). */
@@ -137,72 +137,24 @@ export function continueCommand(tool: ChatSyncToolId, sessionId: string): Contin
 
 // ---- Where each tool keeps its sessions (timestamps only) ------------------
 
-export interface StoreLocationOptions {
-    readonly home?: string;
-    readonly env?: Readonly<Record<string, string | undefined>>;
-}
-
-function homeOf(options: StoreLocationOptions): string {
-    return options.home ?? os.homedir();
-}
-
-/** Claude Code's projects folder (`$CLAUDE_CONFIG_DIR/projects`, else `~/.claude/projects`). */
-export function claudeProjectsDir(options: StoreLocationOptions = {}): string {
-    const env = options.env ?? process.env;
-    return path.join(env.CLAUDE_CONFIG_DIR || path.join(homeOf(options), '.claude'), 'projects');
-}
-
-/** Codex's home (`$CODEX_HOME`, else `~/.codex`). */
-export function codexHomeDir(options: StoreLocationOptions = {}): string {
-    const env = options.env ?? process.env;
-    return env.CODEX_HOME || path.join(homeOf(options), '.codex');
+function geminiStoreDir(options: StoreLocationOptions): string {
+    return path.join(options.home ?? os.homedir(), '.gemini', 'tmp');
 }
 
 /** The folders whose timestamps tell that the tool's sessions of `root` may have changed. */
 export function sessionStoreDirs(tool: ChatSyncToolId, root: string, options: StoreLocationOptions = {}): string[] {
     switch (tool) {
         case 'claude': {
-            const projects = claudeProjectsDir(options);
-            const encoded = encodeClaudeProjectDir(path.resolve(root));
-            let names: string[] = [];
-            try {
-                names = fs.readdirSync(projects).filter((name) => name === encoded || name.startsWith(`${encoded}-`));
-            } catch {
-                names = [];
-            }
-            return [projects, ...names.map((name) => path.join(projects, name))];
+            const configDir = claudeConfigDir(options);
+            return [path.join(configDir, 'projects'), ...claudeProjectFolders(configDir, root)];
         }
         case 'codex': {
             const home = codexHomeDir(options);
-            return [home, ...newestDayDirs(path.join(home, 'sessions'), 2)];
+            return [home, ...newestCodexDays(home, 2).slice(0, 2)];
         }
         case 'gemini':
-            return [path.join(homeOf(options), '.gemini', 'tmp')];
+            return [geminiStoreDir(options)];
     }
-}
-
-function numericChildren(dir: string): string[] {
-    try {
-        return fs.readdirSync(dir).filter((name) => /^\d+$/.test(name)).sort().reverse().map((name) => path.join(dir, name));
-    } catch {
-        return [];
-    }
-}
-
-/** The newest `count` YYYY/MM/DD folders of a Codex sessions tree. */
-function newestDayDirs(sessions: string, count: number): string[] {
-    const days: string[] = [];
-    for (const year of numericChildren(sessions)) {
-        for (const month of numericChildren(year)) {
-            for (const day of numericChildren(month)) {
-                days.push(day);
-                if (days.length >= count) {
-                    return days;
-                }
-            }
-        }
-    }
-    return days;
 }
 
 /**
@@ -403,5 +355,5 @@ export function listToolChats(root: string, tools: readonly ChatSyncToolId[], op
 
 /** The folder where the tool keeps its sessions, as the consent names it. */
 export function chatSyncStoreFolder(tool: ChatSyncToolId, options: StoreLocationOptions = {}): string {
-    return tool === 'claude' ? claudeProjectsDir(options) : tool === 'codex' ? path.join(codexHomeDir(options), 'sessions') : path.join(homeOf(options), '.gemini', 'tmp');
+    return tool === 'claude' ? path.join(claudeConfigDir(options), 'projects') : tool === 'codex' ? path.join(codexHomeDir(options), 'sessions') : geminiStoreDir(options);
 }

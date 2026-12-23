@@ -1,8 +1,9 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { AgentTraceEvent } from '../../agent-flow/agentFlowModels';
-import { claudeConfigDir, claudeSubagentTranscripts } from '../../agent-flow/agentTraceSources';
+import { claudeSubagentTranscripts } from '../../agent-flow/agentTraceSources';
 import { ClaudeCodeTranscriptParser } from '../../agent-flow/claudeCodeTranscript';
+import { claudeCodeTranscriptFile } from '../../agent-flow/sessionStores';
 import type { FileVersions } from '../../metrics/fileVersionMetrics';
 
 /**
@@ -23,18 +24,6 @@ export interface LastTurn {
     readonly unmeasured: readonly string[];
     /** False when a shell command may have changed files that are not here. */
     readonly complete: boolean;
-}
-
-/** A chat's transcript (`<config>/projects/<folder>/<id>.jsonl`), or null while Claude Code has not written it. */
-export function claudeCodeTranscriptFile(sessionId: string, configDir: string = claudeConfigDir()): string | null {
-    const projects = path.join(configDir, 'projects');
-    try {
-        return fs.readdirSync(projects)
-            .map((folder) => path.join(projects, folder, `${sessionId}.jsonl`))
-            .find((file) => fs.existsSync(file)) ?? null;
-    } catch {
-        return null;
-    }
 }
 
 type Json = Record<string, unknown>;

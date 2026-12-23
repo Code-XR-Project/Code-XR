@@ -13,14 +13,14 @@
  * history and never sends it anywhere.
  */
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import type { AgentTraceEvent, AgentTraceSourceKind, AgentTraceSourceSummary } from './agentFlowModels';
-import { ClaudeCodeTranscriptParser, encodeClaudeProjectDir } from './claudeCodeTranscript';
+import { ClaudeCodeTranscriptParser } from './claudeCodeTranscript';
 import { claudeCodeSessionRunning } from './claudeCodeSessionRegistry';
 import { ClaudeChatReader, CodexChatReader, type AgentChatMessage } from './chatMessages';
 import { CodexRolloutParser } from './codexRollout';
 import { JsonlTail, type LineReader } from './jsonlTail';
+import { claudeConfigDir, claudeProjectFolders, codexHomeDir, newestCodexDays } from './sessionStores';
 import { CLAUDE_PEEK_BYTES, peekTranscript } from './transcriptPeek';
 
 /** A session that can be opened and followed. */
@@ -323,9 +323,9 @@ export interface DiscoveryOptions {
     limit?: number;
 }
 
-/** Claude Code's config folder: `CLAUDE_CONFIG_DIR`, else `~/.claude`. */
-export function claudeConfigDir(options: DiscoveryOptions = {}): string {
-    return options.claudeConfigDir ?? (process.env.CLAUDE_CONFIG_DIR || path.join(options.home ?? os.homedir(), '.claude'));
+/** The config folder a discovery reads: the one it is given, else this computer's. */
+function claudeDirOf(options: DiscoveryOptions): string {
+    return options.claudeConfigDir ?? claudeConfigDir({ home: options.home });
 }
 
 /** A Claude Code transcript of a root, as the listing found it. */
@@ -340,16 +340,7 @@ export interface ClaudeCodeTranscriptFile {
 
 /** Claude Code transcripts whose working directory is the root or a folder inside it, newest first. */
 export function claudeCodeTranscriptFiles(root: string, options: DiscoveryOptions = {}): ClaudeCodeTranscriptFile[] {
-    const projectsDir = path.join(claudeConfigDir(options), 'projects');
-    const encodedRoot = encodeClaudeProjectDir(path.resolve(root));
-    let dirs: string[];
-    try {
-        dirs = fs.readdirSync(projectsDir)
-            .filter((name) => name === encodedRoot || name.startsWith(`${encodedRoot}-`))
-            .map((name) => path.join(projectsDir, name));
-    } catch {
-        return [];
-    }
+    const dirs = claudeProjectFolders(claudeDirOf(options), root);
     const found: ClaudeCodeTranscriptFile[] = [];
     for (const file of newestFirst(dirs.flatMap(listJsonl), options.limit ?? MAX_LIST)) {
         const { cwd, prompt } = peekTranscript(file, () => new ClaudeCodeTranscriptParser(), CLAUDE_PEEK_BYTES);
@@ -365,14 +356,14 @@ export function claudeCodeTranscriptFiles(root: string, options: DiscoveryOption
  * registry when it keeps one, else a transcript written in the last minutes.
  */
 export function claudeCodeTranscriptLive(file: string, options: DiscoveryOptions = {}, fresh = false): boolean {
-    const known = claudeCodeSessionRunning(claudeConfigDir(options), path.basename(file, '.jsonl'), { fresh });
+    const known = claudeCodeSessionRunning(claudeDirOf(options), path.basename(file, '.jsonl'), { fresh });
     if (known !== null) { return known; }
     try { return Date.now() - fs.statSync(file).mtimeMs < LIVE_WINDOW_MS; } catch { return false; }
 }
 
 /** Claude Code sessions whose working directory is the root or a folder inside it. */
 export function discoverClaudeCodeSessions(root: string, options: DiscoveryOptions = {}): AgentTraceSource[] {
-    const configDir = claudeConfigDir(options);
+    const configDir = claudeDirOf(options);
     return claudeCodeTranscriptFiles(root, options).map(({ file, sessionId, prompt }) => new JsonlFileAgentTraceSource({
         id: `claude-code:${sessionId}`, kind: 'claude-code', agent: 'Claude Code', file, title: titleFrom(prompt, 'Claude Code session'),
         createParser: () => new ClaudeCodeTranscriptParser(), createChatReader: () => new ClaudeChatReader(), companions: () => claudeSubagentTranscripts(file),
@@ -380,30 +371,10 @@ export function discoverClaudeCodeSessions(root: string, options: DiscoveryOptio
     }));
 }
 
-/** Numeric sub-folders of `dir` (YYYY, MM or DD), highest first; none when unreadable. */
-function sortedNumericDirs(dir: string): string[] {
-    try { return fs.readdirSync(dir).filter((name) => /^\d+$/.test(name)).sort().reverse().map((name) => path.join(dir, name)); } catch { return []; }
-}
-
-/** The newest day folders of a Codex sessions tree (YYYY/MM/DD), about 60 of them. */
-function newestCodexDays(sessionsDir: string): string[] {
-    const days: string[] = [];
-    for (const year of sortedNumericDirs(sessionsDir)) {
-        for (const month of sortedNumericDirs(year)) {
-            days.push(...sortedNumericDirs(month));
-            if (days.length >= 60) { break; }
-        }
-        if (days.length >= 60) { break; }
-    }
-    return days;
-}
-
 /** Codex sessions recorded with the root (or a folder inside it) as their cwd. */
 export function discoverCodexSessions(root: string, options: DiscoveryOptions = {}): AgentTraceSource[] {
-    const home = options.home ?? os.homedir();
-    const codexHome = options.codexHome ?? (process.env.CODEX_HOME || path.join(home, '.codex'));
-    // Newest days first: YYYY/MM/DD folders.
-    const days = newestCodexDays(path.join(codexHome, 'sessions'));
+    // About two months: whole ones, newest first.
+    const days = newestCodexDays(options.codexHome ?? codexHomeDir({ home: options.home }), 60);
     const candidates = newestFirst(days.flatMap(listJsonl), 200);
     const limit = options.limit ?? MAX_LIST;
     const sources: AgentTraceSource[] = [];
