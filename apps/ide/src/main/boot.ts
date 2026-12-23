@@ -48,7 +48,7 @@ export interface BootOptions {
     readonly isDevelopment: boolean;
     readonly isSmoke: boolean;
     readonly isBench: boolean;
-    /** The extension host script, out of the asar archive when packaged. */
+    /** The extension host script. */
     readonly extensionHostPath: string;
     /** #485: channels the shell answers itself (the Tauri core); they get no handler here. */
     readonly nativeChannels?: ReadonlySet<string>;

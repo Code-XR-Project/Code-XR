@@ -83,8 +83,8 @@ export interface AgentSessionsRuntime {
 const MAX_REGISTRY_RESPONSE = 32 * 1024 * 1024;
 
 /**
- * AF2: one registry GET through Chromium's network stack (`net.fetch`), so the
- * system's proxy and certificate settings apply as they do in the browser.
+ * AF2: one registry GET through the host's `net.fetch`, which is Node's fetch
+ * in the sidecar: the system's proxy settings do not reach it.
  */
 async function fetchRegistryJson(url: string): Promise<unknown> {
     const controller = new AbortController();
