@@ -169,7 +169,8 @@ test('#1215: with the default kinds the launcher also serves the three kinds of 
         assert.match(init.result.instructions, /get_agent_turns/);
         assert.match(init.result.instructions, /get_hotspots/);
         const tools = (await request('tools/list', {})).result.tools.map((tool) => tool.name).sort();
-        assert.deepEqual(tools, ['analyze_project', 'focus_file', 'get_agent_turns', 'get_functions', 'get_hotspots', 'get_metrics', 'get_scene_selection', 'open_scene', 'stop_scene']);
+        assert.deepEqual(tools, ['analyze_project', 'focus_file', 'get_agent_turns', 'get_hotspots', 'get_metrics', 'get_scene_selection', 'open_scene', 'stop_scene'], 'get_functions only where the host measures functions');
+        assert.match(init.result.instructions, /^Code-XR launcher/);
 
         const selected = (await request('tools/call', { name: 'get_scene_selection', arguments: {} })).result.content[0].text;
         assert.equal(selected, 'Selected in the scene (city, 5s ago): src/cart.ts, function total at line 3.');
@@ -222,12 +223,18 @@ test('#1215: only the kinds allowed are offered, and one turned off while the se
     try {
         const { createAgentMcpServer, DATA_TURNED_OFF } = out('codexrMcpServer.js');
         let metricsOn = true;
-        const { request } = rpc(createAgentMcpServer({ root: project, analysisDir: dir, stateFile: null }, undefined, { dataAllowed: (kind) => kind !== 'metrics' || metricsOn }));
-        await request('initialize', { protocolVersion: '2025-06-18', capabilities: {} });
+        const { request } = rpc(createAgentMcpServer({ root: project, analysisDir: dir, stateFile: null }, undefined, { servesFunctions: true, dataAllowed: (kind) => kind !== 'metrics' || metricsOn }));
+        const init = await request('initialize', { protocolVersion: '2025-06-18', capabilities: {} });
+        assert.match(init.result.instructions, /^Read-only Code-XR data/, 'no launcher (VS Code): its tools are not named');
+        assert.doesNotMatch(init.result.instructions, /analyze_project|focus_file|open_scene/);
         const tools = (await request('tools/list', {})).result.tools.map((tool) => tool.name).sort();
         assert.deepEqual(tools, ['get_agent_turns', 'get_functions', 'get_hotspots', 'get_metrics']);
         const none = (await request('tools/call', { name: 'get_agent_turns', arguments: {} })).result.content[0].text;
         assert.match(none, /no Agent Flow record of this chat yet/);
+        assert.match(none, /Open Project in Agent Flow/);
+        fs.writeFileSync(path.join(dir, 'data.json'), '[]');
+        const empty = (await request('tools/call', { name: 'get_hotspots', arguments: {} })).result;
+        assert.match(empty.content[0].text, /no file metrics: it was opened to watch an agent/);
         metricsOn = false;
         const refused = (await request('tools/call', { name: 'get_metrics', arguments: {} })).result;
         assert.equal(refused.isError, true);

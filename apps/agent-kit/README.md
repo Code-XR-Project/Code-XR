@@ -108,7 +108,7 @@ of `/config` (and of `/code-xr config`), all on by default: what you last
 selected in the scene (`claudeSeesSelection`, tool `get_scene_selection`), what
 each of its turns changed according to Agent Flow (`claudeSeesTurns`,
 `get_agent_turns`) and the hot spots and metrics (`claudeSeesMetrics`,
-`get_hotspots`, `get_metrics`, `get_functions`). Off, the tool is not offered;
+`get_hotspots`, `get_metrics`). Off, the tool is not offered;
 turned on, it reaches Claude in the next chat. See
 [docs/agents/code-xr-mcp.md](../../docs/agents/code-xr-mcp.md).
 

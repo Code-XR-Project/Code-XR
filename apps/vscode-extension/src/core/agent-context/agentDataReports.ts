@@ -141,7 +141,7 @@ export async function readAgentFlowDataset(analysisDir: string): Promise<AgentFl
     }
 }
 
-export const NO_AGENT_TURNS = 'Code-XR has no Agent Flow record of this chat yet: it starts with the first /code-xr in the project. Read the code (or git diff) instead.';
+export const NO_AGENT_TURNS = 'Code-XR has no Agent Flow record of this chat yet: it starts once Agent Flow follows the chat (/code-xr in Claude Code, "Open Project in Agent Flow" in VS Code, any chat of the Code-XR IDE). Read the code (or git diff) instead.';
 
 /** Read before the turns: what they are and what they are not. */
 export const TURNS_NOTE = 'Starting point, not a review: these are the files your own turns wrote through tools, as Agent Flow recorded them. Files not listed were not changed by you in those turns (edits by hand or by other tools are not here). Read the changed code before you conclude anything about it.';
