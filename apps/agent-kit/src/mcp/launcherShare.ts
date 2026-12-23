@@ -45,6 +45,7 @@ function describeInternet(share: ShareStatus): string {
     return [
         share.advice ? 'The scene is shared on the internet. Its link does not open for now:' : 'The scene is shared on the internet. Send this link to whoever you want in it:',
         share.url,
+        'If your terminal splits it into two lines, copy both.',
         // Before the QR code: a phone that opens the link too early is told for a while that it does not exist.
         share.advice ? `WARNING: ${share.advice}` : 'The link is active: it opens from this computer. Another network can need a minute more.',
         qrTerminalText(share.url),

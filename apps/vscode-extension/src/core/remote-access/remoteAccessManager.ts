@@ -14,6 +14,7 @@ import {
 } from './remoteSessionAuthority';
 import { CloudflaredBinaryManager, type CloudflaredDownload } from './cloudflaredBinaryManager';
 import { NoTunnelAddressError, quickTunnelAddress } from './quickTunnelAddress';
+import { invitationTokenOf, isWholeInvitationToken } from './invitationLink';
 import { linkAdvice, watchPublicLink, type LinkNews } from './publicLinkCheck';
 import { getLogger } from '../../platform/logging/sink';
 import { getHost } from '../host/hostRegistry';
@@ -410,7 +411,7 @@ export class RemoteAccessManager implements HostDisposable {
         }
         const configuration = profileManager.getConfiguration();
         const request = await this.postJson(`${invitationUrl.origin}/api/remote/pair/request`, {
-            invitationToken: invitationUrl.searchParams.get('invite'),
+            invitationToken: invitationTokenOf(invitationUrl),
             clientKind: 'codexr',
             installationId: profileManager.getInstallationId(),
             profile: configuration.profile,
@@ -599,7 +600,7 @@ export class RemoteAccessManager implements HostDisposable {
             parsed.protocol !== 'https:'
             || !parsed.hostname.endsWith('.trycloudflare.com')
             || parsed.pathname !== '/join'
-            || !/^[a-zA-Z0-9_-]{20,100}$/.test(parsed.searchParams.get('invite') || '')
+            || !isWholeInvitationToken(invitationTokenOf(parsed))
         ) {
             throw new Error('The link is not a valid Code-XR temporary invitation.');
         }
