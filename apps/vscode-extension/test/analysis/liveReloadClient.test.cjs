@@ -9,6 +9,7 @@ const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const { LIVE_CHANNEL_RUNTIME, createFakeWebSocketClass, createTimers, mathWithoutJitter } = require('../helpers/fakeLiveChannel.cjs');
+const { installCommonRuntime } = require('../helpers/runtimeAssembly.cjs');
 // What the generated main.js holds: the shared runtime, then the page script (liveReloadScripts.ts).
 const xrSource = `${LIVE_CHANNEL_RUNTIME}\n\n${fs.readFileSync(path.join(projectRoot, 'templates', 'xr', 'live', 'liveReloadXR.js'), 'utf8')}`;
 const domSource = `${LIVE_CHANNEL_RUNTIME}\n\n${fs.readFileSync(path.join(projectRoot, 'templates', 'xr', 'live', 'liveReloadDOM.js'), 'utf8')}`;
@@ -80,6 +81,7 @@ function loadXrClient({ dataEntities = [], offlineExport = false } = {}) {
     };
     context.WebSocket = createFakeWebSocketClass(sources);
     context.window = context;
+    installCommonRuntime(context);
     vm.runInNewContext(xrSource, context, { filename: 'main.js' });
     return { context, sources, timers, statuses };
 }

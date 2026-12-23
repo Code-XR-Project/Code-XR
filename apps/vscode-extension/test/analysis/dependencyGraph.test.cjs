@@ -5,7 +5,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..', '..');
-const { readAssembledRuntime } = require(path.join(root, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { installCommonRuntime, readAssembledRuntime } = require(path.join(root, 'test', 'helpers', 'runtimeAssembly.cjs'));
 const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8');
 
 test('dependency graph is a first-class analysis table mode', () => {
@@ -542,6 +542,7 @@ async function runNormalRefreshScenario(initialDataSource) {
       renormalizeAll() {},
     },
   };
+  installCommonRuntime(context);
   vm.runInNewContext(source, context);
 
   sharedRuntime.applySharedState({

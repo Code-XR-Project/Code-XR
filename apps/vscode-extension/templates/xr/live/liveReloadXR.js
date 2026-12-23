@@ -176,26 +176,6 @@
     }
 
     // --- Data-source cache busting -------------------------------------
-    // A babia-queryjson value is either the parsed object ({ url, ... }) or,
-    // before A-Frame initialised the component, the raw declaration string
-    // ("url: ./data.json; ..."). Both forms are read the same way, and any
-    // "url:" prefix that leaked into the url itself is stripped, which also
-    // heals a value already corrupted to "url: url: ./data.json".
-    function readQueryJsonUrl(value) {
-      let raw = '';
-      if (typeof value === 'string') {
-        const match = /(?:^|;)\s*url\s*:\s*([^;]*)/.exec(value);
-        raw = match ? match[1] : '';
-      } else if (value && typeof value.url === 'string') {
-        raw = value.url;
-      }
-      raw = raw.trim();
-      while (/^url\s*:/i.test(raw)) {
-        raw = raw.replace(/^url\s*:\s*/i, '');
-      }
-      return raw.trim();
-    }
-
     // Sets one query parameter and keeps every other one (comparison sources
     // carry ?revision=, which the old split('?')[0] dropped).
     function withQueryParam(url, key, value) {
@@ -226,7 +206,7 @@
       if (!queryjson) {
         return false;
       }
-      const currentUrl = readQueryJsonUrl(queryjson);
+      const currentUrl = window.CodeXRCommonRuntime.readQueryJsonUrl(queryjson);
       if (!currentUrl) {
         return false;
       }
