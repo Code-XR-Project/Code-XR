@@ -231,6 +231,8 @@ export class PreviewRenderer {
         const iframe = document.getElementById('contentFrame');
         const loadingContainer = document.getElementById('loadingContainer');
         const errorContainer = document.getElementById('errorContainer');
+        // VS Code gives its API once per page: a second call throws.
+        const vscode = typeof acquireVsCodeApi !== 'undefined' ? acquireVsCodeApi() : null;
         
         let loadTimeout;
         
@@ -259,13 +261,10 @@ export class PreviewRenderer {
         }
         
         function openInBrowser() {
-            if (typeof acquireVsCodeApi !== 'undefined') {
-                const vscode = acquireVsCodeApi();
-                vscode.postMessage({
-                    command: 'openExternal',
-                    url: '${escapedServerUrl}'
-                });
-            }
+            vscode?.postMessage({
+                command: 'openExternal',
+                url: '${escapedServerUrl}'
+            });
         }
         
         function setupLoadTimeout() {
@@ -293,13 +292,10 @@ export class PreviewRenderer {
         setupLoadTimeout();
         
         // Send ready message to extension
-        if (typeof acquireVsCodeApi !== 'undefined') {
-            const vscode = acquireVsCodeApi();
-            vscode.postMessage({
-                command: 'webviewReady',
-                url: '${escapedServerUrl}'
-            });
-        }
+        vscode?.postMessage({
+            command: 'webviewReady',
+            url: '${escapedServerUrl}'
+        });
     </script>
 </body>
 </html>`;
