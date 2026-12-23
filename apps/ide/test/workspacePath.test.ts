@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { childPath, folderArgument, isInside, parentPath, parseWorkspacePath, resolveInWorkspace, validateEntryName } from '../src/main/workspace/workspacePath.ts';
+import { childPath, folderArgument, isInside, parseWorkspacePath, resolveInWorkspace, validateEntryName } from '../src/main/workspace/workspacePath.ts';
 
 describe('parseWorkspacePath', () => {
     it('accepts the root and plain relative paths', () => {
@@ -77,13 +77,4 @@ describe('validateEntryName', () => {
             assert.throws(() => validateEntryName(name));
         });
     }
-});
-
-describe('parentPath', () => {
-    it('drops the last segment', () => {
-        assert.equal(parentPath('src/main/ipc.ts'), 'src/main');
-        assert.equal(parentPath('README.md'), '');
-        assert.equal(parentPath(''), '');
-        assert.throws(() => parentPath('../x'));
-    });
 });

@@ -92,11 +92,6 @@ export function validateEntryName(input: unknown): string {
     return name;
 }
 
-/** The parent of a validated workspace path (`''` for a top-level entry). */
-export function parentPath(relativePath: unknown): string {
-    return parseWorkspacePath(relativePath).slice(0, -1).join('/');
-}
-
 /** Joins a workspace-relative parent and a child name with `/`. */
 export function childPath(parent: string, name: string): string {
     return parent === '' ? name : `${parent}/${name}`;

@@ -1,6 +1,6 @@
-//! One open project folder, served in Rust (#485): the port of
-//! src/main/workspace/workspace.ts and workspacePath.ts, with the same
-//! answers, limits and refusals. Every path comes from the renderer and is
+//! One open project folder, served in Rust (#485). The sidecar's services read
+//! and write through src/main/workspace/workspace.ts, with the same answers,
+//! limits and refusals. Every path comes from the renderer and is
 //! workspace-relative (`/`-separated, `''` is the root); every file touched
 //! is checked, by real path, to be inside the folder, so neither `..` nor a
 //! symlink can lead out.
