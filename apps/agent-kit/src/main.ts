@@ -7,7 +7,8 @@ import { projectPaths, resolveInstallRoot, storageDirOf } from './host/kitPaths'
 import { cleanChats, describeCleanChats } from './mcp/cleanChats';
 import { createKitMcpServer } from './mcp/kitMcp';
 import { answerOtherChats } from './mcp/launcherCommand';
-import { KitRuntime, readSceneRecord } from './runtime/kitRuntime';
+import { KitRuntime } from './runtime/kitRuntime';
+import { readSceneRecord } from './runtime/projectScene';
 import { defaultExportFolder } from './runtime/sceneExport';
 import { readStoredSettings } from './settings/applySettings';
 import { settingsFromEnv } from './settings/kitSettings';

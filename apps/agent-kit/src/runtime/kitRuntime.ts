@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { AgentActionError, type AgentActions, type AgentFlowFollowInfo, type AnalysisDepth, type AnalyzeRequest, type FocusFileOptions, type OpenSceneRequest, type PointInfo, type SceneInfo, type StopInfo } from '@codexr/core/agent-context/agentActions';
+import { AgentActionError, type AgentActions, type AgentFlowFollowInfo, type AnalyzeRequest, type FocusFileOptions, type OpenSceneRequest, type PointInfo, type SceneInfo, type StopInfo } from '@codexr/core/agent-context/agentActions';
 import { agentOfClient, describeFollow, resolveFollow, type FollowContext } from '@codexr/core/agent-flow/agentFlowFollow';
 import { openAgentFlowInScenes, replayAgentFlowInScenes, waitForAgentFlowScene } from '@codexr/core/agent-flow/agentFlowService';
 import { listAgentTraceSources, summarizeSource } from '@codexr/core/agent-flow/agentTraceSources';
@@ -42,8 +42,9 @@ import { lanAddresses } from '@codexr/core/server/lanAddress';
 import { exportSession } from './sceneExport';
 import { SceneShare, type ShareNews, type ShareStatus } from './sceneShare';
 import { TurnSnapshots } from './turnSnapshots';
-import { SceneLink, askSceneLink, type SceneLinkAddress, type SceneLinkAnswer, type SceneLinkRequest } from './sceneLink';
-import { isProcessAlive, processAncestors, stopSceneProcess, writeSceneRecord, type SceneOwner } from './sceneStop';
+import { ProjectScene, readSceneRecord, type SceneRecord } from './projectScene';
+import type { SceneLinkAnswer, SceneLinkRequest } from './sceneLink';
+import { stopSceneProcess } from './sceneStop';
 
 /**
  * The Agent Kit's analysis runtime (#1102/#1103): the `AgentActions` of the
@@ -79,22 +80,6 @@ export interface KitRuntimeOptions {
     readonly chatPollMs?: number;
     /** The person's settings (#1154); null leaves the core's own as they are. */
     readonly settings?: KitSettings | null;
-}
-
-/** What `codexr status` reads from another process. */
-export interface SceneRecord {
-    readonly url: string;
-    readonly serverId: string;
-    readonly target: string;
-    readonly analysisDir: string | null;
-    readonly depth: AnalysisDepth;
-    readonly files: number | null;
-    readonly pid: number;
-    readonly startedAt: string;
-    /** Which agent session started it, for the plugin's SessionEnd hook (#1126). */
-    readonly owner?: SceneOwner;
-    /** Where the project's other chats ask for this scene (#1188). */
-    readonly link?: SceneLinkAddress;
 }
 
 interface RunningScene extends SceneRecord {
@@ -166,9 +151,6 @@ export function countAnalysedFiles(analysisDir: string | null): number | null {
     }
 }
 
-/** How long the process of a chat that ended may take to close its scene (main.ts gives it 5 s). */
-const OTHER_CLOSING_MS = 6000;
-
 let coreInitialized = false;
 
 export class KitRuntime implements AgentActions {
@@ -190,16 +172,15 @@ export class KitRuntime implements AgentActions {
     private networkKey: string | null = null;
     /** What the network was opened with: another one is seen by opening it again. */
     private networkCertificate = '';
-    /** Answers the project's other chats (#1188), and where they ask. */
-    private answerOthers: ((request: SceneLinkRequest) => Promise<string>) | null = null;
-    private link: SceneLink | null = null;
-    private answeringOther = false;
+    /** The project's scene as its other chats see it (#1188). */
+    private readonly project: ProjectScene;
     /** One analysis at a time: a second call waits for the first. */
     private queue: Promise<unknown> = Promise.resolve();
 
     public constructor(options: KitRuntimeOptions) {
         this.options = options;
         this.settings = options.settings ?? DEFAULT_KIT_SETTINGS;
+        this.project = new ProjectScene(options.paths.sceneFile, () => this.scene !== null);
         this.turns = new TurnSnapshots(options.root, options.paths.turnsDir);
         this.context = { ...contextFromHost(options.host), subscriptions: [] };
         this.ready = this.initialize();
@@ -337,8 +318,7 @@ export class KitRuntime implements AgentActions {
             sessionId: session?.id ?? null,
             madeWith: launchFingerprint(this.settings),
         };
-        // Without it another chat starts a scene of its own, as before.
-        this.link ??= this.answerOthers && await SceneLink.open((asked) => this.answerOther(asked)).catch(() => null);
+        await this.project.openLink();
         await this.publish();
         // The view is set before a browser opens, so the page lands in it.
         if (request.view === 'agent-flow') {
@@ -377,7 +357,7 @@ export class KitRuntime implements AgentActions {
             summary,
         };
         // The session asked for by id is the one that started this scene.
-        if (!this.answeringOther && resolution.exact && candidate?.kind === 'claude-code' && follow && candidate.id.endsWith(follow)) {
+        if (!this.project.answeringOther && resolution.exact && candidate?.kind === 'claude-code' && follow && candidate.id.endsWith(follow)) {
             this.ownerSessionId = candidate.id.slice(candidate.id.indexOf(':') + 1);
             await this.publish();
         }
@@ -723,50 +703,21 @@ export class KitRuntime implements AgentActions {
 
     /** How this process answers the project's other chats while it serves the scene (#1188). */
     public setAnswerOthers(answer: (request: SceneLinkRequest) => Promise<string>): void {
-        this.answerOthers = answer;
+        this.project.setAnswer(answer);
     }
 
-    private async answerOther(request: SceneLinkRequest): Promise<SceneLinkAnswer> {
-        if (!this.scene || !this.answerOthers) {
-            return null;
-        }
-        // The scene stays with the chat that opened it: when the other one ends, it does not.
-        this.answeringOther = true;
-        try {
-            return await this.answerOthers(request);
-        } finally {
-            this.answeringOther = false;
-        }
+    /** Asks the process that serves the project's scene; null when there is nobody else to ask. */
+    public askOwner(request: SceneLinkRequest): Promise<SceneLinkAnswer> {
+        return this.project.askOwner(request);
     }
 
-    /** Asks the process that serves the project's scene; null when this one does, nobody does, or it does not answer. */
-    public async askOwner(request: SceneLinkRequest): Promise<SceneLinkAnswer> {
-        const record = this.scene ? null : readSceneRecord(this.options.paths.sceneFile);
-        return record?.link && record.pid !== process.pid ? askSceneLink(record.link, request) : null;
-    }
-
-    /**
-     * Before this process starts the project's scene: the one of a process
-     * that did not answer goes first, so there are never two and the port is
-     * free. It is closing with its chat, or a version from before the link.
-     */
-    public async replaceOther(): Promise<void> {
-        const record = this.scene ? null : readSceneRecord(this.options.paths.sceneFile);
-        if (!record || record.pid === process.pid) {
-            return;
-        }
-        // One from before the link is not closing on its own.
-        for (let waited = 0; record.link && waited < OTHER_CLOSING_MS && isProcessAlive(record.pid); waited += 100) {
-            await new Promise((resolve) => { setTimeout(resolve, 100); });
-        }
-        // Serving nothing, it is another program with the number of a process that is gone.
-        if (isProcessAlive(record.pid) && await fetch(record.url, { method: 'HEAD' }).then(() => true, () => false)) {
-            await stopSceneProcess(this.options.paths.sceneFile, { selfPid: process.pid });
-        }
+    /** Before this process starts the project's scene: the one of a process that did not answer goes first. */
+    public replaceOther(): Promise<void> {
+        return this.project.replaceOther();
     }
 
     public async dispose(): Promise<void> {
-        this.link?.close();
+        this.project.closeLink();
         await this.ready.catch(() => undefined);
         await this.closeScene();
         RemoteAccessManager.getInstance()?.dispose();
@@ -784,23 +735,17 @@ export class KitRuntime implements AgentActions {
     /** Rewrites the live state the MCP read tools follow, and the scene record `codexr status` reads. */
     private async publish(): Promise<void> {
         this.revision++;
-        const { stateFile, sceneFile } = this.options.paths;
         const scene = this.scene;
-        await writeLiveState(stateFile, scene
+        await writeLiveState(this.options.paths.stateFile, scene
             ? { analysisDir: scene.analysisDir, targetRoot: scene.target, refreshState: 'settled', revision: this.revision, following: true }
             : { ...NO_SCENE_STATE, revision: this.revision });
-        if (scene) {
-            const { request: _request, sessionId: _sessionId, madeWith: _madeWith, ...record } = scene;
-            const owner: SceneOwner = {
-                sessionId: this.ownerSessionId ?? this.options.followContext?.().envSessionId ?? null,
-                ancestors: processAncestors(process.pid, 3),
-            };
-            await writeSceneRecord(sceneFile, { ...record, owner, ...(this.link ? { link: this.link.address } : {}) });
-        } else if ((readSceneRecord(sceneFile)?.pid ?? process.pid) === process.pid) {
-            // Never another process' one.
-            await fs.promises.rm(sceneFile, { force: true });
-        }
+        await this.project.write(scene && recordOf(scene), this.ownerSessionId ?? this.options.followContext?.().envSessionId ?? null);
     }
+}
+
+/** What other processes are told of a scene: nothing of how to make it again. */
+function recordOf({ request: _request, sessionId: _sessionId, madeWith: _madeWith, ...record }: RunningScene): SceneRecord {
+    return record;
 }
 
 function networkCertificate(settings: KitSettings): NetworkCertificate {
@@ -813,14 +758,3 @@ function networkCertificate(settings: KitSettings): NetworkCertificate {
             return { kind: 'generated' };
     }
 }
-
-/** The scene another `codexr` process serves for a project, when it is still alive. */
-export function readSceneRecord(sceneFile: string, alive: (pid: number) => boolean = isProcessAlive): SceneRecord | null {
-    try {
-        const record = JSON.parse(fs.readFileSync(sceneFile, 'utf8')) as SceneRecord;
-        return typeof record.url === 'string' && typeof record.pid === 'number' && alive(record.pid) ? record : null;
-    } catch {
-        return null;
-    }
-}
-
