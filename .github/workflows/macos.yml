@@ -22,7 +22,6 @@ on:
       - master
   push:
     branches:
-      - 'claude/project-thread-vab4ae' # PROBE
       - master
       - 'v[0-9]*'
       - ide
