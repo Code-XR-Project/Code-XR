@@ -1,0 +1,84 @@
+name: macOS
+
+# Code-XR on macOS (#1206): the same gates as ci.yml and ide-tauri.yml, called from
+# here with a macOS runner, after each merge into a working branch, on pull requests to
+# master (a release) and on demand.
+#
+# Why apart from the pull requests: GitHub often has no macOS machine to give. It drops
+# the job after 15 to 30 minutes in the queue and marks the whole run as failed, with an
+# email, although nothing was tested. Here those jobs may end without a result, and
+# `verdict` decides: it fails only when a job really ran on a Mac and did not pass. A job
+# that got no machine is a warning in the run's summary; re-run it, or let the next merge
+# test it.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - master
+  push:
+    branches:
+      - master
+      - 'v[0-9]*'
+      - ide
+      - 'feature/**'
+    paths-ignore:
+      - '**/*.md'
+      - 'media/**'
+      - 'pages/**'
+
+permissions:
+  contents: read
+  actions: read
+
+# Only the newest merge of a branch matters: machines are scarce.
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  suites:
+    uses: ./.github/workflows/ci.yml
+    with:
+      os: '["macos-latest"]'
+
+  ide:
+    uses: ./.github/workflows/ide-tauri.yml
+    with:
+      os: '["macos-latest"]'
+
+  verdict:
+    name: verdict
+    needs: [suites, ide]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail only on what ran and did not pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name | test("macos")) | [.name, .conclusion, (.steps | length)] | @tsv' > jobs.tsv
+          cat jobs.tsv
+          if [ ! -s jobs.tsv ]; then echo "::error::No macOS job in this run"; exit 1; fi
+          failed=0
+          echo "| Job | Result |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          while IFS=$'\t' read -r name conclusion steps; do
+            result="$conclusion"
+            case "$conclusion" in
+              success|skipped) ;;
+              *)
+                # No step ever started: no machine, so no result.
+                if [ "$steps" -eq 0 ]; then
+                  result="not tested (GitHub gave no macOS machine)"
+                  echo "::warning::$name: $result"
+                else
+                  failed=1
+                  echo "::error::$name: $conclusion"
+                fi ;;
+            esac
+            echo "| $name | $result |" >> "$GITHUB_STEP_SUMMARY"
+          done < jobs.tsv
+          exit "$failed"
