@@ -54,6 +54,7 @@
 | `test/README.md` | EN | Test suite layout and commands |
 | `backend/manual_test/README.md` | EN | Per-language fixtures for `npm run test:analysis` |
 | `docs/cleanup/README.md` (repository root) | EN | The v1.2.1 deep-cleanup epic (#26): story map, baseline, how "no functionality lost" is proved; links the documents below |
+| `docs/cleanup/2026-12/README.md` (repository root) | EN | The second audit and cleanup (December 2026): the five audit reports, the list by part, who owns which folder, the protocol per commit |
 | `docs/cleanup/REPORT.md` | EN | **Final report of the cleanup**: findings, every story and PR, behaviour-neutrality evidence, exit criteria, what is left for 1.3.0, automated E2E results and the consolidated maintainer F5 checklist |
 | `docs/cleanup/feature-baseline.md` | EN | Inventory of everything the extension contributes and does (pinned by `test/baseline/`), with the §10 verification checklist |
 | `docs/cleanup/src-layout.md`, `src-move-map.json` | EN | Story #55: the feature-first `src/` layout and the old → new path map |
