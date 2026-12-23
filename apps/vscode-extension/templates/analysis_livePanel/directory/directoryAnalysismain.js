@@ -651,32 +651,24 @@ function getFileComplexityClassification(avgCCN) {
   if (avgCCN <= 5) {
     return {
       category: 'low',
-      label: 'Low',
-      cssClass: 'low-complexity',
-      color: '#27ae60' // Green
+      cssClass: 'low-complexity'
     };
   }
   if (avgCCN <= 10) {
     return {
       category: 'medium',
-      label: 'Medium', 
-      cssClass: 'medium-complexity',
-      color: '#f39c12' // Orange
+      cssClass: 'medium-complexity'
     };
   }
   if (avgCCN <= 20) {
     return {
       category: 'high',
-      label: 'High',
-      cssClass: 'high-complexity', 
-      color: '#e67e22' // Dark orange
+      cssClass: 'high-complexity'
     };
   }
   return {
     category: 'critical',
-    label: 'Critical',
-    cssClass: 'critical-complexity',
-    color: '#e74c3c' // Red
+    cssClass: 'critical-complexity'
   };
 }
 
@@ -783,45 +775,6 @@ function initializeDependencyGraphSummary() {
 // (templates/components/livepanel/historicalPanel.js).
 
 const historicalPanel = new CodexrHistoricalPanel();
-
-// Handle messages from the extension
-window.addEventListener('message', event => {
-  const message = event.data;
-  debugLog(' Received message from extension:', message);
-  switch (message.command) {
-    case 'updateData':
-      debugLog(' Processing updateData message with:', message.data);
-      // Store the new data
-      window.analysisData = message.data;
-      // Reload the analysis with new data
-      loadAnalysisData(message.data);
-      debugLog(' Data updated successfully');
-      break;
-    case 'refresh':
-      debugLog(' Processing refresh command');
-      // Try to reload from window.analysisData if available
-      if (window.analysisData) {
-        debugLog(' Refreshing with existing window.analysisData');
-        loadAnalysisData(window.analysisData);
-      } else {
-        debugLog(' No analysisData available, attempting to fetch from data.json');
-        // Attempt to fetch data.json directly
-        fetch('./data.json')
-          .then(response => response.json())
-          .then(data => {
-            debugLog(' Fetched data from data.json:', data);
-            window.analysisData = data;
-            loadAnalysisData(data);
-          })
-          .catch(error => {
-            console.error(' Failed to fetch data.json:', error);
-          });
-      }
-      break;
-    default:
-      debugLog(' Unknown message command:', message.command);
-  }
-});
 
 // Initialize when DOM is loaded
 document.addEventListener('DOMContentLoaded', function() {
