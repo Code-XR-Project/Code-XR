@@ -407,7 +407,7 @@ export class HttpServer {
     public endRemoteSessions(): number {
         const guests = this.collaborationRoomServer?.endRemoteSessions() ?? 0;
         [this.broadcastSignalingServer, this.liveChannelEndpoint].forEach((sockets) => sockets?.closeWhere((request) => this.policy.isRemoteRequest(request)));
-        this.remoteSessionAuthority.revokeAll();
+        this.remoteSessionAuthority.revokeRemote();
         return guests;
     }
 

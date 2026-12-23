@@ -377,7 +377,7 @@ export class RemoteAccessManager implements HostDisposable {
         const remoteServer = this.getRemoteServer(server);
         const guests = remoteServer?.endRemoteSessions?.() ?? 0;
         remoteServer?.setRemotePublicUrl(null);
-        this.getAuthority(server)?.revokeAll();
+        this.getAuthority(server)?.revokeRemote();
         if (guests > 0 && !this.disposed) {
             await new Promise((resolve) => { setTimeout(resolve, GOODBYE_MS); });
         }
@@ -587,7 +587,7 @@ export class RemoteAccessManager implements HostDisposable {
         this.shares.delete(serverId);
         const server = getActiveServerRegistry().getServer(serverId);
         this.getRemoteServer(server)?.setRemotePublicUrl(null);
-        this.getAuthority(server)?.revokeAll();
+        this.getAuthority(server)?.revokeRemote();
         this.updateState(serverId, {
             status: 'error',
             pendingRequests: 0,

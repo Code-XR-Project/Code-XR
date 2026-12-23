@@ -149,7 +149,7 @@ test('cloudflared is pinned, checksum-verified, and launched without a shell', (
     assert.match(remoteManager, /shell: false/);
     assert.match(remoteManager, /windowsHide: true/);
     assert.match(readProjectFile('src', 'core', 'remote-access', 'quickTunnelAddress.ts'), /trycloudflare\\\.com/);
-    assert.match(remoteManager, /revokeAll\(\)/);
+    assert.match(remoteManager, /revokeRemote\(\)/);
 });
 
 test('active servers exposes expandable information, participants, and conditional invitations', () => {

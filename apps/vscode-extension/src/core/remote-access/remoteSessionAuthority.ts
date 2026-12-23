@@ -16,7 +16,7 @@ import {
 
 /**
  * An invitation lives for as long as the host keeps sharing: it is minted once
- * per share and dies only through revocation (`revokeSession`/`revokeAll` when
+ * per share and dies only through revocation (`revokeRemote` when
  * sharing stops). It used to carry a 30-minute TTL, which silently outlived
  * the sidebar's copy of the link: the tunnel stayed up, the sidebar kept
  * showing the address, and guests got a 404. The real gate against a leaked
@@ -447,14 +447,29 @@ export class RemoteSessionAuthority {
         return existed;
     }
 
-    public revokeAll(): void {
+    /**
+     * Ends a share (#1229): its invitations, who was waiting, and every session
+     * of a guest with the credentials that resolve to it. The sessions and
+     * one-use links of this computer stay.
+     */
+    public revokeRemote(): void {
         this.invitations.clear();
         this.pairingRequests.clear();
+        this.browserIdentities.clear();
+        for (const session of [...this.sessions.values()]) {
+            if (session.remote) {
+                this.revokeSession(session.sessionId);
+            }
+        }
+        this.emitPendingCount();
+    }
+
+    /** The server closes: nobody keeps anything. */
+    public revokeAll(): void {
+        this.revokeRemote();
         this.sessions.clear();
         this.extensionTokens.clear();
         this.browserTokens.clear();
-        this.browserIdentities.clear();
-        this.emitPendingCount();
     }
 
     private createSession(
