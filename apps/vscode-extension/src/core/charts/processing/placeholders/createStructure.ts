@@ -137,7 +137,7 @@ export class CreateStructure {
             ];
 
             for (const pattern of patterns) {
-                result = result.replace(pattern, value);
+                result = result.replace(pattern, () => value);
             }
         }
 

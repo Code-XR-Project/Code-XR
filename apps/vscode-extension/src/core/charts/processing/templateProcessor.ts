@@ -111,7 +111,7 @@ export class TemplateProcessor {
             // First, replace chart component placeholder
             let templateWithChart = xrTemplate.replace(
                 /\$\{CHART_COMPONENT\}|\{\{\s*CHART_COMPONENT\s*\}\}/g,
-                chartResult.chartHtml || ''
+                () => chartResult.chartHtml || ''
             );
 
             // Then replace all structural placeholders

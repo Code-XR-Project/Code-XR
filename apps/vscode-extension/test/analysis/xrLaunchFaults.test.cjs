@@ -76,3 +76,18 @@ test('ANA-B12: a wrong XR configuration is reported once', async () => {
         assert.deepEqual([statuses.at(-1)[1], statuses.at(-1)[3]], ['error', message]);
     });
 });
+
+test('ANA-B13: a name with $& or $$ reaches the page as it is', async () => {
+    await withContext(async ({ context, requireOut }) => {
+        const { TemplateProcessor } = requireOut('core/charts/processing/templateProcessor.js');
+        const outputPath = path.join(context.globalStorageUri.fsPath, 'index.html');
+        fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+        const title = "File Analysis: $$cash$&-$'.ts";
+        const mappings = [['area', 'loc'], ['height', 'loc'], ['color', 'loc']].map(([dimension, dataField]) => ({ dimension, dataField }));
+        const result = await TemplateProcessor.generateXRVisualization('boats', mappings, title, 'data.json', context, outputPath, [], { xrTargetType: 'file', fieldTypeMap: { loc: 'numeric' } });
+        assert.deepEqual(result, { success: true });
+        const html = fs.readFileSync(outputPath, 'utf8');
+        assert.ok(html.includes(`<title>${title}</title>`), html.match(/<title>.*/)?.[0]);
+        assert.equal(/\$\{TITLE\}|\{\{TITLE\}\}/.test(html), false);
+    });
+});
