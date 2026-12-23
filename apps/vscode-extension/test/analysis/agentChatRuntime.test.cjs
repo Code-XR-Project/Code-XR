@@ -138,6 +138,6 @@ test('the words being said now are a draft until they are in the conversation; a
     assert.equal(chat.draftOf({ draft: 'said before' }), null);
     assert.deepEqual(plain(chat.draftOf({ listening: true, draft: 'Run the' })), { stage: 'listening', text: 'Run the' });
     assert.deepEqual(plain(chat.draftOf({ sending: true })), { stage: 'sending', text: '' });
-    assert.deepEqual(plain(chat.cleanEntries([null, { text: 3 }, { text: '' }, { text: 'Hi', who: 'boss' }])), [{ id: '', who: 'agent', name: '', text: 'Hi', at: 0, final: true }]);
+    assert.deepEqual(plain(chat.cleanEntries([null, { text: 3 }, { text: '' }, { text: 'Hi', who: 'boss' }])), [{ id: '', who: 'agent', name: '', text: 'Hi', at: 0, final: true, typed: false }]);
     assert.deepEqual(plain(chat.cleanEntries('x')), []);
 });

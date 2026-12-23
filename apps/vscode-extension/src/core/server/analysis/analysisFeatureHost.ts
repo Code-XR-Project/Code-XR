@@ -224,6 +224,13 @@ export class AnalysisFeatureHost {
             context: this.config.extensionContext,
             disposables: this.refreshCoordinatorDisposables,
             publish: (entity) => this.hooks.getRoom()?.upsertServerEntity(this.hooks.getRoomId(), { ...entity }),
+            chatRoom: () => {
+                const room = this.hooks.getRoom();
+                return room ? {
+                    getSharedEntity: (kind, id) => room.getServerEntity(this.hooks.getRoomId(), kind, id),
+                    upsertSharedEntity: (entity) => room.upsertServerEntity(this.hooks.getRoomId(), entity),
+                } : null;
+            },
             activate: () => { void this.activateAnalysisViewMode('agent-flow', 'agent-flow'); },
         };
     }

@@ -3,6 +3,7 @@ import { registerAllCommands } from './app/commands/registerAllCommands';
 import { registerMetricsInEditor } from './features/metrics-in-editor/metricsInEditor';
 import { registerCommitAutomations } from './features/automations/commitAutomations';
 import { registerCodexrMcpProvider } from './features/ai-agents/services/codexrMcpProvider';
+import { registerTerminalChats } from './features/ai-agents/services/terminalChatsService';
 import { registerPointingTool } from './features/ai-agents/services/pointingTool';
 import { registerRiskLens } from './features/ai-agents/services/riskLens';
 import { isFeaturePaused, PAUSABLE_FEATURES } from './core/analysis/launch/pausedFeatures';
@@ -27,6 +28,7 @@ import { initializeExtensionContext } from './platform/extensionContext';
 import { initializeHost } from './core/host/hostRegistry';
 import { createVSCodeHost } from './app/host/vscodeHost';
 import { setLaunchNotifier } from './core/server/launchNotifier';
+import { showFollowedChat } from './core/server/analysis/followedChat';
 import * as launchNotifications from './features/active-servers/views/launchNotifications';
 import { setServerPanelCloser } from './core/server/serverPanels';
 import { getPanelManager } from './platform/webview/panelManager';
@@ -41,6 +43,10 @@ let globalModularTreeDataProvider: ModularTreeDataProvider | null = null;
 
 /** What AI agents can call in this VS Code (feature-detected: an older one gets nothing). */
 function registerAgentTools(context: vscode.ExtensionContext): void {
+    // #1224: the scene's panel shows the conversation of the session Agent Flow follows.
+    showFollowedChat(true);
+    // And its microphone talks to the Claude Code of a terminal here.
+    registerTerminalChats(context);
     // #632: the Code-XR MCP server.
     registerCodexrMcpProvider(context);
     // #1223: VS Code's own AI chat points at the building of the file it talks about.

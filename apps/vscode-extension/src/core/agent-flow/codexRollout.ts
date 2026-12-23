@@ -106,6 +106,12 @@ function shellStep(id: string, at: number, name: string, command: string): StepE
     return step;
 }
 
+/** What the person typed in a user message, or null for the context Codex adds as theirs. */
+export function rolloutPrompt(item: Record<string, unknown>): string | null {
+    const text = userText(item);
+    return text && !SYNTHETIC_PREFIXES.some((prefix) => text.startsWith(prefix)) ? text : null;
+}
+
 export class CodexRolloutParser {
     private readonly calls = new Map<string, CallKind>();
     /** A search's command, until its output names the hits. */
@@ -204,8 +210,8 @@ export class CodexRolloutParser {
     }
 
     private userMessage(item: Json, at: number): AgentTraceEvent[] {
-        const text = userText(item);
-        if (!text || SYNTHETIC_PREFIXES.some((prefix) => text.startsWith(prefix))) {
+        const text = rolloutPrompt(item);
+        if (!text) {
             return [];
         }
         const events: AgentTraceEvent[] = [];

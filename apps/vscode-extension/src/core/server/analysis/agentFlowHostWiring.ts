@@ -14,6 +14,8 @@ import type { AgentFlowEntity, AgentFlowFileFunctions } from '../../agent-flow/a
 import { analysisRefreshCoordinator } from '../../analysis/refresh/analysisRefreshCoordinator';
 import { ExecutePython } from '../../analysis/python/executePython';
 import { parseFunctionMetrics } from '../../metrics/functionMetrics';
+import type { AgentChatRoom } from './agentChatLog';
+import { followChatInPanel } from './followedChat';
 import type { CoreContext } from '../../host/hostPaths';
 
 /** Written files re-read per refresh at most (one backend run each). */
@@ -38,6 +40,8 @@ export interface AgentFlowWiringInput {
     readonly staticRoot: string;
     /** Upserts the entity into the room (no-op without one). */
     readonly publish: (entity: AgentFlowEntity) => void;
+    /** The room's conversation with the AI (#1224), or null while there is no room. */
+    readonly chatRoom?: () => AgentChatRoom | null;
     /** Switches the scenes of this server to the agent-flow mode. */
     readonly activate: () => void;
     /** Where the wiring's disposers go (the host's refresh disposables). */
@@ -104,6 +108,7 @@ export function wireAgentFlow(input: AgentFlowWiringInput): AgentFlowSlot {
             input.publish(entity);
         }),
         analysisRefreshCoordinator.registerHandler(input.sessionId, 'agent-flow', async () => service.requestRefresh()),
+        followChatInPanel(service, () => input.chatRoom?.() ?? null),
         registerAgentFlowController({ service, activate: input.activate }),
     );
     return { service, reason: '' };
