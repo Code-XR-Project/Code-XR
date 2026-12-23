@@ -1,9 +1,9 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { AgentActionError, type AgentActions, type AgentFlowFollowInfo, type AnalyzeRequest, type FocusFileOptions, type OpenSceneRequest, type PointInfo, type SceneInfo, type StopInfo } from '@codexr/core/agent-context/agentActions';
-import { agentOfClient, describeFollow, resolveFollow, type FollowContext } from '@codexr/core/agent-flow/agentFlowFollow';
-import { openAgentFlowInScenes, replayAgentFlowInScenes, waitForAgentFlowScene } from '@codexr/core/agent-flow/agentFlowService';
-import { listAgentTraceSources, summarizeSource } from '@codexr/core/agent-flow/agentTraceSources';
+import { agentOfClient, type FollowContext } from '@codexr/core/agent-flow/agentFlowFollow';
+import { replayAgentFlowInScenes } from '@codexr/core/agent-flow/agentFlowService';
+import { listAgentTraceSources } from '@codexr/core/agent-flow/agentTraceSources';
 import { readMetrics, type FileMetrics } from '@codexr/core/agent-context/analysisFiles';
 import { NO_SCENE_STATE, writeLiveState } from '@codexr/core/agent-context/analysisState';
 import { AnalysisOrchestrator } from '@codexr/core/analysis/analysisOrchestrator';
@@ -36,10 +36,11 @@ import type { HeadlessHost } from '../host/headlessHost';
 import type { ProjectPaths } from '../host/kitPaths';
 import { applyToCore, storeSettings } from '../settings/applySettings';
 import { DEFAULT_KIT_SETTINGS, launchFingerprint, type KitSettings } from '../settings/kitSettings';
-import { claudeCodeTranscriptFile, readLastTurn, type LastTurn } from '@codexr/core/server/analysis/lastTurn';
+import { readLastTurn, type LastTurn } from '@codexr/core/server/analysis/lastTurn';
 import { exportSession } from './sceneExport';
 import { SceneShare, type ShareNews, type ShareStatus } from './sceneShare';
 import { TurnSnapshots } from './turnSnapshots';
+import { ChatFollower } from './chatFollower';
 import { HeadsetAccess } from './headsetAccess';
 import { ProjectScene, readSceneRecord, type SceneRecord } from './projectScene';
 import type { SceneLinkAnswer, SceneLinkRequest } from './sceneLink';
@@ -157,11 +158,9 @@ export class KitRuntime implements AgentActions {
     private readonly context: CoreContext & { subscriptions: { dispose(): unknown }[] };
     private readonly ready: Promise<void>;
     private scene: RunningScene | null = null;
-    /** What the scene follows in Agent Flow, when it was asked for. */
-    private agentFlow: AgentFlowFollowInfo | null = null;
+    /** Which chat the scene follows in Agent Flow. */
+    private readonly chats: ChatFollower;
     private ownerSessionId: string | null = null;
-    /** Waiting for a chat's transcript to appear (followWhenStarted). */
-    private chatWait: NodeJS.Timeout | null = null;
     private revision = 0;
     private pendingLaunch: ((launch: { url: string; serverId: string }) => void) | null = null;
     private readonly turns: TurnSnapshots;
@@ -177,6 +176,19 @@ export class KitRuntime implements AgentActions {
         this.options = options;
         this.settings = options.settings ?? DEFAULT_KIT_SETTINGS;
         this.project = new ProjectScene(options.paths.sceneFile, () => this.scene !== null);
+        this.chats = new ChatFollower({
+            target: () => this.scene?.target ?? null,
+            context: () => options.followContext?.() ?? {},
+            onOwnChat: async (sessionId) => {
+                // The session asked for by id is the one that started this scene, unless another chat asks.
+                if (!this.project.answeringOther) {
+                    this.ownerSessionId = sessionId;
+                    await this.publish();
+                }
+            },
+            sceneTimeoutMs: options.agentFlowTimeoutMs,
+            pollMs: options.chatPollMs,
+        });
         this.turns = new TurnSnapshots(options.root, options.paths.turnsDir);
         this.context = { ...contextFromHost(options.host), subscriptions: [] };
         this.ready = this.initialize();
@@ -318,79 +330,15 @@ export class KitRuntime implements AgentActions {
         await this.publish();
         // The view is set before a browser opens, so the page lands in it.
         if (request.view === 'agent-flow') {
-            await this.followAgent(request.follow ?? null);
+            await this.chats.follow(target, request.follow ?? null);
         }
         const opened = request.open ? await this.options.host.openExternal(this.scene.url) : false;
         return this.info(opened);
     }
 
-    /**
-     * Opens Agent Flow in the running scene on the session `follow` names
-     * (#1124). The mode and the session are the server's state, published to
-     * the scene's room: a page that connects later gets both in the room
-     * snapshot it joins with, so it lands in Agent Flow too.
-     */
-    private async followAgent(follow: string | null): Promise<AgentFlowFollowInfo> {
-        const scene = this.scene as RunningScene;
-        const sources = listAgentTraceSources(scene.target).map(summarizeSource);
-        const resolution = resolveFollow(follow, sources, this.options.followContext?.() ?? {});
-        let summary = describeFollow(resolution);
-        let sourceId = resolution.sourceId;
-        if (sourceId) {
-            const ready = await waitForAgentFlowScene(scene.target, this.options.agentFlowTimeoutMs ?? 15_000);
-            const reached = ready ? openAgentFlowInScenes(scene.target, sourceId) : 0;
-            if (reached === 0) {
-                sourceId = null;
-                summary = 'Agent Flow could not be opened in this scene; it shows its default view. Pick the session in the scene\'s Analyses menu.';
-            }
-        }
-        const candidate = sourceId ? resolution.candidate : null;
-        this.agentFlow = {
-            sourceId,
-            agent: candidate?.agent ?? null,
-            label: candidate?.label ?? null,
-            live: candidate?.live ?? false,
-            summary,
-        };
-        // The session asked for by id is the one that started this scene.
-        if (!this.project.answeringOther && resolution.exact && candidate?.kind === 'claude-code' && follow && candidate.id.endsWith(follow)) {
-            this.ownerSessionId = candidate.id.slice(candidate.id.indexOf(':') + 1);
-            await this.publish();
-        }
-        return this.agentFlow;
-    }
-
-    /**
-     * Follows a Claude Code chat that has no transcript yet (#1144): Claude
-     * Code writes it with the chat's first message, and `/code-xr` answered
-     * without a model turn can be the first thing typed. Looks for the file
-     * until it is there, the scene stops, or another chat is asked for.
-     */
+    /** Follows a Claude Code chat that has written nothing yet, as soon as it does (#1144). */
     public followWhenStarted(sessionId: string): void {
-        this.stopWaitingForChat();
-        this.chatWait = setInterval(() => {
-            const scene = this.scene;
-            if (!scene) {
-                this.stopWaitingForChat();
-                return;
-            }
-            if (!claudeCodeTranscriptFile(sessionId)) {
-                return;
-            }
-            const sources = listAgentTraceSources(scene.target).map(summarizeSource);
-            if (resolveFollow(sessionId, sources).exact) {
-                this.stopWaitingForChat();
-                void this.followAgent(sessionId).catch(() => undefined);
-            }
-        }, this.options.chatPollMs ?? 1500);
-        this.chatWait.unref();
-    }
-
-    private stopWaitingForChat(): void {
-        if (this.chatWait) {
-            clearInterval(this.chatWait);
-            this.chatWait = null;
-        }
+        this.chats.followWhenStarted(sessionId);
     }
 
     public async refresh(): Promise<SceneInfo> {
@@ -412,7 +360,7 @@ export class KitRuntime implements AgentActions {
             return this.analyze({ ...request, ...options, setupPython: false });
         }
         if (options.view === 'agent-flow') {
-            await this.followAgent(options.follow ?? null);
+            await this.chats.follow(this.scene.target, options.follow ?? null);
         }
         return this.info(options.open ? await this.options.host.openExternal(this.scene.url) : false);
     }
@@ -442,7 +390,7 @@ export class KitRuntime implements AgentActions {
             scene: own ?? readSceneRecord(this.options.paths.sceneFile),
             servedHere: !!own,
             viewers: own ? sceneViewerCount([own.serverId]) : null,
-            agentFlow: own ? this.agentFlow : null,
+            agentFlow: own ? this.chats.current : null,
             headset: own ? getActiveServerRegistry().getServer(own.serverId)?.lan ?? null : null,
             share: own ? this.sharing.status() : null,
         };
@@ -653,9 +601,8 @@ export class KitRuntime implements AgentActions {
     /** Stops the running scene, if any, and tells the read tools that no analysis is open. */
     private async closeScene(): Promise<void> {
         const scene = this.scene;
-        this.stopWaitingForChat();
+        this.chats.stop();
         this.scene = null;
-        this.agentFlow = null;
         await this.sharing.stop('The scene is not shared any more: another one took its place. /code-xr share internet on makes a new link.');
         if (scene) {
             await ServerControl.stopServer(scene.serverId, { silent: true }).catch(() => false);
@@ -688,9 +635,10 @@ export class KitRuntime implements AgentActions {
 
     private info(opened: boolean): SceneInfo {
         const scene = this.scene as RunningScene;
+        const agentFlow = this.chats.current;
         return {
             url: scene.url, target: scene.target, analysisDir: scene.analysisDir, depth: scene.depth, files: scene.files, opened,
-            ...(this.agentFlow ? { agentFlow: this.agentFlow } : {}),
+            ...(agentFlow ? { agentFlow } : {}),
         };
     }
 
