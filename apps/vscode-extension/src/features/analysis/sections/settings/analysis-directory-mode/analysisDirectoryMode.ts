@@ -168,11 +168,7 @@ export class AnalysisDirectorySetting {
      * Save the current mode to VS Code settings
      */
     private async saveModeToSettings(): Promise<void> {
-        try {
-            await this.storage.setAnalysisDirectoryMode(this.currentMode);
-            logger.debug(() => `Saved analysis directory mode: ${this.currentMode}`);
-        } catch (error) {
-            logger.error('Error saving analysis directory mode:', error);
-        }
+        await this.storage.setAnalysisDirectoryMode(this.currentMode);
+        logger.debug(() => `Saved analysis directory mode: ${this.currentMode}`);
     }
 }

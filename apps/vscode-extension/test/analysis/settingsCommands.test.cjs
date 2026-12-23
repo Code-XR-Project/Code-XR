@@ -55,3 +55,21 @@ test('ANA-B4: Reset to Defaults stores the defaults of a new installation', asyn
         assert.deepEqual(stored(), fresh);
     });
 });
+
+for (const [command, answers, failure] of [
+    ['codeXR.analysis.toggleAnalysisFileMode', [], 'Failed to toggle analysis file mode: Error: disk full'],
+    ['codeXR.analysis.selectAnalysisDirectoryMode', ['LivePanel'], 'Failed to select directory analysis mode: disk full'],
+    ['codeXR.analysis.toggleViewTheme', [], 'Failed to toggle view theme: Error: disk full'],
+    ['codeXR.analysis.toggleAutoAnalysisEnabled', [], 'Failed to toggle auto-analysis state: Error: disk full'],
+    ['codeXR.analysis.selectAutoAnalysisDelay', ['5 Seconds'], 'Failed to set auto-analysis delay to 5s: Error: disk full'],
+]) {
+    test(`${command} says so when the setting cannot be saved`, async () => {
+        await withSettingsCommands(async ({ fake, run, storage, stored }) => {
+            const before = stored();
+            storage.saveConfiguration = async () => { throw new Error('disk full'); };
+            await run(command, answers);
+            assert.deepEqual(fake.messages.map(({ kind, message }) => [kind, message]), [['error', failure]]);
+            assert.deepEqual(stored(), before);
+        });
+    });
+}

@@ -96,11 +96,7 @@ export class ViewThemeSetting {
      * Save theme to globalStorage
      */
     private async saveThemeToSettings(): Promise<void> {
-        try {
-            await this.storage.setViewTheme(this.currentTheme);
-            logger.debug(() => `Saved view theme to storage: ${this.currentTheme}`);
-        } catch (error) {
-            logger.error('Error saving theme to storage:', error);
-        }
+        await this.storage.setViewTheme(this.currentTheme);
+        logger.debug(() => `Saved view theme to storage: ${this.currentTheme}`);
     }
 }

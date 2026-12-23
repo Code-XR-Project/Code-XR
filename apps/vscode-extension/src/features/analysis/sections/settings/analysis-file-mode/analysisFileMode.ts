@@ -83,11 +83,7 @@ export class AnalysisFileSetting {
      * Save mode to globalStorage
      */
     private async saveModeToSettings(): Promise<void> {
-        try {
-            await this.storage.setAnalysisFileMode(this.currentMode);
-            logger.debug(() => `Saved analysis file mode to storage: ${this.currentMode}`);
-        } catch (error) {
-            logger.error('Error saving mode to storage:', error);
-        }
+        await this.storage.setAnalysisFileMode(this.currentMode);
+        logger.debug(() => `Saved analysis file mode to storage: ${this.currentMode}`);
     }
 }

@@ -99,11 +99,7 @@ export class AutoAnalysisEnabledSetting {
      * Save state to storage
      */
     private async saveStateToSettings(): Promise<void> {
-        try {
-            await this.storage.setAutoAnalysisEnabled(this.currentEnabled);
-            logger.debug(() => `Saved auto-analysis enabled state to storage: ${this.currentEnabled}`);
-        } catch (error) {
-            logger.error('Error saving state to storage:', error);
-        }
+        await this.storage.setAutoAnalysisEnabled(this.currentEnabled);
+        logger.debug(() => `Saved auto-analysis enabled state to storage: ${this.currentEnabled}`);
     }
 }

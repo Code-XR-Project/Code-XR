@@ -125,11 +125,7 @@ export class AutoAnalysisDelaySetting {
      * Save delay to globalStorage
      */
     private async saveDelayToSettings(): Promise<void> {
-        try {
-            await this.storage.setAutoAnalysisDelay(this.currentDelayConfig);
-            logger.debug(`Saved auto-analysis delay to storage:`, this.currentDelayConfig);
-        } catch (error) {
-            logger.error('Error saving delay to storage:', error);
-        }
+        await this.storage.setAutoAnalysisDelay(this.currentDelayConfig);
+        logger.debug(`Saved auto-analysis delay to storage:`, this.currentDelayConfig);
     }
 }
