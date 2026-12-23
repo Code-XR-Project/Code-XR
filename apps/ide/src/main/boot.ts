@@ -50,8 +50,6 @@ export interface BootOptions {
     readonly isBench: boolean;
     /** The extension host script. */
     readonly extensionHostPath: string;
-    /** #485: channels the shell answers itself (the Tauri core); they get no handler here. */
-    readonly nativeChannels?: ReadonlySet<string>;
     /** #485: the terminal host, when the shell owns the ptys (the Tauri core); node-pty otherwise. */
     readonly createTerminalHost?: (options: { readonly isSmoke: boolean }) => TerminalHost;
     /** #485: the recent folders, when the shell keeps them (the Tauri core); a file here otherwise. */
@@ -180,7 +178,7 @@ export async function startServices(options: BootOptions): Promise<BootedService
     const hostManager = new ExtensionHostManager({ service: extensions, hostScript: options.extensionHostPath, isDevelopment });
     extensionHosts = hostManager;
     extensions.attachHost((handle) => hostManager.register(handle));
-    registerIpcHandlers(options.origins, isDevelopment, core, terminalHost, settings, keybindings, output, agentServices, lsp, agentSessions, extensions, options.nativeChannels, isSmoke);
+    registerIpcHandlers(options.origins, isDevelopment, core, terminalHost, settings, keybindings, output, agentServices, lsp, agentSessions, extensions, isSmoke);
     const userSettings = (await settings.snapshot(null)).effective;
     // #171: the stored theme, before the first window paints.
     applyColorTheme(userSettings[COLOR_THEME_SETTING]);

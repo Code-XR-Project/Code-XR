@@ -23,6 +23,7 @@ import { registerCodeXrHandlers } from './codexr/codexrIpc.ts';
 import { registerDictationHandlers } from './dictation/dictationHost.ts';
 import { registerExperimentHandlers, type ExperimentHost } from './experiment/experimentHost.ts';
 import { AGENT_SESSION_CHANNELS } from '../shared/agentSession.ts';
+import { NATIVE_IPC_CHANNELS } from '../shared/nativeChannels.ts';
 import { t as translate } from '../shared/i18n/i18n.ts';
 import { reportUnsaved } from './unsavedGuard.ts';
 import { isOpenableExternalLink, isTrustedIpcCall } from './security.ts';
@@ -44,7 +45,7 @@ import { getHost } from '@codexr/core/host/hostRegistry';
 import { BriefingPages } from './analysis/briefingService.ts';
 import { toBriefingTheme } from '../shared/briefing.ts';
 import { sanitizeBounds } from './analysis/sceneUrl.ts';
-import { closeWorkspace, currentWorkspaceInfo, openRecentFolder, pickAndOpenFolder, recentFolderList, saveWorkspaceFileAs, workspaceOf, workspaceOrNull } from './workspace/workspaceWindows.ts';
+import { closeWorkspace, currentWorkspaceInfo, openRecentFolder, pickAndOpenFolder, saveWorkspaceFileAs, workspaceOf, workspaceOrNull } from './workspace/workspaceWindows.ts';
 import type { SettingsService } from './settings/settingsService.ts';
 import type { Workspace } from './workspace/workspace.ts';
 import type { KeybindingsService } from './settings/keybindingsService.ts';
@@ -56,7 +57,6 @@ import { applyColorTheme, previewColorTheme } from './settings/theme.ts';
 import { applyScenePreferences, isScenePreference } from './settings/scenePreferences.ts';
 import { COLOR_THEME_SETTING, EXCLUDED_FOLDERS_SETTING, menuToggles } from '../shared/settings.ts';
 import type { AnalysisStartResult, KeybindingsReport, SettingsReport } from '../shared/api.ts';
-import { cancelSearch, replaceInFiles, startSearch } from './workspace/searchService.ts';
 import { setWorkspaceTrust, trustInfoOf } from './trust/workspaceTrust.ts';
 
 /** #487: the largest text a page may put on the clipboard (16 MiB of UTF-16 units). */
@@ -70,16 +70,15 @@ type Handler = (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown;
  * through `handle`, which refuses calls from frames outside the trusted
  * origins, so a handler never has to check its caller itself.
  */
-export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment: boolean, core: CoreServices, terminal: TerminalHost, settings: SettingsService, keybindings: KeybindingsService, output: OutputService, agents: AgentServices, lsp: LspHost, agentSessions: AgentSessionsRuntime, extensions: ExtensionsService, nativeChannels: ReadonlySet<string> = new Set(), isSmoke = false): void {
-    const registered = new Set<string>();
+export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment: boolean, core: CoreServices, terminal: TerminalHost, settings: SettingsService, keybindings: KeybindingsService, output: OutputService, agents: AgentServices, lsp: LspHost, agentSessions: AgentSessionsRuntime, extensions: ExtensionsService, isSmoke: boolean): void {
+    // #485: the Rust core answers the native channels itself, so they count as served.
+    const registered = new Set<string>(NATIVE_IPC_CHANNELS);
     const handle = (channel: string, handler: Handler): void => {
         if (!ALLOWED_IPC_CHANNELS.has(channel)) {
             throw new Error(`IPC channel ${channel} is not in IPC_CHANNELS.`);
         }
-        // #485: on Tauri the Rust core answers these itself (src/shared/nativeChannels.ts); no route here.
-        if (nativeChannels.has(channel)) {
-            registered.add(channel);
-            return;
+        if (NATIVE_IPC_CHANNELS.has(channel)) {
+            throw new Error(`IPC channel ${channel} is answered by the Rust core.`);
         }
         ipcMain.handle(channel, (event, ...args) => {
             if (!isTrustedIpcCall(channel, event.senderFrame?.url, ALLOWED_IPC_CHANNELS, origins)) {
@@ -155,37 +154,10 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
 
     // #14: the folder open in the calling window. Paths are workspace-relative
     // and validated by Workspace; a window only ever reaches its own folder.
+    // Its files, search and watcher, and the terminal, are the Rust core's (src-tauri/src/native.rs).
     handle(IPC_CHANNELS.workspaceOpenFolder, (event) => pickAndOpenFolder(event.sender));
     handle(IPC_CHANNELS.workspaceCurrent, (event) => currentWorkspaceInfo(event.sender));
-    handle(IPC_CHANNELS.workspaceListDirectory, (event, path) => workspaceOf(event.sender).listDirectory(path));
-    handle(IPC_CHANNELS.workspaceListFiles, (event) => workspaceOf(event.sender).listFiles());
-    // #165: search runs in the background; its results arrive as events.
-    handle(IPC_CHANNELS.workspaceSearch, (event, searchId, query) => {
-        void startSearch(event.sender, workspaceOf(event.sender), searchId, query);
-    });
-    handle(IPC_CHANNELS.workspaceCancelSearch, (event, searchId) => cancelSearch(event.sender, searchId));
-    handle(IPC_CHANNELS.workspaceReplaceInFiles, (event, query, replacement, paths) =>
-        replaceInFiles(workspaceOf(event.sender), query, replacement, paths));
-    handle(IPC_CHANNELS.workspaceReadFile, (event, path) => workspaceOf(event.sender).readFile(path));
-    handle(IPC_CHANNELS.workspaceWriteFile, async (event, path, text, expectedMtimeMs) => {
-        const workspace = workspaceOf(event.sender);
-        const result = await workspace.writeFile(path, text, expectedMtimeMs);
-        measureSavedFile(core, event.sender, workspace, path);
-        return result;
-    });
-    handle(IPC_CHANNELS.workspaceSetWatched, (event, entries) => {
-        const sender = event.sender;
-        const workspace = workspaceOf(sender);
-        workspace.setWatched(entries, (paths) => {
-            if (!sender.isDestroyed()) {
-                sender.send(IPC_EVENTS.workspaceFilesChanged, paths);
-            }
-            measureChangedFiles(core, sender, workspace, paths);
-        });
-    });
     handle(IPC_CHANNELS.workspaceReportUnsaved, (event, count) => reportUnsaved(event.sender, count));
-    handle(IPC_CHANNELS.workspaceCreateEntry, (event, parent, name, kind) => workspaceOf(event.sender).createEntry(parent, name, kind));
-    handle(IPC_CHANNELS.workspaceRename, (event, path, newName) => workspaceOf(event.sender).rename(path, newName));
     // CI9 (#401): the menu's checkboxes (Auto Save, Word Wrap, Minimap) show the settings of the
     // focused window: refreshed when that window reads or changes them, and when another window takes the focus.
     const followSettings = (contents: WebContents, report: SettingsReport): void => {
@@ -251,31 +223,16 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
     handle(IPC_CHANNELS.keybindingsReadText, () => keybindings.text());
     handle(IPC_CHANNELS.keybindingsWriteText, async (_event, text) => keybindingsChanged(await keybindings.writeText(text)));
     handle(IPC_CHANNELS.keybindingsSetMenu, (_event, accelerators) => setMenuAccelerators(accelerators));
-    // #167: the path is checked against the folder before anything reaches the clipboard.
-    handle(IPC_CHANNELS.workspaceCopyPath, (event, path, kind) => {
-        clipboard.writeText(workspaceOf(event.sender).displayPath(path, kind));
-    });
-    // #179: the Markdown preview's images and links; the path and the URL are checked here.
     // #177: the trust of the window's own folder; the choice is checked in workspaceTrust.ts.
     handle(IPC_CHANNELS.workspaceTrust, (event) => trustInfoOf(event.sender));
     handle(IPC_CHANNELS.workspaceSetTrust, (event, choice) => setWorkspaceTrust(event.sender, choice));
-    handle(IPC_CHANNELS.workspaceReadImage, (event, path) => workspaceOf(event.sender).readImage(path));
-    handle(IPC_CHANNELS.workspaceReadDocument, (event, path) => workspaceOf(event.sender).readDocument(path));
+    // #179: the Markdown preview's links; the URL is checked here.
     handle(IPC_CHANNELS.workspaceOpenExternalLink, async (_event, url) => {
         if (!isOpenableExternalLink(url)) {
             throw new Error('Only http, https and mailto links open outside the IDE.');
         }
         await shell.openExternal(url);
     });
-    handle(IPC_CHANNELS.workspaceTrash, (event, path) => workspaceOf(event.sender).trash(path, (absolute) => shell.trashItem(absolute)));
-    // #285: copy and move check both ends inside the folder by real path; reveal shows the checked real path.
-    // Like create, rename and trash, they work in Restricted Mode (#177): they edit files, they run nothing.
-    handle(IPC_CHANNELS.workspaceCopyEntry, (event, path, toFolder) => workspaceOf(event.sender).copyEntry(path, toFolder));
-    handle(IPC_CHANNELS.workspaceMoveEntry, (event, path, toFolder) => workspaceOf(event.sender).moveEntry(path, toFolder));
-    handle(IPC_CHANNELS.workspaceRevealInOs, async (event, path) => {
-        shell.showItemInFolder(await workspaceOf(event.sender).revealablePath(path));
-    });
-    handle(IPC_CHANNELS.workspaceRecentFolders, () => recentFolderList());
     handle(IPC_CHANNELS.workspaceOpenRecent, (event, folder) => openRecentFolder(event.sender, folder));
     // CI10 (#402): Save As goes through the save dialog and lands inside the folder; Close Folder empties the window.
     handle(IPC_CHANNELS.workspaceSaveAs, (event, path, text) => saveWorkspaceFileAs(event.sender, path, text));
@@ -528,19 +485,6 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
         }
         return core.analysis.setFollowsChanges(enabled);
     });
-    // #137: the terminal. Profiles are addressed by id only; a terminal only by
-    // the window that created it (TerminalService checks the owner).
-    handle(IPC_CHANNELS.terminalProfiles, () => terminal.profiles());
-    handle(IPC_CHANNELS.terminalSetDefaultProfile, (_event, id) => terminal.setDefaultProfile(id));
-    handle(IPC_CHANNELS.terminalAddCustomProfile, (event, args) => terminal.addCustomProfile(event.sender, args));
-    handle(IPC_CHANNELS.terminalRemoveCustomProfile, (_event, id) => terminal.removeCustomProfile(id));
-    // #285: "Open in Integrated Terminal" names a workspace path; the cwd is its real path, checked inside the folder.
-    handle(IPC_CHANNELS.terminalCreate, async (event, profileId, cols, rows, folder) =>
-        terminal.create(event.sender, profileId, cols, rows, folder === null || folder === undefined ? undefined : await workspaceOf(event.sender).terminalFolder(folder)));
-    handle(IPC_CHANNELS.terminalInput, (event, id, data) => terminal.input(event.sender, id, data));
-    handle(IPC_CHANNELS.terminalResize, (event, id, cols, rows) => terminal.resize(event.sender, id, cols, rows));
-    handle(IPC_CHANNELS.terminalKill, (event, id) => terminal.kill(event.sender, id));
-
     // The AI agent hub (agents/agentsIpc.ts).
     registerAgentHandlers(handle, agents, (contents) => core.analysis.outputDirectory(contents), (contents) => core.metrics.snapshot(contents));
     // Epic #265 (AF1): agent-first chats with ACP agents (agentSessions/agentSessionsIpc.ts).
