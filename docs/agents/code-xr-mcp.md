@@ -222,3 +222,24 @@ every host offer only the launcher. The VS Code extension registers no MCP
 server, and the Agent Kit's `/code-xr` only analyses and opens the scene. The
 code and tests above stay; set the switch to false (or
 `CODEXR_AGENT_DATA_TOOLS=1` for one process) to bring the tools back.
+
+**Lifted for three kinds of data (Adrián, 2026-12-23, #1215).** The
+experiments of 2026-12-22/23 (88 runs) found three kinds of data an agent
+cannot work out from the code and that changed what it did. While the rest
+stays paused, every host offers their tools, each kind chosen by the person
+in its settings (`agentData.*` of packages/user-preferences: VS Code
+`codeXR.agentData.*`, the IDE's Settings > AI Data, the Claude Code plugin's
+`/config` rows `claudeSeesSelection`, `claudeSeesTurns`, `claudeSeesMetrics`,
+all on by default):
+
+| Kind | Tools | Source |
+|---|---|---|
+| `sceneSelection` | `get_scene_selection` | `<analysis>/scene-selection.json`, written by the analysis server when a page of this computer sends `scene-selection` (a pinned building, floor, card or graph node; never a guest's click) |
+| `agentTurns` | `get_agent_turns` | `<analysis>/agent-flow/agent-flow.json`: the files each turn created, edited, moved or deleted, lines, functions, complexity, tests. Answered as a starting point, not a review |
+| `metrics` | `get_hotspots`, `get_metrics`, `get_functions` | `data.json` (and the IDE's per-function snapshot) |
+
+Hosts hand the kinds to the server as `CODEXR_AGENT_DATA` (comma list, `none`
+for none); the Agent Kit also refuses a tool whose kind was turned off with
+`/code-xr config` after the chat started. Answers are compact text: on the
+same real answers JSON cost about 44% more tokens for the turns and 17% more
+for a selection (`AGENT_DATA_FORMAT` in `agentDataReports.ts`).

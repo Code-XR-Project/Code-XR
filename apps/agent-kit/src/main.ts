@@ -291,7 +291,7 @@ async function mcp(line: CommandLine): Promise<number> {
         followContext: () => ({ clientName: server?.clientInfo()?.name ?? null, envSessionId: envSessionId() }),
     });
     runtime?.setAnswerOthers(answerOtherChats({ root: line.root, runtime }));
-    server = createKitMcpServer({ root: line.root, stateFile: paths.stateFile, runtime, sessionId: () => envSessionId(), launcher: line.launcher });
+    server = createKitMcpServer({ root: line.root, stateFile: paths.stateFile, runtime, sessionId: () => envSessionId(), launcher: line.launcher, settings: personSettings() });
     await server.connect(createStdioTransport());
     // The client went away: it closed stdin, closed the terminal (SIGHUP),
     // stopped us (SIGTERM/SIGINT), or stdout broke under a write (EPIPE).

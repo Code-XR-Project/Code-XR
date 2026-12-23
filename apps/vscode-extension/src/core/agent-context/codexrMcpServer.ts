@@ -1,10 +1,10 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { ANALYSIS_QUERIES, type AnalysisQuery } from './analysisQueries';
 import { analysedFolderOf, NO_ANALYSIS, normalize, readMetrics } from './analysisFiles';
 import { analysisPreamble, functionsFileOf, readFunctionsSnapshot, readLiveState, staleFileWarning, type AnalysisLiveState } from './analysisState';
 import { agentActionHandlers, type AgentActions } from './agentActions';
-import { agentDataToolsPaused, LAUNCH_ACTION_TOOLS } from './agentDataTools';
+import { ANALYSIS_QUERIES, type AnalysisQuery } from './analysisQueries';
+import { AGENT_DATA_KINDS, agentDataKindOf, agentDataKinds, agentDataToolAllowed, agentDataToolsPaused, LAUNCH_ACTION_TOOLS, type AgentDataKind } from './agentDataTools';
 import { McpToolServer, type McpResource, type McpTool, type McpToolHandler } from './mcpProtocol';
 
 /**
@@ -170,6 +170,9 @@ async function answer(query: AnalysisQuery, options: CodexrMcpOptions, rawArgs: 
     const args = relative ? { ...rawArgs, path: relative } : rawArgs;
     const functionsFile = options.stateFile ? functionsFileOf(options.stateFile) : null;
     const text = await query.run(args, dir, { functions: () => (functionsFile ? readFunctionsSnapshot(functionsFile) : Promise.resolve(null)) });
+    if (query.bare) {
+        return text;
+    }
     const { analysedAt, warning } = await stalenessOf(query, dir, functionsFile, target, relative);
     return [analysisPreamble(analysedAt, state), ...(warning ? [warning] : []), text].join('\n');
 }
@@ -198,11 +201,39 @@ export interface CodexrMcpExtras {
     readonly actions?: AgentActions;
     readonly handlers?: readonly McpToolHandler[];
     readonly resources?: readonly McpResource[];
+    /**
+     * #1215: whether the person allows a kind of data now. The tools are chosen when the server starts (from
+     * CODEXR_AGENT_DATA); a host whose settings can change while it runs (the Agent Kit) answers here, and a
+     * tool of a kind turned off since refuses. Without it, what the server started with holds.
+     */
+    readonly dataAllowed?: (kind: AgentDataKind) => boolean;
+    /** #1215: the kinds of data the server offers, when the host knows them better than CODEXR_AGENT_DATA does. */
+    readonly dataKinds?: readonly AgentDataKind[];
 }
 
 const ACTIONS_INSTRUCTIONS = ' This server can also bring the analysis up itself: analyze_project measures the project and serves its XR city on this computer (call it first when get_analysis_status says no analysis is open), refresh_analysis measures again after edits, open_scene opens the scene in the browser (view: agent-flow shows an agent session moving through the city live), focus_file lights up the file you are discussing and stop_scene stops the scene and its servers.';
 
 const CLEAN_CHATS_INSTRUCTIONS = ' clean_chats deletes the Claude Code chats of this project only after the person confirms: call it first without confirm, tell them how many it would delete, and only if they agree call it with confirm: true.';
+
+/** #1215: what the launcher-only server says about each kind of data it serves. */
+const DATA_INSTRUCTIONS: Readonly<Record<AgentDataKind, string>> = {
+    sceneSelection: ' get_scene_selection says which building, function or record the person last clicked in the scene: call it when they say "this file", "this one" or "what I selected" without naming it.',
+    agentTurns: ' get_agent_turns lists what your own last turns in this chat changed (files, lines, functions, tests), from Agent Flow: use it when asked what you changed or which turn broke something, as a starting point, then read the code.',
+    metrics: ' get_hotspots ranks the files by complexity (or another metric) and get_metrics gives one file\'s or folder\'s metrics: use them when the person asks where the complex or risky code is, or to choose among many files; not for a question about one file you can just read.',
+};
+
+/** The refusal of a data tool whose kind the person turned off after the server started. */
+export const DATA_TURNED_OFF = 'The person turned this Code-XR data off in the settings (agentData). Do not ask for it again in this chat; work from the code.';
+
+/** One data query, refused while its kind is off. */
+function gatedQueryHandler(query: AnalysisQuery, options: CodexrMcpOptions, allowed: (kind: AgentDataKind) => boolean): McpToolHandler {
+    const handler = queryHandler(query, options);
+    const kind = agentDataKindOf(query.name);
+    return {
+        tool: handler.tool,
+        call: (args) => (kind && !allowed(kind) ? Promise.resolve({ content: [{ type: 'text', text: DATA_TURNED_OFF }], isError: true }) : handler.call(args)),
+    };
+}
 
 const LAUNCHER_INSTRUCTIONS = 'Code-XR launcher for the project at {root}: analyze_project measures the project and opens its XR scene in the person\'s browser; open_scene opens a scene that is already running; stop_scene stops it. Their answers say where the scene is; the analysis itself is for the person, in the scene. While a scene is open and your answer is mainly about one file, call focus_file once with that file (and the function, if it is about one): its building lights up, so the person sees which file you mean. It returns no analysis data. If no scene is open, just answer; do not start one for this.';
 
@@ -220,12 +251,19 @@ export function createAgentMcpServer(options: CodexrMcpOptions, queries: readonl
             ...(extras.handlers ?? []),
         ].filter((handler) => LAUNCH_ACTION_TOOLS.includes(handler.tool.name));
         const cleans = launch.some((handler) => handler.tool.name === 'clean_chats');
+        // #1215: and the data the person allows, of the queries no paused feature hides.
+        const kinds = extras.dataKinds ?? agentDataKinds();
+        const allowed = extras.dataAllowed ?? ((): boolean => true);
+        const data = queries.filter((query) => agentDataKindOf(query.name) && agentDataToolAllowed(query.name, kinds))
+            .map((query) => gatedQueryHandler(query, options, allowed));
+        const served = AGENT_DATA_KINDS.filter((kind) => data.some((handler) => agentDataKindOf(handler.tool.name) === kind));
         return new McpToolServer(
             {
                 name: CODEXR_MCP_NAME, title: 'Code-XR', version: CODEXR_MCP_VERSION,
-                instructions: LAUNCHER_INSTRUCTIONS.replace('{root}', options.root) + (cleans ? CLEAN_CHATS_INSTRUCTIONS : ''),
+                instructions: LAUNCHER_INSTRUCTIONS.replace('{root}', options.root) + (cleans ? CLEAN_CHATS_INSTRUCTIONS : '')
+                    + served.map((kind) => DATA_INSTRUCTIONS[kind]).join(''),
             },
-            launch,
+            [...launch, ...data],
         );
     }
     return createCodexrMcpServer(options, queries, extras);

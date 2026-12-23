@@ -30,7 +30,8 @@ import { AgentVoiceChats } from './agentVoiceChats.ts';
 import type { ChatSyncToolId } from '@codexr/core/chat-sync/chatSync';
 import type { McpServer } from '@agentclientprotocol/sdk';
 import { CODEXR_MCP_SERVER_NAME, codexrMcpServerSpec } from './codexrMcpSpec.ts';
-import { agentDataToolsPaused } from '@codexr/core/agent-context/agentDataTools';
+import { AGENT_DATA_KINDS, agentDataKindsOfPreferences, agentDataToolsPaused, agentDataVariable } from '@codexr/core/agent-context/agentDataTools';
+import { getScenePreferences } from '@codexr/core/charts/scenePreferences';
 import { ideContextSources } from './promptContext.ts';
 import { runGit } from '../git/gitRunner.ts';
 import { McpStateFiles, type FunctionMetricsInput } from './mcpStateFiles.ts';
@@ -149,6 +150,17 @@ const EDIT_IMPACT_TIMEOUT_MS = 15_000;
 const METRIC_DELTA_TIMEOUT_MS = 30_000;
 /** #520: how long re-measuring a turn's files may take before its function delta is given up. */
 const FUNCTION_DELTA_TIMEOUT_MS = 20_000;
+
+/** #1215: CODEXR_AGENT_DATA of the chats' server, from the person's Settings > AI Data (the core's scene preferences). */
+function ideAgentData(): string {
+    const kinds = agentDataKindsOfPreferences(getScenePreferences());
+    return agentDataVariable((kind) => kinds.includes(kind));
+}
+
+/** The chats get the Code-XR MCP server unless the data tools are paused and every kind of data is off. */
+function codexrServerOffered(): boolean {
+    return !agentDataToolsPaused() || AGENT_DATA_KINDS.some((kind) => agentDataKindsOfPreferences(getScenePreferences()).includes(kind));
+}
 
 export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentSessionsRuntime {
     const userData = options.isSmoke ? path.join(os.tmpdir(), `codexr-ide-smoke-agent-sessions-${process.pid}`) : app.getPath('userData');
@@ -296,8 +308,8 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
     const agentFlow = new AgentFlowFeed(Date.now, {
         hiddenFile: path.join(dir, 'agent-flow-hidden-sessions.json'),
         // #601: the Code-XR MCP server every chat gets (AF10) is a planet of the scene from the chat's first event.
-        // #1120: no server while the agents' data tools are paused, so no planet either.
-        mcpServers: (root) => (root && !agentDataToolsPaused() ? [CODEXR_MCP_SERVER_NAME] : []),
+        // #1120: no server while the agents' data tools are paused, so no planet either; #1215: unless some data is allowed.
+        mcpServers: (root) => (root && codexrServerOffered() ? [CODEXR_MCP_SERVER_NAME] : []),
     });
     const usage = options.usage;
     let chatSyncWatcher: ChatSyncWatcher<{ readonly window: WindowPort; readonly root: string }> | null = null;
@@ -398,13 +410,14 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
         // project's metrics, hotspots, dependencies and evolution itself.
         mcpServers: async (root, agent) => {
             const own: McpServer[] = [];
-            // #1120: the agents' data tools are paused: the chats get no Code-XR MCP server.
-            if (root && !agentDataToolsPaused()) {
+            // #1120: the agents' data tools are paused: the chats get no Code-XR MCP server,
+            // #1215: unless the person lets them ask for some data (Settings > AI Data), and then only that.
+            if (root && codexrServerOffered()) {
                 const owner = webContents.getAllWebContents().find((contents) => !contents.isDestroyed() && currentWorkspaceInfo(contents)?.root === root);
                 const analysisDir = owner ? (options.analysisOutput?.(owner) ?? null) : null;
                 // O22 (#524): until the state file is written, the server falls back to `--analysis`.
                 void mcpState.ensure(root, analysisDir);
-                own.push(codexrMcpServerSpec({ execPath: process.execPath, appPath: app.getAppPath(), root, analysisDir, stateFile: mcpState.stateFile(root), isPackaged: app.isPackaged }));
+                own.push(codexrMcpServerSpec({ execPath: process.execPath, appPath: app.getAppPath(), root, analysisDir, stateFile: mcpState.stateFile(root), isPackaged: app.isPackaged, agentData: ideAgentData() }));
             }
             // #824: then the servers the person turned on for this agent, never named like the IDE's own.
             // A failure there must not cost the chat the IDE's own server.

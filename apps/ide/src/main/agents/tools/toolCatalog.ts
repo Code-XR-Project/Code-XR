@@ -1,7 +1,8 @@
 import type { ToolInfo } from '../../../shared/agents.ts';
 import type { AgentTool } from './toolTypes.ts';
 import { ANALYSIS_TOOLS } from './analysisTools.ts';
-import { agentDataToolsPaused } from '@codexr/core/agent-context/agentDataTools';
+import { agentDataKindsOfPreferences, agentDataToolAllowed, agentDataToolsPaused } from '@codexr/core/agent-context/agentDataTools';
+import { getScenePreferences } from '@codexr/core/charts/scenePreferences';
 import { runCommandTool, type CommandRunner } from './commandTool.ts';
 import { delegateTaskTool } from './delegateTool.ts';
 import { EDIT_TOOLS } from './editTools.ts';
@@ -32,9 +33,14 @@ export class ToolCatalog {
 
     /** The catalogue of the running IDE: every built-in tool, with commands run by `runner`. */
     static standard(runner: CommandRunner | null): ToolCatalog {
-        // #1120: no analysis tools while the agents' data tools are paused.
-        const analysis = agentDataToolsPaused() ? [] : ANALYSIS_TOOLS;
-        return new ToolCatalog([...WORKSPACE_TOOLS, ...analysis, ...EDIT_TOOLS, ...(runner ? [runCommandTool(runner)] : []), delegateTaskTool]);
+        // #1120: no analysis tools while the agents' data tools are paused,
+        // #1215: but those of the data the person lets agents ask for (Settings > AI Data), read at each call.
+        const paused = agentDataToolsPaused();
+        const catalog = new ToolCatalog([...WORKSPACE_TOOLS, ...(paused ? [] : ANALYSIS_TOOLS), ...EDIT_TOOLS, ...(runner ? [runCommandTool(runner)] : []), delegateTaskTool]);
+        if (paused) {
+            catalog.addSource(() => ANALYSIS_TOOLS.filter((tool) => agentDataToolAllowed(tool.name, agentDataKindsOfPreferences(getScenePreferences()))));
+        }
+        return catalog;
     }
 
     /** Tools that change at run time (MCP servers); a name clashing with a built-in is dropped. */

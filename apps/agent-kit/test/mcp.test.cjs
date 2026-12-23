@@ -25,7 +25,7 @@ const project = () => {
 };
 
 async function withServer(options, run) {
-    const client = startMcp({ root: options.root ?? project(), env: { CODEXR_HOME: options.home ?? freshHome() }, args: options.args ?? [] });
+    const client = startMcp({ root: options.root ?? project(), env: { CODEXR_HOME: options.home ?? freshHome(), ...(options.env ?? {}) }, args: options.args ?? [] });
     try {
         const init = await client.request('initialize', { protocolVersion: '2025-06-18', capabilities: options.capabilities ?? {}, clientInfo: { name: 'kit-test', version: '0' } });
         client.request('notifications/initialized', {}, 50).catch(() => undefined);
@@ -35,21 +35,43 @@ async function withServer(options, run) {
     }
 }
 
-test('offers only the launcher while the agents\' data tools are paused (#1120)', { skip }, async () => {
+const DATA_TOOLS = ['get_agent_turns', 'get_functions', 'get_hotspots', 'get_metrics', 'get_scene_selection'];
+const OFF = { CODEXR_SETTING_claudeSeesSelection: 'false', CODEXR_SETTING_claudeSeesTurns: 'false', CODEXR_SETTING_claudeSeesMetrics: 'false' };
+
+test('offers the launcher and, while the rest is paused (#1120), only the data the person allows (#1215)', { skip }, async () => {
     await withServer({ capabilities: { extensions: { [UI]: {} } } }, async (client, init) => {
         assert.ok(init.capabilities.tools);
         assert.equal(init.capabilities.resources, undefined, 'no city view');
         assert.match(init.instructions, /^Code-XR launcher/);
+        assert.match(init.instructions, /get_scene_selection/);
         const tools = (await client.request('tools/list', {})).result.tools;
-        assert.deepEqual(tools.map((tool) => tool.name).sort(), ['analyze_project', 'clean_chats', 'focus_file', 'open_scene', 'stop_scene']);
+        assert.deepEqual(tools.map((tool) => tool.name).sort(), ['analyze_project', 'clean_chats', 'focus_file', ...DATA_TOOLS, 'open_scene', 'stop_scene'].sort());
         assert.equal(tools.find((tool) => tool.name === 'analyze_project').annotations.readOnlyHint, false);
+        assert.equal(tools.find((tool) => tool.name === 'get_agent_turns').annotations.readOnlyHint, true);
         const city = await client.call('show_city', {});
         assert.equal(city, undefined, 'show_city is not a tool');
+        const turns = await client.call('get_agent_turns', {});
+        assert.match(textOf(turns), /No Code-XR analysis|no Agent Flow record/, 'no analysis yet: it says so');
     });
 });
 
-test('--read-only offers nothing to call while the data tools are paused', { skip }, async () => {
+test('with every kind of data off in /config, the launcher alone (#1215)', { skip }, async () => {
+    await withServer({ env: OFF }, async (client, init) => {
+        assert.doesNotMatch(init.instructions, /get_scene_selection|get_agent_turns|get_hotspots/);
+        const tools = (await client.request('tools/list', {})).result.tools;
+        assert.deepEqual(tools.map((tool) => tool.name).sort(), ['analyze_project', 'clean_chats', 'focus_file', 'open_scene', 'stop_scene']);
+    });
+    await withServer({ env: { CODEXR_SETTING_claudeSeesTurns: 'false' } }, async (client) => {
+        const tools = (await client.request('tools/list', {})).result.tools.map((tool) => tool.name);
+        assert.ok(tools.includes('get_scene_selection') && tools.includes('get_hotspots') && !tools.includes('get_agent_turns'), 'one kind off: its tool only');
+    });
+});
+
+test('--read-only offers only the data the person allows, nothing to act with', { skip }, async () => {
     await withServer({ args: ['--read-only'] }, async (client) => {
+        assert.deepEqual((await client.request('tools/list', {})).result.tools.map((tool) => tool.name).sort(), DATA_TOOLS);
+    });
+    await withServer({ args: ['--read-only'], env: OFF }, async (client) => {
         assert.deepEqual((await client.request('tools/list', {})).result.tools, []);
     });
 });

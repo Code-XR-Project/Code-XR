@@ -1,7 +1,8 @@
 // @ts-check
 /**
  * #714: the XR scene and voice defaults both hosts offer, defined once
- * (#1013 adds how the team's authors appear, #1012 the tour's AI narrator).
+ * (#1013 adds how the team's authors appear, #1012 the tour's AI narrator,
+ * #1215 which Code-XR data the person's AI chat may ask for).
  *
  * The Code-XR IDE maps each entry into its settings schema (key as written
  * here, e.g. `voice.language`); the VS Code extension contributes each as
@@ -129,6 +130,30 @@ export const SCENE_PREFERENCES = Object.freeze([
         optionLabels: ['Original', 'Azure', 'Amber', 'Emerald', 'Violet', 'Rose', 'Slate'],
         default: 'original',
     },
+    {
+        key: 'agentData.sceneSelection',
+        category: 'AI Data',
+        title: 'AI Data: What You Selected in the Scene',
+        description: 'Your AI chat may ask Code-XR which building, function or record you last clicked in the scene, so "this one" means the same to both of you. It only asks when your question needs it. Off, the scene keeps your clicks to itself.',
+        type: 'boolean',
+        default: true,
+    },
+    {
+        key: 'agentData.agentTurns',
+        category: 'AI Data',
+        title: 'AI Data: What Each Turn of the Chat Changed',
+        description: 'Your AI chat may ask Code-XR which files each of its turns created, edited or deleted, with the lines and functions, and whether its tests passed (from Agent Flow). It is a starting point: the AI still reads the code. Off, it is not offered.',
+        type: 'boolean',
+        default: true,
+    },
+    {
+        key: 'agentData.metrics',
+        category: 'AI Data',
+        title: 'AI Data: Metrics and Hot Spots',
+        description: 'Your AI chat may ask Code-XR for the complexity hot spots of the project and the metrics of a file or folder (lines, functions, complexity), the same numbers the city is built from. Off, it is not offered.',
+        type: 'boolean',
+        default: true,
+    },
 ]);
 
 /** @type {ReadonlyMap<string, import('./scenePreferences').ScenePreferenceDefinition>} */
@@ -200,6 +225,11 @@ export function scenePreferencesPayload(read) {
             heat: /** @type {boolean} */ (valueOf('agentFlow.heat', read)),
             aiFace: /** @type {boolean} */ (valueOf('agentFlow.aiFace', read)),
             aiRobot: /** @type {string} */ (valueOf('agentFlow.aiRobot', read)),
+        },
+        agentData: {
+            sceneSelection: /** @type {boolean} */ (valueOf('agentData.sceneSelection', read)),
+            agentTurns: /** @type {boolean} */ (valueOf('agentData.agentTurns', read)),
+            metrics: /** @type {boolean} */ (valueOf('agentData.metrics', read)),
         },
     };
 }

@@ -103,6 +103,15 @@ deleted) and nothing about the code. The data tools
 turns them on for one process. The rest of this README describes them as
 they are when the switch is off.
 
+**Since #1215 (2026-12-23) Claude may ask for three kinds of data**, each a row
+of `/config` (and of `/code-xr config`), all on by default: what you last
+selected in the scene (`claudeSeesSelection`, tool `get_scene_selection`), what
+each of its turns changed according to Agent Flow (`claudeSeesTurns`,
+`get_agent_turns`) and the hot spots and metrics (`claudeSeesMetrics`,
+`get_hotspots`, `get_metrics`, `get_functions`). Off, the tool is not offered;
+turned on, it reaches Claude in the next chat. See
+[docs/agents/code-xr-mcp.md](../../docs/agents/code-xr-mcp.md).
+
 Then, in a chat working in a Git repository, type **`/code-xr`**: it does
 what the Code-XR IDE does when a project opens (a deep XR analysis of the
 whole project) and opens the scene in the browser, in Agent Flow following

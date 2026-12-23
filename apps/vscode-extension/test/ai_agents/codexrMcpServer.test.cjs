@@ -254,7 +254,7 @@ test('VS Code: without the MCP API nothing is registered; with it, one stdio def
             const [definition] = registered[0].provider.provideMcpServerDefinitions();
             assert.equal(definition.label, 'Code-XR');
             assert.equal(definition.command, process.execPath);
-            assert.deepEqual(definition.env, { ELECTRON_RUN_AS_NODE: '1' });
+            assert.deepEqual(definition.env, { ELECTRON_RUN_AS_NODE: '1', CODEXR_AGENT_DATA: 'sceneSelection,agentTurns,metrics' });
             assert.equal(definition.args[0], path.join(context.extensionPath, 'dist', 'codexr-mcp.js'));
             assert.deepEqual(definition.args.slice(1, 4), ['--root', '/work/shop', '--state']);
             const stateFile = definition.args[4];
