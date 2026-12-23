@@ -78,7 +78,8 @@
   }
 
   /**
-   * handlers: onAgents(agents, current), onProgress({ text, at, agent }) for
+   * handlers: onAgents(agents, current), onHear(hears) on a guest's page (#1191: a chat is
+   * open there and its voice may sound here), onProgress({ text, at, agent }) for
    * each message the chat writes while it works (#1164), onReply({ text, at, agent }).
    * Returns { start(), stop(), refresh(), agents(), current(), select(id), next(), send(text, lang), waiting() }.
    */
@@ -177,6 +178,7 @@
       if (waiting) { request.agentId = waiting.agentId; request.since = waiting.since; }
       return transport.request('agent-voice-status', request).then(function (result) {
         state.inFlight = false;
+        if (result?.reason === 'not-local') { handlers.onHear?.(result.hear === true); }
         // One failed check keeps the list it had; two in a row mean the chats (or the server) are gone.
         state.failures = result?.ok ? 0 : state.failures + 1;
         if (result?.ok && typeof result.owner === 'string' && result.owner && result.owner !== state.ownerId) {

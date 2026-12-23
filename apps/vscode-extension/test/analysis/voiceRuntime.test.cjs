@@ -215,7 +215,7 @@ test('#1164 answers are read with Code-XR\'s own voice, never a voice of the bro
     const speaker = runtime.__testing.createAgentSpeaker(fake.scope);
     assert.equal(speaker.enabled(), true, 'on by default: the person spoke');
     assert.deepEqual(plain(await speaker.speak('Porque tiene 40 ramas.', 'en')), { spoken: true, lang: 'es' });
-    assert.deepEqual(plain(fake.said), [{ text: 'Porque tiene 40 ramas.', lang: 'es' }], 'the language the answer is written in');
+    assert.deepEqual(plain(fake.said).map(({ text, lang }) => ({ text, lang })), [{ text: 'Porque tiene 40 ramas.', lang: 'es' }], 'the language the answer is written in');
     assert.equal(fake.played.length, 1, 'played with Web Audio');
     speaker.setEnabled(false);
     assert.equal((await speaker.speak('Otra respuesta.', 'es')).reason, 'off');
@@ -275,7 +275,7 @@ test('#1164 the answer reaches the HUD as prose, silence is explained and nothin
     const spoken = [];
     loaded.__testing.setHudForTests({ showReply: (text, from, more, working) => shown.push({ text, from, more, working: !!working }), showResult: (result) => notices.push(result.message), text: (key) => key, isReplyShown: () => true, isCommandBoxOpen: () => false, setAgent() {}, setLang() {} });
     loaded.setLang('es');
-    loaded.__testing.setSpeakerForTests({ enabled: () => true, stop() {}, speak: async (text, lang, options) => { options?.onDone?.(); return { spoken: false, reason: 'no-voice', lang: 'es' }; } });
+    loaded.__testing.setSpeakerForTests({ enabled: () => true, reads: () => true, stop() {}, speak: async (text, lang, options) => { options?.onDone?.(); return { spoken: false, reason: 'no-voice', lang: 'es' }; } });
     await loaded.__testing.onReply({ text: 'Ya está.\n\n```\nnpm test\n```', agent: { id: 'a', label: 'Claude Code · demo' } });
     assert.deepEqual(plain(shown), [{ text: 'Ya está.', from: 'Claude Code · demo', more: true, working: false }]);
     assert.deepEqual(notices, ['noVoice'], 'no voice: the scene says so instead of staying silent');
@@ -283,14 +283,14 @@ test('#1164 the answer reaches the HUD as prose, silence is explained and nothin
     // Each failure says what to do, never a bare code (Adrián heard only "unavailable").
     for (const [reason, detail, key] of [['unavailable', undefined, 'speakUnavailable'], ['no-connection', undefined, 'speakNoConnection'], ['timeout', undefined, 'speakTimeout'], ['failed', 'ORT could not load', 'speakFailedDetail'], ['failed', undefined, 'speakFailed']]) {
         notices.length = 0;
-        loaded.__testing.setSpeakerForTests({ enabled: () => true, stop() {}, speak: async (text, lang, options) => { options?.onDone?.(); return { spoken: false, reason, detail, lang: 'es' }; } });
+        loaded.__testing.setSpeakerForTests({ enabled: () => true, reads: () => true, stop() {}, speak: async (text, lang, options) => { options?.onDone?.(); return { spoken: false, reason, detail, lang: 'es' }; } });
         await loaded.__testing.onReply({ text: `Otra respuesta ${reason} ${detail}.`, agent: { id: 'a', label: 'x' } });
         assert.deepEqual(notices, [key], reason);
     }
-    loaded.__testing.setSpeakerForTests({ enabled: () => true, stop() {}, speak: async (text, lang, options) => { options?.onDone?.(); return { spoken: false, reason: 'no-voice', lang: 'es' }; } });
+    loaded.__testing.setSpeakerForTests({ enabled: () => true, reads: () => true, stop() {}, speak: async (text, lang, options) => { options?.onDone?.(); return { spoken: false, reason: 'no-voice', lang: 'es' }; } });
     notices.length = 0;
     shown.length = 0;
-    loaded.__testing.setSpeakerForTests({ enabled: () => true, stop() {}, speak: async (text, lang, options) => { spoken.push(text); options?.onDone?.(); return { spoken: true, lang: 'es' }; } });
+    loaded.__testing.setSpeakerForTests({ enabled: () => true, reads: () => true, stop() {}, speak: async (text, lang, options) => { spoken.push(text); options?.onDone?.(); return { spoken: true, lang: 'es' }; } });
     await loaded.__testing.onProgress({ text: 'Voy a leer el parser.', agent: { id: 'a', label: 'x' } });
     await loaded.__testing.onProgress({ text: '```\ncode\n```', agent: { id: 'a', label: 'x' } });
     await loaded.__testing.onReply({ text: 'Hecho: el parser es más simple.', agent: { id: 'a', label: 'x' } });
@@ -300,7 +300,7 @@ test('#1164 the answer reaches the HUD as prose, silence is explained and nothin
     await loaded.__testing.onProgress({ text: 'Listo.', agent: { id: 'a', label: 'x' } });
     await loaded.__testing.onReply({ text: 'Listo.', agent: { id: 'a', label: 'x' } });
     assert.deepEqual(spoken, ['Listo.'], 'its last message was its answer: read once');
-    loaded.__testing.setSpeakerForTests({ enabled: () => false, stop() {}, speak: async (text, lang, options) => { options?.onDone?.(); return { spoken: false, reason: 'off', lang: 'es' }; } });
+    loaded.__testing.setSpeakerForTests({ enabled: () => false, reads: () => false, stop() {}, speak: async (text, lang, options) => { options?.onDone?.(); return { spoken: false, reason: 'off', lang: 'es' }; } });
     notices.length = 0;
     await loaded.__testing.onReply({ text: 'Hecho.', agent: { id: 'a', label: 'x' } });
     assert.deepEqual(notices, [], 'turned off by the person: no notice');
@@ -350,7 +350,7 @@ test('#1175 the chat\'s messages are read one after another, none lost: "+N" for
     loaded.__testing.setHudForTests({ showReply: (text, from, more, working) => shown.push([text, !!working]), setPending: (count) => pending.push(count), showResult() {}, text: (key) => key, isReplyShown: () => true, isCommandBoxOpen: () => false, setAgent() {}, setLang() {} });
     const reads = [];
     let stops = 0;
-    loaded.__testing.setSpeakerForTests({ enabled: () => true, stop() { stops++; }, speak: async (text, lang, options) => { reads.push({ text, done: options.onDone }); return { spoken: true, lang: 'es' }; } });
+    loaded.__testing.setSpeakerForTests({ enabled: () => true, reads: () => true, stop() { stops++; }, speak: async (text, lang, options) => { reads.push({ text, done: options.onDone }); return { spoken: true, lang: 'es' }; } });
     const agent = { id: 'a', label: 'x' };
     loaded.__testing.onProgress({ text: 'Primero leo las pruebas.', agent });
     loaded.__testing.onProgress({ text: 'Ahora cambio el parser.', agent });
@@ -430,7 +430,7 @@ test('#1178 a message whose synthesis fails is skipped: the queue goes on with t
     const spoken = [];
     let fail = true;
     loaded.__testing.setSpeakerForTests({
-        enabled: () => true,
+        enabled: () => true, reads: () => true,
         stop: () => undefined,
         speak: async (text, _lang, options) => {
             spoken.push(text);
@@ -483,4 +483,108 @@ test('getPresence: speaking only while the voice really sounds, with its loudnes
     listening = true;
     assert.deepEqual(plain(loaded.getPresence()), { agent: null, phase: 'listening', level: 0 }, 'listening wins over both');
     assert.equal(loaded.getPresence(), first, 'the same object every frame');
+});
+
+// ---- #1191: everybody in the room hears the chat, each mutes it for themselves -----------
+
+/** Web Audio with a volume, a context that may want a click first, and the room's hush. */
+function roomVoice({ suspended = false, others = true, setting = 'all' } = {}) {
+    const fake = fakeVoice();
+    const context = { gain: { value: null }, state: suspended ? 'suspended' : 'running' };
+    fake.scope.AudioContext = class extends fake.scope.AudioContext {
+        constructor() { super(); this.state = context.state; context.current = this; }
+        createGain() { return { gain: context.gain, connect() {} }; }
+        resume() { return context.allowed ? Promise.resolve().then(() => { this.state = 'running'; }) : new Promise(() => {}); }
+    };
+    const timers = [];
+    fake.scope.setTimeout = (fn) => { timers.push(fn); return timers.length; };
+    const hushes = [];
+    fake.scope.CodeXRVoiceOutputHost.hush = (stream) => hushes.push(stream);
+    const blocked = [];
+    const speaker = runtime.__testing.createAgentSpeaker(fake.scope, { others: () => others, setting: () => setting, onBlocked: (value) => blocked.push(value) });
+    return { ...fake, context, timers, hushes, blocked, speaker };
+}
+const settle = async () => { for (let i = 0; i < 6; i++) { await new Promise((resolve) => setImmediate(resolve)); } };
+const PIECE = { index: 0, total: 1, sampleRate: 22050, pcm: Buffer.from([0, 0, 255, 127]).toString('base64') };
+
+test('#1191 muting is the volume of this page: the others still get what is read, and alone nothing is said', async () => {
+    const room = roomVoice();
+    await room.speaker.speak('Leo el parser.', 'es');
+    assert.equal(room.context.gain.value, 1);
+    assert.match(room.said[0].stream, /^[A-Za-z0-9_-]{1,64}$/);
+    room.speaker.setEnabled(false);
+    assert.equal(room.context.gain.value, 0);
+    assert.deepEqual([room.stopped.length, room.hushes.length], [0, 0], 'it goes on for the others');
+    assert.deepEqual([room.speaker.enabled(), room.speaker.reads()], [false, true]);
+    assert.equal((await room.speaker.speak('Y las pruebas.', 'es')).spoken, true);
+    assert.equal(room.context.gain.value, 0, 'the next message is silent here too');
+
+    const alone = roomVoice({ others: false });
+    alone.speaker.setEnabled(false);
+    assert.equal((await alone.speaker.speak('Hola.', 'es')).reason, 'off');
+    const off = roomVoice({ setting: 'off' });
+    assert.equal((await off.speaker.speak('Hola.', 'es')).reason, 'off', 'the host wants nothing read, to anybody');
+});
+
+test('#1191 a reading cut short is cut for everybody; one that ended is not', async () => {
+    const room = roomVoice();
+    await room.speaker.speak('Leo el parser.', 'es');
+    room.speaker.stop();
+    assert.deepEqual(room.hushes, [room.said[0].stream]);
+    room.speaker.stop();
+    assert.equal(room.hushes.length, 1, 'once');
+    await room.speaker.speak('Otra cosa.', 'es');
+    await settle();
+    room.context.current.currentTime = 60;
+    room.timers.splice(0).forEach((fn) => fn());
+    await room.speaker.speak('Y otra.', 'es');
+    assert.equal(room.hushes.length, 1, 'the end of a message is not cut on a page that is a moment behind');
+});
+
+test('#1191 a page plays what the room sends, in order, until it is hushed; muted it plays in silence', async () => {
+    const room = roomVoice();
+    room.speaker.hear({ stream: 'a-1', ...PIECE });
+    room.speaker.hear({ stream: 'a-1', ...PIECE });
+    await settle();
+    assert.equal(room.played.length, 2);
+    assert.ok(room.played[1].at >= room.played[0].at + room.played[0].seconds);
+    assert.deepEqual([room.said.length, room.context.gain.value], [0, 1], 'a guest asks for nothing');
+    room.speaker.hushed('a-1');
+    assert.equal(room.stopped.length, 2);
+    room.speaker.hear({ stream: 'a-1', ...PIECE });
+    await settle();
+    assert.equal(room.played.length, 2, 'late audio of a reading that was cut');
+    room.speaker.setEnabled(false);
+    room.speaker.hear({ stream: 'a-2', ...PIECE });
+    await settle();
+    assert.deepEqual([room.played.length, room.context.gain.value], [3, 0], 'the mouth still moves');
+    room.speaker.setEnabled(true);
+    assert.equal(room.context.gain.value, 1, 'heard again at once');
+});
+
+test('#1191 another tab of the browser that reads stays silent: the same loudspeakers', async () => {
+    const room = roomVoice();
+    room.scope.localStorage.setItem('codexr:voice:reading-here', 'a-1');
+    room.speaker.hear({ stream: 'a-1', ...PIECE });
+    await settle();
+    assert.equal(room.context.gain.value, 0);
+    room.speaker.hear({ stream: 'b-1', ...PIECE });
+    await settle();
+    assert.equal(room.context.gain.value, 1);
+});
+
+test('#1191 a browser that wants a click first says so, and sounds after it', async () => {
+    const room = roomVoice({ suspended: true });
+    room.speaker.hear({ stream: 'a-1', ...PIECE });
+    await settle();
+    room.timers.splice(0).forEach((fn) => fn());
+    await settle();
+    assert.deepEqual([room.blocked, room.played.length], [[true], 0]);
+    room.context.allowed = true;
+    room.speaker.prime();
+    await settle();
+    assert.deepEqual(room.blocked, [true, false]);
+    room.speaker.hear({ stream: 'a-1', ...PIECE });
+    await settle();
+    assert.equal(room.played.length, 1);
 });

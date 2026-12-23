@@ -3,6 +3,8 @@ import { getLogger } from '../../../platform/logging/sink';
 import { localVoiceFor, type LocalVoiceService, type VoiceStatus } from '../../voice/localVoice';
 import { echoRequestId } from '../../voice/speechProtocol';
 import {
+    AGENT_VOICE_HEARD_MESSAGE,
+    AGENT_VOICE_HUSHED_MESSAGE,
     VOICE_SAMPLE_RATE,
     VOICE_TTS_AUDIO_MESSAGE,
     VOICE_TTS_STATUS_MESSAGE,
@@ -19,7 +21,15 @@ const logger = getLogger('VOICE_OUTPUT');
  * speech-to-text (voiceSpeechBridge.ts) and with the same rule: only a peer
  * on this machine. The download is the person's own consented action, and
  * what is said is the chat's answer to them, never a guest's.
+ *
+ * #1191: that peer may have a sentence heard by the whole room (`stream`).
+ * The others, guests from another network included, get the audio only; they
+ * cannot make the voice say anything, nor stop it.
  */
+
+export interface VoiceOutputSender extends VoiceSpeechSender {
+    broadcastToOthers(payload: Record<string, unknown>): void;
+}
 
 function voiceService(): LocalVoiceService {
     return localVoiceFor(getHost().paths);
@@ -34,7 +44,7 @@ function sendAudio(sender: VoiceSpeechSender, requestId: string, payload: Record
 }
 
 /** Answers one `voice-tts` message. Always returns true: the message is ours. */
-export async function handleVoiceOutputMessage(sender: VoiceSpeechSender, payload: unknown, service: () => LocalVoiceService = voiceService): Promise<boolean> {
+export async function handleVoiceOutputMessage(sender: VoiceOutputSender, payload: unknown, service: () => LocalVoiceService = voiceService): Promise<boolean> {
     if (!sender.local) {
         logger.warn('voice-tts refused: the sender is not on this machine');
         sendStatus(sender, echoRequestId(payload), { state: 'refused' });
@@ -43,6 +53,10 @@ export async function handleVoiceOutputMessage(sender: VoiceSpeechSender, payloa
     const request = parseVoiceRequest(payload);
     if (!request) {
         sendStatus(sender, echoRequestId(payload), { state: 'failed', detail: 'malformed request' });
+        return true;
+    }
+    if (request.action === 'hush') {
+        sender.broadcastToOthers({ type: AGENT_VOICE_HUSHED_MESSAGE, payload: { stream: request.stream } });
         return true;
     }
     const voice = service();
@@ -74,7 +88,7 @@ async function download(sender: VoiceSpeechSender, requestId: string, voice: Loc
 }
 
 /** Says one sentence: its audio in room-sized pieces, or why there is none. */
-async function speak(sender: VoiceSpeechSender, request: { requestId: string; text: string; lang: 'en' | 'es' }, voice: LocalVoiceService): Promise<void> {
+async function speak(sender: VoiceOutputSender, request: { requestId: string; text: string; lang: 'en' | 'es'; stream: string | null }, voice: LocalVoiceService): Promise<void> {
     const state = voice.status().state;
     if (state !== 'ready') {
         sendAudio(sender, request.requestId, { ok: false, reason: state === 'unavailable' ? 'unavailable' : 'model-missing', state });
@@ -83,7 +97,13 @@ async function speak(sender: VoiceSpeechSender, request: { requestId: string; te
     try {
         const { audio, sampleRate } = await voice.synthesize(request.text, request.lang);
         const chunks = voicePcmChunks(toVoicePcm(audio, sampleRate));
-        chunks.forEach((pcm, index) => sendAudio(sender, request.requestId, { ok: true, index, total: chunks.length, sampleRate: VOICE_SAMPLE_RATE, pcm }));
+        chunks.forEach((pcm, index) => {
+            const piece = { index, total: chunks.length, sampleRate: VOICE_SAMPLE_RATE, pcm };
+            sendAudio(sender, request.requestId, { ok: true, ...piece });
+            if (request.stream) {
+                sender.broadcastToOthers({ type: AGENT_VOICE_HEARD_MESSAGE, payload: { stream: request.stream, ...piece } });
+            }
+        });
     } catch (error) {
         logger.warn('voice-tts failed:', error);
         sendAudio(sender, request.requestId, { ok: false, reason: 'failed', detail: (error instanceof Error ? error.message : String(error)).slice(0, 200) });

@@ -182,6 +182,9 @@
         visible: 'false',
       });
       refs.audioUnlockButton = createButton('codexrEnableAudio', refs.config.labels.audioUnlock, 1.52, 0.34, 2.6, 18);
+      refs.soundButton = isFixedContent(refs.config)
+        ? null
+        : createButton('codexrScreenSound', refs.config.labels.soundMute, 1.6, 0.4, 2.4, 18);
       refs.headerButtons.lookAt = createButton(HEADER_BUTTONS.lookAt, CHROME_GLYPHS.lookAt, 0.24, 0.24, 0.48, 3);
       refs.headerButtons.follow = createButton(HEADER_BUTTONS.follow, CHROME_GLYPHS.follow, 0.24, 0.24, 0.65, 3);
       refs.headerButtons.minimize = createButton(HEADER_BUTTONS.minimize, CHROME_GLYPHS.minimize, 0.24, 0.24, 0.70, 3);
@@ -217,6 +220,9 @@
       }
       refs.root.appendChild(refs.infoOverlay);
       refs.root.appendChild(refs.audioUnlockButton);
+      if (refs.soundButton) {
+        refs.root.appendChild(refs.soundButton);
+      }
       Object.values(refs.headerButtons).forEach((button) => refs.root.appendChild(button));
       Object.values(refs.cornerHandles).forEach((handle) => refs.root.appendChild(handle));
       Object.values(refs.edgeHandles).forEach((handle) => refs.root.appendChild(handle));
@@ -242,6 +248,7 @@
         refs.shareButton,
         refs.joinButton,
         refs.audioUnlockButton,
+        refs.soundButton,
         ...Object.values(refs.headerButtons),
         ...Object.values(refs.cornerHandles),
         ...Object.values(refs.edgeHandles),
@@ -428,6 +435,8 @@
       refs.legendText.setAttribute('position', `${-(legendWidth / 2) + legendMetrics.horizontalPadding} ${legendHeight / 2 - legendMetrics.verticalPadding} 0.02`);
       refs.legendToggle.setAttribute('position', `${legendToggleOffset} 0 0.03`);
 
+      // Hanging from the bottom left corner: it covers nothing in any state of the screen, folded away too.
+      refs.soundButton?.setAttribute('position', `${-halfWidth + 0.8} ${-(halfHeight + 0.38)} 0.05`);
       refs.headerButtons.lookAt.setAttribute('position', `${halfWidth - 0.80} ${headerY} 0.05`);
       refs.headerButtons.follow.setAttribute('position', `${halfWidth - 0.54} ${headerY} 0.05`);
       refs.headerButtons.minimize.setAttribute('position', `${halfWidth - 0.28} ${headerY} 0.05`);
@@ -467,7 +476,7 @@
       const showJoinButton = !fixedContent && expanded && foreignBroadcast && !watchingBroadcast;
       const showInfoOverlay = state.infoOverlayVisible && expanded && (foreignBroadcast || watchingBroadcast);
       const showStatus = !active && !minimized && !!getDisplayedStatusText();
-      const showAudioUnlock = state.audioUnlockRequired && state.streamSourceType === 'remote' && state.hasAudio;
+      const showAudioUnlock = state.audioUnlockRequired && state.streamSourceType === 'remote' && state.hasAudio && !state.soundMuted;
       const showLegend = (active || minimized || fixedContent) && chromeVisible;
 
       return {
@@ -485,6 +494,7 @@
         showStatus,
         showAudioUnlock,
         showLegend,
+        showSound: getSounds().length > 0,
         showIdleContent: isIdleContentShown(),
       };
     }
@@ -510,6 +520,7 @@
       setInteractive(refs.joinButton, showJoinButton);
       setEntityVisible(refs.infoOverlay, showInfoOverlay);
       setInteractive(refs.audioUnlockButton, showAudioUnlock);
+      setInteractive(refs.soundButton, flags.showSound);
       Object.values(refs.headerButtons).forEach((button) => setInteractive(button, headerVisible));
       Object.values(refs.cornerHandles).forEach((handle) => setInteractive(handle, expanded && chromeVisible));
       Object.values(refs.edgeHandles).forEach((handle) => setInteractive(handle, chromeVisible));
@@ -526,6 +537,9 @@
       refs.headerButtons.minimize.__codexrGlyph = minimized ? CHROME_GLYPHS.restore : CHROME_GLYPHS.minimize;
       refs.headerButtons.stop.__codexrGlyph = CHROME_GLYPHS.stop;
       refs.audioUnlockButton.__codexrGlyph = refs.config.labels.audioUnlock;
+      if (refs.soundButton) {
+        refs.soundButton.__codexrGlyph = isSoundMuted() ? refs.config.labels.soundUnmute : refs.config.labels.soundMute;
+      }
       if (refs.joinButton) {
         refs.joinButton.__codexrGlyph = fitNamedLabel(
           `${CHROME_GLYPHS.join} ${refs.config.labels.join} · `,
@@ -545,6 +559,7 @@
       setButtonStyle(refs.shareButton, flags.showIdleContent ? 0.86 : 0.20, '#F8FAFC', '#0F172A');
       setButtonStyle(refs.joinButton, showJoinButton ? 0.92 : 0.0, '#16A34A', '#F8FAFC');
       setButtonStyle(refs.audioUnlockButton, showAudioUnlock ? 0.92 : 0.0, '#0EA5E9', '#F8FAFC');
+      setButtonStyle(refs.soundButton, flags.showSound ? 0.9 : 0.0, isSoundMuted() ? '#DC2626' : '#0F172A', '#F8FAFC');
       setMaterial(refs.legendPanel, `color: #020617; opacity: ${showLegend && !state.legendCollapsed ? 0.84 : 0.0}; transparent: true; shader: flat;`);
       setButtonStyle(refs.legendToggle, showLegend ? 0.88 : 0.0, state.legendCollapsed ? '#16A34A' : '#F59E0B', '#111827');
       setButtonStyle(refs.headerButtons.lookAt, headerVisible ? 0.82 : 0.0, state.lookAtCameraEnabled ? '#7C3AED' : '#C08497', state.lookAtCameraEnabled ? '#F8FAFC' : '#111827');

@@ -45,6 +45,9 @@
     hud: null,
     link: null,
     speaker: null,
+    // #1191: this is a guest's page and a chat is open there: its voice may sound here.
+    hears: false,
+    heardClient: null,
     // #1175 follow-up: what the chat said that is still to be read, in order, and the one being read now.
     readQueue: [],
     reading: null,
@@ -92,8 +95,7 @@
     var next = hostPreferences();
     if (next.language !== before.language && next.language !== 'auto') { setLang(next.language); }
     if (next.readAloud !== before.readAloud && voice.speaker) {
-      voice.speaker.setEnabled(next.readAloud !== 'off');
-      voice.hud?.setReadAloud(voice.speaker.enabled());
+      setReadAloud(next.readAloud !== 'off');
     }
     if (next.enabled !== before.enabled) { setVoiceEnabled(next.enabled); }
   }
@@ -110,6 +112,7 @@
     stopReading();
     voice.hud.closeCommandBox();
     voice.hud.hideReply();
+    onHear(false);
     onAgents([], null);
   }
 
@@ -232,7 +235,7 @@
    * and a button (or N) that skips to the next. Read aloud off: each message is just shown, the newest on top.
    */
   function queueReading(item) {
-    if (!voice.speaker || !voice.speaker.enabled()) {
+    if (!voice.speaker || !voice.speaker.reads()) {
       showReading(item);
       return readAloud(item.text, item.last);
     }
@@ -383,7 +386,7 @@
    */
   function offerVoiceFirst(then) {
     // In a headset there is no card to click: the voice is offered on the desktop.
-    if (!voice.speaker || !voice.speaker.enabled() || readSession(VOICE_DECLINED_KEY) === 'true' || voice.voiceOffered || isImmersive()) { return then(); }
+    if (!voice.speaker || !voice.speaker.reads() || readSession(VOICE_DECLINED_KEY) === 'true' || voice.voiceOffered || isImmersive()) { return then(); }
     var known = voice.speaker.voice();
     var check = known && known.state !== 'no-connection' ? Promise.resolve(known) : voice.speaker.status();
     voice.voiceOffered = true;
@@ -398,8 +401,61 @@
     });
   }
 
+  // ---- Heard by everybody in the room, muted by each (#1191) ---------------------
+
+  /** This person's ear: the volume of the chat's voice on this page, remembered in this browser. */
+  function setReadAloud(on) {
+    voice.speaker?.setEnabled(!!on);
+    voice.hud?.setReadAloud(!!on);
+    refreshScreenSound();
+  }
+
+  function roomClient() { return root.CodeXRCollaborationRuntime?.getClient?.(root) || null; }
+
+  function othersInRoom() { return (roomClient()?.getParticipants?.() || []).length > 1; }
+
+  /** Whether the chat's voice may sound here, so whether there is something to mute. */
+  function voicePresent() { return !voice.disabledByHost && !!voice.speaker && (!!voice.agent || voice.hears) && voice.speaker.reads(); }
+
+  function screenRuntime() { return root.CodeXRVirtualScreenRuntime || null; }
+  /** The virtual screen has a button that mutes what sounds in it; a headset has no other. */
+  function refreshScreenSound() { screenRuntime()?.refreshSound?.(); }
+
+  function onHear(hears) {
+    var next = hears && !voice.disabledByHost;
+    if (next === voice.hears) { return; }
+    voice.hears = next;
+    voice.hud?.setHearing(next);
+    refreshScreenSound();
+  }
+
+  /** The browser gives this page no sound before a click: said once there is something to hear. */
+  function onBlocked(blocked) {
+    if (!voice.hud) { return; }
+    if (blocked && voice.speaker.enabled()) { voice.hud.setHint(voice.hud.text('hearBlocked')); } else { voice.hud.clearCaption(); }
+  }
+
+  function listenToRoom() {
+    var client = roomClient();
+    if (typeof client?.onMessage !== 'function' || voice.heardClient === client) { return; }
+    voice.heardClient = client;
+    client.onMessage('agent-voice-heard', function (message) {
+      if (!voice.disabledByHost) { voice.speaker?.hear(voicePayload(message)); }
+    });
+    client.onMessage('agent-voice-hushed', function (message) { voice.speaker?.hushed(String(voicePayload(message).stream || '')); });
+  }
+
+  /** Any click or key on a page that hears the chat lets it sound. */
+  function wireSoundUnlock(doc) {
+    ['pointerup', 'click', 'keydown', 'touchend'].forEach(function (type) {
+      doc.addEventListener(type, function () { if (voice.hears || voice.speaker?.blocked()) { voice.speaker.prime(); } }, true);
+    });
+  }
+
   function toggleReadAloud() {
     if (!voice.speaker) { return; }
+    // A guest only hears: there is no voice to download on this computer.
+    if (!voice.agent) { setReadAloud(!voice.speaker.enabled()); return; }
     // Turned on, or clicked while the voice is missing: the voice is offered (again).
     if (voice.speaker.enabled() && !voice.speaker.ready() && voice.speaker.voice()) {
       try { root.sessionStorage?.removeItem(VOICE_DECLINED_KEY); } catch (error) { /* private mode */ }
@@ -407,8 +463,7 @@
       offerVoiceFirst(function () {});
       return;
     }
-    voice.speaker.setEnabled(!voice.speaker.enabled());
-    voice.hud?.setReadAloud(voice.speaker.enabled());
+    setReadAloud(!voice.speaker.enabled());
     if (voice.speaker.enabled()) { offerVoiceFirst(function () {}); }
   }
 
@@ -423,6 +478,7 @@
       if (voice.hud?.isConsentOpen()) { voice.hud.hideConsent(); }
     }
     voice.hud?.setAgent(voice.agent, agents.length);
+    refreshScreenSound();
     // #1164: a chat is there, so answers will come: learn whether Code-XR's voice is on this computer (and warm it up).
     if (voice.agent && voice.speaker && !voice.speaker.voice()) { voice.speaker.status(); }
     // #1173: the same for the speech model, so the first press neither asks nor waits for it to load.
@@ -575,7 +631,10 @@
       });
     };
     if (scene.hasLoaded) { ready(); } else { scene.addEventListener('loaded', ready, { once: true }); }
-    scene.addEventListener('enter-vr', function () { voice.hud.setImmersive(true); });
+    scene.addEventListener('enter-vr', function () {
+      voice.hud.setImmersive(true);
+      if (voice.hears) { voice.speaker.prime(); }
+    });
     scene.addEventListener('exit-vr', function () { voice.hud.setImmersive(false); });
   }
 
@@ -658,11 +717,14 @@
     }, function () { return speechTransport(root); });
     voice.hud.setLang(voice.lang);
     voice.hud.setAgent(null, 0);
-    voice.speaker = createAgentSpeaker(root, { onError: onSpeechError, setting: function () { return hostPreferences().readAloud; } });
+    voice.speaker = createAgentSpeaker(root, { onError: onSpeechError, setting: function () { return hostPreferences().readAloud; }, others: othersInRoom, onBlocked: onBlocked });
     voice.hud.setReadAloud(voice.speaker.enabled());
     voice.hud.setSupported(!!voice.listener.supported);
-    voice.link = createAgentLink(root, { onAgents: onAgents, onProgress: onProgress, onReply: onReply });
+    voice.link = createAgentLink(root, { onAgents: onAgents, onProgress: onProgress, onReply: onReply, onHear: onHear });
     voice.link.start();
+    listenToRoom();
+    wireSoundUnlock(doc);
+    screenRuntime()?.setSoundSource?.({ present: voicePresent, muted: function () { return !voice.speaker.enabled(); }, setMuted: function (muted) { setReadAloud(!muted); } });
     doc.addEventListener('keydown', onKeyDown);
     doc.addEventListener('keyup', onKeyUp);
     wireScene(0);
@@ -687,10 +749,10 @@
     handleTranscript: function (alternatives) { return sendToAgent(alternatives, { typed: false }); },
     /** #1159: asks the server again which chats are open; resolves the list. */
     refreshAgents: function () { return voice.link ? voice.link.refresh() : Promise.resolve([]); },
-    /** #1159: whether answers are read aloud (stored in this browser). */
     /** #1175 follow-up: skip to the next message of the chat waiting to be read (false when none is being read). */
     skipReading: skipReading,
-    setReadAloud: function (on) { voice.speaker?.setEnabled(!!on); voice.hud?.setReadAloud(!!on); return !!on; },
+    /** #1159, #1191: whether this person hears the chat (stored in this browser). */
+    setReadAloud: function (on) { setReadAloud(on); return !!on; },
     /** #1159: picks the chat the words go to, by its id. */
     selectAgent: function (id) { return voice.link ? voice.link.select(id) : null; },
     startListening: startListening,
@@ -708,6 +770,9 @@
         // #1159: the microphone is offered only while a chat is open.
         available: !!voice.agent,
         agent: voice.agent ? { id: voice.agent.id, kind: voice.agent.kind, label: voice.agent.label } : null,
+        // #1191: a guest's page where the chat is heard, and whether the browser still wants a click to sound.
+        hears: voice.hears,
+        soundBlocked: !!voice.speaker?.blocked?.(),
         agents: voice.agents.map(function (agent) { return { id: agent.id, kind: agent.kind, label: agent.label }; }),
         supported: !!voice.listener?.supported,
         transcribing: !!voice.listener?.isBusy?.(),
@@ -740,6 +805,8 @@
       speechChunks: speechChunks,
       onReply: onReply,
       onProgress: onProgress,
+      onHear: onHear,
+      toggleReadAloud: toggleReadAloud,
       onHostPreferences: onHostPreferences,
       skipReading: skipReading,
       stopReading: stopReading,

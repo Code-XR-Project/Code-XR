@@ -13,6 +13,12 @@
   // because the person spoke; the HUD's speaker chip turns it off
   // (localStorage `codexr:voice:read-aloud`). A test or an embedder may set
   // window.CodeXRVoiceOutputHost = { status(), download(onStatus), speak({ text, lang }) }.
+  //
+  // #1191 (Adrián, 23-dic): everybody in the room hears it. Each sentence
+  // carries a `stream`, and the server sends its audio to the others too (`agent-voice-heard`), played by `hear` below. The speaker chip
+  // is then each person's own ear: it turns the volume down on that page and
+  // stops nothing for the others. A reading cut short is cut for everybody
+  // (`hush`).
 
   var READ_ALOUD_KEY = 'codexr:voice:read-aloud';
   var SPOKEN_MAX_CHARS = 1500;
@@ -112,6 +118,12 @@
   var VOICE_STATUS_TIMEOUT_MS = 8000;
   var VOICE_SPEAK_TIMEOUT_MS = 60000;
   var voiceSequence = 0;
+  // Which page of this browser is reading aloud: its other tabs, on the same loudspeakers, stay silent.
+  var READING_HERE_KEY = 'codexr:voice:reading-here';
+  var voicePage = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+  // How long a page may take to be allowed sound before a sentence of the room is given up.
+  var UNLOCK_MS = 600;
+  var HUSHED_KEPT = 50;
   function voiceRequestId() { return 'vt-' + (++voiceSequence) + '-' + Date.now().toString(36); }
 
   function voicePayload(message) {
@@ -125,7 +137,8 @@
       return {
         status: function () { return Promise.resolve(hook.status()); },
         download: function (onStatus) { return Promise.resolve(hook.download(onStatus)); },
-        speak: function (request) { return Promise.resolve(hook.speak(request)); }
+        speak: function (request) { return Promise.resolve(hook.speak(request)); },
+        hush: function (stream) { hook.hush?.(stream); }
       };
     }
     var client = scope.CodeXRCollaborationRuntime?.getClient?.(scope);
@@ -165,9 +178,11 @@
           });
           var timer = scope.setTimeout(function () { finish({ ok: false, reason: 'timeout' }); }, VOICE_SPEAK_TIMEOUT_MS);
           function finish(result) { off(); scope.clearTimeout(timer); resolve(result); }
-          if (client.sendMessage('voice-tts', { requestId: requestId, action: 'speak', text: request.text, lang: request.lang }) === false) { finish({ ok: false, reason: 'no-connection' }); }
+          var body = { requestId: requestId, action: 'speak', text: request.text, lang: request.lang, stream: request.stream };
+          if (client.sendMessage('voice-tts', body) === false) { finish({ ok: false, reason: 'no-connection' }); }
         });
-      }
+      },
+      hush: function (stream) { client.sendMessage('voice-tts', { requestId: voiceRequestId(), action: 'hush', stream: stream }); }
     };
   }
 
@@ -203,29 +218,108 @@
    * download(onStatus) → Promise<status>, ready() }. `reason`: off | empty |
    * no-voice (Code-XR's voice is not downloaded) | no-connection | no-audio.
    * `handlers.onError(code)` hears a sentence that could not be said once
-   * reading had started.
+   * reading had started. #1191: `handlers.others()` says whether anybody else
+   * is in the room, `handlers.onBlocked(blocked)` that the browser gives this
+   * page no sound yet; `reads()` is whether a sentence is worth saying (for
+   * this person or for the others), `hear(payload)` and `hushed(stream)` take
+   * what the room sends.
    */
   function createAgentSpeaker(scope, handlers) {
     function setting() { return handlers?.setting?.() || 'all'; }
     // firstStart: when the first queued sentence starts sounding (getPresence's 'speaking' begins there, not at the request).
-    var state = { voice: null, context: null, analyser: null, samples: null, playhead: 0, firstStart: 0, wallEnd: 0, sources: [], generation: 0, chain: Promise.resolve() };
+    var state = { voice: null, context: null, analyser: null, samples: null, playhead: 0, firstStart: 0, wallEnd: 0, sources: [], generation: 0, chain: Promise.resolve(),
+      // #1191: the volume of this page; the stream being read to the room; and what arrives from another page.
+      volume: null, stream: null, unfinished: false, pieces: [], heardChain: Promise.resolve(), hushed: [], echo: false, blocked: false };
 
     function audioContext() {
       if (state.context) { return state.context; }
       var Context = scope.AudioContext || scope.webkitAudioContext;
       if (!Context) { return null; }
       try { state.context = new Context(); } catch (error) { state.context = null; }
+      // #1191: muting is this page's volume, so the mouth still moves and unmuting is heard at once.
+      if (state.context && typeof state.context.createGain === 'function') {
+        state.volume = state.context.createGain();
+        state.volume.connect(state.context.destination);
+        applyVolume();
+      }
       // The loudness of what is sounding, for an avatar's mouth (getPresence); without it the sources go straight out.
       if (state.context && typeof state.context.createAnalyser === 'function') {
         try {
           state.analyser = state.context.createAnalyser();
           state.analyser.fftSize = 512;
-          state.analyser.connect(state.context.destination);
+          state.analyser.connect(state.volume || state.context.destination);
           state.samples = new Float32Array(state.analyser.fftSize);
         } catch (error) { state.analyser = null; }
       }
       return state.context;
     }
+
+    /** Others are here and the host lets the chat be read: a sentence is said for them even when this person muted it. */
+    function shares() { return setting() !== 'off' && !!handlers?.others?.(); }
+    function hearsIt() { return readAloudOn(scope, setting()); }
+    function reads() { return hearsIt() || shares(); }
+
+    function applyVolume() {
+      if (state.volume) { state.volume.gain.value = hearsIt() && !state.echo ? 1 : 0; }
+    }
+
+    /** The page's sound is on: true, or false when the browser still wants a click first. */
+    function unlocked() {
+      var context = audioContext();
+      if (!context) { return Promise.resolve(false); }
+      if (context.state !== 'suspended' || typeof context.resume !== 'function') { return Promise.resolve(true); }
+      return new Promise(function (resolve) {
+        var timer = scope.setTimeout(function () { resolve(context.state !== 'suspended'); }, UNLOCK_MS);
+        // Some browsers settle this only once there is a click.
+        context.resume().then(function () { scope.clearTimeout(timer); setBlocked(false); resolve(true); }, function () { /* the timer answers */ });
+      });
+    }
+
+    function setBlocked(blocked) {
+      if (state.blocked === blocked) { return; }
+      state.blocked = blocked;
+      handlers?.onBlocked?.(blocked);
+    }
+
+    /** The stream of this reading, for whoever else is in the room: this page and its turn. */
+    function openStream() {
+      state.stream = voicePage + '-' + state.generation;
+      try { scope.localStorage?.setItem(READING_HERE_KEY, state.stream); } catch (error) { /* private mode */ }
+      return state.stream;
+    }
+
+    function readByThisBrowser(stream) {
+      try { return scope.localStorage?.getItem(READING_HERE_KEY) === stream; } catch (error) { return false; }
+    }
+
+    /** #1191: one piece of a sentence that another page has read to the room; played after what is already sounding. */
+    function hear(payload) {
+      var stream = String(payload?.stream || '');
+      if (!stream || state.hushed.includes(stream)) { return; }
+      var pcm = String(payload.pcm || '');
+      var rate = Number(payload.sampleRate) || 22050;
+      state.heardChain = state.heardChain.then(unlocked).then(function (sound) {
+        setBlocked(!sound);
+        if (!sound || state.hushed.includes(stream)) { return; }
+        state.echo = readByThisBrowser(stream);
+        applyVolume();
+        play(decodeVoicePcm(scope, pcm), rate, stream);
+      }).catch(function () { /* the next piece */ });
+    }
+
+    /** The reading of `stream` was cut short: silent here too. */
+    function hushed(stream) {
+      state.hushed.push(stream);
+      if (state.hushed.length > HUSHED_KEPT) { state.hushed.shift(); }
+      var cut = state.sources.filter(function (source) { return source.codexrStream === stream; });
+      cut.forEach(silence);
+      if (cut.length) {
+        state.sources = state.sources.filter(function (source) { return !cut.includes(source); });
+        if (!state.sources.length) { state.playhead = 0; state.wallEnd = 0; }
+      }
+    }
+
+    function silence(source) { try { source.stop(); } catch (error) { /* already ended */ } }
 
     /** True while a sentence is really sounding (from the first start to the last end). */
     function sounding() {
@@ -246,7 +340,7 @@
       return rms * 4 > 1 ? 1 : rms * 4;
     }
 
-    function play(samples, sampleRate) {
+    function play(samples, sampleRate, stream) {
       var context = audioContext();
       if (!context || !samples.length) { return false; }
       if (context.state === 'suspended' && typeof context.resume === 'function') { context.resume().catch(function () { /* no gesture yet */ }); }
@@ -254,7 +348,8 @@
       buffer.getChannelData(0).set(samples);
       var source = context.createBufferSource();
       source.buffer = buffer;
-      source.connect(state.analyser || context.destination);
+      source.connect(state.analyser || state.volume || context.destination);
+      source.codexrStream = stream || '';
       var startAt = Math.max(context.currentTime + 0.05, state.playhead);
       source.start(startAt);
       if (!state.sources.length) { state.firstStart = startAt; }
@@ -286,10 +381,16 @@
     }
 
     return {
-      enabled: function () { return readAloudOn(scope, setting()); },
+      enabled: hearsIt,
+      reads: reads,
+      hear: hear,
+      hushed: hushed,
+      blocked: function () { return state.blocked; },
       setEnabled: function (on) {
         try { scope.localStorage?.setItem(READ_ALOUD_KEY, (on ? 'on' : 'off') + (setting() === 'all' ? '' : ':' + setting())); } catch (error) { /* private mode: this page only */ }
-        if (!on) { this.stop(); }
+        applyVolume();
+        // Alone, there is nobody left to read to.
+        if (!on && !shares() && state.unfinished) { this.stop(); }
       },
       status: status,
       /** The last status the server gave for Code-XR's voice (null before the first). */
@@ -303,20 +404,29 @@
       /** Called from a click or a key press: lets the page play sound later (browsers start audio suspended). */
       prime: function () {
         var context = audioContext();
-        if (context && context.state === 'suspended' && typeof context.resume === 'function') { context.resume().catch(function () { /* still no gesture */ }); }
+        if (context && context.state === 'suspended' && typeof context.resume === 'function') { context.resume().then(function () { setBlocked(false); }, function () { /* still no gesture */ }); }
       },
       speak: function (text, lang, options) {
         var language = answerLanguage(text, lang);
         // #1175 follow-up: `options.onDone()` once the whole text has been heard (or reading stopped or failed).
         var doneCalled = false;
-        function done() { if (!doneCalled) { doneCalled = true; options?.onDone?.(); } }
+        function done() {
+          if (doneCalled) { return; }
+          doneCalled = true;
+          if (generation === state.generation) { state.unfinished = false; }
+          options?.onDone?.();
+        }
         function refuse(reason) { done(); return Promise.resolve({ spoken: false, reason: reason, lang: language }); }
-        if (!readAloudOn(scope, setting())) { return refuse('off'); }
+        var generation = -1;
+        if (!reads()) { return refuse('off'); }
         if (!text) { return refuse('empty'); }
         var transport = voiceTransport(scope);
         if (!transport) { return refuse('no-connection'); }
         if (!options?.queue) { this.stop(); }
-        var generation = state.generation;
+        generation = state.generation;
+        state.unfinished = true;
+        state.echo = false;
+        applyVolume();
         var chunks = speechChunks(text);
         var reported = false;
         function fail(code) {
@@ -329,7 +439,7 @@
         chunks.forEach(function (chunk, position) {
           var said = state.chain.then(function () {
             if (generation !== state.generation) { return null; }
-            return transport.speak({ text: chunk, lang: language }).then(function (result) {
+            return transport.speak({ text: chunk, lang: language, stream: openStream() }).then(function (result) {
               if (generation !== state.generation) { return null; }
               if (!result?.ok) {
                 if (result?.reason === 'model-missing') { state.voice = { state: 'absent' }; }
@@ -352,9 +462,13 @@
         });
       },
       stop: function () {
+        // Cut short (not a reading that had ended): the others stop hearing it too.
+        if (state.unfinished && state.stream) { voiceTransport(scope)?.hush?.(state.stream); }
+        state.unfinished = false;
+        state.stream = null;
         state.generation += 1;
         state.chain = Promise.resolve();
-        state.sources.forEach(function (source) { try { source.stop(); } catch (error) { /* already ended */ } });
+        state.sources.forEach(silence);
         state.sources = [];
         state.playhead = 0;
         state.wallEnd = 0;

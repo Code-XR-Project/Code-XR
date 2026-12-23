@@ -228,7 +228,7 @@
         return;
       }
 
-      audio.muted = false;
+      audio.muted = state.soundMuted;
       audio.srcObject = stream;
       resumeRelayAudioContext();
       const playResult = audio.play();
@@ -244,6 +244,44 @@
         state.audioUnlockRequired = false;
         refreshUi();
       }
+    }
+
+    // ---- Sound of the screen, for this person only (#1191) ---------------------
+    // One button mutes what sounds in this screen: what somebody else shares,
+    // and on the main one the voice of the AI (codexrVoiceRuntime registers it
+    // with setSoundSource). It sends nothing to the room.
+
+    /** What can sound here now, each as whether it is muted. */
+    function getSounds() {
+      const sounds = [];
+      if (state.streamSourceType === 'remote' && state.hasAudio) {
+        sounds.push(state.soundMuted);
+      }
+      if (refs.soundSource?.present()) {
+        sounds.push(refs.soundSource.muted());
+      }
+      return sounds;
+    }
+
+    function isSoundMuted() {
+      const sounds = getSounds();
+      return sounds.length > 0 && sounds.every(Boolean);
+    }
+
+    function setSoundMuted(muted) {
+      state.soundMuted = !!muted;
+      if (refs.remoteAudioSource) {
+        refs.remoteAudioSource.muted = state.soundMuted;
+      }
+      refs.soundSource?.setMuted(state.soundMuted);
+      refreshUi();
+      return api;
+    }
+
+    function setSoundSource(source) {
+      refs.soundSource = source || null;
+      refreshUi();
+      return api;
     }
 
     function createEntity(tagName, attributes) {
