@@ -1,0 +1,60 @@
+'use strict';
+
+/** Faults of an XR launch found by the audit of December 2026 (ANA-B9, B12, B13). */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const { createFakeVscode, withFakeVscode, fakeExtensionContext } = require('../helpers/fakeVscode.cjs');
+
+const projectRoot = path.resolve(__dirname, '..', '..');
+
+async function withContext(body) {
+    const fake = createFakeVscode();
+    const context = fakeExtensionContext({ extensionPath: projectRoot });
+    try {
+        await withFakeVscode(fake, ({ requireOut }) => {
+            requireOut('core/charts/settings/settingsAccessors.js').initializeSettingsAccessors(context);
+            return body({ fake, context, requireOut });
+        });
+    } finally {
+        context.cleanup();
+    }
+}
+
+test('ANA-B9: two directory launches at once do not share their temporary folder', async () => {
+    await withContext(async ({ context, requireOut }) => {
+        const { XRFieldSchemaService } = requireOut('core/analysis/python/xrFieldSchemaService.js');
+        XRFieldSchemaService.getInstance = () => ({ getFieldTypeMap: async () => ({}), getFieldKindMap: async () => ({}) });
+        const { TemplateProcessor } = requireOut('core/charts/processing/templateProcessor.js');
+        const folders = [];
+        let release;
+        const bothWaiting = new Promise((resolve) => { release = resolve; });
+        TemplateProcessor.generateXRVisualization = async (_chart, _mappings, title, _source, _context, outputPath) => {
+            folders.push(path.dirname(outputPath));
+            if (folders.length === 2) { release(); }
+            await bothWaiting;
+            fs.writeFileSync(outputPath, title);
+            return { success: true };
+        };
+        const { DirectoryXRParser } = requireOut('core/analysis/parsers/directoryXRParser.js');
+        const launch = (targetName) => new DirectoryXRParser().parseDirectoryForXR(
+            { targetName, targetPath: projectRoot, metadata: {} }, context, { payload: [], trackedFiles: [] },
+        );
+        const [one, two] = await Promise.all([launch('one'), launch('two')]);
+        assert.equal(one.error ?? two.error, undefined);
+        assert.equal(one.generatedFiles.get('index.html'), 'Directory Analysis: one');
+        assert.equal(two.generatedFiles.get('index.html'), 'Directory Analysis: two');
+        assert.deepEqual(folders.map((folder) => fs.existsSync(folder)), [false, false]);
+
+        // Nothing stays behind when the scene cannot be generated either.
+        TemplateProcessor.generateXRVisualization = async (...args) => {
+            folders.push(path.dirname(args[5]));
+            return { success: false, error: 'no chart' };
+        };
+        assert.equal((await launch('three')).error, 'HTML generation failed: no chart');
+        assert.equal(fs.existsSync(folders[2]), false);
+    });
+});

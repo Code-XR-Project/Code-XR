@@ -3,6 +3,7 @@
  * Handles parsing of directory structure for XR visualization.
  */
 
+import * as os from 'os';
 import * as path from 'path';
 import * as fs from 'fs';
 import { liveReloadPageScriptPath, readLiveReloadScript } from '../../../platform/liveReloadScripts';
@@ -96,6 +97,26 @@ interface DirectoryXRSharedBootstrap {
     trackedFiles?: { filePath: string; hash: string; size?: number; mtimeMs?: number }[];
 }
 
+/**
+ * Runs a page generator that writes to a file and returns what it wrote. Each
+ * launch gets a folder of its own, removed whatever happens.
+ */
+async function inTemporaryPage(
+    context: CoreContext,
+    generate: (htmlPath: string) => Promise<{ success: boolean; error?: string }>,
+): Promise<{ html?: string; error?: string }> {
+    const parent = context.storageUri?.fsPath || os.tmpdir();
+    await fs.promises.mkdir(parent, { recursive: true });
+    const folder = await fs.promises.mkdtemp(path.join(parent, 'temp_xr_generation-'));
+    try {
+        const htmlPath = path.join(folder, 'index.html');
+        const { success, error } = await generate(htmlPath);
+        return success ? { html: await fs.promises.readFile(htmlPath, 'utf8') } : { error };
+    } finally {
+        await fs.promises.rm(folder, { recursive: true, force: true });
+    }
+}
+
 export class DirectoryXRParser {
     async parseDirectoryForXR(
         session: UnifiedAnalysisSession,
@@ -124,14 +145,11 @@ export class DirectoryXRParser {
                 session.filesToHash = await this.buildTrackedFiles(session, payload);
             }
 
-            const tempOutputPath = path.join(context.storageUri?.fsPath || '/tmp', 'temp_xr_generation');
-            await fs.promises.mkdir(tempOutputPath, { recursive: true });
-            const tempHtmlPath = path.join(tempOutputPath, 'index.html');
             const babiaUiConfig = await storage.getXRBabiaUiConfig();
             const fieldTypeMap = await XRFieldSchemaService.getInstance(context).getFieldTypeMap('directory');
             const fieldKindMap = await XRFieldSchemaService.getInstance(context).getFieldKindMap('directory');
 
-            const htmlGenerationResult = await TemplateProcessor.generateXRVisualization(
+            const { error: htmlError, html: htmlContent } = await inTemporaryPage(context, (tempHtmlPath) => TemplateProcessor.generateXRVisualization(
                 chartType,
                 mappings,
                 `Directory Analysis: ${session.targetName}`,
@@ -145,17 +163,14 @@ export class DirectoryXRParser {
                     fieldTypeMap,
                     fieldKindMap,
                 },
-            );
+            ));
 
-            if (!htmlGenerationResult.success) {
+            if (htmlContent === undefined) {
                 return {
                     success: false,
-                    error: `HTML generation failed: ${htmlGenerationResult.error}`,
+                    error: `HTML generation failed: ${htmlError}`,
                 };
             }
-
-            const htmlContent = await fs.promises.readFile(tempHtmlPath, 'utf8');
-            await fs.promises.rm(tempOutputPath, { recursive: true, force: true });
 
             const jsContent = readLiveReloadScript(context.extensionPath, 'xr');
             if (jsContent === null) {
