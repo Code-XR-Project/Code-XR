@@ -49,7 +49,7 @@ Why a ring and not a frame around the view: what makes people dizzy is light fix
 
 **Why the room's WebSocket and not WebRTC.** A call between two networks needs a TURN server of somebody, or fails on many of them; the room already reaches everybody who may be in it, through the same link, key and code, and expelling somebody cuts their voice with the socket. The cost is TCP: a lost packet delays what follows, which the queue absorbs.
 
-**Echo.** The browser cancels what its own page plays, more or less well. What is left is found by comparing how loud the microphone was during the last two seconds with how loud the page sounded up to 0.6 s before: over 0.75 of likeness it is an echo. In a simulation with 40 human recordings, 98 % of the echoes were over 0.85 and 98 % of the people, also speaking over somebody, under 0.67. An echo is not sent to the room and cannot call the AI.
+**Echo.** The browser cancels what its own page plays, more or less well. What is left is found by comparing how loud the microphone was during the last two seconds with how loud the page sounded up to 0.6 s before: over 0.75 of likeness it is an echo. In a simulation with 40 human recordings, 98 % of the echoes were over 0.85 and 98 % of the people, also speaking over somebody, under 0.67. An echo is not sent to the room and cannot call the AI. It takes about a second of voice to be sure: with a browser that cancels nothing, that first second does come back.
 
 ## Measured
 

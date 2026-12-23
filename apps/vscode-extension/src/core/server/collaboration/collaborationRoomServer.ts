@@ -38,11 +38,11 @@ import {
 } from './roomMessageCodec';
 import { CollaborationRoomRegistry } from './roomRegistry';
 import { AnonymousNames, nameLanguageOf } from '../../collaboration/anonymousName';
+import { publishMicrophone, relayVoice, setMicrophone } from './voiceRelay';
 import * as audience from './roomAudience';
 import * as sharedState from './roomSharedState';
 import { welcomeOnce } from './roomWelcome';
 import { shareInteraction } from './sharedInteractions';
-import { publishMicrophone, relayVoice, setMicrophone } from './voiceRelay';
 import { isRemoteParticipant, resolveRejoin, socketsOf } from './roomRejoin';
 import {
     bindResumeToken,

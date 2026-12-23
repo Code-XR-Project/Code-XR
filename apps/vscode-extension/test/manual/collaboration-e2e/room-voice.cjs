@@ -110,15 +110,18 @@ const seenBy = (name, id) => people[name].evaluate((peer) => window.CodeXRRoomVo
 const ear = (name, call, id, value) => people[name].evaluate(([method, peer, to]) => window.CodeXRRoomVoice[method](peer, to), [call, id, value]);
 const signLight = (name) => people[name].evaluate(() => Number(document.querySelector('[data-codexr-voice="prompt-sign"]').style.opacity || 0));
 
-/** While `name` says a line: the loudest each page plays. */
-async function heardWhile(name, line) {
-  await Promise.all(Object.values(people).map((page) => page.evaluate(() => { window.__peak = 0; window.__soundedAt = 0; })));
-  await say(name, line);
+/** While `name` says a line: the loudest each page plays, from `after` ms on. */
+async function heardWhile(name, line, after = 0) {
+  const listen = () => Promise.all(Object.values(people).map((page) => page.evaluate(() => { window.__peak = 0; window.__soundedAt = 0; })));
+  await listen();
+  const said = say(name, line);
+  if (after) { await sleep(after); await listen(); }
+  await said;
   await sleep(700);
   return Object.fromEntries(await Promise.all(Object.entries(people).map(async ([who, page]) => [who, await page.evaluate(() => window.__peak)])));
 }
-async function hears(what, name, line, expected) {
-  const peaks = await heardWhile(name, line);
+async function hears(what, name, line, expected, after) {
+  const peaks = await heardWhile(name, line, after);
   Object.entries(expected).forEach(([who, sound]) => assert.equal(peaks[who] > 0.01, sound, `${what}: ${who} ${JSON.stringify(peaks)}`));
   console.log('ok  ' + what, JSON.stringify(Object.fromEntries(Object.entries(peaks).map(([who, peak]) => [who, Number(peak.toFixed(3))]))));
   return peaks;
@@ -198,7 +201,8 @@ async function prompts(ids, mailbox) {
   assert.equal(await mailbox.take(CHAT.id), null);
   assert.equal(await signLight('host'), 0);
   console.log('ok  and nothing reaches the AI, with the host\'s loudspeakers in their own microphone');
-  await hears('nobody hears themselves back', 'lan', 'talk', { host: true, lan: false });
+  // The first second is the browser's echo cancelling's, which there is none of here.
+  await hears('nobody goes on hearing themselves back', 'lan', 'talk', { host: true, lan: false }, 2500);
   await say('host', 'call');
   const again = await until('while the host still can, loudspeakers and all', () => mailbox.take(CHAT.id), 20000);
   console.log('    ' + again.text);

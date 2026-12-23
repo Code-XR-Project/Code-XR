@@ -5,7 +5,7 @@
   // decides how loud each one is, or silences them, for themselves only.
   //
   // window.CodeXRRoomVoice is what the rest of the page uses (the people panel):
-  //   isAvailable()             this browser can record
+  //   isAvailable()             this browser can play the others (whether it can record, setMuted says)
   //   microphone()              { muted, state: off | opening | on | prompt | unavailable, reason, level }
   //   setMuted(muted)           call it straight from the click
   //   person(peerId)            { muted, speaking, prompting, level, silenced, volume }
@@ -263,7 +263,7 @@
     }
 
     var api = {
-      isAvailable: function () { return deps.microphone.supported; },
+      isAvailable: function () { return !!(scope.AudioContext || scope.webkitAudioContext); },
       microphone: function () {
         return { muted: state !== 'on' && state !== 'opening', state: state === 'on' && deps.prompting() ? 'prompt' : state, reason: reason, level: level };
       },
