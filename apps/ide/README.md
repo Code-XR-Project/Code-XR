@@ -393,7 +393,7 @@ The parsers (`statusParser.ts`, `blameParser.ts`) are pure and unit-tested on st
 
 1. Add the method to `CodeXRApi` and a channel to `IPC_CHANNELS` (`src/shared/api.ts`).
 2. Expose it in `src/bridge/codexrApi.ts`, one member per channel. Never expose a generic `invoke`.
-3. Register the handler in `src/main/ipc.ts` through `handle()`, which already rejects untrusted frames. Reach the desktop only through `src/main/host/desktop.ts` (implemented by `src/sidecar/tauriHost.ts`). Validate every argument: the renderer is untrusted.
+3. Register the handler in its domain's registrar (`analysis/analysisIpc.ts`, `workspace/workspaceIpc.ts`, `git/gitIpc.ts`...; `src/main/ipc.ts` calls them all) through `handle()`, which already rejects untrusted frames. Reach the desktop only through `src/main/host/desktop.ts` (implemented by `src/sidecar/tauriHost.ts`). Validate every argument: the renderer is untrusted.
 4. Add a unit test for any pure logic, and extend the smoke probe if the capability is security-relevant.
 
 ## Agent-first workbench (epic #265)

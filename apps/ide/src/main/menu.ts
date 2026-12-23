@@ -54,7 +54,7 @@ async function showAbout(win: BrowserWindow | undefined): Promise<void> {
 /** The accelerators the renderer resolved from the user's keybindings (#18, part 3), by command ID. */
 let acceleratorOverrides: Readonly<Record<string, string | null>> = {};
 let lastMenu: { readonly isDevelopment: boolean; readonly recentFolders: readonly string[] } | null = null;
-/** CI9, CI10: the checkboxes' state, from the focused window's settings (ipc.ts keeps it current). */
+/** CI9, CI10: the checkboxes' state, from the focused window's settings (settings/settingsIpc.ts keeps it current). */
 let toggles: MenuToggles = menuToggles({});
 
 /**

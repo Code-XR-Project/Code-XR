@@ -10,7 +10,7 @@
  * loopback pages only, and which the core and the sidecar check again.
  *
  * - `CodeXRHostBridge.openInEditor(target)`: a file of the
- *   analysed project in the editor (checked here, in the core, and in ipc.ts).
+ *   analysed project in the editor (checked here, in the core, and in main/analysis/sceneMessages.ts).
  * - `CodeXRHostBridge.addSceneNote(note)` (#591): a note on a building or
  *   district for the active agent chat (checked in the sidecar).
  * - `CodeXRHostBridge.saveFile({ name, data })` (#1128): a file the scene made
