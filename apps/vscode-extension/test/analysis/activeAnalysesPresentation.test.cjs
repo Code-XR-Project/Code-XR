@@ -44,23 +44,13 @@ async function render(sessions) {
 const ICONS = [
     // [analysisMode, targetType, icon id, colour]
     ['LivePanel', 'file', 'file', 'charts.green'],
-    ['FileLivePanel', 'file', 'file', 'charts.green'],
     ['XR', 'file', 'file', 'charts.purple'],
-    ['FileXRAnalysis', 'file', 'file', 'charts.purple'],
     ['VisualizeDOM', 'file', 'file', 'charts.orange'],
-    ['FileVisualizeDOM', 'file', 'file', 'charts.orange'],
-    ['DirectoryLivePanel', 'file', 'file', undefined],
     ['Unknown', 'file', 'file', undefined],
     [undefined, 'file', 'file', undefined],
     ['LivePanel', 'directory', 'folder', 'charts.green'],
-    ['DirectoryLivePanel', 'directory', 'folder', 'charts.green'],
-    ['DeepDirectoryLivePanel', 'directory', 'folder', 'charts.green'],
     ['XR', 'directory', 'folder', 'charts.purple'],
-    ['DirectoryXRAnalysis', 'directory', 'folder', 'charts.purple'],
-    ['DeepDirectoryXRAnalysis', 'directory', 'folder', 'charts.purple'],
     ['VisualizeDOM', 'directory', 'folder', 'charts.orange'],
-    ['FileVisualizeDOM', 'directory', 'folder', undefined],
-    ['FileLivePanel', 'directory', 'folder', undefined],
     ['Other', 'directory', 'folder', undefined],
     // Anything that is not 'directory' renders as a file.
     ['XR', undefined, 'file', 'charts.purple'],
@@ -79,13 +69,6 @@ const LABELS = [
     ['LivePanel', 'Live Panel'],
     ['XR', 'XR Analysis'],
     ['VisualizeDOM', 'Visualize DOM'],
-    ['FileLivePanel', 'Live Panel'],
-    ['FileVisualizeDOM', 'Visualize DOM'],
-    ['FileXRAnalysis', 'XR Analysis'],
-    ['DirectoryLivePanel', 'Directory Live Panel'],
-    ['DeepDirectoryLivePanel', 'Deep Directory Live Panel'],
-    ['DirectoryXRAnalysis', 'Directory XR Analysis'],
-    ['DeepDirectoryXRAnalysis', 'Deep Directory XR Analysis'],
     ['Custom', 'Custom'],
 ];
 const STATUSES = [
