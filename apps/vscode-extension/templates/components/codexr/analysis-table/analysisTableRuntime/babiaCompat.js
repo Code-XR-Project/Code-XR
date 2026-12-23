@@ -187,6 +187,12 @@
       var buffer = this.notiBuffer;
       var reroot = root.CodeXRCommonRuntime && root.CodeXRCommonRuntime.rerootBoatsTree;
       var settings = this.data || {};
+      // Going from a folder to a file puts other rows behind the same source
+      // before this tree is taken away: they have no path to build it with.
+      if (Array.isArray(rows) && rows.length && settings.field
+        && rows.every(function (row) { return typeof row?.[settings.field] !== 'string'; })) {
+        return undefined;
+      }
       if (!buffer || typeof buffer.set !== 'function' || typeof reroot !== 'function' || settings.build_root) {
         return originalProcessData.apply(this, arguments);
       }

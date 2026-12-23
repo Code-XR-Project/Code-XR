@@ -116,7 +116,10 @@ export function createMarkdownPreview(host: MarkdownPreviewHost): MarkdownPrevie
         try {
             for (const block of blocks) {
                 const wrapper = el('div', { className: 'md-block', attrs: { 'data-line': String(block.line) } });
-                wrapper.append(purifier.sanitize(block.html, SANITIZE));
+                const clean = purifier.sanitize(block.html, SANITIZE);
+                if (clean) {
+                    wrapper.append(clean);
+                }
                 fragment.append(wrapper);
             }
         } finally {
@@ -182,8 +185,10 @@ export function createMarkdownPreview(host: MarkdownPreviewHost): MarkdownPrevie
         const text = code.textContent ?? '';
         // Monaco's spans carry the theme's token classes; they go through the sanitiser like the rest.
         void monaco.editor.colorize(text, language.id, { tabSize: 4 }).then((html) => {
-            if (code.isConnected && code.textContent === text) {
-                code.replaceChildren(purifier.sanitize(html, SANITIZE));
+            // DOMPurify 3.5 types a DOM-fragment result as nullable; null means nothing safe to show.
+            const clean = purifier.sanitize(html, SANITIZE);
+            if (clean && code.isConnected && code.textContent === text) {
+                code.replaceChildren(clean);
             }
         }, () => undefined);
     }

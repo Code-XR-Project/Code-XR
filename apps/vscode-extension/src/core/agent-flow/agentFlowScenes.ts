@@ -1,4 +1,5 @@
 import * as path from 'path';
+import type { AgentFlowDataset } from './agentFlowModels';
 import type { AgentFlowService } from './agentFlowService';
 
 /**
@@ -25,6 +26,20 @@ export function registerAgentFlowController(controller: AgentFlowController): ()
 }
 
 const controllerListeners = new Set<() => void>();
+
+/** The datasets of the sessions open in the scenes of this process, one per session (the experiment export, #1129). */
+export function openAgentFlowDatasets(): AgentFlowDataset[] {
+    const seen = new Set<string>();
+    const out: AgentFlowDataset[] = [];
+    for (const controller of controllers) {
+        const dataset = controller.service.getDataset();
+        if (dataset && !seen.has(dataset.session.id)) {
+            seen.add(dataset.session.id);
+            out.push(dataset);
+        }
+    }
+    return out;
+}
 
 /** True when an XR scene of `root` can show Agent Flow right now. */
 export function hasAgentFlowScene(root: string): boolean {

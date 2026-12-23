@@ -23392,7 +23392,24 @@
    "executes": 0,
    "filesTouched": 10,
    "delta": null,
-   "stopReason": "end_turn"
+   "stopReason": "end_turn",
+   "summary": {
+    "closed": true,
+    "created": [],
+    "edited": [],
+    "deleted": [],
+    "moved": [],
+    "files": [],
+    "floors": null,
+    "linesAdded": null,
+    "linesRemoved": null,
+    "tests": [],
+    "testRuns": 0,
+    "testResult": "none",
+    "failures": 0,
+    "steps": 18,
+    "durationMs": 42000
+   }
   },
   {
    "index": 1,
@@ -23410,7 +23427,102 @@
     "codeLines": 74,
     "complexity": 0
    },
-   "stopReason": "end_turn"
+   "stopReason": "end_turn",
+   "summary": {
+    "closed": true,
+    "created": [
+     180
+    ],
+    "edited": [
+     51,
+     56
+    ],
+    "deleted": [],
+    "moved": [],
+    "files": [
+     {
+      "file": 180,
+      "change": "created",
+      "added": 58,
+      "removed": 0,
+      "floors": {
+       "added": [
+        "sampleGraph",
+        "tooltipRowsFor",
+        "(anonymous)",
+        "(anonymous)"
+       ],
+       "removed": [],
+       "changed": [],
+       "counts": {
+        "added": 4,
+        "removed": 0,
+        "changed": 0
+       }
+      }
+     },
+     {
+      "file": 51,
+      "change": "edited",
+      "added": 6,
+      "removed": 1,
+      "floors": {
+       "added": [],
+       "removed": [],
+       "changed": [
+        "buildExternalSummaryDataset"
+       ],
+       "counts": {
+        "added": 0,
+        "removed": 0,
+        "changed": 1
+       }
+      }
+     },
+     {
+      "file": 56,
+      "change": "edited",
+      "added": 16,
+      "removed": 5,
+      "floors": {
+       "added": [
+        "fanInOutRows"
+       ],
+       "removed": [],
+       "changed": [],
+       "counts": {
+        "added": 1,
+        "removed": 0,
+        "changed": 0
+       }
+      }
+     }
+    ],
+    "floors": {
+     "added": 5,
+     "removed": 0,
+     "changed": 1
+    },
+    "linesAdded": 80,
+    "linesRemoved": 6,
+    "tests": [
+     {
+      "seq": 25,
+      "command": "npm run test:unit -- dependencyGraphTooltip",
+      "result": "fail"
+     },
+     {
+      "seq": 28,
+      "command": "npm run test:unit -- dependencyGraphTooltip",
+      "result": "pass"
+     }
+    ],
+    "testRuns": 2,
+    "testResult": "pass",
+    "failures": 1,
+    "steps": 11,
+    "durationMs": 67000
+   }
   },
   {
    "index": 2,
@@ -23428,7 +23540,58 @@
     "codeLines": 19,
     "complexity": 0
    },
-   "stopReason": "end_turn"
+   "stopReason": "end_turn",
+   "summary": {
+    "closed": true,
+    "created": [],
+    "edited": [
+     69,
+     181
+    ],
+    "deleted": [],
+    "moved": [],
+    "files": [
+     {
+      "file": 69,
+      "change": "edited",
+      "added": 21,
+      "removed": 4,
+      "floors": {
+       "added": [
+        "fanRows"
+       ],
+       "removed": [],
+       "changed": [
+        "nodeRows"
+       ],
+       "counts": {
+        "added": 1,
+        "removed": 0,
+        "changed": 1
+       }
+      }
+     },
+     {
+      "file": 181,
+      "change": "edited",
+      "added": 2,
+      "removed": 0
+     }
+    ],
+    "floors": {
+     "added": 1,
+     "removed": 0,
+     "changed": 1
+    },
+    "linesAdded": 23,
+    "linesRemoved": 4,
+    "tests": [],
+    "testRuns": 0,
+    "testResult": "none",
+    "failures": 0,
+    "steps": 5,
+    "durationMs": 37000
+   }
   },
   {
    "index": 3,
@@ -23446,7 +23609,83 @@
     "codeLines": -5,
     "complexity": 0
    },
-   "stopReason": "end_turn"
+   "stopReason": "end_turn",
+   "summary": {
+    "closed": true,
+    "created": [],
+    "edited": [
+     51
+    ],
+    "deleted": [
+     67
+    ],
+    "moved": [
+     [
+      180,
+      182
+     ]
+    ],
+    "files": [
+     {
+      "file": 182,
+      "change": "moved",
+      "from": 180,
+      "floors": {
+       "added": [],
+       "removed": [],
+       "changed": [],
+       "counts": {
+        "added": 0,
+        "removed": 0,
+        "changed": 0
+       }
+      }
+     },
+     {
+      "file": 51,
+      "change": "edited",
+      "added": 0,
+      "removed": 5,
+      "floors": {
+       "added": [],
+       "removed": [
+        "renderBudgetNotice"
+       ],
+       "changed": [
+        "filteredDataset"
+       ],
+       "counts": {
+        "added": 0,
+        "removed": 1,
+        "changed": 1
+       }
+      }
+     },
+     {
+      "file": 67,
+      "change": "deleted"
+     }
+    ],
+    "floors": {
+     "added": 0,
+     "removed": 1,
+     "changed": 1
+    },
+    "linesAdded": 0,
+    "linesRemoved": 5,
+    "tests": [
+     {
+      "seq": 37,
+      "command": "npm run test:unit",
+      "result": "pass"
+     }
+    ],
+    "testRuns": 1,
+    "testResult": "pass",
+    "failures": 0,
+    "steps": 4,
+    "durationMs": 28000
+   }
   }
  ],
  "steps": [

@@ -30,6 +30,7 @@ export class CollaborationRoomRegistry {
             id: normalizedRoomId,
             revision: 0,
             entities: new Map<string, SharedEntityState>(),
+            entityWriters: new Map(),
             presence: new Map<string, SharedPresenceState>(),
             participants: new Map<string, ParticipantState>(),
             presenterPeerId: null,

@@ -107,6 +107,7 @@
   }
 
   function deactivate() {
+    leaveSharedPlayback();
     state.active = false;
     setDirector(false, 'closed');
     clearPointer();
@@ -203,8 +204,10 @@
     state.collaborationRegistered = true;
     state.disposables.push(connection.onMessage?.('agent-flow-sources', handleSources));
     state.disposables.push(connection.onMessage?.('agent-flow-error', handleError));
-    state.disposables.push(connection.onMessage?.(SCENE_PREFERENCES_MESSAGE, function (message) { applyHostPreferences(message?.payload); }));
+    state.disposables.push(connection.onMessage?.('agent-flow-deleted', handleDeleted));
+    state.disposables.push(connection.onMessage?.(SCENE_PREFERENCES_MESSAGE, function (message) { applyHostPreferences(message?.payload, true); }));
     registerRefactorMessages(connection);
+    registerSharedTable(connection);
     connection.registerEntityRuntime?.({
       entityKind: ENTITY_KIND,
       entityId: ENTITY_ID,
@@ -296,6 +299,8 @@
       trailPoints: view?.trail ? view.trail.points || 0 : 0,
       activeEffects: view ? view.effects.length : 0,
       turnRings: view ? view.rings.mesh.count : 0,
+      turnSummary: view ? turnSummarySnapshot(view) : null,
+      pin: sharedPinOf(view),
       deltaCaps: view ? view.caps.mesh.count : 0,
       unreadDependents: view ? view.unreadCount || 0 : 0,
       timelineTicks: view?.lectern ? view.lectern.meshes.reduce(function (sum, mesh) { return sum + mesh.count; }, 0) : 0,
@@ -356,7 +361,7 @@
   function playbackCall(name) {
     return function () {
       var playback = state.playback;
-      return playback ? playback[name].apply(null, arguments) : undefined;
+      return playback ? playbackByPerson(name, arguments[0]) : undefined;
     };
   }
 
@@ -367,6 +372,7 @@
     requestSources: requestSources,
     openSource: openSource,
     closeSession: closeSession,
+    exportMetrics: requestMetricsExport, // #1129, metricsExport.js
     play: playbackCall('play'),
     pause: playbackCall('pause'),
     togglePlay: playbackCall('toggle'),
@@ -378,7 +384,7 @@
     setSpeed: playbackCall('setSpeed'),
     setRealTime: playbackCall('setRealTime'),
     setFollowLive: playbackCall('setFollowLive'),
-    setToggle: setToggle,
+    setToggle: setToggleByPerson,
     setDirector: function (enabled) { return setDirector(enabled, 'user'); },
     toggleDirector: toggleDirector,
     getState: debugSnapshot,
@@ -389,7 +395,35 @@
     // #1141: the chat's agent or the editor points at a file (sceneReveal.js); clearPointer ends it.
     pointAt: pointAt,
     clearPointer: clearPointer,
+    // #1127: a turn's summary card (null when the dataset has none for it), closed with hideTurnSummary.
+    showTurnSummary: function (turnIndex) {
+      var model = view ? showTurnSummary(view, Number(turnIndex), 'manual') : null;
+      if (model) { shareTurnCard(); }
+      return model;
+    },
+    hideTurnSummary: function () { if (view) { hideTurnSummaryByPerson(view); } },
     __testing: {
+      turnSummaryModel: turnSummaryModel,
+      turnSummaryTrigger: turnSummaryTrigger,
+      turnSummaryPanelLines: turnSummaryPanelLines,
+      formatDuration: formatDuration,
+      SUMMARY: SUMMARY,
+      turnSummarySnapshot: function () { return turnSummarySnapshot(view); },
+      toggleTurnSummary: function (turnIndex) { return view ? toggleTurnSummary(view, turnIndex) : null; },
+      focusSummaryFile: function (fileIndex) { return view ? focusSummaryFile(view, fileIndex) : null; },
+      turnAtStep: turnAtStep,
+      TURN_CHIP: TURN_CHIP,
+      turnChipAt: turnChipAt,
+      paintTurnChips: paintTurnChips,
+      setTurnChipHover: setTurnChipHover,
+      dismissTurnHint: dismissTurnHint,
+      handleMetricsExport: handleMetricsExport,
+      // #1177: the shared table.
+      shared: shared,
+      playbackByPerson: playbackByPerson,
+      togglePinByPerson: togglePinByPerson,
+      setToggleByPerson: setToggleByPerson,
+      sharedPinOf: sharedPinOf,
       POINTER: POINTER,
       pointerFileIndex: pointerFileIndex,
       crewAt: crewAt,
@@ -418,10 +452,10 @@
       buildRefactorProposal: buildRefactorProposal,
       refactorCardModel: refactorCardModel,
       createRefactorGesture: createRefactorGesture,
-      refactorSink: refactorSink,
       refactorSnapshot: function () { return refactorSnapshot(view); },
+      refactorGesture: function () { return view?.refactor?.gesture || null; },
       floorNearLocal: function (point, reach) { return view ? floorNearLocal(view, point, reach) : null; },
-      handleRefactorMarkers: handleRefactorMarkers,
+      applyRefactorMarkers: applyRefactorMarkers,
       handleRefactorPreviewResult: handleRefactorPreviewResult,
       handleRefactorAdded: handleRefactorAdded,
       handleRefactorRefused: handleRefactorRefused,
@@ -437,6 +471,12 @@
       accordionTargetAt: accordionTargetAt,
       accordionLayout: accordionLayout,
       accordionLabelSet: accordionLabelSet,
+      accordionTopY: accordionTopY,
+      writeAccordionOffsets: writeAccordionOffsets,
+      closeAccordionNow: closeAccordionNow,
+      leaderEndY: leaderEndY,
+      legendTarget: legendTarget,
+      cityFloorMidY: floorApi.getFloorMidY,
       focusFilesOf: focusFilesOf,
       legendFocusFiles: legendFocusFiles,
       mergeFocus: mergeFocus,
@@ -478,6 +518,11 @@
       districtTone: districtTone,
       mixHex: mixHex,
       normalizeEntity: normalizeEntity,
+      canDeleteSource: canDeleteSource,
+      askDeleteSourceAt: askDeleteSourceAt,
+      cancelDeleteSource: cancelDeleteSource,
+      deleteSource: deleteSource,
+      refs: refs,
       isAgentFlowActiveOrActivating: isAgentFlowActiveOrActivating,
       activate: activate,
       deactivate: deactivate,
@@ -491,6 +536,8 @@
       editorTargetOf: editorTargetOf,
       togglePin: togglePin,
       layoutLegends: layoutLegends,
+      bindLegendClicks: bindLegendClicks,
+      pointerOnLegend: pointerOnLegend,
       skylineY: skylineY,
       cloudAltitude: cloudAltitude,
       FORECAST_SKY: FORECAST_SKY,
@@ -525,6 +572,7 @@
       mcpSkySnapshot: function () { return mcpSkySnapshot(view); },
       labelPlacements: function () { return view?.placer?.snapshot() || []; },
       MCP_SKY: MCP_SKY,
+      share: shareApi,
       getView: function () { return view; }
     },
     destroy: function () {

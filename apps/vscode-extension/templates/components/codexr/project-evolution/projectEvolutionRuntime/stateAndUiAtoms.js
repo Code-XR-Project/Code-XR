@@ -30,6 +30,8 @@
     result: null,
     frameIndex: 0,
     playing: false,
+    // Playing, driven by another person's page (sharedMovie.js).
+    follows: false,
     speed: 1,
     frameDurationMs: 5000,
     settleDelayMs: 5000,
@@ -202,7 +204,7 @@
   // (the panel keeps the default), so both places speak one vocabulary.
   function speedButton(label, position, speed, width) {
     var buttonWidth = Number(width) || 1.02;
-    return button(label, position, buttonWidth, function () { setSpeed(speed); }, '#334155', {
+    return button(label, position, buttonWidth, function () { movieByPerson(setSpeed, speed); }, '#334155', {
       height: 0.32,
       textWidth: buttonWidth * 1.32,
       wrapCount: 10

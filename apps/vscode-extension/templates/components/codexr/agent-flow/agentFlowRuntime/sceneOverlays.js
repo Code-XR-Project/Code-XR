@@ -13,8 +13,14 @@
     var mesh = new T.InstancedMesh(geometry, track(v, new T.MeshBasicMaterial({ color: '#ffffff' })), capacity);
     mesh.count = 0;
     mesh.name = 'agentFlowTurnRings';
-    v.group.add(mesh);
-    v.rings = { mesh: mesh, capacity: capacity };
+    // On the buildings entity, like the airfield's stations: a click on a ring
+    // opens its turn's summary (#1127, turnSummary.js). Same table-local frame.
+    var attach = function () { v.buildingsEl.setObject3D('turnRings', mesh); };
+    if (!v.buildingsEl?.setObject3D && !v.buildingsEl?.addEventListener) { v.group.add(mesh); }
+    else if (v.buildingsEl.hasLoaded || typeof v.buildingsEl.setObject3D === 'function') { attach(); }
+    else { v.buildingsEl.addEventListener('loaded', attach, { once: true }); }
+    v.rings = { mesh: mesh, capacity: capacity, turns: [] };
+    mesh.userData.turns = v.rings.turns;
   }
 
   function updateTurnRings(v, cityState) {
@@ -31,6 +37,7 @@
           v.matrix.setPosition(file.x, v.baseY[index] + 0.012 + level * 0.017, file.z);
           rings.mesh.setMatrixAt(used, v.matrix);
           rings.mesh.setColorAt(used, v.color.set(turnColor(turnOrder(v, turn), turnCount)));
+          rings.turns[used] = turn;
           used += 1;
         });
       });
@@ -289,6 +296,7 @@
       setNodeVisible(label.el, false);
       label.anchor = null;
       label.target = null;
+      label.file = -1;
       layoutLegends(v);
       return;
     }
@@ -307,8 +315,10 @@
       var primary = step.target.type === 'file' ? step.target.primary : step.target.files[0];
       title = step.target.type === 'files' ? compact(step.title, 34) : compact(v.files[primary]?.name || step.title, 34);
       target = step.target.type === 'files' ? centroidOf(v, step.target.files) : roofPoint(v, primary);
-      if (step.target.type === 'files') { target = { x: target.x, y: null, z: target.z }; }
+      if (step.target.type === 'files') { target = { x: target.x, y: null, z: target.z }; } else { target.y = leaderEndY(v, primary, -1); }
     }
+    // The building the leader lands on: layoutLegends follows it as it opens (#1137).
+    label.file = step.target.type === 'file' ? step.target.primary : -1;
     setText(label.title, title);
     var watching = watchedSubagents(v, cityState, step.actor);
     var verb = stepVerb(step, v.files[step.files[0]]);
@@ -498,7 +508,7 @@
     var fileState = v.cityState?.files[fileIndex];
     var floor = Number.isInteger(floorIndex) ? floorIndex : -1;
     var model = { building: buildingCardModel(v, fileIndex, fileState, !!pinned), floor: floorCardModel(v, fileIndex, fileState, floor) };
-    if (pinned && canOpenInEditor()) {
+    if (pinned && common()?.canOpenInEditor?.()) {
       model.building.editor = editorTargetOf(v.files[fileIndex], -1);
       if (model.floor) { model.floor.editor = editorTargetOf(v.files[fileIndex], floor); }
     }
@@ -512,20 +522,6 @@
   // server over the room, which opens the file in VS Code or the IDE. A guest
   // through a tunnel or the LAN, or an offline export, gets no button (the
   // server would refuse it anyway). Paths are relative to the analysed root.
-
-  function canOpenInEditor() {
-    if (typeof root.CodeXRHostBridge?.openInEditor === 'function') { return true; }
-    var host = String(root.location?.hostname || '');
-    var local = host === 'localhost' || host === '[::1]' || host === '::1' || /^127(?:\.\d{1,3}){3}$/.test(host);
-    var connection = client();
-    return local && typeof connection?.sendMessage === 'function' && !connection.isOfflineExport?.();
-  }
-
-  function openInEditor(request) {
-    var hostBridge = root.CodeXRHostBridge;
-    if (typeof hostBridge?.openInEditor === 'function') { hostBridge.openInEditor(request); return; }
-    client()?.sendMessage?.('open-in-editor', request);
-  }
 
   /**
    * What a card opens: the file, at the function's first line for a floor
@@ -553,7 +549,7 @@
       el.appendChild(text('Open in editor', '0 0 0.01', 1.5, '#ffffff', 'center', 22));
       el.addEventListener('click', function (event) {
         event?.stopPropagation?.();
-        if (card.editorButton.target) { openInEditor(card.editorButton.target); }
+        if (card.editorButton.target) { common()?.openInEditor(card.editorButton.target); }
       });
       card.root.appendChild(el);
       card.editorButton = { el: el, target: null };
@@ -563,7 +559,7 @@
     if (target) {
       // On the card's own (dynamic) bottom edge, in the footer it reserved.
       button.el.setAttribute('position', '0 ' + (-(card.height / 2) + 0.17).toFixed(3) + ' 0.02');
-      button.el.setAttribute('class', RAYCAST_CLASS + ' codexr-agent-flow-button');
+      button.el.setAttribute('class', RAYCAST_CLASS + ' ' + BUTTON_CLASS);
       button.el.setAttribute('data-codexr-role', 'agent-flow legend open-in-editor');
     } else {
       button.el.removeAttribute('class');
@@ -652,15 +648,50 @@
     legend.floorIndex = !legend.station && Number.isInteger(floorIndex) ? floorIndex : -1;
     fillLegend(legend, legendCards(v, legend, role === 'pinned'));
     setNodeVisible(legend.wrap, true);
+    drawLegendOverScene(legend);
   }
 
-  /** Where a legend's leader lands: the middle of the pointed floor, else the roof. */
+  // -- Drawn over the city (#1140 follow-up) -----------------------------------
+  // On its roof, a card had the neighbours between the viewer and it cut
+  // through its lower half and its "Open in editor" button (Adrian's test,
+  // 2026-12-21). An object legend is drawn over the scene, as the common
+  // rules say (CodeXRCommonRuntime.drawOverScene): after the city, no depth
+  // test, the hover card over the pinned one. A card's materials are reset
+  // by their components on each refill, so faceLegends applies it again
+  // every frame (it writes only what changed).
+  var LEGEND_RENDER_ORDER = { pinned: 0, hover: 500 };
+
+  function drawLegendOverScene(legend) {
+    var common = root.CodeXRCommonRuntime;
+    var offset = legend ? LEGEND_RENDER_ORDER[legend.role] : undefined;
+    if (!common?.drawOverScene || offset === undefined || !legend.wrap?.object3D) { return; }
+    common.drawOverScene(legend.wrap.object3D, (common.OBJECT_LEGEND?.renderOrder || 1000) + offset);
+  }
+
+  /**
+   * The height a leader lands at on a building as it stands now: the middle
+   * of the pointed floor, else the roof. While the floor accordion has the
+   * building out, both follow it: the floor with its offset, the roof as the
+   * opened stack's top (#1137). Allocates nothing with a real city.
+   */
+  function leaderEndY(v, fileIndex, floorIndex) {
+    if (floorIndex >= 0) {
+      if (v.city?.getFloorMidY) {
+        var mid = v.city.getFloorMidY(fileIndex, floorIndex);
+        if (mid !== null && mid !== undefined) { return mid; }
+      } else if (v.city?.getFloorRects) {
+        var rect = v.city.getFloorRects(fileIndex).find(function (entry) { return entry.floor === floorIndex; });
+        if (rect) { return (rect.y0 + rect.y1) / 2; }
+      }
+    }
+    var opened = accordionTopY(v, fileIndex);
+    return opened !== null ? opened : roofPoint(v, fileIndex).y;
+  }
+
+  /** Where a legend's leader lands: the middle of the pointed floor, else the roof (both as they stand now). */
   function legendTarget(v, fileIndex, floorIndex) {
     var roof = roofPoint(v, fileIndex);
-    if (floorIndex >= 0 && v.city?.getFloorRects) {
-      var rect = v.city.getFloorRects(fileIndex).find(function (entry) { return entry.floor === floorIndex; });
-      if (rect) { return { x: roof.x, y: (rect.y0 + rect.y1) / 2, z: roof.z }; }
-    }
+    roof.y = leaderEndY(v, fileIndex, floorIndex);
     return roof;
   }
 
@@ -700,7 +731,7 @@
 
   // A UFO's name tag goes before the planet plates: it is nearer and stays
   // beside its saucer (near candidates only); a far plate steps out instead.
-  var LABEL_PRIORITY = { risk: 9, pinned: 10, hover: 11, step: 12, ufoTag: 20, planetPlate: 30 };
+  var LABEL_PRIORITY = { risk: 9, pinned: 10, hover: 11, step: 12, summary: 13, ufoTag: 20, planetPlate: 30 };
 
   /** The view's placer (null without the common runtime: labels stay at home). */
   function labelPlacer(v) {
@@ -728,7 +759,9 @@
       spec.onPlace?.(home);
       return;
     }
-    if (!placer.has(id)) {
+    // A label whose candidates change (a card moving from a planet to a building) registers again; add keeps its spot.
+    var candidates = spec.candidates || null;
+    if (!placer.has(id) || (placer.candidatesOf ? placer.candidatesOf(id) : candidates) !== candidates) {
       placer.add(id, Object.assign({ el: el }, spec));
     } else {
       placer.setSize(id, spec.width, spec.height);
@@ -740,12 +773,85 @@
 
   function forgetLabel(v, id) { v?.placer?.remove(id); }
 
+  // -- Object legends (#1140): the shared rules of CodeXRCommonRuntime --------
+  // A building's card used to float in the legend band over the whole
+  // skyline: far from a short building, and the pointer moving up to it
+  // crossed the city behind, so the card jumped back or closed as the viewer
+  // reached for it. It now sits over its own roof, steps aside only by about
+  // its size, and holds while the pointer is on it (pointerOnLegend).
+
+  function objectLegendHome(top) {
+    var common = root.CodeXRCommonRuntime;
+    return common?.objectLegendHome ? common.objectLegendHome(top) : (top ? { x: top.x, y: top.y + 0.05, z: top.z } : null);
+  }
+
+  function objectLegendCandidates() { return root.CodeXRCommonRuntime?.OBJECT_LEGEND?.candidates || 'near'; }
+
+  /** The top a legend stands on: the roof as it stands now (the opened accordion's top), or the station's anchor. */
+  function legendRoof(v, legend, target) {
+    if (legend.station || !target) { return target; }
+    return { x: target.x, y: leaderEndY(v, legend.file, -1), z: target.z };
+  }
+
+  var LEGEND_LABEL_IDS = ['legend:hover', 'legend:pinned'];
+
   /**
-   * Places the step label and the legends in the band above the skyline,
-   * each over its own target (label first, then the pinned legend, then the
-   * hover one). One that would overlap an earlier item slides sideways
-   * (across the viewer's line of sight) rather than climbing on top of it,
-   * so the band stays one card high; it only stacks when no side is free.
+   * The raycaster component of an enabled pointer (mouse, gaze, controller)
+   * whose ray crosses a shown building card, or null. The card is drawn over
+   * the city, so it takes the pointer before any building, even one standing
+   * in front of it: what the viewer sees on top is what the pointer is on.
+   */
+  function legendPointer(v) {
+    var placer = v?.placer;
+    if (!placer?.labelOnRay) { return null; }
+    var els = raycasterEls(v);
+    for (var i = 0; i < els.length; i += 1) {
+      var caster = els[i].components?.raycaster;
+      var ray = caster && caster.data?.enabled !== false ? caster.raycaster?.ray : null;
+      if (ray && placer.labelOnRay(ray.origin, ray.direction, LEGEND_LABEL_IDS)) { return caster; }
+    }
+    return null;
+  }
+
+  function pointerOnLegend(v) { return !!legendPointer(v); }
+
+  /** The "Open in editor" buttons of the shown building cards that have one. */
+  function legendEditorButtons(v) {
+    var buttons = [];
+    ['pinned', 'hover'].forEach(function (role) {
+      var legend = v.legends?.[role];
+      if (!legendShown(legend)) { return; }
+      [legend.building, legend.floor].forEach(function (card) {
+        if (card?.editorButton?.target) { buttons.push(card.editorButton); }
+      });
+    });
+    return buttons;
+  }
+
+  /**
+   * A click the cursor delivered to the city while its ray was on a card: a
+   * building in front of the card is nearer, so the cursor hands it the
+   * click, but the card is drawn over it. The button under the ray (if any)
+   * takes it; anywhere else on the card the click does nothing.
+   */
+  function clickOnLegend(v, caster) {
+    var common = root.CodeXRCommonRuntime;
+    var buttons = legendEditorButtons(v);
+    var el = common?.buttonOnRay && buttons.length
+      ? common.buttonOnRay(caster.raycaster, buttons.map(function (button) { return button.el; }))
+      : null;
+    var button = el ? buttons.find(function (candidate) { return candidate.el === el; }) : null;
+    if (button?.target) { common.openInEditor(button.target); }
+    return button || null;
+  }
+
+  /**
+   * Places the step label in the band above the skyline and anchors each
+   * building legend right over its own roof (#1140; the risky-edit card
+   * keeps the band). In the band, one item that would overlap an earlier one
+   * slides sideways (across the viewer's line of sight) rather than climbing
+   * on top of it; it only stacks when no side is free. Building legends do
+   * not slide: two that meet are parted by the shared placer.
    */
   function layoutLegends(v) {
     if (!v?.rootEl) { return; }
@@ -784,6 +890,10 @@
       return { x: x, y: y, z: z };
     }
     var label = v.label;
+    // The step's building may be opening or folding (the accordion): its roof moves.
+    if (label && label.target && label.file >= 0 && label.target.y !== null && v.files?.[label.file]) {
+      label.target.y = leaderEndY(v, label.file, -1);
+    }
     if (label && label.target) {
       var spot = place(label.target.x, label.target.z, LABEL.width / 2, LABEL.height);
       label.anchor = { x: spot.x, y: spot.y + LABEL.height / 2, z: spot.z };
@@ -805,11 +915,20 @@
       // down in the band it sat in front of the other planets (#604).
       var over = isPlanetStation(legend.station) ? planetCardSpot(v, legend.station) : null;
       var target = over ? null : (legend.station ? stationAnchor(v, legend.station) : legendTarget(v, legend.file, legend.floorIndex));
-      var at = over || place(target.x, target.z, (legend.width || LEGEND.width * LEGEND.scale) / 2, legend.height);
+      // A building's (or station's) card is anchored right over its own roof,
+      // as every object legend is (#1140): nothing in its home depends on
+      // where the viewer stands, so moving the camera never moves it; the
+      // shared placer alone steps it aside when something covers it. The
+      // risky-edit card keeps its slot in the band.
+      var home = over || role === 'risk' ? null : objectLegendHome(legendRoof(v, legend, target));
+      var at = over || home || place(target.x, target.z, (legend.width || LEGEND.width * LEGEND.scale) / 2, legend.height);
       legend.leaderTarget = target;
       placeLabel(v, 'legend:' + role, legend.wrap, {
         width: legend.width || LEGEND.width * LEGEND.scale, height: legend.height || 0.2,
         pivot: { x: 0.5, y: 0 }, priority: LABEL_PRIORITY[role],
+        candidates: home ? objectLegendCandidates() : null,
+        // Drawn over the city: no building covers it, only another label moves it (#1140).
+        overScene: !!home && root.CodeXRCommonRuntime?.OBJECT_LEGEND?.overScene !== false,
         onPlace: function (spot) {
           var shown = v.legends?.[role];
           if (!shown) { return; }
@@ -866,15 +985,24 @@
     var pointed = station || null;
     if (!pointed && (!Number.isInteger(fileIndex) || fileIndex < 0 || !v.files[fileIndex])) { return null; }
     var floor = Number.isInteger(floorIndex) && !pointed ? floorIndex : -1;
-    if (samePick(v.pin, fileIndex, pointed)) {
-      v.pin = null;
-      showLegend(v, 'pinned', -1, -1);
-      // The pointer is still on it: the hover card takes over.
-      showLegend(v, 'hover', v.hoverFile, v.hoverFloor, v.hoverStation);
+    if (samePick(v.pin, fileIndex, pointed)) { return setPin(v, null); }
+    return setPin(v, pointed ? { file: -1, floor: -1, station: pointed } : { file: fileIndex, floor: floor });
+  }
+
+  /** The one legend kept open: { file, floor, station }, or null for none. */
+  function setPin(v, pin) {
+    if (!pin && !v.pin) { return null; }
+    v.pin = pin;
+    if (pin) {
+      showLegend(v, 'pinned', pin.file, pin.floor, pin.station);
     } else {
-      v.pin = pointed ? { file: -1, floor: -1, station: pointed } : { file: fileIndex, floor: floor };
-      showLegend(v, 'pinned', v.pin.file, floor, pointed);
-      if (pointed ? v.hoverStation === pointed : (!v.hoverStation && v.hoverFile === fileIndex)) { showLegend(v, 'hover', -1, -1); }
+      showLegend(v, 'pinned', -1, -1);
+    }
+    // The pointer may be on it: a pinned building has no second card, an unpinned one gets its hover card back.
+    if (samePick(pin, v.hoverFile, v.hoverStation || null)) {
+      showLegend(v, 'hover', -1, -1);
+    } else {
+      showLegend(v, 'hover', v.hoverFile, v.hoverFloor, v.hoverStation);
     }
     layoutLegends(v);
     return v.pin;
@@ -892,7 +1020,10 @@
   function faceLegends(v, camera) {
     ['risk', 'pinned', 'hover'].forEach(function (role) {
       var legend = v.legends?.[role];
-      if (legendShown(legend)) { faceYaw(legend.wrap, camera); }
+      if (legendShown(legend)) {
+        faceYaw(legend.wrap, camera);
+        drawLegendOverScene(legend);
+      }
     });
   }
 
@@ -917,6 +1048,11 @@
   /** The building (and floor), or the airfield station, under a pointer intersection: { file, floor, station }. */
   function pickFromIntersection(intersection) {
     var station = intersection?.object?.userData?.station || null;
+    // A turn ring: no building, the turn it stands for (#1127).
+    if (intersection?.object?.name === 'agentFlowTurnRings') {
+      var ringTurn = intersection.object.userData?.turns?.[intersection.instanceId];
+      return { file: -1, floor: -1, station: null, turn: Number.isInteger(ringTurn) ? ringTurn : -1 };
+    }
     if (station) { return { file: -1, floor: -1, station: station }; }
     return { file: fileFromIntersection(intersection), floor: floorFromIntersection(intersection)?.floor ?? -1, station: null };
   }
@@ -927,10 +1063,19 @@
     var handler = function (event) {
       // A floor just picked up or dropped (handsRefactor.js): the cursor's click is part of that gesture.
       if (refactorSwallowsClick(v)) { event?.stopPropagation?.(); return; }
+      // A click on a card is not a click on the building behind (or in front of) it (#1140);
+      // on its button, it is the button's.
+      var onCard = legendPointer(v);
+      if (onCard) { event?.stopPropagation?.(); clickOnLegend(v, onCard); return; }
       var pick = event?.detail?.intersection ? pickFromIntersection(event.detail.intersection) : { file: v.hoverFile, floor: v.hoverFloor, station: v.hoverStation };
+      if (pick.turn >= 0) {
+        event.stopPropagation?.();
+        toggleTurnSummaryByPerson(v, pick.turn);
+        return;
+      }
       if (pick.file < 0 && !pick.station) { return; }
       event.stopPropagation?.();
-      togglePin(v, pick.file, pick.floor, pick.station);
+      togglePinByPerson(v, pick.file, pick.floor, pick.station);
     };
     v.buildingsEl.addEventListener('click', handler);
     v.unbindLegendClicks = function () { v.buildingsEl?.removeEventListener?.('click', handler); };
@@ -962,6 +1107,17 @@
     var hovered = -1;
     var hoveredFloor = -1;
     var hoveredStation = null;
+    var hoveredTurn = -1;
+    raycasterEls(v).forEach(function (el) {
+      var caster = el.components?.raycaster;
+      // The turn chips under the timeline (#1127): mouse cursor or controller ray.
+      if (hoveredTurn < 0 && caster && caster.data?.enabled !== false) { hoveredTurn = turnChipUnder(v, caster); }
+    });
+    setTurnChipHover(v, hoveredTurn);
+    // The pointer went from the building up to its card: the card stays (#1140).
+    if (legendShown(v.legends?.hover) || legendShown(v.legends?.pinned)) {
+      if (pointerOnLegend(v)) { return; }
+    }
     raycasterEls(v).forEach(function (el) {
       var raycaster = el.components?.raycaster;
       if (hovered >= 0 || hoveredStation || !raycaster || raycaster.data?.enabled === false) { return; }

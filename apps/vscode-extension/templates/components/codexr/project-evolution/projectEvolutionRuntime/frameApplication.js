@@ -33,6 +33,8 @@
       && Number(pending.frameIndex) === frameIndex
     ) {
       state.pendingFrameApply = null;
+      // Another person's frame may have come in between: the server's last one stays.
+      state.frameIndex = frameIndex;
       pending.resolve(payload);
       return;
     }
@@ -113,6 +115,7 @@
   function releaseEvolutionVisualization() {
     clearAnomalyHighlight();
     state.dataRefreshGeneration += 1;
+    cancelEvolutionDataTransition('project-evolution-visualization-released');
     releaseEvolutionChart();
     root.CodeXRMappingUiRuntime?.releaseChartEntity?.(refs.evolutionTreeBuilder);
     detachEvolutionNode(refs.frameNameplate);

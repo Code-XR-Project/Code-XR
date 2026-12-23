@@ -11,6 +11,7 @@
     "frameApplication.js",
     "declarativePipeline.js",
     "framePlaybackEngine.js",
+    "sharedMovie.js",
     "transportAndRegistration.js"
   ]
 }

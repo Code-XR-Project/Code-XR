@@ -10,6 +10,22 @@
   - Each future is a real Claude Code session you can resume in a terminal. Shared with the Code-XR IDE. Details: `docs/futures/README.md`.
 - **Add MCP Server from Catalog…** (Command Palette, #709): pick a well-known MCP server (GitHub, Playwright, Context7, Postgres, Notion and a dozen more, grouped by category, each saying what it needs) and Code-XR puts its entry into your VS Code MCP configuration (`mcp.json`) for you to review and save. Secrets are declared as VS Code inputs, so VS Code asks for them when the server starts and keeps them in its secret storage; Code-XR never sees or writes them. Nothing is saved for you. On a VS Code without MCP, or when your `mcp.json` has comments, the entry opens in a new untitled document with a short explanation instead. The catalogue is shared with the Code-XR IDE (`packages/mcp-config`).
 - **Voice defaults in Settings** (`codeXR.voice.*`, shared with the Code-XR IDE, #714): turn the scene's voice off, pick the recognition language (auto, English, Spanish) and the speech engine (auto, the browser's service, the local engine). An open scene follows a change at once; the scene's own switches still change language and engine until the page reloads.
+- **Everyone sees what one person does on the table** (#1177), in every analysis, for people on the same computer, the local network or another network:
+  - Agent Flow: timeline, turns, play, speed and view switches.
+  - Agent Flow: a legend or a turn card opened with a click. A legend shown by resting the pointer stays yours.
+  - Agent Flow: the function somebody carries with their hands, and over which building. Only they can send it.
+  - The mark of a building with a note. What the note says stays yours.
+  - Classic city, drill-down and dependency graph: the cards opened with a click, and the architecture smells.
+  - Project evolution: play, pause, speed and frame. Any person can pause or move the movie.
+  - Project evolution and historical comparison: the building legends kept open with a click.
+  - Every chart: its type and each axis, at once. Two people changing two axes keep both.
+  - DOM scene: rotation, collapse and the boxes opened with a click.
+  - The guide's section and page. A screen that follows somebody follows the same person for everyone.
+  - Somebody who joins later finds the same step and the same open cards.
+  - What you do while the connection is down counts when it comes back, unless somebody else acted meanwhile.
+  - A connection that comes back, or a refreshed analysis, no longer takes the controller to the first chart and fields.
+  - A guest no longer sees buttons that only the host's computer can use; a refused request says why.
+  - A short notice says who changed the table.
 - **Video call with the AI** (#1165): in Agent Flow, while nobody shares anything on the virtual screen, it shows the face of the AI whose chat is on the table.
   - Its mouth follows Code-XR's voice, it is quiet and still while you talk, and it looks up while the chat thinks or works.
   - Sharing a screen takes the panel; the face comes back when the share ends.
@@ -39,6 +55,7 @@
 - **A shared link copied from a terminal works** (#1195): a narrow terminal splits it into two lines, and the copy answered that the invitation was no longer valid. The link is shorter too, and one that was copied in part says so.
 - **A scene opens to the network whatever its port** (#1176): it failed when the port was close to 65535.
 - **Guests from other networks see less of your computer** (#1166): the folders above the project no longer reach them, and they never become host by themselves.
+  - The same for devices of the local network, and for every path of a project on Windows (#1177).
   - Claude Code plugin: `/code-xr share internet on` opens the scene to other networks after asking, with a link, its QR code and one code per guest, and without the chat's words (#1166, #1180, #1194).
   - Claude Code plugin: `/code-xr` opens the scene to your local network too and gives its link and QR code; only that link gets in, it is the same port, and `/code-xr share off` keeps it on this computer (#1181, #1194). The setting `certificate` chooses the one Code-XR makes, your own or none (#1186). Every chat of a project uses the scene that is already open, so there is only one (#1188).
 - **More settings** (#1168), shared with the Code-XR IDE and the Claude Code plugin:
@@ -78,6 +95,7 @@
   - Director camera: on a desktop screen, press **C** (or **Director** in the controller) and the camera flies on its own to wherever the action is while a session replays or runs live: the UFO at work, the building being written or demolished, the planet being called, sub-agents taking off from the hangar, the control tower on a run, and a wide shot at the start and when nothing happens. Smooth eased moves, a minimum time per shot so it never jitters, a badge naming the shot. Off by default; any camera move of yours (wheel, drag, movement keys) hands the camera back at once; never in VR or AR; reduced motion cuts instead of flying (#620).
   - Director camera follow-ups: turning it off flies you back to where you were; on a desktop screen Q / E (or PageDown / PageUp) move the camera down / up in every XR scene; panels that would block the shot are hidden (and not clickable) while the Director runs; a control bar at the top of the screen keeps playback, speed, view toggles and Exit Director at hand (#679, #680, #681).
   - Sub-agent hangar: when the agent delegates, its UFO docks on the control tower and coordinates; each sub-agent waits in a hangar beside it, takes off on its first step, stays linked to the tower by a radio line and lands back in its bay when done. The hangar and the tower have their own pinnable cards. In the IDE, Claude Code chats draw their sub-agents too (the Agent call and the tools each sub-agent runs are read from the chat itself). When the main agent keeps working while its sub-agents are out, it flies to its work and monitors them on the fly: a turning radar dish and a radar ring on its UFO, with the radio links following it.
+  - Turn summary card: when a turn of the agent ends (replay or live), a card behind the city says what it left behind: files created, edited, moved and deleted, functions added, removed and changed, lines added and removed, the tests it ran with their verdict (green passed, red failed), failed steps and duration. Each file row flies the camera to its building and pins its card. It goes on the next step, after 12 s, or with its X; click a turn label under the timeline, a turn ring or **Turn card** in the controller to see it again. The controller shows the last finished turn in two lines (#1127).
   - The timeline is time travel: at any step the city shows the project as it was then, and playing forward builds each change.
     - Files created, deleted, moved or renamed appear and disappear in their step, whatever tool did it: shell commands (`rm`, `git rm`, `mv`, `git mv`, `cp`, `touch`, `> file`, `tee`, `sed -i` and their PowerShell and cmd forms), Codex patches (including moves) and the IDE's agents.
     - A function the agent deletes keeps its floor until that step, then the floor comes down.

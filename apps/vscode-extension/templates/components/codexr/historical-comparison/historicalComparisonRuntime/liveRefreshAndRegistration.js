@@ -156,6 +156,7 @@
     state.disposables.push(client.onMessage?.('historical-comparison-progress', handleProgress));
     state.disposables.push(client.onMessage?.('historical-comparison-error', handleError));
     state.disposables.push(client.onMessage?.('historical-comparison-cancelled', handleCancelled));
+    state.disposables.push(client.onRefused?.(['historical-comparison-cancel'], function (reason) { setStatus(reason, 'error'); }));
     client.registerEntityRuntime?.({
       entityKind: ENTITY_KIND,
       entityId: ENTITY_ID,

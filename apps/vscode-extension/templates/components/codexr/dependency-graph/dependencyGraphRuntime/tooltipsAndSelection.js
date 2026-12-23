@@ -103,17 +103,9 @@
         var canNavigate = selection.type === 'node'
           && (record.data.kind === 'group' || record.data.kind === 'file' || record.data.syntheticExternal)
           && record.data.syntheticKind !== 'budget-rest';
-        // #16: a file or symbol opens in the host's editor. The Code-XR IDE
-        // embeds the scene beside its editor and exposes CodeXRHostBridge;
-        // anywhere else (VS Code's browser tab) a page on this machine asks
-        // the analysis server, which opens the file in VS Code or the IDE. A
-        // guest through a tunnel or the LAN gets no button (and the server
-        // would refuse it anyway).
-        var hostBridge = root.CodeXRHostBridge;
-        var canOpenInEditor = typeof hostBridge?.openInEditor === 'function'
-          || (typeof client()?.sendMessage === 'function' && isLocalPage());
+        // #16: a file or symbol opens in the host's editor, from the host's computer.
         var editorTarget = selection.type === 'node'
-          && canOpenInEditor
+          && root.CodeXRCommonRuntime.canOpenInEditor()
           && !record.data.external && !record.data.syntheticExternal && !record.data.syntheticKind
           && (record.data.kind === 'file' || record.data.kind === 'symbol')
           && record.data.relativePath
@@ -160,8 +152,7 @@
             canNavigate ? 1.1 : 1.5,
             function (event) {
               event.stopPropagation?.();
-              if (typeof hostBridge?.openInEditor === 'function') { hostBridge.openInEditor(editorTarget); }
-              else { client()?.sendMessage?.('open-in-editor', editorTarget); }
+              root.CodeXRCommonRuntime.openInEditor(editorTarget);
             },
             '#0f766e'
           );
@@ -181,7 +172,7 @@
             .28,
             function (event) {
               event.stopPropagation?.();
-              if (self.isPinned(pinnedSelection)) { self.togglePinnedSelection(pinnedSelection); }
+              if (self.isPinned(pinnedSelection)) { togglePinnedByPerson(self, pinnedSelection); }
             },
             '#475569'
           );

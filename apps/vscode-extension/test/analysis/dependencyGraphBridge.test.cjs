@@ -129,6 +129,14 @@ test('settings: an absent or empty payload writes only the entity key', async ()
     });
 });
 
+test('settings: two people changing two filters or two metrics at once keep both (#1177)', async () => {
+    await withBridge(async ({ DependencyGraphBridge }) => {
+        const existing = { relationFilters: { import: false, call: true }, mapping: { size: 'cycleSize' } };
+        assert.deepEqual(settingsEntity(DependencyGraphBridge, { relationFilters: { call: false } }, existing).relationFilters, { import: false, call: false });
+        assert.deepEqual(settingsEntity(DependencyGraphBridge, { mapping: { color: 'cycleSize' } }, existing).mapping, { size: 'cycleSize', color: 'cycleSize' });
+    });
+});
+
 test('settings: every vocabulary value is accepted, in a stable key order', async () => {
     await withBridge(async ({ DependencyGraphBridge }) => {
         const vocabularies = {

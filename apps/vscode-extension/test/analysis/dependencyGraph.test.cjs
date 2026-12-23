@@ -42,7 +42,7 @@ test('dependency runtime uses a worker and owns three layouts', () => {
   assert.match(runtime, /perRow: 2, maxRows: 2,/);
   assert.match(runtime, /maxRows: LEGEND_SLOT\.maxRows/);
   assert.match(runtime, /'data-codexr-role', 'legend-close'/);
-  assert.match(runtime, /if \(self\.isPinned\(pinnedSelection\)\) \{ self\.togglePinnedSelection\(pinnedSelection\); \}/);
+  assert.match(runtime, /if \(self\.isPinned\(pinnedSelection\)\) \{ togglePinnedByPerson\(self, pinnedSelection\); \}/);
   assert.match(runtime, /card\.closeButton\.parentNode\.removeChild\(card\.closeButton\)/);
   assert.match(runtime, /'data-codexr-panel-obstacle': 'dependency-legend-board'/);
   assert.match(runtime, /CodeXRCommonRuntime\.legendSlotPosition/);
@@ -74,11 +74,9 @@ test('dependency runtime uses a worker and owns three layouts', () => {
   assert.match(runtime, /Open file/);
   assert.match(runtime, /footerReserve: canNavigate \|\| editorTarget \? \.3 : 0/);
   // #16 (Code-XR IDE): a file or symbol opens in the embedding editor, only when the host exposes the bridge.
-  assert.match(runtime, /typeof hostBridge\?\.openInEditor === 'function'/);
+  assert.match(runtime, /canOpenInEditor/);
   assert.match(runtime, /'data-codexr-role', 'legend-open-in-editor'/);
-  // Without the IDE's bridge, a page on this machine asks the analysis server (VS Code and the IDE alike).
-  assert.match(runtime, /client\(\)\?\.sendMessage\?\.\('open-in-editor', editorTarget\)/);
-  assert.match(runtime, /function isLocalPage\(\)/);
+  assert.match(runtime, /openInEditor\(editorTarget\)/);
   // The per-card action button sits at the card's own (dynamic) bottom edge.
   assert.match(runtime, /-\(card\.height \/ 2\) \+ \.17/);
   assert.match(runtime, /Project root/);
@@ -937,8 +935,6 @@ test('flow size and speed are a room-shared catalogue rendered in the panel', ()
 
   // Shared like the edge encoding: published with the settings payload,
   // defaulted for old snapshots, and cycled from the panel.
-  assert.match(source, /flowSize: state\.snapshot\.flowSize \|\| FLOW_DEFAULTS\.flowSize/);
-  assert.match(source, /flowSpeed: state\.snapshot\.flowSpeed \|\| FLOW_DEFAULTS\.flowSpeed/);
   assert.match(source, /'Flow size: ' \+ flowSizeOption\(currentFlowSize\)\.label/);
   assert.match(source, /'Flow speed: ' \+ flowSpeedOption\(currentFlowSpeed\)\.label/);
   assert.match(source, /publishState\(\{ flowSize: cycleValue\(currentFlowSize, flowSizeIds, 1\) \}\)/);

@@ -265,7 +265,8 @@ Design and the exploration behind it: [accordion.md](accordion.md).
 7. Seek backwards and forwards over an edit: the stack appears already open, without animation.
 8. Reduced motion (or a slow headset): opening and folding snap.
 9. Files without functions (Markdown, JSON) never open.
-10. Code-XR IDE: the same with a chat agent ("Watch in XR").
+10. Pin (click) a floor of the opened building: the card's leader line ends on that lifted floor, not down where the folded building stands, and it follows the floor while the stack folds (step to a command) and opens again (#1137).
+11. Code-XR IDE: the same with a chat agent ("Watch in XR").
 
 
 ## Build, demolish and read animations (#594)
@@ -420,3 +421,120 @@ Automated: `test/agent_prompts/handsRefactor.test.cjs`,
 `agent-flow-hands-refactor` (steps 2-8 with the real mouse in Chromium)
 and `agent-flow-hands-refactor-edges` (Escape, a drop on nothing, another
 language, a changed file, a pinch emitted as hand-tracking-controls does).
+
+## Turn summary card (#1127)
+
+When a turn of the agent ends, a card over the table says what it left
+behind: files created / edited / moved / deleted, functions added / removed /
+changed, lines, the tests it ran and their verdict, failures and duration.
+Details: [turn-summary.md](turn-summary.md).
+
+1. Open the sample (or any past session with edits and a test run), pause and
+   seek a few steps before the end of a turn that edits files. No card shows
+   after a seek.
+2. Press **Next** until the playhead reaches the turn's last step: the card
+   rises behind the city at the back of the table, titled "Turn N summary"
+   with the prompt under it. The files, lines, functions and tests lines
+   match what you watched (tests green when the last run passed, red when it
+   failed, grey "none run" otherwise). It never covers the buildings.
+3. Click a file row: the camera flies to that building and its legend is
+   pinned. In a headset the camera stays, the legend is still pinned.
+4. Press **Next** again: the card goes. Wait 12 s on a turn's last step with
+   **Play**: it also goes by itself.
+5. Click a turn label (T1, T2...) under the timeline strip: that turn's card
+   opens and the playhead does not move. Click it again, or the card's **X**:
+   it closes. With **Turn rings** on, a click on a ring does the same.
+   The labels are drawn as chips: on a desktop the pointer turns into a hand
+   and the chip's border lights up over one (in a headset, the controller ray
+   does the same), and the chip of the open card is green. The first time,
+   "Click a turn (T1, T2...) to see its summary" shows at the right of the
+   legend row under the strip; after the first click on a turn it never
+   comes back on that computer.
+6. Controller panel, under the metrics: **Last turn** shows two lines for
+   the latest turn finished at the playhead (never one still ahead), and
+   **Turn card** opens it.
+7. Live (VS Code with Claude Code, or a chat in the Code-XR IDE): follow
+   live while the agent works; when its turn ends, the card opens by itself.
+
+Automated: `test/analysis/agentFlowTurnSummary.test.cjs` and
+`node test/runners/run-agent-flow-harness.cjs --turn-summary`.
+
+## Process metrics export (#1129)
+
+The agent's process as tables for the TFM study: steps, turns and session
+(durations, permission waits, time to first write, idle time, test results,
+sub-agents, MCP calls). Definitions: [process-metrics.md](process-metrics.md).
+
+1. Open a past session in Agent flow (VS Code: scene in the browser; IDE: the
+   scene pane). Before opening one, press **Export metrics** (pager row of the
+   controller, right): the status line says to open a session first.
+2. With the session open, press **Export metrics**. Browser: a file
+   `agent-flow-metrics-<date>-<key>.zip` downloads. IDE: a save dialog offers
+   that name; cancel writes nothing, Save writes it. The status line says
+   "Exported agent-flow-metrics-... (N steps, M turns)", the same counts as the timeline.
+3. Unzip it: one folder with `steps.csv`, `turns.csv`, `session.json`,
+   `agent-flow-report.json` and `codebook.md`. Open `steps.csv` in a
+   spreadsheet: one row per step, relative paths only, test runs marked
+   `is_test` 1 with `pass`/`fail`. Search the files for a word of your
+   prompt, your home folder or a command you ran: none is there.
+4. Experiment mode: with the session still open, start the experiment
+   panel and press **Export**. The export folder also holds
+   `agent-flow-<key>-steps.csv`, `-turns.csv`, `-session.json`,
+   `-report.json` and `-codebook.md`. Close the session and export again: those files are gone.
+5. A guest of a shared room (LAN or tunnel) presses Export metrics: the
+   status line refuses it; nothing is sent.
+
+Automated: `test/analysis/agentFlowReport.test.cjs`, the Export metrics test
+in `test/analysis/agentFlowRuntime.test.cjs`, the attachments test in
+`test/experiment_mode/experimentModePackage.test.cjs` and
+`apps/ide/test/sceneSaveFile.test.ts`.
+
+## Record and share a replay (#1128)
+
+Design: [record-and-share.md](record-and-share.md). Desktop screen.
+
+1. Open a past session in Agent flow (a browser, or the IDE's scene view).
+   At the top right: a green `Record video` and a `Share` button. `Share`
+   opens a small menu (Video options, Export replay with `Hide prompts and
+   paths`, Open replay, Export metrics); `Escape` or a click outside closes
+   it. With the keyboard: `Tab` to `Share`, `Enter`, `Tab` through it.
+2. Press `Record video` with the defaults: the playhead goes to the start,
+   the Director turns on, the button turns into a red `Stop` next to
+   `REC 0:01`; after a moment the replay plays. At its end the recording stops
+   by itself, the button reads `Saving...`, then the status line says
+   `Video saved to your downloads (m:ss, N MB): agent-flow-<folder>-<date>.webm`
+   (IDE: a save dialog), and the camera comes back to where you were. The
+   video shows its length in a player and the scene only, without the
+   page's buttons.
+3. Record again right away and press `Stop` halfway: a second, shorter file.
+   Start one more and pick another session meanwhile: it stops and saves.
+4. `Share > Export replay` with `Hide prompts and paths` ticked: a
+   `.codexr-replay.json` is saved and the status line names it. Open it in an
+   editor: every `prompt` is empty, the session label reads `<agent> session`,
+   and no `/home/...`, `C:\Users\...` or `\\server\...` path is left
+   (also inside a turn's test commands).
+5. `Share > Open replay...` and pick that file: its city is drawn, a chip says
+   `Replay: <file> (this screen only)` and the status line gives its steps
+   and turns (the same as the session it came from). In a second browser in
+   the same room nothing changes. `Close replay` goes back to the shared
+   session; picking a session in the panel does the same.
+6. Open any other `.json` (or a 60 MB one): a red status line names the file
+   and the reason, and the scene stays as it was.
+7. Narrow the window to a phone's width and press `C`: the Share place sits
+   under the Director's bar, never over it.
+8. A guest over the LAN or a tunnel sees no `Open replay` and no `Export
+   metrics`. Entering VR hides the Share place (and stops a running
+   recording, which is saved).
+
+## Running sessions, titles and deleting a chat (#1138, #1139)
+
+How a Claude Code session is told running from ended, how sessions are
+titled, and the picker's Delete: [sessions.md](sessions.md).
+
+1. End a Claude Code chat with `/exit`, start a new `claude` in the same
+   folder and press **Refresh** in the Agent flow panel. Expected: only the
+   new chat is LIVE.
+2. A chat started with `/code-xr` and then a typed prompt is titled with
+   that prompt.
+3. On an ended Claude Code chat press **Delete**, then **Yes**. Expected: the
+   row disappears and the status says "Chat deleted.".

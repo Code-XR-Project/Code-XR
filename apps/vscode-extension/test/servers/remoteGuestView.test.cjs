@@ -48,7 +48,7 @@ test('Agent Flow without the chat keeps what the city needs and none of the chat
 
 test('the folders above the project lose their names, as many as they were, and come back from a guest\'s message', () => {
     assert.equal(guestRoot('/home/ana/work/shop'), '/-/-/-/shop');
-    assert.equal(guestRoot('C:\\Users\\Ana\\shop'), '-\\-\\-\\shop');
+    assert.equal(guestRoot('C:\\Users\\Ana\\shop'), 'C:\\-\\-\\shop');
     assert.equal(guestRoot('/shop'), '/shop');
     for (const [root, inside] of [['C:\\Users\\Ana Lopez\\shop', 'C:\\Users\\Ana Lopez\\shop\\src\\a.ts'], ['C:\\Users\\Ana\\shop', 'c:/users/ana/shop/src/a.ts'], ['/home/ana/shop', '/home/ana/shop/src/a.ts']]) {
         const view = new GuestView(() => root);
@@ -57,7 +57,13 @@ test('the folders above the project lose their names, as many as they were, and 
         const back = JSON.parse(view.received(sent)).payload.filePath;
         assert.equal(back.toLowerCase(), inside.toLowerCase());
     }
+    // As a scene on Windows gets some paths: no drive letter. The root and what is in it still go together.
+    const windows = new GuestView(() => 'C:\\Users\\Ana\\shop');
+    assert.equal(windows.message({ rootPath: '/Users/Ana/shop', filePath: 'C:/Users/Ana/shop/a.ts' }), '{"rootPath":"/-/-/shop","filePath":"C:/-/-/shop/a.ts"}');
+    // The repository above the project.
+    assert.equal(windows.message({ repositoryRoot: 'C:\\Users\\Ana' }), '{"repositoryRoot":"C:\\\\-\\\\-"}');
     const view = new GuestView(() => '/home/ana/shop');
+    assert.equal(view.message({ repositoryRoot: '/home/ana', url: '/home', text: 'in /home/ana' }), '{"repositoryRoot":"/-/-","url":"/home","text":"in /home/ana"}');
     assert.equal(view.document('{"a":"src/shop/x","b":"/home/ana/shop-old"}', '/x.json'), '{"a":"src/shop/x","b":"/home/ana/shop-old"}');
     assert.equal(view.document('body { a: 1 }', '/x.css'), 'body { a: 1 }');
 });

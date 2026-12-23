@@ -193,6 +193,7 @@ export class DependencyGraphBridge {
             Object.entries(payload.mapping || {})
                 .filter(([, value]) => allowedMetrics.has(String(value))),
         );
+        const before = this.room.getRoom()?.getServerEntity(this.room.getRoomId(), 'dependency-graph', 'main');
         messageContext.upsertSharedEntity({
             entityKind: 'dependency-graph',
             entityId: 'main',
@@ -201,8 +202,8 @@ export class DependencyGraphBridge {
             ...pickAllowed('edgeEncoding', payload.edgeEncoding, allowedEdgeEncodings),
             ...pickAllowed('flowSize', payload.flowSize, allowedFlowSizes),
             ...pickAllowed('flowSpeed', payload.flowSpeed, allowedFlowSpeeds),
-            ...(Object.keys(relationFilters).length ? { relationFilters } : {}),
-            ...(Object.keys(mapping).length ? { mapping } : {}),
+            ...(Object.keys(relationFilters).length ? { relationFilters: { ...(before?.relationFilters as object | undefined), ...relationFilters } } : {}),
+            ...(Object.keys(mapping).length ? { mapping: { ...(before?.mapping as object | undefined), ...mapping } } : {}),
             ...this.scopeWithItsDataset(scope),
         });
         return true;

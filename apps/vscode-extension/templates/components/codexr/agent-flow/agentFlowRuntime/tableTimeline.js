@@ -2,13 +2,30 @@
   // The timeline lectern along the table's front edge: turn segments, one
   // tick per step coloured by kind, red marks on failures, a stacked bar per
   // turn (reads / searches / writes / commands, small multiples) and the
-  // playhead. Clicking the strip seeks (the only raycastable part of it).
+  // playhead. Clicking the strip seeks (the only raycastable part of it);
+  // clicking a turn's label under it opens that turn's summary (#1127).
 
   var STRIP_Y = -0.065;
   var STRIP_H = 0.06;
   var BARS_BASE_Y = -0.02;
   var BARS_MAX_H = 0.085;
   var BAR_KINDS = ['read', 'search', 'write', 'execute'];
+  // The click plane: the strip and, under it, the row of turn labels (T1, T2...).
+  var CLICK_Y = STRIP_Y - 0.005;
+  var CLICK_H = 0.2;
+  var LABEL_ROW_TOP = STRIP_Y - STRIP_H / 2;
+  // The turn labels are drawn as chips (#1127): a button look, a hover state
+  // and the open card's turn shown as selected, so they read as clickable.
+  var TURN_CHIP = {
+    y: -0.132, height: 0.052, maxWidth: 0.16, border: 0.006,
+    fill: { idle: '#1e293b', hover: '#334155', selected: '#064e3b' },
+    edge: { idle: '#64748b', hover: '#e2e8f0', selected: ACCENT },
+    // One text colour: recolouring a label inside the lectern's text batch
+    // dropped it from the batch (it vanished); the chip carries the state.
+    text: '#f1f5f9'
+  };
+  var TURN_HINT_TEXT = 'Click a turn (T1, T2...) to see its summary';
+  var TURN_HINT_KEY = 'codexr:agentFlow:turnHintSeen';
 
   function buildTimelineLectern(v) {
     var T = three();
@@ -49,7 +66,7 @@
       lectern.appendChild(text(item[0], (x + 0.03) + ' -0.205 0.001', 0.5, '#94a3b8', 'left', 16));
     });
     var strip = entity('a-plane', {
-      position: '0 ' + (STRIP_Y + 0.015) + ' 0.004', width: W, height: 0.16,
+      position: '0 ' + CLICK_Y + ' 0.004', width: W, height: CLICK_H,
       material: 'color: #000000; opacity: 0.001; transparent: true; shader: flat; depthWrite: false',
       class: RAYCAST_CLASS + ' codexr-agent-flow-timeline',
       'data-codexr-interactive': 'true'
@@ -59,18 +76,104 @@
       if (!count || !state.playback) { return; }
       var point = event?.detail?.intersection?.point;
       if (!point || !strip.object3D) { return; }
-      var localX = strip.object3D.worldToLocal(point.clone()).x;
-      var ratio = Math.min(0.9999, Math.max(0, (localX + W / 2) / W));
-      state.playback.seek(Math.floor(ratio * count));
+      var local = strip.object3D.worldToLocal(point.clone());
+      var ratio = Math.min(0.9999, Math.max(0, (local.x + W / 2) / W));
+      var index = Math.floor(ratio * count);
+      // The label row under the strip: the turn's summary, without moving the playhead.
+      var turn = local.y + CLICK_Y < LABEL_ROW_TOP ? turnAtStep(v.timeline, index) : null;
+      if (turn) { dismissTurnHint(v); toggleTurnSummaryByPerson(v, turn.index); paintTurnChips(v); return; }
+      playbackByPerson('seek', index);
     });
     lectern.appendChild(strip);
     var group = new T.Group();
     lectern.setObject3D('agentFlowTimeline', group);
     v.rootEl.appendChild(lectern);
+    // The first time, a line beside the legend says the turn labels open a summary.
+    var turnHint = text(TURN_HINT_TEXT, (W / 2) + ' -0.205 0.001', 1.7, '#e2e8f0', 'right', 46);
+    turnHint.setAttribute('data-codexr-role', 'agent-flow turn hint');
+    setNodeVisible(turnHint, false);
+    lectern.appendChild(turnHint);
     v.lectern = {
       el: lectern, group: group, header: header, counter: counter, stepLine: stepLineText,
-      badge: badge, strip: strip, labels: [], meshes: []
+      badge: badge, strip: strip, labels: [], meshes: [], chips: [], hoverTurn: -1, turnHint: turnHint,
+      turnHintSeen: turnHintSeen()
     };
+  }
+
+  function turnHintSeen() {
+    try { return root.localStorage?.getItem(TURN_HINT_KEY) === '1'; } catch { return false; }
+  }
+
+  /** The first click on a turn retires the hint, for good on this computer. */
+  function dismissTurnHint(v) {
+    var lectern = v?.lectern;
+    if (!lectern || lectern.turnHintSeen) { return; }
+    lectern.turnHintSeen = true;
+    try { root.localStorage?.setItem(TURN_HINT_KEY, '1'); } catch { /* storage off: the hint just comes back next time */ }
+    setNodeVisible(lectern.turnHint, false);
+  }
+
+  /** The turn chip under a point in the strip's local frame (x along it, y from the strip's centre), or -1. */
+  function turnChipAt(chips, x, y) {
+    var row = y + CLICK_Y;
+    if (row > TURN_CHIP.y + TURN_CHIP.height / 2 + 0.02 || row < TURN_CHIP.y - TURN_CHIP.height / 2 - 0.02) { return -1; }
+    for (var i = 0; i < (chips || []).length; i += 1) {
+      if (x >= chips[i].x0 && x <= chips[i].x1) { return chips[i].turn; }
+    }
+    return -1;
+  }
+
+  /** Each chip's look: selected (its card is open), hovered, or idle. Only a changed chip is repainted. */
+  function paintTurnChips(v) {
+    // Allocates nothing: it runs from the 90 ms hover poll.
+    var lectern = v?.lectern;
+    if (!lectern?.chipFill || !lectern.chips.length) { return; }
+    var open = v.turnSummary && v.turnSummary.turn >= 0 ? v.turnSummary.turn : -1;
+    var changed = false;
+    for (var i = 0; i < lectern.chips.length; i += 1) {
+      var chip = lectern.chips[i];
+      var look = chip.turn === open ? 'selected' : (chip.turn === lectern.hoverTurn ? 'hover' : 'idle');
+      if (chip.look === look) { continue; }
+      chip.look = look;
+      lectern.chipFill.setColorAt(i, v.color.set(TURN_CHIP.fill[look]));
+      lectern.chipEdge.setColorAt(i, v.color.set(TURN_CHIP.edge[look]));
+      changed = true;
+    }
+    if (changed) {
+      lectern.chipFill.instanceColor.needsUpdate = true;
+      lectern.chipEdge.instanceColor.needsUpdate = true;
+    }
+  }
+
+  /**
+   * The pointer over the label row (pollHover, every 90 ms): highlights the
+   * chip under it and, on a desktop, shows the hand cursor. `turn` -1: none.
+   */
+  function setTurnChipHover(v, turn) {
+    var lectern = v?.lectern;
+    if (!lectern || lectern.hoverTurn === turn) { return; }
+    lectern.hoverTurn = turn;
+    paintTurnChips(v);
+    var canvas = v.rootEl?.sceneEl?.canvas;
+    if (canvas?.style) {
+      if (turn >= 0) { canvas.style.cursor = 'pointer'; lectern.cursorSet = true; } else if (lectern.cursorSet) { canvas.style.cursor = ''; lectern.cursorSet = false; }
+    }
+  }
+
+  /** The turn chip a raycaster points at, or -1 (no raycaster, no hit, or the strip above the row). */
+  function turnChipUnder(v, raycaster) {
+    var strip = v?.lectern?.strip;
+    if (!strip?.object3D || !v.lectern.chips.length) { return -1; }
+    var hit = raycaster?.getIntersection?.(strip);
+    if (!hit?.point) { return -1; }
+    var local = strip.object3D.worldToLocal(turnChipScratch(hit.point));
+    return turnChipAt(v.lectern.chips, local.x, local.y);
+  }
+
+  var turnChipPoint = null;
+  function turnChipScratch(point) {
+    turnChipPoint = turnChipPoint || new (three().Vector3)();
+    return turnChipPoint.copy(point);
   }
 
   function instancedPlanes(v, count, opacity) {
@@ -100,6 +203,15 @@
     lectern.playhead = null;
     lectern.labels.forEach(function (label) { label.parentNode?.removeChild(label); });
     lectern.labels = [];
+    lectern.chips = [];
+    lectern.chipFill = null;
+    lectern.chipEdge = null;
+    lectern.hoverTurn = -1;
+  }
+
+  /** The turn a step belongs to on the timeline (its segment), or null. */
+  function turnAtStep(timeline, index) {
+    return (timeline?.turns || []).find(function (turn) { return turn.start >= 0 && index >= turn.start && index <= turn.end; }) || null;
   }
 
   function stepX(count, index) {
@@ -114,6 +226,9 @@
     var maxTotal = turns.reduce(function (max, turn) {
       return Math.max(max, BAR_KINDS.reduce(function (sum, kind) { return sum + turn.counts[kind]; }, 0));
     }, 1);
+    var chipFill = instancedPlanes(v, turns.length, 1);
+    var chipEdge = instancedPlanes(v, turns.length, 1);
+    var chipSlot = 0;
     var barSlot = 0;
     turns.forEach(function (turn, order) {
       var x0 = -W / 2 + (turn.start / count) * W;
@@ -130,14 +245,26 @@
         }
       });
       if (v.lectern.labels.length < 60 && x1 - x0 > 0.05) {
-        var label = text(turn.label, ((x0 + x1) / 2) + ' -0.132 0.002', 0.8, '#cbd5e1', 'center', 22);
+        var cx = (x0 + x1) / 2;
+        var label = text(turn.label, cx + ' ' + TURN_CHIP.y + ' 0.003', 0.8, TURN_CHIP.text, 'center', 22);
         v.lectern.el.appendChild(label);
         v.lectern.labels.push(label);
+        var chipW = Math.min(TURN_CHIP.maxWidth, x1 - x0 - 0.012);
+        var b = TURN_CHIP.border;
+        placePlane(v, chipEdge, chipSlot, { x: cx, y: TURN_CHIP.y, w: chipW, h: TURN_CHIP.height, z: 0.001 }, TURN_CHIP.edge.idle);
+        placePlane(v, chipFill, chipSlot, { x: cx, y: TURN_CHIP.y, w: chipW - b * 2, h: TURN_CHIP.height - b * 2, z: 0.002 }, TURN_CHIP.fill.idle);
+        // The whole turn's width answers, not only the chip: a narrow chip stays easy to hit.
+        v.lectern.chips.push({ turn: turn.index, x0: x0, x1: x1, label: label, look: 'idle' });
+        chipSlot += 1;
       }
     });
     segments.count = turns.length;
     bars.count = barSlot;
-    return [segments, bars];
+    chipFill.count = chipSlot;
+    chipEdge.count = chipSlot;
+    v.lectern.chipFill = chipFill;
+    v.lectern.chipEdge = chipEdge;
+    return [segments, bars, chipEdge, chipFill];
   }
 
   function buildTicks(v, count) {
@@ -179,6 +306,8 @@
     v.lectern.meshes = meshes;
     v.lectern.progress = progress;
     v.lectern.playhead = playhead;
+    paintTurnChips(v);
+    setNodeVisible(v.lectern.turnHint, !v.lectern.turnHintSeen && v.lectern.chips.length > 0);
   }
 
   function updateTimelineLectern(v, cityState) {

@@ -57,8 +57,7 @@ test('the XR guide screen is interactive, configurable, and safe without A-Frame
     const source = readAssembledRuntime('guide-screen', 'guideScreenRuntime.js');
     // Tabs are raycastable, placement comes from the tooling config, and the
     // screen advertises the served guide.html twin.
-    assert.match(source, /babiaxraycasterclass/);
-    assert.match(source, /'data-codexr-interactive': 'true'/);
+    assert.match(source, /pressable\(/);
     assert.match(source, /codexr-tooling-config-guide-screen/);
     assert.match(source, /\/guide\.html/);
     // guide.html loads this runtime without AFRAME: autoInit must gate on it.

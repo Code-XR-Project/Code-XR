@@ -93,7 +93,12 @@ waiting, tell the scenes which are waiting). Room messages:
 | `scene-refactor-preview-result` | server to scene | `{ requestId, ok, preview?, reason?, message? }` |
 | `scene-refactor` | scene to server | `{ proposal }` |
 | `scene-refactor-added` / `scene-refactor-refused` | server to scene | `{ id? , reason? }` |
-| `scene-refactor-markers` | server to scene | `{ items: [{ source, name, target }] }` |
+
+The proposals still waiting are an entity of the room, `scene-refactor-markers`
+(`{ items: [{ source, name, target }] }`), so everyone sees their frames, also
+who joins later. While a function is carried, everyone sees it and the building
+under it (`agent-flow:carry`, see
+[`shared-interactions.md`](../collaboration/shared-interactions.md)).
 
 Like scene notes (#591), only a page on this machine may send them: a
 proposal becomes a prompt that leads an agent to edit code, and a guest over

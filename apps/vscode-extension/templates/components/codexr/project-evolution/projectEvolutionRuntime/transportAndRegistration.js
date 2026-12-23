@@ -38,6 +38,7 @@
 
   function stop() {
     state.playing = false;
+    state.follows = false;
     state.playbackGeneration += 1;
     clearTimeout(state.timer);
     state.timer = null;
@@ -60,6 +61,10 @@
       play();
     }
   }
+
+  function togglePlayByPerson() { return movieByPerson(togglePlay); }
+  function nextFrameByPerson() { return movieByPerson(nextFrame); }
+  function previousFrameByPerson() { return movieByPerson(previousFrame); }
 
   // Resume playback saved by releaseEvolutionOnLeave — but only when nothing
   // holds the safety lock. Re-entering the mode re-applies the chart mapping,
@@ -130,7 +135,7 @@
     return {
       resultRevision: Number(state.result?.revision || 0),
       frameIndex: state.frameIndex,
-      resumePlayback: state.resumePlayback || state.playing,
+      resumePlayback: state.resumePlayback || (state.playing && !state.follows),
       speed: state.speed,
       activeChartId: state.activeChartId,
       timelineMode: state.timelineMode,
@@ -173,7 +178,8 @@
   function releaseEvolutionOnLeave() {
     invalidateEvolutionView('project-evolution-view-released');
     if (!state.generating) {
-      state.resumePlayback = state.resumePlayback || state.playing;
+      // The page that drives the movie resumes it; the others follow it again.
+      state.resumePlayback = state.resumePlayback || (state.playing && !state.follows);
     }
     stop();
     root.CodeXRAnalysisSurfaceRuntime?.preserveModeRoots?.(MODE);
@@ -195,10 +201,14 @@
     state.disposables.push(runtimeClient?.onMessage?.('project-evolution-progress', handleProgress));
     state.disposables.push(runtimeClient?.onMessage?.('project-evolution-error', handleError));
     state.disposables.push(runtimeClient?.onMessage?.('project-evolution-cancelled', handleCancelled));
+    state.disposables.push(runtimeClient?.onRefused?.(['project-evolution-cancel', 'project-evolution-clear'], function (reason) {
+      setStatus(reason, 'error');
+    }));
     state.disposables.push(runtimeClient?.onMessage?.('project-evolution-frame-applied', handleFrameApplied));
     state.disposables.push(runtimeClient?.onMessage?.('project-evolution-cleared', function (message) {
       applyClearedState(unwrapPayload(message).message || 'Project evolution movie cleared.');
     }));
+    registerSharedMovie(runtimeClient);
     runtimeClient?.registerEntityRuntime?.({
       entityKind: ENTITY_KIND,
       entityId: ENTITY_ID,
@@ -291,7 +301,7 @@
         );
         var activation = hasPreservedFrame
           ? Promise.resolve(waitForEvolutionContainmentStable(viewGeneration))
-          : Promise.resolve(seek(state.frameIndex, viewGeneration));
+          : Promise.resolve(seek(state.frameIndex, viewGeneration, true));
         return activation.then(function (applied) {
           if (!isEvolutionViewCurrent(viewGeneration)) {
             return false;
@@ -301,6 +311,7 @@
           } else {
             state.resumePlayback = false;
           }
+          sharedMovie?.retry();
           return applied;
         });
       },
@@ -328,14 +339,14 @@
     openSelection: openSelection,
     start: startSelectedTimeline,
     clear: clearMovie,
-    play: play,
-    pause: stop,
-    seek: seek,
+    play: function () { return movieByPerson(play); },
+    pause: function () { return movieByPerson(stop); },
+    seek: function (index) { return movieByPerson(seek, index); },
     // The panel's own transport, for voice commands (#619): the same calls its buttons make.
-    togglePlay: togglePlay,
-    nextFrame: nextFrame,
-    previousFrame: previousFrame,
-    setSpeed: setSpeed,
+    togglePlay: togglePlayByPerson,
+    nextFrame: nextFrameByPerson,
+    previousFrame: previousFrameByPerson,
+    setSpeed: function (speed) { return movieByPerson(setSpeed, speed); },
     __testing: {
       // Health strip (#654).
       healthHudModel: healthHudModel,
@@ -379,6 +390,7 @@
         result: state.result,
         frameIndex: state.frameIndex,
         playing: state.playing,
+        follows: state.follows,
         speed: state.speed,
         // Interlock observability: which safety state is holding playback.
         generating: state.generating,

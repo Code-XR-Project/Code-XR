@@ -1,9 +1,4 @@
 // == xrChartMappingUiRuntime.js | chartDiscovery (assembled per manifest.json; see COMPONENTS.md) ==
-  function getChartEntity(config) {
-    var entities = getChartEntities(config);
-    return entities.length ? entities[0] : null;
-  }
-
   function getConfiguredChartEntityIds(config) {
     return Array.isArray(state.chartEntityIdsOverride) && state.chartEntityIdsOverride.length
       ? state.chartEntityIdsOverride

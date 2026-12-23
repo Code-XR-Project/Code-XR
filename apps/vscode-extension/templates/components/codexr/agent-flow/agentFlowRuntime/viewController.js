@@ -81,7 +81,7 @@
     trackLeaderLines(v);
     var legendParts = legendNodes(v);
     v.city?.dispose();
-    [v.cityEl, v.label?.el, v.lectern?.el, v.pillarLabel].concat(legendParts).forEach(removeNode);
+    [v.cityEl, v.label?.el, v.lectern?.el, v.pillarLabel].concat(legendParts, summaryNodes(v)).forEach(removeNode);
     v.rootEl.removeObject3D?.('agentFlowCity');
     disposeTracked(v);
   }
@@ -140,6 +140,9 @@
       view.workerInfo = workersAt(view.timeline, view.cityState.stepIndex);
       applyColors(view, view.cityState);
       updateForecastWeather(view, view.cityState);
+      // #1127: a card showing takes the fresher numbers; a turn that just closed under the playhead opens its own.
+      refreshTurnSummary(view);
+      syncTurnSummaryClosed(view, previousTimeline);
     }
     return kept;
   }
@@ -220,6 +223,8 @@
       updateFloatingLabel(v, cityState);
     }
     refreshLegends(v);
+    // #1127: the turn that ended at this step shows its summary (a card from another step goes).
+    syncTurnSummary(v, cityState.stepIndex, options?.reason);
     updatePillarIdle(v, cityState.stepIndex);
     updateTimelineLectern(v, cityState);
     renderPanel();
@@ -353,11 +358,15 @@
     // What rides on the roofs (turn rings, delta caps, legend leaders, the
     // step label) follows a growing city at OVERLAY_FOLLOW_MS, plus one last
     // pass when it stops: every frame was enough work to drop the frame rate.
-    if (heightsMoving) { v.overlaysDirty = true; }
+    // The floor accordion opening or folding moves them too (#1137): its
+    // floors carry the legends' leader ends and its stack lifts the band.
+    // accordionMoving is the previous frame's, so the last pass still runs.
+    var overlaysMoving = heightsMoving || !!v.accordionMoving;
+    if (overlaysMoving) { v.overlaysDirty = true; }
     var followRoofs = !!v.overlaysDirty && !!v.cityState
-      && (!heightsMoving || Math.abs((time || 0) - (v.overlaysAt || 0)) >= OVERLAY_FOLLOW_MS);
+      && (!overlaysMoving || Math.abs((time || 0) - (v.overlaysAt || 0)) >= OVERLAY_FOLLOW_MS);
     if (followRoofs) {
-      v.overlaysDirty = heightsMoving;
+      v.overlaysDirty = overlaysMoving;
       v.overlaysAt = time || 0;
       updateTurnRings(v, v.cityState);
       updateDeltaCaps(v, v.cityState);
@@ -384,6 +393,7 @@
     }
     // Before the camera-facing passes: they turn to where the director put the camera this frame.
     guardTick(v, 'director', tickDirector, dt, now);
+    guardTick(v, 'turnSummary', tickTurnSummary, now, camera);
     guardTick(v, 'pointer', tickPointer, now);
     faceLegends(v, camera);
     faceRefactorCard(v, camera);

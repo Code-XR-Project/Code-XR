@@ -24,7 +24,7 @@
           setBroadcastState('sender', 'live');
           setSharedBroadcastState({
             active: true,
-            broadcasterPeerId: getCollaborationClient()?.getPeerId?.() || getOwnerPeerId(),
+            broadcasterPeerId: getOwnPeerId() || getOwnerPeerId(),
             hasAudio: state.hasAudio,
             sourceKind: state.lastIntent || 'screen',
           });
@@ -369,7 +369,7 @@
         setMode('broadcasting', SOURCE_MESSAGES[intent].active);
         setSharedBroadcastState({
           active: true,
-          broadcasterPeerId: getCollaborationClient()?.getPeerId?.() || getOwnerPeerId(),
+          broadcasterPeerId: getOwnPeerId() || getOwnerPeerId(),
           hasAudio: state.hasAudio,
           sourceKind: intent || 'screen',
         });

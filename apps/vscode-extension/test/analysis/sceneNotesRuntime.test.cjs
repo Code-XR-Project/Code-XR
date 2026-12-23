@@ -96,7 +96,7 @@ test('a note carries the node (relative to the analysed folder), the card\'s met
     assert.deepEqual(plain(t.noteMetrics({ type: 'folder' }, [], tree)), ['files: 3'], 'a district counts its files');
 });
 
-test('on a desktop Add note opens a box; Add note in it sends through the IDE bridge and marks the building', () => {
+test('on a desktop Add note opens a box; Add note in it sends through the IDE bridge', () => {
     const page = fakePage();
     const notes = [];
     const runtime = loadRuntime({ bridge: { addSceneNote: (note) => notes.push(note) }, page });
@@ -112,7 +112,7 @@ test('on a desktop Add note opens a box; Add note in it sends through the IDE br
     add.listeners.click[0]();
     assert.deepEqual(plain(notes), [{ kind: 'file', path: 'src/a.ts', metrics: ['totalLines (height): 500'], text: 'Why is this so long?' }]);
     assert.equal(page.document.getElementById('codexr-scene-note-editor'), null, 'the box closes');
-    assert.deepEqual(plain(t.noteState.paths), ['src/a.ts'], 'the file is marked until the host says otherwise');
+    assert.deepEqual(plain(t.noteState.paths), [], 'the room marks the building for everyone, not this page by itself');
     assert.match(runtime.getState().lastError || '', /^$/);
 });
 

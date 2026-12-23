@@ -101,7 +101,7 @@ function createFakeElement(tagName, notifyMutation) {
     return element;
 }
 
-function loadRuntimeWithFakeDom(configOverride = {}) {
+function loadRuntimeWithFakeDom(configOverride = {}, globals = {}) {
     const observers = new Map();
     const elements = new Map();
     function notifyMutation(target) {
@@ -171,6 +171,7 @@ function loadRuntimeWithFakeDom(configOverride = {}) {
             }
             disconnect() {}
         },
+        ...globals,
     };
     sandbox.globalThis = sandbox;
     vm.runInNewContext(runtimeSource, sandbox, { filename: 'xrChartMappingUiRuntime.js' });
@@ -236,9 +237,8 @@ test('mapping UI runtime relies on post-Babia validation and rollback instead of
     assert.match(runtimeSource, /mapping-reverted-unstable-containment/);
     assert.match(runtimeSource, /if \(result && result\.state === 'invalid'\) \{/);
     assert.match(runtimeSource, /invalidStatus\?\.message \|\| 'The selected mapping produced invalid chart geometry\.'/);
-    assert.match(runtimeSource, /markInvalidOption\(state\.pendingMapping\.dimensionId, state\.pendingMapping\.fieldName, friendlyMessage\);/);
-    assert.match(runtimeSource, /applyMappingSnapshot\(config, state\.pendingMapping\.previousMapping, 'mapping-ui-revert'\)/);
-    assert.match(runtimeSource, /state\.lastKnownGoodMapping = cloneMapping\(state\.pendingMapping\.nextMapping\);/);
+    assert.match(runtimeSource, /markInvalidOption\(pending\.dimensionId, pending\.fieldName, friendlyMessage\);/);
+    assert.match(runtimeSource, /revertPendingMapping\(config, 'mapping-ui-revert'\)/);
     assert.match(runtimeSource, /resizeTrace\('mapping-confirmed'/);
     assert.match(runtimeSource, /resizeTrace\('mapping-selection-blocked'/);
     assert.doesNotMatch(runtimeSource, /keep stabilizing the chart in the background/);
@@ -589,7 +589,6 @@ test('mapping UI exposes live chart switching with chart-specific defaults', () 
     assert.match(runtimeSource, /state\.activeMappingContextId === 'project-evolution'/);
     assert.match(runtimeSource, /var applyToEntities = requestedEntityApply && !delegatedEntityApply/);
     assert.match(runtimeSource, /chartId: getActiveChartId\(getConfig\(\)\)/);
-    assert.match(runtimeSource, /chartId: getActiveChartId\(config\)/);
 });
 
 test('mapping UI chart switch removes stale Babia-rendered children before creating the next chart', () => {
@@ -1087,7 +1086,7 @@ test('mapping updates preserve each comparison chart datasource and chart-specif
     assert.equal(runtime.__testing.isHierarchicalChart('codexr-boats'), false);
 });
 
-test('mapping UI disables raycast interaction for hidden views and keeps a stable shared entity id', () => {
+test('mapping UI disables raycast interaction for hidden views', () => {
     assert.match(runtimeSource, /function setEntityInteractionEnabled\(entity, enabled\)/);
     assert.match(runtimeSource, /function syncPanelViewInteraction\(viewId\)/);
     assert.match(runtimeSource, /state\.visible && state\.activePanelView === viewId/);
@@ -1101,7 +1100,6 @@ test('mapping UI disables raycast interaction for hidden views and keeps a stabl
     assert.match(runtimeSource, /control\.classList\.remove\('babiaxraycasterclass'\)/);
     assert.match(runtimeSource, /syncPanelInteractions\(\)/);
     assert.match(runtimeSource, /data-codexr-interactive/);
-    assert.match(runtimeSource, /config\.chartEntityId \|\| config\.chartSelector \|\| config\.chartId/);
 });
 
 test('mapping UI disables interactive controls added to hidden panel views after registration', () => {
@@ -1293,15 +1291,29 @@ test('mapping UI runtime keeps the user-facing rollback message centered on Babi
     assert.match(runtimeSource, /setStatusMessage\(invalidOptionReason, 'error', 3600\);/);
 });
 
-test('mapping UI runtime publishes only confirmed mappings through the shared collaboration room', () => {
-    assert.match(runtimeSource, /var SHARED_ENTITY_KIND = 'mapping';/);
-    assert.match(runtimeSource, /function getCollaborationClient\(\)/);
-    assert.match(runtimeSource, /function buildSharedMappingState\(config\)/);
-    assert.match(runtimeSource, /function publishSharedMappingState\(config, eventType\)/);
-    assert.match(runtimeSource, /function applySharedMappingState\(config, snapshot\)/);
-    assert.match(runtimeSource, /function registerSharedMappingEntity\(config\)/);
-    assert.match(runtimeSource, /publishSharedMappingState\(config\);/);
-    assert.match(runtimeSource, /registerSharedMappingEntity\(config\);/);
-    assert.match(runtimeSource, /entityKind: SHARED_ENTITY_KIND/);
-    assert.match(runtimeSource, /selectedByDimension: cloneMapping\(state\.lastKnownGoodMapping \|\| state\.selectedByDimension\)/);
+test('a field somebody else picks reaches this page, and only this page\'s own picks are shared (#1177)', () => {
+    const facets = {};
+    const client = {
+        createSharedInteraction(options) {
+            facets[options.facet] = { ...options, shared: [] };
+            return {
+                share: (value) => facets[options.facet].shared.push(['chart', value]),
+                shareItem: (key, value) => facets[options.facet].shared.push([key, value]),
+                retry() {},
+            };
+        },
+    };
+    const dimension = (id, fields) => ({
+        id, label: id, defaultField: fields[0], currentField: fields[0], options: fields.map((field) => ({ value: field, label: field })),
+    });
+    const { runtime } = loadRuntimeWithFakeDom({
+        dimensions: [dimension('height', ['totalLines', 'complexity']), dimension('area', ['functionCount', 'totalLines'])],
+        currentMapping: { height: 'totalLines', area: 'functionCount' },
+    }, { CodeXRCollaborationRuntime: { getClient: () => client } });
+    runtime.autoInit?.();
+    const facet = facets['mapping:classic'] || Object.values(facets)[0];
+    assert.ok(facet, 'the mapping on the table is a shared facet');
+    assert.equal(facet.context(), 'mapping');
+    assert.ok(Object.keys(facet.items()).every((key) => key.startsWith('boats|')));
+    assert.deepEqual(facet.shared, [], 'drawing the panel shares nothing');
 });

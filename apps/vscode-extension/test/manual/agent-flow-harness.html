@@ -112,6 +112,9 @@
               setTimeout(function () {
                 publishEntity({ status: 'ready', revision: revision, datasetUrl: DATASET_URL, sourceId: payload.sourceId, live: false });
               }, 60);
+            } else if (type === 'agent-flow-metrics-request') {
+              // #1129: an empty ZIP stands in for the server's process metrics archive.
+              deliver('agent-flow-metrics', { fileName: 'agent-flow-metrics-sample.zip', base64: 'UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==', bytes: 22, steps: 33, turns: 4 });
             } else if (type === 'agent-flow-close') {
               publishEntity({ status: 'idle', revision: revision, datasetUrl: null, sourceId: null, live: false });
             }

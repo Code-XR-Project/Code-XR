@@ -6,6 +6,7 @@ import { createExperimentController, type ExperimentController, type ExperimentS
 import { createFileStorage, writeExportBundle } from '@codexr/experiment-mode/fileStorage.js';
 import { toViewMessage, type ExperimentViewModel } from '@codexr/experiment-mode/viewModel.js';
 import type { EnvKind } from '@codexr/experiment-mode/session.js';
+import { agentFlowExperimentFiles } from '@codexr/core/agent-flow/agentFlowReportArchive';
 import { EXPERIMENT_IPC_CHANNELS, EXPERIMENT_IPC_EVENTS, RENDERER_EXPERIMENT_EVENTS, type ExperimentSnapshot } from '../../shared/experiment.ts';
 import { getLocale } from '../../shared/i18n/i18n.ts';
 import { channelLog } from '../log.ts';
@@ -48,6 +49,8 @@ export function registerExperimentHandlers(handle: Handle, isSmoke: boolean): Ex
         host: 'ide',
         hostVersion: app.getVersion(),
         language: getLocale() === 'es' ? 'es' : 'en',
+        // #1129: the process metrics of the Agent Flow sessions open in the IDE's scenes.
+        exportAttachments: () => agentFlowExperimentFiles(),
         storage: createFileStorage({ dir: path.join(dir, 'sessions'), fs, join: path.join }),
         protocolStore: {
             load: () => fs.readFile(protocolFile, 'utf8').catch(() => null),

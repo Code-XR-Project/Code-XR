@@ -5,8 +5,8 @@
   // Pointer events reach us through the scene (A-Frame's cursor events
   // bubble), so Babia's highlight keeps working untouched; Babia's own
   // legend, which the card replaces, is hidden. Every card keeps turning
-  // toward the camera of whoever looks at it: each viewer's cards are local
-  // to their scene.
+  // toward the camera of whoever looks at it: each viewer's scene draws its
+  // own, the clicked ones for everyone in the room (sharedPins.js).
 
   function viewContext() {
     var entityState = state.entity || {};
@@ -25,21 +25,6 @@
   function readMappingConfig() {
     var script = doc()?.getElementById?.('codexr-tooling-config-xr-mapping-ui');
     try { return JSON.parse(script?.textContent || '{}') || {}; } catch { return {}; }
-  }
-
-  function canOpenInEditor() {
-    var hostBridge = root.CodeXRHostBridge;
-    if (typeof hostBridge?.openInEditor === 'function') { return true; }
-    var host = String(root.location?.hostname || '');
-    var local = host === 'localhost' || host === '[::1]' || host === '::1' || /^127(?:\.\d{1,3}){3}$/.test(host);
-    return local && typeof client()?.sendMessage === 'function';
-  }
-
-  function openInEditor(filePath, line) {
-    var request = line ? { path: filePath, line: line } : { path: filePath };
-    var hostBridge = root.CodeXRHostBridge;
-    if (typeof hostBridge?.openInEditor === 'function') { hostBridge.openInEditor(request); return; }
-    client()?.sendMessage?.('open-in-editor', request);
   }
 
   /** True when the table already shows exactly this target. */
@@ -80,12 +65,12 @@
         run: function () { requestOpen('directory', target.folderPath); }
       });
     }
-    if (target.filePath && canOpenInEditor()) {
+    if (target.filePath && common()?.canOpenInEditor?.()) {
       actions.push({
         label: 'Open in editor',
         color: COLORS.editor,
         enabled: true,
-        run: function () { openInEditor(target.filePath, target.line); }
+        run: function () { common().openInEditor(target.line ? { path: target.filePath, line: target.line } : { path: target.filePath }); }
       });
     }
     // #591: a note for the agent (sceneNotes.js), on files and folders of the project.
@@ -122,14 +107,6 @@
     }
     var relative = target.relativePath;
     return relative === null ? compactMiddle(target.path, 44) : (relative ? compactMiddle(relative, 44) : (state.entity?.rootLabel || ''));
-  }
-
-  function worldPositionOf(element) {
-    var three = root.AFRAME?.THREE || root.THREE;
-    if (!three || !element?.object3D) { return null; }
-    var vector = new three.Vector3();
-    element.object3D.getWorldPosition(vector);
-    return vector;
   }
 
   /** Yaw (degrees) that turns a card at `position` toward the camera. */
@@ -201,7 +178,7 @@
       material: 'color: ' + (record.pinned ? ACCENT : COLORS.muted) + '; shader: flat'
     }));
     if (record.pinned) {
-      var close = button('X', (CARD.width / 2 - 0.13) + ' ' + (layout.height / 2 - 0.13) + ' 0.012', 0.18, function () { closeRecord(record); }, COLORS.close, { height: 0.18 });
+      var close = button('X', (CARD.width / 2 - 0.13) + ' ' + (layout.height / 2 - 0.13) + ' 0.012', 0.18, function () { closeRecordByPerson(record); }, COLORS.close, { height: 0.18 });
       close.el.setAttribute('data-codexr-role', 'drill-down close');
       card.appendChild(close.el);
     }
@@ -265,6 +242,7 @@
   }
 
   function removeRecordEntity(record) {
+    if (record?.labelId) { refs.placer?.remove(record.labelId); record.labelId = null; }
     record?.el?.parentNode?.removeChild?.(record.el);
     record?.leader?.parentNode?.removeChild?.(record.leader);
     if (record) { record.el = null; record.leader = null; }
@@ -346,13 +324,138 @@
     return { x: (box.min.x + box.max.x) / 2, y: box.max.y, z: (box.min.z + box.max.z) / 2 };
   }
 
+  /**
+   * Top centre of a building or district in world space, from its own box
+   * (the entity's geometry): what Babia hangs on it (a district's tall
+   * highlight box) must not lift the card out of reach (#1140).
+   */
+  function topOf(element) {
+    var three = root.AFRAME?.THREE || root.THREE;
+    var height = Number(element?.getAttribute?.('geometry')?.height);
+    if (!three?.Vector3 || !element?.object3D?.localToWorld || !Number.isFinite(height)) { return anchorOf(element); }
+    element.object3D.updateWorldMatrix?.(true, false);
+    var top = element.object3D.localToWorld(new three.Vector3(0, height / 2, 0));
+    return { x: top.x, y: top.y, z: top.z };
+  }
+
+  function leaderSpec(from, to) {
+    var format = function (point) { return point.x.toFixed(3) + ' ' + point.y.toFixed(3) + ' ' + point.z.toFixed(3); };
+    return 'start: ' + format(from) + '; end: ' + format(to) + '; color: ' + ACCENT + '; opacity: 0.85';
+  }
+
   /** A thin line from a pinned card down to its building, so several cards read at a glance. */
   function leaderLine(from, to) {
-    var format = function (point) { return point.x.toFixed(3) + ' ' + point.y.toFixed(3) + ' ' + point.z.toFixed(3); };
-    return entity('a-entity', {
-      'data-codexr-role': 'drill-down leader',
-      line: 'start: ' + format(from) + '; end: ' + format(to) + '; color: ' + ACCENT + '; opacity: 0.85'
+    return entity('a-entity', { 'data-codexr-role': 'drill-down leader', line: leaderSpec(from, to) });
+  }
+
+  // ── Placement: the shared object-legend rules (#1140) ─────────────
+  // A card used to float over the top of the whole chart, out of reach of
+  // the building it describes, and the pointer moving up to it passed
+  // through it (cards do not catch the pointer) onto the buildings behind,
+  // swapping the preview for one further back. Now, like every object
+  // legend (CodeXRCommonRuntime.OBJECT_LEGEND): home right over the
+  // building's own top, the common label placer steps it aside only by
+  // about its size when the chart covers it, and the pointer on a card holds it.
+
+  /** The cards' placer (one per scene), or null without the common runtime. */
+  function cardPlacer() {
+    if (refs.placer) { return refs.placer; }
+    var shared = common();
+    refs.placer = shared?.createLabelPlacer ? shared.createLabelPlacer({
+      camera: function () { return sceneEl()?.camera; },
+      occluders: function () {
+        return PICKABLE_CHART_IDS.map(function (id) { return doc()?.getElementById?.(id)?.object3D; }).filter(Boolean);
+      }
+    }) : null;
+    return refs.placer;
+  }
+
+  /** Where a card of `height` goes over the top of what it describes (its origin is its centre). */
+  function cardHome(top, height) {
+    var shared = common();
+    if (shared?.objectLegendHome) { return shared.objectLegendHome(top, { lift: height / 2 }); }
+    return top ? { x: top.x, y: top.y + 0.05 + height / 2, z: top.z } : null;
+  }
+
+  function registerCard(record, card, home) {
+    var placer = cardPlacer();
+    if (!placer || !home) { return; }
+    record.labelId = (record.pinned ? 'pinned:' : 'preview:') + record.key;
+    placer.add(record.labelId, {
+      el: card, width: CARD.width, height: record.height, pivot: { x: 0.5, y: 0.5 }, priority: record.pinned ? 10 : 11,
+      candidates: common()?.OBJECT_LEGEND?.candidates || 'near',
+      // Drawn over the chart (drawCardOverScene): no building covers it, only another card moves it.
+      overScene: common()?.OBJECT_LEGEND?.overScene !== false,
+      // The leader follows the card's bottom edge wherever the placer puts it.
+      onPlace: function (at) {
+        if (record.leader && record.anchor) { record.leader.setAttribute('line', leaderSpec(record.anchor, { x: at.x, y: at.y - record.height / 2, z: at.z })); }
+      }
     });
+    placer.setHome(record.labelId, home);
+  }
+
+  /** Steps the placer once per frame (every card's face-viewer tick calls it). */
+  var lastPlacerTick = null;
+  function tickCardPlacer(time, delta) {
+    if (!refs.placer || time === lastPlacerTick) { return; }
+    lastPlacerTick = time;
+    refs.placer.tick(time, delta);
+  }
+
+  /** The pointer ray behind a cursor event (mouse, gaze or controller), or null. */
+  function pointerRay(cursorEl) {
+    return cursorEl?.components?.raycaster?.raycaster?.ray || null;
+  }
+
+  /**
+   * True when the cursor's ray rests on a card (preview or pinned). A card is
+   * drawn over the chart, so it takes the pointer before any building, the
+   * one in front of it included: what the viewer sees on top is what the
+   * pointer is on (the building the cursor entered no longer decides).
+   */
+  function pointerOnCard(cursorEl) {
+    var placer = refs.placer;
+    var ray = pointerRay(cursorEl);
+    if (!placer?.labelOnRay || !ray) { return false; }
+    var ids = (refs.pinned || []).concat(refs.preview ? [refs.preview] : []).map(function (record) { return record.labelId; }).filter(Boolean);
+    return !!(ids.length && placer.labelOnRay(ray.origin, ray.direction, ids));
+  }
+
+  /**
+   * The enabled card button (X, Open in editor, Ask...) under the cursor's
+   * ray, or null. A building in front of a card is nearer, so the cursor
+   * hands it the click; the card is drawn over it, and the button the
+   * viewer sees under the pointer is the one that takes the click.
+   */
+  function cardButtonOnRay(cursorEl) {
+    var raycaster = cursorEl?.components?.raycaster?.raycaster;
+    var shared = common();
+    if (!raycaster || !shared?.buttonOnRay) { return null; }
+    var buttons = [];
+    (refs.pinned || []).concat(refs.preview ? [refs.preview] : []).forEach(function (record) {
+      var found = record.el?.querySelectorAll ? record.el.querySelectorAll('.codexr-drill-down-button.' + RAYCAST_CLASS) : [];
+      for (var i = 0; i < found.length; i += 1) { buttons.push(found[i]); }
+    });
+    return buttons.length ? shared.buttonOnRay(raycaster, buttons) : null;
+  }
+
+  // ── Drawn over the chart (#1140 follow-up) ────────────────────────
+  // On its building's top, a card had the taller neighbours between the
+  // viewer and it cut through its lower half and its buttons (Adrian's
+  // test, 2026-12-21). Like every object legend it is drawn over the scene
+  // (CodeXRCommonRuntime.drawOverScene): after the chart, no depth test.
+  // The preview goes over the pinned cards, a newer pinned card over an
+  // older one. Applied every frame by the face-viewer tick: a button's
+  // material component resets it when the button is enabled or disabled.
+  var CARD_RENDER_STEP = 100;
+
+  function drawCardOverScene(cardEl) {
+    var shared = common();
+    if (!shared?.drawOverScene || !cardEl?.object3D) { return; }
+    var pinned = refs.pinned || [];
+    var slot = refs.preview?.el === cardEl ? MAX_PINNED + 1 : pinned.findIndex(function (record) { return record.el === cardEl; });
+    if (slot < 0) { return; }
+    shared.drawOverScene(cardEl.object3D, (shared.OBJECT_LEGEND?.renderOrder || 1000) + slot * CARD_RENDER_STEP);
   }
 
   function buildCard(record, element, chart, raw) {
@@ -362,10 +465,9 @@
     var metrics = chartMetrics(chart, raw);
     var spec = record.pinned ? cardActions(target, metrics, raw) : { actions: [], note: '' };
     var layout = cardLayout(metrics.length, !!spec.note || !record.pinned, record.pinned, buttonRowsOf(spec.actions.length));
-    var position = worldPositionOf(element);
-    var top = chartTopOf(chart);
+    var top = topOf(element);
+    var position = top ? cardHome(top, layout.height) : null;
     if (position) {
-      position.y = Math.max(position.y + CARD.lift, top == null ? -Infinity : top + layout.height / 2 + 0.12);
       var direction = viewDirection(scene, position);
       if (record.pinned) {
         var spot = freeSpot(position, layout.height, direction);
@@ -393,14 +495,16 @@
     // Then it follows this viewer's camera, frame by frame (XR included).
     if (ensureFaceViewerComponent()) { card.setAttribute(FACE_VIEWER, ''); }
     scene.appendChild(card);
-    var anchor = record.pinned && position ? anchorOf(element) : null;
+    var anchor = record.pinned && position ? top : null;
     if (anchor) {
+      record.anchor = anchor;
       record.leader = leaderLine(anchor, { x: position.x, y: position.y - layout.height / 2, z: position.z });
       scene.appendChild(record.leader);
     }
     record.el = card;
     record.at = position ? { x: position.x, y: position.y, z: position.z } : null;
     record.height = layout.height;
+    registerCard(record, card, record.at);
     return card;
   }
 
@@ -438,8 +542,8 @@
 
   // ── Facing each viewer ────────────────────────────────────────────
   // A card turns about its vertical axis toward the scene's own camera every
-  // frame. Cards are local to each scene, so in a shared room every person
-  // sees the cards they opened facing them. A component, not a timer: only
+  // frame. Each scene draws its own cards, so in a shared room every person
+  // sees the clicked ones (sharedPins.js) facing them. A component, not a timer: only
   // A-Frame's tick keeps running inside an immersive session.
   var FACE_VIEWER = 'codexr-face-viewer';
 
@@ -453,7 +557,9 @@
         this.eye = three ? new three.Vector3() : null;
         this.here = three ? new three.Vector3() : null;
       },
-      tick: function () {
+      tick: function (time, delta) {
+        tickCardPlacer(time, delta);
+        drawCardOverScene(this.el);
         var camera = this.el.sceneEl?.camera;
         var object = this.el.object3D;
         if (!camera?.getWorldPosition || !object || !this.eye) { return; }
@@ -480,6 +586,8 @@
   var HOVER_OPEN_MS = 180;
   var HOVER_SWAP_MS = 60;
   var HOVER_CLOSE_MS = 90;
+  // While the pointer rests on the preview card, how often it is checked again.
+  var HOVER_HOLD_MS = 150;
 
   // babia-boats has no `legend` switch (1.3.4, and still in 1.5.0): it draws
   // a legend for every building and district on hover and on click, and
@@ -578,6 +686,8 @@
   function handleSceneHover(event) {
     var pick = pickFromEvent(event);
     if (!pick) { return; }
+    // Reaching for a card crosses the buildings behind it: they open nothing (#1140).
+    if (pointerOnCard(event?.detail?.cursorEl)) { cancelHover(); return; }
     cancelHover();
     cancelClose();
     if (pinnedRecord(cardKeyOf(pick.target))) { closePreview(); return; }
@@ -597,11 +707,18 @@
     if (!element) { return; }
     if (element === state.hoverElement) { cancelHover(); }
     if (refs.preview && refs.preview.element === element) {
+      var cursorEl = event?.detail?.cursorEl || null;
       cancelClose();
-      state.closeTimer = root.setTimeout?.(function () {
+      // The pointer left the building for its card: the preview stays while the pointer is on it (#1140).
+      var check = function () {
         state.closeTimer = null;
+        if (refs.preview && pointerOnCard(cursorEl)) {
+          state.closeTimer = root.setTimeout?.(check, HOVER_HOLD_MS) || null;
+          return;
+        }
         closePreview();
-      }, HOVER_CLOSE_MS) || null;
+      };
+      state.closeTimer = root.setTimeout?.(check, HOVER_CLOSE_MS) || null;
       if (!state.closeTimer) { closePreview(); }
     }
   }
@@ -611,9 +728,16 @@
     if (isNavigableMode()) { dropAllBabiaPins(); }
     var pick = pickFromEvent(event);
     if (!pick) { return; }
+    // A click on a card's face is not a click on the building behind (or in
+    // front of) it (#1140); on one of its buttons, it is that button's.
+    if (pointerOnCard(event?.detail?.cursorEl)) {
+      var pressed = cardButtonOnRay(event?.detail?.cursorEl);
+      if (pressed?.emit) { pressed.emit('click', { cursorEl: event?.detail?.cursorEl || null, forwarded: true }); }
+      return;
+    }
     cancelHover();
     ensureState();
-    togglePinned(pick);
+    togglePinnedByPerson(pick);
   }
 
   function bindSceneClicks() {

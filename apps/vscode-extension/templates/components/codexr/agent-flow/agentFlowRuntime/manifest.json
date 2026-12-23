@@ -21,6 +21,7 @@
     "floorAccordion.js",
     "handsRefactor.js",
     "tableTimeline.js",
+    "turnSummary.js",
     "textBatch.js",
     "shaderWarmup.js",
     "viewController.js",
@@ -28,8 +29,11 @@
     "directorControls.js",
     "pointer.js",
     "controllerPanel.js",
+    "metricsExport.js",
+    "replayShare.js",
     "datasetAndProtocol.js",
     "highlightBoxes.js",
+    "sharedTable.js",
     "hostPreferences.js",
     "modeLifecycle.js"
   ]

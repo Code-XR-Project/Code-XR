@@ -86,12 +86,16 @@
       return code === 'forbidden' || code === 'forbidden-entity' || code === 'session-unreachable';
     }
 
-    // `code`: what a guest has to be given (#1199); a button copies it.
-    function showNotice(message, shownMs, code) {
+    /**
+     * `passing`: what somebody did on the table; it never covers a notice the person has to read.
+     * `code`: what a guest has to be given (#1199); a button copies it.
+     */
+    function showNotice(message, shownMs, passing, code) {
       const doc = getDocument();
-      if (!doc?.body || !message) {
+      if (!doc?.body || !message || (passing && shared.noticeTimer && !shared.noticePassing)) {
         return;
       }
+      shared.noticePassing = passing === true;
       let notice = doc.getElementById('codexrCollaborationNotice');
       if (!notice) {
         notice = doc.createElement('div');

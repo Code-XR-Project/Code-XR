@@ -1268,7 +1268,7 @@
     "@types/ws": "^8.18.1",
     "@typescript-eslint/eslint-plugin": "^8.31.1",
     "@typescript-eslint/parser": "^8.31.1",
-    "@vscode/vsce": "^3.7.1",
+    "@vscode/vsce": "^4.1.1",
     "copy-webpack-plugin": "^13.0.0",
     "eslint": "^9.25.1",
     "globals": "^14.0.0",

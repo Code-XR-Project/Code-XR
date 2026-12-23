@@ -10,6 +10,7 @@ import { ExtensionCommandRegistration } from '../../platform/commands/commandReg
 import { getLogger } from '../../platform/logging/sink';
 import { recordExperimentEvent, setExperimentGate } from '../../core/experiment/sceneGate';
 import { watchExternalAgentPrompts } from '../../core/experiment/externalAgentPrompts';
+import { agentFlowExperimentFiles } from '../../core/agent-flow/agentFlowReportArchive';
 
 /**
  * #1028: "Code-XR: Open Experiment Mode". The study screens are the shared
@@ -211,6 +212,8 @@ function startExperimentMode(context: vscode.ExtensionContext): ExperimentMode {
         host: 'vscode',
         hostVersion: String((context.extension.packageJSON as { version?: unknown }).version ?? ''),
         language: lang,
+        // #1129: the process metrics of the Agent Flow sessions open in this window's scenes.
+        exportAttachments: () => agentFlowExperimentFiles(),
         storage: createFileStorage({ dir: path.join(dir, 'sessions'), fs, join: path.join }),
         protocolStore: {
             load: () => fs.readFile(protocolFile, 'utf8').catch(() => null),

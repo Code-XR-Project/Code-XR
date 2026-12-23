@@ -51,8 +51,7 @@ export function normalizeEntityState(value: unknown): (SharedEntityState & { ent
         ...(value as SharedEntityState),
         entityKind,
         entityId,
-        gestureOwnerPeerId: normalizeOptionalId((value as SharedEntityState).gestureOwnerPeerId),
-        transform: normalizeTransform((value as SharedEntityState).transform),
+        ...('transform' in value ? { transform: normalizeTransform((value as SharedEntityState).transform) } : {}),
         updatedAt: new Date().toISOString(),
     };
 }
@@ -86,10 +85,6 @@ export function resolveRoomId(preferred: unknown, fallback: string | null): stri
 
 export function normalizeId(value: unknown): string {
     return typeof value === 'string' ? value.trim() : '';
-}
-
-function normalizeOptionalId(value: unknown): string | null {
-    return normalizeId(value) || null;
 }
 
 export function getEntityKey(entityKind: string, entityId: string): string {

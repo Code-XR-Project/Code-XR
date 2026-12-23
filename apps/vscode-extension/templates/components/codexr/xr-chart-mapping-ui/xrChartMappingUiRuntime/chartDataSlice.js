@@ -134,6 +134,16 @@
     return filtered.slice(0, budget);
   }
 
+  /** Whether a chart would have no row left with this mapping: BabiaXR fails to draw it. */
+  function leavesChartEmpty(config, mappingSnapshot) {
+    var componentName = getChartComponentName(config);
+    return getChartEntities(config).some(function (chartEntity) {
+      var record = chartDataSlices[getSourceIdFromSliceId(chartEntity.getAttribute?.(componentName)?.from)];
+      return !!record?.rows?.length
+        && computeChartDataSlice(record.lastChartId, record.rows, mappingSnapshot).length === 0;
+    });
+  }
+
   function applyChartDataSliceRows(record) {
     if (!record || !record.el || !Array.isArray(record.rows) || !record.lastChartId) {
       return;

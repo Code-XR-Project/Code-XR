@@ -274,6 +274,29 @@ test('a room snapshot after a server restart is applied even with a lower view r
   assert.equal(runtime.getState().lastAuthoritativeViewRevision, 3);
 });
 
+test('#1177 the room telling again the analysis on the table (a connection that came back) keeps the chart and fields it shows', async () => {
+  const { runtime, analysisView } = bootRuntime();
+  const saved = [];
+  const restored = [];
+  runtime.register('single', {
+    consumesSnapshot: true,
+    captureState: () => ({ chartId: 'boats' }),
+    restoreState: ({ savedState }) => { restored.push(savedState?.chartId); },
+    activate: ({ savedState }) => { saved.push(savedState?.chartId); },
+    deactivate() {},
+  });
+  runtime.register('dependency-graph', { activate() {}, deactivate() {} });
+  await runtime.changeAnalysis('single');
+  await runtime.changeAnalysis('dependency-graph');
+  await runtime.changeAnalysis('single');
+  assert.deepEqual([restored, saved], [['boats'], [undefined, 'boats']], 'coming back restores what was left');
+  analysisView().applySharedState({ mode: 'single', viewRevision: 3, status: 'ready' }, { source: 'snapshot' });
+  await tick(20);
+  assert.equal(saved.length, 3, 'the snapshot refreshes the analysis');
+  assert.equal(saved[2], undefined, 'and brings nothing old back');
+  assert.equal(restored.length, 1);
+});
+
 test('the selector panel grows with its options: none of them, nor a disabled one\'s tooltip, hangs below it', () => {
   const booted = bootRuntime();
   const { runtime } = booted;

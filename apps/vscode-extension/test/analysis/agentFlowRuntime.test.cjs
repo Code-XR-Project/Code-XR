@@ -63,7 +63,7 @@ function loadWired({ mode = 'single', capabilities = { agentFlow: true }, prefer
     sandbox.window = sandbox;
     installCommonRuntime(sandbox);
     vm.runInNewContext(runtimeSource, sandbox, { filename: 'agentFlowRuntime.js' });
-    return { runtime: sandbox.CodeXRAgentFlowRuntime, sent, handlers, entityRuntimes, fetches, modeOptions, changes, lifecycles, modeState };
+    return { runtime: sandbox.CodeXRAgentFlowRuntime, sandbox, sent, handlers, entityRuntimes, fetches, modeOptions, changes, lifecycles, modeState };
 }
 
 function fakeScheduler() {
@@ -662,8 +662,8 @@ test('only buildings, the timeline strip and panel buttons carry the raycaster c
     assert.deepEqual(classes, [
         'class: RAYCAST_CLASS',
         "class: RAYCAST_CLASS + ' codexr-agent-flow-timeline'",
-        "class: RAYCAST_CLASS + ' codexr-agent-flow-button'",
     ]);
+    assert.match(runtimeSource, /var BUTTON_CLASS = 'codexr-agent-flow-button'/, 'buttons get it from common.pressable');
     assert.match(runtimeSource, /raycastClass: ''/, 'the hover tooltip never swallows the pointer');
 });
 
@@ -682,8 +682,8 @@ test('registration: mode option gated on capabilities.agentFlow, lifecycle and e
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(typeof wired.lifecycles['agent-flow'].activate, 'function');
     assert.equal(typeof wired.lifecycles['agent-flow'].deactivate, 'function');
-    assert.equal(wired.entityRuntimes[0].entityKind, 'agent-flow');
-    assert.equal(wired.entityRuntimes[0].entityId, 'main');
+    const kinds = wired.entityRuntimes.map(({ entityKind, entityId }) => `${entityKind}:${entityId}`);
+    assert.ok(kinds.includes('agent-flow:main') && kinds.includes('scene-refactor-markers:main'), kinds.join());
     assert.equal(typeof wired.handlers['agent-flow-sources'], 'function');
     assert.equal(typeof wired.handlers['agent-flow-error'], 'function');
     wired.modeOptions.at(-1).onSelect();
@@ -707,10 +707,43 @@ test('room protocol: sources request, open, close and the sources answer', async
     assert.equal(runtime.getState().status, 'Only the host can open agent sessions.');
 });
 
+test('deleting a Claude Code chat from the picker (#1139): ended Claude Code rows only, on this machine, after a confirm', async () => {
+    const wired = loadWired();
+    const t = wired.runtime.__testing;
+    const sources = [
+        { id: 'claude-code:old', kind: 'claude-code', agent: 'Claude Code', label: 'Old', updatedAt: 1, live: false },
+        { id: 'claude-code:run', kind: 'claude-code', agent: 'Claude Code', label: 'Running', updatedAt: 2, live: true },
+        { id: 'codex:r', kind: 'codex', agent: 'Codex', label: 'Codex', updatedAt: 3, live: false },
+    ];
+    wired.handlers['agent-flow-sources']({ payload: { sources, activeSourceId: 'claude-code:old' } });
+    // A room guest (another machine's page) is never offered Delete.
+    wired.sandbox.location = { hostname: 'abc.trycloudflare.com' };
+    assert.equal(t.canDeleteSource(sources[0]), false);
+    wired.sandbox.location = { hostname: '127.0.0.1' };
+    assert.deepEqual(sources.map((source) => t.canDeleteSource(source)), [true, false, false], 'never a LIVE chat, never another agent');
+    t.refs.pageSources = sources;
+    assert.equal(t.askDeleteSourceAt(1), false);
+    assert.equal(t.state.confirmDeleteId, null);
+    const before = wired.sent.length;
+    assert.equal(t.askDeleteSourceAt(0), true);
+    assert.equal(t.state.confirmDeleteId, 'claude-code:old');
+    assert.equal(wired.sent.length, before, 'the first click only asks');
+    t.cancelDeleteSource();
+    assert.equal(t.state.confirmDeleteId, null);
+    t.askDeleteSourceAt(0);
+    t.deleteSource('claude-code:old');
+    assert.deepEqual(wired.sent.at(-1), { type: 'agent-flow-delete', payload: { sourceId: 'claude-code:old' } });
+    assert.equal(t.state.confirmDeleteId, null);
+    wired.handlers['agent-flow-deleted']({ payload: { sourceId: 'claude-code:old' } });
+    assert.deepEqual(t.state.sources.map((source) => source.id), ['claude-code:run', 'codex:r']);
+    assert.equal(t.state.activeSourceId, null);
+    assert.equal(wired.runtime.getState().status, 'Chat deleted.');
+});
+
 test('passive entity contract: a ready entity never fetches nor changes the mode while another mode is showing', async () => {
     const wired = loadWired({ mode: 'dependency-graph' });
     const sentBefore = wired.sent.length;
-    const applied = await wired.entityRuntimes[0].applySharedState({
+    const applied = await wired.entityRuntimes.find((entry) => entry.entityKind === 'agent-flow').applySharedState({
         entityKind: 'agent-flow', entityId: 'main', status: 'ready', revision: 3,
         datasetUrl: '/agent-flow/agent-flow-3.json', sourceId: 'claude-code:abc', live: true,
     });
@@ -779,6 +812,100 @@ test('accordion labels: every floor when the pitch is roomy, else the worked flo
     assert.deepEqual(plain(t.accordionLabelSet(5, [2], 0.08)), [0, 1, 2, 3, 4]);
     assert.deepEqual(plain(t.accordionLabelSet(20, [10], 0.02)), [8, 9, 10, 11, 12]);
     assert.deepEqual(plain(t.accordionLabelSet(20, [], 0.02)), []);
+});
+
+test('accordion: legend leaders end on each floor as it stands, opening, open and folding (#1137)', () => {
+    const t = loadPure().__testing;
+    // The city's own floor state: three folded floors of a 0.30 m building at 0.04.
+    const c = { floorRects: { 0: [{ floor: 0, y0: 0.04, y1: 0.14 }, { floor: 1, y0: 0.14, y1: 0.24 }, { floor: 2, y0: 0.24, y1: 0.34 }] }, floorOffsets: {} };
+    const folded = (k) => (c.floorRects[0][k].y0 + c.floorRects[0][k].y1) / 2;
+    assert.equal(t.cityFloorMidY(c, 0, 1), folded(1), 'no offsets: the folded middle');
+    assert.equal(t.cityFloorMidY(c, 0, 7), null, 'a floor that does not stand');
+    const city = {
+        getFloorRects: (i) => (c.floorRects[i] || []).map((rect) => ({ ...rect })),
+        setFloorOffsets: (i, offsets) => { if (offsets) { c.floorOffsets[i] = offsets.slice(); } else { delete c.floorOffsets[i]; } },
+        getFloorMidY: (i, floor) => t.cityFloorMidY(c, i, floor),
+        getBuildingTop: () => ({ x: 0.5, y: 0.34, z: -0.2 }),
+        getFootprint: () => ({ w: 0.1, d: 0.1 }),
+    };
+    const v = { files: [{ x: 0.5, z: -0.2, h: 0.3 }, { x: 0.8, z: -0.2, h: 0.2 }], heights: [0.3, 0.16], heightAnims: [], baseY: [0.04, 0.04], city };
+    const layout = t.accordionLayout(3, 0.3, 0.04, 0.2);
+    const open = { file: 0, t: 0, target: 1, labels: [], active: [1], layout: { ...layout, byFloor: layout.offsets } };
+    v.accordion = open;
+    let previous = -Infinity;
+    for (const at of [0, 0.25, 0.6, 1]) {
+        open.t = at;
+        v.overlaysDirty = false;
+        t.writeAccordionOffsets(v, open);
+        assert.equal(v.overlaysDirty, true, 'an offset change asks for the legends to be laid out again');
+        for (let k = 0; k < 3; k += 1) {
+            const end = t.legendTarget(v, 0, k);
+            const standing = folded(k) + (Number(c.floorOffsets[0]?.[k]) || 0);
+            assert.ok(Math.abs(end.y - standing) < 1e-9, `t=${at}: floor ${k}'s leader ends on the floor as drawn`);
+            assert.equal(end.x, 0.5);
+        }
+        const mid = t.legendTarget(v, 0, 1).y;
+        assert.ok(mid >= previous, 'the end climbs with the opening stack');
+        previous = mid;
+    }
+    for (let k = 0; k < 3; k += 1) {
+        assert.ok(Math.abs(t.legendTarget(v, 0, k).y - (folded(k) + layout.offsets[k])) < 1e-9, 'open: on the unfolded floor, not the folded building');
+    }
+    assert.ok(Math.abs(t.leaderEndY(v, 0, -1) - layout.top) < 1e-9, 'a roof leader ends on the opened stack\'s top');
+    assert.equal(t.leaderEndY(v, 1, -1), 0.34, 'another building keeps its roof');
+    // Folding back: half way, then closed.
+    open.t = 0.5;
+    t.writeAccordionOffsets(v, open);
+    assert.ok(t.legendTarget(v, 0, 2).y < folded(2) + layout.offsets[2] && t.legendTarget(v, 0, 2).y > folded(2));
+    t.closeAccordionNow(v);
+    assert.equal(v.accordion, null);
+    assert.equal(t.legendTarget(v, 0, 2).y, folded(2), 'closed: back on the folded floor');
+    assert.equal(t.leaderEndY(v, 0, -1), 0.34, 'closed: back on the roof');
+});
+
+test('turn chips (#1127): the T labels answer across their turn, light up on hover and show the open card as selected', () => {
+    const t = loadPure().__testing;
+    const C = t.TURN_CHIP;
+    const chips = [{ turn: 0, x0: -2.2, x1: -1 }, { turn: 1, x0: -1, x1: 0.5 }, { turn: 3, x0: 0.5, x1: 2.2 }];
+    // y is from the strip's centre: the chip row sits at TURN_CHIP.y on the lectern.
+    const rowY = C.y - (-0.07);
+    assert.equal(t.turnChipAt(chips, -1.5, rowY), 0);
+    assert.equal(t.turnChipAt(chips, 1, rowY), 3, 'the turn index, not the chip\'s order');
+    assert.equal(t.turnChipAt(chips, 0, rowY + 0.1), -1, 'the strip above the row seeks, it is no chip');
+    assert.equal(t.turnChipAt(chips, 3, rowY), -1);
+    const colors = [];
+    const mesh = (name) => ({ instanceColor: { needsUpdate: false }, setColorAt(i, c) { colors.push([name, i, c.value]); } });
+    const labels = chips.map((chip) => ({ codexrTextValue: 'T' + (chip.turn + 1), attrs: {}, setAttribute(k, val) { this.attrs[k] = val; } }));
+    const v = {
+        color: { value: null, set(c) { this.value = c; return this; } },
+        lectern: { chips: chips.map((chip, i) => ({ ...chip, label: labels[i], look: 'idle' })), chipFill: mesh('fill'), chipEdge: mesh('edge'), hoverTurn: -1 },
+        turnSummary: null,
+    };
+    t.paintTurnChips(v);
+    assert.equal(colors.length, 0, 'nothing changed: nothing repainted');
+    t.setTurnChipHover(v, 1);
+    assert.deepEqual(colors, [['fill', 1, C.fill.hover], ['edge', 1, C.edge.hover]]);
+    assert.equal(v.lectern.chipFill.instanceColor.needsUpdate, true);
+    assert.equal(labels[1].attrs.color, undefined, 'the label keeps its colour (the text batch): the chip carries the state');
+    colors.length = 0;
+    v.turnSummary = { turn: 3 };
+    t.paintTurnChips(v);
+    assert.deepEqual(colors, [['fill', 2, C.fill.selected], ['edge', 2, C.edge.selected]], 'the open card\'s turn is selected');
+    colors.length = 0;
+    t.setTurnChipHover(v, -1);
+    assert.deepEqual(colors, [['fill', 1, C.fill.idle], ['edge', 1, C.edge.idle]], 'leaving the chip puts it back');
+    assert.notEqual(C.fill.idle, C.fill.selected);
+    assert.notEqual(C.edge.hover, C.edge.idle);
+});
+
+test('turn hint (#1127): shown until the first click on a turn, remembered on this computer', () => {
+    const t = loadPure().__testing;
+    const node = { attrs: {}, object3D: { visible: true }, setAttribute(k, val) { this.attrs[k] = val; } };
+    const v = { lectern: { turnHint: node, turnHintSeen: false } };
+    t.dismissTurnHint(v);
+    assert.equal(v.lectern.turnHintSeen, true);
+    t.dismissTurnHint(v);
+    assert.equal(v.lectern.turnHintSeen, true, 'a second click changes nothing');
 });
 
 test('see-through: the focus is the active workers\' files, minus broad searches, commands and deleted files', () => {
@@ -977,6 +1104,30 @@ test('3D labels go through the scene text font, so names outside its glyphs are 
     assert.match(runtimeSource, /value: sceneText\(value \|\| ''\)/);
     assert.match(runtimeSource, /node\.setAttribute\('value', sceneText\(next\)\)/);
     assert.match(runtimeSource, /value: sceneText\(name \+ '\(\)'\)/);
+});
+
+test('Export metrics (#1129): asks the server once a session is open, then saves the ZIP through the IDE bridge or a download', async () => {
+    const wired = loadWired();
+    const runtime = wired.runtime;
+    assert.equal(runtime.exportMetrics(), false, 'nothing open: no request');
+    assert.match(runtime.getState().status, /Open an agent session first/);
+    runtime.__testing.state.dataset = dataset;
+    assert.equal(runtime.exportMetrics(), true);
+    assert.deepEqual(wired.sent.at(-1), { type: 'agent-flow-metrics-request', payload: {} });
+    assert.equal(typeof wired.handlers['agent-flow-metrics'], 'function', 'the answer is listened for');
+    const saved = [];
+    // The IDE's scene pane: CodeXRHostBridge.saveFile gets the file.
+    const handle = wired.handlers['agent-flow-metrics'];
+    const zip = { fileName: 'agent-flow-metrics-2026-12-21-1a2b3c4d.zip', base64: 'UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==', steps: 33, turns: 4 };
+    wired.sandbox.CodeXRHostBridge = { saveFile: (file) => saved.push(file) };
+    assert.equal(handle({ type: 'agent-flow-metrics', payload: zip }), true);
+    assert.deepEqual(plain(saved), [{ name: zip.fileName, data: zip.base64 }]);
+    assert.match(runtime.getState().status, /Exported agent-flow-metrics-2026-12-21-1a2b3c4d\.zip \(33 steps, 4 turns\)/);
+    assert.equal(handle({ payload: { fileName: '../x.zip', base64: 'AA==' } }), false, 'a strange name is refused');
+    // No bridge and no DOM: the status says it could not save.
+    delete wired.sandbox.CodeXRHostBridge;
+    assert.equal(handle({ payload: zip }), false);
+    assert.match(runtime.getState().status, /cannot save files/);
 });
 
 test('#1141 pointing finds the building by path (exact, then another case) and the function\'s standing floor', () => {

@@ -28,7 +28,8 @@ import { reportUnsaved } from './unsavedGuard.ts';
 import { isOpenableExternalLink, isTrustedIpcCall } from './security.ts';
 import { log } from './log.ts';
 import { setSceneBounds, windowOfScene } from './analysis/sceneView.ts';
-import { SCENE_NOTE_CHANNEL, SCENE_OPEN_IN_EDITOR_CHANNEL, SCENE_REFACTOR_CHANNEL, toSceneEditorTarget } from '../shared/sceneBridge.ts';
+import { SCENE_NOTE_CHANNEL, SCENE_OPEN_IN_EDITOR_CHANNEL, SCENE_REFACTOR_CHANNEL, SCENE_SAVE_FILE_CHANNEL, toSceneEditorTarget, toSceneSaveFile } from '../shared/sceneBridge.ts';
+import { saveSceneFile, writeSceneFile } from './analysis/sceneSaveFile.ts';
 import { setExcludedFolders } from '@codexr/core/analysis/watchers/excludedFolders';
 import { toSceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
 import { pendingSceneNotes } from '@codexr/core/server/analysis/sceneNotes';
@@ -364,6 +365,26 @@ export function registerIpcHandlers(origins: ReadonlySet<string>, isDevelopment:
         });
     });
     routeRoomRefactors();
+    // #1128: an Agent Flow video or replay from the scene, saved where the person picks.
+    ipcMain.on(SCENE_SAVE_FILE_CHANNEL, (event, value) => {
+        const win = windowOfScene(event.sender);
+        const file = toSceneSaveFile(value);
+        if (!win || win.isDestroyed() || !file || event.senderFrame !== event.sender.mainFrame) {
+            return;
+        }
+        void saveSceneFile(file, {
+            showSaveDialog: (options) => dialog.showSaveDialog(win, options),
+            writeFile: writeSceneFile,
+            defaultFolder: () => app.getPath('home'),
+        }).then((result) => {
+            if (result.status === 'saved') {
+                log.info(`Scene view: saved ${path.basename(result.filePath)}`);
+            } else if (result.status === 'failed') {
+                log.warn(`Scene view: could not save ${file.name}: ${result.message}`);
+                void dialog.showMessageBox(win, { type: 'error', title: 'Code-XR', message: `${file.name} could not be saved.`, detail: result.message, buttons: [t('dialog.ok')] });
+            }
+        });
+    });
     handle(IPC_CHANNELS.analysisSetSceneNoteMarkers, (event, paths) => core.analysis.setSceneNoteMarkers(ownerOf(event), currentWorkspaceInfo(event.sender)?.root, paths));
     handle(IPC_CHANNELS.analysisSetSceneBounds, (event, bounds) => setSceneBounds(ownerOf(event), sanitizeBounds(bounds)));
     handle(IPC_CHANNELS.analysisCloseScene, (event) => core.analysis.closeScene(ownerOf(event)));

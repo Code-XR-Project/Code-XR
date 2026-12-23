@@ -65,7 +65,9 @@ export interface CollaborationPeer {
     remoteAddress: string;
     /** On this machine, not through a tunnel or the LAN: the only peers that may act on the host's editor. */
     local: boolean;
-    /** What a visitor who came with a link gets of each message, and sends (guestView.ts); absent for everyone else. */
+    /** Came through the tunnel or with the local network's link. */
+    invited: boolean;
+    /** What somebody on another device gets of each message, and sends (guestView.ts); absent on this computer. */
     guestView?: { message(payload: Record<string, unknown>): string; received(text: string): string };
     /**
      * The participant this socket speaks for. Its own id, except for a further
@@ -78,6 +80,8 @@ export interface CollaborationRoomState {
     id: string;
     revision: number;
     entities: Map<string, SharedEntityState>;
+    /** The room revisions at which the last two writers of an entity changed it, latest first (roomSharedState.ts). */
+    entityWriters: Map<string, { writerId: string; revision: number; echoed: boolean }[]>;
     presence: Map<string, SharedPresenceState>;
     participants: Map<string, ParticipantState>;
     presenterPeerId: string | null;
@@ -106,5 +110,7 @@ export interface CollaborationMessage {
     peerId: string;
     entityKind: string;
     entityId: string;
+    /** The room revision of what the sender knew of the entity when it changed it. */
+    seenRevision?: number;
     payload?: Record<string, unknown>;
 }

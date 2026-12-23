@@ -66,7 +66,7 @@
       "src/core/agent-board/agentBoard.ts",
       "src/core/agent-flow/acpSessionEvents.ts",
       "src/core/agent-flow/agentFlowFollow.ts",
-      "src/core/agent-flow/claudeCodeChats.ts",
+      "src/core/agent-flow/agentFlowReplay.ts",
       "src/core/agent-prompts/agentActivity.ts",
       "src/core/agent-prompts/contextBudget.ts",
       "src/core/agent-prompts/messageQueue.ts",
@@ -80,7 +80,7 @@
       "src/core/agent-transcript/turnSummary.ts",
       "src/core/analysis/session/activeAnalyses.ts"
     ],
-    "templates.consoleLog": 31,
+    "templates.consoleLog": 29,
     "eslint.maxWarnings": 151,
     "commands.internalByKind": {
       "legacy-alias": 2,
@@ -89,10 +89,10 @@
     }
   },
   "informational": {
-    "src.files": 575,
-    "src.lines": 100535,
-    "src.functions": 8506,
-    "src.unreachableLines": 2832,
+    "src.files": 583,
+    "src.lines": 102417,
+    "src.functions": 8738,
+    "src.unreachableLines": 2978,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -275,7 +275,7 @@
       },
       {
         "file": "src/core/server/httpServer.ts",
-        "lines": 813
+        "lines": 822
       },
       {
         "file": "src/features/analysis/sections/active-analyses/activeAnalysesCommands.ts",
@@ -287,7 +287,7 @@
       },
       {
         "file": "src/core/server/collaboration/collaborationRoomServer.ts",
-        "lines": 717
+        "lines": 727
       },
       {
         "file": "src/core/history/gitRepositoryService.ts",
@@ -295,7 +295,7 @@
       },
       {
         "file": "src/core/remote-access/remoteAccessManager.ts",
-        "lines": 646
+        "lines": 647
       },
       {
         "file": "src/features/active-servers/views/handleServerActions.ts",
@@ -303,7 +303,7 @@
       },
       {
         "file": "src/core/remote-access/remoteSessionAuthority.ts",
-        "lines": 632
+        "lines": 633
       },
       {
         "file": "src/core/analysis/python/executePython.ts",
@@ -407,14 +407,14 @@
       "metric": "reachability.unreachable",
       "from": 14,
       "to": 15,
-      "reason": "#1124: core/agent-flow/agentFlowFollow.ts is used by the Agent Kit (apps/agent-kit), not by an extension entry, like acpSessionEvents.ts for the IDE",
+      "reason": "#1128: core/agent-flow/agentFlowReplay.ts is the canonical replay-file definition; its consumers are the scene runtime mirror (replayShare.js) and the parity tests, not the extension bundle",
       "date": "2026-12-21"
     },
     {
       "metric": "reachability.unreachable",
       "from": 15,
       "to": 16,
-      "reason": "#1139: core/agent-flow/claudeCodeChats.ts is imported only by the Agent Kit (clean_chats, codexr clean-chats), like agentFlowFollow.ts; no extension entry reaches it yet",
+      "reason": "#1124: core/agent-flow/agentFlowFollow.ts is used by the Agent Kit (apps/agent-kit), not by an extension entry, like acpSessionEvents.ts for the IDE",
       "date": "2026-12-21"
     }
   ]

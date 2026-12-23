@@ -69,6 +69,33 @@ export function createExperimentController(options) {
     let saving = Promise.resolve();
     let writing = false;
 
+    /**
+     * Files the host attaches to the export (#1129: the process metrics of the
+     * Agent Flow sessions open in its scenes). A failing provider attaches
+     * nothing: the study's own files are always exported. The bundle's own
+     * names win over a provider's.
+     * @returns {Promise<Record<string, string>>}
+     */
+    const extraExportFiles = async () => {
+        if (!options.exportAttachments) {
+            return {};
+        }
+        try {
+            const files = await options.exportAttachments();
+            /** @type {Record<string, string>} */
+            const out = {};
+            for (const [name, content] of Object.entries(files ?? {})) {
+                if (/^[A-Za-z0-9][A-Za-z0-9._-]{0,159}$/.test(name) && typeof content === 'string') {
+                    out[name] = content;
+                }
+            }
+            return out;
+        } catch (error) {
+            options.onError?.(error);
+            return {};
+        }
+    };
+
     /** @returns {ExperimentStatus} */
     const status = () => ({
         recording: session !== null && isRecording(session),
@@ -215,7 +242,7 @@ export function createExperimentController(options) {
                 }
                 return;
             case 'export': {
-                const where = await options.pickers.saveExport(exportBundle(stored));
+                const where = await options.pickers.saveExport({ ...await extraExportFiles(), ...exportBundle(stored) });
                 if (where) {
                     options.onNotice?.('exported', where);
                 }
