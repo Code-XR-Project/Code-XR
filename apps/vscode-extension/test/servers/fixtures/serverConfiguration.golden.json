@@ -1,0 +1,481 @@
+[
+  {
+    "id": "at first",
+    "settings": {
+      "mode": "HTTPS",
+      "https": {
+        "certSource": "default",
+        "certPath": "",
+        "keyPath": ""
+      },
+      "defaultPort": 3000,
+      "launch": {
+        "autoOpen": true,
+        "openMode": "browser"
+      },
+      "localNetwork": true,
+      "remoteAccess": {
+        "enabled": false,
+        "provider": "cloudflare-quick",
+        "enabledByDefaultApplied": true
+      }
+    },
+    "rows": [
+      {
+        "label": "Start Local Server",
+        "tooltip": "Start server on port 3000 (HTTPS (generated local certificates))",
+        "icon": "play"
+      },
+      {
+        "label": "HTTP Mode: HTTPS (generated local certificates)",
+        "tooltip": "Click to change server mode (currently: HTTPS (generated local certificates))",
+        "icon": "lock"
+      },
+      {
+        "label": "Default Port: 3000",
+        "tooltip": "Click to change default port (currently: 3000)",
+        "icon": "symbol-numeric"
+      },
+      {
+        "label": "Auto-Open: Enabled",
+        "tooltip": "Click to toggle auto-open (currently: enabled)",
+        "icon": "check"
+      },
+      {
+        "label": "Open Mode: Browser",
+        "tooltip": "Click to change open mode (currently: Browser)",
+        "icon": "window"
+      },
+      {
+        "label": "Local network: Open with the link",
+        "tooltip": "Open: a headset, a phone or another computer of your network enters with the link or QR code of each server, and nobody without it.\nClosed: only this computer opens your servers.\nClick to change it, also for the servers that are running.",
+        "icon": "broadcast"
+      },
+      {
+        "label": "Internet link with every analysis: Off",
+        "tooltip": "On: every server you start opens a public Cloudflare link by itself.\nOff: nothing opens until you share a server from Active Servers.",
+        "icon": "circle-slash"
+      },
+      {
+        "label": "Reset to Default",
+        "tooltip": "Reset all server configuration to default values",
+        "icon": "refresh"
+      }
+    ]
+  },
+  {
+    "id": "httpMode",
+    "answers": [
+      null
+    ],
+    "messages": [],
+    "settings": {},
+    "rows": []
+  },
+  {
+    "id": "httpMode",
+    "answers": [
+      "HTTP",
+      "No"
+    ],
+    "messages": [
+      {
+        "kind": "warning",
+        "message": "HTTP is not secure and XR features like VR will not work. Are you sure you want to proceed?",
+        "items": [
+          "Yes",
+          "No"
+        ]
+      }
+    ],
+    "settings": {},
+    "rows": []
+  },
+  {
+    "id": "httpMode",
+    "answers": [
+      "HTTP",
+      "Yes"
+    ],
+    "messages": [
+      {
+        "kind": "warning",
+        "message": "HTTP is not secure and XR features like VR will not work. Are you sure you want to proceed?",
+        "items": [
+          "Yes",
+          "No"
+        ]
+      },
+      {
+        "kind": "info",
+        "message": "SERVER: HTTP mode updated to HTTP",
+        "items": []
+      }
+    ],
+    "settings": {
+      "mode": "HTTP"
+    },
+    "rows": [
+      {
+        "label": "Start Local Server",
+        "tooltip": "Start server on port 3000 (HTTP)",
+        "icon": "play"
+      },
+      {
+        "label": "HTTP Mode: HTTP",
+        "tooltip": "Click to change server mode (currently: HTTP)",
+        "icon": "unlock"
+      }
+    ]
+  },
+  {
+    "id": "httpMode",
+    "answers": [
+      "HTTPS (custom certificates)",
+      null
+    ],
+    "messages": [],
+    "settings": {},
+    "rows": []
+  },
+  {
+    "id": "httpMode",
+    "answers": [
+      "HTTPS (custom certificates)",
+      [
+        {
+          "fsPath": "/certs/cert.pem"
+        }
+      ],
+      null
+    ],
+    "messages": [],
+    "settings": {},
+    "rows": []
+  },
+  {
+    "id": "httpMode",
+    "answers": [
+      "HTTPS (custom certificates)",
+      [
+        {
+          "fsPath": "/certs/cert.pem"
+        }
+      ],
+      [
+        {
+          "fsPath": "/certs/key.pem"
+        }
+      ]
+    ],
+    "messages": [
+      {
+        "kind": "info",
+        "message": "SERVER: HTTPS mode updated with custom certificates",
+        "items": []
+      }
+    ],
+    "settings": {
+      "mode": "HTTPS",
+      "https": {
+        "certSource": "custom",
+        "certPath": "/certs/cert.pem",
+        "keyPath": "/certs/key.pem"
+      }
+    },
+    "rows": [
+      {
+        "label": "Start Local Server",
+        "tooltip": "Start server on port 3000 (HTTPS (custom certificates) [Cert: /certs/cert.pem, Key: /certs/key.pem])",
+        "icon": "play"
+      },
+      {
+        "label": "HTTP Mode: HTTPS (custom certificates) [Cert: /certs/cert.pem, Key: /certs/key.pem]",
+        "tooltip": "Click to change server mode (currently: HTTPS (custom certificates) [Cert: /certs/cert.pem, Key: /certs/key.pem])",
+        "icon": "lock"
+      }
+    ]
+  },
+  {
+    "id": "httpMode",
+    "answers": [
+      "HTTPS (generated local certificates)"
+    ],
+    "messages": [
+      {
+        "kind": "info",
+        "message": "SERVER: HTTP mode updated to HTTPS (generated local certificates)",
+        "items": []
+      }
+    ],
+    "settings": {
+      "https": {
+        "certSource": "default",
+        "certPath": "/certs/cert.pem",
+        "keyPath": "/certs/key.pem"
+      }
+    },
+    "rows": [
+      {
+        "label": "Start Local Server",
+        "tooltip": "Start server on port 3000 (HTTPS (generated local certificates))",
+        "icon": "play"
+      },
+      {
+        "label": "HTTP Mode: HTTPS (generated local certificates)",
+        "tooltip": "Click to change server mode (currently: HTTPS (generated local certificates))",
+        "icon": "lock"
+      }
+    ]
+  },
+  {
+    "id": "port",
+    "answers": [
+      null
+    ],
+    "messages": [],
+    "settings": {
+      "https": {
+        "certSource": "custom",
+        "certPath": "",
+        "keyPath": ""
+      }
+    },
+    "rows": [
+      {
+        "label": "Start Local Server",
+        "tooltip": "Start server on port 3000 (HTTPS (custom certificates) [Paths not configured])",
+        "icon": "play"
+      },
+      {
+        "label": "HTTP Mode: HTTPS (custom certificates) [Paths not configured]",
+        "tooltip": "Click to change server mode (currently: HTTPS (custom certificates) [Paths not configured])",
+        "icon": "lock"
+      }
+    ]
+  },
+  {
+    "id": "port",
+    "answers": [
+      "4200"
+    ],
+    "messages": [
+      {
+        "kind": "info",
+        "message": "SERVER: Port updated to 4200",
+        "items": []
+      }
+    ],
+    "settings": {
+      "defaultPort": 4200
+    },
+    "rows": [
+      {
+        "label": "Start Local Server",
+        "tooltip": "Start server on port 4200 (HTTPS (custom certificates) [Paths not configured])",
+        "icon": "play"
+      },
+      {
+        "label": "Default Port: 4200",
+        "tooltip": "Click to change default port (currently: 4200)",
+        "icon": "symbol-numeric"
+      }
+    ]
+  },
+  {
+    "id": "autoOpen",
+    "answers": [],
+    "messages": [
+      {
+        "kind": "info",
+        "message": "SERVER: Auto-Open disabled",
+        "items": []
+      }
+    ],
+    "settings": {
+      "launch": {
+        "autoOpen": false,
+        "openMode": "browser"
+      }
+    },
+    "rows": [
+      {
+        "label": "Auto-Open: Disabled",
+        "tooltip": "Click to toggle auto-open (currently: disabled)",
+        "icon": "x"
+      }
+    ]
+  },
+  {
+    "id": "autoOpen",
+    "answers": [],
+    "messages": [
+      {
+        "kind": "info",
+        "message": "SERVER: Auto-Open enabled",
+        "items": []
+      }
+    ],
+    "settings": {
+      "launch": {
+        "autoOpen": true,
+        "openMode": "browser"
+      }
+    },
+    "rows": [
+      {
+        "label": "Auto-Open: Enabled",
+        "tooltip": "Click to toggle auto-open (currently: enabled)",
+        "icon": "check"
+      }
+    ]
+  },
+  {
+    "id": "openMode",
+    "answers": [],
+    "messages": [
+      {
+        "kind": "info",
+        "message": "SERVER: Open Mode set to Lateral Panel",
+        "items": []
+      }
+    ],
+    "settings": {
+      "launch": {
+        "autoOpen": true,
+        "openMode": "lateralPanel"
+      }
+    },
+    "rows": [
+      {
+        "label": "Open Mode: Lateral Panel",
+        "tooltip": "Click to change open mode (currently: Lateral Panel)",
+        "icon": "window"
+      }
+    ]
+  },
+  {
+    "id": "openMode",
+    "answers": [],
+    "messages": [
+      {
+        "kind": "info",
+        "message": "SERVER: Open Mode set to Browser",
+        "items": []
+      }
+    ],
+    "settings": {
+      "launch": {
+        "autoOpen": true,
+        "openMode": "browser"
+      }
+    },
+    "rows": [
+      {
+        "label": "Open Mode: Browser",
+        "tooltip": "Click to change open mode (currently: Browser)",
+        "icon": "window"
+      }
+    ]
+  },
+  {
+    "id": "localNetwork",
+    "answers": [],
+    "messages": [
+      {
+        "kind": "info",
+        "message": "Only this computer opens your servers now. The links you gave do not work any more.",
+        "items": []
+      }
+    ],
+    "settings": {
+      "localNetwork": false
+    },
+    "rows": [
+      {
+        "label": "Local network: Closed",
+        "tooltip": "Open: a headset, a phone or another computer of your network enters with the link or QR code of each server, and nobody without it.\nClosed: only this computer opens your servers.\nClick to change it, also for the servers that are running.",
+        "icon": "circle-slash"
+      }
+    ]
+  },
+  {
+    "id": "remoteAccess",
+    "answers": [
+      null
+    ],
+    "messages": [],
+    "settings": {},
+    "rows": []
+  },
+  {
+    "id": "resetToDefault",
+    "answers": [
+      "Cancel"
+    ],
+    "messages": [
+      {
+        "kind": "warning",
+        "message": "This will reset all server configuration to default values. Are you sure?",
+        "items": [
+          "Reset to Default",
+          "Cancel"
+        ]
+      }
+    ],
+    "settings": {},
+    "rows": []
+  },
+  {
+    "id": "resetToDefault",
+    "answers": [
+      "Reset to Default"
+    ],
+    "messages": [
+      {
+        "kind": "warning",
+        "message": "This will reset all server configuration to default values. Are you sure?",
+        "items": [
+          "Reset to Default",
+          "Cancel"
+        ]
+      },
+      {
+        "kind": "info",
+        "message": "Server configuration reset to default values",
+        "items": []
+      }
+    ],
+    "settings": {
+      "https": {
+        "certSource": "default",
+        "certPath": "",
+        "keyPath": ""
+      },
+      "defaultPort": 3000,
+      "localNetwork": true
+    },
+    "rows": [
+      {
+        "label": "Start Local Server",
+        "tooltip": "Start server on port 3000 (HTTPS (generated local certificates))",
+        "icon": "play"
+      },
+      {
+        "label": "HTTP Mode: HTTPS (generated local certificates)",
+        "tooltip": "Click to change server mode (currently: HTTPS (generated local certificates))",
+        "icon": "lock"
+      },
+      {
+        "label": "Default Port: 3000",
+        "tooltip": "Click to change default port (currently: 3000)",
+        "icon": "symbol-numeric"
+      },
+      {
+        "label": "Local network: Open with the link",
+        "tooltip": "Open: a headset, a phone or another computer of your network enters with the link or QR code of each server, and nobody without it.\nClosed: only this computer opens your servers.\nClick to change it, also for the servers that are running.",
+        "icon": "broadcast"
+      }
+    ]
+  }
+]
