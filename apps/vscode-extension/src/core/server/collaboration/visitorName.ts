@@ -1,6 +1,7 @@
 import { randomBytes } from 'crypto';
 import type * as http from 'http';
 import { AUTO_AVATAR_ID, sanitizeCollaborationName, type CollaborationProfile } from '../../collaboration/collaborationProfile';
+import { CollaborationProfileManager } from '../../collaboration/collaborationProfileManager';
 import { CODEXR_COLLABORATION_RUNTIME_OUTPUT_NAME } from '../../analysis/scene-assets/collaborationComponentAsset';
 import { readJsonBody, sendErrorResponse } from '../http/httpRespond';
 import { renderVisitorNamePage } from '../remote/pairingPage';
@@ -17,8 +18,12 @@ export class VisitorNames {
     private readonly scene = randomBytes(6).toString('hex');
     private readonly cookie: string;
 
-    /** `isVisitor`: on another device of the network. Cookies do not tell the ports of a computer apart, so the name of this one does. */
-    constructor(port: number, private readonly isVisitor: (request: http.IncomingMessage) => boolean) {
+    /** `isLocal`: from this computer; `isVisitor`: from another device of the network. Cookies do not tell the ports of a computer apart, so the name of this one does. */
+    constructor(
+        port: number,
+        private readonly isLocal: (request: http.IncomingMessage) => boolean,
+        private readonly isVisitor: (request: http.IncomingMessage) => boolean,
+    ) {
         this.cookie = `codexr_visitor_${port}`;
     }
 
@@ -35,8 +40,16 @@ export class VisitorNames {
         }
     }
 
-    /** Who they said they are; null when they wrote no name. One given before a restart still counts for a page that reconnects. */
+    /**
+     * Who a page with no session is. On this computer, its person as in their
+     * settings: not every host opens their page with a session. A visitor, who
+     * they said, or null without a name; one given before a restart still
+     * counts for a page that reconnects.
+     */
     public profileOf(request: http.IncomingMessage): CollaborationProfile | null {
+        if (this.isLocal(request)) {
+            return CollaborationProfileManager.getInstance()?.getConfiguration().profile ?? null;
+        }
         const name = this.isVisitor(request) ? this.answerOf(request)?.name : '';
         return name ? { identityMode: 'custom', customName: name, avatarId: AUTO_AVATAR_ID } : null;
     }

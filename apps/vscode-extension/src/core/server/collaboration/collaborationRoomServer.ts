@@ -73,7 +73,7 @@ const logger = getLogger('COLLABORATION_ROOM_SERVER');
 export interface CollaborationRoomServerOptions {
     authorizeUpgrade?: (request: http.IncomingMessage) => boolean;
     resolveSession?: (request: http.IncomingMessage) => AuthenticatedCollaborationSession | null;
-    /** Who a connection with no session said they are (visitorName.ts). */
+    /** Who a connection with no session is: the person on this machine, or what a visitor said (visitorName.ts). */
     resolveProfile?: (request: http.IncomingMessage) => CollaborationProfile | null;
     /** Whether a connection comes from this machine (loopback, no tunnel); false when not given. */
     isLocalRequest?: (request: http.IncomingMessage) => boolean;
@@ -255,11 +255,24 @@ export class CollaborationRoomServer {
     }
 
     public updateSessionProfile(sessionId: string, profile: CollaborationProfile): void {
+        this.updateProfiles((peer) => peer.session?.sessionId === sessionId, profile);
+    }
+
+    /** The person on this machine changed who they are: the pages they opened without a session follow (#1205). */
+    public updateLocalProfile(profile: CollaborationProfile): void {
+        this.updateProfiles((peer) => peer.local && !peer.session && JSON.stringify(peer.profile) !== JSON.stringify(profile), profile);
+    }
+
+    private updateProfiles(matches: (peer: CollaborationPeer) => boolean, profile: CollaborationProfile): void {
         for (const peer of this.registry.peers.values()) {
-            if (peer.session?.sessionId !== sessionId) {
+            if (!matches(peer)) {
                 continue;
             }
-            peer.session.profile = { ...profile };
+            if (peer.session) {
+                peer.session.profile = { ...profile };
+            } else {
+                peer.profile = { ...profile };
+            }
             const room = this.registry.getRoomForPeer(peer);
             const participant = room?.participants.get(participantIdOf(peer));
             if (!room || !participant) {
