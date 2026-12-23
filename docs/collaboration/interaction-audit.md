@@ -13,7 +13,7 @@ What is true of each way of travelling, so the tables do not repeat it:
 
 | | Joins late | Two people at the same moment | Connection lost and back | Guest without permission |
 |---|---|---|---|---|
-| **shared** | Gets the state with the room snapshot; tried again until the scene can draw it | The server's order wins and comes back to both; entries (cards, axes) merge one by one | What was done offline is sent, unless somebody acted meanwhile: then the room's table counts. A server that started again gets it back from the pages | Any guest may do it |
+| **shared** | Gets the state with the room snapshot; tried again until the scene can draw it | The server's order wins and comes back to both; entries (cards, axes) merge one by one | What was done offline is sent, except what somebody else changed meanwhile: there the room's table counts. A server that started again gets it back from the pages | Any guest may do it |
 | **server** | Gets the entity with the snapshot | Last request wins; graph filters and metrics merge one by one | The page asks nothing again; it takes the snapshot | Refused by the server with the reason shown on the panel that asked |
 | **screen** | Gets every screen with the snapshot | Only the fields that changed travel, so two changes stay; one person drags or resizes at a time | The snapshot replaces what the page had | Any guest may do it; a live share only by who shares |
 | **presence** | Appears when they join | Each person their own | The avatar leaves and comes back | Any guest |
@@ -157,10 +157,12 @@ What the chat does because of it reaches everyone as steps of Agent Flow.
 | F29 | Evolution: somebody who joined while the movie was paused could stay on its first frame, when the last person to move it did so just before the pause | Who arrives goes to the room's frame even if it was still on its way, and whoever moved the movie last says once more where it really stopped |
 | F30 | Drill-down: opening again the folder that was already open closed its cards on some pages only | The common component looks once a second whether a page still shows what the room has (`strayed`), and applies it again. F27 uses it too, and the cards of the dependency graph |
 | F31 | Agent Flow: who got the connection back could stay at another step than the room, paused, when the session was drawn again after the step was applied | The same check on the replay and on the movie of the evolution |
+| F32 | A field, a switch or a card changed offline while somebody else changed another one was not sent, but stayed on that page alone | What was done offline is compared with the room entry by entry: only what somebody else changed is dropped |
+| F33 | Drill-down: a card opened offline stayed on that page alone when the others went to another folder and came back | What the room holds nothing about is closed on the page that comes back |
 
 F17 to F20 were found with a check that now runs on every step of the harness: nothing a guest receives, over HTTP or a WebSocket, may name the folder above the project or say what a note says.
 
-F22 to F31 were found by the `crowd` section of the harness: in every analysis, all the people do random things at the same moment, twice, then once more with one of them offline, and when they stop every page, the one that came back and somebody who joins then have to show the same. The common component has the same test without a browser (`sharedInteractions.test.cjs`); 300 random orders ended the same for everybody.
+F22 to F33 were found by the `crowd` section of the harness: in every analysis, all the people do random things at the same moment, twice, then once more with one of them offline, and when they stop every page, the one that came back and somebody who joins then have to show the same. The common component has the same test without a browser (`sharedInteractions.test.cjs`); 300 random orders ended the same for everybody.
 
 ## Decided by the maintainer
 

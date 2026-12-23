@@ -58,6 +58,8 @@
       let retries = 0;
       // What this page did and the room has not confirmed: { context, value?, items? }.
       let unconfirmed = null;
+      // The same, done offline on what is off the table now: sent when it is back on it.
+      let kept = null;
 
       function currentContext() {
         const context = client.isOfflineExport() ? null : options.context();
@@ -75,6 +77,13 @@
         clearRetry();
         if (!latest || settled) {
           return;
+        }
+        if (kept && currentContext() !== null) {
+          const lost = kept;
+          kept = null;
+          if (resend(lost)) {
+            return;
+          }
         }
         let taken = false;
         if (currentContext() === latest.context) {
@@ -120,18 +129,23 @@
         }
         const sameVersion = latest && latest.version === entity.version && latest.source === entity.source;
         const known = sameVersion && latest.updatedAt === entity.updatedAt;
-        const nobodyActed = latest ? latest.version === entity.version : false;
+        const previous = latest;
         latest = entity;
         if (waiting > 0 || (own && tick)) {
           // This page did something later than this: its own change is on its way back.
           return;
         }
-        const lost = unconfirmed;
+        const lost = unconfirmed || kept;
+        const good = lost && (late || lost === kept) ? stillGood(lost, previous) : null;
         unconfirmed = null;
-        // Done while the connection was down: it counts, unless somebody else
-        // did something meanwhile. Then the room's table is the good one.
-        if (late && lost && nobodyActed && resend(lost)) {
+        kept = good && currentContext() === null ? good : null;
+        // Done while the connection was down: it counts, except what somebody
+        // else changed meanwhile. There the room's table is the good one.
+        if (good && resend(good)) {
           return;
+        }
+        if (lost && !options.read && entity.context !== currentContext() && lost.context === currentContext()) {
+          clearTable();
         }
         if (known && settled && !lost) {
           return;
@@ -192,19 +206,53 @@
         }
       }
 
+      /** The room holds nothing about what is on the table: neither does this page. */
+      function clearTable() {
+        applying = true;
+        try {
+          options.apply({ ...latest, context: currentContext(), value: null, items: {} }, { own: false, tick: false, late: true, by: '' });
+        } finally {
+          applying = false;
+        }
+      }
+
       function checkStrayed() {
         if (waiting > 0 && sentOn === shared.socket && sentOn?.readyState === 1 && Date.now() - sentAt > INTERACTION_ANSWER_MS) {
           // Refused: the room's table is the good one.
           waiting = 0;
           unconfirmed = null;
+          reapply();
         }
         if (latest && waiting === 0 && !unconfirmed && retryTimer === null
-          && currentContext() === latest.context && options.strayed(latest)) {
+          && currentContext() === latest.context && options.strayed?.(latest)) {
           reapply();
         }
       }
-      const checkTimer = options.strayed ? win.setInterval?.(checkStrayed, INTERACTION_CHECK_MS) ?? null : null;
+      const checkTimer = win.setInterval?.(checkStrayed, INTERACTION_CHECK_MS) ?? null;
       checkTimer?.unref?.();
+
+      /** Of a change the room never got, what nobody else changed since `previous`; null when nothing is left. */
+      function stillGood(lost, previous) {
+        if (previous?.version === latest.version) {
+          return lost;
+        }
+        if (latest.context !== lost.context) {
+          return null;
+        }
+        const before = previous?.context === lost.context ? previous : { value: null, items: {} };
+        const same = function (one, other) { return JSON.stringify(one ?? null) === JSON.stringify(other ?? null); };
+        const good = { context: lost.context };
+        if (lost.value !== undefined && !options.read && same(before.value, latest.value)) {
+          good.value = lost.value;
+        }
+        const items = Object.entries(lost.items || {}).filter(function ([key]) {
+          return same(before.items?.[key], latest.items?.[key]);
+        });
+        if (items.length) {
+          good.items = Object.fromEntries(items);
+        }
+        return good.value !== undefined || good.items ? good : null;
+      }
 
       /** Sends again what the room never got, if it is still about what is on the table. */
       function resend(lost) {

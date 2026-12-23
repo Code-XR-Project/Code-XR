@@ -231,7 +231,7 @@ test('the same on a table that is not the first one: the page knows which table 
     await until(() => tables[1].shows('b.ts'), 'the card opened offline');
 });
 
-test('when somebody else acted meanwhile, the page that comes back shows the room\'s table', async (t) => {
+test('what was done offline and what the others did meanwhile are both kept', async (t) => {
     const { page } = await room(t);
     const link = await page();
     const [ana, ben] = [pinnedCards(link), pinnedCards(await page())];
@@ -243,8 +243,46 @@ test('when somebody else acted meanwhile, the page that comes back shows the roo
     ben.click('c.ts');
     await settle();
     link.restore();
-    await until(() => ana.shows('a.ts', 'c.ts'), 'the room\'s table on the page that came back');
-    assert.ok(ben.shows('a.ts', 'c.ts'));
+    await until(() => [ana, ben].every((page) => page.shows('a.ts', 'b.ts', 'c.ts')), 'the cards of both on both pages');
+});
+
+test('a card opened offline does not stay when the room left that table and came back to it', async (t) => {
+    const { page } = await room(t);
+    const link = await page();
+    const [ana, ben] = [pinnedCards(link), pinnedCards(await page())];
+    ana.click('a.ts');
+    await until(() => ben.shows('a.ts'), 'the first card');
+    link.cut();
+    await settle();
+    ana.click('b.ts');
+    const here = ben.context;
+    ben.context = 'another folder';
+    ben.cards.clear();
+    ben.click('z.ts');
+    await settle();
+    ben.context = here;
+    ben.cards.clear();
+    link.restore();
+    await until(() => ana.shows(), 'no card, as on the other page');
+    assert.ok(ben.shows());
+});
+
+test('a field picked offline on an analysis that is off the table is sent when it is back on it', async (t) => {
+    const { page } = await room(t);
+    const link = await page();
+    const [ana, ben] = [pinnedCards(link), pinnedCards(await page())];
+    ana.click('a.ts');
+    await until(() => ben.shows('a.ts'), 'the first card');
+    const here = ana.context;
+    link.cut();
+    await settle();
+    ana.click('b.ts');
+    ana.context = null;
+    ben.click('c.ts');
+    link.restore();
+    await settle();
+    ana.context = here;
+    await until(() => [ana, ben].every((one) => one.shows('a.ts', 'b.ts', 'c.ts')), 'the change of both');
 });
 
 test('a server that starts again gets the table back from the pages', async (t) => {
