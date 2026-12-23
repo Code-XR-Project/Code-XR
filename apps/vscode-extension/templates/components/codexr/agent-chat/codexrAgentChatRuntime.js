@@ -8,10 +8,8 @@
 // same one. What only this page knows comes from CodeXRVoiceRuntime.getState():
 // the words being said now, before they are sent, and the message being read.
 //
-// It takes the place of the voice's pop-ups (live words, "Sent", the answer):
-// while the panel can be read from where the person is, they stay away
-// (CodeXRVoiceRuntime.setChatInView); otherwise they show as before, so nothing
-// is missed. Where the panel goes and when it folds away with the screen belong
+// It is the only place where the conversation shows: the voice has no pop-ups for
+// it. Where the panel goes and when it folds away with the screen belong
 // to the virtual screen (setSidePanel).
 //
 // Everything is drawn in one canvas: any character, wrapped, at the cost of one
@@ -40,11 +38,10 @@
   let MIN_COLUMN = 0.45;
   let BUTTON = 0.32;
   let WHEEL_LINES = 3;
+  // The panel and the person's place in the room are settled by then.
+  let SETTLED_POLLS = 4;
   // An unanswered sentence stops saying "is working" after this long.
   let WORKING_MS = 10 * 60 * 1000;
-  // Readable: a letter's height in pixels on a page, or as an angle (radians) in a headset.
-  let READABLE_PIXELS = 7;
-  let READABLE_ANGLE = 0.0061;
   let MONO = '"Cascadia Mono", Consolas, "SF Mono", Menlo, "DejaVu Sans Mono", monospace';
   let FONT = '"Segoe UI", system-ui, -apple-system, "Noto Sans", sans-serif';
   let COLORS = {
@@ -72,8 +69,8 @@
   };
 
   let state = {
-    timer: null, client: null, entries: [], receivedAt: 0, active: false, shown: false, inView: false,
-    lang: 'en', agent: null, draft: null, readingAt: 0, pending: 0, immersive: false,
+    timer: null, client: null, entries: [], receivedAt: 0, active: false, shown: false,
+    lang: 'en', agent: null, draft: null, readingAt: 0, pending: 0, immersive: false, shownFor: 0,
     // Metres scrolled from the top; `follow`: the panel keeps up with the newest by itself.
     scroll: 0, follow: true, unseen: false, hovered: false,
     design: null, plane: null, canvas: null, texture: null, view: null, bodies: new Map(), drawnKey: '', draws: 0
@@ -735,30 +732,35 @@
     return { setShown: function (shown) { design.setInteractive(plane, shown); } };
   }
 
-  /** Whether the person can read the panel from where they are. */
-  function readable() {
-    let T = root.AFRAME?.THREE;
+  /**
+   * How far to turn, in radians to the right, so that what goes from `left` to `right` (bearings from where
+   * the person looks) is in a view of `half` to each side: centred, or with its right side in when it is too wide.
+   */
+  function turnToFit(left, right, half) {
+    if (right <= half) { return 0; }
+    return (right - left) / 2 <= half ? (left + right) / 2 : right - half;
+  }
+
+  /**
+   * On a phone held upright the panel falls off the right side of the view. The first time it shows there, the
+   * person is turned a little so that the screen and the panel are in it; from then on they look where they want.
+   */
+  function turnOnPhone() {
+    let T = root.AFRAME.THREE;
     let camera = root.document.querySelector('a-scene')?.camera;
-    if (!state.shown || !T || !camera || !state.plane?.object3D) { return false; }
-    let object = state.plane.object3D;
-    let at = object.getWorldPosition(new T.Vector3());
-    let size = object.getWorldScale(new T.Vector3());
-    let eye = camera.getWorldPosition(new T.Vector3());
-    // From behind there is nothing to read.
-    let normal = new T.Vector3(0, 0, 1).applyQuaternion(object.getWorldQuaternion(new T.Quaternion()));
-    if (eye.clone().sub(at).normalize().dot(normal) < 0.25) { return false; }
-    let letter = (EM * size.y) / Math.max(0.01, eye.distanceTo(at));
-    if (state.immersive) {
-      return letter >= READABLE_ANGLE && at.sub(eye).normalize().dot(camera.getWorldDirection(new T.Vector3())) > 0.75;
-    }
-    let half = state.design.width * size.x * 0.35;
-    let side = new T.Vector3(1, 0, 0).applyQuaternion(object.getWorldQuaternion(new T.Quaternion())).multiplyScalar(half);
-    let height = root.document.querySelector('canvas.a-canvas')?.clientHeight || root.innerHeight || 0;
-    let pixels = letter * height / (2 * Math.tan((camera.fov * Math.PI) / 360));
-    return pixels >= READABLE_PIXELS && [at.clone().sub(side), at.clone().add(side)].every(function (point) {
-      let seen = point.project(camera);
-      return seen.z < 1 && Math.abs(seen.x) <= 1 && Math.abs(seen.y) <= 1;
-    });
+    let rig = root.document.getElementById('rig')?.object3D;
+    let side = state.plane?.parentEl?.parentEl?.object3D;
+    if (state.immersive || root.innerWidth >= root.innerHeight || !camera || !rig || !side?.parent) { return; }
+    let half = Math.atan(Math.tan(camera.fov * Math.PI / 360) * camera.aspect) * 0.96;
+    let bearing = function (object, x) {
+      let at = camera.worldToLocal(object.localToWorld(new T.Vector3(x, 0, 0)));
+      return Math.atan2(at.x, -at.z);
+    };
+    let left = bearing(side.parent, -side.position.x);
+    let right = bearing(state.plane.object3D, state.design.width / 2);
+    // Looking somewhere else already: left alone.
+    if (Math.abs((left + bearing(side.parent, side.position.x)) / 2) > half) { return; }
+    rig.rotation.y -= turnToFit(left, right, half);
   }
 
   // ---- Following the room and the voice ----------------------------------------------------
@@ -816,11 +818,10 @@
       screen()?.setSidePanelActive?.(active);
     }
     state.shown = active && !!screen()?.isSidePanelShown?.();
-    if (state.shown) { render(); }
-    let inView = readable();
-    if (inView !== state.inView) {
-      state.inView = inView;
-      voice()?.setChatInView?.(inView);
+    if (state.shown) {
+      render();
+      state.shownFor += 1;
+      if (state.shownFor === SETTLED_POLLS) { turnOnPhone(); }
     }
   }
 
@@ -841,12 +842,11 @@
     state.client = null;
     screen()?.setSidePanelActive?.(false);
     screen()?.setSidePanel?.(null);
-    voice()?.setChatInView?.(false);
     let mesh = state.plane?.getObject3D?.('mesh');
     mesh?.geometry.dispose();
     mesh?.material.dispose();
     state.texture?.dispose();
-    Object.assign(state, { active: false, shown: false, inView: false, plane: null, canvas: null, texture: null, view: null, entries: [], drawnKey: '' });
+    Object.assign(state, { active: false, shown: false, plane: null, canvas: null, texture: null, view: null, entries: [], drawnKey: '' });
   }
 
   root.CodeXRAgentChatRuntime = {
@@ -856,7 +856,7 @@
       let messages = state.timer ? messagesNow() : [];
       let limits = state.view ? canScroll(state.view) : { up: false, down: false };
       return {
-        mounted: !!state.timer, active: state.active, shown: state.shown, inView: state.inView,
+        mounted: !!state.timer, active: state.active, shown: state.shown,
         messages: messages.map(function (message) { return { who: message.who, name: message.name, text: message.text, note: message.note, reading: !!state.readingAt && message.at === state.readingAt }; }),
         scroll: state.scroll, follow: state.follow, unseen: state.unseen, canUp: limits.up, canDown: limits.down,
         controls: (state.view?.controls || []).filter(function (control) { return control.on; }).map(function (control) { return control.id; }),
@@ -864,7 +864,7 @@
       };
     },
     __testing: {
-      state: state, parseMarkdown: parseMarkdown, inlineRuns: inlineRuns, wrapRuns: wrapRuns, columnWidths: columnWidths, layoutMarkdown: layoutMarkdown, layoutMessages: layoutMessages, followScroll: followScroll,
+      state: state, parseMarkdown: parseMarkdown, inlineRuns: inlineRuns, wrapRuns: wrapRuns, columnWidths: columnWidths, layoutMarkdown: layoutMarkdown, layoutMessages: layoutMessages, followScroll: followScroll, turnToFit: turnToFit,
       controlsOf: controlsOf, controlAt: controlAt, cleanEntries: cleanEntries, draftOf: draftOf, press: press
     }
   };

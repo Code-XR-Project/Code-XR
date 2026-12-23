@@ -1,15 +1,18 @@
 // == codexrVoiceRuntime.js | hud (assembled per manifest.json; see COMPONENTS.md) ==
   // The voice HUD (#1159: talking to the person's AI chat): a microphone button
-  // (bottom left) with a listening ring, a live caption of what is being heard, a toast
-  // with what happened, the chat's answer and the typed box ("/"). In an
-  // immersive session the DOM overlay is invisible, so the caption and the
-  // toast are mirrored onto a small panel hanging under the camera.
+  // (bottom left) with a listening ring, the typed box ("/") and the notices: what
+  // to do, a download, a failure. What is said and answered is not here but in the
+  // chat beside the shared screen (codexr/agent-chat, #1202); a screen reader, which
+  // cannot read that panel, gets it from a hidden log. In an immersive session the
+  // DOM overlay is invisible, so the notices are mirrored onto a small panel
+  // hanging under the camera.
   // Motion: only the listening ring pulses, and not at all with
   // prefers-reduced-motion (it is drawn as a steady ring instead).
 
   var HUD_ID = 'codexr-voice-hud';
   var STYLE_ID = 'codexr-voice-style';
   var TOAST_MS = 4200;
+  var LOG_ENTRIES = 20;
   var ACCENT = '#2fb0ff';
 
   var HUD_CSS = [
@@ -36,11 +39,8 @@
     'html[data-codexr-reduce-motion] .cxv-mic[data-state="listening"] .cxv-ring{animation:none;opacity:.9;transform:none}html[data-codexr-reduce-motion] .cxv-mic[data-state="listening"] .cxv-ring2{display:none}',
     '.cxv-caption{padding:9px 14px;font-size:15px;line-height:1.35;max-width:440px;display:none}',
     '.cxv-caption[data-kind]{display:block}',
-    '.cxv-caption[data-kind="interim"]{font-style:italic;color:#cbd5e1}',
-    '.cxv-caption[data-kind="final"]{color:#f8fafc}',
     '.cxv-caption[data-kind="hint"]{color:#cbd5e1;font-size:13px}',
-    '.cxv-caption[data-kind="understood"]{color:#f8fafc}',
-    '.cxv-caption[data-kind="thinking"]{color:#cbd5e1;font-style:italic}',
+    '.cxv-caption[data-kind="progress"]{color:#cbd5e1;font-style:italic}',
     '.cxv-caption .cxv-label{display:block;font-size:10px;font-style:normal;letter-spacing:.12em;text-transform:uppercase;color:' + ACCENT + ';margin-bottom:3px}',
     '.cxv-toast{display:none;align-items:flex-start;gap:9px;padding:10px 14px;font-size:14px;line-height:1.35;max-width:460px}',
     '.cxv-toast[data-shown="true"]{display:flex}',
@@ -66,19 +66,7 @@
     '.cxv-box input::placeholder{color:#64748b}',
     '.cxv-box .cxv-note{font-size:12px;color:#94a3b8;margin-top:4px}',
     '.cxv-row[data-shown="false"]{display:none}',
-    '.cxv-reply{pointer-events:auto;display:none;padding:11px 14px;font-size:14px;line-height:1.45;max-width:520px;max-height:40vh;overflow:auto;white-space:pre-wrap}',
-    '.cxv-reply[data-shown="true"]{display:block}',
-    '.cxv-reply .cxv-label{display:block;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:' + ACCENT + ';margin-bottom:4px}',
-    '.cxv-reply .cxv-more{display:block;font-size:12px;color:#94a3b8;margin-top:6px}',
-    '.cxv-reply .cxv-close{float:right;margin:-4px -6px 0 8px;min-height:28px;padding:4px 8px}',
-    '.cxv-reply .cxv-pending{display:none;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:#94a3b8}',
-    '.cxv-reply .cxv-pending[data-count]:not([data-count="0"]){display:flex}',
-    '.cxv-reply .cxv-pending-count{font-weight:600;color:' + ACCENT + '}',
-    '.cxv-reply .cxv-next{min-height:28px;padding:4px 10px}',
-    // #1202: the conversation is in front of the person, on the panel beside the shared screen. What it says is not
-    // shown twice; a screen reader, which cannot read the panel, still gets it.
-    '#' + HUD_ID + '[data-chat-in-view] [data-chat]{position:absolute;width:1px;height:1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);pointer-events:none}',
-    '#' + HUD_ID + '[data-chat-in-view] [data-chat] button{display:none}'
+    '.cxv-log{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}'
   ].join('\n');
 
   var MIC_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/></svg>';
@@ -89,18 +77,15 @@
     en: {
       micIdle: 'Talk to {agent}: hold V or click (/ to type)',
       micUnsupported: 'Voice is not available in this browser: press / to type to {agent}',
-      listening: 'Listening', heard: 'Heard', typed: 'Typed',
       boxPlaceholder: 'Write to {agent}',
       boxNote: 'Enter sends it to {agent}, Esc closes.',
       boxNoteUnsupported: 'Voice is not available in this browser: what you type here goes to {agent}.',
       agentChoose: 'Choose a chat ({count})',
       agentChooseHint: 'Choose the chat to talk to under the shared screen',
-      sending: 'Sending to {agent}',
       sent: 'Sent to {agent}',
       answer: 'Answer from {agent}',
       working: '{agent} is working',
       answerMore: 'The whole answer is in the chat.',
-      pendingMore: '{count} more to read', replyNext: 'Next (N)', replyNextHint: 'Skip to the next message',
       answerCodeOnly: 'The answer is code or commands: see it in the chat.',
       hearBlocked: 'The AI agent is talking: click anywhere to hear it',
       noVoice: 'The answer is only shown: Code-XR\'s voice is not downloaded. Press "Get voice" under the shared screen to download it.',
@@ -116,8 +101,7 @@
       ttsDownloading: 'Downloading Code-XR\'s voice',
       ttsReady: 'Code-XR\'s voice is ready: answers will be read aloud.',
       ttsFailed: 'Code-XR\'s voice could not be downloaded',
-      replyClose: 'Close',
-      transcribing: 'Finishing', downloading: 'Downloading the speech model',
+      downloading: 'Downloading the speech model',
       speechConsentTitle: 'Download the speech model?',
       speechConsentBody: 'Code-XR turns what you say into text on this computer, the same in every browser, and shows it while you speak: {label}, about {mb} MB, downloaded once from {source} (licence {licence}) and kept on this computer. It only transcribes: what you say then goes to your open chat. Your audio never leaves this computer and is never stored.',
       speechConsentYes: 'Download', speechConsentNo: 'Not now',
@@ -129,18 +113,15 @@
     es: {
       micIdle: 'Habla con {agent}: mantén V o haz clic (/ para escribir)',
       micUnsupported: 'La voz no está disponible en este navegador: pulsa / para escribir a {agent}',
-      listening: 'Escuchando', heard: 'Oído', typed: 'Escrito',
       boxPlaceholder: 'Escribe a {agent}',
       boxNote: 'Intro lo envía a {agent}, Esc cierra.',
       boxNoteUnsupported: 'La voz no está disponible en este navegador: lo que escribas aquí va a {agent}.',
       agentChoose: 'Elige un chat ({count})',
       agentChooseHint: 'Elige con qué chat hablar debajo de la pantalla compartida',
-      sending: 'Enviando a {agent}',
       sent: 'Enviado a {agent}',
       answer: 'Respuesta de {agent}',
       working: '{agent} está trabajando',
       answerMore: 'La respuesta completa está en el chat.',
-      pendingMore: '{count} más por leer', replyNext: 'Siguiente (N)', replyNextHint: 'Saltar al siguiente mensaje',
       answerCodeOnly: 'La respuesta es código u órdenes: mírala en el chat.',
       hearBlocked: 'El agente de IA está hablando: haz clic en cualquier sitio para oírlo',
       noVoice: 'La respuesta solo se muestra: la voz de Code-XR no está descargada. Pulsa "Get voice" debajo de la pantalla compartida para descargarla.',
@@ -156,8 +137,7 @@
       ttsDownloading: 'Descargando la voz de Code-XR',
       ttsReady: 'La voz de Code-XR está lista: las respuestas se leerán en voz alta.',
       ttsFailed: 'No se ha podido descargar la voz de Code-XR',
-      replyClose: 'Cerrar',
-      transcribing: 'Terminando', downloading: 'Descargando el modelo de voz',
+      downloading: 'Descargando el modelo de voz',
       speechConsentTitle: '¿Descargar el modelo de voz?',
       speechConsentBody: 'Code-XR convierte lo que dices en texto en este ordenador, igual en todos los navegadores, y lo muestra mientras hablas: {label}, unos {mb} MB, descargados una sola vez desde {source} (licencia {licence}) y guardados en este ordenador. Solo transcribe: lo que digas va después a tu chat abierto. Tu audio nunca sale de este ordenador ni se guarda.',
       speechConsentYes: 'Descargar', speechConsentNo: 'Ahora no',
@@ -185,7 +165,7 @@
   // The panel's a-text: width 0.8 m at wrap-count 40, in the Code-XR MSDF font
   // (CodeXRTextFont). three-bmfont-text drops any character the atlas lacks
   // without a trace, so everything goes through CodeXRTextFont.displayText and
-  // the marks are glyphs the atlas has (U+2022 bullet, no check mark).
+  // a mark is a glyph the atlas has (no check mark).
   var VR_CAPTION_WRAP = 40;
   var VR_CAPTION_PART_LINES = 2;
   // A notice (the consent prompt) is what the user must read: it is always kept, with room for more lines.
@@ -222,9 +202,9 @@
 
   /**
    * The text and plane height of the in-headset caption (pure, #707). `state`:
-   * { override, listening, label, text, toast: { ok, message, heard } | null };
-   * `font`: window.CodeXRTextFont (or null outside a scene). The label word stays
-   * ("Listening: ..."), the toast's parts get separators, at most two parts are
+   * { override, label, text, toast: { ok, message, heard } | null };
+   * `font`: window.CodeXRTextFont (or null outside a scene). The label stays
+   * ("Downloading: ..."), the toast's parts get separators, at most two parts are
    * shown, each cut to two wrapped lines, and the plane grows with them. A notice
    * (`override`) is always one of the two, last, cut to four lines (#707 N10).
    */
@@ -232,7 +212,7 @@
     var parts = [];
     if (state.label || state.text) {
       var label = state.label ? String(state.label) + (state.text ? ': ' : '') : '';
-      parts.push((state.listening ? '\u2022 ' : '') + label + String(state.text || ''));
+      parts.push(label + String(state.text || ''));
     }
     var toast = state.toast;
     if (toast && toast.message) {
@@ -268,13 +248,6 @@
     var toastState = null;
     var agent = null;
     var agentCount = 0;
-    // #1202: the panel beside the shared screen is in front of the person.
-    var chatInView = false;
-    // The chat's answer as the headset shows it (a notice: the DOM panel is invisible there).
-    var replyVr = '';
-    // #1175 follow-up: messages of the chat waiting to be read after the one shown.
-    var pendingCount = 0;
-    var pendingRow = null;
 
     if (!doc.getElementById(STYLE_ID)) {
       var style = el(doc, 'style', '', { id: STYLE_ID });
@@ -288,10 +261,9 @@
     var caption = el(doc, 'div', 'cxv-caption cxv-panel', { 'data-codexr-voice': 'caption' });
     var row = el(doc, 'div', 'cxv-row');
     var mic = el(doc, 'button', 'cxv-mic', { type: 'button', 'data-codexr-voice': 'mic', 'data-state': 'idle' });
-    var transcribingTimer = null;
-    var replyPanel = el(doc, 'div', 'cxv-reply cxv-panel', { 'data-codexr-voice': 'reply', 'data-chat': 'true', 'aria-live': 'polite' });
+    var log = el(doc, 'div', 'cxv-log', { role: 'log', 'data-codexr-voice': 'log' });
     row.appendChild(mic);
-    hud.appendChild(replyPanel);
+    hud.appendChild(log);
     hud.appendChild(toast);
     hud.appendChild(consent);
     hud.appendChild(caption);
@@ -360,10 +332,8 @@
       note.textContent = hudText(lang, supported ? 'boxNote' : 'boxNoteUnsupported', fill);
     }
 
-    /** `chat`: the panel beside the shared screen says it too (#1202). */
-    function setCaptionContent(label, text, kind, chat) {
+    function setCaptionContent(label, text, kind) {
       caption.innerHTML = '';
-      markChat(caption, chat);
       captionState = { label: kind ? label || '' : '', text: kind ? text || '' : '' };
       if (!kind) { caption.removeAttribute('data-kind'); updateVr(); return; }
       if (label) {
@@ -375,11 +345,6 @@
       caption.setAttribute('data-kind', kind);
       updateVr();
     }
-
-    function markChat(node, chat) {
-      if (chat) { node.setAttribute('data-chat', 'true'); } else { node.removeAttribute('data-chat'); }
-    }
-    function saidByPanel(node) { return chatInView && node.getAttribute('data-chat') === 'true'; }
 
     // ---- In-headset mirror ----------------------------------------------------
     function ensureVrPanel() {
@@ -398,13 +363,11 @@
 
     function updateVr() {
       if (!vrPanel || !vrPanel.immersive) { return; }
-      var captioned = !!caption.getAttribute('data-kind') && !saidByPanel(caption);
       var built = buildVrCaption({
-        override: vrPanel.override || (chatInView ? '' : replyVr && pendingCount ? replyVr + ' (+' + pendingCount + ')' : replyVr),
-        listening: listening,
-        label: captioned ? captionState.label : '',
-        text: captioned ? captionState.text : '',
-        toast: toast.getAttribute('data-shown') === 'true' && !saidByPanel(toast) ? toastState : null
+        override: vrPanel.override,
+        label: captionState.label,
+        text: captionState.text,
+        toast: toast.getAttribute('data-shown') === 'true' ? toastState : null
       }, scope.CodeXRTextFont || null);
       vrPanel.text.setAttribute('value', built.value);
       vrPanel.plane.setAttribute('height', String(built.height));
@@ -457,75 +420,21 @@
         if (!agent) { api.closeCommandBox(); }
         renderMic();
       },
-      /** #1202: the person can read the conversation beside the shared screen, so its pop-ups stay away. */
-      setChatInView: function (value) {
-        chatInView = !!value;
-        if (chatInView) { hud.setAttribute('data-chat-in-view', 'true'); } else { hud.removeAttribute('data-chat-in-view'); }
-        updateVr();
-      },
       hasAgent: function () { return !!agent; },
       setListening: function (value) {
         listening = !!value;
         renderMic();
-        if (listening) {
-          setCaptionContent(hudText(lang, 'listening'), '\u2026', 'interim', true);
-        } else if (caption.getAttribute('data-kind') === 'interim') {
-          // Ended without a result: no stale "Listening..." left behind.
-          setCaptionContent('', '', null);
-        }
+        // The words show in the chat: what was here before (a hint) is over.
+        if (listening) { api.clearCaption(); }
       },
-      // #697: the words heard so far.
-      setInterim: function (text) { setCaptionContent(hudText(lang, 'listening'), text + '\u2026', 'interim', true); },
-      setHeard: function (text, typed) { setCaptionContent(hudText(lang, typed ? 'typed' : 'heard'), '\u201C' + text + '\u201D', 'final', true); },
       setHint: function (text) { setCaptionContent('', text, text ? 'hint' : null); },
-      /** #1159: the sentence is on its way to the chat. */
-      setSending: function (text, to) { setCaptionContent(hudText(lang, 'sending', { agent: to || agentName() }), '\u201C' + text + '\u201D\u2026', 'thinking', true); },
-      /** #1159: the chat's answer (its prose), until closed or the next sentence; `more` when something was left out. */
-      /** `working`: a message the chat wrote while it works (#1164), not its answer yet. */
-      showReply: function (text, from, more, working) {
-        if (!text) { text = hudText(lang, 'answerCodeOnly'); more = false; }
-        var title = hudText(lang, working ? 'working' : 'answer', { agent: from || agentName() });
-        replyPanel.innerHTML = '';
-        var close = el(doc, 'button', 'cxv-btn cxv-close', { type: 'button', 'data-codexr-voice': 'reply-close' });
-        close.textContent = hudText(lang, 'replyClose');
-        close.addEventListener('click', function () { api.hideReply(); });
-        var label = el(doc, 'span', 'cxv-label');
-        label.textContent = title;
-        replyPanel.appendChild(close);
-        replyPanel.appendChild(label);
-        replyPanel.appendChild(doc.createTextNode(String(text || '')));
-        if (more) {
-          var tail = el(doc, 'span', 'cxv-more');
-          tail.textContent = hudText(lang, 'answerMore');
-          replyPanel.appendChild(tail);
-        }
-        pendingRow = el(doc, 'div', 'cxv-pending', { 'data-codexr-voice': 'reply-pending' });
-        var count = el(doc, 'span', 'cxv-pending-count', { 'data-codexr-voice': 'reply-pending-count' });
-        var next = el(doc, 'button', 'cxv-btn cxv-next', { type: 'button', 'data-codexr-voice': 'reply-next', title: hudText(lang, 'replyNextHint') });
-        next.textContent = hudText(lang, 'replyNext');
-        next.addEventListener('click', function () { callbacks.onReplyNext?.(); });
-        pendingRow.appendChild(count);
-        pendingRow.appendChild(next);
-        replyPanel.appendChild(pendingRow);
-        replyPanel.setAttribute('data-shown', 'true');
-        replyPanel.setAttribute('data-working', working ? 'true' : 'false');
-        replyVr = title + ': ' + String(text || '');
-        api.setPending(pendingCount);
+      /** The conversation for a screen reader (#1202): `kind` 'sent', 'answer' or 'working'; `more` when something was left out. */
+      announce: function (kind, text, from, more) {
+        var entry = el(doc, 'p', '');
+        entry.textContent = hudText(lang, kind, { agent: from || agentName() }) + ': ' + (text || hudText(lang, 'answerCodeOnly')) + (text && more ? ' ' + hudText(lang, 'answerMore') : '');
+        log.appendChild(entry);
+        while (log.childNodes.length > LOG_ENTRIES) { log.removeChild(log.firstChild); }
       },
-      /** #1175 follow-up: "+N" (and the Next button) for the chat's messages still waiting to be read. */
-      setPending: function (value) {
-        pendingCount = Math.max(0, Number(value) || 0);
-        if (pendingRow) {
-          pendingRow.setAttribute('data-count', String(pendingCount));
-          var label = pendingRow.firstChild;
-          label.textContent = '+' + pendingCount;
-          label.setAttribute('title', hudText(lang, 'pendingMore', { count: pendingCount }));
-          label.setAttribute('aria-label', hudText(lang, 'pendingMore', { count: pendingCount }));
-        }
-        updateVr();
-      },
-      hideReply: function () { replyPanel.setAttribute('data-shown', 'false'); replyVr = ''; updateVr(); },
-      isReplyShown: function () { return replyPanel.getAttribute('data-shown') === 'true'; },
       clearCaption: function () { setCaptionContent('', '', null); },
       showResult: function (result, heard) {
         if (!result) { return; }
@@ -542,17 +451,14 @@
         toast.appendChild(icon);
         toast.appendChild(body);
         toastState = { ok: !!result.ok, message: String(result.message || ''), heard: heard ? String(heard) : '' };
-        // "Sent" is the sentence in the conversation; a failure is always shown.
-        markChat(toast, result.ok && result.intent !== 'speech');
         toast.setAttribute('data-ok', result.ok ? 'true' : 'false');
         toast.setAttribute('data-intent', result.intent || '');
         toast.setAttribute('data-shown', 'true');
         if (toastTimer) { scope.clearTimeout(toastTimer); }
         toastTimer = scope.setTimeout(function () {
           toast.setAttribute('data-shown', 'false');
-          // #1175: a press or a sentence that started since keeps its caption (the live words, "Finishing", "Sending").
-          var kind = caption.getAttribute('data-kind');
-          if (kind !== 'interim' && kind !== 'thinking') { api.clearCaption(); }
+          // A download goes on: its progress stays.
+          if (caption.getAttribute('data-kind') !== 'progress') { api.clearCaption(); }
           updateVr();
         // #1164: advice on what to change needs time to read: longer notices stay longer (about 15 characters a second).
         }, Math.max(TOAST_MS, Math.min(15000, toastState.message.length * 65)));
@@ -576,36 +482,13 @@
           .replace('{licence}', String(model?.licence || 'OpenRAIL-M'));
         showCard('tts', 'ttsConsent', answer, body);
       },
-      /**
-       * #1175: the key is released and the last words are being transcribed: the text heard so far stays shown.
-       * #1164: past two seconds the seconds are counted, so a busy computer never looks stuck.
-       */
-      setTranscribing: function (heard) {
-        if (transcribingTimer) { scope.clearInterval(transcribingTimer); }
-        var startedAt = Date.now();
-        var label = hudText(lang, 'transcribing');
-        var words = heard ? '\u201C' + heard + '\u201D ' : '';
-        var shown = -1;
-        function render() {
-          var seconds = Math.floor((Date.now() - startedAt) / 1000);
-          if (seconds === shown) { return; }
-          shown = seconds;
-          setCaptionContent(label, words + (seconds >= 2 ? '\u2026 ' + seconds + ' s' : '\u2026'), 'thinking', true);
-        }
-        render();
-        transcribingTimer = scope.setInterval(function () {
-          // Anything else took the caption (the text, an error): stop counting.
-          if (caption.getAttribute('data-kind') !== 'thinking' || captionState.label !== label) { scope.clearInterval(transcribingTimer); transcribingTimer = null; return; }
-          render();
-        }, 250);
-      },
       /** #687: model download progress (`received`/`total` in bytes). */
       setDownload: function (status, labelKey) {
         var total = Number(status?.total) || 0;
         var received = Number(status?.received) || 0;
         var percent = total ? Math.min(99, Math.floor(received / total * 100)) : 0;
         var text = percent + ' % (' + Math.round(received / 1e6) + ' / ' + Math.round(total / 1e6) + ' MB)';
-        setCaptionContent(hudText(lang, labelKey || 'downloading'), text, 'thinking');
+        setCaptionContent(hudText(lang, labelKey || 'downloading'), text, 'progress');
       },
       text: function (key, fill) { return hudText(lang, key, Object.assign({ agent: agentName(), count: agentCount }, fill || {})); },
       hideConsent: function () { consent.setAttribute('data-shown', 'false'); if (pendingCardAnswer) { var answer = pendingCardAnswer; pendingCardAnswer = null; answer(false); } },

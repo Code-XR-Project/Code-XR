@@ -1,6 +1,6 @@
 'use strict';
 /* global document -- evaluated in the browser pages through Playwright */
-const os = require('node:os'); const path = require('node:path');
+const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
 const { chromium } = require('playwright');
 // The LAN guest opens the server on this machine's network address.
 const LAN_HOST = process.env.LAN_HOST || Object.values(os.networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal)?.address || '127.0.0.1';
@@ -67,4 +67,19 @@ async function lanGuest(browser, logs, tag = 'lan', url = 'https://' + LAN_HOST 
   await enterAs(page, name);
   return page;
 }
-module.exports = { launch, watch, ctl, host, tunnelGuest, lanGuest, enterAs, TUNNEL, LOCAL, LAN_HOST };
+/** The Claude Code chat that Agent Flow draws. */
+function writeChat(work, demo, id) {
+  const dir = path.join(work, 'claude', 'projects', demo.replace(/[^A-Za-z0-9]/g, '-'));
+  const file = path.join(demo, 'backend', 'services', 'reports.py');
+  const say_ = (role, content) => ({ type: role, message: { role, content } });
+  const records = [
+    say_('user', 'words of the terminal'),
+    say_('assistant', [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: file } }]),
+    say_('user', [{ type: 'tool_result', tool_use_id: 't1', content: '...' }]),
+    say_('assistant', [{ type: 'tool_use', id: 't2', name: 'Edit', input: { file_path: file, old_string: 'a', new_string: 'a\nb' } }]),
+    say_('user', [{ type: 'tool_result', tool_use_id: 't2', content: 'done' }]),
+  ];
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, id + '.jsonl'), records.map((record, index) => JSON.stringify({ sessionId: id, cwd: demo, uuid: 'u' + index, timestamp: new Date(Date.now() - 60000 + index * 1500).toISOString(), ...record })).join('\n') + '\n');
+}
+module.exports = { writeChat, launch, watch, ctl, host, tunnelGuest, lanGuest, enterAs, TUNNEL, LOCAL, LAN_HOST };

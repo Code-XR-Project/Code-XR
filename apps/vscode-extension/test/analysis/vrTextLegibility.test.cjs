@@ -41,13 +41,12 @@ function assertAllSupported(value) {
     }
 }
 
-test('VR caption: listening keeps its label and uses only atlas glyphs', () => {
-    const built = buildVrCaption({ listening: true, label: 'Listening', text: '\u2026' }, font);
-    assert.match(built.value, /Listening/);
-    assert.doesNotMatch(built.value, /\u25CF/);
+test('VR caption: a download keeps its label and uses only atlas glyphs', () => {
+    const built = buildVrCaption({ label: 'Downloading the speech model', text: '40 %' }, font);
+    assert.match(built.value, /^Downloading the speech model: 40 %$/);
     assertAllSupported(built.value);
-    const es = buildVrCaption({ listening: true, label: 'Escuchando', text: 'abre el grafo\u2026 \u2192 Grafo' }, font);
-    assert.match(es.value, /^\u2022 Escuchando: abre el grafo/);
+    const es = buildVrCaption({ label: 'Descargando el modelo de voz', text: '40 %\u2026 \u2192' }, font);
+    assert.match(es.value, /^Descargando el modelo de voz: 40 %/);
     assertAllSupported(es.value);
 });
 

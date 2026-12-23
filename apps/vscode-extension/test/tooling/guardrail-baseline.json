@@ -89,9 +89,9 @@
     }
   },
   "informational": {
-    "src.files": 581,
-    "src.lines": 102189,
-    "src.functions": 8696,
+    "src.files": 583,
+    "src.lines": 102417,
+    "src.functions": 8738,
     "src.unreachableLines": 2978,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -275,7 +275,7 @@
       },
       {
         "file": "src/core/server/httpServer.ts",
-        "lines": 818
+        "lines": 822
       },
       {
         "file": "src/features/analysis/sections/active-analyses/activeAnalysesCommands.ts",
@@ -287,7 +287,7 @@
       },
       {
         "file": "src/core/server/collaboration/collaborationRoomServer.ts",
-        "lines": 724
+        "lines": 727
       },
       {
         "file": "src/core/history/gitRepositoryService.ts",
@@ -295,7 +295,7 @@
       },
       {
         "file": "src/core/remote-access/remoteAccessManager.ts",
-        "lines": 664
+        "lines": 647
       },
       {
         "file": "src/features/active-servers/views/handleServerActions.ts",
@@ -303,7 +303,7 @@
       },
       {
         "file": "src/core/remote-access/remoteSessionAuthority.ts",
-        "lines": 632
+        "lines": 633
       },
       {
         "file": "src/core/analysis/python/executePython.ts",

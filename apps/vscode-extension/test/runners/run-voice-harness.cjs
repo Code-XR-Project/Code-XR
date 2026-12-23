@@ -2,9 +2,9 @@
  * Voice harness (#1159, #1175; was the voice commands of #619): loads the
  * voice runtime into the mode-cycle harness page in Playwright Chromium and
  * checks, as a person would, that the microphone talks to the AI chat the
- * person has open: no chat, no microphone; with one, what is said is shown
+ * person has open: no chat, no microphone; with one, what is said is known
  * live while the key is held and reaches the chat as said, and its answer is
- * shown and read aloud without its code.
+ * read aloud without its code.
  *
  * #1175: every browser takes the same path, the local speech model on this
  * computer, so the harness drives that path: a fake microphone (a tone
@@ -170,8 +170,8 @@ async function speak(page, finalText, { partials = [], holdForShot } = {}) {
     await page.keyboard.down('v');
     await page.waitForSelector('[data-codexr-voice="mic"][data-state="listening"]', { timeout: 5000 });
     if (partials.length) {
-        await page.waitForFunction((text) => (document.querySelector('[data-codexr-voice="caption"]')?.textContent || '').includes(text), partials.at(-1), { timeout: 5000 })
-            .catch(async () => { throw new Error(`the words so far are not shown live: ${await page.textContent('[data-codexr-voice="caption"]')}`); });
+        await page.waitForFunction((text) => window.CodeXRVoiceRuntime.getState().draft.includes(text), partials.at(-1), { timeout: 5000 })
+            .catch(async () => { throw new Error(`the words so far do not reach the panel: ${await page.evaluate(() => window.CodeXRVoiceRuntime.getState().draft)}`); });
         if (holdForShot) { await holdForShot(); }
     } else {
         await sleep(700);
@@ -182,6 +182,9 @@ async function speak(page, finalText, { partials = [], holdForShot } = {}) {
     await page.waitForFunction(() => window.CodeXRVoiceRuntime.getState().listening === false, null, { timeout: 5000 });
     return page.evaluate(() => window.CodeXRVoiceRuntime.getState().last);
 }
+
+/** The conversation shows in its panel (run-agent-call-harness.cjs --chat); here, what a screen reader gets of it. */
+const logged = (page, words) => page.waitForFunction((text) => document.querySelector('[data-codexr-voice="log"]').textContent.includes(text), words, { timeout: 6000 });
 
 async function shot(page, name) {
     if (!shotsDir) { return; }
@@ -265,9 +268,8 @@ async function runAgentScenario(browser, server) {
 
     // The answer: shown as prose, read aloud without code, table, link or command, in a local voice.
     await page.evaluate((text) => { window.__chat.answer = text; }, ANSWER);
-    await page.waitForSelector('[data-codexr-voice="reply"][data-shown="true"]', { timeout: 6000 });
-    const shown = await page.textContent('[data-codexr-voice="reply"]');
-    assert.match(shown, /40 branches/);
+    await logged(page, '40 branches');
+    assert.deepEqual(await page.evaluate(() => ['caption', 'toast', 'log'].filter((part) => { const box = document.querySelector(`[data-codexr-voice="${part}"]`).getBoundingClientRect(); return box.width > 2 && box.height > 2; })), [], '#1202: what is said and answered pops up nowhere');
     await page.waitForFunction(() => window.__spoken.some((entry) => entry.text), null, { timeout: 3000 });
     await sleep(300);
     const parts = await page.evaluate(() => window.__spoken.filter((entry) => entry.text));
@@ -280,9 +282,8 @@ async function runAgentScenario(browser, server) {
     assert.equal(said[0].lang, 'en');
     await shot(page, '04-answer');
 
-    // Escape stops reading and hides the answer.
+    // Escape stops reading.
     await page.keyboard.press('Escape');
-    assert.equal(await page.getAttribute('[data-codexr-voice="reply"]', 'data-shown'), 'false');
     assert.ok(await page.evaluate(() => window.__spoken.some((entry) => entry.cancelled)), JSON.stringify(await page.evaluate(() => [window.__spoken, window.CodeXRVoiceRuntime.getState().speech])));
 
     // Read aloud off: the next answer is shown, not spoken; the choice is remembered.
@@ -297,7 +298,7 @@ async function runAgentScenario(browser, server) {
     await page.waitForFunction(() => window.__chat.sent.length === 2, null, { timeout: 5000 });
     assert.equal(await page.evaluate(() => window.__chat.sent[1].text), 'and the tests?');
     await page.evaluate(() => { window.__chat.answer = 'They pass.'; });
-    await page.waitForSelector('[data-codexr-voice="reply"][data-shown="true"]', { timeout: 6000 });
+    await logged(page, 'They pass.');
     await sleep(200);
     assert.equal(await page.evaluate(() => window.__spoken.filter((entry) => entry.text).length), before, 'read aloud off: nothing spoken');
 
@@ -394,18 +395,17 @@ async function runLocalSpeechScenario(browser, server) {
     await page.waitForFunction(() => /modelo de voz está listo/.test(document.querySelector('[data-codexr-voice="toast"]')?.textContent || document.body.textContent), null, { timeout: 5000 });
     assert.equal(await page.evaluate(() => window.__speech.downloads), 1);
 
-    // Push to talk: the words so far while the key is held, "Terminando" with them after the release, then the chat.
+    // Push to talk: the words so far while the key is held, kept after the release, then the chat.
     await page.evaluate(() => { window.__speech.finalDelay = 1500; });
     await page.evaluate(() => { window.__speech.partials = ['muestra', 'muestra el grafo', 'muestra el grafo de dependencias']; window.__speech.final = 'Muestra el grafo de dependencias.'; });
     await page.keyboard.down('v');
     await page.waitForSelector('[data-codexr-voice="mic"][data-state="listening"]', { timeout: 5000 });
-    await page.waitForFunction(() => /muestra el grafo de dependencias/.test(document.querySelector('[data-codexr-voice="caption"]')?.textContent || ''), null, { timeout: 5000 })
-        .catch(async () => { throw new Error(`the words so far are not shown live: ${await page.textContent('[data-codexr-voice="caption"]')}`); });
+    await page.waitForFunction(() => /muestra el grafo de dependencias/.test(window.CodeXRVoiceRuntime.getState().draft), null, { timeout: 5000 })
+        .catch(async () => { throw new Error(`the words so far do not reach the panel: ${await page.evaluate(() => window.CodeXRVoiceRuntime.getState().draft)}`); });
     await shot(page, '08-local-live-transcript');
     await page.keyboard.up('v');
-    await page.waitForFunction(() => /Terminando/.test(document.querySelector('[data-codexr-voice="caption"]')?.textContent || ''), null, { timeout: 3000 });
-    assert.match(await page.textContent('[data-codexr-voice="caption"]'), /muestra el grafo de dependencias/, 'what was heard stays on screen while it finishes');
-    assert.equal((await voiceState()).transcribing, true);
+    await page.waitForFunction(() => window.CodeXRVoiceRuntime.getState().transcribing, null, { timeout: 3000 });
+    assert.match((await voiceState()).draft, /muestra el grafo de dependencias/, 'what was heard stays while it finishes');
     await shot(page, '09-local-finishing');
     await page.waitForFunction(() => window.__chat.sent.length === 1, null, { timeout: 15000 });
     assert.deepEqual(await page.evaluate(() => window.__chat.sent[0]), { text: 'Muestra el grafo de dependencias.', lang: 'es', agentId: CHAT.id });
@@ -479,7 +479,7 @@ async function runVoiceOfferScenario(browser, server) {
     await page.click('[data-codexr-voice="mic"]');
     await page.waitForFunction(() => window.__chat.sent.length === 1, null, { timeout: 5000 });
     await page.evaluate(() => { window.__chat.answer = 'He simplificado el parser y ya pasan las pruebas.'; });
-    await page.waitForSelector('[data-codexr-voice="reply"][data-shown="true"]', { timeout: 6000 });
+    await logged(page, 'He simplificado el parser');
     await page.waitForFunction(() => /voz de Code-XR no está descargada/.test(document.querySelector('[data-codexr-voice="toast"]')?.textContent || ''), null, { timeout: 5000 })
         .catch(async () => { throw new Error(`no notice for the missing voice: ${await page.textContent('[data-codexr-voice="toast"]')}`); });
     assert.equal((await page.evaluate(() => window.CodeXRVoiceRuntime.getState())).speech.reason, 'no-voice');
@@ -501,22 +501,20 @@ async function runVoiceOfferScenario(browser, server) {
     await page.waitForFunction(() => window.__chat.sent.length === 2, null, { timeout: 5000 });
     // #1164: what the chat says while it works is read too, then its answer.
     await page.evaluate(() => { window.__chat.progress = ['Primero leo las pruebas.', 'Ahora las paso.']; window.__chat.answer = 'Pasan todas.'; });
-    // #1175 follow-up: one at a time, in order, with "+N" for those waiting; none is lost and Next skips to the following one.
+    // #1175 follow-up: one at a time, in order; none is lost and Next skips to the following one.
     await page.waitForFunction(() => window.__spoken.filter((entry) => entry.text).length >= 1, null, { timeout: 6000 });
-    await page.waitForSelector('[data-codexr-voice="reply-pending"][data-count="2"]', { timeout: 3000 });
-    assert.equal(await page.textContent('[data-codexr-voice="reply-pending-count"]'), '+2');
-    assert.match(await page.textContent('[data-codexr-voice="reply"]'), /Primero leo las pruebas/, 'the panel shows the one being read');
+    const queue = () => page.evaluate(() => { const s = window.CodeXRVoiceRuntime.getState(); return [s.reading, s.pendingReplies]; });
+    assert.deepEqual(await queue(), ['Primero leo las pruebas.', 2]);
     assert.deepEqual(await page.evaluate(() => window.__spoken.filter((entry) => entry.text).map((entry) => entry.text)), ['Primero leo las pruebas.'], 'the next waits until this one has been heard');
     await shot(page, '13-reading-queue');
-    await page.click('[data-codexr-voice="reply-next"]');
+    // As a click on Next in the panel, which takes the focus out of the typed box.
+    await page.evaluate(() => { document.activeElement.blur(); window.CodeXRVoiceRuntime.skipReading(); });
     await page.waitForFunction(() => window.__spoken.filter((entry) => entry.text).length >= 2, null, { timeout: 3000 });
-    assert.match(await page.textContent('[data-codexr-voice="reply"]'), /Ahora las paso/);
-    assert.equal(await page.getAttribute('[data-codexr-voice="reply-pending"]', 'data-count'), '1');
+    assert.deepEqual(await queue(), ['Ahora las paso.', 1]);
     await page.keyboard.press('n');
     await page.waitForFunction(() => window.__spoken.filter((entry) => entry.text).length >= 3, null, { timeout: 3000 });
     assert.deepEqual(await page.evaluate(() => window.__spoken.filter((entry) => entry.text).map((entry) => entry.text)), ['Primero leo las pruebas.', 'Ahora las paso.', 'Pasan todas.']);
-    assert.equal(await page.getAttribute('[data-codexr-voice="reply-pending"]', 'data-count'), '0');
-    assert.equal((await page.evaluate(() => window.CodeXRVoiceRuntime.getState())).reading, 'Pasan todas.');
+    assert.deepEqual(await queue(), ['Pasan todas.', 0]);
     assert.deepEqual(page.voiceErrors, [], 'no page errors');
     await page.close();
 }

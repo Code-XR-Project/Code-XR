@@ -119,6 +119,12 @@ test('it follows the end, but a long answer, and the one being read, from its st
     assert.equal(chat.followScroll(chat.layoutMessages([], 3.4, measure), 3, 0), 0);
 });
 
+test('on a phone held upright the person is turned just enough to have the panel in the view', () => {
+    assert.equal(chat.turnToFit(-0.2, 0.3, 0.35), 0, 'it is already');
+    assert.ok(Math.abs(chat.turnToFit(-0.2, 0.4, 0.35) - 0.1) < 1e-9, 'both fit: centred');
+    assert.ok(Math.abs(chat.turnToFit(-0.4, 0.6, 0.35) - 0.25) < 1e-9, 'too wide: its right side is in');
+});
+
 test('a press finds the button under it, and only one that does something now', () => {
     const design = { width: 3.4, height: 3.6 };
     const at = (control) => ({ x: (control.x + (control.width / 2)) / design.width, y: 1 - ((control.y + (control.height / 2)) / design.height) });

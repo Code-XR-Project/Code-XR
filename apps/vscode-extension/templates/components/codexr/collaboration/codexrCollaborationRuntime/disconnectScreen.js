@@ -86,7 +86,10 @@
       return code === 'forbidden' || code === 'forbidden-entity' || code === 'session-unreachable';
     }
 
-    /** `passing`: what somebody did on the table; it never covers a notice the person has to read. `code`: what a guest has to be given (#1199); a button copies it. */
+    /**
+     * `passing`: what somebody did on the table; it never covers a notice the person has to read.
+     * `code`: what a guest has to be given (#1199); a button copies it.
+     */
     function showNotice(message, shownMs, passing, code) {
       const doc = getDocument();
       if (!doc?.body || !message || (passing && shared.noticeTimer && !shared.noticePassing)) {

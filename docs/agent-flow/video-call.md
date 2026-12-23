@@ -102,10 +102,11 @@ AI answered on the left, the newest below.
   on the bottom line opens the box to type.
 - It moves, grows, turns and folds away with the screen, and stays while
   somebody shares theirs. The legend of the screen goes to the left meanwhile.
-- The old pop-ups (live words, "Sent", the answer above the microphone, the
-  caption in a headset) show only when the panel cannot be read from where you
-  are.
-- Everybody on the local network reads it, a reload keeps it, and it ends with
+- It is the only place where the conversation shows. Nothing of it pops up over
+  the scene, also with the screen minimized or out of view; failures and notices do.
+- On a phone held upright the panel would fall off the right side: the first time
+  it shows, the person is turned a little so that the screen and the panel fit.
+- Everybody on the local network reads it, always; a reload keeps it, and it ends with
   the scene. Guests from other networks do not see it unless the host runs
   `/code-xr share chat`; the extension and the IDE never send it to them.
 - Only what is said from the scene and its answers: a message typed in the
@@ -148,7 +149,10 @@ only the mouth and the change of pose move.
 - `test/analysis/agentGreeting.test.cjs`: the greeting's phrases, who arrives and what the room gets.
 - `test/analysis/agentChatLog.test.cjs`, `agentChatRuntime.test.cjs` and
   `test/servers/remoteGuestView.test.cjs`: the conversation on the server, its
-  panel, and who may read it.
+  panel, and who may read it (`networkListener.test.cjs`: the local network).
+- `test/manual/collaboration-e2e/conversation.cjs`: a real scene of `/code-xr` with
+  phones on the local network and through a stand-in tunnel, in before and after
+  `/code-xr share chat`.
 - `test/manual/collaboration-e2e/agent-voice.cjs`: the greeting with the real voice and three browsers.
 - `node test/runners/run-agent-call-harness.cjs` (`--shots DIR`, `--frames DIR`):
   the whole call in Chromium, with real Web Audio. `--chat` checks only the conversation.

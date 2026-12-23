@@ -209,7 +209,7 @@ async function checkCrew(page) {
 }
 
 const chatPanel = (page) => page.evaluate(() => window.CodeXRAgentChatRuntime.getState());
-const popups = (page) => page.evaluate(() => ['caption', 'toast', 'reply'].filter((part) => {
+const popups = (page) => page.evaluate(() => ['caption', 'toast', 'log'].filter((part) => {
     const node = document.querySelector(`[data-codexr-voice="${part}"]`);
     const box = node.getBoundingClientRect();
     return window.getComputedStyle(node).display !== 'none' && box.width > 2 && box.height > 2;
@@ -233,11 +233,11 @@ async function pressPanel(page, control) {
     await sleep(300);
 }
 
-/** #1202: the conversation beside the video call, in place of the voice's pop-ups. */
+/** #1202: the conversation beside the video call, and nowhere else. */
 async function checkConversation(page) {
     assert.equal((await chatPanel(page)).shown, false, 'nobody to talk to on the table: no panel');
     await page.evaluate(() => { window.CodeXRAgentFlowHarness.openSample(); window.CodeXRAgentFlowHarness.lookAt({ x: 2.6, y: 4.0, z: -15.2 }, { x: 2.6, y: 4.1, z: -22 }); });
-    await until(page, () => window.CodeXRAgentCallRuntime.getState().shown && window.CodeXRAgentChatRuntime.getState().inView);
+    await until(page, () => window.CodeXRAgentCallRuntime.getState().shown && window.CodeXRAgentChatRuntime.getState().shown);
     await sleep(2500);
     await shot(page, 'chat-0-empty');
     assert.deepEqual((await chatPanel(page)).messages, []);
@@ -293,14 +293,15 @@ async function checkConversation(page) {
     seen = await chatPanel(page);
     assert.deepEqual([seen.canDown, seen.follow, seen.unseen], [false, true, false], 'at the end it keeps up again');
 
-    // It folds away with the screen, stays beside a share, and the pop-ups are back when it cannot be read.
+    // It folds away with the screen, and no pop-up takes its place: the answer is there when it is back.
     await page.evaluate(() => window.CodeXRVirtualScreenRuntime.minimize());
-    await until(page, () => { const chat = window.CodeXRAgentChatRuntime.getState(); return !chat.shown && !chat.inView; });
+    await until(page, () => !window.CodeXRAgentChatRuntime.getState().shown);
     await page.evaluate(() => { window.__chat.answer = 'Hecho.'; window.CodeXRVoiceRuntime.send('\u00bfTerminaste?'); });
-    await until(page, () => document.querySelector('[data-codexr-voice="reply"]').getBoundingClientRect().width > 40);
-    await shot(page, 'chat-6-popup-when-away');
+    await until(page, () => /Hecho\.$/.test(document.querySelector('[data-codexr-voice="log"]').textContent));
+    assert.deepEqual(await popups(page), []);
+    await shot(page, 'chat-6-folded-away');
     await page.evaluate(() => window.CodeXRVirtualScreenRuntime.expand());
-    await until(page, () => window.CodeXRAgentChatRuntime.getState().inView);
+    await until(page, () => window.CodeXRAgentChatRuntime.getState().shown);
     assert.deepEqual(await popups(page), []);
     await clickOn(page, 'codexrShareSource');
     await until(page, () => window.CodeXRVirtualScreenRuntime.getState().mode === 'broadcasting');
@@ -314,7 +315,6 @@ async function checkConversation(page) {
     await page.evaluate(() => window.CodeXRAgentFlowHarness.lookAt({ x: 0.07, y: 1.75, z: -10.75 }, { x: 0.6, y: 3, z: -22 }));
     await sleep(800);
     await shot(page, 'chat-8-from-the-start');
-    assert.equal((await chatPanel(page)).inView, true, 'read from where a person starts');
     // The Markdown of an agent, as it means it.
     await page.evaluate(() => {
         window.CodeXRAgentFlowHarness.lookAt({ x: 3.4, y: 4.0, z: -16.6 }, { x: 3.4, y: 4.0, z: -22 });

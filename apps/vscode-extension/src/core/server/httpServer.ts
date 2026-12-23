@@ -84,8 +84,8 @@ export class HttpServer {
     private remotePublicUrl: string | null = null;
     private readonly guestView = new GuestView(() => this.projectRoot());
     private readonly network = new NetworkAccess();
-    /** #1181: the local network reads the chat in Agent Flow, but not where the project is on this computer. */
-    private readonly networkView = new GuestView(() => this.projectRoot());
+    /** #1181: the local network reads the chat in Agent Flow and the conversation (#1202), but not where the project is on this computer. */
+    private readonly networkView = new GuestView(() => this.projectRoot(), true);
     private readonly visitorNames: VisitorNames;
     private readonly analysisHost: AnalysisFeatureHost;
     private readonly dependencyBridge: DependencyGraphBridge;

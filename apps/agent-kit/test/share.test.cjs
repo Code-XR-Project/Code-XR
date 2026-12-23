@@ -104,7 +104,7 @@ test('the chat is another question, and needs a share', async () => {
     const { run, calls } = launcher({ share: SHARE });
     assert.match((await run('share chat')).confirm.question, /your prompts, the commands Claude runs/);
     assert.deepEqual(calls, []);
-    assert.match((await run('share chat', true)).text, /can read this chat/);
+    assert.match((await run('share chat', true)).text, /this chat in Agent Flow from its next step/);
     assert.deepEqual(calls, ['chat']);
     assert.equal((await run('share chat')).confirm, undefined);
 });
