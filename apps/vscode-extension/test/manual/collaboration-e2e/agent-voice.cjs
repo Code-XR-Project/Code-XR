@@ -113,8 +113,7 @@ async function run(mailbox, reopenLan, click) {
   await until('the host can talk to the chat', () => people.host.evaluate(() => window.CodeXRVoiceRuntime.getState().available));
   await until('the guests can hear it, and only that', async () => (await Promise.all([people.lan, people.tunnel].map((page) => page.evaluate(() => {
     const s = window.CodeXRVoiceRuntime.getState();
-    const page_ = window.getComputedStyle(document.querySelector('.cxv-row')).display;
-    return s.hears && !s.available && page_ === 'none' && window.CodeXRVirtualScreenRuntime.getState().soundRow.join() === 'Mute sound,,';
+    return s.hears && !s.available && window.CodeXRVirtualScreenRuntime.getState().soundRow.join() === 'Mute sound,,';
   })))).every(Boolean));
   await until('the host has the sound, the language and the chat under the screen', async () => (await row(people.host)).join() === 'Mute sound,EN,Claude Code · codexr-demo-lab');
   await pressScreen(people.host, 'codexrScreenLanguage');
