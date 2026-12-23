@@ -79,21 +79,6 @@ export class ViewThemeSetting {
     }
 
     /**
-     * Get current theme
-     */
-    getCurrentTheme(): ViewTheme {
-        return this.currentTheme;
-    }
-
-    /**
-     * Set specific theme
-     */
-    async setTheme(theme: ViewTheme): Promise<void> {
-        this.currentTheme = theme;
-        await this.saveThemeToSettings();
-    }
-
-    /**
      * Load saved theme from globalStorage
      */
     private async loadSavedTheme(): Promise<void> {
@@ -119,4 +104,3 @@ export class ViewThemeSetting {
         }
     }
 }
-

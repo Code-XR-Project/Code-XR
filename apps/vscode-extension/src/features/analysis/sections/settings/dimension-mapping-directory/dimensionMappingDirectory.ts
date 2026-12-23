@@ -43,13 +43,4 @@ export class DimensionMappingDirectorySetting {
     async showDimensionMappingSelection(dimensionName: string): Promise<void> {
         await this.core.showDimensionMappingSelection(dimensionName);
     }
-
-    async validateMappings(): Promise<boolean> {
-        return this.core.validateMappings();
-    }
-
-    async getCurrentMappings(): Promise<Record<string, string>> {
-        return this.core.getCurrentMappings();
-    }
 }
-

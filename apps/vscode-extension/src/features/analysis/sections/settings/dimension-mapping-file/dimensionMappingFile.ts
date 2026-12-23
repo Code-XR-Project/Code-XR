@@ -43,20 +43,4 @@ export class DimensionMappingFileSetting {
     async showDimensionMappingSelection(dimensionName: string): Promise<void> {
         await this.core.showDimensionMappingSelection(dimensionName);
     }
-
-    async setDimensionMapping(dimensionName: string, dataField: string): Promise<void> {
-        await this.core.setDimensionMapping(dimensionName, dataField);
-    }
-
-    async clearDimensionMapping(dimensionName: string): Promise<void> {
-        await this.core.clearDimensionMapping(dimensionName);
-    }
-
-    async getDimensionMapping(dimensionName: string): Promise<string | undefined> {
-        return this.core.getDimensionMapping(dimensionName);
-    }
-
-    async getCurrentMappings(): Promise<Record<string, string>> {
-        return this.core.getCurrentMappings();
-    }
 }

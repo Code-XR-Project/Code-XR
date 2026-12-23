@@ -177,18 +177,6 @@ export class SharedDimensionMappingSettingCore {
         return (await this.adapter.getMappings(this.storage)) || {};
     }
 
-    async validateMappings(): Promise<boolean> {
-        const chartType = await this.adapter.getChartType(this.storage);
-        if (!chartType) {
-            return false;
-        }
-
-        const mappings = await this.getCurrentMappings();
-        const fieldTypes = await this.schemaService.getFieldTypeMap(this.adapter.targetType, true);
-        const validation = DimensionMappingValidator.validateMappingsForChart(chartType, mappings, fieldTypes);
-        return validation.isValid;
-    }
-
     async setDimensionMapping(dimensionName: string, dataField: string): Promise<void> {
         const currentMappings = await this.getCurrentMappings();
         await this.adapter.setMappings(this.storage, {
@@ -314,4 +302,3 @@ export class SharedDimensionMappingSettingCore {
         );
     }
 }
-

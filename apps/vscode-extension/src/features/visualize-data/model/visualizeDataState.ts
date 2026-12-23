@@ -194,15 +194,6 @@ export class VisualizeDataStateManager {
     }
 
     /**
-     * Reset state
-     */
-    public reset(): void {
-        logger.debug('BABIA-TEMPLATES: State reset');
-        this.state = this.getInitialState();
-        this.notifyStateChange();
-    }
-
-    /**
      * Notify state change
      */
     private notifyStateChange(): void {

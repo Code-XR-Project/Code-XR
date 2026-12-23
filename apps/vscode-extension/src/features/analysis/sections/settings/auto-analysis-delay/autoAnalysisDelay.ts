@@ -17,15 +17,6 @@ export class AutoAnalysisDelaySetting {
     private currentDelayConfig: AutoAnalysisDelayConfig = { type: 'RealTime', autoAnalysisEnabled: true };
     private storage: AnalysisConfigurationStorage;
 
-    // Predefined delay options with their millisecond values
-    private readonly PREDEFINED_DELAYS = {
-        'RealTime': 0,
-        '1s': 1000,
-        '3s': 3000,
-        '5s': 5000,
-        '10s': 10000
-    };
-
     constructor(context: vscode.ExtensionContext) {
         this.storage = AnalysisConfigurationStorage.getInstance(context);
         void this.loadSavedDelay();
@@ -85,33 +76,6 @@ export class AutoAnalysisDelaySetting {
     }
 
     /**
-     * Cycle through predefined delay options
-     */
-    async cycleDelay(): Promise<AutoAnalysisDelayConfig> {
-        const predefinedOptions: AutoAnalysisDelay[] = ['RealTime', '1s', '3s', '5s', '10s'];
-        const currentIndex = predefinedOptions.indexOf(this.currentDelayConfig.type);
-        
-        let nextIndex: number;
-        if (currentIndex === -1 || currentIndex === predefinedOptions.length - 1) {
-            nextIndex = 0; // If custom or last option, go to first
-        } else {
-            nextIndex = currentIndex + 1;
-        }
-        
-        this.currentDelayConfig = {
-            type: predefinedOptions[nextIndex],
-            customMs: undefined,
-            autoAnalysisEnabled: this.currentDelayConfig.autoAnalysisEnabled
-        };
-        
-        logger.debug(() => `Auto-analysis delay cycled to ${this.currentDelayConfig.type}`);
-        
-        await this.saveDelayToSettings();
-        
-        return this.currentDelayConfig;
-    }
-
-    /**
      * Set custom delay in milliseconds
      */
     async setCustomDelay(milliseconds: number): Promise<AutoAnalysisDelayConfig> {
@@ -129,23 +93,6 @@ export class AutoAnalysisDelaySetting {
         await this.saveDelayToSettings();
         
         return this.currentDelayConfig;
-    }
-
-    /**
-     * Get current delay configuration
-     */
-    getCurrentDelayConfig(): AutoAnalysisDelayConfig {
-        return this.currentDelayConfig;
-    }
-
-    /**
-     * Get current delay in milliseconds
-     */
-    getCurrentDelayMs(): number {
-        if (this.currentDelayConfig.type === 'Custom') {
-            return this.currentDelayConfig.customMs || 0;
-        }
-        return this.PREDEFINED_DELAYS[this.currentDelayConfig.type] || 0;
     }
 
     /**
@@ -186,4 +133,3 @@ export class AutoAnalysisDelaySetting {
         }
     }
 }
-

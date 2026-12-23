@@ -143,13 +143,6 @@ export class AnalysisDirectorySetting {
     }
 
     /**
-     * Get current mode
-     */
-    async getCurrentMode(): Promise<AnalysisDirectoryMode> {
-        return await this.storage.getAnalysisDirectoryMode();
-    }
-
-    /**
      * Set mode programmatically
      */
     async setMode(mode: AnalysisDirectoryMode): Promise<void> {

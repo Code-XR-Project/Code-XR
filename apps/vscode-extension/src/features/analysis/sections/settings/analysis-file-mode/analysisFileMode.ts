@@ -66,21 +66,6 @@ export class AnalysisFileSetting {
     }
 
     /**
-     * Get current mode
-     */
-    getCurrentMode(): AnalysisFileMode {
-        return this.currentMode;
-    }
-
-    /**
-     * Set specific mode
-     */
-    async setMode(mode: AnalysisFileMode): Promise<void> {
-        this.currentMode = mode;
-        await this.saveModeToSettings();
-    }
-
-    /**
      * Load saved mode from globalStorage
      */
     private async loadSavedMode(): Promise<void> {
@@ -106,4 +91,3 @@ export class AnalysisFileSetting {
         }
     }
 }
-

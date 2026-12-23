@@ -82,20 +82,6 @@ export class AutoAnalysisEnabledSetting {
     }
 
     /**
-     * Get current enabled state
-     */
-    getCurrentState(): boolean {
-        return this.currentEnabled;
-    }
-
-    /**
-     * Check if auto-analysis is enabled
-     */
-    async isEnabled(): Promise<boolean> {
-        return await this.storage.getAutoAnalysisEnabled();
-    }
-
-    /**
      * Load saved state from storage
      */
     private async loadSavedState(): Promise<void> {
@@ -121,4 +107,3 @@ export class AutoAnalysisEnabledSetting {
         }
     }
 }
-
