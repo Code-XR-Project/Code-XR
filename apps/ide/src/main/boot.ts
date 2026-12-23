@@ -1,4 +1,5 @@
 import { app, type BrowserWindow } from './host/desktop.ts';
+import { setExcludedFolders } from '@codexr/core/analysis/watchers/excludedFolders';
 import { chatSyncSettingKey, type ChatSyncToolId } from '@codexr/core/chat-sync/chatSync';
 import path from 'node:path';
 import { registerIpcHandlers } from './ipc.ts';
@@ -10,7 +11,7 @@ import { KEYBINDINGS_FILE_NAME } from '../shared/keybindings.ts';
 import { applyColorTheme } from './settings/theme.ts';
 import { applyScenePreferences } from './settings/scenePreferences.ts';
 import { OutputService } from './outputPanel/outputService.ts';
-import { CLAUDE_REMOTE_CONTROL_SETTING, COLOR_THEME_SETTING, formatSettingsFile, REMEMBER_DECISIONS_SETTING } from '../shared/settings.ts';
+import { CLAUDE_REMOTE_CONTROL_SETTING, COLOR_THEME_SETTING, EXCLUDED_FOLDERS_SETTING, formatSettingsFile, REMEMBER_DECISIONS_SETTING } from '../shared/settings.ts';
 import { startCore, type CoreServices } from './core/coreRuntime.ts';
 import { installApplicationMenu, setAboutDependencies } from './menu.ts';
 import { checkForUpdates } from './updates/updateCheck.ts';
@@ -185,6 +186,7 @@ export async function startServices(options: BootOptions): Promise<BootedService
     applyColorTheme(userSettings[COLOR_THEME_SETTING]);
     // #714: the Voice settings (#934: and Reduce motion), written into every scene the core serves.
     applyScenePreferences(userSettings);
+    setExcludedFolders(userSettings[EXCLUDED_FOLDERS_SETTING]);
     // CI13 (#405): the display language, before the menu and the first window are built.
     const locale = decideDisplayLanguage(userSettings[LOCALE_SETTING], isSmoke);
     log.info(`Display language: ${locale}.`);

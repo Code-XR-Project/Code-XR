@@ -20,7 +20,7 @@ plus a Claude Code plugin that wraps it.
 | Stop | KX3 #1126 | `/code-xr stop`, `stop_scene`, `codexr stop`, and a `SessionEnd` hook: no scene outlives the chat |
 | No tokens | #1144 | `/code-xr` and its arguments run without a model turn: `plugin/hooks/launcher.js`, `src/mcp/launcherCommand.ts` (below) |
 | More commands | KX5 #1148 | `/code-xr help`, `focus`, `replay`, `turn`, `hotspots`, `metrics`, `refresh`, `export`, `status` (below), and `codexr export` (part of K7 #1108) |
-| Settings | KX6 #1154 | Rows in Claude Code's `/config` and `/code-xr config` (below): `src/settings/` |
+| Settings | KX6 #1154, KX7 #1168 | Rows in Claude Code's `/config` and `/code-xr config` (below): `src/settings/` |
 | Share | #1166 | `/code-xr share internet on` (below): guests from other networks, one code each, without the chat |
 | Clean chats | #1139 | `/code-xr clean-chats`, `clean_chats`, `codexr clean-chats`: delete this repository's old Claude Code chats, after a confirmation |
 
@@ -344,7 +344,7 @@ so a new field stays home until somebody adds it there.
 
 Claude reads none of it: not the link, not the codes, not who came.
 
-## Settings (KX6, #1154)
+## Settings (KX6, #1154; KX7, #1168)
 
 Search `Code-XR` in Claude Code's `/config`, or type `/code-xr config`. Both
 change the same values, cost no tokens and hold for all your projects.
@@ -354,12 +354,14 @@ change the same values, cost no tokens and hold for all your projects.
 | Look | `environment`, `palette`, `backgroundColor`, `groundColor` | The next `/code-xr`, which makes the scene again |
 | City | `chart`, `height`, `area`, `color` (the classic city, not Agent Flow's) | The next `/code-xr` |
 | Analysis | `autoRefresh`, `refreshDelay` | At once |
+| Analysis | `excludedFolders` (names, at any depth: `vendor, docs`) | The next `/code-xr` |
 | Opening | `openBrowser`, `firstView` (Agent Flow or the city), `port` | The next `/code-xr` |
 | Network | `network`, `certificate`, `certificateFile`, `certificateKey` (above, #1186) | The next `/code-xr` or `/code-xr share`; a new certificate at once when the network is open |
 | Agent Flow | `realTime`, `speed`, `director`, `seeThrough`, `flowHeat` | At once; what you did not change stays as you left it in the scene |
+| Your AI | `voice` (the microphone and the typed box), `voiceLanguage`, `readAloud` (all, answer, off), `aiFace`, `aiRobot`, `pointing` | At once |
 | You | `name`, `avatar` | When its page is reloaded |
 
-- **One list**, `src/settings/kitSettings.ts`. `userConfig` in `plugin.json` (the rows) and `env` in `.mcp.json` (what the server starts with) must equal it; `test/settings.test.cjs` compares them. The Agent Flow ones come from `packages/user-preferences`, shared with the extension (`codeXR.agentFlow.*`) and the IDE.
+- **One list**, `src/settings/kitSettings.ts`. `userConfig` in `plugin.json` (the rows) and `env` in `.mcp.json` (what the server starts with) must equal it; `test/settings.test.cjs` compares them. The Agent Flow and AI ones, except `pointing`, come from `packages/user-preferences`, shared with the extension (`codeXR.agentFlow.*`, `codeXR.voice.*`) and the IDE; `excludedFolders` is `codeXR.analysis.excludedFolders` there.
 - **Who stores them:** Claude Code, in its `settings.json` (`pluginConfigs`). `applySettings.ts` writes them to the core's own files under `~/.codexr`; `claude-code-settings.json` there keeps the last ones, so `codexr` in a terminal looks the same.
 - **A running server** is not told by Claude Code, so `launcher.js` sends the values with each command, and at once when one changes in `/config`. Where Claude Code has no hooks modules, a change made in `/config` counts from the next chat, and `/code-xr config` changes this chat only and prints the `/config` line that keeps it.
 - `network` off closes the local network at once; on, the next `/code-xr` opens it. `/code-xr share off` and `share on` change it. The internet is not a setting: `/code-xr share internet on` asks every time.

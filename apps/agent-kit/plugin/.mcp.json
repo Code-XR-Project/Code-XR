@@ -14,6 +14,7 @@
         "CODEXR_SETTING_color": "${user_config.color}",
         "CODEXR_SETTING_autoRefresh": "${user_config.autoRefresh}",
         "CODEXR_SETTING_refreshDelay": "${user_config.refreshDelay}",
+        "CODEXR_SETTING_excludedFolders": "${user_config.excludedFolders}",
         "CODEXR_SETTING_openBrowser": "${user_config.openBrowser}",
         "CODEXR_SETTING_firstView": "${user_config.firstView}",
         "CODEXR_SETTING_port": "${user_config.port}",
@@ -26,6 +27,12 @@
         "CODEXR_SETTING_director": "${user_config.director}",
         "CODEXR_SETTING_seeThrough": "${user_config.seeThrough}",
         "CODEXR_SETTING_flowHeat": "${user_config.flowHeat}",
+        "CODEXR_SETTING_voice": "${user_config.voice}",
+        "CODEXR_SETTING_voiceLanguage": "${user_config.voiceLanguage}",
+        "CODEXR_SETTING_readAloud": "${user_config.readAloud}",
+        "CODEXR_SETTING_aiFace": "${user_config.aiFace}",
+        "CODEXR_SETTING_aiRobot": "${user_config.aiRobot}",
+        "CODEXR_SETTING_pointing": "${user_config.pointing}",
         "CODEXR_SETTING_name": "${user_config.name}",
         "CODEXR_SETTING_avatar": "${user_config.avatar}"
       }

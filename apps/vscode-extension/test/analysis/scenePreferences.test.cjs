@@ -55,17 +55,17 @@ test('the core keeps the host payload opaque and serialises it safely inside a s
 test('without host preferences the voice runtime keeps its defaults', () => {
     for (const json of [null, '', '{}', 'not json', '{"voice":"x"}']) {
         const { runtime } = runtimeWith(json);
-        assert.deepEqual({ ...runtime.hostPreferences() }, { enabled: true, language: 'auto' }, String(json));
+        assert.deepEqual({ ...runtime.hostPreferences() }, { enabled: true, language: 'auto', readAloud: 'all' }, String(json));
     }
 });
 
 test('the runtime reads the payload the shared package builds, and rejects values outside it', () => {
-    const payload = shared.scenePreferencesPayload((key) => ({ 'voice.enabled': false, 'voice.language': 'es', 'voice.engine': 'local' })[key]);
+    const payload = shared.scenePreferencesPayload((key) => ({ 'voice.enabled': false, 'voice.language': 'es', 'voice.readAloud': 'answer' })[key]);
     const { runtime } = runtimeWith(JSON.stringify(payload));
     // #1175: one engine in every browser, so a host that still sends an engine choice is not read.
-    assert.deepEqual({ ...runtime.hostPreferences() }, { enabled: false, language: 'es' });
+    assert.deepEqual({ ...runtime.hostPreferences() }, { enabled: false, language: 'es', readAloud: 'answer' });
     const odd = runtimeWith(JSON.stringify({ voice: { enabled: 'no', language: 'fr', engine: 'cloud' } })).runtime;
-    assert.deepEqual({ ...odd.hostPreferences() }, { enabled: true, language: 'auto' });
+    assert.deepEqual({ ...odd.hostPreferences() }, { enabled: true, language: 'auto', readAloud: 'all' });
 });
 
 test('voice off in the host: the runtime does not mount', () => {
@@ -82,4 +82,58 @@ test('voice off in the host: the runtime does not mount', () => {
     assert.equal(loaded.getState().disabledByHost, true);
     assert.equal(loaded.mount(), false);
     assert.equal(runtime.getState().mounted, false);
+});
+
+/** A voice runtime with stand-ins for its parts, told of changes as the room tells it. */
+function liveRuntime(initial = {}, storage = {}) {
+    const { runtime, store } = runtimeWith(JSON.stringify({ voice: initial }), storage);
+    const seen = [];
+    const speaker = runtime.__testing.createAgentSpeaker({ localStorage: { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, String(value)) } }, { setting: () => runtime.hostPreferences().readAloud });
+    runtime.__testing.setSpeakerForTests(speaker);
+    runtime.__testing.setHudForTests({ setReadAloud: (on) => seen.push(on), setLang() {}, isReplyShown: () => false, isCommandBoxOpen: () => false, showReply: (text) => seen.push(text), setAgent() {} });
+    return { runtime, store, seen, speaker, change: (voice) => runtime.__testing.onHostPreferences({ voice: { ...initial, ...voice } }) };
+}
+
+test('#1168 a change of the settings reaches an open scene, and only what changed', () => {
+    const { runtime, change } = liveRuntime();
+    runtime.setLang('es');
+    change({ readAloud: 'answer' });
+    assert.equal(runtime.getState().lang, 'es', 'the language picked in the scene stays');
+    assert.equal(runtime.hostPreferences().readAloud, 'answer');
+    change({ readAloud: 'answer', language: 'en' });
+    assert.equal(runtime.getState().lang, 'en');
+    change({ enabled: false });
+    assert.equal(runtime.getState().disabledByHost, true);
+    change({ enabled: true });
+    assert.equal(runtime.getState().disabledByHost, false);
+});
+
+test('#1168 what is read aloud: the setting decides, the speaker button wins until it changes', () => {
+    const { store, seen, speaker, change } = liveRuntime();
+    assert.equal(speaker.enabled(), true);
+    speaker.setEnabled(false);
+    assert.equal(store.get('codexr:voice:read-aloud'), 'off');
+    change({ language: 'en' });
+    assert.equal(speaker.enabled(), false, 'another setting does not touch the button');
+    change({ readAloud: 'answer' });
+    assert.equal(speaker.enabled(), true, 'just chosen: heard');
+    change({ readAloud: 'off' });
+    assert.equal(speaker.enabled(), false);
+    speaker.setEnabled(true);
+    assert.equal(speaker.enabled(), true, 'the button still turns it on here');
+    assert.deepEqual(seen, [true, false], 'the button shows each change');
+    // Changed with no scene open: what the button said under the other value is forgotten.
+    assert.equal(liveRuntime({ readAloud: 'off' }, { 'codexr:voice:read-aloud': 'on' }).speaker.enabled(), false);
+    assert.equal(liveRuntime({ readAloud: 'answer' }, { 'codexr:voice:read-aloud': 'off' }).speaker.enabled(), true);
+});
+
+test('#1168 only the final answer: the messages before it are shown, not read', async () => {
+    const { runtime, seen } = liveRuntime({ readAloud: 'answer' });
+    const spoken = [];
+    runtime.__testing.setSpeakerForTests({ enabled: () => true, reads: () => true, speak: async (text) => { spoken.push(text); return { spoken: true }; } });
+    await runtime.__testing.onProgress({ text: 'I will read the parser.' });
+    await runtime.__testing.onProgress({ text: 'Done.' });
+    await runtime.__testing.onReply({ text: 'Done.' });
+    assert.deepEqual(seen, ['I will read the parser.', 'Done.', 'Done.']);
+    assert.deepEqual(spoken, ['Done.'], 'the answer is read even when it was also its last message');
 });

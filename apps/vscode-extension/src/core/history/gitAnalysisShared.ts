@@ -1,5 +1,6 @@
 import * as crypto from 'crypto';
 import * as path from 'path';
+import { excludedFoldersValue } from '../analysis/watchers/excludedFolders';
 import { buildBabiaStyleFilePath } from './historicalComparisonModels';
 
 /**
@@ -111,6 +112,7 @@ export function buildAnalyzerCacheKey(
     commitSha: string,
     session: AnalyzerCacheKeySession,
 ): string {
+    const excluded = excludedFoldersValue();
     return crypto.createHash('sha256')
         .update([
             cacheVersion,
@@ -118,6 +120,8 @@ export function buildAnalyzerCacheKey(
             session.targetPath,
             session.targetType,
             session.isDeep ? 'deep' : 'shallow',
+            // #1168: another list of folders to leave out reads other files.
+            ...(excluded ? [excluded] : []),
         ].join('\0'))
         .digest('hex');
 }

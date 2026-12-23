@@ -20,7 +20,8 @@ export interface ScenePreferencesPayload {
     readonly voice: {
         readonly enabled: boolean;
         readonly language: 'auto' | 'en' | 'es';
-        readonly engine: 'auto' | 'browser' | 'local';
+        /** #1168: everything the chat writes, only its final answer, or nothing. */
+        readonly readAloud: 'all' | 'answer' | 'off';
     };
     /** #1013: how authors appear in the forecast city (team ghosts, Knowledge layer, newcomer tour). */
     readonly team: {
@@ -35,6 +36,9 @@ export interface ScenePreferencesPayload {
         readonly director: boolean;
         readonly seeThrough: boolean;
         readonly heat: boolean;
+        /** #1168: the video call with the AI and the color of its robot. */
+        readonly aiFace: boolean;
+        readonly aiRobot: string;
     };
 }
 

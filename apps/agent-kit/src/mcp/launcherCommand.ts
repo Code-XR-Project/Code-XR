@@ -199,7 +199,7 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
         if (!insideGitRepository(options.root)) {
             return { text: '/code-xr needs a chat working in a Git repository.' };
         }
-        const { openBrowser, firstView } = options.runtime.currentSettings();
+        const { openBrowser, firstView, pointing } = options.runtime.currentSettings();
         const inAgentFlow = firstView !== 'city';
         const view = { ...(inAgentFlow ? { view: 'agent-flow' as const, follow: request.sessionId ?? 'current' } : {}), open: openBrowser !== false };
         let scene: SceneInfo;
@@ -230,8 +230,10 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
             options.runtime.followWhenStarted(request.sessionId as string);
         }
         const chat = request.sessionId ?? '';
-        const note = noted.has(chat) ? undefined : POINTING_NOTE;
-        noted.add(chat);
+        const note = noted.has(chat) || pointing === false ? undefined : POINTING_NOTE;
+        if (note) {
+            noted.add(chat);
+        }
         const opened = describeOpened(scene, waiting);
         const sharing = await describeSharing(options.runtime);
         return { text: `${opened}\n\n${sharing}`, ...(note ? { note } : {}) };

@@ -53,6 +53,17 @@ function launcher(overrides = {}, root = ROOT) {
     return { calls, run: (args, extra = {}) => run({ args, sessionId: 'chat-1', confirmed: false, ...extra }) };
 }
 
+test('#1168 Claude is told it can point only while the person lets it', async () => {
+    const repository = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-pointing-'));
+    fs.mkdirSync(path.join(repository, '.git'));
+    let pointing = false;
+    const { run } = launcher({ openScene: async () => ({ ...SCENE, agentFlow: null }), followWhenStarted() {}, currentSettings: () => ({ ...DEFAULT_KIT_SETTINGS, firstView: 'city', pointing }) }, repository);
+    assert.equal((await run('')).note, undefined);
+    pointing = true;
+    assert.match((await run('')).note, /focus_file/, 'turned on later in the same chat');
+    assert.equal((await run('')).note, undefined, 'once per chat');
+});
+
 test('every command of the help is a command, and none hands Claude anything', async () => {
     const { run } = launcher();
     for (const [usage] of COMMANDS.slice(1)) {

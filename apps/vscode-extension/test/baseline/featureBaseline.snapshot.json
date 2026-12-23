@@ -196,6 +196,8 @@
     "codexr | codexrTree | Code-XR"
   ],
   "settings": [
+    "codeXR.agentFlow.aiFace | boolean | true",
+    "codeXR.agentFlow.aiRobot | string | \"original\"",
     "codeXR.agentFlow.director | boolean | false",
     "codeXR.agentFlow.heat | boolean | false",
     "codeXR.agentFlow.realTime | boolean | true",
@@ -205,6 +207,7 @@
     "codeXR.agents.chatSync.claude | boolean | true",
     "codeXR.agents.chatSync.codex | boolean | false",
     "codeXR.agents.chatSync.codex | boolean | true",
+    "codeXR.analysis.excludedFolders | array | []",
     "codeXR.automations.metricThresholds | array | []",
     "codeXR.debug.verboseLogs | boolean | false",
     "codeXR.editor.askFile.useAi | boolean | false",
@@ -220,7 +223,8 @@
     "codeXR.voice.aiInterpretation | string | \"ask\"",
     "codeXR.voice.enabled | boolean | true",
     "codeXR.voice.engine | string | \"auto\"",
-    "codeXR.voice.language | string | \"auto\""
+    "codeXR.voice.language | string | \"auto\"",
+    "codeXR.voice.readAloud | string | \"all\""
   ],
   "keybindings": [],
   "shippedFiles": [

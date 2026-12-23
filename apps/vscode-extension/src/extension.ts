@@ -5,6 +5,7 @@ import { registerCommitAutomations } from './features/automations/commitAutomati
 import { registerCodexrMcpProvider } from './features/ai-agents/services/codexrMcpProvider';
 import { registerRiskLens } from './features/ai-agents/services/riskLens';
 import { isFeaturePaused, PAUSABLE_FEATURES } from './core/analysis/launch/pausedFeatures';
+import { registerExcludedFolders } from './features/analysis/services/excludedFoldersSync';
 import { registerScenePreferences } from './features/visualization-settings/scenePreferencesSync';
 import { initializePythonEnvOnStartup } from './features/python-env/commands/pythonEnvCommandRegistrations';
 import { XRFieldSchemaService } from './core/analysis/python/xrFieldSchemaService';
@@ -80,8 +81,9 @@ export async function activate(context: vscode.ExtensionContext) {
         for (const feature of PAUSABLE_FEATURES) {
             void vscode.commands.executeCommand('setContext', `codeXR.paused.${feature}`, isFeaturePaused(feature));
         }
-        // #714: codeXR.voice.* (shared with the Code-XR IDE), written into every scene the core generates.
+        // #714, #1168: codeXR.voice.*, codeXR.agentFlow.* and codeXR.analysis.excludedFolders, handed to the core.
         registerScenePreferences(context);
+        registerExcludedFolders(context);
         // #950: metric-threshold automations after commits (a notification with the prompt; no agent chat here yet, #216).
         registerCommitAutomations(context);
 
@@ -91,9 +93,7 @@ export async function activate(context: vscode.ExtensionContext) {
             { maxConcurrent: 3 },
         );
         
-        context.subscriptions.push({
-            dispose: () => startupCoordinator.dispose(),
-        });
+        context.subscriptions.push({ dispose: () => startupCoordinator.dispose() });
         const xrFieldSchemaService = XRFieldSchemaService.getInstance(context);
 
         startupCoordinator.schedule({
