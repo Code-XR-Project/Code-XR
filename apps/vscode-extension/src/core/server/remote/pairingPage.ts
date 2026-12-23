@@ -2,7 +2,7 @@ import { CODEXR_BRAND_MARK_SVG } from './brandMark';
 
 /**
  * Guest-facing pages served over the Cloudflare tunnel, and the one that asks
- * its name to a device of the local network (#1202).
+ * its name to a device of the local network (#1203).
  *
  * These are the only CodeXR screens a remote guest sees before joining, so they
  * follow the product site's identity (black canvas, neon-blue accent, glass
@@ -211,7 +211,7 @@ prepareIdentity();
 }
 
 /**
- * #1202: asks its name to a device of the local network, once per scene. The
+ * #1203: asks its name to a device of the local network, once per scene. The
  * link has let it in already, so there is no code; the last name used in this
  * browser is written in the field.
  */

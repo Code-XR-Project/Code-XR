@@ -60,7 +60,7 @@ export interface CollaborationPeer {
     id: string;
     socket: WebSocket;
     session: AuthenticatedCollaborationSession | null;
-    /** Who somebody with no session said they are (#1202). */
+    /** Who somebody with no session said they are (#1203). */
     profile?: CollaborationProfile | null;
     joinedRoom: boolean;
     roomId: string | null;

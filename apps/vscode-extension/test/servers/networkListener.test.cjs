@@ -191,7 +191,7 @@ test('#1181 the network gets in with the link only, sees no folder of this compu
     }
 });
 
-test('#1202 another device of the network is asked its name once per scene; this computer never is', async (t) => {
+test('#1203 another device of the network is asked its name once per scene; this computer never is', async (t) => {
     if (!ownAddress) {
         t.skip('no network here');
         return;

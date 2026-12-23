@@ -669,7 +669,7 @@ export class HttpServer {
         await this.staticAssets.serveStaticFile(req, res, url, rewriteHtml);
     }
 
-    /** Somebody on another device of the network (#1202): not this computer, nor a guest of the tunnel, nor a page this computer's person opened as themselves. */
+    /** Somebody on another device of the network (#1203): not this computer, nor a guest of the tunnel, nor a page this computer's person opened as themselves. */
     private isNetworkVisitor(req: http.IncomingMessage): boolean {
         return !this.policy.isRemoteRequest(req) && !this.policy.isLocalRequest(req, isLoopbackAddress) && !this.remoteSessionAuthority.resolveCookie(req.headers.cookie);
     }

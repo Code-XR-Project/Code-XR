@@ -54,7 +54,7 @@ says them to everybody in the room.
   person does something in it, and no page can change that, so there the greeting
   waits for their first click, key, touch or "Enter VR", whatever it was for.
   Nothing on the screen asks for it. Who joins from another device has already
-  pressed a button in the page that asks their name (#1202) or their code, and
+  pressed a button in the page that asks their name (#1203) or their code, and
   Chrome takes that click as enough.
 - **Who counts as arriving**: a browser tab the room has not greeted yet. A
   dropped connection, a reload and a further view of the person on this computer

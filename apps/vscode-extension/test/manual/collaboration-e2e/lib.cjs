@@ -59,7 +59,7 @@ async function enterAs(page, name) {
   if (name) { await page.fill('#name', name); await page.click('#enter'); } else { await page.click('#anonymous'); }
   await page.waitForFunction(() => !document.getElementById('visitor') && document.readyState === 'complete', null, { timeout: 30000 });
 }
-/** Another device of the network: asked its name (#1202) before the scene. */
+/** Another device of the network: asked its name (#1203) before the scene. */
 async function lanGuest(browser, logs, tag = 'lan', url = 'https://' + LAN_HOST + ':3000/', private_ = null, name = 'Leia') {
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1000, height: 700 } });
   await routeLibs(ctx); const page = await ctx.newPage(); watch(page, tag, logs); watchPrivate(page, tag, logs, private_);

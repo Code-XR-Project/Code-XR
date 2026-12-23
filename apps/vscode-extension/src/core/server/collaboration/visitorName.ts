@@ -6,7 +6,7 @@ import { readJsonBody, sendErrorResponse } from '../http/httpRespond';
 import { renderVisitorNamePage } from '../remote/pairingPage';
 
 /**
- * The name of who comes in from another device of the same network (#1202).
+ * The name of who comes in from another device of the same network (#1203).
  * Guests from other networks write theirs while they are paired; these have no
  * pairing, so the first page of a shared scene they open is one that asks. It
  * is asked once per scene: the answer is a cookie of the browser, and goes with

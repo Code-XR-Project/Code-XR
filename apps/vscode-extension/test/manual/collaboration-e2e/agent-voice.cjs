@@ -209,7 +209,7 @@ async function run(mailbox, reopenLan, click) {
   console.log('ok  Escape on the host cuts the reading for everybody');
 }
 
-/** #1200, #1202: a browser that wants a click. The one on the page that asks the name is enough; a page opened with none waits, and does not ask for it. */
+/** #1200, #1203: a browser that wants a click. The one on the page that asks the name is enough; a page opened with none waits, and does not ask for it. */
 async function firstClick(made, address) {
   const greeted = (text) => people.host.evaluate((name) => window.__greetings.filter((greeting) => greeting.text.includes(name)).length, text);
   const page = await lanGuest(made, logs, 'click', address, PRIVATE, 'Hera Syndulla');
