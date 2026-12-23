@@ -1,5 +1,6 @@
 import * as http from 'http';
 import * as crypto from 'crypto';
+import { nameLanguageOf } from '../../collaboration/anonymousName';
 import { CollaborationProfile, DEFAULT_COLLABORATION_PROFILE } from '../../collaboration/collaborationProfile';
 import { invitationTokenOf, isWholeInvitationToken } from '../../remote-access/invitationLink';
 import { RemoteSessionAuthority } from '../../remote-access/remoteSessionAuthority';
@@ -78,6 +79,7 @@ export class RemotePairingApi {
             const result = this.deps.authority.createBrowserIdentity({
                 invitationToken: String(payload.invitationToken || ''),
                 remoteAddress: getRemoteAddress(req),
+                language: nameLanguageOf(req.headers['accept-language']),
             });
             sendJsonResponse(res, 200, result);
         } catch (error) {

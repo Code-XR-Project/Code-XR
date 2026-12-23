@@ -44,7 +44,7 @@ last one counts the rest (`+2`).
 ## The greeting (#1200)
 
 The face greets by name whoever starts the session or joins it: "Welcome to the
-session, Leia." or "Me alegro de que estés de vuelta, Anakin." It waves, the words
+session, Ana." or "Me alegro de que estés de vuelta, Paco." It waves, the words
 show along the top of the panel for at least six seconds, and Code-XR's own voice
 says them to everybody in the room.
 
@@ -61,8 +61,8 @@ says them to everybody in the room.
   do not. Once a room has been empty for two minutes it starts over.
 - **Coming back**: a browser that was greeted before under the same name gets
   other phrases.
-- **No name set**: it says "User" ("Usuario" in Spanish). The random name the room
-  gives them, such as Leia, stays on their avatar only, to tell people apart.
+- **No name set**: it says "User" ("Usuario" in Spanish). The room numbers them
+  (User1, User2, #1210) over their avatar and everywhere else, to tell people apart.
 - **Phrases**: five for each case in Spanish and in English, never the same one
   twice in a row, in the language chosen on the page of the person who arrives.
   They are in `src/core/voice/agentGreeting.ts`.

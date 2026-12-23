@@ -231,7 +231,7 @@ Right below it sit **View remote status** and **Stop remote connection**, and fu
 
 ### 2. Guest: pick how you will appear
 
-The link opens this page. Continue as anonymous, with an alias Code-XR reserves for you, or type a custom name of 2 to 32 characters. Then press **Request access**, which puts you in the waiting room: no code, no entry.
+The link opens this page. Continue without a name, as the User1 or User2 that Code-XR gives you, or type a custom name of 2 to 32 characters. Then press **Request access**, which puts you in the waiting room: no code, no entry.
 
 | | |
 |:---:|:---:|

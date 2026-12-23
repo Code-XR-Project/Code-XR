@@ -60,7 +60,7 @@ export class VisitorNames {
         return asks ? renderVisitorNamePage() : html;
     }
 
-    /** `POST { name }`; an empty one goes in with a random name. */
+    /** `POST { name }`; an empty one goes in as User1, User2.... */
     public async handleAnswer(request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
         if (request.method !== 'POST') {
             sendErrorResponse(response, 405, 'Method not allowed');

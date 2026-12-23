@@ -34,7 +34,6 @@ export class CollaborationRoomRegistry {
             presence: new Map<string, SharedPresenceState>(),
             participants: new Map<string, ParticipantState>(),
             presenterPeerId: null,
-            nextDisplayNameIndex: 0,
         };
         this.rooms.set(normalizedRoomId, created);
         return created;

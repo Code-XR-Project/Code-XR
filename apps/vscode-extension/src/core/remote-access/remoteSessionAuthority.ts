@@ -7,7 +7,7 @@ import {
     ASSIGNABLE_AVATAR_IDS,
     normalizeCollaborationProfile,
 } from '../collaboration/collaborationProfile';
-import { buildStarWarsDisplayName } from '../collaboration/anonymousName';
+import { AnonymousNames, type NameLanguage } from '../collaboration/anonymousName';
 import { INVITATION_TOKEN_BYTES } from './invitationLink';
 import {
     AuthenticatedCollaborationSession,
@@ -107,7 +107,12 @@ export class RemoteSessionAuthority {
     private readonly extensionTokens = new Map<string, string>();
     private readonly browserTokens = new Map<string, OneTimeBrowserToken>();
     private readonly browserIdentities = new Map<string, BrowserIdentityRecord>();
-    private nextAnonymousNameIndex = 0;
+    /** What the people of this scene are called when they give no name; the room shares it. */
+    public readonly anonymousNames = new AnonymousNames();
+
+    constructor() {
+        this.anonymousNames.hold('invitations', () => this.anonymousAliases());
+    }
 
     public onPairingRequest(listener: (event: PairingRequestCreatedEvent) => void): () => void {
         this.events.on('pairing-request', listener);
@@ -148,6 +153,7 @@ export class RemoteSessionAuthority {
     public createBrowserIdentity(input: {
         invitationToken: string;
         remoteAddress: string;
+        language?: NameLanguage;
     }): { identityToken: string; anonymousAlias: string; expiresAt: number } {
         this.cleanup();
         const invitationHash = this.requireInvitation(input.invitationToken);
@@ -160,7 +166,7 @@ export class RemoteSessionAuthority {
         if (identitiesForAddress >= MAX_IDENTITIES_PER_ADDRESS) {
             throw new Error('too-many-pairing-requests');
         }
-        const anonymousAlias = this.createAnonymousAlias();
+        const anonymousAlias = this.anonymousNames.next(input.language);
         const identityToken = this.randomToken(24);
         const hash = this.hash(identityToken);
         const expiresAt = Date.now() + BROWSER_IDENTITY_TTL_MS;
@@ -208,6 +214,8 @@ export class RemoteSessionAuthority {
                 input.remoteAddress,
             );
             anonymousAlias = identity.anonymousAlias;
+        } else if (profile.identityMode === 'anonymous') {
+            anonymousAlias = this.anonymousNames.next();
         }
 
         const requestId = this.randomToken(18);
@@ -222,7 +230,7 @@ export class RemoteSessionAuthority {
             codeValid: true,
             displayName: profile.identityMode === 'custom'
                 ? profile.customName
-                : anonymousAlias || 'Usuario anonimo de Code-XR',
+                : anonymousAlias!,
             remoteAddress: input.remoteAddress,
             installationId: this.normalizeInstallationId(input.installationId),
             profile,
@@ -596,24 +604,10 @@ export class RemoteSessionAuthority {
         return identity;
     }
 
-    private createAnonymousAlias(): string {
-        const reservedNames = new Set(
-            [
-                ...Array.from(this.browserIdentities.values()).map((identity) => identity.anonymousAlias),
-                ...Array.from(this.pairingRequests.values())
-                    .map((request) => request.anonymousAlias)
-                    .filter((value): value is string => !!value),
-                ...Array.from(this.sessions.values())
-                    .map((session) => session.anonymousAlias)
-                    .filter((value): value is string => !!value),
-            ].map((value) => value.toLocaleLowerCase()),
-        );
-        let candidate = '';
-        do {
-            candidate = buildStarWarsDisplayName(this.nextAnonymousNameIndex);
-            this.nextAnonymousNameIndex += 1;
-        } while (reservedNames.has(candidate.toLocaleLowerCase()));
-        return candidate;
+    /** The numbered names given to who has not entered yet, or may come back with their session (#1210). */
+    private anonymousAliases(): string[] {
+        const unnamed = [...this.pairingRequests.values(), ...this.sessions.values()].filter((entry) => entry.profile.identityMode === 'anonymous');
+        return [...this.browserIdentities.values(), ...unnamed].map((entry) => entry.anonymousAlias ?? '');
     }
 
     private randomToken(bytes: number): string {

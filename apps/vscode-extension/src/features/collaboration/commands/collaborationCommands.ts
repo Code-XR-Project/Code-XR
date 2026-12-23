@@ -38,7 +38,7 @@ export function getCollaborationCommandRegistrations(
                 const selection = await vscode.window.showQuickPick([
                     {
                         label: 'Anonymous',
-                        description: 'The room will assign a Star Wars alias',
+                        description: 'The others see you as User1, User2...',
                         mode: 'anonymous' as const,
                     },
                     {

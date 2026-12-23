@@ -789,6 +789,7 @@ export class HttpServer {
             authorizeUpgrade: (request) => this.policy.isWebSocketAuthorized(request),
             resolveSession: (request) => this.remoteSessionAuthority.resolveCookie(request.headers.cookie),
             resolveProfile: (request) => this.visitorNames.profileOf(request),
+            anonymousNames: this.remoteSessionAuthority.anonymousNames,
             isLocalRequest: (request) => this.policy.isLocalRequest(request, isLoopbackAddress),
             guestViewOf: (request) => this.viewOf(request),
             cameWithLink: (request) => this.cameWithLink(request),

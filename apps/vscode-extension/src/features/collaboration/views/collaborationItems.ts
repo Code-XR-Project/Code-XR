@@ -47,7 +47,7 @@ export class CollaborationItemFactory {
                 { command: 'codeXR.collaboration.selectIdentity', title: 'Change name' },
                 new vscode.ThemeIcon(profile.identityMode === 'custom' ? 'account' : 'eye-closed'),
                 'Choose between a custom name and staying anonymous. '
-                + 'While anonymous, each room assigns you a Star Wars alias on connect.',
+                + 'While anonymous, the others see you as User1, User2...',
             ),
             new CollaborationTreeItem(
                 'Avatar',
