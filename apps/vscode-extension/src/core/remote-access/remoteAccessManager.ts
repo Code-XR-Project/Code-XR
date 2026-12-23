@@ -52,6 +52,7 @@ interface RemoteCapableServer {
     createInvitation(): string;
     getRemoteSessionAuthority(): RemoteSessionAuthority;
     setRemotePublicUrl(publicUrl: string | null): void;
+    setRemoteChatVisible?(visible: boolean): void;
 }
 
 interface GuestConnection {
@@ -128,6 +129,8 @@ export class RemoteAccessManager implements HostDisposable {
             return { ...DEFAULT_REMOTE_ACCESS_STATE };
         }
 
+        // #1219: before anybody can come in, however the share started and whatever the last one allowed.
+        remoteServer.setRemoteChatVisible?.(false);
         this.updateState(serverId, { status: 'starting', pendingRequests: 0 });
         const authority = remoteServer.getRemoteSessionAuthority();
         const record: ShareRecord = { process: this.spawnTunnel(binaryPath, server.url), stopping: false, ...this.listenToPairing(serverId, authority, onDemand) };
@@ -383,6 +386,16 @@ export class RemoteAccessManager implements HostDisposable {
 
     public async stopAll(): Promise<void> {
         await Promise.all(Array.from(this.shares.keys()).map((serverId) => this.stopSharing(serverId, false)));
+    }
+
+    /** Lets the guests of a shared server read the words of the AI chat, or not any more (#1219). The person agreed before. */
+    public setGuestsReadChat(serverId: string, visible: boolean): void {
+        const server = getActiveServerRegistry().getServer(serverId);
+        if (server?.remoteAccess?.status !== 'shared') {
+            throw new Error('This server is not shared across networks.');
+        }
+        this.getRemoteServer(server)?.setRemoteChatVisible?.(visible);
+        this.updateState(serverId, { ...server.remoteAccess, guestsReadChat: visible });
     }
 
     public async copyInvitation(serverId: string): Promise<void> {

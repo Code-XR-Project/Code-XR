@@ -396,7 +396,7 @@ export class HttpServer {
         this.remotePublicUrl = publicUrl;
     }
 
-    /** #1166: whether guests from other networks see the words of the chat in Agent Flow (guestView.ts); they do unless told otherwise. And, only once told so, the conversation from the scene (#1202). */
+    /** #1166: whether guests from other networks see the words of the chat in Agent Flow (guestView.ts) and the conversation from the scene (#1202): only once told so (#1219). */
     public setRemoteChatVisible(visible: boolean): void {
         this.guestView.chatVisible = this.guestView.conversationVisible = visible;
         // #1202: who is already here gets the conversation, or loses it, now.

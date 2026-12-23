@@ -3,6 +3,7 @@ import { ActiveServer } from '../../../core/server/registry/activeServerModel';
 import { getActiveServerRegistry } from '../../../core/server/registry/activeServerRegistry';
 import { ServerControl } from '../../../core/server/serverControl';
 import { openServerInBrowser, openServerInPanel, openServerWhereLaunched } from '../services/serverOpenActions';
+import { confirmGuestsReadChat, confirmSharing } from '../../../core/remote-access/sharingConsent';
 import { withServer } from '../services/withServer';
 import { showHeadsetQrPanel } from '../services/headsetQrPanel';
 import { NetworkUtils } from '../../../core/server/networkUtils';
@@ -156,6 +157,9 @@ export class ServerActionHandlers {
 
     public static async startRemoteAccess(serverId: string): Promise<void> {
         const manager = this.requireRemoteManager();
+        if (!await confirmSharing()) {
+            return;
+        }
         const state = await manager.startSharing(serverId);
         if (state.status === 'shared' && state.invitationUrl) {
             await vscode.env.clipboard.writeText(state.invitationUrl);
@@ -168,6 +172,19 @@ export class ServerActionHandlers {
     public static async copyRemoteInvitation(serverId: string): Promise<void> {
         const manager = this.requireRemoteManager();
         await manager.copyInvitation(serverId);
+    }
+
+    /** #1219: lets the guests read the AI chat, asking first, or takes it back at once. */
+    public static async toggleGuestChat(serverId: string): Promise<void> {
+        const manager = this.requireRemoteManager();
+        const allow = getActiveServerRegistry().getServer(serverId)?.remoteAccess?.guestsReadChat !== true;
+        if (allow && !await confirmGuestsReadChat()) {
+            return;
+        }
+        manager.setGuestsReadChat(serverId, allow);
+        void vscode.window.showInformationMessage(allow
+            ? 'Guests can read the AI chat now: in Agent Flow, from its next step on or as soon as they reload the page.'
+            : 'Guests cannot read the AI chat any more. What they already read stays on their page until they reload it.');
     }
 
     public static async stopRemoteAccess(serverId: string): Promise<void> {
@@ -573,6 +590,11 @@ export class ServerActionHandlers {
                     description: 'View pending requests and tunnel status',
                     action: 'remoteStatus',
                 },
+                ...(server.remoteAccess.status === 'shared' ? [{
+                    label: server.remoteAccess.guestsReadChat ? 'Hide the AI chat from guests' : 'Let guests read the AI chat',
+                    description: server.remoteAccess.guestsReadChat ? 'Now they read your prompts and its commands' : 'Now they only see which files it touches',
+                    action: 'toggleGuestChat',
+                }] : []),
                 {
                     label: 'Stop remote connection',
                     description: 'Close the tunnel and revoke the remote sessions',
@@ -602,37 +624,24 @@ export class ServerActionHandlers {
     private static async executeAction(action: string, server: ActiveServer): Promise<void> {
         logger.debug(() => `Executing action '${action}' on server ${server.id}`);
         
-        switch (action) {
-            case 'openInBrowser':
-                await this.openInBrowser(server.id);
-                break;
-            case 'openInPanel':
-                await this.openInPanel(server.id);
-                break;
-            case 'copyUrl':
-                await this.copyUrl(server.id);
-                break;
-            case 'showDetails':
-                await this.showServerDetails(server.id);
-                break;
-            case 'startRemoteAccess':
-                await this.startRemoteAccess(server.id);
-                break;
-            case 'copyRemoteInvitation':
-                await this.copyRemoteInvitation(server.id);
-                break;
-            case 'remoteStatus':
-                await this.showRemoteStatus(server.id);
-                break;
-            case 'stopRemoteAccess':
-                await this.stopRemoteAccess(server.id);
-                break;
-            case 'stopServer':
-                await this.stopServer(server.id);
-                break;
-            default:
-                logger.error(`Unknown action: ${action}`);
-                void vscode.window.showErrorMessage(`Unknown action: ${action}`);
+        const actions: Readonly<Record<string, (serverId: string) => Promise<void>>> = {
+            openInBrowser: (serverId) => this.openInBrowser(serverId),
+            openInPanel: (serverId) => this.openInPanel(serverId),
+            copyUrl: (serverId) => this.copyUrl(serverId),
+            showDetails: (serverId) => this.showServerDetails(serverId),
+            startRemoteAccess: (serverId) => this.startRemoteAccess(serverId),
+            copyRemoteInvitation: (serverId) => this.copyRemoteInvitation(serverId),
+            remoteStatus: (serverId) => this.showRemoteStatus(serverId),
+            toggleGuestChat: (serverId) => this.toggleGuestChat(serverId),
+            stopRemoteAccess: (serverId) => this.stopRemoteAccess(serverId),
+            stopServer: (serverId) => this.stopServer(serverId),
+        };
+        const run = actions[action];
+        if (!run) {
+            logger.error(`Unknown action: ${action}`);
+            void vscode.window.showErrorMessage(`Unknown action: ${action}`);
+            return;
         }
+        await run(server.id);
     }
 }

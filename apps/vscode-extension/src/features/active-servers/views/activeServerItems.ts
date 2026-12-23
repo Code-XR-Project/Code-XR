@@ -361,6 +361,7 @@ export class ActiveServerItemFactory {
                     server,
                     'action-item',
                 ),
+                ...(status === 'shared' ? [this.createGuestChatItem(server)] : []),
                 this.createCommandItem(
                     'Stop remote connection',
                     undefined,
@@ -404,6 +405,20 @@ export class ActiveServerItemFactory {
                 'action-item',
             ),
         ];
+    }
+
+    /** #1219: guests see which files the agent touches, not the words of the chat, until the person allows it. */
+    private static createGuestChatItem(server: ActiveServer): ActiveServerTreeItem {
+        const allowed = server.remoteAccess?.guestsReadChat === true;
+        return this.createCommandItem(
+            allowed ? 'Guests can read the AI chat' : 'Guests cannot read the AI chat',
+            allowed ? 'click to take it back' : 'click to let them',
+            allowed ? 'eye' : 'eye-closed',
+            'codeXR.activeServers.toggleGuestChat',
+            server,
+            'action-item',
+            'Whether guests from other networks read your prompts and the commands of your AI agent in Agent Flow. Your local network is not affected.',
+        );
     }
 
     static createActionItems(server: ActiveServer): ActiveServerTreeItem[] {

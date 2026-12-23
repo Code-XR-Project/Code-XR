@@ -5,6 +5,7 @@ import { handleHttpModeClick, handlePortClick, handleAutoOpenClick, handleOpenMo
 import { MultiServerLauncher } from '../../../core/server/multiServerLauncher';
 import { ServerSettingsManager, ServerSettings } from '../../../core/server/serverSettingsManager';
 import { CloudflaredBinaryManager } from '../../../core/remote-access/cloudflaredBinaryManager';
+import { confirmSharingEverything } from '../../../core/remote-access/sharingConsent';
 import { RemoteAccessManager } from '../../../core/remote-access/remoteAccessManager';
 import { getLogger } from '../../../platform/logging/sink';
 
@@ -216,7 +217,7 @@ export async function configureRemoteAccess(): Promise<void> {
         title: 'Cross-network connections',
         placeHolder: current ? 'Currently enabled' : 'Currently disabled',
     });
-    if (!selection) {
+    if (!selection || (selection.enabled && !current && !await confirmSharingEverything())) {
         return;
     }
     await settingsManager.updateServerSettings({

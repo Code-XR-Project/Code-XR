@@ -26,6 +26,8 @@ export interface RemoteAccessState {
     pendingRequests: number;
     /** Why the link may not open yet, for the person who shares it (publicLinkCheck.ts); absent while it opens from here. */
     linkAdvice?: string;
+    /** Whether its guests read the words of the AI chat (#1219); no share starts so. */
+    guestsReadChat?: boolean;
     error?: string;
 }
 

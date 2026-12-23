@@ -302,6 +302,7 @@
     "codeXR.activeServers.stopAllServers",
     "codeXR.activeServers.stopRemoteAccess",
     "codeXR.activeServers.stopServer",
+    "codeXR.activeServers.toggleGuestChat",
     "codeXR.agentChats.openIn",
     "codeXR.agentChats.openInIde",
     "codeXR.agentChats.showInAgentFlow",

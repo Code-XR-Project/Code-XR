@@ -83,13 +83,13 @@
     "commands.internalByKind": {
       "legacy-alias": 2,
       "programmatic": 3,
-      "tree-item": 32
+      "tree-item": 33
     }
   },
   "informational": {
-    "src.files": 594,
-    "src.lines": 103470,
-    "src.functions": 8847,
+    "src.files": 596,
+    "src.lines": 103573,
+    "src.functions": 8866,
     "src.unreachableLines": 2700,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -293,11 +293,11 @@
       },
       {
         "file": "src/core/remote-access/remoteAccessManager.ts",
-        "lines": 647
+        "lines": 660
       },
       {
         "file": "src/features/active-servers/views/handleServerActions.ts",
-        "lines": 639
+        "lines": 648
       },
       {
         "file": "src/core/remote-access/remoteSessionAuthority.ts",

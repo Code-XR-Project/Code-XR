@@ -24,6 +24,7 @@ type ServerIdAction =
     | 'copyRemoteInvitation'
     | 'stopRemoteAccess'
     | 'showRemoteStatus'
+    | 'toggleGuestChat'
     | 'stopServer'
     | 'showServerDetails'
     | 'regeneratePairingCode';
@@ -40,6 +41,7 @@ const SERVER_ID_COMMANDS: readonly ServerIdCommand[] = [
     { id: 'codeXR.activeServers.copyRemoteInvitation', description: 'Copy remote invitation', action: 'copyRemoteInvitation', errorMessage: 'Failed to copy remote invitation' },
     { id: 'codeXR.activeServers.stopRemoteAccess', description: 'Stop remote access', action: 'stopRemoteAccess', errorMessage: 'Failed to stop remote access' },
     { id: 'codeXR.activeServers.showRemoteStatus', description: 'Show remote access status', action: 'showRemoteStatus', errorMessage: 'Failed to show remote access status' },
+    { id: 'codeXR.activeServers.toggleGuestChat', description: 'Let the guests from other networks read the AI chat, or not any more', action: 'toggleGuestChat', errorMessage: 'Failed to change what guests read' },
     { id: 'codeXR.activeServers.stopServer', description: 'Stop active server', action: 'stopServer', errorMessage: 'Failed to stop active server' },
     { id: 'codeXR.activeServers.showDetails', description: 'Show active server details', action: 'showServerDetails', errorMessage: 'Failed to show active server details' },
     { id: 'codeXR.activeServers.regeneratePairingCode', description: 'Generate a new pairing code', action: 'regeneratePairingCode', errorMessage: 'Failed to generate a new pairing code' },

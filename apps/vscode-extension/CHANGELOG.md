@@ -8,6 +8,10 @@
   - Classic analysis, dependency graph, historical comparison, project evolution, Agent Flow, or the scene's own start (the default).
   - The same menu can leave everything closed when an analysis starts (Auto-Open).
   - Without Git history or an agent chat the default stays, and a notification says why.
+- **Guests from other networks do not read your AI chat** (#1219): in Agent Flow they see which files the agent touches, not your prompts or its commands, until you allow it.
+  - "Guests cannot read the AI chat", under Cross-network connection in Active Servers: click to let them, after a question, and click again to take it back.
+  - Every share starts without the chat. Your local network is not affected.
+  - Before sharing, Code-XR says what a guest sees, does not see and can do.
 - **Open Project in Agent Flow** (AI AGENTS, Command Palette, #1218): analyses the whole project and follows your newest live Claude Code or Codex chat. Run it again and the scene that is running opens.
 - **Explore Alternative Futures...** (Command Palette, #997): describe a change and Claude Code implements it in two to four ways at once (Minimal change, Clean structure, Defensive and tested, or your own strategies), each in its own disposable git worktree.
   - Every result is committed on its own branch and measured against the same commit: complexity added to product code and to tests, lines of code, functions, files, lines added and removed, the file that grows most, and your test command.

@@ -39,7 +39,7 @@ const CONNECTED_AT = new Date(NOW - 125_000);
 
 const PUBLIC_STATICS = [
     'showServerActions', 'openInBrowser', 'openInPanel', 'copyUrl', 'copyLanUrl',
-    'startRemoteAccess', 'copyRemoteInvitation', 'stopRemoteAccess',
+    'startRemoteAccess', 'copyRemoteInvitation', 'stopRemoteAccess', 'toggleGuestChat',
     'showParticipantDetails', 'removeParticipant', 'regeneratePairingCode',
     'showRemoteStatus', 'stopServer', 'showServerDetails', 'stopAllServers',
     'refreshServers',
@@ -224,7 +224,7 @@ const SCENARIOS = {
     'quick pick with the remote setting on: Start remote connection': {
         servers: [HTTP_SERVER],
         remoteEnabled: true,
-        answers: [pick('Start remote connection')],
+        answers: [pick('Start remote connection'), 'Share it'],
         run: async (H, ids) => H.call('showServerActions', ids[0]),
     },
     'quick pick on a starting tunnel lists the shared entries': {
@@ -274,6 +274,7 @@ const SCENARIOS = {
     },
     'remote access through the manager': {
         servers: [HTTP_SERVER],
+        answers: ['Share it'],
         run: async (H, ids) => {
             await H.call('startRemoteAccess', ids[0]);
             await H.call('copyRemoteInvitation', ids[0]);
@@ -283,7 +284,21 @@ const SCENARIOS = {
     'remote access started but not shared: no clipboard': {
         servers: [HTTP_SERVER],
         remoteStartState: { status: 'starting', pendingRequests: 0 },
+        answers: ['Share it'],
         run: async (H, ids) => H.call('startRemoteAccess', ids[0]),
+    },
+    'sharing not agreed to: nothing starts': {
+        servers: [HTTP_SERVER],
+        run: async (H, ids) => H.call('startRemoteAccess', ids[0]),
+    },
+    'the AI chat for guests: not agreed, agreed, and taken back without asking': {
+        servers: [{ ...HTTP_SERVER, remoteAccess: SHARED_STATE }, { ...HTTPS_SERVER, remoteAccess: { ...SHARED_STATE, guestsReadChat: true } }],
+        answers: [undefined, 'Let them read it'],
+        run: async (H, ids) => {
+            await H.call('toggleGuestChat', ids[0]);
+            await H.call('toggleGuestChat', ids[0]);
+            await H.call('toggleGuestChat', ids[1]);
+        },
     },
     'participant details: a remote guest removed, the session revoked': {
         servers: [{ ...HTTP_SERVER, runtime: 'participants' }],
@@ -492,6 +507,9 @@ async function runScenario(scenario) {
                 },
                 stopSharing: async (...args) => {
                     transcript.calls.push(['stopSharing', ...args]);
+                },
+                setGuestsReadChat: (...args) => {
+                    transcript.calls.push(['setGuestsReadChat', ...args]);
                 },
                 stopAll: async () => {
                     transcript.calls.push(['stopAll']);
