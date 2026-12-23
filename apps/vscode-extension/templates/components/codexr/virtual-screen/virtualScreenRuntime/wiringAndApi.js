@@ -64,7 +64,10 @@
         }
       });
       refs.headerButtons.stop.addEventListener('click', function () {
-        stopCapture('Sharing stopped.', { minimizeAfterStop: true });
+        // With idle content waiting (#1165), ending one's own share gives the
+        // panel back to it instead of folding the screen away.
+        const backToIdleContent = state.streamSourceType === 'local' && state.idleContentActive && !!refs.idleRoot;
+        stopCapture('Sharing stopped.', { minimizeAfterStop: !backToIdleContent });
         showChrome();
       });
     }
@@ -195,6 +198,11 @@
         win.clearTimeout(refs.infoOverlayTimer);
         refs.infoOverlayTimer = null;
       }
+      if (refs.idleNoticeTimer) {
+        win.clearTimeout(refs.idleNoticeTimer);
+        refs.idleNoticeTimer = null;
+      }
+      refs.idleRoot = null;
       closeSignalingSocket();
       getCollaborationClient()?.unregisterEntityRuntime?.('screen', getScreenId());
       if (refs.root?.parentElement) {
@@ -231,6 +239,9 @@
       adjustSize,
       setScreenWidth,
       setDisplayName,
+      setIdleContent,
+      setIdleContentActive,
+      isIdleContentShown,
       placeInFrontOfUser,
       publishInitialSharedState,
       flushInitialSharedState,
