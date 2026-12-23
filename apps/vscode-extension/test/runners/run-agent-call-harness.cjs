@@ -23,7 +23,7 @@ const shotsDir = option('--shots');
 const framesDir = option('--frames');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** The open chat, the host's voice, a recognizer and a screen to share, before any page script runs. */
+/** The open chat, the host's voice, a microphone and a screen to share, before any page script runs. */
 function installStandIns() {
     window.__CODEXR_VIRTUAL_SCREEN_CONFIG__ = {
         enabled: true, broadcastEnabled: false, sceneSelector: '#scene', followAnchorSelector: '#rig',
@@ -50,16 +50,24 @@ function installStandIns() {
     new Uint8Array(samples.buffer).forEach((byte) => { binary += String.fromCharCode(byte); });
     const pcm = btoa(binary);
     window.CodeXRVoiceOutputHost = { status: () => ({ state: 'ready' }), download: () => ({ state: 'ready' }), speak: () => ({ ok: true, sampleRate: 22050, pcm: [pcm] }) };
-    const fake = { current: null };
-    window.__voiceFake = fake;
-    window.SpeechRecognition = window.webkitSpeechRecognition = class {
-        start() { fake.current = this; setTimeout(() => this.onstart?.(), 10); }
-        stop() { setTimeout(() => this.finish(), 10); }
-        abort() { this.stop(); }
-        finish() { if (fake.current === this) { fake.current = null; this.onend?.(); } }
-        emit(text) { const result = [{ transcript: text, confidence: 0.9 }]; result.isFinal = true; this.onresult?.({ resultIndex: 0, results: [result] }); }
+    // The microphone (a tone) and the local speech model, which hears what the test says.
+    const speech = { listening: false, words: '' };
+    window.__voiceFake = speech;
+    window.navigator.mediaDevices.getUserMedia = async () => {
+        const context = new window.AudioContext();
+        const oscillator = context.createOscillator();
+        const destination = context.createMediaStreamDestination();
+        oscillator.connect(destination);
+        oscillator.start();
+        return destination.stream;
     };
-    window.localStorage.setItem('codexr:voice:consent', 'granted');
+    window.CodeXRVoiceSpeechHost = {
+        status: () => ({ state: 'ready' }), download: () => ({ state: 'ready' }),
+        stream: (piece, answer) => {
+            speech.listening = !piece.end;
+            if (piece.end) { setTimeout(() => answer({ requestId: piece.requestId, final: true, ok: true, text: speech.words }), 100); }
+        },
+    };
     window.localStorage.setItem('codexr:voice:lang', 'en');
     window.navigator.mediaDevices.getDisplayMedia = async () => {
         const canvas = document.createElement('canvas');
@@ -123,9 +131,9 @@ async function shot(page, name) {
 
 async function talk(page, words) {
     await page.keyboard.down('v');
-    await until(page, () => !!window.__voiceFake.current);
+    await until(page, () => window.__voiceFake.listening);
     await phase(page, 'listening');
-    return async () => { await page.evaluate((text) => window.__voiceFake.current.emit(text), words); await page.keyboard.up('v'); };
+    return async () => { await page.evaluate((text) => window.__voiceFake.words = text, words); await page.keyboard.up('v'); };
 }
 
 const tiles = (page) => page.evaluate(() => window.CodeXRAgentCallRuntime.getState().tiles);
