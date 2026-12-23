@@ -1,6 +1,7 @@
 import type { AgentSessionsApi, AgentSessionState, WorktreeStatusView } from '../../shared/agentSession.ts';
 import { el } from '../dom.ts';
 import { mergeOutcome, suggestedCommitMessage, worktreeActions, worktreeSummary } from './worktreeModel.ts';
+import { errorText } from '../../shared/ipcError.ts';
 
 /**
  * AF12 (#277): the Worktree bar of a chat that runs in its own git worktree,
@@ -185,8 +186,4 @@ export function createWorktreeBar(sessionId: string, deps: WorktreeBarDeps): Wor
             }
         },
     };
-}
-
-function errorText(error: unknown): string {
-    return (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 }

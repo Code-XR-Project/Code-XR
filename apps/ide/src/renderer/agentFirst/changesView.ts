@@ -10,6 +10,7 @@ import { compareBaseText, compareOptions, compareRequestOf, compareSummary, metr
 import { createReviewGuidelinesView } from './reviewGuidelinesView.ts';
 import type { GuidelineDirEntry } from './reviewGuidelinesModel.ts';
 import { createReviewComments, hunkCommentLine, hunkLabel, isSaveKey, isStaleHunkError, reviewableHunks, type DiffSides } from './changesReview.ts';
+import { errorText } from '../../shared/ipcError.ts';
 
 /**
  * The Changes tab of a chat (AF5, #270): every file the chat changed that
@@ -635,8 +636,4 @@ export function createChangesView(sessionId: string, deps: ChangesViewDeps): Cha
             diff?.dispose();
         },
     };
-}
-
-function errorText(error: unknown): string {
-    return (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 }

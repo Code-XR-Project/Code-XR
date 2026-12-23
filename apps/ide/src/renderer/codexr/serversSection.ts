@@ -2,12 +2,12 @@ import { t } from '../../shared/i18n/i18n.ts';
 import type { CodeXrViewApi, ParticipantInfo, ServerAction, ServerInfo, ServersSnapshot } from '../../shared/codexr.ts';
 import { closeIcon, el, icon } from '../dom.ts';
 import { showContextMenu } from '../contextMenu.ts';
-import { ipcErrorMessage } from '../sceneHeaderModel.ts';
 import type { CodeXrSection } from './codexrView.ts';
 import {
     actionDone, canRemove, connectedLabel, participantDetail, removeOutcome, removeQuestion, serverActions, serverDescription,
     shareBadge, sortParticipants, sortServers, stopAllOutcome, stopAllQuestion, userCountLabel,
 } from './serversModel.ts';
+import { errorText } from '../../shared/ipcError.ts';
 
 /**
  * #397 (CI5): the Servers section of the Code-XR view: each running Code-XR
@@ -59,7 +59,7 @@ export function createServersSection(
                 const done = actionDone(action);
                 if (done) { hooks.onStatus(done); }
             },
-            (reason: unknown) => hooks.onError(ipcErrorMessage(reason)),
+            (reason: unknown) => hooks.onError(errorText(reason)),
         );
     }
 
@@ -76,7 +76,7 @@ export function createServersSection(
         }
         api.removeParticipant(server.id, participant.peerId).then(
             (result) => hooks.onStatus(removeOutcome(participant, result)),
-            (reason: unknown) => hooks.onError(ipcErrorMessage(reason)),
+            (reason: unknown) => hooks.onError(errorText(reason)),
         );
     }
 
@@ -205,11 +205,11 @@ export function createServersSection(
         if (servers.length === 0 || !await hooks.confirm(stopAllQuestion(servers))) {
             return;
         }
-        api.stopAllServers().then((result) => hooks.onStatus(stopAllOutcome(result)), (reason: unknown) => hooks.onError(ipcErrorMessage(reason)));
+        api.stopAllServers().then((result) => hooks.onStatus(stopAllOutcome(result)), (reason: unknown) => hooks.onError(errorText(reason)));
     });
 
     api.onDidChangeServers(show);
-    api.servers().then(show, (reason: unknown) => hooks.onError(`Could not list the servers: ${ipcErrorMessage(reason)}`));
+    api.servers().then(show, (reason: unknown) => hooks.onError(`Could not list the servers: ${errorText(reason)}`));
     setInterval(() => {
         if (servers.length > 0 && !document.hidden) {
             render();

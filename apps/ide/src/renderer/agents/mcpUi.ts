@@ -1,4 +1,5 @@
 import { el, icon } from '../dom.ts';
+import { errorText as ipcErrorText } from '../../shared/ipcError.ts';
 
 /**
  * #709 / #710: small building blocks of the MCP panel, on the shared
@@ -106,7 +107,7 @@ export function input(id: string, options: { type?: string; value?: string; plac
     return node;
 }
 
-export const errorText = (failure: unknown): string => (failure instanceof Error ? failure.message : String(failure)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '').replace(/^Error: /, '');
+export const errorText = (failure: unknown): string => ipcErrorText(failure).replace(/^Error: /, '');
 
 /**
  * #856: an error under one field, tied to it for screen readers

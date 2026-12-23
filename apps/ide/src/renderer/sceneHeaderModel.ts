@@ -93,12 +93,6 @@ export function shareControls(view: ShareView): ShareControls {
     };
 }
 
-/** Turns a rejected IPC call into a message: the bridge prefixes the main process's error. */
-export function ipcErrorMessage(error: unknown): string {
-    const text = error instanceof Error ? error.message : String(error);
-    return text.replace(/^Error invoking remote method '[^']*': (?:Error: )?/, '');
-}
-
 /** #203: the header's file count, `1 file`, `870 files`; empty while unknown. */
 export function analysedFilesLabel(count: number | undefined): string {
     if (count === undefined || !Number.isFinite(count) || count < 0) {

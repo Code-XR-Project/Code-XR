@@ -2,6 +2,7 @@ import { t } from '../../shared/i18n/i18n.ts';
 import type { ExtensionId, ExtensionsApi, GalleryDetails, GalleryExtension, InstalledDetails, InstalledExtension, InstallResult } from '../../shared/extensions.ts';
 import { el, icon } from '../dom.ts';
 import { compactCount, installedStateLabel, matchesInstalled, rowAction } from './extensionsModel.ts';
+import { errorText } from '../../shared/ipcError.ts';
 
 /**
  * The Extensions view (#255): the installed extensions, a search of the Open
@@ -483,10 +484,4 @@ export function createExtensionsView(container: HTMLElement, api: ExtensionsApi,
     };
     void refreshInstalled();
     return view;
-}
-
-function errorText(error: unknown): string {
-    const text = error instanceof Error ? error.message : String(error);
-    // The bridge prefixes errors that cross IPC with the channel name.
-    return text.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 }

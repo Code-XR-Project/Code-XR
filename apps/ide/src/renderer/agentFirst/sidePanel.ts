@@ -3,6 +3,7 @@ import type { SideQuestionEvent } from '../../shared/agentSession.ts';
 import { t } from '../../shared/i18n/i18n.ts';
 import { renderMarkdown } from '../agents/chatMarkdown.ts';
 import { closeIcon, el } from '../dom.ts';
+import { errorText } from '../../shared/ipcError.ts';
 
 /**
  * #592 (D8): the side question box above a chat's composer. The person asks
@@ -112,7 +113,7 @@ export function createSidePanel(deps: SidePanelDeps): SidePanel {
             }
         }, (error: unknown) => {
             phase = 'failed';
-            activity.textContent = error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(error);
+            activity.textContent = errorText(error);
             sync();
         });
     }

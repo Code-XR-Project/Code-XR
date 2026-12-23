@@ -4,10 +4,11 @@ import { closeIcon, el, icon } from './dom.ts';
 import { createSceneXrControls } from './sceneXrControls.ts';
 import { COPY_ICON, SHARE_ICON, STOP_SHARE_ICON } from './codexr/codexrIcons.ts';
 import {
-    analysedFilesLabel, analysisKindLabel, displayAddress, INITIAL_SHARE_VIEW, initialSceneLoad, ipcErrorMessage, reduceShare, SCENE_LOADING, SCENE_PLACEHOLDER_TIMEOUT_MS,
+    analysedFilesLabel, analysisKindLabel, displayAddress, INITIAL_SHARE_VIEW, initialSceneLoad, reduceShare, SCENE_LOADING, SCENE_PLACEHOLDER_TIMEOUT_MS,
     SCENE_STATUS_TICK_MS, initialSceneStatus, sceneFreshness, sceneLoadView, scenePlaceholderText, sceneStatusLabel, sceneStatusTitle, sceneStatusVisible, shareControls,
     type SceneLoadView, type ShareAction, type ShareView,
 } from './sceneHeaderModel.ts';
+import { errorText } from '../shared/ipcError.ts';
 
 /**
  * The analysis scene beside the code (#16). The scene itself is drawn by the
@@ -153,7 +154,7 @@ export function createScenePanel(
                 button.classList.remove('is-copied');
                 button.title = label;
             }, COPIED_MS);
-        }, (reason: unknown) => callbacks.onError(`Could not copy: ${ipcErrorMessage(reason)}`));
+        }, (reason: unknown) => callbacks.onError(`Could not copy: ${errorText(reason)}`));
     }
     copyLocal.addEventListener('click', () => copy(copyLocal, 'local'));
     copyPublic.addEventListener('click', () => copy(copyPublic, 'invitation'));
@@ -166,7 +167,7 @@ export function createScenePanel(
                 if (scene === current) { dispatch({ type: 'update', share: state }); }
             },
             (reason: unknown) => {
-                if (scene === current) { dispatch({ type: 'failed', message: ipcErrorMessage(reason) }); }
+                if (scene === current) { dispatch({ type: 'failed', message: errorText(reason) }); }
             },
         );
     });
@@ -178,7 +179,7 @@ export function createScenePanel(
                 if (scene === current) { dispatch({ type: 'update', share: state }); }
             },
             (reason: unknown) => {
-                if (scene === current) { dispatch({ type: 'failed', message: ipcErrorMessage(reason) }); }
+                if (scene === current) { dispatch({ type: 'failed', message: errorText(reason) }); }
             },
         );
     });
@@ -249,7 +250,7 @@ export function createScenePanel(
     follow.addEventListener('click', () => {
         follow.disabled = true;
         api.setFollowsChanges(true)
-            .catch((reason: unknown) => callbacks.onError(ipcErrorMessage(reason)))
+            .catch((reason: unknown) => callbacks.onError(errorText(reason)))
             .finally(() => { follow.disabled = false; });
     });
 
@@ -294,7 +295,7 @@ export function createScenePanel(
             (reason: unknown) => {
                 if (scene === current) {
                     setLoad(sceneLoadView('failed'));
-                    callbacks.onError(ipcErrorMessage(reason));
+                    callbacks.onError(errorText(reason));
                 }
             },
         );
@@ -309,7 +310,7 @@ export function createScenePanel(
                     callbacks.onError(result.message);
                 }
             },
-            (reason: unknown) => callbacks.onError(ipcErrorMessage(reason)),
+            (reason: unknown) => callbacks.onError(errorText(reason)),
         ).finally(() => {
             reload.disabled = false;
             rerun.disabled = false;

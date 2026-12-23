@@ -10,8 +10,9 @@ import {
 import { FOLDER_SETTINGS_PATH, memoryStorage, SettingsService } from '../src/main/settings/settingsService.ts';
 import { Workspace } from '../src/main/workspace/workspace.ts';
 import {
-    controlProblem, defaultAgentOptions, enumControl, highlightRanges, matchesFilter, parseControlValue, parseSettingsQuery, searchScore, settingCategories, settingErrorReason, settingRows, themeChoices,
+    controlProblem, defaultAgentOptions, enumControl, highlightRanges, matchesFilter, parseControlValue, parseSettingsQuery, searchScore, settingCategories, settingRows, themeChoices,
 } from '../src/renderer/settings/settingsModel.ts';
+import { errorText } from '../src/shared/ipcError.ts';
 import { categoryIcon, categorySlug, orderCategories } from '../src/renderer/settings/settingsCategories.ts';
 import { withHints } from '../src/renderer/settings/settingsHints.ts';
 import { localizedSetting } from '../src/shared/i18n/settingsText.ts';
@@ -194,10 +195,10 @@ describe('a refused setting change (#579)', () => {
     it('shows only the reason, whatever shape the IPC rejection has', () => {
         const reason = 'editor.fontSize must be a number between 6 and 100';
         const ipc = new Error(`Error invoking remote method 'codexr:settings:update': Error: ${reason}`);
-        assert.equal(settingErrorReason(ipc), reason);
-        assert.equal(settingErrorReason(String(ipc)), reason);
-        assert.equal(settingErrorReason(new Error(reason)), reason);
-        assert.equal(settingErrorReason(reason), reason);
+        assert.equal(errorText(ipc), reason);
+        assert.equal(errorText(String(ipc)), reason);
+        assert.equal(errorText(new Error(reason)), reason);
+        assert.equal(errorText(reason), reason);
     });
 });
 

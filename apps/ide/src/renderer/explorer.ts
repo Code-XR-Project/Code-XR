@@ -6,6 +6,7 @@ import { treeKeyAction } from './treeKeyModel.ts';
 import { footprintKeeps, footprintMark, foldersToReveal, type ChatFootprint } from './chatFootprint.ts';
 import { treeKeyRow } from './treeKeyboard.ts';
 import { askConfirm } from './confirmDialog.ts';
+import { errorText } from '../shared/ipcError.ts';
 
 /**
  * The explorer (#14): the open folder as a tree that loads each folder's
@@ -805,9 +806,4 @@ export function createExplorer(
         collapseAll,
         refreshAll,
     };
-}
-
-/** The message of an IPC rejection, without the bridge's "Error invoking remote method" prefix. */
-function errorText(error: unknown): string {
-    return String(error instanceof Error ? error.message : error).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
 }

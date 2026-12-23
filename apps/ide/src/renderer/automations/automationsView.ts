@@ -7,6 +7,7 @@ import {
     defaultPrompt, defaultThreshold, formValuesOf, inputOf, isDefaultPrompt, nextRunText, outcomeBadge, outcomeText, triggerText, whenText,
     type FormValues, type TriggerKind,
 } from './automationsModel.ts';
+import { errorText } from '../../shared/ipcError.ts';
 import './automations.css';
 
 /**
@@ -341,7 +342,7 @@ export function createAutomationsView(deps: AutomationsViewDeps): AutomationsVie
             }, (failure: unknown) => {
                 save.disabled = false;
                 error.hidden = false;
-                error.textContent = failure instanceof Error ? failure.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(failure);
+                error.textContent = errorText(failure);
             });
         });
         form.addEventListener('keydown', (event) => {

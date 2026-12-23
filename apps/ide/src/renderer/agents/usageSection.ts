@@ -1,6 +1,7 @@
 import type { AgentsApi, ModelPrice, UsageGroup, UsageSummary } from '../../shared/agents.ts';
 import { tokens, usd } from '../../shared/usageFormat.ts';
 import { el } from '../dom.ts';
+import { errorText } from '../../shared/ipcError.ts';
 
 /**
  * The "Usage and budget" section of the Agents view (A13): this month's
@@ -14,7 +15,6 @@ export interface UsageSection {
     refresh(): Promise<void>;
 }
 
-const errorText = (failure: unknown): string => (failure instanceof Error ? failure.message : String(failure)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
 /** The line a chat shows under its composer when the budget needs attention. */
 export function budgetNote(summary: UsageSummary): string {

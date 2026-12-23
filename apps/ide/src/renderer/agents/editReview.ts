@@ -3,6 +3,7 @@ import type { EditReviewRequest, EditReviewResult } from '../../shared/agents.ts
 import { applyHunks, diffLines, type Hunk } from '../../shared/lineDiff.ts';
 import { el } from '../dom.ts';
 import { trapTab } from '../focusTrap.ts';
+import { errorText } from '../../shared/ipcError.ts';
 
 /**
  * The review of a change an agent proposes (A8): a Monaco diff over the
@@ -170,7 +171,7 @@ async function write(hooks: EditReviewHooks, request: EditReviewRequest, text: s
                 return null;
         }
     } catch (failure) {
-        return { message: (failure instanceof Error ? failure.message : String(failure)).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), final: true };
+        return { message: errorText(failure), final: true };
     }
 }
 

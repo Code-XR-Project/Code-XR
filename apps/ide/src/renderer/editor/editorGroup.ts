@@ -28,6 +28,7 @@ import { EDITORCONFIG_NAME, editorConfigFolders, parseEditorConfig, resolveEdito
 import { FORMAT_TIMEOUT_MS, indentationOf, saveRules, whitespaceEdits, type AutoSave, type FileSettings, type SaveReason } from './saveTransforms.ts';
 import { createClosedEditors } from './closedEditors.ts';
 import { askConfirm } from '../confirmDialog.ts';
+import { errorText } from '../../shared/ipcError.ts';
 
 /**
  * The editor area (#14): one model per open file, and one or two editor
@@ -2094,7 +2095,7 @@ export function createEditorGroup(
             try {
                 result = await api.saveAs(doc.path, fileText(doc));
             } catch (error) {
-                const message = (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+                const message = errorText(error);
                 callbacks.onStatus(`Could not save ${doc.path} as another file: ${message}`);
                 return;
             }

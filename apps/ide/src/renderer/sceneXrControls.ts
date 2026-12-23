@@ -1,7 +1,8 @@
 import type { CodeXRApi, SceneInfo } from '../shared/api.ts';
 import { closeIcon, el, icon } from './dom.ts';
 import { HEADSET_ICON, INFO_ICON, OPEN_EXTERNAL_ICON, XR_ICON } from './codexr/codexrIcons.ts';
-import { enterXrNote, enterXrState, ipcErrorMessage } from './sceneHeaderModel.ts';
+import { enterXrNote, enterXrState } from './sceneHeaderModel.ts';
+import { errorText } from '../shared/ipcError.ts';
 
 /**
  * #19: the scene header's XR row. *Enter XR* starts an immersive session on
@@ -103,7 +104,7 @@ export function createSceneXrControls(api: CodeXRApi['analysis'], callbacks: { o
                 ]
                 : [el('p', { className: 'scene-headset-text', text: 'A standalone headset needs an HTTPS address it can reach: press Share through Cloudflare above, and the code to scan appears here.' })]));
             callbacks.relayout();
-        }, (reason: unknown) => callbacks.onError(`Could not read the headset address: ${ipcErrorMessage(reason)}`));
+        }, (reason: unknown) => callbacks.onError(`Could not read the headset address: ${errorText(reason)}`));
     }
 
     enter.addEventListener('click', () => {
@@ -111,12 +112,12 @@ export function createSceneXrControls(api: CodeXRApi['analysis'], callbacks: { o
         enter.disabled = true;
         api.enterXr().then((result) => {
             say(enterXrNote(result), true);
-        }, (reason: unknown) => say(ipcErrorMessage(reason), true)).finally(() => {
+        }, (reason: unknown) => say(errorText(reason), true)).finally(() => {
             enter.disabled = false;
         });
     });
     browser.addEventListener('click', () => {
-        api.openSceneInBrowser().catch((reason: unknown) => callbacks.onError(`Could not open the browser: ${ipcErrorMessage(reason)}`));
+        api.openSceneInBrowser().catch((reason: unknown) => callbacks.onError(`Could not open the browser: ${errorText(reason)}`));
     });
     onHeadset.addEventListener('click', () => {
         headsetOpen = !headsetOpen;

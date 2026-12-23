@@ -1,9 +1,9 @@
 import { t } from '../../shared/i18n/i18n.ts';
 import type { AnalysisAction, AnalysisInfo, CodeXrViewApi } from '../../shared/codexr.ts';
 import { closeIcon, el, icon } from '../dom.ts';
-import { ipcErrorMessage } from '../sceneHeaderModel.ts';
 import type { CodeXrSection } from './codexrView.ts';
 import { analysisActionDone, analysisDescription, analysisDetail, closeAnalysisQuestion } from './sceneModel.ts';
+import { errorText } from '../../shared/ipcError.ts';
 
 /**
  * #399 (CI7): the Active analyses section of the Code-XR view: every
@@ -33,7 +33,7 @@ export function createAnalysesSection(
         api.analysisAction(analysis.id, action).then(() => {
             const done = analysisActionDone(action, analysis);
             if (done) { hooks.onStatus(done); }
-        }, (reason: unknown) => hooks.onError(ipcErrorMessage(reason)));
+        }, (reason: unknown) => hooks.onError(errorText(reason)));
     }
 
     function row(analysis: AnalysisInfo, now: number): HTMLElement {
@@ -73,7 +73,7 @@ export function createAnalysesSection(
     }
 
     api.onDidChangeAnalyses(show);
-    api.analyses().then(show, (reason: unknown) => hooks.onError(t('codexr.couldNotListAnalyses', { error: ipcErrorMessage(reason) })));
+    api.analyses().then(show, (reason: unknown) => hooks.onError(t('codexr.couldNotListAnalyses', { error: errorText(reason) })));
     setInterval(() => {
         if (analyses.length > 0 && !document.hidden) {
             render();

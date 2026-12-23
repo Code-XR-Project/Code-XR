@@ -19,6 +19,7 @@ import type { NotificationCenter } from '../notifications.ts';
 import type { PanelHost } from '../panel/panelHost.ts';
 import { createDebugConsole } from './debugConsole.ts';
 import { createDebugView, CURRENT_FILE_CHOICE, DEBUG_ICONS, type WatchRow } from './debugView.ts';
+import { errorText } from '../../shared/ipcError.ts';
 
 export interface DebugControllerOptions {
     readonly api: CodeXRApi['debug'];
@@ -559,7 +560,7 @@ function describeReason(reason: string | null): string {
 }
 
 function message(error: unknown): string {
-    return error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(error);
+    return errorText(error);
 }
 
 /** The debugger's commands, with VS Code's keys. F5 starts, or continues a paused session. */

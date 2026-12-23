@@ -5,6 +5,7 @@ import {
     addRow, boardModel, canAddRow, canRemoveRow, defaultRows, letterOf, removeRow, startInputOf, TABLE_COLUMNS,
     type BoardModel, type FutureCardModel, type StrategyRow, type Tone,
 } from './futuresBoardModel.ts';
+import { errorText } from '../../shared/ipcError.ts';
 import './futures.css';
 
 /**
@@ -61,10 +62,6 @@ function button(text: string, className: string, testId: string, iconPath?: stri
 
 function badge(text: string, tone: Tone, testId?: string): HTMLElement {
     return el('span', { className: `ui-badge ${TONE_CLASS[tone]}`.trim(), text, attrs: testId ? { 'data-testid': testId } : {} });
-}
-
-function errorText(error: unknown): string {
-    return (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 }
 
 /** Builds the board's DOM from the model; exported so a static render (the screenshot fixture) draws the same nodes. */

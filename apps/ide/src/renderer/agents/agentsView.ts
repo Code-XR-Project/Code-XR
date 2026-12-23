@@ -12,6 +12,7 @@ import { budgetNote, createUsageSection } from './usageSection.ts';
 import { addUsage, formatUsage } from '../../shared/usageFormat.ts';
 import { createProvidersSection } from './providersSection.ts';
 import { askConfirm } from '../confirmDialog.ts';
+import { errorText } from '../../shared/ipcError.ts';
 
 /**
  * The Agents view of the side bar (epic #189). Two faces in one pane:
@@ -69,7 +70,6 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
         });
         return button;
     };
-    const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
     // ---- Home --------------------------------------------------------------
     const providersSection = createProvidersSection(api, { onStatus: callbacks.onStatus, onChanged: () => void refresh() });

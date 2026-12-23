@@ -43,6 +43,7 @@ import { createComposerDictation } from './composerDictation.ts';
 import { editQueued, enqueue, nextToSend, promoteForInterrupt, removeQueued, sendNowStrategy, takeQueued, type QueuedMessage } from '@codexr/core/agent-prompts/messageQueue';
 import { createQueueCards } from './queueCards.ts';
 import { createSidePanel } from './sidePanel.ts';
+import { errorText } from '../../shared/ipcError.ts';
 
 /**
  * One agent chat (AF3, #268): a normal coding chat, the way the person works
@@ -1639,10 +1640,6 @@ function statusText(state: AgentSessionState): string {
         case 'error':
             return t('chat.status.error');
     }
-}
-
-function errorText(error: unknown): string {
-    return (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 }
 
 export { lastUserIndex };

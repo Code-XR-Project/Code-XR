@@ -10,6 +10,7 @@ import type { WebviewUiEvent } from '../../shared/extensionWebviewProtocol.ts';
 import { whenHolds } from '../../shared/whenClause.ts';
 import type { ContextKeys } from './contextKeys.ts';
 import { builtinCommandFor, statusText } from './hostBridgeModel.ts';
+import { errorText } from '../../shared/ipcError.ts';
 
 /**
  * The workbench's side of the extension host (#259): what an extension asks
@@ -77,7 +78,7 @@ export function createHostBridge(deps: HostBridgeDeps): HostBridge {
 
     const runExtensionCommand = (command: string, args: readonly unknown[] = []): void => {
         extensions.executeCommand(command, args).catch((error: unknown) => {
-            deps.notifications.notify('error', `Command '${command}' failed: ${error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(error)}`);
+            deps.notifications.notify('error', `Command '${command}' failed: ${errorText(error)}`);
         });
     };
 

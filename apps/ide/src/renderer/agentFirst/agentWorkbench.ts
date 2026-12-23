@@ -18,7 +18,6 @@ import { createChangesView, type ChangesView } from './changesView.ts';
 import { changesIdOf, changesTabId } from './changesModel.ts';
 import { createGettingStartedView, type GettingStartedView } from './gettingStartedView.ts';
 import { ONBOARDED_KEY, progressTitle, shouldShowOnboarding } from './agentSetupModel.ts';
-import { errorText as setupErrorText } from './agentSetup.ts';
 import { attentionText } from './sessionsModel.ts';
 import { createSessionNoticeTracker } from './sessionNotices.ts';
 import { createBoardView, type BoardView } from './boardView.ts';
@@ -36,6 +35,7 @@ import { currentChatPreferences } from '../preferences/applyPreferences.ts';
 import { playAgentChime } from '../preferences/agentSound.ts';
 import { lastTurnEndIndex, turnHighlightFiles } from './turnHighlightModel.ts';
 import type { TurnSceneHighlight } from '../sceneHighlightStore.ts';
+import { errorText } from '../../shared/ipcError.ts';
 import './agentFirst.css';
 
 /**
@@ -922,7 +922,7 @@ export function installAgentWorkbench(options: AgentWorkbenchOptions): AgentWork
 
     options.registry.register({ id: 'chat.new', category: 'Chat', title: t('command.chat.new'), run: () => void sessions.newChat() });
     options.registry.register({ id: 'chat.showGettingStarted', category: 'Chat', title: t('command.chat.showGettingStarted'), run: () => {
-        showGettingStarted().catch((error: unknown) => options.onStatus(setupErrorText(error)));
+        showGettingStarted().catch((error: unknown) => options.onStatus(errorText(error)));
     } });
     options.registry.register({ id: 'chat.openBoard', category: 'Chat', title: t('board.open'), run: () => {
         openBoard().catch((error: unknown) => options.onStatus(errorText(error)));
@@ -1075,9 +1075,5 @@ function readDockHidden(): boolean {
     } catch {
         return parseDockHidden(null);
     }
-}
-
-function errorText(error: unknown): string {
-    return (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 }
 

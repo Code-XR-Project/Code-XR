@@ -6,11 +6,12 @@ import type { CustomEditorInput, CustomEditorView } from '../editor/customEditor
 import { tablistKeyTarget, tablistTabStop } from '../tablistKeyModel.ts';
 import { categoryIcon, categorySlug } from './settingsCategories.ts';
 import {
-    controlProblem, enumControl, highlightRanges, parseControlValue, parseSettingsQuery, settingCategories, settingErrorReason, settingRows,
+    controlProblem, enumControl, highlightRanges, parseControlValue, parseSettingsQuery, settingCategories, settingRows,
     defaultAgentOptions, type AgentChoice, type SettingGroup, type SettingRow,
 } from './settingsModel.ts';
 import { DEFAULT_AGENT_SETTING } from '../../shared/workbenchPreferences.ts';
 import { attachScrollStrip } from '../scrollStrip.ts';
+import { errorText } from '../../shared/ipcError.ts';
 import './settingsEditor.css';
 
 /**
@@ -330,7 +331,7 @@ export function createSettingsEditor(deps: SettingsEditorDeps): SettingsEditor {
         function update(setting: SettingDefinition, value: SettingValue | null): void {
             const at = scope;
             deps.api.update(at, setting.key, value).then(show, (error: unknown) => {
-                deps.onError(`${t('settings.couldNotChange', { setting: setting.title })} ${settingErrorReason(error)}`);
+                deps.onError(`${t('settings.couldNotChange', { setting: setting.title })} ${errorText(error)}`);
                 render();
             });
         }
