@@ -25,8 +25,7 @@ import { PAGE_JOIN_RETRIES_MS, measureAgain, refreshInPlace, showInPages } from 
 import { revealInScene, scenePathOf, sceneViewerCount } from '@codexr/core/server/analysis/sceneReveal';
 import { RemoteAccessManager } from '@codexr/core/remote-access/remoteAccessManager';
 import { isLoopbackAddress } from '@codexr/core/server/analysis/editorNavigation';
-import { NO_NETWORK, closeToLan, openToLan, type LanLink } from '@codexr/core/server/lanLinks';
-import { createNetworkKey, type NetworkCertificate } from '@codexr/core/server/networkListener';
+import type { LanLink } from '@codexr/core/server/lanLinks';
 import { setLaunchNotifier } from '@codexr/core/server/launchNotifier';
 import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServerRegistry';
 import { setServerBindHost } from '@codexr/core/server/serverBindHost';
@@ -38,10 +37,10 @@ import type { ProjectPaths } from '../host/kitPaths';
 import { applyToCore, storeSettings } from '../settings/applySettings';
 import { DEFAULT_KIT_SETTINGS, launchFingerprint, type KitSettings } from '../settings/kitSettings';
 import { claudeCodeTranscriptFile, readLastTurn, type LastTurn } from '@codexr/core/server/analysis/lastTurn';
-import { lanAddresses } from '@codexr/core/server/lanAddress';
 import { exportSession } from './sceneExport';
 import { SceneShare, type ShareNews, type ShareStatus } from './sceneShare';
 import { TurnSnapshots } from './turnSnapshots';
+import { HeadsetAccess } from './headsetAccess';
 import { ProjectScene, readSceneRecord, type SceneRecord } from './projectScene';
 import type { SceneLinkAnswer, SceneLinkRequest } from './sceneLink';
 import { stopSceneProcess } from './sceneStop';
@@ -168,10 +167,7 @@ export class KitRuntime implements AgentActions {
     private readonly turns: TurnSnapshots;
     private readonly sharing = new SceneShare();
     private settings: KitSettings;
-    /** The path of the local network's link: the same for this chat's next scene, new after the network or the scene was closed. */
-    private networkKey: string | null = null;
-    /** What the network was opened with: another one is seen by opening it again. */
-    private networkCertificate = '';
+    private readonly headset = new HeadsetAccess();
     /** The project's scene as its other chats see it (#1188). */
     private readonly project: ProjectScene;
     /** One analysis at a time: a second call waits for the first. */
@@ -239,7 +235,7 @@ export class KitRuntime implements AgentActions {
                 return;
             }
             if (settings['network'] === false) {
-                this.closeNetwork();
+                this.headset.close(this.scene?.serverId);
             }
             this.settings = settings;
             await applyToCore(this.context, settings);
@@ -552,43 +548,9 @@ export class KitRuntime implements AgentActions {
         return { ...shown, elsewhere: this.visitorsOf(scene) };
     }
 
-    /**
-     * `/code-xr` and `/code-xr share` (#1148, #1151, #1181): opens the running
-     * scene to the local network too, for who has its link. WebXR needs a secure page and 127.0.0.1 is
-     * only one on this computer, so the network gets its own HTTPS address,
-     * with a certificate made here; the pages open now keep theirs, in the
-     * same scene.
-     */
+    /** `/code-xr` and `/code-xr share` (#1148, #1151, #1181): opens the running scene to the local network too, for who has its link. */
     public openForHeadset(): Promise<LanLink> {
-        return this.enqueue(async () => {
-            const scene = this.sceneOrExplain();
-            // Asked each time: the computer may be on another network since.
-            const addresses = lanAddresses();
-            if (addresses.length === 0) {
-                throw new AgentActionError(NO_NETWORK, { expected: true });
-            }
-            const key = this.networkKey ??= createNetworkKey();
-            const server = getActiveServerRegistry().getServer(scene.serverId);
-            if (!server?.serverInstance?.openToNetwork) {
-                throw new AgentActionError('This scene cannot be opened to the network. Run /code-xr stop and /code-xr again.');
-            }
-            const certificate = networkCertificate(this.settings);
-            if (server.lan && this.networkCertificate !== JSON.stringify(certificate)) {
-                closeToLan(scene.serverId);
-            }
-            const link = await openToLan(scene.serverId, { addresses, key, certificate });
-            // Files that could not be used may be right the next time.
-            this.networkCertificate = link.problem ? '' : JSON.stringify(certificate);
-            return link;
-        });
-    }
-
-    /** `/code-xr share off` (#1181): this computer keeps the scene, and the link that was given is worth nothing. */
-    private closeNetwork(): void {
-        this.networkKey = null;
-        if (this.scene && getActiveServerRegistry().getServer(this.scene.serverId)?.lan) {
-            closeToLan(this.scene.serverId);
-        }
+        return this.enqueue(async () => this.headset.open(this.sceneOrExplain().serverId, this.settings));
     }
 
     private visitorsOf(scene: RunningScene): boolean {
@@ -679,7 +641,7 @@ export class KitRuntime implements AgentActions {
         const own = this.scene;
         if (own) {
             await this.sharing.stop();
-            this.closeNetwork();
+            this.headset.close(this.scene?.serverId);
             await this.closeScene();
             await ServerControl.stopAllServers().catch(() => undefined);
             return { stopped: true, url: own.url, servedBy: 'this' };
@@ -746,15 +708,4 @@ export class KitRuntime implements AgentActions {
 /** What other processes are told of a scene: nothing of how to make it again. */
 function recordOf({ request: _request, sessionId: _sessionId, madeWith: _madeWith, ...record }: RunningScene): SceneRecord {
     return record;
-}
-
-function networkCertificate(settings: KitSettings): NetworkCertificate {
-    switch (settings['certificate']) {
-        case 'own':
-            return { kind: 'own', certPath: String(settings['certificateFile']), keyPath: String(settings['certificateKey']) };
-        case 'none':
-            return { kind: 'none' };
-        default:
-            return { kind: 'generated' };
-    }
 }
