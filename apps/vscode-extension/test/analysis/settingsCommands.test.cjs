@@ -97,7 +97,7 @@ for (const [command, answers, failure, args] of [
 
 const goldenPath = path.join(__dirname, 'settingsCommands.golden.json');
 
-/** [command, answers (the label of a row or button, or a text; undefined cancels), arguments]. */
+/** [command (or values stored directly), answers (the label of a row or button, or a text; undefined cancels), arguments]. */
 const WALK = [
     ['codeXR.analysis.toggleAnalysisFileMode'],
     ['codeXR.analysis.toggleAnalysisFileMode'],
@@ -147,6 +147,9 @@ const WALK = [
     ['codeXR.analysis.loadProfile', ['Mine', 'Load Profile']],
     ['codeXR.analysis.deleteProfile', [undefined]],
     ['codeXR.analysis.deleteProfile', ['Mine', 'Delete Profile']],
+    // Mappings the pickers do not offer, as an edited profile may bring them.
+    [{ chartTypeFile: 'boats', dimensionMappingFile: { area: 'lineCount', height: 'lineCount', color: 'complexity', windows: 'functionName', glow: 'gone' } }],
+    [{ chartTypeFile: 'pie', dimensionMappingFile: { key: 'complexity', extra: 'complexity' }, chartTypeDirectory: 'no-such-chart' }],
 ];
 
 const INPUTS = ['', ' ', 'abc', '-1', '0', '20000', '20001', 'a/b', 'a:b'];
@@ -169,7 +172,7 @@ function changes(before, after) {
 }
 
 test('every settings command asks, stores, says and redraws the same', async () => {
-    await withSettingsCommands(async ({ fake, context, requireOut, run, stored, refreshes }) => {
+    await withSettingsCommands(async ({ fake, context, requireOut, run, storage, stored, refreshes }) => {
         const { AnalysisSettingsSubsectionProvider } = requireOut('features/analysis/sections/settings/analysisSettingsSubsectionProvider.js');
         const sidebar = new AnalysisSettingsSubsectionProvider(context);
         const rows = async () => {
@@ -192,10 +195,10 @@ test('every settings command asks, stores, says and redraws the same', async () 
             const redraws = refreshes();
             fake.dialogs.length = 0;
             fake.messages.length = 0;
-            await run(command, answers, args);
+            await (typeof command === 'string' ? run(command, answers, args) : storage.updateConfiguration(command));
             const now = await rows();
             steps.push({
-                step: [command.replace('codeXR.analysis.', ''), ...args, ...answers.map((answer) => answer ?? '(cancel)')].join(' > '),
+                step: [(typeof command === 'string' ? command : 'stored directly').replace('codeXR.analysis.', ''), ...args, ...answers.map((answer) => answer ?? '(cancel)')].join(' > '),
                 dialogs: fake.dialogs.map(describeDialog),
                 messages: fake.messages.map(({ kind, message, items }) => [kind, message, ...items]),
                 stored: changes(before, stored()),
