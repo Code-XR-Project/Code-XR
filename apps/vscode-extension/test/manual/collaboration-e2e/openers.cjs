@@ -109,7 +109,7 @@ async function claude(options) {
     async invite() {
       const shared = await run('share internet on', true);
       const link = shared.text.match(/https:\/\/test-abc\.trycloudflare\.com\/\S+/);
-      if (!link) { throw new Error('/code-xr share: ' + shared.text); }
+      if (!link) { throw new Error('/code-xr share internet on: ' + shared.text); }
       return link[0];
     },
     async code() {
