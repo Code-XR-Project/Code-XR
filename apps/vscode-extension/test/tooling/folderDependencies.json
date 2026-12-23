@@ -55,6 +55,7 @@
       "platform"
     ],
     "core/agent-board": [],
+    "core/agent-cli": [],
     "core/agent-context": [
       "core/analysis",
       "core/briefing",
@@ -166,6 +167,7 @@
       "shared"
     ],
     "core/voice": [
+      "core/agent-cli",
       "core/host"
     ],
     "core/worktrees": [],

@@ -376,6 +376,19 @@ test('the headless Claude Code agent sends the prompt on stdin in the worktree a
     assert.equal(failed.error, 'Invalid API key');
 });
 
+test('AI-2: on Windows the future\'s claude.cmd starts from a folder with a space, its permission rule in one piece', async () => {
+    const record = [];
+    const lines = [JSON.stringify({ type: 'result', subtype: 'success', result: 'Done' })];
+    const agent = claudeCodeFutureAgent({ launch: { command: 'C:\\Users\\Ana Gil\\npm\\claude.cmd', shell: true }, spawnImpl: fakeSpawn(lines, record), newSessionId: () => 'fixed' });
+    const result = await agent({ prompt: 'Do it', cwd: '/tmp/w', signal: new AbortController().signal, report() {}, future: { id: 'A' }, testCommand: 'npm test' });
+    assert.equal(result.ok, true);
+    assert.ok(!record[0].options.shell);
+    assert.equal(record[0].options.windowsVerbatimArguments, true);
+    const line = record[0].args[3].slice(1, -1).replace(/\^(.)/g, '$1');
+    assert.ok(line.startsWith('C:\\Users\\Ana Gil\\npm\\claude.cmd "-p" '), line);
+    assert.ok(line.endsWith('"--allowedTools" "Bash(npm test)"'), line);
+});
+
 test('the panel page: a nonce-only CSP, and only well-formed actions reach the host', () => {
     const { futuresPageHtml, parseFuturesAction } = require('../../out/core/futures/futuresPage.js');
     const html = futuresPageHtml({ nonce: 'abc"><script>' });

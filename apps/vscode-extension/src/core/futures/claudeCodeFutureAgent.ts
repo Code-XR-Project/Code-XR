@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { spawn, type ChildProcess } from 'child_process';
-import type { ClaudeCodeLaunch, SpawnLike } from '../voice/claudeCodeInterpreter';
+import { claudeInvocation, type ClaudeCodeLaunch, type SpawnLike } from '../voice/claudeCodeInterpreter';
 import type { FutureAgentResult, FutureAgentRun, FutureAgentRunner } from './futuresOrchestrator';
 
 /**
@@ -224,8 +224,9 @@ export function claudeCodeFutureAgent(options: ClaudeFutureAgentOptions): Future
         const reader = new StreamReader((activity) => run.report({ activity }));
         let child: ChildProcess;
         try {
-            child = spawnImpl(options.launch.command, [...(options.launch.prefixArgs ?? []), ...claudeFutureArgs(sessionId, options.model, run.testCommand)], {
-                cwd: run.cwd, env: cleanEnv(options.env ?? process.env), shell: options.launch.shell === true, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
+            const invocation = claudeInvocation(options.launch, claudeFutureArgs(sessionId, options.model, run.testCommand));
+            child = spawnImpl(invocation.file, invocation.args, {
+                cwd: run.cwd, env: cleanEnv(options.env ?? process.env), windowsHide: true, windowsVerbatimArguments: invocation.verbatim, stdio: ['pipe', 'pipe', 'pipe'],
             });
         } catch (error) {
             resolve({ ok: false, error: `Claude Code could not start: ${error instanceof Error ? error.message : String(error)}`, agentSessionId: null });

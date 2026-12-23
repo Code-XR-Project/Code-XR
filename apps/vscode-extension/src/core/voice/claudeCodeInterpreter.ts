@@ -2,6 +2,7 @@ import { spawn, type ChildProcess, type SpawnOptions } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { processInvocation, type ProcessInvocation } from '../agent-cli/windowsCommand';
 import type { HostAiAnswer, HostAiRequest } from '../host/codeXRHost';
 
 /**
@@ -23,7 +24,7 @@ export interface ClaudeCodeLaunch {
     /** The program to start: the `claude` command, or a Node binary when `prefixArgs` names the CLI script. */
     readonly command: string;
     readonly prefixArgs?: readonly string[];
-    /** A `.cmd` shim on Windows needs a shell; then every argument must be shell-safe. */
+    /** A `.cmd` shim on Windows: it starts through cmd.exe, whose arguments cannot hold a line break. */
     readonly shell?: boolean;
 }
 
@@ -59,17 +60,23 @@ export function claudeOnPath(env: NodeJS.ProcessEnv = process.env, platform: Nod
     return { command: found, shell: platform === 'win32' && /\.(?:cmd|bat)$/i.test(found) };
 }
 
+/** What to start for `launch` with `args`: its program, or cmd.exe with the line written for it (AI-2). */
+export function claudeInvocation(launch: ClaudeCodeLaunch, args: readonly string[]): ProcessInvocation {
+    const whole = [...(launch.prefixArgs ?? []), ...args];
+    return launch.shell ? processInvocation(launch.command, whole, 'win32') : { file: launch.command, args: whole, verbatim: false };
+}
+
 /**
  * The arguments of one interpretation. With `shell` (a Windows `.cmd` shim)
- * nothing with spaces or quotes may be an argument, so the system prompt and
- * the schema move into the prompt text instead.
+ * a long text with line breaks and quotes may not be an argument, so the
+ * system prompt and the schema move into the prompt text instead.
  */
 export function claudeCodeArgs(request: Pick<HostAiRequest, 'system' | 'schema'>, options: { shell?: boolean; minimal?: boolean } = {}): string[] {
     const base = ['-p', '--output-format', 'json'];
     if (options.minimal) {
         return base;
     }
-    const safe = [...base, '--model', 'haiku', '--tools', options.shell ? '""' : '', '--strict-mcp-config', '--no-session-persistence'];
+    const safe = [...base, '--model', 'haiku', '--tools', '', '--strict-mcp-config', '--no-session-persistence'];
     return options.shell ? safe : [...safe, '--system-prompt', request.system, '--json-schema', JSON.stringify(request.schema)];
 }
 
@@ -148,7 +155,8 @@ function runOnce(context: RunContext, args: readonly string[], input: string, ti
         };
         let child: ChildProcess;
         try {
-            child = spawnImpl(launch.command, [...(launch.prefixArgs ?? []), ...args], { cwd, env, shell: launch.shell === true, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+            const invocation = claudeInvocation(launch, args);
+            child = spawnImpl(invocation.file, invocation.args, { cwd, env, windowsHide: true, windowsVerbatimArguments: invocation.verbatim, stdio: ['pipe', 'pipe', 'pipe'] });
         } catch {
             resolve({ code: null, stdout, stderr, timedOut, missing: true });
             return;

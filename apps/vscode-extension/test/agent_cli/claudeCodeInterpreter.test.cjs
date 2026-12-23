@@ -91,3 +91,20 @@ test('claude is looked for on PATH; a .cmd on Windows needs cmd.exe', (t) => {
     fs.writeFileSync(path.join(dir, 'claude.exe'), '');
     assert.deepEqual(claudeOnPath({ Path: dir, PATHEXT: '.EXE;.CMD' }, 'win32'), { command: path.join(dir, 'claude.exe'), shell: false });
 });
+
+test('AI-2: claude.cmd starts from a folder with a space, and the arguments stay whole', async () => {
+    const record = [];
+    const launch = { command: 'C:\\Users\\Ana Gil\\npm\\claude.cmd', shell: true };
+    const spawnImpl = fakeSpawn([{ stdout: answer({ result: 'yes' }) }], record);
+    assert.deepEqual(await interpretWithClaudeCode(launch, REQUEST, { spawnImpl }), { ok: true, text: 'yes', provider: 'claude-code' });
+    const [call] = record;
+    // Node joins command and arguments with bare spaces when `shell` is on: the line is written for cmd.exe here instead.
+    assert.ok(!call.options.shell);
+    assert.equal(call.options.windowsVerbatimArguments, true);
+    assert.deepEqual(call.args.slice(0, 3), ['/d', '/s', '/c']);
+    const line = call.args[3].slice(1, -1);
+    assert.ok(line.startsWith('C:\\Users\\Ana^ Gil\\npm\\claude.cmd '), line);
+    // What cmd.exe leaves once it has read its carets: an empty --tools, and the instructions on stdin.
+    assert.equal(line.replace(/\^(.)/g, '$1').slice(launch.command.length + 1), '"-p" "--output-format" "json" "--model" "haiku" "--tools" "" "--strict-mcp-config" "--no-session-persistence"');
+    assert.equal(call.input, `${REQUEST.system}\n\n${REQUEST.prompt}`);
+});
