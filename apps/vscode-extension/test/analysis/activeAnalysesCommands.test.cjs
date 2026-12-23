@@ -322,6 +322,7 @@ async function runExportWizard({ answers, inspect, session, prepare, context = f
                 balanced: calculateGitExportWorkerPlan('balanced').workerCount,
                 maximum: calculateGitExportWorkerPlan('maximum').workerCount,
             };
+            for (const name of ['exportAnalysisPlan', 'exportAnalysisWriter']) { requireOut(`features/analysis/sections/active-analyses/${name}.js`); }
             const { ActiveAnalysesCommands } = requireOut(MODULE);
             const commands = ActiveAnalysesCommands.getInstance(registry, createWatcher(), context);
             const exportFolder = commands.getCommandRegistrations().find((entry) => entry.id === COMMANDS.exportFolder);
