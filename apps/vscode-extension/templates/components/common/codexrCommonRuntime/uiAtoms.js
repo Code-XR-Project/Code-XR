@@ -120,3 +120,28 @@
     });
     return found;
   }
+
+  /**
+   * Thin lines that read from any side (lightning): every segment of each
+   * `strokes[i].path` ([x, y, z] points) as two crossed flat ribbons.
+   */
+  function crossedRibbons(THREE, strokes) {
+    const positions = [];
+    strokes.forEach(function (stroke) {
+      for (let i = 0; i < stroke.path.length - 1; i += 1) {
+        const a = stroke.path[i];
+        const b = stroke.path[i + 1];
+        [[stroke.width, 0], [0, stroke.width]].forEach(function (offset) {
+          const ox = offset[0] / 2;
+          const oz = offset[1] / 2;
+          positions.push(
+            a[0] - ox, a[1], a[2] - oz, a[0] + ox, a[1], a[2] + oz, b[0] + ox, b[1], b[2] + oz,
+            a[0] - ox, a[1], a[2] - oz, b[0] + ox, b[1], b[2] + oz, b[0] - ox, b[1], b[2] - oz
+          );
+        });
+      }
+    });
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    return geometry;
+  }

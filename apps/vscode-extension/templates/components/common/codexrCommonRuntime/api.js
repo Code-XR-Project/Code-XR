@@ -45,6 +45,7 @@
     fillInfoCard: fillInfoCard,
     buildTableHint: buildTableHint,
     firstUnderPointer: firstUnderPointer,
+    crossedRibbons: crossedRibbons,
     trackResource: trackResource,
     disposeTracked: disposeTracked,
     isEditableTarget: isEditableTarget,
