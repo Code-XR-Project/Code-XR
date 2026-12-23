@@ -13,8 +13,9 @@
  *   points the scene at a file the agent names and reads nothing, and the Agent Kit's
  *   clean_chats (#1139), which deletes chat transcripts and reads no code, and
  *   run_command (#1144) and plugin_event (#1162), which the kit's own plugin calls;
- * - the VS Code extension registers no MCP server (codexrMcpProvider.ts), so
- *   Copilot and other chats in VS Code get no Code-XR tools;
+ * - the VS Code extension offers its MCP server (codexrMcpProvider.ts) only
+ *   for the kinds of data #1215 lifts (below); with all of them off, Copilot
+ *   and other chats in VS Code get no Code-XR tools;
  * - the Agent Kit offers no show_city and no ui:// view;
  * - the IDE gives its agent chats no Code-XR MCP server and its built-in
  *   agent no analysis tools (the person's own @hotspots / @metrics stay).

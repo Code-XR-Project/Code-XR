@@ -19,8 +19,8 @@ import { agentTurnsReport, readAgentFlowDataset, readSceneSelection, sceneSelect
  * Code-XR's analysis queries for AI agents (#632): one definition per query
  * (name, description, JSON Schema, run), shared by every surface that offers
  * them — the Code-XR MCP server the VS Code extension registers
- * (core/agent-context/mcpServer.ts), and the IDE's built-in agent and MCP
- * server (apps/ide, branch `ide`), which import this module as
+ * (core/agent-context/codexrMcpServer.ts), and the IDE's built-in agent and
+ * MCP server (apps/ide), which import this module as
  * `@codexr/core/agent-context/analysisQueries`. Each query only reads what an
  * analysis already wrote into its static folder; none starts an analysis or
  * opens a socket. One, get_file_story (#995), also reads one file's Git log

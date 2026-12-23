@@ -80,11 +80,6 @@ function firstJsonObject(text: string): Record<string, unknown> | null {
 
 const ID_IN_TEXT = /\s*[[(]\s*(F\d+(?:\s*[,;]\s*F\d+)*)\s*[\])]/g;
 
-/**
- * Checks the AI's JSON against the dossier. Returns null when it is not
- * usable (no JSON, empty answer, nothing valid cited): the caller falls back
- * to the local answer.
- */
 /** The answer's text without the ids written into it (collected into `cited`), markdown or excess length. */
 function cleanAnswerText(raw: string, cited: Set<string>): string {
     // Ids the model wrote into the text count as citations, and leave the text.
@@ -99,6 +94,11 @@ function stringsOf(value: unknown): string[] {
     return (Array.isArray(value) ? value : []).filter((item): item is string => typeof item === 'string' && item.trim().length > 0).map((item) => item.trim());
 }
 
+/**
+ * Checks the AI's JSON against the dossier. Returns null when it is not
+ * usable (no JSON, empty answer, nothing valid cited): the caller falls back
+ * to the local answer.
+ */
 export function parseBuildingAiAnswer(text: string, dossier: FileDossier, question: string, lang: TalkLang, provider?: string): BuildingAnswer | null {
     const json = firstJsonObject(text);
     if (!json || typeof json['answer'] !== 'string') {
