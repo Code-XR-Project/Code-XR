@@ -40,33 +40,6 @@ export class ThemeUtils {
         }
     }
 
-    public static getUserThemeSync(): string {
-        logger.debug('Synchronous theme access requested; using light fallback.');
-        return 'light';
-    }
-
-    public static async getUserThemeClass(): Promise<string> {
-        return this.getUserTheme();
-    }
-
-    public static async isDarkTheme(): Promise<boolean> {
-        return (await this.getUserTheme()) === 'dark';
-    }
-
-    public static async isLightTheme(): Promise<boolean> {
-        return (await this.getUserTheme()) === 'light';
-    }
-
-    public static async getThemeColors(): Promise<{ foreground: string; background: string; border: string }> {
-        const isDark = await this.isDarkTheme();
-
-        return {
-            foreground: isDark ? '#ffffff' : '#000000',
-            background: isDark ? '#1e1e1e' : '#ffffff',
-            border: isDark ? '#404040' : '#e0e0e0',
-        };
-    }
-
     private static async loadConfiguration(): Promise<any | null> {
         const configPath = this.getConfigPath();
         if (!configPath || !fs.existsSync(configPath)) {
