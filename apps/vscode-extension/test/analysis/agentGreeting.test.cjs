@@ -67,10 +67,10 @@ test('a person is welcomed once: not after a reload, a dropped connection, nor f
     assert.ok(room.welcomed.size <= 500);
 });
 
-function room(name = 'Anakin') {
+function room(name = 'Anakin', identityMode = 'custom') {
     const sent = [];
     let arrived = false;
-    return { sent, sender: { welcomeOnce: () => { const first = !arrived; arrived = true; return first ? { displayName: name } : null; }, broadcast: (message) => sent.push(message) } };
+    return { sent, sender: { welcomeOnce: () => { const first = !arrived; arrived = true; return first ? { displayName: name, identityMode } : null; }, broadcast: (message) => sent.push(message) } };
 }
 const voice = (state = 'ready', fail = false) => {
     const said = [];
@@ -91,6 +91,19 @@ test('everybody gets the words and then their sound, once, and a guest cannot ch
     await handleAgentGreetMeMessage(sender, { lang: 'es', tab: TAB }, () => service);
     await handleAgentGreetMeMessage(sender, { lang: 'es' }, () => service);
     assert.equal(sent.length, 3);
+});
+
+test('who has set no name is called User or Usuario, never by the random name of the room', async () => {
+    for (const [lang, called] of [['es', 'Usuario'], ['en', 'User']]) {
+        for (const back of [false, true]) {
+            const service = voice();
+            const { sent, sender } = room('Anakin', 'anonymous');
+            await handleAgentGreetMeMessage(sender, { lang, tab: TAB, back }, () => service);
+            assert.match(sent[0].payload.text, new RegExp(`\\b${called}\\b`));
+            assert.doesNotMatch(sent[0].payload.text, /Anakin/);
+            assert.equal(service.said[0].text, sent[0].payload.text);
+        }
+    }
 });
 
 test('without the voice, or when it may not read, the greeting is only shown', async (t) => {

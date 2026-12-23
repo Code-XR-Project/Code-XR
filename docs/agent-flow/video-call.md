@@ -60,8 +60,9 @@ says them to everybody in the room.
   dropped connection, a reload and a further view of the person on this computer
   do not. Once a room has been empty for two minutes it starts over.
 - **Coming back**: a browser that was greeted before under the same name gets
-  other phrases. The random name of somebody who chose none changes each time, so
-  they are welcomed as new.
+  other phrases.
+- **No name set**: it says "User" ("Usuario" in Spanish). The random name the room
+  gives them, such as Leia, stays on their avatar only, to tell people apart.
 - **Phrases**: five for each case in Spanish and in English, never the same one
   twice in a row, in the language chosen on the page of the person who arrives.
   They are in `src/core/voice/agentGreeting.ts`.
