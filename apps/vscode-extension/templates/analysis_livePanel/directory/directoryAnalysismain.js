@@ -1,18 +1,3 @@
-// Use existing vscode API or get a reference to it
-let vsCodeApi;
-try {
-  // If vscode is already declared in HTML, use it
-  if (typeof vscode !== 'undefined') {
-    vsCodeApi = vscode;
-  } else {
-    // Otherwise try to acquire it
-    vsCodeApi = acquireVsCodeApi();
-  }
-} catch (error) {
-  console.warn('VS Code API not available:', error);
-  vsCodeApi = null;
-}
-
 // Global data storage
 let analysisData = null;
 let fileData = [];
@@ -563,28 +548,21 @@ function updateComplexityOverview() {
   }
 }
 
-// Ask the extension to open a single file's own analysis (from a clickable row).
-function openFileAnalysis(filePath) {
-  if (!filePath) {
-    return;
-  }
-  try {
-    // The Code-XR IDE (#16) shows the panel beside its editor: the row opens there.
-    if (window.CodeXRHostBridge && typeof window.CodeXRHostBridge.openInEditor === 'function') {
-      window.CodeXRHostBridge.openInEditor({ path: filePath });
-      return;
-    }
-    if (vsCodeApi) {
-      vsCodeApi.postMessage({ command: 'openFileAnalysis', filePath: filePath });
-    }
-  } catch (error) {
-    console.error('Failed to open file analysis:', error);
-  }
+// Opens a file beside the panel. Only the Code-XR IDE (#16) can: a browser page
+// and the VS Code preview (an iframe) have no way to the editor, so the rows are
+// clickable only where the bridge is there. It is there before any page script.
+function canOpenFiles() {
+  return typeof window.CodeXRHostBridge?.openInEditor === 'function';
+}
+
+function fileRowClick() {
+  return canOpenFiles() ? file => window.CodeXRHostBridge.openInEditor({ path: file.filePath }) : null;
 }
 
 // Shared cell renderers / row helpers for the file tables.
 function renderFileNameCell(file, displayName) {
-  return `<span class="cell-link" title="${escapeHtml(file.filePath || '')}">${escapeHtml(displayName || '')}</span>`;
+  const linkClass = canOpenFiles() ? 'class="cell-link" ' : '';
+  return `<span ${linkClass}title="${escapeHtml(file.filePath || '')}">${escapeHtml(displayName || '')}</span>`;
 }
 
 function fileComplexityRowClass(file) {
@@ -600,7 +578,7 @@ function renderComplexFilesTable() {
     emptyMessage: 'No complex files detected.',
     sort: { key: 'cyclomaticComplexityNumber', dir: 'desc' },
     rowClass: fileComplexityRowClass,
-    onRowClick: file => openFileAnalysis(file.filePath),
+    onRowClick: fileRowClick(),
     columns: [
       {
         key: 'fileName', label: 'File',
@@ -620,14 +598,14 @@ function renderComplexFilesTable() {
 
 // File Details — the full per-file metric table (the reference table style):
 // search box, "Sort by" menu, sortable headers, fixed-height internal scroll,
-// and a clickable file name that opens that file's own analysis.
+// and, in the IDE, a clickable file name that opens the file in the editor.
 function renderFileDetailsTable() {
   upsertDataTable('file-details-table', {
     searchPlaceholder: 'Search files...',
     emptyMessage: 'No files analyzed.',
     sort: { key: 'fileName', dir: 'asc' },
     rowClass: fileComplexityRowClass,
-    onRowClick: file => openFileAnalysis(file.filePath),
+    onRowClick: fileRowClick(),
     columns: [
       { key: 'fileName', label: 'File', render: file => renderFileNameCell(file, file.fileName) },
       {

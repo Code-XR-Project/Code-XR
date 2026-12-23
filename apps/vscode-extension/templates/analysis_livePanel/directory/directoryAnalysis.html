@@ -328,22 +328,6 @@
     window.initialTheme = '${theme}';
     console.log('DIRECTORY_ANALYSIS_TEMPLATE: Injected theme:', window.initialTheme);
     
-    // Check if we're in VS Code webview or browser
-    // Avoid redeclaring vsCodeApi if it already exists
-    if (typeof vsCodeApi === 'undefined') {
-      let vsCodeApi = null;
-      try {
-        if (typeof acquireVsCodeApi !== 'undefined') {
-          vsCodeApi = acquireVsCodeApi();
-        }
-      } catch (error) {
-        console.log('Running in browser mode, VS Code API not available');
-      }
-      
-      // Make it available globally for compatibility
-      window.vscode = vsCodeApi;
-    }
-    
     // Ensure data.json is loaded on startup
     document.addEventListener('DOMContentLoaded', function() {
       console.log('Template: Attempting to load data.json...');
