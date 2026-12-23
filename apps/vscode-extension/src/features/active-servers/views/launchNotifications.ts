@@ -4,6 +4,7 @@ import type { LaunchMode } from '../../../core/server/registry/activeServerModel
 import { openServerInBrowser, openServerInPanel } from '../services/serverOpenActions';
 import { showFirstView } from '../../../core/server/analysis/firstView';
 import { getActiveServerRegistry } from '../../../core/server/registry/activeServerRegistry';
+import type { LanLink } from '../../../core/server/lanLinks';
 import { getLogger } from '../../../platform/logging/sink';
 
 const logger = getLogger('SERVER');
@@ -57,6 +58,30 @@ async function openInFirstView(serverId: string): Promise<void> {
     clearTimeout(timer);
 }
 
+/** Another device does not know Code-XR's own certificate, and warns the first time. */
+function certificateHint(lan: LanLink | null | undefined): string {
+    return lan?.certificate === 'generated' ? '. On the headset or phone, accept the certificate warning the first time (Advanced, then continue).' : '';
+}
+
+function copyNetworkUrl(url: string): void {
+    void vscode.env.clipboard.writeText(url);
+    void vscode.window.showInformationMessage('Network URL copied to clipboard');
+}
+
+/** Generated HTTPS is what a headset needs for XR: its link, when the server is open to the network (#1220). */
+function notifyHeadsetLink(serverId: string): void {
+    const lan = getActiveServerRegistry().getServer(serverId)?.lan;
+    if (lan?.certificate !== 'generated') {
+        return;
+    }
+    void vscode.window.showInformationMessage(`HTTPS server ready. Headset or phone: ${lan.url}${certificateHint(lan)}`, 'Copy Network URL')
+        .then((action) => {
+            if (action === 'Copy Network URL') {
+                copyNetworkUrl(lan.url);
+            }
+        });
+}
+
 /**
  * Handle auto-opening based on configuration
  */
@@ -75,9 +100,10 @@ export async function handleAutoOpening(
     if (!isAutoOpenEnabled) {
         logger.debug('Auto-open is disabled, showing success notification only');
         
-        const networkUrl = getActiveServerRegistry().getServer(activeServerId)?.lan?.url;
+        const lan = getActiveServerRegistry().getServer(activeServerId)?.lan;
+        const networkUrl = lan?.url;
         const notificationMessage = networkUrl
-            ? `Server launched successfully! Network: ${networkUrl} Local: ${serverUrl}`
+            ? `Server launched successfully! Network: ${networkUrl} Local: ${serverUrl}${certificateHint(lan)}`
             : `Server launched successfully on ${serverUrl}`;
         
         void vscode.window.showInformationMessage(
@@ -92,8 +118,7 @@ export async function handleAutoOpening(
                     void openLaunchedServerInPanel(activeServerId);
                 }
             } else if (action === 'Copy Network URL' && networkUrl) {
-                void vscode.env.clipboard.writeText(networkUrl);
-                void vscode.window.showInformationMessage('Network URL copied to clipboard');
+                copyNetworkUrl(networkUrl);
             }
         });
         return;
@@ -122,6 +147,7 @@ export async function handleAutoOpening(
             }
         });
     }
+    notifyHeadsetLink(activeServerId);
 }
 
 // 1.3.0: the toast callbacks above start these two helpers with `void`, but

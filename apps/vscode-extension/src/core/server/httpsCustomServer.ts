@@ -49,7 +49,6 @@ export class HttpsCustomServer extends HttpsServerBase<HttpsCustomServerConfig> 
         return this.listenWithTls(loadSslOptions, (server, resolve) => {
             server.on('listening', () => {
                 const port = this.config.port;
-                const primaryExternalUrl = NetworkUtils.getPrimaryExternalUrl(port, 'https');
 
                 logger.debug(() => `HTTPS server listening on port ${port}`);
                 if (this.usingFallbackCerts) {
@@ -65,9 +64,6 @@ export class HttpsCustomServer extends HttpsServerBase<HttpsCustomServerConfig> 
                 } else {
                     logger.debug('Using custom certificates');
                 }
-
-                NetworkUtils.displayNetworkInfo(port, 'https');
-                logger.debug(() => `Primary external URL: ${primaryExternalUrl}`);
 
                 this.isRunning = true;
                 resolve(NetworkUtils.getLocalhostUrl(port, 'https'));

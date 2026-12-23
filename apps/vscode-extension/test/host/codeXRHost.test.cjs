@@ -204,7 +204,6 @@ const NOTIFYING_THROUGH_HOST = [
     'src/core/analysis/watchers/fileWatcherOrchestrator.ts',
     'src/core/server/serverControl.ts',
     'src/core/server/httpsCustomServer.ts',
-    'src/core/server/httpsDefaultServer.ts',
     'src/core/python-env/venvManager.ts',
     'src/core/remote-access/remoteAccessManager.ts',
 ];

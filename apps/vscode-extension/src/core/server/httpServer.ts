@@ -187,9 +187,6 @@ export class HttpServer {
                     logger.debug(() => `HTTP server listening on http://${this.config.host}:${this.config.port}`);
                     logger.debug('Server address info:', address);
                     
-                    // Display network information for external access
-                    NetworkUtils.displayNetworkInfo(portNumber, 'http');
-                    
                     this.isRunning = true;
                     
                     // Return the localhost URL for browser/panel access

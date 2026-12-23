@@ -140,6 +140,12 @@ const SCENARIOS = {
         answers: ['Copy Network URL'],
         launches: [[htmlFile, undefined, undefined]],
     },
+    'https open to the network, answered "Copy Network URL"': {
+        settings: baseSettings({ mode: 'HTTPS' }),
+        lan: true,
+        answers: [undefined, 'Copy Network URL'],
+        launches: [[htmlFile, undefined, undefined]],
+    },
     'no auto-open, answered "Open Now" in browser mode': {
         settings: baseSettings({ launch: { autoOpen: false, openMode: 'browser' } }),
         answers: ['Open Now'],
@@ -393,6 +399,11 @@ test('launcher: the key behaviours, stated outright', () => {
 
     const copy = transcripts['no auto-open on a LAN address, answered "Copy Network URL"'];
     assert.equal(copy.clipboard, `http://192.0.2.10:${REQUESTED_PORT}/k7m2qxab`);
+
+    // #1220: the only link given for a headset ends in the key.
+    const headset = transcripts['https open to the network, answered "Copy Network URL"'];
+    assert.equal(headset.clipboard, `https://192.0.2.10:${REQUESTED_PORT}/k7m2qxab`);
+    assert.match(headset.messages.map(({ message }) => message).join(' '), /k7m2qxab\. On the headset/);
 
     const lost = transcripts['registration fails: the server is stopped and the launch fails'];
     // XR epic S4 (audit LAUNCHER-16): an unregistered server could never be

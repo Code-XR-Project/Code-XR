@@ -16,7 +16,7 @@
   - Active Servers > Start remote connection shares one server, whatever the setting says.
   - Server Configuration > Internet link with every analysis brings the old behaviour back. It is off in a new installation; a value you already have saved is kept.
 - **Your local network enters only with the link** (#1220): the address of a server ends in a key, and without it every address answers a refusal that says nothing about the project.
-  - The QR code, the copied address, the details and the notification carry the key. An address without it, saved from before, no longer opens.
+  - The QR code, the copied address, the details and the notification carry the key. With HTTPS there is one notification instead of two. An address without it, saved from before, no longer opens.
   - Server Configuration > Local network opens or closes it for every server, also the ones that are running. Open by default.
   - Close to the local network, in the actions of a server, ends its visits at once. Opened again, the link is another one.
   - HTTPS with Code-XR's certificate or your own, and HTTP. The address of WSL, Docker or a VPN is no longer offered first.
