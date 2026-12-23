@@ -774,7 +774,7 @@ export class VenvManager {
     }
 
     private async getInstalledDependencies(): Promise<string[]> {
-        const output = (await this.runVenvPip(['list', '--format=freeze'])).output;
+        const output = (await this.runVenvPip(['list', '--format=freeze'])).stdout;
         return output.split('\n')
             .filter(line => line.trim() && !line.startsWith('#'))
             .map(line => line.trim());

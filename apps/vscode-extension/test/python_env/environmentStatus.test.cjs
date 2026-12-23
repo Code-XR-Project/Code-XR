@@ -50,3 +50,19 @@ test('only the status command walks the environment, and it shows the size', asy
         context.cleanup?.();
     }
 });
+
+test('ANA-B14: a warning of pip is not a package', async () => {
+    const context = fakeExtensionContext();
+    try {
+        await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+            const { VenvManager } = requireOut('core/python-env/venvManager.js');
+            const manager = new VenvManager(context);
+            const stdout = 'chardet==5.2.0\r\nradon==6.0.1\n';
+            const stderr = 'WARNING: Ignoring invalid distribution ~ip\n';
+            manager.runVenvPip = async () => ({ stdout, stderr, output: stdout + stderr });
+            assert.deepEqual(await manager.getInstalledDependencies(), ['chardet==5.2.0', 'radon==6.0.1']);
+        });
+    } finally {
+        context.cleanup?.();
+    }
+});
