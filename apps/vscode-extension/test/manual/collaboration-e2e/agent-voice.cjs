@@ -130,6 +130,7 @@ async function greetings(reopenLan) {
   const seen = () => people.host.evaluate(() => window.__greetings);
   const names = await people.host.evaluate(() => window.CodeXRCollaborationRuntime.getClient().getParticipants().map((person) => person.displayName));
   assert.equal(names.length, 3);
+  if (place === 'claude') { assert.equal(names[0], 'Paco', 'the name of the settings'); }
   await until('the three are greeted by name', async () => { const said = await seen(); return names.every((name) => said.some((greeting) => greeting.text.includes(name))); }, 60000);
   if (place === 'extension') { await hears('the greetings', { host: true, lan: true, tunnel: true }); }
   await people.host.screenshot({ path: path.join(shots, `${place}-greeting-host.png`) });
@@ -257,7 +258,7 @@ async function firstClick(made, address) {
   let failed = null;
   const browsers = [];
   try {
-    const scene = await openers[place]({ target: demo, kind: 'directory-deep', folder: demo, work });
+    const scene = await openers[place]({ target: demo, kind: 'directory-deep', folder: demo, work, name: 'Paco' });
     browsers.push(...await Promise.all([browser(), browser(), browser(), browser({ sound: 'click' })]));
     people.host = await host(browsers[0], logs, 'host', scene.url);
     people.lan = await lanGuest(browsers[1], logs, 'lan', scene.lan, PRIVATE_LAN);

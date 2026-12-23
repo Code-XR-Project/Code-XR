@@ -258,6 +258,36 @@ test('#1203 another device of the network is asked its name once per scene; this
     }
 });
 
+test('#1205 a page of this computer opened without a session has the name of the settings, also when it changes', async () => {
+    const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-network-'));
+    try {
+        await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+            // In this order: the server takes the copy that is loaded already.
+            const { CollaborationProfileManager } = requireOut('core/collaboration/collaborationProfileManager.js');
+            const { HttpServer } = requireOut('core/server/httpServer.js');
+            const context = { ...fakeExtensionContext({ root: storage }), globalStorageUri: { fsPath: storage } };
+            const manager = CollaborationProfileManager.initialize(context);
+            await manager.updateProfile({ identityMode: 'custom', customName: 'Paco', avatarId: 'avatar-3' });
+            const port = await freePort();
+            const server = new HttpServer({ port, host: '127.0.0.1', staticRoot: templatesRoot(), extensionContext: context });
+            await server.start();
+            const page = await openRoom(`ws://127.0.0.1:${port}/codexr-room`, '');
+            page.socket.send(JSON.stringify({ type: 'room-join', roomId: `codexr-session:port-${port}`, payload: {} }));
+            await until(() => page.received.some((message) => message.type === 'room-joined'));
+            const names = () => server.getConnectedParticipants().map(({ displayName }) => displayName);
+            assert.deepEqual(names(), ['Paco'], 'not a random one');
+            assert.equal(page.received.find((message) => message.type === 'room-joined').payload.participant.avatarId, 'avatar-3');
+            assert.equal(JSON.parse((await get(`http://127.0.0.1:${port}/api/collaboration/session`)).text).collaborationProfile.customName, 'Paco');
+            await manager.updateProfile({ identityMode: 'custom', customName: 'Lola', avatarId: 'avatar-3' });
+            assert.deepEqual(names(), ['Lola']);
+            await server.stop();
+            manager.dispose();
+        });
+    } finally {
+        fs.rmSync(storage, { recursive: true, force: true });
+    }
+});
+
 test('#1186 the network is served with the person\'s own certificate, or with none', async (t) => {
     if (!ownAddress) {
         t.skip('no network here');
