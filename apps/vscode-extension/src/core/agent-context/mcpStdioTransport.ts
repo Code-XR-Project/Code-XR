@@ -1,4 +1,4 @@
-import type { JsonRpcMessage, McpTransport } from './mcpProtocol';
+import { JSONRPC_PARSE_ERROR, type JsonRpcMessage, type McpTransport } from './mcpProtocol';
 
 /**
  * The MCP stdio transport (#632): one JSON-RPC message per line on stdin and
@@ -31,7 +31,7 @@ export function createStdioTransport(streams: StdioStreams = { input: process.st
             try {
                 message = JSON.parse(line);
             } catch {
-                void send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error: a line was not JSON.' } });
+                void send({ jsonrpc: '2.0', id: null, error: { code: JSONRPC_PARSE_ERROR, message: 'Parse error: a line was not JSON.' } });
                 continue;
             }
             handler?.(message);

@@ -38,8 +38,6 @@ export function pcmPieces(samples: Float32Array): string[] {
     return pieces;
 }
 
-export type DictationLanguageSetting = 'auto' | 'en' | 'es';
-
 /** The dictation's language: the setting, or the interface's language when it says `auto`. */
 export function dictationLanguage(setting: unknown, uiLocale: string): SpeechLang {
     if (setting === 'en' || setting === 'es') {

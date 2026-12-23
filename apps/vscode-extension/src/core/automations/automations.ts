@@ -27,7 +27,6 @@ export type AutomationTrigger =
     | { readonly kind: 'metric'; readonly metric: MetricKind; readonly threshold: number };
 
 export type TriggerKind = AutomationTrigger['kind'];
-export const TRIGGER_KINDS: readonly TriggerKind[] = ['interval', 'daily', 'commit', 'metric'];
 
 /** Where the prompt goes: a new chat each run, or appended to one chat of the agent. */
 export type AutomationTarget = { readonly kind: 'new-chat' } | { readonly kind: 'chat'; readonly sessionId: string };

@@ -1,7 +1,7 @@
 import type { ForecastDataset, ForecastKnowledge } from '../forecast/forecastModels';
 import type { EvolutionAnomaly } from '../history/evolutionAnomalies';
-import type { BriefingGraph, BriefingItem, BriefingItemKind, BriefingLevel, BriefingMovie, BriefingReason, BriefingRecord, BriefingSource, BriefingXrMode } from './briefingModels';
-import { BRIEFING_STRINGS, type BriefingStrings } from './briefingLocale';
+import type { BriefingGraph, BriefingItem, BriefingItemKind, BriefingLevel, BriefingMovie, BriefingReason, BriefingRecord, BriefingSource } from './briefingModels';
+import type { BriefingStrings } from './briefingLocale';
 
 /**
  * Helpers the Project briefing (#646) shares between its file items
@@ -100,8 +100,3 @@ export function sourcesOf(reasons: readonly BriefingReason[]): BriefingSource[] 
 }
 
 export type Draft = Omit<BriefingItem, 'rank' | 'level'>;
-
-/** The English names of the modes and sources (the catalogue has every locale's; briefingLocale.ts). */
-export const XR_MODE_LABELS: Readonly<Record<BriefingXrMode, string>> = BRIEFING_STRINGS.en.xrModes;
-
-export const SOURCE_LABELS: Readonly<Record<BriefingSource, string>> = BRIEFING_STRINGS.en.sources;

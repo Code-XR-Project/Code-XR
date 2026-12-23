@@ -64,11 +64,6 @@ export interface PageElementInput {
     readonly viewport: { readonly width: number; readonly height: number };
 }
 
-/** A picked element once a host keeps it. */
-export interface PageElement extends PageElementInput {
-    readonly id: string;
-}
-
 /** Whether `url` is a page a preview may show: http(s) on localhost, 127.0.0.1 or [::1], any port, no credentials. */
 export function isLocalPreviewUrl(url: string): boolean {
     let parsed: URL;

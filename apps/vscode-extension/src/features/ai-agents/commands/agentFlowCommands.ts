@@ -54,11 +54,6 @@ export function workspaceInbox(sessions: AgentTraceSourceSummary[] = listWorkspa
     return activityInbox(sessions, seenSessions());
 }
 
-/** How many sessions of the workspace need the person (the tree's row shows it). */
-export function countSessionsNeedingInput(sessions: AgentTraceSourceSummary[]): number {
-    return needingInput(workspaceInbox(sessions)).length;
-}
-
 /** The workspace folder Agent Flow looks at: the first one (the project analysis' target). */
 export function agentFlowWorkspaceRoot(): string | undefined {
     return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
