@@ -18,6 +18,7 @@ import {
     INTERFACE_FONT_SETTING, INTERFACE_SIZE_SETTING, INTERFACE_SIZES, REDUCE_MOTION_SETTING, REDUCE_MOTION_VALUES, SOUND_ONLY_UNFOCUSED_SETTING,
 } from './workbenchPreferences.ts';
 import { DICTATION_LANGUAGE_SETTING, DICTATION_LANGUAGES } from './workbenchPreferences.ts';
+import { errorText } from './errorText.ts';
 
 export const EXCLUDED_FOLDERS_SETTING = 'analysis.excludedFolders';
 
@@ -307,6 +308,6 @@ export function parseSettingsFile(text: string): { readonly values: SettingValue
     try {
         return { values: cleanSettings(JSON.parse(stripJsonc(text))), error: null };
     } catch (error) {
-        return { values: {}, error: error instanceof Error ? error.message : String(error) };
+        return { values: {}, error: errorText(error) };
     }
 }

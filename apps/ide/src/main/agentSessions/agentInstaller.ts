@@ -4,6 +4,7 @@ import path from 'node:path';
 import { AGENT_PRESET_IDS, type AgentPresetId, type InstallDescription } from '../../shared/agentSession.ts';
 import { PRESETS, diskProbe, findOnPath, type FileProbe } from './agentCatalog.ts';
 import { formatSize } from '../../shared/formatSize.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * AF2 (#267): installs a preset's ACP adapter for the person, on request.
@@ -371,7 +372,7 @@ export class AgentInstaller {
         try {
             raw = await this.options.fetchJson(`${this.registry}${registryPath(preset.packageName)}/latest`);
         } catch (error) {
-            throw new Error(`Could not read ${preset.packageName} from ${this.registry}: ${error instanceof Error ? error.message : String(error)}`);
+            throw new Error(`Could not read ${preset.packageName} from ${this.registry}: ${errorText(error)}`);
         }
         const manifest = (raw && typeof raw === 'object' ? raw : {}) as Manifest;
         if (manifest.name !== preset.packageName || typeof manifest.version !== 'string' || !VERSION.test(manifest.version)) {
@@ -611,7 +612,7 @@ export class AgentInstaller {
             try {
                 child = spawn(npm.command, [...npm.prefixArgs, ...args], { cwd: this.options.packagesDir, env: this.npmEnv(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
             } catch (error) {
-                reject(new Error(`Could not start npm (${npm.path}): ${error instanceof Error ? error.message : String(error)}`));
+                reject(new Error(`Could not start npm (${npm.path}): ${errorText(error)}`));
                 return;
             }
             const timer = setTimeout(() => {

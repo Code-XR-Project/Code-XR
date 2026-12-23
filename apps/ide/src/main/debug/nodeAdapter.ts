@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DapMessageReader, encodeDapMessage, type DapMessage } from '../../shared/debug.ts';
 import type { DebugAdapter } from './debugSession.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #180: the Node.js debug adapter, in the IDE itself. It speaks DAP to the
@@ -361,7 +362,7 @@ export function startNodeAdapter(options: NodeAdapterOptions): DebugAdapter {
                 const resolved = result.locations[0];
                 breakpoints.push({ verified: true, line: resolved ? resolved.lineNumber + 1 : line });
             } catch (error) {
-                breakpoints.push({ verified: false, line, message: error instanceof Error ? error.message : String(error) });
+                breakpoints.push({ verified: false, line, message: errorText(error) });
             }
         }
         placed.set(file, ids);
@@ -502,7 +503,7 @@ export function startNodeAdapter(options: NodeAdapterOptions): DebugAdapter {
         const args = (message.arguments ?? {}) as Record<string, unknown>;
         request(command, args).then(
             (body) => emit({ type: 'response', request_seq: message.seq, command, success: true, ...(body === undefined ? {} : { body }) }),
-            (error: unknown) => emit({ type: 'response', request_seq: message.seq, command, success: false, message: error instanceof Error ? error.message : String(error) }),
+            (error: unknown) => emit({ type: 'response', request_seq: message.seq, command, success: false, message: errorText(error) }),
         );
     }
 

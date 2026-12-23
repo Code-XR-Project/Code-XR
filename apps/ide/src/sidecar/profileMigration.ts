@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { t, type MessageKey } from '../shared/i18n/i18n.ts';
+import { errorText } from '../shared/errorText.ts';
 
 /**
  * The secrets half of the one-time move from the Electron build's profile
@@ -170,7 +171,7 @@ export async function migrateSecrets(userData: string, host: SecretsMigrationHos
         try {
             osSecret = await host.legacySecret();
         } catch (error) {
-            reason = error instanceof Error ? error.message : String(error);
+            reason = errorText(error);
             warn(`The Electron build's secret key is not available: ${reason}`);
         }
     }
@@ -185,7 +186,7 @@ export async function migrateSecrets(userData: string, host: SecretsMigrationHos
                 keys[id] = host.seal(plain).toString('base64');
                 moved += 1;
             } catch (error) {
-                reason ||= error instanceof Error ? error.message : String(error);
+                reason ||= errorText(error);
                 delete keys[id];
                 ids.push(id);
             }

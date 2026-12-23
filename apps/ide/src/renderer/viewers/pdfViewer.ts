@@ -4,6 +4,7 @@ import { el } from '../dom.ts';
 import type { CustomEditorView } from '../editor/customEditor.ts';
 import { fitZoom, findInPages, itemsInRange, stepZoom, clampZoom, zoomLabel, type PageMatch } from './viewerModel.ts';
 import { VIEWER_ICONS, viewerButton } from './viewerChrome.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #256: a PDF of the folder in an editor tab, drawn by pdf.js. The bytes come
@@ -365,7 +366,7 @@ export function createPdfView(path: string, readDocument: (path: string) => Prom
             if (!disposed && mine === generation) {
                 showMessage(error instanceof PasswordException
                     ? `${path} is protected by a password, which the viewer does not support yet.`
-                    : `${path} is not a PDF the viewer can read: ${error instanceof Error ? error.message : String(error)}`);
+                    : `${path} is not a PDF the viewer can read: ${errorText(error)}`);
             }
             return;
         }

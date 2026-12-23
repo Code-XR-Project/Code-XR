@@ -103,6 +103,7 @@ import { fileUriOf, guessLanguageId, resourceContext, splitActions, type MenuAct
 import { extensionIcon } from './extensions/extensionIcons.ts';
 import { contextMenuItems } from './extensions/viewsController.ts';
 import type { ContributedTheme } from '../shared/extensions.ts';
+import { errorText } from '../shared/errorText.ts';
 const EXTENSION_THEME_SETTING = 'workbench.colorThemeExtension';
 /** #499: how long the window stays quiet after its first paint before the editor's and the terminal's chunks load. */
 const WARM_UP_DELAY_MS = 200;
@@ -1536,8 +1537,8 @@ const agentWorkbench = installAgentWorkbench({
             }
             api.codexr.switchSceneMode(FUTURES_SCENE_MODE).then((result) => {
                 workbench.setStatus(result.ok ? t('futures.xr.switched') : result.message);
-            }, (error: unknown) => workbench.setStatus(error instanceof Error ? error.message : String(error)));
-        }, (error: unknown) => workbench.setStatus(error instanceof Error ? error.message : String(error)));
+            }, (error: unknown) => workbench.setStatus(errorText(error)));
+        }, (error: unknown) => workbench.setStatus(errorText(error)));
     },
     registry,
     notifications,

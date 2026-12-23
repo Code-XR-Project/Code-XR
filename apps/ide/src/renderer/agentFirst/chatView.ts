@@ -235,7 +235,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             .then(({ scenes }) => {
                 deps.onStatus(scenes > 0 ? t('chat.watchXrFollowing') : t('chat.watchXrNoScene'));
             })
-            .catch((error: unknown) => deps.onStatus(error instanceof Error ? error.message : String(error)))
+            .catch((error: unknown) => deps.onStatus(errorText(error)))
             .finally(() => {
                 watchButton.disabled = false;
             });

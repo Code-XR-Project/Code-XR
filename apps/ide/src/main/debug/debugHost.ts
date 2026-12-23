@@ -19,6 +19,7 @@ import { workspaceOrNull } from '../workspace/workspaceWindows.ts';
 import { DebugSession, type DebugAdapter } from './debugSession.ts';
 import { startNodeAdapter } from './nodeAdapter.ts';
 import type { IpcHandle } from '../ipcHandle.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 const log = channelLog('debug');
 const NO_FOLDER_MESSAGE = 'Open a folder to debug its code.';
@@ -188,7 +189,7 @@ async function start(
         args = configuration.args.map((arg) => substituteVariables(arg, variables));
         env = Object.fromEntries(Object.entries(configuration.env).map(([key, value]) => [key, substituteVariables(value, variables)]));
     } catch (error) {
-        return { ok: false, missing: null, message: error instanceof Error ? error.message : String(error) };
+        return { ok: false, missing: null, message: errorText(error) };
     }
     if (!(await isFile(program))) {
         return { ok: false, missing: null, message: `"${configuration.name}": ${program} is not a file.` };
@@ -290,7 +291,7 @@ async function start(
     try {
         await session.start();
     } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorText(error);
         log.warn(`Debug session "${configuration.name}" could not start: ${message}`);
         return { ok: false, missing: null, message: `Could not start "${configuration.name}": ${message}` };
     }

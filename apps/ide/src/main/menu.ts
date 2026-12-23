@@ -9,6 +9,7 @@ import { t } from '../shared/i18n/i18n.ts';
 import { clearRecentFolders, openRecentFromMenu } from './workspace/workspaceWindows.ts';
 import { checkForUpdates } from './updates/updateCheck.ts';
 import { log } from './log.ts';
+import { errorText } from '../shared/errorText.ts';
 
 /** What Help > About shows of the IDE's dependencies (#161), set once the core runs. */
 export interface AboutDependencies {
@@ -185,7 +186,7 @@ function recentSubmenu(folders: readonly string[]): MenuItemConstructorOptions[]
 function reportMenuFailure(action: string, win: BrowserWindow | undefined): (error: unknown) => void {
     return (error) => {
         log.error(`${action} failed.`, error);
-        const options = { type: 'error' as const, title: action, message: error instanceof Error ? error.message : String(error) };
+        const options = { type: 'error' as const, title: action, message: errorText(error) };
         (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)).catch(() => undefined);
     };
 }

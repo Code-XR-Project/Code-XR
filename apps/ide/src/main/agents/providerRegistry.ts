@@ -4,7 +4,8 @@ import type { JsonKeyValueStore } from '../core/jsonStore.ts';
 import type { KeyVault } from './keyVault.ts';
 import { normalizeBaseUrl, PROVIDER_CATALOG } from './providerCatalog.ts';
 import { createAdapter } from './providers/createAdapter.ts';
-import { ProviderError, type FetchLike, type ProviderAdapter } from './providers/types.ts';
+import type { FetchLike, ProviderAdapter } from './providers/types.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 const STORE_KEY = 'agents.providers';
 
@@ -109,7 +110,7 @@ export class ProviderRegistry {
             if (timeout.aborted) {
                 return { ok: false, error: 'The provider did not answer within 20 seconds.' };
             }
-            return { ok: false, error: error instanceof ProviderError || error instanceof Error ? error.message : String(error) };
+            return { ok: false, error: errorText(error) };
         }
     }
 

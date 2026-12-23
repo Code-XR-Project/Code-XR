@@ -1,5 +1,6 @@
 import { createStdioTransport } from '@codexr/core/agent-context/mcpStdioTransport';
 import { createAgentMcpServer, parseArgs } from './server.ts';
+import { errorText } from '../shared/errorText.ts';
 
 /**
  * Entry of the Code-XR MCP server (AF10), bundled on its own into
@@ -19,6 +20,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-    process.stderr.write(`[code-xr-mcp] ${error instanceof Error ? error.message : String(error)}\n`);
+    process.stderr.write(`[code-xr-mcp] ${errorText(error)}\n`);
     process.exit(1);
 });

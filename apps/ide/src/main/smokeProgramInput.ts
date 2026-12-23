@@ -2,6 +2,7 @@ import type { WebContents } from './host/desktop.ts';
 import type { TerminalHost } from './terminal/terminalHost.ts';
 import type { SmokeResult } from './smoke.ts';
 import { terminalEnvironment } from './terminal/pty.ts';
+import { errorText } from '../shared/errorText.ts';
 
 /**
  * #297: a sign-in runs a console program in a terminal of its own, with no
@@ -61,7 +62,7 @@ async function runCase(host: TerminalHost, contents: WebContents, cwd: string, n
         }
         return { name, prompted, answered, output: output.slice(-400) };
     } catch (error) {
-        return { name, prompted: false, answered: false, output: output.slice(-400), error: error instanceof Error ? error.message : String(error) };
+        return { name, prompted: false, answered: false, output: output.slice(-400), error: errorText(error) };
     }
 }
 

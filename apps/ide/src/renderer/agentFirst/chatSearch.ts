@@ -1,5 +1,6 @@
 import { findMatches, normalizeQuery, textMatches, type TextRange } from '@codexr/core/agent-transcript/transcriptSearch';
 import type { ChatSearchHitView, ChatSearchResult, ProjectSessions } from '../../shared/agentSession.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #538 (O35): the Chats view's search. Titles (and agent and project names)
@@ -112,7 +113,7 @@ export function createChatSearchController(options: ChatSearchOptions): ChatSear
             change({ hits: new Map(result.hits.map((hit) => [hit.sessionId, hit])), pending: false, truncated: result.truncated, error: null });
         }, (error: unknown) => {
             if (mine === sequence) {
-                change({ pending: false, error: error instanceof Error ? error.message : String(error) });
+                change({ pending: false, error: errorText(error) });
             }
         });
     };

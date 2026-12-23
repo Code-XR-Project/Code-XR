@@ -1,4 +1,5 @@
 import { ProviderError, type FetchLike, type ProviderErrorKind } from './types.ts';
+import { errorText } from '../../../shared/errorText.ts';
 
 /** Shared HTTP plumbing of the adapters: requests with retry, error mapping, SSE parsing. */
 
@@ -42,7 +43,7 @@ export async function send(fetchImpl: FetchLike, request: JsonRequest, retryDela
                 attempt += 1;
                 continue;
             }
-            throw new ProviderError('network', `Could not reach the provider: ${error instanceof Error ? error.message : String(error)}`);
+            throw new ProviderError('network', `Could not reach the provider: ${errorText(error)}`);
         }
         if (response.ok) {
             return response;
@@ -169,7 +170,7 @@ export async function* readSse(body: ReadableStream<Uint8Array> | null, signal?:
                 if (signal?.aborted) {
                     throw new ProviderError('aborted', 'Stopped.');
                 }
-                throw new ProviderError('network', `The connection dropped: ${error instanceof Error ? error.message : String(error)}`);
+                throw new ProviderError('network', `The connection dropped: ${errorText(error)}`);
             }
             buffer += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true });
             if (chunk.done && buffer !== '') {

@@ -1,6 +1,7 @@
 import type { RiskLensInfo } from '../shared/riskLens.ts';
 import { t } from '../shared/i18n/i18n.ts';
 import { pickListView, type PaletteAction, type PaletteView, type PickItem } from './commands/paletteModel.ts';
+import { errorText } from '../shared/errorText.ts';
 
 /**
  * #641: what the risk lens (#637) opens, in the IDE's own quick input: the
@@ -77,6 +78,6 @@ export async function runRiskAction(deps: RiskPickDeps, id: string, path: string
             }
         }
     } catch (error) {
-        deps.onStatus(error instanceof Error ? error.message : String(error));
+        deps.onStatus(errorText(error));
     }
 }

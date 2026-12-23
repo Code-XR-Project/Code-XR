@@ -43,6 +43,7 @@ import type { FunctionMetricsSnapshot } from '@codexr/core/metrics/functionMetri
 import type { FileSetMetricsRunner } from '@codexr/core/metrics/fileVersionMeasure';
 import type { AnalysisService } from '../analysis/analysisService.ts';
 import type { FileMetrics } from '../agents/tools/analysisQueries.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * AF1: builds the agent-first chat service and wires it into the desktop host: the
@@ -423,7 +424,7 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
             // A failure there must not cost the chat the IDE's own server.
             const person = options.personMcpServers
                 ? await options.personMcpServers(agent.agentRef, agent.agentCapabilities, own.map((server) => server.name)).catch((error: unknown) => {
-                    log.warn(`[agent] The MCP servers chosen for ${agent.agentRef} could not be resolved: ${error instanceof Error ? error.message : String(error)}`);
+                    log.warn(`[agent] The MCP servers chosen for ${agent.agentRef} could not be resolved: ${errorText(error)}`);
                     return [];
                 })
                 : [];

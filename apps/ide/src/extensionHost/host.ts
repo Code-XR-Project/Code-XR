@@ -17,6 +17,7 @@ import { Disposable, EventEmitter, Uri } from './types.ts';
 import { TreeViews } from './treeViews.ts';
 import { Webviews } from './webviews.ts';
 import { fromWire, toWire } from './wire.ts';
+import { errorText } from '../shared/errorText.ts';
 
 /**
  * The extension host (#259, ADR 0002): runs the extensions' code in its own
@@ -338,7 +339,7 @@ export class ExtensionHost {
             this.setState(record, 'active');
             this.log({ level: 'info', extensionId: description.id, message: `Activated in ${Date.now() - started} ms.` });
         } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
+            const message = errorText(error);
             this.setState(record, 'failed', message);
             this.log({ level: 'error', extensionId: description.id, message: `Failed to activate: ${error instanceof Error && error.stack ? error.stack : message}` });
         }

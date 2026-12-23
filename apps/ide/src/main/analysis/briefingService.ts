@@ -9,6 +9,7 @@ import { buildProjectBriefing } from '@codexr/core/briefing/projectBriefing';
 import { briefingAgentPrompt, briefingGoThrough, briefingText } from '@codexr/core/briefing/briefingText';
 import { briefingLocaleOf, briefingStrings, type BriefingLocale } from '@codexr/core/briefing/briefingLocale';
 import { briefingWorkspacePath, type BriefingCommand, type BriefingTheme, type ProjectBriefingResult } from '../../shared/briefing.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #646: the Project Briefing of a window's analysis, for the IDE. The same
@@ -50,7 +51,7 @@ export async function projectBriefingOf(analysisDir: string | null, workspaceRoo
         const agentBriefing = locale === 'en' ? briefing : named(buildProjectBriefing(sources, { locale: 'en' }));
         return { ok: true, briefing, agentBriefing, folder: workspaceFolderOf(workspaceRoot, analysed) };
     } catch (error) {
-        return { ok: false, reason: 'unreadable', message: error instanceof Error ? error.message : String(error) };
+        return { ok: false, reason: 'unreadable', message: errorText(error) };
     }
 }
 

@@ -5,6 +5,7 @@ import { agent, methods, RequestError, type AgentApp, type AgentContext, type Co
 import { buildSystemPrompt, applyEdit, globToRegExp, intArg, isWorkspaceTool, numberLines, SKIPPED_DIRECTORIES, stringArg, WORKSPACE_TOOL_KINDS, WORKSPACE_TOOLS } from '@codexr/local-models/tools.ts';
 import { runAgentTurn, type ChatMessage, type ModelClient, type ToolCall, type ToolDefinition, type ToolHost, type ToolResult } from '@codexr/local-models/agentLoop.ts';
 import type { LocalServerId } from '@codexr/local-models/servers.ts';
+import { errorText } from '../shared/errorText.ts';
 
 /**
  * #312: the local-model agent. An ACP *agent* that the IDE ships and starts
@@ -200,7 +201,7 @@ async function answer<T>(run: () => T | Promise<T>): Promise<T> {
         return await run();
     } catch (error) {
         if (error instanceof RequestError) { throw error; }
-        throw new RequestError(-32603, error instanceof Error ? error.message : String(error));
+        throw new RequestError(-32603, errorText(error));
     }
 }
 
@@ -237,7 +238,7 @@ export function createLocalAgent(config: LocalAgentConfig, deps: LocalAgentDeps)
                     session.mcp.push(link);
                 }
             } catch (error) {
-                log(`MCP server ${server.name} is not available: ${error instanceof Error ? error.message : String(error)}`);
+                log(`MCP server ${server.name} is not available: ${errorText(error)}`);
             }
         }
     }
@@ -437,7 +438,7 @@ export function createLocalAgent(config: LocalAgentConfig, deps: LocalAgentDeps)
                     });
                     return { content: result.content, ...(result.isError ? { isError: true } : {}) };
                 } catch (error) {
-                    const message = error instanceof Error ? error.message : String(error);
+                    const message = errorText(error);
                     await notify(ctx, session.id, { sessionUpdate: 'tool_call_update', toolCallId, status: 'failed', content: [{ type: 'content', content: { type: 'text', text: message.slice(0, 2000) } }] });
                     return { content: message, isError: true };
                 }

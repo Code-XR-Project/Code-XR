@@ -11,6 +11,7 @@ import { clip, type AgentTool, type ToolWorkspace } from './tools/toolTypes.ts';
 import type { FunctionsSnapshot } from './tools/analysisState.ts';
 import type { UsageLedger } from './usageLedger.ts';
 import { addUsage } from '../../shared/usageFormat.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * Roughly 100k tokens of history (4 characters a token): what the smallest
@@ -393,7 +394,7 @@ export class AgentChat {
             if (signal.aborted || (error instanceof ProviderError && error.kind === 'aborted')) {
                 return { content, ...(usage ? { usage } : {}), stopped: true };
             }
-            return { content, ...(usage ? { usage } : {}), error: error instanceof Error ? error.message : String(error) };
+            return { content, ...(usage ? { usage } : {}), error: errorText(error) };
         }
     }
 
@@ -456,7 +457,7 @@ export class AgentChat {
             report({ id: call.id, name: tool.name, summary, status: 'done', result: clip(text, RESULT_PREVIEW_CHARS) });
             return { text, isError: false, ...withAgent };
         } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
+            const message = errorText(error);
             report({ id: call.id, name: tool.name, summary, status: 'error', result: message });
             return { text: `Error: ${message}`, isError: true, ...withAgent };
         }

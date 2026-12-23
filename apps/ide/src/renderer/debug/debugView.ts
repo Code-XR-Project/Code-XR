@@ -3,6 +3,7 @@ import type { DebugBreakpoint, DebugScope, DebugStackFrame, DebugVariable, Launc
 import { el, icon } from '../dom.ts';
 import { installTreeKeyboard, type TreeKeyboard } from '../treeKeyboard.ts';
 import './debug.css';
+import { errorText } from '../../shared/errorText.ts';
 
 /** A tree of the view (Variables, Watch): its redraw count and its keyboard (#525). */
 interface DebugTree {
@@ -184,7 +185,7 @@ export function createDebugView(container: HTMLElement, hooks: DebugViewHooks): 
                         : list.map((child) => variableRow(tree, `${key}/${child.name}`, child.name, child.value, child.type, child.variablesReference, depth + 1))));
                     tree.keyboard.sync();
                 }, (error: unknown) => {
-                    children.replaceChildren(el('li', { className: 'debug-empty muted', text: error instanceof Error ? error.message : String(error) }));
+                    children.replaceChildren(el('li', { className: 'debug-empty muted', text: errorText(error) }));
                 });
             };
             const close = (): void => {

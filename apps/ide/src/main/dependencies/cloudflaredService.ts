@@ -4,6 +4,7 @@ import { CLOUDFLARED_CONSENT_KEY, CLOUDFLARED_VERSION, CloudflaredBinaryManager 
 import type { GlobalStateContext } from '@codexr/core/host/hostPaths';
 import { channelLog } from '../log.ts';
 import type { CloudflaredStatus } from './dependencyReport.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 const log = channelLog('servers');
 
@@ -40,7 +41,7 @@ export class CloudflaredService {
             return { state: this.lastError ? 'failed' : 'missing', version: CLOUDFLARED_VERSION, error: this.lastError ?? undefined };
         } catch (error) {
             // No download for this platform (macOS for now): it has to be on PATH.
-            return { state: 'unsupported', version: CLOUDFLARED_VERSION, error: error instanceof Error ? error.message : String(error) };
+            return { state: 'unsupported', version: CLOUDFLARED_VERSION, error: errorText(error) };
         }
     }
 
@@ -58,7 +59,7 @@ export class CloudflaredService {
                 return await this.probe();
             }
         } catch (error) {
-            log.warn(`cloudflared: ${error instanceof Error ? error.message : String(error)}`);
+            log.warn(`cloudflared: ${errorText(error)}`);
             return this.probe();
         }
         log.info(`Installing cloudflared ${CLOUDFLARED_VERSION}: downloaded from github.com/cloudflare/cloudflared, verified with SHA-256, stored in ${this.binaryFolder()}.`);
@@ -70,7 +71,7 @@ export class CloudflaredService {
             this.lastError = null;
             log.info('cloudflared installed.');
         } catch (error) {
-            this.lastError = error instanceof Error ? error.message : String(error);
+            this.lastError = errorText(error);
             log.error('Could not install cloudflared.', error);
             void getHost().notifier.notify('warning', `cloudflared could not be installed (${this.lastError}). Sharing a scene through Cloudflare will try again.`);
         }

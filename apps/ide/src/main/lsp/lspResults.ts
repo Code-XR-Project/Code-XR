@@ -3,6 +3,7 @@ import type { DocumentRequestMethod } from './lspProtocol.ts';
 import { validRange } from './lspProtocol.ts';
 import { mapServerUris } from './lspUri.ts';
 import { isRecord } from '../../shared/records.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * What a language server answers, made safe for the renderer (#21, #287).
@@ -147,7 +148,7 @@ export function mapCodeActions(result: unknown, toClient: ToClient): ClientCodeA
         try {
             edit = mapWorkspaceEdit(item['edit'], toClient);
         } catch (error) {
-            actions.push({ ...base, disabled: error instanceof Error ? error.message : String(error) });
+            actions.push({ ...base, disabled: errorText(error) });
             continue;
         }
         if (!edit) {

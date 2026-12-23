@@ -1,5 +1,6 @@
 import { CLIENT_URI_SCHEME, LSP_EDIT_REFUSED } from '../../shared/lsp.ts';
 import { isRecord } from '../../shared/records.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #287: a language server's `WorkspaceEdit` (rename, a code action) as the
@@ -192,7 +193,7 @@ export function fileCount(count: number): string {
 
 /** The reason an edit or a request was refused. */
 export function refusalReason(error: unknown): string {
-    const text = error instanceof Error ? error.message : String(error);
+    const text = errorText(error);
     const at = text.indexOf(LSP_EDIT_REFUSED);
     return at >= 0 ? text.slice(at) : text;
 }

@@ -108,7 +108,7 @@ export function createAutomationsView(deps: AutomationsViewDeps): AutomationsVie
             chats = projects.find((project) => project.current)?.sessions ?? [];
             apply(next);
         } catch (error) {
-            status.textContent = error instanceof Error ? error.message : String(error);
+            status.textContent = errorText(error);
             status.hidden = false;
         }
     }
@@ -229,7 +229,7 @@ export function createAutomationsView(deps: AutomationsViewDeps): AutomationsVie
             if (done) {
                 deps.onStatus(done);
             }
-        }, (error: unknown) => deps.onStatus(error instanceof Error ? error.message : String(error)));
+        }, (error: unknown) => deps.onStatus(errorText(error)));
     }
 
     // ---- The form ------------------------------------------------------------

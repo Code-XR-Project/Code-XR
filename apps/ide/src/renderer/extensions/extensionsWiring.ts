@@ -254,7 +254,7 @@ export function installExtensions(deps: ExtensionsWorkbenchDeps): ExtensionsWork
                 openFile: deps.openFile,
                 saveFile: deps.saveFile,
                 runCommand: (id, args) => {
-                    api.extensions.executeCommand(id, args).catch((error: unknown) => deps.notify('error', `Command '${id}' failed: ${error instanceof Error ? error.message : String(error)}`));
+                    api.extensions.executeCommand(id, args).catch((error: unknown) => deps.notify('error', `Command '${id}' failed: ${errorText(error)}`));
                 },
             });
             languages = { bridge: languageBridge, sync };

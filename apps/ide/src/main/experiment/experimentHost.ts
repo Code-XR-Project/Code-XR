@@ -12,6 +12,7 @@ import { getLocale } from '../../shared/i18n/i18n.ts';
 import { channelLog } from '../log.ts';
 import type { IpcHandle } from '../ipcHandle.ts';
 import { broadcast } from '../broadcast.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 const log = channelLog('ide');
 
@@ -78,7 +79,7 @@ export function registerExperimentHandlers(handle: IpcHandle, isSmoke: boolean):
         onModel: (model: ExperimentViewModel) => broadcast(EXPERIMENT_IPC_EVENTS.experimentModel, model),
         onStatus: (status) => broadcast(EXPERIMENT_IPC_EVENTS.experimentStatus, status),
         onNotice: (_kind, where) => log.info(`Experiment data exported to ${where}`),
-        onError: (error) => log.error(`Experiment mode: ${error instanceof Error ? error.message : String(error)}`),
+        onError: (error) => log.error(`Experiment mode: ${errorText(error)}`),
     });
     const ready = controller.init().catch((error: unknown) => log.error(`Experiment mode could not start: ${String(error)}`));
     const C = EXPERIMENT_IPC_CHANNELS;

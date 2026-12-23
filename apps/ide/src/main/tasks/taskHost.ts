@@ -15,6 +15,7 @@ import type { Workspace } from '../workspace/workspace.ts';
 import { workspaceOrNull } from '../workspace/workspaceWindows.ts';
 import { matchProblems } from './problemMatchers.ts';
 import type { IpcHandle } from '../ipcHandle.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 const NO_FOLDER_MESSAGE = 'Open a folder to run its tasks.';
 
@@ -92,7 +93,7 @@ export async function detectTasks(workspace: Workspace, shellPath: string): Prom
         try {
             tasks.push(...build());
         } catch (error) {
-            errors.push(error instanceof Error ? error.message : String(error));
+            errors.push(errorText(error));
         }
     };
     const user = await read(USER_TASKS_PATH);

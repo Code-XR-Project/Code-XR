@@ -15,6 +15,7 @@ import { engineSupported, summarizeContributions, type ExtensionManifest } from 
 import { GalleryError, normalizeGalleryUrl, OpenVsxClient, type FetchLike } from './openVsx.ts';
 import { extensionRunState, mayRunCode } from './runState.ts';
 import type { IpcHandle } from '../ipcHandle.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 const extLog = channelLog('extensions');
 
@@ -243,7 +244,7 @@ export class ExtensionsService {
             await fs.promises.writeFile(file, download.bytes);
             return await this.installFile(contents, file, 'open-vsx', new URL(gallery.url).host, download.verified, id.toLowerCase());
         } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
+            const message = errorText(error);
             extLog.error(`Installing ${id} failed: ${message}`);
             return { ok: false, error: message };
         } finally {
@@ -265,7 +266,7 @@ export class ExtensionsService {
         try {
             return await this.installFile(contents, chosen, 'vsix', path.basename(chosen), null);
         } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
+            const message = errorText(error);
             extLog.error(`Installing ${path.basename(chosen)} failed: ${message}`);
             return { ok: false, error: message };
         }

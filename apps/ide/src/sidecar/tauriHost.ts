@@ -35,6 +35,7 @@ import { SCENE_NOTE_CHANNEL, SCENE_OPEN_IN_EDITOR_CHANNEL, SCENE_REFACTOR_CHANNE
 import { bundleAppDir } from '../main/installRoot.ts';
 import { SHUTDOWN_GRACE_MS, settleWithin } from '../main/shutdown.ts';
 import { WEBVIEW_EVAL_RESULT_CHANNEL, toWebviewEvalResult, webviewEvalScript } from '../shared/webviewEval.ts';
+import { errorText } from '../shared/errorText.ts';
 
 // -- The core connection -------------------------------------------------------
 
@@ -790,7 +791,7 @@ function loadMasterKey(): Promise<void> {
                 }
             }
         } catch (error) {
-            keyringError = error instanceof Error ? error.message : String(error);
+            keyringError = errorText(error);
             console.warn(`[code-xr-ide] No OS keyring, so no secret store: ${keyringError}`);
         }
     })();

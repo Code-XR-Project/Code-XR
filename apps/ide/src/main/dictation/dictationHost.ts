@@ -4,6 +4,7 @@ import { DICTATION_IPC_CHANNELS, DICTATION_IPC_EVENTS } from '../../shared/dicta
 import { log } from '../log.ts';
 import { allowDictationMicrophone } from './dictationMicrophonePolicy.ts';
 import type { IpcHandle } from '../ipcHandle.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #951: dictation in the chat composer, the main-process side. Each message
@@ -27,7 +28,7 @@ export function registerDictationHandlers(handle: IpcHandle, appOrigins: Readonl
             if (!handled) {
                 log.warn('Dictation: ignored a message that is not part of the speech protocol');
             }
-        }, (error: unknown) => log.warn(`Dictation: the speech host failed: ${error instanceof Error ? error.message : String(error)}`));
+        }, (error: unknown) => log.warn(`Dictation: the speech host failed: ${errorText(error)}`));
     });
     handle(DICTATION_IPC_CHANNELS.dictationArm, (event) => {
         armed.set(event.sender.id, Date.now());

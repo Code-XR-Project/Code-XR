@@ -9,6 +9,7 @@ import { GitService, type RemoteOptions } from './gitService.ts';
 import { GitCancelledError } from './gitRunner.ts';
 import { addTrustChangeListener, isWorkspaceTrusted } from '../trust/workspaceTrust.ts';
 import type { IpcHandle } from '../ipcHandle.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * The main-process side of `window.codexr.git` (#17), registered through
@@ -294,7 +295,7 @@ export function registerGitHandlers(handle: IpcHandle): void {
             if (error instanceof GitCancelledError) {
                 gitLog.warn(`${operation}: cancelled.`);
             } else {
-                gitLog.error(`${operation}: failed.\n${error instanceof Error ? error.message : String(error)}`);
+                gitLog.error(`${operation}: failed.\n${errorText(error)}`);
             }
             throw error;
         } finally {
