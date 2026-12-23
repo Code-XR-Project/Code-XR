@@ -14,7 +14,7 @@ import { UnifiedSessionRegistry } from '@codexr/core/analysis/session/sessionReg
 import { initializeSettingsAccessors } from '@codexr/core/charts/settings/settingsAccessors';
 import { CollaborationProfileManager } from '@codexr/core/collaboration/collaborationProfileManager';
 import type { CloudflaredDownload } from '@codexr/core/remote-access/cloudflaredBinaryManager';
-import { EXTENSION_MODE, type CoreContext } from '@codexr/core/host/hostPaths';
+import { contextFromHost, type CoreContext } from '@codexr/core/host/hostPaths';
 import { initializeHost } from '@codexr/core/host/hostRegistry';
 import { measureFileVersions } from '@codexr/core/metrics/fileVersionMeasure';
 import type { FileVersionDelta } from '@codexr/core/metrics/fileVersionMetrics';
@@ -31,7 +31,7 @@ import { setLaunchNotifier } from '@codexr/core/server/launchNotifier';
 import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServerRegistry';
 import { setServerBindHost } from '@codexr/core/server/serverBindHost';
 import { ServerControl } from '@codexr/core/server/serverControl';
-import { ServerSettingsManager } from '@codexr/core/server/serverSettingsManager';
+import { prepareHeadlessSettings } from '@codexr/core/server/headlessSettings';
 import { attachLogTarget, setVerboseLogging } from '@codexr/platform/logging/sink';
 import type { HeadlessHost } from '../host/headlessHost';
 import type { ProjectPaths } from '../host/kitPaths';
@@ -199,17 +199,9 @@ export class KitRuntime implements AgentActions {
 
     public constructor(options: KitRuntimeOptions) {
         this.options = options;
-        const host = options.host;
         this.settings = options.settings ?? DEFAULT_KIT_SETTINGS;
         this.turns = new TurnSnapshots(options.root, options.paths.turnsDir);
-        this.context = {
-            extensionPath: host.paths.installRoot,
-            extensionMode: host.paths.mode === 'development' ? EXTENSION_MODE.Development : EXTENSION_MODE.Production,
-            globalStorageUri: { fsPath: host.paths.globalStorageDir },
-            storageUri: { fsPath: options.paths.workspaceStorageDir },
-            globalState: host.globalState,
-            subscriptions: [],
-        };
+        this.context = { ...contextFromHost(options.host), subscriptions: [] };
         this.ready = this.initialize();
     }
 
@@ -244,17 +236,9 @@ export class KitRuntime implements AgentActions {
                 waiting?.({ url, serverId });
             },
         });
-        // The core opens a finished launch through the notifier above (the
-        // IDE's "lateral panel" mode: plain HTTP, no self-signed certificate),
-        // and never shares a scene beyond this computer on its own.
-        const settings = ServerSettingsManager.getInstance(this.context);
-        await settings.ensureInitialized();
-        const current = settings.getServerSettings();
-        await settings.updateServerSettings({
-            launch: { ...current.launch, openMode: 'lateralPanel', autoOpen: true },
-            remoteAccess: { ...current.remoteAccess, enabled: false, enabledByDefaultApplied: true },
-        });
-        // With the setting off it shares nothing on its own: only what /code-xr share internet asks for (#1166).
+        // The core opens a finished launch through the notifier above.
+        await prepareHeadlessSettings(this.context);
+        // It shares nothing on its own: only what /code-xr share internet asks for (#1166).
         RemoteAccessManager.initialize(this.context);
         if (this.options.settings) {
             await applyToCore(this.context, this.settings);

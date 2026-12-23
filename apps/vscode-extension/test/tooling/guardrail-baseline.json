@@ -76,7 +76,8 @@
       "src/core/agent-transcript/transcriptMarkdown.ts",
       "src/core/agent-transcript/transcriptSearch.ts",
       "src/core/agent-transcript/turnNavigator.ts",
-      "src/core/agent-transcript/turnSummary.ts"
+      "src/core/agent-transcript/turnSummary.ts",
+      "src/core/server/headlessSettings.ts"
     ],
     "templates.consoleLog": 29,
     "eslint.maxWarnings": 151,
@@ -87,10 +88,10 @@
     }
   },
   "informational": {
-    "src.files": 621,
-    "src.lines": 106210,
-    "src.functions": 9242,
-    "src.unreachableLines": 2700,
+    "src.files": 622,
+    "src.lines": 106243,
+    "src.functions": 9244,
+    "src.unreachableLines": 2722,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -413,6 +414,13 @@
       "to": 16,
       "reason": "#1124: core/agent-flow/agentFlowFollow.ts is used by the Agent Kit (apps/agent-kit), not by an extension entry, like acpSessionEvents.ts for the IDE",
       "date": "2026-12-21"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 14,
+      "to": 15,
+      "reason": "SRV-7: headlessSettings.ts is used by the IDE and /code-xr, not by the extension",
+      "date": "2026-12-23"
     }
   ]
 }

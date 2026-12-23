@@ -9,7 +9,7 @@ import { UnifiedSessionRegistry } from '@codexr/core/analysis/session/sessionReg
 import { SessionWatcherManager } from '@codexr/core/analysis/watchers/sessionWatcherManager';
 import { CollaborationProfileManager } from '@codexr/core/collaboration/collaborationProfileManager';
 import { getHost } from '@codexr/core/host/hostRegistry';
-import { EXTENSION_MODE, type CoreContext } from '@codexr/core/host/hostPaths';
+import { contextFromHost, type CoreContext } from '@codexr/core/host/hostPaths';
 import type { HostDisposable } from '@codexr/core/host/codeXRHost';
 import { setLaunchNotifier } from '@codexr/core/server/launchNotifier';
 import { RemoteAccessManager } from '@codexr/core/remote-access/remoteAccessManager';
@@ -22,6 +22,7 @@ import { checkSceneRefactor, type CheckedRefactor } from '@codexr/core/server/an
 import { SCENE_NOTE_MAX_NOTES, type SceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
 import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServerRegistry';
 import { ServerControl } from '@codexr/core/server/serverControl';
+import { prepareHeadlessSettings } from '@codexr/core/server/headlessSettings';
 import { ServerSettingsManager } from '@codexr/core/server/serverSettingsManager';
 import { ANALYSIS_KIND_INFO, orchestratorArgs, sceneViewName, type AnalysisKind, type OrchestratorArgs } from '../../shared/analysisKinds.ts';
 import { finishedAnalysesOf } from './finishedAnalyses.ts';
@@ -129,13 +130,7 @@ export class AnalysisService {
         this.python = python;
         this.hooks = hooks;
         const host = getHost();
-        this.context = {
-            extensionPath: host.paths.installRoot,
-            extensionMode: host.paths.mode === 'development' ? EXTENSION_MODE.Development : EXTENSION_MODE.Production,
-            globalStorageUri: { fsPath: host.paths.globalStorageDir },
-            storageUri: undefined,
-            globalState: host.globalState,
-        };
+        this.context = contextFromHost(host);
         AnalysisConfigurationStorage.initialize(this.context);
         CollaborationProfileManager.initialize({ ...this.context, subscriptions });
         // #155: the core's Cloudflare quick tunnels. Disposed with `subscriptions`
@@ -158,22 +153,8 @@ export class AnalysisService {
             },
             handleAutoOpening: (_settings, serverUrl, _html, _mode, serverId) => this.open(serverUrl, serverId),
         });
-        this.ready = this.prepareServerSettings();
-    }
-
-    private async prepareServerSettings(): Promise<void> {
-        const settings = ServerSettingsManager.getInstance(this.context);
-        await settings.ensureInitialized();
-        const current = settings.getServerSettings();
-        if (current.launch.openMode !== 'lateralPanel' || !current.launch.autoOpen) {
-            await settings.updateServerSettings({ launch: { ...current.launch, openMode: 'lateralPanel', autoOpen: true } });
-        }
-        // #155: while this setting is on, the core shares every new server on
-        // its own (older versions of the IDE could leave it on). In the IDE a
-        // scene is shared only when the person asks for it, so it stays off.
-        if (current.remoteAccess.enabled) {
-            await settings.updateServerSettings({ remoteAccess: { ...current.remoteAccess, enabled: false } });
-        }
+        // #155: a scene is shared only when the person asks for it.
+        this.ready = prepareHeadlessSettings(this.context);
     }
 
     /** #400: whether sharing through Cloudflare is allowed (the Settings section's cross-network switch). */
@@ -204,7 +185,7 @@ export class AnalysisService {
         await this.ready;
         await this.launches.run(async () => {
             await ServerSettingsManager.getInstance(this.context).resetSettings();
-            await this.prepareServerSettings();
+            await prepareHeadlessSettings(this.context);
         });
     }
 
