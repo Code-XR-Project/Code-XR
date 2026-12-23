@@ -26,7 +26,7 @@
     en: {
       title: 'People', waitingCount: '{count} waiting', show: 'Show', hide: 'Hide', you: '{name} (you)',
       host: 'Administrator', guest: 'Guest', local: 'This computer', network: 'Local network', remote: 'Another network',
-      rename: 'Change name', manage: 'Manage', close: 'Close', expel: 'Expel', sure: 'Sure? Expel', promote: 'Make administrator', takeBack: 'Take back',
+      rename: 'Change name', manage: 'Manage', close: 'Close', expel: 'Expel', sure: 'Sure? Expel', promote: 'Make administrator', takeBack: 'Be administrator again',
       wants: 'Wants to join', giveCode: 'Wants to join: give them this code', newCode: 'New code', expelled: 'Expelled', letBack: 'Let back in',
       mute: 'Mute me', unmute: 'Unmute me', allowMic: 'Allow microphone', noMic: 'No microphone', silence: 'Silence', hear: 'Hear',
       nameTitle: 'Your name in this scene', nameDetail: 'The others see it over your avatar. Leave it empty to go without a name.',
@@ -36,7 +36,7 @@
     es: {
       title: 'Personas', waitingCount: '{count} esperando', show: 'Mostrar', hide: 'Ocultar', you: '{name} (tú)',
       host: 'Administrador', guest: 'Invitado', local: 'Este equipo', network: 'Red local', remote: 'Otra red',
-      rename: 'Cambiar nombre', manage: 'Gestionar', close: 'Cerrar', expel: 'Expulsar', sure: '¿Seguro? Expulsar', promote: 'Hacer administrador', takeBack: 'Recuperar',
+      rename: 'Cambiar nombre', manage: 'Gestionar', close: 'Cerrar', expel: 'Expulsar', sure: '¿Seguro? Expulsar', promote: 'Hacer administrador', takeBack: 'Volver a administrar',
       wants: 'Quiere entrar', giveCode: 'Quiere entrar: dale este código', newCode: 'Nuevo código', expelled: 'Expulsado', letBack: 'Dejar volver',
       mute: 'Silenciarme', unmute: 'Activar micro', allowMic: 'Permitir micro', noMic: 'Sin micrófono', silence: 'Silenciar', hear: 'Oír',
       nameTitle: 'Tu nombre en esta escena', nameDetail: 'Los demás lo ven sobre tu avatar. Déjalo vacío para ir sin nombre.',
@@ -77,7 +77,6 @@
   function ownButtons(person, model) {
     const list = [];
     const mic = model.microphone;
-    if (model.admin && person.role !== 'host') { list.push(button('promote:' + person.peerId, say('takeBack'), 0.95)); }
     if (mic?.state === 'unavailable') { list.push(button('mic', say('noMic'), 1.2, { on: false })); }
     else if (mic?.state === 'prompt') { list.push(button('mic', say('allowMic'), 1.4, { tone: 'accent' })); }
     else if (mic) { list.push(button('mic', say(mic.muted ? 'unmute' : 'mute'), 1.15, { tone: mic.muted ? null : 'accent' })); }
@@ -98,6 +97,11 @@
     return list;
   }
 
+  /** Another person of the room is the administrator: whoever may, takes it back. */
+  function takingBack(person, model) {
+    return model.admin && person.role !== 'host' ? [button('promote:' + person.peerId, say('takeBack'), 2.1)] : null;
+  }
+
   function managing(person, model) {
     if (!model.admin || model.managed !== person.peerId) { return null; }
     const list = person.role === 'host' ? [] : [button('promote:' + person.peerId, say('promote'), 1.75)];
@@ -116,7 +120,7 @@
       detail: [say(person.role === 'host' ? 'host' : 'guest'), origin && say(origin)].filter(Boolean).join(' · '),
       speaking: !!person.speaking,
       buttons: own ? ownButtons(person, model) : otherButtons(person, model),
-      more: own ? null : managing(person, model)
+      more: own ? takingBack(person, model) : managing(person, model)
     };
   }
 

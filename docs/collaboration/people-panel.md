@@ -16,7 +16,7 @@ A panel attached to the left edge of the main virtual screen, in every analysis;
 | Expel a person (a second press confirms) and let them back in | | x |
 | Make somebody else the administrator | | x |
 
-An **administrator** is the person of the computer that runs the scene, always, and whoever has the host role. The host role can go to somebody else, for example the same person wearing a headset; the person of the computer can take it back, and is never expelled.
+An **administrator** is the person of the computer that runs the scene, always, and whoever has the host role. Nobody from another device gets it on their own, not even the first one in; it can be given to somebody else, for example the same person wearing a headset; the person of the computer can take it back, and is never expelled.
 
 The microphone and the volumes show when the scene has voices (`window.CodeXRRoomVoice`).
 

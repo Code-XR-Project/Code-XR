@@ -282,12 +282,6 @@ export class HttpServer {
         return this.isLocal(request) ? undefined : this.networkView;
     }
 
-    /** Whether the request came through the tunnel or with the local network's link. */
-    private cameWithLink(request: http.IncomingMessage): boolean {
-        return this.policy.isRemoteRequest(request)
-            || (this.network.brought(request) && !this.isLocal(request));
-    }
-
     /**
      * Drop every open socket without waiting for a graceful close.
      */
@@ -780,7 +774,6 @@ export class HttpServer {
             anonymousNames: this.remoteSessionAuthority.anonymousNames,
             isLocalRequest: (request) => this.isLocal(request),
             guestViewOf: (request) => this.viewOf(request),
-            cameWithLink: (request) => this.cameWithLink(request),
             handleApplicationMessage: (messageContext, message) => this.handleRoomMessage(messageContext, message),
         });
         // Expelled from the scene or by the host: their screen-broadcast and live sockets close too (COLLAB-ROOM-3).

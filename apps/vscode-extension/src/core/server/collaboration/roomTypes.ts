@@ -75,8 +75,6 @@ export interface CollaborationPeer {
     local: boolean;
     /** What tells its device apart if it is expelled (expelledPeople.ts). */
     device: Device;
-    /** Came through the tunnel or with the local network's link. */
-    invited: boolean;
     /** What somebody on another device gets of each message, and sends (guestView.ts); absent on this computer. */
     guestView?: { message(payload: Record<string, unknown>): string; received(text: string): string };
     /**

@@ -43,7 +43,7 @@ import * as audience from './roomAudience';
 import * as sharedState from './roomSharedState';
 import { welcomeOnce } from './roomWelcome';
 import { shareInteraction } from './sharedInteractions';
-import { isRemoteParticipant, resolveRejoin, socketsOf } from './roomRejoin';
+import { isVisitor, resolveRejoin, socketsOf } from './roomRejoin';
 import {
     bindResumeToken,
     forgetResumeToken,
@@ -83,8 +83,6 @@ export interface CollaborationRoomServerOptions {
     isLocalRequest?: (request: http.IncomingMessage) => boolean;
     /** How a connection sees the room's messages, when it is not to get them as they are (#1166). */
     guestViewOf?: (request: http.IncomingMessage) => CollaborationPeer['guestView'];
-    /** Who came through the tunnel or with the local network's link (#1181): never host on their own. */
-    cameWithLink?: (request: http.IncomingMessage) => boolean;
     handleApplicationMessage?: (
         context: CollaborationApplicationMessageContext,
         message: CollaborationMessage,
@@ -323,7 +321,6 @@ export class CollaborationRoomServer {
             local: this.options.isLocalRequest?.(request) ?? false,
             guestView: this.options.guestViewOf?.(request),
             device: deviceOf(request, session?.installationId),
-            invited: this.options.cameWithLink?.(request) ?? false,
         };
         if (peer.session?.anonymousAlias) {
             peer.anonymousDisplayName = peer.session.anonymousAlias;
@@ -722,10 +719,10 @@ export class CollaborationRoomServer {
         }
     }
 
-    /** Never a guest from another network: with nobody else, the room waits for its host (#1166). */
+    /** Only the person of this computer (#1228): without them, the room waits for its host. */
     private promoteOldestGuest(room: CollaborationRoomState): void {
         const nextHost = Array.from(room.participants.values())
-            .filter((participant) => !isRemoteParticipant(this.registry, room, participant.peerId))
+            .filter((participant) => !isVisitor(this.registry, room, participant.peerId))
             .sort((left, right) => left.connectedAt.localeCompare(right.connectedAt))[0];
         if (!nextHost) {
             return;

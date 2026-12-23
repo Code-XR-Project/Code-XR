@@ -105,6 +105,18 @@ async function typeCode(guest, requestId, code) {
     return answer.status;
 }
 
+test('nobody from another device is the host on their own, not even the first one in or the last one left', async (t) => withScene(t, async ({ port, server }) => {
+    const roles = () => Object.fromEntries(server.getConnectedParticipants().map(({ peerId, role }) => [peerId, role]));
+    const visitor = await fromNetwork(port).enter();
+    visitor.send('people-request');
+    const host = await browser(port).enter();
+    assert.deepEqual(roles(), { [visitor.id]: 'guest', [host.id]: 'host' });
+    host.socket.close();
+    await until(() => !(host.id in roles()), 'the host left');
+    assert.deepEqual(roles(), { [visitor.id]: 'guest' });
+    assert.equal(visitor.admin(), undefined);
+}));
+
 test('who wants to join and their code reach the administrator and nobody else', async (t) => withScene(t, async ({ port, server }) => {
     const host = await browser(port).enter();
     const visitor = await fromNetwork(port).enter();
