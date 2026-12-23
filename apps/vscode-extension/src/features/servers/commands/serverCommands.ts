@@ -204,18 +204,18 @@ export async function configureRemoteAccess(): Promise<void> {
     const current = settingsManager.getServerSettings().remoteAccess.enabled;
     const selection = await vscode.window.showQuickPick([
         {
-            label: 'Disabled',
-            description: 'Servers are only reachable on the local network.',
+            label: 'Off',
+            description: 'No link opens by itself. Share one server from Active Servers when you want to.',
             enabled: false,
         },
         {
-            label: 'Enabled',
-            description: 'Allows explicitly sharing servers through a Cloudflare Quick Tunnel.',
+            label: 'On',
+            description: 'Every server you start opens a public Cloudflare link by itself.',
             enabled: true,
         },
     ], {
-        title: 'Cross-network connections',
-        placeHolder: current ? 'Currently enabled' : 'Currently disabled',
+        title: 'Internet link with every analysis',
+        placeHolder: current ? 'Now on' : 'Now off. Turning it off also ends every internet link that is open.',
     });
     if (!selection || (selection.enabled && !current && !await confirmSharingEverything())) {
         return;

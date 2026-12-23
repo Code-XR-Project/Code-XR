@@ -8,7 +8,6 @@ import { withServer } from '../services/withServer';
 import { showHeadsetQrPanel } from '../services/headsetQrPanel';
 import { NetworkUtils } from '../../../core/server/networkUtils';
 import { RemoteAccessManager } from '../../../core/remote-access/remoteAccessManager';
-import { ServerSettingsManager } from '../../../core/server/serverSettingsManager';
 import { COLLABORATION_AVATARS } from '../../../core/collaboration/collaborationProfile';
 import { ConnectedParticipantSummary } from '../../../core/collaboration/connectedParticipant';
 import type { PairingRequestSummary } from '../../../core/remote-access/remoteSessionAuthority';
@@ -521,9 +520,7 @@ export class ServerActionHandlers {
             }
         ];
 
-        if (this.isRemoteAccessRelevant(server)) {
-            this.appendRemoteActions(actions, server);
-        }
+        this.appendRemoteActions(actions, server);
 
         // Add lateral panel option only for HTTP servers
         if (isHttp) {
@@ -553,22 +550,6 @@ export class ServerActionHandlers {
         );
 
         return actions;
-    }
-
-    /**
-     * Mirror of the tree rule: remote entries appear only when the global
-     * cross-network setting is enabled, or a tunnel is already active.
-     */
-    private static isRemoteAccessRelevant(server: ActiveServer): boolean {
-        const status = server.remoteAccess?.status || 'stopped';
-        if (status !== 'stopped') {
-            return true;
-        }
-        try {
-            return ServerSettingsManager.getInstance().getServerSettings().remoteAccess.enabled;
-        } catch {
-            return false;
-        }
     }
 
     /**

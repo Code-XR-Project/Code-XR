@@ -40,9 +40,9 @@ const NOTHING = (): void => { /* a share on demand shows its codes itself */ };
 
 export interface StartSharingOptions {
     /**
-     * The person asked for this one share and agreed to its download, whatever
-     * the setting says (`/code-xr share internet on`, #1166). The application shows the
-     * codes itself: this manager notifies nothing.
+     * The person agreed to this one share and to its download already
+     * (`/code-xr share internet on`, #1166). The application shows the codes
+     * itself: this manager notifies nothing.
      */
     readonly onDemand?: boolean;
 }
@@ -81,8 +81,8 @@ export class RemoteAccessManager implements HostDisposable {
             if (event.type === 'serverRemoved' && event.serverId) {
                 void this.stopSharing(event.serverId, false);
             }
-            // With cross-network connections enabled, a freshly launched server
-            // starts sharing on its own. serverAdded fires exactly once per
+            // With an internet link for every analysis (off by default, #1226), a
+            // freshly launched server starts sharing on its own. serverAdded fires exactly once per
             // server, so this cannot feed back on itself.
             if (event.type === 'serverAdded' && event.serverId) {
                 void this.autoStartSharing(event.serverId);
@@ -108,12 +108,10 @@ export class RemoteAccessManager implements HostDisposable {
         return this.binaryManager.missingDownload();
     }
 
+    /** Shares one server, because the person asked or because every one is shared (`autoStartSharing`, the only reader of the setting, #1226). */
     public async startSharing(serverId: string, { onDemand = false }: StartSharingOptions = {}): Promise<RemoteAccessState> {
         const settings = ServerSettingsManager.getInstance(this.context);
         await settings.ensureInitialized();
-        if (!onDemand && !settings.getServerSettings().remoteAccess.enabled) {
-            throw new Error('Enable "Cross-network connections" in Server Configuration first.');
-        }
         const registry = getActiveServerRegistry();
         const server = registry.getServer(serverId);
         if (!server) {
@@ -248,18 +246,19 @@ export class RemoteAccessManager implements HostDisposable {
      * Declining the cloudflared download means "not right now": treat it the
      * same as an explicit disable, so the Server Configuration row reflects
      * reality instead of sitting on a silently broken Enabled state. Re-enabling
-     * later (which calls startAllEligible) offers the download again. A share on demand changes no setting.
+     * later (which calls startAllEligible) offers the download again. A share on demand,
+     * or one asked for with the setting off, changes no setting.
      */
     private async declined(settings: ServerSettingsManager, onDemand: boolean): Promise<void> {
-        if (onDemand) {
+        if (onDemand || !settings.getServerSettings().remoteAccess.enabled) {
             return;
         }
         await settings.updateServerSettings({
             remoteAccess: { ...settings.getServerSettings().remoteAccess, enabled: false },
         });
         void getHost().notifier.notify('info',
-            'Cross-network connections were turned off: cloudflared was not installed. '
-            + 'Re-enable it in Server Configuration to be asked again.',
+            '"Internet link with every analysis" was turned off: cloudflared was not installed. '
+            + 'You can still share one scene from Active Servers.',
         );
     }
 

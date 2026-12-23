@@ -5,7 +5,6 @@ import { COLLABORATION_AVATARS } from '../../../core/collaboration/collaboration
 import { ConnectedParticipantSummary } from '../../../core/collaboration/connectedParticipant';
 import { NetworkUtils } from '../../../core/server/networkUtils';
 import { CollaborationTreeItem } from '../../collaboration/views/collaborationItems';
-import { ServerSettingsManager } from '../../../core/server/serverSettingsManager';
 import { getLogger } from '../../../platform/logging/sink';
 
 const logger = getLogger('ACTIVE_SERVERS');
@@ -206,12 +205,7 @@ export class ActiveServerItemFactory {
             'Show the address a standalone headset (Quest browser...) opens to join this scene, with its QR code.',
         ));
 
-        // The cross-network group exists only when the global setting allows it.
-        // Defensive: a live tunnel is never hidden, even if the setting was
-        // disabled underneath it.
-        if (this.isRemoteAccessRelevant(server)) {
-            children.push(this.createRemoteGroupItem(server));
-        }
+        children.push(this.createRemoteGroupItem(server));
 
         children.push(new ActiveServerTreeItem(
             `Connected users (${participants.length})`,
@@ -289,24 +283,6 @@ export class ActiveServerItemFactory {
                 participant,
             );
         });
-    }
-
-    /**
-     * Whether the cross-network group should render for this server: the
-     * global setting enables it, or a tunnel is already live/starting/failed.
-     */
-    static isRemoteAccessRelevant(server: ActiveServer): boolean {
-        const status = server.remoteAccess?.status || 'stopped';
-        if (status !== 'stopped') {
-            return true;
-        }
-        try {
-            return ServerSettingsManager.getInstance().getServerSettings().remoteAccess.enabled;
-        } catch {
-            // Settings manager not initialized yet (cannot happen while a
-            // server is running, but never break the tree over it).
-            return false;
-        }
     }
 
     /**

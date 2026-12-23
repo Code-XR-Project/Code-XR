@@ -195,6 +195,11 @@
             "action": "openInBrowser"
           },
           {
+            "label": "Start remote connection",
+            "description": "Publish temporarily through a Cloudflare Quick Tunnel",
+            "action": "startRemoteAccess"
+          },
+          {
             "label": "Open in Panel",
             "description": "Open server in VS Code lateral panel",
             "action": "openInPanel"
@@ -274,6 +279,11 @@
             "label": "Open in Browser",
             "description": "Open server in external browser",
             "action": "openInBrowser"
+          },
+          {
+            "label": "Start remote connection",
+            "description": "Publish temporarily through a Cloudflare Quick Tunnel",
+            "action": "startRemoteAccess"
           },
           {
             "label": "Open in Panel",
@@ -372,6 +382,11 @@
             "action": "openInBrowser"
           },
           {
+            "label": "Start remote connection",
+            "description": "Publish temporarily through a Cloudflare Quick Tunnel",
+            "action": "startRemoteAccess"
+          },
+          {
             "label": "Open in Panel",
             "description": "Open server in VS Code lateral panel",
             "action": "openInPanel"
@@ -451,6 +466,11 @@
             "label": "Open in Browser",
             "description": "Open server in external browser",
             "action": "openInBrowser"
+          },
+          {
+            "label": "Start remote connection",
+            "description": "Publish temporarily through a Cloudflare Quick Tunnel",
+            "action": "startRemoteAccess"
           },
           {
             "label": "Open in Panel",

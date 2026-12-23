@@ -12,6 +12,9 @@
   - "Guests cannot read the AI chat", under Cross-network connection in Active Servers: click to let them, after a question, and click again to take it back.
   - Every share starts without the chat. Your local network is not affected.
   - Before sharing, Code-XR says what a guest sees, does not see and can do.
+- **An internet link opens only when you ask for it** (#1226): starting an analysis no longer opens a public Cloudflare link or offers to download `cloudflared` by itself.
+  - Active Servers > Start remote connection shares one server, whatever the setting says.
+  - Server Configuration > Internet link with every analysis brings the old behaviour back. It is off in a new installation; a value you already have saved is kept.
 - **Open Project in Agent Flow** (AI AGENTS, Command Palette, #1218): analyses the whole project and follows your newest live Claude Code or Codex chat. Run it again and the scene that is running opens.
 - **Explore Alternative Futures...** (Command Palette, #997): describe a change and Claude Code implements it in two to four ways at once (Minimal change, Clean structure, Defensive and tested, or your own strategies), each in its own disposable git worktree.
   - Every result is committed on its own branch and measured against the same commit: complexity added to product code and to tests, lines of code, functions, files, lines added and removed, the file that grows most, and your test command.

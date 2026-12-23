@@ -88,8 +88,8 @@
   },
   "informational": {
     "src.files": 596,
-    "src.lines": 103573,
-    "src.functions": 8866,
+    "src.lines": 103513,
+    "src.functions": 8864,
     "src.unreachableLines": 2700,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -293,11 +293,11 @@
       },
       {
         "file": "src/core/remote-access/remoteAccessManager.ts",
-        "lines": 660
+        "lines": 659
       },
       {
         "file": "src/features/active-servers/views/handleServerActions.ts",
-        "lines": 648
+        "lines": 629
       },
       {
         "file": "src/core/remote-access/remoteSessionAuthority.ts",

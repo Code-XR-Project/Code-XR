@@ -120,15 +120,15 @@ export class ServerItemFactory {
                 `Click to change open mode (currently: ${config.openMode})`
             ),
             new ServerTreeItem(
-                `Cross-network connections: ${config.remoteAccessEnabled ? 'Enabled' : 'Disabled'}`,
+                `Internet link with every analysis: ${config.remoteAccessEnabled ? 'On' : 'Off'}`,
                 vscode.TreeItemCollapsibleState.None,
                 'config-option',
                 {
                     command: 'codexr.server.config.remoteAccess',
-                    title: 'Configure cross-network connections',
+                    title: 'Configure the internet link with every analysis',
                 },
                 new vscode.ThemeIcon(config.remoteAccessEnabled ? 'globe' : 'circle-slash'),
-                'Allows sharing specific servers through a Cloudflare Quick Tunnel.',
+                'On: every server you start opens a public Cloudflare link by itself.\nOff: nothing opens until you share a server from Active Servers.',
             ),
             new ServerTreeItem(
                 'Reset to Default',

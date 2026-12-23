@@ -32,7 +32,7 @@ test('both server-config readers answer the legacy config of the settings manage
                 'Default Port: 4100',
                 'Auto-Open: Enabled',
                 'Open Mode: browser',
-                'Cross-network connections: Disabled',
+                'Internet link with every analysis: Off',
             ]);
 
             config = { httpMode: 'HTTPS', port: 4200, autoOpen: false, openMode: 'vscode', remoteAccessEnabled: true };
@@ -43,7 +43,7 @@ test('both server-config readers answer the legacy config of the settings manage
                 'Default Port: 4200',
                 'Auto-Open: Disabled',
                 'Open Mode: vscode',
-                'Cross-network connections: Enabled',
+                'Internet link with every analysis: On',
             ]);
         } finally {
             ServerSettingsManager.getInstance = originalGetInstance;
