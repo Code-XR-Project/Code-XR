@@ -6,7 +6,7 @@
       },
       removed: {
         title: 'Removed from session',
-        message: 'The room host removed you from this session.',
+        message: 'The administrator of this scene expelled you. Its link does not work for you any more.',
       },
     };
 

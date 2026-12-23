@@ -1,4 +1,5 @@
 import type { WebSocket } from 'ws';
+import type { Device } from './expelledPeople';
 import type { NameLanguage } from '../../collaboration/anonymousName';
 import type { CollaborationProfile } from '../../collaboration/collaborationProfile';
 import type { AuthenticatedCollaborationSession } from '../../remote-access/remoteAccessModel';
@@ -72,8 +73,8 @@ export interface CollaborationPeer {
     remoteAddress: string;
     /** On this machine, not through a tunnel or the LAN: the only peers that may act on the host's editor. */
     local: boolean;
-    /** Came through the tunnel or with the local network's link. */
-    invited: boolean;
+    /** What tells its device apart if it is expelled (expelledPeople.ts). */
+    device: Device;
     /** What somebody on another device gets of each message, and sends (guestView.ts); absent on this computer. */
     guestView?: { message(payload: Record<string, unknown>): string; received(text: string): string };
     /**
@@ -104,8 +105,9 @@ export interface ParticipantRemovalResult {
     /** Authenticated session behind the removed peer, when it had one. */
     sessionId: string | null;
     remote: boolean;
-    /** Where the removed person connected from (the LAN address, for a guest with no session). */
-    remoteAddress?: string;
+    displayName?: string;
+    /** Of every view they had. */
+    devices?: readonly Device[];
     /** The removed person was on this machine. */
     local?: boolean;
 }

@@ -25,6 +25,7 @@ import { FUTURES_RUNTIME_OUTPUT_NAME, readFuturesRuntimeContent } from '../scene
 import { DRILL_DOWN_RUNTIME_OUTPUT_NAME, readDrillDownRuntimeContent } from '../scene-assets/drillDownComponentAsset';
 import { AGENT_CALL_RUNTIME_OUTPUT_NAME, readAgentCallRuntimeContent } from '../scene-assets/agentCallComponentAsset';
 import { AGENT_CHAT_RUNTIME_OUTPUT_NAME, readAgentChatRuntimeContent } from '../scene-assets/agentChatComponentAsset';
+import { PEOPLE_PANEL_RUNTIME_OUTPUT_NAME, readPeoplePanelRuntimeContent } from '../scene-assets/peoplePanelComponentAsset';
 import { VOICE_RUNTIME_OUTPUT_NAME, readVoiceRuntimeContent } from '../scene-assets/voiceComponentAsset';
 import { DEPENDENCY_GRAPH_RUNTIME_OUTPUT_NAME, readDependencyGraphRuntimeContent } from '../scene-assets/dependencyGraphComponentAsset';
 import { GUIDE_SCREEN_RUNTIME_OUTPUT_NAME, GUIDE_PAGE_OUTPUT_NAME, readGuideScreenRuntimeContent, readGuidePageContent } from '../scene-assets/guideScreenComponentAsset';
@@ -77,6 +78,7 @@ export const DIRECTORY_XR_RUNTIME_ASSETS: ReadonlyArray<readonly [string, (exten
     [VOICE_RUNTIME_OUTPUT_NAME, readVoiceRuntimeContent],
     [AGENT_CALL_RUNTIME_OUTPUT_NAME, readAgentCallRuntimeContent],
     [AGENT_CHAT_RUNTIME_OUTPUT_NAME, readAgentChatRuntimeContent],
+    [PEOPLE_PANEL_RUNTIME_OUTPUT_NAME, readPeoplePanelRuntimeContent],
     [GUIDE_SCREEN_RUNTIME_OUTPUT_NAME, readGuideScreenRuntimeContent],
     [GUIDE_PAGE_OUTPUT_NAME, readGuidePageContent],
     [LOGO_RUNTIME_OUTPUT_NAME, readLogoRuntimeContent],

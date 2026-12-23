@@ -74,7 +74,7 @@ export class CollaborationRoomRegistry {
             displayName: participant.displayName,
             avatarId: participant.avatarId,
             clientKind: peer?.session?.clientKind || 'browser',
-            connectionScope: peer?.session?.remote ? 'remote' : 'local',
+            connectionScope: peer?.session?.remote ? 'remote' : peer?.local === false ? 'network' : 'local',
             connectedAt: participant.connectedAt,
             role: participant.role,
             remoteAddress: peer?.remoteAddress || 'unknown',

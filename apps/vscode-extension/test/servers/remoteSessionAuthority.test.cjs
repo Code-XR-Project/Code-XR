@@ -110,7 +110,7 @@ test('remote session authority binds pairing attempts to an address and burns a 
     const pending = authority.listPendingPairingRequests();
     assert.equal(pending.length, 1);
     assert.equal(pending[0].requestId, request.requestId);
-    assert.equal(pending[0].codeValid, false);
+    assert.equal(pending[0].code, null);
     assert.equal(pending[0].displayName, 'Host');
 });
 

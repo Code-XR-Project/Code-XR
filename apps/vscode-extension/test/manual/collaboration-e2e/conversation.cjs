@@ -33,7 +33,7 @@ const shot = (name, what) => people[name].screenshot({ path: path.join(shots, `c
 const inside = (page) => page.evaluate(() => {
   const { state } = window.CodeXRAgentChatRuntime.__testing;
   return [-1, 1].map((side) => {
-    const at = state.plane.object3D.localToWorld(new window.AFRAME.THREE.Vector3(side * state.design.width / 2, 0, 0)).project(document.querySelector('a-scene').camera);
+    const at = state.panel.plane.object3D.localToWorld(new window.AFRAME.THREE.Vector3(side * state.design.width / 2, 0, 0)).project(document.querySelector('a-scene').camera);
     return Math.abs(at.x) <= 1 && at.z < 1;
   });
 });

@@ -230,7 +230,7 @@
       scene.appendChild(refs.root);
 
       mountIdleContent();
-      mountSidePanel();
+      mountSidePanels();
 
       wireControlHandlers();
       wireDragHandlers();
@@ -318,60 +318,72 @@
         && !isForeignBroadcastActive();
     }
 
-    // ---- The panel beside the screen (#1202) -----------------------------------
-    // Attached to the right edge, as tall as the screen: the conversation with
-    // the AI (agent-chat). It moves, turns, grows and folds away with the
-    // screen, and stays while somebody shares. Local to each viewer.
+    // ---- The panels beside the screen (#1202, #1228) ----------------------------
+    // Each attached to an edge of the main screen: it moves, turns and grows with
+    // it, and folds away when it is minimized. Local to each viewer: they never
+    // travel in the shared screen entity.
 
-    function mountSidePanel() {
-      if (refs.sideRoot || !refs.root || !refs.sidePanelBuild || isFixedContent(refs.config)) {
+    function mountSidePanels() {
+      Object.keys(SIDE_PANELS).forEach(mountSidePanel);
+    }
+
+    function mountSidePanel(edge) {
+      const side = refs.sidePanels[edge];
+      if (side.root || !refs.root || !side.build || isFixedContent(refs.config)) {
         return;
       }
-      refs.sideRoot = createEntity('a-entity', {
-        id: getScopedId('codexrVirtualScreenSidePanel'),
-        rotation: `0 ${-SIDE_PANEL.turn} 0`,
+      const { width, way } = SIDE_PANELS[edge];
+      side.root = createEntity('a-entity', {
+        id: getScopedId(`codexrVirtualScreenSidePanel-${edge}`),
+        rotation: `0 ${-way * SIDE_PANEL_TURN} 0`,
         visible: 'false',
       });
-      // Hinged on its left edge, like the second monitor of a desk.
-      const container = createEntity('a-entity', { position: `${SIDE_PANEL.width / 2} 0 0` });
-      refs.sideRoot.appendChild(container);
-      refs.sidePanel = refs.sidePanelBuild(container, {
-        width: SIDE_PANEL.width,
+      // Hinged on the edge it touches, like the second monitor of a desk.
+      const container = createEntity('a-entity', { position: `${way * width / 2} 0 0` });
+      side.root.appendChild(container);
+      side.panel = side.build(container, {
+        width,
         height: (idleDesignWidth() / refs.config.aspectRatio) + 0.12,
         setInteractive,
       }) || null;
-      refs.root.appendChild(refs.sideRoot);
+      refs.root.appendChild(side.root);
     }
 
-    function setSidePanel(build) {
-      refs.sideRoot?.parentElement?.removeChild(refs.sideRoot);
-      refs.sideRoot = null;
-      refs.sidePanel = null;
-      refs.sidePanelBuild = typeof build === 'function' ? build : null;
+    /** `edge`: 'right' or 'left'. */
+    function setSidePanel(build, edge) {
+      const side = refs.sidePanels[edge];
+      side.root?.parentElement?.removeChild(side.root);
+      Object.assign(side, { root: null, panel: null, build: typeof build === 'function' ? build : null });
       if (refs.root) {
-        mountSidePanel();
+        mountSidePanel(edge);
         layout();
         refreshUi();
       }
       return api;
     }
 
-    function setSidePanelActive(active) {
-      if (state.sidePanelActive !== !!active) {
-        state.sidePanelActive = !!active;
+    /** `folded`: only its header shows, so it takes no room from the other screens. */
+    function setSidePanelActive(active, edge, folded) {
+      const side = refs.sidePanels[edge];
+      if (!!side.active !== !!active || !!side.folded !== !!folded) {
+        side.active = !!active;
+        side.folded = !!folded;
         layout();
         refreshUi();
       }
       return api;
     }
 
-    function isSidePanelShown() {
-      return !!refs.sideRoot && state.sidePanelActive && !isMinimized();
+    function isSidePanelShown(edge) {
+      const side = refs.sidePanels[edge];
+      return !!side.root && !!side.active && !isMinimized();
     }
 
-    /** How far the shown panel reaches past the right edge of a screen of this width. */
-    function sidePanelExtent(width) {
-      return isSidePanelShown() ? (SIDE_PANEL.gap + SIDE_PANEL.width) * (width / idleDesignWidth()) : 0;
+    /** How far the shown panels reach past each edge of a screen of this width: { left, right }. */
+    function sidePanelExtents(width) {
+      const reach = (edge) => (isSidePanelShown(edge) && !refs.sidePanels[edge].folded
+        ? (SIDE_PANEL_GAP + SIDE_PANELS[edge].width) * (width / idleDesignWidth()) : 0);
+      return { left: reach('left'), right: reach('right') };
     }
 
     // Over the idle content a notice ("Sharing stopped.") passes by; on the
@@ -441,8 +453,9 @@
       const legendMetrics = getLegendLayoutMetrics(width, minimized);
       const legendWidth = legendMetrics.legendWidth;
       const legendHeight = legendMetrics.legendHeight;
-      const legendOffsetX = legendSideSign * (halfWidth + (legendExpanded ? (legendWidth / 2) + 0.38 : 0.24));
-      const legendOffsetY = minimized ? 0.16 : Math.max(0.18, halfHeight - 0.32);
+      const legendAbove = state.legendSide === 'above';
+      const legendOffsetX = legendAbove ? 0 : legendSideSign * (halfWidth + (legendExpanded ? (legendWidth / 2) + 0.38 : 0.24));
+      const legendOffsetY = minimized ? 0.16 : legendAbove ? halfHeight + 0.55 + (legendExpanded ? legendHeight / 2 : 0) : Math.max(0.18, halfHeight - 0.32);
       const legendToggleOffset = legendExpanded ? (-legendSideSign * ((legendWidth / 2) + 0.16)) : 0;
 
       refs.frame.setAttribute('width', String(frameWidth));
@@ -478,11 +491,13 @@
       // Over the idle content the share button steps aside to a corner.
       const idleScale = width / idleDesignWidth();
       refs.idleRoot?.setAttribute('scale', `${idleScale} ${idleScale} ${idleScale}`);
-      const sideExtent = sidePanelExtent(width);
-      refs.sideRoot?.setAttribute('scale', `${idleScale} ${idleScale} ${idleScale}`);
-      refs.sideRoot?.setAttribute('position', `${halfWidth + (SIDE_PANEL.gap * idleScale)} 0 0.01`);
-      // Read by the other screens, which keep clear of it too (getScreenObstacles).
-      refs.root.__codexrSideExtent = sideExtent;
+      Object.keys(SIDE_PANELS).forEach(function (edge) {
+        const sideRoot = refs.sidePanels[edge].root;
+        sideRoot?.setAttribute('scale', `${idleScale} ${idleScale} ${idleScale}`);
+        sideRoot?.setAttribute('position', `${SIDE_PANELS[edge].way * (halfWidth + (SIDE_PANEL_GAP * idleScale))} 0 0.01`);
+      });
+      // Read by the other screens, which keep clear of them too (getScreenObstacles).
+      refs.root.__codexrSideExtents = sidePanelExtents(width);
       refs.shareButton?.setAttribute('position', idleShown
         ? `${halfWidth - (0.4 * idleScale)} ${-halfHeight + (0.4 * idleScale)} 0.05`
         : '0 0 0.04');
@@ -568,8 +583,10 @@
       // Fixed content is the screen's permanent face: visible whenever expanded.
       setEntityVisible(refs.contentRoot, fixedContent && expanded);
       setEntityVisible(refs.idleRoot, flags.showIdleContent);
-      setEntityVisible(refs.sideRoot, isSidePanelShown());
-      refs.sidePanel?.setShown?.(isSidePanelShown());
+      Object.keys(SIDE_PANELS).forEach(function (edge) {
+        setEntityVisible(refs.sidePanels[edge].root, isSidePanelShown(edge));
+        refs.sidePanels[edge].panel?.setShown?.(isSidePanelShown(edge));
+      });
       setEntityVisible(refs.frame, true);
       // Interactive chrome goes through setInteractive so hidden elements also
       // leave the raycaster's world (raycastable ⇔ visible).

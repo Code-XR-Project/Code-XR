@@ -319,7 +319,7 @@ before the yes. macOS has no pinned binary: there it says to run
 | `/code-xr share copy code` | Copies the code of the last person who asked to enter |
 | `/code-xr share chat on` | Asks, then lets guests from the internet read this chat in Agent Flow, and the conversation beside the shared screen (#1202). Without `on` it is the same |
 | `/code-xr share chat off` | Guests from the internet read it no more (#1212). The local network still does |
-| `/code-xr share kick <name>` | Puts a guest from the internet out |
+| `/code-xr share kick <name>` | Expels a guest from the internet: they cannot enter again until you let them back in from the People panel of the scene (#1228), where you also see the codes |
 
 **When the link works (#1179).** The command gives it in about five seconds, but Cloudflare
 opens a new address later: 130 to 140 s in the tests that got there, more in others, and

@@ -1,0 +1,264 @@
+'use strict';
+
+/**
+ * #1228: what the server does for the People panel of a scene. Real servers and
+ * sockets; the tunnel is what the tunnel sends, as in remoteGuestView.test.cjs,
+ * and the local network is a request that is neither this computer's nor the
+ * tunnel's: one with a forwarding header.
+ */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
+const WebSocket = require('ws');
+
+const { createFakeVscode, fakeExtensionContext, withFakeVscode } = require('../helpers/fakeVscode.cjs');
+const { templatesRoot } = require('../helpers/templatesRoot.cjs');
+
+const freePort = () => new Promise((resolve, reject) => {
+    const probe = net.createServer().once('error', reject);
+    probe.listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => resolve(port)); });
+});
+
+async function until(check, what) {
+    for (let i = 0; i < 150 && !check(); i += 1) {
+        await new Promise((resolve) => { setTimeout(resolve, 20); });
+    }
+    assert.ok(check(), what);
+}
+
+/** A browser: what it sends always, and the cookies it is given. */
+function browser(port, headers = {}) {
+    const cookies = new Map();
+    const all = () => ({ ...headers, ...(cookies.size ? { cookie: [...cookies].map((pair) => pair.join('=')).join('; ') } : {}) });
+    const ask = (url, { body, origin } = {}) => new Promise((resolve, reject) => {
+        const sent = http.request({
+            host: '127.0.0.1', port, path: url, method: body ? 'POST' : 'GET', agent: false,
+            headers: { ...all(), accept: body ? '*/*' : 'text/html', ...(body ? { 'content-type': 'application/json' } : {}), ...(origin ? { origin } : {}) },
+        }, (response) => {
+            let text = '';
+            (response.headers['set-cookie'] ?? []).forEach((cookie) => { const [, name, value] = /^([^=]+)=([^;]*)/.exec(cookie); cookies.set(name, value); });
+            response.setEncoding('utf8');
+            response.on('data', (chunk) => { text += chunk; });
+            response.on('end', () => resolve({ status: response.statusCode, text }));
+        }).once('error', reject);
+        sent.end(body ? JSON.stringify(body) : undefined);
+    });
+    const enter = async () => {
+        const socket = new WebSocket(`ws://127.0.0.1:${port}/codexr-room`, { headers: all() });
+        const page = { socket, received: [], closed: null };
+        socket.on('message', (data) => page.received.push(JSON.parse(String(data))));
+        socket.on('close', (code) => { page.closed = code; });
+        await new Promise((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
+        page.send = (type, payload = {}) => socket.send(JSON.stringify({ type, roomId: `codexr-session:port-${port}`, payload }));
+        page.of = (type) => page.received.filter((message) => message.type === type);
+        page.admin = () => page.of('people-admin').at(-1)?.payload;
+        page.send('room-join');
+        await until(() => page.of('room-snapshot').length, 'in the room');
+        page.id = page.of('room-joined')[0].peerId;
+        return page;
+    };
+    return { ask, enter, cookies };
+}
+
+/** All of them at one address, as in a test there is no other. */
+const fromNetwork = (port) => browser(port, { 'x-real-ip': '192.0.2.44' });
+const fromTunnel = (port, agent = 'Phone') => browser(port, { host: 'some-words.trycloudflare.com', 'cf-connecting-ip': '203.0.113.7', 'user-agent': agent });
+
+async function withScene(t, run) {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-people-'));
+    t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+    await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+        // In this order: the server takes the copy that is loaded already.
+        const { CollaborationProfileManager } = requireOut('core/collaboration/collaborationProfileManager.js');
+        const { HttpServer } = requireOut('core/server/httpServer.js');
+        const context = fakeExtensionContext({ root: folder });
+        const profiles = CollaborationProfileManager.initialize(context);
+        const port = await freePort();
+        const server = new HttpServer({ port, host: '127.0.0.1', staticRoot: templatesRoot(), extensionContext: context });
+        await server.start();
+        try {
+            await run({ port, server, profiles, nameOf: (id) => server.getConnectedParticipants().find((person) => person.peerId === id)?.displayName });
+        } finally {
+            await server.stop();
+            profiles.dispose();
+        }
+    });
+}
+
+/** From the link to the code: `code` asks whoever has it. */
+async function askToEnter(guest, invitationToken, customName) {
+    assert.equal((await guest.ask(`/join?invite=${invitationToken}`)).status, 200);
+    const { identityToken } = JSON.parse((await guest.ask('/api/remote/identity', { body: { invitationToken } })).text);
+    return JSON.parse((await guest.ask('/api/remote/pair/request', { body: { invitationToken, clientKind: 'browser', identityMode: 'custom', customName, identityToken } })).text).requestId;
+}
+
+async function typeCode(guest, requestId, code) {
+    const answer = await guest.ask('/api/remote/pair/confirm', { body: { requestId, code } });
+    if (answer.status === 200) {
+        const { pathname, search } = new URL(JSON.parse(answer.text).browserUrl);
+        await guest.ask(pathname + search);
+    }
+    return answer.status;
+}
+
+test('nobody from another device is the host on their own, not even the first one in or the last one left', async (t) => withScene(t, async ({ port, server }) => {
+    const roles = () => Object.fromEntries(server.getConnectedParticipants().map(({ peerId, role }) => [peerId, role]));
+    const visitor = await fromNetwork(port).enter();
+    visitor.send('people-request');
+    const host = await browser(port).enter();
+    assert.deepEqual(roles(), { [visitor.id]: 'guest', [host.id]: 'host' });
+    host.socket.close();
+    await until(() => !(host.id in roles()), 'the host left');
+    assert.deepEqual(roles(), { [visitor.id]: 'guest' });
+    assert.equal(visitor.admin(), undefined);
+}));
+
+test('who wants to join and their code reach the administrator and nobody else', async (t) => withScene(t, async ({ port, server }) => {
+    const host = await browser(port).enter();
+    const visitor = await fromNetwork(port).enter();
+    const invitationToken = server.createInvitation();
+    const ana = fromTunnel(port);
+    const requestId = await askToEnter(ana, invitationToken, 'Ana');
+    await until(() => host.admin()?.waiting.length === 1, 'the host sees who waits');
+    const [first] = host.admin().waiting;
+    assert.deepEqual([first.id, first.name], [requestId, 'Ana']);
+    assert.match(first.code, /^\d{6}$/);
+    assert.deepEqual(host.admin().origins, { [host.id]: 'local', [visitor.id]: 'network' });
+
+    assert.equal(await typeCode(ana, requestId, first.code === '000000' ? '000001' : '000000'), 401);
+    await until(() => host.admin().waiting[0]?.code === null, 'a wrong try burns it');
+    visitor.send('people-new-code', { id: requestId });
+    visitor.send('people-request');
+    await until(() => visitor.of('error').length === 1, 'not for a guest');
+    assert.equal(host.admin().waiting[0].code, null);
+    host.send('people-new-code', { id: requestId });
+    await until(() => host.admin().waiting[0]?.code, 'another one');
+    assert.equal(await typeCode(ana, requestId, host.admin().waiting[0].code), 200);
+    const inside = await ana.enter();
+    await until(() => host.admin().waiting.length === 0 && host.admin().origins[inside.id] === 'remote', 'inside, not waiting');
+    for (const page of [visitor, inside]) {
+        assert.equal(page.of('people-admin').length, 0);
+        assert.equal(JSON.stringify(page.received).includes(first.code), false);
+    }
+}));
+
+test('the role goes to a headset and back, and what the administrators see with it', async (t) => withScene(t, async ({ port }) => {
+    const host = await browser(port).enter();
+    const devices = [fromNetwork(port), fromNetwork(port)];
+    await Promise.all(devices.map((device) => device.ask('/')));
+    const [headset, other] = [await devices[0].enter(), await devices[1].enter()];
+    const roles = (page) => Object.fromEntries(page.of('role-updated').map(({ payload }) => [payload.peerId, payload.role]));
+    other.send('host-transfer', { peerId: other.id });
+    await until(() => other.of('error').length === 1, 'nobody takes it');
+    host.send('host-transfer', { peerId: headset.id });
+    await until(() => headset.admin(), 'the headset sees what the host sees');
+    assert.deepEqual(roles(other), { [host.id]: 'guest', [headset.id]: 'host' });
+    // Nobody puts out the person whose computer it is; they expel, and take the role back, without it.
+    headset.send('participant-kick', { peerId: host.id });
+    await until(() => headset.of('error').length === 1, 'the computer stays');
+    host.send('participant-kick', { peerId: other.id });
+    await until(() => other.closed === 4001, 'out');
+    host.send('host-transfer', { peerId: host.id });
+    await until(() => roles(headset)[host.id] === 'host' && roles(headset)[headset.id] === 'guest', 'back');
+}));
+
+test('expelled from the local network: the link is shut for them, not for who shares their address, until they are let back in', async (t) => withScene(t, async ({ port }) => {
+    const host = await browser(port).enter();
+    const [eve, bob] = [fromNetwork(port), fromNetwork(port)];
+    for (const device of [eve, bob]) {
+        assert.equal((await device.ask('/')).status, 200);
+        assert.ok(device.cookies.has('codexr_device'));
+    }
+    const [evePage, eveOtherTab, bobPage] = [await eve.enter(), await eve.enter(), await bob.enter()];
+    host.send('participant-kick', { peerId: evePage.id });
+    await until(() => evePage.closed === 4001 && eveOtherTab.closed === 4001, 'every tab of hers');
+    const page = await eve.ask('/');
+    assert.equal(page.status, 403);
+    assert.match(page.text, /You were removed from this session/);
+    assert.equal((await eve.ask('/api/collaboration/name', { body: { name: 'Not Eve' } })).status, 403);
+    await assert.rejects(eve.enter());
+    assert.equal((await fromNetwork(port).ask('/')).status, 403, 'nor without her cookies');
+    assert.equal((await bob.ask('/')).status, 200);
+    assert.equal(bobPage.closed, null);
+    await until(() => host.admin().expelled.length === 1, 'the host has her in the list');
+    bobPage.send('people-let-back', { id: host.admin().expelled[0].id });
+    await until(() => bobPage.of('error').length === 1, 'only the administrator');
+    host.send('people-let-back', { id: host.admin().expelled[0].id });
+    await until(() => host.admin().expelled.length === 0, 'let back in');
+    assert.equal((await eve.ask('/')).status, 200);
+    await eve.enter();
+}));
+
+test('expelled from another network: no page, no code and no room with the same link, also for the Code-XR they came with', async (t) => withScene(t, async ({ port, server }) => {
+    const host = await browser(port).enter();
+    const invitationToken = server.createInvitation();
+    const ana = fromTunnel(port);
+    const requestId = await askToEnter(ana, invitationToken, 'Ana');
+    await until(() => host.admin()?.waiting.length, 'she waits');
+    await typeCode(ana, requestId, host.admin().waiting[0].code);
+    const inside = await ana.enter();
+    assert.deepEqual(server.removeParticipant(inside.id), { removed: true, keptOut: true });
+    await until(() => inside.closed === 4001, 'out');
+    for (const url of ['/', `/join?invite=${invitationToken}`]) {
+        const answer = await ana.ask(url);
+        assert.equal(answer.status, 403, url);
+        assert.match(answer.text, /You were removed/);
+    }
+    assert.equal((await ana.ask('/api/remote/identity', { body: { invitationToken } })).status, 403);
+    await assert.rejects(ana.enter());
+    // Somebody else of the same house, with another browser.
+    await askToEnter(fromTunnel(port, 'Laptop'), invitationToken, 'Luis');
+
+    const vscode = (agent) => fromTunnel(port, agent).ask('/api/remote/pair/request', { body: { invitationToken, clientKind: 'codexr', installationId: 'installation-of-eve', profile: { identityMode: 'custom', customName: 'Eve', avatarId: 'auto' } } });
+    const eve = fromTunnel(port, 'Eve\'s browser');
+    const { requestId: hers } = JSON.parse((await vscode('node')).text);
+    await until(() => host.admin().waiting.some(({ id }) => id === hers), 'Eve waits');
+    await typeCode(eve, hers, host.admin().waiting.find(({ id }) => id === hers).code);
+    server.removeParticipant((await eve.enter()).id);
+    assert.equal((await vscode('node')).status, 403);
+}));
+
+test('everybody changes their own name, and only the scene may ask for it', async (t) => withScene(t, async ({ port, server, profiles, nameOf }) => {
+    const [computer, lan, tunnel] = [browser(port), fromNetwork(port), fromTunnel(port)];
+    const host = await computer.enter();
+    await lan.ask('/');
+    const visitor = await lan.enter();
+    const requestId = await askToEnter(tunnel, server.createInvitation(), 'Ana');
+    await until(() => host.admin()?.waiting.length, 'she waits');
+    await typeCode(tunnel, requestId, host.admin().waiting[0].code);
+    const guest = await tunnel.enter();
+    const call = (who, name, origin) => who.ask('/api/collaboration/name', { body: { name }, origin });
+
+    assert.equal((await call(computer, 'Adri')).status, 204);
+    assert.equal(profiles.getConfiguration().profile.customName, 'Adri', 'as in the settings');
+    assert.equal((await call(lan, 'Quest')).status, 204);
+    assert.equal((await call(tunnel, 'Ana María')).status, 204);
+    assert.deepEqual([host, visitor, guest].map(({ id }) => nameOf(id)), ['Adri', 'Quest', 'Ana María']);
+    assert.ok(host.of('participant-updated').some(({ payload }) => payload.displayName === 'Quest'), 'the others see it');
+    visitor.socket.close();
+    assert.equal(nameOf((await lan.enter()).id), 'Quest', 'and it stays');
+    assert.equal((await call(computer, 'x')).status, 400);
+    assert.equal((await call(computer, 'Evil', 'https://evil.example')).status, 403, 'another web page open here');
+    assert.equal((await call(tunnel, '')).status, 204);
+    assert.match(nameOf(guest.id), /^User\d+$/);
+}));
+
+test('an address shuts out who clears their cookies, on its own in the network and with the same browser through the tunnel', () => {
+    const { ExpelledPeople } = require('../../out/core/server/collaboration/expelledPeople.js');
+    const device = (id, address, agent = '', installationId = '') => ({ id, address, agent, installationId });
+    const expelled = new ExpelledPeople();
+    expelled.admit(device('bob', '192.0.2.1'));
+    expelled.expel('Eve', [device('eve', '192.0.2.1')]);
+    expelled.expel('Ana', [device('ana', '203.0.113.7', 'Phone', 'remote:ana')]);
+    const out = (...values) => expelled.has(device(...values));
+    assert.deepEqual([out('eve', '192.0.2.9'), out('', '192.0.2.1'), out('new', '192.0.2.1'), out('bob', '192.0.2.1'), out('', '192.0.2.2')], [true, true, true, false, false]);
+    assert.deepEqual([out('', '203.0.113.7', 'Phone'), out('', '203.0.113.7', 'Laptop'), out('', '203.0.113.8', 'node', 'remote:ana')], [true, false, true]);
+    const [eve] = expelled.list();
+    assert.equal(expelled.letBackIn(eve.id), true);
+    assert.equal(expelled.letBackIn(eve.id), false);
+    assert.deepEqual([out('eve', '192.0.2.9'), out('', '192.0.2.1'), expelled.list().length], [false, false, 1]);
+});

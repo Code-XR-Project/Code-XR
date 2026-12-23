@@ -107,6 +107,18 @@ Each table (classic, drill-down, evolution, comparison) keeps its own mapping. A
 | Legend and header of a screen, audio unlock, stop watching | all | Me | no | `visibilityAndLayout.js` |
 | Guide: section, Guide or Data, page | all | Everyone | shared, `guide:page` | `guide-screen/guideScreenRuntime/guideScreen.js` |
 
+## People
+
+The panel beside the main screen (#1228), [people-panel.md](people-panel.md). All in `people-panel/codexrPeoplePanelRuntime.js`; the server checks each order.
+
+| Interaction | Who | Seen by | Travels |
+|---|---|---|---|
+| Change one's name | Everybody, their own | Everyone | `POST /api/collaboration/name` |
+| Expel, let back in, make administrator, new code | Administrators | Everyone sees who is in; the rest, administrators | room messages, answered by the server |
+| Who waits, their code, where each person comes from, who was expelled | Administrators | Administrators | `people-admin`, sent to them only |
+| Show, Hide, Manage, the pages of the list | Everybody | Me | no |
+| Silence a person, their volume | Everybody | Me | no |
+
 ## Voice
 
 | Interaction | Seen by | Code |

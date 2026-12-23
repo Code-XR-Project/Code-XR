@@ -206,7 +206,7 @@
         refs.idleNoticeTimer = null;
       }
       refs.idleRoot = null;
-      refs.sideRoot = null;
+      Object.values(refs.sidePanels).forEach(function (side) { side.root = null; });
       closeSignalingSocket();
       getCollaborationClient()?.unregisterEntityRuntime?.('screen', getScreenId());
       if (refs.root?.parentElement) {
@@ -249,6 +249,7 @@
       setSidePanel,
       setSidePanelActive,
       isSidePanelShown,
+      sidePanelExtents,
       setSoundSource,
       setSoundMuted,
       refreshSound() {

@@ -150,10 +150,10 @@ describe('Servers section view model (#397)', () => {
     it('lets only guests be removed, and says what it does', () => {
         assert.equal(canRemove(participant()), true);
         assert.equal(canRemove(participant({ role: 'host' })), false);
-        assert.match(removeQuestion(participant({ scope: 'remote' })), /remote session will be revoked/);
+        assert.match(removeQuestion(participant({ scope: 'remote' })), /link will not work for them again/);
         assert.match(removeQuestion(participant()), /on this computer/);
-        assert.equal(removeOutcome(participant(), { removed: true, sessionRevoked: true }), 'Ada was removed. Their remote session was revoked.');
-        assert.equal(removeOutcome(participant(), { removed: true, sessionRevoked: false }), 'Ada was removed from the session.');
+        assert.equal(removeOutcome(participant(), { removed: true, keptOut: true }), 'Ada was removed, and cannot come back in with the link.');
+        assert.equal(removeOutcome(participant(), { removed: true, keptOut: false }), 'Ada was removed from the session.');
         assert.equal(removeOutcome(participant(), { removed: false, reason: 'host' }), 'The host of the session cannot be removed.');
         assert.equal(removeOutcome(participant(), { removed: false, reason: 'gone' }), 'Ada had already left the session.');
     });

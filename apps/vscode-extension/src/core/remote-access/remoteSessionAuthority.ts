@@ -30,9 +30,8 @@ interface InvitationRecord {
 interface PairingRequest {
     id: string;
     invitationHash: string;
-    codeHash: string;
-    codeSalt: string;
-    codeValid: boolean;
+    /** Null once a wrong try burnt it. */
+    code: string | null;
     displayName: string;
     remoteAddress: string;
     installationId: string;
@@ -79,7 +78,8 @@ export interface PairingRequestSummary {
     displayName: string;
     remoteAddress: string;
     clientKind: CollaborationClientKind;
-    codeValid: boolean;
+    /** For who shares the scene only: a code lets somebody in. Null once a wrong try burnt it. */
+    code: string | null;
     expiresAt: number;
 }
 
@@ -220,14 +220,11 @@ export class RemoteSessionAuthority {
 
         const requestId = this.randomToken(18);
         const code = this.createPairingCode();
-        const codeSalt = this.randomToken(16);
         const expiresAt = Date.now() + PAIRING_TTL_MS;
         const request: PairingRequest = {
             id: requestId,
             invitationHash,
-            codeHash: this.hash(`${codeSalt}:${code}`),
-            codeSalt,
-            codeValid: true,
+            code,
             displayName: profile.identityMode === 'custom'
                 ? profile.customName
                 : anonymousAlias!,
@@ -264,9 +261,7 @@ export class RemoteSessionAuthority {
         }
 
         const code = this.createPairingCode();
-        request.codeSalt = this.randomToken(16);
-        request.codeHash = this.hash(`${request.codeSalt}:${code}`);
-        request.codeValid = true;
+        request.code = code;
         request.attempts = 0;
         request.expiresAt = Date.now() + PAIRING_TTL_MS;
 
@@ -291,7 +286,7 @@ export class RemoteSessionAuthority {
             displayName: request.displayName,
             remoteAddress: request.remoteAddress,
             clientKind: request.clientKind,
-            codeValid: request.codeValid,
+            code: request.code,
             expiresAt: request.expiresAt,
         }));
     }
@@ -311,7 +306,7 @@ export class RemoteSessionAuthority {
         }
         // A burnt code stays dead even if the right digits arrive later: the
         // host must issue a new one.
-        if (!request.codeValid) {
+        if (request.code === null) {
             throw new Error('pairing-code-revoked');
         }
         request.attempts += 1;
@@ -322,11 +317,10 @@ export class RemoteSessionAuthority {
             throw new Error('pairing-attempts-exceeded');
         }
 
-        const candidate = this.hash(`${request.codeSalt}:${String(code || '').trim()}`);
-        if (!this.constantTimeEqual(candidate, request.codeHash)) {
+        if (!this.constantTimeEqual(this.hash(String(code || '').trim()), this.hash(request.code))) {
             // One wrong guess burns the code; the request itself survives so
             // the host can hand over a fresh one.
-            request.codeValid = false;
+            request.code = null;
             if (request.attempts >= MAX_PAIRING_ATTEMPTS) {
                 this.pairingRequests.delete(requestId);
                 this.emitPendingCount();
@@ -401,6 +395,16 @@ export class RemoteSessionAuthority {
             updated.push({ ...candidate, profile: { ...candidate.profile } });
         }
         return updated;
+    }
+
+    /** A guest changed their name from the scene (#1228): their own session, whichever program they came with. */
+    public renameSession(sessionId: string, customName: string): AuthenticatedCollaborationSession | null {
+        const session = this.sessions.get(sessionId);
+        if (!session) {
+            return null;
+        }
+        session.profile = this.validateProfile({ ...session.profile, identityMode: customName ? 'custom' : 'anonymous', customName });
+        return session;
     }
 
     public updateInstallationProfile(
@@ -555,7 +559,8 @@ export class RemoteSessionAuthority {
         return normalized.slice(0, 80) || `installation-${this.randomToken(8)}`;
     }
 
-    private scopeInstallationId(value: string, remote: boolean): string {
+    /** What the session of that installation of Code-XR carries. */
+    public scopeInstallationId(value: string, remote: boolean): string {
         return `${remote ? 'remote' : 'local'}:${this.normalizeInstallationId(value)}`;
     }
 

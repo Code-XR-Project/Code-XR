@@ -212,10 +212,9 @@ async function openNetworkListener(options: NetworkListenerOptions): Promise<Net
     };
 }
 
-/** A scene's own listener: open or not, and which requests came through it. */
+/** A scene's own listener: open or not. */
 export class NetworkAccess {
     private listener: NetworkListener | null = null;
-    private readonly requests = new WeakSet<http.IncomingMessage>();
 
     /** The same one when it is open already. `running`: whether the scene is, asked again once the listener is ready. */
     public async open(options: Omit<NetworkListenerOptions, 'context'> & { context?: CoreContext }, running: () => boolean): Promise<NetworkOpening> {
@@ -223,17 +222,7 @@ export class NetworkAccess {
         if (!context || !running()) {
             throw new Error('SERVER: Only a running scene can be opened to the network');
         }
-        const listener = this.listener ?? await openNetworkListener({
-            ...options, context,
-            onRequest: (request, response) => {
-                this.requests.add(request);
-                options.onRequest(request, response);
-            },
-            onUpgrade: (request, socket, head) => {
-                this.requests.add(request);
-                options.onUpgrade(request, socket, head);
-            },
-        });
+        const listener = this.listener ?? await openNetworkListener({ ...options, context });
         await listener.cover(options.addresses);
         if (!running()) {
             listener.close();
@@ -241,10 +230,6 @@ export class NetworkAccess {
         }
         this.listener = listener;
         return listener.opening;
-    }
-
-    public brought(request: http.IncomingMessage): boolean {
-        return this.requests.has(request);
     }
 
     /** `goodbye` runs first, while who came in this way is still connected. False when it was not open. */

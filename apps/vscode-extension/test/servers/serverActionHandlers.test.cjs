@@ -94,7 +94,7 @@ function participantRuntime(log, options = {}) {
         },
         {
             peerId: 'peer-lan', displayName: 'Linus', role: 'guest', avatarId: 'codexr-blue',
-            clientKind: 'browser', connectionScope: 'local', remoteAddress: '192.0.2.44',
+            clientKind: 'browser', connectionScope: 'network', remoteAddress: '192.0.2.44',
             connectedAt: 'not a date',
         },
     ];
@@ -114,9 +114,9 @@ function participantRuntime(log, options = {}) {
         runtime.removeParticipant = (peerId) => {
             log.push(['removeParticipant', peerId]);
             if (options.alreadyLeft) {
-                return { removed: false, sessionRevoked: false };
+                return { removed: false, keptOut: false };
             }
-            return { removed: true, sessionRevoked: peerId === 'peer-remote' };
+            return { removed: true, keptOut: peerId !== 'peer-host' };
         };
     }
     return runtime;
@@ -285,7 +285,7 @@ const SCENARIOS = {
         remoteStartState: { status: 'starting', pendingRequests: 0 },
         run: async (H, ids) => H.call('startRemoteAccess', ids[0]),
     },
-    'participant details: a remote guest removed, the session revoked': {
+    'participant details: a remote guest removed, and kept out': {
         servers: [{ ...HTTP_SERVER, runtime: 'participants' }],
         answers: ['Remove from Session', 'Remove'],
         run: async (H, ids) => H.call('showParticipantDetails', ids[0], 'peer-remote'),
@@ -405,13 +405,13 @@ function buildRuntime(kind, log) {
             return participantRuntime(log, { alreadyLeft: true });
         case 'one-pending':
             return participantRuntime(log, {
-                pending: [{ requestId: 'req-1', displayName: 'Alice', remoteAddress: '203.0.113.9', codeValid: true }],
+                pending: [{ requestId: 'req-1', displayName: 'Alice', remoteAddress: '203.0.113.9', code: '123456' }],
             });
         case 'two-pending':
             return participantRuntime(log, {
                 pending: [
-                    { requestId: 'req-1', displayName: 'Alice', remoteAddress: '203.0.113.9', codeValid: true },
-                    { requestId: 'req-2', displayName: 'Bob', remoteAddress: '203.0.113.10', codeValid: false },
+                    { requestId: 'req-1', displayName: 'Alice', remoteAddress: '203.0.113.9', code: '123456' },
+                    { requestId: 'req-2', displayName: 'Bob', remoteAddress: '203.0.113.10', code: null },
                 ],
             });
         default:
