@@ -96,10 +96,6 @@ export class DirectoryWatcherOrchestrator {
         }
     }
 
-    public getWatcherId(): string | null { return this.watcherId; }
-    public isActive(): boolean { return this.isWatching; }
-    public getWatchedFilesCount(): number { return this.sourceHashTracker.getTrackedFiles().length; }
-
     private async handleDirectoryChange(dirPath: string, eventType: string, filename?: string): Promise<void> {
         const registry = UnifiedSessionRegistry.getInstance(this.context);
         if (!registry.getSession(this.session.id)) {

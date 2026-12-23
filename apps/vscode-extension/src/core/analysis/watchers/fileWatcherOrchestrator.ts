@@ -8,7 +8,7 @@ import * as path from 'path';
 import { UnifiedAnalysisSession } from '../session/analysisSession';
 import { UnifiedSessionRegistry } from '../session/sessionRegistry';
 import { ReAnalysisManager } from './reAnalysisManager';
-import { DebounceManager, DebounceStatus } from './debounceManager';
+import { DebounceManager } from './debounceManager';
 import { AnalysisConfigurationStorage } from '../configuration/analysisConfigurationStorage';
 import { ConfigurationConverter } from './configurationConverter';
 import { getFileStatSnapshot } from './directorySnapshot';
@@ -229,28 +229,6 @@ export class FileWatcherOrchestrator {
         this.isWatching = false;
         this.watcherId = null;
     }
-
-    getStatus(): WatcherStatus {
-        return {
-            isWatching: this.isWatching,
-            watcherId: this.watcherId,
-            targetPath: this.session.targetPath,
-            sessionId: this.session.id,
-            debounceStatus: this.debounceManager?.getStatus() ?? null,
-        };
-    }
-
-    dispose(): void {
-        this.stopWatching();
-    }
-}
-
-export interface WatcherStatus {
-    isWatching: boolean;
-    watcherId: string | null;
-    targetPath: string;
-    sessionId: string;
-    debounceStatus: DebounceStatus | null;
 }
 
 export default FileWatcherOrchestrator;

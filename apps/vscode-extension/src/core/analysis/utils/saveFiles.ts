@@ -106,35 +106,6 @@ export class SaveFiles {
     }
 
     /**
-     * Verifica que los archivos se guardaron correctamente
-     */
-    public async verifyFiles(storagePath: string, expectedFiles: string[]): Promise<boolean> {
-        try {
-            logger.debug(() => `Verifying files in: ${storagePath}`);
-            
-            for (const fileName of expectedFiles) {
-                const filePath = path.join(storagePath, fileName);
-                const exists = fs.existsSync(filePath);
-                
-                if (!exists) {
-                    logger.error(`File not found: ${fileName}`);
-                    return false;
-                }
-                
-                const stats = fs.statSync(filePath);
-                logger.debug(() => `Verified ${fileName} (${stats.size} bytes)`);
-            }
-            
-            logger.debug(`All files verified successfully`);
-            return true;
-            
-        } catch (error) {
-            logger.error(`Error verifying files:`, error);
-            return false;
-        }
-    }
-
-    /**
      * Copia el favicon.ico desde resources al directorio de destino
      */
     private async copyFavicon(storagePath: string, context: CoreContext): Promise<void> {

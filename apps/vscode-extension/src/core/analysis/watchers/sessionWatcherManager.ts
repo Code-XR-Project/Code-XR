@@ -15,7 +15,6 @@ const logger = getLogger('SESSION_WATCHER_MANAGER');
 interface ManagedWatcher {
     startWatching(): Promise<string | null>;
     stopWatching(): void | Promise<void>;
-    getWatchedFilesCount?(): number;
     updateDebounceConfiguration?(): Promise<void>;
     reconcileNow?(): Promise<boolean>;
 }
@@ -77,17 +76,6 @@ export class SessionWatcherManager {
         }
     }
 
-    async stopAllWatchers(): Promise<number> {
-        let stoppedCount = 0;
-        for (const sessionId of Array.from(SessionWatcherManager.activeWatchers.keys())) {
-            if (await this.stopWatchingSession(sessionId)) {
-                stoppedCount++;
-            }
-        }
-
-        return stoppedCount;
-    }
-
     async updateAllWatcherConfigurations(): Promise<number> {
         let updatedCount = 0;
 
@@ -134,20 +122,5 @@ export class SessionWatcherManager {
             return false;
         }
         return watcher.reconcileNow();
-    }
-
-    getActiveWatchersInfo(): { sessionId: string; count: number }[] {
-        const info: { sessionId: string; count: number }[] = [];
-
-        for (const [sessionId, orchestrator] of SessionWatcherManager.activeWatchers) {
-            const count = orchestrator.getWatchedFilesCount ? orchestrator.getWatchedFilesCount() : 1;
-            info.push({ sessionId, count });
-        }
-
-        return info;
-    }
-
-    dispose(): void {
-        void this.stopAllWatchers();
     }
 }

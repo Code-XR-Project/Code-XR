@@ -328,7 +328,6 @@ export class UnifiedSessionRegistry {
         return true;
     }
 
-
     /**
      * Dispose of registry - SIMPLIFIED
      */

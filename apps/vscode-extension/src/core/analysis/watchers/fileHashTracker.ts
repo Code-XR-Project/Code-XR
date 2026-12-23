@@ -35,10 +35,6 @@ export class FileHashTracker {
         return new Set(this.trackedFiles.keys());
     }
 
-    hasTrackedFile(filePath: string): boolean {
-        return this.trackedFiles.has(filePath);
-    }
-
     shouldSkipEvent(filename: string): boolean {
         return shouldIgnoreFileName(filename);
     }
@@ -106,10 +102,6 @@ export class FileHashTracker {
         }
 
         this.trackedFiles.set(filePath, { filePath, hash });
-    }
-
-    async updateTrackedHash(filePath: string, hash: string): Promise<void> {
-        await this.trackNewFile(filePath, hash);
     }
 
     syncUnchangedFile(filePath: string, currentEntry: FileStatSnapshot): void {
