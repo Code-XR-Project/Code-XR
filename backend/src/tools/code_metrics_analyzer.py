@@ -29,13 +29,12 @@ from code_metrics import (  # noqa: E402
     language_for_extension,
     maintainability_index,
 )
-
-_VUE_SCRIPT = re.compile(r'<script(?P<attrs>[^>]*)>(?P<body>.*?)</script>', re.IGNORECASE | re.DOTALL)
+from vue_script import find_vue_script  # noqa: E402
 
 
 def _vue_script(content: str) -> tuple[str, str] | None:
     """The first <script> block, kept at its original line numbers (everything else blanked)."""
-    match = _VUE_SCRIPT.search(content)
+    match = find_vue_script(content)
     if not match:
         return None
     attrs = match.group('attrs') or ''
