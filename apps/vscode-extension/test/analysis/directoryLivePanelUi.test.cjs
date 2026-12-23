@@ -112,7 +112,7 @@ function loadDirectoryBundle({ hostBridge } = {}) {
             CodexrPairedBarChart: CodexrPairedBarChart,
             escapeHtml: escapeHtml,
             buildSummaryFromFiles: buildSummaryFromFiles,
-            getFileComplexityClassification: getFileComplexityClassification,
+            complexityBand: complexityBand,
             formatFileSize: formatFileSize,
             dependencyPanel: dependencyPanel,
             historicalPanel: historicalPanel,
@@ -292,9 +292,9 @@ test('buildSummaryFromFiles aggregates totals, ratios and weighted averages from
     assert.deepEqual({ ...summary.languages }, { TypeScript: 2, Python: 1 });
 });
 
-test('getFileComplexityClassification maps CCN boundaries to the four severity bands', () => {
+test('complexityBand maps CCN boundaries to the four severity bands', () => {
     const { api } = loadDirectoryBundle();
-    const band = (ccn) => api.getFileComplexityClassification(ccn).category;
+    const band = (ccn) => api.complexityBand(ccn).key;
     assert.equal(band(5), 'low');
     assert.equal(band(6), 'medium');
     assert.equal(band(10), 'medium');

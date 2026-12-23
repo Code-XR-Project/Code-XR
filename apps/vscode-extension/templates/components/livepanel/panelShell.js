@@ -274,6 +274,31 @@ function formatMetricValue(value, decimals = 2) {
   return String(Number(number.toFixed(decimals)));
 }
 
+function formatFileSize(bytes) {
+  if (!bytes) {
+    return '0 KB';
+  }
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+/** The cyclomatic complexity ladder of both panels, with the classes each place paints a band with. */
+const COMPLEXITY_BANDS = [
+  { key: 'low', max: 5, rowClass: 'low-complexity', cellClass: 'simple', colorClass: 'codexr-status-good' },
+  { key: 'medium', max: 10, rowClass: 'medium-complexity', cellClass: 'moderate', colorClass: 'codexr-status-warning' },
+  { key: 'high', max: 20, rowClass: 'high-complexity', cellClass: 'complex', colorClass: 'codexr-status-serious' },
+  { key: 'critical', max: Infinity, rowClass: 'critical-complexity', cellClass: 'critical', colorClass: 'codexr-status-critical' },
+];
+
+function complexityBand(ccn) {
+  return COMPLEXITY_BANDS.find((band) => ccn <= band.max) || COMPLEXITY_BANDS[COMPLEXITY_BANDS.length - 1];
+}
+
 function formatRatio(value) {
   return `${((value || 0) * 100).toFixed(1)}%`;
 }

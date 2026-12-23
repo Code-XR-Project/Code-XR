@@ -162,19 +162,6 @@ function normalizeIncomingDirectoryAnalysisData(data) {
   return data;
 }
 
-function formatFileSize(bytes) {
-  if (!bytes) {
-    return '0 KB';
-  }
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`;
-  }
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
 function loadAnalysisData(data) {
   debugLog(' loadAnalysisData called with:', data);
   debugLog('Loading analysis data:', data);
@@ -503,44 +490,33 @@ function updateFileSizeDistribution() {
   }
 }
 
+// How many files fall in each complexity band, by their average CCN.
+function countFilesByBand() {
+  const counts = { low: 0, medium: 0, high: 0, critical: 0 };
+  fileData.forEach(file => {
+    counts[complexityBand(file.cyclomaticComplexityNumber || 0).key]++;
+  });
+  return counts;
+}
+
+// Complexity bands are severities: status colors, direct-labeled.
+function complexityBandSegments(counts) {
+  const labels = { low: 'Low (≤5)', medium: 'Medium (6-10)', high: 'High (11-20)', critical: 'Critical (>20)' };
+  return COMPLEXITY_BANDS.map(band => ({ label: labels[band.key], value: counts[band.key], colorClass: band.colorClass }));
+}
+
 // Update complexity overview (using same classification as distribution)
 function updateComplexityOverview() {
   try {
     debugLog('Starting updateComplexityOverview');
-    const complexityBuckets = { low: 0, medium: 0, high: 0, critical: 0 };
-    
-    fileData.forEach(file => {
-      const avgComplexity = file.cyclomaticComplexityNumber || 0;
-      const classification = getFileComplexityClassification(avgComplexity);
-      
-      switch (classification.category) {
-        case 'low':
-          complexityBuckets.low++;
-          break;
-        case 'medium':
-          complexityBuckets.medium++;
-          break;
-        case 'high':
-          complexityBuckets.high++;
-          break;
-        case 'critical':
-          complexityBuckets.critical++;
-          break;
-      }
-    });
+    const complexityBuckets = countFilesByBand();
 
     debugLog('Complexity buckets calculated:', complexityBuckets);
 
-    // Complexity bands are severities: status colors, direct-labeled per bar.
     if (!chartInstances.complexity) {
       chartInstances.complexity = new CodexrBarChart('complexity-chart');
     }
-    chartInstances.complexity.setData([
-      { label: 'Low (≤5)', value: complexityBuckets.low, colorClass: 'codexr-status-good', detail: 'files' },
-      { label: 'Medium (6-10)', value: complexityBuckets.medium, colorClass: 'codexr-status-warning', detail: 'files' },
-      { label: 'High (11-20)', value: complexityBuckets.high, colorClass: 'codexr-status-serious', detail: 'files' },
-      { label: 'Critical (>20)', value: complexityBuckets.critical, colorClass: 'codexr-status-critical', detail: 'files' },
-    ]);
+    chartInstances.complexity.setData(complexityBandSegments(complexityBuckets).map(segment => ({ ...segment, detail: 'files' })));
 
     debugLog('Complexity overview chart created successfully');
   } catch (error) {
@@ -566,7 +542,7 @@ function renderFileNameCell(file, displayName) {
 }
 
 function fileComplexityRowClass(file) {
-  return getFileComplexityClassification(file.cyclomaticComplexityNumber || 0).cssClass;
+  return complexityBand(file.cyclomaticComplexityNumber || 0).rowClass;
 }
 
 // Most Complex Files — the files carrying cyclomatic complexity, searchable and
@@ -646,32 +622,6 @@ function hasMaintainability(file) {
   return (file.functionCount || 0) > 0 && typeof file.minMaintainabilityIndex === 'number';
 }
 
-//  SHARED: Get complexity classification based on file's average CCN
-function getFileComplexityClassification(avgCCN) {
-  if (avgCCN <= 5) {
-    return {
-      category: 'low',
-      cssClass: 'low-complexity'
-    };
-  }
-  if (avgCCN <= 10) {
-    return {
-      category: 'medium',
-      cssClass: 'medium-complexity'
-    };
-  }
-  if (avgCCN <= 20) {
-    return {
-      category: 'high',
-      cssClass: 'high-complexity'
-    };
-  }
-  return {
-    category: 'critical',
-    cssClass: 'critical-complexity'
-  };
-}
-
 // (File Details filtering and sorting are now handled by the shared DataTable.)
 
 // Update complexity distribution based on file-level average CCN
@@ -686,39 +636,13 @@ function updateComplexityDistribution() {
       return;
     }
 
-    const distribution = {
-      simple: 0,    // Low: CCN ≤ 5
-      moderate: 0,  // Medium: CCN 6-10
-      complex: 0,   // High: CCN 11-20
-      veryComplex: 0 // Critical: CCN > 20
-    };
-
-    // Classify each file based on its average CCN (cyclomaticComplexityNumber)
-    fileData.forEach(file => {
-      const avgComplexity = file.cyclomaticComplexityNumber || 0;
-      const classification = getFileComplexityClassification(avgComplexity);
-      
-      switch (classification.category) {
-        case 'low':
-          distribution.simple++;
-          break;
-        case 'medium':
-          distribution.moderate++;
-          break;
-        case 'high':
-          distribution.complex++;
-          break;
-        case 'critical':
-          distribution.veryComplex++;
-          break;
-      }
-    });
+    const distribution = countFilesByBand();
 
     // Update the counts
-    document.getElementById('simple-count').textContent = distribution.simple;
-    document.getElementById('moderate-count').textContent = distribution.moderate;
-    document.getElementById('complex-count').textContent = distribution.complex;
-    document.getElementById('very-complex-count').textContent = distribution.veryComplex;
+    document.getElementById('simple-count').textContent = distribution.low;
+    document.getElementById('moderate-count').textContent = distribution.medium;
+    document.getElementById('complex-count').textContent = distribution.high;
+    document.getElementById('very-complex-count').textContent = distribution.critical;
 
     // Create the doughnut chart
     createComplexityDistributionChart(distribution);
@@ -740,12 +664,7 @@ function createComplexityDistributionChart(distribution) {
       ariaLabel: 'Files per complexity band',
     });
   }
-  chartInstances.complexityDistribution.setData([
-    { label: 'Low (≤5)', value: distribution.simple, colorClass: 'codexr-status-good' },
-    { label: 'Medium (6-10)', value: distribution.moderate, colorClass: 'codexr-status-warning' },
-    { label: 'High (11-20)', value: distribution.complex, colorClass: 'codexr-status-serious' },
-    { label: 'Critical (>20)', value: distribution.veryComplex, colorClass: 'codexr-status-critical' },
-  ]);
+  chartInstances.complexityDistribution.setData(complexityBandSegments(distribution));
 }
 
 // ============================================================
