@@ -5,6 +5,7 @@
  * and what runs the file in the editor. Pure, unit-tested in Node; the main
  * process reads the files, checks the trust (#177) and starts the terminal.
  */
+import { stripJsonc } from '@codexr/mcp-config/jsonc.js';
 import type { Problem } from './problems.ts';
 import type { TerminalCreated } from './api.ts';
 
@@ -180,7 +181,7 @@ export function makeTasks(makefile: string, shellPath: string): TaskDefinition[]
 export function userTasks(text: string): TaskDefinition[] {
     let parsed: unknown;
     try {
-        parsed = JSON.parse(stripJsonComments(text));
+        parsed = JSON.parse(stripJsonc(text));
     } catch {
         throw new Error(`${USER_TASKS_PATH} is not valid JSON.`);
     }
@@ -207,43 +208,6 @@ export function userTasks(text: string): TaskDefinition[] {
         }
     }
     return tasks;
-}
-
-/** Line and block comments and trailing commas out, strings untouched. */
-export function stripJsonComments(text: string): string {
-    let result = '';
-    let index = 0;
-    while (index < text.length) {
-        const char = text[index] ?? '';
-        if (char === '"') {
-            const end = endOfString(text, index);
-            result += text.slice(index, end);
-            index = end;
-        } else if (char === '/' && text[index + 1] === '/') {
-            while (index < text.length && text[index] !== '\n') { index += 1; }
-        } else if (char === '/' && text[index + 1] === '*') {
-            const end = text.indexOf('*/', index + 2);
-            index = end === -1 ? text.length : end + 2;
-        } else {
-            result += char;
-            index += 1;
-        }
-    }
-    return result.replace(/,(\s*[}\]])/g, '$1');
-}
-
-function endOfString(text: string, start: number): number {
-    let index = start + 1;
-    while (index < text.length) {
-        if (text[index] === '\\') {
-            index += 2;
-        } else if (text[index] === '"') {
-            return index + 1;
-        } else {
-            index += 1;
-        }
-    }
-    return text.length;
 }
 
 // ---------------------------------------------------------------- run the current file

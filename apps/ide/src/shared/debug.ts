@@ -6,7 +6,7 @@
  * unit-tested in Node; the main process runs the adapters
  * (main/debug/*) and the renderer draws the session (renderer/debug/*).
  */
-import { stripJsonComments } from './tasks.ts';
+import { stripJsonc } from '@codexr/mcp-config/jsonc.js';
 
 export type DebugType = 'python' | 'node';
 
@@ -93,7 +93,7 @@ export function currentFileConfiguration(type: DebugType): LaunchConfiguration {
 export function parseLaunchJson(text: string): { configurations: LaunchConfiguration[]; errors: string[] } {
     let parsed: unknown;
     try {
-        parsed = JSON.parse(stripJsonComments(text));
+        parsed = JSON.parse(stripJsonc(text));
     } catch {
         return { configurations: [], errors: [`${LAUNCH_PATH} is not valid JSON.`] };
     }

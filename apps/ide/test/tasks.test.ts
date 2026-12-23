@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     findProgram, interpreterFor, makeTargets, makeTasks, matchersFor, npmTasks, packageManagerOf, shellCommand, shellKind,
-    stripJsonComments, USER_TASKS_TEMPLATE, userTasks,
+    USER_TASKS_TEMPLATE, userTasks,
 } from '../src/shared/tasks.ts';
 import { matchProblems, workspacePath } from '../src/main/tasks/problemMatchers.ts';
 
@@ -57,7 +57,8 @@ describe('Task detection (#176)', () => {
         ]);
         assert.deepEqual(userTasks(USER_TASKS_TEMPLATE).length, 1);
         assert.throws(() => userTasks('{ "tasks": [ }'), /not valid JSON/);
-        assert.equal(stripJsonComments('{"a": "//not a comment", /* x */ "b": [1,],}'), '{"a": "//not a comment",  "b": [1]}');
+        const [task] = userTasks('{"tasks": [{"label": "//not a comment", /* x */ "command": "echo [a,] {b, }", "problemMatchers": [],}, // last\n]}');
+        assert.deepEqual([task?.label, task?.command], ['//not a comment', 'echo [a,] {b, }'], 'a comma before a bracket inside a string stays (IDE-B1)');
     });
 
     it('attaches matchers by what a command runs', () => {
