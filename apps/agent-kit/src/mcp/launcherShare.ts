@@ -28,11 +28,14 @@ export const SHARE_WORDS: readonly ShareWord[] = [
         words: [{ name: 'on', does: 'a link and a code for each person (asks first)' }, { name: 'off', does: 'close that link; your local network stays as it is' }],
     },
     { name: 'copy', does: 'copy the link to the clipboard', takes: '[code]', words: [{ name: 'code', does: 'copy the code of the last person who asked to enter' }] },
-    { name: 'chat', does: 'let guests from the internet read this chat in Agent Flow too (asks first)' },
+    {
+        name: 'chat', does: 'let guests from the internet read this chat too', takes: '[on|off]',
+        words: [{ name: 'on', does: 'they read it in Agent Flow and beside the shared screen (asks first)' }, { name: 'off', does: 'they do not read it any more' }],
+    },
     { name: 'kick', does: 'put a guest from the internet out', takes: '<name>' },
 ];
 
-export const SHARE_USAGE = 'How to use it: /code-xr share, /code-xr share on, /code-xr share off, /code-xr share internet on, /code-xr share internet off, /code-xr share copy, /code-xr share copy code, /code-xr share chat, /code-xr share kick <name>.';
+export const SHARE_USAGE = 'How to use it: /code-xr share, /code-xr share on, /code-xr share off, /code-xr share internet on, /code-xr share internet off, /code-xr share copy, /code-xr share copy code, /code-xr share chat on, /code-xr share chat off, /code-xr share kick <name>.';
 
 type ShareActions = Pick<LauncherActions, 'status' | 'currentSettings' | 'applySettings' | 'openForHeadset' | 'shareDownload' | 'share' | 'shareChat' | 'removeGuest' | 'stopSharing'>;
 
@@ -52,7 +55,7 @@ function describeInternet(share: ShareStatus): string {
         'Whoever opens it writes a name and waits. You get a code for them here and in your scene: give it to them only if you know who it is.',
         `Inside: ${people(share.guests)}.`,
         ...share.waiting.map(({ name, code }) => (code ? `Waiting: ${name}, code ${code}` : `Waiting: ${name}, who failed too many codes and has to open the link again.`)),
-        share.chat ? 'Guests can read this chat in Agent Flow.' : 'Guests hear what Code-XR\'s voice reads of Claude, but cannot read this chat. /code-xr share chat lets them.',
+        share.chat ? 'Guests can read this chat. /code-xr share chat off takes it back.' : 'Guests hear what Code-XR\'s voice reads of Claude, but cannot read this chat. /code-xr share chat on lets them.',
         '/code-xr share shows this again. /code-xr share copy copies the link. /code-xr share kick <name> puts somebody out. /code-xr share internet off closes the link and leaves your local network as it was. /code-xr share off closes both.',
     ].join('\n');
 }
@@ -185,21 +188,33 @@ async function openInternet(runtime: ShareActions, agreed: boolean): Promise<Lau
 async function openChat(runtime: ShareActions, agreed: boolean): Promise<LauncherAnswer> {
     const { share } = await runtime.status();
     if (!share) {
-        return { text: `${NOT_ON_INTERNET} /code-xr share internet on does it, without this chat; then /code-xr share chat adds it. On your local network they already see it.` };
+        return { text: `${NOT_ON_INTERNET} /code-xr share internet on does it, without this chat; then /code-xr share chat on adds it. On your local network they already see it.` };
     }
     if (share.chat) {
-        return { text: 'Guests can already read this chat in Agent Flow. To take it back: /code-xr share internet off, then /code-xr share internet on.' };
+        return { text: 'Guests can already read this chat. /code-xr share chat off takes it back.' };
     }
     if (!agreed) {
         const terms = [
             'Let the guests read this chat in Agent Flow?',
             'They will see your prompts, the commands Claude runs, the titles of its steps and sub-agents, and the names of your MCP servers: those of this chat so far, and what comes next.',
-            'They still cannot write or talk to Claude. To take it back, close the link with /code-xr share internet off.',
+            'They still cannot write or talk to Claude. /code-xr share chat off takes it back: what they have read by then, they have read.',
         ].join('\n');
-        return { text: terms, confirm: { question: terms, yes: 'Let them read it', destructive: true, typed: '/code-xr share chat confirm' } };
+        return { text: terms, confirm: { question: terms, yes: 'Let them read it', destructive: true, typed: '/code-xr share chat on confirm' } };
     }
-    runtime.shareChat();
-    return { text: 'Guests can read the conversation beside the shared screen now, and this chat in Agent Flow from its next step on or as soon as they reload the page.', shared: true };
+    runtime.shareChat(true);
+    return { text: 'Guests can read the conversation beside the shared screen now, and this chat in Agent Flow from its next step on or as soon as they reload the page. /code-xr share chat off takes it back.', shared: true };
+}
+
+async function closeChat(runtime: ShareActions): Promise<LauncherAnswer> {
+    const { share } = await runtime.status();
+    if (!share) {
+        return { text: `${NOT_ON_INTERNET} On your local network they see this chat until /code-xr share off.` };
+    }
+    if (!share.chat) {
+        return { text: 'Guests could not read this chat. /code-xr share chat on lets them.', shared: true };
+    }
+    runtime.shareChat(false);
+    return { text: 'Guests cannot read this chat any more: the conversation beside the shared screen is gone for them, and nothing new of it reaches them in Agent Flow. What they already read there stays on their page until they reload it. Your local network still sees it.', shared: true };
 }
 
 async function closeInternet(runtime: ShareActions): Promise<LauncherAnswer> {
@@ -212,7 +227,6 @@ async function closeInternet(runtime: ShareActions): Promise<LauncherAnswer> {
 export async function runShare(runtime: ShareActions, rest: string, confirmed: boolean): Promise<LauncherAnswer | null> {
     const [word = '', ...more] = rest.split(/\s+/);
     const typed = more.join(' ');
-    const agreed = confirmed || typed.toLowerCase() === 'confirm';
     switch (word.toLowerCase()) {
         case '':
             return show(runtime);
@@ -235,7 +249,17 @@ export async function runShare(runtime: ShareActions, rest: string, confirmed: b
         case 'copy':
             return !typed ? copy(runtime) : typed.toLowerCase() === 'code' ? copyCode(runtime) : null;
         case 'chat':
-            return typed && !agreed ? null : openChat(runtime, agreed);
+            switch (typed.toLowerCase()) {
+                case '':
+                case 'on':
+                    return openChat(runtime, confirmed);
+                case 'on confirm':
+                    return openChat(runtime, true);
+                case 'off':
+                    return closeChat(runtime);
+                default:
+                    return null;
+            }
         case 'kick': {
             if (!(await runtime.status()).share) {
                 return { text: NOT_ON_INTERNET };

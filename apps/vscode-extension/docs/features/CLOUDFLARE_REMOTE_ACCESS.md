@@ -71,7 +71,7 @@ Whatever application shares (the extension, the IDE or `/code-xr share internet 
   because the host left or arrived later; the host can still hand it over.
 
 `/code-xr share internet on` also leaves the words of the chat out of Agent Flow until the
-person agrees to `/code-xr share chat`
+person agrees to `/code-xr share chat on`, and again after `/code-xr share chat off`
 ([agent-kit README](../../../agent-kit/README.md#sharing-across-networks-1166)).
 The extension and the IDE show Agent Flow whole to their guests.
 

@@ -159,7 +159,7 @@ answered before they reach Claude:
    blocks the command with the answer. Claude Code prints it under
    "operation blocked by hook". There is no dialog: the answer names what to
    type to agree (`/code-xr setup`, `/code-xr clean-chats confirm`,
-   `/code-xr share internet on confirm`, `/code-xr share chat confirm`).
+   `/code-xr share internet on confirm`, `/code-xr share chat on confirm`).
 3. Only if neither hook runs (`disableAllHooks`, or a version without that
    event) does Claude read `commands/code-xr.md`, as before. It opens and
    stops scenes and cleans chats there; for the other arguments it only says
@@ -308,7 +308,8 @@ before the yes. macOS has no pinned binary: there it says to run
 | `/code-xr share internet off` | Closes that link, puts out who came through it and leaves the local network as it was, on or off |
 | `/code-xr share copy` | Copies the link: the internet's while it is on, the local network's otherwise |
 | `/code-xr share copy code` | Copies the code of the last person who asked to enter |
-| `/code-xr share chat` | Asks, then lets guests from the internet read this chat in Agent Flow, and the conversation beside the shared screen (#1202) |
+| `/code-xr share chat on` | Asks, then lets guests from the internet read this chat in Agent Flow, and the conversation beside the shared screen (#1202). Without `on` it is the same |
+| `/code-xr share chat off` | Guests from the internet read it no more (#1212). The local network still does |
 | `/code-xr share kick <name>` | Puts a guest from the internet out |
 
 **When the link works (#1179).** The command gives it in about five seconds, but Cloudflare
@@ -330,7 +331,8 @@ full-screen layout a click copies them (`plugin/hooks/links.js`). In the other l
 terminal keeps the clicks for itself: `share copy` does it there.
 
 **Who gets in.** The link only opens a page to knock at. Each guest gets a six-digit
-code that only the person sees (a toast and the status line in Claude Code, a notice on
+code that only the person sees (a row above the prompt and the status line in Claude Code, in
+every chat of the project that was opened or ran `/code-xr share` while it is shared, #1211; a notice on
 the scene's pages of this computer, `/code-xr share`), and passes it on. It is copied like
 the link (#1199): a click on it in the row above the prompt or in `/code-xr share`, the button
 of the scene's notice, or `/code-xr share copy code`. A wrong code is
@@ -344,7 +346,7 @@ burnt and replaced, three times at most; then the guest has to knock again.
 | Agent Flow: which file is read, edited or searched, and when | The chat's words: prompts, commands, titles, sub-agent and MCP names | Change which analysis everybody sees and start comparisons | Open or change a file, delete chats, choose another chat |
 | The project folder's name, and any screen the person shares in the scene | Where the project is on this computer (the folders above it read `-`) | | Become the host by themselves |
 
-After `share chat` the words of the chat are seen too, with the conversation beside the shared screen (#1202), until the share stops.
+After `share chat on` the words of the chat are seen too, with the conversation beside the shared screen (#1202), until `share chat off` or the end of the share. `off` takes the conversation from their page at once; the steps of Agent Flow that a page already has keep their words until it is loaded again.
 
 **What a guest hears** (#1191). When the person talks to Claude from the scene, what Code-XR's
 voice reads (Claude's messages while it works and its answers, prose only) sounds for everybody in

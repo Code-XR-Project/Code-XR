@@ -36,7 +36,7 @@ export interface ShareStatus {
 export interface ShareNews {
     /** The scene is still shared: ask again. */
     readonly active: boolean;
-    /** Another caller took over: stop asking. */
+    /** The same chat asks from a newer load of its hooks: stop asking. */
     readonly superseded?: boolean;
     readonly notices: readonly string[];
     /** One line for the status bar. */
@@ -50,6 +50,15 @@ interface Waiting {
     code: string | null;
     expiresAt: number;
     failures: number;
+}
+
+/** A chat of the project that shows what happens (#1211). */
+interface Follower {
+    /** Which load of its hooks asks: Claude Code loads them again when a setting changes. */
+    since: number;
+    readonly notices: string[];
+    seenAt: number;
+    wake: ((why: 'news' | 'superseded') => void) | null;
 }
 
 interface Share {
@@ -67,6 +76,8 @@ interface Share {
 /** New codes a guest gets on their own after typing a wrong one. */
 const MAX_NEW_CODES = 3;
 const MAX_NOTICES = 20;
+/** A chat that asks no more was closed. */
+const FOLLOWER_GONE_MS = 120_000;
 
 /** A guest writes their own name: shown on one line, without what a terminal would obey. */
 export function plainName(name: string): string {
@@ -75,8 +86,8 @@ export function plainName(name: string): string {
 
 export class SceneShare {
     private share: Share | null = null;
-    private notices: string[] = [];
-    private listener: ((why: 'news' | 'superseded') => void) | null = null;
+    /** By the chat's session: every chat of the project gets every notice. */
+    private readonly followers = new Map<string, Follower>();
 
     public missingDownload(): Promise<CloudflaredDownload | null> {
         return this.manager().missingDownload();
@@ -125,15 +136,15 @@ export class SceneShare {
             () => changes.dispose(),
         );
         this.share = share;
-        this.notices = [];
+        this.followers.forEach((follower) => { follower.notices.length = 0; });
         return this.status() as ShareStatus;
     }
 
-    /** Lets the guests read the chat's words in Agent Flow, until the share ends. */
-    public showChat(): void {
+    /** Lets the guests read the chat's words, or not any more; no share starts with them. */
+    public showChat(visible: boolean): void {
         if (this.share) {
-            this.share.server.setRemoteChatVisible?.(true);
-            this.share.chat = true;
+            this.share.server.setRemoteChatVisible?.(visible);
+            this.share.chat = visible;
         }
     }
 
@@ -169,36 +180,60 @@ export class SceneShare {
         if (!share) {
             return false;
         }
-        if (notice) {
-            this.notices.push(notice);
-        }
+        this.tell(notice);
         this.close(share);
         await this.manager().stopSharing(share.serverId, false);
         return true;
     }
 
-    /** What happened since the last call; waits up to `waitMs` for something to. One caller at a time: the newest. */
-    public async news(waitMs: number): Promise<ShareNews> {
-        this.listener?.('superseded');
-        if (this.share && !this.notices.length && waitMs > 0) {
+    /**
+     * What happened since `chat` last asked; waits up to `waitMs` for something
+     * to. Each chat of the project has its own (#1211): the code of who wants
+     * to enter shows in the one the person is looking at, whichever it is.
+     */
+    public async news(waitMs: number, chat = '', since = 0): Promise<ShareNews> {
+        const superseded: ShareNews = { active: false, superseded: true, notices: [], status: '', waiting: [] };
+        const follower = this.follower(chat, since);
+        if (!follower) {
+            return superseded;
+        }
+        follower.wake?.('superseded');
+        if (this.share && !follower.notices.length && waitMs > 0) {
             const why = await new Promise<'news' | 'superseded' | 'time'>((resolve) => {
                 const timer = setTimeout(() => done('time'), waitMs);
                 const done = (reason: 'news' | 'superseded' | 'time'): void => {
                     clearTimeout(timer);
-                    if (this.listener === done) {
-                        this.listener = null;
+                    if (follower.wake === done) {
+                        follower.wake = null;
                     }
                     resolve(reason);
                 };
-                this.listener = done;
+                follower.wake = done;
             });
             if (why === 'superseded') {
-                return { active: false, superseded: true, notices: [], status: '', waiting: [] };
+                return superseded;
             }
         }
-        const notices = this.notices;
-        this.notices = [];
-        return { active: this.share !== null, notices, status: this.statusLine(), waiting: this.withCode() };
+        follower.seenAt = Date.now();
+        return { active: this.share !== null, notices: follower.notices.splice(0), status: this.statusLine(), waiting: this.withCode() };
+    }
+
+    /** `chat`'s place in the news, or null when a newer load of its hooks has it. */
+    private follower(chat: string, since: number): Follower | null {
+        const now = Date.now();
+        for (const [id, { seenAt, wake }] of this.followers) {
+            if (!wake && now - seenAt > FOLLOWER_GONE_MS) {
+                this.followers.delete(id);
+            }
+        }
+        const follower = this.followers.get(chat) ?? { since, notices: [], seenAt: now, wake: null };
+        if (since < follower.since) {
+            return null;
+        }
+        follower.since = since;
+        follower.seenAt = now;
+        this.followers.set(chat, follower);
+        return follower;
     }
 
     /** Who waits with a code to give them, the last one who asked at the end. */
@@ -219,10 +254,13 @@ export class SceneShare {
     }
 
     private tell(notice: string | null): void {
-        if (notice) {
-            this.notices = [...this.notices, notice].slice(-MAX_NOTICES);
+        for (const follower of this.followers.values()) {
+            if (notice) {
+                follower.notices.push(notice);
+                follower.notices.splice(0, follower.notices.length - MAX_NOTICES);
+            }
+            follower.wake?.('news');
         }
-        this.listener?.('news');
     }
 
     private asked(share: Share, event: PairingRequestCreatedEvent): void {
@@ -295,6 +333,6 @@ export class SceneShare {
         this.share = null;
         share.release.forEach((release) => release());
         // Whoever waits for news learns that there is nothing to wait for.
-        this.listener?.('news');
+        this.followers.forEach((follower) => follower.wake?.('news'));
     }
 }
