@@ -24,17 +24,16 @@
     },
     "catch.consoleOnly": 0,
     "catch.emptyNoComment": 0,
-    "any.total": 75,
+    "any.total": 73,
     "any.byModule": {
       "app": 8,
       "core/analysis": 13,
-      "core/charts": 6,
+      "core/charts": 5,
       "core/python-env": 5,
       "core/server": 9,
       "features/active-servers": 1,
       "features/analysis": 10,
       "features/servers": 1,
-      "features/visualization-settings": 1,
       "features/visualize-data": 9,
       "platform": 12
     },
@@ -55,7 +54,7 @@
       "src/features/active-servers/views/handleServerActions.ts",
       "src/features/analysis/sections/active-analyses/activeAnalysesCommands.ts"
     ],
-    "functions.over80Lines": 30,
+    "functions.over80Lines": 29,
     "complexity.over10": 50,
     "complexity.over15": 8,
     "complexity.over20": 0,
@@ -85,9 +84,9 @@
     }
   },
   "informational": {
-    "src.files": 615,
-    "src.lines": 105331,
-    "src.functions": 9161,
+    "src.files": 614,
+    "src.lines": 103813,
+    "src.functions": 9002,
     "src.unreachableLines": 2700,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -111,7 +110,7 @@
       "src/core/analysis/utils/themeUtils.ts": 1,
       "src/core/charts/processing/templateProcessor.ts": 2,
       "src/core/charts/settings/settingsAccessors.ts": 1,
-      "src/core/charts/settings/settingsStorage.ts": 3,
+      "src/core/charts/settings/settingsStorage.ts": 2,
       "src/core/python-env/venvManager.ts": 5,
       "src/core/server/http/httpRespond.ts": 1,
       "src/core/server/httpsTlsOptions.ts": 1,
@@ -127,7 +126,6 @@
       "src/features/analysis/sections/settings/profile-configuration/profileConfiguration.ts": 1,
       "src/features/analysis/views/AnalysisSectionProvider.ts": 1,
       "src/features/servers/views/configurationItems.ts": 1,
-      "src/features/visualization-settings/views/visualizationSettingsItems.ts": 1,
       "src/features/visualize-data/services/jsonFieldAnalyzer.ts": 5,
       "src/features/visualize-data/services/visualizationLauncher.ts": 1,
       "src/features/visualize-data/services/visualizationRestorer.ts": 1,
@@ -170,10 +168,6 @@
         "count": 3
       },
       {
-        "file": "src/core/charts/settings/settingsStorage.ts",
-        "count": 3
-      },
-      {
         "file": "src/app/sidebar/commonCommands.ts",
         "count": 2
       },
@@ -195,6 +189,10 @@
       },
       {
         "file": "src/core/charts/processing/templateProcessor.ts",
+        "count": 2
+      },
+      {
+        "file": "src/core/charts/settings/settingsStorage.ts",
         "count": 2
       }
     ],
