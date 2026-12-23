@@ -1,7 +1,6 @@
 import * as http from 'http';
 import type { HostDisposable } from '../host/codeXRHost';
 import { fileToServerMap } from './fileToServerMap';
-import { NetworkUtils } from './networkUtils';
 import { NetworkAccess, type NetworkCertificate, type NetworkOpening } from './networkListener';
 import { ScreenBroadcastSignalingServer } from './broadcast/screenBroadcastSignalingServer';
 import { CollaborationApplicationMessageContext, CollaborationMessage, CollaborationRoomServer } from './collaboration/collaborationRoomServer';
@@ -196,7 +195,7 @@ export class HttpServer {
                     this.isRunning = true;
                     
                     // Return the localhost URL for browser/panel access
-                    const localhostUrl = NetworkUtils.getLocalhostUrl(portNumber, 'http');
+                    const localhostUrl = `http://localhost:${portNumber}`;
                     resolve(localhostUrl);
                 });
 

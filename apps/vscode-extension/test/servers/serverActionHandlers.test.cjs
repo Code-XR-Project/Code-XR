@@ -6,7 +6,7 @@
  * guard and the remote/participant actions).
  *
  * The real active-server registry holds the servers; these seams are
- * replaced: PreviewRenderer.openPreview, NetworkUtils.getLocalIPAddress,
+ * replaced: PreviewRenderer.openPreview,
  * ServerSettingsManager.getInstance (the cross-network setting),
  * RemoteAccessManager.getInstance, ServerControl.stopServer/stopAllServers,
  * and the window's toasts and quick picks (recorded WITH their modal detail,

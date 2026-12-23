@@ -1,4 +1,3 @@
-import { NetworkUtils } from './networkUtils';
 import { HttpServer } from './httpServer';
 import { HttpsServerBase, HttpsServerBaseConfig } from './httpsServerBase';
 import { isCertificateRejectedByClient } from './httpsTlsOptions';
@@ -47,7 +46,7 @@ export class HttpsDefaultServer extends HttpsServerBase<HttpsDefaultServerConfig
                 logger.debug('NOTE: Using self-signed certificate - browsers may show security warnings');
 
                 this.isRunning = true;
-                resolve(NetworkUtils.getLocalhostUrl(port, 'https'));
+                resolve(`https://localhost:${port}`);
             });
 
             server.on('tlsClientError', (err) => {

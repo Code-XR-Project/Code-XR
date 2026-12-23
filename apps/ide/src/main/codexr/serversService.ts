@@ -2,10 +2,8 @@ import { BrowserWindow, clipboard } from '../host/desktop.ts';
 import { UnifiedSessionRegistry } from '@codexr/core/analysis/session/sessionRegistry';
 import { COLLABORATION_AVATARS } from '@codexr/core/collaboration/collaborationProfile';
 import type { HostDisposable } from '@codexr/core/host/codeXRHost';
-import { NetworkUtils } from '@codexr/core/server/networkUtils';
 import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServerRegistry';
 import type { ActiveServer } from '@codexr/core/server/registry/activeServerModel';
-import { getServerBindHost } from '@codexr/core/server/serverBindHost';
 import { CODEXR_IPC_EVENTS, type RemoveParticipantResult, type ServerAction, type ServerInfo, type ServersSnapshot, type StopAllResult } from '../../shared/codexr.ts';
 import type { AnalysisService } from '../analysis/analysisService.ts';
 import { isQuickTunnelUrl } from '../analysis/sceneShare.ts';
@@ -76,11 +74,9 @@ export class ServersService {
 
     snapshot(): ServersSnapshot {
         const sessions = UnifiedSessionRegistry.getInstance(null);
-        const lan = getServerBindHost() !== '127.0.0.1';
         const servers: ServerInfo[] = getActiveServerRegistry().getServersByStatus('running').map((server) => {
             const sessionId = server.metadata?.sessionId;
             const session: SessionFacts | undefined = typeof sessionId === 'string' ? sessions.getSession(sessionId) : undefined;
-            const protocol = server.certMode === 'http' ? 'http' : 'https';
             let participants: RoomParticipant[] = [];
             try {
                 participants = participantHost(server)?.getConnectedParticipants?.() ?? [];
@@ -90,8 +86,8 @@ export class ServersService {
             return toServerInfo(server, {
                 session,
                 participants,
-                // The IDE binds loopback (coreRuntime.ts): there is no LAN address to show then.
-                lanUrl: lan ? NetworkUtils.getPrimaryExternalUrl(server.port, protocol) : null,
+                // The core's link of the local network (lanLinks.ts), which the IDE does not open yet.
+                lanUrl: server.lan?.url ?? null,
                 colorOf,
             });
         });
@@ -115,11 +111,10 @@ export class ServersService {
                 clipboard.writeText(server.url);
                 return;
             case 'copy-lan': {
-                const lanUrl = this.snapshot().servers.find((candidate) => candidate.id === serverId)?.lanUrl;
-                if (!lanUrl) {
+                if (!server.lan) {
                     throw new Error('Servers only listen on this computer: there is no network address. Share the server to reach it from elsewhere.');
                 }
-                clipboard.writeText(lanUrl);
+                clipboard.writeText(server.lan.url);
                 return;
             }
             case 'copy-invitation': {
