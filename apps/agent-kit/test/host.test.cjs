@@ -61,6 +61,14 @@ test('JsonFileStore persists values and survives a corrupt file', async () => {
     assert.equal(new JsonFileStore(file).get('a'), undefined);
 });
 
+test('AI-1: updates that overlap are all kept, and none fails', async () => {
+    const file = path.join(tmp(), 'state.json');
+    const store = new JsonFileStore(file);
+    await Promise.all(Array.from({ length: 20 }, (_, n) => store.update(`key${n}`, n)));
+    const kept = new JsonFileStore(file);
+    assert.deepEqual(Array.from({ length: 20 }, (_, n) => kept.get(`key${n}`)), Array.from({ length: 20 }, (_, n) => n));
+});
+
 const hostWith = (interactive, answer) => {
     const lines = [];
     const asked = [];
