@@ -37,6 +37,7 @@ import {
     sendError,
 } from './roomMessageCodec';
 import { CollaborationRoomRegistry } from './roomRegistry';
+import { AnonymousNames, nameLanguageOf } from '../../collaboration/anonymousName';
 import * as audience from './roomAudience';
 import * as sharedState from './roomSharedState';
 import { welcomeOnce } from './roomWelcome';
@@ -48,10 +49,10 @@ import {
     hasResumable,
     markInterimHost,
     noteParticipantLeft,
+    resumableNames,
 } from './roomResume';
 import {
     applyProfileToParticipant,
-    createAnonymousName,
     getParticipantPresence,
 } from './participantIdentity';
 
@@ -75,6 +76,8 @@ export interface CollaborationRoomServerOptions {
     resolveSession?: (request: http.IncomingMessage) => AuthenticatedCollaborationSession | null;
     /** Who a connection with no session is: the person on this machine, or what a visitor said (visitorName.ts). */
     resolveProfile?: (request: http.IncomingMessage) => CollaborationProfile | null;
+    /** Gives the names of who has none, shared with the invitation link; its own when not given. */
+    anonymousNames?: AnonymousNames;
     /** Whether a connection comes from this machine (loopback, no tunnel); false when not given. */
     isLocalRequest?: (request: http.IncomingMessage) => boolean;
     /** How a connection sees the room's messages, when it is not to get them as they are (#1166). */
@@ -121,7 +124,7 @@ const PEER_HANDLERS = new Map<string, PeerHandler>([
 /** Room messages are small JSON; anything bigger is a bug or an attack (COLLAB-ROOM-5). */
 export const ROOM_MAX_MESSAGE_BYTES = 256 * 1024;
 
-/** The random name a returning anonymous participant was known by. */
+/** The name a returning anonymous participant was known by. */
 function resumedAnonymousName(previous: ParticipantState | undefined): string {
     return previous?.identityMode === 'anonymous' ? previous.displayName : '';
 }
@@ -130,6 +133,7 @@ export class CollaborationRoomServer {
     private readonly endpoint: WebSocketEndpoint;
     private readonly registry = new CollaborationRoomRegistry();
     private readonly events = new EventEmitter();
+    private readonly names: AnonymousNames;
     private disposed = false;
 
     constructor(
@@ -137,6 +141,10 @@ export class CollaborationRoomServer {
         path = '/codexr-room',
         private readonly options: CollaborationRoomServerOptions = {},
     ) {
+        this.names = this.options.anonymousNames ?? new AnonymousNames();
+        this.names.hold('room', () => Array.from(this.registry.rooms.values()).flatMap((room) => [
+            ...Array.from(room.participants.values(), (participant) => participant.displayName), ...resumableNames(room),
+        ]));
         this.endpoint = attachWebSocketEndpoint(server, path, {
             authorize: (req) => !this.options.authorizeUpgrade || this.options.authorizeUpgrade(req),
             onConnection: (socket, request) => this.handleConnection(socket, request),
@@ -278,7 +286,7 @@ export class CollaborationRoomServer {
             if (!room || !participant) {
                 continue;
             }
-            applyProfileToParticipant(room, peer, participant, profile);
+            applyProfileToParticipant(room, peer, participant, profile, this.names);
             this.broadcastParticipantUpdate(room, participant);
             this.emitParticipantsChanged(room);
         }
@@ -294,6 +302,7 @@ export class CollaborationRoomServer {
             joinedRoom: false,
             roomId: null,
             anonymousDisplayName: '',
+            language: nameLanguageOf(request.headers['accept-language']),
             // Tunneled peers arrive from local cloudflared; cf-connecting-ip
             // carries the real client address in that case.
             remoteAddress: String(
@@ -466,20 +475,20 @@ export class CollaborationRoomServer {
             },
         );
         if (!existingParticipant) {
-            peer.anonymousDisplayName = peer.anonymousDisplayName || resumedAnonymousName(resumed?.participant) || createAnonymousName(room);
+            peer.anonymousDisplayName ||= resumedAnonymousName(resumed?.participant);
         }
         const participant = existingParticipant ?? {
             peerId: peer.id,
             displayName: peer.anonymousDisplayName,
             identityMode: 'anonymous' as IdentityMode,
-            // Placeholder only: applyProfileToParticipant resolves the real one.
+            // Placeholders, with the name: applyProfileToParticipant resolves the real ones.
             avatarId: AUTO_AVATAR_ID,
             role,
             isPresenter: false,
             connectedAt: resumed?.participant.connectedAt ?? new Date().toISOString(),
         };
 
-        applyProfileToParticipant(room, peer, participant, this.joiningProfile(peer, resumed?.participant ?? null));
+        applyProfileToParticipant(room, peer, participant, this.joiningProfile(peer, resumed?.participant ?? null), this.names);
         bindResumeToken(room, peer.id, resumeToken);
 
         peer.joinedRoom = true;

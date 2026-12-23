@@ -7,7 +7,7 @@ import type { CollaborationRoomState, ParticipantState } from './roomTypes';
  * it with `room-join`. When a participant's last socket goes, the server
  * keeps who they were (name, avatar, role) under that token for a grace
  * period. A socket that rejoins with the token gets that identity back
- * instead of a new random name, and a host gets the host role back from the
+ * instead of a new name, and a host gets the host role back from the
  * guest it was handed to while they were away.
  *
  * The token only ever restores what the same tab already had: it cannot pick
@@ -150,6 +150,13 @@ export function hasResumable(room: CollaborationRoomState, now: number = Date.no
     const state = room as ResumableRoom;
     pruneExpired(state, now);
     return (state.resumable?.size ?? 0) > 0;
+}
+
+/** The names kept for people who may come back, which nobody else gets meanwhile. */
+export function resumableNames(room: CollaborationRoomState, now: number = Date.now()): string[] {
+    const state = room as ResumableRoom;
+    pruneExpired(state, now);
+    return Array.from(state.resumable?.values() ?? [], (entry) => entry.participant.displayName);
 }
 
 function pruneExpired(state: ResumableRoom, now: number): void {

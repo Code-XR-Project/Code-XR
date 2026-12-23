@@ -32,7 +32,7 @@ An interaction is **shared** when somebody does it on purpose and it changes wha
 
 Every control of the scene, one by one, with what happens to who joins late, to two people at once and after a lost connection: [`interaction-audit.md`](interaction-audit.md).
 
-When somebody else changes the table, a short notice says who and what ("Leia moved the session"). A person with two views of their own (desktop and headset) gets no notice of themselves.
+When somebody else changes the table, a short notice says who and what ("Ana moved the session"). A person with two views of their own (desktop and headset) gets no notice of themselves.
 
 Somebody who joins later finds the table as the others have it: the same step or frame, the same open cards.
 

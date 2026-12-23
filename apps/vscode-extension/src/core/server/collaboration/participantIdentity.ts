@@ -1,4 +1,4 @@
-import { buildStarWarsDisplayName } from '../../collaboration/anonymousName';
+import type { AnonymousNames } from '../../collaboration/anonymousName';
 import {
     COLLABORATION_AVATARS,
     CollaborationProfile,
@@ -14,7 +14,7 @@ import {
 
 /**
  * Who a participant is inside one room: the display name (sanitized, unique
- * per room, a generated anonymous one when none was chosen) and the avatar
+ * per room, a numbered one when none was chosen) and the avatar
  * colour (an explicit one wins, otherwise the least-used in the room). Pure
  * functions over the room state; nothing here sends or broadcasts.
  */
@@ -74,6 +74,7 @@ export function applyProfileToParticipant(
     peer: CollaborationPeer,
     participant: ParticipantState,
     profile: CollaborationProfile,
+    names: AnonymousNames,
 ): void {
     // An explicit colour always wins; `auto` (and anything invalid) gets a
     // colour nobody else in this room is wearing.
@@ -87,23 +88,11 @@ export function applyProfileToParticipant(
         participant.displayName = createUniqueDisplayName(room, customName, peer.id);
     } else {
         participant.identityMode = 'anonymous';
-        const anonymousName = peer.anonymousDisplayName || createAnonymousName(room);
-        participant.displayName = createUniqueDisplayName(room, anonymousName, peer.id);
+        const kept = peer.anonymousDisplayName;
+        participant.displayName = kept && createUniqueDisplayName(room, kept, peer.id) === kept ? kept : names.next(peer.language);
         peer.anonymousDisplayName = participant.displayName;
     }
     participant.avatarId = avatarId;
-}
-
-export function createAnonymousName(room: CollaborationRoomState): string {
-    let candidate = '';
-    do {
-        candidate = buildStarWarsDisplayName(room.nextDisplayNameIndex);
-        room.nextDisplayNameIndex += 1;
-    } while (
-        Array.from(room.participants.values())
-            .some((participant) => participant.displayName.toLocaleLowerCase() === candidate.toLocaleLowerCase())
-    );
-    return candidate;
 }
 
 function normalizeAvatarId(value: unknown): string {

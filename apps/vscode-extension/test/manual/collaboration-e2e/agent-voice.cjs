@@ -114,6 +114,9 @@ async function greetings(reopenLan) {
   const seen = () => people.host.evaluate(() => window.__greetings);
   const names = await people.host.evaluate(() => window.CodeXRCollaborationRuntime.getClient().getParticipants().map((person) => (person.identityMode === 'custom' ? person.displayName : 'User')));
   assert.equal(names.length, 3);
+  const called = await people.tunnel.evaluate(() => window.CodeXRCollaborationRuntime.getClient().getParticipants().map((person) => person.displayName));
+  console.log('    ' + called.join(' | '));
+  assert.equal(called.filter((name) => /^User\d+$/.test(name)).length, place === 'claude' ? 1 : 2, 'who has no name is numbered (#1210)');
   if (place === 'claude') { assert.equal(names[0], 'Paco', 'the name of the settings'); }
   await until('the three are greeted by name', async () => { const said = await seen(); return names.every((name) => said.some((greeting) => greeting.text.includes(name))); }, 60000);
   if (place === 'extension') { await hears('the greetings', { host: true, lan: true, tunnel: true }); }

@@ -996,7 +996,7 @@ export class AnalysisService {
 /**
  * The scene's address with a one-time token that signs the person in as
  * themselves (their Code-XR name and colour), the way the extension opens
- * it. The raw address joined the room under a random name (COLLAB-IDE-3).
+ * it. The raw address joined the room without their name (COLLAB-IDE-3).
  * The token is single use, so a new one is made for each opening.
  */
 function authenticatedSceneUrl(serverId: string, url: string): string {
