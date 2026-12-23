@@ -23,7 +23,7 @@ export const COMMANDS: readonly (readonly [usage: string, does: string])[] = [
     ['/code-xr hotspots', 'the files that are complex and change often'],
     ['/code-xr metrics <file>', 'a file\'s measurements and its functions'],
     ['/code-xr refresh', 'measure the project again now, in the open scene'],
-    ['/code-xr share [on | off | internet | chat | kick]', 'who else opens the scene: your local network (on, off) or other networks too (internet)'],
+    ['/code-xr share [on | off | internet | copy | chat | kick]', 'who else opens the scene: your local network (on, off) or other networks too (internet)'],
     ['/code-xr export [folder]', 'save the scene as a folder that opens without Code-XR'],
     ['/code-xr config [setting] [value]', 'your settings: see them, change one'],
     ['/code-xr status', 'what is running, which chat it follows, who is watching'],

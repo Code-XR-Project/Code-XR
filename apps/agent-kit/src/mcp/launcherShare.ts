@@ -27,11 +27,12 @@ export const SHARE_WORDS: readonly ShareWord[] = [
         name: 'internet', does: 'let people on other networks in', takes: '[on|off]',
         words: [{ name: 'on', does: 'a link and a code for each person (asks first)' }, { name: 'off', does: 'close that link; your local network stays as it is' }],
     },
+    { name: 'copy', does: 'copy the link to the clipboard' },
     { name: 'chat', does: 'let guests from the internet read this chat in Agent Flow too (asks first)' },
     { name: 'kick', does: 'put a guest from the internet out', takes: '<name>' },
 ];
 
-export const SHARE_USAGE = 'How to use it: /code-xr share, /code-xr share on, /code-xr share off, /code-xr share internet on, /code-xr share internet off, /code-xr share chat, /code-xr share kick <name>.';
+export const SHARE_USAGE = 'How to use it: /code-xr share, /code-xr share on, /code-xr share off, /code-xr share internet on, /code-xr share internet off, /code-xr share copy, /code-xr share chat, /code-xr share kick <name>.';
 
 type ShareActions = Pick<LauncherActions, 'status' | 'currentSettings' | 'applySettings' | 'openForHeadset' | 'shareDownload' | 'share' | 'shareChat' | 'removeGuest' | 'stopSharing'>;
 
@@ -45,7 +46,6 @@ function describeInternet(share: ShareStatus): string {
     return [
         share.advice ? 'The scene is shared on the internet. Its link does not open for now:' : 'The scene is shared on the internet. Send this link to whoever you want in it:',
         share.url,
-        'If your terminal splits it into two lines, copy both.',
         // Before the QR code: a phone that opens the link too early is told for a while that it does not exist.
         share.advice ? `WARNING: ${share.advice}` : 'The link is active: it opens from this computer. Another network can need a minute more.',
         qrTerminalText(share.url),
@@ -53,7 +53,7 @@ function describeInternet(share: ShareStatus): string {
         `Inside: ${people(share.guests)}.`,
         ...share.waiting.map(({ name, code }) => (code ? `Waiting: ${name}, code ${code}` : `Waiting: ${name}, who failed too many codes and has to open the link again.`)),
         share.chat ? 'Guests can read this chat in Agent Flow.' : 'Guests hear what Code-XR\'s voice reads of Claude, but cannot read this chat. /code-xr share chat lets them.',
-        '/code-xr share shows this again. /code-xr share kick <name> puts somebody out. /code-xr share internet off closes the link and leaves your local network as it was. /code-xr share off closes both.',
+        '/code-xr share shows this again. /code-xr share copy copies the link. /code-xr share kick <name> puts somebody out. /code-xr share internet off closes the link and leaves your local network as it was. /code-xr share off closes both.',
     ].join('\n');
 }
 
@@ -78,13 +78,14 @@ function certificateLines({ certificate, problem, named }: HeadsetAccess): strin
 /** The link for the local network (#1181). */
 export function describeHeadset(access: HeadsetAccess): string {
     return [
-        `A headset, a phone or another computer on this network opens it with: ${access.url}`,
+        `A headset, a phone or another computer on this network opens it with:`,
+        access.url,
         qrTerminalText(access.url),
         ...(access.others.length ? [`If it does not load, try: ${access.others.map((other) => `${other.url} (${other.name})`).join(', ')}`] : []),
         ...certificateLines(access),
         'If this computer\'s firewall asks, allow it on private networks.',
         'Only who has this link gets in. They see the project\'s files and measurements, its Git history and this chat in Agent Flow (your prompts, the commands Claude runs), and can move things in the scene. They cannot talk to Claude, or open or change a file.',
-        '/code-xr share shows this again. /code-xr share off closes it, and it stays closed until /code-xr share on. For people on other networks: /code-xr share internet on.',
+        '/code-xr share shows this again. /code-xr share copy copies the link. /code-xr share off closes it, and it stays closed until /code-xr share on. For people on other networks: /code-xr share internet on.',
     ].join('\n');
 }
 
@@ -96,13 +97,22 @@ export async function describeSharing(runtime: ShareActions): Promise<string> {
         // The scene is open either way: a computer on no network, or a port it cannot take, is only said.
         : await runtime.openForHeadset().catch((error: unknown) => `Not open to the network: ${error instanceof Error ? error.message : String(error)}`);
     if (share) {
-        const also = local === null ? 'Your local network cannot open it: /code-xr share on opens it there too.' : typeof local === 'string' ? local : `Your local network opens it too, without a code: ${local.url}`;
+        const also = local === null ? 'Your local network cannot open it: /code-xr share on opens it there too.' : typeof local === 'string' ? local : `Your local network opens it too, without a code:\n${local.url}`;
         return `${describeInternet(share)}\n${also}`;
     }
     if (local === null) {
         return 'Only this computer can open it. /code-xr share on opens it to your local network, /code-xr share internet on to other networks.';
     }
     return typeof local === 'string' ? local : describeHeadset(local);
+}
+
+/** The link people get in with now, for the clipboard; it changes nothing. */
+async function copy(runtime: ShareActions): Promise<LauncherAnswer> {
+    const { scene, servedHere, share, headset } = await runtime.status();
+    const url = scene && servedHere ? share?.url ?? headset?.url : undefined;
+    return url
+        ? { text: `Copy it from here, both lines if it takes two:\n${url}`, copy: url }
+        : { text: 'There is no link to copy: only this computer can open the scene, or none is open. See /code-xr share.' };
 }
 
 /** Turns the local network on or off for good; the answer stores it in Claude Code. */
@@ -213,6 +223,8 @@ export async function runShare(runtime: ShareActions, rest: string, confirmed: b
                 default:
                     return null;
             }
+        case 'copy':
+            return typed ? null : copy(runtime);
         case 'chat':
             return typed && !agreed ? null : openChat(runtime, agreed);
         case 'kick': {

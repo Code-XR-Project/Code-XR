@@ -76,7 +76,7 @@ test('#1194 the internet comes and goes over the local network, which stays as i
     assert.match((await run('share')).text, /192\.168\.1\.20:3000/);
     assert.equal((await run('share internet')).confirm.yes, 'Share it', 'alone it asks too');
     const open = await run('share internet on', true);
-    assert.match(open.text, /shared on the internet[^]*Your local network opens it too, without a code: https:\/\/192\.168\.1\.20/);
+    assert.match(open.text, /shared on the internet[^]*Your local network opens it too, without a code:\nhttps:\/\/192\.168\.1\.20/);
     assert.deepEqual([(await run('share')).text, (await run('share')).shared], [open.text, true], 'the mode it is in now');
     const closed = await run('share internet off');
     assert.match(closed.text, /^The internet link is closed[^]*192\.168\.1\.20:3000\/k7m2qxab\n█/);
@@ -87,6 +87,11 @@ test('#1194 the internet comes and goes over the local network, which stays as i
     assert.match((await quiet.run('share internet on', true)).text, /Your local network cannot open it: \/code-xr share on/);
     assert.match((await quiet.run('share internet off')).text, /^The internet link is closed[^]*\nOnly this computer can open it\./);
     assert.deepEqual(quiet.calls, ['share', 'stop']);
+
+    // #1197: what share copy hands to the clipboard is the link of the mode it is in.
+    assert.equal((await launcher({ share: SHARE }).run('share copy')).copy, LINK);
+    assert.equal((await launcher().run('share copy')).copy, LOCAL.url);
+    assert.match((await quiet.run('share copy')).text, /no link to copy/);
 
     const both = launcher({ share: SHARE });
     const off = await both.run('share off');
@@ -122,7 +127,7 @@ test('Tab: the words of share, and who is inside after kick', async () => {
     const table = completionTable(DEFAULT_KIT_SETTINGS, [], ['Ana', 'Luke Skywalker']);
     const dim = (text) => dimText(complete(text, table));
     assert.equal(dim('/code-xr sha'), 're');
-    assert.equal(dim('/code-xr share '), 'on   off | internet | chat | kick');
+    assert.equal(dim('/code-xr share '), 'on   off | internet | copy | chat | kick');
     assert.equal(dim('/code-xr share i'), 'nternet');
     assert.equal(dim('/code-xr share internet '), 'on   off');
     assert.equal(dim('/code-xr share k'), 'ick');
