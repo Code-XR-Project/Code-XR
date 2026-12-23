@@ -43,9 +43,6 @@ import type { CoreContext } from '../host/hostPaths';
 
 const logger = getLogger('SERVER');
 
-/**
- * HTTP Server Configuration
- */
 /** What the host learns after removing a participant from the session. */
 export interface ParticipantRemovalOutcome {
     removed: boolean;
@@ -53,6 +50,9 @@ export interface ParticipantRemovalOutcome {
     keptOut: boolean;
 }
 
+/**
+ * HTTP Server Configuration
+ */
 export interface HttpServerConfig {
     port: number;
     host?: string;
@@ -228,7 +228,7 @@ export class HttpServer {
         // Release the long-lived connections FIRST: server.close() waits for
         // every socket to drain, and the sockets that never drain on their own
         // are exactly the ones these features own (collaboration/broadcast
-        // WebSockets and open SSE responses). Disposing inside the close
+        // WebSockets, the live channel). Disposing inside the close
         // callback deadlocks the shutdown.
         this.disposeRuntimeFeatures();
         this.server.closeAllConnections();

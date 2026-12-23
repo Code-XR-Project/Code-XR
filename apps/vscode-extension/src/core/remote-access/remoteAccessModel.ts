@@ -48,7 +48,7 @@ export const DEFAULT_REMOTE_ACCESS_STATE: RemoteAccessState = {
 };
 
 /**
- * The origin cloudflared forwards to. Servers listen on 0.0.0.0 (IPv4 only),
+ * The origin cloudflared forwards to. Servers listen on 127.0.0.1 (IPv4 only),
  * and on Windows `localhost` resolves to `::1` first, where nothing listens:
  * the tunnel then comes up but every request through it fails (#159). The
  * IPv4 loopback is always where the server is.

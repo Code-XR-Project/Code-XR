@@ -53,7 +53,8 @@ import { isProcessAlive, processAncestors, stopSceneProcess, writeSceneRecord, t
  *
  * Scenes are served over plain HTTP on 127.0.0.1 (a secure context, so the
  * desktop WebXR emulators still work) unless LAN access is asked for
- * explicitly (`--lan`), which binds every interface like the extension does.
+ * explicitly (`--lan`), which binds every interface and asks for no key, unlike
+ * the link that `/code-xr share` and the extension give (lanLinks.ts).
  */
 
 export interface KitRuntimeOptions {

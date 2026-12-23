@@ -22,10 +22,6 @@ function reportStopFailure(url: string, error: unknown): void {
 /** How long a graceful shutdown may take before it is forced. */
 const STOP_TIMEOUT_MS = 4000;
 
-/**
- * Server Control
- * Runtime operations for managing active servers
- */
 /** What a bulk stop did: how many running servers it tried, and how many stopped cleanly. */
 export interface StopAllServersResult {
     requested: number;
@@ -35,6 +31,10 @@ export interface StopAllServersResult {
 /** What a server has to finish before it stops: its internet link, for the guests to learn that it ends. */
 export type BeforeStop = (serverId: string) => Promise<void>;
 
+/**
+ * Server Control
+ * Runtime operations for managing active servers
+ */
 export class ServerControl {
     private static extensionContext: CoreContext;
     private static readonly beforeStop = new Set<BeforeStop>();

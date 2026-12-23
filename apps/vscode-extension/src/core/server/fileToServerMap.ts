@@ -14,7 +14,7 @@ export interface ServerInfo {
 
 /**
  * Central mapping between analysis files and their corresponding servers
- * This enables efficient lookup for SSE notifications and cleanup operations
+ * This enables efficient lookup for the live channel (WebSocket) and for cleanup
  */
 class FileToServerMapping {
     private static instance: FileToServerMapping | null = null;
