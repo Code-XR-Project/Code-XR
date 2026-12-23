@@ -38,9 +38,9 @@ import {
 } from './roomMessageCodec';
 import { CollaborationRoomRegistry } from './roomRegistry';
 import { AnonymousNames, nameLanguageOf } from '../../collaboration/anonymousName';
-import { publishMicrophone, relayVoice, setMicrophone } from './voiceRelay';
 import * as audience from './roomAudience';
 import * as sharedState from './roomSharedState';
+import { publishMicrophone, relayVoice, setMicrophone } from './voiceRelay';
 import { welcomeOnce } from './roomWelcome';
 import { shareInteraction } from './sharedInteractions';
 import { isRemoteParticipant, resolveRejoin, socketsOf } from './roomRejoin';
