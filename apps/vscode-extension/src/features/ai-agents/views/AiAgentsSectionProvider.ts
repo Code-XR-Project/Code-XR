@@ -1,7 +1,6 @@
 import * as vscode from 'vscode';
 import { BaseSectionProvider } from '../../../platform/tree/baseInterfaces';
 import {
-    AI_AGENTS_TOOLTIP,
     AiAgentsTreeItem,
     createAgentSessionItem,
     createComingSoonItem,
@@ -71,23 +70,6 @@ export class AiAgentsSectionProvider extends BaseSectionProvider<AiAgentsTreeIte
     private connectorsReport(): Promise<ConnectorsReport> {
         this.connectors ??= this.detect();
         return this.connectors;
-    }
-
-    getSectionName(): string {
-        return 'aiAgents';
-    }
-
-    getSectionItem(): AiAgentsTreeItem {
-        return new AiAgentsTreeItem(
-            'AI AGENTS',
-            vscode.TreeItemCollapsibleState.Collapsed,
-            'coming-soon',
-            undefined,
-            new vscode.ThemeIcon('sparkle'),
-            AI_AGENTS_TOOLTIP,
-            'Agent Flow',
-            'aiAgentsSection',
-        );
     }
 
     private async connectorsSummary(): Promise<string | undefined> {

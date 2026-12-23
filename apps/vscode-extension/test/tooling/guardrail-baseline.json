@@ -24,7 +24,7 @@
     },
     "catch.consoleOnly": 0,
     "catch.emptyNoComment": 0,
-    "any.total": 82,
+    "any.total": 75,
     "any.byModule": {
       "app": 8,
       "core/analysis": 13,
@@ -33,11 +33,9 @@
       "core/server": 9,
       "features/active-servers": 1,
       "features/analysis": 10,
-      "features/examples": 3,
-      "features/learn-more": 1,
       "features/servers": 1,
-      "features/visualization-settings": 3,
-      "features/visualize-data": 10,
+      "features/visualization-settings": 1,
+      "features/visualize-data": 9,
       "platform": 12
     },
     "suppressions.total": 0,
@@ -87,9 +85,9 @@
     }
   },
   "informational": {
-    "src.files": 621,
-    "src.lines": 106510,
-    "src.functions": 9254,
+    "src.files": 615,
+    "src.lines": 105331,
+    "src.functions": 9161,
     "src.unreachableLines": 2700,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -128,15 +126,11 @@
       "src/features/analysis/sections/settings/files-by-language-sorting/filesByLanguageSortingUtils.ts": 1,
       "src/features/analysis/sections/settings/profile-configuration/profileConfiguration.ts": 1,
       "src/features/analysis/views/AnalysisSectionProvider.ts": 1,
-      "src/features/examples/views/handleBabiaExampleClicks.ts": 3,
-      "src/features/learn-more/views/handleLearnMoreClicks.ts": 1,
       "src/features/servers/views/configurationItems.ts": 1,
-      "src/features/visualization-settings/views/VisualizationSettingsSectionProvider.ts": 2,
       "src/features/visualization-settings/views/visualizationSettingsItems.ts": 1,
       "src/features/visualize-data/services/jsonFieldAnalyzer.ts": 5,
       "src/features/visualize-data/services/visualizationLauncher.ts": 1,
       "src/features/visualize-data/services/visualizationRestorer.ts": 1,
-      "src/features/visualize-data/views/VisualizeDataSectionProvider.ts": 1,
       "src/features/visualize-data/views/visualizeDataSectionItems.ts": 2,
       "src/platform/commands/commandBuilder.ts": 5,
       "src/platform/commands/commandRegistry.ts": 2,
@@ -180,10 +174,6 @@
         "count": 3
       },
       {
-        "file": "src/features/examples/views/handleBabiaExampleClicks.ts",
-        "count": 3
-      },
-      {
         "file": "src/app/sidebar/commonCommands.ts",
         "count": 2
       },
@@ -201,6 +191,10 @@
       },
       {
         "file": "src/core/analysis/session-servers/serverLaunchOrchestrator.ts",
+        "count": 2
+      },
+      {
+        "file": "src/core/charts/processing/templateProcessor.ts",
         "count": 2
       }
     ],

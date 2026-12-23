@@ -52,37 +52,6 @@ export class ActiveServersSectionProvider implements SectionProvider<ActiveServe
     }
 
     /**
-     * Get the section name for identification
-     */
-    getSectionName(): string {
-        return 'activeServers';
-    }
-
-    /**
-     * Get the section header item
-     */
-    getSectionItem(): ActiveServerTreeItem {
-        const registry = getActiveServerRegistry();
-        const activeServers = registry.getAllServers();
-        const runningCount = activeServers.filter(server => server.status === 'running').length;
-        
-        const title = runningCount > 0 
-            ? `ACTIVE SERVERS (${runningCount} running)` 
-            : 'ACTIVE SERVERS';
-        
-        return new ActiveServerTreeItem(
-            title,
-            vscode.TreeItemCollapsibleState.Expanded,
-            'no-servers', // Using this as section header type
-            undefined,
-            new vscode.ThemeIcon('server-process'),
-            'Currently running servers',
-            undefined,
-            'activeServersSection'
-        );
-    }
-
-    /**
      * Get children items for the Active Servers section
      */
     async getChildren(element?: ActiveServerTreeItem): Promise<ActiveServerTreeItem[]> {

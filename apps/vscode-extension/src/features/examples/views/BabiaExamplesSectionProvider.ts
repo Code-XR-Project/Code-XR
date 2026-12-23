@@ -1,7 +1,6 @@
 import * as vscode from 'vscode';
 import { BaseSectionProvider } from '../../../platform/tree/baseInterfaces';
 import { BabiaExampleTreeItem, BabiaExampleItemFactory } from './babiaExampleItems';
-import { BabiaExampleClickHandler } from './handleBabiaExampleClicks';
 import { ExampleLauncher } from '../services/exampleLauncher';
 import { getLogger } from '../../../platform/logging/sink';
 
@@ -11,31 +10,12 @@ const logger = getLogger('BABIA_EXAMPLES_MODULAR');
  * Babia Examples section provider - manages example loading and launching
  */
 export class BabiaExamplesSectionProvider extends BaseSectionProvider<BabiaExampleTreeItem> {
-    private clickHandler: BabiaExampleClickHandler;
     private exampleLauncher: ExampleLauncher;
 
     constructor(context: vscode.ExtensionContext) {
         super(context);
         logger.debug('Initializing Babia Examples section provider');
-        this.clickHandler = new BabiaExampleClickHandler(context);
         this.exampleLauncher = new ExampleLauncher(context);
-    }
-
-    getSectionName(): string {
-        return 'babiaExamples';
-    }
-
-    getSectionItem(): BabiaExampleTreeItem {
-        return new BabiaExampleTreeItem(
-            'BABIA EXAMPLES',
-            vscode.TreeItemCollapsibleState.Collapsed,
-            'no-examples',
-            undefined,
-            new vscode.ThemeIcon('library'),
-            'Interactive visualization examples',
-            undefined,
-            'babiaExamplesSection'
-        );
     }
 
     async getChildren(element?: BabiaExampleTreeItem): Promise<BabiaExampleTreeItem[]> {
@@ -76,13 +56,5 @@ export class BabiaExamplesSectionProvider extends BaseSectionProvider<BabiaExamp
     async rescan(): Promise<void> {
         await this.exampleLauncher.scanExamples();
         this.refresh();
-    }
-
-    async handleClick(item: BabiaExampleTreeItem): Promise<void> {
-        await this.clickHandler.handleBabiaExampleClick(item);
-    }
-
-    async handleContextMenu(action: string, item: BabiaExampleTreeItem): Promise<void> {
-        await this.clickHandler.handleContextMenuAction(action, item);
     }
 }

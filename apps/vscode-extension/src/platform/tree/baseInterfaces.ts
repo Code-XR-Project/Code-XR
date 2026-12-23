@@ -2,13 +2,9 @@ import * as vscode from 'vscode';
 
 /**
  * Base interface for all section providers in the modular tree view architecture
+ * (the section headers live in app/sidebar/sectionDefinitions.ts)
  */
 export interface SectionProvider<T extends vscode.TreeItem> {
-    /**
-     * Get the section header item
-     */
-    getSectionItem(): T;
-    
     /**
      * Get children for this section
      */
@@ -18,11 +14,6 @@ export interface SectionProvider<T extends vscode.TreeItem> {
      * Refresh this section
      */
     refresh(): void;
-    
-    /**
-     * Get the section name for identification
-     */
-    getSectionName(): string;
 }
 
 /**
@@ -90,13 +81,8 @@ export type TreeDataChangeEmitter<T> = vscode.EventEmitter<T | undefined | null 
 
 /**
  * Abstract base class for section providers.
- * Eliminates the repeated emitter / refresh / getSectionName boilerplate
- * that was duplicated across all 7 section providers.
- *
- * Subclasses only need to implement:
- *   - getSectionName()
- *   - getSectionItem()
- *   - getChildren()
+ * Owns the emitter and refresh(); subclasses only implement getChildren().
+ * The section headers live in app/sidebar/sectionDefinitions.ts.
  */
 export abstract class BaseSectionProvider<T extends vscode.TreeItem>
     implements SectionProvider<T> {
@@ -109,17 +95,10 @@ export abstract class BaseSectionProvider<T extends vscode.TreeItem>
 
     constructor(protected context: vscode.ExtensionContext) {}
 
-    abstract getSectionName(): string;
-    abstract getSectionItem(): T;
     abstract getChildren(element?: T): Promise<T[]>;
 
     /** Refresh the section (fires tree data change event). */
     refresh(): void {
         this._onDidChangeTreeData.fire();
-    }
-
-    /** Convenience: get the tree item representation (identity). */
-    getTreeItem(element: T): vscode.TreeItem {
-        return element;
     }
 }

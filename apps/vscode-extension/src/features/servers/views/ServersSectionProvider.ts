@@ -15,23 +15,6 @@ export class ServersSectionProvider extends BaseSectionProvider<ServerTreeItem> 
         logger.debug('Servers section provider initialized');
     }
 
-    getSectionName(): string {
-        return 'SERVERS';
-    }
-
-    getSectionItem(): ServerTreeItem {
-        logger.debug('Creating main SERVERS section item');
-        
-        return new ServerTreeItem(
-            'SERVERS',
-            vscode.TreeItemCollapsibleState.Expanded,
-            'config-group',
-            undefined,
-            new vscode.ThemeIcon('server-environment'),
-            'Server configuration and launch options'
-        );
-    }
-
     /**
      * Get children for the servers section
      */
