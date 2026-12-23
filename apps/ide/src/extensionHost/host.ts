@@ -103,7 +103,6 @@ export class ExtensionHost {
     readonly treeViews: TreeViews;
     readonly webviews: Webviews;
     private readonly reported = new Set<string>();
-    private readonly firedEvents = new Set<string>();
     private moduleHooked = false;
     private sequence = 0;
     trusted = false;
@@ -292,7 +291,6 @@ export class ExtensionHost {
 
     /** Activates every extension listening for `event`; resolves when they have all settled. */
     async activateByEvent(event: string): Promise<void> {
-        this.firedEvents.add(event);
         const waiting: Promise<void>[] = [];
         for (const record of this.records.values()) {
             if (record.state === 'inactive' && activationMatches(record.description.activationEvents, event)) {
@@ -300,11 +298,6 @@ export class ExtensionHost {
             }
         }
         await Promise.all(waiting);
-    }
-
-    /** Whether an event fired already (`*`, `onStartupFinished`, `workspaceContains:`): late activations replay them. */
-    hasFired(event: string): boolean {
-        return this.firedEvents.has(event);
     }
 
     activate(id: ExtensionId, chain: readonly ExtensionId[] = []): Promise<void> {

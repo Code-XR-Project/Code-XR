@@ -89,8 +89,3 @@ function notifyAll(): void {
         }
     }
 }
-
-/** For tests and the smoke run: forget everything. */
-export function resetWorkspaceTrust(): void {
-    decisions = [];
-}

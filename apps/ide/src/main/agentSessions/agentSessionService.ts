@@ -1169,18 +1169,6 @@ export class AgentSessionService {
         return messages;
     }
 
-    lastAnswer(sessionId: string): string {
-        const items = this.live.get(sessionId)?.state.items ?? [];
-        let userIndex = -1;
-        for (let index = items.length - 1; index >= 0; index -= 1) {
-            if (items[index]?.kind === 'user') {
-                userIndex = index;
-                break;
-            }
-        }
-        return items.slice(userIndex + 1).map((item) => (item.kind === 'assistant' ? item.text : '')).filter(Boolean).join('\n\n');
-    }
-
     /** #953: the windows whose folder may sync now: open, with a folder, trusted. */
     syncTargets(): { readonly window: WindowPort; readonly root: string }[] {
         const targets: { window: WindowPort; root: string }[] = [];

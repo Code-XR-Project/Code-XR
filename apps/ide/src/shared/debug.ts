@@ -9,7 +9,6 @@
 import { stripJsonComments } from './tasks.ts';
 
 export type DebugType = 'python' | 'node';
-export const DEBUG_TYPES: readonly DebugType[] = ['python', 'node'];
 
 export interface LaunchConfiguration {
     readonly name: string;

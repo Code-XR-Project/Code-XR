@@ -37,10 +37,6 @@ export interface ProvidersSection {
  */
 const lastTests = new Map<string, ProviderTest>();
 
-export function providerTestResult(id: string): ProviderTest | undefined {
-    return lastTests.get(id);
-}
-
 let instanceCounter = 0;
 
 export interface ProvidersSectionOptions {

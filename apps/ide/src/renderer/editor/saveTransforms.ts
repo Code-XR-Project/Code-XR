@@ -87,6 +87,3 @@ export function whitespaceEdits(lines: readonly string[], rules: Pick<SaveRules,
 
 /** How long a formatter may run before the save goes ahead without it. */
 export const FORMAT_TIMEOUT_MS = 1500;
-
-/** The auto-save delay limits, in milliseconds. */
-export const AUTO_SAVE_DELAY = { min: 100, max: 60000, default: 1000 } as const;
