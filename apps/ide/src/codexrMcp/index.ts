@@ -14,7 +14,7 @@ import { createAgentMcpServer, parseArgs } from './server.ts';
 
 async function main(): Promise<void> {
     // #1215: the server the hosts offer agents: while the data tools are paused, only the data CODEXR_AGENT_DATA allows.
-    const server = createAgentMcpServer(parseArgs(process.argv.slice(2)));
+    const server = createAgentMcpServer(parseArgs(process.argv.slice(2)), undefined, { servesFunctions: true });
     await server.connect(createStdioTransport());
 }
 

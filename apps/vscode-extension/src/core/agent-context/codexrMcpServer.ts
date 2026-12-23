@@ -209,6 +209,8 @@ export interface CodexrMcpExtras {
     readonly dataAllowed?: (kind: AgentDataKind) => boolean;
     /** #1215: the kinds of data the server offers, when the host knows them better than CODEXR_AGENT_DATA does. */
     readonly dataKinds?: readonly AgentDataKind[];
+    /** #1215: the host writes per-function metrics (the IDE), so get_functions can answer; elsewhere it is not offered. */
+    readonly servesFunctions?: boolean;
 }
 
 const ACTIONS_INSTRUCTIONS = ' This server can also bring the analysis up itself: analyze_project measures the project and serves its XR city on this computer (call it first when get_analysis_status says no analysis is open), refresh_analysis measures again after edits, open_scene opens the scene in the browser (view: agent-flow shows an agent session moving through the city live), focus_file lights up the file you are discussing and stop_scene stops the scene and its servers.';
@@ -235,6 +237,8 @@ function gatedQueryHandler(query: AnalysisQuery, options: CodexrMcpOptions, allo
     };
 }
 
+const DATA_ONLY_INSTRUCTIONS = 'Read-only Code-XR data for the project at {root}, from the analysis the person opened in Code-XR. Call these tools only when a question needs them.';
+
 const LAUNCHER_INSTRUCTIONS = 'Code-XR launcher for the project at {root}: analyze_project measures the project and opens its XR scene in the person\'s browser; open_scene opens a scene that is already running; stop_scene stops it. Their answers say where the scene is; the analysis itself is for the person, in the scene. While a scene is open and your answer is mainly about one file, call focus_file once with that file (and the function, if it is about one): its building lights up, so the person sees which file you mean. It returns no analysis data. If no scene is open, just answer; do not start one for this.';
 
 /**
@@ -254,14 +258,17 @@ export function createAgentMcpServer(options: CodexrMcpOptions, queries: readonl
         // #1215: and the data the person allows, of the queries no paused feature hides.
         const kinds = extras.dataKinds ?? agentDataKinds();
         const allowed = extras.dataAllowed ?? ((): boolean => true);
+        // get_functions only where the host measures functions (the IDE): elsewhere it could only say it has none.
         const data = queries.filter((query) => agentDataKindOf(query.name) && agentDataToolAllowed(query.name, kinds))
+            .filter((query) => query.name !== 'get_functions' || extras.servesFunctions === true)
             .map((query) => gatedQueryHandler(query, options, allowed));
         const served = AGENT_DATA_KINDS.filter((kind) => data.some((handler) => agentDataKindOf(handler.tool.name) === kind));
         return new McpToolServer(
             {
                 name: CODEXR_MCP_NAME, title: 'Code-XR', version: CODEXR_MCP_VERSION,
-                instructions: LAUNCHER_INSTRUCTIONS.replace('{root}', options.root) + (cleans ? CLEAN_CHATS_INSTRUCTIONS : '')
-                    + served.map((kind) => DATA_INSTRUCTIONS[kind]).join(''),
+                // A host without the launch actions (VS Code) is told only about the data it serves.
+                instructions: (launch.some((handler) => handler.tool.name === 'analyze_project') ? LAUNCHER_INSTRUCTIONS : DATA_ONLY_INSTRUCTIONS).replace('{root}', options.root)
+                    + (cleans ? CLEAN_CHATS_INSTRUCTIONS : '') + served.map((kind) => DATA_INSTRUCTIONS[kind]).join(''),
             },
             [...launch, ...data],
         );

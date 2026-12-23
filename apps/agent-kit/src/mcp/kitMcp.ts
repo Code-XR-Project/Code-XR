@@ -118,6 +118,8 @@ export function createKitMcpServer(options: KitMcpOptions): McpToolServer {
             ...(options.runtime ? { actions: options.runtime } : {}),
             // #1215: the data Claude may ask for, as the person set it in /config (or /code-xr config while it runs).
             dataKinds: agentDataKindsOf(options.settings ?? DEFAULT_KIT_SETTINGS),
+            // The kit measures no per-function snapshot for the server: get_functions could only say so.
+            servesFunctions: false,
             dataAllowed: (kind) => agentDataKindsOf(options.runtime?.currentSettings() ?? options.settings ?? DEFAULT_KIT_SETTINGS).includes(kind),
             handlers: [
                 // #1139: an action like the scene's, left out of --read-only with them.

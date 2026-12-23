@@ -236,10 +236,11 @@ all on by default):
 |---|---|---|
 | `sceneSelection` | `get_scene_selection` | `<analysis>/scene-selection.json`, written by the analysis server when a page of this computer sends `scene-selection` (a pinned building, floor, card or graph node; never a guest's click) |
 | `agentTurns` | `get_agent_turns` | `<analysis>/agent-flow/agent-flow.json`: the files each turn created, edited, moved or deleted, lines, functions, complexity, tests. Answered as a starting point, not a review |
-| `metrics` | `get_hotspots`, `get_metrics`, `get_functions` | `data.json` (and the IDE's per-function snapshot) |
+| `metrics` | `get_hotspots`, `get_metrics`, and `get_functions` in the IDE (the only host that measures functions) | `data.json` (and the IDE's per-function snapshot) |
 
 Hosts hand the kinds to the server as `CODEXR_AGENT_DATA` (comma list, `none`
 for none); the Agent Kit also refuses a tool whose kind was turned off with
 `/code-xr config` after the chat started. Answers are compact text: on the
 same real answers JSON cost about 44% more tokens for the turns and 17% more
-for a selection (`AGENT_DATA_FORMAT` in `agentDataReports.ts`).
+for a selection (`AGENT_DATA_FORMAT` in `agentDataReports.ts`). Without the launch
+actions (VS Code) the server's instructions name only the data tools.

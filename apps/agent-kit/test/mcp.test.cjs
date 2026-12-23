@@ -35,7 +35,7 @@ async function withServer(options, run) {
     }
 }
 
-const DATA_TOOLS = ['get_agent_turns', 'get_functions', 'get_hotspots', 'get_metrics', 'get_scene_selection'];
+const DATA_TOOLS = ['get_agent_turns', 'get_hotspots', 'get_metrics', 'get_scene_selection'];
 const OFF = { CODEXR_SETTING_claudeSeesSelection: 'false', CODEXR_SETTING_claudeSeesTurns: 'false', CODEXR_SETTING_claudeSeesMetrics: 'false' };
 
 test('offers the launcher and, while the rest is paused (#1120), only the data the person allows (#1215)', { skip }, async () => {
