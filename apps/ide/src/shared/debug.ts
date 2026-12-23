@@ -8,6 +8,7 @@
  */
 import { stripJsonc } from '@codexr/mcp-config/jsonc.js';
 import { isRecord } from './records.ts';
+import { baseName } from './baseName.ts';
 
 export type DebugType = 'python' | 'node';
 
@@ -200,10 +201,6 @@ export function substituteVariables(value: string, variables: LaunchVariables): 
                 throw new Error(`Unknown variable \${${name}} in ${LAUNCH_PATH}.`);
         }
     });
-}
-
-function baseName(file: string): string {
-    return file.split(/[\\/]/).filter(Boolean).pop() ?? file;
 }
 
 // ---------------------------------------------------------------- DAP framing

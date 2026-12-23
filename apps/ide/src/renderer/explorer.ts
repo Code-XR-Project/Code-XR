@@ -7,6 +7,7 @@ import { footprintKeeps, footprintMark, foldersToReveal, type ChatFootprint } fr
 import { treeKeyRow } from './treeKeyboard.ts';
 import { askConfirm } from './confirmDialog.ts';
 import { errorText } from '../shared/errorText.ts';
+import { baseName } from '../shared/baseName.ts';
 
 /**
  * The explorer (#14): the open folder as a tree that loads each folder's
@@ -523,7 +524,7 @@ export function createExplorer(
         }
         const list = el('ul', { className: 'recent-list', attrs: { 'aria-label': t('explorer.recentFolders'), 'data-testid': 'recent-folders' } });
         for (const folder of folders) {
-            const name = folder.split(/[\\/]/).filter(Boolean).pop() ?? folder;
+            const name = baseName(folder);
             const button = el('button', { className: 'recent-item', attrs: { type: 'button', title: folder } }, [
                 el('span', { className: 'recent-name', text: name }),
                 el('span', { className: 'recent-path muted small', text: folder }),
