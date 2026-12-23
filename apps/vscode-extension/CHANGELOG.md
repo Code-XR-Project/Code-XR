@@ -23,10 +23,15 @@
   - What the chat writes while it works is read too, before its answer (#1164).
   - Only from this computer: a guest or a headset on the LAN cannot talk to the chat.
   - Your words go to the chat that opened the scene with `/code-xr`, never to another chat on their own; a chat in a folder that only contains the project never hears them; with several chats and no opener, you choose (#1169).
-  - Whisper on this computer still transcribes where the browser has no speech service (the Code-XR IDE, Firefox, Brave, #1164).
-  - Two speech models to choose from on the download card: Accurate (Whisper large-v3-turbo, about 760 MB, far better in Spanish, slower and with no live text) and Fast (Whisper small, about 250 MB). A chip next to the microphone switches between them (#1164).
-  - While a sentence is transcribed the scene counts the seconds, so a slow computer never looks stuck (#1164).
+  - One speech engine in every browser, the Code-XR IDE and every operating system: Code-XR transcribes on this computer with one model for Spanish and English (NVIDIA Parakeet TDT 0.6B v3, about 672 MB, downloaded once from huggingface.co after you accept, each file checked). The browser's speech service is no longer used and there is nothing to choose (#1175).
+  - The words appear while you speak, in every browser, so you see what will reach the chat before you release the key; after the release the scene shows them with "Finishing" until the final text (#1175).
+  - Presses of up to two minutes (was 30 s); a long press is transcribed in segments cut at its pauses, so the final text stays quick (#1175).
+  - The old Whisper models are deleted once the new one is in place (#1175).
+  - The speech engine runs in a thread of its own, and an answer that arrives while the scene reconnects still reaches it; if it is lost, the scene says the connection dropped instead of waiting in silence (#1173).
+  - The speech model is loaded when a chat appears, so the first sentence does not wait for it (#1173).
   - The answer is read in the language it is written in (English or Spanish); when it cannot be read aloud, the scene says why (#1164).
+  - The chat's messages are read one after another, in the order they arrive, and none is lost: the panel shows "+1", "+2"... with those still waiting, and "Next" (or the N key) skips to the next one (#1178).
+  - What the chat says after its answer when it goes on by itself (background sub-agents finishing) is read too, until you type in the terminal; reading never stalls on a message whose audio or synthesis failed (#1189).
 - **More settings** (#1168), shared with the Code-XR IDE and the Claude Code plugin:
   - Folders to leave out of every analysis, by name (`codeXR.analysis.excludedFolders`).
   - What is read aloud: everything, only the final answer, or nothing (`codeXR.voice.readAloud`).

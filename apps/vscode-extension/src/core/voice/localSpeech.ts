@@ -1,24 +1,21 @@
+import * as crypto from 'crypto';
 import * as fs from 'fs';
-import * as os from 'os';
-import { createRequire } from 'module';
 import * as path from 'path';
-import { SPEECH_MODEL, SPEECH_MODELS, SUPERSEDED_SPEECH_MODELS, speechModelSummary, speechModelUrl, type SpeechLang, type SpeechModelKey, type SpeechModelSpec } from './speechProtocol';
+import { loadEngineInWorker } from './engineWorker';
+import { SPEECH_MODEL, SUPERSEDED_SPEECH_MODELS, speechModelSummary, speechModelUrl, type SpeechLang, type SpeechModelSpec } from './speechProtocol';
 
 /**
- * #687: the host side of local speech-to-text, shared by the VS Code
- * extension and the Code-XR IDE's sidecar. It keeps the Whisper model under
- * the host's per-user storage, downloads it only when asked (the scene asks
- * only after the person accepted its consent card, which states the size and
- * the source) and transcribes with the speech engine shipped beside the core.
+ * #687, #1175: the host side of local speech-to-text, shared by the VS Code extension, the Code-XR IDE's sidecar and
+ * the Agent Kit's server. It keeps the one speech model (speechProtocol.ts SPEECH_MODEL, Parakeet TDT v3) under the
+ * host's per-user storage, downloads it only when asked (the scene asks only after the person accepted its consent
+ * card, which states the size, the source and the licence), checks every file's SHA-256, and transcribes with the
+ * engine shipped beside the core.
  *
- * The engine (core/voice/whisperEngine.ts: transformers.js on ONNX Runtime's
- * WebAssembly build, no native code) is its own bundle, `dist/speech/
- * whisperEngine.js` with its .wasm, loaded here only on the first
- * transcription: it is never part of the extension's or the sidecar's main
- * bundle, and a host without it reports `unavailable`.
+ * The engine (core/voice/recognizerEngine.ts: sherpa-onnx's WebAssembly build, no native code) is its own bundle,
+ * `dist/speech/recognizerEngine.js` with its runtime files, loaded only on first use and always in a worker thread
+ * (engineWorker.ts) so a transcription never holds up the server; a host without it reports `unavailable`.
  *
- * After the download nothing goes over the network: the engine runs with
- * remote models off. Audio stays in memory: nothing here writes it anywhere.
+ * After the download nothing goes over the network. Audio stays in memory: nothing here writes it anywhere.
  */
 
 export type SpeechModelState = 'absent' | 'downloading' | 'ready' | 'failed' | 'unavailable';
@@ -28,29 +25,26 @@ export interface SpeechStatus {
     readonly received?: number;
     readonly total?: number;
     readonly detail?: string;
-    readonly model: { readonly label: string; readonly megabytes: number; readonly source: string };
+    readonly model: { readonly label: string; readonly megabytes: number; readonly source: string; readonly licence: string };
 }
 
 export interface SpeechTranscriber {
     transcribe(audio: Float32Array, lang: SpeechLang): Promise<string>;
-    /** Frees the model's sessions (#1164: switching models must not keep both in memory). */
-    release?(): Promise<void>;
 }
 
-/** What dist/speech/whisperEngine.js exports. */
+/** What dist/speech/recognizerEngine.js exports. */
 export interface SpeechEngineModule {
-    createTranscriber(options: { modelRoot: string; modelId: string; dtype: string; threads: number }): Promise<SpeechTranscriber>;
+    createTranscriber(options: { modelDir: string }): Promise<SpeechTranscriber>;
 }
 
 export interface LocalSpeechOptions {
-    /** Folder holding whisperEngine.js and its .wasm (`<installRoot>/dist/speech`). */
+    /** Folder holding recognizerEngine.js and its sherpa-onnx runtime (`<installRoot>/dist/speech`). */
     readonly engineDir: string;
     /** Folder the models are kept in (`<globalStorage>/speech-models`). */
     readonly modelRoot: string;
     readonly fetchImpl?: typeof fetch;
     readonly loadEngine?: (file: string) => SpeechEngineModule;
-    readonly threads?: number;
-    /** #1164: which Whisper this service runs; small (the fast one) when left out. */
+    /** Tests only: a smaller model. */
     readonly model?: SpeechModelSpec;
 }
 
@@ -58,20 +52,17 @@ export interface LocalSpeechService {
     status(): SpeechStatus;
     /** Downloads the model (single flight); `onProgress` gets each status while it runs. */
     download(onProgress?: (status: SpeechStatus) => void): Promise<SpeechStatus>;
+    /** One clip; runs after any transcription already queued (the engine is single-session). */
     transcribe(audio: Float32Array, lang: SpeechLang): Promise<string>;
     /**
-     * #692: loads the engine and runs it once on a second of silence, in the
-     * background, so the first real transcription does not pay the model load
-     * and the WebAssembly warm-up. Called when the scene asks for the status
-     * (the press of the microphone) and after a download; a no-op once warm or
-     * while the model is not ready.
+     * #692: loads the engine and runs it once on a second of silence, in the background, so the first real
+     * transcription does not pay the model load. Called when the scene asks for the status and after a download;
+     * a no-op once warm or while the model is not ready.
      */
     warm(): void;
-    /** #1164: drops the loaded engine (the other model is about to be used); the files stay. */
-    release(): void;
 }
 
-export const SPEECH_ENGINE_FILE = 'whisperEngine.js';
+export const SPEECH_ENGINE_FILE = 'recognizerEngine.js';
 const COMPLETE_MARKER = '.complete.json';
 const PROGRESS_EVERY_MS = 250;
 
@@ -81,17 +72,12 @@ export function speechModelDir(modelRoot: string, model: SpeechModelSpec = SPEEC
 
 function isModelComplete(modelRoot: string, model: SpeechModelSpec): boolean {
     const dir = speechModelDir(modelRoot, model);
-    return fs.existsSync(path.join(dir, COMPLETE_MARKER)) && model.files.every((file) => fs.existsSync(path.join(dir, file)));
+    return fs.existsSync(path.join(dir, COMPLETE_MARKER)) && model.files.every((file) => fs.existsSync(path.join(dir, file.name)));
 }
 
+/** Resolved at run time, so neither webpack nor Vite pulls the engine into the host bundle; in a worker thread. */
 function defaultLoadEngine(file: string): SpeechEngineModule {
-    // Resolved at run time, so neither webpack nor Vite pulls the engine into the host bundle.
-    return createRequire(file)(file) as SpeechEngineModule;
-}
-
-/** Up to four threads, leaving one core to the editor and the scene. */
-function defaultThreads(): number {
-    return Math.max(1, Math.min(4, (os.cpus().length || 2) - 1));
+    return loadEngineInWorker(file);
 }
 
 function errorText(error: unknown): string {
@@ -99,7 +85,7 @@ function errorText(error: unknown): string {
 }
 
 /** One file to `target`, counting bytes through `onBytes`. */
-export async function downloadFile(fetchImpl: typeof fetch, url: string, target: string, onBytes: (count: number) => void): Promise<number> {
+export async function downloadFile(fetchImpl: typeof fetch, url: string, target: string, onBytes: (count: number) => void, hash?: crypto.Hash): Promise<number> {
     const response = await fetchImpl(url, { redirect: 'follow' });
     if (!response.ok || !response.body) {
         throw new Error(`${url} answered HTTP ${response.status}`);
@@ -115,6 +101,7 @@ export async function downloadFile(fetchImpl: typeof fetch, url: string, target:
                 break;
             }
             written += value.byteLength;
+            hash?.update(value);
             onBytes(value.byteLength);
             if (!out.write(value)) {
                 await new Promise<void>((resolve) => out.once('drain', () => resolve()));
@@ -134,28 +121,40 @@ export async function downloadFile(fetchImpl: typeof fetch, url: string, target:
     return written;
 }
 
-function checkJsonFiles(dir: string, model: SpeechModelSpec): void {
-    for (const file of model.files.filter((name) => name.endsWith('.json'))) {
-        JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
-    }
-}
-
-/** Every model file into `<model>.partial`, checked, then moved into place with its completion marker. */
+/** Every model file into `<model>.partial`, each checked by size and SHA-256, then moved into place with its marker. */
 async function fetchModel(fetchImpl: typeof fetch, modelRoot: string, model: SpeechModelSpec, onBytes: (count: number) => void): Promise<void> {
     const finalDir = speechModelDir(modelRoot, model);
     const partial = `${finalDir}.partial`;
     fs.rmSync(partial, { recursive: true, force: true });
-    const sizes: Record<string, number> = {};
     for (const file of model.files) {
-        sizes[file] = await downloadFile(fetchImpl, speechModelUrl(file, model), path.join(partial, file), onBytes);
+        const hash = crypto.createHash('sha256');
+        const size = await downloadFile(fetchImpl, speechModelUrl(file.name, model), path.join(partial, file.name), onBytes, hash);
+        const digest = hash.digest('hex');
+        if (size !== file.bytes || digest !== file.sha256) {
+            throw new Error(`${file.name} does not match the expected file (${size} bytes, sha256 ${digest.slice(0, 12)}…)`);
+        }
     }
-    checkJsonFiles(partial, model);
-    fs.writeFileSync(path.join(partial, COMPLETE_MARKER), JSON.stringify({ id: model.id, revision: model.revision, sizes, at: new Date().toISOString() }));
+    fs.writeFileSync(path.join(partial, COMPLETE_MARKER), JSON.stringify({ id: model.id, revision: model.revision, at: new Date().toISOString() }));
     fs.rmSync(finalDir, { recursive: true, force: true });
     fs.renameSync(partial, finalDir);
-    // #692: the model an earlier build used (whisper-base) is no longer read; its space goes back.
+    // #1175: the Whisper models earlier builds used are no longer read; their space (up to ~1 GB) goes back.
+    removeSupersededModels(modelRoot);
+}
+
+/** Deletes the models earlier builds downloaded, and any owner folder they leave empty. */
+export function removeSupersededModels(modelRoot: string): void {
     for (const id of SUPERSEDED_SPEECH_MODELS) {
-        fs.rmSync(path.join(modelRoot, ...id.split('/')), { recursive: true, force: true });
+        const dir = path.join(modelRoot, ...id.split('/'));
+        fs.rmSync(dir, { recursive: true, force: true });
+        fs.rmSync(`${dir}.partial`, { recursive: true, force: true });
+        const owner = path.dirname(dir);
+        try {
+            if (fs.readdirSync(owner).length === 0) {
+                fs.rmdirSync(owner);
+            }
+        } catch {
+            // Not there: nothing to tidy.
+        }
     }
 }
 
@@ -173,7 +172,7 @@ class LocalSpeech implements LocalSpeechService {
     constructor(private readonly options: LocalSpeechOptions) {
         this.engineFile = path.join(options.engineDir, SPEECH_ENGINE_FILE);
         this.model = options.model ?? SPEECH_MODEL;
-        this.approxTotal = this.model.approxMegabytes * 1_000_000;
+        this.approxTotal = this.model.files.reduce((sum, file) => sum + file.bytes, 0);
     }
 
     status(): SpeechStatus {
@@ -229,17 +228,6 @@ class LocalSpeech implements LocalSpeechService {
         });
     }
 
-    release(): void {
-        const loaded = this.transcriber;
-        if (!loaded) {
-            return;
-        }
-        this.transcriber = null;
-        this.warmed = false;
-        // After whatever is queued, so a transcription in flight finishes on the sessions it started with.
-        this.queue = this.queue.then(() => loaded).then((instance) => instance.release?.()).catch(() => undefined);
-    }
-
     private async fetchAll(onProgress?: (value: SpeechStatus) => void): Promise<SpeechStatus> {
         let reportedAt = 0;
         await fetchModel(this.options.fetchImpl ?? fetch, this.options.modelRoot, this.model, (count) => {
@@ -257,12 +245,7 @@ class LocalSpeech implements LocalSpeechService {
     private engine(): Promise<SpeechTranscriber> {
         const loadEngine = this.options.loadEngine ?? defaultLoadEngine;
         this.transcriber ??= Promise.resolve()
-            .then(() => loadEngine(this.engineFile).createTranscriber({
-                modelRoot: this.options.modelRoot,
-                modelId: this.model.id,
-                dtype: this.model.dtype,
-                threads: this.options.threads ?? defaultThreads(),
-            }))
+            .then(() => loadEngine(this.engineFile).createTranscriber({ modelDir: speechModelDir(this.options.modelRoot, this.model) }))
             .catch((error: unknown) => {
                 this.transcriber = null;
                 throw error;
@@ -277,32 +260,16 @@ export function createLocalSpeechService(options: LocalSpeechOptions): LocalSpee
 
 const services = new Map<string, LocalSpeechService>();
 
-/** The service of a host's paths and model (one per install, storage folder and model). */
-export function localSpeechFor(paths: { installRoot: string; globalStorageDir: string }, modelKey: SpeechModelKey = 'fast'): LocalSpeechService {
-    const base = `${paths.installRoot}\u0000${paths.globalStorageDir}`;
-    const key = `${base}\u0000${modelKey}`;
+/** The service of a host's paths (one per install and storage folder). */
+export function localSpeechFor(paths: { installRoot: string; globalStorageDir: string }): LocalSpeechService {
+    const key = `${paths.installRoot}\u0000${paths.globalStorageDir}`;
     let service = services.get(key);
     if (!service) {
         service = createLocalSpeechService({
             engineDir: path.join(paths.installRoot, 'dist', 'speech'),
             modelRoot: path.join(paths.globalStorageDir, 'speech-models'),
-            model: SPEECH_MODELS[modelKey],
         });
         services.set(key, service);
     }
     return service;
-}
-
-/**
- * #1164: the service that is about to transcribe. The other model's loaded engine is released first, so switching
- * between them never keeps both (~1 GB) in memory; asking for a status never does this.
- */
-export function speechForTranscribing(paths: { installRoot: string; globalStorageDir: string }, modelKey: SpeechModelKey): LocalSpeechService {
-    const base = `${paths.installRoot}\u0000${paths.globalStorageDir}`;
-    for (const other of Object.keys(SPEECH_MODELS) as SpeechModelKey[]) {
-        if (other !== modelKey) {
-            services.get(`${base}\u0000${other}`)?.release();
-        }
-    }
-    return localSpeechFor(paths, modelKey);
 }

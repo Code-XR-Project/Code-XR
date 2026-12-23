@@ -14,11 +14,12 @@
 //   scripted microphone plays a recorded WAV (written here, speech-like
 //   harmonics under a syllable envelope) into the page's real capture code at
 //   48 kHz, block by block, in real time.
-// - The Whisper engine. huggingface.co is unreachable here, so the model
-//   cannot be downloaded; a fake engine (dist/speech/whisperEngine.js in a
+// - The speech engine (#1175: Parakeet through sherpa-onnx). huggingface.co is
+//   unreachable here, so the model cannot be downloaded; a fake engine
+//   (dist/speech/recognizerEngine.js in a
 //   copy of the install layout) answers words in proportion to the audio it
-//   receives and logs what it heard. It appends a Whisper sign-off to the last
-//   answer, which the shared cleaner must remove.
+//   receives and logs what it heard. It wraps the last answer in a bracketed
+//   noise tag, which the shared cleaner must remove.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -30,7 +31,8 @@ import { addLocalModel, clickEl, closeToasts, newChat, setWindowSize, sleep } fr
 import { startMockModel } from '../../fixtures/mockModel.mjs';
 
 const RATE = 48000;
-const MODEL_FILES = ['config.json', 'generation_config.json', 'preprocessor_config.json', 'tokenizer.json', 'tokenizer_config.json', 'onnx/encoder_model_quantized.onnx', 'onnx/decoder_model_merged_quantized.onnx'];
+const MODEL_ID = 'csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8';
+const MODEL_FILES = ['tokens.txt', 'decoder.int8.onnx', 'joiner.int8.onnx', 'encoder.int8.onnx'];
 const SENTENCES = {
     en: 'Add a unit test for the parser and run the whole suite again',
     es: 'Añade un test unitario para el parser y vuelve a ejecutar la suite',
@@ -71,7 +73,7 @@ function readWav(file) {
     return Array.from({ length: count }, (_, index) => bytes.readInt16LE(44 + index * 2) / 32768);
 }
 
-/** A fake Whisper engine with the real engine's interface (createTranscriber → transcribe(audio, lang)). */
+/** A fake speech engine with the real engine's interface (createTranscriber({ modelDir }) → transcribe(audio, lang)). */
 function fakeEngine(log) {
     return `'use strict';
 const fs = require('fs');
@@ -87,7 +89,7 @@ exports.createTranscriber = async function () {
             const words = (SENTENCES[lang] || SENTENCES.en).split(' ');
             const count = Math.max(1, Math.min(words.length, Math.round(seconds * 3.4)));
             const text = words.slice(0, count).join(' ');
-            return count === words.length ? ' ' + text + '. Subtítulos realizados por la comunidad de Amara.org' : ' ' + text;
+            return count === words.length ? ' [noise] ' + text + '.' : ' ' + text;
         },
     };
 };
@@ -114,18 +116,18 @@ function installLayout(root, log) {
     for (const entry of fs.existsSync(path.join(extension, 'dist')) ? fs.readdirSync(path.join(extension, 'dist')) : []) {
         if (entry !== 'speech') { fs.symlinkSync(path.join(extension, 'dist', entry), path.join(fakeExtension, 'dist', entry)); }
     }
-    fs.writeFileSync(path.join(fakeExtension, 'dist', 'speech', 'whisperEngine.js'), fakeEngine(log));
+    fs.writeFileSync(path.join(fakeExtension, 'dist', 'speech', 'recognizerEngine.js'), fakeEngine(log));
     return path.join(root, 'apps', 'ide', 'out');
 }
 
 /** The model as localSpeech.ts finds it complete (files + marker), in the profile's core storage. */
 function placeModel(profile) {
-    const dir = path.join(profile, 'core', 'speech-models', 'onnx-community', 'whisper-small');
+    const dir = path.join(profile, 'core', 'speech-models', ...MODEL_ID.split('/'));
     for (const file of MODEL_FILES) {
         fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
-        fs.writeFileSync(path.join(dir, file), file.endsWith('.json') ? '{}' : 'fake');
+        fs.writeFileSync(path.join(dir, file), 'fake');
     }
-    fs.writeFileSync(path.join(dir, '.complete.json'), JSON.stringify({ id: 'onnx-community/whisper-small', fake: true }));
+    fs.writeFileSync(path.join(dir, '.complete.json'), JSON.stringify({ id: MODEL_ID, fake: true }));
 }
 
 /** Replaces the page's microphone with one that plays `samples` (48 kHz) into the page's own capture code, in real time. */
@@ -205,7 +207,7 @@ export default {
     layer: 'ide',
     issues: [951],
     manual: [
-        { name: 'Dictate with a real microphone and the real Whisper small model on Windows (WebView2): the system microphone prompt on first use, words appearing while speaking, Spanish and English', why: 'no microphone, no sound card and no huggingface.co access here; the engine is faked and the microphone scripted', issues: [951] },
+        { name: 'Dictate with a real microphone and the real Parakeet model on Windows (WebView2): the system microphone prompt on first use, words appearing while speaking, Spanish and English', why: 'no microphone, no sound card and no huggingface.co access here; the engine is faked and the microphone scripted', issues: [951] },
         { name: 'The same on macOS (WKWebView asks with the app\'s NSMicrophoneUsageDescription) and on Linux with an IDE built from this branch (WebKitGTK media stream setting turned on for the windows)', why: 'the IDE layer runs on Linux only, and the binary here predates the Rust change', issues: [951] },
         { name: 'VS Code: "Code-XR: Dictate Prompt" records in its webview or, where VS Code refuses the microphone, transcribes a WAV file, and inserts the text at the cursor', why: 'the extension command is not driven in a VS Code window here; its session and host are unit-tested', issues: [951] },
         { name: 'A screen reader announces "Dictation started", the inserted text and "Dictation discarded"', why: 'the run checks the status region and the button\'s pressed state, not how NVDA or VoiceOver read them', issues: [951] },
@@ -258,11 +260,11 @@ export default {
                     await ide.waitFor(() => !document.querySelector('[data-testid="af-chat"] [data-testid="af-dictation-consent"]')?.hidden, { timeout: 15000, what: 'the consent card' });
                     const state = await dictationState(ide);
                     assert.equal(state.cardVisible, true);
-                    assert.match(state.cardText, /250 MB/);
+                    assert.match(state.cardText, /672 MB/);
                     assert.match(state.cardText, lang === 'es' ? /Descargar/ : /Download/);
-                    assert.match(state.cardText, /huggingface\.co\/onnx-community\/whisper-small/);
-                    assert.match(state.cardText, /Whisper small/);
-                    assert.equal(fs.existsSync(path.join(profile, 'core', 'speech-models', 'onnx-community', 'whisper-small.partial')), false, 'nothing downloaded before consent');
+                    assert.match(state.cardText, /huggingface\.co\/csukuangfj\/sherpa-onnx-nemo-parakeet/);
+                    assert.match(state.cardText, /Parakeet TDT 0\.6B v3/);
+                    assert.equal(fs.existsSync(path.join(profile, 'core', 'speech-models', `${MODEL_ID}.partial`)), false, 'nothing downloaded before consent');
                     assert.equal(state.mic, null, 'the microphone is not asked for without the model');
                     return state.cardText;
                 }, { issues: [951] });
@@ -290,14 +292,14 @@ export default {
                 await closeToasts(ide).catch(() => undefined);
                 await evidence.shot(ide.page(), `dictation-recording-${theme}`, `${theme}: recording, with the words heard so far under the message box`, { issues: [951] });
 
-                await evidence.check(`${theme}: Ctrl+Shift+Space again stops; the cleaned text goes in at the caret (no Whisper sign-off) and the button is released`, async () => {
+                await evidence.check(`${theme}: Ctrl+Shift+Space again stops; the cleaned text goes in at the caret (no noise tag) and the button is released`, async () => {
                     // The person stops once the recording has been said.
                     await ide.waitFor(() => window.__mic.played >= window.__mic.length, { timeout: 20000, interval: 100, what: 'the WAV to play out' });
                     await dictationKey(ide);
                     await ide.waitFor((composer) => document.querySelector(composer).value.length > 0, { args: [COMPOSER], timeout: 30000, what: 'the inserted text' });
                     const state = await dictationState(ide);
                     assert.equal(state.value, `${SENTENCES[lang]}.`);
-                    assert.doesNotMatch(state.value, /Amara/);
+                    assert.doesNotMatch(state.value, /noise/);
                     assert.equal(state.pressed, 'false');
                     assert.ok(state.mic.stopped >= 1, 'the microphone track was stopped');
                     return state.value;
