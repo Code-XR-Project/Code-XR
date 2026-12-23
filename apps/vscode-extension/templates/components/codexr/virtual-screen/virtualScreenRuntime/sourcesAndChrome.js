@@ -246,7 +246,7 @@
       }
     }
 
-    // ---- Sound of the screen, for this person only (#1191) ---------------------
+    // ---- Under the screen: its sound (#1191), and the voice's language and chat (#1196) ----
     // One button mutes what sounds in this screen: what somebody else shares,
     // and on the main one the voice of the AI (codexrVoiceRuntime registers it
     // with setSoundSource). It sends nothing to the room.
@@ -276,6 +276,48 @@
       refs.soundSource?.setMuted(state.soundMuted);
       refreshUi();
       return api;
+    }
+
+    /** The row under the screen: each button with its text, or '' while it has nothing to do here. */
+    function getSoundRow() {
+      const source = refs.soundSource;
+      const labels = refs.config.labels;
+      const sound = source?.missing?.() ? labels.soundMissing : isSoundMuted() ? labels.soundUnmute : labels.soundMute;
+      const chat = source?.chat?.() || '';
+      return [
+        [refs.soundButton, getSounds().length ? sound : ''],
+        [refs.languageButton, source?.language?.() || ''],
+        [refs.chatButton, chat && fitNamedLabel('', chat, SOUND_ROW.chat.text, SOUND_ROW.chat.wrap, SOUND_ROW.chat.width - 0.16)],
+      ];
+    }
+
+    function refreshSoundRow() {
+      if (!refs.soundButton) {
+        return;
+      }
+      // Hanging from the bottom left corner: it covers nothing in any state of the screen, folded away too.
+      const minimized = isMinimized();
+      const height = minimized ? refs.config.minimizedHeight : state.screenWidth / refs.config.aspectRatio;
+      let left = -(minimized ? refs.config.minimizedWidth : state.screenWidth) / 2;
+      getSoundRow().forEach(([button, label]) => {
+        setInteractive(button, !!label);
+        button.__codexrGlyph = label;
+        const muted = button === refs.soundButton && isSoundMuted();
+        setButtonStyle(button, label ? 0.9 : 0.0, muted ? '#DC2626' : '#0F172A', '#F8FAFC');
+        if (label) {
+          const width = Number(button.getAttribute('width'));
+          button.setAttribute('position', `${left + width / 2} ${-(height / 2 + 0.38)} 0.05`);
+          left += width + SOUND_ROW.gap;
+        }
+      });
+    }
+
+    function pressSoundButton() {
+      if (refs.soundSource?.missing?.()) {
+        refs.soundSource.offer();
+        return;
+      }
+      setSoundMuted(!isSoundMuted());
     }
 
     function setSoundSource(source) {

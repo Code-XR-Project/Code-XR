@@ -1,7 +1,6 @@
 // == codexrVoiceRuntime.js | hud (assembled per manifest.json; see COMPONENTS.md) ==
   // The voice HUD (#1159: talking to the person's AI chat): a microphone button
-  // (bottom left) with a listening ring, the chip naming the chat it talks to,
-  // the EN/ES language chip, a live caption of what is being heard, a toast
+  // (bottom left) with a listening ring, a live caption of what is being heard, a toast
   // with what happened, the chat's answer and the typed box ("/"). In an
   // immersive session the DOM overlay is invisible, so the caption and the
   // toast are mirrored onto a small panel hanging under the camera.
@@ -35,9 +34,6 @@
     '@media (prefers-reduced-motion:reduce){.cxv-mic[data-state="listening"] .cxv-ring{animation:none;opacity:.9;transform:none}.cxv-mic[data-state="listening"] .cxv-ring2{display:none}}',
     // #934: the same when the host asks for reduced motion (the common runtime marks <html>).
     'html[data-codexr-reduce-motion] .cxv-mic[data-state="listening"] .cxv-ring{animation:none;opacity:.9;transform:none}html[data-codexr-reduce-motion] .cxv-mic[data-state="listening"] .cxv-ring2{display:none}',
-    '.cxv-lang{pointer-events:auto;font:600 11px/1 inherit;letter-spacing:.06em;color:#cbd5e1;background:rgba(11,18,32,.86);border:1px solid rgba(148,163,184,.3);border-radius:999px;padding:7px 9px;cursor:pointer}',
-    '.cxv-lang:focus-visible{outline:2px solid ' + ACCENT + ';outline-offset:2px}',
-    // #1164: which Whisper transcribes (only while the scene transcribes itself); a click switches.
     '.cxv-caption{padding:9px 14px;font-size:15px;line-height:1.35;max-width:440px;display:none}',
     '.cxv-caption[data-kind]{display:block}',
     '.cxv-caption[data-kind="interim"]{font-style:italic;color:#cbd5e1}',
@@ -46,7 +42,6 @@
     '.cxv-caption[data-kind="understood"]{color:#f8fafc}',
     '.cxv-caption[data-kind="thinking"]{color:#cbd5e1;font-style:italic}',
     '.cxv-caption .cxv-label{display:block;font-size:10px;font-style:normal;letter-spacing:.12em;text-transform:uppercase;color:' + ACCENT + ';margin-bottom:3px}',
-    '.cxv-row[data-choosing="true"] > :not(.cxv-agent){display:none}',
     '.cxv-toast{display:none;align-items:flex-start;gap:9px;padding:10px 14px;font-size:14px;line-height:1.35;max-width:460px}',
     '.cxv-toast[data-shown="true"]{display:flex}',
     '.cxv-toast .cxv-icon{flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;margin-top:1px}',
@@ -61,8 +56,7 @@
     '.cxv-btn.cxv-primary{background:' + ACCENT + ';border-color:' + ACCENT + ';color:#04121f}',
     '.cxv-btn:focus-visible{outline:2px solid ' + ACCENT + ';outline-offset:2px}',
     // Centred between the bottom corners (the microphone row on the left, about
-    // 120 px, and the enter-VR button on the right): never over the language
-    // chip. Too narrow for that, it sits above the microphone row instead (#924).
+    // 120 px, and the enter-VR button on the right). Too narrow for that, it sits above the microphone row instead (#924).
     '.cxv-box{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:9999;width:min(560px,calc(100vw - 300px));padding:10px 12px;display:none;pointer-events:auto;font-family:"Segoe UI",system-ui,-apple-system,sans-serif;color:#e2e8f0}',
     '@media (max-width:600px){.cxv-box{bottom:84px;width:calc(100vw - 58px)}}',
     '.cxv-box[data-shown="true"]{display:block}',
@@ -72,16 +66,6 @@
     '.cxv-box input::placeholder{color:#64748b}',
     '.cxv-box .cxv-note{font-size:12px;color:#94a3b8;margin-top:4px}',
     '.cxv-row[data-shown="false"]{display:none}',
-    // #1191: a guest talks to nobody, but hears the chat: only the button that mutes it.
-    '.cxv-row[data-hearing="true"] > :not(.cxv-speak){display:none}',
-    '.cxv-row[data-hearing="true"] .cxv-speak{width:44px;height:44px}',
-    '.cxv-agent{pointer-events:auto;font:600 12px/1.2 inherit;color:#e2e8f0;background:rgba(11,18,32,.86);border:1px solid rgba(148,163,184,.3);border-radius:999px;padding:7px 11px;cursor:pointer;max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-    '.cxv-agent:focus-visible{outline:2px solid ' + ACCENT + ';outline-offset:2px}',
-    '.cxv-agent[data-single="true"]{cursor:default}',
-    '.cxv-speak{pointer-events:auto;width:34px;height:34px;border-radius:50%;border:1px solid rgba(148,163,184,.3);background:rgba(11,18,32,.86);color:#cbd5e1;display:grid;place-items:center;cursor:pointer;padding:0}',
-    '.cxv-speak svg{width:17px;height:17px}',
-    '.cxv-speak:focus-visible{outline:2px solid ' + ACCENT + ';outline-offset:2px}',
-    '.cxv-speak[aria-pressed="false"]{color:#64748b}',
     '.cxv-reply{pointer-events:auto;display:none;padding:11px 14px;font-size:14px;line-height:1.45;max-width:520px;max-height:40vh;overflow:auto;white-space:pre-wrap}',
     '.cxv-reply[data-shown="true"]{display:block}',
     '.cxv-reply .cxv-label{display:block;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:' + ACCENT + ';margin-bottom:4px}',
@@ -96,8 +80,6 @@
   var MIC_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/></svg>';
   var MIC_OFF_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M4 4l16 16"/></svg>';
 
-  var SPEAK_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4h4l5 4V6L8 10z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
-  var MUTED_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4h4l5 4V6L8 10z"/><path d="M17 9l5 6"/><path d="M22 9l-5 6"/></svg>';
 
   var HUD_TEXT = {
     en: {
@@ -107,10 +89,8 @@
       boxPlaceholder: 'Write to {agent}',
       boxNote: 'Enter sends it to {agent}, Esc closes.',
       boxNoteUnsupported: 'Voice is not available in this browser: what you type here goes to {agent}.',
-      agentTitle: 'Your words go to this chat',
-      agentTitleMany: 'Your words go to this chat. Click to switch ({count} open)',
       agentChoose: 'Choose a chat ({count})',
-      agentChooseTitle: '{count} chats work on this project and none opened this scene. Click to choose the one your words go to',
+      agentChooseHint: 'Choose the chat to talk to under the shared screen',
       sending: 'Sending to {agent}',
       sent: 'Sent to {agent}',
       answer: 'Answer from {agent}',
@@ -118,12 +98,8 @@
       answerMore: 'The whole answer is in the chat.',
       pendingMore: '{count} more to read', replyNext: 'Next (N)', replyNextHint: 'Skip to the next message',
       answerCodeOnly: 'The answer is code or commands: see it in the chat.',
-      readAloudOn: 'Answers are read aloud. Click to mute them, only for you',
-      readAloudOff: 'Muted for you. Click to hear the answers',
-      hearOn: 'You hear the AI agent. Click to mute it, only for you',
-      hearOff: 'The AI agent is muted for you. Click to hear it',
       hearBlocked: 'The AI agent is talking: click anywhere to hear it',
-      noVoice: 'The answer is only shown: Code-XR\'s voice is not downloaded. Click the speaker to download it.',
+      noVoice: 'The answer is only shown: Code-XR\'s voice is not downloaded. Press "Get voice" under the shared screen to download it.',
       noSynth: 'The answer is only shown: this browser cannot play sound.',
       speakFailed: 'Code-XR\'s voice could not read the answer ({code}).',
       speakFailedDetail: 'Code-XR\'s voice could not read the answer: {detail}',
@@ -136,7 +112,6 @@
       ttsDownloading: 'Downloading Code-XR\'s voice',
       ttsReady: 'Code-XR\'s voice is ready: answers will be read aloud.',
       ttsFailed: 'Code-XR\'s voice could not be downloaded',
-      langEn: 'English', langEs: 'Spanish',
       replyClose: 'Close',
       transcribing: 'Finishing', downloading: 'Downloading the speech model',
       speechConsentTitle: 'Download the speech model?',
@@ -154,10 +129,8 @@
       boxPlaceholder: 'Escribe a {agent}',
       boxNote: 'Intro lo envía a {agent}, Esc cierra.',
       boxNoteUnsupported: 'La voz no está disponible en este navegador: lo que escribas aquí va a {agent}.',
-      agentTitle: 'Tus palabras van a este chat',
-      agentTitleMany: 'Tus palabras van a este chat. Haz clic para cambiar ({count} abiertos)',
       agentChoose: 'Elige un chat ({count})',
-      agentChooseTitle: 'Hay {count} chats en este proyecto y ninguno abrió esta escena. Haz clic para elegir a cuál van tus palabras',
+      agentChooseHint: 'Elige con qué chat hablar debajo de la pantalla compartida',
       sending: 'Enviando a {agent}',
       sent: 'Enviado a {agent}',
       answer: 'Respuesta de {agent}',
@@ -165,12 +138,8 @@
       answerMore: 'La respuesta completa está en el chat.',
       pendingMore: '{count} más por leer', replyNext: 'Siguiente (N)', replyNextHint: 'Saltar al siguiente mensaje',
       answerCodeOnly: 'La respuesta es código u órdenes: mírala en el chat.',
-      readAloudOn: 'Las respuestas se leen en voz alta. Haz clic para silenciarlas, solo para ti',
-      readAloudOff: 'Silenciado para ti. Haz clic para oír las respuestas',
-      hearOn: 'Oyes al agente de IA. Haz clic para silenciarlo, solo para ti',
-      hearOff: 'El agente de IA está silenciado para ti. Haz clic para oírlo',
       hearBlocked: 'El agente de IA está hablando: haz clic en cualquier sitio para oírlo',
-      noVoice: 'La respuesta solo se muestra: la voz de Code-XR no está descargada. Haz clic en el altavoz para descargarla.',
+      noVoice: 'La respuesta solo se muestra: la voz de Code-XR no está descargada. Pulsa "Get voice" debajo de la pantalla compartida para descargarla.',
       noSynth: 'La respuesta solo se muestra: este navegador no puede reproducir sonido.',
       speakFailed: 'La voz de Code-XR no ha podido leer la respuesta ({code}).',
       speakFailedDetail: 'La voz de Code-XR no ha podido leer la respuesta: {detail}',
@@ -183,7 +152,6 @@
       ttsDownloading: 'Descargando la voz de Code-XR',
       ttsReady: 'La voz de Code-XR está lista: las respuestas se leerán en voz alta.',
       ttsFailed: 'No se ha podido descargar la voz de Code-XR',
-      langEn: 'inglés', langEs: 'español',
       replyClose: 'Cerrar',
       transcribing: 'Terminando', downloading: 'Descargando el modelo de voz',
       speechConsentTitle: '¿Descargar el modelo de voz?',
@@ -281,7 +249,7 @@
   }
 
   /**
-   * callbacks: onMicDown(), onMicUp(heldMs), onLangToggle(), onAgentNext(), onReadAloudToggle(),
+   * callbacks: onMicDown(), onMicUp(heldMs),
    * onSubmit(text), onConsent(accepted), onBoxClosed().
    */
   function createVoiceHud(scope, callbacks) {
@@ -296,8 +264,6 @@
     var toastState = null;
     var agent = null;
     var agentCount = 0;
-    var readAloud = true;
-    var hearing = false;
     // The chat's answer as the headset shows it (a notice: the DOM panel is invisible there).
     var replyVr = '';
     // #1175 follow-up: messages of the chat waiting to be read after the one shown.
@@ -316,15 +282,9 @@
     var caption = el(doc, 'div', 'cxv-caption cxv-panel', { 'data-codexr-voice': 'caption' });
     var row = el(doc, 'div', 'cxv-row');
     var mic = el(doc, 'button', 'cxv-mic', { type: 'button', 'data-codexr-voice': 'mic', 'data-state': 'idle' });
-    var langChip = el(doc, 'button', 'cxv-lang', { type: 'button', 'data-codexr-voice': 'lang' });
     var transcribingTimer = null;
-    var agentChip = el(doc, 'button', 'cxv-agent', { type: 'button', 'data-codexr-voice': 'agent' });
-    var speakChip = el(doc, 'button', 'cxv-speak', { type: 'button', 'data-codexr-voice': 'read-aloud' });
     var replyPanel = el(doc, 'div', 'cxv-reply cxv-panel', { 'data-codexr-voice': 'reply', 'aria-live': 'polite' });
     row.appendChild(mic);
-    row.appendChild(agentChip);
-    row.appendChild(speakChip);
-    row.appendChild(langChip);
     hud.appendChild(replyPanel);
     hud.appendChild(toast);
     hud.appendChild(consent);
@@ -376,9 +336,6 @@
     mic.addEventListener('keydown', function (event) {
       if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); callbacks.onMicDown?.(); }
     });
-    langChip.addEventListener('click', function () { callbacks.onLangToggle?.(); });
-    agentChip.addEventListener('click', function () { callbacks.onAgentNext?.(); });
-    speakChip.addEventListener('click', function () { callbacks.onReadAloudToggle?.(); });
 
     function agentName() { return agent ? agent.label : 'Claude Code'; }
 
@@ -386,26 +343,13 @@
       var fill = { agent: agentName(), count: agentCount };
       // #1159: no open chat, no microphone and no typed box.
       var choosing = !agent && agentCount > 0;
-      var onlyHears = hearing && !agent && !choosing;
-      row.setAttribute('data-shown', agent || choosing || onlyHears ? 'true' : 'false');
-      row.setAttribute('data-hearing', onlyHears ? 'true' : 'false');
-      row.setAttribute('data-choosing', choosing ? 'true' : 'false');
-      agentChip.textContent = choosing ? hudText(lang, 'agentChoose', fill) : agentName();
-      agentChip.setAttribute('title', hudText(lang, choosing ? 'agentChooseTitle' : agentCount > 1 ? 'agentTitleMany' : 'agentTitle', fill));
-      agentChip.setAttribute('data-single', agentCount > 1 ? 'false' : 'true');
-      speakChip.innerHTML = readAloud ? SPEAK_ICON : MUTED_ICON;
-      speakChip.setAttribute('aria-pressed', readAloud ? 'true' : 'false');
-      var speakText = hudText(lang, onlyHears ? (readAloud ? 'hearOn' : 'hearOff') : (readAloud ? 'readAloudOn' : 'readAloudOff'));
-      speakChip.setAttribute('aria-label', speakText);
-      speakChip.setAttribute('title', speakText);
+      row.setAttribute('data-shown', agent || choosing ? 'true' : 'false');
       mic.innerHTML = (supported ? MIC_ICON : MIC_OFF_ICON) + '<span class="cxv-ring"></span><span class="cxv-ring cxv-ring2"></span>';
       mic.setAttribute('data-state', !supported ? 'unsupported' : listening ? 'listening' : 'idle');
-      var label = supported ? hudText(lang, 'micIdle', fill) : hudText(lang, 'micUnsupported', fill);
+      var label = hudText(lang, choosing ? 'agentChooseHint' : supported ? 'micIdle' : 'micUnsupported', fill);
       mic.setAttribute('aria-label', label);
       mic.setAttribute('title', label);
       mic.setAttribute('aria-pressed', listening ? 'true' : 'false');
-      langChip.textContent = lang.toUpperCase();
-      langChip.setAttribute('title', lang === 'es' ? 'Idioma de reconocimiento: español' : 'Recognition language: English');
       input.setAttribute('placeholder', hudText(lang, 'boxPlaceholder', fill));
       note.textContent = hudText(lang, supported ? 'boxNote' : 'boxNoteUnsupported', fill);
     }
@@ -494,15 +438,12 @@
       /** #1159: the chat the words go to (null: none open, the HUD hides) and how many are open. */
       setAgent: function (next, count) {
         agent = next && next.label ? next : null;
-        // #1164: chats there but none chosen: only the chip shows, asking the person to pick one (no microphone).
+        // #1164: chats there but none chosen: the microphone asks the person to pick one (under the shared screen).
         agentCount = agent ? Math.max(1, Number(count) || 1) : Math.max(0, Number(count) || 0);
         if (!agent) { api.closeCommandBox(); }
         renderMic();
       },
       hasAgent: function () { return !!agent; },
-      /** #1191: a guest's page, where the chat of the scene may be heard. */
-      setHearing: function (value) { hearing = !!value; renderMic(); },
-      setReadAloud: function (on) { readAloud = !!on; renderMic(); },
       setListening: function (value) {
         listening = !!value;
         renderMic();

@@ -90,7 +90,7 @@ function liveRuntime(initial = {}, storage = {}) {
     const seen = [];
     const speaker = runtime.__testing.createAgentSpeaker({ localStorage: { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, String(value)) } }, { setting: () => runtime.hostPreferences().readAloud });
     runtime.__testing.setSpeakerForTests(speaker);
-    runtime.__testing.setHudForTests({ setReadAloud: (on) => seen.push(on), setLang() {}, isReplyShown: () => false, isCommandBoxOpen: () => false, showReply: (text) => seen.push(text), setAgent() {} });
+    runtime.__testing.setHudForTests({ setLang() {}, isReplyShown: () => false, isCommandBoxOpen: () => false, showReply: (text) => seen.push(text), setAgent() {} });
     return { runtime, store, seen, speaker, change: (voice) => runtime.__testing.onHostPreferences({ voice: { ...initial, ...voice } }) };
 }
 
@@ -108,8 +108,8 @@ test('#1168 a change of the settings reaches an open scene, and only what change
     assert.equal(runtime.getState().disabledByHost, false);
 });
 
-test('#1168 what is read aloud: the setting decides, the speaker button wins until it changes', () => {
-    const { store, seen, speaker, change } = liveRuntime();
+test('#1168 what is read aloud: the setting decides, the sound button wins until it changes', () => {
+    const { store, speaker, change } = liveRuntime();
     assert.equal(speaker.enabled(), true);
     speaker.setEnabled(false);
     assert.equal(store.get('codexr:voice:read-aloud'), 'off');
@@ -121,7 +121,6 @@ test('#1168 what is read aloud: the setting decides, the speaker button wins unt
     assert.equal(speaker.enabled(), false);
     speaker.setEnabled(true);
     assert.equal(speaker.enabled(), true, 'the button still turns it on here');
-    assert.deepEqual(seen, [true, false], 'the button shows each change');
     // Changed with no scene open: what the button said under the other value is forgotten.
     assert.equal(liveRuntime({ readAloud: 'off' }, { 'codexr:voice:read-aloud': 'on' }).speaker.enabled(), false);
     assert.equal(liveRuntime({ readAloud: 'answer' }, { 'codexr:voice:read-aloud': 'off' }).speaker.enabled(), true);

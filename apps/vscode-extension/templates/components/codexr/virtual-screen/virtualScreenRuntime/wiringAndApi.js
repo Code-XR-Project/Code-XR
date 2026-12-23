@@ -47,9 +47,9 @@
         syncRemoteAudioPlayback(state.stream);
         showChrome();
       });
-      refs.soundButton?.addEventListener('click', function () {
-        setSoundMuted(!isSoundMuted());
-      });
+      refs.soundButton?.addEventListener('click', pressSoundButton);
+      refs.languageButton?.addEventListener('click', function () { refs.soundSource?.nextLanguage?.(); });
+      refs.chatButton?.addEventListener('click', function () { refs.soundSource?.nextChat?.(); });
       refs.headerButtons.lookAt.addEventListener('click', function () {
         toggleLookAtCamera();
       });
@@ -286,6 +286,7 @@
           hasAudio: state.hasAudio,
           soundPresent: getSounds().length > 0,
           soundMuted: isSoundMuted(),
+          soundRow: getSoundRow().map(([, label]) => label),
           viewerOptOut: state.viewerOptOut,
           audioUnlockRequired: state.audioUnlockRequired,
           gestureOwnerPeerId: state.gestureOwnerPeerId,

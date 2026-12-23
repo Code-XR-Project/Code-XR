@@ -124,6 +124,7 @@
       audioUnlock: 'Enable Audio',
       soundMute: 'Mute sound',
       soundUnmute: 'Unmute sound',
+      soundMissing: 'Get voice',
     },
   };
 
@@ -140,6 +141,14 @@
       pending: 'Choose the VS Code window in the native picker.',
       active: 'Sharing VS Code window',
     },
+  };
+
+  // The buttons under the screen (#1191, #1196): width of each in metres, and its text's width and wrap (smaller for the chat's name).
+  const SOUND_ROW = {
+    height: 0.4, gap: 0.12,
+    sound: { width: 1.6, text: 2.4, wrap: 18 },
+    language: { width: 0.6, text: 2.4, wrap: 18 },
+    chat: { width: 2.36, text: 2.4, wrap: 28 },
   };
 
   const HEADER_BUTTONS = {
@@ -381,6 +390,9 @@
       idleLaidOut: false,
       audioUnlockButton: null,
       soundButton: null,
+      // #1196: the language and the chat of the voice, beside it.
+      languageButton: null,
+      chatButton: null,
       headerButtons: {},
       cornerHandles: {},
       edgeHandles: {},

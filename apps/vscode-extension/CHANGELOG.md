@@ -27,7 +27,8 @@
   - A guest no longer sees buttons that only the host's computer can use; a refused request says why.
   - A short notice says who changed the table.
 - **Everybody hears the AI agent** (#1191): what Code-XR's voice reads of your AI chat (its messages while it works and its answer) sounds for everybody in the scene: headsets and computers on your network, and guests from other networks.
-  - Each person mutes it only for themselves: with the speaker button of the page or with "Mute sound" on the virtual screen, which also works in a headset.
+  - Each person mutes it only for themselves with "Mute sound" under the shared screen, which also works in a headset. It becomes "Unmute sound" while muted.
+  - The language and the AI chat are beside it (#1196). The page keeps only the microphone.
   - "Mute sound" also mutes the sound of a screen somebody else shares.
   - Muting it on your computer does not silence it for the others. The read aloud setting set to off reads nothing to anybody.
   - The face of the AI moves its mouth for everybody.

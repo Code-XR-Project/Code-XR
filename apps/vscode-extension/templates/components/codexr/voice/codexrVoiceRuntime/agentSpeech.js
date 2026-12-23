@@ -10,12 +10,12 @@
   // person's consent) and sends the audio back over the room (`voice-tts`,
   // core/voice/voiceOutputProtocol.ts); it is played here with Web Audio, one
   // sentence after another, and nothing else is ever played. On by default,
-  // because the person spoke; the HUD's speaker chip turns it off
+  // because the person spoke; the button under the shared screen turns it off
   // (localStorage `codexr:voice:read-aloud`). A test or an embedder may set
   // window.CodeXRVoiceOutputHost = { status(), download(onStatus), speak({ text, lang }) }.
   //
   // #1191 (Adrián, 23-dic): everybody in the room hears it. Each sentence
-  // carries a `stream`, and the server sends its audio to the others too (`agent-voice-heard`), played by `hear` below. The speaker chip
+  // carries a `stream`, and the server sends its audio to the others too (`agent-voice-heard`), played by `hear` below. That button
   // is then each person's own ear: it turns the volume down on that page and
   // stops nothing for the others. A reading cut short is cut for everybody
   // (`hush`).
@@ -78,7 +78,7 @@
 
   /**
    * #1168: `setting` is the host's `voice.readAloud` ('all' | 'answer' | 'off').
-   * The speaker chip's choice (`on` / `off`, with the setting it was made
+   * The sound button's choice (`on` / `off`, with the setting it was made
    * under unless that was 'all') wins until the setting changes.
    */
   function readAloudOn(scope, setting) {
