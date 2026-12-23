@@ -487,11 +487,6 @@ class Lexer:
         return j >= len(text) or text[j] != "'"
 
 
-def _blank(text: str, start: int, end: int) -> str:
-    segment = text[start:end]
-    return text[:start] + re.sub(r'[^\n]', ' ', segment) + text[end:]
-
-
 def _blank_outside_php(text: str) -> str:
     """Keep only what lies between <?php / <?= and ?>; HTML around it becomes spaces."""
     out = []

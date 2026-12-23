@@ -45,7 +45,7 @@ def analyze_multiple_files(file_paths: list[str], relative_paths: list[str] | No
 
 def main():
     if len(sys.argv) < 2:
-        print('Usage: python file_reanalysis_coordinator.py <file_path> [relative_path]', file=sys.stderr)
+        print('Usage: python file_reanalysis_coordinator.py <file_path>', file=sys.stderr)
         print('   or: python file_reanalysis_coordinator.py <file1> <file2> ... [--relative-paths path1 path2 ...]', file=sys.stderr)
         sys.exit(1)
 
@@ -70,8 +70,6 @@ def main():
     try:
         if len(file_paths) == 1 and relative_paths is None:
             result = analyze_file_summary(file_paths[0])
-        elif len(file_paths) == 2 and relative_paths is None and not os.path.isfile(file_paths[1]):
-            result = analyze_file_summary(file_paths[0], file_paths[1])
         else:
             result = analyze_multiple_files(file_paths, relative_paths)
 
