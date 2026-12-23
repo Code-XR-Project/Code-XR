@@ -93,7 +93,7 @@ export interface ActiveServerRuntime {
     /** #1166: sharing with other networks (httpServer.ts, remote/guestView.ts). */
     setRemoteChatVisible?(visible: boolean): void;
     getRemoteSessionAuthority?(): RemoteSessionAuthority;
-    notifyLocalViews?(message: string, code?: string): number;
+    notifyLocalViews?(message: string): number;
     /** #541: outlines files (and functions) of its analysed folder in the scene, or clears (null); false when none is in it. */
     highlightInScene?(inputs: readonly SceneHighlightInput[] | null): boolean;
     /** #591: marks the files of its analysed folder that carry a scene note not sent yet (absolute paths; empty clears). */

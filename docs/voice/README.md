@@ -103,7 +103,7 @@ The acceptance scenario `acceptance/scenarios/ide/morningDictation.scenario.mjs`
 
 ## Privacy and consent
 
-Code-XR records only while you hold the key (or until you click the microphone again) and sends the audio to the analysis server on this computer, nowhere else; only the final text goes to the chat. The conversation of the panel (#1202) is kept in the memory of that server while the scene is open: it is not written to disk nor exported, and reaches the pages of the local network, but guests from other networks only with `/code-xr share chat`. The only network use is the one-time model download, after its card. The typed box never needs anything.
+Code-XR records only while you hold the key (or until you click the microphone again) and sends the audio to the analysis server on this computer, nowhere else; only the final text goes to the chat. The conversation of the panel (#1202) is kept in the memory of that server while the scene is open: it is not written to disk nor exported, and reaches the pages of the local network, but guests from other networks only with `/code-xr share chat on`. The only network use is the one-time model download, after its card. The typed box never needs anything.
 
 ## Where it lives
 

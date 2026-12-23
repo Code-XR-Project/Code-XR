@@ -57,7 +57,7 @@ REOPENED AFTER KICK: 0
 
 The names are random; what matters is that they and the roles do not change across the idle period, the reload and the drop.
 
-`conversation.cjs` (#1202): a real scene of `/code-xr` with the host and four phones, on the local network and through the stand-in tunnel, two in before `/code-xr share chat` and two after. The network reads the conversation beside the shared screen always, the tunnel from that command on, and the panel is in the view of an upright phone. Needs no voice models. Ends with `EVERYBODY READS IT`.
+`conversation.cjs` (#1202): a real scene of `/code-xr` with the host and four phones, on the local network and through the stand-in tunnel, two in before `/code-xr share chat on` and two after. The network reads the conversation beside the shared screen always, the tunnel from that command to `/code-xr share chat off`, and the panel is in the view of an upright phone. Needs no voice models. Ends with `EVERYBODY READS IT`.
 
 `agent-voice.cjs [--in extension|claude]` (#1191): the host talks to a stand-in AI chat and the LAN and tunnel guests hear Code-XR's real voice, measured at each page's loudspeakers. First each is greeted by name as they arrive (#1200), also when one comes back in a new tab and not after a reload. A fourth browser, with the sound policy people have, checks that the click on the page that asks the name (#1203) is enough to hear it, and that a page with no click waits for one. Then each mutes it alone (under the virtual screen, folded away too), and no text of the chat reaches a guest. Needs `CODEXR_SPEECH_MODELS`, a `speech-models` folder with the voice downloaded. Ends with `EVERYBODY HEARS IT`.
 

@@ -683,8 +683,8 @@ export class KitRuntime implements AgentActions {
         });
     }
 
-    public shareChat(): void {
-        this.sharing.showChat();
+    public shareChat(visible: boolean): void {
+        this.sharing.showChat(visible);
     }
 
     public removeGuest(name: string): ReturnType<SceneShare['remove']> {
@@ -695,8 +695,8 @@ export class KitRuntime implements AgentActions {
         return this.sharing.stop();
     }
 
-    public shareNews(waitMs: number): Promise<ShareNews> {
-        return this.sharing.news(waitMs);
+    public shareNews(waitMs: number, chat: string, since: number): Promise<ShareNews> {
+        return this.sharing.news(waitMs, chat, since);
     }
 
     /** `/code-xr export` and `codexr export` (#1148, #1108): the scene as a folder that opens without Code-XR. */

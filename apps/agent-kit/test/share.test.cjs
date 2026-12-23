@@ -36,7 +36,7 @@ function launcher({ share = null, download = null, scene = { url: 'http://127.0.
         openForHeadset: async () => LOCAL,
         shareDownload: async () => download,
         share: async () => { calls.push('share'); state.share = SHARE; return SHARE; },
-        shareChat: () => { calls.push('chat'); state.share = { ...state.share, chat: true }; },
+        shareChat: (chat) => { calls.push(`chat ${chat}`); state.share = { ...state.share, chat }; },
         removeGuest: (name) => { calls.push(`kick ${name}`); return name === 'ana' ? { removed: ['Ana'] } : { candidates: ['Ana', 'Luis'] }; },
         stopSharing: async () => { calls.push('stop'); const was = state.share !== null; state.share = null; return was; },
     };
@@ -100,13 +100,19 @@ test('#1194 the internet comes and goes over the local network, which stays as i
 });
 
 test('the chat is another question, and needs a share', async () => {
-    assert.match((await launcher().run('share chat confirm')).text, /is not shared on the internet/);
+    assert.match((await launcher().run('share chat on confirm')).text, /is not shared on the internet/);
     const { run, calls } = launcher({ share: SHARE });
     assert.match((await run('share chat')).confirm.question, /your prompts, the commands Claude runs/);
     assert.deepEqual(calls, []);
     assert.match((await run('share chat', true)).text, /this chat in Agent Flow from its next step/);
-    assert.deepEqual(calls, ['chat']);
-    assert.equal((await run('share chat')).confirm, undefined);
+    assert.deepEqual(calls, ['chat true']);
+    assert.equal((await run('share chat on')).confirm, undefined);
+    assert.match((await run('share')).text, /Guests can read this chat\. \/code-xr share chat off/);
+    assert.match((await run('share chat off')).text, /^Guests cannot read this chat any more/);
+    assert.match((await run('share chat off')).text, /could not read/, 'it was off');
+    assert.deepEqual(calls, ['chat true', 'chat false']);
+    assert.ok((await run('share chat on')).confirm, 'on again asks again');
+    assert.match((await launcher().run('share chat off')).text, /is not shared on the internet/);
 });
 
 test('who waits, putting somebody out, stopping, and words it does not take', async () => {
@@ -117,7 +123,7 @@ test('who waits, putting somebody out, stopping, and words it does not take', as
     assert.match((await launcher({ share: SHARE }).run('share copy code')).text, /nobody waits/);
     assert.match((await run('share kick ana')).text, /^Ana is out/);
     assert.match((await run('share kick bob')).text, /No single guest is called "bob"\. Inside: Ana, Luis\./);
-    for (const typed of ['share now', 'share confirm', 'share stop', 'share on now', 'share off now', 'share internet now', 'share internet off now', 'share chat all']) {
+    for (const typed of ['share now', 'share confirm', 'share stop', 'share on now', 'share off now', 'share internet now', 'share internet off now', 'share chat all', 'share chat confirm', 'share chat off now']) {
         assert.match((await run(typed)).text, /^How to use it/, typed);
     }
     assert.deepEqual(calls, ['kick ana', 'kick bob']);
@@ -134,7 +140,7 @@ test('Tab: the words of share, and who is inside after kick', async () => {
     assert.equal(dim('/code-xr share internet '), 'on   off');
     assert.equal(dim('/code-xr share k'), 'ick');
     assert.equal(dim('/code-xr share kick L'), 'uke');
-    assert.equal(dim('/code-xr share chat '), '');
+    assert.equal(dim('/code-xr share chat '), 'on   off');
     assert.equal(dimText(complete('/code-xr share kick ', completionTable(DEFAULT_KIT_SETTINGS, []))), '<name>');
 });
 
@@ -201,6 +207,8 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
     const id = typeof serverId === 'string' ? serverId : registry.getServerByPort(port).id;
     t.after(async () => { manager.dispose(); await server.stop(); });
 
+    const inScene = [];
+    server.notifyLocalViews = (message) => inScene.push(message);
     const share = new SceneShare();
     await assert.rejects(manager.startSharing(id), /Enable "Cross-network/, 'on its own it shares nothing');
     assert.equal((await share.news(0)).active, false);
@@ -233,6 +241,7 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
     assert.match(knock.status, new RegExp(code));
     assert.deepEqual(knock.waiting.map((guest) => guest.code), [code], 'for the row above the prompt (#1199)');
     assert.equal(log.some((line) => line.includes(code)), false, 'no code in the server\'s log');
+    assert.match(inScene.at(-1), /^Ana.* wants to enter the scene\. Their code is in Claude Code\.$/);
 
     // A wrong code is burnt, and a new one comes on its own.
     assert.notEqual((await post(port, '/api/remote/pair/confirm', { requestId, code: code === '000000' ? '000001' : '000000' })).status, 200);
@@ -252,10 +261,18 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
         socket.send(JSON.stringify({ type: 'room-join', roomId: `codexr-session:${id}`, payload: {} }));
         return socket;
     };
+    // #1211: every chat of the project hears of it, and a newer load of a chat's hooks takes its place.
+    const others = [share.news(10_000, 'chat-b', 5), share.news(10_000, 'chat-c', 5)];
+    const reloaded = share.news(10_000, 'chat-c', 6);
+    assert.equal((await others[1]).superseded, true);
+    assert.equal((await share.news(0, 'chat-c', 5)).superseded, true, 'the old one cannot take it back');
+    assert.equal(inScene.some((message) => /\d{6}/.test(message)), false, 'nor in the scene (#1211)');
     const page = await enter();
     await until(() => share.status().guests.length === 1, 'Ana is inside');
     assert.deepEqual(share.status().waiting, []);
     assert.match((await share.news(0)).notices.join(' '), /is in the scene\./);
+    assert.match((await others[0]).notices.join(' '), /is in the scene\./);
+    assert.match((await reloaded).notices.join(' '), /is in the scene\./);
 
     // Out, and her cookie with her.
     assert.deepEqual(share.remove('nobody').candidates.length, 1);
@@ -308,7 +325,8 @@ test('the hooks loop shows each notice and the status, and ends with the share',
         const seen = [];
         const asked = [];
         await watchShare({
-            clock: { sleep: async () => undefined },
+            clock: { sleep: async () => undefined, now: async () => 7 },
+            session: { id: async () => 'chat-1' },
             // As Claude Code does: what it does not take is dropped, not shown.
             ui: { toast: async (text, options = {}) => { if (!options.key && !options.priority) { seen.push(text); } }, status: async (text) => { seen.push(text ?? 'cleared'); } },
             mcp: {
@@ -329,6 +347,9 @@ test('the hooks loop shows each notice and the status, and ends with the share',
     ]);
     assert.deepEqual(seen, ['shared', 'Ana wants to enter', 'Ana: 123456', 'ended', 'cleared']);
     assert.deepEqual(asked.map((input) => input.wait_ms), [0, 20000, 20000]);
+    assert.deepEqual([asked[0].session, asked[0].since], ['chat-1', 7]);
+    const knock = await over([{ active: true, notices: ['Ana wants to enter. Give them this code: 123456'], status: 'Ana: 123456', waiting: [{ name: 'Ana', code: '123456' }] }, { active: false }]);
+    assert.equal(knock.seen[0], 'Ana wants to enter. Give them this code: click it above the prompt.', 'a click on a notice copies nothing (#1211)');
     assert.deepEqual((await over([{ active: false, notices: [], status: '' }])).seen, [], 'nothing shared, nothing shown');
     assert.deepEqual((await over([{}])).seen, [], 'an older server');
     assert.deepEqual((await over([{ active: true, notices: [], status: 'shared' }, { active: false, superseded: true }])).seen, ['shared'], 'the newer module shows it now');

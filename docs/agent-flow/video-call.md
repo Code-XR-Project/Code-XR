@@ -108,7 +108,7 @@ AI answered on the left, the newest below.
   it shows, the person is turned a little so that the screen and the panel fit.
 - Everybody on the local network reads it, always; a reload keeps it, and it ends with
   the scene. Guests from other networks do not see it unless the host runs
-  `/code-xr share chat`; the extension and the IDE never send it to them.
+  `/code-xr share chat on`; the extension and the IDE never send it to them.
 - Only what is said from the scene and its answers: a message typed in the
   terminal or in the chat of the IDE is not there.
 - What the AI writes in Markdown reads as such: titles, bold, italic, lists,
@@ -152,7 +152,7 @@ only the mouth and the change of pose move.
   panel, and who may read it (`networkListener.test.cjs`: the local network).
 - `test/manual/collaboration-e2e/conversation.cjs`: a real scene of `/code-xr` with
   phones on the local network and through a stand-in tunnel, in before and after
-  `/code-xr share chat`.
+  `/code-xr share chat on`.
 - `test/manual/collaboration-e2e/agent-voice.cjs`: the greeting with the real voice and three browsers.
 - `node test/runners/run-agent-call-harness.cjs` (`--shots DIR`, `--frames DIR`):
   the whole call in Chromium, with real Web Audio. `--chat` checks only the conversation.
