@@ -84,6 +84,25 @@ test('a terminal that does not send it says so', async (t) => {
     assert.match((await it.mailbox.lastReply(SESSION, 0)).text, /did not take it: the terminal did not send it/);
 });
 
+test('in Spanish it says so in Spanish', async (t) => {
+    const it = setup(t);
+    it.status('idle');
+    await it.chats.settle();
+    await it.mailbox.post(ROOT, SESSION, 'hola', 'es');
+    await it.chats.settle();
+    assert.equal((await it.mailbox.lastReply(SESSION, 0)).text, 'El chat no lo ha recibido: la terminal no lo ha enviado. Mira lo que muestra.');
+});
+
+test('sent after what the person had half-written, its answer comes back', async (t) => {
+    const it = setup(t);
+    it.status('idle');
+    await it.chats.settle();
+    it.whenEntered(() => { it.person('borrador a medias hola tres'); it.agent('Hola.', 'end_turn'); });
+    await it.mailbox.post(ROOT, SESSION, 'hola tres', 'es');
+    await it.chats.settle();
+    assert.equal((await it.mailbox.lastReply(SESSION, 0)).text, 'Hola.');
+});
+
 test('without a sure match there is no chat', async (t) => {
     const it = setup(t);
     const offered = async () => { await it.chats.settle(); return (await it.listeners()).length; };

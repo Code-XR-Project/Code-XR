@@ -12,6 +12,7 @@
  * while it works.
  */
 import { AgentVoiceMailbox, LISTENER_REFRESH_MS, type AgentVoiceKind, type AgentVoiceUtterance } from './agentVoiceMailbox';
+import { refusalText } from './voiceRefusal';
 
 const POLL_MS = 1000;
 
@@ -160,7 +161,7 @@ export class AgentVoiceChats<Chat extends VoiceChat = VoiceChat> {
                 this.answering.delete(id);
                 const reason = error instanceof Error ? error.message : String(error);
                 this.options.log?.(`Voice: the chat did not take the sentence (${reason})`);
-                await this.mailbox.reply(id, next.id || null, `The chat did not take it: ${reason}`).catch(() => null);
+                await this.mailbox.reply(id, next.id || null, refusalText(error, next.lang)).catch(() => null);
             }
         }
     }

@@ -6,6 +6,7 @@ import { JsonlTail } from '../../agent-flow/jsonlTail';
 import { ancestorsOf, isInForeground } from '../../host/processTree';
 import { AgentVoiceChats, type VoiceChat } from '../../voice/agentVoiceChats';
 import { AgentVoiceMailbox, isListenerId } from '../../voice/agentVoiceMailbox';
+import { VoiceRefusal } from '../../voice/voiceRefusal';
 import { wordsOf } from './agentChatLog';
 import { claudeCodeTranscriptFile } from './lastTurn';
 
@@ -51,7 +52,8 @@ class TypedTurn {
     read(messages: readonly AgentChatMessage[]): void {
         for (const message of messages) {
             if (message.who === 'person') {
-                this.taken ||= wordsOf(message.text) === this.text;
+                // What was half-written in the terminal comes before it.
+                this.taken ||= wordsOf(message.text).endsWith(this.text);
             } else if (this.taken && !this.answered) {
                 this.messages.push(message);
                 this.answered = message.final;
@@ -177,10 +179,10 @@ export class TerminalChats {
         // A leading `!` or `/` would run a command instead of telling Claude.
         const text = wordsOf(sentence);
         if (!text) {
-            throw new Error('there is nothing to say.');
+            throw new VoiceRefusal('there is nothing to say.', 'no hay nada que decirle.');
         }
         if (this.now(chat)?.status !== 'idle' || !await this.hasTheKeys(chat.pid)) {
-            throw new Error('it is not waiting for a message. Say it again when it is.');
+            throw new VoiceRefusal('it is not waiting for a message. Say it again when it is.', 'ahora no espera un mensaje. Repítelo cuando termine.');
         }
         const tail = this.tailOf(chat, 0);
         tail?.read();
@@ -189,7 +191,7 @@ export class TerminalChats {
         chat.terminal.send(text, false);
         await pause(ENTER_AFTER_MS);
         if (!await this.hasTheKeys(chat.pid)) {
-            throw new Error('its terminal is showing something else now.');
+            throw new VoiceRefusal('its terminal is showing something else now.', 'su terminal muestra ahora otra cosa.');
         }
         chat.terminal.send('', true);
         await this.follow(chat, turn, tail);
@@ -202,7 +204,7 @@ export class TerminalChats {
             await pause(Math.min(this.options.pollMs ?? 500, 500));
             turn.read(tail?.read() ?? []);
             if (!turn.taken && Date.now() > deadline) {
-                throw new Error('the terminal did not send it. Look at what it shows.');
+                throw new VoiceRefusal('the terminal did not send it. Look at what it shows.', 'la terminal no lo ha enviado. Mira lo que muestra.');
             }
             if (turn.stopped(this.isIdle(chat))) {
                 return;
