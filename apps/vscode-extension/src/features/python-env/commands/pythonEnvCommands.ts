@@ -79,10 +79,6 @@ export class PythonEnvCommands {
         }
     }
 
-    public getVenvManager(): VenvManager {
-        return this.venvManager;
-    }
-
     private async createEnvironment(): Promise<void> {
         logger.info('Create environment command triggered.');
 
