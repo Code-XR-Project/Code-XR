@@ -1,7 +1,9 @@
 // The video call with the AI (#1165): in Agent Flow, while a chat is on the
 // table and nobody shares on the main virtual screen, the screen shows the
 // AI's face. It is the avatar of the shared sessions (Robot Expressive, CC0) in
-// its own colours, so it is never taken for a participant, who is always tinted.
+// its own colours, so it is never taken for a participant, who is always tinted,
+// unless the person picks another (#1168: `agentFlow.aiFace` and `aiRobot` of the
+// host's preferences, followed while the scene is open).
 //
 // It speaks while Code-XR's voice sounds (the mouth follows its loudness), is
 // quiet and still while the person talks, and looks up while the chat works.
@@ -33,6 +35,8 @@
   // Calm phases need fewer frames; a settled listener needs none at all.
   let CALM_FRAME_MS = 66;
   let SETTLE_MS = 900;
+  // How much of an agent's own colour, or of the picked one, its skin takes.
+  let TINT = 0.75;
   let WAVE_CLIP = 'Wave';
   let IDLE_CLIP = 'Idle';
 
@@ -88,7 +92,9 @@
     tiles: [],
     crew: [],
     slots: null,
-    design: null
+    design: null,
+    wanted: true,
+    robot: 'original'
   };
 
   function three() { return root.AFRAME?.THREE || root.THREE || null; }
@@ -118,6 +124,7 @@
   function captionOf(phase, options) {
     let lang = options.lang === 'es' ? 'es' : 'en';
     if (phase !== 'idle') { return PHASES[phase][lang]; }
+    if (options.voiceOff) { return ''; }
     // Several chats and none chosen (#1169): the voice's chip asks which one.
     if (!options.agent) { return options.chats ? HINTS[lang].choose : HINTS[lang].offline; }
     return options.immersive ? HINTS[lang].talkVr : HINTS[lang].talk;
@@ -415,15 +422,27 @@
     };
   }
 
-  /** Gives a character to an agent: the colour of its cabin, and of its skin when `tinted`. */
-  function dressFace(face, owner, color, tinted) {
-    let key = [owner, color, tinted].join('|');
+  /** #1168: the skin the person picked for the AI's robot, or null for its own colours. */
+  function pickedSkin() {
+    return (root.CodeXRAvatarRuntime?.SKINS || []).find(function (entry) { return entry.label.toLowerCase() === state.robot; })?.color || null;
+  }
+
+  /** The host's preferences; the next refresh shows them. */
+  function applyPreferences(payload) {
+    let given = payload?.agentFlow || {};
+    state.wanted = given.aiFace !== false;
+    state.robot = typeof given.aiRobot === 'string' ? given.aiRobot : 'original';
+  }
+
+  /** Gives a character to an agent: the colour of its cabin, and of its skin when it has one. */
+  function dressFace(face, owner, color, skin) {
+    let key = [owner, color, skin].join('|');
     if (face.owner === key) { return; }
     face.owner = key;
     face.cockpit.paint(color);
     face.skin.forEach(function (entry) {
       entry.material.color.copy(entry.color);
-      if (tinted) { entry.material.color.lerp(face.cockpit.tint, 0.75); }
+      if (skin) { entry.material.color.lerp(new (three().Color)(skin), TINT); }
     });
     // A new caller waves.
     face.greeted = false;
@@ -685,6 +704,7 @@
       slot.name.setAttribute('value', common().sceneText(common().truncateText(tile.name, bar.letters)));
       slot.caption.setAttribute('value', common().sceneText(common().truncateText(tile.caption, bar.letters - 1)));
       slot.dot.setAttribute('material', 'color', tile.dot);
+      slot.dot.setAttribute('visible', String(!!tile.caption));
     });
   }
 
@@ -695,7 +715,7 @@
     let chat = state.chat || {};
     let tiles = [{
       key: 'main', name: state.agent?.label || chat.agent || 'AI', phase: state.phase, dot: PHASES[state.phase].color,
-      caption: captionOf(state.phase, { lang: state.lang, agent: state.agent, chats: state.chats, immersive: immersive })
+      caption: captionOf(state.phase, { lang: state.lang, agent: state.agent, chats: state.chats, immersive: immersive, voiceOff: state.voiceOff })
     }];
     let shown = state.crew.slice(0, MAX_TILES - 1);
     let more = state.crew.length - shown.length;
@@ -715,7 +735,7 @@
       if (!tile.face) { tile.face = free.shift() || null; }
       if (!tile.face) { return; }
       tile.face.tile = tile.key;
-      dressFace(tile.face, (chat.id || '') + '/' + tile.key, tile.color || chat.color || PHASES.speaking.color, index > 0);
+      dressFace(tile.face, (chat.id || '') + '/' + tile.key, tile.color || chat.color || PHASES.speaking.color, index ? tile.color : pickedSkin());
     });
     state.tiles = tiles;
     renderTexts();
@@ -727,15 +747,16 @@
     let before = chat && chat.id === state.chat?.id ? state.crew : [];
     state.chat = chat;
     state.crew = chat ? crewNow(before, chat.crew || [], Date.now()) : [];
-    if (chat) {
+    if (chat && state.wanted) {
       loadFaces(Math.min(MAX_TILES, 1 + state.crew.length));
       let voice = root.CodeXRVoiceRuntime;
       state.agent = readPresence()?.agent || null;
       let seen = voice?.getState?.();
       state.chats = seen?.agents?.length || 0;
+      state.voiceOff = !!seen?.disabledByHost;
       state.lang = seen?.lang === 'es' ? 'es' : 'en';
     }
-    let active = !!chat && !!state.faces[0];
+    let active = !!chat && !!state.faces[0] && state.wanted;
     if (active) { arrange(); }
     if (active !== state.active) {
       state.active = active;
@@ -746,6 +767,8 @@
   function mount() {
     if (state.timer || !root.document || !root.AFRAME || !screen()?.setIdleContent) { return false; }
     registerComponent();
+    applyPreferences(common()?.embeddedScenePreferences?.());
+    state.unsubscribe = common()?.onScenePreferencesChange?.(function (payload) { applyPreferences(payload); refresh(); });
     screen().setIdleContent(buildPanel);
     state.timer = root.setInterval(refresh, POLL_MS);
     refresh();
@@ -755,6 +778,7 @@
   function destroy() {
     root.clearInterval?.(state.timer);
     state.timer = null;
+    state.unsubscribe?.();
     state.active = false;
     screen()?.setIdleContent?.(null);
     screen()?.setIdleContentActive?.(false);
@@ -780,10 +804,11 @@
         mouth: state.faces[0] ? state.faces[0].eased.mouth : 0,
         caption: state.tiles[0] ? state.tiles[0].name + '|' + state.tiles[0].caption : '',
         tiles: state.tiles.map(function (tile) { return { key: tile.key, name: tile.name, caption: tile.caption, phase: tile.phase, color: tile.color || state.chat?.color || '', ready: !!tile.face }; }),
-        chat: state.chat
+        chat: state.chat,
+        robot: state.robot
       };
     },
-    __testing: { crewNow: crewNow, crewPhase: crewPhase, crewCaption: crewCaption, layoutTiles: layoutTiles, barOf: barOf, MAX_TILES: MAX_TILES, FAREWELL_MS: FAREWELL_MS, phaseOf: phaseOf, captionOf: captionOf, readPresence: readPresence, animateFace: animateFace, POSES: POSES, state: state, refresh: refresh }
+    __testing: { crewNow: crewNow, crewPhase: crewPhase, crewCaption: crewCaption, layoutTiles: layoutTiles, barOf: barOf, MAX_TILES: MAX_TILES, FAREWELL_MS: FAREWELL_MS, phaseOf: phaseOf, captionOf: captionOf, readPresence: readPresence, animateFace: animateFace, POSES: POSES, state: state, refresh: refresh, applyPreferences: applyPreferences }
   };
 
   if (root.document) {

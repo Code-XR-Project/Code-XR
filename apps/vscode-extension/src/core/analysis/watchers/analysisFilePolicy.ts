@@ -2,6 +2,7 @@ import * as path from 'path';
 import {
     getAllSupportedExtensions,
 } from '../languages/supportedLanguages';
+import { isExcludedFolder } from './excludedFolders';
 
 const DIRECTORY_IGNORES = new Set([
     '.git',
@@ -79,7 +80,7 @@ const METRIC_ANALYSIS_EXTENSIONS = new Set(
 );
 
 export function shouldIgnoreDirectoryName(name: string): boolean {
-    return DIRECTORY_IGNORES.has(name) || FILE_SKIP_PATTERNS.some((pattern) => pattern.test(name));
+    return DIRECTORY_IGNORES.has(name) || isExcludedFolder(name) || FILE_SKIP_PATTERNS.some((pattern) => pattern.test(name));
 }
 
 export function shouldIgnoreFileName(name: string): boolean {

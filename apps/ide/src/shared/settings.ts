@@ -18,6 +18,8 @@ import {
 } from './workbenchPreferences.ts';
 import { DICTATION_LANGUAGE_SETTING, DICTATION_LANGUAGES } from './workbenchPreferences.ts';
 
+export const EXCLUDED_FOLDERS_SETTING = 'analysis.excludedFolders';
+
 export type SettingScope = 'user' | 'folder';
 
 interface SettingBase<T> {
@@ -124,6 +126,8 @@ export const SETTINGS: readonly SettingDefinition[] = [
     { key: 'files.autoSaveDelay', category: 'Files', title: 'Auto save delay', description: 'Milliseconds after the last edit before an auto save, when Auto save is "After a delay".', type: 'number', min: 100, max: 60000, integer: true, default: 1000 },
     { key: 'files.trimTrailingWhitespace', category: 'Files', title: 'Trim trailing whitespace', description: 'Remove spaces and tabs at the end of lines when saving.', type: 'boolean', default: false },
     { key: 'files.insertFinalNewline', category: 'Files', title: 'Insert final newline', description: 'End the file with a newline when saving.', type: 'boolean', default: false },
+    // #1168: shared with the extension (codeXR.analysis.excludedFolders) and Claude Code's /config; the core applies it.
+    { key: EXCLUDED_FOLDERS_SETTING, category: 'Analysis', title: 'Folders to leave out', description: 'Folders every analysis skips, by name and wherever they are, separated by commas (vendor, docs). The usual ones (node_modules, dist, build and the like) are always skipped. Applies from the next analysis.', type: 'string', maxLength: 1000, default: '', userOnly: true },
     // #173: the Code-XR metric checks of the Problems panel, applied to the functions the last analysis measured.
     // #178: the same functions in the editor: a lens over each and a strip beside the complex ones.
     { key: 'problems.metrics.showInEditor', category: 'Problems', title: 'Show metrics in the editor', description: 'After an analysis, show each function\'s complexity, lines of code and parameters above it, and mark the functions the scene draws as high or critical complexity in the gutter.', type: 'boolean', default: true },

@@ -26,7 +26,7 @@ const SCENE = { url: 'http://127.0.0.1:3000', target: ROOT, files: 3, pid: 7, st
 const HEADSET = { url: 'https://192.168.1.20:3000/', others: [{ name: 'vEthernet (WSL)', address: '172.20.0.1', url: 'https://172.20.0.1:3000/' }] };
 
 /** Records what the launcher asks of the runtime. */
-function launcher(overrides = {}) {
+function launcher(overrides = {}, root = ROOT) {
     const calls = [];
     const does = (name, answer) => async (...args) => { calls.push([name, ...args]); return answer; };
     let headset = null;
@@ -46,9 +46,20 @@ function launcher(overrides = {}) {
         stopScene: does('stopScene', { stopped: true, url: SCENE.url, servedBy: 'this' }),
         ...overrides,
     };
-    const run = createLauncher({ root: ROOT, runtime });
+    const run = createLauncher({ root, runtime });
     return { calls, run: (args, extra = {}) => run({ args, sessionId: 'chat-1', confirmed: false, ...extra }) };
 }
+
+test('#1168 Claude is told it can point only while the person lets it', async () => {
+    const repository = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-pointing-'));
+    fs.mkdirSync(path.join(repository, '.git'));
+    let pointing = false;
+    const { run } = launcher({ openScene: async () => ({ ...SCENE, agentFlow: null }), followWhenStarted() {}, currentSettings: () => ({ ...DEFAULT_KIT_SETTINGS, firstView: 'city', pointing }) }, repository);
+    assert.equal((await run('')).note, undefined);
+    pointing = true;
+    assert.match((await run('')).note, /focus_file/, 'turned on later in the same chat');
+    assert.equal((await run('')).note, undefined, 'once per chat');
+});
 
 test('every command of the help is a command, and none hands Claude anything', async () => {
     const { run } = launcher();

@@ -67,7 +67,10 @@ const HINTS: Readonly<Record<string, SettingHint>> = {
     'notifications.onlyWhenUnfocused': { keywords: ['sound', 'focus', 'background'] },
     'voice.enabled': { keywords: ['microphone', 'speech', 'voice commands'] },
     'voice.language': { keywords: ['speech', 'locale', 'language'] },
-    'voice.engine': { keywords: ['speech to text', 'stt', 'recognition', 'whisper'] },
+    'voice.readAloud': { keywords: ['speech', 'speaker', 'sound', 'mute', 'silence'] },
+    'agentFlow.aiFace': { keywords: ['video call', 'avatar', 'robot'] },
+    'agentFlow.aiRobot': { keywords: ['video call', 'avatar', 'color'] },
+    'analysis.excludedFolders': { keywords: ['exclude', 'ignore', 'skip', 'directories'] },
 };
 
 /** The setting with the editor's hints filled in where the schema leaves them out. */

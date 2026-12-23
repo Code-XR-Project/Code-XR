@@ -212,8 +212,8 @@ test('the buildings read their answers aloud only when asked, with local voices 
 
 test('the chat\'s answers are read aloud with Code-XR\'s own voice only, and can be turned off (#1159, #1164)', () => {
     const source = fs.readFileSync(agentSpeechFile, 'utf8');
-    assert.match(source, /getItem\(READ_ALOUD_KEY\) !== 'off'/, 'a viewer can turn reading aloud off');
-    assert.match(source, /if \(!readAloudOn\(scope\)\) \{ return refuse\('off'\); \}/, 'off: nothing is asked or played');
+    assert.match(source, /return choice\[0\] === 'on';[^}]*\}\s*return setting !== 'off';/, 'a viewer, or the host\'s setting, can turn reading aloud off');
+    assert.match(source, /if \(!readAloudOn\(scope, setting\(\)\)\) \{ return refuse\('off'\); \}/, 'off: nothing is asked or played');
     assert.match(source, /function refuse\(reason\) \{ done\(\); return Promise\.resolve\(\{ spoken: false, reason: reason/, 'a refusal answers at once, before any request or sound');
     assert.doesNotMatch(source, /\b(?:speechSynthesis|SpeechSynthesisUtterance)\b/, 'never a voice of the browser or the system');
     assert.match(source, /createBufferSource\(\)/, 'plays the buffers Code-XR\'s voice sent');

@@ -40,6 +40,18 @@ last one counts the rest (`+2`).
 - One that comes back says "Done" for four seconds, then its tile closes. The
   same wait keeps the tile of a live one between two steps.
 
+## Settings (#1168)
+
+Shared by the extension, the IDE and `/code-xr config`; an open scene follows a
+change at once.
+
+| Setting | Values | What it does |
+|---|---|---|
+| `agentFlow.aiFace` (`aiFace`) | on, off | off: no call, the screen keeps its usual panel and the model is not loaded |
+| `agentFlow.aiRobot` (`aiRobot`) | original, azure, amber, emerald, violet, rose, slate | the skin of the main agent's robot; sub-agents keep the colour they have in the scene |
+
+With voice turned off (`voice.enabled`) the idle caption is empty.
+
 ## How it is built
 
 `templates/components/codexr/agent-call/codexrAgentCallRuntime.js` only reads:

@@ -10,7 +10,7 @@ import { pushScenePreferences } from '../../core/server/analysis/scenePreference
  * reads them on activation and on every change, and hands the validated
  * payload to the core, which writes it into each scene it generates; the
  * scene's runtimes read it when they mount. The open scenes are told of a
- * change too: Agent Flow follows it at once, voice when the page is reloaded.
+ * change too, and Agent Flow and voice follow it at once (#1168).
  */
 
 /** The payload for a configuration reader (a value outside the schema falls back to its default). */

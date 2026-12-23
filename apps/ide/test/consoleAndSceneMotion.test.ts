@@ -50,7 +50,7 @@ describe('Reduce motion in the XR scene (#934)', () => {
 
     it('a change of it is a scene preference change, sent to the open scenes', () => {
         assert.equal(isScenePreference('workbench.reduceMotion'), true);
-        assert.equal(isScenePreference('voice.engine'), true);
+        assert.equal(isScenePreference('voice.readAloud'), true);
         assert.equal(isScenePreference('workbench.density'), false);
         assert.equal(isScenePreference(undefined), false);
         assert.match(source('src/main/ipc.ts'), /applyScenePreferences\(\(await settings\.snapshot\(null\)\)\.effective, \{ live: true \}\)/);

@@ -70,8 +70,17 @@
     return { text: text, cut: cut };
   }
 
-  function readAloudOn(scope) {
-    try { return scope.localStorage?.getItem(READ_ALOUD_KEY) !== 'off'; } catch (error) { return true; }
+  /**
+   * #1168: `setting` is the host's `voice.readAloud` ('all' | 'answer' | 'off').
+   * The speaker chip's choice (`on` / `off`, with the setting it was made
+   * under unless that was 'all') wins until the setting changes.
+   */
+  function readAloudOn(scope, setting) {
+    var stored = '';
+    try { stored = String(scope.localStorage?.getItem(READ_ALOUD_KEY) || ''); } catch (error) { /* private mode */ }
+    var choice = stored.split(':');
+    if ((choice[1] || 'all') === setting && (choice[0] === 'on' || choice[0] === 'off')) { return choice[0] === 'on'; }
+    return setting !== 'off';
   }
 
   var SPANISH_HINTS = /[ñ¿¡áéíóú]|\b(el|la|los|las|que|de|del|en|un|una|es|por|para|con|ya|he|está|también|archivo|porque|tiene|hay|pero|más|como|este|esta|son|lo|se|no)\b/gi;
@@ -197,6 +206,7 @@
    * reading had started.
    */
   function createAgentSpeaker(scope, handlers) {
+    function setting() { return handlers?.setting?.() || 'all'; }
     // firstStart: when the first queued sentence starts sounding (getPresence's 'speaking' begins there, not at the request).
     var state = { voice: null, context: null, analyser: null, samples: null, playhead: 0, firstStart: 0, wallEnd: 0, sources: [], generation: 0, chain: Promise.resolve() };
 
@@ -276,9 +286,9 @@
     }
 
     return {
-      enabled: function () { return readAloudOn(scope); },
+      enabled: function () { return readAloudOn(scope, setting()); },
       setEnabled: function (on) {
-        try { scope.localStorage?.setItem(READ_ALOUD_KEY, on ? 'on' : 'off'); } catch (error) { /* private mode: this page only */ }
+        try { scope.localStorage?.setItem(READ_ALOUD_KEY, (on ? 'on' : 'off') + (setting() === 'all' ? '' : ':' + setting())); } catch (error) { /* private mode: this page only */ }
         if (!on) { this.stop(); }
       },
       status: status,
@@ -301,7 +311,7 @@
         var doneCalled = false;
         function done() { if (!doneCalled) { doneCalled = true; options?.onDone?.(); } }
         function refuse(reason) { done(); return Promise.resolve({ spoken: false, reason: reason, lang: language }); }
-        if (!readAloudOn(scope)) { return refuse('off'); }
+        if (!readAloudOn(scope, setting())) { return refuse('off'); }
         if (!text) { return refuse('empty'); }
         var transport = voiceTransport(scope);
         if (!transport) { return refuse('no-connection'); }

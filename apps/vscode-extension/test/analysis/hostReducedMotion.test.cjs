@@ -74,6 +74,19 @@ test('#934 the room\'s scene-preferences changes it live, and the listeners hear
     assert.equal(page.common.prefersReducedMotion(), true);
 });
 
+test('#1168 any runtime can follow the host\'s preferences', () => {
+    const page = scenePage({ preferences: { voice: { enabled: true } } });
+    assert.deepEqual({ ...page.common.embeddedScenePreferences().voice }, { enabled: true });
+    assert.equal(scenePage().common.embeddedScenePreferences(), null);
+    const heard = [];
+    page.common.onScenePreferencesChange(() => { throw new Error('a broken listener stops nobody'); });
+    const stop = page.common.onScenePreferencesChange((payload) => heard.push(payload.voice.enabled));
+    page.roomSays({ voice: { enabled: false } });
+    stop();
+    page.roomSays({ voice: { enabled: true } });
+    assert.deepEqual(heard, [false]);
+});
+
 test('#934 the render budget pins static under the host\'s preference and follows it live', () => {
     const page = scenePage({ preferences: { motion: { reduce: true } } });
     const frames = [];
