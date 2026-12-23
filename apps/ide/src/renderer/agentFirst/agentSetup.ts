@@ -3,7 +3,7 @@ import type { AgentSessionsApi, AgentView, ChatSyncAgentView, ImportableSession,
 import type { TerminalCreated } from '../../shared/api.ts';
 import { el } from '../dom.ts';
 import { describeRows, importedWhen, isUpToDate, setupActions } from './agentSetupModel.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * The actions of one agent (AF1, AF2 #267), shared by the Agents section of

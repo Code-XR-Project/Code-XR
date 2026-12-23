@@ -35,7 +35,7 @@ import { currentChatPreferences } from '../preferences/applyPreferences.ts';
 import { playAgentChime } from '../preferences/agentSound.ts';
 import { lastTurnEndIndex, turnHighlightFiles } from './turnHighlightModel.ts';
 import type { TurnSceneHighlight } from '../sceneHighlightStore.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 import './agentFirst.css';
 
 /**

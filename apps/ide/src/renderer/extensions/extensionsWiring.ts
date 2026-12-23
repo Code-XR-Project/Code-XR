@@ -15,7 +15,7 @@ import { createWebviewHost } from './webviewHost.ts';
 import type { CustomEditorInput } from '../editor/customEditor.ts';
 import type { DocumentSync } from './documentSync.ts';
 import type { LanguageBridge } from './languageBridge.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 import './extensions.css';
 
 /**

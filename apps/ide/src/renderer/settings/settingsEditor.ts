@@ -11,7 +11,7 @@ import {
 } from './settingsModel.ts';
 import { DEFAULT_AGENT_SETTING } from '../../shared/workbenchPreferences.ts';
 import { attachScrollStrip } from '../scrollStrip.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 import './settingsEditor.css';
 
 /**

@@ -12,7 +12,7 @@ import { budgetNote, createUsageSection } from './usageSection.ts';
 import { addUsage, formatUsage } from '../../shared/usageFormat.ts';
 import { createProvidersSection } from './providersSection.ts';
 import { askConfirm } from '../confirmDialog.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * The Agents view of the side bar (epic #189). Two faces in one pane:

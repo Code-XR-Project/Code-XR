@@ -1,5 +1,5 @@
 import { el, icon } from '../dom.ts';
-import { errorText as ipcErrorText } from '../../shared/ipcError.ts';
+import { errorText as ipcErrorText } from '../../shared/errorText.ts';
 
 /**
  * #709 / #710: small building blocks of the MCP panel, on the shared

@@ -4,6 +4,7 @@ import type { CustomEditorInput } from '../editor/customEditor.ts';
 import { monaco } from '../editor/monaco.ts';
 import { el } from '../dom.ts';
 import { KEYBINDINGS_JSON_TAB_ID } from './keybindingsModel.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * CI14 (#406): "Open Keyboard Shortcuts (JSON)", keybindings.json in an
@@ -114,7 +115,7 @@ export function keybindingsJsonInput(options: KeybindingsJsonTabOptions): Custom
                     showErrors(report.errors);
                     context.status(report.errors.length === 0 ? t('keybindingsJson.saved') : t('keybindingsJson.savedWithErrors'));
                 } catch (error) {
-                    context.status(t('keybindingsJson.couldNotSave', { error: String(error).replace(/^Error invoking remote method '[^']*': (Error: )?/, '') }));
+                    context.status(t('keybindingsJson.couldNotSave', { error: errorText(error) }));
                 }
             }
             save.addEventListener('click', () => void write());

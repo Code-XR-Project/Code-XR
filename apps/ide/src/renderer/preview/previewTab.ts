@@ -7,7 +7,7 @@ import type { CustomEditorContext, CustomEditorInput, CustomEditorView } from '.
 import { el, icon } from '../dom.ts';
 import './preview.css';
 import { PREVIEW_ID_PREFIX, PREVIEW_OVERLAYS, previewTitle } from './previewModel.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #949 (M9): the local preview tab. The page itself is drawn by a webview of

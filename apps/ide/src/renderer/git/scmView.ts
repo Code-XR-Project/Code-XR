@@ -10,7 +10,7 @@ import {
     branchLabel, branchPickerView, changeCount, deleteBranchPickerView, letterTitle, parseBranchAction, parseStashPick,
     remoteProgressTitle, scmGroups, splitPath, stashPickerView, syncItem, type ScmGroup,
 } from './scmModel.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 import './scm.css';
 
 /**

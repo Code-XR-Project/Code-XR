@@ -5,7 +5,7 @@ import type { TerminalCreated } from '../../shared/api.ts';
 import { el, icon } from '../dom.ts';
 import type { CustomEditorInput, CustomEditorView } from '../editor/customEditor.ts';
 import { agentActions, type AgentSetupDeps } from '../agentFirst/agentSetup.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 import { localModelForm } from '../agentFirst/localModelForm.ts';
 import { createProvidersSection } from '../agents/providersSection.ts';
 import { createMcpSection } from '../agents/mcpSection.ts';

@@ -6,7 +6,7 @@ import { treeKeyAction } from './treeKeyModel.ts';
 import { footprintKeeps, footprintMark, foldersToReveal, type ChatFootprint } from './chatFootprint.ts';
 import { treeKeyRow } from './treeKeyboard.ts';
 import { askConfirm } from './confirmDialog.ts';
-import { errorText } from '../shared/ipcError.ts';
+import { errorText } from '../shared/errorText.ts';
 
 /**
  * The explorer (#14): the open folder as a tree that loads each folder's

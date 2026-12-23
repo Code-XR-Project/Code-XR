@@ -10,7 +10,7 @@ import type { WebviewUiEvent } from '../../shared/extensionWebviewProtocol.ts';
 import { whenHolds } from '../../shared/whenClause.ts';
 import type { ContextKeys } from './contextKeys.ts';
 import { builtinCommandFor, statusText } from './hostBridgeModel.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * The workbench's side of the extension host (#259): what an extension asks

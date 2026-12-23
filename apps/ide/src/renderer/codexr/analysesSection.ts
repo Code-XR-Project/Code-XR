@@ -3,7 +3,7 @@ import type { AnalysisAction, AnalysisInfo, CodeXrViewApi } from '../../shared/c
 import { closeIcon, el, icon } from '../dom.ts';
 import type { CodeXrSection } from './codexrView.ts';
 import { analysisActionDone, analysisDescription, analysisDetail, closeAnalysisQuestion } from './sceneModel.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #399 (CI7): the Active analyses section of the Code-XR view: every

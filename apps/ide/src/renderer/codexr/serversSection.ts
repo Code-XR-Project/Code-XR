@@ -7,7 +7,7 @@ import {
     actionDone, canRemove, connectedLabel, participantDetail, removeOutcome, removeQuestion, serverActions, serverDescription,
     shareBadge, sortParticipants, sortServers, stopAllOutcome, stopAllQuestion, userCountLabel,
 } from './serversModel.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #397 (CI5): the Servers section of the Code-XR view: each running Code-XR

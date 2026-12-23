@@ -10,7 +10,7 @@ import { compareBaseText, compareOptions, compareRequestOf, compareSummary, metr
 import { createReviewGuidelinesView } from './reviewGuidelinesView.ts';
 import type { GuidelineDirEntry } from './reviewGuidelinesModel.ts';
 import { createReviewComments, hunkCommentLine, hunkLabel, isSaveKey, isStaleHunkError, reviewableHunks, type DiffSides } from './changesReview.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * The Changes tab of a chat (AF5, #270): every file the chat changed that

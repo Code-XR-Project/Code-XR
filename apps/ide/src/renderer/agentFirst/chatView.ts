@@ -43,7 +43,7 @@ import { createComposerDictation } from './composerDictation.ts';
 import { editQueued, enqueue, nextToSend, promoteForInterrupt, removeQueued, sendNowStrategy, takeQueued, type QueuedMessage } from '@codexr/core/agent-prompts/messageQueue';
 import { createQueueCards } from './queueCards.ts';
 import { createSidePanel } from './sidePanel.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * One agent chat (AF3, #268): a normal coding chat, the way the person works

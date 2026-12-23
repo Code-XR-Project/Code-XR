@@ -8,7 +8,7 @@ import {
     SCENE_STATUS_TICK_MS, initialSceneStatus, sceneFreshness, sceneLoadView, scenePlaceholderText, sceneStatusLabel, sceneStatusTitle, sceneStatusVisible, shareControls,
     type SceneLoadView, type ShareAction, type ShareView,
 } from './sceneHeaderModel.ts';
-import { errorText } from '../shared/ipcError.ts';
+import { errorText } from '../shared/errorText.ts';
 
 /**
  * The analysis scene beside the code (#16). The scene itself is drawn by the

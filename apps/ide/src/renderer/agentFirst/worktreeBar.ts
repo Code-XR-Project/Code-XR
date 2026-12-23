@@ -1,7 +1,7 @@
 import type { AgentSessionsApi, AgentSessionState, WorktreeStatusView } from '../../shared/agentSession.ts';
 import { el } from '../dom.ts';
 import { mergeOutcome, suggestedCommitMessage, worktreeActions, worktreeSummary } from './worktreeModel.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * AF12 (#277): the Worktree bar of a chat that runs in its own git worktree,

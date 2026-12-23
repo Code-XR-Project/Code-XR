@@ -2,7 +2,7 @@ import type { CodeXRApi, SceneInfo } from '../shared/api.ts';
 import { closeIcon, el, icon } from './dom.ts';
 import { HEADSET_ICON, INFO_ICON, OPEN_EXTERNAL_ICON, XR_ICON } from './codexr/codexrIcons.ts';
 import { enterXrNote, enterXrState } from './sceneHeaderModel.ts';
-import { errorText } from '../shared/ipcError.ts';
+import { errorText } from '../shared/errorText.ts';
 
 /**
  * #19: the scene header's XR row. *Enter XR* starts an immersive session on

@@ -6,7 +6,7 @@ import { CHEVRON_DOWN_ICON, HEADSET_ICON, INFO_ICON, OPEN_EXTERNAL_ICON, REVEAL_
 import { analysedFilesLabel, analysisKindLabel, displayAddress, enterXrNote, enterXrState, INITIAL_SHARE_VIEW, reduceShare, shareControls, type ShareAction, type ShareView } from '../sceneHeaderModel.ts';
 import type { CodeXrSection } from './codexrView.ts';
 import { modeLabel, modePicker, withActive } from './sceneModel.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #399 (CI7): the Scene section of the Code-XR view: the scene this window

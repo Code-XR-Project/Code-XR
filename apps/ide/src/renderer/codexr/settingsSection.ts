@@ -3,7 +3,7 @@ import { avatarPreview, isAvatarPreviewUri, nextAvatarIndex } from '@codexr/core
 import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
 import { el } from '../dom.ts';
 import type { CodeXrSection } from './codexrView.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #400 (CI8): the Settings section of the Code-XR view: the name and avatar

@@ -5,7 +5,7 @@ import {
     addRow, boardModel, canAddRow, canRemoveRow, defaultRows, letterOf, removeRow, startInputOf, TABLE_COLUMNS,
     type BoardModel, type FutureCardModel, type StrategyRow, type Tone,
 } from './futuresBoardModel.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 import './futures.css';
 
 /**

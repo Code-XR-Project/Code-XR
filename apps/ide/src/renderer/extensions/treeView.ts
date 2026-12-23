@@ -2,7 +2,7 @@ import type { TreeItemData, ViewRequest } from '../../shared/extensionViewsProto
 import { el, icon } from '../dom.ts';
 import { extensionIcon } from './extensionIcons.ts';
 import type { MenuAction, MenuGroup } from './menuModel.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #261: an extension's tree view in the side bar. Children load when a node

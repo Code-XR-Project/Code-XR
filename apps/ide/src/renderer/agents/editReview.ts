@@ -3,7 +3,7 @@ import type { EditReviewRequest, EditReviewResult } from '../../shared/agents.ts
 import { applyHunks, diffLines, type Hunk } from '../../shared/lineDiff.ts';
 import { el } from '../dom.ts';
 import { trapTab } from '../focusTrap.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * The review of a change an agent proposes (A8): a Monaco diff over the

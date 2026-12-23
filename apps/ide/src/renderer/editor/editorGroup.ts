@@ -28,7 +28,7 @@ import { EDITORCONFIG_NAME, editorConfigFolders, parseEditorConfig, resolveEdito
 import { FORMAT_TIMEOUT_MS, indentationOf, saveRules, whitespaceEdits, type AutoSave, type FileSettings, type SaveReason } from './saveTransforms.ts';
 import { createClosedEditors } from './closedEditors.ts';
 import { askConfirm } from '../confirmDialog.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * The editor area (#14): one model per open file, and one or two editor

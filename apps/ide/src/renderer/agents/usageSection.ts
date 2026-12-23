@@ -1,7 +1,7 @@
 import type { AgentsApi, ModelPrice, UsageGroup, UsageSummary } from '../../shared/agents.ts';
 import { tokens, usd } from '../../shared/usageFormat.ts';
 import { el } from '../dom.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * The "Usage and budget" section of the Agents view (A13): this month's

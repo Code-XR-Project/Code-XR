@@ -2,7 +2,7 @@ import { t } from '../../shared/i18n/i18n.ts';
 import type { ExtensionId, ExtensionsApi, GalleryDetails, GalleryExtension, InstalledDetails, InstalledExtension, InstallResult } from '../../shared/extensions.ts';
 import { el, icon } from '../dom.ts';
 import { compactCount, installedStateLabel, matchesInstalled, rowAction } from './extensionsModel.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * The Extensions view (#255): the installed extensions, a search of the Open

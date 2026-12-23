@@ -19,7 +19,7 @@ import type { NotificationCenter } from '../notifications.ts';
 import type { PanelHost } from '../panel/panelHost.ts';
 import { createDebugConsole } from './debugConsole.ts';
 import { createDebugView, CURRENT_FILE_CHOICE, DEBUG_ICONS, type WatchRow } from './debugView.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 export interface DebugControllerOptions {
     readonly api: CodeXRApi['debug'];

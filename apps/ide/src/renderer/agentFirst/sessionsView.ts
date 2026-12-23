@@ -16,7 +16,7 @@ import { highlightParts, type TextRange } from '@codexr/core/agent-transcript/tr
 import { createChatSearchController, searchProjects, searchStatus, type SessionMatch } from './chatSearch.ts';
 import { formatKeybinding, matchesKeybinding, parseKeybinding, type KeyPlatform } from '../commands/keybindings.ts';
 import { currentChatPreferences, onChatPreferences } from '../preferences/applyPreferences.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * The left column of the agent-first workbench (AF7, #272): the person's

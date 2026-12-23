@@ -1,6 +1,6 @@
 import type { AgentSessionsApi, AgentView, DetectedLocalServer, LocalModelEntry } from '../../shared/agentSession.ts';
 import { el } from '../dom.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 import { addressAfterServerChange, detectedSummary, initialValues, localIdOf, modelLabel, NOTHING_DETECTED, serverChoices, suggestName, toInput } from './localModelModel.ts';
 
 /**

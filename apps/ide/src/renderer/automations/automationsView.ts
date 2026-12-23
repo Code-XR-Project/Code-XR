@@ -7,7 +7,7 @@ import {
     defaultPrompt, defaultThreshold, formValuesOf, inputOf, isDefaultPrompt, nextRunText, outcomeBadge, outcomeText, triggerText, whenText,
     type FormValues, type TriggerKind,
 } from './automationsModel.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 import './automations.css';
 
 /**

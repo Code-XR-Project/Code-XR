@@ -4,7 +4,7 @@ import { askConfirm } from '../confirmDialog.ts';
 import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
 import { providerCard, type ProviderTest } from '../connectors/connectorsModel.ts';
 import { connectorCardElement, overflowButton } from '../connectors/connectorCard.ts';
-import { errorText } from '../../shared/ipcError.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * The "AI providers" section of the Agents view (story A1): the providers the
