@@ -66,6 +66,7 @@ test('a new data.json is stored, announced once, and told to the page of its ses
     await withWatchers(async ({ context, folder, requireOut }) => {
         const { liveChannelHub } = requireOut('core/server/live/liveChannelHub.js');
         const { analysisUpdateEvents } = requireOut('core/analysis/refresh/analysisUpdateEvents.js');
+        requireOut('core/analysis/refresh/publishAnalysisData.js'); // bound to the two above
         const { ReAnalysisManager } = requireOut('core/analysis/watchers/reAnalysisManager.js');
         const told = [];
         liveChannelHub.publishDataRefresh = (id) => { told.push(['data', id]); return 1; };

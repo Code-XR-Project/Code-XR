@@ -281,7 +281,7 @@ async function startServer(ctx: StepContext): Promise<void> {
 }
 
 async function startWatcher(ctx: StepContext, savedPath: string): Promise<void> {
-    const { session, context, registry, config, control, log, step } = ctx;
+    const { session, registry, config, control, log, step } = ctx;
     log(`Starting watcher...`);
     registry.updateSessionStatus(session.id, 'analyzing', config.progress.serverOrWatcher);
 
@@ -289,7 +289,7 @@ async function startWatcher(ctx: StepContext, savedPath: string): Promise<void> 
     if (watcherId) {
         log(`Watcher started successfully with ID: ${watcherId}`);
         session.watcherId = watcherId;
-        control.push(session.id, 'watcher', () => new SessionWatcherManager(context).stopWatchingSession(session.id));
+        control.push(session.id, 'watcher', () => SessionWatcherManager.stopSession(session.id));
     } else {
         log(`Watcher could not be started`);
     }

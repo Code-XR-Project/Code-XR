@@ -31,9 +31,10 @@ async function apply({ data, changeSet, options, reanalysis = (files) => files.m
     const calls = [];
     try {
         return await withFakeVscode(fake, async ({ requireOut }) => {
+            const { analysisUpdateEvents } = requireOut('core/analysis/refresh/analysisUpdateEvents.js');
+            const { liveChannelHub } = requireOut('core/server/live/liveChannelHub.js');
+            requireOut('core/analysis/refresh/publishAnalysisData.js'); // bound to the two above
             const { DirectoryReAnalyzer } = requireOut(MODULE);
-            // The instance the analyzer already loaded (requireOut would load a fresh copy).
-            const { analysisUpdateEvents } = require(path.join(projectRoot, 'out', 'core', 'analysis', 'refresh', 'analysisUpdateEvents.js'));
             const events = [];
             const off = analysisUpdateEvents.on((event) => events.push({ sessionId: event.sessionId, targetPath: event.targetPath }));
             const analyzer = Object.create(DirectoryReAnalyzer.prototype);
@@ -43,7 +44,7 @@ async function apply({ data, changeSet, options, reanalysis = (files) => files.m
                     return reanalysis(files);
                 },
             };
-            analyzer.notifyLiveClients = (session) => { calls.push(['live', session.id]); };
+            liveChannelHub.publishDataRefresh = (id) => { calls.push(['live', id]); return 1; };
             const hashTracker = {
                 untrackFile: (file) => calls.push(['untrack', path.basename(file)]),
                 trackNewFile: async (file, hash) => calls.push(['track', path.basename(file), hash === '' ? 'empty' : 'hash']),

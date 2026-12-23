@@ -13,6 +13,7 @@ import {
 } from './analysisSession';
 import { SHA256Generator } from '../utils/sha256Generator';
 import { getLogger } from '../../../platform/logging/sink';
+import { ANALYSIS_STORAGE_FOLDERS } from '../launch/storageFolders';
 import { targetKey } from '../launch/targetKey';
 import { HostEmitter } from '../../host/hostEmitter';
 
@@ -186,7 +187,7 @@ export class UnifiedSessionRegistry {
         }
 
         const outputDirectory = `${path.parse(targetName).name}_${params.analysisMode}_${params.targetType}_${id}`;
-        const baseDirectory = params.targetType === 'file' ? 'fileAnalysis' : 'directoryAnalysis';
+        const baseDirectory = params.targetType === 'file' ? ANALYSIS_STORAGE_FOLDERS.file : ANALYSIS_STORAGE_FOLDERS.directory;
         const outputPath = path.join(storageUri.fsPath, baseDirectory, outputDirectory);
         return { outputDirectory, outputPath };
     }

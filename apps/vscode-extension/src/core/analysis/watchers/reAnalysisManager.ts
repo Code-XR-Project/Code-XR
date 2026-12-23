@@ -9,8 +9,10 @@ import { UnifiedAnalysisSession } from '../session/analysisSession';
 import { ExecutePython } from '../python/executePython';
 import { liveChannelHub } from '../../server/live/liveChannelHub';
 import { FileRequirementProcessor } from '../processors/FileRequirementProcessor';
+import { fileExists } from '../utils/fileExists';
 import { SaveFiles } from '../utils/saveFiles';
-import { analysisUpdateEvents } from '../refresh/analysisUpdateEvents';
+import { publishAnalysisData } from '../refresh/publishAnalysisData';
+import { ANALYSIS_STORAGE_FOLDERS } from '../launch/storageFolders';
 import { getLogger } from '../../../platform/logging/sink';
 import type { CoreContext } from '../../host/hostPaths';
 
@@ -32,7 +34,7 @@ export class ReAnalysisManager {
                 throw new Error(`Session ${session.id} does not have saved files path`);
             }
 
-            if (!(await this.fileExists(session.targetPath))) {
+            if (!(await fileExists(session.targetPath))) {
                 throw new Error(`Target file does not exist: ${session.targetPath}`);
             }
 
@@ -42,19 +44,7 @@ export class ReAnalysisManager {
 
             await fs.writeFile(dataJsonPath, newDataJsonContent, 'utf-8');
             session.requiredFiles.set('data.json', newDataJsonContent);
-            analysisUpdateEvents.emit({
-                sessionId: session.id,
-                targetPath: session.targetPath,
-                updatedAt: new Date().toISOString(),
-            });
-
-            if (options.notifyClients !== false) {
-                if (session.analysisMode === 'XR') {
-                    liveChannelHub.publishDataRefresh(session.id);
-                } else {
-                    liveChannelHub.publishAnalysisUpdated(session.id);
-                }
-            }
+            publishAnalysisData(session, options);
 
             return true;
         } catch (error) {
@@ -65,7 +55,7 @@ export class ReAnalysisManager {
 
     async executeVisualizeDOMRegeneration(session: UnifiedAnalysisSession): Promise<boolean> {
         try {
-            if (!(await this.fileExists(session.targetPath))) {
+            if (!(await fileExists(session.targetPath))) {
                 throw new Error(`Target HTML file does not exist: ${session.targetPath}`);
             }
 
@@ -78,7 +68,7 @@ export class ReAnalysisManager {
             const saveFiles = new SaveFiles();
             const savedPath = await saveFiles.saveFilesToStorage(
                 processedFiles.loadedFiles,
-                'visualizeDOMAnalysis',
+                ANALYSIS_STORAGE_FOLDERS.visualizeDOM,
                 session.outputDirectory,
                 this.context,
             );
@@ -138,14 +128,4 @@ export class ReAnalysisManager {
             }
         }
     }
-
-    private async fileExists(filePath: string): Promise<boolean> {
-        try {
-            await fs.access(filePath);
-            return true;
-        } catch {
-            return false;
-        }
-    }
 }
-

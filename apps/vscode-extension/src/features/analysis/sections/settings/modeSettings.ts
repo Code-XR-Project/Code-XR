@@ -152,7 +152,7 @@ export function viewThemeSetting(storage: AnalysisConfigurationStorage): Analysi
     };
 }
 
-export function autoAnalysisEnabledSetting(storage: AnalysisConfigurationStorage, context: vscode.ExtensionContext): AnalysisSetting {
+export function autoAnalysisEnabledSetting(storage: AnalysisConfigurationStorage): AnalysisSetting {
     const id = 'codeXR.analysis.toggleAutoAnalysisEnabled';
     return {
         async row() {
@@ -178,7 +178,7 @@ export function autoAnalysisEnabledSetting(storage: AnalysisConfigurationStorage
                 void vscode.window.showInformationMessage(enabled
                     ? 'Auto-Analysis enabled - watchers and debounce time are now active'
                     : 'Auto-Analysis disabled - watchers and debounce time are paused');
-                await SessionWatcherManager.refreshActiveWatcherConfigurations(context);
+                await SessionWatcherManager.refreshActiveWatcherConfigurations();
                 refresh();
             },
         })],
@@ -226,13 +226,13 @@ async function askCustomDelay(): Promise<number | undefined> {
     return input === undefined ? undefined : parseInt(input);
 }
 
-export function autoAnalysisDelaySetting(storage: AnalysisConfigurationStorage, context: vscode.ExtensionContext): AnalysisSetting {
+export function autoAnalysisDelaySetting(storage: AnalysisConfigurationStorage): AnalysisSetting {
     const id = 'codeXR.analysis.selectAutoAnalysisDelay';
 
     async function save(delay: Omit<AutoAnalysisDelayConfig, 'autoAnalysisEnabled'>, failed: string): Promise<boolean> {
         try {
             await storage.setAutoAnalysisDelay({ ...delay, autoAnalysisEnabled: await storage.getAutoAnalysisEnabled() });
-            await SessionWatcherManager.refreshActiveWatcherConfigurations(context);
+            await SessionWatcherManager.refreshActiveWatcherConfigurations();
             return true;
         } catch (error) {
             void vscode.window.showErrorMessage(`${failed}: ${error}`);

@@ -3,6 +3,7 @@
  * Turns the AutoAnalysisDelay setting into milliseconds.
  */
 
+import type { AnalysisConfigurationStorage } from '../configuration/analysisConfigurationStorage';
 import { AutoAnalysisDelayConfig } from '../configuration/analysisConfiguration';
 import { getLogger } from '../../../platform/logging/sink';
 
@@ -36,4 +37,15 @@ export class ConfigurationConverter {
     }
 }
 
-export default ConfigurationConverter;
+/** How long a watcher waits after a save, in milliseconds; -1 when auto-analysis is off. */
+export async function loadAutoAnalysisDelay(storage: AnalysisConfigurationStorage): Promise<number> {
+    try {
+        if (!await storage.getAutoAnalysisEnabled()) {
+            return -1;
+        }
+        const { autoAnalysisDelay } = await storage.loadConfiguration();
+        return ConfigurationConverter.convertToMilliseconds(autoAnalysisDelay);
+    } catch {
+        return 3000;
+    }
+}

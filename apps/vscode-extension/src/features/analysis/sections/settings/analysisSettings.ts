@@ -31,8 +31,8 @@ export function createAnalysisSettings(context: vscode.ExtensionContext): Analys
         chartTypeSetting('directory', storage),
         dimensionMappingSetting('file', storage, schema),
         dimensionMappingSetting('directory', storage, schema),
-        autoAnalysisDelaySetting(storage, context),
-        autoAnalysisEnabledSetting(storage, context),
+        autoAnalysisDelaySetting(storage),
+        autoAnalysisEnabledSetting(storage),
         filesByLanguageSortingSetting(storage),
         profileSetting(storage, context),
     ];

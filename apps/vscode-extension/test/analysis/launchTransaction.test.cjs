@@ -231,7 +231,7 @@ async function withPipeline(body) {
             return true;
         };
         const { SessionWatcherManager } = requireOut('core/analysis/watchers/sessionWatcherManager.js');
-        SessionWatcherManager.prototype.stopWatchingSession = async () => {
+        SessionWatcherManager.stopSession = async () => {
             events.push('watcher:stop');
         };
         const { LaunchControl } = requireOut('core/analysis/launch/launchControl.js');

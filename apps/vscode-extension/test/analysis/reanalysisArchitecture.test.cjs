@@ -21,7 +21,7 @@ test('watcher startup and cleanup go through SessionWatcherManager for XR and Vi
     assert.match(domLauncher, /import \{ SessionWatcherManager \} from '\.\.\/watchers\/sessionWatcherManager';/);
     assert.equal(domLauncher.includes('VisualizeDOMWatcher'), false);
     assert.equal(integration.includes('VisualizeDOMWatcher'), false);
-    assert.match(integration, /stopWatchingSession\(sessionId\)/);
+    assert.match(integration, /SessionWatcherManager\.stopSession\(sessionId\)/);
 });
 
 test('file and directory watchers use the hybrid stat-plus-hash reanalysis gate', () => {
@@ -52,9 +52,9 @@ test('file and directory watchers use the hybrid stat-plus-hash reanalysis gate'
     assert.match(executePython, /if \(options\.silent\) \{/);
     assert.match(reAnalysisManager, /options: \{ notifyClients\?: boolean; silent\?: boolean \} = \{\}/);
     assert.match(reAnalysisManager, /executeAnalysis\(session, \{ silent: options\.silent === true \}\)/);
-    assert.match(reAnalysisManager, /if \(options\.notifyClients !== false\) \{/);
+    assert.match(reAnalysisManager, /publishAnalysisData\(session, options\)/);
     assert.match(directoryReAnalyzer, /options: \{ notifyClients\?: boolean \} = \{\}/);
-    assert.match(directoryReAnalyzer, /if \(options\.notifyClients !== false\) \{/);
+    assert.match(directoryReAnalyzer, /publishAnalysisData\(session, options\)/);
     assert.match(directoryReAnalyzer, /fs\.promises\.readFile\(dataJsonPath, 'utf8'\)/);
     assert.match(directoryReAnalyzer, /writeJsonAtomically\(dataJsonPath, currentData\)/);
     assert.match(directoryReAnalyzer, /executeFileReanalysis\(filesToAnalyze\)/);
@@ -129,10 +129,9 @@ test('watcher configuration changes propagate to active sessions and directory r
     const directoryWatcher = readProjectFile('src', 'core', 'analysis', 'watchers', 'directoryWatcherOrchestrator.ts');
     const analysisBootstrap = readProjectFile('src', 'core', 'analysis', 'processors', 'analysisBootstrap.ts');
 
-    assert.match(sessionWatcherManager, /async updateAllWatcherConfigurations\(\): Promise<number>/);
-    assert.match(sessionWatcherManager, /static async refreshActiveWatcherConfigurations\(context: CoreContext\): Promise<number>/);
+    assert.match(sessionWatcherManager, /static async refreshActiveWatcherConfigurations\(\): Promise<number>/);
     // Both the delay and the on/off command.
-    assert.equal(delaySettings.match(/SessionWatcherManager\.refreshActiveWatcherConfigurations\(context\)/g)?.length, 2);
+    assert.equal(delaySettings.match(/SessionWatcherManager\.refreshActiveWatcherConfigurations\(\)/g)?.length, 2);
     assert.match(fileWatcher, /public async updateDebounceConfiguration\(\): Promise<void>/);
     assert.match(fileWatcher, /this\.debounceManager\?\.updateDelay\(newDelayMs\)/);
     assert.match(directoryWatcher, /public async updateDebounceConfiguration\(\): Promise<void>/);

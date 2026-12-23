@@ -1,4 +1,3 @@
-import type { ExtensionContextPaths } from '../../host/hostPaths';
 /**
  * Directory Re-Analyzer
  * Re-analyzes only the directory entries that actually changed and updates data.json in place.
@@ -25,10 +24,11 @@ import {
     withRootRelativePaths,
     XRAnalysisData,
 } from './directoryReanalysisData';
-import { analysisUpdateEvents } from '../refresh/analysisUpdateEvents';
-import { liveChannelHub } from '../../server/live/liveChannelHub';
+import { publishAnalysisData } from '../refresh/publishAnalysisData';
+import { fileExists } from '../utils/fileExists';
 import { getLogger } from '../../../platform/logging/sink';
 import { getHost } from '../../host/hostRegistry';
+import type { ExtensionContextPaths } from '../../host/hostPaths';
 
 const logger = getLogger('DIRECTORY_REANALYZER');
 
@@ -79,7 +79,7 @@ export class DirectoryReAnalyzer {
             }
 
             const dataJsonPath = path.join(session.savedFilesPath, 'data.json');
-            if (!(await this.fileExists(dataJsonPath))) {
+            if (!(await fileExists(dataJsonPath))) {
                 logger.error(`data.json not found at ${dataJsonPath}`);
                 return false;
             }
@@ -141,14 +141,7 @@ export class DirectoryReAnalyzer {
         }
 
         await this.writeJsonAtomically(dataJsonPath, currentData);
-        analysisUpdateEvents.emit({
-            sessionId: session.id,
-            targetPath: session.targetPath,
-            updatedAt: new Date().toISOString(),
-        });
-        if (options.notifyClients !== false) {
-            this.notifyLiveClients(session);
-        }
+        publishAnalysisData(session, options);
         getHost().notifier.status(
             `$(check) Code-XR re-analysis updated ${changedCount} file(s)`,
             2000,
@@ -244,15 +237,6 @@ export class DirectoryReAnalyzer {
         return true;
     }
 
-    private async fileExists(filePath: string): Promise<boolean> {
-        try {
-            await fs.promises.access(filePath);
-            return true;
-        } catch {
-            return false;
-        }
-    }
-
     private async writeJsonAtomically(filePath: string, data: unknown): Promise<void> {
         const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
         await fs.promises.writeFile(tempPath, JSON.stringify(data, null, 2), 'utf8');
@@ -262,21 +246,4 @@ export class DirectoryReAnalyzer {
     private async yieldToEventLoop(): Promise<void> {
         await new Promise<void>((resolve) => setImmediate(resolve));
     }
-
-    notifyLiveClients(session: UnifiedAnalysisSession): void {
-        // Live channels are keyed by session id, so two sessions on one target
-        // (two modes, or XR and XR-deep) each refresh only their own page
-        // (LAUNCHER-3).
-        try {
-            if (session.analysisMode === 'XR') {
-                liveChannelHub.publishDataRefresh(session.id);
-            } else {
-                liveChannelHub.publishAnalysisUpdated(session.id);
-            }
-        } catch (error) {
-            logger.error('Live channel notification failed:', error);
-        }
-    }
 }
-
-

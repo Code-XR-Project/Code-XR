@@ -9,7 +9,7 @@ import { UnifiedAnalysisSession } from '../session/analysisSession';
 import { UnifiedSessionRegistry } from '../session/sessionRegistry';
 import { DebounceManager } from './debounceManager';
 import { AnalysisConfigurationStorage } from '../configuration/analysisConfigurationStorage';
-import { ConfigurationConverter } from './configurationConverter';
+import { loadAutoAnalysisDelay } from './configurationConverter';
 import { FileHashTracker } from './fileHashTracker';
 import { DirectoryReAnalyzer } from './directoryReAnalyzer';
 import { ReAnalysisManager } from './reAnalysisManager';
@@ -53,7 +53,7 @@ export class DirectoryWatcherOrchestrator {
 
     public async startWatching(): Promise<string | null> {
         try {
-            const debounceDelayMs = await this.loadDebounceConfiguration();
+            const debounceDelayMs = await loadAutoAnalysisDelay(this.configurationStorage);
             if (debounceDelayMs === -1) {
                 return null;
             }
@@ -84,7 +84,7 @@ export class DirectoryWatcherOrchestrator {
 
     public async updateDebounceConfiguration(): Promise<void> {
         try {
-            const newDelayMs = await this.loadDebounceConfiguration();
+            const newDelayMs = await loadAutoAnalysisDelay(this.configurationStorage);
             if (newDelayMs === -1) {
                 this.debounceManager?.cancel();
                 return;
@@ -264,20 +264,6 @@ export class DirectoryWatcherOrchestrator {
             { notifyClients: this.session.analysisMode !== 'XR' },
         );
         this.normalHashTracker.replaceAll(this.sourceHashTracker.getTrackedFiles());
-    }
-
-    private async loadDebounceConfiguration(): Promise<number> {
-        try {
-            const autoEnabled = await this.configurationStorage.getAutoAnalysisEnabled();
-            if (!autoEnabled) {
-                return -1;
-            }
-
-            const config = await this.configurationStorage.loadConfiguration();
-            return ConfigurationConverter.convertToMilliseconds(config.autoAnalysisDelay);
-        } catch {
-            return 3000;
-        }
     }
 
     private async syncDirectoryWatchers(nextDirectories: Iterable<string>): Promise<void> {
