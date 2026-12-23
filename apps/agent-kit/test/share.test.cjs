@@ -241,7 +241,7 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
     assert.match(knock.status, new RegExp(code));
     assert.deepEqual(knock.waiting.map((guest) => guest.code), [code], 'for the row above the prompt (#1199)');
     assert.equal(log.some((line) => line.includes(code)), false, 'no code in the server\'s log');
-    assert.match(inScene.at(-1), /^Ana.* wants to enter the scene\. Their code is in Claude Code\.$/);
+    assert.match(inScene.at(-1), /^Ana.* wants to enter the scene\. Their code is in the People panel and in Claude Code\.$/);
 
     // A wrong code is burnt, and a new one comes on its own.
     assert.notEqual((await post(port, '/api/remote/pair/confirm', { requestId, code: code === '000000' ? '000001' : '000000' })).status, 200);
@@ -279,7 +279,7 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
     assert.equal(share.remove('ana').removed.length, 1);
     assert.equal(await page.closed, 4001);
     await until(() => share.status().guests.length === 0, 'nobody inside');
-    assert.equal((await post(port, '/health', undefined, { ...TUNNEL, cookie })).status, 404);
+    assert.equal((await post(port, '/health', undefined, { ...TUNNEL, cookie })).status, 403);
 
     // A newer listener takes over; stopping ends the tunnel, the link and the news.
     const old = share.news(10_000).then((first) => (first.superseded ? first : share.news(10_000)));

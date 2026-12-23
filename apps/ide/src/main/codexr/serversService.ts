@@ -26,7 +26,7 @@ const DEBOUNCE_MS = 150;
 interface ParticipantHost {
     getConnectedParticipants?: () => RoomParticipant[];
     onConnectedParticipantsChanged?: (listener: (participants: RoomParticipant[]) => void) => () => void;
-    removeParticipant?: (peerId: string) => { removed: boolean; sessionRevoked: boolean };
+    removeParticipant?: (peerId: string) => { removed: boolean; keptOut: boolean };
 }
 
 function participantHost(server: ActiveServer | undefined): ParticipantHost | undefined {
@@ -160,7 +160,7 @@ export class ServersService {
         }
         const outcome = host.removeParticipant(peerId);
         this.schedule();
-        return outcome.removed ? { removed: true, sessionRevoked: outcome.sessionRevoked } : { removed: false, reason: 'gone' };
+        return outcome.removed ? { removed: true, keptOut: outcome.keptOut } : { removed: false, reason: 'gone' };
     }
 
     stopAll(): Promise<StopAllResult> {

@@ -54,7 +54,7 @@ function describeInternet(share: ShareStatus): string {
         qrTerminalText(share.url),
         'Whoever opens it writes a name and waits. You get a code for them here, above the prompt: give it to them only if you know who it is.',
         `Inside: ${people(share.guests)}.`,
-        ...share.waiting.map(({ name, code }) => (code ? `Waiting: ${name}, code ${code}` : `Waiting: ${name}, who failed too many codes and has to open the link again.`)),
+        ...share.waiting.map(({ name, code }) => (code ? `Waiting: ${name}, code ${code}` : `Waiting: ${name}, who failed too many codes: give them another one from the People panel of the scene.`)),
         share.chat ? 'Guests can read this chat. /code-xr share chat off takes it back.' : 'Guests hear what Code-XR\'s voice reads of Claude, but cannot read this chat. /code-xr share chat on lets them.',
         '/code-xr share shows this again. /code-xr share copy copies the link. /code-xr share kick <name> puts somebody out. /code-xr share internet off closes the link and leaves your local network as it was. /code-xr share off closes both.',
     ].join('\n');
@@ -267,7 +267,7 @@ export async function runShare(runtime: ShareActions, rest: string, confirmed: b
             const result = runtime.removeGuest(typed);
             return {
                 text: 'removed' in result
-                    ? `${result.removed.join(', ')} is out. To come back they need a new code from you.`
+                    ? `${result.removed.join(', ')} is out, and the link does not work for them any more. The People panel of the scene can let them back in.`
                     : `${typed ? `No single guest is called "${typed}".` : 'Who? /code-xr share kick <name>.'} Inside: ${people(result.candidates)}.`,
             };
         }

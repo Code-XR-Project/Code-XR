@@ -48,7 +48,7 @@ IDLE-CLOSES after 60 s quiet (tunnel closes at 40 s idle): 0
 AFTER-IDLE User1:host, User2:guest
 AFTER-HOST-RELOAD User1:host, User2:guest
 AFTER-TUNNEL-DROP User1:host, User2:guest
-KICK {"removed":true,"sessionRevoked":true}
+KICK {"removed":true,"keptOut":true}
 AFTER-KICK User1:host
 GUEST SOCKET EVENTS AFTER KICK: room, broadcast and live closed
 REMOVED SCREEN: true

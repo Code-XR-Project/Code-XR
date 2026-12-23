@@ -184,8 +184,8 @@ test('the host can remove a guest from the participant modal and the tree contex
     assert.match(actions, /showWarningMessage\(\s*`Remove \$\{participant\.displayName\} from the session\?`/);
     assert.match(actions, /if \(confirmation !== 'Remove'\) \{\s*return;/);
     // ...and the guest is told what it costs them, per connection scope.
-    assert.match(actions, /Their remote session will be revoked/);
-    assert.match(actions, /outcome\.sessionRevoked/);
+    assert.match(actions, /The link will not work for them again/);
+    assert.match(actions, /outcome\.keptOut/);
 
     // Guest rows carry their own context value and the participant payload.
     assert.match(items, /participant\.role === 'host' \? 'activeServerParticipant' : 'activeServerParticipantGuest'/);
@@ -230,8 +230,7 @@ test('participant removal is server-authoritative and revokes remote sessions', 
 
     // The room reports the session; the server owns revoking it.
     assertAbsent(readConcatenated(ROOM_SERVER_FILES), /revokeSession/, { canary: /private disconnectRemovedPeer\(/ });
-    assert.match(httpServer, /result\.removed && result\.remote && !!result\.sessionId/);
-    assert.match(httpServer, /this\.remoteSessionAuthority\.revokeSession\(result\.sessionId\)/);
+    assert.match(httpServer, /if \(result\.remote && sessionId\) \{\s*this\.remoteSessionAuthority\.revokeSession\(sessionId\)/);
     assert.match(authority, /public revokeSession\(sessionId: string\): boolean/);
 });
 

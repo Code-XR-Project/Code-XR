@@ -1,7 +1,7 @@
 import { AgentActionError } from '@codexr/core/agent-context/agentActions';
 import type { CloudflaredDownload } from '@codexr/core/remote-access/cloudflaredBinaryManager';
 import { RemoteAccessManager } from '@codexr/core/remote-access/remoteAccessManager';
-import type { PairingFailureEvent, PairingRequestCreatedEvent } from '@codexr/core/remote-access/remoteSessionAuthority';
+import type { PairingFailureEvent, PairingRequestCreatedEvent, PairingRequestSummary } from '@codexr/core/remote-access/remoteSessionAuthority';
 import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServerRegistry';
 import type { ActiveServerRuntime } from '@codexr/core/server/registry/activeServerModel';
 
@@ -18,7 +18,7 @@ import type { ActiveServerRuntime } from '@codexr/core/server/registry/activeSer
 
 export interface WaitingGuest {
     readonly name: string;
-    /** Null once they failed it too often: they have to ask to enter again. */
+    /** Null once they failed it too often: they need another one from the People panel. */
     readonly code: string | null;
 }
 
@@ -45,13 +45,6 @@ export interface ShareNews {
     readonly waiting: readonly { readonly name: string; readonly code: string }[];
 }
 
-interface Waiting {
-    name: string;
-    code: string | null;
-    expiresAt: number;
-    failures: number;
-}
-
 /** A chat of the project that shows what happens (#1211). */
 interface Follower {
     /** Which load of its hooks asks: Claude Code loads them again when a setting changes. */
@@ -66,7 +59,8 @@ interface Share {
     readonly server: ActiveServerRuntime;
     readonly url: string;
     advice: string | null;
-    readonly waiting: Map<string, Waiting>;
+    /** Wrong codes typed, by request: who waits and with which code is the core's. */
+    readonly failures: Map<string, number>;
     readonly release: (() => void)[];
     chat: boolean;
     /** Names of the people inside, by their id. */
@@ -114,7 +108,7 @@ export class SceneShare {
         if (state.status !== 'shared' || !state.invitationUrl) {
             throw new AgentActionError(`The scene was not shared: ${state.error?.split('\n', 1)[0] ?? 'it was stopped while it started, or cloudflared is missing'}. /code-xr share internet on tries again.`);
         }
-        const share: Share = { serverId, server, url: state.invitationUrl, advice: state.linkAdvice ?? null, waiting: new Map(), release: [], chat: false, inside: new Map() };
+        const share: Share = { serverId, server, url: state.invitationUrl, advice: state.linkAdvice ?? null, failures: new Map(), release: [], chat: false, inside: new Map() };
         const changes = getActiveServerRegistry().onRegistryChange((event) => {
             if (event.serverId !== serverId) {
                 return;
@@ -153,13 +147,12 @@ export class SceneShare {
         if (!share) {
             return null;
         }
-        this.forgetExpired(share);
         return {
             url: share.url,
             advice: share.advice,
             chat: share.chat,
             guests: [...share.inside.values()],
-            waiting: [...share.waiting.values()].map(({ name, code }) => ({ name, code })),
+            waiting: this.pending(share).map(({ displayName, code }) => ({ name: plainName(displayName), code })),
         };
     }
 
@@ -263,39 +256,37 @@ export class SceneShare {
         }
     }
 
+    /** Who waits; codes that ran out are gone. */
+    private pending(share: Share): readonly PairingRequestSummary[] {
+        return share.server.getRemoteSessionAuthority?.().listPendingPairingRequests() ?? [];
+    }
+
     private asked(share: Share, event: PairingRequestCreatedEvent): void {
-        const before = share.waiting.get(event.requestId);
         const name = plainName(event.displayName);
-        share.waiting.set(event.requestId, { name, code: event.code, expiresAt: event.expiresAt, failures: before?.failures ?? 0 });
-        const notice = before
-            ? `${name} typed a wrong code. New code: ${event.code}`
-            : `${name} wants to enter the scene. Give them this code if you know them: ${event.code}`;
-        // The code itself is only for Claude Code (#1211): the scene may be on a screen others see.
-        if (!before) {
-            share.server.notifyLocalViews?.(`${name} wants to enter the scene. Their code is in Claude Code.`);
+        if (event.regenerated) {
+            this.tell(`${share.failures.has(event.requestId) ? `${name} typed a wrong code. New code` : `New code for ${name}`}: ${event.code}`);
+            return;
         }
-        this.tell(notice);
+        // No code in this one (#1211): the scene may be on a screen others see, and its panel of people folds (#1228).
+        share.server.notifyLocalViews?.(`${name} wants to enter the scene. Their code is in the People panel and in Claude Code.`);
+        this.tell(`${name} wants to enter the scene. Give them this code if you know them: ${event.code}`);
     }
 
     private failed(share: Share, event: PairingFailureEvent): void {
-        const waiting = share.waiting.get(event.requestId);
-        if (!waiting) {
-            return;
-        }
-        waiting.failures++;
-        if (event.reason === 'invalid-code' && waiting.failures <= MAX_NEW_CODES) {
+        const failures = (share.failures.get(event.requestId) ?? 0) + 1;
+        share.failures.set(event.requestId, failures);
+        if (event.reason === 'invalid-code' && failures <= MAX_NEW_CODES) {
             // Not from inside the answer to the wrong code: the request is still being settled.
             setImmediate(() => {
                 try {
                     share.server.getRemoteSessionAuthority?.().regeneratePairingCode(event.requestId);
                 } catch {
-                    share.waiting.delete(event.requestId);
+                    // They asked for too long ago.
                 }
             });
             return;
         }
-        waiting.code = null;
-        this.tell(`${waiting.name} failed too many codes. To enter they have to open the link again.`);
+        this.tell(`${plainName(event.displayName)} failed too many codes. Give them another one from the People panel of the scene, or they open the link again.`);
     }
 
     /** Somebody came in or left. */
@@ -303,22 +294,11 @@ export class SceneShare {
         const before = share.inside;
         const guests = (share.server.getConnectedParticipants?.() ?? []).filter((person) => person.connectionScope === 'remote');
         share.inside = new Map(guests.map((guest) => [guest.peerId, plainName(guest.displayName)]));
-        this.forgetExpired(share);
         const names = (from: Map<string, string>, without: Map<string, string>): string[] => [...from].filter(([id]) => !without.has(id)).map(([, name]) => name);
         const came = names(share.inside, before);
         const left = names(before, share.inside);
         if (came.length || left.length) {
             this.tell([...came.map((name) => `${name} is in the scene.`), ...left.map((name) => `${name} left the scene.`)].join(' '));
-        }
-    }
-
-    /** Requests that were answered or ran out are not waiting any more. */
-    private forgetExpired(share: Share): void {
-        const pending = new Set(share.server.getRemoteSessionAuthority?.().listPendingPairingRequests().map((request) => request.requestId));
-        for (const [id, waiting] of share.waiting) {
-            if (!pending.has(id) || waiting.expiresAt <= Date.now()) {
-                share.waiting.delete(id);
-            }
         }
     }
 

@@ -1413,7 +1413,7 @@
     "clipboard": "",
     "unusedAnswers": 0
   },
-  "participant details: a remote guest removed, the session revoked": {
+  "participant details: a remote guest removed, and kept out": {
     "console": [],
     "ui": [
       {
@@ -1421,7 +1421,7 @@
         "message": "Participant — Grace",
         "options": {
           "modal": true,
-          "detail": "Name         Grace\nRole         Guest\nAvatar       no-such-avatar\n\nClient       Browser\nConnection   Remote (cross-network)\nIP address   203.0.113.7\nConnected    <clock> · 2m 5s ago"
+          "detail": "Name         Grace\nRole         Guest\nAvatar       no-such-avatar\n\nClient       Browser\nConnection   Another network\nIP address   203.0.113.7\nConnected    <clock> · 2m 5s ago"
         },
         "items": [
           "Remove from Session"
@@ -1432,7 +1432,7 @@
         "message": "Remove Grace from the session?",
         "options": {
           "modal": true,
-          "detail": "Their remote session will be revoked: they will need a new invitation and pairing code to join again.\n\nThey will see a message explaining they were removed."
+          "detail": "The link will not work for them again while this server is open. You can let them back in from the People panel of the scene.\n\nThey will see a message explaining they were removed."
         },
         "items": [
           "Remove"
@@ -1440,7 +1440,7 @@
       },
       {
         "kind": "info",
-        "message": "Grace was removed. Their remote session was revoked.",
+        "message": "Grace was removed, and cannot come back in with the link.",
         "items": []
       }
     ],
@@ -1485,7 +1485,7 @@
         "message": "Participant — Ada (host)",
         "options": {
           "modal": true,
-          "detail": "Name         Ada (host)\nRole         Host\nAvatar       codexr-blue\n\nClient       Code-XR\nConnection   Local network\nIP address   127.0.0.1\nConnected    <clock> · 2m 5s ago"
+          "detail": "Name         Ada (host)\nRole         Host\nAvatar       codexr-blue\n\nClient       Code-XR\nConnection   This computer\nIP address   127.0.0.1\nConnected    <clock> · 2m 5s ago"
         },
         "items": []
       },
@@ -1558,7 +1558,7 @@
         "message": "Remove Linus from the session?",
         "options": {
           "modal": true,
-          "detail": "They are on the local network, so they can open the server address again unless you stop the server.\n\nThey will see a message explaining they were removed."
+          "detail": "The link will not work for them again while this server is open. You can let them back in from the People panel of the scene.\n\nThey will see a message explaining they were removed."
         },
         "items": [
           "Remove"
@@ -1569,7 +1569,7 @@
         "message": "Remove Linus from the session?",
         "options": {
           "modal": true,
-          "detail": "They are on the local network, so they can open the server address again unless you stop the server.\n\nThey will see a message explaining they were removed."
+          "detail": "The link will not work for them again while this server is open. You can let them back in from the People panel of the scene.\n\nThey will see a message explaining they were removed."
         },
         "items": [
           "Remove"
@@ -1577,7 +1577,7 @@
       },
       {
         "kind": "info",
-        "message": "Linus was removed from the session.",
+        "message": "Linus was removed, and cannot come back in with the link.",
         "items": []
       },
       {
@@ -1642,7 +1642,7 @@
         "message": "Remove Grace from the session?",
         "options": {
           "modal": true,
-          "detail": "Their remote session will be revoked: they will need a new invitation and pairing code to join again.\n\nThey will see a message explaining they were removed."
+          "detail": "The link will not work for them again while this server is open. You can let them back in from the People panel of the scene.\n\nThey will see a message explaining they were removed."
         },
         "items": [
           "Remove"
@@ -1658,7 +1658,7 @@
         "message": "Remove Grace from the session?",
         "options": {
           "modal": true,
-          "detail": "Their remote session will be revoked: they will need a new invitation and pairing code to join again.\n\nThey will see a message explaining they were removed."
+          "detail": "The link will not work for them again while this server is open. You can let them back in from the People panel of the scene.\n\nThey will see a message explaining they were removed."
         },
         "items": [
           "Remove"
