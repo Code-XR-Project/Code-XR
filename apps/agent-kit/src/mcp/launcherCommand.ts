@@ -5,7 +5,6 @@ import { AgentActionError, type AgentActions, type SceneInfo } from '@codexr/cor
 import { AgentVoiceMailbox } from '@codexr/core/voice/agentVoiceMailbox';
 import type { McpToolHandler, McpToolResult } from '@codexr/core/agent-context/mcpProtocol';
 import type { FileMetrics } from '@codexr/core/agent-context/analysisFiles';
-import { qrTerminalText } from '@codexr/core/xr/headsetQr';
 import type { FunctionMetric } from '@codexr/core/metrics/functionMetrics';
 import type { HeadsetAccess, KitRuntime, MeasuredTurn, RuntimeStatus } from '../runtime/kitRuntime';
 import { defaultExportFolder } from '../runtime/sceneExport';
@@ -14,7 +13,7 @@ import type { ShareNews, ShareStatus } from '../runtime/sceneShare';
 import { normalizeSettings, type KitSettings, type SettingValue } from '../settings/kitSettings';
 import { cleanChats, chatsOf, failedClause, keptClause } from './cleanChats';
 import { runConfig, showValue } from './launcherConfig';
-import { runShare, SHARE_USAGE, shareLine } from './launcherShare';
+import { describeHeadset, describeSharing, runShare, SHARE_USAGE, shareLine } from './launcherShare';
 import { completionTable } from './launcherCompletion';
 import { helpText, hotspotsText, isCommand, matchFile, metricsText, turnText } from './launcherReports';
 
@@ -76,6 +75,8 @@ export interface LauncherAnswer {
     readonly note?: string;
     /** Settings `/code-xr config` changed, for Claude Code to store. */
     readonly set?: Readonly<Record<string, SettingValue>>;
+    /** For the clipboard: the plugin's hooks put `value` there (links.js) and print `done`; `text` is for where they cannot. */
+    readonly copy?: { readonly value: string; readonly done: string };
     /** The scene is shared: the plugin's hooks show who wants to enter (share.js). */
     readonly shared?: true;
 }
@@ -181,34 +182,6 @@ function describeStatus(status: RuntimeStatus): string {
     ].join('\n');
 }
 
-/** What the person has to know about the certificate. */
-function certificateLines({ certificate, problem, named }: HeadsetAccess): string[] {
-    if (certificate === 'none') {
-        return ['Warning: without a certificate a VR headset shows the scene in its browser, but cannot enter VR, and anybody on this network could read what is sent. For VR: /code-xr config certificate code-xr, then /code-xr vr.'];
-    }
-    if (certificate === 'own') {
-        return [named.length
-            ? `Your certificate is not for this address, so the browser warns. If its name leads to this computer, use: ${named.join(', ')}`
-            : 'It uses your certificate. A device that does not trust who signed it warns the first time.'];
-    }
-    return [
-        ...(problem ? [`Your own certificate cannot be used (${problem}), so this is the one Code-XR makes. Put it right with /code-xr config certificateFile and certificateKey, then /code-xr vr.`] : []),
-        'The first time the browser warns about the certificate, which this computer made: choose Advanced, then Proceed.',
-    ];
-}
-
-function describeHeadset(access: HeadsetAccess): string {
-    return [
-        `A headset, a phone or another computer on this network opens it with: ${access.url}`,
-        qrTerminalText(access.url),
-        ...(access.others.length ? [`If it does not load, try: ${access.others.map((other) => `${other.url} (${other.name})`).join(', ')}`] : []),
-        ...certificateLines(access),
-        'If this computer\'s firewall asks, allow it on private networks.',
-        'Only who has this link gets in. They see the project\'s files and measurements, its Git history and this chat in Agent Flow (your prompts, the commands Claude runs), and can move things in the scene. They cannot talk to Claude, or open or change a file.',
-        '/code-xr vr shows this again. /code-xr vr off closes it, and it stays closed until /code-xr vr on.',
-    ].join('\n');
-}
-
 /** The folder an export goes to: a new one, or a dated one inside a folder that exists. */
 export function exportDestination(typed: string, root: string, target: string): string {
     const bare = typed.replace(/^@/, '').replace(/^(["'])(.*)\1$/, '$2');
@@ -264,11 +237,8 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
             noted.add(chat);
         }
         const opened = describeOpened(scene, waiting);
-        const onNetwork = options.runtime.currentSettings()['network'] === false
-            ? 'Only this computer can open it: the network is off. /code-xr vr on turns it on.'
-            // The scene is open either way: a computer on no network, or a port it cannot take, is only said.
-            : await options.runtime.openForHeadset().then(describeHeadset, (error: unknown) => `Not open to the network: ${error instanceof Error ? error.message : String(error)}`);
-        return { text: `${opened}\n\n${onNetwork}`, ...(note ? { note } : {}) };
+        const sharing = await describeSharing(options.runtime);
+        return { text: `${opened}\n\n${sharing}`, ...(note ? { note } : {}) };
     };
 
     const clean = (request: LauncherRequest, agreed: boolean): LauncherAnswer => {
@@ -333,37 +303,6 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
         return { text: back === 1 ? 'This chat has no turn yet.' : 'That turn was not kept: the last 20 are, from the first /code-xr in this repository on.' };
     };
 
-    /** Turns `network` on or off for good; the answer stores it in Claude Code. */
-    const setNetwork = async (network: boolean): Promise<Pick<LauncherAnswer, 'set'>> => {
-        const settings = options.runtime.currentSettings();
-        if (settings['network'] === network) {
-            return {};
-        }
-        await options.runtime.applySettings({ ...settings, network });
-        return { set: { network } };
-    };
-
-    /** `/code-xr vr [on|off]` (#1181), the same words as `share`. */
-    const vr = async (word: string): Promise<LauncherAnswer> => {
-        if (!['', 'on', 'off'].includes(word)) {
-            return { text: 'How to use it: /code-xr vr, /code-xr vr on, /code-xr vr off.' };
-        }
-        const { scene, servedHere, headset } = await options.runtime.status();
-        const stored = await setNetwork(word !== 'off');
-        if (word === 'off') {
-            return {
-                text: headset || stored.set
-                    ? `${headset ? 'The network cannot open the scene any more, and who came in that way is out. It stays open on this computer.' : 'The network is off.'} /code-xr keeps it closed until /code-xr vr on.`
-                    : 'The network was already off. /code-xr vr on turns it on.',
-                ...stored,
-            };
-        }
-        if (!scene || !servedHere) {
-            return { text: `No Code-XR scene is open from this chat. /code-xr opens it${stored.set ? ', on your network too' : ''}.`, ...stored };
-        }
-        return { text: describeHeadset(await options.runtime.openForHeadset()), ...stored };
-    };
-
     const refresh = async (): Promise<LauncherAnswer> => {
         const started = Date.now();
         const scene = await options.runtime.refreshInPlace();
@@ -420,8 +359,6 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
                 return await runShare(runtime, rest, request.confirmed) ?? { text: SHARE_USAGE };
             case 'clean-chats':
                 return rest && !agreed ? null : clean(request, agreed);
-            case 'vr':
-                return vr(rest.toLowerCase());
         }
         // The rest take no argument: a word more is a mistake, not something to ignore.
         if (rest) {

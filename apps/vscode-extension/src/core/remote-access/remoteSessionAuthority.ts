@@ -8,6 +8,7 @@ import {
     normalizeCollaborationProfile,
 } from '../collaboration/collaborationProfile';
 import { buildStarWarsDisplayName } from '../collaboration/anonymousName';
+import { INVITATION_TOKEN_BYTES } from './invitationLink';
 import {
     AuthenticatedCollaborationSession,
     CollaborationClientKind,
@@ -125,7 +126,7 @@ export class RemoteSessionAuthority {
 
     public createInvitation(): string {
         this.cleanup();
-        const token = this.randomToken(32);
+        const token = this.randomToken(INVITATION_TOKEN_BYTES);
         const hash = this.hash(token);
         this.invitations.set(hash, { hash });
         return token;

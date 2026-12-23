@@ -1,6 +1,7 @@
 import * as http from 'http';
 import * as crypto from 'crypto';
 import { CollaborationProfile, DEFAULT_COLLABORATION_PROFILE } from '../../collaboration/collaborationProfile';
+import { invitationTokenOf, isWholeInvitationToken } from '../../remote-access/invitationLink';
 import { RemoteSessionAuthority } from '../../remote-access/remoteSessionAuthority';
 import { CollaborationRoomServer } from '../collaboration/collaborationRoomServer';
 import { renderInvitationErrorPage, renderPairingPage } from './pairingPage';
@@ -161,12 +162,15 @@ export class RemotePairingApi {
     }
 
     public servePairingPage(res: http.ServerResponse, requestUrl: string): void {
-        const invitationToken = new URL(requestUrl, 'https://codexr.local')
-            .searchParams.get('invite') || '';
-        if (
-            !/^[a-zA-Z0-9_-]{20,100}$/.test(invitationToken)
-            || !this.deps.authority.isInvitationValid(invitationToken)
-        ) {
+        const invitationToken = invitationTokenOf(new URL(requestUrl, 'https://codexr.local'));
+        if (!isWholeInvitationToken(invitationToken)) {
+            this.sendGuestHtml(res, 404, renderInvitationErrorPage(
+                'This link is incomplete',
+                'A part of it is missing. If it takes two lines where you copied it, copy both of them, or use its QR code.',
+            ));
+            return;
+        }
+        if (!this.deps.authority.isInvitationValid(invitationToken)) {
             // A guest clicking a stale link gets an explanation, not raw JSON.
             this.sendGuestHtml(res, 404, renderInvitationErrorPage(
                 'This invitation is no longer valid',

@@ -92,8 +92,7 @@
     var next = hostPreferences();
     if (next.language !== before.language && next.language !== 'auto') { setLang(next.language); }
     if (next.readAloud !== before.readAloud && voice.speaker) {
-      voice.speaker.setEnabled(next.readAloud !== 'off');
-      voice.hud?.setReadAloud(voice.speaker.enabled());
+      setReadAloud(next.readAloud !== 'off');
     }
     if (next.enabled !== before.enabled) { setVoiceEnabled(next.enabled); }
   }
@@ -412,6 +411,11 @@
     if (voice.speaker.enabled()) { offerVoiceFirst(function () {}); }
   }
 
+  function setReadAloud(on) {
+    voice.speaker?.setEnabled(!!on);
+    voice.hud?.setReadAloud(!!on);
+  }
+
   function onAgents(agents, current) {
     // Turned off while a check was on its way: nothing is offered.
     if (voice.disabledByHost) { agents = []; current = null; }
@@ -690,7 +694,7 @@
     /** #1159: whether answers are read aloud (stored in this browser). */
     /** #1175 follow-up: skip to the next message of the chat waiting to be read (false when none is being read). */
     skipReading: skipReading,
-    setReadAloud: function (on) { voice.speaker?.setEnabled(!!on); voice.hud?.setReadAloud(!!on); return !!on; },
+    setReadAloud: function (on) { setReadAloud(on); return !!on; },
     /** #1159: picks the chat the words go to, by its id. */
     selectAgent: function (id) { return voice.link ? voice.link.select(id) : null; },
     startListening: startListening,

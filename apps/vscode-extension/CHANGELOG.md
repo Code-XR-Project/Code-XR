@@ -50,11 +50,14 @@
   - What the chat says after its answer when it goes on by itself (background sub-agents finishing) is read too, until you type in the terminal; reading never stalls on a message whose audio or synthesis failed (#1189).
 - **The invitation link says when it works** (#1174, #1179): you get it in seconds, and Code-XR tells you when Cloudflare has opened it, why when it does not open, and when it stops working.
 - **Sharing no longer fails now and then** (#1184): the link is found however `cloudflared` reports it, and a tunnel without a link is replaced by another.
+- **Claude Code plugin: the links to share a scene stand out** (#1197): a click copies them, and `/code-xr share copy` does it in any terminal.
+  - The code for somebody who wants to enter is copied as easily (#1199): from the terminal, or with a button on the scene's notice.
+- **A shared link copied from a terminal works** (#1195): a narrow terminal splits it into two lines, and the copy answered that the invitation was no longer valid. The link is shorter too, and one that was copied in part says so.
 - **A scene opens to the network whatever its port** (#1176): it failed when the port was close to 65535.
 - **Guests from other networks see less of your computer** (#1166): the folders above the project no longer reach them, and they never become host by themselves.
   - The same for devices of the local network, and for every path of a project on Windows (#1177).
-  - Claude Code plugin: `/code-xr share` (`on`, `off`) opens the scene to other networks after asking, with a link, its QR code and one code per guest, and without the chat's words (#1166, #1180).
-  - Claude Code plugin: `/code-xr` opens the scene to your local network too and gives its link and QR code; only that link gets in, it is the same port, and `/code-xr vr off` keeps it on this computer (#1181). The setting `certificate` chooses the one Code-XR makes, your own or none (#1186). Every chat of a project uses the scene that is already open, so there is only one (#1188).
+  - Claude Code plugin: `/code-xr share internet on` opens the scene to other networks after asking, with a link, its QR code and one code per guest, and without the chat's words (#1166, #1180, #1194).
+  - Claude Code plugin: `/code-xr` opens the scene to your local network too and gives its link and QR code; only that link gets in, it is the same port, and `/code-xr share off` keeps it on this computer (#1181, #1194). The setting `certificate` chooses the one Code-XR makes, your own or none (#1186). Every chat of a project uses the scene that is already open, so there is only one (#1188).
 - **More settings** (#1168), shared with the Code-XR IDE and the Claude Code plugin:
   - Folders to leave out of every analysis, by name (`codeXR.analysis.excludedFolders`).
   - What is read aloud: everything, only the final answer, or nothing (`codeXR.voice.readAloud`).
