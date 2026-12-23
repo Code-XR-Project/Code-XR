@@ -1249,7 +1249,6 @@
     openReplayFile: openReplayFile,
     loadLocalReplay: loadLocalReplay,
     leaveLocalReplay: leaveLocalReplay,
-    setMenu: setShareMenu,
     notice: shareNotice,
     snapshot: shareSnapshot,
     options: share.options

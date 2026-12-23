@@ -114,23 +114,6 @@
       return element;
     }
 
-    function removeMode(mode) {
-      if (mode === 'single') {
-        return detachNormalRoots('remove-single-mode');
-      }
-      var removed = 0;
-      getModeRoots(mode).forEach(function (element) {
-        removeElement(element);
-        removed += 1;
-      });
-      registeredRoots.forEach(function (entry, key) {
-        if (entry.mode === mode) {
-          registeredRoots.delete(key);
-        }
-      });
-      return removed;
-    }
-
     function isPreservedRoot(element) {
       return element?.getAttribute?.('data-codexr-preserve') === 'true';
     }
@@ -317,7 +300,6 @@
     root.CodeXRAnalysisSurfaceRuntime = {
       getSurface: function () { return getSurface(true); },
       mountRoot: mountRoot,
-      removeMode: removeMode,
       preserveModeRoots: preserveModeRoots,
       clearForSelection: clearForSelection,
       setNormalVisible: setNormalVisible,

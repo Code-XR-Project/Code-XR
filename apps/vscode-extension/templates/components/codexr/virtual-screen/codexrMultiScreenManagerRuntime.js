@@ -846,10 +846,6 @@
           showChrome: true,
         });
       },
-
-      tickBehavior: function () {
-        // No grouped behavior in simplified manager.
-      },
     });
   }
 

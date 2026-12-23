@@ -352,7 +352,6 @@
       healthHudModel: healthHudModel,
       healthOfDataset: healthOfDataset,
       frameTimeMs: frameTimeMs,
-      getHealth: function () { return state.health || null; },
       healthDatasetUrl: healthDatasetUrl,
       requestHealth: requestHealth,
       overlayBackgroundLayout: overlayBackgroundLayout,

@@ -448,7 +448,7 @@
       var spot = spots[actor];
       spots[actor] = {
         x: cx + across.x * offset, y: cy, z: cz + across.z * offset, ground: spot.ground,
-        crowded: true, crowdRank: k, laneActor: top, crowd: { actors: group.slice(), x: cx, z: cz, right: { x: across.x, z: across.z } },
+        crowded: true, laneActor: top, crowd: { actors: group.slice(), x: cx, z: cz, right: { x: across.x, z: across.z } },
       };
     });
   }

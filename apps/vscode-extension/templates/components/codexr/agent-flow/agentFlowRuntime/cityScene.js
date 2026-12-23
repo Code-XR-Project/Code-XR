@@ -11,14 +11,14 @@
   //
   // Everything else on the table (workers, effects, overlays) goes through the
   // API a city returns (createCity) and the component exposes:
-  //   getBuildingTop(i) -> {x, y, z}   getBuildingEntity(i)   getFootprint(i)
+  //   getBuildingTop(i) -> {x, y, z}   getFootprint(i)
   //   setBuildingHeight(i, h, animate) setBuildingColor(i, hex)
   //   addScaffold(i, options) / removeScaffold(i)   setRoofTint(i, hex|null)
   //   demolish(i)   raise(i, h)   setFoundation(i, on)   setHazard(i, kind|null)
   //   setFadeTarget(i, alpha)  (see-through: a faded building moves from the
   //   opaque mesh to the ghost layer, see seeThrough.js)
-  // Instanced buildings have no entity of their own: getBuildingEntity returns
-  // the shared buildings entity, with the index as instanceId on intersections.
+  // Instanced buildings have no entity of their own: an intersection carries the
+  // index as instanceId.
 
   var PLATE_STEP = 0.006;
   var FOOTPRINT_FILL = 0.86;
@@ -562,12 +562,6 @@
     c.hazards[key] = band;
   }
 
-  function clearHazards(c, slot) {
-    Object.keys(c.hazards).forEach(function (key) {
-      if (key.indexOf(slot + ':') === 0) { c.group.remove(c.hazards[key]); delete c.hazards[key]; }
-    });
-  }
-
   function hazardIndexes(c, slot) {
     return Object.keys(c.hazards).filter(function (key) { return key.indexOf(slot + ':') === 0; }).map(function (key) { return Number(key.split(':')[1]); });
   }
@@ -777,7 +771,6 @@
       return file ? { w: file.w * FOOTPRINT_FILL, d: file.d * FOOTPRINT_FILL } : { w: 0, d: 0 };
     },
     getHeight: function (c, index) { return c.heights[index] || 0; },
-    getBuildingEntity: function (c) { return c.buildingsEl; },
     setBuildingHeight: function (c, index, height, animate, durationMs) {
       if (!c.files[index]) { return false; }
       var target = Math.max(0, Number(height) || 0);
@@ -872,7 +865,6 @@
     },
     setFoundation: setFoundation,
     setHazard: setHazard,
-    clearHazards: clearHazards,
     hazardIndexes: hazardIndexes,
     isAnimating: function (c) { return hasOwnKeys(c.heightAnims); },
     /** Per-frame: height tweens, crumbling, crane swing, tape pulse. Returns true while heights move. */

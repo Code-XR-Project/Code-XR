@@ -931,7 +931,6 @@
       onReply: onReply,
       onProgress: onProgress,
       onHear: onHear,
-      screenControls: SCREEN_CONTROLS,
       onHostPreferences: onHostPreferences,
       skipReading: skipReading,
       stopReading: stopReading,

@@ -261,7 +261,6 @@
       flushInitialSharedState,
       applySharedScreenState,
       handleCollaborationMessage,
-      getSharedScreenState: buildSharedScreenState,
       setManagerCallbacks(callbacks) {
         refs.managerCallbacks = callbacks || null;
         return api;
