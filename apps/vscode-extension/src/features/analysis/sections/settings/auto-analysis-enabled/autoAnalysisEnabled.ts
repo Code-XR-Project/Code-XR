@@ -62,7 +62,7 @@ export class AutoAnalysisEnabledSetting {
      * Toggle auto-analysis enabled state
      */
     async toggleEnabled(): Promise<boolean> {
-        const newState = !this.currentEnabled;
+        const newState = !await this.storage.getAutoAnalysisEnabled();
         await this.setEnabled(newState);
         return newState;
     }

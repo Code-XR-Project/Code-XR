@@ -69,7 +69,7 @@ export class ViewThemeSetting {
      * Toggle between Dark and Light themes
      */
     async toggleTheme(): Promise<ViewTheme> {
-        this.currentTheme = this.currentTheme === 'Dark' ? 'Light' : 'Dark';
+        this.currentTheme = await this.storage.getViewTheme() === 'Dark' ? 'Light' : 'Dark';
         
         logger.debug(() => `View theme switched to ${this.currentTheme}`);
         

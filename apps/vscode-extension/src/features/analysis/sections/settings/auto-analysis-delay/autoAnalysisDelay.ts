@@ -85,7 +85,7 @@ export class AutoAnalysisDelaySetting {
         this.currentDelayConfig = {
             type: 'Custom',
             customMs: clampedMs,
-            autoAnalysisEnabled: this.currentDelayConfig.autoAnalysisEnabled
+            autoAnalysisEnabled: await this.storage.getAutoAnalysisEnabled()
         };
         
         logger.debug(() => `Auto-analysis delay set to custom ${clampedMs}ms`);
@@ -102,7 +102,7 @@ export class AutoAnalysisDelaySetting {
         this.currentDelayConfig = {
             type: delayType,
             customMs: delayType === 'Custom' ? this.currentDelayConfig.customMs : undefined,
-            autoAnalysisEnabled: this.currentDelayConfig.autoAnalysisEnabled
+            autoAnalysisEnabled: await this.storage.getAutoAnalysisEnabled()
         };
         await this.saveDelayToSettings();
     }

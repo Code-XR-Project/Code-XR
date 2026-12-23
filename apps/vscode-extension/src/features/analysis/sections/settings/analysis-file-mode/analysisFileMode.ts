@@ -57,7 +57,7 @@ export class AnalysisFileSetting {
      * Toggle between XR and LivePanel modes
      */
     async toggleMode(): Promise<AnalysisFileMode> {
-        this.currentMode = this.currentMode === 'XR' ? 'LivePanel' : 'XR';
+        this.currentMode = await this.storage.getAnalysisFileMode() === 'XR' ? 'LivePanel' : 'XR';
         logger.debug(() => `Analysis file mode switched to ${this.currentMode}`);
         
         await this.saveModeToSettings();
