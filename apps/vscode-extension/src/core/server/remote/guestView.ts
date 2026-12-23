@@ -11,7 +11,7 @@ import { sendErrorResponse } from '../http/httpRespond';
  *   user name among them) never leaves it: `C:\Users\Ana\shop\src` reads
  *   `C:\-\-\shop\src`. As many folders as before, so the city is laid out the
  *   same for everyone; a guest's own messages are read back the other way;
- * - without the chat (`chatVisible: false`), Agent Flow is the reduced one of
+ * - without the chat (`chatVisible: false`, how it starts), Agent Flow is the reduced one of
  *   agentFlowGuestView.ts;
  * - the conversation of the panel beside the shared screen (#1202) is empty
  *   until the host says otherwise (`conversationVisible`), except for the
@@ -72,14 +72,14 @@ const HOST_ONLY_PATHS = new Set(['/api/historical/cancel']);
 
 export class GuestView {
     /** Whether guests see the words of the chat in Agent Flow. */
-    public chatVisible = true;
+    public chatVisible: boolean;
     /** Whether they read what is said to the chat from the scene, and its answers. */
     public conversationVisible: boolean;
     private cached: { root: string; toGuest: Rewrite[]; fromGuest: Rewrite[] } | null = null;
 
-    /** `getRoot`: the folder of the project, once it is known. `fromNetwork`: people of the local network, who read the conversation always. */
+    /** `getRoot`: the folder of the project, once it is known. `fromNetwork`: people of the local network, who read the chat always. Guests from another network never do until the host says so (#1219). */
     constructor(private readonly getRoot: () => string | null, fromNetwork = false) {
-        this.conversationVisible = fromNetwork;
+        this.chatVisible = this.conversationVisible = fromNetwork;
     }
 
     private paths(): { toGuest: Rewrite[]; fromGuest: Rewrite[] } {

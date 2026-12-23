@@ -45,7 +45,7 @@
   };
   let TEXT = {
     en: {
-      title: 'Chat', you: 'You', someone: 'Somebody', ai: 'AI',
+      title: 'Chat', you: 'You', someone: 'Somebody', typed: 'In the chat', ai: 'AI',
       empty: 'What you say or type to {agent}, and its answers, stay here.',
       emptyGuest: 'What is said to the AI, and its answers, will show here.',
       talk: 'Hold V to talk, / to type', talkVr: 'Hold Y or B to talk',
@@ -53,7 +53,7 @@
       working: '{agent} is working\u2026', next: 'Next ({count})'
     },
     es: {
-      title: 'Chat', you: 'T\u00fa', someone: 'Alguien', ai: 'IA',
+      title: 'Chat', you: 'T\u00fa', someone: 'Alguien', typed: 'En el chat', ai: 'IA',
       empty: 'Aqu\u00ed queda lo que le dices o escribes a {agent} y lo que te responde.',
       emptyGuest: 'Aqu\u00ed se ver\u00e1 lo que se le diga a la IA y lo que responda.',
       talk: 'Mant\u00e9n V para hablar, / para escribir', talkVr: 'Mant\u00e9n Y o B para hablar',
@@ -438,7 +438,8 @@
   /** The last thing said is the person's, or the chat's before its answer. */
   function isWorking() {
     let last = state.entries[state.entries.length - 1];
-    return !!last && (last.who === 'person' || !last.final) && Date.now() - state.receivedAt < WORKING_MS;
+    // An old conversation shown for the first time (#1224) is not one that is going on.
+    return !!last && (last.who === 'person' || !last.final) && Date.now() - state.receivedAt < WORKING_MS && state.receivedAt - last.at < WORKING_MS;
   }
 
   function messagesNow() {
@@ -447,7 +448,7 @@
       let person = entry.who === 'person';
       return {
         who: entry.who, at: entry.at, text: entry.text,
-        name: person ? (!entry.name ? say('someone') : entry.name === me ? say('you') : entry.name) : String(entry.name || say('ai')).split(' \u00b7 ')[0],
+        name: person ? (entry.typed ? say('typed') : !entry.name ? say('someone') : entry.name === me ? say('you') : entry.name) : String(entry.name || say('ai')).split(' \u00b7 ')[0],
         note: ''
       };
     });
@@ -653,7 +654,7 @@
 
   function cleanEntries(list) {
     return (Array.isArray(list) ? list : []).filter(function (entry) { return entry && typeof entry.text === 'string' && entry.text; }).map(function (entry) {
-      return { id: String(entry.id || ''), who: entry.who === 'person' ? 'person' : 'agent', name: String(entry.name || ''), text: entry.text, at: Number(entry.at) || 0, final: entry.final !== false };
+      return { id: String(entry.id || ''), who: entry.who === 'person' ? 'person' : 'agent', name: String(entry.name || ''), text: entry.text, at: Number(entry.at) || 0, final: entry.final !== false, typed: entry.typed === true };
     });
   }
 

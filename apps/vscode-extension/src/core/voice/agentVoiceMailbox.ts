@@ -257,6 +257,20 @@ export class AgentVoiceMailbox {
         await fs.promises.rm(this.inboxDir(id), { recursive: true, force: true });
     }
 
+    /** The process that says now that this chat listens, or null. */
+    async listenerPid(id: string, now: number = Date.now()): Promise<number | null> {
+        const listener = isListenerId(id) ? parseListener(await readJson(this.listenerFile(id))) : null;
+        return listener && now - listener.updatedAt <= LISTENER_FRESH_MS ? listener.pid : null;
+    }
+
+    /** Like `withdraw`, unless another process listens for the same chat by now: then it is theirs. */
+    async withdrawOwn(id: string): Promise<void> {
+        const pid = await this.listenerPid(id);
+        if (pid === null || pid === process.pid) {
+            await this.withdraw(id);
+        }
+    }
+
     private ownerFile(sceneRoot: string): string {
         const key = path.resolve(sceneRoot);
         const hash = crypto.createHash('sha256').update(process.platform === 'win32' || process.platform === 'darwin' ? key.toLowerCase() : key).digest('hex').slice(0, 24);

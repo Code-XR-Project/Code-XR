@@ -29,6 +29,10 @@ export type SessionCreationResult =
     | { kind: 'created'; session: UnifiedAnalysisSession }
     | { kind: 'duplicate'; existing: UnifiedAnalysisSession };
 
+/** An analysis that did not open: it has a reason, and nothing to show. */
+export function isFailedSession(session: { readonly status?: string }): boolean {
+    return session.status === 'error' || session.status === 'failed';
+}
 
 export class UnifiedSessionRegistry {
     private static instance: UnifiedSessionRegistry;
@@ -127,6 +131,7 @@ export class UnifiedSessionRegistry {
             };
 
             this.sessions.set(id, session);
+            this.forgetFailed(session);
 
             try {
                 if (params.targetType === 'file') {
@@ -155,6 +160,16 @@ export class UnifiedSessionRegistry {
         } catch (error) {
             logger.error('Error creating session:', error);
             throw error;
+        }
+    }
+
+    /** #1231: launching again takes away the row of the attempt that failed before opening. */
+    private forgetFailed(next: UnifiedAnalysisSession): void {
+        for (const old of this.getAllSessions()) {
+            if (old.id !== next.id && isFailedSession(old) && !old.serverId && old.analysisMode === next.analysisMode
+                && old.targetType === next.targetType && old.isDeep === next.isDeep && targetKey(old.targetPath) === targetKey(next.targetPath)) {
+                this.removeSession(old.id);
+            }
         }
     }
 

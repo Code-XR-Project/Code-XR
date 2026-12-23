@@ -64,15 +64,11 @@ export class ChartTypeDirectorySetting {
     }
 
     /**
-     * Set chart type for current mode
+     * Set chart type, with the mapping it starts with (#1230)
      */
     async setChartType(chartType: ChartType): Promise<void> {
-        await this.storage.setDirectoryChartType(chartType);
+        await this.storage.chooseChart('directory', chartType);
         logger.debug(() => `Set chart type: ${chartType}`);
-
-        // Clear all dimension mappings when chart type changes
-        await this.storage.setDimensionMappingDirectory({});
-        logger.debug(() => `Dimension mappings cleared for new chart type: ${chartType}`);
     }
 
     /**

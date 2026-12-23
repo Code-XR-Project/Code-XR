@@ -338,6 +338,8 @@ export function createEmptyFileEntry(filePath: string, rootPath?: string): Analy
         totalHalsteadVolume: 0,
         totalHalsteadBugs: 0,
         fileSizeBytes: 0,
+        recentCommits: 0,
+        heat: 0,
         file_path: publicFilePath,
     };
 }

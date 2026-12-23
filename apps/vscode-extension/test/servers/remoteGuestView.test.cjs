@@ -50,7 +50,8 @@ test('the conversation with the AI is for guests only once the host says so (#12
     const entity = { entityKind: 'agent-chat', entityId: 'main', agentName: SECRET, entries: [{ text: SECRET }] };
     const view = new GuestView(() => null);
     const both = () => view.message({ type: 'entity-updated', payload: entity }) + view.message({ type: 'room-snapshot', payload: { entities: [entity] } });
-    assert.equal(view.chatVisible, true, 'the scene of the extension and the IDE: Agent Flow with its words');
+    assert.equal(view.chatVisible, false, 'in every host, Agent Flow without its words until the person allows it (#1219)');
+    assert.equal(new GuestView(() => null, true).chatVisible, true, 'the local network reads it');
     assert.doesNotMatch(both(), new RegExp(SECRET));
     view.conversationVisible = true;
     assert.match(both(), new RegExp(SECRET));
@@ -126,7 +127,7 @@ test('through the tunnel: the link and a code to enter, no chat, no role of host
             const port = await freePort();
             const server = new HttpServer({ port, host: '127.0.0.1', staticRoot: folder, extensionContext: fakeExtensionContext({ root: folder }) });
             await server.start();
-            server.setRemoteChatVisible(false);
+            // Nobody said anything about the chat: guests do not read it (#1219).
             const url = '/agent-flow/agent-flow-3.json';
 
             // The link alone opens nothing.

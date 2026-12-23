@@ -38,8 +38,8 @@ const NOW = Date.UTC(2026, 0, 15, 12, 0, 0);
 const CONNECTED_AT = new Date(NOW - 125_000);
 
 const PUBLIC_STATICS = [
-    'showServerActions', 'openInBrowser', 'openInPanel', 'copyUrl', 'copyLanUrl',
-    'startRemoteAccess', 'copyRemoteInvitation', 'stopRemoteAccess',
+    'showServerActions', 'openInBrowser', 'openInPanel', 'copyUrl', 'copyLanUrl', 'toggleLan',
+    'startRemoteAccess', 'copyRemoteInvitation', 'stopRemoteAccess', 'toggleGuestChat',
     'showParticipantDetails', 'removeParticipant', 'regeneratePairingCode',
     'showRemoteStatus', 'stopServer', 'showServerDetails', 'stopAllServers',
     'refreshServers',
@@ -161,6 +161,8 @@ const SHARED_STATE = {
     pendingRequests: 2,
 };
 
+const LAN_KEY = 'k7m2qxab';
+
 const pick = (label) => (items) => items.find((item) => item.label === label);
 
 /**
@@ -224,7 +226,7 @@ const SCENARIOS = {
     'quick pick with the remote setting on: Start remote connection': {
         servers: [HTTP_SERVER],
         remoteEnabled: true,
-        answers: [pick('Start remote connection')],
+        answers: [pick('Start remote connection'), 'Share it'],
         run: async (H, ids) => H.call('showServerActions', ids[0]),
     },
     'quick pick on a starting tunnel lists the shared entries': {
@@ -272,8 +274,20 @@ const SCENARIOS = {
             await H.call('copyLanUrl', ids[1]);
         },
     },
+    'the local network of one server: closed, opened with another link, and on no network': {
+        servers: [HTTPS_SERVER],
+        run: async (H, ids) => {
+            await H.call('toggleLan', ids[0]);
+            await H.call('copyLanUrl', ids[0]);
+            await H.call('toggleLan', ids[0]);
+            await H.call('toggleLan', ids[0]);
+            H.setLocalIp('localhost');
+            await H.call('toggleLan', ids[0]);
+        },
+    },
     'remote access through the manager': {
         servers: [HTTP_SERVER],
+        answers: ['Share it'],
         run: async (H, ids) => {
             await H.call('startRemoteAccess', ids[0]);
             await H.call('copyRemoteInvitation', ids[0]);
@@ -283,7 +297,21 @@ const SCENARIOS = {
     'remote access started but not shared: no clipboard': {
         servers: [HTTP_SERVER],
         remoteStartState: { status: 'starting', pendingRequests: 0 },
+        answers: ['Share it'],
         run: async (H, ids) => H.call('startRemoteAccess', ids[0]),
+    },
+    'sharing not agreed to: nothing starts': {
+        servers: [HTTP_SERVER],
+        run: async (H, ids) => H.call('startRemoteAccess', ids[0]),
+    },
+    'the AI chat for guests: not agreed, agreed, and taken back without asking': {
+        servers: [{ ...HTTP_SERVER, remoteAccess: SHARED_STATE }, { ...HTTPS_SERVER, remoteAccess: { ...SHARED_STATE, guestsReadChat: true } }],
+        answers: [undefined, 'Let them read it'],
+        run: async (H, ids) => {
+            await H.call('toggleGuestChat', ids[0]);
+            await H.call('toggleGuestChat', ids[0]);
+            await H.call('toggleGuestChat', ids[1]);
+        },
     },
     'participant details: a remote guest removed, and kept out': {
         servers: [{ ...HTTP_SERVER, runtime: 'participants' }],
@@ -475,8 +503,9 @@ async function runScenario(scenario) {
                     throw new Error('no browser available');
                 }
             };
-            const { NetworkUtils } = loaded('core/server/networkUtils.js');
-            NetworkUtils.getLocalIPAddress = () => localIp;
+            // #1220: the servers start open to the network, each with its link.
+            loaded('core/server/networkListener.js').createNetworkKey = () => 'newkey22';
+            loaded('core/server/lanAddress.js').lanAddresses = () => (localIp === 'localhost' ? [] : [{ name: 'eth0', address: localIp }]);
             const { ServerSettingsManager } = loaded('core/server/serverSettingsManager.js');
             ServerSettingsManager.getInstance = () => ({
                 getServerSettings: () => ({ remoteAccess: { enabled: scenario.remoteEnabled === true } }),
@@ -492,6 +521,9 @@ async function runScenario(scenario) {
                 },
                 stopSharing: async (...args) => {
                     transcript.calls.push(['stopSharing', ...args]);
+                },
+                setGuestsReadChat: (...args) => {
+                    transcript.calls.push(['setGuestsReadChat', ...args]);
                 },
                 stopAll: async () => {
                     transcript.calls.push(['stopAll']);
@@ -516,7 +548,11 @@ async function runScenario(scenario) {
             const ids = [];
             for (const config of scenario.servers || []) {
                 const { remoteAccess, runtime, ...registration } = config;
-                const server = registry.registerServer({ ...registration, serverInstance: buildRuntime(runtime, transcript.calls) });
+                const server = registry.registerServer({ ...registration, serverInstance: buildRuntime(runtime, transcript.calls) ?? {} });
+                const certificate = registration.certMode === 'http' ? 'none' : 'generated';
+                server.serverInstance.openToNetwork = async () => ({ port: registration.port, certificate, names: [] });
+                server.serverInstance.closeToNetwork = () => transcript.calls.push(['closeToNetwork']);
+                server.lan = { key: LAN_KEY, url: 'the link before this network', named: [], others: [] };
                 if (remoteAccess) {
                     server.remoteAccess = { ...remoteAccess };
                 }
@@ -574,9 +610,9 @@ test('server action transcripts match the golden file written on the unsplit han
 });
 
 test('server actions: the clipboard strings and stopAll, stated outright', () => {
-    assert.equal(transcripts['quick pick on an HTTP server: Copy URL then Network URL'].clipboard, 'http://192.0.2.10:3000');
+    assert.equal(transcripts['quick pick on an HTTP server: Copy URL then Network URL'].clipboard, 'http://192.0.2.10:3000/k7m2qxab');
     assert.equal(transcripts['copy URL: Local, cancelled, and on localhost'].clipboard, 'https://localhost:3443');
-    assert.equal(transcripts['copy the LAN URL'].clipboard, 'https://192.0.2.10:3443');
+    assert.equal(transcripts['copy the LAN URL'].clipboard, 'https://192.0.2.10:3443/k7m2qxab');
     assert.equal(transcripts['remote access through the manager'].clipboard, SHARED_STATE.invitationUrl);
     assert.equal(transcripts['remote access started but not shared: no clipboard'].clipboard, '');
 

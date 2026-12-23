@@ -5,7 +5,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { scenePathOf, revealInScene, REVEAL_IN_SCENE_MESSAGE } = require('../../out/core/server/analysis/sceneReveal.js');
+const sceneReveal = require('../../out/core/server/analysis/sceneReveal.js');
+
+const { scenePathOf, revealInScene, REVEAL_IN_SCENE_MESSAGE } = sceneReveal;
 const { getActiveServerRegistry } = require('../../out/core/server/registry/activeServerRegistry.js');
 
 test('#178 the scene path of a file is relative to the analysed folder, with forward slashes', () => {
@@ -40,7 +42,7 @@ test('#178 every running scene that holds the file is asked, the others are not'
 });
 
 test('#637 the risk lens asks for the forecast mode; menu arguments carry no options', () => {
-    const { revealOptionsOf } = require('../../out/core/server/analysis/sceneReveal.js');
+    const { revealOptionsOf } = sceneReveal;
     assert.deepEqual(revealOptionsOf({ mode: 'forecast' }), { mode: 'forecast' });
     assert.deepEqual(revealOptionsOf({ mode: 'forecast', tour: true }), { mode: 'forecast', tour: true }, '#646: Tour in XR');
     assert.deepEqual(revealOptionsOf({ tour: true }), {}, 'a tour needs the forecast');
@@ -74,7 +76,7 @@ test('#637 the risk lens asks for the forecast mode; menu arguments carry no opt
 });
 
 test('#1013 the team commands ask every running scene, with no file, for the forecast\'s Team layer, replay or newcomer tour', () => {
-    const { revealOptionsOf, revealPayloadOptions, showTeamInScenes } = require('../../out/core/server/analysis/sceneReveal.js');
+    const { revealOptionsOf, revealPayloadOptions, showTeamInScenes } = sceneReveal;
     assert.deepEqual(revealOptionsOf({ mode: 'forecast', team: 'replay' }), { mode: 'forecast', team: 'replay' });
     assert.deepEqual(revealOptionsOf({ team: 'tour' }), {}, 'the team lives in the forecast');
     assert.deepEqual(revealOptionsOf({ mode: 'forecast', team: 'dance' }), { mode: 'forecast' });
@@ -97,7 +99,7 @@ test('#1013 the team commands ask every running scene, with no file, for the for
 });
 
 test('#1141 an agent\'s pointing carries who points and the function; viewers are the people in those scenes\' rooms', () => {
-    const { revealOptionsOf, revealPayloadOptions, sceneViewerCount } = require('../../out/core/server/analysis/sceneReveal.js');
+    const { revealOptionsOf, revealPayloadOptions, sceneViewerCount } = sceneReveal;
     assert.deepEqual(revealPayloadOptions({ fly: true, by: 'Claude', function: 'parse' }), { fly: true, by: 'Claude', function: 'parse' });
     assert.deepEqual(revealPayloadOptions({ fly: true }), { fly: true });
     assert.deepEqual(revealPayloadOptions({ moveCamera: true }), { moveCamera: true });

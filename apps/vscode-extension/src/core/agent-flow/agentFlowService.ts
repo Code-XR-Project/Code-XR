@@ -18,6 +18,7 @@ import { buildAgentFlowDataset } from './agentFlowBuilder';
 import { buildAgentFlowForecast, type AgentFlowForecastState } from './agentFlowForecast';
 import type { CityLayout } from './agentFlowLayout';
 import { type AgentTraceSource, type DiscoveryOptions, listAgentTraceSources, onLiveAgentTraceSourcesChanged, summarizeSource } from './agentTraceSources';
+import type { AgentChatMessage } from './chatMessages';
 import { deleteClaudeCodeChatOrExplain, type DeletedClaudeCodeChat } from './claudeCodeChats';
 
 export const AGENT_FLOW_FOLDER = 'agent-flow';
@@ -45,6 +46,9 @@ export interface AgentFlowForecastSource {
     ensure(): void;
     onChange(listener: () => void): () => void;
 }
+
+/** The conversation of the open session (#1224): `first` with what there was when it opened, then what is new. */
+export type ChatMessagesListener = (source: AgentTraceSource, messages: readonly AgentChatMessage[], first: boolean) => void;
 
 export interface AgentFlowServiceOptions {
     /** The analysed folder (absolute). */
@@ -157,6 +161,8 @@ export class AgentFlowService {
     private timer: NodeJS.Timeout | null = null;
     private entity: AgentFlowEntity = { entityKind: 'agent-flow', entityId: 'main', status: 'idle', revision: 0, datasetUrl: null, sourceId: null, live: false };
     private readonly listeners = new Set<(entity: AgentFlowEntity) => void>();
+    private readonly chatListeners = new Set<ChatMessagesListener>();
+    private stopMessages: (() => void) | null = null;
     private lastDataset: AgentFlowDataset | null = null;
     private disposed = false;
     /** Functions per root-relative path, filled by the provider (whole root once, written files after). */
@@ -189,6 +195,24 @@ export class AgentFlowService {
     public onEntity(listener: (entity: AgentFlowEntity) => void): () => void {
         this.listeners.add(listener);
         return () => this.listeners.delete(listener);
+    }
+
+    /** Follows the conversation of every session opened from now on. */
+    public onChatMessages(listener: ChatMessagesListener): () => void {
+        this.chatListeners.add(listener);
+        return () => { this.chatListeners.delete(listener); };
+    }
+
+    private followMessages(source: AgentTraceSource): void {
+        if (this.chatListeners.size === 0) { return; }
+        let first = true;
+        const tell = (messages: readonly AgentChatMessage[]): void => {
+            for (const listener of this.chatListeners) { listener(source, messages, first); }
+            first = false;
+        };
+        this.stopMessages = source.followMessages?.(tell) ?? null;
+        // Nothing written yet: the panel leaves the session before it all the same.
+        if (first && this.stopMessages) { tell([]); }
     }
 
     /**
@@ -229,6 +253,12 @@ export class AgentFlowService {
         return deleted;
     }
 
+    /** Chats of this folder were deleted by a command (#1222): the table stops showing one of them, and the picker drops them. */
+    public forgetSources(sourceIds: readonly string[]): void {
+        if (this.entity.sourceId && sourceIds.includes(this.entity.sourceId)) { this.close(); }
+        this.setEntity({ sourcesRevision: (this.entity.sourcesRevision ?? 0) + 1 });
+    }
+
     /** Opens a source object directly (the IDE's live chats, tests). */
     public openSource(source: AgentTraceSource): AgentFlowEntity {
         this.close(false);
@@ -245,6 +275,7 @@ export class AgentFlowService {
             this.events.push(...events);
             this.schedule();
         });
+        this.followMessages(source);
         // A session with no events yet still gets its (empty) city at once.
         this.schedule(0);
         return this.entity;
@@ -258,6 +289,8 @@ export class AgentFlowService {
     public close(publish = true): void {
         this.stopFollow?.();
         this.stopFollow = null;
+        this.stopMessages?.();
+        this.stopMessages = null;
         this.source = null;
         this.events = [];
         this.lastDataset = null;
@@ -274,6 +307,7 @@ export class AgentFlowService {
         this.stopForecast = null;
         this.stopSourcesWatch();
         this.listeners.clear();
+        this.chatListeners.clear();
     }
 
     /** The analysis re-ran (the agent saved files): rebuild for fresh deltas. */

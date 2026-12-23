@@ -1,0 +1,23 @@
+/**
+ * What the person is told before the scene opens to other networks, and
+ * before its guests read the AI chat (#1166, #1219). One text for every host:
+ * `core/server/remote/guestView.ts` holds the guests to it, so change both or
+ * neither. `ai` is how the host calls the agent: "Claude" in Claude Code,
+ * "your AI agent" where it can be another.
+ */
+
+/** What a guest from another network sees, does not see, and can do. */
+export function guestTerms(ai: string, chat: string): string[] {
+    return [
+        `They see: this project's name, its files and functions with their paths and measurements, its dependencies, its Git history (commit messages and authors), which files ${ai} reads and changes, and any screen you share in the scene.`,
+        `They do not see: the code, the text of ${chat}, the commands ${ai} runs, or where the project is on this computer.`,
+        `They can move around, change which analysis everybody sees and start comparisons, and share their own screen. They cannot talk to ${ai}, or open or change a file.`,
+    ];
+}
+
+/** What letting the guests read the chat gives them. */
+export function guestChatTerms(ai: string, chat: string): string {
+    return `They will see your prompts, the commands ${ai} runs, the titles of its steps and sub-agents, and the names of your MCP servers: those of ${chat} so far, and what comes next.`;
+}
+
+export const HOW_GUESTS_ENTER = 'Cloudflare gives it a temporary public link. To enter, each person needs the link and a code that only you see.';

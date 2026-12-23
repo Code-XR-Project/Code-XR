@@ -91,7 +91,7 @@ export class ChartTypeFileSetting {
     }
 
     /**
-     * Set chart type and intelligently clean dimension mappings
+     * Set chart type, with the mapping it starts with (#1230)
      */
     async setChartType(chartType: string): Promise<void> {
         logger.debug(() => `Setting chart type to: ${chartType}`);
@@ -101,18 +101,7 @@ export class ChartTypeFileSetting {
             throw new Error(`Invalid chart type: ${chartType}`);
         }
 
-        // Get current dimension mappings before changing chart type
-        const currentMappings = await this.storage.getDimensionMappingFile();
-        logger.debug(`[DIMENSION_CLEANER] Current mappings before chart change:`, currentMappings);
-
-        // Save the new chart type
-        const validChartType = chartType as ChartType;
-        await this.storage.setChartTypeFile(validChartType);
-        logger.debug(() => `Chart type saved successfully: ${chartType}`);
-
-        // Clear all dimension mappings when chart type changes
-        await this.storage.setDimensionMappingFile({});
-        logger.debug(() => `Dimension mappings cleared for new chart type: ${chartType}`);
+        await this.storage.chooseChart('file', chartType as ChartType);
     }
 
     /**

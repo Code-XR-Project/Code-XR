@@ -644,7 +644,6 @@ test('LivePanel dependency graph summary REST endpoint is thin and reuses the ex
   assert.match(server, /public async handleDependencyGraphSummary\(/);
   assert.match(server, /this\.dependencyGraphService\.getAvailability\(\)/);
   assert.match(server, /scope\.kind !== 'directory'/);
-  assert.match(server, /this\.dependencyGraphService\.isBusy\(\)/);
   assert.match(server, /await this\.dependencyGraphService\.analyze\(\)/);
 });
 

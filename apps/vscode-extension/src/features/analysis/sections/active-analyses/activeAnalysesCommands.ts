@@ -6,8 +6,9 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
+import { AnalysisOrchestrator } from '../../../../core/analysis/analysisOrchestrator';
 import { UnifiedAnalysisSession } from '../../../../core/analysis/session/analysisSession';
-import { UnifiedSessionRegistry } from '../../../../core/analysis/session/sessionRegistry';
+import { isFailedSession, UnifiedSessionRegistry } from '../../../../core/analysis/session/sessionRegistry';
 import { ServerWatcherIntegration } from '../../services/serverWatcherIntegration';
 import { ActiveAnalysesDataService } from './activeAnalysesDataService';
 import { CommandRegistration } from '../settings/analysis-file-mode/analysisFileModeCommands';
@@ -45,6 +46,7 @@ import {
     publishExportPackage,
     validateExportPackage,
 } from '../../../../core/export/exportPackageTransaction';
+import { hideLocalPaths } from '../../../../core/export/localPaths';
 import { getLogger } from '../../../../platform/logging/sink';
 
 const logger = getLogger('ACTIVE_ANALYSES_COMMANDS');
@@ -110,6 +112,13 @@ export class ActiveAnalysesCommands {
                 callback: this.showDetails.bind(this),
             },
             {
+                commandId: 'codeXR.analysis.activeAnalyses.retry',
+                description: 'Try a failed analysis again',
+                module: 'ANALYSIS',
+                errorMessage: 'Failed to try the analysis again',
+                callback: this.retryAnalysis.bind(this),
+            },
+            {
                 commandId: 'codeXR.analysis.activeAnalyses.close',
                 description: 'Close analysis',
                 module: 'ANALYSIS',
@@ -168,6 +177,9 @@ export class ActiveAnalysesCommands {
             return;
         }
         const { sessionId, session } = selected;
+        if (isFailedSession(session)) {
+            return this.showFailedActions(session);
+        }
 
         const exportSourcePath = this.resolveExportSourcePath(session);
         const quickPickItems: Array<vscode.QuickPickItem & {
@@ -245,12 +257,41 @@ export class ActiveAnalysesCommands {
         await vscode.window.showTextDocument(doc);
     }
 
+    /** #1231: an analysis that failed has a reason and can be tried again; it has no page and nothing to export. */
+    private async showFailedActions(session: UnifiedAnalysisSession): Promise<void> {
+        const choice = await vscode.window.showQuickPick([
+            { label: 'View Details', description: session.error?.split('\n')[0] ?? 'Why it failed', run: () => this.showDetails(session.id) },
+            { label: 'Try Again', description: 'Launch the same analysis again', run: () => this.retryAnalysis(session.id) },
+            { label: 'Remove', description: 'Take it out of the list', run: () => this.removeFailed(session) },
+        ], { title: `Failed Analysis - ${session.targetName}`, placeHolder: 'It did not open. Choose what to do' });
+        await choice?.run();
+    }
+
+    private async removeFailed(session: UnifiedAnalysisSession): Promise<void> {
+        await this.serverWatcher.triggerManualCleanup(session.id);
+        this.sessionRegistry.removeSession(session.id);
+        await vscode.commands.executeCommand('codeXR.analysis.activeAnalyses.refresh');
+    }
+
+    /** The same analysis again; its new session takes the failed one's place in the list. */
+    private async retryAnalysis(arg?: ActiveAnalysisCommandArg): Promise<void> {
+        const selected = this.resolveSelectedSession(arg);
+        if (selected) {
+            const { targetPath, analysisMode, targetType, isDeep } = selected.session;
+            await AnalysisOrchestrator.orchestrateAnalysis(targetPath, analysisMode, targetType, this.extensionContext, isDeep);
+        }
+    }
+
     private async closeAnalysis(arg?: ActiveAnalysisCommandArg): Promise<void> {
         const selected = this.resolveSelectedSession(arg);
         if (!selected) {
             return;
         }
         const { sessionId, session } = selected;
+
+        if (isFailedSession(session)) {
+            return this.removeFailed(session);
+        }
 
         const targetLabel = path.basename(session.targetPath || session.targetName || 'Unknown');
         const choice = await vscode.window.showWarningMessage(
@@ -298,6 +339,9 @@ export class ActiveAnalysesCommands {
         if (!selected) {
             return;
         }
+        if (isFailedSession(selected.session)) {
+            return this.showFailedActions(selected.session);
+        }
         const { session } = selected;
 
         if (!session.serverUrl && !session.assignedPort) {
@@ -318,6 +362,9 @@ export class ActiveAnalysesCommands {
         const selected = this.resolveSelectedSession(arg);
         if (!selected) {
             return;
+        }
+        if (isFailedSession(selected.session)) {
+            return this.showFailedActions(selected.session);
         }
         const { session } = selected;
 
@@ -556,6 +603,7 @@ export class ActiveAnalysesCommands {
                 gitCounts = await this.completeXrExport(session, stagingPath, plan, capturedViewState);
             }
 
+            await hideLocalPaths(stagingPath, session);
             await publishExportPackage(transaction);
             this.reportExportPublished(destinationPath, gitCounts.analyzedRevisions, gitCounts.partialGitSources);
         } catch (error) {

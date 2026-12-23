@@ -66,6 +66,21 @@ export class ServerItemFactory {
         );
     }
     
+    /** #1220: whether servers open to the local network, for who has their link. */
+    private static localNetworkOption(open: boolean): ServerTreeItem {
+        return new ServerTreeItem(
+            `Local network: ${open ? 'Open with the link' : 'Closed'}`,
+            vscode.TreeItemCollapsibleState.None,
+            'config-option',
+            {
+                command: 'codexr.server.config.localNetwork',
+                title: 'Open servers to the local network, or keep them on this computer',
+            },
+            new vscode.ThemeIcon(open ? 'broadcast' : 'circle-slash'),
+            'Open: a headset, a phone or another computer of your network enters with the link or QR code of each server, and nobody without it.\nClosed: only this computer opens your servers.\nClick to change it, also for the servers that are running.',
+        );
+    }
+
     /**
      * Create configuration option items
      */
@@ -119,16 +134,17 @@ export class ServerItemFactory {
                 new vscode.ThemeIcon('window'),
                 `Click to change open mode (currently: ${config.openMode})`
             ),
+            this.localNetworkOption(config.localNetwork),
             new ServerTreeItem(
-                `Cross-network connections: ${config.remoteAccessEnabled ? 'Enabled' : 'Disabled'}`,
+                `Internet link with every analysis: ${config.remoteAccessEnabled ? 'On' : 'Off'}`,
                 vscode.TreeItemCollapsibleState.None,
                 'config-option',
                 {
                     command: 'codexr.server.config.remoteAccess',
-                    title: 'Configure cross-network connections',
+                    title: 'Configure the internet link with every analysis',
                 },
                 new vscode.ThemeIcon(config.remoteAccessEnabled ? 'globe' : 'circle-slash'),
-                'Allows sharing specific servers through a Cloudflare Quick Tunnel.',
+                'On: every server you start opens a public Cloudflare link by itself.\nOff: nothing opens until you share a server from Active Servers.',
             ),
             new ServerTreeItem(
                 'Reset to Default',

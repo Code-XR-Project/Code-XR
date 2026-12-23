@@ -4,11 +4,19 @@ import { ExtensionCommandRegistration } from '../../../platform/commands/command
 import { listAgentTraceSources, summarizeSource } from '../../../core/agent-flow/agentTraceSources';
 import { hasAgentFlowScene, openAgentFlowInScenes, waitForAgentFlowScene } from '../../../core/agent-flow/agentFlowService';
 import type { AgentTraceSourceSummary } from '../../../core/agent-flow/agentFlowModels';
+import { followNewestAgent, talkToFollowedChat } from '../../../core/server/analysis/followNewestAgent';
+import { withFirstView } from '../../../core/server/analysis/firstView';
+import { listActiveAnalyses } from '../../../core/analysis/session/activeAnalyses';
 import { activityInbox, markSessionSeen, needingInput, nextNeedingInput, parseSeenSessions, type InboxSession, type SeenSessions } from '../../../core/agent-board/sessionInbox';
 
 /** How long "Watch in XR" waits for the project XR analysis it started. */
 const SCENE_WAIT_MS = 4 * 60 * 1000;
 
+/** The whole project, every folder: without "Deep" the city would only have the files of the root folder (#1218). */
+const ANALYZE_PROJECT_COMMAND = 'codeXR.analysis.analyzeProjectXRDeep';
+
+/** #1218: what `/code-xr` does in Claude Code. */
+export const AGENT_FLOW_OPEN_PROJECT_COMMAND = 'codeXR.agentFlow.openProject';
 export const AGENT_FLOW_WATCH_COMMAND = 'codeXR.agentFlow.watch';
 /** #942 (M1): the shared next-chat order, over the workspace's agent sessions. */
 export const NEXT_AGENT_SESSION_COMMAND = 'codeXR.agentSessions.nextNeedingInput';
@@ -108,13 +116,13 @@ export async function watchAgentFlow(sourceId?: string): Promise<void> {
         return;
     }
     if (!hasAgentFlowScene(root)) {
-        await vscode.commands.executeCommand('codeXR.analysis.analyzeProjectXR');
+        await vscode.commands.executeCommand(ANALYZE_PROJECT_COMMAND);
         const ready = await vscode.window.withProgress(
             { location: vscode.ProgressLocation.Notification, title: 'Code-XR: waiting for the project XR scene...' },
             () => waitForAgentFlowScene(root, SCENE_WAIT_MS),
         );
         if (!ready) {
-            void vscode.window.showWarningMessage('The project XR scene did not start, so the agent session could not be shown. Run "Code-XR: Analyze Project (XR)" and try again.');
+            void vscode.window.showWarningMessage('The project XR scene did not start, so the agent session could not be shown. Run "Code-XR: Analyze Project (XR Deep)" and try again.');
             return;
         }
     }
@@ -123,8 +131,44 @@ export async function watchAgentFlow(sourceId?: string): Promise<void> {
         void vscode.window.showWarningMessage('That agent session is no longer available.');
         return;
     }
+    await talkToFollowedChat(root, session.id);
     markSeen(session.id);
     void vscode.window.showInformationMessage(`Agent Flow: showing "${session.label}" on the analysis table.`);
+}
+
+/** The server of the project's running XR analysis with every folder, or null. */
+function runningProjectScene(root: string): string | null {
+    const scene = listActiveAnalyses().find((analysis) => (
+        analysis.analysisMode === 'XR' && analysis.isDeep && analysis.serverId !== null && path.relative(analysis.targetPath, root) === ''
+    ));
+    return scene?.serverId ?? null;
+}
+
+/**
+ * "Open Project in Agent Flow" (#1218), what `/code-xr` does in Claude Code:
+ * the whole project analysed, Agent Flow following the newest live chat, and
+ * the page open. Run again, it opens the scene that is running.
+ */
+export async function openProjectInAgentFlow(): Promise<void> {
+    const root = agentFlowWorkspaceRoot();
+    if (!root) {
+        void vscode.window.showWarningMessage('Open a folder first: Code-XR analyses the workspace folder and shows its agent sessions.');
+        return;
+    }
+    const serverId = runningProjectScene(root);
+    if (!serverId) {
+        // The launch opens the page (or not: Auto-Open) already in Agent Flow, and says so when it cannot.
+        await withFirstView(root, 'agent-flow', async () => vscode.commands.executeCommand(ANALYZE_PROJECT_COMMAND));
+        return;
+    }
+    const { source, note } = await followNewestAgent(root);
+    if (source) {
+        markSeen(source.id);
+    }
+    if (note) {
+        void vscode.window.showInformationMessage(`Code-XR: ${note}`);
+    }
+    await vscode.commands.executeCommand('codeXR.activeServers.open', serverId);
 }
 
 /**
@@ -150,6 +194,12 @@ export async function goToNextAgentSession(): Promise<void> {
 export function getAgentFlowCommandRegistrations(context?: vscode.ExtensionContext): ExtensionCommandRegistration[] {
     workspaceState = context?.workspaceState;
     return [{
+        id: AGENT_FLOW_OPEN_PROJECT_COMMAND,
+        module: 'AI_AGENTS',
+        description: 'Analyse the whole project and open it in Agent Flow on the newest live agent chat, as /code-xr does',
+        handler: () => openProjectInAgentFlow(),
+        errorMessage: 'The project could not be opened in Agent Flow',
+    }, {
         id: AGENT_FLOW_WATCH_COMMAND,
         module: 'AI_AGENTS',
         description: 'Show an agent session (Claude Code, Codex) as the Agent Flow analysis in XR',

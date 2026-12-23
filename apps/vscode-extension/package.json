@@ -125,6 +125,11 @@
         "enablement": "!codeXR.pythonEnv.uiLocked"
       },
       {
+        "command": "codexr.server.config.localNetwork",
+        "title": "Open Servers to the Local Network, or Close Them",
+        "enablement": "!codeXR.pythonEnv.uiLocked"
+      },
+      {
         "command": "codexr.server.config.remoteAccess",
         "title": "Configure Cross-Network Connections",
         "enablement": "!codeXR.pythonEnv.uiLocked"
@@ -385,6 +390,54 @@
         "enablement": "!codeXR.pythonEnv.uiLocked"
       },
       {
+        "command": "codeXR.analysis.chooseFirstView",
+        "title": "Code-XR: Choose What Opens When an Analysis Starts"
+      },
+      {
+        "command": "codeXR.agentFlow.openProject",
+        "title": "Code-XR: Open Project in Agent Flow",
+        "enablement": "!codeXR.pythonEnv.uiLocked"
+      },
+      {
+        "command": "codeXR.scene.commands",
+        "title": "Code-XR: Commands on the Open XR Scene",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
+        "command": "codeXR.scene.goToFile",
+        "title": "Code-XR: Go to File in XR Scene",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
+        "command": "codeXR.scene.replay",
+        "title": "Code-XR: Replay the Last Turns in Agent Flow",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
+        "command": "codeXR.scene.measureAgain",
+        "title": "Code-XR: Measure Again in the Open XR Scene",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
+        "command": "codeXR.scene.hotspots",
+        "title": "Code-XR: Show Hotspots",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
+        "command": "codeXR.scene.fileMetrics",
+        "title": "Code-XR: Show Metrics of This File",
+        "enablement": "codeXR.analysis.sceneRunning"
+      },
+      {
+        "command": "codeXR.scene.lastTurn",
+        "title": "Code-XR: Show What the Last Prompt Changed",
+        "enablement": "!codeXR.pythonEnv.uiLocked"
+      },
+      {
+        "command": "codeXR.agentSessions.cleanChats",
+        "title": "Code-XR: Delete Old Claude Code Chats of This Project..."
+      },
+      {
         "command": "codeXR.agentFlow.watch",
         "title": "Code-XR: Watch an Agent in XR (Agent Flow)",
         "enablement": "!codeXR.pythonEnv.uiLocked"
@@ -547,6 +600,11 @@
         "enablement": "!codeXR.pythonEnv.uiLocked"
       },
       {
+        "command": "codeXR.analysis.activeAnalyses.retry",
+        "title": "Try Again",
+        "category": "Code-XR"
+      },
+      {
         "command": "codeXR.analysis.activeAnalyses.close",
         "title": "Close Analysis",
         "icon": "$(close)",
@@ -656,6 +714,11 @@
           "default": true,
           "markdownDescription": "List the chats of the workspace that you start in Codex under AI AGENTS > Agent chats (the same setting as the Code-XR IDE's `agents.chatSync.codex`). On by default; it lists nothing until Codex has chats in this folder. Codex stays the source of truth: Code-XR reads its session list and never writes into its files."
         },
+        "codeXR.agents.pointing": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "When an answer of VS Code's AI chat is mainly about one file, the chat lights its building up in the open Code-XR scene. It only points: it gets no measurement of your code. Off, only you move the scene, with **Reveal in XR Scene** and **Go to File in XR Scene**."
+        },
         "codeXR.ide.path": {
           "type": "string",
           "default": "",
@@ -665,6 +728,21 @@
           "type": "boolean",
           "default": false,
           "description": "Enable verbose Code-XR debug logging in the dedicated output channel."
+        },
+        "codeXR.analysis.firstView": {
+          "type": "string",
+          "enum": ["default", "single", "dependency-graph", "historical-compare", "project-evolution", "agent-flow"],
+          "enumItemLabels": ["Scene's default", "Classic analysis", "Dependency graph", "Historical comparison", "Project evolution", "Agent Flow"],
+          "enumDescriptions": [
+            "The scene starts as it always did.",
+            "The classic city of the analysis.",
+            "The dependency graph; it is computed when the scene opens.",
+            "The historical comparison. Needs Git history.",
+            "The project evolution. Needs Git history. XR only.",
+            "Agent Flow on the newest live chat of Claude Code or Codex in the folder, or its last one. XR, folders and projects only."
+          ],
+          "default": "default",
+          "markdownDescription": "What a new analysis shows first. When that analysis is not available, the scene keeps its default start and a notification says why. Whether the page opens by itself is **Auto-Open** in the Server Configuration. Applies from the next analysis."
         },
         "codeXR.analysis.excludedFolders": {
           "type": "array",
@@ -957,6 +1035,11 @@
           "group": "codexr@98"
         },
         {
+          "command": "codeXR.scene.goToFile",
+          "when": "codeXR.analysis.sceneRunning && resourceScheme == file && !explorerResourceIsFolder && !codeXR.pythonEnv.uiLocked",
+          "group": "codexr@94"
+        },
+        {
           "command": "codeXR.analysis.analyzeInScene",
           "when": "codeXR.analysis.sceneRunning && resourceScheme == file && !codeXR.pythonEnv.uiLocked",
           "group": "codexr@97"
@@ -1009,6 +1092,11 @@
           "group": "codexr@98"
         },
         {
+          "command": "codeXR.scene.goToFile",
+          "when": "codeXR.analysis.sceneRunning && resourceScheme == file && !codeXR.pythonEnv.uiLocked",
+          "group": "codexr@94"
+        },
+        {
           "command": "codeXR.agents.askAboutFunction",
           "when": "codeXR.metrics.measured && resourceScheme == file && !codeXR.pythonEnv.uiLocked",
           "group": "codexr@96"
@@ -1056,6 +1144,11 @@
           "command": "codeXR.analysis.activeAnalyses.exportFolder",
           "when": "view == codexrTree && viewItem =~ /^activeAnalysis\\.(creating|analyzing|monitoring|completed|error|failed)$/ && !codeXR.pythonEnv.uiLocked",
           "group": "activeAnalyses@3"
+        },
+        {
+          "command": "codeXR.analysis.activeAnalyses.retry",
+          "when": "view == codexrTree && viewItem =~ /^activeAnalysis\\.(error|failed)$/ && !codeXR.pythonEnv.uiLocked",
+          "group": "activeAnalyses@5"
         },
         {
           "command": "codeXR.analysis.activeAnalyses.close",
@@ -1233,6 +1326,34 @@
       {
         "id": "codeXR.analysis.contextMenu",
         "label": "Code-XR: Analysis"
+      }
+    ],
+    "languageModelTools": [
+      {
+        "name": "codexr_point_at_file",
+        "displayName": "Point at a File in the Code-XR Scene",
+        "userDescription": "Lights up the building of a file in the open Code-XR scene",
+        "modelDescription": "Points at one file in the Code-XR XR scene the person has open: its building lights up (their camera does not move), so they see which file you are talking about. Call it once when your answer is mainly about one file, or one function of it. Do not announce it, and do not call it for every file you read or edit. It only points: it returns no metrics, never starts an analysis and does not open anything.",
+        "toolReferenceName": "codexrPoint",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(target)",
+        "when": "config.codeXR.agents.pointing && codeXR.analysis.sceneRunning",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "The file, absolute or relative to the workspace folder."
+            },
+            "function": {
+              "type": "string",
+              "description": "The function of the file you are talking about, by name. Agent Flow marks its floor of the building."
+            }
+          },
+          "required": [
+            "path"
+          ]
+        }
       }
     ],
     "mcpServerDefinitionProviders": [

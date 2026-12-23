@@ -1,3 +1,4 @@
+import { guestChatTerms, guestTerms, HOW_GUESTS_ENTER } from '@codexr/core/remote-access/sharingTerms';
 import { qrTerminalText } from '@codexr/core/xr/headsetQr';
 import type { HeadsetAccess } from '../runtime/kitRuntime';
 import type { ShareStatus } from '../runtime/sceneShare';
@@ -174,10 +175,8 @@ async function openInternet(runtime: ShareActions, agreed: boolean): Promise<Lau
     }
     const download = await runtime.shareDownload();
     const terms = [
-        'Open this scene to the internet? Cloudflare gives it a temporary public link. To enter, each person needs the link and a code that only you see.',
-        'They see: this project\'s name, its files and functions with their paths and measurements, its dependencies, its Git history (commit messages and authors), which files Claude reads and changes, and any screen you share in the scene.',
-        'They do not see: the code, the text of this chat, the commands Claude runs, or where the project is on this computer.',
-        'They can move around, change which analysis everybody sees and start comparisons, and share their own screen. They cannot talk to Claude, or open or change a file.',
+        `Open this scene to the internet? ${HOW_GUESTS_ENTER}`,
+        ...guestTerms('Claude', 'this chat'),
         'They hear Claude: when you talk to it from the scene, what Code-XR\'s voice reads (Claude\'s messages while it works and its answers, never your words) sounds for them too. Each can mute it. To have nothing read: /code-xr config readAloud off.',
         ...(download ? [`It first downloads cloudflared ${download.version}, Cloudflare's tunnel program (${download.size}, once, from its GitHub, checked by its SHA-256).`] : []),
         'It ends with /code-xr share internet off, /code-xr stop, or this chat.',
@@ -196,7 +195,7 @@ async function openChat(runtime: ShareActions, agreed: boolean): Promise<Launche
     if (!agreed) {
         const terms = [
             'Let the guests read this chat in Agent Flow?',
-            'They will see your prompts, the commands Claude runs, the titles of its steps and sub-agents, and the names of your MCP servers: those of this chat so far, and what comes next.',
+            guestChatTerms('Claude', 'this chat'),
             'They still cannot write or talk to Claude. /code-xr share chat off takes it back: what they have read by then, they have read.',
         ].join('\n');
         return { text: terms, confirm: { question: terms, yes: 'Let them read it', destructive: true, typed: '/code-xr share chat on confirm' } };

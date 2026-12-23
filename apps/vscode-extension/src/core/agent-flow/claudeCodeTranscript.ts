@@ -53,7 +53,7 @@ export function claudeToolKind(name: string): AgentStepKind {
     return CLAUDE_TOOL_KINDS.get(name.toLowerCase()) ?? 'other';
 }
 
-function promptText(content: unknown): string | null {
+export function promptText(content: unknown): string | null {
     if (typeof content === 'string') {
         return content;
     }
@@ -71,7 +71,7 @@ function promptText(content: unknown): string | null {
  * Context Claude Code wraps around what the person typed (`<system-reminder>`,
  * the editor's `<ide_selection>` / `<ide_opened_file>`): not part of the prompt.
  */
-const WRAPPED_CONTEXT = /<(system-reminder|ide_[a-z_]+)>[\s\S]*?<\/\1>/g;
+export const WRAPPED_CONTEXT = /<(system-reminder|ide_[a-z_]+)>[\s\S]*?<\/\1>/g;
 
 /**
  * A slash command as Claude Code records it: `<command-name>/code-xr:code-xr</command-name>`
@@ -88,7 +88,7 @@ export function slashCommandLabel(text: string): string | null {
     return args ? `${typed} ${args}` : typed;
 }
 
-function isSyntheticPrompt(text: string): boolean {
+export function isSyntheticPrompt(text: string): boolean {
     const trimmed = text.trimStart();
     return trimmed.startsWith('<local-command')
         || trimmed.startsWith('<command-')

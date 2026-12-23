@@ -1,8 +1,9 @@
 import * as path from 'node:path';
 import type { FileMetrics } from '@codexr/core/agent-context/analysisFiles';
+import { metricOf, rankHotspots } from '@codexr/core/agent-context/hotspots';
 import type { FileVersionDelta } from '@codexr/core/metrics/fileVersionMetrics';
 import type { FunctionMetric } from '@codexr/core/metrics/functionMetrics';
-import type { LastTurn } from '../runtime/lastTurn';
+import type { LastTurn } from '@codexr/core/server/analysis/lastTurn';
 import { complexityChange, formatFunctionDelta, type FunctionDelta } from '@codexr/core/metrics/functionMetricsDelta';
 
 /**
@@ -57,7 +58,6 @@ export function helpText(): string {
 
 const plural = (count: number, one: string, many = `${one}s`): string => `${count} ${count === 1 ? one : many}`;
 const signed = (value: number): string => (value > 0 ? `+${value}` : String(value));
-const numberOf = (record: FileMetrics, metric: string): number => (typeof record[metric] === 'number' ? record[metric] as number : 0);
 
 /** A long path keeps its end, where the file name is. */
 export function shortPath(file: string, max = 48): string {
@@ -66,24 +66,15 @@ export function shortPath(file: string, max = 48): string {
 
 const HOTSPOT_ROWS = 10;
 
-/**
- * Complex and changed often: the hardest function's complexity times the
- * recent commits (the backend counts them for the `heat` metric). Without
- * recent commits, the complexity alone, and it says so.
- */
 export function hotspotsText(records: readonly FileMetrics[]): string {
-    const changing = records.some((record) => numberOf(record, 'recentCommits') > 0);
-    const score = (record: FileMetrics): number => numberOf(record, 'maxComplexity') * (changing ? numberOf(record, 'recentCommits') : 1);
-    const ranked = records.filter((record) => score(record) > 0)
-        .sort((a, b) => score(b) - score(a) || numberOf(b, 'maxComplexity') - numberOf(a, 'maxComplexity') || a.relativePath.localeCompare(b.relativePath))
-        .slice(0, HOTSPOT_ROWS);
+    const { files: ranked, changing } = rankHotspots(records, HOTSPOT_ROWS);
     if (!ranked.length) {
         return 'No hotspot: no analysed file has a function with any complexity.';
     }
     const rows = [
         ['', 'max CCN', 'commits', 'lines', 'file'],
         ...ranked.map((record, index) => [
-            `${index + 1}`, String(numberOf(record, 'maxComplexity')), String(numberOf(record, 'recentCommits')), String(numberOf(record, 'codeLines')), shortPath(record.relativePath, 60),
+            `${index + 1}`, String(metricOf(record, 'maxComplexity')), String(metricOf(record, 'recentCommits')), String(metricOf(record, 'codeLines')), shortPath(record.relativePath, 60),
         ]),
     ];
     const head = changing
@@ -96,11 +87,11 @@ const FUNCTION_ROWS = 15;
 
 export function metricsText(record: FileMetrics, functions: readonly FunctionMetric[]): string {
     const facts: [string, string][] = [
-        ['Lines', `${numberOf(record, 'codeLines')} of code, ${numberOf(record, 'commentLines')} of comments, ${numberOf(record, 'totalLines')} in all`],
-        ['Functions', `${numberOf(record, 'functionCount')}${numberOf(record, 'classCount') ? `, in ${plural(numberOf(record, 'classCount'), 'class', 'classes')}` : ''}`],
-        ['Complexity', `${numberOf(record, 'maxComplexity')} the hardest function, ${numberOf(record, 'cyclomaticComplexityNumber')} on average (CCN)`],
-        ['Maintainability', `${numberOf(record, 'averageMaintainabilityIndex')} on average, ${numberOf(record, 'minMaintainabilityIndex')} the worst function (0-100, higher is better)`],
-        ['Recent commits', String(numberOf(record, 'recentCommits'))],
+        ['Lines', `${metricOf(record, 'codeLines')} of code, ${metricOf(record, 'commentLines')} of comments, ${metricOf(record, 'totalLines')} in all`],
+        ['Functions', `${metricOf(record, 'functionCount')}${metricOf(record, 'classCount') ? `, in ${plural(metricOf(record, 'classCount'), 'class', 'classes')}` : ''}`],
+        ['Complexity', `${metricOf(record, 'maxComplexity')} the hardest function, ${metricOf(record, 'cyclomaticComplexityNumber')} on average (CCN)`],
+        ['Maintainability', `${metricOf(record, 'averageMaintainabilityIndex')} on average, ${metricOf(record, 'minMaintainabilityIndex')} the worst function (0-100, higher is better)`],
+        ['Recent commits', String(metricOf(record, 'recentCommits'))],
     ];
     const ranked = [...functions].sort((a, b) => b.complexity - a.complexity || a.lineStart - b.lineStart);
     const shown = ranked.slice(0, FUNCTION_ROWS);

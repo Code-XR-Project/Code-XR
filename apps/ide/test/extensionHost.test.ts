@@ -157,13 +157,14 @@ describe('vscode API values (#259)', () => {
         assert.equal(await Promise.resolve(value), value, 'an inert value is not a thenable: awaiting it does not hang');
     });
 
-    it('declares the MCP provider API absent, so feature detection falls back without a missing-API report', () => {
+    it('declares the MCP provider and the chat tools API absent, so feature detection falls back without a missing-API report', () => {
         const reported: string[] = [];
-        const lm = missingNamespace('lm', (api) => reported.push(api), { registerMcpServerDefinitionProvider: undefined }) as Record<string, unknown>;
+        const lm = missingNamespace('lm', (api) => reported.push(api), { registerMcpServerDefinitionProvider: undefined, registerTool: undefined }) as Record<string, unknown>;
         assert.equal(typeof lm['registerMcpServerDefinitionProvider'], 'undefined');
+        assert.equal(typeof lm['registerTool'], 'undefined');
         assert.deepEqual(reported, [], 'a declared-absent member is not reported (the VSIX probe fails on any report)');
         const source = fs.readFileSync(fileURLToPath(new URL('../src/extensionHost/api.ts', import.meta.url)), 'utf8');
-        assert.match(source, /missingNamespace\('lm',[^\n]*registerMcpServerDefinitionProvider: undefined/);
+        assert.match(source, /missingNamespace\('lm',[^\n]*registerMcpServerDefinitionProvider: undefined, registerTool: undefined/);
     });
 
     it('formats l10n messages', () => {

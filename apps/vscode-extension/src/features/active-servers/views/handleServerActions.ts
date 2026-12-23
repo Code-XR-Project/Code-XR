@@ -2,12 +2,12 @@ import * as vscode from 'vscode';
 import { ActiveServer } from '../../../core/server/registry/activeServerModel';
 import { getActiveServerRegistry } from '../../../core/server/registry/activeServerRegistry';
 import { ServerControl } from '../../../core/server/serverControl';
-import { openServerInBrowser, openServerInPanel } from '../services/serverOpenActions';
+import { openServerInBrowser, openServerInPanel, openServerWhereLaunched } from '../services/serverOpenActions';
+import { confirmGuestsReadChat, confirmSharing } from '../../../core/remote-access/sharingConsent';
 import { withServer } from '../services/withServer';
 import { showHeadsetQrPanel } from '../services/headsetQrPanel';
-import { NetworkUtils } from '../../../core/server/networkUtils';
+import { closeToLan, currentLanLink, NO_NETWORK, openToLan } from '../../../core/server/lanLinks';
 import { RemoteAccessManager } from '../../../core/remote-access/remoteAccessManager';
-import { ServerSettingsManager } from '../../../core/server/serverSettingsManager';
 import { COLLABORATION_AVATARS } from '../../../core/collaboration/collaborationProfile';
 import { ConnectedParticipantSummary } from '../../../core/collaboration/connectedParticipant';
 import type { PairingRequestSummary } from '../../../core/remote-access/remoteSessionAuthority';
@@ -71,6 +71,11 @@ export class ServerActionHandlers {
         return openServerInBrowser(serverId);
     }
 
+    /** Open a server where it was launched to be seen: the browser or the lateral panel. */
+    public static async openWhereLaunched(serverId: string): Promise<void> {
+        return openServerWhereLaunched(serverId);
+    }
+
     /**
      * Open server in lateral panel
      */
@@ -86,17 +91,10 @@ export class ServerActionHandlers {
         
         return withServer(serverId, async (server) => {
             try {
-                // Extract port and protocol from server URL
-                const portMatch = server.url.match(/:(\d+)/);
-                const port = portMatch ? parseInt(portMatch[1]) : null;
-                const protocol = server.url.startsWith('https') ? 'https' : 'http';
+                const networkUrl = (await currentLanLink(serverId))?.url;
             
-                const localIP = NetworkUtils.getLocalIPAddress();
-                const hasNetworkAccess = localIP !== 'localhost' && port;
-            
-                if (hasNetworkAccess) {
+                if (networkUrl) {
                     // Show options for localhost vs network URL
-                    const networkUrl = `${protocol}://${localIP}:${port}`;
                     const choice = await vscode.window.showQuickPick([
                         {
                             label: 'Local URL',
@@ -106,7 +104,7 @@ export class ServerActionHandlers {
                         {
                             label: 'Network URL', 
                             description: networkUrl,
-                            detail: 'For access from other devices on the network'
+                            detail: 'For other devices on the network: only who has this link gets in'
                         }
                     ], {
                         placeHolder: 'Choose URL type to copy'
@@ -118,7 +116,7 @@ export class ServerActionHandlers {
                 
                     const urlToCopy = choice.label.includes('Network') ? networkUrl : server.url;
                     await vscode.env.clipboard.writeText(urlToCopy);
-                    logger.debug(() => `Copied ${urlToCopy} to clipboard`);
+                    logger.debug('Copied the URL to the clipboard');
                     void vscode.window.showInformationMessage(`Copied ${choice.label.includes('Network') ? 'Network' : 'Local'} URL to clipboard`);
                 } else {
                     // Fallback to original behavior if no network access available
@@ -139,10 +137,29 @@ export class ServerActionHandlers {
             void vscode.window.showErrorMessage(`Server not found: ${serverId}`);
             return;
         }
-        const protocol = server.url.startsWith('https') ? 'https' : 'http';
-        const lanUrl = NetworkUtils.getPrimaryExternalUrl(server.port, protocol);
+        const lanUrl = (await currentLanLink(serverId))?.url;
+        if (!lanUrl) {
+            void vscode.window.showWarningMessage(server.lan ? NO_NETWORK : 'This server is closed to the local network.');
+            return;
+        }
         await vscode.env.clipboard.writeText(lanUrl);
         void vscode.window.showInformationMessage(`Network address copied: ${lanUrl}`);
+    }
+
+    /** #1220: a link for the local network, copied, or the end of the one there was. */
+    public static async toggleLan(serverId: string): Promise<void> {
+        if (getActiveServerRegistry().getServer(serverId)?.lan) {
+            closeToLan(serverId);
+            void vscode.window.showInformationMessage('Only this computer opens this server now. The link you gave does not work any more.');
+            return;
+        }
+        try {
+            const { url } = await openToLan(serverId);
+            await vscode.env.clipboard.writeText(url);
+            void vscode.window.showInformationMessage(`Your local network opens this server with this link, copied: ${url}`);
+        } catch (error) {
+            void vscode.window.showWarningMessage(error instanceof Error ? error.message : String(error));
+        }
     }
 
     /** #19: the address a standalone headset opens to join this server's scene, and its QR code. */
@@ -152,6 +169,9 @@ export class ServerActionHandlers {
 
     public static async startRemoteAccess(serverId: string): Promise<void> {
         const manager = this.requireRemoteManager();
+        if (!await confirmSharing()) {
+            return;
+        }
         const state = await manager.startSharing(serverId);
         if (state.status === 'shared' && state.invitationUrl) {
             await vscode.env.clipboard.writeText(state.invitationUrl);
@@ -164,6 +184,19 @@ export class ServerActionHandlers {
     public static async copyRemoteInvitation(serverId: string): Promise<void> {
         const manager = this.requireRemoteManager();
         await manager.copyInvitation(serverId);
+    }
+
+    /** #1219: lets the guests read the AI chat, asking first, or takes it back at once. */
+    public static async toggleGuestChat(serverId: string): Promise<void> {
+        const manager = this.requireRemoteManager();
+        const allow = getActiveServerRegistry().getServer(serverId)?.remoteAccess?.guestsReadChat !== true;
+        if (allow && !await confirmGuestsReadChat()) {
+            return;
+        }
+        manager.setGuestsReadChat(serverId, allow);
+        void vscode.window.showInformationMessage(allow
+            ? 'Guests can read the AI chat now: in Agent Flow, from its next step on or as soon as they reload the page.'
+            : 'Guests cannot read the AI chat any more. What they already read stays on their page until they reload it.');
     }
 
     public static async stopRemoteAccess(serverId: string): Promise<void> {
@@ -500,9 +533,7 @@ export class ServerActionHandlers {
             }
         ];
 
-        if (this.isRemoteAccessRelevant(server)) {
-            this.appendRemoteActions(actions, server);
-        }
+        this.appendRemoteActions(actions, server);
 
         // Add lateral panel option only for HTTP servers
         if (isHttp) {
@@ -514,6 +545,11 @@ export class ServerActionHandlers {
         }
 
         actions.push(
+            {
+                label: server.lan ? 'Close to the local network' : 'Open to the local network',
+                description: server.lan ? 'The link you gave stops working' : 'Get a link for a headset, a phone or another computer',
+                action: 'toggleLan'
+            },
             {
                 label: 'Copy URL',
                 description: 'Copy server URL to clipboard',
@@ -535,22 +571,6 @@ export class ServerActionHandlers {
     }
 
     /**
-     * Mirror of the tree rule: remote entries appear only when the global
-     * cross-network setting is enabled, or a tunnel is already active.
-     */
-    private static isRemoteAccessRelevant(server: ActiveServer): boolean {
-        const status = server.remoteAccess?.status || 'stopped';
-        if (status !== 'stopped') {
-            return true;
-        }
-        try {
-            return ServerSettingsManager.getInstance().getServerSettings().remoteAccess.enabled;
-        } catch {
-            return false;
-        }
-    }
-
-    /**
      * Append the remote-access QuickPick entries for the server's tunnel state
      */
     private static appendRemoteActions(
@@ -569,6 +589,11 @@ export class ServerActionHandlers {
                     description: 'View pending requests and tunnel status',
                     action: 'remoteStatus',
                 },
+                ...(server.remoteAccess.status === 'shared' ? [{
+                    label: server.remoteAccess.guestsReadChat ? 'Hide the AI chat from guests' : 'Let guests read the AI chat',
+                    description: server.remoteAccess.guestsReadChat ? 'Now they read your prompts and its commands' : 'Now they only see which files it touches',
+                    action: 'toggleGuestChat',
+                }] : []),
                 {
                     label: 'Stop remote connection',
                     description: 'Close the tunnel and revoke the remote sessions',
@@ -598,37 +623,25 @@ export class ServerActionHandlers {
     private static async executeAction(action: string, server: ActiveServer): Promise<void> {
         logger.debug(() => `Executing action '${action}' on server ${server.id}`);
         
-        switch (action) {
-            case 'openInBrowser':
-                await this.openInBrowser(server.id);
-                break;
-            case 'openInPanel':
-                await this.openInPanel(server.id);
-                break;
-            case 'copyUrl':
-                await this.copyUrl(server.id);
-                break;
-            case 'showDetails':
-                await this.showServerDetails(server.id);
-                break;
-            case 'startRemoteAccess':
-                await this.startRemoteAccess(server.id);
-                break;
-            case 'copyRemoteInvitation':
-                await this.copyRemoteInvitation(server.id);
-                break;
-            case 'remoteStatus':
-                await this.showRemoteStatus(server.id);
-                break;
-            case 'stopRemoteAccess':
-                await this.stopRemoteAccess(server.id);
-                break;
-            case 'stopServer':
-                await this.stopServer(server.id);
-                break;
-            default:
-                logger.error(`Unknown action: ${action}`);
-                void vscode.window.showErrorMessage(`Unknown action: ${action}`);
+        const actions: Readonly<Record<string, (serverId: string) => Promise<void>>> = {
+            openInBrowser: (serverId) => this.openInBrowser(serverId),
+            openInPanel: (serverId) => this.openInPanel(serverId),
+            copyUrl: (serverId) => this.copyUrl(serverId),
+            toggleLan: (serverId) => this.toggleLan(serverId),
+            showDetails: (serverId) => this.showServerDetails(serverId),
+            startRemoteAccess: (serverId) => this.startRemoteAccess(serverId),
+            copyRemoteInvitation: (serverId) => this.copyRemoteInvitation(serverId),
+            remoteStatus: (serverId) => this.showRemoteStatus(serverId),
+            toggleGuestChat: (serverId) => this.toggleGuestChat(serverId),
+            stopRemoteAccess: (serverId) => this.stopRemoteAccess(serverId),
+            stopServer: (serverId) => this.stopServer(serverId),
+        };
+        const run = actions[action];
+        if (!run) {
+            logger.error(`Unknown action: ${action}`);
+            void vscode.window.showErrorMessage(`Unknown action: ${action}`);
+            return;
         }
+        await run(server.id);
     }
 }

@@ -1,13 +1,14 @@
-import * as fs from 'node:fs';
-import * as path from 'node:path';
-import type { AgentTraceEvent } from '@codexr/core/agent-flow/agentFlowModels';
-import { claudeConfigDir, claudeSubagentTranscripts } from '@codexr/core/agent-flow/agentTraceSources';
-import { ClaudeCodeTranscriptParser } from '@codexr/core/agent-flow/claudeCodeTranscript';
-import type { FileVersions } from '@codexr/core/metrics/fileVersionMetrics';
+import * as fs from 'fs';
+import * as path from 'path';
+import type { AgentTraceEvent } from '../../agent-flow/agentFlowModels';
+import { claudeConfigDir, claudeSubagentTranscripts } from '../../agent-flow/agentTraceSources';
+import { ClaudeCodeTranscriptParser } from '../../agent-flow/claudeCodeTranscript';
+import type { FileVersions } from '../../metrics/fileVersionMetrics';
 
 /**
- * What the chat's last turn did to the files (#1148, `/code-xr turn`), for a
- * turn turnSnapshots.ts did not keep (one older than the first /code-xr), read
+ * What the chat's last turn did to the files (#1148, `/code-xr turn`; #1221,
+ * the extension's command). In the Agent Kit, only for a turn its
+ * turnSnapshots.ts did not keep (one older than the first /code-xr). Read
  * from the transcript Claude Code writes: every Edit and Write records the
  * whole file as it was before it, so the turn's "before" needs no Git and no
  * snapshot of ours. "After" is the file on disk now.
@@ -126,6 +127,40 @@ function parseLine(line: string): Json | null {
     }
 }
 
+/** The chat's own transcript: a prompt starts the turn over, so the last one stays. */
+function readMain(file: string, turn: TurnFiles): void {
+    const parser = new ClaudeCodeTranscriptParser();
+    for (const line of (readText(file) ?? '').split('\n')) {
+        const entry = parseLine(line);
+        for (const event of entry ? parser.pushEntry(entry) : []) {
+            if (event.type === 'turn-start') {
+                turn.start(event.prompt ?? '', event.at);
+            } else if (event.type === 'step') {
+                turn.step(event);
+            }
+        }
+        turn.result(entry?.['toolUseResult']);
+    }
+}
+
+/** What a sub-agent did since the turn started. */
+function readSubagent(companion: ReturnType<typeof claudeSubagentTranscripts>[number], turn: TurnFiles): void {
+    const parser = companion.createParser();
+    for (const line of (readText(companion.file) ?? '').split('\n')) {
+        const entry = parseLine(line);
+        const events = parser.pushLine(line);
+        if (!(Date.parse(String(entry?.['timestamp'] ?? '')) >= turn.startedAt)) {
+            continue;
+        }
+        for (const event of events) {
+            if (event.type === 'step') {
+                turn.step(event);
+            }
+        }
+        turn.result(entry?.['toolUseResult']);
+    }
+}
+
 /** The last turn of a chat, its sub-agents' edits included; null when no turn is written yet. */
 export function readLastTurn(root: string, sessionId: string, configDir?: string): LastTurn | null {
     const file = claudeCodeTranscriptFile(sessionId, configDir);
@@ -133,36 +168,9 @@ export function readLastTurn(root: string, sessionId: string, configDir?: string
         return null;
     }
     const turn = new TurnFiles();
-    const main = new ClaudeCodeTranscriptParser();
-    for (const line of (readText(file) ?? '').split('\n')) {
-        const entry = parseLine(line);
-        if (!entry) {
-            continue;
-        }
-        for (const event of main.pushEntry(entry)) {
-            if (event.type === 'turn-start') {
-                turn.start(event.prompt ?? '', event.at);
-            } else if (event.type === 'step') {
-                turn.step(event);
-            }
-        }
-        turn.result(entry['toolUseResult']);
-    }
-    for (const companion of turn.started ? claudeSubagentTranscripts(file) : []) {
-        const parser = companion.createParser();
-        for (const line of (readText(companion.file) ?? '').split('\n')) {
-            const at = Date.parse(String(parseLine(line)?.['timestamp'] ?? ''));
-            const events = parser.pushLine(line);
-            if (!(at >= turn.startedAt)) {
-                continue;
-            }
-            for (const event of events) {
-                if (event.type === 'step') {
-                    turn.step(event);
-                }
-            }
-            turn.result(parseLine(line)?.['toolUseResult']);
-        }
+    readMain(file, turn);
+    if (turn.started) {
+        claudeSubagentTranscripts(file).forEach((companion) => readSubagent(companion, turn));
     }
     return turn.finish(root);
 }

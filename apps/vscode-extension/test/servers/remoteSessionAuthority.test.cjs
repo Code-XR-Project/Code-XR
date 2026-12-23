@@ -387,3 +387,48 @@ test('invitation links never age out: they live until the share is revoked', () 
     authority.revokeAll();
     assert.equal(authority.isInvitationValid(invitationToken), false);
 });
+
+test('ending a share takes everything from its guests and nothing from this computer; closing the server takes all (#1229)', () => {
+    const authority = new (loadAuthority())();
+    const cookie = (session) => `codexr_session=${session.sessionId}`;
+    const page = authority.exchangeBrowserToken(authority.createLocalBrowserToken('host', profile()));
+    const unusedLink = authority.createLocalBrowserToken('host', profile());
+
+    const invitationToken = authority.createInvitation();
+    let code;
+    authority.onPairingRequest((event) => { code = event.code; });
+    const ask = (installationId, remoteAddress) => authority.createPairingRequest({ invitationToken, remoteAddress, installationId, profile: profile('Leia') });
+    const enter = (installationId, remoteAddress) => authority.confirmPairing(ask(installationId, remoteAddress).requestId, code, remoteAddress);
+    const inside = enter('guest-one', '203.0.113.1');
+    const guest = authority.exchangeBrowserToken(inside.browserToken);
+    const paired = enter('guest-two', '203.0.113.2');
+    const identity = authority.createBrowserIdentity({ invitationToken, remoteAddress: '203.0.113.3' });
+    const waiting = ask('guest-four', '203.0.113.4');
+    const waitingCode = code;
+    assert.equal(guest.remote, true);
+    assert.ok(authority.resolveCookie(cookie(guest)));
+    assert.ok(authority.resolveExtensionToken(inside.extensionToken));
+
+    let pending;
+    authority.onPendingRequestsChanged((count) => { pending = count; });
+    authority.revokeRemote();
+
+    assert.equal(authority.resolveCookie(cookie(guest)), null, 'the cookie of who was inside');
+    assert.equal(authority.resolveExtensionToken(inside.extensionToken), null);
+    assert.equal(authority.exchangeBrowserToken(paired.browserToken), null, 'a link not opened yet');
+    assert.equal(authority.resolveExtensionToken(paired.extensionToken), null);
+    assert.equal(authority.isInvitationValid(invitationToken), false);
+    assert.throws(() => authority.confirmPairing(waiting.requestId, waitingCode, '203.0.113.4'), /pairing-expired/);
+    assert.equal(pending, 0);
+    // The identity died with its invitation, for the next share too.
+    assert.throws(() => authority.createPairingRequest({ invitationToken: authority.createInvitation(), remoteAddress: '203.0.113.3', installationId: 'guest-three', profile: profile('Rey'), clientKind: 'browser', identityToken: identity.identityToken }), /invalid-browser-identity/);
+
+    assert.equal(authority.resolveCookie(cookie(page)).profile.customName, 'Host', 'the page open here keeps its name');
+    const opened = authority.exchangeBrowserToken(unusedLink);
+    assert.equal(opened.remote, false, 'the link of this computer still opens');
+
+    const another = authority.createLocalBrowserToken('host', profile());
+    authority.revokeAll();
+    assert.equal(authority.resolveCookie(cookie(page)), null);
+    assert.equal(authority.exchangeBrowserToken(another), null);
+});

@@ -4,6 +4,40 @@
 
 #### Added
 
+- **Choose what opens when an analysis starts** (#1217): Analysis Settings > First View, or the setting `codeXR.analysis.firstView`.
+  - Classic analysis, dependency graph, historical comparison, project evolution, Agent Flow, or the scene's own start (the default).
+  - The same menu can leave everything closed when an analysis starts (Auto-Open).
+  - Without Git history or an agent chat the default stays, and a notification says why.
+- **Guests from other networks do not read your AI chat** (#1219): in Agent Flow they see which files the agent touches, not your prompts or its commands, until you allow it.
+  - "Guests cannot read the AI chat", under Cross-network connection in Active Servers: click to let them, after a question, and click again to take it back.
+  - Every share starts without the chat. Your local network is not affected.
+  - Before sharing, Code-XR says what a guest sees, does not see and can do.
+- **An internet link opens only when you ask for it** (#1226): starting an analysis no longer opens a public Cloudflare link or offers to download `cloudflared` by itself.
+  - Active Servers > Start remote connection shares one server, whatever the setting says.
+  - Server Configuration > Internet link with every analysis brings the old behaviour back. It is off in a new installation; a value you already have saved is kept.
+- **Your local network enters only with the link** (#1220): the address of a server ends in a key, and without it every address answers a refusal that says nothing about the project.
+  - The QR code, the copied address, the details and the notification carry the key. With HTTPS there is one notification instead of two. An address without it, saved from before, no longer opens.
+  - Server Configuration > Local network opens or closes it for every server, also the ones that are running. Open by default.
+  - Close to the local network, in the actions of a server, ends its visits at once. Opened again, the link is another one.
+  - HTTPS with Code-XR's certificate or your own, and HTTP. The address of WSL, Docker or a VPN is no longer offered first.
+- **Open Project in Agent Flow** (AI AGENTS, Command Palette, #1218): analyses the whole project and follows your newest live Claude Code or Codex chat. Run it again and the scene that is running opens.
+- **Commands on the open scene** (AI AGENTS > On the open scene..., Command Palette, #1221), what `/code-xr` does in Claude Code:
+  - Go to File in XR Scene: the camera flies to the building. Also in the menus of the editor and the explorer.
+  - Replay the Last Turns in Agent Flow: the last one, or up to ten.
+  - Measure Again in the Open XR Scene: now, in place, at the same address.
+  - Show Hotspots, Show Metrics of This File and Show What the Last Prompt Changed: lists whose rows open the code.
+  - The last prompt is read from your Claude Code chat, which does not record what shell commands change: the list says so.
+  - The chat that Agent Flow shows is marked in AI AGENTS.
+- **Delete Old Claude Code Chats of This Project** (AI AGENTS > Agent chats, Command Palette, #1222): says how many there are and asks first. A chat that is running is always kept.
+- **VS Code's AI chat points at buildings** (#1223): when an answer is mainly about one file, or one function, its building lights up in the open scene.
+  - It only points: the chat gets no measurement of your code.
+  - Setting `codeXR.agents.pointing`, on by default.
+- **The chat panel and the microphone without the Code-XR plugin** (#1224): in Agent Flow, for the chat it shows.
+  - The panel has what you type in your Claude Code or Codex chat and what it answers, not only what is said in the scene.
+  - What you say in the scene is typed in the Claude Code of an integrated terminal, and its answer comes back to be read aloud.
+  - Only while that Claude Code waits for a message: a sentence never answers a permission question. Nor is it typed while Claude Code is suspended with Ctrl+Z.
+  - A message left half-written in that terminal is sent together with the sentence.
+  - Without a sure match between chat and terminal there is no microphone. With the plugin, the plugin listens.
 - **Explore Alternative Futures...** (Command Palette, #997): describe a change and Claude Code implements it in two to four ways at once (Minimal change, Clean structure, Defensive and tested, or your own strategies), each in its own disposable git worktree.
   - Every result is committed on its own branch and measured against the same commit: complexity added to product code and to tests, lines of code, functions, files, lines added and removed, the file that grows most, and your test command.
   - A panel compares them side by side, names the best future per criterion and suggests a balanced one with its reason. Adopt one (merged into your branch) or discard all; every worktree and branch is then removed.
@@ -243,6 +277,13 @@
   - Pointers (mouse, gaze, both lasers) are no longer re-tested against the scene every frame: a still pointer about ten times a second, a moving one every other frame, and a click always lands on what the pointer showed. Instanced objects (Agent Flow's buildings and floors) skip the instances a ray cannot reach.
   - The label placer (Agent Flow's floating cards and plates) only ray-tests what can actually hide a label, the largest JavaScript cost of an Agent Flow replay.
   - `npm run bench:xr` also reports the CPU time of a whole frame and the pointer raycasting per frame.
+- **Dependency graph from the first second** (#1217): choosing it while it is still being made waits for it, instead of saying that an analysis is already running.
+- **Changing the chart** (#1230): a new chart comes with its dimensions already mapped, so the next analysis opens. A configuration left without a mapping recovers by itself.
+- **Saving a file keeps its recent activity** (#1233): the building lost its recent commits and its glow until the project was measured again.
+- **Open Babia examples view** opens the Code-XR side bar (#1236): it did nothing.
+- **Exports** (#1232): the folder no longer carries the path of the project or of the home folder of the computer that made it.
+- **Failed analyses** (#1231): counted apart ("1 failed"), and choosing one offers the reason, Try Again and removing it.
+- **Ending a share** (#1229): only its guests lose access. A page of this computer keeps its place, and a link of it not opened yet still works.
 
 #### Removed
 

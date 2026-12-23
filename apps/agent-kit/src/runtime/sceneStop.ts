@@ -1,5 +1,6 @@
-import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
+
+export { parentPid, processAncestors } from '@codexr/core/host/processTree';
 
 /**
  * Stopping a scene that ANOTHER `codexr` process serves (#1126, KX3): the
@@ -60,44 +61,6 @@ export const SYSTEM_PROCESS_OPS: ProcessOps = {
     },
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
-
-/** The parent of a process, or null where it cannot be read (Windows, a process gone). */
-export function parentPid(pid: number): number | null {
-    if (pid === process.pid) {
-        return process.ppid;
-    }
-    try {
-        // /proc/<pid>/stat: "pid (comm) state ppid …"; comm may hold spaces and parentheses.
-        const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
-        const ppid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]);
-        return Number.isInteger(ppid) && ppid > 0 ? ppid : null;
-    } catch {
-        // No /proc (macOS): ask ps.
-    }
-    if (process.platform === 'win32') {
-        return null;
-    }
-    try {
-        const ppid = Number(execFileSync('ps', ['-o', 'ppid=', '-p', String(pid)], { encoding: 'utf8', timeout: 500 }).trim());
-        return Number.isInteger(ppid) && ppid > 0 ? ppid : null;
-    } catch {
-        return null;
-    }
-}
-
-/** A process' ancestors, nearest first, at most `depth`, stopping before init (pid 1). */
-export function processAncestors(pid: number, depth = 6, parentOf: (pid: number) => number | null = parentPid): number[] {
-    const out: number[] = [];
-    let current: number | null = pid;
-    while (out.length < depth && current !== null) {
-        current = parentOf(current);
-        if (current === null || current <= 1 || out.includes(current)) {
-            break;
-        }
-        out.push(current);
-    }
-    return out;
-}
 
 /**
  * Whether a scene belongs to the agent session a hook runs for: the same
