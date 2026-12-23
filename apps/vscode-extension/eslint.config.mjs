@@ -154,12 +154,11 @@ export default [{
     },
 }, {
     // The lazy require() calls that stay (modernization.md §4): the eight in
-    // the tree provider are load-bearing (cleanup skill §4), and the other two
-    // defer a relative import to break a load-time module cycle.
+    // the tree provider are load-bearing (cleanup skill §4), and the other
+    // one defers a relative import to break a load-time module cycle.
     files: [
         "src/app/sidebar/ModularTreeDataProvider.ts",
         "src/core/analysis/watchers/directoryReAnalyzer.ts",
-        "src/core/charts/getVisualizationConfiguration.ts",
     ],
     rules: {
         "@typescript-eslint/no-require-imports": "off",
