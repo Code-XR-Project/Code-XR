@@ -1,6 +1,3 @@
-import type { ForecastBacktest } from '../forecast/forecastModels';
-import type { EvolutionAnomaly } from '../history/evolutionAnomalies';
-
 /**
  * Small readings of what an analysis wrote (paths, numbers, graph nodes, the
  * forecast's back-test), shared by the agent queries (core/agent-context) and
@@ -44,14 +41,20 @@ export function loopText(graph: { readonly nodes: readonly ReadableNode[] }, loo
 }
 
 /** An anomaly's files as paths of the analysis (the movie anchors them; data.json does not). */
-export function anomalyFiles(anomaly: EvolutionAnomaly, records: readonly { readonly relativePath: string }[]): string[] {
+export function anomalyFiles(anomaly: { readonly files: readonly string[] }, records: readonly { readonly relativePath: string }[]): string[] {
     return anomaly.files.map((file) => records.find((record) => samePath(file, record.relativePath))?.relativePath ?? normalize(file));
+}
+
+interface ReadableBacktest {
+    readonly auc: number | null;
+    readonly precisionAt10: number;
+    readonly baseline: { readonly auc: number | null; readonly precisionAt10: number };
 }
 
 /** How a forecast model did in its back-test against the naive baseline. */
 export type BacktestQuality = 'unverified' | 'better' | 'similar' | 'weaker';
 
-export function backtestQuality(backtest: ForecastBacktest | null | undefined): BacktestQuality {
+export function backtestQuality(backtest: ReadableBacktest | null | undefined): BacktestQuality {
     const auc = backtest?.auc;
     if (!backtest || typeof auc !== 'number') {
         return 'unverified';

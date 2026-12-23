@@ -70,6 +70,7 @@
       "core/metrics"
     ],
     "core/agent-flow": [
+      "core/artefacts",
       "core/json"
     ],
     "core/agent-prompts": [
@@ -90,8 +91,7 @@
       "shared"
     ],
     "core/artefacts": [
-      "core/forecast",
-      "core/history"
+      "core/json"
     ],
     "core/automations": [
       "core/dependencies",
@@ -135,11 +135,15 @@
       "platform"
     ],
     "core/forecast": [
+      "core/artefacts",
       "core/history",
-      "core/i18n"
+      "core/i18n",
+      "core/json"
     ],
     "core/futures": [
       "core/agent-cli",
+      "core/artefacts",
+      "core/json",
       "core/metrics",
       "core/worktrees"
     ],
