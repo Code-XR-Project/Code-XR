@@ -1,0 +1,114 @@
+'use strict';
+
+/**
+ * What the watchers do around a refresh (core/analysis/watchers), pinned
+ * before ANA-12 shared their helpers: the delay each one waits, what a new
+ * data.json publishes, and how a session's watcher stops.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const { createFakeVscode, withFakeVscode, fakeExtensionContext } = require('../helpers/fakeVscode.cjs');
+
+async function withWatchers(body) {
+    const fake = createFakeVscode();
+    const context = fakeExtensionContext();
+    const folder = path.join(context.globalStorageUri.fsPath, 'project');
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, 'a.ts'), 'const a = 1;\n');
+    try {
+        await withFakeVscode(fake, ({ requireOut }) => body({ fake, context, folder, requireOut }));
+    } finally {
+        context.cleanup();
+    }
+}
+
+const session = (folder, extra = {}) => ({
+    id: 'session-1', targetPath: path.join(folder, 'a.ts'), targetType: 'file', analysisMode: 'XR', savedFilesPath: folder,
+    hash256: 'x', filesToHash: [], requiredFiles: new Map(), metadata: {}, ...extra,
+});
+
+test('both watchers wait the configured delay, do not run when auto-analysis is off, and fall back to 3 seconds', async () => {
+    await withWatchers(async ({ context, folder, requireOut }) => {
+        const { AnalysisConfigurationStorage } = requireOut('core/analysis/configuration/analysisConfigurationStorage.js');
+        let read;
+        AnalysisConfigurationStorage.getInstance = () => ({
+            getAutoAnalysisEnabled: async () => (await read()).enabled,
+            loadConfiguration: async () => ({ autoAnalysisDelay: (await read()).delay }),
+        });
+        const { FileWatcherOrchestrator } = requireOut('core/analysis/watchers/fileWatcherOrchestrator.js');
+        const { DirectoryWatcherOrchestrator } = requireOut('core/analysis/watchers/directoryWatcherOrchestrator.js');
+        for (const Watcher of [FileWatcherOrchestrator, DirectoryWatcherOrchestrator]) {
+            const watcher = new Watcher(session(folder), context);
+            const seen = [];
+            watcher.debounceManager = { cancel: () => seen.push('cancel'), updateDelay: (ms) => seen.push(ms), dispose() {} };
+            for (const answer of [
+                { enabled: true, delay: { type: 'RealTime' } },
+                { enabled: true, delay: { type: '5s' } },
+                { enabled: true, delay: { type: 'Custom', customMs: 1234 } },
+                { enabled: false, delay: { type: '5s' } },
+            ]) {
+                read = async () => answer;
+                await watcher.updateDebounceConfiguration();
+            }
+            read = async () => { throw new Error('unreadable'); };
+            await watcher.updateDebounceConfiguration();
+            assert.deepEqual(seen, [0, 5000, 1234, 'cancel', 3000], Watcher.name);
+            await watcher.stopWatching();
+        }
+    });
+});
+
+test('a new data.json is stored, announced once, and told to the page of its session', async () => {
+    await withWatchers(async ({ context, folder, requireOut }) => {
+        const { liveChannelHub } = requireOut('core/server/live/liveChannelHub.js');
+        const { analysisUpdateEvents } = requireOut('core/analysis/refresh/analysisUpdateEvents.js');
+        const { ReAnalysisManager } = requireOut('core/analysis/watchers/reAnalysisManager.js');
+        const told = [];
+        liveChannelHub.publishDataRefresh = (id) => { told.push(['data', id]); return 1; };
+        liveChannelHub.publishAnalysisUpdated = (id) => { told.push(['analysis', id]); return 1; };
+        const off = analysisUpdateEvents.on((event) => {
+            assert.ok(Date.parse(event.updatedAt));
+            told.push(['event', event.sessionId, event.targetPath]);
+        });
+        const manager = new ReAnalysisManager(context);
+        manager.executePython = { executeAnalysis: async (_session, options) => [{ silent: options.silent }] };
+        const event = ['event', 'session-1', path.join(folder, 'a.ts')];
+        for (const [analysisMode, options, expected] of [
+            ['XR', {}, [event, ['data', 'session-1']]],
+            ['LivePanel', { silent: true }, [event, ['analysis', 'session-1']]],
+            ['XR', { notifyClients: false }, [event]],
+        ]) {
+            told.length = 0;
+            const target = session(folder, { analysisMode });
+            assert.equal(await manager.executeDataJsonRegeneration(target, options), true);
+            assert.deepEqual(told, expected);
+            assert.deepEqual(JSON.parse(fs.readFileSync(path.join(folder, 'data.json'), 'utf8')), [{ silent: options.silent === true }]);
+        }
+        told.length = 0;
+        assert.equal(await manager.executeDataJsonRegeneration(session(folder, { targetPath: path.join(folder, 'gone.ts') })), false);
+        assert.equal(await manager.executeDataJsonRegeneration(session(folder, { savedFilesPath: undefined })), false);
+        assert.deepEqual(told, []);
+        off();
+    });
+});
+
+test('a session has one watcher: a second start replaces it, and it stops once', async () => {
+    await withWatchers(async ({ context, folder, requireOut }) => {
+        const { FileWatcherOrchestrator } = requireOut('core/analysis/watchers/fileWatcherOrchestrator.js');
+        const { SessionWatcherManager } = requireOut('core/analysis/watchers/sessionWatcherManager.js');
+        const events = [];
+        FileWatcherOrchestrator.prototype.startWatching = async function start() { events.push('start'); return 'w'; };
+        FileWatcherOrchestrator.prototype.stopWatching = function stop() { events.push('stop'); };
+        const manager = new SessionWatcherManager(context);
+        assert.equal(await SessionWatcherManager.stopSession('session-1'), false);
+        assert.equal(await manager.startWatchingSession(session(folder)), 'w');
+        assert.equal(await manager.startWatchingSession(session(folder)), 'w');
+        assert.equal(await SessionWatcherManager.stopSession('session-1'), true);
+        assert.equal(await SessionWatcherManager.stopSession('session-1'), false);
+        assert.deepEqual(events, ['start', 'stop', 'start', 'stop']);
+    });
+});
