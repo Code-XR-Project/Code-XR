@@ -15,6 +15,8 @@ import type { showScene } from '../src/main/analysis/sceneView.ts';
 import type { pendingSceneNotes } from '@codexr/core/server/analysis/sceneNotes';
 import type { pendingRefactors } from '@codexr/core/server/analysis/handsRefactor';
 import { ALLOWED_IPC_CHANNELS, IPC_CHANNELS, IPC_EVENTS } from '../src/shared/api.ts';
+import { LAUNCH_PATH, LAUNCH_TEMPLATE, RESTRICTED_DEBUG_MESSAGE } from '../src/shared/debug.ts';
+import { RESTRICTED_TASKS_MESSAGE, USER_TASKS_PATH, USER_TASKS_TEMPLATE } from '../src/shared/tasks.ts';
 import { NATIVE_IPC_CHANNELS } from '../src/shared/nativeChannels.ts';
 import { EXTENSION_IPC_CHANNELS } from '../src/shared/extensions.ts';
 
@@ -78,7 +80,8 @@ let win: Host.TauriBrowserWindow;
 /** The events the windows were sent, as `<window> <channel>`, and what each carried. */
 const sent: string[] = [];
 const payloads: unknown[] = [];
-const invoke = (channel: string, ...args: unknown[]): Promise<unknown> => tauriHost.handleInvoke({ window: win.label, url: `${ORIGIN}/index.html`, channel, args });
+const invokeFrom = (window: string, channel: string, ...args: unknown[]): Promise<unknown> => tauriHost.handleInvoke({ window, url: `${ORIGIN}/index.html`, channel, args });
+const invoke = (channel: string, ...args: unknown[]): Promise<unknown> => invokeFrom(win.label, channel, ...args);
 
 /** The service calls one invocation made. */
 async function route(channel: string, ...args: unknown[]): Promise<string[]> {
@@ -246,6 +249,33 @@ describe('IPC routes', () => {
         assert.deepEqual(await told(IPC_CHANNELS.keybindingsUpdate, []), both(IPC_EVENTS.keybindingsChanged));
         assert.deepEqual(await told(IPC_CHANNELS.keybindingsWriteText, '[]'), both(IPC_EVENTS.keybindingsChanged));
     });
+    it('writes tasks.json and launch.json from their templates once, and only with a folder open', async () => {
+        tauriHost.TauriBrowserWindow.adopt('no-folder');
+        for (const [channel, file, template, refusal] of [
+            [IPC_CHANNELS.tasksConfigure, USER_TASKS_PATH, USER_TASKS_TEMPLATE, 'Open a folder to configure its tasks.'],
+            [IPC_CHANNELS.debugConfigure, LAUNCH_PATH, LAUNCH_TEMPLATE, 'Open a folder to configure its debugging.'],
+        ] as const) {
+            await assert.rejects(invokeFrom('no-folder', channel), { message: refusal });
+            assert.equal(await invoke(channel), file);
+            const written = path.join(root, ...file.split('/'));
+            assert.equal(fs.readFileSync(written, 'utf8'), template);
+            fs.writeFileSync(written, '{}');
+            assert.equal(await invoke(channel), file);
+            assert.equal(fs.readFileSync(written, 'utf8'), '{}', 'the person\'s file is left alone');
+        }
+    });
+
+    it('runs no task and debugs nothing without a folder, or in one that is not trusted', async () => {
+        for (const [channel, noFolder, restricted] of [
+            [IPC_CHANNELS.tasksRun, 'Open a folder to run its tasks.', RESTRICTED_TASKS_MESSAGE],
+            [IPC_CHANNELS.tasksRunFile, 'Open a folder to run its tasks.', RESTRICTED_TASKS_MESSAGE],
+            [IPC_CHANNELS.debugInstallAdapter, 'Open a folder to debug its code.', RESTRICTED_DEBUG_MESSAGE],
+        ] as const) {
+            await assert.rejects(invokeFrom('no-folder', channel, 'a.ts'), { message: noFolder });
+            await assert.rejects(invoke(channel, 'a.ts'), { message: restricted });
+        }
+    });
+
     it('takes a scene view\'s messages, and only a scene view\'s, to its own window', async () => {
         await main.showScene(win, 'http://localhost:4321/', 50);
         const from = async (webview: string, message: unknown): Promise<{ calls: string[]; sent: string[]; payload: unknown }> => {
