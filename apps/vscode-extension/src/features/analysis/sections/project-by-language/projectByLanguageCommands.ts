@@ -75,7 +75,7 @@ export class ProjectByLanguageCommands {
             }
 
             const storage = AnalysisConfigurationStorage.getInstance(this.context);
-            const analysisMode = await storage.getAnalysisMode();
+            const analysisMode = await storage.getAnalysisFileMode();
             
             logger.debug(() => `Using analysis mode: ${analysisMode}`);
             

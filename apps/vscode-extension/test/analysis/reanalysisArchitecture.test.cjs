@@ -124,16 +124,15 @@ test('coding-agent integration surfaces are removed', () => {
 
 test('watcher configuration changes propagate to active sessions and directory rename events trigger partial refresh', () => {
     const sessionWatcherManager = readProjectFile('src', 'core', 'analysis', 'watchers', 'sessionWatcherManager.ts');
-    const delayCommands = readProjectFile('src', 'features', 'analysis', 'sections', 'settings', 'auto-analysis-delay', 'autoAnalysisDelayCommands.ts');
-    const enabledCommands = readProjectFile('src', 'features', 'analysis', 'sections', 'settings', 'auto-analysis-enabled', 'autoAnalysisEnabledCommands.ts');
+    const delaySettings = readProjectFile('src', 'features', 'analysis', 'sections', 'settings', 'modeSettings.ts');
     const fileWatcher = readProjectFile('src', 'core', 'analysis', 'watchers', 'fileWatcherOrchestrator.ts');
     const directoryWatcher = readProjectFile('src', 'core', 'analysis', 'watchers', 'directoryWatcherOrchestrator.ts');
     const analysisBootstrap = readProjectFile('src', 'core', 'analysis', 'processors', 'analysisBootstrap.ts');
 
     assert.match(sessionWatcherManager, /async updateAllWatcherConfigurations\(\): Promise<number>/);
     assert.match(sessionWatcherManager, /static async refreshActiveWatcherConfigurations\(context: CoreContext\): Promise<number>/);
-    assert.match(delayCommands, /SessionWatcherManager\.refreshActiveWatcherConfigurations\(this\.context\)/);
-    assert.match(enabledCommands, /SessionWatcherManager\.refreshActiveWatcherConfigurations\(this\.context\)/);
+    // Both the delay and the on/off command.
+    assert.equal(delaySettings.match(/SessionWatcherManager\.refreshActiveWatcherConfigurations\(context\)/g)?.length, 2);
     assert.match(fileWatcher, /public async updateDebounceConfiguration\(\): Promise<void>/);
     assert.match(fileWatcher, /this\.debounceManager\?\.updateDelay\(newDelayMs\)/);
     assert.match(directoryWatcher, /public async updateDebounceConfiguration\(\): Promise<void>/);

@@ -74,21 +74,10 @@ test('local XR server prevents stale runtime script caching', () => {
 
 test('Babia Boats is the default XR file and directory chart while Code-XR Boats remains paused', () => {
     const config = readProjectFile('src', 'core', 'analysis', 'configuration', 'analysisConfiguration.ts');
-    const profile = readProjectFile(
-        'src',
-        'features',
-        'analysis',
-        'sections',
-        'settings',
-        'profile-configuration',
-        'profileConfiguration.ts',
-    );
     const templateCharts = readProjectFile('src', 'core', 'charts', 'templateCharts.ts');
 
     assert.match(config, /chartTypeFile: 'boats'/);
     assert.match(config, /chartTypeDirectory: 'boats'/);
-    assert.match(profile, /chartTypeFile: 'boats'/);
-    assert.match(profile, /chartTypeDirectory: 'boats'/);
     assert.doesNotMatch(templateCharts, /id: 'codexr-boats'/);
     assert.match(templateCharts, /id: 'boats'[\s\S]*name: 'Babia Boats'/);
 });

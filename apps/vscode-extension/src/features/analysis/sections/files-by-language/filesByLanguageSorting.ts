@@ -9,9 +9,9 @@ import {
     FilesByLanguageSortingConfig,
     LanguageGroupSortBy,
     LanguageGroupSortDirection
-} from '../../../../../core/analysis/configuration/analysisConfiguration';
-import { FilesByLanguage } from '../../../workspace/workspaceFileScanner';
-import { getLogger } from '../../../../../platform/logging/sink';
+} from '../../../../core/analysis/configuration/analysisConfiguration';
+import { FilesByLanguage } from '../../workspace/workspaceFileScanner';
+import { getLogger } from '../../../../platform/logging/sink';
 
 const logger = getLogger('FILES_BY_LANGUAGE_SORTING_UTILS');
 

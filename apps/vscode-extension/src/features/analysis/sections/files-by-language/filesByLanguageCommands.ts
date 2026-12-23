@@ -50,7 +50,7 @@ export class FilesByLanguageCommands {
             await vscode.window.showTextDocument(fileUri);
 
             const storage = AnalysisConfigurationStorage.getInstance(context);
-            const analysisMode = await storage.getAnalysisMode();
+            const analysisMode = await storage.getAnalysisFileMode();
 
             if (languageName === 'HTML') {
                 await AnalysisOrchestrator.orchestrateAnalysis(

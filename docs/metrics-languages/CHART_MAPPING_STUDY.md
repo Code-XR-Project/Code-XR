@@ -35,7 +35,7 @@ backend/src/utils/xr_field_schema.py     XR_FILE_FIELDS / XR_DIRECTORY_FIELDS  (
         ▼
 src/core/analysis/python/xrFieldSchemaService.ts   live per activation (prefetchAll, forceRefresh),
         │                                          persisted cache only as a fallback
-        ├─► getFieldsForDataType(target, dataType)  ──► sidebar quick pick (sharedDimensionMappingSettingCore.ts l.113)
+        ├─► getFieldsForDataType(target, dataType)  ──► sidebar quick pick (dimensionMappingSettings.ts)
         ├─► getFieldTypeMap(target)  ──► DimensionValidator / DimensionMappingValidator (launch-time + tree icons)
         └─► getFieldTypeMap(target)  ──► fileXRParser.ts l.176 / directoryXRParser.ts l.113
                                               │ options.fieldTypeMap
@@ -101,7 +101,7 @@ What these types mean in practice:
 
 ## 4. Where the type is enforced today
 
-1. **Sidebar quick pick** (`src/features/analysis/sections/settings/sharedDimensionMappingSettingCore.ts`
+1. **Sidebar quick pick** (`src/features/analysis/sections/settings/dimensionMappingSettings.ts`
    l.113). It calls `getFieldsForDataType`: `numeric` axes list only numeric fields, `text` axes only
    text fields, and `any` lists all. This is strict, with no fallback. The tooltip says "(numerical
    only)", and each option's detail line says "Numeric" or "Text".

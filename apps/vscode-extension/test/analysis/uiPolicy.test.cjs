@@ -70,27 +70,9 @@ function monorepoTextFiles() {
 
 test('auto-analysis delay defaults to RealTime and selector labels are plain text', () => {
     const model = readProjectFile('src', 'core', 'analysis', 'configuration', 'analysisConfiguration.ts');
-    const profile = readProjectFile(
-        'src',
-        'features',
-        'analysis',
-        'sections',
-        'settings',
-        'profile-configuration',
-        'profileConfiguration.ts',
-    );
-    const commands = readProjectFile(
-        'src',
-        'features',
-        'analysis',
-        'sections',
-        'settings',
-        'auto-analysis-delay',
-        'autoAnalysisDelayCommands.ts',
-    );
+    const commands = readProjectFile('src', 'features', 'analysis', 'sections', 'settings', 'modeSettings.ts');
 
     assert.match(model, /autoAnalysisDelay:\s*\{\s*type: 'RealTime'/);
-    assert.match(profile, /autoAnalysisDelay:\s*\{\s*type: 'RealTime'/);
     for (const label of ['Real Time (0s)', '1 Second', '3 Seconds', '5 Seconds', '10 Seconds', 'Custom Value...']) {
         assert.match(commands, new RegExp(`label: '${label.replace(/[()]/g, '\\$&')}'`));
     }

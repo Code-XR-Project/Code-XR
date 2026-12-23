@@ -316,13 +316,6 @@ export class AnalysisConfigurationStorage {
     }
 
     /**
-     * Set chart type for file analysis
-     */
-    public async setChartTypeFile(chartType: ChartType): Promise<void> {
-        await this.updateConfiguration({ chartTypeFile: chartType });
-    }
-
-    /**
      * Get dimension mapping for file analysis
      */
     public async getDimensionMappingFile(): Promise<DimensionMapping> {
@@ -355,13 +348,6 @@ export class AnalysisConfigurationStorage {
     }
 
     /**
-     * Get current analysis mode (alias for getAnalysisFileMode for compatibility)
-     */
-    public async getAnalysisMode(): Promise<AnalysisFileMode> {
-        return await this.getAnalysisFileMode();
-    }
-
-    /**
      * Get Files by Language sorting configuration
      */
     public async getFilesByLanguageSorting(): Promise<FilesByLanguageSortingConfig> {
@@ -387,13 +373,6 @@ export class AnalysisConfigurationStorage {
     public async getDirectoryChartType(): Promise<ChartType> {
         const config = await this.loadConfiguration();
         return String(config.chartTypeDirectory) === 'codexr-boats' ? 'boats' : config.chartTypeDirectory;
-    }
-
-    /**
-     * Set chart type for directory analysis
-     */
-    public async setDirectoryChartType(chartType: ChartType): Promise<void> {
-        await this.updateConfiguration({ chartTypeDirectory: chartType });
     }
 
     // ============================================================================
@@ -424,16 +403,4 @@ export class AnalysisConfigurationStorage {
             visibleByDefault: config.xrBabiaUi.visibleByDefault !== false,
         };
     }
-
-    /**
-     * Set XR Babia UI configuration.
-     */
-    public async setXRBabiaUiConfig(value: XRBabiaUiConfig): Promise<void> {
-        await this.updateConfiguration({
-            xrBabiaUi: {
-                visibleByDefault: value.visibleByDefault !== false,
-            },
-        });
-    }
-
 }

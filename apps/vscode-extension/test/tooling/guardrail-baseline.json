@@ -24,12 +24,12 @@
     },
     "catch.consoleOnly": 0,
     "catch.emptyNoComment": 0,
-    "any.total": 73,
+    "any.total": 72,
     "any.byModule": {
       "app": 8,
       "core/analysis": 13,
       "core/charts": 5,
-      "core/python-env": 5,
+      "core/python-env": 4,
       "core/server": 9,
       "features/active-servers": 1,
       "features/analysis": 10,
@@ -54,8 +54,8 @@
       "src/features/active-servers/views/handleServerActions.ts",
       "src/features/analysis/sections/active-analyses/activeAnalysesCommands.ts"
     ],
-    "functions.over80Lines": 29,
-    "complexity.over10": 50,
+    "functions.over80Lines": 28,
+    "complexity.over10": 49,
     "complexity.over15": 8,
     "complexity.over20": 0,
     "complexity.over30": 0,
@@ -84,9 +84,9 @@
     }
   },
   "informational": {
-    "src.files": 614,
-    "src.lines": 103813,
-    "src.functions": 9002,
+    "src.files": 594,
+    "src.lines": 101395,
+    "src.functions": 8890,
     "src.unreachableLines": 2700,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -111,7 +111,7 @@
       "src/core/charts/processing/templateProcessor.ts": 2,
       "src/core/charts/settings/settingsAccessors.ts": 1,
       "src/core/charts/settings/settingsStorage.ts": 2,
-      "src/core/python-env/venvManager.ts": 5,
+      "src/core/python-env/venvManager.ts": 4,
       "src/core/server/http/httpRespond.ts": 1,
       "src/core/server/httpsTlsOptions.ts": 1,
       "src/core/server/launchServerWithFile.ts": 1,
@@ -121,9 +121,8 @@
       "src/features/active-servers/views/activeServerItems.ts": 1,
       "src/features/analysis/commands/analysisCommandRegistrations.ts": 5,
       "src/features/analysis/commands/dom/uriPathConverter.ts": 1,
-      "src/features/analysis/sections/settings/analysis-file-mode/analysisFileModeCommands.ts": 1,
-      "src/features/analysis/sections/settings/files-by-language-sorting/filesByLanguageSortingUtils.ts": 1,
-      "src/features/analysis/sections/settings/profile-configuration/profileConfiguration.ts": 1,
+      "src/features/analysis/sections/files-by-language/filesByLanguageSorting.ts": 1,
+      "src/features/analysis/sections/settings/settingModel.ts": 2,
       "src/features/analysis/views/AnalysisSectionProvider.ts": 1,
       "src/features/servers/views/configurationItems.ts": 1,
       "src/features/visualize-data/services/jsonFieldAnalyzer.ts": 5,
@@ -137,10 +136,6 @@
     "any.topFiles": [
       {
         "file": "src/app/sidebar/ModularTreeDataProvider.ts",
-        "count": 5
-      },
-      {
-        "file": "src/core/python-env/venvManager.ts",
         "count": 5
       },
       {
@@ -158,6 +153,10 @@
       {
         "file": "src/platform/tree/baseInterfaces.ts",
         "count": 5
+      },
+      {
+        "file": "src/core/python-env/venvManager.ts",
+        "count": 4
       },
       {
         "file": "src/core/server/serverSettingsManager.ts",
@@ -261,7 +260,7 @@
     "size.largest10": [
       {
         "file": "src/core/python-env/venvManager.ts",
-        "lines": 887
+        "lines": 889
       },
       {
         "file": "src/features/analysis/sections/active-analyses/activeAnalysesCommands.ts",
@@ -297,7 +296,7 @@
       },
       {
         "file": "src/core/analysis/python/executePython.ts",
-        "lines": 620
+        "lines": 614
       }
     ]
   },

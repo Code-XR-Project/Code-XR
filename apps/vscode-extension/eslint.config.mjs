@@ -147,7 +147,6 @@ export default [{
         "src/core/server/collaboration/roomSharedState.ts",
         "src/core/server/serverSettingsManager.ts",
         "src/features/visualize-data/model/visualizeDataState.ts",
-        "src/features/analysis/sections/settings/sharedDimensionMappingSettingCore.ts",
     ],
     rules: {
         "@typescript-eslint/prefer-nullish-coalescing": "off",

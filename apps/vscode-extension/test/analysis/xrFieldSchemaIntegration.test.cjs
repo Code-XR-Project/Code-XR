@@ -27,42 +27,14 @@ test('XR schema registry includes the new file and directory metrics used by the
     assert.match(source, /_numeric_field\("maxFunctionNestingDepth", "Max Function Nesting Depth"/);
 });
 
-test('shared dimension mapping core consumes the schema service instead of hardcoded field lists', () => {
-    const sharedCore = readProjectFile(
-        'src',
-        'features',
-        'analysis',
-        'sections',
-        'settings',
-        'sharedDimensionMappingSettingCore.ts',
-    );
-    const fileSetting = readProjectFile(
-        'src',
-        'features',
-        'analysis',
-        'sections',
-        'settings',
-        'dimension-mapping-file',
-        'dimensionMappingFile.ts',
-    );
-    const directorySetting = readProjectFile(
-        'src',
-        'features',
-        'analysis',
-        'sections',
-        'settings',
-        'dimension-mapping-directory',
-        'dimensionMappingDirectory.ts',
-    );
+test('the dimension mapping setting consumes the schema service instead of hardcoded field lists', () => {
+    const setting = readProjectFile('src', 'features', 'analysis', 'sections', 'settings', 'dimensionMappingSettings.ts');
 
-    assert.match(sharedCore, /XRFieldSchemaService/);
-    assert.match(sharedCore, /getFieldsForDataType\(\s*this\.adapter\.targetType,/);
-    assert.equal(sharedCore.includes('getAvailableDataFields()'), false);
-    assert.equal(sharedCore.includes('getNumericDataFields()'), false);
-
-    assert.match(fileSetting, /SharedDimensionMappingSettingCore/);
-    assert.match(directorySetting, /SharedDimensionMappingSettingCore/);
-    assert.equal(directorySetting.includes('DIRECTORY_DATA_FIELDS'), false);
+    assert.match(setting, /XRFieldSchemaService/);
+    assert.match(setting, /getFieldsForDataType\(target,/);
+    assert.equal(setting.includes('getAvailableDataFields()'), false);
+    assert.equal(setting.includes('getNumericDataFields()'), false);
+    assert.equal(setting.includes('DIRECTORY_DATA_FIELDS'), false);
 });
 
 test('XR schema consumers support text-only dimensions for categorical chart axes', () => {
