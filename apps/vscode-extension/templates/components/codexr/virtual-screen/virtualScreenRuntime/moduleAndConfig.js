@@ -153,7 +153,7 @@
 
   // The panel attached to the right edge (#1202, setSidePanel): its width and the gap that leaves room for the handles,
   // in metres at the default screen size, and how far it turns in towards whoever stands before the screen, in degrees.
-  const SIDE_PANEL = { width: 3.4, gap: 0.24, turn: 24 };
+  const SIDE_PANEL = { width: 5.2, gap: 0.24, turn: 24 };
 
   const HEADER_BUTTONS = {
     lookAt: 'codexrHeaderLookAt',

@@ -23,16 +23,79 @@ test('without a document it mounts nothing', () => {
     assert.deepEqual(plain(runtime.getState().messages), []);
 });
 
-test('Markdown reads as text: lists and paragraphs stay, marks go, a code block is only named', () => {
-    assert.equal(chat.plainText('## Done\n\nI changed **two** files, see [the parser](src/parser.ts) and `run()`:\n\n- one\n* _two_\n\n```js\nlet a = 1;\n```\nBye.', 'Code'),
-        'Done\n\nI changed two files, see the parser and run():\n\n\u2022 one\n\u2022 two\n\n[Code]\nBye.');
-    assert.equal(chat.plainText('```\nnever closed', 'Code'), '[Code]');
-    assert.equal(chat.plainText('snake_case_name and 2 * 3 * 4', 'Code'), 'snake_case_name and 2 * 3 * 4');
+/** What a message says once laid out: its words line by line. */
+const linesOf = (markdown, width = 4) => {
+    const lines = new Map();
+    for (const mark of chat.layoutMarkdown(markdown, width, measure).marks.filter(({ kind }) => kind === 'text')) {
+        const y = mark.y.toFixed(3);
+        lines.set(y, (lines.get(y) ?? []).concat(mark));
+    }
+    return [...lines.values()].map((marks) => marks.sort((one, other) => one.x - other.x).map(({ text }) => text).join(''));
+};
+const styled = (markdown) => plain(chat.inlineRuns(markdown)).map(({ text, ...style }) => [text, Object.keys(style).join('+')]);
+
+test('bold, italic, code and links are styles, not marks; what only looks like them is left alone', () => {
+    assert.deepEqual(styled('I changed **two *big* files**, see [the `parser`](src/parser_(1).ts) and ~~no~~ `a | **b**`.'), [
+        ['I changed ', ''], ['two ', 'bold'], ['big', 'bold+italic'], [' files', 'bold'], [', see ', ''], ['the ', 'link'], ['parser', 'link+code'], [' and ', ''], ['no', 'strike'], [' ', ''], ['a | **b**', 'code'], ['.', ''],
+    ]);
+    for (const text of ['snake_case_name and __init__.py', '2 * 3 * 4 and a*b*c', '**never closed', 'an [array](', '5 ~ 6']) {
+        assert.equal(chat.inlineRuns(text).map((run) => run.text).join(''), text.replace('__init__', text.includes('__init__.') ? 'init' : ''), text);
+    }
+    assert.deepEqual(styled('\\*as it is\\*').map(([text, style]) => text + style).join(''), '*as it is*');
+});
+
+test('titles, lists, tasks, quotes and rules are blocks', () => {
+    const blocks = plain(chat.parseMarkdown('## How it is\nText\n\n\n- one\n  1. nested\n- [x] done\n> said\n\n---'));
+    assert.deepEqual(blocks.map((block) => [block.type, block.level ?? block.mark ?? null, block.mark ?? null]), [
+        ['title', 2, null], ['text', null, null], ['gap', null, null], ['item', 0, '\u2022'], ['item', 1, '1.'], ['item', 0, '\u2611'], ['quote', null, null], ['gap', null, null], ['rule', null, null],
+    ]);
+    assert.deepEqual(linesOf('# Done\n- one\n- two'), ['Done', '\u2022one', '\u2022two']);
+});
+
+test('a code block keeps its spaces and its marks, also when the message was cut inside it', () => {
+    assert.deepEqual(plain(chat.parseMarkdown('```js\nif (a) {\n  **b**\n}\n```\nBye')), [{ type: 'code', lines: ['if (a) {', '  **b**', '}'] }, { type: 'text', runs: [{ text: 'Bye' }] }]);
+    assert.deepEqual(plain(chat.parseMarkdown('```\nnever closed')), [{ type: 'code', lines: ['never closed'] }]);
+    assert.deepEqual(linesOf('```\n  indented\n```'), ['  indented']);
+});
+
+const TABLE = '| Carpeta | Lenguaje | Contenido |\n|---|:---:|---:|\n| backend/ | Python | Modelos, almacenamiento en **JSON** y API HTTP |\n| web/ | a \\| b |';
+
+test('a table is a table: its columns line up, inside the panel, and no pipes or dashes are left', () => {
+    const [table] = chat.parseMarkdown(TABLE);
+    assert.deepEqual([table.type, plain(table.align), table.rows.length, table.rows[2].length], ['table', ['left', 'center', 'right'], 3, 3]);
+    assert.equal(table.rows[2][1][0].text, 'a | b');
+    for (const width of [4.4, 3.6]) {
+        const { marks, width: used } = chat.layoutMarkdown(TABLE, width, measure);
+        const texts = marks.filter((mark) => mark.kind === 'text');
+        assert.equal(texts.some((mark) => /^\||---/.test(mark.text)), false);
+        assert.equal(texts.find((mark) => mark.text === 'Carpeta').x, texts.find((mark) => mark.text === 'web/').x);
+        assert.ok(used <= width + 1e-9 && marks.every((mark) => mark.x >= 0 && mark.x + mark.width <= width + 1e-9), `inside ${width}`);
+    }
+    assert.equal(chat.parseMarkdown('a | b\nplain').some((block) => block.type === 'table'), false);
+});
+
+test('a table with too many columns for the panel reads row by row, each value with its title', () => {
+    const wide = `|${'abcdefghij'.split('').join('|')}|\n|${'-|'.repeat(10)}\n|${'0123456789'.split('').join('|')}|`;
+    assert.deepEqual(linesOf(wide, 4).slice(0, 2), ['a: 0', 'b: 1']);
+});
+
+test('columns share the room: what they ask for, else more for the ones with more to say', () => {
+    assert.deepEqual(plain(chat.columnWidths([1, 2], [1, 1], 4)), [1, 2]);
+    assert.deepEqual(plain(chat.columnWidths([1, 5], [1, 1], 4)), [1, 3]);
+    assert.deepEqual(plain(chat.columnWidths([4, 4], [3, 3], 4)), [2, 2]);
 });
 
 test('lines fit the bubble, and a word longer than a line is broken', () => {
-    assert.deepEqual(plain(chat.wrapText('one two three\n\nabcdefghijkl', 0.7, measure)), ['one two', 'three', '', 'abcdefg', 'hijkl']);
-    for (const line of chat.wrapText('\u{1F600}'.repeat(9), 0.4, measure)) { assert.ok(measure(line) <= 0.4); }
+    const wrap = (text, width) => plain(chat.wrapRuns([{ text }], width, measure, 0.16)).map((line) => line.parts.map((part) => part.text).join(''));
+    assert.deepEqual(wrap('one two three\n\nabcdefghijkl', 0.7), ['one two', 'three', '', 'abcdefg', 'hijkl']);
+    for (const line of wrap('\u{1F600}'.repeat(9), 0.4)) { assert.ok(measure(line) <= 0.4 + 1e-9); }
+    assert.deepEqual(plain(chat.wrapRuns(chat.inlineRuns('a **b**, c'), 9, measure, 0.16))[0].parts.map((part) => part.text), ['a', ' ', 'b', ', c'], 'the comma stays with its word');
+});
+
+test('a very long line of open marks does not hold the page', () => {
+    const started = Date.now();
+    for (const mark of ['*', '**a ', '_a ', '[', '`', '~~a ', '|', '- ']) { chat.layoutMarkdown(mark.repeat(4000 / mark.length), 4, measure); }
+    assert.ok(Date.now() - started < 2000);
 });
 
 const message = (who, text, at, name = who) => ({ who, text, at, name, note: '' });

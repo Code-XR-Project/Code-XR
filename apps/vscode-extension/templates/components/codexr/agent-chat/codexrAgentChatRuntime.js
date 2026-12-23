@@ -32,7 +32,12 @@
   let PADDING = 0.12;
   let BUBBLE_GAP = 0.13;
   // How much of the width a message may take: the rest says whose it is.
-  let BUBBLE_SHARE = 0.88;
+  let BUBBLE_SHARE = 0.92;
+  let TITLE_EM = [0.21, 0.19, 0.17];
+  let CODE_EM = 0.135;
+  let CELL_EM = 0.145;
+  let CELL_PADDING = 0.08;
+  let MIN_COLUMN = 0.45;
   let BUTTON = 0.32;
   let WHEEL_LINES = 3;
   // An unanswered sentence stops saying "is working" after this long.
@@ -40,10 +45,12 @@
   // Readable: a letter's height in pixels on a page, or as an angle (radians) in a headset.
   let READABLE_PIXELS = 7;
   let READABLE_ANGLE = 0.0061;
+  let MONO = '"Cascadia Mono", Consolas, "SF Mono", Menlo, "DejaVu Sans Mono", monospace';
   let FONT = '"Segoe UI", system-ui, -apple-system, "Noto Sans", sans-serif';
   let COLORS = {
     back: '#0b1220', bar: '#111c30', edge: '#22304a', text: '#f1f5f9', muted: '#9fb0c6',
-    person: '#1d4f86', agent: '#1e293b', draft: '#16324f', accent: '#38bdf8', button: '#22304a'
+    person: '#1d4f86', agent: '#1e293b', draft: '#16324f', accent: '#38bdf8', button: '#22304a',
+    code: '#0b1220', codeText: '#cbe4ff', link: '#7dd3fc', head: '#2b3d5c', line: '#46587a'
   };
   let TEXT = {
     en: {
@@ -52,7 +59,7 @@
       emptyGuest: 'What is said to the AI, and its answers, will show here.',
       talk: 'Hold V to talk, / to type', talkVr: 'Hold Y or B to talk',
       listening: 'Listening', transcribing: 'Finishing', sending: 'Sending',
-      working: '{agent} is working\u2026', code: 'Code: see it in the chat', next: 'Next ({count})'
+      working: '{agent} is working\u2026', next: 'Next ({count})'
     },
     es: {
       title: 'Chat', you: 'T\u00fa', someone: 'Alguien', ai: 'IA',
@@ -60,7 +67,7 @@
       emptyGuest: 'Aqu\u00ed se ver\u00e1 lo que se le diga a la IA y lo que responda.',
       talk: 'Mant\u00e9n V para hablar, / para escribir', talkVr: 'Mant\u00e9n Y o B para hablar',
       listening: 'Escuchando', transcribing: 'Terminando', sending: 'Enviando',
-      working: '{agent} est\u00e1 trabajando\u2026', code: 'C\u00f3digo: m\u00edralo en el chat', next: 'Siguiente ({count})'
+      working: '{agent} est\u00e1 trabajando\u2026', next: 'Siguiente ({count})'
     }
   };
 
@@ -69,7 +76,7 @@
     lang: 'en', agent: null, draft: null, readingAt: 0, pending: 0, immersive: false,
     // Metres scrolled from the top; `follow`: the panel keeps up with the newest by itself.
     scroll: 0, follow: true, unseen: false, hovered: false,
-    design: null, plane: null, canvas: null, texture: null, view: null, drawnKey: '', draws: 0
+    design: null, plane: null, canvas: null, texture: null, view: null, bodies: new Map(), drawnKey: '', draws: 0
   };
 
   function screen() { return root.CodeXRVirtualScreenRuntime || null; }
@@ -81,59 +88,318 @@
     return TEXT[state.lang][key].replace(/\{(\w+)\}/g, function (_match, name) { return String(fill?.[name] ?? ''); });
   }
 
-  // ---- What a message says (pure) ------------------------------------------------
+  // ---- Markdown (pure) -----------------------------------------------------------
+  // What the agents write, as they mean it: titles, bold, lists, quotes, code and
+  // tables. A message becomes blocks, and the blocks marks to draw at their place.
 
-  /** A Markdown message as plain lines: its marks go, its paragraphs and lists stay, a code block is only named. */
-  function plainText(markdown, codeLabel) {
-    let source = String(markdown || '').replace(/\r\n?/g, '\n')
-      .replace(/(^|\n)[ \t]*(```|~~~)[^\n]*\n[\s\S]*?(\n[ \t]*\2[ \t]*(?=\n|$)|$)/g, '$1[' + codeLabel + ']');
-    return source.split('\n').map(function (line) {
-      return line.replace(/^\s*#{1,6}\s+/, '').replace(/^\s*>\s?/, '').replace(/^(\s*)[-*+]\s+/, '$1\u2022 ');
-    }).join('\n')
-      .replace(/!?\[([^\]]+)\]\([^)]*\)/g, '$1')
-      .replace(/`([^`\n]+)`/g, '$1')
-      .replace(/(\*\*|__)(.+?)\1/g, '$2')
-      .replace(/(^|[\s(])[*_]([^*_\s](?:[^*_\n]*[^*_\s])?)[*_](?=[\s).,;:!?]|$)/g, '$1$2')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
+  let INLINE = new RegExp([
+    '\\\\([\\\\`*_{}\\[\\]()#+\\-.!|~>])',                       // 1: an escaped mark
+    '(`+)([^\\n]+?)\\2(?!`)',                                     // 3: code
+    '!?\\[([^\\]\\n]*)\\]\\([^()\\s]*(?:\\([^()\\s]*\\)[^()\\s]*)?(?: +"[^"\\n]*")?\\)', // 4: a link's words
+    '\\*\\*(?=\\S)([^\\n]*?\\S)\\*\\*', '(?<!\\w)__(?=\\S)([^\\n]*?\\S)__(?!\\w)', // 5, 6: bold
+    '(?<![\\w*])\\*(?=[^\\s*])([^*\\n]*?[^\\s*])\\*(?![\\w*])', '(?<!\\w)_(?=[^\\s_])([^_\\n]*?[^\\s_])_(?!\\w)', // 7, 8: italic
+    '~~(?=\\S)([^\\n]*?\\S)~~', '<br\\s*/?>'                      // 9: struck out; a line break
+  ].join('|'), 'g');
+
+  /** A line's pieces: [{ text, bold, italic, code, link, strike }]. */
+  function inlineRuns(source, style) {
+    let runs = [];
+    let from = 0;
+    let push = function (text, more) { if (text) { runs.push(Object.assign({}, style, more, { text: text })); } };
+    let into = function (text, more) { runs.push.apply(runs, inlineRuns(text, Object.assign({}, style, more))); };
+    for (let match of String(source).matchAll(INLINE)) {
+      push(source.slice(from, match.index));
+      from = match.index + match[0].length;
+      if (match[1]) { push(match[1]); }
+      else if (match[3]) { push(match[3].trim() || match[3], { code: true }); }
+      else if (match[4] !== undefined) { into(match[4], { link: true }); }
+      else if (match[5] || match[6]) { into(match[5] || match[6], { bold: true }); }
+      else if (match[7] || match[8]) { into(match[7] || match[8], { italic: true }); }
+      else if (match[9]) { into(match[9], { strike: true }); }
+      else { push(' '); }
+    }
+    push(source.slice(from));
+    return runs;
   }
 
-  /** `text` in lines no wider than `width`; a word longer than a line is broken. */
-  function wrapText(text, width, measure) {
-    let lines = [];
-    String(text).split('\n').forEach(function (paragraph) {
-      let line = '';
-      paragraph.split(' ').forEach(function (word) {
-        let next = line ? line + ' ' + word : word;
-        if (measure(next) <= width) { line = next; return; }
-        if (line) { lines.push(line); }
-        let letters = Array.from(word);
-        while (letters.length > 1 && measure(letters.join('')) > width) {
-          let fits = 1;
-          while (fits < letters.length && measure(letters.slice(0, fits + 1).join('')) <= width) { fits += 1; }
-          lines.push(letters.splice(0, fits).join(''));
+  function tableCells(line) {
+    return line.trim().replace(/^\|/, '').replace(/(^|[^\\])\|$/, '$1').split(/(?<!\\)\|/).map(function (cell) { return cell.trim().replace(/\\\|/g, '|'); });
+  }
+
+  /** The alignment of each column when `line` is the dashes under a table's titles, else null. */
+  function tableAlignment(line) {
+    if (!line || line.indexOf('|') < 0) { return null; }
+    let cells = tableCells(line);
+    return cells.every(function (cell) { return /^:?-+:?$/.test(cell); }) ? cells.map(function (cell) {
+      return cell.slice(-1) !== ':' ? 'left' : cell[0] === ':' ? 'center' : 'right';
+    }) : null;
+  }
+
+  /** The block one line is by itself. */
+  function lineBlock(line) {
+    if (!line.trim()) { return { type: 'gap' }; }
+    let match = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*$/.exec(line);
+    if (match) { return { type: 'title', level: match[1].length, runs: inlineRuns(match[2], { bold: true }) }; }
+    if (/^\s{0,3}([-*_])\s*(?:\1\s*){2,}$/.test(line)) { return { type: 'rule' }; }
+    match = /^(\s*)([-*+]|\d{1,4}[.)])\s+(?:\[([ xX])\]\s+)?(.*)$/.exec(line);
+    if (match) {
+      let mark = match[3] ? (match[3] === ' ' ? '\u2610' : '\u2611') : /\d/.test(match[2]) ? match[2] : '\u2022';
+      return { type: 'item', level: Math.min(4, Math.floor(match[1].replace(/\t/g, '    ').length / 2)), mark: mark, runs: inlineRuns(match[4]) };
+    }
+    match = /^\s{0,3}>\s?(.*)$/.exec(line);
+    if (match) { return { type: 'quote', runs: inlineRuns(match[1]) }; }
+    return { type: 'text', runs: inlineRuns(line.trim()) };
+  }
+
+  /** A Markdown message as blocks; an end that was cut (an open code block or table) reads as far as it goes. */
+  function parseMarkdown(markdown) {
+    let lines = String(markdown || '').replace(/\r\n?/g, '\n').trim().split('\n');
+    let blocks = [];
+    for (let i = 0; i < lines.length; i += 1) {
+      let fence = /^(\s*)(`{3,}|~{3,})[^`]*$/.exec(lines[i]);
+      let align = lines[i].indexOf('|') >= 0 ? tableAlignment(lines[i + 1]) : null;
+      if (fence) {
+        let code = [];
+        for (i += 1; i < lines.length && !(lines[i].trim().indexOf(fence[2]) === 0 && /^[`~]+$/.test(lines[i].trim())); i += 1) {
+          code.push(lines[i].replace(/\t/g, '    ').slice(Math.min(fence[1].length, lines[i].search(/\S|$/))));
         }
-        line = letters.join('');
-      });
-      lines.push(line);
-    });
-    return lines;
+        blocks.push({ type: 'code', lines: code });
+      } else if (align) {
+        let rows = [tableCells(lines[i])];
+        for (i += 2; i < lines.length && lines[i].indexOf('|') >= 0; i += 1) { rows.push(tableCells(lines[i])); }
+        i -= 1;
+        blocks.push({ type: 'table', align: align, rows: rows.map(function (row, index) {
+          return align.map(function (_way, column) { return inlineRuns(row[column] || '', index ? {} : { bold: true }); });
+        }) });
+      } else {
+        let block = lineBlock(lines[i]);
+        if (block.type !== 'gap' || blocks[blocks.length - 1]?.type !== 'gap') { blocks.push(block); }
+      }
+    }
+    return blocks;
   }
 
-  /** The bubbles from top to bottom: [{ message, lines, x, y, width, height, label }], and how tall they are together. */
-  function layoutMessages(messages, width, measure) {
+  // ---- Where each word goes (pure) -------------------------------------------------
+  // `measure(text, style)` is the width of a text; a style is { em, bold, italic, code, ... }.
+
+  /** The words of the runs, each its pieces: a word may change style half way. */
+  function wordsOf(runs) {
+    let words = [[]];
+    runs.forEach(function (run) {
+      run.text.split(/( +|\n)/).forEach(function (part) {
+        if (part === '\n') { words.push('\n', []); return; }
+        if (/^ +$/.test(part)) { words.push([]); return; }
+        if (part) { words[words.length - 1].push({ text: part, run: run }); }
+      });
+    });
+    return words.filter(function (word) { return word === '\n' || word.length; });
+  }
+
+  /** Lines no wider than `width`: [{ parts: [{ text, x, style }], width }]; a word longer than a line is broken. */
+  function wrapRuns(runs, width, measure, em) {
+    let styles = new Map();
+    let styleOf = function (run) {
+      if (!styles.has(run)) { styles.set(run, Object.assign({}, run, { em: run.code ? em * 0.92 : em, text: undefined })); }
+      return styles.get(run);
+    };
+    let lines = [[]];
+    let used = 0;
+    let widthOfPiece = function (piece) { return measure(piece.text, styleOf(piece.run)); };
+    let add = function (piece, wide) { lines[lines.length - 1].push(piece); used += wide; };
+    let breakWord = function (piece) {
+      let letters = Array.from(piece.text);
+      while (letters.length) {
+        let fits = 0;
+        while (fits < letters.length && used + measure(letters.slice(0, fits + 1).join(''), styleOf(piece.run)) <= width) { fits += 1; }
+        if (!fits && used === 0) { fits = 1; }
+        if (fits) { let text = letters.splice(0, fits).join(''); add({ text: text, run: piece.run }, measure(text, styleOf(piece.run))); }
+        if (letters.length) { lines.push([]); used = 0; }
+      }
+    };
+    wordsOf(runs).forEach(function (word) {
+      if (word === '\n') { lines.push([]); used = 0; return; }
+      let wide = word.reduce(function (sum, piece) { return sum + widthOfPiece(piece); }, 0);
+      let line = lines[lines.length - 1];
+      if (line.length) {
+        // The space belongs to what is on both sides, or to neither.
+        let last = line[line.length - 1].run;
+        let space = { text: ' ', run: last === word[0].run ? last : { text: ' ' } };
+        let spaceWide = widthOfPiece(space);
+        if (used + spaceWide + wide <= width) { add(space, spaceWide); } else { lines.push([]); used = 0; }
+      }
+      if (used + wide <= width) { word.forEach(function (piece) { add(piece, widthOfPiece(piece)); }); } else { word.forEach(breakWord); }
+    });
+    return lines.map(function (pieces) {
+      let parts = [];
+      pieces.forEach(function (piece) {
+        let last = parts[parts.length - 1];
+        if (last && last.run === piece.run) { last.text += piece.text; } else { parts.push({ text: piece.text, run: piece.run }); }
+      });
+      let x = 0;
+      parts = parts.map(function (part) {
+        let style = styleOf(part.run);
+        let wide = measure(part.text, style);
+        x += wide;
+        return { text: part.text, x: x - wide, width: wide, style: style };
+      });
+      return { parts: parts, width: x };
+    });
+  }
+
+  function lineHeight(em) { return em * (LINE / EM); }
+
+  /** Puts wrapped lines at `x`, from `y` down; answers where they end. */
+  function placeLines(marks, lines, x, y, em, room, align) {
+    lines.forEach(function (line, index) {
+      let free = align === 'right' ? room - line.width : align === 'center' ? (room - line.width) / 2 : 0;
+      line.parts.forEach(function (part) {
+        marks.push({ kind: 'text', text: part.text, x: x + free + part.x, y: y + (lineHeight(em) * (index + 0.5)), width: part.width, style: part.style });
+      });
+    });
+    return y + (lines.length * lineHeight(em));
+  }
+
+  /** How wide each column is: what it asks for when all fit, else a share that favours the ones with more to say. */
+  function columnWidths(asked, least, room) {
+    let sum = function (list) { return list.reduce(function (total, value) { return total + value; }, 0); };
+    if (sum(asked) <= room) { return asked; }
+    if (sum(least) >= room) { return least.map(function (value) { return value * room / sum(least); }); }
+    let extra = asked.map(function (value, index) { return value - least[index]; });
+    return least.map(function (value, index) { return value + ((room - sum(least)) * extra[index] / sum(extra)); });
+  }
+
+  function layoutTable(block, marks, y, width, measure) {
+    let count = block.align.length;
+    let room = width - (count * 2 * CELL_PADDING);
+    // Too many columns to be read side by side: each row by itself, its values under their titles.
+    if (room / count < MIN_COLUMN) {
+      block.rows.slice(1).forEach(function (row) {
+        row.forEach(function (cell, column) {
+          y = placeLines(marks, wrapRuns(block.rows[0][column].concat({ text: ': ', bold: true }, cell), width, measure, CELL_EM), 0, y, CELL_EM);
+        });
+        marks.push({ kind: 'box', x: 0, y: y + 0.04, width: width, height: 0.01, color: 'line' });
+        y += 0.09;
+      });
+      return { y: y, width: width };
+    }
+    let natural = block.align.map(function (_way, column) {
+      return Math.max.apply(null, block.rows.map(function (row) { return Math.max.apply(null, wrapRuns(row[column], Infinity, measure, CELL_EM).map(function (line) { return line.width; })); })) + 0.001;
+    });
+    let least = block.align.map(function (_way, column) {
+      return Math.min(natural[column], Math.max.apply(null, [MIN_COLUMN / 2].concat(block.rows.map(function (row) {
+        return Math.max.apply(null, [0].concat(wordsOf(row[column]).map(function (word) { return wrapRuns(word.map(function (piece) { return Object.assign({}, piece.run, { text: piece.text }); }), Infinity, measure, CELL_EM)[0].width + 0.001; })));
+      }))));
+    });
+    let columns = columnWidths(natural, least, room);
+    let total = columns.reduce(function (sum, value) { return sum + value + (2 * CELL_PADDING); }, 0);
+    let top = y;
+    block.rows.forEach(function (row, index) {
+      let start = y;
+      let head = { kind: 'box', x: 0, y: start, width: total, height: 0, color: 'head' };
+      if (!index) { marks.push(head); }
+      let x = 0;
+      let end = y + CELL_PADDING + lineHeight(CELL_EM);
+      row.forEach(function (cell, column) {
+        end = Math.max(end, placeLines(marks, wrapRuns(cell, columns[column], measure, CELL_EM), x + CELL_PADDING, start + (CELL_PADDING / 2), CELL_EM, columns[column], block.align[column]) + (CELL_PADDING / 2));
+        x += columns[column] + (2 * CELL_PADDING);
+      });
+      y = end;
+      head.height = y - start;
+      marks.push({ kind: 'box', x: 0, y: y - 0.005, width: total, height: 0.01, color: 'line' });
+    });
+    let edge = 0;
+    [0].concat(columns).forEach(function (column, index) {
+      edge += index ? column + (2 * CELL_PADDING) : 0;
+      marks.push({ kind: 'box', x: edge - (index ? 0.01 : 0), y: top, width: 0.01, height: y - top, color: 'line' });
+    });
+    marks.push({ kind: 'box', x: 0, y: top, width: total, height: 0.01, color: 'line' });
+    return { y: y, width: total };
+  }
+
+  function layoutCode(block, marks, y, width, measure) {
+    let box = { kind: 'box', x: 0, y: y, width: width, height: 0, color: 'code', radius: 0.05 };
+    marks.push(box);
+    y += 0.07;
+    block.lines.forEach(function (line) {
+      // Spaces mean something here: they are kept, and a long line goes on below.
+      let letters = Array.from(line);
+      do {
+        let fits = Math.max(1, Math.floor((width - 0.2) / measure('m', { em: CODE_EM, code: true })));
+        let text = letters.splice(0, fits).join('');
+        marks.push({ kind: 'text', text: text, x: 0.1, y: y + (lineHeight(CODE_EM) / 2), width: 0, style: { em: CODE_EM, code: true, block: true } });
+        y += lineHeight(CODE_EM);
+      } while (letters.length);
+    });
+    y += 0.07;
+    box.height = y - box.y;
+    return { y: y, width: width };
+  }
+
+  /** A message's marks, from its own top left corner, and the room they take: { marks, width, height }. */
+  function layoutMarkdown(markdown, width, measure) {
+    let marks = [];
+    let y = 0;
+    let widest = 0;
+    let place = function (runs, em, x) {
+      let lines = wrapRuns(runs, width - x, measure, em);
+      y = placeLines(marks, lines, x, y, em);
+      lines.forEach(function (line) { widest = Math.max(widest, x + line.width); });
+    };
+    let took = function (result) { y = result.y; widest = Math.max(widest, result.width); };
+    parseMarkdown(markdown).forEach(function (block, index, blocks) {
+      let before = blocks[index - 1]?.type;
+      if (block.type === 'gap') { y += LINE * 0.45; }
+      if (block.type === 'text') { place(block.runs, EM, 0); }
+      if (block.type === 'title') {
+        if (before && before !== 'gap') { y += LINE * 0.45; }
+        place(block.runs, TITLE_EM[Math.min(block.level, 3) - 1], 0);
+      }
+      if (block.type === 'item') {
+        let x = (block.level * 0.12) + Math.max(0.2, measure(block.mark, { em: EM }) + 0.07);
+        marks.push({ kind: 'text', text: block.mark, x: block.level * 0.12 + 0.03, y: y + (LINE / 2), width: 0, style: { em: EM } });
+        place(block.runs, EM, x);
+      }
+      if (block.type === 'quote') {
+        let top = y;
+        place(block.runs.map(function (run) { return Object.assign({ quiet: true }, run); }), EM, 0.16);
+        marks.push({ kind: 'box', x: 0.02, y: top, width: 0.03, height: Math.max(LINE, y - top), color: 'line' });
+        y = Math.max(y, top + LINE);
+      }
+      if (block.type === 'rule') { marks.push({ kind: 'box', x: 0, y: y + (LINE / 4), width: width, height: 0.01, color: 'line' }); y += LINE / 2; widest = width; }
+      if (block.type === 'code' || block.type === 'table') {
+        if (before && before !== 'gap') { y += 0.05; }
+        took((block.type === 'code' ? layoutCode : layoutTable)(block, marks, y, width, measure));
+        if (blocks[index + 1] && blocks[index + 1].type !== 'gap') { y += 0.05; }
+      }
+    });
+    return { marks: marks, width: widest, height: y };
+  }
+
+  /** The words of a person or a notice, as they were typed. */
+  function layoutPlain(text, width, measure) {
+    let marks = [];
+    let lines = wrapRuns([{ text: text }], width, measure, EM);
+    let height = placeLines(marks, lines, 0, 0, EM);
+    return { marks: marks, width: lines.reduce(function (most, line) { return Math.max(most, line.width); }, 0), height: height };
+  }
+
+  /** The bubbles from top to bottom: [{ message, marks, x, y, width, height, label }], and how tall they are together. */
+  function layoutMessages(messages, width, measure, known) {
     let most = (width - (2 * MARGIN)) * BUBBLE_SHARE;
     let y = 0;
     let before = null;
     let bubbles = messages.map(function (message) {
-      let lines = wrapText(message.text, most - (2 * PADDING), measure);
+      let agent = message.who === 'agent' && !message.status;
+      let key = agent + message.text;
+      // An answer is laid out once, not every time the person says another word.
+      let body = known?.get(key) || (agent ? layoutMarkdown : layoutPlain)(message.text, most - (2 * PADDING), measure);
+      known?.set(key, body);
       let label = before && before.who === message.who && before.name === message.name && !message.note ? '' : message.name + (message.note ? ' \u00b7 ' + message.note : '');
-      let inner = lines.reduce(function (widest, line) { return Math.max(widest, measure(line)); }, 0);
-      let wide = Math.min(most, inner + (2 * PADDING));
+      let wide = Math.min(most, body.width + (2 * PADDING));
       let top = y + (label ? 0.18 : 0);
       let bubble = {
-        message: message, lines: lines, label: label, top: y, y: top, width: wide,
-        height: (lines.length * LINE) + (2 * PADDING) - 0.04, x: message.who === 'person' ? width - MARGIN - wide : MARGIN
+        message: message, marks: body.marks, label: label, top: y, y: top, width: wide,
+        height: body.height + (2 * PADDING) - 0.04, x: message.who === 'person' ? width - MARGIN - wide : MARGIN
       };
       y = bubble.y + bubble.height + BUBBLE_GAP;
       before = message;
@@ -200,7 +466,7 @@
     let messages = state.entries.map(function (entry) {
       let person = entry.who === 'person';
       return {
-        who: entry.who, at: entry.at, text: person ? entry.text : plainText(entry.text, say('code')),
+        who: entry.who, at: entry.at, text: entry.text,
         name: person ? (!entry.name ? say('someone') : entry.name === me ? say('you') : entry.name) : String(entry.name || say('ai')).split(' \u00b7 ')[0],
         note: ''
       };
@@ -226,7 +492,9 @@
   }
 
   // Letters are set at a hundred times their size and drawn back: a font a fraction of a pixel tall is not measured right.
-  function setFont(ctx, em, weight, style) { ctx.font = (style ? style + ' ' : '') + (weight || 400) + ' ' + (em * 100) + 'px ' + FONT; }
+  function setFont(ctx, em, weight, style, family) { ctx.font = (style ? style + ' ' : '') + (weight || 400) + ' ' + (em * 100) + 'px ' + (family || FONT); }
+
+  function setStyle(ctx, style) { setFont(ctx, style.em, style.bold ? 700 : 400, style.italic ? 'italic' : '', style.code ? MONO : FONT); }
 
   function widthOf(ctx, text) { return ctx.measureText(text).width / 100; }
 
@@ -239,8 +507,30 @@
   }
 
   function measurer(ctx) {
-    setFont(ctx, EM);
-    return function (text) { return widthOf(ctx, text); };
+    let last = '';
+    return function (text, style) {
+      let key = [style.em, style.bold, style.italic, style.code].join();
+      if (key !== last) { setStyle(ctx, style); last = key; }
+      return widthOf(ctx, text);
+    };
+  }
+
+  function drawMark(ctx, mark, color, italic) {
+    if (mark.kind === 'box') {
+      ctx.fillStyle = COLORS[mark.color];
+      if (mark.radius) { roundedBox(ctx, mark.x, mark.y, mark.width, mark.height, mark.radius); ctx.fill(); } else { ctx.fillRect(mark.x, mark.y, mark.width, mark.height); }
+      return;
+    }
+    let style = mark.style;
+    if (style.code && !style.block) {
+      ctx.fillStyle = COLORS.code;
+      roundedBox(ctx, mark.x - 0.02, mark.y - (style.em * 0.62), mark.width + 0.04, style.em * 1.2, 0.03);
+      ctx.fill();
+    }
+    setStyle(ctx, italic ? Object.assign({}, style, { italic: true }) : style);
+    ctx.fillStyle = style.code ? COLORS.codeText : style.link ? COLORS.link : style.quiet ? COLORS.muted : color;
+    write(ctx, mark.text, mark.x, mark.y);
+    if (style.strike) { ctx.fillRect(mark.x, mark.y, mark.width, 0.012); }
   }
 
   function drawBubble(ctx, bubble) {
@@ -264,11 +554,15 @@
         ctx.stroke();
       }
     }
-    setFont(ctx, EM, 400, message.draft || message.status ? 'italic' : '');
-    ctx.fillStyle = message.status ? COLORS.muted : COLORS.text;
-    bubble.lines.forEach(function (line, index) {
-      write(ctx, line, bubble.x + PADDING, bubble.y + PADDING + (LINE * (index + 0.5)) - 0.02);
+    ctx.save();
+    ctx.translate(bubble.x + PADDING, bubble.y + PADDING - 0.02);
+    let quiet = message.draft || message.status;
+    bubble.marks.forEach(function (mark) {
+      let top = bubble.y + mark.y;
+      if (top > state.scroll + state.design.height || top + (mark.height || 0) < state.scroll - 1) { return; }
+      drawMark(ctx, mark, message.status ? COLORS.muted : COLORS.text, quiet);
     });
+    ctx.restore();
   }
 
   function drawButton(ctx, control) {
@@ -322,9 +616,10 @@
     if (!view.layout.bubbles.length) {
       setFont(ctx, EM);
       ctx.fillStyle = COLORS.muted;
-      wrapText(state.agent ? say('empty', { agent: agentName() }) : say('emptyGuest'), design.width - 0.6, measurer(ctx)).forEach(function (line, index) {
-        write(ctx, line, 0.3, HEADER + 0.4 + (index * LINE));
-      });
+      ctx.save();
+      ctx.translate(0.3, HEADER + 0.3);
+      layoutPlain(state.agent ? say('empty', { agent: agentName() }) : say('emptyGuest'), design.width - 0.6, measurer(ctx)).marks.forEach(function (mark) { drawMark(ctx, mark, COLORS.muted); });
+      ctx.restore();
     }
 
     ctx.fillStyle = COLORS.bar;
@@ -353,6 +648,13 @@
     return { end: end, up: state.scroll > 0.01, down: state.scroll < end - 0.01 };
   }
 
+  /** What is laid out already, without the messages that are gone. */
+  function knownBodies(messages) {
+    let texts = new Set(messages.map(function (message) { return (message.who === 'agent' && !message.status) + message.text; }));
+    state.bodies.forEach(function (_body, key) { if (!texts.has(key)) { state.bodies.delete(key); } });
+    return state.bodies;
+  }
+
   /** Draws the panel again if anything on it changed. */
   function render() {
     if (!state.canvas || !state.design) { return; }
@@ -363,7 +665,7 @@
     let contentKey = JSON.stringify([state.lang, messages, footer]);
     if (!state.view || state.view.contentKey !== contentKey) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      state.view = { contentKey: contentKey, footer: footer, room: design.height - HEADER - (footer ? FOOTER : 0), layout: layoutMessages(messages, design.width, measurer(ctx)) };
+      state.view = { contentKey: contentKey, footer: footer, room: design.height - HEADER - (footer ? FOOTER : 0), layout: layoutMessages(messages, design.width, measurer(ctx), knownBodies(messages)) };
     }
     let view = state.view;
     let limits = canScroll(view);
@@ -562,7 +864,7 @@
       };
     },
     __testing: {
-      state: state, plainText: plainText, wrapText: wrapText, layoutMessages: layoutMessages, followScroll: followScroll,
+      state: state, parseMarkdown: parseMarkdown, inlineRuns: inlineRuns, wrapRuns: wrapRuns, columnWidths: columnWidths, layoutMarkdown: layoutMarkdown, layoutMessages: layoutMessages, followScroll: followScroll,
       controlsOf: controlsOf, controlAt: controlAt, cleanEntries: cleanEntries, draftOf: draftOf, press: press
     }
   };

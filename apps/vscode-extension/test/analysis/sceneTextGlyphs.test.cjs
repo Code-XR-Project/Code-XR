@@ -39,6 +39,7 @@ const ALLOWED = {
     // atlas glyph (remove this entry when it lands; an entry whose characters are
     // gone is simply unused, so the test passes either way). U+2713 is the 2D toast icon.
     'codexr/voice/codexrVoiceRuntime/hud.js': { characters: '\u2713', reason: 'DOM toast icon only (the VR caption no longer uses a dot since #753)' },
+    'codexr/agent-chat/codexrAgentChatRuntime.js': { characters: '\u2610\u2611', reason: 'the boxes of a task list, drawn in a canvas with the fonts of the system, never the atlas (#1202)' },
 };
 
 function walk(folder, out = []) {

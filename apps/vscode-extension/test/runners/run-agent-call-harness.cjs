@@ -236,7 +236,7 @@ async function pressPanel(page, control) {
 /** #1202: the conversation beside the video call, in place of the voice's pop-ups. */
 async function checkConversation(page) {
     assert.equal((await chatPanel(page)).shown, false, 'nobody to talk to on the table: no panel');
-    await page.evaluate(() => { window.CodeXRAgentFlowHarness.openSample(); window.CodeXRAgentFlowHarness.lookAt({ x: 1.8, y: 4.0, z: -16.2 }, { x: 1.8, y: 4.1, z: -22 }); });
+    await page.evaluate(() => { window.CodeXRAgentFlowHarness.openSample(); window.CodeXRAgentFlowHarness.lookAt({ x: 2.6, y: 4.0, z: -15.2 }, { x: 2.6, y: 4.1, z: -22 }); });
     await until(page, () => window.CodeXRAgentCallRuntime.getState().shown && window.CodeXRAgentChatRuntime.getState().inView);
     await sleep(2500);
     await shot(page, 'chat-0-empty');
@@ -314,8 +314,19 @@ async function checkConversation(page) {
     await page.evaluate(() => window.CodeXRAgentFlowHarness.lookAt({ x: 0.07, y: 1.75, z: -10.75 }, { x: 0.6, y: 3, z: -22 }));
     await sleep(800);
     await shot(page, 'chat-8-from-the-start');
+    assert.equal((await chatPanel(page)).inView, true, 'read from where a person starts');
+    // The Markdown of an agent, as it means it.
+    await page.evaluate(() => {
+        window.CodeXRAgentFlowHarness.lookAt({ x: 3.4, y: 4.0, z: -16.6 }, { x: 3.4, y: 4.0, z: -22 });
+        window.__says({ who: 'agent', name: 'Claude Code \u00b7 demo-lab', text: '## C\u00f3mo est\u00e1 organizado\n\n| Carpeta | Lenguaje | Contenido |\n|---|---|---|\n| `backend/` | Python | Modelos, almacenamiento en JSON, servicios y **API HTTP** |\n| `web/` | TypeScript | Cliente web: vistas y estado |\n| `docs/` | Markdown | Gu\u00edas |\n\nPara empezar, *en orden*:\n1. Instala las [dependencias](https://example.org)\n2. Arranca el servidor' });
+    });
+    await sleep(700);
+    await shot(page, 'chat-10-table');
+    await page.evaluate(() => window.__says({ who: 'agent', name: 'Claude Code \u00b7 demo-lab', text: 'El cambio en `parser.ts`:\n\n```ts\nexport function parse(text: string) {\n  return text.split("\\n");\n}\n```\n\n> Las pruebas pasan.\n\n- [x] Separar el analizador\n- [ ] Medir otra vez\n  - con el proyecto **grande**' }));
+    await sleep(700);
+    await shot(page, 'chat-11-code');
     // The language of the voice.
-    await page.evaluate(() => { window.CodeXRAgentFlowHarness.lookAt({ x: 1.8, y: 4.0, z: -16.2 }, { x: 1.8, y: 4.1, z: -22 }); window.CodeXRVoiceRuntime.setLang('es'); });
+    await page.evaluate(() => { window.CodeXRAgentFlowHarness.lookAt({ x: 2.6, y: 4.0, z: -15.2 }, { x: 2.6, y: 4.1, z: -22 }); window.CodeXRVoiceRuntime.setLang('es'); });
     await sleep(600);
     await shot(page, 'chat-9-spanish');
     // The chat closed: what was said stays. Out of Agent Flow too.
