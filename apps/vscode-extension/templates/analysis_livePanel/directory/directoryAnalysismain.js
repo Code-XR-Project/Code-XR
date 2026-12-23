@@ -159,11 +159,16 @@ function buildSummaryFromFiles(files) {
   return summary;
 }
 
+// Each file carries its own date ("2026-12-23 22:41:05", which sorts as text): the newest follows a save.
+function newestTimestamp(files) {
+  return files.reduce((newest, file) => ((file && file.timestamp) || '') > newest ? file.timestamp : newest, '') || 'Unknown';
+}
+
 function normalizeIncomingDirectoryAnalysisData(data) {
   if (Array.isArray(data)) {
     return {
       directoryPath: deriveDirectoryPath(data),
-      timestamp: (data[0] && data[0].timestamp) || 'Unknown',
+      timestamp: newestTimestamp(data),
       summary: buildSummaryFromFiles(data),
       files: data
     };
@@ -406,15 +411,9 @@ function updateSummary() {
   document.getElementById('total-halstead-bugs').textContent = (summary.totalHalsteadBugs || 0).toFixed(2);
 }
 
+// The most complex function of the project.
 function findMaxComplexity() {
-  let maxAvgComplexity = 0;
-  fileData.forEach(file => {
-    const avgComplexity = file.cyclomaticComplexityNumber || 0;
-    if (avgComplexity > maxAvgComplexity) {
-      maxAvgComplexity = avgComplexity;
-    }
-  });
-  return maxAvgComplexity.toFixed(1); // Return with 1 decimal place for consistency
+  return fileData.reduce((max, file) => Math.max(max, file.maxComplexity || 0), 0);
 }
 
 // Update language distribution chart (categorical donut: identity per language,

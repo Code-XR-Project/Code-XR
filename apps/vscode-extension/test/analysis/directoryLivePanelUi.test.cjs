@@ -119,6 +119,8 @@ function loadDirectoryBundle() {
             renderComplexFilesTable: renderComplexFilesTable,
             dataTables: dataTables,
             setFileData: function (rows) { fileData = rows; },
+            normalize: normalizeIncomingDirectoryAnalysisData,
+            findMaxComplexity: findMaxComplexity,
         };`,
     ].join('\n\n');
 
@@ -838,4 +840,17 @@ test('The header renders the file-count and timestamp as icon chips, not solid b
     assert.match(css, /\.info-chip-icon\s*\{[\s\S]*width:\s*16px/);
     // The old solid-primary blocks were replaced.
     assert.doesNotMatch(css, /\.analysis-info span \{/);
+});
+
+test('the header gives the most complex function and the newest date, not an average and the first file (#1238)', () => {
+    const { api } = loadDirectoryBundle();
+    const files = [
+        { filePath: '/p/a.ts', timestamp: '2026-12-01 10:00:00', cyclomaticComplexityNumber: 9, maxComplexity: 9 },
+        { filePath: '/p/b.ts', timestamp: '2026-12-23 09:00:00', cyclomaticComplexityNumber: 4.5, maxComplexity: 11 },
+        { filePath: '/p/c.md' },
+    ];
+    api.setFileData(files);
+    assert.equal(api.findMaxComplexity(), 11);
+    assert.equal(api.normalize(files).timestamp, '2026-12-23 09:00:00');
+    assert.equal(api.normalize([]).timestamp, 'Unknown');
 });
