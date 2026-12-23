@@ -12,7 +12,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { loadTs } = require('./helpers/loadTs.cjs');
 
-const { stopSceneProcess, ownedBySession, processAncestors, parentPid, readRawSceneRecord } = loadTs('runtime/sceneStop.ts');
+const { stopSceneProcess, ownedBySession, processAncestors, parentPid, readRawSceneRecord, SYSTEM_PROCESS_OPS } = loadTs('runtime/sceneStop.ts');
 
 const sceneFile = (record) => {
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-stop-')), 'scene.json');
@@ -48,6 +48,17 @@ test('a record whose process is gone is removed', async () => {
     const result = await stopSceneProcess(file, { ops: { alive: () => false, signal: () => assert.fail('no signal'), sleep: async () => undefined } });
     assert.equal(result.stopped, false);
     assert.equal(fs.existsSync(file), false);
+});
+
+test('AI-24: a record that names no process signals nobody: 0 is this process\' own group', async () => {
+    for (const pid of [0, -1, 1.5]) {
+        const signals = [];
+        const ops = { ...SYSTEM_PROCESS_OPS, signal: (...signal) => { signals.push(signal); } };
+        const file = sceneFile({ url: 'u', pid });
+        assert.equal((await stopSceneProcess(file, { ops, timeoutMs: 100, force: false })).stopped, false, String(pid));
+        assert.deepEqual(signals, []);
+        assert.equal(fs.existsSync(file), false);
+    }
 });
 
 test('SIGTERM stops a well-behaved server; a hanging one is killed, unless force is false', async () => {

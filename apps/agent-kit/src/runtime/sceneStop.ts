@@ -1,5 +1,7 @@
 import * as fs from 'node:fs';
+import { isProcessAlive } from '@codexr/core/agent-flow/claudeCodeSessionRegistry';
 
+export { isProcessAlive };
 export { parentPid, processAncestors } from '@codexr/core/host/processTree';
 
 /**
@@ -8,8 +10,8 @@ export { parentPid, processAncestors } from '@codexr/core/host/processTree';
  * asked to stop with SIGTERM, which runs its normal shutdown (servers closed,
  * scene record removed), and is only killed when it does not exit in time.
  *
- * Kept free of the core so the CLI's `codexr stop` and the unit tests load it
- * without starting anything.
+ * Of the core it uses only what asks the system about a process, so the CLI's `codexr stop` and
+ * the unit tests load it without starting anything.
  */
 
 /**
@@ -43,15 +45,6 @@ export interface ProcessOps {
     alive(pid: number): boolean;
     signal(pid: number, signal: NodeJS.Signals): void;
     sleep(ms: number): Promise<void>;
-}
-
-export function isProcessAlive(pid: number): boolean {
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch (error) {
-        return (error as NodeJS.ErrnoException).code === 'EPERM';
-    }
 }
 
 export const SYSTEM_PROCESS_OPS: ProcessOps = {
