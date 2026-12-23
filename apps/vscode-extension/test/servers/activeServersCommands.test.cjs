@@ -20,6 +20,7 @@ const { createFakeVscode, withFakeVscode } = require(path.join(projectRoot, 'tes
 
 const EXPECTED_REGISTRATIONS = [
     ['codeXR.activeServers.showActions', 'Show server actions', 'Failed to show server actions'],
+    ['codeXR.activeServers.open', 'Open an active server where it was launched to be seen: browser or panel', 'Failed to open active server'],
     ['codeXR.activeServers.openInBrowser', 'Open active server in browser', 'Failed to open active server in browser'],
     ['codeXR.activeServers.openInPanel', 'Open active server in panel', 'Failed to open active server in panel'],
     ['codeXR.activeServers.copyUrl', 'Copy active server URL', 'Failed to copy active server URL'],
@@ -41,6 +42,7 @@ const EXPECTED_REGISTRATIONS = [
 
 // command id -> ServerActionHandlers method, for the commands that take a tree item or a bare id.
 const TREE_ITEM_COMMANDS = {
+    'codeXR.activeServers.open': 'openWhereLaunched',
     'codeXR.activeServers.openInBrowser': 'openInBrowser',
     'codeXR.activeServers.openInPanel': 'openInPanel',
     'codeXR.activeServers.copyUrl': 'copyUrl',

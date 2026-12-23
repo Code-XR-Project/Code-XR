@@ -14,6 +14,7 @@ interface ServerIdCommand {
 }
 
 type ServerIdAction =
+    | 'openWhereLaunched'
     | 'openInBrowser'
     | 'openInPanel'
     | 'copyUrl'
@@ -29,6 +30,7 @@ type ServerIdAction =
 
 /** In registration order, between showActions and showParticipantDetails. */
 const SERVER_ID_COMMANDS: readonly ServerIdCommand[] = [
+    { id: 'codeXR.activeServers.open', description: 'Open an active server where it was launched to be seen: browser or panel', action: 'openWhereLaunched', errorMessage: 'Failed to open active server' },
     { id: 'codeXR.activeServers.openInBrowser', description: 'Open active server in browser', action: 'openInBrowser', errorMessage: 'Failed to open active server in browser' },
     { id: 'codeXR.activeServers.openInPanel', description: 'Open active server in panel', action: 'openInPanel', errorMessage: 'Failed to open active server in panel' },
     { id: 'codeXR.activeServers.copyUrl', description: 'Copy active server URL', action: 'copyUrl', errorMessage: 'Failed to copy active server URL' },

@@ -65,7 +65,6 @@
     "reachability.unreachable": [
       "src/core/agent-board/agentBoard.ts",
       "src/core/agent-flow/acpSessionEvents.ts",
-      "src/core/agent-flow/agentFlowFollow.ts",
       "src/core/agent-flow/agentFlowReplay.ts",
       "src/core/agent-prompts/agentActivity.ts",
       "src/core/agent-prompts/contextBudget.ts",
@@ -77,22 +76,21 @@
       "src/core/agent-transcript/transcriptMarkdown.ts",
       "src/core/agent-transcript/transcriptSearch.ts",
       "src/core/agent-transcript/turnNavigator.ts",
-      "src/core/agent-transcript/turnSummary.ts",
-      "src/core/analysis/session/activeAnalyses.ts"
+      "src/core/agent-transcript/turnSummary.ts"
     ],
     "templates.consoleLog": 29,
     "eslint.maxWarnings": 151,
     "commands.internalByKind": {
       "legacy-alias": 2,
-      "programmatic": 2,
+      "programmatic": 3,
       "tree-item": 32
     }
   },
   "informational": {
-    "src.files": 583,
-    "src.lines": 102417,
-    "src.functions": 8738,
-    "src.unreachableLines": 2978,
+    "src.files": 594,
+    "src.lines": 103470,
+    "src.functions": 8847,
+    "src.unreachableLines": 2700,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -257,15 +255,15 @@
       },
       {
         "ccn": 15,
-        "lines": 68,
-        "function": "handleApiRequest",
-        "file": "src/core/server/httpServer.ts"
-      },
-      {
-        "ccn": 15,
         "lines": 157,
         "function": "launchServer",
         "file": "src/core/server/multiServerLauncher.ts"
+      },
+      {
+        "ccn": 15,
+        "lines": 113,
+        "function": "launchServerByType",
+        "file": "src/core/server/serverFactory.ts"
       }
     ],
     "size.largest10": [
@@ -275,19 +273,19 @@
       },
       {
         "file": "src/core/server/httpServer.ts",
-        "lines": 822
+        "lines": 824
       },
       {
         "file": "src/features/analysis/sections/active-analyses/activeAnalysesCommands.ts",
         "lines": 803
       },
       {
-        "file": "src/core/export/exportManifest.ts",
-        "lines": 766
+        "file": "src/core/server/collaboration/collaborationRoomServer.ts",
+        "lines": 773
       },
       {
-        "file": "src/core/server/collaboration/collaborationRoomServer.ts",
-        "lines": 727
+        "file": "src/core/export/exportManifest.ts",
+        "lines": 766
       },
       {
         "file": "src/core/history/gitRepositoryService.ts",
@@ -299,11 +297,11 @@
       },
       {
         "file": "src/features/active-servers/views/handleServerActions.ts",
-        "lines": 634
+        "lines": 639
       },
       {
         "file": "src/core/remote-access/remoteSessionAuthority.ts",
-        "lines": 633
+        "lines": 627
       },
       {
         "file": "src/core/analysis/python/executePython.ts",

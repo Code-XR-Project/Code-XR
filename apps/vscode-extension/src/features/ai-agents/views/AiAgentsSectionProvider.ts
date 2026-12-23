@@ -12,6 +12,7 @@ import {
     createAskTopHotspotItem,
     createPromptLibraryItem,
     createSuggestNextPromptsItem,
+    createOpenProjectItem,
     createWatchAgentFlowItem,
     createConnectorsGroupItem,
     createConnectorAgentItem,
@@ -125,6 +126,7 @@ export class AiAgentsSectionProvider extends BaseSectionProvider<AiAgentsTreeIte
         const inbox = workspaceInbox(sessions);
         const unread = new Set(inbox.filter((session) => session.unread).map((session) => session.id));
         return [
+            createOpenProjectItem(),
             createWatchAgentFlowItem(),
             createConnectorsGroupItem(await this.connectorsSummary()),
             createAgentChatsGroupItem(syncedTools().map((tool) => CHAT_SYNC_TOOLS[tool].name).join(', ') || 'Sync off'),

@@ -7,6 +7,7 @@ import * as vscode from 'vscode';
 import { CodeAnalysisTreeItem } from '../../views/analysisItems';
 import { AnalysisFileSetting } from './analysis-file-mode/analysisFileMode';
 import { AnalysisDirectorySetting } from './analysis-directory-mode/analysisDirectoryMode';
+import { createFirstViewItem } from './first-view/firstView';
 import { ViewThemeSetting } from './view-theme/viewTheme';
 import { ChartTypeFileSetting } from './chart-type-file/chartTypeFile';
 import { ChartTypeDirectorySetting } from './chart-type-directory/chartTypeDirectory';
@@ -87,6 +88,9 @@ export class AnalysisSettingsSubsectionProvider {
             const analysisDirectoryItem = await this.analysisDirectorySetting.getSettingItem();
             children.push(analysisDirectoryItem);
             
+            // #1217: what an analysis opens on, and whether it opens
+            children.push(createFirstViewItem());
+
             // View Theme setting
             const viewThemeItem = await this.viewThemeSetting.getSettingItem();
             children.push(viewThemeItem);
@@ -104,10 +108,8 @@ export class AnalysisSettingsSubsectionProvider {
             children.push(dimensionMappingFileItem);
 
             // Dimension Mapping (Directory) setting - NEW
-            logger.debug('Getting Dimension Mapping Directory setting item');
             const dimensionMappingDirectoryItem = await this.dimensionMappingDirectorySetting.getSettingItem();
             children.push(dimensionMappingDirectoryItem);
-            logger.debug('Dimension Mapping Directory setting item added to children');
             
             // Auto Analysis Delay setting
             const autoAnalysisDelayItem = await this.autoAnalysisDelaySetting.getSettingItem();

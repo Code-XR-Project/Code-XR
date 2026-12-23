@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { ActiveServer } from '../../../core/server/registry/activeServerModel';
 import { getActiveServerRegistry } from '../../../core/server/registry/activeServerRegistry';
 import { ServerControl } from '../../../core/server/serverControl';
-import { openServerInBrowser, openServerInPanel } from '../services/serverOpenActions';
+import { openServerInBrowser, openServerInPanel, openServerWhereLaunched } from '../services/serverOpenActions';
 import { withServer } from '../services/withServer';
 import { showHeadsetQrPanel } from '../services/headsetQrPanel';
 import { NetworkUtils } from '../../../core/server/networkUtils';
@@ -68,6 +68,11 @@ export class ServerActionHandlers {
      */
     public static async openInBrowser(serverId: string): Promise<void> {
         return openServerInBrowser(serverId);
+    }
+
+    /** Open a server where it was launched to be seen: the browser or the lateral panel. */
+    public static async openWhereLaunched(serverId: string): Promise<void> {
+        return openServerWhereLaunched(serverId);
     }
 
     /**

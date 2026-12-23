@@ -5,6 +5,7 @@ import { registerCommitAutomations } from './features/automations/commitAutomati
 import { registerCodexrMcpProvider } from './features/ai-agents/services/codexrMcpProvider';
 import { registerRiskLens } from './features/ai-agents/services/riskLens';
 import { isFeaturePaused, PAUSABLE_FEATURES } from './core/analysis/launch/pausedFeatures';
+import { registerFirstView } from './features/analysis/services/firstViewSync';
 import { registerExcludedFolders } from './features/analysis/services/excludedFoldersSync';
 import { registerScenePreferences } from './features/visualization-settings/scenePreferencesSync';
 import { initializePythonEnvOnStartup } from './features/python-env/commands/pythonEnvCommandRegistrations';
@@ -84,6 +85,7 @@ export async function activate(context: vscode.ExtensionContext) {
         // #714, #1168: codeXR.voice.*, codeXR.agentFlow.* and codeXR.analysis.excludedFolders, handed to the core.
         registerScenePreferences(context);
         registerExcludedFolders(context);
+        registerFirstView(context, () => modularTreeDataProvider.refreshSection('analysis'));
         // #950: metric-threshold automations after commits (a notification with the prompt; no agent chat here yet, #216).
         registerCommitAutomations(context);
 

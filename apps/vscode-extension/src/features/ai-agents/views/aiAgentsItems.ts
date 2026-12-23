@@ -10,7 +10,7 @@ import { CHAT_SYNC_TOOLS, type ChatSyncToolId, type ToolChat } from '../../../co
  * (epic #189, stories #214-#216). No row makes a network call: the sessions
  * are read from the local agents' own history files.
  */
-export type AiAgentsItemType = 'coming-soon' | 'agent-flow-watch' | 'agent-flow-next' | 'agent-flow-session' | 'agent-flow-empty' | 'claude-import' | 'claude-auto-remote' | 'ask-top-hotspot' | 'prompt-library'
+export type AiAgentsItemType = 'coming-soon' | 'agent-flow-open' | 'agent-flow-watch' | 'agent-flow-next' | 'agent-flow-session' | 'agent-flow-empty' | 'claude-import' | 'claude-auto-remote' | 'ask-top-hotspot' | 'prompt-library'
     | 'connectors-group' | 'connector-agent' | 'connector-mcp' | 'connectors-refresh'
     | 'agent-chats-group' | 'agent-chats-sync' | 'agent-chat' | 'agent-chats-empty' | 'agent-chats-ide' | 'suggest-next-prompts';
 
@@ -44,7 +44,21 @@ export const AI_AGENTS_TOOLTIP = 'Watch your AI coding agents (Claude Code, Code
 
 const CHAT_COMING_SOON_TOOLTIP = 'Chat with AI agents about your code and its Code-XR analyses, with your own provider keys. Coming soon.';
 
-/** "Watch an agent in XR": the Agent Flow entry point. */
+/** #1218: the project in Agent Flow in one click, as `/code-xr` does. */
+export function createOpenProjectItem(): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        'Open project in Agent Flow',
+        vscode.TreeItemCollapsibleState.None,
+        'agent-flow-open',
+        { command: 'codeXR.agentFlow.openProject', title: 'Open Project in Agent Flow' },
+        new vscode.ThemeIcon('rocket'),
+        'Analyse the whole project in XR and follow your newest live Claude Code or Codex chat in Agent Flow. When the scene is already running, open it again.',
+        'Agent Flow',
+        'codeXR.aiAgents.agentFlow.openProject',
+    );
+}
+
+/** "Watch an agent in XR": pick which session. */
 export function createWatchAgentFlowItem(): AiAgentsTreeItem {
     return new AiAgentsTreeItem(
         'Watch an agent in XR',

@@ -36,6 +36,8 @@ export function signalToCommand(signal: HostSignal): { command: string; args: un
             return { command: 'setContext', args: [CONTEXT_KEYS[signal.key], signal.value] };
         case 'revealSidebar':
             return { command: 'workbench.view.extension.codeXRView', args: [] };
+        case 'openServer':
+            return { command: 'codeXR.activeServers.open', args: [signal.serverId] };
         case 'openServerSettings':
             return { command: 'codexr.server.configure', args: [] };
     }

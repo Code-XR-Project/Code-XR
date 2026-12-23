@@ -385,6 +385,15 @@
         "enablement": "!codeXR.pythonEnv.uiLocked"
       },
       {
+        "command": "codeXR.analysis.chooseFirstView",
+        "title": "Code-XR: Choose What Opens When an Analysis Starts"
+      },
+      {
+        "command": "codeXR.agentFlow.openProject",
+        "title": "Code-XR: Open Project in Agent Flow",
+        "enablement": "!codeXR.pythonEnv.uiLocked"
+      },
+      {
         "command": "codeXR.agentFlow.watch",
         "title": "Code-XR: Watch an Agent in XR (Agent Flow)",
         "enablement": "!codeXR.pythonEnv.uiLocked"
@@ -665,6 +674,21 @@
           "type": "boolean",
           "default": false,
           "description": "Enable verbose Code-XR debug logging in the dedicated output channel."
+        },
+        "codeXR.analysis.firstView": {
+          "type": "string",
+          "enum": ["default", "single", "dependency-graph", "historical-compare", "project-evolution", "agent-flow"],
+          "enumItemLabels": ["Scene's default", "Classic analysis", "Dependency graph", "Historical comparison", "Project evolution", "Agent Flow"],
+          "enumDescriptions": [
+            "The scene starts as it always did.",
+            "The classic city of the analysis.",
+            "The dependency graph; it is computed when the scene opens.",
+            "The historical comparison. Needs Git history.",
+            "The project evolution. Needs Git history. XR only.",
+            "Agent Flow on the newest live chat of Claude Code or Codex in the folder, or its last one. XR, folders and projects only."
+          ],
+          "default": "default",
+          "markdownDescription": "What a new analysis shows first. When that analysis is not available, the scene keeps its default start and a notification says why. Whether the page opens by itself is **Auto-Open** in the Server Configuration. Applies from the next analysis."
         },
         "codeXR.analysis.excludedFolders": {
           "type": "array",

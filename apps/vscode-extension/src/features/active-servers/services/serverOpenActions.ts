@@ -76,3 +76,10 @@ export async function openServerInPanel(serverId: string): Promise<void> {
         }
     });
 }
+
+/** Opens a running server where it was launched to be seen: the browser or the lateral panel. */
+export async function openServerWhereLaunched(serverId: string): Promise<void> {
+    return withServer(serverId, async (server) => (
+        server.launchMode === 'browser' ? openServerInBrowser(serverId) : openServerInPanel(serverId)
+    ));
+}
