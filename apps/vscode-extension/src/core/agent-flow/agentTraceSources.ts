@@ -325,7 +325,7 @@ export interface DiscoveryOptions {
 
 /** Claude Code's config folder: `CLAUDE_CONFIG_DIR`, else `~/.claude`. */
 export function claudeConfigDir(options: DiscoveryOptions = {}): string {
-    return options.claudeConfigDir ?? process.env.CLAUDE_CONFIG_DIR ?? path.join(options.home ?? os.homedir(), '.claude');
+    return options.claudeConfigDir ?? (process.env.CLAUDE_CONFIG_DIR || path.join(options.home ?? os.homedir(), '.claude'));
 }
 
 /** A Claude Code transcript of a root, as the listing found it. */
@@ -401,7 +401,7 @@ function newestCodexDays(sessionsDir: string): string[] {
 /** Codex sessions recorded with the root (or a folder inside it) as their cwd. */
 export function discoverCodexSessions(root: string, options: DiscoveryOptions = {}): AgentTraceSource[] {
     const home = options.home ?? os.homedir();
-    const codexHome = options.codexHome ?? process.env.CODEX_HOME ?? path.join(home, '.codex');
+    const codexHome = options.codexHome ?? (process.env.CODEX_HOME || path.join(home, '.codex'));
     // Newest days first: YYYY/MM/DD folders.
     const days = newestCodexDays(path.join(codexHome, 'sessions'));
     const candidates = newestFirst(days.flatMap(listJsonl), 200);

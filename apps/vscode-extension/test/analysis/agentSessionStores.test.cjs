@@ -83,3 +83,14 @@ test('CLAUDE_CONFIG_DIR and CODEX_HOME move the folders', (t) => {
         assert.deepEqual(discoverCodexSessions(root, { home }).map((source) => source.id), ['codex:rollout-moved']);
     });
 });
+
+test('AI-5: an empty CLAUDE_CONFIG_DIR or CODEX_HOME means the home folder, in Agent Flow as in the sync', (t) => {
+    const { home, root, write } = fixture(t);
+    write(path.join(home, '.claude', 'projects', encodeClaudeProjectDir(root), 'chat.jsonl'), prompt(root));
+    write(path.join(codexDay(home, '2026', '12', '01'), 'rollout-chat.jsonl'), rollout(root));
+    withEnv({ CLAUDE_CONFIG_DIR: '', CODEX_HOME: '' }, () => {
+        assert.equal(sessionStoreDirs('claude', root, { home })[0], path.join(home, '.claude', 'projects'));
+        assert.deepEqual(discoverClaudeCodeSessions(root, { home }).map((source) => source.id), ['claude-code:chat']);
+        assert.deepEqual(discoverCodexSessions(root, { home }).map((source) => source.id), ['codex:rollout-chat']);
+    });
+});
