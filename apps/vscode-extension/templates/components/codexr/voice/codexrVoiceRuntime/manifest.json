@@ -2,7 +2,13 @@
   "output": "codexrVoiceRuntime.js",
   "parts": [
     "recognition.js",
+    "microphone.js",
     "localSpeech.js",
+    "voiceCodec.js",
+    "roomVoice.js",
+    "wakePhrase.js",
+    "spokenPrompt.js",
+    "promptSign.js",
     "hud.js",
     "agentLink.js",
     "agentSpeech.js",

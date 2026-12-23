@@ -1,5 +1,6 @@
 'use strict';
-/* global document -- evaluated in the browser pages through Playwright */
+/* global window, document -- evaluated in the browser pages through Playwright */
+const assert = require('node:assert/strict');
 const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
 const { chromium } = require('playwright');
 // The LAN guest opens the server on this machine's network address.
@@ -67,6 +68,33 @@ async function lanGuest(browser, logs, tag = 'lan', url = 'https://' + LAN_HOST 
   await enterAs(page, name);
   return page;
 }
+const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+async function until(what, check, timeout = 40000) {
+  for (const end = Date.now() + timeout; ;) {
+    const value = await check();
+    if (value) { console.log('ok  ' + what); return value; }
+    if (Date.now() > end) { assert.fail(what); }
+    await sleep(150);
+  }
+}
+/** Listens to what the page sends to the loudspeakers: `__level` is its loudness now, `__peak` the most since somebody set it to 0. */
+function tapLoudspeakers() {
+  const connect = window.AudioNode.prototype.connect;
+  const taps = new Map();
+  window.AudioNode.prototype.connect = function (to, ...rest) {
+    if (to === this.context.destination) {
+      if (!taps.has(this.context)) { taps.set(this.context, this.context.createAnalyser()); }
+      connect.call(this, taps.get(this.context));
+    }
+    return connect.call(this, to, ...rest);
+  };
+  window.__peak = 0;
+  window.setInterval(() => {
+    window.__level = 0;
+    taps.forEach((tap) => { const wave = new Float32Array(tap.fftSize); tap.getFloatTimeDomainData(wave); window.__level = Math.max(window.__level, ...wave.map(Math.abs)); });
+    window.__peak = Math.max(window.__peak, window.__level);
+  }, 30);
+}
 /** The Claude Code chat that Agent Flow draws. */
 function writeChat(work, demo, id) {
   const dir = path.join(work, 'claude', 'projects', demo.replace(/[^A-Za-z0-9]/g, '-'));
@@ -82,4 +110,4 @@ function writeChat(work, demo, id) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, id + '.jsonl'), records.map((record, index) => JSON.stringify({ sessionId: id, cwd: demo, uuid: 'u' + index, timestamp: new Date(Date.now() - 60000 + index * 1500).toISOString(), ...record })).join('\n') + '\n');
 }
-module.exports = { writeChat, launch, watch, ctl, host, tunnelGuest, lanGuest, enterAs, TUNNEL, LOCAL, LAN_HOST };
+module.exports = { sleep, until, tapLoudspeakers, writeChat, launch, watch, ctl, host, tunnelGuest, lanGuest, enterAs, TUNNEL, LOCAL, LAN_HOST };

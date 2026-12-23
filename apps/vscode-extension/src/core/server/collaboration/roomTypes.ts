@@ -22,6 +22,8 @@ export interface TransformState {
 
 export type CollaborationRole = 'host' | 'guest';
 export type IdentityMode = 'anonymous' | 'custom';
+/** Muted, heard by the room, or heard by the room while its person gives the AI a prompt (#367, #1227). */
+export type MicrophoneState = 'off' | 'on' | 'prompt';
 
 export interface ParticipantState {
     peerId: string;
@@ -31,6 +33,8 @@ export interface ParticipantState {
     role: CollaborationRole;
     isPresenter: boolean;
     connectedAt: string;
+    /** Absent until they open it for the first time. */
+    microphone?: MicrophoneState;
 }
 
 export interface SharedEntityState extends Record<string, unknown> {
@@ -82,6 +86,12 @@ export interface CollaborationPeer {
      * local view of the person on this machine, which shares theirs (#352).
      */
     participantId?: string;
+    /** The microphone of this page (voiceRelay.ts). */
+    microphone?: MicrophoneState;
+    /** How many frames of voice it may send now. */
+    voiceAllowance?: { frames: number; at: number };
+    /** When its person last used this page: of several views, only that one says where they are. */
+    activeAt?: number;
 }
 
 export interface CollaborationRoomState {

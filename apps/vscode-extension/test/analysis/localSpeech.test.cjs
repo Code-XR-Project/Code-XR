@@ -19,6 +19,7 @@ const localSpeech = require(path.join(projectRoot, 'out', 'core', 'voice', 'loca
 const { LiveTranscript } = require(path.join(projectRoot, 'out', 'core', 'voice', 'liveTranscript.js'));
 const bridge = require(path.join(projectRoot, 'out', 'core', 'server', 'analysis', 'voiceSpeechBridge.js'));
 const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { fakeMicrophone } = require('../helpers/fakeMicrophone.cjs');
 
 const RATE = 16000;
 
@@ -99,9 +100,9 @@ test('#1175 the scene resamples piece by piece with no seam: any split gives the
     for (const rate of [48000, 44100]) {
         const clip = Float32Array.from({ length: rate * 2 }, (_, index) => 0.4 * Math.sin(index * 0.031) + 0.2 * Math.sin(index * 0.77));
         const whole = protocol.downsampleTo16k(clip, rate);
-        const resampler = runtime.__testing.createResampler(rate);
+        const resampler = runtime.__testing.createResampler(rate, protocol.SPEECH_SAMPLE_RATE);
         const parts = [];
-        // Uneven blocks, as a ScriptProcessor and a timer would give.
+        // Uneven blocks, as an AudioWorklet and a timer would give.
         const sizes = [4096, 1000, 12001, 333, 4096, 20000];
         let at = 0;
         for (let index = 0; at < clip.length; index++) {
@@ -550,24 +551,6 @@ test('#1175 room handlers: more than two minutes is refused with the text so far
 
 // ---- The scene's listener ------------------------------------------------------------------
 
-function fakeMicrophone(log) {
-    class FakeContext {
-        constructor() { this.sampleRate = 48000; this.destination = {}; this.state = 'running'; }
-        createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
-        createScriptProcessor() {
-            const processor = { connect() {}, disconnect() {}, onaudioprocess: null };
-            log.processor = processor;
-            return processor;
-        }
-        resume() {}
-        close() { log.closed = true; }
-    }
-    return {
-        AudioContext: FakeContext,
-        navigator: { mediaDevices: { getUserMedia: async (constraints) => { log.constraints = constraints; return { getTracks: () => [{ stop() { log.stopped = true; } }] }; } } },
-    };
-}
-
 /** A fake host: records the pieces and answers what `answer(piece)` returns (an array of payloads). */
 function fakeTransport(options = {}) {
     const listeners = {};
@@ -588,7 +571,7 @@ function fakeTransport(options = {}) {
 }
 
 function listenerWith(runtime, transport, events) {
-    return runtime.__testing.createLocalSpeechListener(runtime.sandbox, {
+    return runtime.__testing.createLocalSpeechListener(runtime.sandbox, runtime.__testing.createMicrophone(runtime.sandbox, () => 0), {
         onStart: () => events.push('start'),
         onPartial: (text) => events.push(['partial', text]),
         onTranscribing: () => events.push('transcribing'),
@@ -621,7 +604,7 @@ test('#1175 the scene\'s listener: model check, quarter-second pieces while reco
     events.length = 0;
     listener.start('es');
     await waitFor(() => events.includes('start'), 'recording');
-    const block = () => log.processor.onaudioprocess({ inputBuffer: { getChannelData: () => tone(4096) } });
+    const block = () => log.block(tone(4096));
     for (let index = 0; index < 3; index++) { block(); }
     assert.equal(transport.pieces.length, 1, 'a piece once a quarter of a second is in (three 4096-sample blocks at 48 kHz)');
     const [first] = transport.pieces;
@@ -655,7 +638,7 @@ test('#1175 the scene\'s listener: an answer that never comes, a host error, and
         events.length = 0;
         listener.start('en');
         await waitFor(() => events.includes('start'), `${label}: recording`);
-        blocks.forEach((block) => log.processor.onaudioprocess({ inputBuffer: { getChannelData: () => block } }));
+        blocks.forEach((block) => log.block(block));
         listener.stop();
         await waitFor(() => ended(events), label);
         return JSON.parse(JSON.stringify(events));

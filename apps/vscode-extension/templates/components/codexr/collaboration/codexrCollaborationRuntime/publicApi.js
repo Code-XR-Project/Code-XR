@@ -70,6 +70,9 @@
       return sent;
     }
 
+    // Over a second of voice waiting to leave.
+    const MAX_VOICE_WAITING_BYTES = 16 * 1024;
+
     const client = {
       connect,
       getState: getPublicState,
@@ -133,6 +136,19 @@
           roomId: shared.roomId,
           payload: payload || {},
         });
+      },
+      /** #367: a frame of this person's voice; false when it is not sent (no room, or a connection so slow that it would arrive late). */
+      sendBinary(bytes) {
+        const socket = shared.socket;
+        if (!shared.joinedRoom || socket?.readyState !== win.WebSocket.OPEN || socket.bufferedAmount > MAX_VOICE_WAITING_BYTES) {
+          return false;
+        }
+        socket.send(bytes);
+        return true;
+      },
+      /** The voices of the others, as they arrive (voice/roomVoice.js, the only listener). */
+      onBinary(listener) {
+        shared.binaryListener = listener;
       },
       onMessage(type, listener) {
         const messageType = String(type || '');

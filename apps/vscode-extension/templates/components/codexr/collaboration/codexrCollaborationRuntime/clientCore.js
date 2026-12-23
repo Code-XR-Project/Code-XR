@@ -27,6 +27,7 @@
       pendingEntities: new Map(),
       entityRuntimes: new Map(),
       messageListeners: new Map(),
+      binaryListener: null,
       manager: null,
       destroyed: false,
       presenceLoopActive: false,
@@ -390,6 +391,7 @@
       win.console?.log?.('[Code-XR Fix][Collab] connecting to', url);
       const socket = new win.WebSocket(url);
       shared.socket = socket;
+      socket.binaryType = 'arraybuffer';
       socket.onopen = function () {
         shared.reconnectAttempts = 0;
         shared.joinedRoom = false;
@@ -402,6 +404,11 @@
         });
       };
       socket.onmessage = function (event) {
+        // #367: the only binary messages are somebody's voice.
+        if (typeof event.data !== 'string') {
+          shared.binaryListener?.(event.data);
+          return;
+        }
         let message;
         try {
           message = JSON.parse(event.data);
