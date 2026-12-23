@@ -576,7 +576,6 @@
   "templateFiles": [
     "analysis_livePanel/directory/directoryAnalysis.html",
     "analysis_livePanel/directory/directoryAnalysismain.js",
-    "analysis_livePanel/directory/directoryAnalysisstyle.css",
     "analysis_livePanel/file/fileAnalysis.html",
     "analysis_livePanel/file/fileAnalysismain.js",
     "analysis_livePanel/file/fileAnalysisstyle.css",
@@ -802,6 +801,7 @@
     "components/livepanel/historicalPanel.js",
     "components/livepanel/panelShell.css",
     "components/livepanel/panelShell.js",
+    "components/livepanel/panelTheme.css",
     "dictation/dictationPage.css",
     "dictation/dictationPage.js",
     "guide/guide.html",

@@ -1,5 +1,9 @@
-/* Modern Static Analysis Viewer CSS */
-/* Clean, responsive design for standalone browser use with theme support */
+/**
+ * The look of both LivePanel pages: design tokens, light and dark themes, layout,
+ * sections and tiles. LivePanelParser bundles the shared styles sorted by name, so
+ * this one comes last of them, right before the panel's own style file if it has one:
+ * its rules win over the shared components' at equal specificity.
+ */
 
 /* Light Theme Variables */
 :root {

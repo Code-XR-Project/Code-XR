@@ -859,7 +859,7 @@ test('The Live Updates indicator flashes "New data received" then reverts to the
 
 test('The header renders the file-count and timestamp as icon chips, not solid blocks', () => {
     const html = readTemplate('directoryAnalysis.html');
-    const css = readTemplate('directoryAnalysisstyle.css');
+    const css = readSharedComponent('panelTheme.css');
 
     assert.match(html, /class="info-chip"/);
     assert.match(html, /class="info-chip-icon"/);
