@@ -273,11 +273,11 @@ test('#1164 the answer reaches the HUD as prose, silence is explained and nothin
     const shown = [];
     const notices = [];
     const spoken = [];
-    loaded.__testing.setHudForTests({ showReply: (text, from, more, working) => shown.push({ text, from, more, working: !!working }), showResult: (result) => notices.push(result.message), text: (key) => key, isReplyShown: () => true, isCommandBoxOpen: () => false, setAgent() {}, setLang() {} });
+    loaded.__testing.setHudForTests({ announce: (kind, text, from, more) => shown.push({ kind, text, from, more }), showResult: (result) => notices.push(result.message), text: (key) => key, isCommandBoxOpen: () => false, setAgent() {}, setLang() {} });
     loaded.setLang('es');
     loaded.__testing.setSpeakerForTests({ enabled: () => true, reads: () => true, stop() {}, speak: async (text, lang, options) => { options?.onDone?.(); return { spoken: false, reason: 'no-voice', lang: 'es' }; } });
     await loaded.__testing.onReply({ text: 'Ya está.\n\n```\nnpm test\n```', agent: { id: 'a', label: 'Claude Code · demo' } });
-    assert.deepEqual(plain(shown), [{ text: 'Ya está.', from: 'Claude Code · demo', more: true, working: false }]);
+    assert.deepEqual(plain(shown), [{ kind: 'answer', text: 'Ya está.', from: 'Claude Code · demo', more: true }]);
     assert.deepEqual(notices, ['noVoice'], 'no voice: the scene says so instead of staying silent');
     assert.equal(loaded.getState().speech.reason, 'no-voice');
     // Each failure says what to do, never a bare code (Adrián heard only "unavailable").
@@ -294,7 +294,7 @@ test('#1164 the answer reaches the HUD as prose, silence is explained and nothin
     await loaded.__testing.onProgress({ text: 'Voy a leer el parser.', agent: { id: 'a', label: 'x' } });
     await loaded.__testing.onProgress({ text: '```\ncode\n```', agent: { id: 'a', label: 'x' } });
     await loaded.__testing.onReply({ text: 'Hecho: el parser es más simple.', agent: { id: 'a', label: 'x' } });
-    assert.deepEqual(plain(shown.map((entry) => [entry.text, entry.working])), [['Voy a leer el parser.', true], ['Hecho: el parser es más simple.', false]], 'code-only progress is not shown');
+    assert.deepEqual(plain(shown.map((entry) => [entry.text, entry.kind])), [['Voy a leer el parser.', 'working'], ['Hecho: el parser es más simple.', 'answer']], 'code-only progress is not shown');
     assert.deepEqual(spoken, ['Voy a leer el parser.', 'Hecho: el parser es más simple.']);
     spoken.length = 0;
     await loaded.__testing.onProgress({ text: 'Listo.', agent: { id: 'a', label: 'x' } });
@@ -343,11 +343,9 @@ test('#1175 there is no browser speech service left: one local engine in every b
     assert.equal(runtime.__testing.describeRecognitionError('not-allowed', 'es'), 'Se ha denegado el permiso del micrófono');
 });
 
-test('#1175 the chat\'s messages are read one after another, none lost: "+N" for those waiting, Next skips, talking again stops', async () => {
+test('#1175 the chat\'s messages are read one after another, none lost: Next skips, talking again stops', async () => {
     const loaded = loadRuntime();
-    const shown = [];
-    const pending = [];
-    loaded.__testing.setHudForTests({ showReply: (text, from, more, working) => shown.push([text, !!working]), setPending: (count) => pending.push(count), showResult() {}, text: (key) => key, isReplyShown: () => true, isCommandBoxOpen: () => false, setAgent() {}, setLang() {} });
+    loaded.__testing.setHudForTests({ announce() {}, showResult() {}, text: (key) => key, isCommandBoxOpen: () => false, setAgent() {}, setLang() {} });
     const reads = [];
     let stops = 0;
     loaded.__testing.setSpeakerForTests({ enabled: () => true, reads: () => true, stop() { stops++; }, speak: async (text, lang, options) => { reads.push({ text, done: options.onDone }); return { spoken: true, lang: 'es' }; } });
@@ -358,17 +356,16 @@ test('#1175 the chat\'s messages are read one after another, none lost: "+N" for
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(reads.map((read) => read.text), ['Primero leo las pruebas.'], 'one at a time');
     assert.equal(loaded.getState().pendingReplies, 2);
-    assert.equal(pending.at(-1), 2, '+2 waiting');
-    assert.deepEqual(shown.at(-1), ['Primero leo las pruebas.', true], 'the panel shows the one being read');
+    assert.equal(loaded.getState().reading, 'Primero leo las pruebas.');
     reads[0].done();
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(reads.map((read) => read.text), ['Primero leo las pruebas.', 'Ahora cambio el parser.'], 'the next when the first has been heard');
-    assert.equal(pending.at(-1), 1);
+    assert.equal(loaded.getState().pendingReplies, 1);
     // Next: the one being read stops and the following starts at once.
     assert.equal(loaded.skipReading(), true);
     assert.equal(stops, 1);
     assert.deepEqual(reads.at(-1).text, 'Vuelvo a pasar las pruebas.');
-    assert.equal(pending.at(-1), 0);
+    assert.equal(loaded.getState().pendingReplies, 0);
     reads[1].done();
     assert.equal(reads.length, 3, 'a skipped message finishing late starts nothing');
     // The answer arrives while the last one is read: it waits its turn, it is not lost.
@@ -377,7 +374,7 @@ test('#1175 the chat\'s messages are read one after another, none lost: "+N" for
     reads[2].done();
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(reads.at(-1).text, 'Hecho: pasan todas.');
-    assert.deepEqual(shown.at(-1), ['Hecho: pasan todas.', false]);
+    assert.equal(loaded.getState().reading, 'Hecho: pasan todas.');
     reads.at(-1).done();
     assert.equal(loaded.getState().reading, null);
     // Talking again drops what was waiting (it is still in the chat).
@@ -441,7 +438,7 @@ test('#1178 a message whose synthesis fails is skipped: the queue goes on with t
             return outcome;
         },
     });
-    loaded.__testing.setHudForTests({ showReply() {}, showResult() {}, setPending() {}, text: (key) => key, isReplyShown: () => true, isCommandBoxOpen: () => false, setAgent() {}, setLang() {} });
+    loaded.__testing.setHudForTests({ announce() {}, showResult() {}, text: (key) => key, isCommandBoxOpen: () => false, setAgent() {}, setLang() {} });
     loaded.__testing.onProgress({ text: 'Primero.', agent: { label: 'Claude' } });
     loaded.__testing.onProgress({ text: 'Segundo.', agent: { label: 'Claude' } });
     await new Promise((resolve) => setTimeout(resolve, 30));

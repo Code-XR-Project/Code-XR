@@ -14,7 +14,8 @@ import { sendErrorResponse } from '../http/httpRespond';
  * - without the chat (`chatVisible: false`), Agent Flow is the reduced one of
  *   agentFlowGuestView.ts;
  * - the conversation of the panel beside the shared screen (#1202) is empty
- *   until the host says otherwise (`conversationVisible`).
+ *   until the host says otherwise (`conversationVisible`), except for the
+ *   local network, which has a view of its own and always reads it.
  */
 
 type Json = Record<string, unknown>;
@@ -73,11 +74,13 @@ export class GuestView {
     /** Whether guests see the words of the chat in Agent Flow. */
     public chatVisible = true;
     /** Whether they read what is said to the chat from the scene, and its answers. */
-    public conversationVisible = false;
+    public conversationVisible: boolean;
     private cached: { root: string; toGuest: Rewrite[]; fromGuest: Rewrite[] } | null = null;
 
-    /** `getRoot`: the folder of the project, once it is known. */
-    constructor(private readonly getRoot: () => string | null) {}
+    /** `getRoot`: the folder of the project, once it is known. `fromNetwork`: people of the local network, who read the conversation always. */
+    constructor(private readonly getRoot: () => string | null, fromNetwork = false) {
+        this.conversationVisible = fromNetwork;
+    }
 
     private paths(): { toGuest: Rewrite[]; fromGuest: Rewrite[] } {
         const root = this.getRoot();

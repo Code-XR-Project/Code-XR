@@ -12,7 +12,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { launch, host, lanGuest, tunnelGuest, watch } = require('./lib.cjs');
+const { launch, host, lanGuest, tunnelGuest, watch, writeChat } = require('./lib.cjs');
 const { openers, stopEverything } = require('./openers.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..', '..', '..', '..');
@@ -33,22 +33,6 @@ const PRIVATE_LAN = [path.basename(work)];
 const logs = [];
 const people = {};
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
-
-/** The Claude Code chat that Agent Flow draws. */
-function writeChat() {
-  const dir = path.join(work, 'claude', 'projects', demo.replace(/[^A-Za-z0-9]/g, '-'));
-  const file = path.join(demo, 'backend', 'services', 'reports.py');
-  const say_ = (role, content) => ({ type: role, message: { role, content } });
-  const records = [
-    say_('user', 'words of the terminal'),
-    say_('assistant', [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: file } }]),
-    say_('user', [{ type: 'tool_result', tool_use_id: 't1', content: '...' }]),
-    say_('assistant', [{ type: 'tool_use', id: 't2', name: 'Edit', input: { file_path: file, old_string: 'a', new_string: 'a\nb' } }]),
-    say_('user', [{ type: 'tool_result', tool_use_id: 't2', content: 'done' }]),
-  ];
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, CHAT.id + '.jsonl'), records.map((record, index) => JSON.stringify({ sessionId: CHAT.id, cwd: demo, uuid: 'u' + index, timestamp: new Date(Date.now() - 60000 + index * 1500).toISOString(), ...record })).join('\n') + '\n');
-}
 
 /** Listens to what the page sends to the loudspeakers: `__heard()` is its loudness now. */
 function tapLoudspeakers() {
@@ -247,7 +231,7 @@ async function firstClick(made, address) {
   fs.mkdirSync(shots, { recursive: true });
   const { createDemoLab } = await import(pathToFileURL(path.join(REPO, 'acceptance', 'fixtures', 'createDemoLab.mjs')).href);
   createDemoLab(demo, { force: true });
-  writeChat();
+  writeChat(work, demo, CHAT.id);
   process.env.CODEXR_HOME = home;
   fs.mkdirSync(home, { recursive: true });
   fs.symlinkSync(path.resolve(models), path.join(home, 'speech-models'), 'dir');
