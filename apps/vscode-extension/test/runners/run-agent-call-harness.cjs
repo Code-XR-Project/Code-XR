@@ -1,11 +1,12 @@
 /**
  * The video call with the AI (#1165), as a person sees it: the Agent Flow
  * harness page plus the real virtual screen, avatar, voice and agent-call
- * runtimes, in Playwright Chromium. The chat and the host's voice are stand-ins
+ * runtimes, and the conversation beside the screen (#1202), in Playwright Chromium. The chat and the host's voice are stand-ins
  * (window.CodeXRAgentVoiceHost / CodeXRVoiceOutputHost, as in the voice
  * harness); the sound is real Web Audio, so the mouth follows a real loudness.
  *
  *   node test/runners/run-agent-call-harness.cjs              run the checks
+ *   node test/runners/run-agent-call-harness.cjs --chat       only the conversation beside the screen
  *   node test/runners/run-agent-call-harness.cjs --shots DIR  also write screenshots into DIR
  *   node test/runners/run-agent-call-harness.cjs --frames DIR write the frames of a short demo into DIR
  */
@@ -32,13 +33,28 @@ function installStandIns() {
     const agent = { id: 'chat-1', kind: 'claude-code', label: 'Claude Code · demo-lab' };
     const chat = { agents: [agent], answer: null };
     window.__chat = chat;
+    chat.entries = [];
+    window.__says = (said) => {
+        const entry = { id: `e${chat.entries.length}`, at: Date.now(), final: true, ...said };
+        chat.entries.push(entry);
+        window.CodeXRAgentFlowHarness.roomEntity({ entityKind: 'agent-chat', entityId: 'main', entries: chat.entries.slice(-40) });
+        return entry;
+    };
     window.CodeXRAgentVoiceHost = {
         status: (request) => {
             const result = { requestId: request.requestId, ok: true, agents: chat.agents };
-            if (request.agentId && chat.answer) { result.replies = [{ text: chat.answer, at: Date.now(), final: true }]; chat.answer = null; }
+            if (request.agentId && chat.answer) {
+                const entry = window.__says({ who: 'agent', name: agent.label, text: chat.answer });
+                result.replies = [{ text: chat.answer, at: entry.at, final: true }];
+                chat.answer = null;
+            }
             return result;
         },
-        send: (request) => ({ requestId: request.requestId, ok: true, agent, utteranceId: 'u1', at: Date.now() }),
+        // As the server does (core/server/analysis/agentChatLog.ts): the sentence joins the conversation of the room.
+        send: (request) => {
+            window.__says({ who: 'person', name: 'Host', text: request.text });
+            return { requestId: request.requestId, ok: true, agent, utteranceId: 'u1', at: Date.now() };
+        },
     };
     // Four seconds of syllables: a tone that swells and falls about four times a second.
     const samples = new Int16Array(22050 * 4);
@@ -91,7 +107,7 @@ async function openPage(browser, url) {
     await page.waitForFunction(() => window.CodeXRAgentFlowRuntime?.getState().sources > 0, null, { timeout: 30000 });
     for (const src of [
         '/test/manual/assembled/codexrTextFontRuntime.js', '/templates/components/codexr/avatar/codexrAvatarRuntime.js', '/test/manual/assembled/virtualScreenRuntime.js',
-        '/test/manual/assembled/codexrVoiceRuntime.js', '/templates/components/codexr/agent-call/codexrAgentCallRuntime.js',
+        '/test/manual/assembled/codexrVoiceRuntime.js', '/templates/components/codexr/agent-call/codexrAgentCallRuntime.js', '/templates/components/codexr/agent-chat/codexrAgentChatRuntime.js',
     ]) { await page.addScriptTag({ url: src }); }
     await page.evaluate(() => {
         window.CodeXRAgentFlowHarness.hideControls();
@@ -190,6 +206,124 @@ async function checkCrew(page) {
     assert.match((await tiles(page))[5].name, /^\+2 /, 'the ones without a tile are counted');
     await fakeCrew(page, 0);
     await until(page, () => window.CodeXRAgentCallRuntime.getState().tiles.length === 1, null, 8000);
+}
+
+const chatPanel = (page) => page.evaluate(() => window.CodeXRAgentChatRuntime.getState());
+const popups = (page) => page.evaluate(() => ['caption', 'toast', 'reply'].filter((part) => {
+    const node = document.querySelector(`[data-codexr-voice="${part}"]`);
+    const box = node.getBoundingClientRect();
+    return window.getComputedStyle(node).display !== 'none' && box.width > 2 && box.height > 2;
+}));
+/** A press on a button of the panel, through the real cursor: the mouse goes where the button is drawn. */
+async function pressPanel(page, control) {
+    const at = await page.evaluate((id) => {
+        const { state } = window.CodeXRAgentChatRuntime.__testing;
+        const button = state.view.controls.find((entry) => entry.id === id);
+        const point = new window.AFRAME.THREE.Vector3(button.x + (button.width / 2) - (state.design.width / 2), (state.design.height / 2) - button.y - (button.height / 2), 0);
+        const scene = document.querySelector('a-scene');
+        state.plane.object3D.localToWorld(point).project(scene.camera);
+        const box = scene.canvas.getBoundingClientRect();
+        return { x: box.left + ((point.x + 1) / 2 * box.width), y: box.top + ((1 - point.y) / 2 * box.height) };
+    }, control);
+    await page.mouse.move(at.x, at.y);
+    await sleep(300);
+    await page.mouse.down();
+    await sleep(120);
+    await page.mouse.up();
+    await sleep(300);
+}
+
+/** #1202: the conversation beside the video call, in place of the voice's pop-ups. */
+async function checkConversation(page) {
+    assert.equal((await chatPanel(page)).shown, false, 'nobody to talk to on the table: no panel');
+    await page.evaluate(() => { window.CodeXRAgentFlowHarness.openSample(); window.CodeXRAgentFlowHarness.lookAt({ x: 1.8, y: 4.0, z: -16.2 }, { x: 1.8, y: 4.1, z: -22 }); });
+    await until(page, () => window.CodeXRAgentCallRuntime.getState().shown && window.CodeXRAgentChatRuntime.getState().inView);
+    await sleep(2500);
+    await shot(page, 'chat-0-empty');
+    assert.deepEqual((await chatPanel(page)).messages, []);
+
+    const release = await talk(page, '\u00bfPor qu\u00e9 es tan complejo el analizador?');
+    await until(page, () => window.CodeXRAgentChatRuntime.getState().messages[0]?.note === 'Listening');
+    assert.deepEqual(await popups(page), [], 'the words are in the panel, not in a pop-up');
+    await shot(page, 'chat-1-listening');
+    await release();
+    await until(page, () => window.CodeXRAgentChatRuntime.getState().messages.some((message) => /analizador\?$/.test(message.text)));
+    await until(page, () => window.CodeXRAgentChatRuntime.getState().messages.at(-1).text === 'Claude Code is working\u2026');
+    assert.deepEqual(await popups(page), []);
+    assert.deepEqual((await chatPanel(page)).messages.map((message) => message.name), ['You', 'Claude Code'], 'their own words say so');
+    await sleep(400);
+    await shot(page, 'chat-2-working');
+    await page.evaluate(() => { window.__chat.answer = 'Porque reconoce **28 lenguajes** en un solo archivo:\n\n- cada lenguaje tiene su propia rama\n- las m\u00e9tricas se calculan en la misma pasada\n\n```\nnpm test\n```\nLo dividir\u00eda en tres partes.'; });
+    await until(page, () => window.CodeXRAgentChatRuntime.getState().messages.at(-1).reading);
+    assert.deepEqual(await popups(page), [], 'nor the answer');
+    await shot(page, 'chat-3-answer');
+    await until(page, () => !window.CodeXRAgentChatRuntime.getState().messages.at(-1).reading, null, 20000);
+
+    // Typed, with "/".
+    await page.keyboard.press('/');
+    await page.keyboard.type('Vale, div\u00eddelo en tres archivos');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+    await until(page, () => window.CodeXRAgentChatRuntime.getState().messages.some((message) => /tres archivos$/.test(message.text)));
+    // Another person of the room, and a long answer: read from its beginning.
+    await page.evaluate(() => {
+        window.__says({ who: 'agent', name: 'Claude Code \u00b7 demo-lab', text: 'Leo primero el analizador.', final: false });
+        window.__says({ who: 'person', name: 'Leia', text: '\u00bfY las pruebas?' });
+        window.__says({ who: 'agent', name: 'Claude Code \u00b7 demo-lab', text: Array.from({ length: 14 }, (_, i) => `${i + 1}. He movido la parte ${i + 1} a su propio archivo y sus pruebas pasan.`).join('\n') });
+    });
+    await until(page, () => window.CodeXRAgentChatRuntime.getState().messages.length === 6);
+    let seen = await chatPanel(page);
+    assert.ok(seen.canUp && seen.canDown, 'the start of a long answer, not its end');
+    await sleep(400);
+    await shot(page, 'chat-4-long-answer');
+
+    // Reading back: the buttons and the wheel over the panel.
+    await pressPanel(page, 'up');
+    const back = await chatPanel(page);
+    assert.ok(back.scroll < seen.scroll && !back.follow, 'the up button goes back');
+    await page.evaluate(() => window.__says({ who: 'agent', name: 'Claude Code \u00b7 demo-lab', text: 'Listo.' }));
+    await sleep(500);
+    seen = await chatPanel(page);
+    assert.deepEqual([seen.scroll, seen.unseen], [back.scroll, true], 'whoever reads back is not moved');
+    await shot(page, 'chat-5-reading-back');
+    await page.mouse.wheel(0, 100);
+    await sleep(300);
+    assert.ok((await chatPanel(page)).scroll > back.scroll, 'the wheel over the panel scrolls it');
+    for (let i = 0; i < 14 && (await chatPanel(page)).canDown; i++) { await pressPanel(page, 'down'); }
+    seen = await chatPanel(page);
+    assert.deepEqual([seen.canDown, seen.follow, seen.unseen], [false, true, false], 'at the end it keeps up again');
+
+    // It folds away with the screen, stays beside a share, and the pop-ups are back when it cannot be read.
+    await page.evaluate(() => window.CodeXRVirtualScreenRuntime.minimize());
+    await until(page, () => { const chat = window.CodeXRAgentChatRuntime.getState(); return !chat.shown && !chat.inView; });
+    await page.evaluate(() => { window.__chat.answer = 'Hecho.'; window.CodeXRVoiceRuntime.send('\u00bfTerminaste?'); });
+    await until(page, () => document.querySelector('[data-codexr-voice="reply"]').getBoundingClientRect().width > 40);
+    await shot(page, 'chat-6-popup-when-away');
+    await page.evaluate(() => window.CodeXRVirtualScreenRuntime.expand());
+    await until(page, () => window.CodeXRAgentChatRuntime.getState().inView);
+    assert.deepEqual(await popups(page), []);
+    await clickOn(page, 'codexrShareSource');
+    await until(page, () => window.CodeXRVirtualScreenRuntime.getState().mode === 'broadcasting');
+    await sleep(700);
+    assert.equal((await chatPanel(page)).shown, true, 'beside what is shared too');
+    await shot(page, 'chat-7-beside-a-share');
+    await clickOn(page, 'codexrHeaderStop');
+    await until(page, () => window.CodeXRAgentCallRuntime.getState().shown);
+
+    // From where a person starts, the whole scene.
+    await page.evaluate(() => window.CodeXRAgentFlowHarness.lookAt({ x: 0.07, y: 1.75, z: -10.75 }, { x: 0.6, y: 3, z: -22 }));
+    await sleep(800);
+    await shot(page, 'chat-8-from-the-start');
+    // The language of the voice.
+    await page.evaluate(() => { window.CodeXRAgentFlowHarness.lookAt({ x: 1.8, y: 4.0, z: -16.2 }, { x: 1.8, y: 4.1, z: -22 }); window.CodeXRVoiceRuntime.setLang('es'); });
+    await sleep(600);
+    await shot(page, 'chat-9-spanish');
+    // The chat closed: what was said stays. Out of Agent Flow too.
+    await page.evaluate(() => { window.__chat.agents = []; });
+    await until(page, () => !window.CodeXRVoiceRuntime.getState().agent);
+    assert.equal((await chatPanel(page)).shown, true);
+    await page.evaluate(() => window.CodeXRAgentFlowHarness.roomEntity({ entityKind: 'agent-chat', entityId: 'main', entries: [] }));
+    await until(page, () => !window.CodeXRAgentChatRuntime.getState().shown);
 }
 
 async function runChecks(page) {
@@ -319,7 +453,7 @@ async function recordDemo(page) {
     const browser = await launchHarnessChromium(chromium, { args: ['--autoplay-policy=no-user-gesture-required'] });
     try {
         const page = await openPage(browser, server.url('').replace(/\/$/, ''));
-        await (framesDir ? recordDemo(page) : runChecks(page));
+        await (framesDir ? recordDemo(page) : process.argv.includes('--chat') ? checkConversation(page) : runChecks(page));
         assert.deepEqual(page.pageErrors, []);
         console.log('[agent-call-harness] OK');
     } finally {

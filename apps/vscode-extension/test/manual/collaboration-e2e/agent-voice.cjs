@@ -28,6 +28,8 @@ const WORKING = 'I am reading the reports service now, and then I will check its
 const ANSWER = 'The reports service is ready. I moved the totals to their own function, and the tests pass. '
   + 'The next step would be to do the same with the loans, because they repeat the same sum in three places.';
 const PRIVATE = [ASKED, 'reading the reports service', 'moved the totals', path.basename(work)];
+// The local network reads the conversation beside the screen (#1202); a guest through the tunnel does not.
+const PRIVATE_LAN = [path.basename(work)];
 const logs = [];
 const people = {};
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -226,7 +228,7 @@ async function run(mailbox, reopenLan) {
     const scene = await openers[place]({ target: demo, kind: 'directory-deep', folder: demo, work });
     browsers.push(...await Promise.all([browser(), browser(), browser()]));
     people.host = await host(browsers[0], logs, 'host', scene.url);
-    people.lan = await lanGuest(browsers[1], logs, 'lan', scene.lan, PRIVATE);
+    people.lan = await lanGuest(browsers[1], logs, 'lan', scene.lan, PRIVATE_LAN);
     people.tunnel = await tunnelGuest(browsers[2], logs, 'tunnel', { ...scene, private: PRIVATE });
     await Promise.all(Object.values(people).map((page) => page.waitForFunction(() => window.CodeXRCollaborationRuntime?.getClient?.()?.getState?.().peerId && window.CodeXRVoiceRuntime?.getState().mounted, null, { timeout: 60000 })));
     await run(mailbox, async () => {

@@ -46,6 +46,16 @@ test('Agent Flow without the chat keeps what the city needs and none of the chat
     assert.deepEqual(guest.actors.map((actor) => actor.label), ['Agent', 'Sub-agent 1']);
 });
 
+test('the conversation with the AI is for guests only once the host says so (#1202)', () => {
+    const entity = { entityKind: 'agent-chat', entityId: 'main', agentName: SECRET, entries: [{ text: SECRET }] };
+    const view = new GuestView(() => null);
+    const both = () => view.message({ type: 'entity-updated', payload: entity }) + view.message({ type: 'room-snapshot', payload: { entities: [entity] } });
+    assert.equal(view.chatVisible, true, 'the scene of the extension and the IDE: Agent Flow with its words');
+    assert.doesNotMatch(both(), new RegExp(SECRET));
+    view.conversationVisible = true;
+    assert.match(both(), new RegExp(SECRET));
+});
+
 test('the folders above the project lose their names, as many as they were, and come back from a guest\'s message', () => {
     assert.equal(guestRoot('/home/ana/work/shop'), '/-/-/-/shop');
     assert.equal(guestRoot('C:\\Users\\Ana\\shop'), 'C:\\-\\-\\shop');
@@ -159,6 +169,11 @@ test('through the tunnel: the link and a code to enter, no chat, no role of host
             // The room's messages: the reduced entity, and the host's notices only here.
             const room = server.collaborationRoomServer;
             room.upsertServerEntity(guest.roomId, { entityKind: 'agent-flow', entityId: 'main', status: 'ready', revision: 3, datasetUrl: url, sourceId: `claude-code:${SECRET}`, live: true, message: SECRET });
+            // The conversation with the AI (#1202): the person's page reads it, whoever comes from another network gets an empty one.
+            room.upsertServerEntity(guest.roomId, { entityKind: 'agent-chat', entityId: 'main', agentId: SECRET, agentName: SECRET, readTo: 1, entries: [{ id: '1', who: 'person', name: 'Ana', text: SECRET, at: 1, final: true }] });
+            const conversation = (page) => page.received.filter((message) => message.type === 'entity-updated' && message.payload.entityKind === 'agent-chat').at(-1)?.payload.entries.map((entry) => entry.text);
+            await until(() => conversation(local) && conversation(guest));
+            assert.deepEqual([conversation(local), conversation(guest)], [[SECRET], []]);
             assert.equal(server.notifyLocalViews('Ana wants to enter: 123456'), 1);
             await until(() => guest.received.some((message) => message.type === 'entity-updated') && local.received.some((message) => message.type === 'host-notice'));
             assert.equal(guest.received.some((message) => message.type === 'host-notice'), false);
@@ -184,6 +199,8 @@ test('through the tunnel: the link and a code to enter, no chat, no role of host
             // With the chat, the same address says it all.
             server.setRemoteChatVisible(true);
             assert.match((await request(port, url, { headers })).text, new RegExp(SECRET));
+            // And whoever is already there gets the conversation.
+            await until(() => conversation(guest)?.join() === SECRET);
 
             // The person leaves: nobody from outside takes the role.
             local.socket.close();

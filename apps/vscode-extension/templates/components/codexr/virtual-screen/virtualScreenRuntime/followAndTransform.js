@@ -86,7 +86,8 @@
         const orientation = new global.THREE.Quaternion();
         el.object3D.getWorldPosition(center);
         el.object3D.getWorldQuaternion(orientation);
-        const obstacle = orientedBox(center, orientation, width / 2, height / 2, 0.15);
+        const side = Number(el.__codexrSideExtent) || 0;
+        const obstacle = orientedBox(besideCenter(center, orientation, side), orientation, (width + side) / 2, height / 2, 0.15);
         // Screens hide each other when stacked in view (PANELS-3).
         obstacle.occluder = true;
         obstacles.push(obstacle);
@@ -97,21 +98,29 @@
       return obstacles;
     }
 
+    /** The centre of a screen and the `side` metres beside its right edge. */
+    function besideCenter(center, quaternion, side) {
+      return side ? center.add(new global.THREE.Vector3(side / 2, 0, 0).applyQuaternion(quaternion)) : center;
+    }
+
     // Sample grid of the screen plane (corners, edge midpoints, center) at a
     // candidate world transform and size.
     function collectScreenSamplePoints(worldPosition, worldQuaternion, width) {
       const effectiveWidth = Number(width) > 0 ? Number(width) : state.screenWidth;
       const w = effectiveWidth / 2;
       const h = (effectiveWidth / refs.config.aspectRatio) / 2;
+      // The panel beside the screen (#1202) is part of it.
+      const side = sidePanelExtent(effectiveWidth);
       const points = [
         [-w, -h], [w, -h], [-w, h], [w, h],
         [0, -h], [0, h], [-w, 0], [w, 0], [0, 0],
+        ...(side ? [[w + side, -h], [w + side, 0], [w + side, h]] : []),
       ].map(([x, y]) => new global.THREE.Vector3(x, y, 0)
         .applyQuaternion(worldQuaternion)
         .add(worldPosition));
       // The points test the room shell (a box contains the panel when it
       // contains its corners); the box tests the obstacles.
-      points.box = orientedBox(worldPosition.clone(), worldQuaternion, w, h, 0.02);
+      points.box = orientedBox(besideCenter(worldPosition.clone(), worldQuaternion, side), worldQuaternion, w + (side / 2), h, 0.02);
       return points;
     }
 
@@ -538,6 +547,12 @@
     }
 
     function updateLegendSide() {
+      if (isSidePanelShown()) {
+        // The right side is taken (#1202).
+        const moved = state.legendSide !== 'left';
+        state.legendSide = 'left';
+        return moved;
+      }
       if (!refs.root?.object3D || !global.THREE) {
         return false;
       }

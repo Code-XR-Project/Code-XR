@@ -113,6 +113,8 @@ Each table (classic, drill-down, evolution, comparison) keeps its own mapping. A
 |---|---|---|
 | Microphone (V, Y/B on a controller, the button), typed box (`/`), next message (N), Escape, language, which chat | Host | `voice/codexrVoiceRuntime/hud.js`, `registration.js` |
 | What the chat says, read aloud (#1191) | Everyone hears it, guests too; talking again, Escape and Next stop it for everyone | `voice/codexrVoiceRuntime/agentSpeech.js`, `src/core/server/analysis/voiceOutputBridge.ts` |
+| The conversation with the chat beside the main screen (#1202) | Everyone on the local network; guests from other networks only with `/code-xr share chat` | `src/core/server/analysis/agentChatLog.ts`, `remote/guestView.ts` |
+| Reading it back: arrows and wheel | Me | `agent-chat/codexrAgentChatRuntime.js` |
 | "Mute sound" on a screen: what somebody shares there and, on the main one, the chat's voice | Me | `virtual-screen/virtualScreenRuntime/sourcesAndChrome.js` |
 
 What the chat does because of it reaches everyone as steps of Agent Flow.
