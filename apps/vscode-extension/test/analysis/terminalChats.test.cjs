@@ -7,7 +7,7 @@ const path = require('node:path');
 const out = path.resolve(__dirname, '..', '..', 'out', 'core');
 const { TerminalChats } = require(path.join(out, 'server', 'analysis', 'terminalChats.js'));
 const { AgentVoiceMailbox } = require(path.join(out, 'voice', 'agentVoiceMailbox.js'));
-const { parentsFromListing, processAncestors, ancestorsOf } = require(path.join(out, 'host', 'processTree.js'));
+const { parentsFromListing, processAncestors, ancestorsOf, isInForeground } = require(path.join(out, 'host', 'processTree.js'));
 
 /** #1224: what is said in the scene is typed in the terminal where Claude Code runs, and its answer comes back. */
 
@@ -30,9 +30,9 @@ function setup(t, options = {}) {
     let onEnter = () => undefined;
     const terminal = (pid) => ({ pid, send: (text, enter) => { typed.push([pid, text, enter]); if (enter) { onEnter(); } } });
     const mailbox = new AgentVoiceMailbox(path.join(home, 'voice'));
-    const state = { terminals: [terminal(501), terminal(777)] };
+    const state = { foreground: true, terminals: [terminal(501), terminal(777)] };
     const chats = new TerminalChats({
-        configDir, mailbox, pollMs: 10, takenMs: 300, terminals: async () => state.terminals, ancestors: async () => [501, 400], ...options,
+        configDir, mailbox, pollMs: 10, takenMs: 300, terminals: async () => state.terminals, ancestors: async () => [501, 400], inForeground: async () => state.foreground, ...options,
     });
     t.after(async () => { await chats.stop(); fs.rmSync(home, { recursive: true, force: true }); });
     return { chats, mailbox, status, person, agent, typed, terminal, state, home, whenEntered: (action) => { onEnter = action; }, listeners: () => mailbox.listeners(ROOT) };
@@ -118,4 +118,57 @@ test('the ancestors of a process, also from the one listing Windows gives', asyn
     if (process.platform !== 'win32') {
         assert.ok((await ancestorsOf(process.pid)).includes(process.ppid));
     }
+});
+
+test('put aside between the words and Enter: Enter is not pressed', async (t) => {
+    let asked = 0;
+    // Offered, looked at again before the words, and gone before Enter.
+    const it = setup(t, { inForeground: async () => (asked += 1) < 4 });
+    it.status('idle');
+    await it.chats.settle();
+    await it.mailbox.post(ROOT, SESSION, 'hello', 'en');
+    await it.chats.settle();
+    assert.deepEqual(it.typed, [[501, 'hello', false]]);
+    assert.match((await it.mailbox.lastReply(SESSION, 0)).text, /showing something else/);
+});
+
+test('suspended with Ctrl+Z in a real terminal it is not offered, and the shell receives nothing', { skip: process.platform === 'win32' && 'Windows does not suspend' }, async (t) => {
+    const pty = require('node-pty');
+    const it = setup(t, { inForeground: isInForeground, ancestors: ancestorsOf });
+    const shell = pty.spawn('bash', ['--norc', '-i'], { cwd: it.home, cols: 80, rows: 24, env: { ...process.env, PS1: '$ ' } });
+    t.after(() => shell.kill('SIGKILL'));
+    let screen = '';
+    shell.onData((data) => { screen += data; });
+    const until = async (check, what) => {
+        for (let i = 0; i < 200; i += 1) {
+            if (await check()) { return; }
+            await new Promise((resolve) => { setTimeout(resolve, 25); });
+        }
+        assert.fail(`${what}: ${screen}`);
+    };
+    const typed = [];
+    it.state.terminals = [{ pid: shell.pid, send: (text, enter) => { typed.push(text); shell.write(enter ? '\r' : text); } }];
+
+    // It stands for Claude Code: a program that holds the terminal.
+    shell.write("sh -c 'echo $$ > pid; exec sleep 60'\r");
+    const pidFile = path.join(it.home, 'pid');
+    await until(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8').trim(), 'started');
+    const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+    it.status('idle', { pid });
+    const offered = async () => { await it.chats.settle(); return (await it.listeners()).length === 1; };
+    await until(offered, 'offered while it holds the terminal');
+
+    shell.write('\x1a');
+    await until(async () => !await isInForeground(pid), 'suspended');
+    process.kill(pid, 0);
+    // Said just before the scene knew.
+    await it.mailbox.post(ROOT, SESSION, 'touch ran', 'en');
+    await it.chats.settle();
+    assert.equal((await it.listeners()).length, 0);
+    assert.deepEqual(typed, []);
+
+    shell.write('fg\r');
+    await until(offered, 'offered again');
+    process.kill(pid, 'SIGKILL');
+    assert.equal(fs.existsSync(path.join(it.home, 'ran')), false);
 });

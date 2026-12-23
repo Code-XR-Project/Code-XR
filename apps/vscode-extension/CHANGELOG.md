@@ -35,7 +35,8 @@
 - **The chat panel and the microphone without the Code-XR plugin** (#1224): in Agent Flow, for the chat it shows.
   - The panel has what you type in your Claude Code or Codex chat and what it answers, not only what is said in the scene.
   - What you say in the scene is typed in the Claude Code of an integrated terminal, and its answer comes back to be read aloud.
-  - Only while that Claude Code waits for a message: a sentence never answers a permission question.
+  - Only while that Claude Code waits for a message: a sentence never answers a permission question. Nor is it typed while Claude Code is suspended with Ctrl+Z.
+  - A message left half-written in that terminal is sent together with the sentence.
   - Without a sure match between chat and terminal there is no microphone. With the plugin, the plugin listens.
 - **Explore Alternative Futures...** (Command Palette, #997): describe a change and Claude Code implements it in two to four ways at once (Minimal change, Clean structure, Defensive and tested, or your own strategies), each in its own disposable git worktree.
   - Every result is committed on its own branch and measured against the same commit: complexity added to product code and to tests, lines of code, functions, files, lines added and removed, the file that grows most, and your test command.

@@ -68,3 +68,20 @@ export async function ancestorsOf(pid: number, depth = 8): Promise<number[]> {
     const parents = await windowsParents();
     return parents ? processAncestors(pid, depth, (child) => parents.get(child) ?? null) : [];
 }
+
+/**
+ * Whether a process is the one its terminal gives the keys to. One suspended
+ * with Ctrl+Z is alive, but the shell reads them. False when it cannot be
+ * known; Windows does not suspend.
+ */
+export function isInForeground(pid: number): Promise<boolean> {
+    if (process.platform === 'win32') {
+        return Promise.resolve(true);
+    }
+    return new Promise((resolve) => {
+        // `+`: in the foreground process group of its terminal; `T`: stopped.
+        execFile('ps', ['-o', 'stat=', '-p', String(pid)], { timeout: 1000 }, (error, stdout) => {
+            resolve(!error && stdout.includes('+') && !/^\s*T/i.test(stdout));
+        });
+    });
+}

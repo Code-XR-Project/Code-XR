@@ -3,7 +3,7 @@ import { claudeConfigDir } from '../../agent-flow/agentTraceSources';
 import { ClaudeChatReader, type AgentChatMessage } from '../../agent-flow/chatMessages';
 import { interactiveClaudeCodeProcesses, type ClaudeCodeProcess } from '../../agent-flow/claudeCodeSessionRegistry';
 import { JsonlTail } from '../../agent-flow/jsonlTail';
-import { ancestorsOf } from '../../host/processTree';
+import { ancestorsOf, isInForeground } from '../../host/processTree';
 import { AgentVoiceChats, type VoiceChat } from '../../voice/agentVoiceChats';
 import { AgentVoiceMailbox, isListenerId } from '../../voice/agentVoiceMailbox';
 import { wordsOf } from './agentChatLog';
@@ -18,7 +18,10 @@ import { claudeCodeTranscriptFile } from './lastTurn';
  * and what it is doing: the chat is offered only when that process was started
  * from one terminal of this window and from no other, and it is typed to only
  * while it waits for a prompt, so a sentence never answers a permission
- * question. A chat the plugin already listens for is left to the plugin.
+ * question, and only while its terminal gives it the keys: with Claude Code
+ * suspended (Ctrl+Z) the shell would run the sentence. What the person left
+ * half-written in it goes with the sentence: nothing tells that it is there.
+ * A chat the plugin already listens for is left to the plugin.
  */
 
 export interface HostTerminal {
@@ -68,6 +71,7 @@ export interface TerminalChatsOptions {
     readonly configDir?: string;
     readonly mailbox?: AgentVoiceMailbox;
     readonly ancestors?: (pid: number) => Promise<readonly number[]>;
+    readonly inForeground?: (pid: number) => Promise<boolean>;
     readonly log?: (line: string) => void;
     readonly pollMs?: number;
     /** How long Claude Code has to take what was typed. */
@@ -135,7 +139,8 @@ export class TerminalChats {
             const above = [running.pid, ...await this.ancestors(running.pid)];
             const inside = terminals.filter((terminal) => above.includes(terminal.pid));
             const listening = await this.mailbox.listenerPid(running.sessionId);
-            if (inside.length === 1 && inside[0] && (listening === null || listening === process.pid)) {
+            const free = listening === null || listening === process.pid;
+            if (inside.length === 1 && inside[0] && free && await this.hasTheKeys(running.pid)) {
                 placed.push({ ...running, terminal: inside[0], root: running.cwd, label: `Claude Code \u00b7 ${path.basename(running.cwd) || running.cwd}`, busy: running.status !== 'idle' });
             }
         }
@@ -157,6 +162,10 @@ export class TerminalChats {
         return interactiveClaudeCodeProcesses(this.configDir).find(({ pid, sessionId }) => pid === chat.pid && sessionId === chat.sessionId);
     }
 
+    private hasTheKeys(pid: number): Promise<boolean> {
+        return (this.options.inForeground ?? isInForeground)(pid);
+    }
+
     /** Waiting for a prompt, or gone. */
     private isIdle(chat: TerminalChat): boolean {
         const running = this.now(chat);
@@ -170,7 +179,7 @@ export class TerminalChats {
         if (!text) {
             throw new Error('there is nothing to say.');
         }
-        if (this.now(chat)?.status !== 'idle') {
+        if (this.now(chat)?.status !== 'idle' || !await this.hasTheKeys(chat.pid)) {
             throw new Error('it is not waiting for a message. Say it again when it is.');
         }
         const tail = this.tailOf(chat, 0);
@@ -179,6 +188,9 @@ export class TerminalChats {
         this.turns.set(chat.sessionId, turn);
         chat.terminal.send(text, false);
         await pause(ENTER_AFTER_MS);
+        if (!await this.hasTheKeys(chat.pid)) {
+            throw new Error('its terminal is showing something else now.');
+        }
         chat.terminal.send('', true);
         await this.follow(chat, turn, tail);
     }
