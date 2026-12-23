@@ -53,7 +53,9 @@ says them to everybody in the room.
   sound is allowed that is at once. Most browsers keep a new page silent until the
   person does something in it, and no page can change that, so there the greeting
   waits for their first click, key, touch or "Enter VR", whatever it was for.
-  Nothing on the screen asks for it.
+  Nothing on the screen asks for it. Who joins from another device has already
+  pressed a button in the page that asks their name (#1202) or their code, and
+  Chrome takes that click as enough.
 - **Who counts as arriving**: a browser tab the room has not greeted yet. A
   dropped connection, a reload and a further view of the person on this computer
   do not. Once a room has been empty for two minutes it starts over.

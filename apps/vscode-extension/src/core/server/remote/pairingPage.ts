@@ -1,7 +1,8 @@
 import { CODEXR_BRAND_MARK_SVG } from './brandMark';
 
 /**
- * Guest-facing pages served over the Cloudflare tunnel.
+ * Guest-facing pages served over the Cloudflare tunnel, and the one that asks
+ * its name to a device of the local network (#1202).
  *
  * These are the only CodeXR screens a remote guest sees before joining, so they
  * follow the product site's identity (black canvas, neon-blue accent, glass
@@ -118,6 +119,8 @@ button:hover:not(:disabled){background:var(--accent-strong)}
 button:active:not(:disabled){transform:translateY(1px)}
 button:focus-visible{outline:2px solid var(--accent-strong);outline-offset:2px}
 button:disabled{opacity:.45;cursor:not-allowed}
+button.secondary{margin-top:10px;background:none;color:var(--ink);border:1px solid var(--edge)}
+button.secondary:hover:not(:disabled){background:none;border-color:var(--accent)}
 
 #status{margin:16px 0 0;min-height:1.2em;font-size:.9rem;color:var(--ink-muted);text-align:center}
 #status.error{
@@ -202,6 +205,42 @@ if(!response.ok)throw new Error(data.message||'The code is not valid.');
 location.replace(data.browserUrl);
 }catch(error){status.className='error';status.textContent=error.message||'The code is not valid.';code.value='';code.focus();}};
 prepareIdentity();
+`;
+
+    return shell('Join Code-XR', body, script);
+}
+
+/**
+ * #1202: asks its name to a device of the local network, once per scene. The
+ * link has let it in already, so there is no code; the last name used in this
+ * browser is written in the field.
+ */
+export function renderVisitorNamePage(): string {
+    const body = `<form class="card" id="visitor">
+<h1>Join the XR session</h1>
+<p class="lede">You are opening a scene that somebody shares on this network.</p>
+<label class="field" for="name">Your name</label>
+<input id="name" maxlength="32" autocomplete="nickname" autofocus>
+<p class="hint">The others see it over your avatar. Between 2 and 32 characters.</p>
+<button id="enter" type="submit">Enter</button>
+<button id="anonymous" type="button" class="secondary">Enter without a name</button>
+<p id="status" aria-live="polite"></p>
+</form>`;
+
+    const script = `
+const KEY='codexr:visitor-name',nameInput=document.querySelector('#name'),status=document.querySelector('#status'),buttons=document.querySelectorAll('button');
+try{nameInput.value=localStorage.getItem(KEY)||''}catch{}
+function say(text){status.className=text?'error':'';status.textContent=text}
+async function enter(name){say('');buttons.forEach(button=>button.disabled=true);try{
+const response=await fetch('/api/collaboration/name',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name})});
+if(!response.ok)throw new Error();
+if(name){try{localStorage.setItem(KEY,name)}catch{}}
+location.reload();
+}catch{buttons.forEach(button=>button.disabled=false);say('The scene did not answer. Ask the person who shares it whether it is still open.')}}
+document.querySelector('#visitor').onsubmit=event=>{event.preventDefault();const name=nameInput.value.trim();
+if([...name].length<2){say('Write your name, or enter without one.');nameInput.focus();return}
+enter(name)};
+document.querySelector('#anonymous').onclick=()=>enter('');
 `;
 
     return shell('Join Code-XR', body, script);

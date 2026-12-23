@@ -247,6 +247,9 @@ this computer until `/code-xr share on`.
   cookie. Without it (somebody who tries the addresses of a café's Wi-Fi) every address
   answers the same refusal, with nothing about the project. The key lasts until `share off`,
   `/code-xr stop` or the end of the chat.
+- **Their name** (#1202). Another device is asked for a name before the scene, once per scene; it
+  can enter without one and gets a random name. This computer is not asked: its name is the
+  setting `name`.
 - **Who has the link** sees the project's files and measurements, its Git history and the
   chat in Agent Flow (the prompts, the commands Claude runs), and can move things in the
   scene and change what everybody sees. They hear what Code-XR's voice reads of Claude, and each
