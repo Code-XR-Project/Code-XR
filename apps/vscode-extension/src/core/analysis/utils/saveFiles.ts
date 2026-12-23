@@ -6,12 +6,8 @@ import type { CoreContext } from '../../host/hostPaths';
 const logger = getLogger('SAVE_FILES');
 
 /**
- * Utility para guardar archivos en el workspace storage
- * 
- * Esta clase:
- * - Recibe archivos procesados y los guarda en workspace storage
- * - Crea la estructura de carpetas necesaria
- * - Retorna la ruta completa donde se guardaron los archivos
+ * Saves the files of an analysis page in the workspace storage, in a folder of
+ * its own that it creates, and returns the path of that folder.
  */
 export class SaveFiles {
 
@@ -20,13 +16,13 @@ export class SaveFiles {
     }
 
     /**
-     * Guarda archivos en el workspace storage
-     * 
-     * @param files - Map con fileName -> fileContent
-     * @param folderName - Nombre de la carpeta base (fileAnalysis/directoryAnalysis)
-     * @param analysisType - Tipo de análisis para crear subcarpeta única
-     * @param context - Contexto de VS Code para acceder al storage
-     * @returns Promise con la ruta completa donde se guardaron los archivos
+     * Saves files in the workspace storage
+     *
+     * @param files - File name to file content
+     * @param folderName - Name of the base folder (fileAnalysis/directoryAnalysis)
+     * @param analysisType - Name of the subfolder of this analysis
+     * @param context - Gives the storage and the extension resources
+     * @returns The full path of the folder with the saved files
      */
     public async saveFilesToStorage(
         files: Map<string, string>,
@@ -40,20 +36,17 @@ export class SaveFiles {
         logger.debug(() => `Analysis type: ${analysisType}`);
         
         try {
-            // Obtener el workspace storage URI
             const storageUri = context.storageUri;
             if (!storageUri) {
                 throw new Error('Workspace storage URI is not available');
             }
             
-            // Crear la ruta completa: storage/folderName/analysisType/
+            // storage/folderName/analysisType/
             const storagePath = path.join(storageUri.fsPath, folderName, analysisType);
             logger.debug(() => `Storage path: ${storagePath}`);
             
-            // Crear directorios si no existen
             await this.ensureDirectoryExists(storagePath);
             
-            // Guardar cada archivo
             const savedFiles: string[] = [];
             for (const [fileName, content] of files) {
                 const filePath = path.join(storagePath, fileName);
@@ -81,20 +74,18 @@ export class SaveFiles {
     }
 
     /**
-     * Asegura que el directorio existe, creándolo si es necesario
+     * Creates the directory when it does not exist
      */
     private async ensureDirectoryExists(dirPath: string): Promise<void> {
         try {
             logger.debug(() => `Checking directory: ${dirPath}`);
             
-            // Verificar si el directorio ya existe
             const exists = fs.existsSync(dirPath);
             if (exists) {
                 logger.debug(() => `Directory already exists: ${dirPath}`);
                 return;
             }
             
-            // Crear el directorio recursivamente
             logger.debug(() => `Creating directory: ${dirPath}`);
             await fs.promises.mkdir(dirPath, { recursive: true });
             logger.debug(() => `Directory created successfully: ${dirPath}`);
@@ -106,11 +97,10 @@ export class SaveFiles {
     }
 
     /**
-     * Copia el favicon.ico desde resources al directorio de destino
+     * Copies the extension icon into the folder as favicon.ico
      */
     private async copyFavicon(storagePath: string, context: CoreContext): Promise<void> {
         try {
-            // Usar el extensionPath para acceder a los recursos de la extensión
             const extensionPath = context.extensionPath;
             
             // The pages link ./favicon.ico, and the extension icon is that
@@ -122,19 +112,17 @@ export class SaveFiles {
             logger.debug(() => `Copying favicon from extension resources: ${faviconSourcePath}`);
             logger.debug(() => `Copying favicon to: ${faviconDestPath}`);
             
-            // Verificar que el archivo fuente existe
             if (!fs.existsSync(faviconSourcePath)) {
                 logger.warn(`Favicon not found at: ${faviconSourcePath}`);
                 return;
             }
             
-            // Copiar el archivo
             await fs.promises.copyFile(faviconSourcePath, faviconDestPath);
             logger.debug(`Favicon copied successfully`);
             
         } catch (error) {
             logger.error(`Error copying favicon:`, error);
-            // No lanzamos error para que no interrumpa el guardado de otros archivos
+            // Not thrown: the other files are saved without the icon.
         }
     }
 }

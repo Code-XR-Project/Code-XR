@@ -60,14 +60,8 @@ function scriptFailureOf(result: unknown): Partial<PythonScriptFailure> | undefi
 }
 
 /**
- * Utility para ejecutar análisis Python
- * 
- * Esta clase:
- * - Recibe el tipo de análisis y sesión
- * - Determina qué script Python ejecutar  
- * - Ejecuta el análisis y retorna los datos JSON
+ * Runs the Python backend for a session and returns the JSON it prints.
  */
-
 export class ExecutePython {
     private venvManager: VenvManager;
     private context: ExtensionContextPaths;
@@ -117,14 +111,14 @@ export class ExecutePython {
         return result;
     }
 
-      public async executeDependencyAnalysis(
-          targetPath: string,
-          targetType: 'file' | 'directory',
-          deep: boolean,
-          cachePath?: string,
-          refreshRequestPath?: string,
-          projectRoot?: string,
-      ): Promise<PythonPayload> {
+    public async executeDependencyAnalysis(
+        targetPath: string,
+        targetType: 'file' | 'directory',
+        deep: boolean,
+        cachePath?: string,
+        refreshRequestPath?: string,
+        projectRoot?: string,
+    ): Promise<PythonPayload> {
         const args = [
             '--mode', 'dependencies',
             '--type', targetType,
@@ -133,23 +127,23 @@ export class ExecutePython {
         if (deep) {
             args.push('--deep');
         }
-          if (cachePath) {
-              args.push('--cache', cachePath);
-          }
-          if (refreshRequestPath) {
-              args.push('--dependency-refresh', refreshRequestPath);
-          }
-          if (projectRoot) {
-              args.push('--project-root', projectRoot);
-          }
-          return this.executePythonScript('main.py', args);
-      }
+        if (cachePath) {
+            args.push('--cache', cachePath);
+        }
+        if (refreshRequestPath) {
+            args.push('--dependency-refresh', refreshRequestPath);
+        }
+        if (projectRoot) {
+            args.push('--project-root', projectRoot);
+        }
+        return this.executePythonScript('main.py', args);
+    }
 
     /**
-     * Ejecuta análisis Python según el tipo de análisis
-     * 
-     * @param session - Sesión de análisis unificada
-     * @returns Promise con los datos JSON del análisis
+     * Runs the Python analysis the session asks for
+     *
+     * @param session - The analysis session
+     * @returns The JSON data of the analysis
      */
     public async executeAnalysis(
         session: UnifiedAnalysisSession,

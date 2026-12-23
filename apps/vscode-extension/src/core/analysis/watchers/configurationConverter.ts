@@ -1,6 +1,6 @@
 /**
  * Configuration Converter
- * Convierte la configuración de AutoAnalysisDelay a milisegundos
+ * Turns the AutoAnalysisDelay setting into milliseconds.
  */
 
 import { AutoAnalysisDelayConfig } from '../configuration/analysisConfiguration';
@@ -11,7 +11,7 @@ const logger = getLogger('CONFIG_CONVERTER');
 export class ConfigurationConverter {
     
     /**
-     * Convierte AutoAnalysisDelayConfig a milisegundos
+     * The delay in milliseconds
      */
     public static convertToMilliseconds(config: AutoAnalysisDelayConfig): number {
         logger.debug(`Converting delay config`, config);
@@ -28,7 +28,7 @@ export class ConfigurationConverter {
             case '10s':
                 return 10000;
             case 'Custom':
-                return config.customMs || 3000; // Default a 3s si no hay valor custom
+                return config.customMs || 3000; // 3 s when there is no custom value
             default:
                 logger.warn(`Unknown delay type ${config.type}, defaulting to 3s`);
                 return 3000;

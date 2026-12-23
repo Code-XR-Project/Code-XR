@@ -24,14 +24,14 @@ export interface UnifiedAnalysisSession {
     targetName: string;            // File name OR directory name
     
     // Analysis configuration
-    analysisMode: AnalysisMode;    // 'LivePanel' | 'XR'
+    analysisMode: AnalysisMode;    // 'LivePanel' | 'XR' | 'VisualizeDOM'
     isDeep: boolean;               // true for deep analysis (applies to directories mainly)
     
     // Server information (added for server integration)
-    assignedPort?: number;         // Puerto asignado al servidor de esta sesión
-    serverUrl?: string;            // URL completa del servidor
-    serverId?: string;             // ID del servidor en el registro activo
-    watcherId?: string;            // ID del watcher activo para esta sesión
+    assignedPort?: number;         // Port of the server of this session
+    serverUrl?: string;            // Full URL of the server
+    serverId?: string;             // Id of the server in the active registry
+    watcherId?: string;            // Id of the active watcher of this session
     
     // Session state
     status: AnalysisStatus;        // Current status
@@ -71,7 +71,7 @@ export interface UnifiedAnalysisSession {
 export interface UnifiedAnalysisSessionMetadata {
     targetSize?: number;            // File size OR total directory size
     lastModified?: Date;            // Last modification time
-    [key: string]: any;            // Flexible para cualquier metadata adicional
+    [key: string]: any;            // Any other metadata
 }
 
 /**
