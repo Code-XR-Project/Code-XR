@@ -275,15 +275,6 @@ export class UnifiedSessionRegistry {
     }
 
     /**
-     * Get active sessions - SIMPLE
-     */
-    getActiveSessions(): UnifiedAnalysisSession[] {
-        return this.getAllSessions().filter(s => 
-            s.status === 'creating' || s.status === 'analyzing' || s.status === 'monitoring'
-        );
-    }
-
-    /**
      * Register server port for session - Centralized function for port assignment
      */
     registerSessionPort(sessionId: string, port: number): boolean {

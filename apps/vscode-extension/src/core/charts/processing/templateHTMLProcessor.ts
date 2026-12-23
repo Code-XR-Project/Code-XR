@@ -258,13 +258,6 @@ export class TemplateHTMLProcessor {
     }
 
     /**
-     * Get supported HTML file extensions
-     */
-    static getSupportedExtensions(): string[] {
-        return ['.html', '.htm', '.xhtml'];
-    }
-
-    /**
      * Validate HTML template data
      */
     static validateTemplateData(templateData: HTMLTemplateData): boolean {
