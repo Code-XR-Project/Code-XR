@@ -11,6 +11,7 @@ import {
 } from '../../collaboration/collaborationProfileManager';
 import { RemoteSessionAuthority } from '../../remote-access/remoteSessionAuthority';
 import { sendErrorResponse, sendJsonResponse } from '../http/httpRespond';
+import type { VisitorNames } from './visitorName';
 
 /** Availability of one optional analysis feature, as reported to browsers. */
 export interface FeatureAvailability {
@@ -57,16 +58,34 @@ export function appIdentity(): { appName: string; appVersion: string | null } {
 export interface CollaborationSessionApiDeps {
     port: number;
     authority: RemoteSessionAuthority;
+    visitorNames: VisitorNames;
     getAnalysisAvailability(): Promise<AnalysisAvailabilitySnapshot>;
 }
 
 /**
  * The `/api/collaboration/*` surface: the session descriptor a browser scene
- * bootstraps from, and the bundled avatar model stream. Also owns the room-id
+ * bootstraps from, the name a visitor gives, and the bundled avatar model stream. Also owns the room-id
  * derivation shared with the WebSocket wiring.
  */
 export class CollaborationSessionApi {
     constructor(private readonly deps: CollaborationSessionApiDeps) {}
+
+    /** False when `apiPath` is not one of these. */
+    public async handle(apiPath: string, req: http.IncomingMessage, res: http.ServerResponse): Promise<boolean> {
+        switch (apiPath) {
+            case '/collaboration/session':
+                await this.handleSessionDescriptor(req, res);
+                return true;
+            case '/collaboration/name':
+                await this.deps.visitorNames.handleAnswer(req, res);
+                return true;
+            case '/collaboration/avatar-model':
+                await this.serveAvatarModel(req, res);
+                return true;
+            default:
+                return false;
+        }
+    }
 
     public async handleSessionDescriptor(
         req: http.IncomingMessage,
@@ -133,7 +152,7 @@ export class CollaborationSessionApi {
         const collaborationConfiguration = CollaborationProfileManager.getInstance()?.getConfiguration()
             ?? this.getDefaultCollaborationConfiguration();
         const session = this.deps.authority.resolveCookie(req.headers.cookie);
-        const profile = session?.profile ?? DEFAULT_COLLABORATION_PROFILE;
+        const profile = session?.profile ?? this.deps.visitorNames.profileOf(req) ?? DEFAULT_COLLABORATION_PROFILE;
         const { historicalComparison, projectEvolution, dependencyGraph, agentFlow, drillDown, forecast, futures } =
             await this.deps.getAnalysisAvailability();
 
