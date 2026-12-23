@@ -51,6 +51,7 @@ test('the caption names the phase, or how to talk, in the language of the voice'
     assert.equal(captionOf('idle', { lang: 'en', agent }), 'Hold V to talk');
     assert.equal(captionOf('idle', { lang: 'es', agent, immersive: true }), 'Mantén Y o B para hablar');
     assert.equal(captionOf('idle', { lang: 'en', agent: null }), 'Not connected');
+    assert.equal(captionOf('idle', { lang: 'en', agent: null, chats: 2 }), 'Choose a chat to talk');
 });
 
 function fakeFace() {
@@ -83,4 +84,35 @@ test('the scene loads it after what it reads', () => {
     for (const earlier of ['codexrAvatarRuntime.js', 'virtualScreenRuntime.js', 'codexrCommonRuntime.js', 'agentFlowRuntime.js', 'codexrVoiceRuntime.js']) {
         assert.ok(template.indexOf(earlier) < at, earlier);
     }
+});
+
+test('the panel is split without overlaps, inside the screen, the main agent first', () => {
+    const { layoutTiles, MAX_TILES } = load().__testing;
+    for (let count = 1; count <= MAX_TILES; count++) {
+        const tiles = layoutTiles(count, 4.8, 2.7);
+        assert.equal(tiles.length, count);
+        tiles.forEach((tile, i) => {
+            assert.ok(Math.abs(tile.x) + (tile.width / 2) <= 2.4001 && Math.abs(tile.y) + (tile.height / 2) <= 1.3501, `${count}/${i} inside`);
+            tiles.slice(i + 1).forEach((other) => assert.ok(
+                Math.abs(tile.x - other.x) >= ((tile.width + other.width) / 2) - 1e-6 || Math.abs(tile.y - other.y) >= ((tile.height + other.height) / 2) - 1e-6, `${count}: no overlap`));
+        });
+    }
+    assert.deepEqual({ ...layoutTiles(1, 4.8, 2.7)[0] }, { x: 0, y: 0, width: 4.8, height: 2.7 });
+    const three = layoutTiles(3, 4.8, 2.7);
+    assert.equal(three[0].height, 2.7, 'the main agent keeps the whole height');
+});
+
+test('a sub-agent that comes back says so for a moment, and one between two steps keeps its tile', () => {
+    const { crewNow, crewCaption, crewPhase, FAREWELL_MS } = load().__testing;
+    const a = { actor: 1, id: 'a', kind: 'read', file: 'x.ts' };
+    const b = { actor: 2, id: 'b', kind: '', file: '' };
+    let crew = crewNow([], [a, b], 0);
+    assert.deepEqual(Array.from(crew, (member) => crewCaption(member, 'en')), ['Reading x.ts', 'Thinking']);
+    crew = crewNow(crew, [b], 100);
+    assert.deepEqual(Array.from(crew, (member) => member.id), ['a', 'b'], 'the order holds');
+    assert.equal(crewCaption(crew[0], 'es'), 'Terminado');
+    assert.equal(crewPhase(crew[0]), 'idle');
+    assert.equal(crewNow(crew, [a, b], 200)[0].leftAt, undefined, 'back to work');
+    assert.deepEqual(Array.from(crewNow(crew, [b], 100 + FAREWELL_MS), (member) => member.id), ['b']);
+    assert.equal(crewCaption({ docked: true }, 'en'), 'Getting ready');
 });

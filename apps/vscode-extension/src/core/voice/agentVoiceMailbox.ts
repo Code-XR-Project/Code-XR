@@ -37,6 +37,8 @@ export interface AgentVoiceListener {
     readonly root: string;
     readonly pid: number;
     readonly updatedAt: number;
+    /** When this chat first announced itself; the list is ordered by it, so it never reshuffles on a heartbeat. */
+    readonly since: number;
 }
 
 export interface AgentVoiceUtterance {
@@ -102,9 +104,33 @@ function inside(child: string, parent: string): boolean {
     return !!relative && !relative.startsWith('..') && !path.isAbsolute(relative);
 }
 
-/** A chat in `listenerRoot` hears a scene of `sceneRoot` when one folder holds the other (a scene of a sub-folder, a chat in a sub-folder). */
-export function rootsMatch(sceneRoot: string, listenerRoot: string): boolean {
-    return inside(sceneRoot, listenerRoot) || inside(listenerRoot, sceneRoot);
+/** The top of the Git repository holding `folder` (`.git` is a folder, or a file in a worktree), or null. */
+export function gitTopOf(folder: string, exists: (file: string) => boolean = fs.existsSync): string | null {
+    for (let current = path.resolve(folder); ; current = path.dirname(current)) {
+        if (exists(path.join(current, '.git'))) {
+            return current;
+        }
+        if (path.dirname(current) === current) {
+            return null;
+        }
+    }
+}
+
+/**
+ * A chat in `listenerRoot` hears a scene of `sceneRoot` when both work in the same Git repository (a scene of a
+ * sub-folder, a chat in a sub-folder). #1164: a chat in a folder that merely CONTAINS the project (Desktop\Desarrollo
+ * around Desktop\Desarrollo\codexr-demo-lab) is another job and never hears it; without Git, only the same folder.
+ */
+export function rootsMatch(sceneRoot: string, listenerRoot: string, exists: (file: string) => boolean = fs.existsSync): boolean {
+    if (samePath(sceneRoot, listenerRoot)) {
+        return true;
+    }
+    if (!inside(sceneRoot, listenerRoot) && !inside(listenerRoot, sceneRoot)) {
+        return false;
+    }
+    const top = gitTopOf(sceneRoot, exists);
+    const other = gitTopOf(listenerRoot, exists);
+    return top !== null && other !== null && samePath(top, other);
 }
 
 async function readJson(file: string): Promise<unknown> {
@@ -152,6 +178,7 @@ function parseListener(raw: unknown): AgentVoiceListener | null {
         root: value.root,
         pid: numberOr(value['pid'], 0),
         updatedAt: numberOr(value['updatedAt'], 0),
+        since: numberOr(value['since'], numberOr(value['updatedAt'], 0)),
     };
 }
 
@@ -210,11 +237,13 @@ export class AgentVoiceMailbox {
     }
 
     /** Says (again) that this chat can take sentences now. */
-    async announce(listener: Omit<AgentVoiceListener, 'updatedAt' | 'pid'> & { readonly pid?: number }, now: number = Date.now()): Promise<AgentVoiceListener> {
+    async announce(listener: Omit<AgentVoiceListener, 'updatedAt' | 'pid' | 'since'> & { readonly pid?: number }, now: number = Date.now()): Promise<AgentVoiceListener> {
         if (!isListenerId(listener.id)) {
             throw new Error(`Not a listener id: ${String(listener.id)}`);
         }
-        const written: AgentVoiceListener = { id: listener.id, kind: listener.kind, label: cleanText(listener.label, 120), root: path.resolve(listener.root), pid: listener.pid ?? process.pid, updatedAt: now };
+        const before = parseListener(await readJson(this.listenerFile(listener.id)));
+        const since = before && now - before.updatedAt <= LISTENER_FRESH_MS ? before.since : now;
+        const written: AgentVoiceListener = { id: listener.id, kind: listener.kind, label: cleanText(listener.label, 120), root: path.resolve(listener.root), pid: listener.pid ?? process.pid, updatedAt: now, since };
         await writeJson(this.listenerFile(listener.id), written);
         return written;
     }
@@ -228,7 +257,28 @@ export class AgentVoiceMailbox {
         await fs.promises.rm(this.inboxDir(id), { recursive: true, force: true });
     }
 
-    /** The chats a scene of `sceneRoot` can talk to, the most recently refreshed first. */
+    private ownerFile(sceneRoot: string): string {
+        const key = path.resolve(sceneRoot);
+        const hash = crypto.createHash('sha256').update(process.platform === 'win32' || process.platform === 'darwin' ? key.toLowerCase() : key).digest('hex').slice(0, 24);
+        return path.join(this.home, 'owners', `${hash}.json`);
+    }
+
+    /** #1164: the chat that opened the scene of `sceneRoot` (`/code-xr`): the scene talks to it first and never leaves it on its own. */
+    async setOwner(sceneRoot: string, listenerId: string, now: number = Date.now()): Promise<void> {
+        if (!isListenerId(listenerId)) {
+            return;
+        }
+        await writeJson(this.ownerFile(sceneRoot), { root: path.resolve(sceneRoot), id: listenerId, at: now });
+    }
+
+    /** The chat that last opened the scene of `sceneRoot`, or null. */
+    async owner(sceneRoot: string): Promise<string | null> {
+        const raw = await readJson(this.ownerFile(sceneRoot));
+        const id = raw && typeof raw === 'object' ? (raw as Record<string, unknown>)['id'] : null;
+        return isListenerId(id) ? id : null;
+    }
+
+    /** The chats a scene of `sceneRoot` can talk to, oldest first (a stable order: a heartbeat never reshuffles it). */
     async listeners(sceneRoot: string, now: number = Date.now()): Promise<AgentVoiceListener[]> {
         let names: string[];
         try {
@@ -251,13 +301,15 @@ export class AgentVoiceMailbox {
                 found.push(listener);
             }
         }
-        return found.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+        return found.sort((a, b) => a.since - b.since || a.id.localeCompare(b.id));
     }
 
     /** Leaves a sentence for one chat; null when that chat is not listening (for this scene). */
     async post(sceneRoot: string, listenerId: string | null, text: string, lang: string, now: number = Date.now()): Promise<{ readonly listener: AgentVoiceListener; readonly utterance: AgentVoiceUtterance } | null> {
         const listeners = await this.listeners(sceneRoot, now);
-        const listener = listenerId ? listeners.find((entry) => entry.id === listenerId) : listeners[0];
+        // #1164: unnamed, a sentence goes only to the chat that opened the scene, or to the one chat there is; never a guess.
+        const owner = listenerId ? null : await this.owner(sceneRoot);
+        const listener = listenerId ? listeners.find((entry) => entry.id === listenerId) : listeners.find((entry) => entry.id === owner) ?? (listeners.length === 1 ? listeners[0] : undefined);
         const clean = cleanText(text, UTTERANCE_MAX_CHARS);
         if (!listener || !clean) {
             return null;
@@ -296,7 +348,7 @@ export class AgentVoiceMailbox {
      * `timeoutMs` for a sentence, announcing it again on the way. Resolves
      * null when nothing came (call again) or when `signal` aborted.
      */
-    async wait(listener: Omit<AgentVoiceListener, 'updatedAt' | 'pid'>, timeoutMs: number, signal?: AbortSignal): Promise<AgentVoiceUtterance | null> {
+    async wait(listener: Omit<AgentVoiceListener, 'updatedAt' | 'pid' | 'since'>, timeoutMs: number, signal?: AbortSignal): Promise<AgentVoiceUtterance | null> {
         const end = Date.now() + Math.max(0, timeoutMs);
         let announcedAt = 0;
         while (!signal?.aborted) {

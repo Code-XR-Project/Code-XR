@@ -28,6 +28,14 @@ const CONNECT_WAIT_MS = 500;
 let pending = null;
 let answering = null;
 let ended = false;
+/**
+ * #1178 follow-up: the spoken conversation, after its answer. Claude may go on
+ * by itself (background sub-agents report in later turns nobody typed, whose
+ * prompt is `isMeta`); those turns go to the scene as well, until the person
+ * types in the terminal or it has been quiet for FOLLOW_MS.
+ */
+let following = null;
+const FOLLOW_MS = 15 * 60 * 1000;
 
 async function connect($) {
   for (let tries = 0; tries < CONNECT_TRIES && !ended; tries++) {
@@ -102,10 +110,21 @@ function sendToScene($, turn, text, final) {
 
 /** Adds the other voice hooks; launcher.js, the plugin's one hooks module, calls it from its own register. */
 export const registerVoice = (on) => {
+  // Something the person typed: the conversation is at the keyboard now, its turns are not read in the scene.
+  on('prompt.submit', async ($, e, next) => {
+    if (!e.isMeta && !e.command) {
+      following = null;
+    }
+    return next(e);
+  });
+
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined && pending && e.text === pending.text) {
       answering = { ...pending, turnId: e.turnId, chain: Promise.resolve() };
       pending = null;
+    } else if (e.agentId === undefined && !answering && following && Date.now() < following.until) {
+      // A turn Claude started by itself after the spoken one (a sub-agent finished): the scene hears it too.
+      answering = { id: following.id, text: '', turnId: e.turnId, chain: following.chain };
     }
     return next(e);
   });
@@ -128,6 +147,7 @@ export const registerVoice = (on) => {
     }
     const spoken = answering;
     answering = null;
+    following = { id: spoken.id, chain: spoken.chain, until: Date.now() + FOLLOW_MS };
     if (e.reason === 'answer' && result?.text) {
       await sendToScene($, spoken, result.text, true);
     }

@@ -3,7 +3,7 @@
  * the shared session (`@codexr/core/voice/dictationSession`) and sends its
  * messages here; the main process hands each one to the shared host
  * (`@codexr/core/server/analysis/dictationHost`), which answers with the scene's own
- * speech handlers (same local Whisper model, consent, storage, audio
+ * speech handlers (same local speech model, consent, storage, audio
  * preparation and transcript cleaning) and replies on `dictationMessage` to
  * the calling window only.
  *
@@ -19,7 +19,7 @@ export interface DictationWireMessage {
 }
 
 export interface DictationApi {
-    /** One message of the speech protocol (voice-speech, voice-transcribe, voice-transcribe-partial). */
+    /** One message of the speech protocol (voice-speech, voice-stream). */
     send(message: DictationWireMessage): Promise<void>;
     /** Lets this window's page ask for the microphone in the next few seconds. */
     arm(): Promise<void>;

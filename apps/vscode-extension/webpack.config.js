@@ -15,10 +15,13 @@ const config = {
   entry: {
     extension: './src/extension.ts',
     'codexr-mcp': './src/app/mcp/codexrMcpMain.ts',
-    // #687: the local speech engine (Whisper on ONNX Runtime's WebAssembly
-    // build), loaded at run time by src/core/voice/localSpeech.ts and never
-    // part of extension.js. The IDE ships the same dist/speech folder.
-    'speech/whisperEngine': './src/core/voice/whisperEngine.ts',
+    // The local speech engines, loaded at run time in a worker thread and never
+    // part of extension.js; the IDE and the Agent Kit ship the same dist/speech
+    // folder. #1175: speech-to-text (Parakeet on sherpa-onnx's WebAssembly
+    // build), loaded by src/core/voice/localSpeech.ts; #1164: Code-XR's own
+    // voice (Supertonic on ONNX Runtime's), loaded by src/core/voice/localVoice.ts.
+    'speech/recognizerEngine': './src/core/voice/recognizerEngine.ts',
+    'speech/voiceEngine': './src/core/voice/voiceEngine.ts',
   },
   output: {
     path: path.resolve(__dirname, 'dist'),
@@ -82,6 +85,15 @@ const config = {
           context: path.dirname(require.resolve('onnxruntime-web')),
           from: 'ort-wasm-simd-threaded.{wasm,mjs}',
           to: 'speech/[name][ext]',
+          noErrorOnMissing: false
+        },
+        {
+          // #1175: sherpa-onnx's WebAssembly build for Node and its offline
+          // recognizer API, read from disk by the speech-to-text engine (its
+          // .js finds the .wasm beside itself, so they are copied, not bundled).
+          context: path.dirname(require.resolve('sherpa-onnx')),
+          from: '{sherpa-onnx-wasm-nodejs.js,sherpa-onnx-wasm-nodejs.wasm,sherpa-onnx-asr.js}',
+          to: 'speech/sherpa-onnx/[name][ext]',
           noErrorOnMissing: false
         }
         // templates/ and examples/ are NOT copied here: the runtime reads them

@@ -1,26 +1,15 @@
 // == codexrVoiceRuntime.js | registration (assembled per manifest.json; see COMPONENTS.md) ==
   // Wiring: push-to-talk (hold V, the microphone button, or Y/B on a
-  // controller in a headset), the typed box ("/"), the one-time consent before
-  // the browser's speech service is used, the choice between that service and
-  // the local speech-to-text engine (#687), the link to the open AI chat
-  // (#1159, agentLink.js) and the public API. The microphone, the typed box and
+  // controller in a headset), the typed box ("/"), the local speech-to-text
+  // (#687, #1175: one model, the same in every browser, its download offered
+  // once), the link to the open AI chat (#1159, agentLink.js) and the public API. The microphone, the typed box and
   // their keys exist only while a chat is open for this folder.
   // Without a document (unit tests) nothing mounts.
 
-  var CONSENT_KEY = 'codexr:voice:consent';
   var LANG_KEY = 'codexr:voice:lang';
   var HOLD_TO_TALK_MS = 400;
-  var VR_CONSENT_WINDOW_MS = 10000;
   var VR_SENT_MS = 4000;
   var HISTORY_LIMIT = 20;
-  // #687: which recognizer: 'auto' (default), 'browser' or 'local' (localStorage);
-  // a browser engine that failed with no service behind it is remembered for the session.
-  var ENGINE_KEY = 'codexr:voice:engine';
-  var BROWSER_FAILED_KEY = 'codexr:voice:browser-failed';
-  var NO_SERVICE_ERRORS = { network: true, 'service-not-allowed': true, silent: true };
-  // A browser recognizer that ends this many presses in a row with no text and no error has no service behind it (Brave).
-  var SILENT_ENDS_TO_SWITCH = 2;
-  var SILENT_MIN_MS = 2000;
   var CONTROLLER_BUTTONS = [['leftController', 'ybutton'], ['rightController', 'bbutton']];
   // #714: the host's defaults (codeXR.voice.* in VS Code, Settings > Voice in
   // the Code-XR IDE), written into the scene by the core as JSON. Missing or
@@ -47,23 +36,19 @@
   var voice = {
     mounted: false,
     disabledByHost: false,
-    // #714: the recognizer picked in this page (setEngine), over the host's default.
-    engineChoice: null,
     lang: 'en',
-    consented: false,
-    pendingStart: false,
-    vrConsentArmedAt: 0,
     vrNoticeToken: 0,
     vrNoticeKey: '',
     keyHeld: false,
     hud: null,
     link: null,
     speaker: null,
+    // #1175 follow-up: what the chat said that is still to be read, in order, and the one being read now.
+    readQueue: [],
+    reading: null,
     agents: [],
     agent: null,
     listener: null,
-    browserListener: null,
-    localListener: null,
     speechDeclined: false,
     sending: false,
     history: []
@@ -82,7 +67,7 @@
     try { root.localStorage?.setItem(key, value); } catch (error) { /* private mode: keep it in memory */ }
   }
 
-  /** #714: { enabled, language, engine } from the scene's preferences element. */
+  /** #714: { enabled, language } from the scene's preferences element. */
   function hostPreferences() {
     var parsed = null;
     try {
@@ -93,8 +78,7 @@
     var prefs = parsed && typeof parsed.voice === 'object' && parsed.voice ? parsed.voice : {};
     return {
       enabled: prefs.enabled !== false,
-      language: prefs.language === 'en' || prefs.language === 'es' ? prefs.language : 'auto',
-      engine: prefs.engine === 'browser' || prefs.engine === 'local' ? prefs.engine : 'auto'
+      language: prefs.language === 'en' || prefs.language === 'es' ? prefs.language : 'auto'
     };
   }
 
@@ -180,11 +164,10 @@
     if (!text || !voice.hud) { return Promise.resolve(null); }
     var prose = speakableText(text);
     if (!prose.text) { return Promise.resolve(null); }
-    voice.hud.showReply(prose.text, message.agent?.label, false, true);
     var last = voice.history[voice.history.length - 1];
     if (last && last.result?.ok) { last.progress = (last.progress || []).concat([text]); }
     voice.lastSpoken = prose.text;
-    return readAloud(prose.text, last);
+    return queueReading({ text: prose.text, from: message.agent?.label, more: false, working: true, last: last });
   }
 
   /** The chat answered: its prose is shown and, unless turned off, read aloud with a local voice (#1159). */
@@ -192,20 +175,97 @@
     var text = String(reply?.text || '');
     if (!text || !voice.hud) { return; }
     var prose = speakableText(text);
-    voice.hud.showReply(prose.text, reply.agent?.label, prose.cut);
     var last = voice.history[voice.history.length - 1];
     if (last && last.result?.ok) { last.reply = text; last.spoken = false; }
     // Already read while the chat worked (its last message was also its answer): not read twice.
     var heardAlready = prose.text && prose.text === voice.lastSpoken;
     voice.lastSpoken = null;
-    if (!prose.text || !voice.speaker || heardAlready) { return Promise.resolve(null); }
-    return readAloud(prose.text, last);
+    var item = { text: prose.text, from: reply.agent?.label, more: prose.cut, working: false, last: last };
+    if (!prose.text || !voice.speaker || heardAlready) {
+      // Nothing to read: shown at once, unless messages are still waiting to be read (it then shows when they are done).
+      if (heardAlready) { markAnswer(item); } else if (!voice.reading) { showReading(item); } else { voice.readQueue.push(item); renderPending(); }
+      return Promise.resolve(null);
+    }
+    return queueReading(item);
   }
 
-  /** Reads one piece of the chat's words after the ones before it; says why when it cannot. */
-  function readAloud(text, last) {
+  /**
+   * #1175 follow-up (Adrián, 22 Dec): the chat's messages are read one after another, none lost. A message that
+   * arrives while another is read waits its turn; the panel shows the one being read with "+N" for those waiting
+   * and a button (or N) that skips to the next. Read aloud off: each message is just shown, the newest on top.
+   */
+  function queueReading(item) {
+    if (!voice.speaker || !voice.speaker.enabled()) {
+      showReading(item);
+      return readAloud(item.text, item.last);
+    }
+    var started = new Promise(function (resolve) { item.started = resolve; });
+    voice.readQueue.push(item);
+    if (voice.reading) { renderPending(); } else { readNext(); }
+    return started;
+  }
+
+  function showReading(item) {
+    voice.hud?.showReply(item.text, item.from, item.more, item.working);
+    renderPending();
+  }
+
+  /** The answer was the message being read: its panel loses the "working" label without reading it again. */
+  function markAnswer(item) {
+    var queued = voice.readQueue.filter(function (waiting) { return waiting.text === item.text; });
+    queued.forEach(function (waiting) { waiting.working = false; });
+    if (voice.reading && voice.reading.text === item.text) { voice.reading.working = false; showReading(voice.reading); return; }
+    // Already read to the end: the panel shows it as the answer.
+    if (!voice.reading && !queued.length) { showReading(item); }
+  }
+
+  function renderPending() {
+    voice.hud?.setPending?.(voice.readQueue.length);
+  }
+
+  var READ_ON_AFTER = { failed: true, timeout: true, 'no-audio': true, empty: true };
+
+  function readNext() {
+    var item = voice.readQueue.shift() || null;
+    voice.reading = item;
+    if (!item) { renderPending(); return; }
+    showReading(item);
+    readAloud(item.text, item.last, function () {
+      if (voice.reading === item) { readNext(); }
+    }).then(function (outcome) {
+      item.started?.(outcome);
+      // No voice (or no connection): the rest cannot be read either; they are shown, the newest last, and the notice says why.
+      // A failure of this message alone (a synthesis that failed or timed out) moves on to the next instead (#1178).
+      if (outcome && !outcome.spoken && !READ_ON_AFTER[outcome.reason] && voice.reading === item) {
+        var waiting = voice.readQueue.splice(0);
+        voice.reading = null;
+        waiting.forEach(function (next) { next.started?.(null); });
+        if (waiting.length) { showReading(waiting[waiting.length - 1]); } else { renderPending(); }
+      }
+    });
+  }
+
+  /** The person skips what is being read: the next message, if any, is read at once. */
+  function skipReading() {
+    if (!voice.reading) { return false; }
+    voice.speaker?.stop();
+    readNext();
+    return true;
+  }
+
+  /** The person talks again or presses Esc: reading stops and what was waiting is dropped (it is still in the chat). */
+  function stopReading() {
+    var waiting = voice.readQueue.splice(0);
+    voice.reading = null;
+    voice.speaker?.stop();
+    waiting.forEach(function (item) { item.started?.(null); });
+    renderPending();
+  }
+
+  /** Reads one piece of the chat's words; `onDone` once it has been heard to the end. Says why when it cannot. */
+  function readAloud(text, last, onDone) {
     if (!voice.speaker) { return Promise.resolve(null); }
-    return voice.speaker.speak(text, voice.lang, { queue: true }).then(function (outcome) {
+    return voice.speaker.speak(text, voice.lang, { onDone: onDone }).then(function (outcome) {
       if (last && last.result?.ok) { last.spoken = !!outcome.spoken; last.speech = outcome; }
       voice.lastSpeech = outcome;
       // Silence is never left unexplained: say why the answer is only shown (the chip turned off is the person's own choice).
@@ -321,11 +381,21 @@
     if (!voice.agent) {
       // The chat closed: stop listening, nothing would take the words.
       if (voice.listener?.isListening?.()) { voice.listener.abort(); }
-      if (voice.hud?.isConsentOpen()) { voice.hud.hideConsent(); voice.pendingStart = false; }
+      if (voice.hud?.isConsentOpen()) { voice.hud.hideConsent(); }
     }
     voice.hud?.setAgent(voice.agent, agents.length);
     // #1164: a chat is there, so answers will come: learn whether Code-XR's voice is on this computer (and warm it up).
     if (voice.agent && voice.speaker && !voice.speaker.voice()) { voice.speaker.status(); }
+    // #1173: the same for the speech model, so the first press neither asks nor waits for it to load.
+    if (voice.agent && !voice.speechWarmed && voice.listener) {
+      var transport = speechTransport(root);
+      if (transport) {
+        voice.speechWarmed = true;
+        transport.status().then(function (status) {
+          if (status?.state === 'ready') { voice.listener.setModelReady(true); }
+        }, function () { voice.speechWarmed = false; });
+      }
+    }
   }
 
   // ---- Listening ------------------------------------------------------------
@@ -344,26 +414,15 @@
       offerVoiceFirst(function () { if (!held || voice.keyHeld) { startListening(); } });
       return false;
     }
-    // The browser's own service needs the voice consent; the local engine asks before its one download instead.
-    if (!voice.listener.local && !voice.consented) {
-      voice.pendingStart = true;
-      voice.hud?.showConsent();
-      return false;
-    }
     return voice.listener.start(voice.lang);
   }
 
   function stopListening() { voice.listener?.stop(); }
 
-  function grantConsent() {
-    voice.consented = true;
-    writeStorage(CONSENT_KEY, 'granted');
-  }
-
   function onMicDown() {
     if (!voice.agent) { return; }
     // Talking again: the previous answer stops reading. The click also lets the page play the next one.
-    voice.speaker?.stop();
+    stopReading();
     voice.speaker?.prime();
     if (!voice.listener?.supported) {
       voice.hud.setHint(voice.hud.text('micUnsupported'));
@@ -395,8 +454,8 @@
       // The box stays open after a sentence; once a click took the focus out of it, Esc still closes it.
       voice.hud.closeCommandBox();
       if (voice.hud.isReplyShown()) { voice.hud.hideReply(); }
-      voice.speaker?.stop();
-      if (voice.hud.isConsentOpen()) { voice.hud.hideConsent(); voice.pendingStart = false; }
+      stopReading();
+      if (voice.hud.isConsentOpen()) { voice.hud.hideConsent(); }
       voice.listener?.abort();
       return;
     }
@@ -405,6 +464,12 @@
     if (event.key === '/') {
       event.preventDefault();
       voice.hud.openCommandBox();
+      return;
+    }
+    // #1175 follow-up: N skips to the next message waiting to be read.
+    if ((event.key === 'n' || event.key === 'N') && !event.repeat && voice.readQueue.length) {
+      event.preventDefault();
+      skipReading();
       return;
     }
     if ((event.key === 'v' || event.key === 'V') && !event.repeat) {
@@ -451,19 +516,6 @@
       showVrNotice('vrUnsupported', 4000);
       return;
     }
-    if (!voice.listener.local && !voice.consented) {
-      // The consent card is DOM and invisible in a headset: a second press within the window is the consent.
-      if (voice.vrConsentArmedAt && Date.now() - voice.vrConsentArmedAt < VR_CONSENT_WINDOW_MS) {
-        voice.vrConsentArmedAt = 0;
-        showVrNotice('');
-        grantConsent();
-      } else {
-        voice.vrConsentArmedAt = Date.now();
-        // The window closes with the notice on it: no "press again" left once a press no longer consents.
-        showVrNotice('vrConsent', VR_CONSENT_WINDOW_MS, function () { voice.vrConsentArmedAt = 0; });
-        return;
-      }
-    }
     startListening();
   }
 
@@ -488,30 +540,7 @@
     scene.addEventListener('exit-vr', function () { voice.hud.setImmersive(false); });
   }
 
-  // ---- Recognizer choice and the local engine (#687) ---------------------------
-
-  function wantsLocal() {
-    // #714: this page's choice, else the host's default, else the last choice stored by a scene.
-    var hostEngine = hostPreferences().engine;
-    var preference = voice.engineChoice || (hostEngine !== 'auto' ? hostEngine : null) || readStorage(ENGINE_KEY);
-    if (preference === 'local') { return true; }
-    if (preference === 'browser') { return false; }
-    // The Code-XR IDE's webviews have no working recognizer (WebView2 has no service behind it).
-    // Brave ships the recognizer but blocks the service behind it: it never hears anything.
-    return !voice.browserListener?.supported || readSession(BROWSER_FAILED_KEY) === 'true' || !!root.CodeXRHostBridge || isBrave();
-  }
-
-  function isBrave() {
-    var brave = root.navigator?.brave;
-    return !!brave && typeof brave.isBrave === 'function';
-  }
-
-  function useEngine() {
-    var local = voice.localListener?.supported && wantsLocal();
-    voice.listener = local ? voice.localListener : voice.browserListener;
-    voice.hud?.setSupported(!!voice.listener?.supported);
-    return local ? 'local' : 'browser';
-  }
+  // ---- The speech model (#687, #1175) ------------------------------------------
 
   function speechNotice(message, ok) {
     voice.hud?.showResult({ ok: !!ok, intent: 'speech', message: message });
@@ -522,13 +551,12 @@
     if (!transport) { speechNotice(describeRecognitionError('local-no-connection', voice.lang)); return; }
     voice.hud.setDownload({ received: 0, total: 0 });
     transport.download(function (status) { voice.hud.setDownload(status); }).then(function (status) {
+      voice.hud.clearCaption();
       if (status?.state === 'ready') {
-        voice.localListener.setModelReady(true);
-        voice.hud.clearCaption();
+        voice.listener.setModelReady(true);
         speechNotice(voice.hud.text('localReady'), true);
         return;
       }
-      voice.hud.clearCaption();
       speechNotice((voice.lang === 'es' ? 'No se ha podido descargar el modelo de voz' : 'The speech model could not be downloaded') + (status?.detail ? ': ' + String(status.detail).slice(0, 160) : ''));
     }, function (error) {
       voice.hud.clearCaption();
@@ -536,7 +564,7 @@
     });
   }
 
-  /** The local engine's model is not ready: offer the download (once a session), or show its progress. */
+  /** The speech model is not ready: offer its download (declined: typing for the rest of the page), or show its progress. */
   function onModelStatus(status) {
     if (status?.state === 'downloading') { voice.hud.setDownload(status); return; }
     if (isImmersive()) {
@@ -559,26 +587,6 @@
     });
   }
 
-  /** The browser said its service is not there: remember it, use the local engine from now on. */
-  function fallBackToLocal(code) {
-    if (!NO_SERVICE_ERRORS[code] || !voice.localListener?.supported || voice.listener !== voice.browserListener) { return false; }
-    writeSession(BROWSER_FAILED_KEY, 'true');
-    useEngine();
-    voice.hud.setHint(voice.hud.text('localSwitch'));
-    // Still holding V: carry on with the local engine; a click starts it on the next press.
-    if (voice.keyHeld) { root.setTimeout(startListening, 0); }
-    return true;
-  }
-
-  /** 'auto' | 'browser' | 'local': which recognizer to use; returns the one now in use. */
-  function setEngine(name) {
-    if (name === 'auto' || name === 'browser' || name === 'local') {
-      writeStorage(ENGINE_KEY, name);
-      voice.engineChoice = name;
-    }
-    return useEngine();
-  }
-
   // ---- Mount ------------------------------------------------------------------
 
   function mount() {
@@ -588,47 +596,20 @@
     if (!hostPreferences().enabled) { voice.disabledByHost = true; return false; }
     voice.mounted = true;
     voice.lang = initialLanguage();
-    voice.consented = readStorage(CONSENT_KEY) === 'granted';
     voice.hud = createVoiceHud(root, {
       onMicDown: onMicDown,
       onMicUp: onMicUp,
       onLangToggle: function () { setLang(voice.lang === 'en' ? 'es' : 'en'); },
       onAgentNext: function () { voice.link?.next(); },
       onReadAloudToggle: toggleReadAloud,
-      onSubmit: function (text) { voice.speaker?.prime(); sendToAgent([text], { typed: true }); },
-      onConsent: function (accepted) {
-        var wanted = voice.pendingStart;
-        voice.pendingStart = false;
-        if (!accepted) { return; }
-        grantConsent();
-        if (wanted) { startListening(); }
-      }
+      onReplyNext: skipReading,
+      onSubmit: function (text) { voice.speaker?.prime(); sendToAgent([text], { typed: true }); }
     });
-    var press = { heard: false, failed: false, startedAt: 0 };
-    voice.silentEnds = 0;
-    voice.browserListener = createSpeechListener(root, {
-      onStart: function () { press = { heard: false, failed: false, startedAt: Date.now() }; voice.hud.setListening(true); },
-      onInterim: function (text) { press.heard = true; voice.hud.setInterim(String(text || '').trim()); },
-      onFinal: function (alternatives) { press.heard = true; sendToAgent(alternatives, { typed: false }); },
-      onError: function (code) {
-        press.failed = true;
-        if (fallBackToLocal(code)) { return; }
-        voice.hud.showResult({ ok: false, intent: 'error', message: describeRecognitionError(code, voice.lang) });
-      },
-      onEnd: function (delivered) {
-        voice.hud.setListening(false);
-        // No text and no error after a real press (a quick tap proves nothing): the browser only pretends
-        // to listen (Brave). Twice in a row, transcribe locally.
-        var silent = !press.heard && !press.failed && !delivered && Date.now() - press.startedAt >= SILENT_MIN_MS;
-        voice.silentEnds = silent ? voice.silentEnds + 1 : 0;
-        if (voice.silentEnds >= SILENT_ENDS_TO_SWITCH && fallBackToLocal('silent')) { voice.silentEnds = 0; return; }
-        if (voice.silentEnds > 0) { voice.hud.showResult({ ok: false, intent: 'error', message: describeRecognitionError('no-speech', voice.lang) }); }
-      }
-    });
-    voice.localListener = createLocalSpeechListener(root, {
-      onStart: function () { voice.hud.setListening(true); },
-      onPartial: function (text) { if (String(text || '').trim()) { voice.hud.setInterim(String(text).trim()); } },
-      onTranscribing: function () { voice.hud.setListening(false); voice.hud.setTranscribing(); },
+    var heard = '';
+    voice.listener = createLocalSpeechListener(root, {
+      onStart: function () { heard = ''; voice.hud.setListening(true); },
+      onPartial: function (text) { if (String(text || '').trim()) { heard = String(text).trim(); voice.hud.setInterim(heard); } },
+      onTranscribing: function () { voice.hud.setListening(false); voice.hud.setTranscribing(heard); },
       onFinal: function (alternatives) { sendToAgent(alternatives, { typed: false }); },
       onError: function (code, detail) {
         voice.hud.showResult({ ok: false, intent: 'error', message: describeRecognitionError(code, voice.lang, detail) });
@@ -640,7 +621,7 @@
     voice.hud.setAgent(null, 0);
     voice.speaker = createAgentSpeaker(root, { onError: onSpeechError });
     voice.hud.setReadAloud(voice.speaker.enabled());
-    useEngine();
+    voice.hud.setSupported(!!voice.listener.supported);
     voice.link = createAgentLink(root, { onAgents: onAgents, onProgress: onProgress, onReply: onReply });
     voice.link.start();
     doc.addEventListener('keydown', onKeyDown);
@@ -660,8 +641,6 @@
   }
 
   root.CodeXRVoiceRuntime = {
-    /** #687: 'auto' | 'browser' | 'local'; returns the recognizer now in use. */
-    setEngine: setEngine,
     /** #1159: sends a sentence to the open chat, as if typed in the box; resolves { ok, agent | reason }. */
     send: function (text) { return sendToAgent([text], { typed: true }); },
     /** Recognizer output (one or more alternatives), as if spoken. */
@@ -669,6 +648,8 @@
     /** #1159: asks the server again which chats are open; resolves the list. */
     refreshAgents: function () { return voice.link ? voice.link.refresh() : Promise.resolve([]); },
     /** #1159: whether answers are read aloud (stored in this browser). */
+    /** #1175 follow-up: skip to the next message of the chat waiting to be read (false when none is being read). */
+    skipReading: skipReading,
     setReadAloud: function (on) { voice.speaker?.setEnabled(!!on); voice.hud?.setReadAloud(!!on); return !!on; },
     /** #1159: picks the chat the words go to, by its id. */
     selectAgent: function (id) { return voice.link ? voice.link.select(id) : null; },
@@ -689,26 +670,29 @@
         agent: voice.agent ? { id: voice.agent.id, kind: voice.agent.kind, label: voice.agent.label } : null,
         agents: voice.agents.map(function (agent) { return { id: agent.id, kind: agent.kind, label: agent.label }; }),
         supported: !!voice.listener?.supported,
-        engine: voice.listener && voice.listener === voice.localListener ? 'local' : 'browser',
         transcribing: !!voice.listener?.isBusy?.(),
         listening: !!voice.listener?.isListening(),
         sending: voice.sending,
         waitingForReply: !!voice.link?.waiting(),
+        followingChat: !!voice.link?.following?.(),
         replyShown: !!voice.hud?.isReplyShown(),
         readAloud: voice.speaker ? voice.speaker.enabled() : true,
+        // #1175 follow-up: the message being read (its text) and how many wait after it.
+        reading: voice.reading ? voice.reading.text : null,
+        pendingReplies: voice.readQueue.length,
         speech: voice.lastSpeech || null,
-        // #1164: what the last local press received (blocks 0 = the browser ran no audio; peak ~0 = silence).
-        capture: typeof voice.localListener?.lastCapture === 'function' ? voice.localListener.lastCapture() : null,
+        // #1164: what the last press received (blocks 0 = the browser ran no audio; peak ~0 = silence) and, #1175,
+        // how many pieces went out and live texts came back, and how long the final text took after the release.
+        capture: typeof voice.listener?.lastCapture === 'function' ? voice.listener.lastCapture() : null,
         lang: voice.lang,
-        consented: voice.consented,
         commandBoxOpen: !!voice.hud?.isCommandBoxOpen(),
         last: voice.history.length ? voice.history[voice.history.length - 1] : null,
         history: voice.history.slice()
       };
     },
     __testing: {
-      createSpeechListener: createSpeechListener,
       createLocalSpeechListener: createLocalSpeechListener,
+      createResampler: createResampler,
       createAgentLink: createAgentLink,
       createAgentSpeaker: createAgentSpeaker,
       speakableText: speakableText,
@@ -716,11 +700,13 @@
       speechChunks: speechChunks,
       onReply: onReply,
       onProgress: onProgress,
+      skipReading: skipReading,
+      stopReading: stopReading,
       /** Tests: a stand-in speaker (the real one exists only once mounted). */
       setSpeakerForTests: function (speaker) { voice.speaker = speaker; },
       downsampleTo16k: downsampleTo16k,
       encodePcm16: encodePcm16,
-      chunkPcm: chunkPcm,
+      pcmPieces: pcmPieces,
       describeRecognitionError: describeRecognitionError,
       sendFailure: sendFailure,
       firstText: firstText,
@@ -733,8 +719,7 @@
       onControllerDown: onControllerDown,
       showVrNotice: showVrNotice,
       buildVrCaption: buildVrCaption,
-      onModelStatus: onModelStatus,
-      VR_CONSENT_WINDOW_MS: VR_CONSENT_WINDOW_MS
+      onModelStatus: onModelStatus
     }
   };
 

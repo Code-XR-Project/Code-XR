@@ -1,8 +1,8 @@
-import { SPEECH_CHUNK_BYTES, float32ToPcm16, type SpeechLang } from './speechProtocol';
+import { SPEECH_PIECE_MAX_BYTES, float32ToPcm16, type SpeechLang } from './speechProtocol';
 
 /**
  * #951: the text side of dictation, shared by the Code-XR IDE's chat composer
- * and the VS Code extension's Dictate Prompt: the language Whisper is told,
+ * and the VS Code extension's Dictate Prompt: the language of the dictation,
  * where dictated text goes in a plain text field, and the base64 PCM chunks
  * of the speech protocol (the same in a page and in Node). Pure.
  */
@@ -28,19 +28,19 @@ export function bytesToBase64(bytes: Uint8Array): string {
     return out;
 }
 
-/** 16 kHz samples as the base64 PCM chunks of `voice-transcribe` (three seconds each). */
-export function pcmChunks(samples: Float32Array): string[] {
+/** 16 kHz samples as the base64 PCM of `voice-stream` pieces (at most three seconds each). */
+export function pcmPieces(samples: Float32Array): string[] {
     const bytes = float32ToPcm16(samples);
-    const chunks: string[] = [];
-    for (let at = 0; at < bytes.length; at += SPEECH_CHUNK_BYTES) {
-        chunks.push(bytesToBase64(bytes.subarray(at, at + SPEECH_CHUNK_BYTES)));
+    const pieces: string[] = [];
+    for (let at = 0; at < bytes.length; at += SPEECH_PIECE_MAX_BYTES) {
+        pieces.push(bytesToBase64(bytes.subarray(at, at + SPEECH_PIECE_MAX_BYTES)));
     }
-    return chunks;
+    return pieces;
 }
 
 export type DictationLanguageSetting = 'auto' | 'en' | 'es';
 
-/** The language Whisper is told: the setting, or the interface's language when it says `auto`. */
+/** The dictation's language: the setting, or the interface's language when it says `auto`. */
 export function dictationLanguage(setting: unknown, uiLocale: string): SpeechLang {
     if (setting === 'en' || setting === 'es') {
         return setting;

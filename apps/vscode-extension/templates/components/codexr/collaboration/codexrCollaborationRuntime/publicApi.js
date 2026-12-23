@@ -87,6 +87,14 @@
         }
       },
       sendEntityState,
+      /** #1164: { open, closes, lastCloseCode }: whether the room socket is up and how often it dropped. */
+      connection() {
+        return {
+          open: !!shared.socket && shared.socket.readyState === 1,
+          closes: shared.closes || 0,
+          lastCloseCode: shared.lastCloseCode ?? null,
+        };
+      },
       sendMessage(type, payload) {
         if (!type) {
           return false;

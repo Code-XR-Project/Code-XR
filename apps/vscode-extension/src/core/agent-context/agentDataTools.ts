@@ -24,8 +24,8 @@
 export const AGENT_DATA_TOOLS_PAUSED = true;
 
 /**
- * The action tools a launcher-only server offers while the data tools are paused (clean_chats, run_command, plugin_event
- * and the voice tools only where the host serves them: the Agent Kit). The voice tools (#1159) carry the
+ * The action tools a launcher-only server offers while the data tools are paused (clean_chats, run_command,
+ * plugin_event and the voice tools only where the host serves them: the Agent Kit). The voice tools (#1159) carry the
  * person's own words from the scene to the chat and its answer back; they are hidden from the model.
  */
 export const LAUNCH_ACTION_TOOLS: readonly string[] = Object.freeze(['analyze_project', 'open_scene', 'focus_file', 'stop_scene', 'clean_chats', 'run_command', 'plugin_event', 'voice_listen', 'voice_reply', 'voice_leave']);
