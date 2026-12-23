@@ -316,6 +316,10 @@ example after the computer slept. How long a slow link took and what cloudflared
 are in the project's `codexr.log`, under `~/.codexr` (`core/remote-access/publicLinkCheck.ts`,
 the same in the extension and the IDE).
 
+**A split link (#1195).** A terminal narrower than the link prints it on two lines, and a copy of both
+brings spaces along. The server ignores them; half a link is told that it is incomplete
+(`core/remote-access/invitationLink.ts`).
+
 **Who gets in.** The link only opens a page to knock at. Each guest gets a six-digit
 code that only the person sees (a toast and the status line in Claude Code, a notice on
 the scene's pages of this computer, `/code-xr share`), and passes it on. A wrong code is
