@@ -28,7 +28,7 @@ export class ConfigurationConverter {
             case '10s':
                 return 10000;
             case 'Custom':
-                return config.customMs || 3000; // 3 s when there is no custom value
+                return config.customMs ?? 3000; // 3 s when there is no custom value
             default:
                 logger.warn(`Unknown delay type ${config.type}, defaulting to 3s`);
                 return 3000;

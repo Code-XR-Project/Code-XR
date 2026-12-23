@@ -205,3 +205,15 @@ test('every settings command asks, stores, says and redraws the same', async () 
         assert.deepEqual(JSON.parse(serialized), JSON.parse(fs.readFileSync(goldenPath, 'utf8')));
     });
 });
+
+test('ANA-B10: a custom delay of 0 ms waits 0 ms, as the setting shows', async () => {
+    await withSettingsCommands(async ({ requireOut, run, stored }) => {
+        const { ConfigurationConverter } = requireOut('core/analysis/watchers/configurationConverter.js');
+        const wait = () => ConfigurationConverter.convertToMilliseconds(stored().autoAnalysisDelay);
+        for (const [text, milliseconds] of [['0', 0], ['700', 700]]) {
+            await run('codeXR.analysis.selectAutoAnalysisDelay', ['Custom Value...', text]);
+            assert.equal(wait(), milliseconds);
+        }
+        assert.equal(ConfigurationConverter.convertToMilliseconds({ type: 'Custom', autoAnalysisEnabled: true }), 3000, 'no value stored');
+    });
+});
