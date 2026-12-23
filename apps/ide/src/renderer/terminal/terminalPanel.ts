@@ -8,6 +8,7 @@ import { startupMark } from '../startup/startupMarks.ts';
 import { tablistKeyTarget } from '../tablistKeyModel.ts';
 import type { XtermView } from './xtermView.ts';
 import { errorText } from '../../shared/errorText.ts';
+import { iconButton } from '../ui/buttons.ts';
 
 /**
  * The terminal panel (#137): the Terminal view of the bottom panel (#174),
@@ -103,13 +104,11 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
     let starting = 0;
 
     const tabList = el('div', { className: 'terminal-tabs', attrs: { role: 'tablist', 'aria-label': 'Terminals', 'data-testid': 'terminal-tabs' } });
-    const button = (label: string, path: string, testId: string): HTMLButtonElement =>
-        el('button', { className: 'icon-button', attrs: { type: 'button', title: label, 'aria-label': label, 'data-testid': testId } }, [icon(path)]);
-    const newButton = button('New Terminal (Ctrl+Shift+`)', ICONS.plus, 'terminal-new');
-    const menuButton = button('Terminal profiles', ICONS.menu, 'terminal-menu-button');
+    const newButton = iconButton('New Terminal (Ctrl+Shift+`)', ICONS.plus, 'terminal-new');
+    const menuButton = iconButton('Terminal profiles', ICONS.menu, 'terminal-menu-button');
     menuButton.setAttribute('aria-haspopup', 'menu');
     menuButton.setAttribute('aria-expanded', 'false');
-    const killButton = button('Kill Terminal', ICONS.trash, 'terminal-kill');
+    const killButton = iconButton('Kill Terminal', ICONS.trash, 'terminal-kill');
     const body = el('div', { className: 'terminal-body', attrs: { 'data-testid': 'terminal-body' } });
     const empty = el('p', { className: 'muted terminal-empty', text: 'No terminal is running. Start one with + or Ctrl+Shift+`.' });
     body.append(empty);

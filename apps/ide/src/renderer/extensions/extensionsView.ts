@@ -3,6 +3,7 @@ import type { ExtensionId, ExtensionsApi, GalleryDetails, GalleryExtension, Inst
 import { el, icon } from '../dom.ts';
 import { compactCount, installedStateLabel, matchesInstalled, rowAction } from './extensionsModel.ts';
 import { errorText } from '../../shared/errorText.ts';
+import { iconButton } from '../ui/buttons.ts';
 
 /**
  * The Extensions view (#255): the installed extensions, a search of the Open
@@ -52,12 +53,6 @@ export function createExtensionsView(container: HTMLElement, api: ExtensionsApi,
     let timer: ReturnType<typeof setTimeout> | undefined;
     const busy = new Set<ExtensionId>();
     const iconCache = new Map<string, Promise<string | null>>();
-
-    const iconButton = (label: string, path: string, testId: string, run: () => void): HTMLButtonElement => {
-        const button = el('button', { className: 'icon-button', attrs: { type: 'button', title: label, 'aria-label': label, 'data-testid': testId } }, [icon(path)]);
-        button.addEventListener('click', run);
-        return button;
-    };
 
     const searchField = el('input', { className: 'search-input extensions-search', attrs: { type: 'search', placeholder: 'Search extensions in Open VSX', 'aria-label': 'Search extensions in Open VSX', spellcheck: 'false', 'data-testid': 'extensions-search' } });
     const installedList = el('ul', { className: 'extensions-list', attrs: { 'aria-label': 'Installed extensions', 'data-testid': 'extensions-installed' } });

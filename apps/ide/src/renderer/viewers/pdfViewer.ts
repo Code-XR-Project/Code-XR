@@ -3,8 +3,9 @@ import PdfWorker from 'pdfjs-dist/build/pdf.worker.mjs?worker';
 import { el } from '../dom.ts';
 import type { CustomEditorView } from '../editor/customEditor.ts';
 import { fitZoom, findInPages, itemsInRange, stepZoom, clampZoom, zoomLabel, type PageMatch } from './viewerModel.ts';
-import { VIEWER_ICONS, viewerButton } from './viewerChrome.ts';
+import { VIEWER_ICONS } from './viewerChrome.ts';
 import { errorText } from '../../shared/errorText.ts';
+import { innerIconButton } from '../ui/buttons.ts';
 
 /**
  * #256: a PDF of the folder in an editor tab, drawn by pdf.js. The bytes come
@@ -56,24 +57,24 @@ export function createPdfView(path: string, readDocument: (path: string) => Prom
     const zoomText = el('span', { className: 'viewer-zoom', attrs: { 'data-testid': 'viewer-zoom' } });
     const findInput = el('input', { className: 'viewer-find-input', attrs: { type: 'search', placeholder: 'Find', 'aria-label': 'Find in the document', 'data-testid': 'pdf-find-input' } });
     const findCount = el('span', { className: 'viewer-find-count muted', attrs: { 'aria-live': 'polite', 'data-testid': 'pdf-find-count' } });
-    const fitWidthButton = viewerButton('Fit width', VIEWER_ICONS.fitWidth, 'viewer-fit-width', () => setZoom('fit'));
+    const fitWidthButton = innerIconButton('Fit width', VIEWER_ICONS.fitWidth, 'viewer-fit-width', () => setZoom('fit'));
     const toolbar = el('div', { className: 'viewer-toolbar', attrs: { role: 'toolbar', 'aria-label': 'PDF' } }, [
-        viewerButton('Previous page', VIEWER_ICONS.previous, 'pdf-previous-page', () => goToPage(currentPage - 1)),
-        viewerButton('Next page', VIEWER_ICONS.next, 'pdf-next-page', () => goToPage(currentPage + 1)),
+        innerIconButton('Previous page', VIEWER_ICONS.previous, 'pdf-previous-page', () => goToPage(currentPage - 1)),
+        innerIconButton('Next page', VIEWER_ICONS.next, 'pdf-next-page', () => goToPage(currentPage + 1)),
         pageInput,
         pageCount,
         el('span', { className: 'viewer-separator' }),
-        viewerButton('Zoom out (Ctrl+-)', VIEWER_ICONS.zoomOut, 'viewer-zoom-out', () => setZoom(stepZoom(zoom, -1))),
+        innerIconButton('Zoom out (Ctrl+-)', VIEWER_ICONS.zoomOut, 'viewer-zoom-out', () => setZoom(stepZoom(zoom, -1))),
         zoomText,
-        viewerButton('Zoom in (Ctrl+=)', VIEWER_ICONS.zoomIn, 'viewer-zoom-in', () => setZoom(stepZoom(zoom, 1))),
+        innerIconButton('Zoom in (Ctrl+=)', VIEWER_ICONS.zoomIn, 'viewer-zoom-in', () => setZoom(stepZoom(zoom, 1))),
         fitWidthButton,
-        viewerButton('Actual size', VIEWER_ICONS.actualSize, 'viewer-actual-size', () => setZoom(1)),
+        innerIconButton('Actual size', VIEWER_ICONS.actualSize, 'viewer-actual-size', () => setZoom(1)),
         el('span', { className: 'viewer-spacer' }),
         el('div', { className: 'viewer-find' }, [
             findInput,
             findCount,
-            viewerButton('Previous match (Shift+Enter)', VIEWER_ICONS.previous, 'pdf-find-previous', () => stepMatch(-1)),
-            viewerButton('Next match (Enter)', VIEWER_ICONS.next, 'pdf-find-next', () => stepMatch(1)),
+            innerIconButton('Previous match (Shift+Enter)', VIEWER_ICONS.previous, 'pdf-find-previous', () => stepMatch(-1)),
+            innerIconButton('Next match (Enter)', VIEWER_ICONS.next, 'pdf-find-next', () => stepMatch(1)),
         ]),
     ]);
     const element = el('div', { className: 'viewer pdf-viewer', attrs: { 'data-testid': 'pdf-viewer' } }, [toolbar, scroll, message]);

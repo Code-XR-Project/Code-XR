@@ -8,6 +8,7 @@ import {
     shareBadge, sortParticipants, sortServers, stopAllOutcome, stopAllQuestion, userCountLabel,
 } from './serversModel.ts';
 import { errorText } from '../../shared/errorText.ts';
+import { iconButton } from '../ui/buttons.ts';
 
 /**
  * #397 (CI5): the Servers section of the Code-XR view: each running Code-XR
@@ -41,7 +42,7 @@ export function createServersSection(
         rightInset(): number;
     },
 ): ServersSection {
-    const stopAll = el('button', { className: 'icon-button', attrs: { type: 'button', title: t('servers.stopAll'), 'aria-label': t('servers.stopAll'), 'data-testid': 'servers-stop-all' } }, [icon(STOP_ICON)]);
+    const stopAll = iconButton(t('servers.stopAll'), STOP_ICON, 'servers-stop-all');
     section.actions.append(stopAll);
     const list = el('ul', { className: 'codexr-list', attrs: { 'data-testid': 'servers-list' } });
     const empty = el('p', { className: 'muted small codexr-empty', attrs: { 'data-testid': 'servers-empty' }, text: t('servers.empty') });
@@ -126,9 +127,9 @@ export function createServersSection(
             render();
         });
         const count = el('span', { className: 'codexr-count', text: userCountLabel(participants.length), attrs: { 'data-testid': 'server-user-count', title: `${userCountLabel(participants.length)} connected` } });
-        const openButton = el('button', { className: 'icon-button', attrs: { type: 'button', title: t('codexr.openInBrowser'), 'aria-label': t('codexr.openInBrowser'), 'data-testid': 'server-open' } }, [icon(OPEN_ICON)]);
+        const openButton = iconButton(t('codexr.openInBrowser'), OPEN_ICON, 'server-open');
         openButton.addEventListener('click', () => act(server, 'open-browser'));
-        const copyButton = el('button', { className: 'icon-button', attrs: { type: 'button', title: t('servers.copyLocal'), 'aria-label': t('servers.copyLocal'), 'data-testid': 'server-copy-local' } }, [icon(COPY_ICON)]);
+        const copyButton = iconButton(t('servers.copyLocal'), COPY_ICON, 'server-copy-local');
         copyButton.addEventListener('click', () => act(server, 'copy-local'));
         const more = el('button', { className: 'icon-button', attrs: { type: 'button', title: 'More actions', 'aria-label': `More actions for ${server.name}`, 'aria-haspopup': 'menu', 'data-testid': 'server-more' } }, [icon(MORE_ICON)]);
         more.addEventListener('click', () => {
