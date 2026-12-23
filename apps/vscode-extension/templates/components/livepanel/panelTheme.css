@@ -174,14 +174,6 @@ body {
   transform: scale(0.95);
 }
 
-.theme-icon {
-  transition: transform 0.3s ease;
-}
-
-.theme-toggle:hover .theme-icon {
-  transform: rotate(20deg);
-}
-
 /* Responsive header */
 @media (max-width: 768px) {
   .header-content {
@@ -221,13 +213,6 @@ body {
   padding: 20px 22px;
   margin-bottom: var(--spacing-md);
   border: 1px solid var(--border-color);
-  text-align: left;
-}
-
-/* Specific sections that need left alignment */
-.section .table-container,
-.section .file-list,
-.section .table-controls {
   text-align: left;
 }
 
@@ -356,28 +341,12 @@ body {
     grid-template-columns: minmax(150px, 1fr);
     max-width: 200px;
   }
-  
-  .chart-zone {
-    flex-direction: column;
-    gap: var(--spacing-md);
-    min-height: auto;
-  }
 }
 
 /* Density Section */
 .density-container {
   max-width: 500px;
   margin: 0 auto var(--spacing-lg) auto;
-}
-
-/* UPPER ZONE: Chart + Legend side-by-side */
-.chart-zone {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--spacing-lg);
-  margin: var(--spacing-lg) 0;
-  min-height: 280px;
 }
 
 /* Fluid container: the shared chart components (charts.css) size themselves. */
@@ -387,21 +356,8 @@ body {
   margin: var(--spacing-md) auto;
 }
 
-/* LOWER ZONE: Four Summary Blocks with Responsive Layout */
-.summary-blocks {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: var(--spacing-md);
-  margin-top: var(--spacing-xl);
-  justify-items: center;
-  max-width: 800px;
-  margin-left: auto;
-  margin-right: auto;
-}
-
 /* Medium screens: 2x2 layout */
 @media (max-width: 768px) {
-  .summary-blocks,
   .distribution-grid {
     grid-template-columns: repeat(2, minmax(150px, 1fr));
     max-width: 400px;
@@ -412,18 +368,11 @@ body {
 
 /* Narrow screens: 4x1 layout */
 @media (max-width: 480px) {
-  .summary-blocks,
   .distribution-grid {
     grid-template-columns: minmax(150px, 1fr);
     max-width: 200px;
     margin-left: auto;
     margin-right: auto;
-  }
-  
-  .chart-zone {
-    flex-direction: column;
-    gap: var(--spacing-md);
-    min-height: auto;
   }
 }
 
@@ -481,7 +430,6 @@ body {
 }
 
 /* Loading and No Data States */
-.loading-message,
 .no-data {
   text-align: center;
   color: var(--text-secondary);
@@ -506,12 +454,6 @@ body {
   .distribution-grid {
     grid-template-columns: repeat(2, 1fr);
     gap: var(--spacing-md);
-  }
-  
-  .distribution-content {
-    grid-template-columns: 1fr !important;
-    gap: var(--spacing-md);
-    justify-items: center;
   }
   
   .distribution-grid {
@@ -715,26 +657,11 @@ body {
     grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   }
   
-  .table-controls {
-    flex-direction: column;
-  }
-  
-  .filter-input,
-  .sort-select {
-    width: 100%;
-  }
-  
 }
 
 @media (max-width: 480px) {
   .distribution-grid {
     grid-template-columns: repeat(2, 1fr);
-  }
-
-  .file-item {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--spacing-sm);
   }
 }
 
@@ -746,28 +673,6 @@ body {
   gap: var(--spacing-md);
   margin-bottom: var(--spacing-lg);
   flex-wrap: wrap;
-}
-
-.btn-primary {
-  background-color: var(--primary-color);
-  color: white;
-  border: none;
-  border-radius: var(--border-radius);
-  padding: var(--spacing-sm) var(--spacing-lg);
-  font-size: 0.95rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: opacity 0.2s ease, transform 0.2s ease;
-}
-
-.btn-primary:hover:not(:disabled) {
-  opacity: 0.9;
-  transform: translateY(-1px);
-}
-
-.btn-primary:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
 }
 
 .dependency-status {
