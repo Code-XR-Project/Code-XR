@@ -30,7 +30,7 @@
    * stay as written and only characters outside it are folded or replaced
    * instead of silently dropped. Without that runtime (an older scene, a bare
    * harness) the A-Frame default is ASCII only: fold accents and typographic
-   * marks. Used by Agent Flow and the forecast.
+   * marks.
    */
   function sceneText(value) {
     const font = root.CodeXRTextFont;

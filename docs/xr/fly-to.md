@@ -37,7 +37,7 @@ Given world bounds `{ minX..maxZ }` and the viewer's eye:
 
 ## Where it lives
 
-`apps/vscode-extension/templates/components/common/codexrCommonRuntime.js`, section "Camera flight": every A-Frame analysis scene already loads this runtime early (load order step 2 in `templates/components/COMPONENTS.md`), so the feature needs no new scene asset, no parser change and no HTML change, and the IDE gets it with the runtime. `window.CodeXRCommonRuntime` exposes:
+`apps/vscode-extension/templates/components/common/codexrCommonRuntime/` (`cameraFlightMaths.js`, `cameraMover.js`, `cameraFlight.js`): every A-Frame analysis scene already loads this runtime early (load order step 2 in `templates/components/COMPONENTS.md`), so the feature needs no new scene asset, no parser change and no HTML change, and the IDE gets it with the runtime. `window.CodeXRCommonRuntime` exposes:
 
 | Function | Purpose |
 |---|---|

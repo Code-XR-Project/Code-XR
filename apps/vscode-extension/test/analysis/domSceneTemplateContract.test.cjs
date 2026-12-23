@@ -54,7 +54,7 @@ const DOM_SCENE_RUNTIMES = [
     { script: 'codexrDomSceneCollaborationRuntime.js', identity: /\bCodeXRDomSceneCollaborationRuntime\b/ },
 ];
 
-// The scene's own script (the SSE live-reload client); the pipeline resolves it.
+// The scene's own script (the live-reload client); the pipeline resolves it.
 // It runs in the same page as the runtimes, so it is held to the same rule. Its
 // identity is the helper global it takes from the template's inline script,
 // which tells it apart from the XR scene's live-reload client.

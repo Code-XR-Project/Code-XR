@@ -23,7 +23,7 @@ A new XR runtime needs: the JS under `templates/components/codexr/<component>/`,
 ## Constraints
 
 - Generated pages are fully self-contained per analysis session — no new CDN/network dependencies without explicit user consent (project principle).
-- Live reload arrives over SSE; LivePanel is single-user (no WebSocket client), XR collaboration uses the WebSocket room. Don't blur the two.
+- Live reload arrives over the `/codexr-live` WebSocket; LivePanel is single-user (it never joins the room), XR collaboration uses the room's own WebSocket. Don't blur the two.
 - Optional chaining, ternaries and regexes have been corrupted before by tooling stripping `?` characters (see V1.2.0_STATUS.md) — after bulk edits, sanity-check with `node --check <file>`.
 
 ## Tests (required, not optional)

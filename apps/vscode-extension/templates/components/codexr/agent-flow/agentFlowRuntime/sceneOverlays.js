@@ -2,9 +2,9 @@
   // The static summaries that answer questions without playing anything
   // (research.md section 3.2): turn rings, Heat delta caps, deletion ghosts,
   // blast-radius arcs with the unread dependents, and the agent's path. Plus
-  // the current-step label and the building legends (hover and pinned), both
-  // floating in the legend band above the skyline (skyLayers.js). All
-  // decoration: none of it carries the raycaster class.
+  // the current-step label, floating in the legend band above the skyline
+  // (skyLayers.js), as the building legends do (legendCards.js,
+  // legendLayout.js). All decoration: none of it carries the raycaster class.
 
   function buildTurnRings(v) {
     var T = three();
