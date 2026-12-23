@@ -628,7 +628,7 @@ test('server actions: the clipboard strings and stopAll, stated outright', () =>
         'codeXR.activeServers.refreshServers',
         'codeXR.activeServers.refreshServers',
     ]);
-    // The remote tunnels are closed before the servers are, every time.
+    // The core ends each server's tunnel before it (stopEndsShare.test.cjs), so nothing is left to do here.
     const order = stopAll.calls.map((entry) => entry[0]).filter((name) => name === 'stopAll' || name === 'ServerControl.stopAllServers');
-    assert.deepEqual(order, ['stopAll', 'ServerControl.stopAllServers', 'stopAll', 'ServerControl.stopAllServers', 'stopAll', 'ServerControl.stopAllServers']);
+    assert.deepEqual(order, ['ServerControl.stopAllServers', 'ServerControl.stopAllServers', 'ServerControl.stopAllServers']);
 });

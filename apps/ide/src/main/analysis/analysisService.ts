@@ -468,7 +468,6 @@ export class AnalysisService {
         if (win && !win.isDestroyed()) {
             closeScene(win);
         }
-        await this.stopTunnel(previous.serverId);
         if (getActiveServerRegistry().getServer(previous.serverId)) {
             await ServerControl.stopServer(previous.serverId, { silent: true }).catch((error: unknown) => log.warn(`Could not stop the analysis server of ${previous.folder}: ${String(error)}`));
         }
@@ -552,12 +551,11 @@ export class AnalysisService {
     }
 
     /**
-     * #397: stops one server (its tunnel first, as the extension does). A
+     * #397: stops one server (its tunnel ends first, in the core). A
      * window showing its scene closes it (`forgetScenesOf`, on the registry's
      * removal). False when it did not shut down cleanly or was already gone.
      */
     async stopServer(serverId: string): Promise<boolean> {
-        await this.stopTunnel(serverId);
         if (!getActiveServerRegistry().getServer(serverId)) {
             return false;
         }
@@ -598,9 +596,8 @@ export class AnalysisService {
         return activateSceneMode(scene.serverId, mode);
     }
 
-    /** #397: "Stop all": every tunnel, then every running server. */
+    /** #397: "Stop all": every running server, each one's tunnel before it. */
     async stopAllServers(): Promise<StopAllResult> {
-        await RemoteAccessManager.getInstance()?.stopAll();
         return ServerControl.stopAllServers();
     }
 
@@ -964,7 +961,6 @@ export class AnalysisService {
         this.scenes.set(win.webContents.id, { folder: this.ownerFolder, kind: this.ownerKind, target: this.ownerTarget, serverId, sessionId, url: serverUrl, share, unwatch, republish });
         if (previous && previous.serverId !== serverId) {
             // A new analysis replaces the window's scene; its old server (and tunnel) has nothing left to show.
-            void this.stopTunnel(previous.serverId);
             if (getActiveServerRegistry().getServer(previous.serverId)) {
                 void ServerControl.stopServer(previous.serverId, { silent: true }).catch(() => undefined);
             }

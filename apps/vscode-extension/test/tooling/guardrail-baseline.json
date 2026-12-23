@@ -88,7 +88,7 @@
   },
   "informational": {
     "src.files": 621,
-    "src.lines": 106489,
+    "src.lines": 106487,
     "src.functions": 9258,
     "src.unreachableLines": 2700,
     "console.byFile": {
@@ -296,12 +296,12 @@
         "lines": 668
       },
       {
-        "file": "src/features/active-servers/views/handleServerActions.ts",
-        "lines": 648
-      },
-      {
         "file": "src/core/remote-access/remoteSessionAuthority.ts",
         "lines": 647
+      },
+      {
+        "file": "src/features/active-servers/views/handleServerActions.ts",
+        "lines": 646
       },
       {
         "file": "src/core/analysis/python/executePython.ts",

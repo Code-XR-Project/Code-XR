@@ -412,7 +412,6 @@ export class ServerActionHandlers {
 
             if (response === 'Stop') {
                 try {
-                    await RemoteAccessManager.getInstance()?.stopSharing(serverId, false);
                     logger.debug(() => `Stopping server ${serverId} (${server.url})`);
                     const success = await ServerControl.stopServer(serverId);
                 
@@ -479,7 +478,6 @@ export class ServerActionHandlers {
 
         if (response === 'Stop All') {
             try {
-                await RemoteAccessManager.getInstance()?.stopAll();
                 logger.debug(() => `Stopping ${runningCount} servers`);
                 const { requested, stopped } = await ServerControl.stopAllServers();
 
