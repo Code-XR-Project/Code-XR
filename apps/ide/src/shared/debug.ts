@@ -7,6 +7,7 @@
  * (main/debug/*) and the renderer draws the session (renderer/debug/*).
  */
 import { stripJsonc } from '@codexr/mcp-config/jsonc.js';
+import { isRecord } from './records.ts';
 
 export type DebugType = 'python' | 'node';
 
@@ -408,7 +409,3 @@ export const DEBUG_IPC_EVENTS = {
 } as const;
 
 export const DEBUG_STEPS: readonly DebugStepKind[] = ['continue', 'next', 'stepIn', 'stepOut', 'pause'];
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}

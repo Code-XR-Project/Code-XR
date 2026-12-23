@@ -1,4 +1,5 @@
 import type { ContributedLanguage, ContributedSnippet, InstalledExtension } from '../../shared/extensions.ts';
+import { asRecord } from '../../shared/records.ts';
 
 /**
  * Languages contributed by extensions (#258), as Monaco takes them: the
@@ -45,17 +46,13 @@ export function mergeLanguages(languages: readonly ContributedLanguage[]): { ent
     return [...byId.values()];
 }
 
-function record(value: unknown): Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {};
-}
-
 /** A RegExp from VS Code's `"pattern"` or `{ "pattern", "flags" }`, or null when it does not compile. */
 export function safeRegExp(value: unknown): RegExp | null {
     let pattern: unknown = value;
     let flags = '';
     if (typeof value === 'object' && value !== null) {
-        pattern = record(value).pattern;
-        flags = typeof record(value).flags === 'string' ? String(record(value).flags) : '';
+        pattern = asRecord(value).pattern;
+        flags = typeof asRecord(value).flags === 'string' ? String(asRecord(value).flags) : '';
     }
     if (typeof pattern !== 'string' || pattern.length > 10_000) {
         return null;
@@ -81,9 +78,9 @@ export interface IndentActions {
 
 /** `language-configuration.json` as a Monaco `LanguageConfiguration` (unknown or invalid parts left out). */
 export function toLanguageConfiguration(raw: unknown, indent: IndentActions): Record<string, unknown> {
-    const config = record(raw);
+    const config = asRecord(raw);
     const out: Record<string, unknown> = {};
-    const comments = record(config.comments);
+    const comments = asRecord(config.comments);
     const lineComment = typeof comments.lineComment === 'string' ? comments.lineComment : undefined;
     const blockComment = pair(comments.blockComment);
     if (lineComment || blockComment) {
@@ -97,7 +94,7 @@ export function toLanguageConfiguration(raw: unknown, indent: IndentActions): Re
         if (asPair) {
             return [{ open: asPair[0], close: asPair[1] }];
         }
-        const r = record(item);
+        const r = asRecord(item);
         if (typeof r.open === 'string' && typeof r.close === 'string') {
             const notIn = Array.isArray(r.notIn) ? r.notIn.filter((n): n is string => typeof n === 'string') : [];
             return [{ open: r.open, close: r.close, ...(notIn.length ? { notIn } : {}) }];
@@ -117,14 +114,14 @@ export function toLanguageConfiguration(raw: unknown, indent: IndentActions): Re
     if (wordPattern) {
         out.wordPattern = wordPattern;
     }
-    const folding = record(config.folding);
-    const markers = record(folding.markers);
+    const folding = asRecord(config.folding);
+    const markers = asRecord(folding.markers);
     const start = safeRegExp(markers.start);
     const end = safeRegExp(markers.end);
     if (start && end || typeof folding.offSide === 'boolean') {
         out.folding = { ...(typeof folding.offSide === 'boolean' ? { offSide: folding.offSide } : {}), ...(start && end ? { markers: { start, end } } : {}) };
     }
-    const rules = record(config.indentationRules);
+    const rules = asRecord(config.indentationRules);
     const increase = safeRegExp(rules.increaseIndentPattern);
     const decrease = safeRegExp(rules.decreaseIndentPattern);
     if (increase && decrease) {
@@ -140,9 +137,9 @@ export function toLanguageConfiguration(raw: unknown, indent: IndentActions): Re
     if (Array.isArray(config.onEnterRules)) {
         const actions: Record<string, number> = { none: indent.None, indent: indent.Indent, indentOutdent: indent.IndentOutdent, outdent: indent.Outdent };
         out.onEnterRules = config.onEnterRules.flatMap((item) => {
-            const rule = record(item);
+            const rule = asRecord(item);
             const beforeText = safeRegExp(rule.beforeText);
-            const action = record(rule.action);
+            const action = asRecord(rule.action);
             const indentAction = typeof action.indent === 'string' ? actions[action.indent] : undefined;
             if (!beforeText || indentAction === undefined) {
                 return [];

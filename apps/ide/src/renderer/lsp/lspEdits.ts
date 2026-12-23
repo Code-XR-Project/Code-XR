@@ -1,4 +1,5 @@
 import { CLIENT_URI_SCHEME, LSP_EDIT_REFUSED } from '../../shared/lsp.ts';
+import { isRecord } from '../../shared/records.ts';
 
 /**
  * #287: a language server's `WorkspaceEdit` (rename, a code action) as the
@@ -37,10 +38,6 @@ const CLIENT_PREFIX = `${CLIENT_URI_SCHEME}:/`;
 
 function refuse(reason: string): never {
     throw new Error(`${LSP_EDIT_REFUSED}: ${reason}`);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**

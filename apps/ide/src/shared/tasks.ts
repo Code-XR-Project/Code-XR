@@ -8,6 +8,7 @@
 import { stripJsonc } from '@codexr/mcp-config/jsonc.js';
 import type { Problem } from './problems.ts';
 import type { TerminalCreated } from './api.ts';
+import { isRecord } from './records.ts';
 
 export type TaskSource = 'npm' | 'make' | 'user';
 /** The output parsers a task can feed the Problems panel with. */
@@ -343,8 +344,4 @@ export function shellCommand(shellPath: string, parts: readonly string[]): strin
     });
     // PowerShell runs a quoted program only with the call operator.
     return kind === 'powershell' && quoted[0]?.startsWith("'") ? `& ${quoted.join(' ')}` : quoted.join(' ');
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

@@ -2,6 +2,7 @@ import { LSP_EDIT_REFUSED } from '../../shared/lsp.ts';
 import type { DocumentRequestMethod } from './lspProtocol.ts';
 import { validRange } from './lspProtocol.ts';
 import { mapServerUris } from './lspUri.ts';
+import { isRecord } from '../../shared/records.ts';
 
 /**
  * What a language server answers, made safe for the renderer (#21, #287).
@@ -42,10 +43,6 @@ const MAX_WORKSPACE_SYMBOLS = 1_000;
 const MAX_TITLE_CHARS = 1_000;
 
 type ToClient = (serverUri: string) => string | null;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function refuse(reason: string): never {
     throw new Error(`${LSP_EDIT_REFUSED}: ${reason}`);
