@@ -124,6 +124,14 @@ test('through the tunnel: the link and a code to enter, no chat, no role of host
             assert.equal((await request(port, url)).status, 404);
             assert.equal((await request(port, '/')).status, 404);
             assert.equal((await request(port, `/join?invite=${invite}`)).status, 200);
+            // As a terminal that splits the link into two lines leaves it in a copy (#1195).
+            for (const pasted of [`/join?invite=${invite.slice(0, 9)}%20%20%20%20%20${invite.slice(9)}`, `/join?i%20%20%20%20%20nvite=${invite}`]) {
+                assert.equal((await request(port, pasted)).status, 200, pasted);
+            }
+            const half = await request(port, `/join?invite=${invite.slice(0, 9)}`);
+            assert.equal(half.status, 404);
+            assert.match(half.text, /This link is incomplete/);
+            assert.match((await request(port, `/join?invite=${'a'.repeat(invite.length)}`)).text, /no longer valid/);
             const codes = [];
             server.getRemoteSessionAuthority().onPairingRequest((event) => codes.push(event.code));
             const enter = async () => {
