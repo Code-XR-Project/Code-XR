@@ -257,6 +257,7 @@
   - `npm run bench:xr` also reports the CPU time of a whole frame and the pointer raycasting per frame.
 - **Dependency graph from the first second** (#1217): choosing it while it is still being made waits for it, instead of saying that an analysis is already running.
 - **Changing the chart** (#1230): a new chart comes with its dimensions already mapped, so the next analysis opens. A configuration left without a mapping recovers by itself.
+- **Saving a file keeps its recent activity** (#1233): the building lost its recent commits and its glow until the project was measured again.
 - **Exports** (#1232): the folder no longer carries the path of the project or of the home folder of the computer that made it.
 - **Failed analyses** (#1231): counted apart ("1 failed"), and choosing one offers the reason, Try Again and removing it.
 - **Ending a share** (#1229): only its guests lose access. A page of this computer keeps its place, and a link of it not opened yet still works.

@@ -7,16 +7,18 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 PYTHON_ROOT = PROJECT_ROOT / 'backend' / 'src'
-for extra_path in [PYTHON_ROOT, PYTHON_ROOT / 'utils', PYTHON_ROOT / 'tools']:
+for extra_path in [PYTHON_ROOT, PYTHON_ROOT / 'utils', PYTHON_ROOT / 'tools', PYTHON_ROOT / 'summaryFiles']:
     if str(extra_path) not in sys.path:
         sys.path.insert(0, str(extra_path))
 
 import git_heat  # noqa: E402
 from directory_analysis_engine import analyze_directory_entries  # noqa: E402
 from file_analysis_engine import build_file_payload  # noqa: E402
+from file_reanalysis_coordinator import analyze_file_summary, analyze_multiple_files  # noqa: E402
 from xr_field_schema import get_xr_schema  # noqa: E402
 
 HAS_GIT = shutil.which('git') is not None
@@ -66,6 +68,18 @@ class GitHeatTests(unittest.TestCase):
     def test_files_count_commits_in_the_window_before_the_last_commit(self):
         counts = git_heat.recent_commit_counts([self.path('a.py'), self.path('b.py'), self.path('c.py')])
         self.assertEqual(counts, {self.path('a.py'): 1, self.path('b.py'): 2, self.path('c.py'): 0})
+
+    def test_a_saved_file_is_measured_with_its_recent_commits(self):
+        # #1233: the re-analysis of a save gives what the full analysis gives.
+        names = ['a.py', 'b.py', 'c.py']
+        full = {entry['fileName']: entry for entry in analyze_directory_entries(self.repo, recursive=True)}
+        with mock.patch.object(git_heat, '_git', wraps=git_heat._git) as git:
+            entries = analyze_multiple_files([self.path(name) for name in names], names)
+        for name, entry in zip(names, entries):
+            self.assertEqual((entry['recentCommits'], entry['heat']), (full[name]['recentCommits'], full[name]['heat']))
+        logs = [call for call in git.call_args_list if call.args[0][0] == 'log' and '-1' not in call.args[0]]
+        self.assertEqual(len(logs), 1)
+        self.assertEqual(analyze_file_summary(self.path('b.py'))['recentCommits'], 2)
 
     def test_uncommitted_changes_count_as_one_more(self):
         Path(self.path('c.py')).write_text('def c():\n    return 3\n', encoding='utf-8')
