@@ -75,8 +75,8 @@ export interface LauncherAnswer {
     readonly note?: string;
     /** Settings `/code-xr config` changed, for Claude Code to store. */
     readonly set?: Readonly<Record<string, SettingValue>>;
-    /** A link for the clipboard: the plugin's hooks put it there (links.js), and `text` is for where they cannot. */
-    readonly copy?: string;
+    /** For the clipboard: the plugin's hooks put `value` there (links.js) and print `done`; `text` is for where they cannot. */
+    readonly copy?: { readonly value: string; readonly done: string };
     /** The scene is shared: the plugin's hooks show who wants to enter (share.js). */
     readonly shared?: true;
 }

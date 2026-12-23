@@ -89,8 +89,8 @@ test('#1194 the internet comes and goes over the local network, which stays as i
     assert.deepEqual(quiet.calls, ['share', 'stop']);
 
     // #1197: what share copy hands to the clipboard is the link of the mode it is in.
-    assert.equal((await launcher({ share: SHARE }).run('share copy')).copy, LINK);
-    assert.equal((await launcher().run('share copy')).copy, LOCAL.url);
+    assert.equal((await launcher({ share: SHARE }).run('share copy')).copy.value, LINK);
+    assert.equal((await launcher().run('share copy')).copy.value, LOCAL.url);
     assert.match((await quiet.run('share copy')).text, /no link to copy/);
 
     const both = launcher({ share: SHARE });
@@ -113,6 +113,8 @@ test('who waits, putting somebody out, stopping, and words it does not take', as
     const { run, calls } = launcher({ share: { ...SHARE, guests: ['Ana'], waiting: [{ name: 'Luis', code: '123456' }, { name: 'Eva', code: null }] } });
     const { text } = await run('share');
     assert.match(text, /Inside: Ana\.\nWaiting: Luis, code 123456\nWaiting: Eva, who failed too many codes/);
+    assert.deepEqual((await run('share copy code')).copy, { value: '123456', done: 'Copied the code of Luis: 123456' }, 'the last one with a code');
+    assert.match((await launcher({ share: SHARE }).run('share copy code')).text, /nobody waits/);
     assert.match((await run('share kick ana')).text, /^Ana is out/);
     assert.match((await run('share kick bob')).text, /No single guest is called "bob"\. Inside: Ana, Luis\./);
     for (const typed of ['share now', 'share confirm', 'share stop', 'share on now', 'share off now', 'share internet now', 'share internet off now', 'share chat all']) {
@@ -229,6 +231,7 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
     assert.doesNotMatch(knock.notices[0], /\u001b/, 'a name cannot write to the terminal');
     assert.match(knock.notices[0], new RegExp(`^Ana.* wants to enter.*${code}$`));
     assert.match(knock.status, new RegExp(code));
+    assert.deepEqual(knock.waiting.map((guest) => guest.code), [code], 'for the row above the prompt (#1199)');
     assert.equal(log.some((line) => line.includes(code)), false, 'no code in the server\'s log');
 
     // A wrong code is burnt, and a new one comes on its own.

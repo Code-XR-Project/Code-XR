@@ -412,9 +412,9 @@ export class HttpServer {
         return guests;
     }
 
-    /** #1166: a notice on the pages open on this computer, and on no other; how many got it. */
-    public notifyLocalViews(message: string): number {
-        return this.collaborationRoomServer?.sendToLocalViews(this.sessionApi.getCollaborationRoomId(), { type: 'host-notice', payload: { message } }) ?? 0;
+    /** #1166: a notice on the pages open on this computer, and on no other; how many got it. `code`: what its button copies. */
+    public notifyLocalViews(message: string, code?: string): number {
+        return this.collaborationRoomServer?.sendToLocalViews(this.sessionApi.getCollaborationRoomId(), { type: 'host-notice', payload: { message, code } }) ?? 0;
     }
 
     /** #178: sends `reveal-in-scene` to the room when `absolutePath` is under the analysed folder (#637: with the mode to show it in). */
