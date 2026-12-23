@@ -5,7 +5,6 @@ import { NetworkUtils } from './networkUtils';
 import { NetworkAccess, type NetworkCertificate, type NetworkOpening } from './networkListener';
 import { ScreenBroadcastSignalingServer } from './broadcast/screenBroadcastSignalingServer';
 import { CollaborationApplicationMessageContext, CollaborationMessage, CollaborationRoomServer } from './collaboration/collaborationRoomServer';
-import type { ParticipantRemovalResult } from './collaboration/roomTypes';
 import { CollaborationProfileManager } from '../collaboration/collaborationProfileManager';
 import { ConnectedParticipantSummary } from '../collaboration/connectedParticipant';
 import { RemoteSessionAuthority } from '../remote-access/remoteSessionAuthority';
@@ -349,35 +348,11 @@ export class HttpServer {
 
     /**
      * Disconnect one participant on the host's behalf, as when they are
-     * expelled inside the scene (handleParticipantRemoved).
+     * expelled inside the scene (PeopleAdmin.expel).
      */
     public removeParticipant(peerId: string): ParticipantRemovalOutcome {
         const result = this.collaborationRoomServer?.removeParticipant(this.sessionApi.getCollaborationRoomId(), peerId);
         return { removed: !!result?.removed, keptOut: !!result?.removed && !result.local };
-    }
-
-    /**
-     * A removed participant (from the host's UI or expelled inside the scene)
-     * leaves completely: their screen-broadcast and live sockets close too, a
-     * remote guest's session is revoked (COLLAB-ROOM-3, COLLAB-SYNC-10), and
-     * the link does not work for them again (#1228). A page of this computer is
-     * its person's, who is only disconnected.
-     */
-    private handleParticipantRemoved(result: ParticipantRemovalResult): void {
-        if (!result.removed || result.local) {
-            return;
-        }
-        this.expelled.expel(result.displayName ?? '', result.devices ?? []);
-        const sessionId = result.sessionId;
-        const isOut = (request: http.IncomingMessage): boolean => !this.isLocal(request)
-            && (this.expelled.has(deviceOf(request)) || (!!sessionId && this.remoteSessionAuthority.resolveCookie(request.headers.cookie)?.sessionId === sessionId));
-        this.broadcastSignalingServer?.closeWhere(isOut);
-        this.liveChannelEndpoint?.closeWhere(isOut);
-        this.collaborationRoomServer?.disconnectDevices((device) => this.expelled.has(device));
-        if (result.remote && sessionId) {
-            this.remoteSessionAuthority.revokeSession(sessionId);
-        }
-        this.peopleAdmin.publish();
     }
 
     public onConnectedParticipantsChanged(
@@ -808,7 +783,10 @@ export class HttpServer {
             cameWithLink: (request) => this.cameWithLink(request),
             handleApplicationMessage: (messageContext, message) => this.handleRoomMessage(messageContext, message),
         });
-        this.collaborationRoomServer.onParticipantRemoved((_roomId, result) => this.handleParticipantRemoved(result));
+        // Expelled from the scene or by the host: their screen-broadcast and live sockets close too (COLLAB-ROOM-3).
+        this.collaborationRoomServer.onParticipantRemoved((_roomId, result) => this.peopleAdmin.expel(result, (isOut) => {
+            [this.broadcastSignalingServer, this.liveChannelEndpoint].forEach((sockets) => sockets?.closeWhere((request) => !this.isLocal(request) && isOut(request)));
+        }));
         this.collaborationRoomServer.onParticipantsChanged(() => this.peopleAdmin.publish());
         if (this.config.analysisSessionId) {
             this.analysisHost.publishAnalysisViewState();

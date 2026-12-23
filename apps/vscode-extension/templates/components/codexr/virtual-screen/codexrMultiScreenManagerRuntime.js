@@ -218,15 +218,14 @@
       createWallControls: function () {
         const controlsRoot = document.createElement('a-entity');
         controlsRoot.setAttribute('id', 'codexrWallControls');
-        // Against the back wall, left of the analysis table, facing the
+        // Near the back wall, left of the analysis table, facing the
         // entrance: the panel is in view the moment you walk in, instead of
         // hanging on the side wall beside the spawn point where you had to
-        // turn to find it. Room is at z=-10 with depth 26, so the back wall
-        // sits at z=-23 and z=-22 keeps the same 1-unit clearance the main
-        // screen uses; the table spans x=-3.3..3.3, so x=-8.5 clears it.
+        // turn to find it. The table spans x=-3.3..3.3 and the side wall is at
+        // x=-11, so x=-8.3 clears both; z=-21 keeps its text legible.
         // It stands on the floor, under the panel of people beside the main
         // screen (#1228): refreshPanel raises it as it grows.
-        controlsRoot.setAttribute('position', '-8.5 2.5 -22');
+        controlsRoot.setAttribute('position', '-8.3 2.5 -21');
         controlsRoot.setAttribute('rotation', '0 0 0');
 
         // Backing plane: refreshPanel resizes it to fit the row count.
@@ -530,7 +529,7 @@
           + PANEL_LAYOUT.bottomPadding;
         this.panelPlane?.setAttribute('height', String(height));
         this.panelPlane?.setAttribute('position', `0 ${-height / 2} -0.01`);
-        this.controlsRoot?.setAttribute('position', `-8.5 ${height + 0.1} -22`);
+        this.controlsRoot?.setAttribute('position', `-8.3 ${height + 0.1} -21`);
       },
 
       getSceneSelector: function () {

@@ -22,7 +22,7 @@ export interface NameChangeDeps {
  * their browser's; anybody else is this computer's person, whose name is the
  * one of their settings, here and in every other scene.
  */
-export async function handleNameChange(request: http.IncomingMessage, response: http.ServerResponse, { authority, visitorNames, getRoom }: NameChangeDeps): Promise<void> {
+export async function handleNameChange(request: http.IncomingMessage, response: http.ServerResponse, deps: NameChangeDeps): Promise<void> {
     if (request.method !== 'POST') {
         sendErrorResponse(response, 405, 'Method not allowed');
         return;
@@ -38,23 +38,30 @@ export async function handleNameChange(request: http.IncomingMessage, response: 
         sendErrorResponse(response, 400, 'A name has between 2 and 32 characters');
         return;
     }
+    if (!await rename(request, response, customName, deps)) {
+        sendErrorResponse(response, 503, 'The name cannot be saved here');
+        return;
+    }
+    response.writeHead(204, { 'Cache-Control': 'no-store' });
+    response.end();
+}
+
+/** False when this computer keeps no profile. */
+async function rename(request: http.IncomingMessage, response: http.ServerResponse, customName: string, { authority, visitorNames, getRoom }: NameChangeDeps): Promise<boolean> {
     const session = authority.resolveCookie(request.headers.cookie);
     if (session?.remote) {
         const renamed = authority.renameSession(session.sessionId, customName);
         if (renamed) {
             getRoom()?.updateSessionProfile(renamed.sessionId, renamed.profile);
         }
-    } else if (visitorNames.isVisitor(request)) {
+        return true;
+    }
+    if (visitorNames.isVisitor(request)) {
         response.setHeader('Set-Cookie', visitorNames.cookieFor(customName));
         getRoom()?.updateDeviceProfile(deviceOf(request).id, visitorNames.profileCalled(customName));
-    } else {
-        const manager = CollaborationProfileManager.getInstance();
-        if (!manager) {
-            sendErrorResponse(response, 503, 'The name cannot be saved here');
-            return;
-        }
-        await manager.updateProfile({ ...manager.getConfiguration().profile, identityMode: customName ? 'custom' : 'anonymous', customName });
+        return true;
     }
-    response.writeHead(204, { 'Cache-Control': 'no-store' });
-    response.end();
+    const manager = CollaborationProfileManager.getInstance();
+    await manager?.updateProfile({ ...manager.getConfiguration().profile, identityMode: customName ? 'custom' : 'anonymous', customName });
+    return !!manager;
 }

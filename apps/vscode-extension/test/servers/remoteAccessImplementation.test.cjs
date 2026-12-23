@@ -219,7 +219,7 @@ test('the host can remove a guest from the participant modal and the tree contex
 
 test('participant removal is server-authoritative and revokes remote sessions', () => {
     const room = readProjectFile('src', 'core', 'server', 'collaboration', 'collaborationRoomServer.ts');
-    const httpServer = readProjectFile('src', 'core', 'server', 'httpServer.ts');
+    const peopleAdmin = readProjectFile('src', 'core', 'server', 'collaboration', 'peopleAdmin.ts');
     const authority = readProjectFile('src', 'core', 'remote-access', 'remoteSessionAuthority.ts');
 
     // Both kick paths share one wire format, so browsers cannot tell them apart.
@@ -230,7 +230,7 @@ test('participant removal is server-authoritative and revokes remote sessions', 
 
     // The room reports the session; the server owns revoking it.
     assertAbsent(readConcatenated(ROOM_SERVER_FILES), /revokeSession/, { canary: /private disconnectRemovedPeer\(/ });
-    assert.match(httpServer, /if \(result\.remote && sessionId\) \{\s*this\.remoteSessionAuthority\.revokeSession\(sessionId\)/);
+    assert.match(peopleAdmin, /if \(remote && sessionId\) \{\s*authority\.revokeSession\(sessionId\)/);
     assert.match(authority, /public revokeSession\(sessionId: string\): boolean/);
 });
 

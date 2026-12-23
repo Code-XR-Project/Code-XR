@@ -1,6 +1,7 @@
+import type * as http from 'http';
 import type { RemoteSessionAuthority } from '../../remote-access/remoteSessionAuthority';
-import type { CollaborationApplicationMessageContext, CollaborationMessage, CollaborationRoomServer } from './collaborationRoomServer';
-import type { ExpelledPeople, ExpelledPerson } from './expelledPeople';
+import type { CollaborationApplicationMessageContext, CollaborationMessage, CollaborationRoomServer, ParticipantRemovalResult } from './collaborationRoomServer';
+import { deviceOf, type ExpelledPeople, type ExpelledPerson } from './expelledPeople';
 import { isAdministrator } from './roomAudience';
 
 /**
@@ -61,6 +62,26 @@ export class PeopleAdmin {
             expelled: expelled.list(),
             origins: Object.fromEntries((getRoom()?.getConnectedParticipants(getRoomId()) ?? []).map(({ peerId, connectionScope }) => [peerId, connectionScope])),
         };
+    }
+
+    /**
+     * Whoever was removed leaves completely and the link does not work for them
+     * again: `closeSockets` ends what else they had open, their other tabs go,
+     * and a remote guest's session is revoked (COLLAB-ROOM-3, COLLAB-SYNC-10).
+     * A page of this computer is its person's, who is only disconnected.
+     */
+    public expel({ removed, local, remote, sessionId, displayName, devices }: ParticipantRemovalResult, closeSockets: (isOut: (request: http.IncomingMessage) => boolean) => void): void {
+        if (!removed || local) {
+            return;
+        }
+        const { authority, expelled, getRoom } = this.deps;
+        expelled.expel(displayName ?? '', devices ?? []);
+        closeSockets((request) => expelled.has(deviceOf(request)) || (!!sessionId && authority.resolveCookie(request.headers.cookie)?.sessionId === sessionId));
+        getRoom()?.disconnectDevices((device) => expelled.has(device));
+        if (remote && sessionId) {
+            authority.revokeSession(sessionId);
+        }
+        this.publish();
     }
 
     /** False when the message is not the panel's. */
