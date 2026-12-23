@@ -29,7 +29,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { RpcPeer } from './rpc.ts';
 import { decodeValue, encodeValue, type Base64 } from '../shared/jsonCodec.ts';
-import { aboutPanel, menuNodes, type MenuTemplateItem } from './menuModel.ts';
+import { menuNodes, type MenuTemplateItem } from './menuModel.ts';
 import { messageBoxRequest, messageBoxResult, type MessageBoxOptions } from './messageBox.ts';
 import { SCENE_NOTE_CHANNEL, SCENE_OPEN_IN_EDITOR_CHANNEL, SCENE_REFACTOR_CHANNEL, SCENE_SAVE_FILE_CHANNEL, sceneEvalScript, toSceneBridgeMessage } from '../shared/sceneBridge.ts';
 import { bundleAppDir } from '../main/installRoot.ts';
@@ -39,7 +39,6 @@ import { WEBVIEW_EVAL_RESULT_CHANNEL, toWebviewEvalResult, webviewEvalScript } f
 // -- The core connection -------------------------------------------------------
 
 let core: RpcPeer | null = null;
-const notYetLogged = new Set<string>();
 
 /** Connects the host to the Rust core. Called once by the sidecar's entry. */
 export function attachCore(peer: RpcPeer): void {
@@ -65,14 +64,6 @@ export function coreRequest(op: string, params?: unknown): Promise<unknown> {
 /** #485: the webview of a window label, as the main-process code knows it (null once gone). */
 export function contentsOfLabel(label: string): TauriWebContents | null {
     return contentsByLabel.get(label) ?? null;
-}
-
-/** Logs, once per feature, that something is not on Tauri yet and in which story it comes. */
-export function notYetOnTauri(feature: string, story: string): void {
-    if (!notYetLogged.has(feature)) {
-        notYetLogged.add(feature);
-        console.warn(`[code-xr-ide] ${feature}: not yet on Tauri (${story}).`);
-    }
 }
 
 // -- Paths and app identity -------------------------------------------------------
@@ -112,19 +103,13 @@ export interface QuitEvent {
     waitUntil(task: Promise<unknown>): void;
 }
 
-type PathName = 'userData' | 'appData' | 'temp' | 'home' | 'logs' | 'sessionData';
+type PathName = 'userData' | 'temp' | 'home';
 
 class TauriApp extends EventEmitter {
     /** An installed IDE: the core hands its resource folder over (CODEXR_RESOURCES, src-tauri/src/install.rs). */
     readonly isPackaged = Boolean(process.env['CODEXR_RESOURCES']);
-    readonly commandLine = { hasSwitch: (_name: string): boolean => false, appendSwitch: (): void => {} };
-    readonly dock = undefined;
     private version: string | null = null;
     private quitting = false;
-
-    getName(): string {
-        return APP_NAME;
-    }
 
     getVersion(): string {
         this.version ??= readVersion();
@@ -138,16 +123,11 @@ class TauriApp extends EventEmitter {
     getPath(name: PathName): string {
         switch (name) {
             case 'userData':
-            case 'sessionData':
                 return process.env['CODEXR_USER_DATA'] || path.join(appDataDir(), APP_NAME);
-            case 'appData':
-                return appDataDir();
             case 'temp':
                 return os.tmpdir();
             case 'home':
                 return os.homedir();
-            case 'logs':
-                return path.join(this.getPath('userData'), 'logs');
         }
         throw new Error(`Unknown path ${String(name)}.`);
     }
@@ -164,23 +144,6 @@ class TauriApp extends EventEmitter {
         return fromEnv.length > 0 ? fromEnv : [this.getLocale()];
     }
 
-    whenReady(): Promise<void> {
-        return Promise.resolve();
-    }
-
-    isReady(): boolean {
-        return true;
-    }
-
-    requestSingleInstanceLock(): boolean {
-        // The Rust core holds the single-instance lock.
-        return true;
-    }
-
-    enableSandbox(): void {
-        // The webview sandboxes its content processes itself.
-    }
-
     /** Quit: `will-quit` handlers run, then the core ends the app. */
     quit(): void {
         this.exit(0);
@@ -191,7 +154,6 @@ class TauriApp extends EventEmitter {
             return;
         }
         this.quitting = true;
-        this.emit('before-quit');
         // O3 (#505): handlers hand their asynchronous shutdown over with `waitUntil`; the core is asked
         // to end the app once all of it has settled, or after SHUTDOWN_GRACE_MS. The other handlers
         // still get the moment they always had.
@@ -204,12 +166,6 @@ class TauriApp extends EventEmitter {
             .finally(() => process.exit(code));
         // Whatever happens to the request, the process ends.
         setTimeout(() => process.exit(code), SHUTDOWN_GRACE_MS + 2000).unref();
-    }
-
-    /** The about panel options: the About item of the macOS application menu shows them (menu.rs). */
-    setAboutPanelOptions(options: Readonly<Record<string, unknown>>): void {
-        aboutPanelOptions = { ...options };
-        installMenu();
     }
 }
 
@@ -264,14 +220,6 @@ export class TauriWebContents extends EventEmitter {
         return this.url;
     }
 
-    getTitle(): string {
-        return 'Code-XR';
-    }
-
-    isLoading(): boolean {
-        return this.loadWaiters.length > 0;
-    }
-
     /** The window, then the keyboard into this webview (out of a scene view beside it). */
     focus(): void {
         hostNotify('webview.focus', { window: this.label });
@@ -283,10 +231,6 @@ export class TauriWebContents extends EventEmitter {
         return hostRequest('window.navigate', { window: this.label, url }).then(() => loaded);
     }
 
-    reload(): void {
-        void this.loadURL(this.url);
-    }
-
     /**
      * #489: runs the expression `code` in this app page and answers its value,
      * (the smoke run drives the window with it). A Tauri webview's eval answers nothing, so the core evaluates
@@ -296,14 +240,6 @@ export class TauriWebContents extends EventEmitter {
      */
     executeJavaScript(code: string, _userGesture?: boolean): Promise<unknown> {
         return evaluateIn(this.label, PAGE_EVAL_TIMEOUT_MS, (id) => hostRequest('webview.eval', { window: this.label, script: webviewEvalScript(id, code) }));
-    }
-
-    setWindowOpenHandler(): void {
-        // The Rust core refuses every new window (on_new_window).
-    }
-
-    getLastWebPreferences(): null {
-        return null;
     }
 
     close(): void {
@@ -350,19 +286,6 @@ export class TauriWebContents extends EventEmitter {
     }
 }
 
-export interface TauriWindowOptions {
-    readonly url: string;
-    readonly title?: string;
-    readonly width?: number;
-    readonly height?: number;
-    readonly minWidth?: number;
-    readonly minHeight?: number;
-    readonly show?: boolean;
-    readonly backgroundColor?: string;
-    /** The Content-Security-Policy header the core stamps on the app's pages. */
-    readonly csp: string;
-}
-
 let nextWindowId = 1;
 
 /** A Tauri window as the main-process code sees it, with its page's TauriWebContents. */
@@ -384,17 +307,6 @@ export class TauriBrowserWindow extends EventEmitter {
         this.webContents = new TauriWebContents(label);
         contentsByLabel.set(label, this.webContents);
         windowsByLabel.set(label, this);
-    }
-
-    /** Opens a window with one webview on `url` in the core; resolves once the page loaded. */
-    static async open(label: string, options: TauriWindowOptions): Promise<TauriBrowserWindow> {
-        const win = new TauriBrowserWindow(label);
-        const loaded = new Promise<void>((resolve) => {
-            win.webContents.once('did-finish-load', () => resolve());
-        });
-        await hostRequest('window.create', { window: label, ...options });
-        await loaded;
-        return win;
     }
 
     /**
@@ -431,16 +343,8 @@ export class TauriBrowserWindow extends EventEmitter {
         return this.destroyed;
     }
 
-    isMinimized(): boolean {
-        return false;
-    }
-
     isFocused(): boolean {
         return focusedLabel === this.label;
-    }
-
-    restore(): void {
-        hostNotify('window.focus', { window: this.label });
     }
 
     focus(): void {
@@ -511,7 +415,6 @@ export type WebContents = TauriWebContents;
 export const webContents = {
     fromId: (id: number): TauriWebContents | undefined => [...contentsByLabel.values()].find((contents) => contents.id === id),
     getAllWebContents: (): TauriWebContents[] => [...contentsByLabel.values()],
-    getFocusedWebContents: (): TauriWebContents | null => (focusedLabel ? contentsByLabel.get(focusedLabel) ?? null : null),
 };
 
 /** A window event the core reported (`window.event`). */
@@ -598,9 +501,6 @@ export const ipcMain = {
             throw new Error(`Attempted to register a second handler for '${channel}'.`);
         }
         invokeHandlers.set(channel, handler);
-    },
-    removeHandler(channel: string): void {
-        invokeHandlers.delete(channel);
     },
     /** One-way messages: only the scene view's bridge sends one (#16, #483: `scene.message`). */
     on(channel: string, listener: OneWayListener): void {
@@ -780,9 +680,6 @@ export const dialog = {
         const { window, options } = splitParent(first, second);
         const request = messageBoxRequest(window, options);
         return messageBoxResult(request, await hostRequest('dialog.message', request));
-    },
-    showErrorBox(title: string, content: string): void {
-        void hostRequest('dialog.message', messageBoxRequest(null, { type: 'error', title, message: title, detail: content })).catch(() => undefined);
     },
 };
 
@@ -1254,7 +1151,6 @@ class TauriMenu {
 
 let applicationMenu: TauriMenu | null = null;
 let menuClicks = new Map<string, MenuTemplateItem>();
-let aboutPanelOptions: Readonly<Record<string, unknown>> = {};
 let lastMenuSent = '';
 
 function installMenu(): void {
@@ -1268,7 +1164,7 @@ function installMenu(): void {
         return id;
     });
     menuClicks = clicks;
-    const params = { items, about: aboutPanel(aboutPanelOptions, 'Code-XR IDE', app.getVersion()) };
+    const params = { items, about: { name: 'Code-XR IDE', version: app.getVersion() } };
     // The IDE sets the menu again whenever a setting it shows may have moved; an unchanged one is not redrawn.
     const sent = JSON.stringify(params);
     if (sent === lastMenuSent) {
@@ -1297,7 +1193,6 @@ export const Menu = {
             void hostRequest('menu.set', { items: [], about: null }).catch(() => undefined);
         }
     },
-    getApplicationMenu: (): TauriMenu | null => applicationMenu,
 };
 
 /**
