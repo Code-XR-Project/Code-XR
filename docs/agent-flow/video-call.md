@@ -86,6 +86,31 @@ change at once.
 
 With voice turned off (`voice.enabled`) the idle caption is empty.
 
+## The conversation beside it (#1202)
+
+A panel attached to the right edge of the screen, turned a little towards you,
+keeps the conversation as a chat: what you said or typed on the right, what the
+AI answered on the left, the newest below.
+
+- While you talk, your words show there as they are heard, then as sent; then
+  "Claude Code is working…", what it says between its steps and its answer.
+  The message being read aloud has a blue outline.
+- It follows the newest message, a long one from its start. The arrows and the
+  mouse wheel over it move back, for you only; your next sentence, or going back
+  to the end, follows again. **Next (N)** skips to the next message, and a click
+  on the bottom line opens the box to type.
+- It moves, grows, turns and folds away with the screen, and stays while
+  somebody shares theirs. The legend of the screen goes to the left meanwhile.
+- The old pop-ups (live words, "Sent", the answer above the microphone, the
+  caption in a headset) show only when the panel cannot be read from where you
+  are.
+- Everybody on the local network reads it, a reload keeps it, and it ends with
+  the scene. Guests from other networks do not see it unless the host runs
+  `/code-xr share chat`; the extension and the IDE never send it to them.
+- Only what is said from the scene and its answers: a message typed in the
+  terminal or in the chat of the IDE is not there. Code blocks are named, not
+  shown: they are in the chat.
+
 ## How it is built
 
 `templates/components/codexr/agent-call/codexrAgentCallRuntime.js` reads, and drives nothing but the greeting:
@@ -100,6 +125,12 @@ what a broadcast screen shows while idle and `setIdleContentActive(on)` says
 whether it wants the panel; `build(container, { width, height })` works at the
 default screen size and is scaled with it.
 
+The conversation is `templates/components/codexr/agent-chat/codexrAgentChatRuntime.js`,
+one canvas on one plane, mounted with the screen's `setSidePanel(build)` and
+`setSidePanelActive(on)`. It draws the room's `agent-chat` entity, which only the
+server writes (`src/core/server/analysis/agentChatLog.ts`), plus the words being
+said, from `CodeXRVoiceRuntime.getState()`.
+
 Each face has its own scene and camera and is drawn into a texture of the size of
 its tile (960x540 for the whole panel), so the panel crops it like a real call.
 Characters are loaded when first needed and reused. At most 30 pictures a second, 15 when calm and for sub-agents,
@@ -111,6 +142,9 @@ only the mouth and the change of pose move.
 
 - `test/analysis/agentCallRuntime.test.cjs`: phases, captions, the idle slot.
 - `test/analysis/agentGreeting.test.cjs`: the greeting's phrases, who arrives and what the room gets.
+- `test/analysis/agentChatLog.test.cjs`, `agentChatRuntime.test.cjs` and
+  `test/servers/remoteGuestView.test.cjs`: the conversation on the server, its
+  panel, and who may read it.
 - `test/manual/collaboration-e2e/agent-voice.cjs`: the greeting with the real voice and three browsers.
 - `node test/runners/run-agent-call-harness.cjs` (`--shots DIR`, `--frames DIR`):
-  the whole call in Chromium, with real Web Audio.
+  the whole call in Chromium, with real Web Audio. `--chat` checks only the conversation.

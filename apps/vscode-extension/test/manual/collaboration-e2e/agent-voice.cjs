@@ -28,6 +28,8 @@ const WORKING = 'I am reading the reports service now, and then I will check its
 const ANSWER = 'The reports service is ready. I moved the totals to their own function, and the tests pass. '
   + 'The next step would be to do the same with the loans, because they repeat the same sum in three places.';
 const PRIVATE = [ASKED, 'reading the reports service', 'moved the totals', path.basename(work)];
+// The local network reads the conversation beside the screen (#1202); a guest through the tunnel does not.
+const PRIVATE_LAN = [path.basename(work)];
 const logs = [];
 const people = {};
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -212,7 +214,7 @@ async function run(mailbox, reopenLan, click) {
 /** #1200, #1203: a browser that wants a click. The one on the page that asks the name is enough; a page opened with none waits, and does not ask for it. */
 async function firstClick(made, address) {
   const greeted = (text) => people.host.evaluate((name) => window.__greetings.filter((greeting) => greeting.text.includes(name)).length, text);
-  const page = await lanGuest(made, logs, 'click', address, PRIVATE, 'Hera Syndulla');
+  const page = await lanGuest(made, logs, 'click', address, PRIVATE_LAN, 'Hera Syndulla');
   await until('the click that gave the name is enough to be greeted', async () => (await greeted('Hera Syndulla')) === 1, 60000);
   await until('and the greeting sounds there', async () => page.evaluate(() => { const loud = window.__peak > 0.01; window.__peak = 0; return loud; }), 20000);
   const tab = await page.context().newPage();
@@ -258,7 +260,7 @@ async function firstClick(made, address) {
     const scene = await openers[place]({ target: demo, kind: 'directory-deep', folder: demo, work });
     browsers.push(...await Promise.all([browser(), browser(), browser(), browser({ sound: 'click' })]));
     people.host = await host(browsers[0], logs, 'host', scene.url);
-    people.lan = await lanGuest(browsers[1], logs, 'lan', scene.lan, PRIVATE);
+    people.lan = await lanGuest(browsers[1], logs, 'lan', scene.lan, PRIVATE_LAN);
     people.tunnel = await tunnelGuest(browsers[2], logs, 'tunnel', { ...scene, private: PRIVATE });
     await Promise.all(Object.values(people).map((page) => page.waitForFunction(() => window.CodeXRCollaborationRuntime?.getClient?.()?.getState?.().peerId && window.CodeXRVoiceRuntime?.getState().mounted, null, { timeout: 60000 })));
     await run(mailbox, async () => {

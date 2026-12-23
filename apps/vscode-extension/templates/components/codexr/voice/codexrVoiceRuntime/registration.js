@@ -56,6 +56,8 @@
     listener: null,
     speechDeclined: false,
     sending: false,
+    // #1202: what is being said, before it is in the conversation.
+    draft: '',
     history: []
   };
 
@@ -169,6 +171,7 @@
       return Promise.resolve(entry.result);
     }
     voice.sending = true;
+    voice.draft = text;
     voice.hud?.hideReply();
     voice.hud?.setSending(text);
     return voice.link.send(text, lang).then(function (result) {
@@ -200,7 +203,7 @@
     if (!prose.text) { return Promise.resolve(null); }
     var last = voice.history[voice.history.length - 1];
     if (last && last.result?.ok) { last.progress = (last.progress || []).concat([text]); }
-    var item = { text: prose.text, from: message.agent?.label, more: false, working: true, last: last };
+    var item = { text: prose.text, from: message.agent?.label, more: false, working: true, last: last, at: message.at };
     // #1168: shown, never read: the person wants to hear the final answer alone (the queue holds only what is read).
     if (hostPreferences().readAloud === 'answer') {
       if (!voice.reading) { showReading(item); }
@@ -220,7 +223,7 @@
     // Already read while the chat worked (its last message was also its answer): not read twice.
     var heardAlready = prose.text && prose.text === voice.lastSpoken;
     voice.lastSpoken = null;
-    var item = { text: prose.text, from: reply.agent?.label, more: prose.cut, working: false, last: last };
+    var item = { text: prose.text, from: reply.agent?.label, more: prose.cut, working: false, last: last, at: reply.at };
     if (!prose.text || !voice.speaker || heardAlready) {
       // Nothing to read: shown at once, unless messages are still waiting to be read (it then shows when they are done).
       if (heardAlready) { markAnswer(item); } else if (!voice.reading) { showReading(item); } else { voice.readQueue.push(item); renderPending(); }
@@ -254,7 +257,7 @@
   function markAnswer(item) {
     var queued = voice.readQueue.filter(function (waiting) { return waiting.text === item.text; });
     queued.forEach(function (waiting) { waiting.working = false; });
-    if (voice.reading && voice.reading.text === item.text) { voice.reading.working = false; showReading(voice.reading); return; }
+    if (voice.reading && voice.reading.text === item.text) { voice.reading.working = false; voice.reading.at = item.at; showReading(voice.reading); return; }
     // Already read to the end: the panel shows it as the answer.
     if (!voice.reading && !queued.length) { showReading(item); }
   }
@@ -719,8 +722,8 @@
     });
     var heard = '';
     voice.listener = createLocalSpeechListener(root, {
-      onStart: function () { heard = ''; voice.hud.setListening(true); },
-      onPartial: function (text) { if (String(text || '').trim()) { heard = String(text).trim(); voice.hud.setInterim(heard); } },
+      onStart: function () { heard = ''; voice.draft = ''; voice.hud.setListening(true); },
+      onPartial: function (text) { if (String(text || '').trim()) { heard = String(text).trim(); voice.draft = heard; voice.hud.setInterim(heard); } },
       onTranscribing: function () { voice.hud.setListening(false); voice.hud.setTranscribing(heard); },
       onFinal: function (alternatives) { sendToAgent(alternatives, { typed: false }); },
       onError: function (code, detail) {
@@ -773,6 +776,8 @@
     stopListening: stopListening,
     openCommandBox: function () { return voice.hud ? voice.hud.openCommandBox() !== false : false; },
     setLang: setLang,
+    /** #1202: the conversation beside the shared screen can be read (codexr/agent-chat), so the pop-ups that repeat it stay away. */
+    setChatInView: function (inView) { voice.hud?.setChatInView(inView); },
     mount: mount,
     /** #714: the host's voice defaults as this page reads them. */
     hostPreferences: hostPreferences,
@@ -800,6 +805,9 @@
         readAloud: voice.speaker ? voice.speaker.enabled() : true,
         // #1175 follow-up: the message being read (its text) and how many wait after it.
         reading: voice.reading ? voice.reading.text : null,
+        readingAt: voice.reading ? voice.reading.at || 0 : 0,
+        // #1202: the person's words while they are said, transcribed or sent.
+        draft: voice.draft,
         pendingReplies: voice.readQueue.length,
         speech: voice.lastSpeech || null,
         // #1164: what the last press received (blocks 0 = the browser ran no audio; peak ~0 = silence) and, #1175,

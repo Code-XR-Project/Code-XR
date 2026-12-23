@@ -74,7 +74,11 @@
     '.cxv-reply .cxv-pending{display:none;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:#94a3b8}',
     '.cxv-reply .cxv-pending[data-count]:not([data-count="0"]){display:flex}',
     '.cxv-reply .cxv-pending-count{font-weight:600;color:' + ACCENT + '}',
-    '.cxv-reply .cxv-next{min-height:28px;padding:4px 10px}'
+    '.cxv-reply .cxv-next{min-height:28px;padding:4px 10px}',
+    // #1202: the conversation is in front of the person, on the panel beside the shared screen. What it says is not
+    // shown twice; a screen reader, which cannot read the panel, still gets it.
+    '#' + HUD_ID + '[data-chat-in-view] [data-chat]{position:absolute;width:1px;height:1px;padding:0;border:0;overflow:hidden;clip-path:inset(50%);pointer-events:none}',
+    '#' + HUD_ID + '[data-chat-in-view] [data-chat] button{display:none}'
   ].join('\n');
 
   var MIC_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/></svg>';
@@ -264,6 +268,8 @@
     var toastState = null;
     var agent = null;
     var agentCount = 0;
+    // #1202: the panel beside the shared screen is in front of the person.
+    var chatInView = false;
     // The chat's answer as the headset shows it (a notice: the DOM panel is invisible there).
     var replyVr = '';
     // #1175 follow-up: messages of the chat waiting to be read after the one shown.
@@ -283,7 +289,7 @@
     var row = el(doc, 'div', 'cxv-row');
     var mic = el(doc, 'button', 'cxv-mic', { type: 'button', 'data-codexr-voice': 'mic', 'data-state': 'idle' });
     var transcribingTimer = null;
-    var replyPanel = el(doc, 'div', 'cxv-reply cxv-panel', { 'data-codexr-voice': 'reply', 'aria-live': 'polite' });
+    var replyPanel = el(doc, 'div', 'cxv-reply cxv-panel', { 'data-codexr-voice': 'reply', 'data-chat': 'true', 'aria-live': 'polite' });
     row.appendChild(mic);
     hud.appendChild(replyPanel);
     hud.appendChild(toast);
@@ -354,8 +360,10 @@
       note.textContent = hudText(lang, supported ? 'boxNote' : 'boxNoteUnsupported', fill);
     }
 
-    function setCaptionContent(label, text, kind) {
+    /** `chat`: the panel beside the shared screen says it too (#1202). */
+    function setCaptionContent(label, text, kind, chat) {
       caption.innerHTML = '';
+      markChat(caption, chat);
       captionState = { label: kind ? label || '' : '', text: kind ? text || '' : '' };
       if (!kind) { caption.removeAttribute('data-kind'); updateVr(); return; }
       if (label) {
@@ -367,6 +375,11 @@
       caption.setAttribute('data-kind', kind);
       updateVr();
     }
+
+    function markChat(node, chat) {
+      if (chat) { node.setAttribute('data-chat', 'true'); } else { node.removeAttribute('data-chat'); }
+    }
+    function saidByPanel(node) { return chatInView && node.getAttribute('data-chat') === 'true'; }
 
     // ---- In-headset mirror ----------------------------------------------------
     function ensureVrPanel() {
@@ -385,12 +398,13 @@
 
     function updateVr() {
       if (!vrPanel || !vrPanel.immersive) { return; }
+      var captioned = !!caption.getAttribute('data-kind') && !saidByPanel(caption);
       var built = buildVrCaption({
-        override: vrPanel.override || (replyVr && pendingCount ? replyVr + ' (+' + pendingCount + ')' : replyVr),
+        override: vrPanel.override || (chatInView ? '' : replyVr && pendingCount ? replyVr + ' (+' + pendingCount + ')' : replyVr),
         listening: listening,
-        label: caption.getAttribute('data-kind') ? captionState.label : '',
-        text: caption.getAttribute('data-kind') ? captionState.text : '',
-        toast: toast.getAttribute('data-shown') === 'true' ? toastState : null
+        label: captioned ? captionState.label : '',
+        text: captioned ? captionState.text : '',
+        toast: toast.getAttribute('data-shown') === 'true' && !saidByPanel(toast) ? toastState : null
       }, scope.CodeXRTextFont || null);
       vrPanel.text.setAttribute('value', built.value);
       vrPanel.plane.setAttribute('height', String(built.height));
@@ -443,23 +457,29 @@
         if (!agent) { api.closeCommandBox(); }
         renderMic();
       },
+      /** #1202: the person can read the conversation beside the shared screen, so its pop-ups stay away. */
+      setChatInView: function (value) {
+        chatInView = !!value;
+        if (chatInView) { hud.setAttribute('data-chat-in-view', 'true'); } else { hud.removeAttribute('data-chat-in-view'); }
+        updateVr();
+      },
       hasAgent: function () { return !!agent; },
       setListening: function (value) {
         listening = !!value;
         renderMic();
         if (listening) {
-          setCaptionContent(hudText(lang, 'listening'), '\u2026', 'interim');
+          setCaptionContent(hudText(lang, 'listening'), '\u2026', 'interim', true);
         } else if (caption.getAttribute('data-kind') === 'interim') {
           // Ended without a result: no stale "Listening..." left behind.
           setCaptionContent('', '', null);
         }
       },
       // #697: the words heard so far.
-      setInterim: function (text) { setCaptionContent(hudText(lang, 'listening'), text + '\u2026', 'interim'); },
-      setHeard: function (text, typed) { setCaptionContent(hudText(lang, typed ? 'typed' : 'heard'), '\u201C' + text + '\u201D', 'final'); },
+      setInterim: function (text) { setCaptionContent(hudText(lang, 'listening'), text + '\u2026', 'interim', true); },
+      setHeard: function (text, typed) { setCaptionContent(hudText(lang, typed ? 'typed' : 'heard'), '\u201C' + text + '\u201D', 'final', true); },
       setHint: function (text) { setCaptionContent('', text, text ? 'hint' : null); },
       /** #1159: the sentence is on its way to the chat. */
-      setSending: function (text, to) { setCaptionContent(hudText(lang, 'sending', { agent: to || agentName() }), '\u201C' + text + '\u201D\u2026', 'thinking'); },
+      setSending: function (text, to) { setCaptionContent(hudText(lang, 'sending', { agent: to || agentName() }), '\u201C' + text + '\u201D\u2026', 'thinking', true); },
       /** #1159: the chat's answer (its prose), until closed or the next sentence; `more` when something was left out. */
       /** `working`: a message the chat wrote while it works (#1164), not its answer yet. */
       showReply: function (text, from, more, working) {
@@ -522,6 +542,8 @@
         toast.appendChild(icon);
         toast.appendChild(body);
         toastState = { ok: !!result.ok, message: String(result.message || ''), heard: heard ? String(heard) : '' };
+        // "Sent" is the sentence in the conversation; a failure is always shown.
+        markChat(toast, result.ok && result.intent !== 'speech');
         toast.setAttribute('data-ok', result.ok ? 'true' : 'false');
         toast.setAttribute('data-intent', result.intent || '');
         toast.setAttribute('data-shown', 'true');
@@ -568,7 +590,7 @@
           var seconds = Math.floor((Date.now() - startedAt) / 1000);
           if (seconds === shown) { return; }
           shown = seconds;
-          setCaptionContent(label, words + (seconds >= 2 ? '\u2026 ' + seconds + ' s' : '\u2026'), 'thinking');
+          setCaptionContent(label, words + (seconds >= 2 ? '\u2026 ' + seconds + ' s' : '\u2026'), 'thinking', true);
         }
         render();
         transcribingTimer = scope.setInterval(function () {

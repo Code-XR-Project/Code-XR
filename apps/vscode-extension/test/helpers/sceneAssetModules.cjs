@@ -34,6 +34,7 @@ const SCENE_ASSET_MODULES = [
     'drillDownComponentAsset',
     'voiceComponentAsset',
     'agentCallComponentAsset',
+    'agentChatComponentAsset',
     'guideScreenComponentAsset',
     'logoComponentAsset',
     'textFontComponentAsset',

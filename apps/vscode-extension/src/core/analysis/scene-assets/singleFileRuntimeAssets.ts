@@ -20,6 +20,7 @@ export interface SingleFileRuntimeAsset {
 
 export const SINGLE_FILE_RUNTIME_ASSETS = {
     agentCall: { outputName: 'codexrAgentCallRuntime.js', folder: ['codexr', 'agent-call'], label: 'Code-XR agent call runtime' },
+    agentChat: { outputName: 'codexrAgentChatRuntime.js', folder: ['codexr', 'agent-chat'], label: 'Code-XR agent chat runtime' },
     avatar: { outputName: 'codexrAvatarRuntime.js', folder: ['codexr', 'avatar'], label: 'Code-XR avatar runtime' },
     codexrDebug: { outputName: 'codexrDebugRuntime.js', folder: ['codexr', 'debug'], label: 'Code-XR debug runtime' },
     common: { outputName: 'codexrCommonRuntime.js', folder: ['common'], label: 'Code-XR common runtime' },
