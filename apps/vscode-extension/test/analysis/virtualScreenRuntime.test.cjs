@@ -73,7 +73,6 @@ test('virtual screen runtime includes WebRTC broadcasting primitives and shared-
     const httpServerSource = readProjectFile('src', 'core', 'server', 'httpServer.ts');
     const sessionApiSource = readProjectFile('src', 'core', 'server', 'collaboration', 'collaborationSessionApi.ts');
     const broadcastServerSource = readProjectFile('src', 'core', 'server', 'broadcast', 'screenBroadcastSignalingServer.ts');
-    const runtimeIndexSource = readProjectFile('src', 'core', 'server', 'launchServerWithFile.ts');
 
     assert.match(runtimeSource, /broadcastEnabled: true/);
     assert.match(runtimeSource, /signalingPath: '\/codexr-broadcast'/);
@@ -174,8 +173,6 @@ test('virtual screen runtime includes WebRTC broadcasting primitives and shared-
     assert.match(httpServerSource, /new CollaborationRoomServer\(server, '\/codexr-room'/);
     assert.match(httpServerSource, /ScreenBroadcastSignalingServer/);
     assert.match(httpServerSource, /new ScreenBroadcastSignalingServer\(/);
-    assert.match(runtimeIndexSource, /CollaborationRoomServer/);
-    assert.match(runtimeIndexSource, /ScreenBroadcastSignalingServer/);
 });
 
 test('virtual screen runtime requests screen audio and exposes broadcast-aware state without a DOM', async () => {

@@ -61,14 +61,12 @@ export const DEFAULT_SERVER_SETTINGS: ServerSettings = {
 export class ServerSettingsManager {
     private static instance: ServerSettingsManager;
     private settings: ServerSettings;
-    private context: CoreContext;
     private readonly SETTINGS_FILENAME = 'server-settings.json';
     private settingsFilePath: string;
     private initializationPromise: Promise<void> | null = null;
     private initialized = false;
 
     private constructor(context: CoreContext) {
-        this.context = context;
         this.settings = { ...DEFAULT_SERVER_SETTINGS, configNonce: generateNonce() };
         this.settingsFilePath = path.join(context.globalStorageUri.fsPath, this.SETTINGS_FILENAME);
         this.ensureStorageDirectory();
@@ -113,24 +111,10 @@ export class ServerSettingsManager {
     }
 
     /**
-     * Backward-compatible restore entry point.
-     */
-    public async restoreServerSettings(): Promise<void> {
-        await this.ensureInitialized();
-    }
-
-    /**
      * Get current server settings.
      */
     public getServerSettings(): ServerSettings {
         return this.deepMerge({}, this.settings);
-    }
-
-    /**
-     * Get extension context.
-     */
-    public getExtensionContext(): CoreContext {
-        return this.context;
     }
 
     /**

@@ -14,7 +14,6 @@ import { VOICE_SPEECH_MESSAGE, VOICE_STREAM_MESSAGE } from '../../voice/speechPr
  * Resolves false for anything that is not one of the two dictation
  * messages, which the caller drops.
  */
-export const DICTATION_MESSAGE_TYPES: readonly string[] = Object.freeze([VOICE_SPEECH_MESSAGE, VOICE_STREAM_MESSAGE]);
 
 export interface DictationPage {
     /** Unique per page (one IDE window, one Dictate Prompt panel). */

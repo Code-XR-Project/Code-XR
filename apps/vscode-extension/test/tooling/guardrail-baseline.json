@@ -24,13 +24,13 @@
     },
     "catch.consoleOnly": 0,
     "catch.emptyNoComment": 0,
-    "any.total": 82,
+    "any.total": 80,
     "any.byModule": {
       "app": 8,
-      "core/analysis": 13,
+      "core/analysis": 12,
       "core/charts": 6,
       "core/python-env": 5,
-      "core/server": 9,
+      "core/server": 8,
       "features/active-servers": 1,
       "features/analysis": 10,
       "features/examples": 3,
@@ -88,8 +88,8 @@
   },
   "informational": {
     "src.files": 621,
-    "src.lines": 106487,
-    "src.functions": 9258,
+    "src.lines": 106275,
+    "src.functions": 9245,
     "src.unreachableLines": 2700,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -108,7 +108,7 @@
       "src/core/analysis/parsers/fileXRParser.ts": 3,
       "src/core/analysis/processors/analysisBootstrap.ts": 2,
       "src/core/analysis/python/executePython.ts": 2,
-      "src/core/analysis/session-servers/serverLaunchOrchestrator.ts": 2,
+      "src/core/analysis/session-servers/serverLaunchOrchestrator.ts": 1,
       "src/core/analysis/session/analysisSession.ts": 1,
       "src/core/analysis/utils/themeUtils.ts": 1,
       "src/core/charts/processing/templateProcessor.ts": 2,
@@ -117,7 +117,6 @@
       "src/core/python-env/venvManager.ts": 5,
       "src/core/server/http/httpRespond.ts": 1,
       "src/core/server/httpsTlsOptions.ts": 1,
-      "src/core/server/launchServerWithFile.ts": 1,
       "src/core/server/multiServerLauncher.ts": 1,
       "src/core/server/serverFactory.ts": 1,
       "src/core/server/serverSettingsManager.ts": 4,
@@ -200,7 +199,7 @@
         "count": 2
       },
       {
-        "file": "src/core/analysis/session-servers/serverLaunchOrchestrator.ts",
+        "file": "src/core/charts/processing/templateProcessor.ts",
         "count": 2
       }
     ],

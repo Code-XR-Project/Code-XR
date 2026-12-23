@@ -67,31 +67,16 @@ export const LIVE_MESSAGE_TYPES = [
 
 export type LiveMessageType = typeof LIVE_MESSAGE_TYPES[number];
 
-/** What every message on the wire looks like. */
-export interface LiveChannelEnvelope {
-    readonly v: number;
-    readonly type: LiveMessageType;
-    readonly channel: string;
-    /** Count of non-heartbeat messages published on this channel by this hub. */
-    readonly revision: number;
-    /** Random id of the hub instance; a new one means the server restarted. */
-    readonly epoch: string;
-    readonly timestamp: string;
-    readonly [field: string]: unknown;
-}
-
 /** Fields reserved by the envelope; a payload cannot override them. */
 const RESERVED_FIELDS = new Set(['v', 'type', 'channel', 'revision', 'epoch', 'timestamp']);
-
-export function isLiveMessageType(value: unknown): value is LiveMessageType {
-    return typeof value === 'string' && (LIVE_MESSAGE_TYPES as readonly string[]).includes(value);
-}
 
 /** Builds the envelope for one message. Reserved fields in `payload` are ignored. */
 export function encodeLiveMessage(input: {
     type: LiveMessageType;
     channel: string;
+    /** Count of non-heartbeat messages published on this channel by this hub. */
     revision: number;
+    /** Random id of the hub instance; a new one means the server restarted. */
     epoch: string;
     payload?: Readonly<Record<string, unknown>>;
     now?: Date;

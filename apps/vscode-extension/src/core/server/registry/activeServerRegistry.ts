@@ -211,20 +211,6 @@ export class ActiveServerRegistry {
     }
 
     /**
-     * Check if a server is registered
-     */
-    public hasServer(serverId: string): boolean {
-        return this.servers.has(serverId);
-    }
-
-    /**
-     * Get count of active servers
-     */
-    public getServerCount(): number {
-        return this.servers.size;
-    }
-
-    /**
      * Get count of running servers
      */
     public getRunningServerCount(): number {
@@ -263,42 +249,6 @@ export class ActiveServerRegistry {
         }
 
         return removedCount;
-    }
-
-    /**
-     * Get registry statistics
-     */
-    public getStats(): {
-        total: number;
-        running: number;
-        stopped: number;
-        error: number;
-        byMode: { [mode: string]: number };
-        byCertMode: { [mode: string]: number };
-    } {
-        const servers = this.getAllServers();
-        
-        const stats = {
-            total: servers.length,
-            running: 0,
-            stopped: 0,
-            error: 0,
-            byMode: {} as { [mode: string]: number },
-            byCertMode: {} as { [mode: string]: number }
-        };
-
-        for (const server of servers) {
-            // Count by status
-            stats[server.status]++;
-            
-            // Count by launch mode
-            stats.byMode[server.launchMode] = (stats.byMode[server.launchMode] || 0) + 1;
-            
-            // Count by cert mode
-            stats.byCertMode[server.certMode] = (stats.byCertMode[server.certMode] || 0) + 1;
-        }
-
-        return stats;
     }
 
     /**
