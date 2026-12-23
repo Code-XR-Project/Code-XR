@@ -596,8 +596,8 @@ test('XR live reload signals normal analysis readiness after Babia stabilization
   assert.match(source, /CodeXRNormalAnalysisRefreshRuntime/);
   assert.match(source, /waitForChartsStable/);
   assert.match(source, /codexr-normal-analysis-refreshed/);
-  assert.match(source, /dataRefresh-boats-settled/);
-  assert.match(source, /analysis-updated-boats-settled/);
+  // The reasons themselves are pinned step by step in liveReloadClient.test.cjs.
+  assert.match(source, /reason \+ '-boats-settled'/);
 });
 
 test('dependency server preserves cached datasets and no longer accepts granularity', () => {

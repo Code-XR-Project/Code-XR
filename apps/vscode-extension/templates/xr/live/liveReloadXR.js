@@ -147,10 +147,8 @@
     function handleLiveMessage(message) {
       switch (message.type) {
         case 'analysis-updated':
-          handleAnalysisUpdated(message);
-          break;
         case 'dataRefresh':
-          handleDataRefresh(message);
+          refreshScene(message.type);
           break;
         default:
           liveReloadDebugLog(' Live message ignored:', message.type);
@@ -169,9 +167,9 @@
       liveChannel = window.CodeXRLiveChannel.connect({
         onMessage: handleLiveMessage,
         onStatus: setLiveReloadStatus,
-        onResync: function (greeting) {
+        onResync: function () {
           liveReloadDebugLog(' Live channel resync after a reconnect');
-          handleDataRefresh(greeting);
+          refreshScene('dataRefresh');
         }
       });
       return liveChannel;
@@ -244,127 +242,66 @@
       return true;
     }
 
-    // Handle analysis-updated events
-    function handleAnalysisUpdated(event) {
-      liveReloadDebugLog(' Received analysis-updated event:', event);
+    // The two messages that refresh the scene. After a re-analysis
+    // ('analysis-updated') the charts are told that their data was loaded and get
+    // back the mapping and the debug state a rebuild loses; 'dataRefresh' only
+    // reads the same sources again.
+    const SCENE_REFRESHES = {
+      'analysis-updated': {
+        dataSelector: '#data, [babia-queryjson]',
+        settleMs: 260,
+        rebuildsCharts: true,
+        noDataWarning: ' No data entities found for refresh'
+      },
+      dataRefresh: {
+        dataSelector: '[babia-queryjson]',
+        settleMs: 240,
+        rebuildsCharts: false,
+        noDataWarning: ' No babia-queryjson data entities found for refresh'
+      }
+    };
 
-      // Find data entities using all provided selectors
-      let dataEntities = [];
-      
-      dataEntities = [...dataEntities, ...document.querySelectorAll('#data')];
-      dataEntities = [...dataEntities, ...document.querySelectorAll('[babia-queryjson]')];
-      
+    function refreshScene(reason) {
+      const refresh = SCENE_REFRESHES[reason];
+      const dataEntities = document.querySelectorAll(refresh.dataSelector);
       const chartEntities = getChartEntities();
-      const containsBoatsChart = hasBoatsChart(chartEntities);
-      const refreshGeneration = getNormalRefreshRuntime().begin('analysis-updated');
+      const refreshGeneration = getNormalRefreshRuntime().begin(reason);
+      if (dataEntities.length === 0) {
+        console.warn(refresh.noDataWarning);
+        void completeNormalRefresh(refreshGeneration, reason + '-no-data', refresh.rebuildsCharts ? chartEntities : []);
+        return;
+      }
 
-      // Preserve custom mapping UI state across chart component rebuilds
       const mappingUiRuntime = window.CodeXRMappingUiRuntime;
-      const mappingUiState = mappingUiRuntime && typeof mappingUiRuntime.getState === 'function'
-        ? mappingUiRuntime.getState()
-        : null;
+      const mappingUiState = mappingUiRuntime?.getState?.() ?? null;
       const chartDebugRuntime = window.CodeXRChartDebug;
-      const chartDebugState = chartDebugRuntime && typeof chartDebugRuntime.getState === 'function'
-        ? chartDebugRuntime.getState()
-        : null;
+      const chartDebugState = chartDebugRuntime?.getState?.() ?? null;
+      const timestamp = Date.now();
+      liveReloadDebugLog(' Refreshing ' + dataEntities.length + ' data entities');
+      dataEntities.forEach(dataEntity => {
+        if (bustDataSource(dataEntity, timestamp) && refresh.rebuildsCharts) {
+          setTimeout(() => dataEntity.emit('data-loaded', {}), 100);
+        }
+      });
 
-      if (dataEntities.length > 0) {
-        const timestamp = Date.now();
-        liveReloadDebugLog(' Refreshing ' + dataEntities.length + ' data entities');
-        
-        // Update each data entity (once, even when it matches both selectors)
-        Array.from(new Set(dataEntities)).forEach(dataEntity => {
-          if (bustDataSource(dataEntity, timestamp)) {
-            // Trigger data refresh event after a short delay
-            setTimeout(() => {
-              dataEntity.emit('data-loaded', {});
-              liveReloadDebugLog(' Data entity refreshed');
-            }, 100);
-          }
-        });
-
-        // Let Babia rebuild from refreshed data/tree sources and only renormalize after the source pipeline settles.
-        setTimeout(() => {
+      // Babia rebuilds from the refreshed sources first; the charts are only
+      // normalized again once that has settled.
+      const settle = (settledReason) => {
+        if (refresh.rebuildsCharts) {
           restoreXrUiState(mappingUiRuntime, mappingUiState, chartDebugRuntime, chartDebugState);
-          renormalizeChartContainment('analysis-updated', mappingUiRuntime);
-        }, 260);
-
-        if (containsBoatsChart) {
-          setTimeout(() => {
-            restoreXrUiState(mappingUiRuntime, mappingUiState, chartDebugRuntime, chartDebugState);
-            renormalizeChartContainment('analysis-updated-boats-settled', mappingUiRuntime);
-            void completeNormalRefresh(
-              refreshGeneration,
-              'analysis-updated-boats-settled',
-              chartEntities
-            );
-          }, 900);
-        } else {
-          setTimeout(() => {
-            void completeNormalRefresh(refreshGeneration, 'analysis-updated', chartEntities);
-          }, 300);
         }
-      } else {
-        console.warn(' No data entities found for refresh');
-      }
-      if (dataEntities.length === 0) {
-        void completeNormalRefresh(refreshGeneration, 'analysis-updated-no-data', chartEntities);
-      }
-    }
-
-
-    // Handle dataRefresh events
-    function handleDataRefresh(event) {
-      liveReloadDebugLog(' Received dataRefresh event:', event);
-      liveReloadDebugLog(' Reloading data.json for XR chart refresh...');
-      
-      // Simple approach: just reload the data entities with cache busting
-      // A-Frame will automatically re-render charts with fresh data
-      const dataEntities = document.querySelectorAll('[babia-queryjson]');
-      const refreshGeneration = getNormalRefreshRuntime().begin('dataRefresh');
-      
-      if (dataEntities.length > 0) {
-        const timestamp = Date.now();
-        liveReloadDebugLog(' Refreshing ' + dataEntities.length + ' data entities with cache busting');
-        
-        dataEntities.forEach(dataEntity => {
-          // Simple cache busting - let A-Frame handle the rest
-          if (bustDataSource(dataEntity, timestamp)) {
-            liveReloadDebugLog(' Data entity refreshed with cache busting');
-          }
-        });
-
-        const chartEntities = getChartEntities();
-        const containsBoatsChart = hasBoatsChart(chartEntities);
-
+        renormalizeChartContainment(settledReason, mappingUiRuntime);
+      };
+      setTimeout(() => settle(reason), refresh.settleMs);
+      if (hasBoatsChart(chartEntities)) {
         setTimeout(() => {
-          renormalizeChartContainment('dataRefresh', window.CodeXRMappingUiRuntime);
-        }, 240);
-
-        if (containsBoatsChart) {
-          setTimeout(() => {
-            renormalizeChartContainment('dataRefresh-boats-settled', window.CodeXRMappingUiRuntime);
-            void completeNormalRefresh(
-              refreshGeneration,
-              'dataRefresh-boats-settled',
-              chartEntities
-            );
-          }, 900);
-        } else {
-          setTimeout(() => {
-            void completeNormalRefresh(refreshGeneration, 'dataRefresh', chartEntities);
-          }, 300);
-        }
-        
-        liveReloadDebugLog(' XR data refresh completed - A-Frame will handle chart updates');
+          settle(reason + '-boats-settled');
+          void completeNormalRefresh(refreshGeneration, reason + '-boats-settled', chartEntities);
+        }, 900);
       } else {
-        console.warn(' No babia-queryjson data entities found for refresh');
-      }
-      if (dataEntities.length === 0) {
-        void completeNormalRefresh(refreshGeneration, 'dataRefresh-no-data', []);
+        setTimeout(() => void completeNormalRefresh(refreshGeneration, reason, chartEntities), 300);
       }
     }
-
 
     if (liveReloadDisabled) {
       setLiveReloadStatus('disabled');
