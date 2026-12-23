@@ -48,15 +48,16 @@ async function talk(mailbox, asked, answer) {
 async function run(mailbox, scene, phone) {
   people.host = await host(await phone(null), logs, 'host', scene.url);
   people.lan = await lanGuest(await phone(PHONE), logs, 'lan', scene.lan);
-  people.internet = await tunnelGuest(await phone(PHONE), logs, 'internet', scene);
   await until('chat to talk to', () => people.host.evaluate(() => window.CodeXRVoiceRuntime?.getState().available));
 
   await talk(mailbox, 'What does the parser do?', 'It reads **28 languages**.');
   await reads('host', '28 languages');
   await reads('lan', '28 languages');
+  await until('whole panel in the view of lan', async () => (await inside(people.lan)).join() === 'true,true', 20000);
+  await shot('lan', 'phone-lan');
+  people.internet = await tunnelGuest(await phone(PHONE), logs, 'internet', scene);
   await people.host.waitForTimeout(1500);
   assert.deepEqual((await panel(people.internet))?.texts, [], 'the internet, not before the chat is shared');
-  await shot('lan', 'phone-lan');
 
   console.log((await scene.shareChat()).text);
   await reads('internet', '28 languages');

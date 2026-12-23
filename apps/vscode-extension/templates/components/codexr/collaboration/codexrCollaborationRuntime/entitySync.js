@@ -27,6 +27,7 @@
           handleSnapshotEntities(message.payload?.entities || []);
           replaceParticipants(message.payload?.participants || []);
           shared.presenterPeerId = message.payload?.presenterPeerId || null;
+          standAside(message.payload?.presence || []);
           handleSnapshotPresence(message.payload?.presence || []);
           emitStateChanged();
           return;

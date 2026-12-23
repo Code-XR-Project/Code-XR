@@ -53,6 +53,29 @@
       return body;
     }
 
+    // #1208: every page opens the scene on the same spot, so whoever joins would
+    // stand inside the avatar of who is there, which fills their view. A guest
+    // takes a free place beside it, once: a connection that comes back does not
+    // move anybody. The person of this computer stays where the scene opens.
+    const PLACES = [1.6, -1.6, 3.2, -3.2, 4.8, -4.8];
+    const PLACE_ROOM = 1.2;
+
+    function standAside(presenceStates) {
+      const rig = getBodyEntity();
+      const start = rig?.object3D?.position;
+      if (shared.stoodAside || shared.localView || !start || rig === getHeadEntity() || isImmersiveView()) {
+        return;
+      }
+      shared.stoodAside = true;
+      const others = (Array.isArray(presenceStates) ? presenceStates : [])
+        .filter(function (other) { return other?.peerId !== shared.peerId && other?.body?.position; })
+        .map(function (other) { return other.body.position; });
+      const free = PLACES.find(function (x) {
+        return others.every(function (other) { return Math.hypot(other.x - start.x - x, other.z - start.z) >= PLACE_ROOM; });
+      });
+      start.x += free ?? PLACES[others.length % PLACES.length];
+    }
+
     // The laser the others see is the one this person sees: the world ray of
     // the controller whose raycaster is enabled (codexr-pointer-policy keeps
     // one at a time, and it may be the left hand), along the raycaster's own

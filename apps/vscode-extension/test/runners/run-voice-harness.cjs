@@ -507,7 +507,8 @@ async function runVoiceOfferScenario(browser, server) {
     assert.deepEqual(await queue(), ['Primero leo las pruebas.', 2]);
     assert.deepEqual(await page.evaluate(() => window.__spoken.filter((entry) => entry.text).map((entry) => entry.text)), ['Primero leo las pruebas.'], 'the next waits until this one has been heard');
     await shot(page, '13-reading-queue');
-    await page.evaluate(() => window.CodeXRVoiceRuntime.skipReading());
+    // As a click on Next in the panel, which takes the focus out of the typed box.
+    await page.evaluate(() => { document.activeElement.blur(); window.CodeXRVoiceRuntime.skipReading(); });
     await page.waitForFunction(() => window.__spoken.filter((entry) => entry.text).length >= 2, null, { timeout: 3000 });
     assert.deepEqual(await queue(), ['Ahora las paso.', 1]);
     await page.keyboard.press('n');

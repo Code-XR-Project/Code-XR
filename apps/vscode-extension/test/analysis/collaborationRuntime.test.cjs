@@ -697,6 +697,27 @@ test('a local view sends the camera only when the person moves it, never its sta
     assert.equal(view.selfViews(socket).length, 1, 'an unchanged camera is not sent again');
 });
 
+test('#1208 who joins stands at a free place beside the others, once; the person of this computer stays', async () => {
+    const join = async (localView, others) => {
+        const view = createSelfViewHarness();
+        const start = view.rig.object3D.position.x;
+        const socket = await view.connect();
+        const enter = () => {
+            view.receive(socket, { type: 'room-joined', peerId: 'me', roomId: 'r', payload: { localView } });
+            view.receive(socket, { type: 'room-snapshot', payload: { participants: [], entities: [], presence: others.map((x, index) => ({ peerId: `p${index}`, body: { position: { ...view.rig.object3D.position, x: start + x } } })) } });
+        };
+        enter();
+        const moved = view.rig.object3D.position.x - start;
+        enter();
+        assert.equal(view.rig.object3D.position.x - start, moved, 'a connection that comes back moves nobody');
+        return Math.round(moved * 10) / 10;
+    };
+    assert.equal(await join(true, [0]), 0);
+    assert.equal(await join(false, [0]), 1.6);
+    assert.equal(await join(false, [0, 1.6]), -1.6);
+    assert.equal(await join(false, [0, 1.6, -1.6]), 3.2);
+});
+
 test('an unchanged pose is not sent again every frame (lastSeenAt is not part of the comparison)', async () => {
     const view = createSelfViewHarness();
     const socket = await view.connect();

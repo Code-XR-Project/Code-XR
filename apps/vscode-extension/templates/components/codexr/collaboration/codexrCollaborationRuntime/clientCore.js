@@ -40,6 +40,7 @@
       presenceRoot: null,
       cursorOverlayRoot: null,
       localView: false,
+      stoodAside: false,
       selfViewBaselinePending: true,
       selfViewSignature: '',
       pendingSelfView: null,
