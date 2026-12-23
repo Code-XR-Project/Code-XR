@@ -151,6 +151,7 @@ async function openPage(browser, url, options = {}) {
     await routeFonts(page);
     await page.addInitScript(installFakeSpeech, { supported: options.supported !== false, state: options.speechState || 'ready' });
     await page.addInitScript(installFakeAgent, { agents: options.agents || [] });
+    await page.addInitScript(installFakeScreen);
     if (options.initScript) { await page.addInitScript(options.initScript); }
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     await page.addScriptTag({ url: '/test/manual/assembled/codexrVoiceRuntime.js' });
@@ -210,6 +211,12 @@ const ANSWER = [
     'See https://example.com/docs and run `npm test` to check it.',
 ].join('\n');
 
+/** The buttons under the shared screen (#1196), without a screen: the harness has none; the real ones are in virtualScreenRuntime.test.cjs and collaboration-e2e/agent-voice.cjs. */
+function installFakeScreen() {
+    window.CodeXRVirtualScreenRuntime = { setSoundSource(controls) { window.__buttons = controls; }, refreshSound() {} };
+}
+const onScreen = (page, name, ...values) => page.evaluate(([key, args]) => window.__buttons[key](...args), [name, values]);
+
 async function openScene(browser, server, options) {
     const page = await openPage(browser, server.url('test/manual/xr-mode-cycle-harness.html'), options);
     await page.waitForFunction(() => document.getElementById('scene')?.hasLoaded, null, { timeout: 10000 });
@@ -246,7 +253,9 @@ async function runNoAgentScenario(browser, server) {
 async function runAgentScenario(browser, server) {
     const page = await openScene(browser, server, { initScript: cleanSlate, agents: [CHAT] });
     await page.waitForSelector('[data-codexr-voice="mic"]', { state: 'visible', timeout: 6000 });
-    assert.equal(await page.textContent('[data-codexr-voice="agent"]'), CHAT.label, 'the chip names the chat');
+    assert.equal(await onScreen(page, 'chat'), CHAT.label, 'the button names the chat');
+    assert.equal(await page.evaluate(() => [...document.querySelectorAll('.cxv-row > *')].map((el) => el.getAttribute('data-codexr-voice')).join()), 'mic', 'the page keeps only the microphone (#1196)');
+    assert.deepEqual([await onScreen(page, 'language'), await onScreen(page, 'missing')], ['EN', false]);
     await shot(page, '02-agent-detected');
 
     // Spoken: the words show while the key is held, then reach the chat exactly as said.
@@ -277,8 +286,8 @@ async function runAgentScenario(browser, server) {
     assert.ok(await page.evaluate(() => window.__spoken.some((entry) => entry.cancelled)), JSON.stringify(await page.evaluate(() => [window.__spoken, window.CodeXRVoiceRuntime.getState().speech])));
 
     // Read aloud off: the next answer is shown, not spoken; the choice is remembered.
-    await page.click('[data-codexr-voice="read-aloud"]');
-    assert.equal(await page.getAttribute('[data-codexr-voice="read-aloud"]', 'aria-pressed'), 'false');
+    await onScreen(page, 'setMuted', true);
+    assert.deepEqual([await onScreen(page, 'muted'), await onScreen(page, 'present')], [true, true], 'alone and muted, the button to hear it again stays (#1196)');
     assert.equal(await page.evaluate(() => globalThis.localStorage.getItem('codexr:voice:read-aloud')), 'off');
     const before = await page.evaluate(() => window.__spoken.filter((entry) => entry.text).length);
     await page.keyboard.press('/');
@@ -295,7 +304,7 @@ async function runAgentScenario(browser, server) {
     // #1168: only the final answer, turned on in the settings with the scene open: the message before it is not read.
     const settings = (voice) => page.evaluate((payload) => window.CodeXRVoiceRuntime.__testing.onHostPreferences(payload), { voice });
     await settings({ readAloud: 'answer' });
-    assert.equal(await page.getAttribute('[data-codexr-voice="read-aloud"]', 'aria-pressed'), 'true');
+    assert.equal(await onScreen(page, 'muted'), false);
     await page.evaluate(() => { window.CodeXRVoiceRuntime.__testing.onProgress({ text: 'I will read the tests.' }); window.CodeXRVoiceRuntime.__testing.onReply({ text: 'Every test passes.' }); });
     await page.waitForFunction(() => window.__spoken.some((entry) => /Every test passes/.test(entry.text || '')), null, { timeout: 6000 });
     assert.equal(await page.evaluate(() => window.__spoken.some((entry) => /I will read the tests/.test(entry.text || ''))), false);
@@ -317,15 +326,17 @@ async function runTwoChatsScenario(browser, server) {
         initScript: () => { try { globalThis.localStorage.setItem('codexr:voice:lang', 'es'); } catch { /* ignore */ } },
         agents: [IDE_CHAT, CHAT],
     });
-    await page.waitForSelector('[data-codexr-voice="agent"]', { state: 'visible', timeout: 6000 });
-    // #1164: two chats and none opened the scene: only the chip, asking to choose; no microphone until then.
-    assert.equal(await page.textContent('[data-codexr-voice="agent"]'), 'Elige un chat (2)');
-    assert.equal(await page.isVisible('[data-codexr-voice="mic"]'), false, 'no microphone while no chat is chosen');
+    await page.waitForFunction(() => window.__buttons?.chat(), null, { timeout: 6000 });
+    // #1164: two chats and none opened the scene: the button asks to choose, and the microphone says where.
+    assert.equal(await onScreen(page, 'chat'), 'Elige un chat (2)');
+    await page.click('[data-codexr-voice="mic"]');
+    assert.equal(await page.evaluate(() => window.__micCalls), 0, 'the microphone stays closed while no chat is chosen');
+    assert.match(await page.textContent('[data-codexr-voice="caption"]'), /debajo de la pantalla compartida/);
     await shot(page, '05a-choose-chat');
-    await page.click('[data-codexr-voice="agent"]');
-    assert.equal(await page.textContent('[data-codexr-voice="agent"]'), IDE_CHAT.label, 'a click picks the first');
-    await page.click('[data-codexr-voice="agent"]');
-    assert.equal(await page.textContent('[data-codexr-voice="agent"]'), CHAT.label, 'a click switches chat');
+    await onScreen(page, 'nextChat');
+    assert.equal(await onScreen(page, 'chat'), IDE_CHAT.label, 'a click picks the first');
+    await onScreen(page, 'nextChat');
+    assert.equal(await onScreen(page, 'chat'), CHAT.label, 'a click switches chat');
     await speak(page, '¿por qué es tan complejo el parser?');
     assert.deepEqual(await page.evaluate(() => window.__chat.sent[0]), { text: '¿por qué es tan complejo el parser?', lang: 'es', agentId: CHAT.id });
     await page.evaluate(() => { window.__chat.answer = 'Porque tiene 40 ramas.'; });
@@ -474,14 +485,15 @@ async function runVoiceOfferScenario(browser, server) {
     assert.equal((await page.evaluate(() => window.CodeXRVoiceRuntime.getState())).speech.reason, 'no-voice');
     await shot(page, '11-no-voice-notice');
 
-    // The speaker chip offers it again: accepted, downloaded with progress, and the next answer is read.
-    await page.click('[data-codexr-voice="read-aloud"]');
+    // The sound button offers it again: accepted, downloaded with progress, and the next answer is read.
+    assert.equal(await onScreen(page, 'missing'), true);
+    await onScreen(page, 'offer');
     await page.waitForSelector('[data-codexr-voice="consent"][data-shown="true"][data-kind="tts"]', { timeout: 5000 });
     await page.click('[data-codexr-voice="tts-consent-yes"]');
     await page.waitForFunction(() => /Descargando la voz de Code-XR/.test(document.querySelector('[data-codexr-voice="caption"]')?.textContent || ''), null, { timeout: 3000 });
     await shot(page, '12-voice-download');
     await page.waitForFunction(() => /voz de Code-XR está lista/.test(document.querySelector('[data-codexr-voice="toast"]')?.textContent || ''), null, { timeout: 5000 });
-    assert.equal(await page.getAttribute('[data-codexr-voice="read-aloud"]', 'aria-pressed'), 'true', 'still on');
+    assert.equal(await onScreen(page, 'missing'), false, 'nothing left to offer');
     await page.keyboard.press('/');
     await page.waitForSelector('[data-codexr-voice="command-box"][data-shown="true"]', { timeout: 3000 });
     await page.keyboard.type('y las pruebas?');

@@ -991,7 +991,7 @@ const foreignBroadcast = {
 // and number of writes).
 // #1191 re-recorded: only the writes of the new sound button were added.
 const SCREEN_CHROME_CHARACTERIZATION = {
-    broadcast: [2626, '81d253697b08b683f2bf041af8c5f52aa0106ec360a803eb0f6e2e082faf41e1'],
+    broadcast: [3201, '55c8e99c46567d94aa5b3b32d8c9f6d5e810227ec5eecc2ee1fe58d4c76be12a'],
     fixed: [972, '77d7dcfaef3f4245adc21951061e34c12966fe32471b03a70c01f95bec285b0f'],
 };
 
@@ -1165,4 +1165,25 @@ test('#1191 one button mutes what sounds in the screen, for this person only', (
     ]);
     assert.deepEqual(seen.map(({ soundPresent, soundMuted }) => [soundPresent, soundMuted]), [[false, false], [true, false], [true, true], [true, false]]);
     assert.equal(state.voiceMuted, false);
+});
+
+test('#1196 the row under the screen: sound, language and chat, each only while it has something to do', () => {
+    const voice = { muted: false, missing: false, language: '', chat: '', offered: 0 };
+    const rows = [];
+    const look = (screen) => rows.push(screen.refreshSound().getState().soundRow);
+    screenChromeTranscript({ screenId: 'default' }, [
+        ['a guest', (screen) => {
+            screen.setSoundSource({ present: () => true, muted: () => voice.muted, setMuted: (muted) => { voice.muted = muted; }, missing: () => voice.missing, language: () => voice.language, chat: () => voice.chat });
+            look(screen);
+        }],
+        ['whoever talks to the chat', (screen) => { Object.assign(voice, { language: 'ES', chat: 'Claude Code · demo' }); look(screen); }],
+        ['muted, folded away', (screen) => { screen.setSoundMuted(true); screen.minimize(); look(screen); }],
+        ['without the voice on this computer', (screen) => { Object.assign(voice, { muted: false, missing: true }); look(screen); }],
+    ]);
+    assert.deepEqual(rows, [
+        ['Mute sound', '', ''],
+        ['Mute sound', 'ES', 'Claude Code · demo'],
+        ['Unmute sound', 'ES', 'Claude Code · demo'],
+        ['Get voice', 'ES', 'Claude Code · demo'],
+    ]);
 });

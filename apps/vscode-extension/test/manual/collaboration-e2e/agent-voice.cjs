@@ -22,7 +22,7 @@ const shots = process.env.SHARED_SHOT_DIR || path.join(work, 'shots');
 const models = process.env.CODEXR_SPEECH_MODELS;
 const place = process.argv[2] === '--in' ? process.argv[3] : 'extension';
 const home = place === 'claude' ? path.join(work, 'kit-home-claude-plugin') : path.join(work, 'home');
-const CHAT = { id: 'shared-demo', kind: 'claude-code', label: 'Claude Code · demo-lab', root: demo };
+const CHAT = { id: 'shared-demo', kind: 'claude-code', label: 'Claude Code · codexr-demo-lab', root: demo };
 const ASKED = 'please look at the reports service';
 const WORKING = 'I am reading the reports service now, and then I will check its tests.';
 const ANSWER = 'The reports service is ready. I moved the totals to their own function, and the tests pass. '
@@ -100,7 +100,8 @@ const everyMouth = (what) => until(what, async () => Object.values(await listen(
 const silence = (what) => until(what, async () => Object.values(await listen(1200)).every((person) => !person.hears && !person.mouth), 60000);
 const screenSound = (page) => page.evaluate(() => { const s = window.CodeXRVirtualScreenRuntime.getState(); return [s.soundPresent, s.soundMuted]; });
 /** Presses the button of the virtual screen as the pointer or a controller does. */
-const pressScreen = (page) => page.evaluate(() => document.getElementById('codexrScreenSound').emit('click', {}, true));
+const pressScreen = (page, button = 'codexrScreenSound') => page.evaluate((id) => document.getElementById(id).emit('click', {}, true), button);
+const row = (page) => page.evaluate(() => window.CodeXRVirtualScreenRuntime.getState().soundRow);
 
 async function say(mailbox) {
   await people.host.evaluate((text) => {
@@ -116,9 +117,13 @@ async function run(mailbox) {
   await until('the host can talk to the chat', () => people.host.evaluate(() => window.CodeXRVoiceRuntime.getState().available));
   await until('the guests can hear it, and only that', async () => (await Promise.all([people.lan, people.tunnel].map((page) => page.evaluate(() => {
     const s = window.CodeXRVoiceRuntime.getState();
-    const seen = [...document.querySelectorAll('.cxv-row > *')].filter((el) => window.getComputedStyle(el).display !== 'none').map((el) => el.getAttribute('data-codexr-voice'));
-    return s.hears && !s.available && seen.join() === 'read-aloud';
+    const page_ = window.getComputedStyle(document.querySelector('.cxv-row')).display;
+    return s.hears && !s.available && page_ === 'none' && window.CodeXRVirtualScreenRuntime.getState().soundRow.join() === 'Mute sound,,';
   })))).every(Boolean));
+  await until('the host has the sound, the language and the chat under the screen', async () => (await row(people.host)).join() === 'Mute sound,EN,Claude Code · codexr-demo-lab');
+  await pressScreen(people.host, 'codexrScreenLanguage');
+  assert.deepEqual([(await row(people.host))[1], await people.host.evaluate(() => window.CodeXRVoiceRuntime.getState().lang)], ['ES', 'es']);
+  await pressScreen(people.host, 'codexrScreenLanguage');
   await people.host.evaluate(() => window.CodeXRAnalysisModeRuntime.selectModeOption('agent-flow'));
   await until('everybody is in Agent Flow', async () => (await Promise.all(Object.values(people).map((page) => page.evaluate(() => { const s = window.CodeXRAnalysisModeRuntime.getState(); return !s.transitioning && s.mode === 'agent-flow'; })))).every(Boolean));
   await people.host.waitForFunction(() => { window.CodeXRAgentFlowRuntime.requestSources(); return window.CodeXRAgentFlowRuntime.__testing.state.sources.length > 0; }, null, { timeout: 60000, polling: 1000 });
@@ -133,9 +138,15 @@ async function run(mailbox) {
   await mailbox.reply(CHAT.id, said.id, ANSWER);
   await sleep(6000);
   await everyMouth('its answer sounds, with the mouth, on the three pages');
-  await Promise.all(Object.entries(people).map(([name, page]) => page.screenshot({ path: path.join(shots, `${place}-talking-${name}.png`) })));
-  await people.lan.evaluate(() => document.querySelector('[data-codexr-voice="read-aloud"]').click());
-  await hears('the LAN guest mutes it with the speaker button', { host: true, lan: false, tunnel: true });
+  await people.host.evaluate(() => { document.getElementById('rig').object3D.position.x = 0; });
+  await people.tunnel.evaluate(() => { document.getElementById('rig').object3D.position.x = -4; });
+  await sleep(1500);
+  await people.host.screenshot({ path: path.join(shots, `${place}-talking-host.png`) });
+  await people.host.evaluate(() => { document.getElementById('rig').object3D.position.x = -4; });
+  await people.tunnel.evaluate(() => { document.getElementById('rig').object3D.position.x = 0; });
+  await people.lan.evaluate(() => window.CodeXRVirtualScreenRuntime.minimize());
+  await pressScreen(people.lan);
+  await hears('the LAN guest folds the screen away and mutes it there', { host: true, lan: false, tunnel: true });
   await silence('the reading ends');
 
   said = await say(mailbox);
@@ -150,7 +161,7 @@ async function run(mailbox) {
   await silence('the reading ends');
 
   await pressScreen(people.tunnel);
-  await people.host.evaluate(() => document.querySelector('[data-codexr-voice="read-aloud"]').click());
+  await pressScreen(people.host);
   said = await say(mailbox);
   await mailbox.reply(CHAT.id, said.id, ANSWER);
   await hears('muted on the host, the guests hear it all the same', { host: false, lan: true, tunnel: true });
