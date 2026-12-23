@@ -55,10 +55,6 @@ export class DependencyGraphService {
         return { enabled: true, reason: null };
     }
 
-    public isBusy(): boolean {
-        return this.jobs.isBusy();
-    }
-
     public getInitialScope(): { kind: 'file' | 'directory'; relativePath: string } {
         const session = this.getSession();
         return session.targetType === 'file'
