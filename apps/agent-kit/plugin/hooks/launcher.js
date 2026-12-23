@@ -13,6 +13,7 @@
 // UserPromptExpansion hook in hooks.json answers instead.
 
 import { completeAsTyped, startCompletion } from './completion.js';
+import { copyText, registerLinks } from './links.js';
 import { callServer, connect, tellServer } from './server.js';
 import { watchShare } from './share.js';
 import { registerVoice, startVoice } from './voice.js';
@@ -72,6 +73,7 @@ export const register = (on, options = {}) => {
   }).catch((_$, e, next) => next(e));
 
   completeAsTyped(on, options);
+  registerLinks(on);
 
   on('command.run', { command: 'code-xr:code-xr' }, async ($, e, next) => {
     const { server, problem } = await connect($);
@@ -116,6 +118,9 @@ export const register = (on, options = {}) => {
       if (problem) {
         return print(`${answer.text}\n${problem}. It counts only in this chat.`);
       }
+    }
+    if (answer.copy && await copyText($, answer.copy.value)) {
+      return print(answer.copy.done);
     }
     return print(answer.text, answer.note);
   }).catch((_$, _e, _next) => print('Code-XR could not run this command. See /mcp and claude --debug.'));

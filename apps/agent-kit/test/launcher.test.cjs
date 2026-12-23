@@ -97,7 +97,7 @@ test('/code-xr clean-chats deletes only once confirmed, never this chat, a live 
 });
 
 /** Runs the hooks module's command hook over a stand-in for `$`. */
-async function runHook({ args = '', answers, choose, connected = true, unreachable = false, options = {}, deny, change }) {
+async function runHook({ args = '', answers, choose, connected = true, unreachable = false, options = {}, deny, change, copy }) {
     const { register } = await import(pathToFileURL(path.join(PLUGIN, 'hooks', 'launcher.js')).href);
     const hooks = {};
     register((event, match, handler) => {
@@ -111,7 +111,7 @@ async function runHook({ args = '', answers, choose, connected = true, unreachab
     const $ = {
         session: { id: async () => 'chat-1' },
         clock: { sleep: async () => undefined },
-        ui: { ask: async (question, options) => { asked.push(options.options); return choose(question, options); } },
+        ui: { ask: async (question, options) => { asked.push(options.options); return choose(question, options); }, ...(copy ? { copy } : {}) },
         config: { set: async (entry) => { stored.push(entry); return deny ? { deny } : { value: entry.value }; } },
         mcp: {
             connect: async () => (connected ? { isConnected: true, server: 'plugin:code-xr:code-xr' } : { isConnected: false, reason: 'failed' }),
@@ -145,6 +145,59 @@ test('the hooks module confirms in a dialog: Cancel first for a deletion, nothin
         assert.equal(no.calls.length, 1);
         assert.equal(no.result.isTextDisplayOnly, true);
     }
+});
+
+test('#1197 the links to send have a colour, a click copies them whole, and share copy does it without one', async () => {
+    const LINK = 'https://some-words.trycloudflare.com/join?invite=abc';
+    const { registerLinks, showWaiting } = await import(pathToFileURL(path.join(PLUGIN, 'hooks', 'links.js')).href);
+    const renders = {};
+    registerLinks((_event, match, handler) => { renders[match.component] = handler; return { catch: () => undefined }; });
+    const render = renders.CommandOutput;
+    let redrawn = 0;
+    const copied = [];
+    const toasts = [];
+    const $ = { ui: {
+        resolve: () => ({ Box: 'Box', Button: 'Button', Text: 'Text' }),
+        copy: async (what) => { copied.push(what); return { isCopied: copied.length === 1 }; },
+        toast: async (text) => { toasts.push(text); },
+        invalidate: () => { redrawn++; },
+    } };
+    globalThis.h = (type, props, ...children) => ({ type, props, children });
+    try {
+        const draw = (props, isFullscreen = true) => render($, { surface: 'terminal', viewport: { isFullscreen }, props: { command: 'code-xr:code-xr', isErrored: false, ...props } }, () => 'as it came');
+        const drawn = draw({ text: `Send it:\n${LINK}\n██\nSee https://code-xr.example for more.` });
+        assert.deepEqual(drawn.children.map((part) => part.type), ['Text', 'Button', 'Text', 'Text']);
+        const [, link] = drawn.children;
+        assert.ok(link.children[0].props.color && link.children[0].children[0] === LINK);
+        await link.props.onPress({ surface: 'terminal' });
+        await link.props.onPress({ surface: 'terminal' });
+        assert.deepEqual(copied[0], { text: LINK, surface: 'terminal' });
+        assert.match(toasts[0], /link copied/);
+        assert.match(toasts[1], /could not be copied/);
+        const still = draw({ text: `Send it:\n${LINK}` }, false);
+        assert.deepEqual(still.children.map((part) => part.type), ['Text', 'Text'], 'no click is promised where the terminal keeps them');
+        assert.equal(draw({ text: 'No link here.' }), 'as it came');
+        // #1199: the code of who waits, whatever name they wrote.
+        const [, row] = draw({ text: 'Inside: nobody yet.\nWaiting: Eva, code 111111, code 123456' }).children;
+        assert.deepEqual([row.children[0].children[0], row.children[1].props.label], ['Waiting: Eva, code 111111, code ', '123456']);
+        const band = (isFullscreen = true) => renders.AbovePrompt($, { surface: 'terminal', viewport: { isFullscreen }, props: { hasSurvey: false } }, () => 'no row');
+        assert.equal(band(), 'no row');
+        showWaiting($, [{ name: 'Luis', code: '654321' }]);
+        showWaiting($, [{ name: 'Luis', code: '654321' }]);
+        assert.equal(redrawn, 1);
+        const [, code] = band().children[0].children;
+        await code.props.onPress({ surface: 'terminal' });
+        assert.deepEqual(copied.at(-1), { text: '654321', surface: 'terminal' });
+        assert.match(JSON.stringify(band(false)), /Luis wants to enter.+share copy code/);
+        showWaiting($);
+        assert.equal(band(), 'no row');
+        assert.equal(draw({ text: LINK, command: 'other' }), 'as it came');
+    } finally {
+        delete globalThis.h;
+    }
+    const answers = [{ text: `Copy it from here:\n${LINK}`, copy: { value: LINK, done: 'Copied it.' } }];
+    assert.equal((await runHook({ args: 'share copy', answers, copy: async () => ({ isCopied: true }) })).result.text, 'Copied it.');
+    assert.match((await runHook({ args: 'share copy', answers })).result.text, /^Copy it from here/, 'an older Claude Code');
 });
 
 test('a setting changed by the command is stored in Claude Code, and one changed in /config reaches the server (#1154)', async () => {

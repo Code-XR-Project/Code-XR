@@ -6,8 +6,9 @@ const { chromium } = require('playwright');
 const LAN_HOST = process.env.LAN_HOST || Object.values(os.networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal)?.address || '127.0.0.1';
 const TUNNEL = 'https://test-abc.trycloudflare.com:4443';
 const LOCAL = 'https://localhost:3000';
-async function launch() {
-  return chromium.launch({ ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}), args: ['--no-proxy-server', '--host-resolver-rules=MAP test-abc.trycloudflare.com:443 127.0.0.1:4443, MAP test-abc.trycloudflare.com 127.0.0.1', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--auto-select-desktop-capture-source=Entire screen', '--autoplay-policy=no-user-gesture-required', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+/** `sound: 'click'`: as people have it, a page with no sound until somebody does something in it. */
+async function launch({ sound = 'always' } = {}) {
+  return chromium.launch({ ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}), args: ['--no-proxy-server', '--host-resolver-rules=MAP test-abc.trycloudflare.com:443 127.0.0.1:4443, MAP test-abc.trycloudflare.com 127.0.0.1', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--auto-select-desktop-capture-source=Entire screen', ...(sound === 'always' ? ['--autoplay-policy=no-user-gesture-required'] : []), '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 }
 const VENDOR = path.resolve(__dirname, '..', '..', 'vendor', 'scene-libraries') + path.sep;
 const LIBS = [[/aframe\.io\/releases\/1\.7\.1\/aframe/, 'aframe-1.7.1.min.js'], [/aframe-babia-components@1\.5\.0\//, 'aframe-babia-components-1.5.0.min.js'], [/aframe-extras@v?7\.5\.4\//, 'aframe-extras-7.5.4.min.js'], [/aframe-environment-component@1\.5\.0\//, 'aframe-environment-component-1.5.0.min.js'], [/aframe-geometry-merger-component@2\.0\.1\//, 'aframe-geometry-merger-component-2.0.1.min.js'], [/html2canvas/, 'html2canvas-1.4.1.min.js'], [/Roboto-msdf\.json/, 'fonts/Roboto-msdf.json'], [/Roboto-msdf\.png/, 'fonts/Roboto-msdf.png']];
@@ -52,10 +53,18 @@ async function tunnelGuest(browser, logs, tag = 'guest', scene = null) {
   await page.waitForLoadState('load');
   return page;
 }
-async function lanGuest(browser, logs, tag = 'lan', url = 'https://' + LAN_HOST + ':3000/', private_ = null) {
+/** Answers the page that asks a visitor's name, if that is what is open. */
+async function enterAs(page, name) {
+  if (!await page.locator('#visitor').count()) { return; }
+  if (name) { await page.fill('#name', name); await page.click('#enter'); } else { await page.click('#anonymous'); }
+  await page.waitForFunction(() => !document.getElementById('visitor') && document.readyState === 'complete', null, { timeout: 30000 });
+}
+/** Another device of the network: asked its name (#1203) before the scene. */
+async function lanGuest(browser, logs, tag = 'lan', url = 'https://' + LAN_HOST + ':3000/', private_ = null, name = 'Leia') {
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1000, height: 700 } });
   await routeLibs(ctx); const page = await ctx.newPage(); watch(page, tag, logs); watchPrivate(page, tag, logs, private_);
   await page.goto(url, { waitUntil: 'load' });
+  await enterAs(page, name);
   return page;
 }
-module.exports = { launch, watch, ctl, host, tunnelGuest, lanGuest, TUNNEL, LOCAL, LAN_HOST };
+module.exports = { launch, watch, ctl, host, tunnelGuest, lanGuest, enterAs, TUNNEL, LOCAL, LAN_HOST };

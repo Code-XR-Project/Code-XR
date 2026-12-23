@@ -126,14 +126,14 @@ test('a sub-agent that comes back says so for a moment, and one between two step
 /** A page whose room is joined; `sound` is whether its browser gives it sound. */
 function greetedPage({ session = {}, local = {}, name = 'Ana' } = {}) {
     const storage = (values) => ({ getItem: (key) => values[key] ?? null, setItem: (key, value) => { values[key] = value; } });
-    const page = { sent: [], heard: {}, joined: true, sound: true };
+    const page = { sent: [], heard: {}, joined: true, sound: true, document: { visibilityState: 'visible' } };
     const client = {
         getState: () => ({ peerId: page.joined ? 'peer-1' : '' }),
         getParticipant: () => ({ displayName: name }),
         onMessage: (type, handler) => { page.heard[type] = handler; },
         sendMessage: (type, payload) => { page.sent.push([type, payload]); return true; },
     };
-    page.runtime = load({ CodeXRCollaborationRuntime: { getClient: () => client }, CodeXRVoiceRuntime: { canSound: () => page.sound }, sessionStorage: storage(session), localStorage: storage(local) });
+    page.runtime = load({ document: page.document, CodeXRCollaborationRuntime: { getClient: () => client }, CodeXRVoiceRuntime: { canSound: () => page.sound }, sessionStorage: storage(session), localStorage: storage(local) });
     page.runtime.__testing.state.lang = 'es';
     return page;
 }
@@ -150,6 +150,10 @@ test('#1200 a page asks to be greeted once, when it has joined and can be heard'
     meet();
     assert.equal(page.sent.length, 0, 'the browser still wants a click');
     page.sound = true;
+    page.document.visibilityState = 'hidden';
+    meet();
+    assert.equal(page.sent.length, 0, 'nobody is looking at the tab');
+    page.document.visibilityState = 'visible';
     meet();
     meet();
     assert.equal(page.sent.length, 1);

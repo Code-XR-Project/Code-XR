@@ -49,7 +49,13 @@ show along the top of the panel for at least six seconds, and Code-XR's own voic
 says them to everybody in the room.
 
 - **When**: the page asks once, when the face is on the panel, it has joined the
-  room and the browser gives it sound (some want a first click; a notice says so).
+  room, the person is looking at the tab and the browser gives it sound. Where
+  sound is allowed that is at once. Most browsers keep a new page silent until the
+  person does something in it, and no page can change that, so there the greeting
+  waits for their first click, key, touch or "Enter VR", whatever it was for.
+  Nothing on the screen asks for it. Who joins from another device has already
+  pressed a button in the page that asks their name (#1203) or their code, and
+  Chrome takes that click as enough.
 - **Who counts as arriving**: a browser tab the room has not greeted yet. A
   dropped connection, a reload and a further view of the person on this computer
   do not. Once a room has been empty for two minutes it starts over.

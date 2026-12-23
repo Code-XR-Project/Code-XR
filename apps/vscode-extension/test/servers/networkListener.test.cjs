@@ -41,6 +41,14 @@ const get = (url, headers = {}) => new Promise((resolve) => {
         response.on('end', () => resolve({ status: response.statusCode, headers: response.headers, text }));
     }).on('error', (error) => resolve({ status: error.code }));
 });
+const fetchInsecure = (url, options, body) => new Promise((resolve, reject) => {
+    const request = https.request(url, { ...options, rejectUnauthorized: false, agent: false }, (response) => {
+        response.resume();
+        response.on('end', () => resolve({ status: response.statusCode, headers: response.headers }));
+    });
+    request.on('error', reject);
+    request.end(body);
+});
 const health = async (port) => (await get(`https://${ownAddress}:${port}/health`, { cookie: COOKIE })).status;
 
 /** A page's room socket, with what it receives. */
@@ -92,7 +100,7 @@ test('#1151 a running scene opens to the network on its own port, without closin
             }
             assert.equal(server.getConnectedParticipants().length, 2, 'both are in one room');
 
-            // `/code-xr share off` ends the guests of the tunnel, not the local network (#1180).
+            // `/code-xr share internet off` ends the guests of the tunnel, not the local network (#1180).
             server.endRemoteSessions();
             assert.equal(await health(network), 200);
             assert.deepEqual([local, headset].map(({ socket }) => socket.readyState), [WebSocket.OPEN, WebSocket.OPEN]);
@@ -176,6 +184,73 @@ test('#1181 the network gets in with the link only, sees no folder of this compu
             const { port: again } = await server.openToNetwork('zzzzzzzz', [ownAddress], GENERATED);
             assert.equal(again, port, 'and on the same port');
             assert.equal((await get(`https://${ownAddress}:${again}/health`, { cookie })).status, 403);
+            await server.stop();
+        });
+    } finally {
+        fs.rmSync(storage, { recursive: true, force: true });
+    }
+});
+
+test('#1203 another device of the network is asked its name once per scene; this computer never is', async (t) => {
+    if (!ownAddress) {
+        t.skip('no network here');
+        return;
+    }
+    const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-network-'));
+    const post = (url, name, cookie) => fetchInsecure(url, { method: 'POST', headers: { 'content-type': 'application/json', cookie } }, JSON.stringify({ name }));
+    try {
+        await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+            const { HttpServer } = requireOut('core/server/httpServer.js');
+            fs.writeFileSync(path.join(storage, 'scene.html'), '<title>Scene</title><script src="./codexrCollaborationRuntime.js"></script>');
+            fs.writeFileSync(path.join(storage, 'panel.html'), '<title>Panel</title>');
+            const port = await freePort();
+            const start = async () => {
+                const server = new HttpServer({ port, host: '127.0.0.1', staticRoot: storage, mainFile: 'scene.html', extensionContext: fakeExtensionContext({ root: storage }) });
+                await server.start();
+                await server.openToNetwork(KEY, [ownAddress], GENERATED);
+                return server;
+            };
+            let server = await start();
+            const base = `https://${ownAddress}:${port}`;
+            const titleOf = async (url, cookie = COOKIE) => /<title>(.*?)<\/title>/.exec((await get(url, { cookie })).text)[1];
+            assert.equal(await titleOf(`${base}/`), 'Join Code-XR');
+            assert.equal(await titleOf(`${base}/scene.html`), 'Join Code-XR', 'nor by its other address');
+            assert.equal(await titleOf(`${base}/panel.html`), 'Panel', 'a page with no room asks nothing');
+            assert.equal(await titleOf(`http://127.0.0.1:${port}/`, ''), 'Scene');
+
+            for (const name of ['A', 'x'.repeat(33), 7]) {
+                assert.equal((await post(`${base}/api/collaboration/name`, name, COOKIE)).status, 400, String(name));
+            }
+            const enter = async (name) => {
+                const answer = await post(`${base}/api/collaboration/name`, name, COOKIE);
+                assert.equal(answer.status, 204);
+                return `${COOKIE}; ${String(answer.headers['set-cookie']).split(';')[0]}`;
+            };
+            const nameIn = async (url, cookie) => {
+                const page = await openRoom(url, cookie);
+                page.socket.send(JSON.stringify({ type: 'room-join', roomId: `codexr-session:port-${port}`, payload: {} }));
+                await until(() => page.received.some((message) => message.type === 'room-joined'));
+                const { displayName, identityMode } = page.received.find((message) => message.type === 'room-joined').payload.participant;
+                return [displayName, identityMode];
+            };
+            const room = `wss://${ownAddress}:${port}/codexr-room`;
+            const named = await enter('  Bego\u00f1a; L\u00f3pez ');
+            assert.equal(await titleOf(`${base}/`, named), 'Scene');
+            assert.deepEqual(await nameIn(room, named), ['Bego\u00f1a; L\u00f3pez', 'custom']);
+            assert.equal(JSON.parse((await get(`${base}/api/collaboration/session`, { cookie: named })).text).collaborationProfile.customName, 'Bego\u00f1a; L\u00f3pez');
+            const nobody = await enter('');
+            assert.equal(await titleOf(`${base}/`, nobody), 'Scene');
+            assert.equal((await nameIn(room, nobody))[1], 'anonymous');
+            // The guests of the tunnel are sent away: who is on the network keeps the name.
+            server.endRemoteSessions();
+            assert.equal(await titleOf(`${base}/`, named), 'Scene');
+            // A name is not a way to be this computer's person.
+            assert.equal((await nameIn(`ws://127.0.0.1:${port}/codexr-room`, named))[1], 'anonymous');
+
+            await server.stop();
+            server = await start();
+            assert.equal(await titleOf(`${base}/`, named), 'Join Code-XR', 'another scene asks again');
+            assert.equal((await nameIn(room, named))[0], 'Bego\u00f1a; L\u00f3pez', 'a page that reconnects by itself keeps it');
             await server.stop();
         });
     } finally {

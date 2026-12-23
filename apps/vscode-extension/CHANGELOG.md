@@ -27,7 +27,8 @@
   - A guest no longer sees buttons that only the host's computer can use; a refused request says why.
   - A short notice says who changed the table.
 - **The conversation with the AI, beside the shared screen** (#1202): what you say or type to your AI chat and what it answers stay in a chat panel attached to the right of the screen, next to the video call, instead of passing by in pop-ups. You can scroll back, and everybody on your network reads it. Guests from other networks see it only with `/code-xr share chat`.
-- **The AI greets you by name** (#1200): when somebody starts or joins the session, the AI's face on the video call of Agent Flow says hello with their name, in Spanish or English, with different phrases for who comes back. Everybody hears it. Without Code-XR's voice downloaded, or with `readAloud` off, the greeting is only shown.
+- **Your name when you join from the same network** (#1203): a headset, phone or computer on your local network is asked for a name before the scene, as guests from other networks already were. It is asked once per scene, remembers the last one you used there, and you can enter without a name. This computer is not asked.
+- **The AI greets you by name** (#1200): when somebody starts or joins the session, the AI's face on the video call of Agent Flow says hello with their name, in Spanish or English, with different phrases for who comes back. Everybody hears it. It waits until you can: a browser that keeps new pages silent plays it with your first click, key or touch, whatever it is for. Without Code-XR's voice downloaded, or with `readAloud` off, the greeting is only shown.
 - **Everybody hears the AI agent** (#1191): what Code-XR's voice reads of your AI chat (its messages while it works and its answer) sounds for everybody in the scene: headsets and computers on your network, and guests from other networks.
   - Each person mutes it only for themselves with "Mute sound" under the shared screen, which also works in a headset. It becomes "Unmute sound" while muted.
   - The language and the AI chat are beside it (#1196). The page keeps only the microphone.
@@ -59,11 +60,14 @@
   - What the chat says after its answer when it goes on by itself (background sub-agents finishing) is read too, until you type in the terminal; reading never stalls on a message whose audio or synthesis failed (#1189).
 - **The invitation link says when it works** (#1174, #1179): you get it in seconds, and Code-XR tells you when Cloudflare has opened it, why when it does not open, and when it stops working.
 - **Sharing no longer fails now and then** (#1184): the link is found however `cloudflared` reports it, and a tunnel without a link is replaced by another.
+- **Claude Code plugin: the links to share a scene stand out** (#1197): a click copies them, and `/code-xr share copy` does it in any terminal.
+  - The code for somebody who wants to enter is copied as easily (#1199): from the terminal, or with a button on the scene's notice.
+- **A shared link copied from a terminal works** (#1195): a narrow terminal splits it into two lines, and the copy answered that the invitation was no longer valid. The link is shorter too, and one that was copied in part says so.
 - **A scene opens to the network whatever its port** (#1176): it failed when the port was close to 65535.
 - **Guests from other networks see less of your computer** (#1166): the folders above the project no longer reach them, and they never become host by themselves.
   - The same for devices of the local network, and for every path of a project on Windows (#1177).
-  - Claude Code plugin: `/code-xr share` (`on`, `off`) opens the scene to other networks after asking, with a link, its QR code and one code per guest, and without the chat's words (#1166, #1180).
-  - Claude Code plugin: `/code-xr` opens the scene to your local network too and gives its link and QR code; only that link gets in, it is the same port, and `/code-xr vr off` keeps it on this computer (#1181). The setting `certificate` chooses the one Code-XR makes, your own or none (#1186). Every chat of a project uses the scene that is already open, so there is only one (#1188).
+  - Claude Code plugin: `/code-xr share internet on` opens the scene to other networks after asking, with a link, its QR code and one code per guest, and without the chat's words (#1166, #1180, #1194).
+  - Claude Code plugin: `/code-xr` opens the scene to your local network too and gives its link and QR code; only that link gets in, it is the same port, and `/code-xr share off` keeps it on this computer (#1181, #1194). The setting `certificate` chooses the one Code-XR makes, your own or none (#1186). Every chat of a project uses the scene that is already open, so there is only one (#1188).
 - **More settings** (#1168), shared with the Code-XR IDE and the Claude Code plugin:
   - Folders to leave out of every analysis, by name (`codeXR.analysis.excludedFolders`).
   - What is read aloud: everything, only the final answer, or nothing (`codeXR.voice.readAloud`).

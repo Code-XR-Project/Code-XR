@@ -72,6 +72,8 @@ const logger = getLogger('COLLABORATION_ROOM_SERVER');
 export interface CollaborationRoomServerOptions {
     authorizeUpgrade?: (request: http.IncomingMessage) => boolean;
     resolveSession?: (request: http.IncomingMessage) => AuthenticatedCollaborationSession | null;
+    /** Who a connection with no session said they are (visitorName.ts). */
+    resolveProfile?: (request: http.IncomingMessage) => CollaborationProfile | null;
     /** Whether a connection comes from this machine (loopback, no tunnel); false when not given. */
     isLocalRequest?: (request: http.IncomingMessage) => boolean;
     /** How a connection sees the room's messages, when it is not to get them as they are (#1166). */
@@ -274,6 +276,7 @@ export class CollaborationRoomServer {
             id: peerId,
             socket,
             session: this.options.resolveSession?.(request) ?? null,
+            profile: this.options.resolveProfile?.(request) ?? null,
             joinedRoom: false,
             roomId: null,
             anonymousDisplayName: '',
@@ -685,7 +688,7 @@ export class CollaborationRoomServer {
 
     /** The profile a joining socket starts with; a returning person keeps the colour the others knew. */
     private joiningProfile(peer: CollaborationPeer, previous: ParticipantState | null): CollaborationProfile {
-        const profile = peer.session?.profile ?? {
+        const profile = peer.session?.profile ?? peer.profile ?? {
             identityMode: 'anonymous' as IdentityMode,
             customName: '',
             // A peer with no session (local browser) never chose a colour.

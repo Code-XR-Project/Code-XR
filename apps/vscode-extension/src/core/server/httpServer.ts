@@ -28,6 +28,7 @@ import { contentTypeOf, localLibraryFileOf, localSceneLibrariesEnabled, readLoca
 import { RemoteAccessPolicy } from './remote/remoteAccessPolicy';
 import { RemotePairingApi } from './remote/remotePairingApi';
 import { CollaborationSessionApi } from './collaboration/collaborationSessionApi';
+import { VisitorNames } from './collaboration/visitorName';
 import { ROOM_HANDLERS_WITH_ROOT, VOICE_ROOM_HANDLERS } from './analysis/roomMessageHandlers';
 import { AnalysisFeatureHost } from './analysis/analysisFeatureHost';
 import { AnalysisMessageRouter } from './analysis/analysisMessageRouter';
@@ -86,6 +87,7 @@ export class HttpServer {
     private readonly network = new NetworkAccess();
     /** #1181: the local network reads the chat in Agent Flow, but not where the project is on this computer. */
     private readonly networkView = new GuestView(() => this.projectRoot());
+    private readonly visitorNames: VisitorNames;
     private readonly analysisHost: AnalysisFeatureHost;
     private readonly dependencyBridge: DependencyGraphBridge;
     private readonly historicalBridge: HistoricalComparisonBridge;
@@ -124,9 +126,9 @@ export class HttpServer {
             isRemoteRequest: (req) => this.policy.isRemoteRequest(req),
             getRoom: () => this.collaborationRoomServer,
         });
+        this.visitorNames = new VisitorNames(this.config.port, (req) => this.isNetworkVisitor(req));
         this.sessionApi = new CollaborationSessionApi({
-            port: this.config.port,
-            authority: this.remoteSessionAuthority,
+            port: this.config.port, authority: this.remoteSessionAuthority, visitorNames: this.visitorNames,
             getAnalysisAvailability: () => this.analysisHost.getAnalysisAvailability(),
         });
 
@@ -415,9 +417,9 @@ export class HttpServer {
         return guests;
     }
 
-    /** #1166: a notice on the pages open on this computer, and on no other; how many got it. */
-    public notifyLocalViews(message: string): number {
-        return this.collaborationRoomServer?.sendToLocalViews(this.sessionApi.getCollaborationRoomId(), { type: 'host-notice', payload: { message } }) ?? 0;
+    /** #1166: a notice on the pages open on this computer, and on no other; how many got it. `code`: what its button copies. */
+    public notifyLocalViews(message: string, code?: string): number {
+        return this.collaborationRoomServer?.sendToLocalViews(this.sessionApi.getCollaborationRoomId(), { type: 'host-notice', payload: { message, code } }) ?? 0;
     }
 
     /** #178: sends `reveal-in-scene` to the room when `absolutePath` is under the analysed folder (#637: with the mode to show it in). */
@@ -633,7 +635,7 @@ export class HttpServer {
         // pages sent to this machine load them from here, not from the CDNs.
         const localLibraries = localSceneLibrariesEnabled() && !this.policy.isRemoteRequest(req);
         // #934: every page gets the scene preferences in force now, so a scene reloaded after a change follows it.
-        const rewriteHtml = (html: string): string => withCurrentScenePreferences(localLibraries ? rewriteSceneLibraryUrls(html) : html);
+        const rewriteHtml = (html: string): string => this.visitorNames.pageFor(req, withCurrentScenePreferences(localLibraries ? rewriteSceneLibraryUrls(html) : html));
         if (localLibraries && url.startsWith('/__codexr/')) {
             await this.serveLocalLibrary(res, url);
             return;
@@ -670,6 +672,11 @@ export class HttpServer {
         await this.staticAssets.serveStaticFile(req, res, url, rewriteHtml);
     }
 
+    /** Somebody on another device of the network (#1203): not this computer, nor a guest of the tunnel, nor a page this computer's person opened as themselves. */
+    private isNetworkVisitor(req: http.IncomingMessage): boolean {
+        return !this.policy.isRemoteRequest(req) && !this.policy.isLocalRequest(req, isLoopbackAddress) && !this.remoteSessionAuthority.resolveCookie(req.headers.cookie);
+    }
+
     /** A vendored scene library (localSceneLibraries.ts); anything else under the route is not found. */
     private async serveLocalLibrary(res: http.ServerResponse, url: string): Promise<void> {
         const file = localLibraryFileOf(new URL(url, 'http://codexr.local').pathname);
@@ -694,6 +701,9 @@ export class HttpServer {
         url: string
     ): Promise<void> {
         const apiPath = new URL(url, 'http://codexr.local').pathname.replace('/api', '');
+        if (await this.sessionApi.handle(apiPath, req, res)) {
+            return;
+        }
 
         switch (apiPath) {
             case '/status':
@@ -702,14 +712,6 @@ export class HttpServer {
 
             case '/config':
                 sendJsonResponse(res, 200, configPayload(this.config));
-                break;
-
-            case '/collaboration/session':
-                await this.sessionApi.handleSessionDescriptor(req, res);
-                break;
-
-            case '/collaboration/avatar-model':
-                await this.sessionApi.serveAvatarModel(req, res);
                 break;
 
             case '/remote/pair/request':
@@ -792,6 +794,7 @@ export class HttpServer {
         this.collaborationRoomServer = new CollaborationRoomServer(server, '/codexr-room', {
             authorizeUpgrade: (request) => this.policy.isWebSocketAuthorized(request),
             resolveSession: (request) => this.remoteSessionAuthority.resolveCookie(request.headers.cookie),
+            resolveProfile: (request) => this.visitorNames.profileOf(request),
             isLocalRequest: (request) => this.policy.isLocalRequest(request, isLoopbackAddress),
             guestViewOf: (request) => this.viewOf(request),
             cameWithLink: (request) => this.cameWithLink(request),

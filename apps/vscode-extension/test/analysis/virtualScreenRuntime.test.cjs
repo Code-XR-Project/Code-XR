@@ -165,8 +165,8 @@ test('virtual screen runtime includes WebRTC broadcasting primitives and shared-
     assert.match(broadcastServerSource, /roomId \|\| client\.roomId/);
 
     assert.match(httpServerSource, /CollaborationRoomServer/);
-    assert.match(httpServerSource, /case '\/collaboration\/session'/);
-    assert.match(httpServerSource, /case '\/collaboration\/avatar-model'/);
+    assert.match(sessionApiSource, /case '\/collaboration\/session'/);
+    assert.match(sessionApiSource, /case '\/collaboration\/avatar-model'/);
     // The session descriptor and room-id derivation live in the extracted
     // CollaborationSessionApi module.
     assert.match(sessionApiSource, /CollaborationProfileManager/);
