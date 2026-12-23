@@ -40,7 +40,7 @@ const NOTHING = (): void => { /* a share on demand shows its codes itself */ };
 export interface StartSharingOptions {
     /**
      * The person asked for this one share and agreed to its download, whatever
-     * the setting says (`/code-xr share`, #1166). The application shows the
+     * the setting says (`/code-xr share internet on`, #1166). The application shows the
      * codes itself: this manager notifies nothing.
      */
     readonly onDemand?: boolean;

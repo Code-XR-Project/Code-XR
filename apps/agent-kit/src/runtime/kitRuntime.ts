@@ -100,7 +100,7 @@ interface RunningScene extends SceneRecord {
     readonly request: AnalyzeRequest;
     /** The core's analysis session, for refreshing and exporting it. */
     readonly sessionId: string | null;
-    /** Its addresses for the local network, when it is open to it (`/code-xr`, `/code-xr vr`). */
+    /** Its addresses for the local network, when it is open to it (`/code-xr`, `/code-xr share on`). */
     readonly headset: HeadsetAccess | null;
     /** The settings it was made with, of those that need a new one to be seen. */
     readonly madeWith: string;
@@ -130,7 +130,7 @@ export interface RuntimeStatus {
     readonly viewers: number | null;
     readonly agentFlow: AgentFlowFollowInfo | null;
     readonly headset: HeadsetAccess | null;
-    /** The scene's link for other networks (`/code-xr share`). */
+    /** The scene's link for other networks (`/code-xr share internet on`). */
     readonly share: ShareStatus | null;
 }
 
@@ -271,7 +271,7 @@ export class KitRuntime implements AgentActions {
             launch: { ...current.launch, openMode: 'lateralPanel', autoOpen: true },
             remoteAccess: { ...current.remoteAccess, enabled: false, enabledByDefaultApplied: true },
         });
-        // With the setting off it shares nothing on its own: only what /code-xr share asks for (#1166).
+        // With the setting off it shares nothing on its own: only what /code-xr share internet asks for (#1166).
         RemoteAccessManager.initialize(this.context);
         if (this.options.settings) {
             await applyToCore(this.context, this.settings);
@@ -619,7 +619,7 @@ export class KitRuntime implements AgentActions {
     }
 
     /**
-     * `/code-xr` and `/code-xr vr` (#1148, #1151, #1181): opens the running
+     * `/code-xr` and `/code-xr share` (#1148, #1151, #1181): opens the running
      * scene to the local network too, for who has its link. WebXR needs a secure page and 127.0.0.1 is
      * only one on this computer, so the network gets its own HTTPS address,
      * with a certificate made here; the pages open now keep theirs, in the
@@ -653,7 +653,7 @@ export class KitRuntime implements AgentActions {
         });
     }
 
-    /** `/code-xr vr off` (#1181): this computer keeps the scene, and the link that was given is worth nothing. False when it was not open. */
+    /** `/code-xr share off` (#1181): this computer keeps the scene, and the link that was given is worth nothing. False when it was not open. */
     private closeNetwork(): boolean {
         this.networkKey = null;
         const scene = this.scene;
@@ -669,13 +669,13 @@ export class KitRuntime implements AgentActions {
         return people.some((person) => !isLoopbackAddress(person.remoteAddress));
     }
 
-    /** What `/code-xr share` would have to download on this computer, or null. */
+    /** What `/code-xr share internet on` would have to download on this computer, or null. */
     public async shareDownload(): Promise<CloudflaredDownload | null> {
         await this.ready;
         return this.sharing.missingDownload();
     }
 
-    /** `/code-xr share` (#1166), after the person agreed to all of it: a temporary public link to the scene. */
+    /** `/code-xr share internet on` (#1166), after the person agreed to all of it: a temporary public link to the scene. */
     public share(): Promise<ShareStatus> {
         return this.enqueue(async () => {
             const scene = this.sceneOrExplain();
@@ -764,7 +764,7 @@ export class KitRuntime implements AgentActions {
         this.stopWaitingForChat();
         this.scene = null;
         this.agentFlow = null;
-        await this.sharing.stop('The scene is not shared any more: another one took its place. /code-xr share makes a new link.');
+        await this.sharing.stop('The scene is not shared any more: another one took its place. /code-xr share internet on makes a new link.');
         if (scene) {
             await ServerControl.stopServer(scene.serverId, { silent: true }).catch(() => false);
         }

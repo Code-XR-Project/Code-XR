@@ -19,9 +19,9 @@ plus a Claude Code plugin that wraps it.
 | Codex and Gemini CLI | KX2 #1125 | The same `/code-xr` from the same bundle: `dist/codex/` and `dist/gemini-extension/` |
 | Stop | KX3 #1126 | `/code-xr stop`, `stop_scene`, `codexr stop`, and a `SessionEnd` hook: no scene outlives the chat |
 | No tokens | #1144 | `/code-xr` and its arguments run without a model turn: `plugin/hooks/launcher.js`, `src/mcp/launcherCommand.ts` (below) |
-| More commands | KX5 #1148 | `/code-xr help`, `focus`, `replay`, `turn`, `hotspots`, `metrics`, `refresh`, `vr`, `export`, `status` (below), and `codexr export` (part of K7 #1108) |
+| More commands | KX5 #1148 | `/code-xr help`, `focus`, `replay`, `turn`, `hotspots`, `metrics`, `refresh`, `export`, `status` (below), and `codexr export` (part of K7 #1108) |
 | Settings | KX6 #1154 | Rows in Claude Code's `/config` and `/code-xr config` (below): `src/settings/` |
-| Share | #1166 | `/code-xr share` (below): guests from other networks, one code each, without the chat |
+| Share | #1166 | `/code-xr share internet on` (below): guests from other networks, one code each, without the chat |
 | Clean chats | #1139 | `/code-xr clean-chats`, `clean_chats`, `codexr clean-chats`: delete this repository's old Claude Code chats, after a confirmation |
 
 ## Build and run
@@ -119,8 +119,7 @@ arguments of the one command, not commands of their own:
 | `/code-xr hotspots` | The ten files with the most complexity times recent commits |
 | `/code-xr metrics <file>` | A file's measurements and its functions, the most complex first |
 | `/code-xr refresh` | Measures the project again now, in the open scene. The scene already does it by itself a few seconds after a file is saved; this does not wait |
-| `/code-xr vr [on\|off]` | Prints the link and QR code for the local network again (below, #1181). `off` closes it and keeps it closed; `on` opens it again |
-| `/code-xr share` | After a yes, opens the scene to people on other networks through a Cloudflare tunnel (below, #1166). `share on`, `share off`, `share chat` and `share kick <name>` |
+| `/code-xr share` | Who else can open the scene now, with the link and QR code (below, #1194). `on` and `off`: your local network, on by default. `internet on` and `internet off`: people on other networks, after a yes. `chat` and `kick <name>` are for those guests |
 | `/code-xr export [folder]` | Saves the scene (city and dependency graph) as a folder any static web server opens. Default `~/codexr-exports/<project>-<date>` |
 | `/code-xr config [setting] [value]` | Your settings (below): alone it lists them, with a setting its values, with a value it changes it. `config reset` puts all back |
 | `/code-xr status` | The scene's address, how many pages show it, which chat it follows |
@@ -160,7 +159,7 @@ answered before they reach Claude:
    blocks the command with the answer. Claude Code prints it under
    "operation blocked by hook". There is no dialog: the answer names what to
    type to agree (`/code-xr setup`, `/code-xr clean-chats confirm`,
-   `/code-xr share confirm`, `/code-xr share chat confirm`).
+   `/code-xr share internet on confirm`, `/code-xr share chat confirm`).
 3. Only if neither hook runs (`disableAllHooks`, or a version without that
    event) does Claude read `commands/code-xr.md`, as before. It opens and
    stops scenes and cleans chats there; for the other arguments it only says
@@ -176,7 +175,7 @@ all cached context, and 150 to 500 output tokens).
 **What the commands print is for the person, and Claude never reads it.** Some of
 it is analysis data, which agents are not given (#1120). Checked the same way: the
 requests that follow carry neither the output of `hotspots`, `metrics`, `turn`,
-`status`, `vr`, `export` or `focus`, nor that they were typed.
+`status`, `share`, `export` or `focus`, nor that they were typed.
 
 What the chat does carry afterwards: Claude Code's own record of a typed
 command (a line with its name), and, the first time a chat opens the scene, a
@@ -214,7 +213,7 @@ open a new chat to use the new version.
 
 **One scene per project (#1188).** Every chat has its own Code-XR server, but the project has one
 scene. The server that opened it answers the project's other chats (`src/runtime/sceneLink.ts`: a
-socket of this computer whose address and token are in the scene record), so `/code-xr`, `vr`,
+socket of this computer whose address and token are in the scene record), so `/code-xr`,
 `share` and the rest act on the open scene from any of them. Typed there, `/code-xr` makes Agent
 Flow follow that chat. The scene still belongs to the chat that opened it: it closes with that
 one, the scene's microphone talks to that one, and only that Claude can point at buildings in it.
@@ -224,11 +223,11 @@ typed in.
 
 **The local network (#1148, #1181, #1186).** `/code-xr` serves the scene to this computer over
 HTTP and, with no question, to the local network over HTTPS, because WebXR in a headset
-needs a secure page. It prints the link and its QR code; `/code-xr vr` prints them again.
+needs a secure page. It prints the link and its QR code; `/code-xr share` prints them again.
 The pages open on this computer keep their address and their session, and the others join
-their room (`core/server/networkListener.ts`, #1151). `/code-xr vr off` closes it and puts out
-who came in that way; it is the setting `network`, so every later `/code-xr` stays on this
-computer until `/code-xr vr on`. `share` is apart: neither `off` closes the other.
+their room (`core/server/networkListener.ts`, #1151). `/code-xr share off` closes it and
+puts out who came in that way; it is the setting `network`, so every later `/code-xr` stays on
+this computer until `/code-xr share on`.
 
 - **One port.** The scene listens on 127.0.0.1 and this second listener on the computer's
   network addresses, so `http://127.0.0.1:3000` here is `https://192.168.1.20:3000` there.
@@ -243,10 +242,10 @@ computer until `/code-xr vr on`. `share` is apart: neither `off` closes the othe
   - `none`: plain HTTP. A headset shows the scene but cannot enter VR, and what is sent is not
     encrypted; it says so each time.
   Changed with the network open, it opens again at once on the same port and prints the link;
-  who was in from the network opens it again. This computer's page and `share` stay.
+  who was in from the network opens it again. This computer's page and guests from the internet stay.
 - **Being on the network is not enough.** The link ends in a random key, exchanged for a
   cookie. Without it (somebody who tries the addresses of a café's Wi-Fi) every address
-  answers the same refusal, with nothing about the project. The key lasts until `vr off`,
+  answers the same refusal, with nothing about the project. The key lasts until `share off`,
   `/code-xr stop` or the end of the chat.
 - **Who has the link** sees the project's files and measurements, its Git history and the
   chat in Agent Flow (the prompts, the commands Claude runs), and can move things in the
@@ -286,23 +285,26 @@ inside Claude Code its own, else the newest live one of the project) or
 
 ## Sharing across networks (#1166)
 
-`/code-xr share` lets people on other networks into the scene. It is the
+`/code-xr share internet on` lets people on other networks into the scene. The local network stays as it is, and who came
+in from it too. It is the
 Cloudflare Quick Tunnel of the extension and the IDE (`core/remote-access/`,
 [CLOUDFLARE_REMOTE_ACCESS.md](../vscode-extension/docs/features/CLOUDFLARE_REMOTE_ACCESS.md)).
 
 **It always asks.** The question says what a guest sees and Cancel comes first. If
 `cloudflared` is not on this computer the same question offers its download (pinned
 version, checked by SHA-256, with its size and origin). Nothing is downloaded or opened
-before the yes. macOS has no pinned binary: there `share` says to run
+before the yes. macOS has no pinned binary: there it says to run
 `brew install cloudflared`.
 
 | Command | What it does |
 |---|---|
-| `/code-xr share` | While shared: the link, its QR code, who is inside, who waits and their codes. Otherwise the same as `share on` |
-| `/code-xr share on` | Asks, then prints the link and its QR code |
-| `/code-xr share chat` | Asks, then lets guests read this chat in Agent Flow |
-| `/code-xr share kick <name>` | Puts a guest out |
-| `/code-xr share off` | Closes the link and puts everybody out. The scene stays open here (`share stop` does the same) |
+| `/code-xr share` | Who else can open the scene now. With the internet on: the link, its QR code, who is inside, who waits and their codes. Otherwise the local network's link and QR code, or that only this computer opens it. It changes nothing |
+| `/code-xr share on` | Opens the scene to the local network, now and in later scenes |
+| `/code-xr share off` | Only this computer: closes the local network, now and in later scenes, and the internet link when there is one |
+| `/code-xr share internet on` | Asks, then prints the internet link and its QR code |
+| `/code-xr share internet off` | Closes that link, puts out who came through it and leaves the local network as it was, on or off |
+| `/code-xr share chat` | Asks, then lets guests from the internet read this chat in Agent Flow |
+| `/code-xr share kick <name>` | Puts a guest from the internet out |
 
 **When the link works (#1179).** The command gives it in about five seconds, but Cloudflare
 opens a new address later: 130 to 140 s in the tests that got there, more in others, and
@@ -329,7 +331,7 @@ burnt and replaced, three times at most; then the guest has to knock again.
 
 After `share chat` the words of the chat are seen too, until the share stops.
 
-**How it ends.** `share off`, `/code-xr stop`, or closing the
+**How it ends.** `share internet off`, `share off`, `/code-xr stop`, or closing the
 chat. The tunnel process, the link, the codes and the sessions end with it,
 and a new share is a new link. The guests' pages say that the session ended.
 
@@ -353,14 +355,14 @@ change the same values, cost no tokens and hold for all your projects.
 | City | `chart`, `height`, `area`, `color` (the classic city, not Agent Flow's) | The next `/code-xr` |
 | Analysis | `autoRefresh`, `refreshDelay` | At once |
 | Opening | `openBrowser`, `firstView` (Agent Flow or the city), `port` | The next `/code-xr` |
-| Network | `network`, `certificate`, `certificateFile`, `certificateKey` (above, #1186) | The next `/code-xr` or `/code-xr vr` |
+| Network | `network`, `certificate`, `certificateFile`, `certificateKey` (above, #1186) | The next `/code-xr` or `/code-xr share`; a new certificate at once when the network is open |
 | Agent Flow | `realTime`, `speed`, `director`, `seeThrough`, `flowHeat` | At once; what you did not change stays as you left it in the scene |
 | You | `name`, `avatar` | When its page is reloaded |
 
 - **One list**, `src/settings/kitSettings.ts`. `userConfig` in `plugin.json` (the rows) and `env` in `.mcp.json` (what the server starts with) must equal it; `test/settings.test.cjs` compares them. The Agent Flow ones come from `packages/user-preferences`, shared with the extension (`codeXR.agentFlow.*`) and the IDE.
 - **Who stores them:** Claude Code, in its `settings.json` (`pluginConfigs`). `applySettings.ts` writes them to the core's own files under `~/.codexr`; `claude-code-settings.json` there keeps the last ones, so `codexr` in a terminal looks the same.
 - **A running server** is not told by Claude Code, so `launcher.js` sends the values with each command, and at once when one changes in `/config`. Where Claude Code has no hooks modules, a change made in `/config` counts from the next chat, and `/code-xr config` changes this chat only and prints the `/config` line that keeps it.
-- `network` off closes the local network at once; on, the next `/code-xr` opens it. `/code-xr vr off` and `vr on` change it. Sharing on the internet is not a setting: `/code-xr share` asks every time.
+- `network` off closes the local network at once; on, the next `/code-xr` opens it. `/code-xr share off` and `share on` change it. The internet is not a setting: `/code-xr share internet on` asks every time.
 - Lists of values need Claude Code 2.1.271 or later.
 
 ## Stopping (KX3, #1126)
@@ -478,7 +480,7 @@ src/host/              headless CodeXRHost, paths
 src/runtime/           KitRuntime: the AgentActions over the core (analysis queue, scene, focus, Agent Flow);
                        sceneStop.ts stops another process' scene (codexr stop, the SessionEnd hook);
                        lastTurn.ts, lanAddress.ts, sceneExport.ts serve /code-xr turn, vr and export;
-                       sceneShare.ts serves /code-xr share
+                       sceneShare.ts serves /code-xr share internet
 src/mcp/               the MCP server: core tools + show_city + the view resource
 src/view/              the city view (Canvas2D, no network) and its HTML template
 plugin/                Claude Code plugin sources (commands/, hooks/, .mcp.json)
