@@ -112,8 +112,11 @@ its parts directory. Manual harnesses load assembled copies from
   - Reads only: `CodeXRAgentFlowRuntime.representedChat()`, `CodeXRVoiceRuntime.getPresence()`, `CodeXRAvatarRuntime.getAssetManager()`. The panel belongs to the virtual screen, which mounts it through `setIdleContent` / `setIdleContentActive`. Pinned by `test/analysis/agentCallRuntime.test.cjs`; browser path `test/runners/run-agent-call-harness.cjs`.
   - Host preferences `agentFlow.aiFace` / `agentFlow.aiRobot` (#1168), read with the common runtime's `embeddedScenePreferences()` and followed live with `onScenePreferencesChange(listener)`, which the voice runtime uses too.
 - `codexr/agent-chat/codexrAgentChatRuntime.js` (loads right after the video call)
-  - The conversation with the AI (#1202), a panel attached to the right edge of the main virtual screen (`setSidePanel` / `setSidePanelActive`): what was said or typed from the scene and what the chat answered. One canvas on one plane; presses are found by uv. The Markdown of the answers, tables and code included, is laid out by the runtime itself (`parseMarkdown`, `layoutMarkdown`), with no library. See `docs/agent-flow/video-call.md`.
+  - The conversation with the AI (#1202), a panel attached to the right edge of the main virtual screen (`setSidePanel` / `setSidePanelActive`, with `'right'`): what was said or typed from the scene and what the chat answered. One canvas on one plane, `createCanvasPanel` of the common runtime; presses are found by uv. The Markdown of the answers, tables and code included, is laid out by the runtime itself (`parseMarkdown`, `layoutMarkdown`), with no library. See `docs/agent-flow/video-call.md`.
   - Draws the room's `agent-chat` entity, written only by the server (`src/core/server/analysis/agentChatLog.ts`), and the words being said from `CodeXRVoiceRuntime.getState()`. The only place where the conversation shows. Scrolling is each viewer's own. Pinned by `test/analysis/agentChatRuntime.test.cjs`; browser path `test/runners/run-agent-call-harness.cjs --chat`.
+- `codexr/people-panel/codexrPeoplePanelRuntime.js` (loads right after the conversation)
+  - The panel of people (#1228), attached to the left edge of the main virtual screen in every analysis: who is in the room, one's own name and, for administrators, who wants to join with their code, expelling and letting back in. The codes come in the `people-admin` message, which the server sends to administrators only (`src/core/server/collaboration/peopleAdmin.ts`). See `docs/collaboration/people-panel.md`.
+  - The microphone and how each person is heard show when `window.CodeXRRoomVoice` is there. Drawn with `createCanvasPanel`; folding it is each viewer's own. Pinned by `test/analysis/peoplePanelRuntime.test.cjs`; browser path `test/manual/collaboration-e2e/people-panel.cjs`.
 - `codexr/historical-comparison/historicalComparisonRuntime.js`
   - Owns historical Git source selection and two-zone comparison rendering.
 - `codexr/project-evolution/projectEvolutionRuntime.js`
@@ -236,7 +239,7 @@ its parts directory. Manual harnesses load assembled copies from
 4. CodeXR charts, mapping UI, chart debug and analysis table.
 5. Analysis mode and mode-specific runtimes (historical comparison, then project evolution).
 6. Render budgets before visualizations that consume them.
-7. Dependency graph and other CodeXR graphs (agent flow, drill-down), then `codexr/voice` (calls the others' APIs only at command time), then `codexr/agent-call` (reads Agent Flow, the voice and the virtual screen) and `codexr/agent-chat` (the same three and the room).
+7. Dependency graph and other CodeXR graphs (agent flow, drill-down), then `codexr/voice` (calls the others' APIs only at command time), then `codexr/agent-call` (reads Agent Flow, the voice and the virtual screen) and `codexr/agent-chat` (the same three and the room), then `codexr/people-panel` (the virtual screen, the room and its voices).
 8. Debug runtimes last.
 
 Generated scene filenames are intentionally flat (`codexrCommonRuntime.js`, `dependencyGraphRuntime.js`, etc.) so existing analysis output remains simple and self-contained — multi-part runtimes are assembled back into these flat names at injection time.

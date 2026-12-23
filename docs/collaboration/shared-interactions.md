@@ -26,6 +26,8 @@ An interaction is **shared** when somebody does it on purpose and it changes wha
 | **Every chart**: its type and the field of each axis | x | |
 | **DOM scene**: rotation, collapse and expand, the HTML boxes clicked open | x | |
 | **Room**: where a screen is, its size, whether it looks at people or follows somebody; the section and page of the guide | x | |
+| **Room**: who is in and what they are called ([people-panel.md](people-panel.md)) | x | |
+| **Room**: folding the People panel, silencing a person or their volume | | x |
 | **Voice of the AI agent**: hearing it, and stopping it by talking again (#1191) | x | |
 | **Voice of the AI agent and sound of a shared screen**: mute | | x |
 | Analysis on the table, graph settings, drill-down target, comparison jobs (shared before #1177) | x | |

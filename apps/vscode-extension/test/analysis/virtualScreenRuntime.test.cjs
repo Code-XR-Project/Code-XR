@@ -1171,21 +1171,40 @@ test('#1202 the panel beside the screen: shown while it has something, folded aw
     const told = [];
     const seen = [];
     let given = null;
-    const look = (screen) => seen.push([screen.isSidePanelShown(), told.at(-1)]);
+    const look = (screen) => seen.push([screen.isSidePanelShown('right'), told.at(-1)]);
     const log = screenChromeTranscript({ screenId: 'default' }, [
         ['mounted', (screen) => {
-            screen.setSidePanel((container, design) => { given = design; return { setShown: (shown) => told.push(shown) }; });
+            screen.setSidePanel((container, design) => { given = design; return { setShown: (shown) => told.push(shown) }; }, 'right');
             look(screen);
         }],
-        ['something to show', (screen) => { screen.setSidePanelActive(true); look(screen); }],
+        ['something to show', (screen) => { screen.setSidePanelActive(true, 'right'); look(screen); }],
         ['minimized', (screen) => { screen.minimize(); look(screen); }],
         ['expanded', (screen) => { screen.expand(); look(screen); }],
-        ['nothing to show', (screen) => { screen.setSidePanelActive(false); look(screen); }],
-        ['removed', (screen) => { screen.setSidePanelActive(true).setSidePanel(null); seen.push([screen.isSidePanelShown()]); }],
+        ['nothing to show', (screen) => { screen.setSidePanelActive(false, 'right'); look(screen); }],
+        ['removed', (screen) => { screen.setSidePanelActive(true, 'right').setSidePanel(null, 'right'); seen.push([screen.isSidePanelShown('right')]); }],
     ]);
     assert.deepEqual(seen, [[false, false], [true, true], [false, false], [true, true], [false, false], [false]]);
     assert.ok(given.width > 0 && given.height > 0 && typeof given.setInteractive === 'function');
     assert.match(JSON.stringify(log), /SidePanel/);
+});
+
+test('#1228 a panel at each edge: its own state, and only an open one keeps the other screens away', () => {
+    const seen = [];
+    const look = (screen) => {
+        const { left, right } = screen.sidePanelExtents(4.8);
+        seen.push([screen.isSidePanelShown('left'), screen.isSidePanelShown('right'), left > 0, right > 0]);
+    };
+    screenChromeTranscript({ screenId: 'default' }, [
+        ['both, the left one folded', (screen) => {
+            screen.setSidePanel(() => ({}), 'left').setSidePanel(() => ({}), 'right');
+            screen.setSidePanelActive(true, 'left', true).setSidePanelActive(true, 'right');
+            look(screen);
+        }],
+        ['the left one open', (screen) => { screen.setSidePanelActive(true, 'left', false); look(screen); }],
+        ['the right one gone', (screen) => { screen.setSidePanelActive(false, 'right'); look(screen); }],
+        ['minimized', (screen) => { screen.minimize(); look(screen); }],
+    ]);
+    assert.deepEqual(seen, [[true, true, false, true], [true, true, true, true], [true, false, true, false], [false, false, false, false]]);
 });
 
 test('#1196 the row under the screen: sound, language and chat, each only while it has something to do', () => {

@@ -51,11 +51,14 @@ export class ExpelledPeople {
     /** The cookies of who has been in the scene and was not expelled. */
     private readonly welcome = new Set<string>();
 
-    /** Gives the browser of a page its cookie, the first time. */
-    public mark(request: http.IncomingMessage, response: http.ServerResponse): void {
-        if (isPage(request) && !deviceOf(request).id) {
-            response.setHeader('Set-Cookie', `${COOKIE}=${randomBytes(12).toString('base64url')}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${COOKIE_SECONDS}`);
+    /** Somebody opens a socket of the scene: from then on their browser is known as one that was in. False when they were expelled. */
+    public letIn(request: http.IncomingMessage): boolean {
+        const device = deviceOf(request);
+        if (this.has(device)) {
+            return false;
         }
+        this.admit(device);
+        return true;
     }
 
     public admit({ id }: Device): void {
@@ -88,9 +91,13 @@ export class ExpelledPeople {
             || (!known && other.address === device.address && other.agent === device.agent)));
     }
 
-    /** Answers an expelled person's request; false when it is not one's. */
+    /** Answers an expelled person's request. False when it is not one's: the browser that opens a page gets its cookie then. */
     public refuse(request: http.IncomingMessage, response: http.ServerResponse): boolean {
-        if (!this.has(deviceOf(request))) {
+        const device = deviceOf(request);
+        if (!this.has(device)) {
+            if (isPage(request) && !device.id) {
+                response.setHeader('Set-Cookie', `${COOKIE}=${randomBytes(12).toString('base64url')}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${COOKIE_SECONDS}`);
+            }
             return false;
         }
         if (isPage(request)) {

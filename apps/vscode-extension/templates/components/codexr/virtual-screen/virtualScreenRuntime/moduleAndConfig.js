@@ -151,9 +151,12 @@
     chat: { width: 2.36, text: 2.4, wrap: 28 },
   };
 
-  // The panel attached to the right edge (#1202, setSidePanel): its width and the gap that leaves room for the handles,
-  // in metres at the default screen size, and how far it turns in towards whoever stands before the screen, in degrees.
-  const SIDE_PANEL = { width: 5.2, gap: 0.24, turn: 24 };
+  // The panels attached to the edges (setSidePanel): the conversation at the right (#1202), the people at the left (#1228).
+  // Their width and the gap that leaves room for the handles, in metres at the default screen size, and how far they turn
+  // in towards whoever stands before the screen, in degrees. `way`: which way the edge is.
+  const SIDE_PANELS = { right: { width: 5.2, way: 1 }, left: { width: 4.4, way: -1 } };
+  const SIDE_PANEL_GAP = 0.24;
+  const SIDE_PANEL_TURN = 24;
 
   const HEADER_BUTTONS = {
     lookAt: 'codexrHeaderLookAt',
@@ -341,8 +344,6 @@
       infoOverlayVisible: false,
       // Whether the idle content (setIdleContent) wants the empty panel (#1165).
       idleContentActive: false,
-      // Whether the panel beside the screen (setSidePanel) has something to show (#1202).
-      sidePanelActive: false,
       screenWidth: DEFAULT_CONFIG.sizeSteps[DEFAULT_CONFIG.defaultSizeIndex],
       sizeIndex: DEFAULT_CONFIG.defaultSizeIndex,
       lastIntent: 'screen',
@@ -391,10 +392,9 @@
       idleContentBuild: null,
       soundSource: null,
       idleRoot: null,
-      // The panel beside the screen (#1202): its builder, its entity and what the builder answered.
-      sidePanelBuild: null,
-      sideRoot: null,
-      sidePanel: null,
+      // The panels beside the screen, each: its builder, its entity, what the builder answered, whether it has something
+      // to show, and whether only its header does.
+      sidePanels: { left: {}, right: {} },
       idleNoticeTimer: null,
       idleNotice: '',
       idleLaidOut: false,

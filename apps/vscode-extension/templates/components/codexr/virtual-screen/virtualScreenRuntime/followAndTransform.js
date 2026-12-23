@@ -86,8 +86,8 @@
         const orientation = new global.THREE.Quaternion();
         el.object3D.getWorldPosition(center);
         el.object3D.getWorldQuaternion(orientation);
-        const side = Number(el.__codexrSideExtent) || 0;
-        const obstacle = orientedBox(besideCenter(center, orientation, side), orientation, (width + side) / 2, height / 2, 0.15);
+        const sides = el.__codexrSideExtents || { left: 0, right: 0 };
+        const obstacle = orientedBox(centerWithSides(center, orientation, sides), orientation, (width + sides.left + sides.right) / 2, height / 2, 0.15);
         // Screens hide each other when stacked in view (PANELS-3).
         obstacle.occluder = true;
         obstacles.push(obstacle);
@@ -98,9 +98,9 @@
       return obstacles;
     }
 
-    /** The centre of a screen and the `side` metres beside its right edge. */
-    function besideCenter(center, quaternion, side) {
-      return side ? center.add(new global.THREE.Vector3(side / 2, 0, 0).applyQuaternion(quaternion)) : center;
+    /** The centre of a screen and what its side panels reach past its edges. */
+    function centerWithSides(center, quaternion, { left, right }) {
+      return left || right ? center.add(new global.THREE.Vector3((right - left) / 2, 0, 0).applyQuaternion(quaternion)) : center;
     }
 
     // Sample grid of the screen plane (corners, edge midpoints, center) at a
@@ -109,18 +109,19 @@
       const effectiveWidth = Number(width) > 0 ? Number(width) : state.screenWidth;
       const w = effectiveWidth / 2;
       const h = (effectiveWidth / refs.config.aspectRatio) / 2;
-      // The panel beside the screen (#1202) is part of it.
-      const side = sidePanelExtent(effectiveWidth);
+      // The panels beside the screen (#1202, #1228) are part of it.
+      const sides = sidePanelExtents(effectiveWidth);
       const points = [
         [-w, -h], [w, -h], [-w, h], [w, h],
         [0, -h], [0, h], [-w, 0], [w, 0], [0, 0],
-        ...(side ? [[w + side, -h], [w + side, 0], [w + side, h]] : []),
+        ...(sides.right ? [[w + sides.right, -h], [w + sides.right, 0], [w + sides.right, h]] : []),
+        ...(sides.left ? [[-w - sides.left, -h], [-w - sides.left, 0], [-w - sides.left, h]] : []),
       ].map(([x, y]) => new global.THREE.Vector3(x, y, 0)
         .applyQuaternion(worldQuaternion)
         .add(worldPosition));
       // The points test the room shell (a box contains the panel when it
       // contains its corners); the box tests the obstacles.
-      points.box = orientedBox(besideCenter(worldPosition.clone(), worldQuaternion, side), worldQuaternion, w + (side / 2), h, 0.02);
+      points.box = orientedBox(centerWithSides(worldPosition.clone(), worldQuaternion, sides), worldQuaternion, w + ((sides.left + sides.right) / 2), h, 0.02);
       return points;
     }
 
@@ -547,10 +548,12 @@
     }
 
     function updateLegendSide() {
-      if (isSidePanelShown()) {
-        // The right side is taken (#1202).
-        const moved = state.legendSide !== 'left';
-        state.legendSide = 'left';
+      const taken = { left: isSidePanelShown('left'), right: isSidePanelShown('right') };
+      if (taken.left || taken.right) {
+        // Where no panel is; over the screen when both edges have one (#1202, #1228).
+        const free = !taken.right ? 'right' : !taken.left ? 'left' : 'above';
+        const moved = state.legendSide !== free;
+        state.legendSide = free;
         return moved;
       }
       if (!refs.root?.object3D || !global.THREE) {

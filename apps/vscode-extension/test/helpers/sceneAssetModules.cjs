@@ -35,6 +35,7 @@ const SCENE_ASSET_MODULES = [
     'voiceComponentAsset',
     'agentCallComponentAsset',
     'agentChatComponentAsset',
+    'peoplePanelComponentAsset',
     'guideScreenComponentAsset',
     'logoComponentAsset',
     'textFontComponentAsset',

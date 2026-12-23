@@ -9,11 +9,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const file = path.resolve(__dirname, '..', '..', 'templates', 'components', 'codexr', 'agent-chat', 'codexrAgentChatRuntime.js');
-const sandbox = {};
-vm.runInNewContext(fs.readFileSync(file, 'utf8'), sandbox);
+const components = path.resolve(__dirname, '..', '..', 'templates', 'components');
+const sandbox = vm.createContext({});
+for (const file of ['common/codexrCommonRuntime.js', 'codexr/agent-chat/codexrAgentChatRuntime.js']) { vm.runInContext(fs.readFileSync(path.join(components, file), 'utf8'), sandbox); }
 const runtime = sandbox.CodeXRAgentChatRuntime;
 const chat = runtime.__testing;
+const { buttonAt } = sandbox.CodeXRCommonRuntime.canvasPanel;
 const plain = (value) => JSON.parse(JSON.stringify(value));
 /** Every letter a tenth of a metre wide. */
 const measure = (text) => Array.from(text).length / 10;
@@ -128,10 +129,10 @@ test('on a phone held upright the person is turned just enough to have the panel
 test('a press finds the button under it, and only one that does something now', () => {
     const design = { width: 3.4, height: 3.6 };
     const at = (control) => ({ x: (control.x + (control.width / 2)) / design.width, y: 1 - ((control.y + (control.height / 2)) / design.height) });
-    const all = chat.controlsOf(design, { canUp: true, canDown: false, pending: 2, canType: true });
-    assert.deepEqual(plain(all.map((control) => [control.id, chat.controlAt(all, design, at(control))])), [['down', null], ['up', 'up'], ['next', 'next'], ['type', 'type']]);
-    assert.equal(chat.controlAt(all, design, { x: 0.5, y: 0.5 }), null);
-    assert.deepEqual(plain(chat.controlsOf(design, { pending: 0 }).map((control) => control.id)), ['down', 'up']);
+    const all = chat.controlsOf(design, { up: true, down: false }, { pending: 2, canType: true });
+    assert.deepEqual(plain(all.map((control) => [control.id, buttonAt(all, design.width, design.height, at(control))])), [['down', null], ['up', 'up'], ['next', 'next'], ['type', 'type']]);
+    assert.equal(buttonAt(all, design.width, design.height, { x: 0.5, y: 0.5 }), null);
+    assert.deepEqual(plain(chat.controlsOf(design, { up: false, down: false }, { pending: 0 }).map((control) => control.id)), ['down', 'up']);
 });
 
 test('the words being said now are a draft until they are in the conversation; anything odd from the room is left out', () => {

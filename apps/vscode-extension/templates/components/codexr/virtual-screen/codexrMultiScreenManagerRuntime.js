@@ -223,9 +223,10 @@
         // hanging on the side wall beside the spawn point where you had to
         // turn to find it. Room is at z=-10 with depth 26, so the back wall
         // sits at z=-23 and z=-22 keeps the same 1-unit clearance the main
-        // screen uses; the table spans x=-3.3..3.3, so x=-7 clears it.
-        // Top-anchored: refreshPanel grows the panel downwards from here.
-        controlsRoot.setAttribute('position', '-7 4.1 -22');
+        // screen uses; the table spans x=-3.3..3.3, so x=-8.5 clears it.
+        // It stands on the floor, under the panel of people beside the main
+        // screen (#1228): refreshPanel raises it as it grows.
+        controlsRoot.setAttribute('position', '-8.5 2.5 -22');
         controlsRoot.setAttribute('rotation', '0 0 0');
 
         // Backing plane: refreshPanel resizes it to fit the row count.
@@ -277,6 +278,7 @@
         controlsRoot.appendChild(addButton);
         controlsRoot.appendChild(activeTitle);
         controlsRoot.appendChild(this.panelEntriesRoot);
+        this.controlsRoot = controlsRoot;
         this.el.appendChild(controlsRoot);
       },
 
@@ -522,12 +524,13 @@
           this.panelEntriesRoot.appendChild(row);
         });
 
-        // Fit the backing plane to the content (top edge stays anchored).
+        // Fit the backing plane to the content, from its top edge down to the floor.
         const height = -PANEL_LAYOUT.rowsTopY
           + (entries.length * PANEL_LAYOUT.rowPitch)
           + PANEL_LAYOUT.bottomPadding;
         this.panelPlane?.setAttribute('height', String(height));
         this.panelPlane?.setAttribute('position', `0 ${-height / 2} -0.01`);
+        this.controlsRoot?.setAttribute('position', `-8.5 ${height + 0.1} -22`);
       },
 
       getSceneSelector: function () {

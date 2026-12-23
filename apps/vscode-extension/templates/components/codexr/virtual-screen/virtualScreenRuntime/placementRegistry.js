@@ -235,7 +235,8 @@
       if (isFree(start)) {
         return start;
       }
-      const stepX = state.screenWidth + sidePanelExtent(state.screenWidth) + PLACEMENT_GAP;
+      const sides = sidePanelExtents(state.screenWidth);
+      const stepX = state.screenWidth + sides.left + sides.right + PLACEMENT_GAP;
       const stepY = (state.screenWidth / refs.config.aspectRatio) + PLACEMENT_GAP;
       const right = new global.THREE.Vector3(1, 0, 0).applyQuaternion(worldQuaternion);
       const up = new global.THREE.Vector3(0, 1, 0);

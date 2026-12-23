@@ -270,17 +270,9 @@ export class HttpServer {
         return this.policy.isLocalRequest(request, isLoopbackAddress);
     }
 
-    /** Whether a socket may be opened: with a session through the tunnel, and by nobody who was expelled. Who gets one has been in. */
+    /** Whether a socket may be opened: with a session through the tunnel, and by nobody who was expelled. */
     private letIn(request: http.IncomingMessage): boolean {
-        if (this.isLocal(request) || !this.policy.isWebSocketAuthorized(request)) {
-            return this.policy.isWebSocketAuthorized(request);
-        }
-        const device = deviceOf(request);
-        if (this.expelled.has(device)) {
-            return false;
-        }
-        this.expelled.admit(device);
-        return true;
+        return this.policy.isWebSocketAuthorized(request) && (this.isLocal(request) || this.expelled.letIn(request));
     }
 
     /** What a visitor gets of what this server says; undefined for this computer, which gets everything. */
@@ -594,11 +586,8 @@ export class HttpServer {
         
         logger.debug(() => `${method} ${safeRequestUrl} - Processing request`);
 
-        if (!this.isLocal(req)) {
-            if (this.expelled.refuse(req, res)) {
-                return;
-            }
-            this.expelled.mark(req, res);
+        if (!this.isLocal(req) && this.expelled.refuse(req, res)) {
+            return;
         }
 
         if (!this.policy.isRequestAuthorized(req, requestUrl)) {
