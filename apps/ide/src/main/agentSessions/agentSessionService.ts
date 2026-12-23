@@ -60,12 +60,11 @@ import {
     type PendingEditView,
 } from '../../shared/agentSession.ts';
 import { applyDiffs, pendingDiffs } from './pendingEdit.ts';
-import { applyCursorUpdate, forkTargets, forkTitle, parseCursorUpdate, type ForkCursor, type StoredCursor } from '../../shared/sessionFork.ts';
+import { applyCursorUpdate, forkTargets, forkTitle, parseCursorUpdate, type ForkCursor } from '../../shared/sessionFork.ts';
 import { normalizeProjectPath } from '../checkpoints/checkpointStore.ts';
 import { compareBranchMetrics, isCommitHash, listCompareBases, readBaseVersion, sourcePathCheck, type GitTextRunner } from '@codexr/core/metrics/branchMetricsCompare';
 import { isSupportedExtension } from '@codexr/core/analysis/languages/supportedLanguages';
 import type { FileSetMetricsRunner } from '@codexr/core/metrics/fileVersionMeasure';
-import type { GitRunner } from '../git/gitRunner.ts';
 import { isSameOrInside } from '../trust/trustModel.ts';
 import { AcpConnection, type AcpClientHandlers, type AgentLaunch, type ForkSessionResult } from './acpConnection.ts';
 import {
@@ -85,10 +84,10 @@ import {
     type MappingContext,
     type ResolvedAttachment,
 } from './acpMapping.ts';
-import { diskProbe, findOnPath, loginProgram, nativeLoginProgram, type AgentCatalog } from './agentCatalog.ts';
+import { diskProbe, findOnPath, loginProgram, nativeLoginProgram } from './agentCatalog.ts';
 import { checkPromptImage, findContextMentions, fitContextBlocks, isContextMentionKind, isImageThumbnail, MAX_PROMPT_IMAGES, normalizeMentionPath } from '@codexr/core/agent-prompts/contextMentions';
 import type { PromptTemplate } from '@codexr/core/agent-prompts/promptLibrary';
-import { expandLibraryCommand, promptCommandViews, readPromptLibrary, resolveContext, type ContextRequest, type ContextSources, type PlaceholderSnapshots } from './promptContext.ts';
+import { expandLibraryCommand, promptCommandViews, readPromptLibrary, resolveContext, type ContextRequest, type PlaceholderSnapshots } from './promptContext.ts';
 import {
     commandLine,
     isRemoteControlInFlight,
@@ -99,7 +98,6 @@ import {
     parseRemoteControlReply,
     remoteControlPrompt,
     remoteControlSessionMeta,
-    type AutoRemoteControlMode,
     resumeArgs,
     teleportArgs,
     type RemoteControlReply,
@@ -116,7 +114,7 @@ import {
     type ChatSyncToolId,
     type ListedToolSession,
 } from '@codexr/core/chat-sync/chatSync';
-import { isOpenTargetId, openTarget, openTargets, usableOpenTargets, type LinkAppId, type OpenTargetEnvironment } from '@codexr/core/chat-sync/openTargets';
+import { isOpenTargetId, openTarget, openTargets, usableOpenTargets, type OpenTargetEnvironment } from '@codexr/core/chat-sync/openTargets';
 import { newAgentCost } from '@codexr/core/agent-prompts/agentActivity';
 import { readOnlyModeId, refusalOption, sideQuestionPrompt, validSideQuestion } from '@codexr/core/agent-prompts/sideQuestion';
 import { READER_NAMES, relativeTo } from '@codexr/core/agent-context/instructionFiles';
@@ -125,11 +123,15 @@ import { MAX_QUERY_LENGTH, normalizeQuery, searchChat } from '@codexr/core/agent
 import { createSnooze, parseSnooze, snoozeEnded, SNOOZE_KINDS, type SnoozeKind } from '@codexr/core/agent-board/sessionInbox';
 import { markdownFileName, renderTranscriptMarkdown, type TranscriptMarkdownOptions } from '@codexr/core/agent-transcript/transcriptMarkdown';
 import { parsePresetId, type AgentInstaller } from './agentInstaller.ts';
-import { AgentTerminals, type AgentProcessRegistry } from './agentTerminals.ts';
-import { isSessionId, type SessionStore } from './sessionStore.ts';
+import type { AgentSessionServiceOptions, ChangeReview, WindowPort } from './agentSessionPorts.ts';
+import type { AgentRuntime, Live, SideQuestion } from './liveChat.ts';
+import { AgentTerminals } from './agentTerminals.ts';
+import { isSessionId } from './sessionStore.ts';
 import { canUseWorktrees, commitAll, createWorktree, mergeIntoCurrent, removeWorktree, worktreeStatus, WorktreeError, type WorktreeInfo } from '@codexr/core/worktrees/worktreeManager';
 import { runWorktreeGit } from '@codexr/core/worktrees/worktreeGit';
 import { decisionIn, listDecisions as listRememberedDecisions, withDecision, withoutDecision } from './rememberedDecisions.ts';
+
+export type { AgentSessionServiceOptions, WindowPort } from './agentSessionPorts.ts';
 
 /**
  * AF1: the agent-first chat in the main process. It owns the authoritative
@@ -147,162 +149,6 @@ import { decisionIn, listDecisions as listRememberedDecisions, withDecision, wit
  * (files, terminals, trust, checkpoints, MCP servers) is injected, so the
  * whole flow is unit-tested against an in-process fake agent.
  */
-
-/** The window side of a chat: where its events go. `id` is the webContents id. */
-/** #824: the agent a chat's MCP servers are being built for, as its `initialize` answer described it. */
-export interface AgentMcpContext {
-    readonly agentRef: string;
-    /** `agentCapabilities` from `initialize` (`mcpCapabilities.http` / `.sse`). */
-    readonly agentCapabilities: unknown;
-}
-
-export interface WindowPort {
-    readonly id: number;
-    send(message: AgentSessionMessage): void;
-    isDestroyed(): boolean;
-}
-
-export interface KeyValueStore {
-    get<T>(key: string): T | undefined;
-    update(key: string, value: unknown): Promise<void>;
-}
-
-export interface AgentSessionServiceOptions {
-    readonly catalog: AgentCatalog;
-    /** #311/#314: how local model servers are asked for their models (Node's fetch by default; tests inject one). */
-    readonly localFetch?: FetchFn;
-    /** AF2: installs presets' adapters on request; absent in the smoke run (no download may happen). */
-    readonly installer?: AgentInstaller;
-    readonly store: SessionStore;
-    /**
-     * #942 (M1): the snoozed chats (`SessionSnooze` by chat id), kept beside
-     * the chat store, never in the agent's session. Absent, snoozing refuses.
-     */
-    readonly snoozes?: KeyValueStore;
-    /** Where `allow_always` / `reject_always` answers are kept. */
-    readonly decisions: KeyValueStore;
-    /** #770: the `agents.rememberDecisions` setting; false, a new "always" answer applies once and is not stored. Absent: on. */
-    readonly rememberDecisions?: () => Promise<boolean>;
-    /** The folder open in the window, or null. */
-    readonly rootOf: (window: WindowPort) => string | null;
-    readonly isTrusted: (window: WindowPort) => boolean;
-    /** The text the agent reads for a file: the window's unsaved buffer when the IDE has one, else the disk. */
-    readonly readText: (absolutePath: string) => Promise<string>;
-    readonly writeText: (absolutePath: string, content: string) => Promise<void>;
-    /**
-     * Runs an agent's login command in a new terminal of the window (terminal
-     * login methods): resolves once it runs, with a promise of its exit code.
-     */
-    /**
-     * #297: runs a login program directly (no shell) in a terminal of the window.
-     */
-    readonly openTerminal: (window: WindowPort, request: { readonly command: string; readonly args: readonly string[]; readonly cwd: string; readonly env: Readonly<Record<string, string>>; readonly title: string; readonly cols: number; readonly rows: number }) => Promise<{ readonly terminal: LoginTerminal; readonly exited: Promise<number> }>;
-    /**
-     * The MCP servers a chat gets in `session/new`, `session/load` and fork:
-     * the IDE's own server, plus (#824) the servers the person turned on for
-     * that agent, filtered by what it advertised in `initialize`. Default none.
-     */
-    readonly mcpServers?: (workspaceRoot: string | null, agent: AgentMcpContext) => readonly McpServer[] | Promise<readonly McpServer[]>;
-    /** Takes a checkpoint before a prompt is sent (AF6); its id is recorded on the person's message. */
-    readonly beforePrompt?: (sessionId: string, workspaceRoot: string) => Promise<{ readonly checkpointId: string } | null>;
-    /**
-     * After each turn: how many files the agent changed that still await
-     * review (AF5), sent as `pending-changes`. `turnId` is the id of the
-     * turn-end item, for `attachMetricDelta` (AF9).
-     */
-    readonly afterTurn?: (sessionId: string, workspaceRoot: string, turnId: string) => Promise<number | null>;
-    /**
-     * AF12: the IDE's own folder for chat worktrees (`<userData>/worktrees`),
-     * outside every project; absent, a chat cannot have a worktree.
-     */
-    readonly worktreeStorageDir?: string;
-    /** The review of a chat's changes and its checkpoints (AF5, AF6); absent, the review calls refuse. */
-    readonly review?: ChangeReview;
-    /**
-     * #946: git and the backend's functions mode on a set of files, for
-     * comparing a chat's folder against the last commit or a branch (the
-     * Changes view's "Compare against"); absent, those calls refuse.
-     */
-    readonly branchCompare?: { readonly git: GitRunner; readonly measure: FileSetMetricsRunner; readonly maxFiles?: number };
-    /**
-     * Agent Flow (#319, AG7): sees every event of every chat (the XR scene's
-     * live trace sources) and opens a chat on the table. Absent, "Watch in XR"
-     * refuses.
-     */
-    /**
-     * #456: whether Claude Code chats start with Remote Control (the
-     * `agents.claude.remoteControl` setting). #986: `ask` is answered the
-     * first time a chat is opened on claude.ai, never when a chat starts.
-     * Absent, chats start without it.
-     */
-    /**
-     * #953: sync with the agents' own tools: the `agents.chatSync.<tool>`
-     * settings (off by default), a nudge to the watcher when one changes, and
-     * where the sessions removed from the list are remembered. Absent (the
-     * smoke run), nothing syncs.
-     */
-    readonly chatSync?: {
-        enabled(tool: ChatSyncToolId): Promise<boolean>;
-        set(tool: ChatSyncToolId, on: boolean): Promise<void>;
-        changed?(): void;
-        readonly dismissed: { get<T>(key: string): T | undefined; update(key: string, value: unknown): Promise<void> };
-    };
-    /** #984: which apps Open in links can reach on this computer (Claude Code for VS Code, the Codex app). Absent, they count as present. */
-    readonly openInApps?: () => Promise<Partial<Record<LinkAppId, boolean>>>;
-    readonly claudeRemoteControl?: {
-        mode(): Promise<AutoRemoteControlMode>;
-        remember(mode: 'always' | 'never'): Promise<void>;
-    };
-    readonly agentFlow?: {
-        onEvent(info: { readonly state: AgentSessionState; readonly root: string; readonly workRoot: string }, event: SessionEvent): void;
-        watch(info: { readonly state: AgentSessionState; readonly root: string; readonly workRoot: string }): number;
-        forget(sessionId: string, agentSessionId?: string | null): void;
-    };
-    /**
-     * #523: the part of a chat's reported cost not recorded yet, in US dollars
-     * (the usage ledger's unit; other currencies show in the chat only).
-     * Absent, reported costs are only shown.
-     */
-    readonly recordCost?: (call: { readonly agent: string; readonly provider: string; readonly model: string; readonly reportedCost: number }) => void;
-    /** #522: the live data behind `@hotspots`, `@metrics:<file>`, `@diff` and the library's placeholders; absent, they say they are unavailable. */
-    readonly contextSources?: ContextSources;
-    /** #528: the prompt library of a project; default `.codexr/prompts/*.md` on disk plus the built-in prompts. */
-    readonly promptLibrary?: (root: string) => Promise<PromptTemplate[]>;
-    /** Starts an agent (tests connect to an in-process agent instead). */
-    readonly connect?: (launch: AgentLaunch, cwd: string, handlers: AcpClientHandlers) => AcpConnection;
-    /** False in the smoke run: no agent process may start. */
-    readonly spawnAllowed: boolean;
-    /** An empty folder of the IDE's own where agents are probed and logged in. */
-    readonly probeDir: string;
-    readonly homeDir: string;
-    /** "Open in": opens an agent app's deep link (vscode://anthropic.claude-code/..., codex://threads/...) with the OS. Absent, no app link opens. */
-    readonly openExternal?: (url: string) => Promise<void>;
-    /** The environment of the commands agents run in terminals. */
-    readonly terminalEnv: Readonly<Record<string, string>>;
-    /** O22 (#524): where the commands agents run are reported, so the Rust core kills them if this process dies. */
-    readonly agentProcesses?: AgentProcessRegistry;
-    readonly platform?: NodeJS.Platform;
-    readonly log?: (line: string) => void;
-    readonly now?: () => string;
-    /** How long an agent has to start (`initialize` plus `session/new`), ms. */
-    readonly startTimeoutMs?: number;
-    /** How long a cancelled turn may take to end before the agent is stopped, ms. */
-    readonly cancelGraceMs?: number;
-}
-
-/** What the chat needs from the checkpoints (AF5, AF6): `SessionChanges` in the IDE. Paths are project-relative. */
-export interface ChangeReview {
-    pending(sessionId: string, root: string): Promise<ChatChanges>;
-    diff(sessionId: string, root: string, path: string): Promise<{ readonly oldText: string | null; readonly newText: string | null }>;
-    keep(sessionId: string, root: string, paths: readonly string[] | 'all'): Promise<void>;
-    undo(sessionId: string, root: string, paths: readonly string[] | 'all'): Promise<unknown>;
-    /** #521: per-hunk Keep/Undo of one file (absent: the review offers per-file decisions only). */
-    keepHunks?(sessionId: string, root: string, path: string, hunkIds: readonly string[]): Promise<void>;
-    undoHunks?(sessionId: string, root: string, path: string, hunkIds: readonly string[]): Promise<void>;
-    previewRestore(root: string, checkpointId: string): Promise<string[]>;
-    restoreCheckpoint(root: string, checkpointId: string): Promise<string[]>;
-    forget?(sessionId: string): Promise<void>;
-}
 
 const MAX_REVIEW_PATHS = 5000;
 const MAX_HUNK_IDS = 5000;
@@ -324,19 +170,6 @@ function reviewPaths(value: unknown): readonly string[] | 'all' {
         throw new Error('Invalid list of files.');
     }
     return [...new Set(value.map((entry) => normalizeProjectPath(requireString(entry, 'file path'))))];
-}
-
-interface PendingPermission {
-    readonly options: readonly PermissionOptionView[];
-    readonly toolKind: ToolKind;
-    readonly resolve: (response: RequestPermissionResponse) => void;
-}
-
-interface AgentRuntime {
-    readonly connection: AcpConnection;
-    readonly sessionId: string;
-    readonly init: InitializeResponse;
-    readonly terminals: AgentTerminals;
 }
 
 /** #522: the renderer's attachments, checked and sorted by what they become. */
@@ -387,64 +220,6 @@ export interface VoiceChat {
     readonly label: string;
     readonly updatedAt: number;
     readonly busy: boolean;
-}
-
-interface Live {
-    state: AgentSessionState;
-    readonly root: string;
-    ownerId: number | null;
-    agent: AgentRuntime | null;
-    starting: Promise<AgentRuntime> | null;
-    turnActive: boolean;
-    cancelRequested: boolean;
-    cancelTimer: ReturnType<typeof setTimeout> | null;
-    replaying: boolean;
-    /** #298: the person's messages of an imported history arrive in chunks; they are joined here. */
-    importedUser: string | null;
-    /** #431: a message typed on claude.ai (Remote Control) arrives in chunks too. */
-    remoteUser: string | null;
-    /** #987: the agent was started with Remote Control, which Claude Code connects by itself after the session opens. */
-    remoteAtStartup: boolean;
-    /** #987: the answer to a `/remote-control` the IDE sent itself, kept out of the transcript. */
-    remoteCommand: { text: string } | null;
-    /** #987: one Remote Control change at a time; a second request waits for the first. */
-    remoteChange: Promise<RemoteControlView> | null;
-    /** #987: who waits for the next Remote Control state (the adapter's own notice). */
-    remoteWaiters: ((view: RemoteControlView | null) => void)[];
-    configRaw: readonly SessionConfigOption[];
-    readonly permissions: Map<string, PendingPermission>;
-    readonly terminalBuffer: Map<string, { output: string; exitCode?: number | null; truncated: boolean }>;
-    terminalTimer: ReturnType<typeof setTimeout> | null;
-    /** #531: the session cursors the running agent announced (they die with its process). */
-    cursors: Map<string, StoredCursor>;
-    /** #531: the agent's id of a user message -> the chat's own message id. */
-    readonly agentUserIds: Map<string, string>;
-    /** #531: the agent's user message ids met in a `session/load` replay, in order. */
-    replayUserIds: string[];
-    /** #531: whether the agent forks sessions (null until it started once). */
-    forkWhole: boolean | null;
-    /** #531: sessions forked off this chat's agent, whose updates belong to other chats. */
-    readonly foreignSessions: Set<string>;
-    /** #587: the subagent sessions the running agent announced; their own updates stay out of this transcript. */
-    readonly subagentSessions: Set<string>;
-    /** #953: until when (ms) the tool's updated time of this session may move because of this IDE (a turn, a reload, its agent exiting). */
-    ownWriteUntil: number;
-    /** #944: the MCP servers passed when the agent's session last started (null until then). */
-    mcpServers: readonly ContextMcpServerView[] | null;
-    /** #943: the running turn is being stopped by "Send now": its end is marked interrupted. */
-    sendNowCancel: boolean;
-    /** #592: side questions in flight, by the forked session's id (their updates never reach this transcript). */
-    readonly sides: Map<string, SideQuestion>;
-}
-
-/** #592: one side question, asked in a fork of the chat's session on the chat's own agent. */
-interface SideQuestion {
-    readonly id: string;
-    readonly forkSessionId: string;
-    readonly agent: AgentRuntime;
-    /** The window that asked: it alone hears the answer. */
-    readonly windowId: number;
-    cancelled: boolean;
 }
 
 /** #943: the agent takes a message into its running turn (`_session/steering`, advertised in `initialize`'s `_meta`). */
