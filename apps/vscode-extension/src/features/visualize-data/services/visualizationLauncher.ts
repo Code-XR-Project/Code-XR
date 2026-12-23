@@ -468,11 +468,4 @@ export class VisualizationLauncher {
         logger.debug('VISUALIZE_DATA: Action handler cleanup');
         // Note: We don't dispose the state manager here as it may be used by other components
     }
-
-    /**
-     * Get state manager instance
-     */
-    public getStateManager(): VisualizeDataStateManager {
-        return this.stateManager;
-    }
 }

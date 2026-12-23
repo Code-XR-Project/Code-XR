@@ -210,11 +210,4 @@ export class VisualizationRestorer {
             void vscode.window.showErrorMessage(`Failed to reset visualizations: ${error instanceof Error ? error.message : String(error)}`);
         }
     }
-
-    /**
-     * Get the visualize-data directory path
-     */
-    public getVisualizeDataPath(): string {
-        return this.visualizeDataPath;
-    }
 }

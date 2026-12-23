@@ -183,19 +183,6 @@ export class VisualizeDataStateManager {
     }
 
     /**
-     * Update dimension mapping configuration
-     */
-    public updateDimensionMapping(isConfigured: boolean): void {
-        logger.debug(() => `BABIA-TEMPLATES: Dimension mapping configured: ${isConfigured}`);
-        this.state = {
-            ...this.state,
-            isDimensionMappingConfigured: isConfigured,
-            isReadyToLaunch: this.calculateReadyToLaunch(this.state.selectedChart, this.state.selectedJsonPath, isConfigured)
-        };
-        this.notifyStateChange();
-    }
-
-    /**
      * Calculate if ready to launch visualization
      */
     private calculateReadyToLaunch(chart?: ChartMetadata, jsonPath?: string, dimensionMappingConfigured?: boolean): boolean {
@@ -223,34 +210,6 @@ export class VisualizeDataStateManager {
     }
 
     /**
-     * Check if chart is selected
-     */
-    public hasSelectedChart(): boolean {
-        return !!this.state.selectedChart;
-    }
-
-    /**
-     * Check if JSON is selected
-     */
-    public hasSelectedJson(): boolean {
-        return !!this.state.selectedJsonPath;
-    }
-
-    /**
-     * Get selected chart name for display
-     */
-    public getSelectedChartName(): string | undefined {
-        return this.state.selectedChart?.name;
-    }
-
-    /**
-     * Get selected JSON name for display
-     */
-    public getSelectedJsonName(): string | undefined {
-        return this.state.selectedJsonName;
-    }
-
-    /**
      * Update JSON analysis result
      */
     updateJsonAnalysis(jsonAnalysis: JsonAnalysisResult): void {
@@ -268,24 +227,6 @@ export class VisualizeDataStateManager {
         logger.debug('DIMENSION-MAPPING: JSON analysis updated', {
             fieldsCount: jsonAnalysis.fields.length,
             numericFieldsCount: jsonAnalysis.fields.filter(f => f.isNumeric).length
-        });
-    }
-
-    /**
-     * Update dimension mappings
-     */
-    updateDimensionMappings(mappings: DimensionMapping[]): void {
-        logger.debug('DIMENSION-MAPPING: Updating dimension mappings');
-        
-        this.state.dimensionMappings = mappings;
-        
-        this.updateComputedProperties();
-        this.saveState();
-        this._onStateChanged.fire(this.state);
-        
-        logger.debug('DIMENSION-MAPPING: Dimension mappings updated', {
-            count: mappings.length,
-            mappings: mappings.map(m => `${m.dimension} -> ${m.dataField}`)
         });
     }
 
