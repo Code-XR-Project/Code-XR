@@ -38,6 +38,7 @@ import {
 import { CollaborationRoomRegistry } from './roomRegistry';
 import * as audience from './roomAudience';
 import * as sharedState from './roomSharedState';
+import { welcomeOnce } from './roomWelcome';
 import { shareInteraction } from './sharedInteractions';
 import { isRemoteParticipant, resolveRejoin, socketsOf } from './roomRejoin';
 import {
@@ -71,6 +72,8 @@ const logger = getLogger('COLLABORATION_ROOM_SERVER');
 export interface CollaborationRoomServerOptions {
     authorizeUpgrade?: (request: http.IncomingMessage) => boolean;
     resolveSession?: (request: http.IncomingMessage) => AuthenticatedCollaborationSession | null;
+    /** Who a connection with no session is: the person on this machine, or what a visitor said (visitorName.ts). */
+    resolveProfile?: (request: http.IncomingMessage) => CollaborationProfile | null;
     /** Whether a connection comes from this machine (loopback, no tunnel); false when not given. */
     isLocalRequest?: (request: http.IncomingMessage) => boolean;
     /** How a connection sees the room's messages, when it is not to get them as they are (#1166). */
@@ -94,6 +97,8 @@ export interface CollaborationApplicationMessageContext {
     broadcast: (payload: Record<string, unknown>) => void;
     /** Everybody in the room but the view that sent the message (#1191). */
     broadcastToOthers: (payload: Record<string, unknown>) => void;
+    /** The sender as a participant if they have just arrived, once; else null (#1200). */
+    welcomeOnce: (tab: string) => ParticipantState | null;
     upsertSharedEntity: (entity: SharedEntityState) => void;
     removeSharedEntity: (entityKind: string, entityId: string) => void;
 }
@@ -238,11 +243,24 @@ export class CollaborationRoomServer {
     }
 
     public updateSessionProfile(sessionId: string, profile: CollaborationProfile): void {
+        this.updateProfiles((peer) => peer.session?.sessionId === sessionId, profile);
+    }
+
+    /** The person on this machine changed who they are: the pages they opened without a session follow (#1205). */
+    public updateLocalProfile(profile: CollaborationProfile): void {
+        this.updateProfiles((peer) => peer.local && !peer.session && JSON.stringify(peer.profile) !== JSON.stringify(profile), profile);
+    }
+
+    private updateProfiles(matches: (peer: CollaborationPeer) => boolean, profile: CollaborationProfile): void {
         for (const peer of this.registry.peers.values()) {
-            if (peer.session?.sessionId !== sessionId) {
+            if (!matches(peer)) {
                 continue;
             }
-            peer.session.profile = { ...profile };
+            if (peer.session) {
+                peer.session.profile = { ...profile };
+            } else {
+                peer.profile = { ...profile };
+            }
             const room = this.registry.getRoomForPeer(peer);
             const participant = room?.participants.get(participantIdOf(peer));
             if (!room || !participant) {
@@ -260,6 +278,7 @@ export class CollaborationRoomServer {
             id: peerId,
             socket,
             session: this.options.resolveSession?.(request) ?? null,
+            profile: this.options.resolveProfile?.(request) ?? null,
             joinedRoom: false,
             roomId: null,
             anonymousDisplayName: '',
@@ -374,6 +393,7 @@ export class CollaborationRoomServer {
                     roomId: room.id,
                 }),
                 broadcastToOthers: (payload) => this.registry.broadcast(room, { ...payload, roomId: room.id }, peer.id),
+                welcomeOnce: (tab) => welcomeOnce(room, participantIdOf(peer), tab),
                 upsertSharedEntity: (entity) => this.upsertAuthoritativeEntity(room, entity, peer.id),
                 removeSharedEntity: (entityKind, entityId) => this.removeAuthoritativeEntity(room, entityKind, entityId, peer.id),
             }, message);
@@ -668,7 +688,7 @@ export class CollaborationRoomServer {
 
     /** The profile a joining socket starts with; a returning person keeps the colour the others knew. */
     private joiningProfile(peer: CollaborationPeer, previous: ParticipantState | null): CollaborationProfile {
-        const profile = peer.session?.profile ?? {
+        const profile = peer.session?.profile ?? peer.profile ?? {
             identityMode: 'anonymous' as IdentityMode,
             customName: '',
             // A peer with no session (local browser) never chose a colour.

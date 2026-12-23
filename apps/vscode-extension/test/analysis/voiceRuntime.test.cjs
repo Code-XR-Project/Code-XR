@@ -588,3 +588,54 @@ test('#1191 a browser that wants a click first says so, and sounds after it', as
     await settle();
     assert.equal(room.played.length, 1);
 });
+
+test('#1200 a greeting sounds in one tab of the browser, and never while the microphone is open', async () => {
+    const pcm = Buffer.from([0, 0, 255, 127]).toString('base64');
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+    const one = fakeVoice();
+    const other = fakeVoice();
+    other.scope.localStorage = one.scope.localStorage;
+    let listening = false;
+    const tabs = [one, other].map((fake) => runtime.__testing.createAgentSpeaker(fake.scope, { listening: () => listening }));
+    const greet = async (stream) => {
+        for (const index of [0, 1]) { tabs.forEach((tab) => tab.hear({ stream, index, total: 2, sampleRate: 22050, pcm })); }
+        await settle();
+        return [one, other].map((fake) => fake.played.splice(0).length);
+    };
+    assert.deepEqual(await greet('greeting-1'), [2, 0], 'both pieces, one tab');
+    assert.deepEqual(await greet('greeting-2'), [2, 0]);
+    listening = true;
+    assert.deepEqual(await greet('greeting-3'), [0, 0]);
+    listening = false;
+    assert.deepEqual(await greet('page-7'), [2, 2], 'the chat, read by another page, as always');
+});
+
+test('#1200 a page waits for the click its browser wants before it is greeted, unless it would hear nothing', async () => {
+    const fake = fakeVoice();
+    let context;
+    const Running = fake.scope.AudioContext;
+    fake.scope.AudioContext = class extends Running { constructor() { super(); this.state = 'suspended'; context = this; } };
+    const blocked = [];
+    const speaker = runtime.__testing.createAgentSpeaker(fake.scope, { onBlocked: (value) => blocked.push(value) });
+    assert.equal(speaker.waiting(), false);
+    assert.equal(speaker.canSound(), false);
+    assert.equal(speaker.waiting(), true, 'the next click, key or touch turns the sound on');
+    context.state = 'running';
+    assert.equal(speaker.canSound(), true);
+    context.state = 'suspended';
+    speaker.setEnabled(false);
+    assert.equal(speaker.canSound(), true, 'muted: the words are enough');
+    assert.deepEqual(blocked, []);
+});
+
+test('#1200 no greeting asks for a click on the screen; the chat being read still does', async () => {
+    const room = roomVoice({ suspended: true });
+    const expire = async () => { await settle(); room.timers.splice(0).forEach((fn) => fn()); await settle(); };
+    room.speaker.canSound();
+    room.speaker.hear({ stream: 'greeting-1', ...PIECE });
+    await expire();
+    assert.deepEqual([room.blocked, room.played.length], [[], 0]);
+    room.speaker.hear({ stream: 'a-1', ...PIECE });
+    await expire();
+    assert.deepEqual(room.blocked, [true]);
+});

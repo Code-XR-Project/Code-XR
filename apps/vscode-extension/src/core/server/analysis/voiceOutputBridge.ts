@@ -31,7 +31,8 @@ export interface VoiceOutputSender extends VoiceSpeechSender {
     broadcastToOthers(payload: Record<string, unknown>): void;
 }
 
-function voiceService(): LocalVoiceService {
+/** Code-XR's voice of this host. */
+export function voiceService(): LocalVoiceService {
     return localVoiceFor(getHost().paths);
 }
 
@@ -87,6 +88,20 @@ async function download(sender: VoiceSpeechSender, requestId: string, voice: Loc
     sendStatus(sender, requestId, final);
 }
 
+/** One piece of a sentence as the room carries it, under its message limit. */
+export interface AudioPiece {
+    readonly index: number;
+    readonly total: number;
+    readonly sampleRate: number;
+    readonly pcm: string;
+}
+
+export async function audioPieces(voice: LocalVoiceService, text: string, lang: 'en' | 'es'): Promise<AudioPiece[]> {
+    const { audio, sampleRate } = await voice.synthesize(text, lang);
+    const chunks = voicePcmChunks(toVoicePcm(audio, sampleRate));
+    return chunks.map((pcm, index) => ({ index, total: chunks.length, sampleRate: VOICE_SAMPLE_RATE, pcm }));
+}
+
 /** Says one sentence: its audio in room-sized pieces, or why there is none. */
 async function speak(sender: VoiceOutputSender, request: { requestId: string; text: string; lang: 'en' | 'es'; stream: string | null }, voice: LocalVoiceService): Promise<void> {
     const state = voice.status().state;
@@ -95,10 +110,7 @@ async function speak(sender: VoiceOutputSender, request: { requestId: string; te
         return;
     }
     try {
-        const { audio, sampleRate } = await voice.synthesize(request.text, request.lang);
-        const chunks = voicePcmChunks(toVoicePcm(audio, sampleRate));
-        chunks.forEach((pcm, index) => {
-            const piece = { index, total: chunks.length, sampleRate: VOICE_SAMPLE_RATE, pcm };
+        (await audioPieces(voice, request.text, request.lang)).forEach((piece) => {
             sendAudio(sender, request.requestId, { ok: true, ...piece });
             if (request.stream) {
                 sender.broadcastToOthers({ type: AGENT_VOICE_HEARD_MESSAGE, payload: { stream: request.stream, ...piece } });

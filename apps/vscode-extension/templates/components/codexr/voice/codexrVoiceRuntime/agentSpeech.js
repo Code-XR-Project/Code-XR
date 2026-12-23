@@ -123,6 +123,8 @@
   var voicePage = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
   // How long a page may take to be allowed sound before a sentence of the room is given up.
   var UNLOCK_MS = 600;
+  // #1200: which page of this browser plays a greeting, that comes from the server and not from one of them.
+  var GREETING_HERE_KEY = 'codexr:voice:greeting-here';
   var HUSHED_KEPT = 50;
   function voiceRequestId() { return 'vt-' + (++voiceSequence) + '-' + Date.now().toString(36); }
 
@@ -229,7 +231,9 @@
     // firstStart: when the first queued sentence starts sounding (getPresence's 'speaking' begins there, not at the request).
     var state = { voice: null, context: null, analyser: null, samples: null, playhead: 0, firstStart: 0, wallEnd: 0, sources: [], generation: 0, chain: Promise.resolve(),
       // #1191: the volume of this page; the stream being read to the room; and what arrives from another page.
-      volume: null, stream: null, unfinished: false, pieces: [], heardChain: Promise.resolve(), hushed: [], echo: false, blocked: false };
+      volume: null, stream: null, unfinished: false, pieces: [], heardChain: Promise.resolve(), hushed: [], echo: false, blocked: false,
+      // #1200: the last greeting ({ stream, here }), and whether this page has something to say as soon as it has sound.
+      greeting: null, asked: false };
 
     function audioContext() {
       if (state.context) { return state.context; }
@@ -292,6 +296,36 @@
       try { return scope.localStorage?.getItem(READING_HERE_KEY) === stream; } catch (error) { return false; }
     }
 
+    /**
+     * #1200: whether a greeting sounds on this page. Not while its microphone is open (it would be taken down as the
+     * person's words), nor twice in one browser: the first of its tabs to get it plays it.
+     */
+    function greetsHere(stream) {
+      if (state.greeting?.stream === stream) { return state.greeting.here; }
+      var here = !handlers?.listening?.() && !(state.echo && state.sources.length);
+      if (here) {
+        try {
+          here = scope.localStorage?.getItem(GREETING_HERE_KEY) !== stream;
+          scope.localStorage?.setItem(GREETING_HERE_KEY, stream);
+        } catch (error) { /* private mode */ }
+      }
+      state.greeting = { stream: stream, here: here };
+      return here;
+    }
+
+    /**
+     * #1200: whether something said now would be heard, or is not going to be anyway (muted, no voice on this computer).
+     * A browser that keeps a new page silent gives sound with the person's first click, key or touch, whatever it is for:
+     * until then this is false, and nothing asks for it on the screen.
+     */
+    function canSound() {
+      if (!hearsIt() || (state.voice && state.voice.state !== 'ready' && state.voice.state !== 'no-connection')) { return true; }
+      var context = audioContext();
+      if (!context || context.state !== 'suspended') { return true; }
+      if (!state.asked) { state.asked = true; unlocked(); }
+      return false;
+    }
+
     /** #1191: one piece of a sentence that another page has read to the room; played after what is already sounding. */
     function hear(payload) {
       var stream = String(payload?.stream || '');
@@ -299,8 +333,11 @@
       var pcm = String(payload.pcm || '');
       var rate = Number(payload.sampleRate) || 22050;
       state.heardChain = state.heardChain.then(unlocked).then(function (sound) {
-        setBlocked(!sound);
+        var greeting = stream.startsWith('greeting-');
+        // #1200: a greeting to somebody else is not worth asking for a click.
+        if (sound || !greeting) { setBlocked(!sound); }
         if (!sound || state.hushed.includes(stream)) { return; }
+        if (greeting && !greetsHere(stream)) { return; }
         state.echo = readByThisBrowser(stream);
         applyVolume();
         play(decodeVoicePcm(scope, pcm), rate, stream);
@@ -385,7 +422,10 @@
       reads: reads,
       hear: hear,
       hushed: hushed,
+      canSound: canSound,
       blocked: function () { return state.blocked; },
+      /** Something is waiting for this page's sound: the next click, key or touch gives it. */
+      waiting: function () { return state.blocked || state.asked; },
       setEnabled: function (on) {
         try { scope.localStorage?.setItem(READ_ALOUD_KEY, (on ? 'on' : 'off') + (setting() === 'all' ? '' : ':' + setting())); } catch (error) { /* private mode: this page only */ }
         applyVolume();

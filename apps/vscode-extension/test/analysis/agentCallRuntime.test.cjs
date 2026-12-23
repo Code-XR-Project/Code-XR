@@ -122,3 +122,67 @@ test('a sub-agent that comes back says so for a moment, and one between two step
     assert.deepEqual(Array.from(crewNow(crew, [b], 100 + FAREWELL_MS), (member) => member.id), ['b']);
     assert.equal(crewCaption({ docked: true }, 'en'), 'Getting ready');
 });
+
+/** A page whose room is joined; `sound` is whether its browser gives it sound. */
+function greetedPage({ session = {}, local = {}, name = 'Ana' } = {}) {
+    const storage = (values) => ({ getItem: (key) => values[key] ?? null, setItem: (key, value) => { values[key] = value; } });
+    const page = { sent: [], heard: {}, joined: true, sound: true, document: { visibilityState: 'visible' } };
+    const client = {
+        getState: () => ({ peerId: page.joined ? 'peer-1' : '' }),
+        getParticipant: () => ({ displayName: name }),
+        onMessage: (type, handler) => { page.heard[type] = handler; },
+        sendMessage: (type, payload) => { page.sent.push([type, payload]); return true; },
+    };
+    page.runtime = load({ document: page.document, CodeXRCollaborationRuntime: { getClient: () => client }, CodeXRVoiceRuntime: { canSound: () => page.sound }, sessionStorage: storage(session), localStorage: storage(local) });
+    page.runtime.__testing.state.lang = 'es';
+    return page;
+}
+
+test('#1200 a page asks to be greeted once, when it has joined and can be heard', () => {
+    const session = {};
+    const local = {};
+    const page = greetedPage({ session, local });
+    const { meet } = page.runtime.__testing;
+    page.joined = false;
+    meet();
+    page.joined = true;
+    page.sound = false;
+    meet();
+    assert.equal(page.sent.length, 0, 'the browser still wants a click');
+    page.sound = true;
+    page.document.visibilityState = 'hidden';
+    meet();
+    assert.equal(page.sent.length, 0, 'nobody is looking at the tab');
+    page.document.visibilityState = 'visible';
+    meet();
+    meet();
+    assert.equal(page.sent.length, 1);
+    const [type, first] = page.sent[0];
+    assert.equal(type, 'agent-greet-me');
+    assert.deepEqual([first.lang, first.back], ['es', false]);
+    assert.match(first.tab, /^[A-Za-z0-9_-]{8,64}$/);
+
+    const reloaded = greetedPage({ session, local });
+    reloaded.runtime.__testing.meet();
+    assert.equal(reloaded.sent[0][1].tab, first.tab, 'the same tab: the server greets nobody');
+    const later = greetedPage({ local, name: 'Ana 2' });
+    later.runtime.__testing.meet();
+    assert.notEqual(later.sent[0][1].tab, first.tab);
+    assert.equal(later.sent[0][1].back, true, 'this browser has been here before');
+    const renamed = greetedPage({ local, name: 'Leia' });
+    renamed.runtime.__testing.meet();
+    assert.equal(renamed.sent[0][1].back, false, 'a random name that nobody has heard is not coming back');
+});
+
+test('#1200 the words of a greeting are for the call: they show with it and the face waves', () => {
+    const page = greetedPage();
+    const { meet, state } = page.runtime.__testing;
+    meet();
+    page.heard['agent-greeting']({ payload: { text: 'Hola, Leia.' } });
+    assert.equal(page.runtime.getState().greeting, '', 'no call on this page');
+    state.active = true;
+    state.faces[0] = { ...fakeFace(), greeted: true };
+    page.heard['agent-greeting']({ payload: { text: 'Hola, Leia.' } });
+    assert.equal(page.runtime.getState().greeting, 'Hola, Leia.');
+    assert.equal(state.faces[0].greeted, false);
+});

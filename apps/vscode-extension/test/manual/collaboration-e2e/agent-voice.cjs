@@ -3,7 +3,7 @@
 // #1191: everybody in the scene hears the AI chat, and each person mutes it for
 // themselves. The host on this computer, a guest on the LAN and one through the
 // stand-in tunnel, with Code-XR's real voice; what counts as heard is what each
-// page sends to its loudspeakers.
+// page sends to its loudspeakers. First (#1200), each is greeted by name as they arrive.
 // From apps/vscode-extension, after `npm run compile-tests` and `npm run compile`
 // (for the plugin, `npm run build --workspace code-xr-agent-kit`):
 //   node test/manual/collaboration-e2e/agent-voice.cjs [--in extension|claude]
@@ -12,7 +12,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { launch, host, lanGuest, tunnelGuest } = require('./lib.cjs');
+const { launch, host, lanGuest, tunnelGuest, watch } = require('./lib.cjs');
 const { openers, stopEverything } = require('./openers.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..', '..', '..', '..');
@@ -64,10 +64,20 @@ function tapLoudspeakers() {
     taps.forEach((tap) => { const wave = new Float32Array(tap.fftSize); tap.getFloatTimeDomainData(wave); window.__peak = Math.max(window.__peak, ...wave.map(Math.abs)); });
   }, 30);
 }
-async function browser() {
-  const made = await launch();
+/** Keeps the greetings the page gets, from the first: a scene may open in Agent Flow. */
+function keepGreetings() {
+  window.__greetings = [];
+  const timer = window.setInterval(() => {
+    const client = window.CodeXRCollaborationRuntime?.getClient?.();
+    if (!client) { return; }
+    window.clearInterval(timer);
+    client.onMessage('agent-greeting', (message) => window.__greetings.push(message.payload));
+  }, 20);
+}
+async function browser(options) {
+  const made = await launch(options);
   const newContext = made.newContext.bind(made);
-  made.newContext = async (options) => { const context = await newContext(options); await context.addInitScript(tapLoudspeakers); return context; };
+  made.newContext = async (options) => { const context = await newContext(options); await context.addInitScript(tapLoudspeakers); await context.addInitScript(keepGreetings); return context; };
   return made;
 }
 /** Who hears something, and whose picture of the chat moves its mouth, in the next `ms`. */
@@ -113,7 +123,31 @@ async function say(mailbox) {
   return until('the chat gets what the host said', () => mailbox.take(CHAT.id));
 }
 
-async function run(mailbox) {
+/** #1200: every arrival is greeted by name, for everybody; a reload is not an arrival, a new tab is one. */
+async function greetings(reopenLan) {
+  const seen = () => people.host.evaluate(() => window.__greetings);
+  const names = await people.host.evaluate(() => window.CodeXRCollaborationRuntime.getClient().getParticipants().map((person) => (person.identityMode === 'custom' ? person.displayName : 'User')));
+  assert.equal(names.length, 3);
+  if (place === 'claude') { assert.equal(names[0], 'Paco', 'the name of the settings'); }
+  await until('the three are greeted by name', async () => { const said = await seen(); return names.every((name) => said.some((greeting) => greeting.text.includes(name))); }, 60000);
+  if (place === 'extension') { await hears('the greetings', { host: true, lan: true, tunnel: true }); }
+  await people.host.screenshot({ path: path.join(shots, `${place}-greeting-host.png`) });
+  await silence('the greetings end');
+  console.log('    ' + (await seen()).map((greeting) => greeting.text).join(' | '));
+  assert.equal((await seen()).length, 3, 'one each');
+  await people.lan.reload({ waitUntil: 'load' });
+  await until('the LAN guest reloads the page', () => onTheCall(people.lan));
+  await sleep(4000);
+  assert.equal((await seen()).length, 3, 'a reload is not an arrival');
+  people.lan = await reopenLan();
+  await until('the LAN guest comes in again from a new tab and is greeted', async () => (await seen()).length === 4, 60000);
+  await hears('that greeting', { host: true, lan: true, tunnel: true });
+  console.log('    ' + (await seen())[3].text);
+  await silence('it ends');
+}
+const onTheCall = (page) => page.evaluate(() => !!window.CodeXRAgentCallRuntime?.getState().shown);
+
+async function run(mailbox, reopenLan, click) {
   await until('the host can talk to the chat', () => people.host.evaluate(() => window.CodeXRVoiceRuntime.getState().available));
   await until('the guests can hear it, and only that', async () => (await Promise.all([people.lan, people.tunnel].map((page) => page.evaluate(() => {
     const s = window.CodeXRVoiceRuntime.getState();
@@ -131,6 +165,11 @@ async function run(mailbox) {
   await until('the chat is on every table', async () => (await Promise.all(Object.values(people).map((page) => page.evaluate(() => { const s = window.CodeXRAgentFlowRuntime.getState(); return s.active && s.buildings > 0; })))).every(Boolean));
   // At their own side of the table, so nobody covers the tunnel guest's picture.
   await Promise.all(Object.entries({ host: -4, lan: 4, tunnel: 0 }).map(([name, x]) => people[name].evaluate((at) => { document.getElementById('rig').object3D.position.x = at; }, x)));
+
+  await greetings(reopenLan);
+  await click();
+  await silence('the greetings of the fourth person end');
+  await people.lan.evaluate(() => { document.getElementById('rig').object3D.position.x = 4; });
 
   let said = await say(mailbox);
   await mailbox.reply(CHAT.id, said.id, WORKING, Date.now(), false);
@@ -171,6 +210,36 @@ async function run(mailbox) {
   console.log('ok  Escape on the host cuts the reading for everybody');
 }
 
+/** #1200, #1203: a browser that wants a click. The one on the page that asks the name is enough; a page opened with none waits, and does not ask for it. */
+async function firstClick(made, address) {
+  const greeted = (text) => people.host.evaluate((name) => window.__greetings.filter((greeting) => greeting.text.includes(name)).length, text);
+  const page = await lanGuest(made, logs, 'click', address, PRIVATE, 'Hera Syndulla');
+  await until('the click that gave the name is enough to be greeted', async () => (await greeted('Hera Syndulla')) === 1, 60000);
+  await until('and the greeting sounds there', async () => page.evaluate(() => { const loud = window.__peak > 0.01; window.__peak = 0; return loud; }), 20000);
+  const tab = await page.context().newPage();
+  await page.close();
+  watch(tab, 'click again', logs);
+  // Nothing is evaluated in it before the click: for the browser, what Playwright runs is something the person did.
+  await tab.addInitScript(() => {
+    window.setInterval(() => {
+      console.log('PAGE ' + JSON.stringify({ asksName: !!document.getElementById('visitor'), call: !!window.CodeXRAgentCallRuntime?.getState().shown, asksClick: /click anywhere/i.test(document.body?.innerText || ''), loud: window.__peak > 0.01 }));
+      window.__peak = 0;
+    }, 250);
+  });
+  const told = [];
+  tab.on('console', (message) => { if (message.text().startsWith('PAGE ')) { told.push(JSON.parse(message.text().slice(5))); } });
+  await tab.goto(address, { waitUntil: 'load' });
+  await until('the page that has had no click is on the call', () => told.at(-1)?.call, 60000);
+  await sleep(4000);
+  assert.equal(await greeted('Hera Syndulla'), 1, 'it waits');
+  assert.ok(told.every((now) => !now.asksName && !now.asksClick && !now.loud), 'the name is asked once, and no click is asked for');
+  await tab.screenshot({ path: path.join(shots, `${place}-waiting-for-click.png`) });
+  await tab.mouse.click(500, 300);
+  await until('greeted with the first click', async () => (await greeted('Hera Syndulla')) === 2, 20000);
+  await until('which sounds', () => told.at(-1).loud, 20000);
+  await tab.close();
+}
+
 (async () => {
   if (!models) { throw new Error('set CODEXR_SPEECH_MODELS (see the top of this file)'); }
   fs.mkdirSync(shots, { recursive: true });
@@ -187,13 +256,20 @@ async function run(mailbox) {
   let failed = null;
   const browsers = [];
   try {
-    const scene = await openers[place]({ target: demo, kind: 'directory-deep', folder: demo, work });
-    browsers.push(...await Promise.all([browser(), browser(), browser()]));
+    const scene = await openers[place]({ target: demo, kind: 'directory-deep', folder: demo, work, name: 'Paco' });
+    browsers.push(...await Promise.all([browser(), browser(), browser(), browser({ sound: 'click' })]));
     people.host = await host(browsers[0], logs, 'host', scene.url);
     people.lan = await lanGuest(browsers[1], logs, 'lan', scene.lan, PRIVATE);
     people.tunnel = await tunnelGuest(browsers[2], logs, 'tunnel', { ...scene, private: PRIVATE });
     await Promise.all(Object.values(people).map((page) => page.waitForFunction(() => window.CodeXRCollaborationRuntime?.getClient?.()?.getState?.().peerId && window.CodeXRVoiceRuntime?.getState().mounted, null, { timeout: 60000 })));
-    await run(mailbox);
+    await run(mailbox, async () => {
+      const page = await people.lan.context().newPage();
+      await people.lan.close();
+      watch(page, 'lan again', logs);
+      await page.goto(scene.lan, { waitUntil: 'load' });
+      await until('the LAN guest is on the call again', () => onTheCall(page));
+      return page;
+    }, () => firstClick(browsers[3], scene.lan));
   } catch (error) {
     failed = error;
     for (const [name, page] of Object.entries(people)) {

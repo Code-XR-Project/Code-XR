@@ -247,6 +247,9 @@ this computer until `/code-xr share on`.
   cookie. Without it (somebody who tries the addresses of a café's Wi-Fi) every address
   answers the same refusal, with nothing about the project. The key lasts until `share off`,
   `/code-xr stop` or the end of the chat.
+- **Their name** (#1203). Another device is asked for a name before the scene, once per scene; it
+  can enter without one and gets a random name. This computer is not asked: its name is the
+  setting `name`.
 - **Who has the link** sees the project's files and measurements, its Git history and the
   chat in Agent Flow (the prompts, the commands Claude runs), and can move things in the
   scene and change what everybody sees. They hear what Code-XR's voice reads of Claude, and each
@@ -377,7 +380,7 @@ change the same values, cost no tokens and hold for all your projects.
 | Network | `network`, `certificate`, `certificateFile`, `certificateKey` (above, #1186) | The next `/code-xr` or `/code-xr share`; a new certificate at once when the network is open |
 | Agent Flow | `realTime`, `speed`, `director`, `seeThrough`, `flowHeat` | At once; what you did not change stays as you left it in the scene |
 | Your AI | `voice` (the microphone and the typed box), `voiceLanguage`, `readAloud` (all, answer, off), `aiFace`, `aiRobot`, `pointing` | At once |
-| You | `name`, `avatar` | When its page is reloaded |
+| You | `name`, `avatar` | At once |
 
 - **One list**, `src/settings/kitSettings.ts`. `userConfig` in `plugin.json` (the rows) and `env` in `.mcp.json` (what the server starts with) must equal it; `test/settings.test.cjs` compares them. The Agent Flow and AI ones, except `pointing`, come from `packages/user-preferences`, shared with the extension (`codeXR.agentFlow.*`, `codeXR.voice.*`) and the IDE; `excludedFolders` is `codeXR.analysis.excludedFolders` there.
 - **Who stores them:** Claude Code, in its `settings.json` (`pluginConfigs`). `applySettings.ts` writes them to the core's own files under `~/.codexr`; `claude-code-settings.json` there keeps the last ones, so `codexr` in a terminal looks the same.

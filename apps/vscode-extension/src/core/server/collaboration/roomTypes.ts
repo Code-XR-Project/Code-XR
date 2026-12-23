@@ -1,4 +1,5 @@
 import type { WebSocket } from 'ws';
+import type { CollaborationProfile } from '../../collaboration/collaborationProfile';
 import type { AuthenticatedCollaborationSession } from '../../remote-access/remoteAccessModel';
 
 /**
@@ -59,6 +60,8 @@ export interface CollaborationPeer {
     id: string;
     socket: WebSocket;
     session: AuthenticatedCollaborationSession | null;
+    /** Who somebody with no session said they are (#1203). */
+    profile?: CollaborationProfile | null;
     joinedRoom: boolean;
     roomId: string | null;
     anonymousDisplayName: string;

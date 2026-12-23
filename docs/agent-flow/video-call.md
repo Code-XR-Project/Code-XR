@@ -41,6 +41,40 @@ last one counts the rest (`+2`).
 - One that comes back says "Done" for four seconds, then its tile closes. The
   same wait keeps the tile of a live one between two steps.
 
+## The greeting (#1200)
+
+The face greets by name whoever starts the session or joins it: "Welcome to the
+session, Leia." or "Me alegro de que estés de vuelta, Anakin." It waves, the words
+show along the top of the panel for at least six seconds, and Code-XR's own voice
+says them to everybody in the room.
+
+- **When**: the page asks once, when the face is on the panel, it has joined the
+  room, the person is looking at the tab and the browser gives it sound. Where
+  sound is allowed that is at once. Most browsers keep a new page silent until the
+  person does something in it, and no page can change that, so there the greeting
+  waits for their first click, key, touch or "Enter VR", whatever it was for.
+  Nothing on the screen asks for it. Who joins from another device has already
+  pressed a button in the page that asks their name (#1203) or their code, and
+  Chrome takes that click as enough.
+- **Who counts as arriving**: a browser tab the room has not greeted yet. A
+  dropped connection, a reload and a further view of the person on this computer
+  do not. Once a room has been empty for two minutes it starts over.
+- **Coming back**: a browser that was greeted before under the same name gets
+  other phrases.
+- **No name set**: it says "User" ("Usuario" in Spanish). The random name the room
+  gives them, such as Leia, stays on their avatar only, to tell people apart.
+- **Phrases**: five for each case in Spanish and in English, never the same one
+  twice in a row, in the language chosen on the page of the person who arrives.
+  They are in `src/core/voice/agentGreeting.ts`.
+- **Only shown, not said**: without Code-XR's voice on the computer, with
+  `readAloud` off or with voice turned off. Whoever muted the sound does not hear
+  it, the others do. With `aiFace` off nobody is greeted.
+- **Protocol**: `agent-greet-me { lang, tab, back }` to the server, which answers
+  the whole room with `agent-greeting { stream, text, lang }` and the sound as
+  `agent-voice-heard`. The server chooses the words, so a guest may ask but cannot
+  make the voice say anything else. A greeting is not played on a page whose
+  microphone is open, and only in one of the tabs of a browser.
+
 ## Settings (#1168)
 
 Shared by the extension, the IDE and `/code-xr config`; an open scene follows a
@@ -55,7 +89,7 @@ With voice turned off (`voice.enabled`) the idle caption is empty.
 
 ## How it is built
 
-`templates/components/codexr/agent-call/codexrAgentCallRuntime.js` only reads:
+`templates/components/codexr/agent-call/codexrAgentCallRuntime.js` reads, and drives nothing but the greeting:
 
 - `CodeXRAgentFlowRuntime.representedChat()`: `{ id, agent, live, working, color, crew }`
   or `null`; `crew` is the list of sub-agents out (`crewAt`).
@@ -77,5 +111,7 @@ only the mouth and the change of pose move.
 ## Tests
 
 - `test/analysis/agentCallRuntime.test.cjs`: phases, captions, the idle slot.
+- `test/analysis/agentGreeting.test.cjs`: the greeting's phrases, who arrives and what the room gets.
+- `test/manual/collaboration-e2e/agent-voice.cjs`: the greeting with the real voice and three browsers.
 - `node test/runners/run-agent-call-harness.cjs` (`--shots DIR`, `--frames DIR`):
   the whole call in Chromium, with real Web Audio.

@@ -151,6 +151,15 @@ const fakeCrew = (page, count) => page.evaluate((n) => {
     });
 }, count);
 
+/** #1200: the words of a greeting show over the face, inside the panel, and go. */
+async function checkGreeting(page, text, name) {
+    await page.evaluate((words) => window.CodeXRAgentFlowHarness.roomSays('agent-greeting', { stream: 'greeting-1', text: words, lang: 'es' }), text);
+    await until(page, (words) => window.CodeXRAgentCallRuntime.getState().greeting === words, text);
+    await sleep(1200);
+    await shot(page, name);
+    await until(page, () => !window.CodeXRAgentCallRuntime.getState().greeting, null, 9000);
+}
+
 /** Sub-agents split the panel, each in its scene colour, and leave it when they are back. */
 async function checkCrew(page) {
     await page.evaluate(() => { window.CodeXRAgentFlowRuntime.pause(); window.CodeXRAgentFlowRuntime.seek(4); });
@@ -162,6 +171,7 @@ async function checkCrew(page) {
     assert.equal(seen[2].caption, 'Searching');
     await sleep(3200);
     await shot(page, '6-two-subagents');
+    await checkGreeting(page, 'Bienvenido a la sesión, Leia.', '6-greeting');
     await page.evaluate(() => window.CodeXRAgentFlowRuntime.seek(9));
     await until(page, () => window.CodeXRAgentCallRuntime.getState().tiles[1]?.caption === 'Done');
     await until(page, () => window.CodeXRAgentCallRuntime.getState().tiles.length === 2, null, 8000);
@@ -196,6 +206,8 @@ async function runChecks(page) {
     await until(page, () => /Hold V to talk/.test(window.CodeXRAgentCallRuntime.getState().caption));
     await sleep(2500);
     await shot(page, '1-idle');
+    await checkGreeting(page, 'Me alegro de que estés de vuelta, Anakin.', '1-greeting');
+    await checkGreeting(page, 'Hola, Maximiliano de los Santos Pérez. Te doy la bienvenida a la sesión.', '1-greeting-long');
 
     const release = await talk(page, 'What does the parser do?');
     await sleep(1200);

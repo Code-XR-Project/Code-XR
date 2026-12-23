@@ -99,6 +99,7 @@ async function claude(options) {
   const events = tools.find((tool) => tool.title === 'Code-XR plugin event').name;
   const run = async (args, confirmed) => JSON.parse(textOf(await ask(launcher, { args, confirmed: !!confirmed, session: 'shared-demo', reply: 'answer' })));
   const opened = await run('');
+  if (options.name) { await run('config name ' + options.name); }
   const urls = opened.text.match(/https?:\/\/[^\s)]+/g) || [];
   const url = urls.find((value) => /127\.0\.0\.1|localhost/.test(value));
   if (!url) { throw new Error('/code-xr: ' + opened.text); }
