@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { spawn, type ChildProcess } from 'child_process';
+import { StringDecoder } from 'string_decoder';
 import { claudeInvocation, type ClaudeCodeLaunch, type SpawnLike } from '../voice/claudeCodeInterpreter';
 import type { FutureAgentResult, FutureAgentRun, FutureAgentRunner } from './futuresOrchestrator';
 
@@ -251,9 +252,12 @@ export function claudeCodeFutureAgent(options: ClaudeFutureAgentOptions): Future
             finish({ ok: false, error: `Claude Code did not finish within ${Math.round(timeoutMs / 60_000)} minutes.`, summary: reader.lastText.slice(0, MAX_SUMMARY), agentSessionId: sessionId });
         }, timeoutMs);
         run.signal.addEventListener('abort', onAbort, { once: true });
-        child.stdout?.on('data', (chunk: Buffer) => reader.push(chunk.toString('utf8')));
+        // A character can fall across two reads.
+        const out = new StringDecoder('utf8');
+        const err = new StringDecoder('utf8');
+        child.stdout?.on('data', (chunk: Buffer) => reader.push(out.write(chunk)));
         child.stderr?.on('data', (chunk: Buffer) => {
-            stderr = (stderr + chunk.toString('utf8')).slice(-4000);
+            stderr = (stderr + err.write(chunk)).slice(-4000);
         });
         child.on('error', (error: NodeJS.ErrnoException) => {
             finish({ ok: false, error: error.code === 'ENOENT' ? 'Claude Code (the claude command) was not found.' : error.message, agentSessionId: null });

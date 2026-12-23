@@ -108,3 +108,14 @@ test('AI-2: claude.cmd starts from a folder with a space, and the arguments stay
     assert.equal(line.replace(/\^(.)/g, '$1').slice(launch.command.length + 1), '"-p" "--output-format" "json" "--model" "haiku" "--tools" "" "--strict-mcp-config" "--no-session-persistence"');
     assert.equal(call.input, `${REQUEST.system}\n\n${REQUEST.prompt}`);
 });
+
+test('AI-3: a letter that falls across two reads of the answer, or of an error, is not broken', async () => {
+    const cut = (text) => {
+        const bytes = Buffer.from(text);
+        const at = bytes.indexOf(Buffer.from('ñ')) + 1;
+        return [bytes.subarray(0, at), bytes.subarray(at)];
+    };
+    const run = (reply) => interpretWithClaudeCode({ command: 'claude' }, REQUEST, { spawnImpl: fakeSpawn([reply]) });
+    assert.equal((await run({ stdout: cut(answer({ result: 'mañana' })) })).text, 'mañana');
+    assert.equal((await run({ code: 1, stderr: cut('Contraseña caducada') })).detail, 'Contraseña caducada');
+});

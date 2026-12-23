@@ -2,6 +2,7 @@ import { spawn, type ChildProcess, type SpawnOptions } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { StringDecoder } from 'string_decoder';
 import { processInvocation, type ProcessInvocation } from '../agent-cli/windowsCommand';
 import type { HostAiAnswer, HostAiRequest } from '../host/codeXRHost';
 
@@ -166,14 +167,17 @@ function runOnce(context: RunContext, args: readonly string[], input: string, ti
             child.kill();
             finish({ code: null, missing: false });
         }, timeoutMs);
+        // A character can fall across two reads.
+        const out = new StringDecoder('utf8');
+        const err = new StringDecoder('utf8');
         child.stdout?.on('data', (chunk: Buffer) => {
             if (stdout.length < MAX_OUTPUT_BYTES) {
-                stdout += chunk.toString('utf8');
+                stdout += out.write(chunk);
             }
         });
         child.stderr?.on('data', (chunk: Buffer) => {
             if (stderr.length < MAX_OUTPUT_BYTES) {
-                stderr += chunk.toString('utf8');
+                stderr += err.write(chunk);
             }
         });
         child.on('error', (error: NodeJS.ErrnoException) => finish({ code: null, missing: error.code === 'ENOENT' }));
