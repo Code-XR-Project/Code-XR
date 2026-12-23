@@ -20,6 +20,8 @@
     "mcpSky.js",
     "forecastWeather.js",
     "sceneOverlays.js",
+    "legendCards.js",
+    "legendLayout.js",
     "seeThrough.js",
     "floorAccordion.js",
     "handsRefactor.js",

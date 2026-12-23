@@ -600,6 +600,8 @@
     "components/codexr/agent-flow/agentFlowRuntime/handsRefactor.js",
     "components/codexr/agent-flow/agentFlowRuntime/highlightBoxes.js",
     "components/codexr/agent-flow/agentFlowRuntime/hostPreferences.js",
+    "components/codexr/agent-flow/agentFlowRuntime/legendCards.js",
+    "components/codexr/agent-flow/agentFlowRuntime/legendLayout.js",
     "components/codexr/agent-flow/agentFlowRuntime/manifest.json",
     "components/codexr/agent-flow/agentFlowRuntime/mcpSky.js",
     "components/codexr/agent-flow/agentFlowRuntime/metricsExport.js",
