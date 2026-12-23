@@ -21,8 +21,8 @@ User command (context menu / tree / palette)
               ├─> python/executePython.ts   → spawns managed venv, runs python/main.py → JSON metrics
               ├─> src/core/charts/                → validates dimension mapping, fills HTML template
               │     (chart registry + placeholder processing over templates/xr/...)
-              ├─> scene-assets/*ComponentAsset.ts
-              │     → inlines browser runtimes from templates/components/**/*.js into the HTML
+              ├─> scene-assets/sceneAssets.ts (read by parsers/xrSceneParser.ts and visualizeDOMParser.ts)
+              │     → writes the browser runtimes of templates/components/**/*.js beside the page
               └─> session-servers/serverLaunchOrchestrator.ts (live channel + file map keyed by session id)
                     └─> src/core/server (HTTP/HTTPS) serves the scene
                         └─> registered in src/core/server/registry → shown in sidebar tree (src/features/active-servers)
@@ -100,7 +100,7 @@ Note: before #55 a feature was split between a feature folder and `views/<featur
 1. **XR field schema**: Python defines analyzable fields in `backend/src/utils/xr_field_schema.py`; TypeScript consumes it via `core/analysis/python/xrFieldSchemaService.ts` (backed by `main.py --mode schema`). Dimension-mapping validation in `core/charts/processing/dimensionValidator.ts` checks user mappings against this schema. **Changing metrics on the Python side requires keeping this schema in sync.**
 2. **Chart registry**: `core/charts/chartRegistry.ts` (`BabiaChartRegistry` singleton) is the source of truth for available chart types and their dimension requirements.
 3. **File ↔ server mapping**: `src/core/server/fileToServerMap.ts` links analyzed files to the server instance serving their visualization; live-channel sockets are grouped by the same key (session id) in `LiveChannelHub` (`core/server/live/`). Every realtime channel of a server is a WebSocket: `/codexr-room` (collaboration room: identity, authority, analysis entities) and `/codexr-live` (broadcast live updates with heartbeat, revision + epoch for resync). The browser half is `templates/components/live/liveChannel.js`; the pure contract is `core/server/live/liveChannelProtocol.ts` (epic #341).
-4. **Component-asset injection**: TS files in `core/analysis/scene-assets/*ComponentAsset.ts` read runtime JS from `templates/components/` and inline it into generated HTML. A runtime shipped as one file is a row of the `SINGLE_FILE_RUNTIME_ASSETS` descriptor table in `scene-assets/singleFileRuntimeAssets.ts` (output name, folder, refusal label), and its `*ComponentAsset.ts` is a thin wrapper keeping the named exports; multi-part runtimes go through `runtimeAssembly.ts`. The browser runtimes never import TS code; the contract is the injected globals and entity schemas (see `templates/components/COMPONENTS.md`).
+4. **Scene assets**: `core/analysis/scene-assets/sceneAssets.ts` is the one table of the runtimes a scene loads (`XR_SCENE_ASSETS` for file and directory scenes, `DOM_SCENE_ASSETS`). A row is `singleFile(…)` (folder, output name, refusal label) or `parts(…)` (a multi-part runtime, joined by `runtimeAssembly.ts`); the launch writes each one beside the page. A new runtime is a row there and a script tag in `templates/xr/file/xr-visualization.html`. The browser runtimes never import TS code; the contract is the injected globals and entity schemas (see `templates/components/COMPONENTS.md`).
 5. **Command registration**: every module exports a command-registration array consumed by `src/app/commands/registerAllCommands.ts`. Command IDs use prefixes `codeXR.*` / `codexr.*` (both exist — check before adding).
 
 ## Logging (since 1.2.1)

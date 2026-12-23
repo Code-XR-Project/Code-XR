@@ -77,7 +77,7 @@ test/
 ├── helpers/             sourceText.cjs (LF readers, assertAbsent with a mandatory canary),
 │                        fakeVscode.cjs (scoped fake `vscode` to EXECUTE out/ modules),
 │                        runtimeAssembly.cjs (test-side mirror of the runtime assembler),
-│                        logCapture.cjs, templatesRoot.cjs, sceneAssetModules.cjs
+│                        logCapture.cjs, templatesRoot.cjs
 ├── baseline/            the feature baseline of the cleanup epic: snapshot of the user-visible
 │                        surface + the register of authorized removals (featureSurface.cjs --write)
 ├── tooling/             measureGuardrails.cjs + guardrail-baseline.json + the ratchet test;
