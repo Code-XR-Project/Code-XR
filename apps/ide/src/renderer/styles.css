@@ -764,7 +764,7 @@ body {
 
 /* Form controls (V2): every text field and select of the workbench shares
    the control height, the editor surface, the border and the focus colour. */
-.agents-input, .search-input, .settings-input, .settings-select, .af-select,
+.agents-input, .search-input, .settings-input, .af-select,
 .problems-origin, .output-channel, .terminal-menu-input, .debug-config, .debug-watch-input,
 .viewer-find-input, .pdf-page-input, .scm-message {
   border: 1px solid var(--line-strong);
@@ -774,10 +774,10 @@ body {
   font: inherit;
   transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
-.agents-input:not(textarea), .search-input, .settings-input, .settings-select, .af-select, .terminal-menu-input, .debug-config { height: var(--control-h); }
+.agents-input:not(textarea), .search-input, .settings-input, .af-select, .terminal-menu-input, .debug-config { height: var(--control-h); }
 .problems-origin, .output-channel { height: var(--control-h-sm); }
 .agents-input::placeholder, .search-input::placeholder, .settings-input::placeholder, .scm-message::placeholder, .af-input::placeholder { color: var(--muted); opacity: 1; }
-.agents-input:focus, .search-input:focus, .settings-input:focus, .settings-select:focus, .af-select:focus,
+.agents-input:focus, .search-input:focus, .settings-input:focus, .af-select:focus,
 .problems-origin:focus, .output-channel:focus, .terminal-menu-input:focus, .debug-config:focus, .debug-watch-input:focus,
 .viewer-find-input:focus, .pdf-page-input:focus, .scm-message:focus {
   /* #705: an accent border and a soft ring; the transparent outline still shows in forced-colours mode. */
@@ -787,10 +787,6 @@ body {
 }
 input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 
-/* Python environment (#15) */
-.env-section .side-bar-subtitle { margin-top: 4px; }
-/* CI1: consecutive sections of a side-bar view breathe and read as separate. */
-.env-section + .env-section { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
 /* CI1: a side-bar button never runs past the column; a long label wraps. */
 .side-pane .primary-button, .side-pane .secondary-button { max-width: 100%; white-space: normal; text-align: center; padding-block: 3px; }
 /* #396 (CI4): the Code-XR view's collapsible sections, headed like the explorer's Outline. */
@@ -882,7 +878,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .codexr-field .checkbox-row { margin-top: 0; }
 .codexr-field-label { font-weight: 600; }
 .codexr-field-help { margin: 0; }
-.codexr-field .settings-input, .codexr-field .settings-select { width: 100%; min-width: 0; padding: 0 6px; }
+.codexr-field .settings-input { width: 100%; min-width: 0; padding: 0 6px; }
 .codexr-field .codexr-port { width: 10ch; }
 /* #548: the avatar gallery: the scene's avatar model in each colour, as radio cards that wrap with the side bar. */
 .codexr-avatar-gallery {
@@ -1699,51 +1695,22 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .editor-tab.is-drop-before { box-shadow: inset 2px 0 0 var(--accent); }
 .editor-tab.is-drop-after { box-shadow: inset -2px 0 0 var(--accent); }
 
-/* Settings (#18): filter, User / Folder tabs, one row per setting. */
+/* Settings (#18): what the Settings tab shares with other views; settings/settingsEditor.css lays it out. */
 .activity-item.is-bottom { margin-top: auto; }
-.settings-head { display: flex; flex-direction: column; gap: 6px; margin: 0 12px 8px; }
-.settings-filter { flex: none; width: 100%; box-sizing: border-box; }
-.settings-scopes { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
-.settings-scope {
-  padding: 4px 8px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  cursor: pointer;
-}
-.settings-scope:hover:not(:disabled) { color: var(--fg); }
-.settings-scope.is-active { color: var(--fg); border-bottom-color: var(--accent); }
-.settings-scope:disabled { opacity: 0.5; cursor: default; }
-.settings-scope-note { margin: 0; }
 .link-button { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .link-button:hover { text-decoration: underline; }
 .link-button[hidden] { display: none; }
 .settings-errors { margin: 0 12px; }
 .settings-error { margin: 0 0 6px; color: var(--crit); }
-.settings-group .side-bar-subtitle { margin: 12px 12px 4px; }
-.settings-row { display: grid; gap: 4px; margin: 0 4px 0 8px; padding: 8px 8px 8px 6px; border-left: 2px solid transparent; }
-.settings-row.is-modified { border-left-color: var(--accent); }
-.settings-row:focus-within { background: var(--hover); }
-.settings-row-head { display: flex; align-items: center; gap: 6px; min-height: 22px; }
-.settings-title { flex: 1; min-width: 0; font-weight: 600; }
-.settings-category { color: var(--muted); font-weight: 400; }
-.settings-description, .settings-note, .settings-key { margin: 0; }
-.settings-note { color: var(--accent); }
-.settings-key { font-family: var(--font-mono); font-size: var(--fs-xs); overflow-wrap: anywhere; }
 .settings-reset[hidden] { display: none; }
-.settings-control { display: flex; }
-.settings-input, .settings-select {
+.settings-input {
   width: 100%;
   max-width: 320px;
   box-sizing: border-box;
   padding: 0 6px;
 }
 .settings-input[type='number'] { max-width: 100px; }
-
 .settings-input[aria-invalid='true'] { border-color: var(--crit); }
-.settings-control input[type='checkbox'] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 
 /* #18, part 3, #765: a key being recorded (Keyboard Shortcuts tab, settings/keybindingsEditor.css lays it out). */
 .keybinding-recorder { font-family: var(--font-mono); caret-color: transparent; }
@@ -1757,7 +1724,7 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
 .keybindings-json-errors { margin: 6px 12px 0; }
 .keybindings-json-errors:empty { display: none; }
 .keybindings-json-host { flex: 1; min-height: 0; }
-.settings-input:disabled, .settings-select:disabled { opacity: 0.6; cursor: default; }
+.settings-input:disabled { opacity: 0.6; cursor: default; }
 
 /* AI agent hub (agents/agentsView.ts): reuses the side-bar, button and badge styles above. */
 .agents-store-note { margin: 0 12px 8px; padding: 6px 8px; border: 1px solid var(--crit); border-radius: var(--radius); }
