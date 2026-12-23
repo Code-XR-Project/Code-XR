@@ -12,7 +12,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { loadTs } = require('./helpers/loadTs.cjs');
 
-const { stopSceneProcess, ownedBySession, processAncestors, parentPid, readRawSceneRecord, SYSTEM_PROCESS_OPS } = loadTs('runtime/sceneStop.ts');
+const { stopSceneProcess, ownedBySession, processAncestors, parentPid, readRawSceneRecord, writeSceneRecord, SYSTEM_PROCESS_OPS } = loadTs('runtime/sceneStop.ts');
 
 const sceneFile = (record) => {
     const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-stop-')), 'scene.json');
@@ -48,6 +48,24 @@ test('a record whose process is gone is removed', async () => {
     const result = await stopSceneProcess(file, { ops: { alive: () => false, signal: () => assert.fail('no signal'), sleep: async () => undefined } });
     assert.equal(result.stopped, false);
     assert.equal(fs.existsSync(file), false);
+});
+
+test('AI-24: who reads the scene record while it is written again finds the old one or the new one', async () => {
+    const file = sceneFile({ url: 'old', pid: 1 });
+    let reads = 0;
+    for (let round = 0; round < 50; round += 1) {
+        let written = false;
+        const writing = writeSceneRecord(file, { url: `round-${round}`, pid: 1, padding: 'x'.repeat(400) }).then(() => { written = true; });
+        while (!written) {
+            assert.notEqual(readRawSceneRecord(file), null, `round ${round}`);
+            reads += 1;
+            await new Promise(setImmediate);
+        }
+        await writing;
+        assert.equal(readRawSceneRecord(file).url, `round-${round}`);
+    }
+    assert.ok(reads > 50);
+    assert.deepEqual(fs.readdirSync(path.dirname(file)), ['scene.json'], 'nothing is left beside it');
 });
 
 test('AI-24: a record that names no process signals nobody: 0 is this process\' own group', async () => {

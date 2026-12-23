@@ -42,7 +42,7 @@ import { exportSession } from './sceneExport';
 import { SceneShare, type ShareNews, type ShareStatus } from './sceneShare';
 import { TurnSnapshots } from './turnSnapshots';
 import { SceneLink, askSceneLink, type SceneLinkAddress, type SceneLinkAnswer, type SceneLinkRequest } from './sceneLink';
-import { isProcessAlive, processAncestors, stopSceneProcess, type SceneOwner } from './sceneStop';
+import { isProcessAlive, processAncestors, stopSceneProcess, writeSceneRecord, type SceneOwner } from './sceneStop';
 
 /**
  * The Agent Kit's analysis runtime (#1102/#1103): the `AgentActions` of the
@@ -832,7 +832,7 @@ export class KitRuntime implements AgentActions {
                 sessionId: this.ownerSessionId ?? this.options.followContext?.().envSessionId ?? null,
                 ancestors: processAncestors(process.pid, 3),
             };
-            await fs.promises.writeFile(sceneFile, JSON.stringify({ ...record, owner, ...(this.link ? { link: this.link.address } : {}) }, null, 2), { mode: 0o600 });
+            await writeSceneRecord(sceneFile, { ...record, owner, ...(this.link ? { link: this.link.address } : {}) });
         } else if ((readSceneRecord(sceneFile)?.pid ?? process.pid) === process.pid) {
             // Never another process' one.
             await fs.promises.rm(sceneFile, { force: true });

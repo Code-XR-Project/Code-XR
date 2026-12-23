@@ -82,6 +82,13 @@ export function readRawSceneRecord(sceneFile: string): SceneProcessRecord | null
     }
 }
 
+/** Writes the scene record, only for this user to read: it says how to talk to the scene. The project's other chats never find it half written. */
+export async function writeSceneRecord(sceneFile: string, record: SceneProcessRecord): Promise<void> {
+    const temporary = `${sceneFile}.${process.pid}.tmp`;
+    await fs.promises.writeFile(temporary, JSON.stringify(record, null, 2), { mode: 0o600 });
+    await fs.promises.rename(temporary, sceneFile);
+}
+
 /**
  * Stops the process serving the project's scene: SIGTERM, then waits up to
  * `timeoutMs` for it to exit, then SIGKILL. `selfPid` is never signalled (the
