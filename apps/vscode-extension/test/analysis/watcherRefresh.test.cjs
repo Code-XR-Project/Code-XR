@@ -28,7 +28,7 @@ async function withWatchers(body) {
 
 const session = (folder, extra = {}) => ({
     id: 'session-1', targetPath: path.join(folder, 'a.ts'), targetType: 'file', analysisMode: 'XR', savedFilesPath: folder,
-    hash256: 'x', filesToHash: [], requiredFiles: new Map(), metadata: {}, ...extra,
+    hash256: 'x', filesToHash: [], metadata: {}, ...extra,
 });
 
 test('both watchers wait the configured delay, do not run when auto-analysis is off, and fall back to 3 seconds', async () => {

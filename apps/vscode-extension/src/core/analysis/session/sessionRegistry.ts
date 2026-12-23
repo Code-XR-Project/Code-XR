@@ -124,8 +124,6 @@ export class UnifiedSessionRegistry {
                 hash256: '',
                 outputDirectory,
                 outputPath,
-                requiredFiles: new Map<string, string>(),
-                templatePaths: new Map<string, string>(),
                 metadata: {}
             };
 
@@ -140,7 +138,6 @@ export class UnifiedSessionRegistry {
 
                     // Directory scanning and initial hashes are populated after Python
                     // completes the first analysis, keeping the startup path lightweight.
-                    session.directoriesToAnalyze = [];
                     session.filesToHash = [];
                     logger.debug('Directory session will populate tracked files after initial analysis');
                 }

@@ -51,14 +51,7 @@ export interface UnifiedAnalysisSession {
     savedFilesPath?: string;       // Path where processed template files are saved
     port?: number;                 // Port where analysis is being served (if applicable)
     
-    // Required files for analysis
-    requiredFiles: Map<string, string>; // Map of filename -> file content
-    
-    // Template paths (SOLO rutas, no contenido)
-    templatePaths: Map<string, string>; // Map of filename -> file path
-    
     // Directory analysis specific fields
-    directoriesToAnalyze?: string[];    // Filtered directories for analysis (only for directory analysis)
     filesToHash?: FileHash[];           // File paths and their SHA256 hashes (only for directory analysis)
     
     // Metadata
@@ -66,7 +59,7 @@ export interface UnifiedAnalysisSession {
 }
 
 /**
- * Session metadata interface - SIMPLIFICADO
+ * Session metadata
  */
 export interface UnifiedAnalysisSessionMetadata {
     targetSize?: number;            // File size OR total directory size

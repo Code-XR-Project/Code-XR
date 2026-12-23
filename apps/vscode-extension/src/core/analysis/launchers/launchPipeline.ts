@@ -146,9 +146,6 @@ export async function executeLaunchPipeline(
             log(`Files successfully saved to: ${savedPath}`);
 
             session.savedFilesPath = savedPath;
-            for (const [fileName, content] of processedFiles.loadedFiles) {
-                session.requiredFiles.set(fileName, content);
-            }
 
             const steps: StepContext = { session, context, registry, config, control, log, step };
 

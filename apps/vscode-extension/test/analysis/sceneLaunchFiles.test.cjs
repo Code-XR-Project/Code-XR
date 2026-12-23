@@ -93,7 +93,7 @@ async function launch(analysisMode, targetType, { payload, extensionPath = proje
                 id: 's', analysisMode, targetType, targetName: isFile ? 'a.py' : 'proj',
                 targetPath: isFile ? path.join(target, 'a.py') : target,
                 outputDirectory: 'one', outputPath: path.join(context.storageUri.fsPath, 'fileAnalysis', 'one'),
-                filesToHash: [], requiredFiles: new Map(), metadata: {},
+                filesToHash: [], metadata: {},
             };
             let error;
             let files = {};

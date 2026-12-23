@@ -43,7 +43,6 @@ export class ReAnalysisManager {
             const dataJsonPath = path.join(session.savedFilesPath, 'data.json');
 
             await fs.writeFile(dataJsonPath, newDataJsonContent, 'utf-8');
-            session.requiredFiles.set('data.json', newDataJsonContent);
             publishAnalysisData(session, options);
 
             return true;
@@ -75,11 +74,6 @@ export class ReAnalysisManager {
 
             session.savedFilesPath = savedPath;
             await this.removeLegacyDomDataJson(savedPath);
-
-            session.requiredFiles.clear();
-            for (const [fileName, content] of processedFiles.loadedFiles) {
-                session.requiredFiles.set(fileName, content);
-            }
 
             const htmlContent = this.extractVisualizeDOMHtmlContent(session, processedFiles.loadedFiles);
             liveChannelHub.publish(session.id, 'htmlUpdated', {

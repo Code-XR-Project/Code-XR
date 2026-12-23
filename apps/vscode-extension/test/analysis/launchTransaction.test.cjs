@@ -242,7 +242,6 @@ async function withPipeline(body) {
             id: 'session-1',
             targetPath: '/tmp/a.ts',
             outputDirectory: 'a_XR_file_session-1',
-            requiredFiles: new Map(),
         };
         const config = (overrides = {}) => ({
             logPrefix: 'TEST',
