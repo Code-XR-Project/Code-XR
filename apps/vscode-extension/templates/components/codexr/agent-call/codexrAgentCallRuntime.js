@@ -105,6 +105,7 @@
     // #1200: this page has asked to be greeted; the greeting on the panel, { text, until }, and what shows it.
     asked: false,
     client: null,
+    stopGreetings: null,
     greeting: null,
     banner: null,
     design: null,
@@ -779,8 +780,9 @@
     let client = root.CodeXRCollaborationRuntime?.getClient?.(root);
     if (typeof client?.onMessage !== 'function') { return; }
     if (state.client !== client) {
+      state.stopGreetings?.();
       state.client = client;
-      client.onMessage('agent-greeting', function (message) { showGreeting(message?.payload); });
+      state.stopGreetings = client.onMessage('agent-greeting', function (message) { showGreeting(message?.payload); });
     }
     if (state.asked || root.document?.visibilityState === 'hidden' || !client.getState?.().peerId || root.CodeXRVoiceRuntime?.canSound?.() === false) { return; }
     // The tab keeps its own id: a reload is not a new arrival.
@@ -870,6 +872,9 @@
     root.clearInterval?.(state.timer);
     state.timer = null;
     state.unsubscribe?.();
+    state.stopGreetings?.();
+    state.stopGreetings = null;
+    state.client = null;
     state.active = false;
     screen()?.setIdleContent?.(null);
     screen()?.setIdleContentActive?.(false);
