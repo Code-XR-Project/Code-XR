@@ -542,4 +542,85 @@ mod tests {
         assert_eq!(parse_registry_output(out, "InstallPath").as_deref(), Some(r"C:\Program Files\Git"));
         assert_eq!(parse_registry_output("", "InstallPath"), None);
     }
+
+    const WINDOWS_ENV: &[(&str, &str)] = &[
+        ("ProgramFiles", r"C:\Program Files"),
+        ("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+        ("LOCALAPPDATA", r"C:\Users\ada\AppData\Local"),
+        ("SystemRoot", r"C:\Windows"),
+    ];
+    const POWERSHELL: &str = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";
+    const CMD: &str = r"C:\Windows\System32\cmd.exe";
+
+    fn ids(profiles: &[Profile]) -> Vec<&str> {
+        profiles.iter().map(|p| p.id.as_str()).collect()
+    }
+
+    #[test]
+    fn finds_git_bash_wherever_git_for_windows_installs() {
+        let program_files = r"C:\Program Files\Git\bin\bash.exe";
+        // A registry value that is not an absolute path is ignored.
+        assert_eq!(detect(true, false, WINDOWS_ENV, &[POWERSHELL, CMD, program_files], Some("Git"))[0].path, program_files);
+        for path in [r"C:\Program Files (x86)\Git\bin\bash.exe", r"C:\Users\ada\AppData\Local\Programs\Git\bin\bash.exe"] {
+            let profiles = detect(true, false, WINDOWS_ENV, &[POWERSHELL, CMD, path], None);
+            assert_eq!((profiles[0].id.as_str(), profiles[0].name.as_str(), profiles[0].path.as_str()), ("git-bash", "Git Bash", path));
+        }
+        // No environment at all: the usual folders.
+        assert_eq!(ids(&detect(true, false, &[], &[program_files, CMD], None)), vec!["git-bash", "cmd"]);
+    }
+
+    #[test]
+    fn lists_the_other_windows_shells_where_they_are() {
+        assert_eq!(ids(&detect(true, false, WINDOWS_ENV, &[POWERSHELL, CMD], None)), vec!["powershell", "cmd"]);
+        let store = r"C:\Users\ada\AppData\Local\Microsoft\WindowsApps\pwsh.exe";
+        assert_eq!(detect(true, false, WINDOWS_ENV, &[POWERSHELL, CMD, store], None)[0].path, store);
+        let mut env = WINDOWS_ENV.to_vec();
+        env.push(("ComSpec", r"D:\Win\cmd.exe"));
+        let only = detect(true, false, &env, &[r"D:\Win\cmd.exe"], None);
+        assert_eq!((ids(&only), only[0].path.as_str()), (vec!["cmd"], r"D:\Win\cmd.exe"));
+        // WSL is last.
+        assert_eq!(ids(&detect(true, false, WINDOWS_ENV, &[r"C:\Windows\System32\wsl.exe", POWERSHELL, CMD], None)), vec!["powershell", "cmd", "wsl"]);
+        assert!(detect(true, false, WINDOWS_ENV, &[], None).is_empty());
+    }
+
+    #[test]
+    fn skips_a_shell_variable_that_cannot_be_used() {
+        assert_eq!(ids(&detect(false, false, &[("SHELL", "/usr/bin/fish")], &["/bin/bash", "/bin/sh"], None)), vec!["bash", "sh"]);
+        assert_eq!(ids(&detect(false, false, &[("SHELL", "fish")], &["/bin/sh", "fish"], None)), vec!["sh"]);
+        assert_eq!(ids(&detect(false, false, &[], &["/bin/sh"], None)), vec!["sh"]);
+        // A second bash elsewhere keeps the $SHELL one: ids stay unique.
+        let brew = detect(false, true, &[("SHELL", "/opt/homebrew/bin/bash")], &["/opt/homebrew/bin/bash", "/bin/bash", "/bin/sh"], None);
+        assert_eq!(ids(&brew), vec!["bash", "sh"]);
+        assert_eq!(brew[0].path, "/opt/homebrew/bin/bash");
+    }
+
+    #[test]
+    fn arguments_keep_quoted_parts_together_and_refuse_nul() {
+        assert_eq!(split_args(r#"-c "echo $HOME" --name="x y"z"#).unwrap(), vec!["-c", "echo $HOME", "--name=x yz"]);
+        assert!(split_args("").unwrap().is_empty());
+        assert!(split_args("a\0b").unwrap_err().contains("NUL"));
+        assert!(!is_valid_args(&["x".repeat(2000)]));
+    }
+
+    #[test]
+    fn a_custom_profile_s_path_is_absolute_on_its_own_os() {
+        let data = json!([{ "id": "custom-a", "name": "nu", "path": r"C:\Tools\nu.exe", "args": [] }]);
+        assert_eq!(parse_custom_profiles(Some(&data), true).len(), 1);
+        assert!(parse_custom_profiles(Some(&data), false).is_empty());
+        assert!(parse_custom_profiles(Some(&json!({ "not": "a list" })), false).is_empty());
+        assert!(parse_custom_profiles(Some(&json!([null, "text", { "id": "custom-b", "name": "", "path": "/bin/sh", "args": [] }])), false).is_empty());
+    }
+
+    #[test]
+    fn only_a_listed_profile_becomes_the_default_and_a_removed_one_stops_being_it() {
+        let registry = ProfileRegistry::new(SettingsFile::open(None));
+        assert!(registry.set_default(&json!("/bin/sh")).is_err());
+        assert!(registry.resolve(&json!({ "path": "/bin/sh" })).is_err());
+        assert!(registry.remove_custom(&json!("bash")).unwrap_err().contains("Unknown custom profile"));
+        let before = registry.list()["defaultProfileId"].clone();
+        let added = registry.add_custom(if cfg!(windows) { r"C:\x\fish.exe" } else { "/x/fish" }, Vec::new()).unwrap();
+        let id = added["profiles"].as_array().unwrap().last().unwrap()["id"].clone();
+        assert_eq!(registry.set_default(&id).unwrap()["defaultProfileId"], id);
+        assert_eq!(registry.remove_custom(&id).unwrap()["defaultProfileId"], before);
+    }
 }

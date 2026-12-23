@@ -195,6 +195,8 @@ mod tests {
         assert!(folders_to_watch(&json!([{ "path": "../x", "kind": "file" }])).is_err());
         assert!(folders_to_watch(&json!([{ "path": "x" }])).unwrap_err().contains("path and a kind"));
         assert!(folders_to_watch(&json!("x")).is_err());
+        assert!(folders_to_watch(&json!(vec![json!({ "path": "", "kind": "directory" }); MAX_WATCHED_ENTRIES + 1])).is_err());
+        assert!(folders_to_watch(&json!([{ "path": 3, "kind": "file" }])).is_err());
     }
 
     #[test]
@@ -225,6 +227,8 @@ mod tests {
         let _ = std::fs::read_to_string(dir.0.join("src/a.ts")).unwrap();
         let late = receiver.recv_timeout(Duration::from_millis(500));
         assert!(late.is_err(), "a read was reported as a change: {late:?}");
+        watcher.set_folders(&["src".to_string()]);
+        assert_eq!(watcher.watched_folders(), vec!["src"]);
         watcher.set_folders(&[]);
         assert!(watcher.watched_folders().is_empty());
     }

@@ -710,4 +710,16 @@ mod tests {
         assert!(terminals.start(sh("true", Some("other"))).is_ok());
         terminals.kill_all(Duration::from_secs(5));
     }
+
+    #[cfg(unix)]
+    #[test]
+    fn forgets_a_terminal_that_ended() {
+        let (sink, seen) = recorder();
+        let terminals = Arc::new(Terminals::new(sink));
+        let (id, _) = terminals.start(sh("exit 0", Some("main"))).unwrap();
+        assert!(wait_for(&seen, &format!("exit {id} 0")), "{:?}", seen.lock().unwrap());
+        assert_eq!(terminals.input(Some("main"), &json!(id), &json!("x")).unwrap_err(), "Unknown terminal.");
+        assert_eq!(terminals.resize(Some("main"), &json!(id), &json!(80), &json!(24)).unwrap_err(), "Unknown terminal.");
+        terminals.kill(Some("main"), &json!(id));
+    }
 }
