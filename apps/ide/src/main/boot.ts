@@ -52,8 +52,8 @@ export interface BootOptions {
     readonly extensionHostPath: string;
     /** #485: this side's terminals, over the ptys the Rust core owns. */
     readonly createTerminalHost: () => TerminalHost;
-    /** #485: the recent folders, when the shell keeps them (the Tauri core); a file here otherwise. */
-    readonly createRecentFolders?: (onChange: (list: readonly string[]) => void) => RecentFolderStore;
+    /** #485: the recent folders, which the Rust core keeps. */
+    readonly createRecentFolders: (onChange: (list: readonly string[]) => void) => RecentFolderStore;
 }
 
 export interface BootedServices {
@@ -190,7 +190,7 @@ export async function startServices(options: BootOptions): Promise<BootedService
     log.info(`Display language: ${locale}.`);
     installApplicationMenu(isDevelopment);
     if (!isSmoke && !isBench) {
-        await initRecentFolders(path.join(app.getPath('userData'), 'recent-folders.json'), (list) => installApplicationMenu(isDevelopment, list), options.createRecentFolders)
+        await initRecentFolders(options.createRecentFolders((list) => installApplicationMenu(isDevelopment, list)))
             .catch((error: unknown) => log.warn(`Recent folders unavailable: ${String(error)}`));
     }
     return { core, terminals: terminalHost, languageServers: lsp, settings, locale };

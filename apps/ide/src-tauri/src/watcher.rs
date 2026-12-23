@@ -1,8 +1,7 @@
 //! Watches what a window shows (#14, served in Rust since #485): the folders
-//! expanded in the explorer and the folders that hold its open files, the
-//! port of src/main/workspace/watcher.ts on `notify`. One non-recursive
-//! watch per folder, so a large project costs only what is on screen, and
-//! watching the folder rather than the file survives editors that save by
+//! expanded in the explorer and the folders that hold its open files, on
+//! `notify`. One non-recursive watch per folder, so a large project costs
+//! only what is on screen, and watching the folder rather than the file survives editors that save by
 //! rename. Changes are reported as workspace paths, batched over 150 ms: the
 //! entry that changed and the folder whose listing it belongs to.
 

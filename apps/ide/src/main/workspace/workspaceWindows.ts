@@ -5,7 +5,7 @@ import { IPC_EVENTS } from '../../shared/api.ts';
 import { Workspace } from './workspace.ts';
 import { log } from '../log.ts';
 import { t } from '../../shared/i18n/i18n.ts';
-import { RecentFolders, type RecentFolderStore } from '../recentFolders.ts';
+import type { RecentFolderStore } from '../recentFolders.ts';
 import { unsavedCount } from '../unsavedGuard.ts';
 
 /**
@@ -33,12 +33,9 @@ function folderChanged(contents: WebContents, root: string | null): void {
 }
 let recent: RecentFolderStore | null = null;
 
-/**
- * Starts recording opened folders in `file` (not in the smoke run, which must leave no trace).
- * #485: `store` replaces the file when the shell keeps the list (the Tauri core).
- */
-export async function initRecentFolders(file: string, onChange: (list: readonly string[]) => void, store?: (onChange: (list: readonly string[]) => void) => RecentFolderStore): Promise<void> {
-    recent = store ? store(onChange) : new RecentFolders(file, onChange);
+/** Starts recording opened folders in `store` (not in the smoke run, which must leave no trace). */
+export async function initRecentFolders(store: RecentFolderStore): Promise<void> {
+    recent = store;
     await recent.load();
 }
 
@@ -144,16 +141,12 @@ const tracked = new Set<number>();
 /** Opens `folder` in the window that owns `contents`. */
 export async function setWorkspace(contents: WebContents, folder: string): Promise<WorkspaceInfo> {
     const workspace = await Workspace.open(folder);
-    workspaces.get(contents.id)?.dispose();
     if (!tracked.has(contents.id)) {
         tracked.add(contents.id);
         const id = contents.id;
         contents.once('destroyed', () => {
             tracked.delete(id);
-            const open = workspaces.get(id);
-            if (open) {
-                open.dispose();
-                workspaces.delete(id);
+            if (workspaces.delete(id)) {
                 folderChanged(contents, null);
             }
         });
@@ -176,7 +169,6 @@ export function closeWorkspace(contents: WebContents): void {
     if (!workspace) {
         return;
     }
-    workspace.dispose();
     workspaces.delete(contents.id);
     log.info(`Closed folder ${workspace.root}`);
     folderChanged(contents, null);
