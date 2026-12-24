@@ -4,7 +4,7 @@ Collected while the other parts run; done once they are merged.
 
 - [ ] Move `node-pty` to `devDependencies` of `apps/vscode-extension` (only `test/analysis/terminalChats.test.cjs` loads it after IDE-1). Found by part E.
 - [x] `AnalysisService.onSceneUpdated` had no caller: removed with its listeners. Found by part E.
-- [ ] `run-forecast-harness.cjs`, `runTourCommandBoxScenario`: it opens the voice command box, whose scene commands were removed by #1159. Fails before the cleanup too.
+- [x] `run-forecast-harness.cjs`, the scenario of the box over the tour: it expected scene commands that #1159 removed. It now opens the box the way it works today, with an AI chat open; the whole `--tour` section passes.
 - [x] `run-agent-flow-harness.cjs --director`: its fake XR session had no `requestReferenceSpace`, so A-Frame reported errors. It failed before the cleanup too; it passes now.
 - [x] `core/common`: `containment`, `replaceFile`, `serialTasks`, with table tests.
 - [x] Callers in the folders of parts A and D, and in the IDE's analysis folder, use `core/common` (also `jsonRecord`, `lang`, `escapeHtml`).

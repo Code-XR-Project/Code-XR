@@ -964,20 +964,28 @@ async function runTourImmersiveScenario(browser, port) {
  * has Latin-1 and Latin Extended-A).
  */
 /**
- * The voice command box ("/") and the tour HUD both sit at the bottom centre;
- * the box stays open after "start the briefing", so the HUD must step up over
- * it instead of hiding its buttons underneath (night 11-dic).
+ * The box where a person types to the open AI chat ("/") and the tour HUD both
+ * sit at the bottom centre: the HUD must step up over the open box instead of
+ * hiding its buttons underneath (night 11-dic). The box and the microphone are
+ * there only with a chat open (#1159), so the page gets one.
  */
 async function runTourCommandBoxScenario(browser, port) {
     const { page, context } = await openPage(browser, port, '', { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
     await waitFor(page, () => window.CodeXRForecastRuntime?.getState?.().buildings > 0 && window.CodeXRForecastRuntime.getTourState().briefingItems > 0);
     await page.evaluate(() => window.CodeXRForecastHarness.hideControls());
+    await page.evaluate(() => {
+        const agent = { id: 'cc-1', kind: 'claude-code', label: 'Claude Code · demo' };
+        window.CodeXRAgentVoiceHost = {
+            status: (request) => ({ requestId: request.requestId, ok: true, agents: [agent] }),
+            send: (request) => ({ requestId: request.requestId, ok: true, agent, utteranceId: 'u1', at: Date.now() }),
+        };
+    });
     await page.addScriptTag({ url: '/test/manual/assembled/codexrVoiceRuntime.js' });
     await waitFor(page, () => window.CodeXRVoiceRuntime?.getState().mounted === true);
+    await page.waitForSelector('[data-codexr-voice="mic"]', { state: 'visible' });
+    await page.evaluate(() => window.CodeXRForecastRuntime.startTour());
     await page.keyboard.press('/');
     await page.waitForSelector('[data-codexr-voice="command-box"][data-shown="true"]');
-    await page.keyboard.type('start the briefing');
-    await page.keyboard.press('Enter');
     await waitFor(page, () => window.CodeXRForecastRuntime.getTourState().active === true);
     await page.waitForSelector('[data-codexr-tour="hud"][data-shown="true"]');
     const rects = () => page.evaluate(() => {
@@ -988,18 +996,6 @@ async function runTourCommandBoxScenario(browser, port) {
     let r = await rects();
     assert.equal(r.box.shown, true, 'the command box is still open');
     assert.ok(r.hud.bottom <= r.box.top, `the tour HUD clears the open command box (HUD bottom ${r.hud.bottom}, box top ${r.box.top})`);
-    // The voice answers to the command ("Briefing tour: 9 stops", the typed line)
-    // stack above the HUD instead of covering its buttons for their 4 s (#924).
-    const answersOverHud = () => page.evaluate(() => {
-        const hud = document.querySelector('[data-codexr-tour="hud"]').getBoundingClientRect();
-        return [...document.querySelectorAll('[data-codexr-voice="hud"] > :not(.cxv-row)')]
-            .map((el) => ({ cls: el.className, rect: el.getBoundingClientRect(), shown: window.getComputedStyle(el).display !== 'none' }))
-            .filter((answer) => answer.shown && answer.rect.height > 0)
-            .map((answer) => ({ cls: answer.cls, covers: answer.rect.right > hud.left && answer.rect.left < hud.right && answer.rect.bottom > hud.top && answer.rect.top < hud.bottom, top: answer.rect.top }));
-    });
-    let answers = await answersOverHud();
-    assert.ok(answers.length >= 1, `the command was answered: ${JSON.stringify(answers)}`);
-    assert.deepEqual(answers.filter((answer) => answer.covers), [], `no voice answer covers the tour HUD: ${JSON.stringify(answers)}`);
     // Its buttons answer a real click (nothing on top of them).
     await page.click('[data-codexr-tour="hud"] [data-tour-action="pause"]');
     assert.equal((await page.evaluate(() => window.CodeXRForecastRuntime.getTourState())).paused, true, 'Pause is clickable over the open box');
@@ -1045,8 +1041,6 @@ async function runTourCommandBoxScenario(browser, port) {
         // The open command box clears the microphone row too (#924: at 800 px it covered the language chip).
         await page.keyboard.press('/');
         await page.waitForSelector('[data-codexr-voice="command-box"][data-shown="true"]');
-        await page.keyboard.type(width === 800 ? 'next' : 'pause');
-        await page.keyboard.press('Enter');
         await sleep(300);
         const open = await page.evaluate(() => {
             const rect = (el) => el.getBoundingClientRect();
@@ -1057,25 +1051,13 @@ async function runTourCommandBoxScenario(browser, port) {
         });
         assert.ok(open.box.left >= open.micRight + 8 || open.box.bottom <= open.micTop - 8, `${width} px: the open command box clears the microphone row ${JSON.stringify(open)}`);
         assert.ok(open.hudBottom <= open.box.top, `${width} px: the tour HUD stays above the open command box ${JSON.stringify(open)}`);
-        answers = await answersOverHud();
-        // briefingTour.js keeps the answers on screen when the window is too short
-        // for both (margin capped at 100vh - 216px): only a window with room for
-        // the HUD and the answers must keep them apart.
-        const room = await page.evaluate(() => {
-            const top = parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue('--codexr-tour-hud-top')) || 0;
-            return top - 68 <= window.innerHeight - 216;
-        });
-        if (room) {
-            assert.deepEqual(answers.filter((answer) => answer.covers), [], `${width} px: no voice answer covers the tour HUD ${JSON.stringify(answers)}`);
-        }
-        assert.ok(answers.every((answer) => answer.top >= 0), `${width} px: the answers stay on screen ${JSON.stringify(answers)}`);
         if (width === 800) { await shot(page, '31b-tour-hud-800-box-open'); }
         await page.keyboard.press('Escape');
         if (width === 320) { await shot(page, '32-tour-hud-320'); }
     }
     await page.evaluate(() => window.CodeXRForecastRuntime.stopTour());
     await context.close();
-    console.log('[forecast-harness] tour HUD clears the open voice command box and the corner buttons');
+    console.log('[forecast-harness] tour HUD clears the open chat box and the corner buttons');
 }
 
 async function runSpanishTourScenario(browser, port) {
