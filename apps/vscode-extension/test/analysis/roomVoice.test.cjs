@@ -233,13 +233,13 @@ function roomPage(others = []) {
     let binary = null;
     const client = {
         getState: () => room,
-        sendMessage: (type, payload) => { sent.push([type, payload.state]); return true; },
+        sendMessage: (type, payload) => { sent.push([type, payload.state ?? plain(payload.people)]); return true; },
         sendBinary: (bytes) => { sent.push(bytes); return true; },
         onBinary: (listener) => { binary = listener; },
     };
-    const page = { room, sent, played, log, sound, prompting: false, blocked: [], states: [] };
+    const page = { room, sent, played, log, sound, prompting: false, blocked: [], states: [], sameRoom: [] };
     const microphone = runtime.createMicrophone(runtime.sandbox, () => 0);
-    const voice = runtime.createRoomVoice(runtime.sandbox, { microphone, prompting: () => page.prompting, lang: () => 'es', onMicrophone: (state, reason) => page.states.push([state, reason]), onBlocked: (blocked) => page.blocked.push(blocked) });
+    const voice = runtime.createRoomVoice(runtime.sandbox, { microphone, prompting: () => page.prompting, lang: () => 'es', onMicrophone: (state, reason) => page.states.push([state, reason]), onBlocked: (blocked) => page.blocked.push(blocked), onSameRoom: (name) => page.sameRoom.push(name) });
     voice.connect(client, 'room-changed');
     page.changed = () => document.listeners['room-changed']();
     page.frames = () => sent.filter((entry) => !Array.isArray(entry));
@@ -348,4 +348,76 @@ test('#1227 the light of the sign goes up and down in a third of a second, never
     assert.ok(light > 0.2 && light < 0.3, String(light));
     assert.equal(nextSignLight(0.99, 1, 16), 1);
     assert.equal(nextSignLight(0.02, 0, 16), 0);
+});
+
+/** Somebody speaking, at 8 kHz: noise in the shape of syllables, never the same twice. */
+function speech(seconds, seed) {
+    let state = seed;
+    const random = () => { state = (state * 16807) % 2147483647; return state / 2147483647 - 0.5; };
+    const levels = speechLevels(Math.ceil(seconds * 8000 / 160), seed);
+    let low = 0;
+    return Float32Array.from({ length: seconds * 8000 }, (_, at) => { low += 0.5 * (random() - low); return low * 3 * levels[Math.floor(at / 160)] + random() * 0.002; });
+}
+
+/**
+ * A person who speaks beside the loudspeakers of `near`, `far` being elsewhere: what each plays of them comes back
+ * into their microphone a moment later, and is sent again, unless the two were put apart.
+ */
+function inOneRoom(runtime, { near = [], far = [], seconds = 20, gain = 0.9, repeats = 0 }) {
+    const everybody = [...near, ...far];
+    const page = { apart: [], found: [], cutAt: Infinity, apartEver: 0 };
+    let now = 0;
+    const room = runtime.createSameRoom({
+        others: () => everybody,
+        setApart: (ids) => { page.apart = plain(ids); page.apartEver += 1; page.cutAt = Math.min(page.cutAt, now); },
+        onFound: (id) => page.found.push(id),
+        now: () => now * 1000,
+    });
+    const said = speech(seconds, 77);
+    const heard = new Float32Array(said.length);
+    for (let from = 0; from + 160 <= said.length; from += 160) {
+        now = from / 8000;
+        let level = 0;
+        for (let at = from; at < from + 160; at++) {
+            let back = 0;
+            near.forEach((id, index) => { if (!page.apart.includes(id)) { back += gain * (heard[at - 2400 - index * 500] || 0); } });
+            heard[at] = Math.max(-1, Math.min(1, said[at] + back + (repeats ? repeats * (heard[at - 4000] || 0) : 0)));
+            level += heard[at] ** 2;
+        }
+        room.hear(heard.slice(from, from + 160), Math.sqrt(level / 160) > 0.01);
+    }
+    return Object.assign(page, { room });
+}
+
+test('#1248 two devices in one real room are put apart before they howl, and nobody else is', () => {
+    const runtime = voiceRuntime();
+    const alone = inOneRoom(runtime, { far: ['ana', 'leo'] });
+    assert.deepEqual([alone.found, alone.apartEver], [[], 0], 'everybody elsewhere: never put apart');
+    const beside = inOneRoom(runtime, { near: ['ana'], gain: 1.3 });
+    assert.deepEqual([beside.found, beside.apart], [['ana'], ['ana']]);
+    assert.ok(beside.cutAt < 4, `in about two seconds of speech (${beside.cutAt})`);
+    const several = inOneRoom(runtime, { near: ['leo'], far: ['ana', 'eva'], seconds: 30 });
+    assert.deepEqual([several.found, several.apart], [['leo'], ['leo']], 'each is tried in turn');
+    several.room.present(['ana', 'eva']);
+    assert.deepEqual(several.apart, [], 'who leaves is forgotten');
+    const music = inOneRoom(runtime, { far: ['ana'], repeats: 0.9 });
+    assert.deepEqual([music.found, music.apart], [[], []], 'a sound that repeats itself with nobody sounding is not a device');
+    assert.ok(music.apartEver >= 2, 'it was tried');
+});
+
+test('#1248 people in one real room do not sound in each other, whichever of the two noticed', () => {
+    const page = roomPage([{ peerId: 'ana', displayName: 'Ana', microphone: 'on' }]);
+    const encode = page.runtime.createVoiceEncoder();
+    const speak = () => { page.arrives('ana', encode(new Float32Array(960).fill(0.2), true)); page.sound.currentTime += 1; return page.played.at(-1).volume; };
+    assert.equal(speak(), 1);
+    page.room.participants[1].apart = ['me'];
+    page.changed();
+    assert.deepEqual([speak(), page.api.person('ana').sameRoom, page.api.person('ana').silenced], [0, true, false]);
+    page.room.participants[1].apart = [];
+    page.room.participants[0].apart = ['ana'];
+    page.changed();
+    assert.equal(speak(), 0);
+    page.room.participants[0].apart = [];
+    page.changed();
+    assert.deepEqual([speak(), page.api.person('ana').sameRoom], [1, false]);
 });

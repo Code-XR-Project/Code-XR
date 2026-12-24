@@ -65,6 +65,7 @@
   - Each voice comes from where its avatar stands, and the name over whoever speaks lights up.
   - Silencing somebody or changing their volume is only for you.
   - The voices go through the session itself, with no other service and nothing stored.
+  - Two devices in the same real room stop playing each other after a moment, so nothing echoes or howls (#1248).
 - **Say "Code XR" to talk to your AI chat** (#1227): with your microphone open, what you say after "Code XR" is the prompt, until you are silent for two seconds. Esc cancels it.
   - Only the person of the computer that runs Code-XR can do it, never a guest, not even through your loudspeakers.
   - A green light tells you that the AI is listening: around the window, and in a headset a thin still ring around you. The others see your name in green.

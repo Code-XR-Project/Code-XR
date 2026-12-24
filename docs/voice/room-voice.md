@@ -43,6 +43,7 @@ Why a ring and not a frame around the view: what makes people dizzy is light fix
 | `voiceCodec.js` | A frame is 40 ms at 24 kHz in 488 bytes (IMA ADPCM, about 100 kbit/s while somebody speaks, nothing in silence). Each one is decoded by itself, so a lost one costs only itself. |
 | `roomVoice.js` | Sends the frames, plays the others' (one short queue per person that grows with a bad connection, 40 to 400 ms, and drops what is too late), and keeps who is silenced. `window.CodeXRRoomVoice` is its interface for the rest of the page. |
 | `core/server/collaboration/voiceRelay.ts` | The server's half: binary messages of the room's own WebSocket, passed to everybody else with the speaker's participant id in front. Nothing is stored, decoded or transcribed. Limited to 40 frames a second for each page. |
+| `sameRoom.js` | Finds which devices of the session are in this same real room, so they do not play each other (below). |
 | Room message `microphone` { state: off \| on \| prompt } | What a page says of its microphone; the participant carries it (`microphone`), so who arrives later knows too. `prompt` counts only from this computer. |
 | `wakePhrase.js`, `spokenPrompt.js` | The host's speech, cut at its pauses, is written by the same local model as push-to-talk (Parakeet, #1175) and searched for the name. The model has never heard it, so it writes "Codex R", "Cod XR", "QTXR"...: the list has the spellings it gave. |
 | `promptSign.js` | The sign. |
@@ -50,6 +51,12 @@ Why a ring and not a frame around the view: what makes people dizzy is light fix
 **Why the room's WebSocket and not WebRTC.** A call between two networks needs a TURN server of somebody, or fails on many of them; the room already reaches everybody who may be in it, through the same link, key and code, and expelling somebody cuts their voice with the socket. The cost is TCP: a lost packet delays what follows, which the queue absorbs.
 
 **Echo.** The browser cancels what its own page plays, more or less well. What is left is found by comparing how loud the microphone was during the last two seconds with how loud the page sounded up to 0.6 s before: over 0.75 of likeness it is an echo. In a simulation with 40 human recordings, 98 % of the echoes were over 0.85 and 98 % of the people, also speaking over somebody, under 0.67. An echo is not sent to the room and cannot call the AI. It takes about a second of voice to be sure: with a browser that cancels nothing, that first second does come back.
+
+**Two devices in one room (#1248).** A phone beside the computer hears its own voice from the computer's loudspeakers and sends it again, louder each time, until it howls. Muting the computer does not help: that closes its microphone, not its loudspeakers. No browser can cancel it, since each knows only what its own page plays.
+
+`sameRoom.js` looks in what the microphone hears now for what the same microphone heard 0.12 to 1.2 seconds before (a cross-correlation levelled over the spectrum, four times a second while somebody speaks, about 2 ms each). When the same delay stands out twice in a row, the page tells the room (`microphone-apart { people }`, kept as `apart` in the participant) and neither device plays the other. The first time everybody is put apart, which stops the howl at once. If the voice still comes back, it was something else (music) and they are all put back. With several people, each sounds again in turn until the ones in the room are known. Whoever speaks is told once. It is forgotten when that person leaves the session, or when the microphone is opened after 10 minutes.
+
+In a simulation with recordings of 60 people and random rooms, loudspeakers from a quarter to one and a half times as loud as the voice were cut in 1.3 to 2.6 seconds of speech, always with the right devices; 52 minutes of people talking without a loop gave no false alarm. That first second or two of echo is still heard, once per session.
 
 ## Measured
 
@@ -63,11 +70,11 @@ On a 4-core cloud machine, with three real browsers (`room-voice.cjs`), from the
 - A browser gives a new page no sound before the first click, key or touch; the page says that somebody is talking.
 - Two views of one person on one computer are one voice: the one used last plays.
 - The DOM visualization has no voice.
-- Not measured yet: real microphones and loudspeakers in one room, a real tunnel, a headset, and "Code XR" said by many people.
+- Not measured yet: real microphones and loudspeakers in one room after #1248, a real tunnel, a headset, and "Code XR" said by many people.
 
 ## Tests
 
 - `test/analysis/roomVoice.test.cjs`: the frames, the voice and echo detectors, the spellings of the name, the prompt, who hears whom.
 - `test/servers/voiceRelay.test.cjs`: the server's half with real sockets.
 - `test/runners/run-voice-harness.cjs`: the button, the keys, "Code XR" and the sign in a browser.
-- `test/manual/collaboration-e2e/room-voice.cjs`: the host, a guest on the network and one through the tunnel talk, with the real speech model, loudspeakers into the microphone, and a guest who says "Code XR".
+- `test/manual/collaboration-e2e/room-voice.cjs`: the host, a guest on the network and one through the tunnel talk, with the real speech model, loudspeakers into the microphone, and a guest who says "Code XR", and a guest beside the host's loudspeakers.

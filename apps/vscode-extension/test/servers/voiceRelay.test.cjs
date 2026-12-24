@@ -130,3 +130,17 @@ test('#367 an expelled person is not heard any more', async (t) => {
     await settle();
     assert.equal(host.voices.length, 1);
 });
+
+test('#1248 who is in the same real room as whom is told to everybody, only about people of the session', async (t) => {
+    const { enter } = await room(t);
+    const [ana, leo] = [await enter(), await enter()];
+    const told = () => leo.messages.filter((message) => message.type === 'participant-updated' && message.payload.apart).map((message) => message.payload.apart);
+    ana.say('microphone-apart', { people: [leo.id, ana.id, 'nobody', 7] });
+    ana.say('microphone-apart', { people: [leo.id] });
+    ana.say('microphone-apart', { people: 'everybody' });
+    await settle();
+    assert.deepEqual(told(), [[leo.id]]);
+    ana.say('microphone-apart', { people: [] });
+    await settle();
+    assert.deepEqual(told().at(-1), []);
+});

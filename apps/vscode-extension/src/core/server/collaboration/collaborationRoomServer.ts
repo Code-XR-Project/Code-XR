@@ -41,7 +41,7 @@ import { AnonymousNames, nameLanguageOf } from '../../collaboration/anonymousNam
 import { deviceOf, type Device } from './expelledPeople';
 import * as audience from './roomAudience';
 import * as sharedState from './roomSharedState';
-import { publishMicrophone, relayVoice, setMicrophone } from './voiceRelay';
+import { publishMicrophone, relayVoice, setApart, setMicrophone } from './voiceRelay';
 import { welcomeOnce } from './roomWelcome';
 import { shareInteraction } from './sharedInteractions';
 import { isVisitor, resolveRejoin, socketsOf } from './roomRejoin';
@@ -118,6 +118,7 @@ const PEER_HANDLERS = new Map<string, PeerHandler>([
     ['self-view', relaySelfView],
     ['shared-interaction', shareInteraction],
     ['microphone', setMicrophone],
+    ['microphone-apart', setApart],
     ['presenter-started', (registry, peer) => sharedState.startPresenter(registry, peer)],
     ['presenter-stopped', sharedState.stopPresenter],
 ]);

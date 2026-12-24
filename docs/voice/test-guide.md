@@ -66,3 +66,4 @@ Design: [room-voice.md](room-voice.md). With `/code-xr share on` and another dev
 7. Talk normally for some minutes with the microphone open: nothing lights up by itself.
 8. In a headset: a short press of **Y** or **B** mutes and unmutes; with "Code XR" (only in a scene of this computer) a thin green ring appears around you, under your eyes. Turn, look down and walk: it must not bother.
 9. The same with somebody from another network through `/code-xr share internet on`.
+10. **Two devices in one room** (#1248): the phone beside the computer, no headphones, the computer's microphone muted and its loudspeakers on. Talk on the phone for some seconds: at most a short echo, then the computer goes quiet and the phone says that both are in the same room. Mute and talk again: no echo. Somebody elsewhere goes on hearing both.
