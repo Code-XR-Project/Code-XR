@@ -12,3 +12,7 @@ Collected while the other parts run; done once they are merged.
 - [x] Two tests that depended on a few milliseconds of luck (`#106: Cancel stops the batch reader`, `keeps only the newest of the writes that wait`) now wait for the event itself.
 - [x] Finished spikes removed: `apps/ide/spike/tauri-engines` with its workflow, `apps/agent-kit/spike`. Their documents say the commit that has them.
 - [x] `CLAUDE.md`, `INDEX.md`, `AI_WORKFLOWS.md`, `DEVELOPMENT.md`, the `cleanup` and `session-close` skills and `packages/README.md` describe 1.3.0 instead of 1.2.1; new `V1.3.0_STATUS.md`.
+
+## Before and after
+
+`c12b9c8a3` against `625b886ee` (parts A to D and the common helpers): the Python and analysis suites, the package, the acceptance scenarios, the city view and every browser harness and section gave the same result, one by one. In the two harnesses with old failures, run so that they go on after a failed check: Agent Flow 97 right and 2 wrong, its director 72 and 1, Code Forecast 409 and 0, the same before and after.
