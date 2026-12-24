@@ -1,7 +1,7 @@
 import type { InitializeResponse, RequestPermissionResponse, SessionConfigOption } from '@agentclientprotocol/sdk';
-import type { AgentSessionState, ContextMcpServerView, RemoteControlView, SessionEvent, PermissionOptionView, SessionWorktree, ToolKind } from '../../shared/agentSession.ts';
+import type { AgentSessionMessage, AgentSessionState, ContextMcpServerView, RemoteControlView, SessionEvent, PermissionOptionView, SessionWorktree, ToolKind } from '../../shared/agentSession.ts';
 import type { StoredCursor } from '../../shared/sessionFork.ts';
-import type { AcpConnection } from './acpConnection.ts';
+import type { AcpClientHandlers, AcpConnection, AgentLaunch } from './acpConnection.ts';
 import type { WindowPort } from './agentSessionPorts.ts';
 import type { AgentTerminals } from './agentTerminals.ts';
 
@@ -94,6 +94,18 @@ export interface ChatHost {
     emit(live: Live, event: SessionEvent): void;
     /** The chat's agent, started when it is not running. */
     ensureAgent(live: Live, window: WindowPort): Promise<AgentRuntime>;
+    /** An open chat, or undefined. */
+    liveChat(sessionId: string): Live | undefined;
+    /** Opens a chat in the service. */
+    track(state: AgentSessionState, root: string, ownerId: number | null): Live;
+    /** Tells the chat that its agent could not start in the background. */
+    reportStartFailure(live: Live, error: unknown): void;
+    /** Starts an agent process (refused when agents may not start). */
+    connectAgent(launch: AgentLaunch, cwd: string, handlers: AcpClientHandlers): AcpConnection;
+    /** Tells every window. */
+    broadcast(message: AgentSessionMessage): void;
+    /** The list of chats of every window refreshes. */
+    sessionsChanged(): void;
     /** Stops the chat's agent; resolves once the commands it ran are gone. */
     stopAgent(live: Live): Promise<void>;
     /** The chat's worktree is gone: the chat stays, read-only. */

@@ -2,12 +2,14 @@ import fs from 'node:fs';
 import { detectLocalServers, listLocalModels, type FetchFn } from '@codexr/local-models/discovery.ts';
 import { isLocalServerId, normalizeLocalBaseUrl } from '@codexr/local-models/servers.ts';
 import type { InitializeResponse } from '@agentclientprotocol/sdk';
-import type { AgentSessionMessage, AgentView, InstallDescription, LoginTerminal, DetectedLocalServer, LocalModelList } from '../../shared/agentSession.ts';
-import type { AcpClientHandlers, AcpConnection, AgentLaunch } from './acpConnection.ts';
+import type { AgentView, InstallDescription, LoginTerminal, DetectedLocalServer, LocalModelList } from '../../shared/agentSession.ts';
+import type { AcpConnection, AgentLaunch } from './acpConnection.ts';
 import { errorMessage, isAuthRequiredError, mapAuthMethods } from './acpMapping.ts';
 import { loginProgram, nativeLoginProgram } from './agentCatalog.ts';
 import { parsePresetId, type AgentInstaller } from './agentInstaller.ts';
 import type { AgentSessionServiceOptions, WindowPort } from './agentSessionPorts.ts';
+import type { ChatToolSync } from './chatToolSync.ts';
+import type { ChatHost } from './liveChat.ts';
 import { REFUSING_HANDLERS, requireString, terminalSize, withTimeout } from './agentCalls.ts';
 
 /** #297: how often to ask `auth/status` again while the agent answers `unknown`. */
@@ -16,13 +18,7 @@ const AUTH_STATUS_RETRY_MS = 750;
 const LOGIN_TIMEOUT_MS = 10 * 60_000;
 
 /** What the agent accounts need from the chat service. */
-export interface AgentAccountsHost {
-    broadcast(message: AgentSessionMessage): void;
-    /** Starts an agent process (refused when agents may not start). */
-    connectAgent(launch: AgentLaunch, cwd: string, handlers: AcpClientHandlers): AcpConnection;
-    /** #953: the agent with the state of its chat sync. */
-    withChatSync(view: AgentView): Promise<AgentView>;
-}
+type Host = Pick<ChatHost, 'broadcast' | 'connectAgent'> & Pick<ChatToolSync, 'withChatSync'>;
 
 /**
  * The agents a person can chat with: finding and probing them, custom agents
@@ -31,10 +27,10 @@ export interface AgentAccountsHost {
  */
 export class AgentAccounts {
     private readonly options: AgentSessionServiceOptions;
-    private readonly host: AgentAccountsHost;
+    private readonly host: Host;
     private readonly platform: NodeJS.Platform;
 
-    constructor(options: AgentSessionServiceOptions, host: AgentAccountsHost) {
+    constructor(options: AgentSessionServiceOptions, host: Host) {
         this.options = options;
         this.host = host;
         this.platform = options.platform ?? process.platform;
