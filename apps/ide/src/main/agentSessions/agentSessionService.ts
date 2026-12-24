@@ -43,7 +43,6 @@ import {
     type SessionEvent,
     type SessionSummary,
     type SideQuestionEvent,
-    type ToolKind,
     type TurnMetricDeltaView,
     type TranscriptItem,
     type SessionWorktree,
@@ -120,7 +119,7 @@ import type { AgentRuntime, ChatHost, Live, SideQuestion } from './liveChat.ts';
 import { AgentTerminals } from './agentTerminals.ts';
 import { isSessionId } from './sessionStore.ts';
 import { removeWorktree } from '@codexr/core/worktrees/worktreeManager';
-import { decisionIn, listDecisions as listRememberedDecisions, withDecision, withoutDecision } from './rememberedDecisions.ts';
+import { ToolDecisions } from './toolDecisions.ts';
 
 export { FUTURES_OWNED_WORKTREE };
 export type { AgentSessionServiceOptions, WindowPort } from './agentSessionPorts.ts';
@@ -177,8 +176,6 @@ function supportsClose(init: InitializeResponse): boolean {
     return !!close && typeof close === 'object';
 }
 
-const DECISIONS_KEY = 'decisions';
-
 const TERMINAL_FLUSH_MS = 50;
 /** #987: how long a chat waits for Claude Code to finish connecting Remote Control by itself. */
 const REMOTE_STARTUP_WAIT_MS = 20_000;
@@ -212,6 +209,7 @@ export class AgentSessionService {
     private readonly accounts: AgentAccounts;
     private readonly worktrees: ChatWorktrees;
     private readonly review: ChatReview;
+    private readonly decisions: ToolDecisions;
     private readonly messages: ChatMessages;
     private readonly now: () => string;
     private sessionsChangedTimer: ReturnType<typeof setTimeout> | null = null;
@@ -241,6 +239,7 @@ export class AgentSessionService {
         };
         this.worktrees = new ChatWorktrees(options, host);
         this.review = new ChatReview(options, host);
+        this.decisions = new ToolDecisions(options, (message) => this.broadcast(message));
         this.messages = new ChatMessages(options, host);
         this.accounts = new AgentAccounts(options, {
             broadcast: (message) => this.broadcast(message),
@@ -1638,7 +1637,7 @@ export class AgentSessionService {
             throw new Error('That option is not one the agent offered.');
         }
         if (chosen.kind === 'allow_always' || chosen.kind === 'reject_always') {
-            await this.rememberDecision(live.state.agentRef, pending.toolKind, chosen.kind === 'allow_always' ? 'allow' : 'reject');
+            await this.decisions.remember(live.state.agentRef, pending.toolKind, chosen.kind === 'allow_always' ? 'allow' : 'reject');
         }
         this.settlePermission(live, id, { outcome: { outcome: 'selected', optionId: chosen.id } }, chosen.id);
     }
@@ -2466,7 +2465,7 @@ export class AgentSessionService {
         }
         const toolKind = toolCall.kind ? toolKindOf(toolCall.kind) : existing?.kind === 'tool' ? existing.toolKind : 'other';
         const options: PermissionOptionView[] = params.options.map((option) => ({ id: option.optionId, name: option.name, kind: option.kind }));
-        const remembered = this.decisionFor(live.state.agentRef, toolKind);
+        const remembered = this.decisions.of(live.state.agentRef, toolKind);
         if (remembered) {
             const kinds = remembered === 'allow' ? ['allow_always', 'allow_once'] : ['reject_always', 'reject_once'];
             const option = kinds.map((kind) => options.find((candidate) => candidate.kind === kind)).find((candidate) => candidate !== undefined);
@@ -2502,44 +2501,16 @@ export class AgentSessionService {
         }
     }
 
-    private decisionFor(agentRef: string, toolKind: ToolKind): 'allow' | 'reject' | null {
-        return decisionIn(this.options.decisions.get<unknown>(DECISIONS_KEY), agentRef, toolKind);
-    }
-
-    private async rememberDecision(agentRef: string, toolKind: ToolKind, decision: 'allow' | 'reject'): Promise<void> {
-        // #770: with agents.rememberDecisions off, "always" answers this request only.
-        if (this.options.rememberDecisions && !(await this.options.rememberDecisions().catch(() => true))) {
-            return;
-        }
-        await this.options.decisions.update(DECISIONS_KEY, withDecision(this.options.decisions.get<unknown>(DECISIONS_KEY), agentRef, toolKind, decision, new Date()));
-        this.broadcast({ kind: 'decisions-changed' });
-    }
-
-    /** #770: every remembered "always" answer, newest first, with the agent's name. */
     async listDecisions(): Promise<RememberedDecision[]> {
-        return listRememberedDecisions(this.options.decisions.get<unknown>(DECISIONS_KEY), (ref) => this.options.catalog.definition(ref)?.name ?? null);
+        return this.decisions.list();
     }
 
-    /** #770: forgets one remembered answer: that agent asks again for that kind of tool. */
     async revokeDecision(agentRef: unknown, toolKind: unknown): Promise<RememberedDecision[]> {
-        const ref = requireString(agentRef, 'agent', 300);
-        const kind = requireString(toolKind, 'tool kind', 40);
-        const { store, removed } = withoutDecision(this.options.decisions.get<unknown>(DECISIONS_KEY), ref, kind);
-        if (removed) {
-            await this.options.decisions.update(DECISIONS_KEY, store);
-            this.broadcast({ kind: 'decisions-changed' });
-        }
-        return this.listDecisions();
+        return this.decisions.revoke(agentRef, toolKind);
     }
 
-    /** #770: forgets every remembered answer; answers how many there were. */
     async clearDecisions(): Promise<number> {
-        const count = (await this.listDecisions()).length;
-        await this.options.decisions.update(DECISIONS_KEY, {});
-        if (count > 0) {
-            this.broadcast({ kind: 'decisions-changed' });
-        }
-        return count;
+        return this.decisions.clear();
     }
 
     /** An absolute path the agent named, refused unless it is inside the chat's project (symbolic links followed). */
