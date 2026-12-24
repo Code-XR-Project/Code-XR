@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { detectLocalServers, listLocalModels, type FetchFn } from '@codexr/local-models/discovery.ts';
 import { isLocalServerId, normalizeLocalBaseUrl } from '@codexr/local-models/servers.ts';
 import type { InitializeResponse } from '@agentclientprotocol/sdk';
-import type { AgentView, InstallDescription, LoginTerminal, DetectedLocalServer, LocalModelList } from '../../shared/agentSession.ts';
+import type { AgentPresetId, AgentView, InstallDescription, LoginTerminal, DetectedLocalServer, LocalModelList } from '../../shared/agentSession.ts';
 import type { AcpConnection, AgentLaunch } from './acpConnection.ts';
 import { errorMessage, isAuthRequiredError, mapAuthMethods } from './acpMapping.ts';
 import { loginProgram, nativeLoginProgram } from './agentCatalog.ts';
@@ -261,42 +261,28 @@ export class AgentAccounts {
      * cannot answer) accepted the description. npm's output streams to every
      * window as `install-progress`; the agents list hears `agents-changed`.
      */
-    async installAgent(presetIdInput: unknown, confirm: (description: InstallDescription) => Promise<boolean>): Promise<boolean> {
-        const presetId = parsePresetId(presetIdInput);
-        const installer = this.requireInstaller();
-        const progress = (extra: { line?: string; done?: boolean; error?: string }): void => this.host.broadcast({ kind: 'install-progress', presetId, action: 'install', ...extra });
-        let started = false;
-        try {
-            const done = await installer.install(presetId, async (description) => {
-                started = await confirm(description);
-                return started;
-            }, (line) => progress({ line }));
-            if (started) {
-                progress({ done: true });
-            }
-            return done;
-        } catch (error) {
-            if (started) {
-                progress({ done: true, error: errorMessage(error) });
-            }
-            throw error;
-        } finally {
-            if (started) {
-                this.options.catalog.forget(`acp:${presetId}`);
-                this.host.broadcast({ kind: 'agents-changed' });
-            }
-        }
+    async installAgent(presetId: unknown, confirm: (description: InstallDescription) => Promise<boolean>): Promise<boolean> {
+        return this.runInstaller('install', presetId, (installer, id, answered, onLine) => installer.install(id, (description) => answered(confirm(description)), onLine));
     }
 
-    /** Removes a preset the IDE installed, after `confirm`. */
-    async uninstallAgent(presetIdInput: unknown, confirm: (packageName: string, version: string) => Promise<boolean>): Promise<boolean> {
+    /** Removes a preset the IDE installed, after `confirm`; told to the windows like an installation. */
+    async uninstallAgent(presetId: unknown, confirm: (packageName: string, version: string) => Promise<boolean>): Promise<boolean> {
+        return this.runInstaller('uninstall', presetId, (installer, id, answered, onLine) => installer.uninstall(id, (packageName, version) => answered(confirm(packageName, version)), onLine));
+    }
+
+    /** One installer action, told to the windows from the moment the person confirms it. */
+    private async runInstaller(
+        action: 'install' | 'uninstall',
+        presetIdInput: unknown,
+        run: (installer: AgentInstaller, presetId: AgentPresetId, answered: (answer: Promise<boolean>) => Promise<boolean>, onLine: (line: string) => void) => Promise<boolean>,
+    ): Promise<boolean> {
         const presetId = parsePresetId(presetIdInput);
         const installer = this.requireInstaller();
-        const progress = (extra: { line?: string; done?: boolean; error?: string }): void => this.host.broadcast({ kind: 'install-progress', presetId, action: 'uninstall', ...extra });
+        const progress = (extra: { line?: string; done?: boolean; error?: string }): void => this.host.broadcast({ kind: 'install-progress', presetId, action, ...extra });
         let started = false;
         try {
-            const done = await installer.uninstall(presetId, async (packageName, version) => {
-                started = await confirm(packageName, version);
+            const done = await run(installer, presetId, async (answer) => {
+                started = await answer;
                 return started;
             }, (line) => progress({ line }));
             if (started) {
