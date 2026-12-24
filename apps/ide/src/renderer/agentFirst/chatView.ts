@@ -31,11 +31,9 @@ import {
     promptAttachmentsFor,
     slashSuggestions,
     starterPrompts,
-    thumbnailSize,
     type ComposerSnapshots,
     type SlashSuggestion,
 } from './chatModel.ts';
-import { MAX_IMAGE_THUMBNAIL_CHARS } from '@codexr/core/agent-prompts/contextMentions';
 import { canOfferFork } from '../../shared/sessionFork.ts';
 import type { TurnSceneHighlight } from '../sceneHighlightStore.ts';
 import { createTurnRail } from './turnRail.ts';
@@ -48,6 +46,7 @@ import { editQueued, enqueue, nextToSend, promoteForInterrupt, removeQueued, sen
 import { createQueueCards } from './queueCards.ts';
 import { createSidePanel } from './sidePanel.ts';
 import { errorText } from '../../shared/errorText.ts';
+import { base64Of, thumbnailOf } from './composerImages.ts';
 import { createChatHeader } from './chatHeader.ts';
 import { createTranscriptItems, workRootOf } from './transcriptItems.ts';
 
@@ -631,33 +630,6 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     }
 
     // ---- #522: images pasted or dropped into the composer --------------------
-    /** A small JPEG/PNG data URL of the image, for its chip and the message in the transcript. */
-    async function thumbnailOf(file: Blob): Promise<string> {
-        const bitmap = await createImageBitmap(file);
-        try {
-            const size = thumbnailSize(bitmap.width, bitmap.height);
-            const canvas = document.createElement('canvas');
-            canvas.width = size.width;
-            canvas.height = size.height;
-            canvas.getContext('2d')?.drawImage(bitmap, 0, 0, size.width, size.height);
-            const url = canvas.toDataURL('image/jpeg', 0.7);
-            return url.length <= MAX_IMAGE_THUMBNAIL_CHARS ? url : canvas.toDataURL('image/jpeg', 0.4);
-        } finally {
-            bitmap.close();
-        }
-    }
-
-    function base64Of(file: Blob): Promise<string> {
-        return new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => {
-                const url = String(reader.result ?? '');
-                resolve(url.slice(url.indexOf(',') + 1));
-            };
-            reader.onerror = () => reject(reader.error ?? new Error('unreadable'));
-            reader.readAsDataURL(file);
-        });
-    }
 
     /** Attaches the images among `files`; true when there was at least one image (so the paste or drop is handled). */
     function attachImages(files: readonly File[]): boolean {
