@@ -33,7 +33,12 @@ function show(value: unknown): string {
     if (typeof value === 'function') { return 'fn'; }
     if (value instanceof tauriHost.TauriWebContents) { return '<contents>'; }
     if (value instanceof tauriHost.TauriBrowserWindow) { return '<window>'; }
-    return (JSON.stringify(value, (_key, item: unknown) => (typeof item === 'function' ? 'fn' : item)) ?? 'undefined').replaceAll(root, '<root>');
+    return JSON.stringify(value, (_key, item: unknown) => (typeof item === 'function' ? 'fn' : typeof item === 'string' ? fromRoot(item) : item)) ?? 'undefined';
+}
+
+/** A path of the test's folder as `<root>/a.ts`, whatever the platform's separator. */
+function fromRoot(text: string): string {
+    return text.startsWith(root) ? `<root>${text.slice(root.length).replaceAll(path.sep, '/')}` : text;
 }
 
 /** A service that records every call under its path (`core.analysis.closeScene(<window>)`) and answers `answers[path]`. */
@@ -103,7 +108,7 @@ const settled = (): Promise<void> => new Promise((resolve) => { setTimeout(resol
 const report = { effective: {}, errors: [] };
 
 before(async () => {
-    base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-ide-routes-')));
+    base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-ide-routes-')));
     await bundle(base);
     root = path.join(base, 'project');
     fs.mkdirSync(root);
