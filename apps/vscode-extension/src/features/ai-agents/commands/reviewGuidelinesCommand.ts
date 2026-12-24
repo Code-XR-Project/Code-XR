@@ -77,15 +77,12 @@ async function changedFiles(folder: vscode.WorkspaceFolder, api: GitApi | null):
         return [...files];
     }
     const [tracked, untracked] = await Promise.all([
-        gitText(root, ['diff', '--name-only', 'HEAD', '--']),
+        gitText(root, ['diff', '--name-only', '--relative', 'HEAD', '--']),
         gitText(root, ['ls-files', '--others', '--exclude-standard']),
     ]);
-    // `git diff --name-only` names files from the repository's top level; `ls-files` from the current folder.
-    const top = parseNameList(await gitText(root, ['rev-parse', '--show-toplevel']))[0] ?? root;
-    return [
-        ...parseNameList(tracked).map((name) => path.join(top, name)),
-        ...parseNameList(untracked).map((name) => path.join(root, name)),
-    ];
+    // Both name files from this folder: Git's own spelling of the repository's path can differ
+    // from the editor's (a link, a short name such as RUNNER~1 on Windows).
+    return [...parseNameList(tracked), ...parseNameList(untracked)].map((name) => path.join(root, name));
 }
 
 async function collectFolders(): Promise<ReviewGuidelineFolder[]> {

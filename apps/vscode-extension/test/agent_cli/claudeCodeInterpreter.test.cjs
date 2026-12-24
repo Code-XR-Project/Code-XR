@@ -87,7 +87,9 @@ test('claude is looked for on PATH; a .cmd on Windows needs cmd.exe', (t) => {
     fs.rmSync(path.join(dir, 'claude'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'claude'), '');
     fs.writeFileSync(path.join(dir, 'claude.cmd'), '');
-    assert.deepEqual(claudeOnPath({ PATH: `/nowhere:${dir}` }, 'linux'), { command: path.join(dir, 'claude'), shell: false });
+    if (process.platform !== 'win32') { // A folder with a drive ("C:") cannot be in a list separated by ":".
+        assert.deepEqual(claudeOnPath({ PATH: `/nowhere:${dir}` }, 'linux'), { command: path.join(dir, 'claude'), shell: false });
+    }
     assert.deepEqual(claudeOnPath({ Path: `C:/nowhere;${dir}` }, 'win32'), { command: path.join(dir, 'claude.cmd'), shell: true });
     fs.writeFileSync(path.join(dir, 'claude.exe'), '');
     assert.deepEqual(claudeOnPath({ Path: dir, PATHEXT: '.EXE;.CMD' }, 'win32'), { command: path.join(dir, 'claude.exe'), shell: false });
