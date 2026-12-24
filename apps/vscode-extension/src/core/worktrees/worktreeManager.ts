@@ -2,7 +2,8 @@ import { promises as fs } from 'fs';
 import * as path from 'path';
 import { isSameOrInside, relativeInside } from '../common/containment';
 import { KeyedSerialQueue } from '../common/serialTasks';
-import { GitCommandError, GitNotFoundError, runWorktreeGit, type WorktreeGitOptions, type WorktreeGitResult } from './worktreeGit';
+import { GitCommandError, GitNotFoundError, type GitRunOptions, type GitRunResult } from '../common/gitCli';
+import { runWorktreeGit } from './worktreeGit';
 import {
     agentBranchName, isAgentBranch, isSafeSessionId, parseNameStatus, parseNulList, parsePorcelain, parseWorktreeList, repoHash,
 } from './worktreeModel';
@@ -338,7 +339,7 @@ export async function listWorktrees(projectRoot: string): Promise<ListedWorktree
 // ---------------------------------------------------------------------------
 // Internals
 
-function git(cwd: string, args: readonly string[], options: WorktreeGitOptions = {}): Promise<WorktreeGitResult> {
+function git(cwd: string, args: readonly string[], options: GitRunOptions = {}): Promise<GitRunResult> {
     return runWorktreeGit(cwd, args, options);
 }
 

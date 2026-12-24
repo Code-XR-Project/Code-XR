@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { isBelow } from '../common/containment';
 import { randomUUID } from 'crypto';
 import type { ExportSelection } from './exportModeSelection';
 import type { ExportManifest } from './exportManifest';
@@ -22,8 +23,7 @@ function assertDirectChild(parentPath: string, candidatePath: string): void {
 function artifactPath(rootPath: string, relativePath: string): string {
     const root = path.resolve(rootPath);
     const candidate = path.resolve(root, relativePath);
-    const relative = path.relative(root, candidate);
-    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+    if (!isBelow(root, candidate)) {
         throw new Error(`Unsafe export artifact path: ${candidate}`);
     }
     return candidate;

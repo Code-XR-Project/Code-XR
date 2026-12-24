@@ -121,6 +121,7 @@
     "core/common": [],
     "core/dependencies": [
       "core/analysis",
+      "core/common",
       "core/host"
     ],
     "core/drilldown": [
@@ -132,6 +133,7 @@
     ],
     "core/export": [
       "core/analysis",
+      "core/common",
       "core/history",
       "core/host",
       "core/python-env",
@@ -151,6 +153,7 @@
     ],
     "core/history": [
       "core/analysis",
+      "core/common",
       "core/host"
     ],
     "core/host": [],
@@ -235,6 +238,7 @@
     "features/automations": [
       "core/analysis",
       "core/automations",
+      "core/common",
       "platform"
     ],
     "features/collaboration": [
@@ -270,6 +274,7 @@
     "features/metrics-in-editor": [
       "core/agent-review",
       "core/analysis",
+      "core/common",
       "core/metrics",
       "platform"
     ],

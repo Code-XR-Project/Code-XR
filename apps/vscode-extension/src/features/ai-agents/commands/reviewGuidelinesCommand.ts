@@ -1,6 +1,6 @@
-import * as childProcess from 'child_process';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { runGit } from '../../../core/common/gitCli';
 import { isSameOrInside } from '../../../core/common/containment';
 import { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
 import { REVIEW_FILE_NAME } from '../../../core/agent-review/reviewGuidelines';
@@ -53,12 +53,9 @@ async function gitApi(): Promise<GitApi | null> {
     }
 }
 
-/** Names come back as they are: Git's default quotes the ones that are not plain ASCII. */
-function runGit(root: string, args: readonly string[]): Promise<string> {
-    return new Promise((resolve) => {
-        childProcess.execFile('git', ['-C', root, '-c', 'core.quotepath=false', ...args], { maxBuffer: 16 * 1024 * 1024, timeout: 15_000, windowsHide: true },
-            (error, stdout) => resolve(error ? '' : String(stdout)));
-    });
+/** What git says, or nothing when it cannot. */
+function gitText(root: string, args: readonly string[]): Promise<string> {
+    return runGit(root, args, { maxOutputBytes: 16 * 1024 * 1024, timeoutMs: 15_000 }).then(({ stdout }) => stdout, () => '');
 }
 
 /** The absolute paths of the files changed in a folder's working tree (staged, unstaged and untracked). */
@@ -80,11 +77,11 @@ async function changedFiles(folder: vscode.WorkspaceFolder, api: GitApi | null):
         return [...files];
     }
     const [tracked, untracked] = await Promise.all([
-        runGit(root, ['diff', '--name-only', 'HEAD', '--']),
-        runGit(root, ['ls-files', '--others', '--exclude-standard']),
+        gitText(root, ['diff', '--name-only', 'HEAD', '--']),
+        gitText(root, ['ls-files', '--others', '--exclude-standard']),
     ]);
     // `git diff --name-only` names files from the repository's top level; `ls-files` from the current folder.
-    const top = parseNameList(await runGit(root, ['rev-parse', '--show-toplevel']))[0] ?? root;
+    const top = parseNameList(await gitText(root, ['rev-parse', '--show-toplevel']))[0] ?? root;
     return [
         ...parseNameList(tracked).map((name) => path.join(top, name)),
         ...parseNameList(untracked).map((name) => path.join(root, name)),

@@ -83,9 +83,9 @@
     }
   },
   "informational": {
-    "src.files": 581,
-    "src.lines": 99460,
-    "src.functions": 8738,
+    "src.files": 582,
+    "src.lines": 99474,
+    "src.functions": 8736,
     "src.unreachableLines": 2717,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -270,7 +270,7 @@
       },
       {
         "file": "src/core/history/gitRepositoryService.ts",
-        "lines": 679
+        "lines": 676
       },
       {
         "file": "src/core/remote-access/remoteSessionAuthority.ts",

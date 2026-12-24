@@ -1,5 +1,6 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { slashPathInside } from '../../core/common/containment';
 import { onAnalysisLaunched, type AnalysisLaunched } from '../../core/analysis/analysisEvents';
 import { ExecutePython } from '../../core/analysis/python/executePython';
 import {
@@ -181,8 +182,7 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
         if (!this.snapshot || uri.scheme !== 'file') {
             return undefined;
         }
-        const relative = path.relative(this.snapshot.root, uri.fsPath);
-        return relative.startsWith('..') || path.isAbsolute(relative) ? undefined : relative.split(path.sep).join('/');
+        return slashPathInside(this.snapshot.root, uri.fsPath) ?? undefined;
     }
 
     private fileChanged(uri: vscode.Uri, onlyKnown: boolean): void {

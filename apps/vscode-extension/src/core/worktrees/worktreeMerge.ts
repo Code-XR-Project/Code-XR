@@ -1,5 +1,6 @@
 import * as path from 'path';
-import { GitCommandError, runWorktreeGit, type WorktreeGitOptions, type WorktreeGitResult } from './worktreeGit';
+import { GitCommandError, type GitRunOptions, type GitRunResult } from '../common/gitCli';
+import { runWorktreeGit } from './worktreeGit';
 import { parseNulList, parsePorcelain } from './worktreeModel';
 import { exists } from './worktreeFiles';
 import { WorktreeError, type MergeOptions, type WorktreeInfo } from './worktreeTypes';
@@ -14,7 +15,7 @@ import { WorktreeError, type MergeOptions, type WorktreeInfo } from './worktreeT
 /** Hooks and checks can take time on the final merge. */
 export const MERGE_TIMEOUT_MS = 120_000;
 
-function git(cwd: string, args: readonly string[], options: WorktreeGitOptions = {}): Promise<WorktreeGitResult> {
+function git(cwd: string, args: readonly string[], options: GitRunOptions = {}): Promise<GitRunResult> {
     return runWorktreeGit(cwd, args, options);
 }
 
