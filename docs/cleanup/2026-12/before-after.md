@@ -120,8 +120,8 @@ The browser harnesses ran on both too. Pass on both: Alternative futures, projec
 
 ## Notes
 
-1. **IDE, already in the before**: closing a scene and analysing the project again at the same address never shows "Loading the scene…". The panel remembers that the address had loaded (`initialSceneLoad` in `sceneHeaderModel.ts`, `reportedLoad` in `scenePanel.ts`). It only shows when the new scene gets another port.
-2. **Chart bounds harness, only the test**: it now writes "Settings accessors not initialized" for every scene and measures with the default look, because `requireOut` loads the settings module twice. The product is right: a palette and colours other than the default reach the scene in both packaged versions.
+1. **IDE, already in the before**: closing a scene and analysing the project again at the same address never shows "Loading the scene…". The panel remembers that the address had loaded (#1246; `initialSceneLoad` in `sceneHeaderModel.ts`, `reportedLoad` in `scenePanel.ts`). It only shows when the new scene gets another port.
+2. **Chart bounds harness, only the test**: it now writes "Settings accessors not initialized" for every scene and measures with the default look, because `requireOut` loads the settings module twice. The product is right: a palette and colours other than the default reach the scene in both packaged versions. Fixed after this comparison.
 3. **Two IDE scenarios at once** on one computer can give another result, because the second one gets another port (note 1). Compare versions one after the other.
 
 ## What could not be tried here

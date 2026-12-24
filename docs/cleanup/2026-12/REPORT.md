@@ -29,7 +29,7 @@ Epic #1239. Before: `c12b9c8a3`. The audits, the list and the rules are in [READ
 
 ## Tests, all joined
 
-Extension 2,722 pass. IDE 1,874 pass, 1 skipped. Agent Kit 137 pass, 1 skipped. Types and lint clean. The independent comparison is in `before-after.md`.
+Extension 2,722 pass. IDE 1,874 pass, 1 skipped. Agent Kit 137 pass, 1 skipped. Types and lint clean. The independent comparison is in [before-after.md](before-after.md): no regression, 30 fixed bugs, 11 differences nobody can notice.
 
 The full Agent Flow harness still fails where it failed before (the UFO's in-between positions, drawn too slowly without a graphics card); its sections pass one by one.
 
