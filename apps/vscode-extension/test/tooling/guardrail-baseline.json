@@ -90,8 +90,8 @@
   },
   "informational": {
     "src.files": 590,
-    "src.lines": 103213,
-    "src.functions": 8812,
+    "src.lines": 103236,
+    "src.functions": 8815,
     "src.unreachableLines": 2978,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -283,7 +283,7 @@
       },
       {
         "file": "src/core/server/collaboration/collaborationRoomServer.ts",
-        "lines": 787
+        "lines": 788
       },
       {
         "file": "src/core/export/exportManifest.ts",

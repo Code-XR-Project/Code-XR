@@ -2,7 +2,7 @@ import { Buffer } from 'buffer';
 import { RawData, WebSocket } from 'ws';
 import { otherViewsOf, participantIdOf } from './localDevice';
 import type { CollaborationRoomRegistry } from './roomRegistry';
-import type { CollaborationPeer, CollaborationRoomState, MicrophoneState } from './roomTypes';
+import type { CollaborationPeer, CollaborationRoomState, MicrophoneState, ParticipantState } from './roomTypes';
 
 /**
  * The people of a room talking to each other (#367). The voice travels on the room's own socket, as its only binary
@@ -53,6 +53,26 @@ export function publishMicrophone(registry: CollaborationRoomRegistry, room: Col
         return;
     }
     participant.microphone = state;
+    tellAbout(registry, room, participant);
+}
+
+/** #1248 `microphone-apart { people }`: this person's voice comes back from the loudspeakers of those people, so neither is to play the other. */
+export function setApart(registry: CollaborationRoomRegistry, peer: CollaborationPeer, payload: Record<string, unknown>): void {
+    const room = registry.getRoomForPeer(peer);
+    const participant = room?.participants.get(participantIdOf(peer));
+    const people = payload['people'];
+    if (!room || !participant || !Array.isArray(people)) {
+        return;
+    }
+    const apart = Array.from(room.participants.keys()).filter((id) => id !== participant.peerId && people.includes(id));
+    if (apart.join() === (participant.apart ?? []).join()) {
+        return;
+    }
+    participant.apart = apart;
+    tellAbout(registry, room, participant);
+}
+
+function tellAbout(registry: CollaborationRoomRegistry, room: CollaborationRoomState, participant: ParticipantState): void {
     room.revision += 1;
     registry.broadcast(room, {
         type: 'participant-updated',

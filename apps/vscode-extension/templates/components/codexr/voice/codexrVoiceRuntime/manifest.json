@@ -5,6 +5,7 @@
     "microphone.js",
     "localSpeech.js",
     "voiceCodec.js",
+    "sameRoom.js",
     "roomVoice.js",
     "wakePhrase.js",
     "spokenPrompt.js",

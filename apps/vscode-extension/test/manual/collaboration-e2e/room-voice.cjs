@@ -56,6 +56,26 @@ function hearingMicrophone() {
     speakers.forEach(listenTo);
   };
   window.__mic = {
+    /** Gives `to` what this page's loudspeakers play, a tenth of a second at a time. */
+    loudspeakers(to) {
+      ready();
+      const tap = context.createScriptProcessor(4096, 1, 1);
+      tap.onaudioprocess = (event) => { to(Array.from(event.inputBuffer.getChannelData(0), (sample) => Math.round(sample * 32767)), context.sampleRate); };
+      speakers.forEach((stream) => { connect.call(context.createMediaStreamSource(stream), tap); });
+      connect.call(tap, context.destination);
+    },
+    /** What another device of the same real room plays, into this microphone. */
+    hears(samples, rate, gain) {
+      ready();
+      const buffer = context.createBuffer(1, samples.length, rate);
+      buffer.getChannelData(0).set(samples.map((sample) => sample / 32767 * gain));
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      connect.call(source, room);
+      window.__mic.heardTo = Math.max(window.__mic.heardTo || 0, context.currentTime + 0.05);
+      source.start(window.__mic.heardTo);
+      window.__mic.heardTo += buffer.duration;
+    },
     async say(url) {
       ready();
       const audio = await context.decodeAudioData(await (await window.fetch(url)).arrayBuffer());
@@ -222,6 +242,24 @@ async function inHeadset(mailbox) {
   await exitHeadset(people.host);
 }
 
+/** The LAN guest beside the host's computer, whose loudspeakers their microphone hears louder than they sound. */
+async function inOneRoom(ids) {
+  await people.host.exposeFunction('__toGuest', (samples, rate) => people.lan.evaluate(([heard, at]) => window.__mic.hears(heard, at, 1.3), [samples, rate]).catch(() => {}));
+  await people.host.evaluate(() => window.__mic.loudspeakers(window.__toGuest));
+  await people.host.evaluate(() => { window.__peak = 0; });
+  let talking = true;
+  const talk_ = (async () => { while (talking) { await say('lan', 'talk'); } })();
+  const began = Date.now();
+  await until('the voice that comes back from the host\'s loudspeakers is cut', async () => (await seenBy('lan', ids.host)).sameRoom, 15000);
+  console.log(`    after ${((Date.now() - began) / 1000).toFixed(1)} s, at most ${(await people.host.evaluate(() => window.__peak)).toFixed(2)} loud`);
+  await until('only the host is in that room, once everybody was tried', async () => (await seenBy('lan', ids.host)).sameRoom && !(await seenBy('lan', ids.tunnel)).sameRoom && (await people.lan.evaluate(() => document.body.innerText)).includes('misma habitación'), 40000);
+  talking = false;
+  await talk_;
+  await sleep(3000);
+  await hears('they do not sound in each other, the tunnel guest hears both', 'lan', 'talk', { host: false, tunnel: true });
+  await hears('and the other way round', 'host', 'talk', { lan: false, tunnel: true });
+}
+
 async function leaving(ids) {
   await people.lan.keyboard.press('m');
   await until('the LAN guest mutes', async () => (await seenBy('host', ids.lan)).muted);
@@ -254,6 +292,7 @@ async function leaving(ids) {
     await talk(ids);
     await prompts(ids, mailbox);
     await inHeadset(mailbox);
+    await inOneRoom(ids);
     await leaving(ids);
   } catch (error) {
     failed = error;
