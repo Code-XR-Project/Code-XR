@@ -94,15 +94,36 @@ const SHARED_KEYS: Readonly<Record<string, string>> = {
     'voice.enabled': 'voice',
     'voice.language': 'voiceLanguage',
     'voice.readAloud': 'readAloud',
+    // #1215: what Claude may ask Code-XR for.
+    'agentData.sceneSelection': 'claudeSeesSelection',
+    'agentData.agentTurns': 'claudeSeesTurns',
+    'agentData.metrics': 'claudeSeesMetrics',
 };
 /** Claude Code shows the values themselves: `2x`, not `2`. */
 const NAMED_BY_LABEL = new Set(['agentFlow.speed']);
 const valueNames = (preference: Extract<(typeof SCENE_PREFERENCES)[number], { type: 'enum' }>): readonly string[] => (NAMED_BY_LABEL.has(preference.key) ? preference.optionLabels : preference.options);
 
 const isAboutTheAi = (key: string): boolean => key.startsWith('voice.') || key.startsWith('agentFlow.ai');
+const groupOf = (key: string): string => (key.startsWith('agentData.') ? 'Data for Claude' : isAboutTheAi(key) ? 'Your AI' : 'Agent Flow');
+
+/** #1215: in Claude Code the AI chat is Claude, and turning one on reaches it in the next chat. */
+const CLAUDE_WORDING: Readonly<Record<string, { readonly title: string; readonly description: string }>> = {
+    'agentData.sceneSelection': {
+        title: 'Claude Sees What You Select',
+        description: 'Claude may ask Code-XR which building, function or record you last clicked in the scene, so "this one" means the same to both of you. Off, the scene keeps your clicks to itself. Turning it on reaches Claude in the next chat.',
+    },
+    'agentData.agentTurns': {
+        title: 'Claude Sees What Its Turns Changed',
+        description: 'Claude may ask Code-XR which files each of its turns created, edited or deleted, with the lines and functions, and whether its tests passed (from Agent Flow). A starting point: Claude still reads the code. Turning it on reaches Claude in the next chat.',
+    },
+    'agentData.metrics': {
+        title: 'Claude Sees Metrics and Hot Spots',
+        description: 'Claude may ask Code-XR for the complexity hot spots of the project and the metrics of a file or folder, the numbers the city is built from. Turning it on reaches Claude in the next chat.',
+    },
+};
 
 const sharedSettings: KitSetting[] = SCENE_PREFERENCES.filter((preference) => preference.key in SHARED_KEYS).map((preference) => {
-    const base = { key: SHARED_KEYS[preference.key] ?? preference.key, group: isAboutTheAi(preference.key) ? 'Your AI' : 'Agent Flow', title: preference.title, description: preference.description, applies: 'now' as const };
+    const base = { key: SHARED_KEYS[preference.key] ?? preference.key, group: groupOf(preference.key), title: CLAUDE_WORDING[preference.key]?.title ?? preference.title, description: CLAUDE_WORDING[preference.key]?.description ?? preference.description, applies: 'now' as const };
     return preference.type === 'boolean'
         ? { ...base, type: 'boolean', default: preference.default }
         : { ...base, type: 'string', options: valueNames(preference), default: valueNames(preference)[preference.options.indexOf(preference.default)] ?? preference.default };
@@ -210,6 +231,7 @@ export const KIT_SETTINGS: readonly KitSetting[] = [
         key: 'pointing', group: 'Your AI', title: 'Claude Points at Buildings', type: 'boolean', applies: 'now',
         description: 'When an answer is mainly about one file, Claude lights its building up in the open scene. Off, only you move the scene, with /code-xr focus.', default: true,
     },
+    ...sharedOf('Data for Claude'),
     {
         key: 'name', group: 'You', title: 'Your Name', type: 'string', applies: 'now',
         description: 'Your name for others in the same scene, 2 to 32 characters. Empty: User1, User2...',

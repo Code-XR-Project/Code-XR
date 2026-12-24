@@ -196,6 +196,9 @@
     "codexr | codexrTree | Code-XR"
   ],
   "settings": [
+    "codeXR.agentData.agentTurns | boolean | true",
+    "codeXR.agentData.metrics | boolean | true",
+    "codeXR.agentData.sceneSelection | boolean | true",
     "codeXR.agentFlow.aiFace | boolean | true",
     "codeXR.agentFlow.aiRobot | string | \"original\"",
     "codeXR.agentFlow.director | boolean | false",

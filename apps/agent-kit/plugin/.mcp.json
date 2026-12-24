@@ -33,6 +33,9 @@
         "CODEXR_SETTING_aiFace": "${user_config.aiFace}",
         "CODEXR_SETTING_aiRobot": "${user_config.aiRobot}",
         "CODEXR_SETTING_pointing": "${user_config.pointing}",
+        "CODEXR_SETTING_claudeSeesSelection": "${user_config.claudeSeesSelection}",
+        "CODEXR_SETTING_claudeSeesTurns": "${user_config.claudeSeesTurns}",
+        "CODEXR_SETTING_claudeSeesMetrics": "${user_config.claudeSeesMetrics}",
         "CODEXR_SETTING_name": "${user_config.name}",
         "CODEXR_SETTING_avatar": "${user_config.avatar}"
       }

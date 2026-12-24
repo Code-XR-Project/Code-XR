@@ -131,7 +131,22 @@
   function togglePinByPerson(v, fileIndex, floorIndex, station) {
     var pin = togglePin(v, fileIndex, floorIndex, station);
     shared.pin?.share(sharedPinOf(v));
+    reportPinnedSelection(v, pin);
     return pin;
+  }
+
+  /** #1215: a building or floor the person pinned is what "this one" means to their AI chat (never Claude's own pointing). */
+  function reportPinnedSelection(v, pin) {
+    var file = pin && pin.file >= 0 ? v.files[pin.file] : null;
+    if (!file?.path || file.deleted) { return; }
+    var floor = pin.floor >= 0 ? file.floors?.[pin.floor] : null;
+    var alive = floor && floor.diedStep < 0;
+    root.CodeXRCommonRuntime?.reportSceneSelection?.({
+      path: file.path,
+      view: 'agent-flow',
+      line: alive && floor.lineStart > 0 ? floor.lineStart : undefined,
+      function: alive ? floor.name : undefined
+    });
   }
 
   // -- Turn card ---------------------------------------------------------------

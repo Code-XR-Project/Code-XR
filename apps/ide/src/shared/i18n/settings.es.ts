@@ -27,6 +27,7 @@ export const SETTING_CATEGORIES_ES: Readonly<Record<string, string>> = {
     Voice: 'Voz',
     Team: 'Equipo',
     'Agent Flow': 'Agent Flow',
+    'AI Data': 'Datos para la IA',
 };
 
 export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
@@ -284,6 +285,19 @@ export const SETTINGS_ES: Readonly<Record<string, SettingText>> = {
         title: 'Agent Flow: robot de la IA',
         description: 'El color del robot de la IA en la videollamada. Original mantiene los colores propios del robot, que no tiene ningún participante.',
         optionLabels: ['Original', 'Azul celeste', 'Ámbar', 'Esmeralda', 'Violeta', 'Rosa', 'Pizarra'],
+    },
+    // #1215: qué puede pedir a Code-XR el chat de IA (compartido con codeXR.agentData.* y con /config de Claude Code).
+    'agentData.sceneSelection': {
+        title: 'Datos para la IA: lo que seleccionas en la escena',
+        description: 'Tu chat de IA puede preguntar a Code-XR qué edificio, función o registro pulsaste por última vez en la escena, para que "este" signifique lo mismo para los dos. Solo pregunta cuando tu pregunta lo necesita. Desactivado, la escena se guarda tus clics.',
+    },
+    'agentData.agentTurns': {
+        title: 'Datos para la IA: qué cambió cada turno del chat',
+        description: 'Tu chat de IA puede preguntar a Code-XR qué archivos creó, editó o borró cada uno de sus turnos, con las líneas y funciones, y si pasaron sus pruebas (de Agent Flow). Es un punto de partida: la IA sigue leyendo el código. Desactivado, no se ofrece.',
+    },
+    'agentData.metrics': {
+        title: 'Datos para la IA: métricas y puntos calientes',
+        description: 'Tu chat de IA puede pedir a Code-XR los puntos calientes de complejidad del proyecto y las métricas de un archivo o carpeta (líneas, funciones, complejidad), los mismos números con los que se construye la ciudad. Desactivado, no se ofrece.',
     },
     // #1168: compartido con codeXR.analysis.excludedFolders de la extensión y con /config de Claude Code.
     'analysis.excludedFolders': {

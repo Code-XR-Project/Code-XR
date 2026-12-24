@@ -6,7 +6,7 @@ import { writeLiveState } from '../../../core/agent-context/analysisState';
 import { CODEXR_MCP_VERSION } from '../../../core/agent-context/codexrMcpServer';
 import { pickAnalysisState, type SessionSummary } from '../../../core/agent-context/sessionStatePicker';
 import { getLogger } from '../../../platform/logging/sink';
-import { agentDataToolsPaused } from '../../../core/agent-context/agentDataTools';
+import { AGENT_DATA_KINDS, AGENT_DATA_VARIABLE, agentDataToolsPaused, agentDataVariable, type AgentDataKind } from '../../../core/agent-context/agentDataTools';
 
 /**
  * Code-XR context for AI agents in VS Code (#632): registers the Code-XR MCP
@@ -74,12 +74,21 @@ export function serverArguments(extensionPath: string, folder: string, stateFile
     return [path.join(extensionPath, CODEXR_MCP_BUNDLE), '--root', folder, '--state', stateFile];
 }
 
+/** #1215: whether `codeXR.agentData.<kind>` lets the agents ask for that data (on by default). */
+export function agentDataEnabled(kind: AgentDataKind, configuration: Pick<vscode.WorkspaceConfiguration, 'get'> = vscode.workspace.getConfiguration('codeXR')): boolean {
+    return configuration.get<boolean>(`agentData.${kind}`, true) !== false;
+}
+
+/**
+ * Whether the server is offered: always, unless the agents' data tools are paused (#1120) and the person turned
+ * every kind of data #1215 lifts off. The launcher tools need an analysis of the extension's own, so in VS Code the
+ * server is only worth offering for its data.
+ */
+export function codexrMcpOffered(enabled: (kind: AgentDataKind) => boolean = agentDataEnabled): boolean {
+    return !agentDataToolsPaused() || AGENT_DATA_KINDS.some((kind) => enabled(kind));
+}
+
 export function registerCodexrMcpProvider(context: vscode.ExtensionContext, api: unknown = vscode): void {
-    // #1120: the agents' data tools are paused, and this server offers nothing else.
-    if (agentDataToolsPaused()) {
-        logger.debug('Code-XR MCP server not offered: the agents\' data tools are paused (core/agent-context/agentDataTools.ts).');
-        return;
-    }
     const mcp = mcpApiOf(api);
     if (!mcp) {
         logger.debug('This VS Code has no MCP server definition API; the Code-XR MCP server is not offered.');
@@ -108,12 +117,13 @@ export function registerCodexrMcpProvider(context: vscode.ExtensionContext, api:
 
     const provider: McpProvider = {
         onDidChangeMcpServerDefinitions: changed.event,
-        provideMcpServerDefinitions: () => folders().map((folder) => new mcp.StdioDefinition(
+        provideMcpServerDefinitions: () => (codexrMcpOffered() ? folders() : []).map((folder) => new mcp.StdioDefinition(
             folders().length > 1 ? `Code-XR (${folder.name})` : 'Code-XR',
             process.execPath,
             serverArguments(context.extensionPath, folder.uri.fsPath, stateFileFor(storage, folder)),
             // VS Code's own runtime runs the server as plain Node: no system Node needed.
-            { ELECTRON_RUN_AS_NODE: '1' },
+            // #1215: the kinds of data the person lets the agents ask for (codeXR.agentData.*).
+            { ELECTRON_RUN_AS_NODE: '1', [AGENT_DATA_VARIABLE]: agentDataVariable((kind) => agentDataEnabled(kind)) },
             CODEXR_MCP_VERSION,
         )),
     };
@@ -135,6 +145,12 @@ export function registerCodexrMcpProvider(context: vscode.ExtensionContext, api:
         vscode.workspace.onDidChangeWorkspaceFolders(() => {
             syncStates();
             changed.fire();
+        }),
+        // #1215: a kind of data turned on or off: the server is offered again with its new tools.
+        vscode.workspace.onDidChangeConfiguration((event) => {
+            if (event.affectsConfiguration('codeXR.agentData')) {
+                changed.fire();
+            }
         }),
     );
     logger.debug(`Code-XR MCP server offered to agents for ${folders().length} workspace folder(s).`);
