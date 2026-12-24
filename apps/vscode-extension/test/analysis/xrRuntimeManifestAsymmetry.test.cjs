@@ -52,6 +52,7 @@ const RUNTIME_ASSETS_COPIED_BY_FILE_XR = [
     'codexrAgentCallRuntime.js',
     // #1202: the conversation beside it.
     'codexrAgentChatRuntime.js',
+    'codexrPeoplePanelRuntime.js',
     'drillDownRuntime.js',
     'forecastRuntime.js',
     'futuresRuntime.js',

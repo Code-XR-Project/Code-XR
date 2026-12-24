@@ -48,7 +48,7 @@ IDLE-CLOSES after 60 s quiet (tunnel closes at 40 s idle): 0
 AFTER-IDLE User1:host, User2:guest
 AFTER-HOST-RELOAD User1:host, User2:guest
 AFTER-TUNNEL-DROP User1:host, User2:guest
-KICK {"removed":true,"sessionRevoked":true}
+KICK {"removed":true,"keptOut":true}
 AFTER-KICK User1:host
 GUEST SOCKET EVENTS AFTER KICK: room, broadcast and live closed
 REMOVED SCREEN: true
@@ -56,6 +56,8 @@ REOPENED AFTER KICK: 0
 ```
 
 The names are random; what matters is that they and the roles do not change across the idle period, the reload and the drop.
+
+`people-panel.cjs [claude|extension]` (#1228): the host, a visitor of the local network and one through the stand-in tunnel, every button of the People panel pressed with the mouse. The codes reach the host only, each person changes their name, the administration goes and comes back, and whoever is expelled is told so and kept out until let back in. Ends with `THE PEOPLE PANEL WORKS`.
 
 `conversation.cjs` (#1202): a real scene of `/code-xr` with the host and four phones, on the local network and through the stand-in tunnel, two in before `/code-xr share chat on` and two after. The network reads the conversation beside the shared screen always, the tunnel from that command to `/code-xr share chat off`, and the panel is in the view of an upright phone. Needs no voice models. Ends with `EVERYBODY READS IT`.
 

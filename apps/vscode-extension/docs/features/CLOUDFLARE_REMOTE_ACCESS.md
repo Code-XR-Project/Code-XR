@@ -116,6 +116,7 @@ CodeXR adds its own authorization:
 - pending request visible to the host;
 - temporary six-digit code;
 - expiry and attempt limits on the code;
+- expelling a guest from the scene, who cannot enter again with the link (`docs/collaboration/people-panel.md`);
 - single-use browser token;
 - `HttpOnly` and `Secure` session cookie;
 - authorization of HTTP, WebSocket and signaling;

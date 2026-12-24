@@ -4,6 +4,7 @@ import { ActiveServer } from '../../../core/server/registry/activeServerModel';
 import { COLLABORATION_AVATARS } from '../../../core/collaboration/collaborationProfile';
 import { ConnectedParticipantSummary } from '../../../core/collaboration/connectedParticipant';
 import { NetworkUtils } from '../../../core/server/networkUtils';
+import { CONNECTION_LABELS } from './serverDetailsFormat';
 import { CollaborationTreeItem } from '../../collaboration/views/collaborationItems';
 import { ServerSettingsManager } from '../../../core/server/serverSettingsManager';
 import { getLogger } from '../../../platform/logging/sink';
@@ -259,7 +260,7 @@ export class ActiveServerItemFactory {
         return participants.map((participant) => {
             const avatar = COLLABORATION_AVATARS.find((candidate) => candidate.id === participant.avatarId);
             const client = participant.clientKind === 'codexr' ? 'Code-XR' : 'Browser';
-            const scope = participant.connectionScope === 'remote' ? 'Remote' : 'Local';
+            const scope = CONNECTION_LABELS[participant.connectionScope];
             const avatarLabel = avatar?.label || participant.avatarId;
             return new ActiveServerTreeItem(
                 participant.displayName,

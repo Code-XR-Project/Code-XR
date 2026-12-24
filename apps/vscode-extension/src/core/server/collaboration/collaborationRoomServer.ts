@@ -38,11 +38,12 @@ import {
 } from './roomMessageCodec';
 import { CollaborationRoomRegistry } from './roomRegistry';
 import { AnonymousNames, nameLanguageOf } from '../../collaboration/anonymousName';
+import { deviceOf, type Device } from './expelledPeople';
 import * as audience from './roomAudience';
 import * as sharedState from './roomSharedState';
 import { welcomeOnce } from './roomWelcome';
 import { shareInteraction } from './sharedInteractions';
-import { isRemoteParticipant, resolveRejoin, socketsOf } from './roomRejoin';
+import { isVisitor, resolveRejoin, socketsOf } from './roomRejoin';
 import {
     bindResumeToken,
     forgetResumeToken,
@@ -82,8 +83,6 @@ export interface CollaborationRoomServerOptions {
     isLocalRequest?: (request: http.IncomingMessage) => boolean;
     /** How a connection sees the room's messages, when it is not to get them as they are (#1166). */
     guestViewOf?: (request: http.IncomingMessage) => CollaborationPeer['guestView'];
-    /** Who came through the tunnel or with the local network's link (#1181): never host on their own. */
-    cameWithLink?: (request: http.IncomingMessage) => boolean;
     handleApplicationMessage?: (
         context: CollaborationApplicationMessageContext,
         message: CollaborationMessage,
@@ -252,6 +251,11 @@ export class CollaborationRoomServer {
         return audience.sendToLocalViews(this.registry, resolveRoomId(roomId, null), payload);
     }
 
+    /** #1228: tells only who admits and expels people. */
+    public sendToAdministrators(roomId: string, payload: Record<string, unknown>): void {
+        audience.sendToAdministrators(this.registry, resolveRoomId(roomId, null), payload);
+    }
+
     /** #1166: ends the sessions of the guests from other networks; how many there were. */
     public endRemoteSessions(): number {
         return audience.endRemoteSessions(this.registry);
@@ -269,6 +273,11 @@ export class CollaborationRoomServer {
     /** The person on this machine changed who they are: the pages they opened without a session follow (#1205). */
     public updateLocalProfile(profile: CollaborationProfile): void {
         this.updateProfiles((peer) => peer.local && !peer.session && JSON.stringify(peer.profile) !== JSON.stringify(profile), profile);
+    }
+
+    /** #1228: a visitor of the local network changed their name; `deviceId` is their browser's. */
+    public updateDeviceProfile(deviceId: string, profile: CollaborationProfile): void {
+        this.updateProfiles((peer) => !peer.local && !peer.session && !!deviceId && peer.device.id === deviceId, profile);
     }
 
     private updateProfiles(matches: (peer: CollaborationPeer) => boolean, profile: CollaborationProfile): void {
@@ -294,10 +303,11 @@ export class CollaborationRoomServer {
 
     private handleConnection(socket: WebSocket, request: http.IncomingMessage): void {
         const peerId = createId('peer');
+        const session = this.options.resolveSession?.(request) ?? null;
         const peer: CollaborationPeer = {
             id: peerId,
             socket,
-            session: this.options.resolveSession?.(request) ?? null,
+            session,
             profile: this.options.resolveProfile?.(request) ?? null,
             joinedRoom: false,
             roomId: null,
@@ -310,7 +320,7 @@ export class CollaborationRoomServer {
             ).slice(0, 120),
             local: this.options.isLocalRequest?.(request) ?? false,
             guestView: this.options.guestViewOf?.(request),
-            invited: this.options.cameWithLink?.(request) ?? false,
+            device: deviceOf(request, session?.installationId),
         };
         if (peer.session?.anonymousAlias) {
             peer.anonymousDisplayName = peer.session.anonymousAlias;
@@ -520,36 +530,39 @@ export class CollaborationRoomServer {
     private transferHost(peer: CollaborationPeer, payload: Record<string, unknown>): void {
         const room = this.registry.getRoomForPeer(peer);
         const actor = room?.participants.get(participantIdOf(peer));
-        if (!room || !actor || actor.role !== 'host') {
+        if (!room || !actor || !audience.isAdministrator({ local: peer.local, role: actor.role })) {
             sendError(peer, 'forbidden', 'Only the host can transfer the host role.');
             return;
         }
 
         const targetPeerId = normalizeId(payload.peerId || payload.targetPeerId);
         const target = room.participants.get(targetPeerId);
-        if (!target || target.peerId === actor.peerId) {
+        if (!target || target.role === 'host') {
             sendError(peer, 'invalid-participant', 'Select a connected guest to transfer the host role.');
             return;
         }
 
-        actor.role = 'guest';
-        target.role = 'host';
+        // The person on this computer hands it over, or takes it back, whoever has it (#1228).
+        const changed = Array.from(room.participants.values()).filter((participant) => participant.role === 'host' || participant === target);
         room.revision += 1;
-        this.broadcastRoleUpdate(room, actor);
-        this.broadcastRoleUpdate(room, target);
+        for (const participant of changed) {
+            participant.role = participant === target ? 'host' : 'guest';
+        }
+        changed.forEach((participant) => this.broadcastRoleUpdate(room, participant));
     }
 
     private kickParticipant(peer: CollaborationPeer, payload: Record<string, unknown>): void {
         const room = this.registry.getRoomForPeer(peer);
         const actor = room?.participants.get(participantIdOf(peer));
-        if (!room || !actor || actor.role !== 'host') {
+        if (!room || !actor || !audience.isAdministrator({ local: peer.local, role: actor.role })) {
             sendError(peer, 'forbidden', 'Only the host can remove a participant.');
             return;
         }
 
         const targetPeerId = normalizeId(payload.peerId || payload.targetPeerId);
         const targetParticipant = room.participants.get(targetPeerId);
-        if (!targetParticipant || targetPeerId === actor.peerId) {
+        // Nor may anybody put out the person whose computer this is.
+        if (!targetParticipant || targetPeerId === actor.peerId || targetPeerId === localParticipantOf(room)) {
             sendError(peer, 'invalid-participant', 'The selected participant cannot be removed.');
             return;
         }
@@ -578,7 +591,8 @@ export class CollaborationRoomServer {
             removed: true,
             sessionId: withSession.session?.sessionId || null,
             remote: withSession.session?.remote === true,
-            remoteAddress: withSession.remoteAddress,
+            displayName: room.participants.get(participantId)?.displayName,
+            devices: sockets.map((candidate) => candidate.device),
             local: sockets.some((candidate) => candidate.local),
         };
         // A removed person must not slip back in under their resume token.
@@ -588,6 +602,17 @@ export class CollaborationRoomServer {
         }
         this.events.emit('participant-removed', room.id, result);
         return result;
+    }
+
+    /** What else an expelled person had open (another tab) goes too. */
+    public disconnectDevices(isOut: (device: Device) => boolean): void {
+        for (const peer of this.registry.peers.values()) {
+            const room = this.registry.getRoomForPeer(peer);
+            if (room && !peer.local && isOut(peer.device)) {
+                forgetResumeToken(room, participantIdOf(peer));
+                this.disconnectRemovedPeer(room, peer);
+            }
+        }
     }
 
     /**
@@ -694,10 +719,10 @@ export class CollaborationRoomServer {
         }
     }
 
-    /** Never a guest from another network: with nobody else, the room waits for its host (#1166). */
+    /** Only the person of this computer (#1228): without them, the room waits for its host. */
     private promoteOldestGuest(room: CollaborationRoomState): void {
         const nextHost = Array.from(room.participants.values())
-            .filter((participant) => !isRemoteParticipant(this.registry, room, participant.peerId))
+            .filter((participant) => !isVisitor(this.registry, room, participant.peerId))
             .sort((left, right) => left.connectedAt.localeCompare(right.connectedAt))[0];
         if (!nextHost) {
             return;
@@ -744,6 +769,8 @@ export class CollaborationRoomServer {
             revision: room.revision,
             payload: participant,
         });
+        // What the administrators and the application see depends on it.
+        this.emitParticipantsChanged(room);
     }
 
     private broadcastParticipantUpdate(room: CollaborationRoomState, participant: ParticipantState): void {

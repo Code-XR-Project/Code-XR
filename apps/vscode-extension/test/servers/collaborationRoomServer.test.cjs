@@ -273,9 +273,9 @@ test('collaboration room server uses authoritative sessions and scopes profile u
         assert.deepEqual(
             summaries.map((participant) => [participant.clientKind, participant.connectionScope]),
             [
-                ['codexr', 'local'],
-                ['codexr', 'local'],
-                ['browser', 'local'],
+                ['codexr', 'network'],
+                ['codexr', 'network'],
+                ['browser', 'network'],
             ],
         );
 

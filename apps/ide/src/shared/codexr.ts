@@ -119,7 +119,7 @@ export const SERVER_ACTIONS = ['open-browser', 'copy-local', 'copy-lan', 'copy-i
 export type ServerAction = (typeof SERVER_ACTIONS)[number];
 
 export type RemoveParticipantResult =
-    | { readonly removed: true; readonly sessionRevoked: boolean }
+    | { readonly removed: true; readonly keptOut: boolean }
     | { readonly removed: false; readonly reason: 'gone' | 'host' | 'unsupported' };
 
 export interface StopAllResult {

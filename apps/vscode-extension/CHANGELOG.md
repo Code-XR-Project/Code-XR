@@ -27,6 +27,11 @@
   - A guest no longer sees buttons that only the host's computer can use; a refused request says why.
   - A short notice says who changed the table.
 - **The conversation with the AI, beside the shared screen** (#1202): what you say or type to your AI chat and what it answers stay in a chat panel attached to the right of the screen, next to the video call. The pop-ups that showed it before are gone. The answers keep their format: tables, lists, titles and code. You can scroll back, and everybody on your network reads it, also on a phone. Guests from other networks see it only with `/code-xr share chat on`, until `/code-xr share chat off`.
+- **People panel** (#1228), beside the shared screen in every analysis:
+  - Everybody sees who is in and changes their own name from the scene, in a headset too.
+  - The administrator sees who wants to join and the code to give them, and where each person comes from. Guests are never sent the codes.
+  - The administrator can expel a person, who is told so and cannot enter again with the link, and let them back in.
+  - The administrator can make somebody else the administrator, and the person of the computer can take it back.
 - **Whoever joins appears beside you, not on top of you** (#1208): everybody opened the scene on the same spot, and the avatar of who was already there covered the shared screen and the chat.
 - **Your name when you join from the same network** (#1203): a headset, phone or computer on your local network is asked for a name before the scene, as guests from other networks already were. It is asked once per scene, remembers the last one you used there, and you can enter without a name. This computer is not asked.
 - **The AI greets you by name** (#1200): when somebody starts or joins the session, the AI's face on the video call of Agent Flow says hello with their name, in Spanish or English, with different phrases for who comes back. Everybody hears it. It waits until you can: a browser that keeps new pages silent plays it with your first click, key or touch, whatever it is for. Without Code-XR's voice downloaded, or with `readAloud` off, the greeting is only shown. On your computer it is the name of your settings, which now counts however you open the scene and changes at once. Who has set no name is called "User" ("Usuario" in Spanish).

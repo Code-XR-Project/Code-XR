@@ -11,6 +11,8 @@ import {
 } from '../../collaboration/collaborationProfileManager';
 import { RemoteSessionAuthority } from '../../remote-access/remoteSessionAuthority';
 import { sendErrorResponse, sendJsonResponse } from '../http/httpRespond';
+import type { CollaborationRoomServer } from './collaborationRoomServer';
+import { handleNameChange } from './nameChange';
 import type { VisitorNames } from './visitorName';
 
 /** Availability of one optional analysis feature, as reported to browsers. */
@@ -60,11 +62,12 @@ export interface CollaborationSessionApiDeps {
     authority: RemoteSessionAuthority;
     visitorNames: VisitorNames;
     getAnalysisAvailability(): Promise<AnalysisAvailabilitySnapshot>;
+    getRoom(): CollaborationRoomServer | null;
 }
 
 /**
  * The `/api/collaboration/*` surface: the session descriptor a browser scene
- * bootstraps from, the name a visitor gives, and the bundled avatar model stream. Also owns the room-id
+ * bootstraps from, the name each person gives, and the bundled avatar model stream. Also owns the room-id
  * derivation shared with the WebSocket wiring.
  */
 export class CollaborationSessionApi {
@@ -77,7 +80,7 @@ export class CollaborationSessionApi {
                 await this.handleSessionDescriptor(req, res);
                 return true;
             case '/collaboration/name':
-                await this.deps.visitorNames.handleAnswer(req, res);
+                await handleNameChange(req, res, this.deps);
                 return true;
             case '/collaboration/avatar-model':
                 await this.serveAvatarModel(req, res);

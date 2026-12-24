@@ -80,15 +80,15 @@ export function canRemove(participant: ParticipantInfo): boolean {
 /** The question asked before removing someone, with what it does to them (as in the extension). */
 export function removeQuestion(participant: ParticipantInfo): string {
     const consequence = participant.scope === 'remote'
-        ? 'Their remote session will be revoked: they need a new invitation and pairing code to join again.'
+        ? 'The link will not work for them again while this server is open. You can let them back in from the People panel of the scene.'
         : 'They are on this computer, so they can open the scene again unless you stop the server.';
     return `Remove ${participant.displayName} from the session?\n\n${consequence}`;
 }
 
 export function removeOutcome(participant: ParticipantInfo, result: RemoveParticipantResult): string {
     if (result.removed) {
-        return result.sessionRevoked
-            ? `${participant.displayName} was removed. Their remote session was revoked.`
+        return result.keptOut
+            ? `${participant.displayName} was removed, and cannot come back in with the link.`
             : `${participant.displayName} was removed from the session.`;
     }
     switch (result.reason) {

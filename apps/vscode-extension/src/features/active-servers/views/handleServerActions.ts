@@ -13,6 +13,7 @@ import { ConnectedParticipantSummary } from '../../../core/collaboration/connect
 import type { PairingRequestSummary } from '../../../core/remote-access/remoteSessionAuthority';
 import { formatDetailSections, formatDuration } from '../../../platform/ui/detailDialog';
 import {
+    CONNECTION_LABELS,
     formatPendingRequests,
     formatRemoteStatus,
     formatServerDetails,
@@ -32,7 +33,7 @@ interface PairingAuthority {
 /** Minimal shape of a server runtime that hosts collaboration participants. */
 interface ParticipantHostRuntime {
     getConnectedParticipants?: () => ConnectedParticipantSummary[];
-    removeParticipant?: (peerId: string) => { removed: boolean; sessionRevoked: boolean };
+    removeParticipant?: (peerId: string) => { removed: boolean; keptOut: boolean };
 }
 
 const REMOVE_PARTICIPANT_ACTION = 'Remove from Session';
@@ -195,7 +196,7 @@ export class ServerActionHandlers {
             ],
             [
                 ['Client', participant.clientKind === 'codexr' ? 'Code-XR' : 'Browser'],
-                ['Connection', participant.connectionScope === 'remote' ? 'Remote (cross-network)' : 'Local network'],
+                ['Connection', CONNECTION_LABELS[participant.connectionScope]],
                 ['IP address', participant.remoteAddress],
                 ['Connected', connectedFor],
             ],
@@ -215,8 +216,9 @@ export class ServerActionHandlers {
     }
 
     /**
-     * Disconnect a participant from the session, after confirmation. A remote
-     * guest also loses their session, so they need a new invitation to return.
+     * Disconnect a participant from the session, after confirmation. The link
+     * does not work for them again until the server stops, or they are let back
+     * in from the scene's People panel (#1228).
      */
     public static async removeParticipant(serverId: string, peerId: string): Promise<void> {
         const participant = this.findConnectedParticipant(serverId, peerId);
@@ -229,10 +231,9 @@ export class ServerActionHandlers {
             return;
         }
 
-        const isRemote = participant.connectionScope === 'remote';
-        const consequence = isRemote
-            ? 'Their remote session will be revoked: they will need a new invitation and pairing code to join again.'
-            : 'They are on the local network, so they can open the server address again unless you stop the server.';
+        const consequence = participant.connectionScope === 'local'
+            ? 'It is a page of this computer, which can be opened again.'
+            : 'The link will not work for them again while this server is open. You can let them back in from the People panel of the scene.';
         const confirmation = await vscode.window.showWarningMessage(
             `Remove ${participant.displayName} from the session?`,
             { modal: true, detail: `${consequence}\n\nThey will see a message explaining they were removed.` },
@@ -257,8 +258,8 @@ export class ServerActionHandlers {
         }
 
         void vscode.window.showInformationMessage(
-            outcome.sessionRevoked
-                ? `${participant.displayName} was removed. Their remote session was revoked.`
+            outcome.keptOut
+                ? `${participant.displayName} was removed, and cannot come back in with the link.`
                 : `${participant.displayName} was removed from the session.`,
         );
     }
@@ -317,7 +318,7 @@ export class ServerActionHandlers {
                 pending.map((request) => ({
                     label: request.displayName,
                     description: request.remoteAddress,
-                    detail: request.codeValid
+                    detail: request.code
                         ? 'Waiting for the code'
                         : 'Their code was invalidated by a failed attempt',
                     requestId: request.requestId,

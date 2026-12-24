@@ -221,7 +221,7 @@ async function pressPanel(page, control) {
         const button = state.view.controls.find((entry) => entry.id === id);
         const point = new window.AFRAME.THREE.Vector3(button.x + (button.width / 2) - (state.design.width / 2), (state.design.height / 2) - button.y - (button.height / 2), 0);
         const scene = document.querySelector('a-scene');
-        state.plane.object3D.localToWorld(point).project(scene.camera);
+        state.panel.plane.object3D.localToWorld(point).project(scene.camera);
         const box = scene.canvas.getBoundingClientRect();
         return { x: box.left + ((point.x + 1) / 2 * box.width), y: box.top + ((1 - point.y) / 2 * box.height) };
     }, control);

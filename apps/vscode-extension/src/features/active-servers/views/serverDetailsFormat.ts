@@ -1,4 +1,5 @@
 import * as path from 'path';
+import type { ConnectedParticipantSummary } from '../../../core/collaboration/connectedParticipant';
 import type { ActiveServer } from '../../../core/server/registry/activeServerModel';
 import { NetworkUtils } from '../../../core/server/networkUtils';
 import { formatDetailSections, formatDuration } from '../../../platform/ui/detailDialog';
@@ -8,6 +9,13 @@ import { formatDetailSections, formatDuration } from '../../../platform/ui/detai
  * remote-status lines and the dialog titles. Pure formatting over an
  * ActiveServer; ServerActionHandlers shows it.
  */
+
+/** Where somebody in a scene connects from. */
+export const CONNECTION_LABELS: Readonly<Record<ConnectedParticipantSummary['connectionScope'], string>> = {
+    local: 'This computer',
+    network: 'Local network',
+    remote: 'Another network',
+};
 
 /** Friendly server name used as dialog titles. */
 export function getServerLabel(server: ActiveServer): string {

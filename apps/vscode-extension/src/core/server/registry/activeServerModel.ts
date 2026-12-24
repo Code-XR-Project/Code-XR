@@ -88,7 +88,8 @@ export interface ActiveServerRuntime {
     closeToNetwork?(): boolean;
     /** The people in the scene's room right now (httpServer.ts). */
     getConnectedParticipants?(): readonly ConnectedParticipantSummary[];
-    removeParticipant?(peerId: string): { readonly removed: boolean };
+    /** Out, and kept out until the scene closes unless they are a page of this computer (expelledPeople.ts). */
+    removeParticipant?(peerId: string): { readonly removed: boolean; readonly keptOut: boolean };
     onConnectedParticipantsChanged?(listener: () => void): () => void;
     /** #1166: sharing with other networks (httpServer.ts, remote/guestView.ts). */
     setRemoteChatVisible?(visible: boolean): void;
