@@ -76,10 +76,11 @@ async function generateScene(outDir, chartId, rowCount) {
     fs.mkdirSync(outDir, { recursive: true });
     const rows = makeRows(rowCount);
     await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+        const context = fakeExtensionContext({ extensionPath: projectRoot });
+        // First: requireOut loads a fresh copy, and the modules below must share this one.
+        requireOut('core/charts/settings/settingsAccessors.js').initializeSettingsAccessors(context);
         const { TemplateProcessor } = requireOut('core/charts/processing/templateProcessor.js');
         const { XR_SCENE_ASSETS, readSceneAssets, readRoomTextures } = requireOut('core/analysis/scene-assets/sceneAssets.js');
-        const context = fakeExtensionContext({ extensionPath: projectRoot });
-        requireOut('core/charts/settings/settingsAccessors.js').initializeSettingsAccessors(context);
         const mappings = Object.entries(MAPPINGS[chartId]).map(([dimension, dataField]) => ({ dimension, dataField }));
         const { html, error } = await TemplateProcessor.generateXRVisualization(
             chartId, mappings, 'Directory Analysis: proj', 'data.json', context, rows,
