@@ -231,7 +231,7 @@ test('the room\'s voices are the frames the room sent and nothing else, silent f
     const source = fs.readFileSync(roomVoiceFile, 'utf8');
     assert.equal(source.match(/createBufferSource\(\)/g).length, 1);
     assert.match(source, /getChannelData\(0\)\.set\(frame\.samples\)/);
-    assert.match(source, /ear\?\.silenced \? 0 : ear\?\.volume \?\? 1/);
+    assert.match(source, /ear\?\.silenced \|\| person\.apart \? 0 : ear\?\.volume \?\? 1/);
     for (const forbidden of [/createOscillator/, /createMediaElementSource/, /new\s+Audio\s*\(/, /createElement\s*\(\s*['"]audio['"]/, /getUserMedia/, /speechSynthesis/]) {
         assert.doesNotMatch(source, forbidden, String(forbidden));
     }

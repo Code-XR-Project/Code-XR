@@ -774,6 +774,7 @@
     "components/codexr/voice/codexrVoiceRuntime/recognition.js",
     "components/codexr/voice/codexrVoiceRuntime/registration.js",
     "components/codexr/voice/codexrVoiceRuntime/roomVoice.js",
+    "components/codexr/voice/codexrVoiceRuntime/sameRoom.js",
     "components/codexr/voice/codexrVoiceRuntime/spokenPrompt.js",
     "components/codexr/voice/codexrVoiceRuntime/voiceCodec.js",
     "components/codexr/voice/codexrVoiceRuntime/wakePhrase.js",

@@ -474,6 +474,12 @@
     if (blocked) { voice.hud.setHint(voice.hud.text('roomBlocked')); } else { voice.hud.clearCaption(); }
   }
 
+  /** #1248: somebody's device is in this real room: said once, or their silence would look like a fault. */
+  function onSameRoom(name) {
+    var text = voice.hud.text('sameRoom').replace('{name}', name);
+    if (isImmersive()) { showVrNotice('sameRoom', 6000, null, text); } else { speechNotice(text, true); }
+  }
+
   /** What this page is playing now, the others' voices and the AI's: what the microphone may be hearing back. */
   function playedLevel() { return (voice.room?.playedLevel() || 0) + (voice.speaker?.level() || 0) / 4; }
 
@@ -810,7 +816,7 @@
     });
     var heard = '';
     voice.microphone = createMicrophone(root, playedLevel);
-    voice.room = createRoomVoice(root, { microphone: voice.microphone, prompting: talkingToAgent, lang: function () { return voice.lang; }, onMicrophone: onMicrophone, onBlocked: onRoomBlocked });
+    voice.room = createRoomVoice(root, { microphone: voice.microphone, prompting: talkingToAgent, lang: function () { return voice.lang; }, onMicrophone: onMicrophone, onBlocked: onRoomBlocked, onSameRoom: onSameRoom });
     voice.spoken = createSpokenPrompt(root, Object.assign({ microphone: voice.microphone }, SPOKEN));
     voice.sign = createPromptSign(root, { level: function () { return voice.room.api.microphone().level; } });
     voice.room.api.onChange(refreshMicrophone);
@@ -916,6 +922,8 @@
       createMicrophone: createMicrophone,
       createVoiceDetector: createVoiceDetector,
       createEchoGuard: createEchoGuard,
+      createReturnFinder: createReturnFinder,
+      createSameRoom: createSameRoom,
       createVoiceEncoder: createVoiceEncoder,
       decodeRoomFrame: decodeRoomFrame,
       createRoomVoice: createRoomVoice,

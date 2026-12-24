@@ -35,7 +35,7 @@ The full Agent Flow harness still fails where it failed before (the UFO's in-bet
 
 ## To try by hand
 
-Nothing here was run on Windows, macOS or a headset.
+The automatic tests pass on Windows too. Nobody has used the result by hand there, on macOS or with a headset.
 
 1. **Analysis Settings** (sidebar): change a delay, a mapping and the theme, then Reset to Defaults and Load Profile.
 2. **XR scene** of a file and of a folder: it opens, updates when the file is saved, and changes chart.

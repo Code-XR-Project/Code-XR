@@ -35,6 +35,8 @@ export interface ParticipantState {
     connectedAt: string;
     /** Absent until they open it for the first time. */
     microphone?: MicrophoneState;
+    /** Whose devices are in the same real room as theirs: neither plays the other's voice, or it would come back and howl. */
+    apart?: string[];
 }
 
 export interface SharedEntityState extends Record<string, unknown> {

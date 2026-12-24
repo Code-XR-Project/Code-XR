@@ -8,7 +8,7 @@
   //   isAvailable()             this browser can play the others (whether it can record, setMuted says)
   //   microphone()              { muted, state: off | opening | on | prompt | unavailable, reason, level }
   //   setMuted(muted)           call it straight from the click
-  //   person(peerId)            { muted, speaking, prompting, level, silenced, volume }
+  //   person(peerId)            { muted, speaking, prompting, level, silenced, volume, sameRoom }
   //   setSilenced(peerId, on), setVolume(peerId, 0..2)
   //   onChange(listener)        anything but the levels; returns the unsubscribe function
 
@@ -26,7 +26,8 @@
 
   /**
    * deps: microphone (createMicrophone), prompting(), lang(), onMicrophone(state) as
-   * it opens, closes or fails, onBlocked(blocked) when the browser gives the page no sound yet.
+   * it opens, closes or fails, onBlocked(blocked) when the browser gives the page no sound yet,
+   * onSameRoom(name) when somebody's device is found in this real room (sameRoom.js).
    */
   function createRoomVoice(scope, deps) {
     var state = 'off';
@@ -41,6 +42,12 @@
     var blocked = false;
     var sending = null;
     var inRoom = false;
+    var sameRoom = createSameRoom({
+      others: function () { return Array.from(people.keys()); },
+      setApart: publishApart,
+      onFound: function (id) { deps.onSameRoom(people.get(id)?.name || ''); },
+      now: function () { return Date.now(); }
+    });
 
     function changed() { listeners.slice().forEach(function (listener) { listener(); }); }
 
@@ -52,7 +59,7 @@
       if (state === next && !code) { return; }
       state = next;
       reason = code ? describeRecognitionError(code, deps.lang()) : '';
-      if (next !== 'on') { level = 0; sending = null; }
+      if (next !== 'on') { level = 0; if (sending) { sending = null; sameRoom.closed(); } }
       publish();
       deps.onMicrophone(next, reason);
       changed();
@@ -60,6 +67,9 @@
 
     /** The room is told whether this person can be heard, and by whom. */
     function publish() { client?.sendMessage('microphone', { state: state !== 'on' ? 'off' : deps.prompting() ? 'prompt' : 'on' }); }
+
+    /** Those who must not sound here nor this person there: the room is told, so both pages do it. */
+    function publishApart(ids) { client?.sendMessage('microphone-apart', { people: ids }); }
 
     function setMuted(muted) {
       if (muted) {
@@ -73,7 +83,8 @@
       setState('opening');
       deps.microphone.join(microphoneListener).then(function (rate) {
         if (state !== 'opening') { return; }
-        sending = { resampler: createResampler(rate, ROOM_VOICE_RATE), encode: createVoiceEncoder(), rate: rate, lead: [], samples: new Float32Array(0), speaking: false, silence: 0 };
+        sending = { resampler: createResampler(rate, ROOM_VOICE_RATE), low: createResampler(rate, RETURN_RATE), encode: createVoiceEncoder(), rate: rate, lead: [], samples: new Float32Array(0), speaking: false, silence: 0 };
+        sameRoom.opened();
         setState('on');
       }, function (error) {
         if (state === 'opening') { setState('unavailable', microphoneFailure(error)); }
@@ -83,6 +94,7 @@
     function onBlock(samples, info) {
       if (!sending) { return; }
       level = level * 0.6 + Math.min(1, info.level * ROOM_LEVEL_SCALE) * 0.4;
+      if (people.size) { sameRoom.hear(sending.low.push(samples, false), info.voiced); }
       sending.lead.push(samples);
       // Its own loudspeakers are not this person: sent back, everybody would hear themselves again.
       var voiced = info.voiced && !info.echo;
@@ -150,7 +162,7 @@
     function applyVolume(person) {
       if (!person.gain) { return; }
       var ear = ears.get(person.id);
-      person.gain.gain.setTargetAtTime(ear?.silenced ? 0 : ear?.volume ?? 1, sound.context.currentTime, 0.03);
+      person.gain.gain.setTargetAtTime(ear?.silenced || person.apart ? 0 : ear?.volume ?? 1, sound.context.currentTime, 0.03);
     }
 
     /** Who speaks sounds from where they stand, and far away only a little lower: it is a conversation, not a simulation. */
@@ -233,7 +245,10 @@
       var here = new Set(room.participants.map(function (participant) { return participant.peerId; }));
       // In the room again after a dropped connection: it does not know that this microphone is open.
       var joined = room.connectionStatus === 'connected';
-      if (joined && !inRoom && state === 'on') { publish(); }
+      if (joined && !inRoom && state === 'on') {
+        publish();
+        if (sameRoom.apart().length) { publishApart(sameRoom.apart()); }
+      }
       inRoom = joined;
       people.forEach(function (person, id) {
         if (here.has(id)) { return; }
@@ -241,15 +256,19 @@
         person.panner?.disconnect();
         people.delete(id);
       });
+      if (joined) { sameRoom.present(Array.from(here)); }
+      var mine = room.participants.find(function (participant) { return participant.peerId === room.peerId; })?.apart || [];
       room.participants.forEach(function (participant) {
         if (participant.peerId === room.peerId) { return; }
         var person = people.get(participant.peerId);
         if (!person) {
-          person = { id: participant.peerId, name: '', microphone: 'off', gain: null, panner: null, at: null, buffer: BUFFER_SECONDS.start, playedTo: 0, level: 0, speaking: false, quiet: null };
+          person = { id: participant.peerId, name: '', microphone: 'off', apart: false, gain: null, panner: null, at: null, buffer: BUFFER_SECONDS.start, playedTo: 0, level: 0, speaking: false, quiet: null };
           people.set(person.id, person);
         }
         person.name = participant.displayName || '';
         person.microphone = participant.microphone || 'off';
+        var apart = mine.includes(person.id) || (participant.apart || []).includes(room.peerId);
+        if (apart !== person.apart) { person.apart = apart; applyVolume(person); }
         if (ears.has(person.id)) { ears.get(person.id).name = person.name; } else { sameEar(person); }
       });
       changed();
@@ -277,7 +296,8 @@
           prompting: person?.microphone === 'prompt',
           level: person?.level || 0,
           silenced: !!ear?.silenced,
-          volume: ear?.volume ?? 1
+          volume: ear?.volume ?? 1,
+          sameRoom: !!person?.apart
         };
       },
       setSilenced: function (peerId, silenced) { changeEar(peerId, { silenced: !!silenced }); },
