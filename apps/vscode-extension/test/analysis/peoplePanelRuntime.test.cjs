@@ -72,6 +72,12 @@ test('with the voices, each person is silenced or made louder, and one\'s own mi
     assert.deepEqual(mic({ muted: true, state: 'unavailable', reason: 'No secure page.' }), ['Unmute me', null, 'No secure page. · Guest'], 'why, and it can be tried again');
 });
 
+test('somebody in the same real room is said to be there, with no volume to change', () => {
+    const view = viewOf(model({ participants: [bob, { ...ada, voice: { silenced: false, volume: 1, sameRoom: true } }] }), design);
+    assert.equal(view.rows[1].detail, 'In the same room as you · Administrator');
+    assert.deepEqual(idsOf(view), ['fold', 'rename']);
+});
+
 test('no button is over another or out of the panel, in either language, with everything open', () => {
     const voice = { silenced: false, volume: 1 };
     const participants = [ada, { ...bob, voice }, { ...eva, voice }];

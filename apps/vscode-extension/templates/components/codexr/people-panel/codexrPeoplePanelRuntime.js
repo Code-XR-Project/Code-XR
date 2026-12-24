@@ -28,7 +28,7 @@
       host: 'Administrator', guest: 'Guest', local: 'This computer', network: 'Local network', remote: 'Another network',
       rename: 'Change name', manage: 'Manage', close: 'Close', expel: 'Expel', sure: 'Sure? Expel', promote: 'Make administrator', takeBack: 'Be administrator again',
       wants: 'Wants to join', giveCode: 'Wants to join: give them this code', newCode: 'New code', expelled: 'Expelled', letBack: 'Let back in',
-      mute: 'Mute me', unmute: 'Unmute me', allowMic: 'Allow microphone', silence: 'Silence', hear: 'Hear',
+      mute: 'Mute me', unmute: 'Unmute me', allowMic: 'Allow microphone', silence: 'Silence', hear: 'Hear', sameRoom: 'In the same room as you',
       nameTitle: 'Your name in this scene', nameDetail: 'The others see it over your avatar. Leave it empty to go without a name.',
       save: 'Save', cancel: 'Cancel', erase: 'Delete', space: 'Space', shift: 'Capitals',
       badName: 'A name has between 2 and 32 characters.', failed: 'The name could not be changed. Try again.'
@@ -38,7 +38,7 @@
       host: 'Administrador', guest: 'Invitado', local: 'Este equipo', network: 'Red local', remote: 'Otra red',
       rename: 'Cambiar nombre', manage: 'Gestionar', close: 'Cerrar', expel: 'Expulsar', sure: '¿Seguro? Expulsar', promote: 'Hacer administrador', takeBack: 'Volver a administrar',
       wants: 'Quiere entrar', giveCode: 'Quiere entrar: dale este código', newCode: 'Nuevo código', expelled: 'Expulsado', letBack: 'Dejar volver',
-      mute: 'Silenciarme', unmute: 'Activar micro', allowMic: 'Permitir micro', silence: 'Silenciar', hear: 'Oír',
+      mute: 'Silenciarme', unmute: 'Activar micro', allowMic: 'Permitir micro', silence: 'Silenciar', hear: 'Oír', sameRoom: 'En tu misma habitación',
       nameTitle: 'Tu nombre en esta escena', nameDetail: 'Los demás lo ven sobre tu avatar. Déjalo vacío para ir sin nombre.',
       save: 'Guardar', cancel: 'Cancelar', erase: 'Borrar', space: 'Espacio', shift: 'Mayúsculas',
       badName: 'Un nombre tiene entre 2 y 32 caracteres.', failed: 'No se ha podido cambiar el nombre. Prueba otra vez.'
@@ -87,7 +87,8 @@
   function otherButtons(person, model) {
     const list = [];
     const heard = person.voice;
-    if (heard) {
+    // In the same real room neither device plays the other (#1248): there is nothing to turn down.
+    if (heard && !heard.sameRoom) {
       list.push(button('silence:' + person.peerId, say(heard.silenced ? 'hear' : 'silence'), 0.8, { tone: heard.silenced ? 'accent' : null }));
       list.push(button('quieter:' + person.peerId, '-', 0.3, { on: !heard.silenced && heard.volume > 0 }));
       list.push(button('volume', Math.round(heard.volume * 100) + '%', 0.46, { on: !heard.silenced, plain: true }));
@@ -118,7 +119,7 @@
     return {
       title: own ? say('you', { name: person.displayName }) : person.displayName,
       // Why one's own microphone does not open goes first.
-      detail: [own && model.microphone?.reason, say(person.role === 'host' ? 'host' : 'guest'), origin && say(origin)].filter(Boolean).join(' · '),
+      detail: [own && model.microphone?.reason, person.voice?.sameRoom && say('sameRoom'), say(person.role === 'host' ? 'host' : 'guest'), origin && say(origin)].filter(Boolean).join(' · '),
       speaking: !!person.speaking,
       prompting: !!person.prompting,
       buttons: own ? ownButtons(person, model) : otherButtons(person, model),
@@ -370,7 +371,7 @@
           peerId: person.peerId, displayName: person.displayName, role: person.role,
           speaking: own ? !!mic && !mic.muted && mic.level > 0.05 : !!heard?.speaking,
           prompting: own ? mic?.state === 'prompt' : !!heard?.prompting,
-          voice: heard && { silenced: !!heard.silenced, volume: heard.volume ?? 1 }
+          voice: heard && { silenced: !!heard.silenced, volume: heard.volume ?? 1, sameRoom: !!heard.sameRoom }
         };
       })
     };
