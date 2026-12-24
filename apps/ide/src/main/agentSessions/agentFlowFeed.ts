@@ -15,6 +15,9 @@ import { AcpSessionEventMapper, type AcpSessionEventLike } from '@codexr/core/ag
 import type { AgentTraceEvent } from '@codexr/core/agent-flow/agentFlowModels';
 import { hideAgentTraceSessions, PushAgentTraceSource, registerLiveAgentTraceSource } from '@codexr/core/agent-flow/agentTraceSources';
 import { openAgentFlowInScenes } from '@codexr/core/agent-flow/agentFlowService';
+import { relativeInside } from '@codexr/core/common/containment';
+import { replaceFile } from '@codexr/core/common/replaceFile';
+import { SerialQueue } from '@codexr/core/common/serialTasks';
 import type { AgentSessionState, PermissionOptionView, SessionEvent, TranscriptItem } from '../../shared/agentSession.ts';
 
 /** What the session service tells the feed about the chat an event belongs to. */
@@ -54,11 +57,8 @@ export function rebasePath(candidate: string, workRoot: string, root: string): s
     if (workRoot === root || !path.isAbsolute(candidate)) {
         return candidate;
     }
-    const relative = path.relative(workRoot, candidate);
-    if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) {
-        return candidate;
-    }
-    return path.join(root, relative);
+    const relative = relativeInside(workRoot, candidate);
+    return relative ? path.join(root, relative) : candidate;
 }
 
 function rebaseEvents(events: AgentTraceEvent[], workRoot: string, root: string): AgentTraceEvent[] {
@@ -142,6 +142,7 @@ export class AgentFlowFeed {
     /** Where the agent sessions of deleted chats are kept, so they stay out of the picker after a restart. */
     private readonly hiddenFile: string | undefined;
     private readonly hidden: string[] = [];
+    private readonly hiddenWrites = new SerialQueue();
     /** The MCP servers every chat of a project is started with: the scene shows them as planets from the start (#601). */
     private readonly mcpServers: (root: string) => readonly string[];
 
@@ -238,10 +239,7 @@ export class AgentFlowFeed {
         const file = this.hiddenFile;
         // The newest 500 are plenty; a lost write only means a transcript may come back.
         const text = `${JSON.stringify(this.hidden.slice(-500))}\n`;
-        void fs.promises.mkdir(path.dirname(file), { recursive: true })
-            .then(() => fs.promises.writeFile(`${file}.tmp`, text, 'utf8'))
-            .then(() => fs.promises.rename(`${file}.tmp`, file))
-            .catch(() => undefined);
+        void this.hiddenWrites.run(() => replaceFile(file, text)).catch(() => undefined);
     }
 
     private chatFor(info: AgentFlowChatInfo): ChatFeed {

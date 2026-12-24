@@ -1,5 +1,6 @@
 import fs from 'node:fs';
-import path from 'node:path';
+import { replaceFile } from '@codexr/core/common/replaceFile';
+import { SerialQueue } from '@codexr/core/common/serialTasks';
 import type { KeyStorage, SecretStoreStatus } from '../../shared/agents.ts';
 
 /**
@@ -52,7 +53,7 @@ export class KeyVault {
     private readonly cipher: SecretCipher;
     private encrypted: Record<string, string>;
     private readonly sessionKeys = new Map<string, string>();
-    private writing: Promise<void> = Promise.resolve();
+    private readonly writes = new SerialQueue();
     /** Whether the file was read with the cipher ready (#498). */
     private readWhenReady: boolean;
 
@@ -164,14 +165,8 @@ export class KeyVault {
         this.encrypted = keys;
         const body: VaultFile = { version: 1, keys };
         const text = `${JSON.stringify(body, null, 2)}\n`;
-        this.writing = this.writing.catch(() => undefined).then(async () => {
-            await fs.promises.mkdir(path.dirname(this.file), { recursive: true });
-            const temporary = `${this.file}.${process.pid}.tmp`;
-            // 0o600: on POSIX, only this user may read even the ciphertext.
-            await fs.promises.writeFile(temporary, text, { encoding: 'utf8', mode: 0o600 });
-            await fs.promises.rename(temporary, this.file);
-        });
-        return this.writing;
+        // 0o600: on POSIX, only this user may read even the ciphertext.
+        return this.writes.run(() => replaceFile(this.file, text, { mode: 0o600 }));
     }
 }
 

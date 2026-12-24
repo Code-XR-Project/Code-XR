@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { isQuickTunnelUrl, sameShareState, SerialQueue, STOPPED, toSceneShareState } from '../src/main/analysis/sceneShare.ts';
+import { isQuickTunnelUrl, sameShareState, STOPPED, toSceneShareState } from '../src/main/analysis/sceneShare.ts';
 
 describe('isQuickTunnelUrl', () => {
     it('accepts a Cloudflare quick tunnel', () => {
@@ -61,28 +61,5 @@ describe('sameShareState', () => {
     it('compares the visible fields', () => {
         assert.equal(sameShareState({ status: 'stopped' }, STOPPED), true);
         assert.equal(sameShareState({ status: 'shared', publicUrl: 'https://a.trycloudflare.com' }, { status: 'shared', publicUrl: 'https://b.trycloudflare.com' }), false);
-    });
-});
-
-describe('SerialQueue', () => {
-    it('runs tasks one after another, even after a failure', async () => {
-        const queue = new SerialQueue();
-        const events: string[] = [];
-        let release: () => void = () => undefined;
-        const first = queue.run(async () => {
-            events.push('first:start');
-            await new Promise<void>((resolve) => { release = resolve; });
-            events.push('first:end');
-            throw new Error('boom');
-        });
-        const second = queue.run(async () => {
-            events.push('second');
-            return 2;
-        });
-        await Promise.resolve();
-        release();
-        await assert.rejects(first, /boom/);
-        assert.equal(await second, 2);
-        assert.deepEqual(events, ['first:start', 'first:end', 'second']);
     });
 });

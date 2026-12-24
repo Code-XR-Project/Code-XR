@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { slashPathInside } from '@codexr/core/common/containment';
 import { writeFileAtomic } from '../workspace/atomicWrite.ts';
 import { NO_SCENE_STATE, functionsFileOf, type AnalysisLiveState, type AnalysisSceneState, type FunctionFile } from '../agents/tools/analysisState.ts';
 
@@ -91,11 +92,10 @@ export class McpStateFiles {
     updateFunctions(root: string, metrics: FunctionMetricsInput | null): Promise<void> {
         const files: FunctionFile[] = [];
         for (const file of metrics?.files ?? []) {
-            const relative = path.relative(root, path.resolve(metrics?.root ?? root, file.path));
-            if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
-                continue;
+            const relative = slashPathInside(root, path.resolve(metrics?.root ?? root, file.path));
+            if (relative) {
+                files.push({ path: relative, functions: file.functions });
             }
-            files.push({ path: relative.split(path.sep).join('/'), functions: file.functions });
         }
         return this.schedule(functionsFileOf(this.stateFile(root)), JSON.stringify({ updatedAt: this.now().toISOString(), files }));
     }

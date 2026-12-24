@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { slashPathInside } from '@codexr/core/common/containment';
 import { MODIFIED_ON_DISK, type DirEntry, type SearchMatch, type SearchQuery, type FileContent, type SaveAsResult, type SaveResult, type WorkspaceInfo } from '../../shared/api.ts';
 import { EXCLUDED_NAMES, isIgnored, parseGitignore, type IgnoreRule } from './ignoreRules.ts';
 import { childPath, isInside, parseWorkspacePath, resolveInWorkspace, validateEntryName } from './workspacePath.ts';
@@ -188,9 +189,9 @@ export class Workspace {
     /** The workspace path of an absolute path under the folder (as opened, or its real path); null outside. */
     private workspacePathOf(absolute: string): string | null {
         for (const base of [this.root, this.realRoot]) {
-            const relative = path.relative(base, path.resolve(absolute));
-            if (relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative)) {
-                return relative.split(path.sep).join('/');
+            const relative = slashPathInside(base, path.resolve(absolute));
+            if (relative) {
+                return relative;
             }
         }
         return null;

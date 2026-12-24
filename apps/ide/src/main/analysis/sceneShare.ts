@@ -56,14 +56,3 @@ export function toSceneShareState(remote: unknown): SceneShareState {
 export function sameShareState(a: SceneShareState, b: SceneShareState): boolean {
     return a.status === b.status && a.publicUrl === b.publicUrl && a.error === b.error;
 }
-
-/** Runs tasks one after another, whether the one before finished or failed. */
-export class SerialQueue {
-    private tail: Promise<unknown> = Promise.resolve();
-
-    run<T>(task: () => Promise<T>): Promise<T> {
-        const result = this.tail.then(task, task);
-        this.tail = result.catch(() => undefined);
-        return result;
-    }
-}

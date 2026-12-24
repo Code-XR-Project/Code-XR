@@ -1,5 +1,6 @@
 import { BrowserWindow, dialog, type WebContents } from '../host/desktop.ts';
 import path from 'node:path';
+import { slashPathInside } from '@codexr/core/common/containment';
 import type { SaveAsResult, SceneOpenInEditorEvent, WorkspaceInfo } from '../../shared/api.ts';
 import { IPC_EVENTS } from '../../shared/api.ts';
 import { Workspace } from './workspace.ts';
@@ -97,15 +98,15 @@ export function openInWindowEditor(absolutePath: string, line: number | undefine
     const focused = BrowserWindow.getFocusedWindow();
     const candidates = [...workspaces.entries()].sort(([a], [b]) => Number(b === focused?.webContents.id) - Number(a === focused?.webContents.id));
     for (const [contentsId, workspace] of candidates) {
-        const relative = path.relative(path.resolve(workspace.root), path.resolve(absolutePath));
-        if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) {
+        const relative = slashPathInside(path.resolve(workspace.root), path.resolve(absolutePath));
+        if (!relative) {
             continue;
         }
         const win = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed() && candidate.webContents.id === contentsId);
         if (!win) {
             continue;
         }
-        const request: SceneOpenInEditorEvent = { path: relative.split(path.sep).join('/'), ...(line === undefined ? {} : { line }) };
+        const request: SceneOpenInEditorEvent = { path: relative, ...(line === undefined ? {} : { line }) };
         win.webContents.send(IPC_EVENTS.analysisOpenInEditor, request);
         win.focus();
         return true;

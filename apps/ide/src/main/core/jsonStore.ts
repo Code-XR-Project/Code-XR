@@ -1,5 +1,6 @@
 import fs from 'node:fs';
-import path from 'node:path';
+import { replaceFile } from '@codexr/core/common/replaceFile';
+import { SerialQueue } from '@codexr/core/common/serialTasks';
 
 /**
  * A small persistent key-value store in one JSON file: the IDE's stand-in for
@@ -11,7 +12,7 @@ import path from 'node:path';
 export class JsonKeyValueStore {
     private readonly file: string;
     private data: Record<string, unknown>;
-    private writing: Promise<void> = Promise.resolve();
+    private readonly writes = new SerialQueue();
 
     constructor(file: string) {
         this.file = file;
@@ -34,13 +35,7 @@ export class JsonKeyValueStore {
         }
         this.data = next;
         const text = `${JSON.stringify(next, null, 2)}\n`;
-        this.writing = this.writing.catch(() => undefined).then(async () => {
-            await fs.promises.mkdir(path.dirname(this.file), { recursive: true });
-            const temporary = `${this.file}.${process.pid}.tmp`;
-            await fs.promises.writeFile(temporary, text, 'utf8');
-            await fs.promises.rename(temporary, this.file);
-        });
-        return this.writing;
+        return this.writes.run(() => replaceFile(this.file, text));
     }
 
     keys(): readonly string[] {

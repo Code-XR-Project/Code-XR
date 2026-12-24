@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
-import path from 'node:path';
+import { replaceFile } from '@codexr/core/common/replaceFile';
+import { SerialQueue } from '@codexr/core/common/serialTasks';
 import { stripJsonc } from '@codexr/mcp-config/jsonc.js';
 import {
     cleanSettings, formatSettingsFile, parseSettingsFile, resolveSettings, settingDefinition, validSettingValue,
@@ -29,17 +30,11 @@ export interface SettingsStorage {
 
 /** The user's settings file; in the smoke run, memory only. */
 export function fileStorage(file: string): SettingsStorage {
-    let writing: Promise<void> = Promise.resolve();
+    const writes = new SerialQueue();
     return {
         read: () => fs.readFile(file, 'utf8').catch(() => null),
         write(text) {
-            writing = writing.catch(() => undefined).then(async () => {
-                await fs.mkdir(path.dirname(file), { recursive: true });
-                const temporary = `${file}.${process.pid}.tmp`;
-                await fs.writeFile(temporary, text, 'utf8');
-                await fs.rename(temporary, file);
-            });
-            return writing;
+            return writes.run(() => replaceFile(file, text));
         },
     };
 }

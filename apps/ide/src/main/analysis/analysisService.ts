@@ -25,6 +25,7 @@ import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServ
 import { ServerControl } from '@codexr/core/server/serverControl';
 import { prepareHeadlessSettings } from '@codexr/core/server/headlessSettings';
 import { ServerSettingsManager } from '@codexr/core/server/serverSettingsManager';
+import { SerialQueue } from '@codexr/core/common/serialTasks';
 import { ANALYSIS_KIND_INFO, orchestratorArgs, sceneViewName, type AnalysisKind, type OrchestratorArgs } from '../../shared/analysisKinds.ts';
 import { finishedAnalysesOf } from './finishedAnalyses.ts';
 import { AUTO_START_MODES, IPC_EVENTS, type AnalysisStartResult, type AutoStartMode, type EnterXrResult, type SceneAddress, type SceneInfo, type SceneFilesEvent, type SceneLoadEvent, type SceneLoadState, type SceneShareEvent, type SceneShareState, type SceneUpdatedEvent } from '../../shared/api.ts';
@@ -43,7 +44,7 @@ import { ENTER_XR_IN_SCENE_MESSAGE, inIdeXrUnavailable, unsupportedXrMessage } f
 import { sceneTargetToWorkspacePath } from './sceneEditorTarget.ts';
 import type { SceneEditorTarget } from '../../shared/sceneBridge.ts';
 import { localSceneOrigin, sceneTitle, targetName } from './sceneUrl.ts';
-import { isQuickTunnelUrl, sameShareState, SerialQueue, STOPPED, toSceneShareState } from './sceneShare.ts';
+import { isQuickTunnelUrl, sameShareState, STOPPED, toSceneShareState } from './sceneShare.ts';
 
 const log = channelLog('core');
 

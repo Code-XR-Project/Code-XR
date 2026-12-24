@@ -4,6 +4,7 @@ import { refactorLabel, refactorRefusalText, toRefactorProposalInput } from '@co
 import { toSceneNoteInput } from '@codexr/core/agent-prompts/sceneNotes';
 import { pendingRefactors, showRefactorMarkers } from '@codexr/core/server/analysis/handsRefactor';
 import { pendingSceneNotes } from '@codexr/core/server/analysis/sceneNotes';
+import { relativeInside } from '@codexr/core/common/containment';
 import { IPC_EVENTS } from '../../shared/api.ts';
 import { t } from '../../shared/i18n/i18n.ts';
 import { SCENE_NOTE_CHANNEL, SCENE_OPEN_IN_EDITOR_CHANNEL, SCENE_REFACTOR_CHANNEL, SCENE_SAVE_FILE_CHANNEL, toSceneEditorTarget, toSceneSaveFile } from '../../shared/sceneBridge.ts';
@@ -141,8 +142,8 @@ function routeRoomRefactors(): void {
 function windowHolding(absolutePath: string): { win: BrowserWindow; relative: string } | null {
     for (const win of BrowserWindow.getAllWindows()) {
         const root = win.isDestroyed() ? undefined : currentWorkspaceInfo(win.webContents)?.root;
-        const relative = root ? path.relative(path.resolve(root), absolutePath) : '..';
-        if (root && !relative.startsWith('..') && !path.isAbsolute(relative)) {
+        const relative = root ? relativeInside(path.resolve(root), absolutePath) : null;
+        if (relative !== null) {
             return { win, relative };
         }
     }

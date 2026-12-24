@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { KeyedSerialQueue } from '@codexr/core/common/serialTasks';
 import { LSP_IPC_EVENTS, serverIdOf, type LspDiagnosticsEvent, type LspServerId } from '../../shared/lsp.ts';
 import { bundleAppDir } from '../installRoot.ts';
 import { channelLog } from '../log.ts';
@@ -69,18 +70,9 @@ export function createLspHost(): LspHost {
      * change sent meanwhile must not overtake it. Requests wait their turn
      * to be sent, not for their answer.
      */
-    const chains = new Map<number, Promise<unknown>>();
+    const queues = new KeyedSerialQueue<number>();
     function inOrder<T>(contents: WebContents, task: () => Promise<T> | T): Promise<T> {
-        const previous = chains.get(contents.id) ?? Promise.resolve();
-        const next = previous.then(task, task);
-        const settled = next.catch(() => undefined);
-        chains.set(contents.id, settled);
-        void settled.then(() => {
-            if (chains.get(contents.id) === settled) {
-                chains.delete(contents.id);
-            }
-        });
-        return next;
+        return queues.run(contents.id, task);
     }
 
     async function stopSession(id: number): Promise<void> {

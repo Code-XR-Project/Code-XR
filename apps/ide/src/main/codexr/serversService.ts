@@ -1,4 +1,4 @@
-import { BrowserWindow, clipboard } from '../host/desktop.ts';
+import { clipboard } from '../host/desktop.ts';
 import { UnifiedSessionRegistry } from '@codexr/core/analysis/session/sessionRegistry';
 import { COLLABORATION_AVATARS } from '@codexr/core/collaboration/collaborationProfile';
 import type { HostDisposable } from '@codexr/core/host/codeXRHost';
@@ -7,6 +7,7 @@ import { followRooms } from '@codexr/core/server/registry/roomFollower';
 import { CODEXR_IPC_EVENTS, type RemoveParticipantResult, type ServerAction, type ServerInfo, type ServersSnapshot, type StopAllResult } from '../../shared/codexr.ts';
 import type { AnalysisService } from '../analysis/analysisService.ts';
 import { isQuickTunnelUrl } from '../analysis/sceneShare.ts';
+import { broadcast } from '../broadcast.ts';
 import { channelLog } from '../log.ts';
 import { toServerInfo, type RoomParticipant, type SessionFacts } from './serverSnapshot.ts';
 
@@ -144,11 +145,7 @@ export class ServersService {
         this.timer = setTimeout(() => {
             this.timer = null;
             const snapshot = this.snapshot();
-            for (const win of BrowserWindow.getAllWindows()) {
-                if (!win.webContents.isDestroyed()) {
-                    win.webContents.send(CODEXR_IPC_EVENTS.codexrServersChanged, snapshot);
-                }
-            }
+            broadcast(CODEXR_IPC_EVENTS.codexrServersChanged, snapshot);
         }, DEBOUNCE_MS);
     }
 }

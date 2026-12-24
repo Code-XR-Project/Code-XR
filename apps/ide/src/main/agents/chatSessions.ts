@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { replaceFile } from '@codexr/core/common/replaceFile';
 import type { ChatMessageView, ChatSessionSummary } from '../../shared/agents.ts';
 
 /** A chat as stored on disk (A5). */
@@ -76,10 +77,7 @@ export class ChatSessions {
 
     async write(workspaceRoot: string | null, session: StoredSession): Promise<void> {
         const file = this.fileOf(workspaceRoot, session.id);
-        await fs.promises.mkdir(path.dirname(file), { recursive: true });
-        const temporary = `${file}.${process.pid}.tmp`;
-        await fs.promises.writeFile(temporary, `${JSON.stringify(session)}\n`, 'utf8');
-        await fs.promises.rename(temporary, file);
+        await replaceFile(file, `${JSON.stringify(session)}\n`);
     }
 
     async rename(workspaceRoot: string | null, id: string, title: unknown): Promise<ChatSessionSummary> {

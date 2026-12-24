@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { replaceFile } from '@codexr/core/common/replaceFile';
 import { storedForkable } from '../../shared/sessionFork.ts';
 import { summarize, type AgentSessionState, type ProjectSessions, type SessionSummary, type SessionWorktree, type ChatSyncState } from '../../shared/agentSession.ts';
 
@@ -33,13 +34,6 @@ export function projectKey(root: string): string {
 
 export function isSessionId(value: unknown): value is string {
     return typeof value === 'string' && SESSION_ID.test(value);
-}
-
-async function writeAtomic(file: string, text: string): Promise<void> {
-    await fs.promises.mkdir(path.dirname(file), { recursive: true });
-    const temporary = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-    await fs.promises.writeFile(temporary, text, 'utf8');
-    await fs.promises.rename(temporary, file);
 }
 
 /** A stored chat as it should look once loaded: nothing can still be running. */
@@ -195,7 +189,7 @@ export class SessionStore {
         const { promptSuggestions: _live, ...stored } = state;
         const text = `${JSON.stringify(stored)}\n`;
         this.writing = this.writing.catch(() => undefined).then(async () => {
-            await writeAtomic(this.fileOf(root, state.id), text);
+            await replaceFile(this.fileOf(root, state.id), text);
             await this.touchProject(root, state.updatedAt);
         });
         return this.writing;
@@ -335,6 +329,6 @@ export class SessionStore {
             .sort((a, b) => b.lastUsed.localeCompare(a.lastUsed))
             .slice(0, 100);
         this.projectsCache = next;
-        await writeAtomic(path.join(this.dir, 'projects.json'), `${JSON.stringify(next, null, 2)}\n`);
+        await replaceFile(path.join(this.dir, 'projects.json'), `${JSON.stringify(next, null, 2)}\n`);
     }
 }

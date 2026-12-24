@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { isSameOrInside } from '@codexr/core/common/containment';
 
 /**
  * Workspace-relative paths, the only kind the renderer may send (#14).
@@ -53,8 +54,7 @@ export function resolveInWorkspace(root: string, relativePath: unknown): string 
 
 /** True when `candidate` is `root` or below it (compares resolved paths). */
 export function isInside(root: string, candidate: string): boolean {
-    const relative = path.relative(path.resolve(root), path.resolve(candidate));
-    return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+    return isSameOrInside(path.resolve(root), path.resolve(candidate));
 }
 
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i;
