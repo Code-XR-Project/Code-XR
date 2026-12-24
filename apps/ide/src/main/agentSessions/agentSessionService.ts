@@ -57,12 +57,7 @@ import {
     type RememberedDecision,
     type PendingEditView,
 } from '../../shared/agentSession.ts';
-import { applyDiffs, pendingDiffs } from './pendingEdit.ts';
 import { applyCursorUpdate, forkTargets, forkTitle, parseCursorUpdate, type ForkCursor } from '../../shared/sessionFork.ts';
-import { normalizeProjectPath } from '../checkpoints/checkpointStore.ts';
-import { compareBranchMetrics, isCommitHash, listCompareBases, readBaseVersion, sourcePathCheck, type GitTextRunner } from '@codexr/core/metrics/branchMetricsCompare';
-import { isSupportedExtension } from '@codexr/core/analysis/languages/supportedLanguages';
-import type { FileSetMetricsRunner } from '@codexr/core/metrics/fileVersionMeasure';
 import { isSameOrInside } from '../trust/trustModel.ts';
 import { AcpConnection, type AcpClientHandlers, type AgentLaunch, type ForkSessionResult } from './acpConnection.ts';
 import {
@@ -120,9 +115,10 @@ import { readInstructionFiles } from '@codexr/core/agent-context/instructionFile
 import { MAX_QUERY_LENGTH, normalizeQuery, searchChat } from '@codexr/core/agent-transcript/transcriptSearch';
 import { createSnooze, parseSnooze, snoozeEnded, SNOOZE_KINDS, type SnoozeKind } from '@codexr/core/agent-board/sessionInbox';
 import { markdownFileName, renderTranscriptMarkdown, type TranscriptMarkdownOptions } from '@codexr/core/agent-transcript/transcriptMarkdown';
-import type { AgentSessionServiceOptions, ChangeReview, WindowPort } from './agentSessionPorts.ts';
+import type { AgentSessionServiceOptions, WindowPort } from './agentSessionPorts.ts';
 import { AgentAccounts } from './agentAccounts.ts';
-import { REFUSING_HANDLERS, requireString, withTimeout } from './agentCalls.ts';
+import { MAX_READ_FILE, REFUSING_HANDLERS, requireString, withTimeout } from './agentCalls.ts';
+import { ChatReview } from './chatReview.ts';
 import { ChatWorktrees, FUTURES_OWNED_WORKTREE } from './chatWorktrees.ts';
 import type { AgentRuntime, ChatHost, Live, SideQuestion } from './liveChat.ts';
 import { AgentTerminals } from './agentTerminals.ts';
@@ -149,28 +145,6 @@ export type { AgentSessionServiceOptions, WindowPort } from './agentSessionPorts
  * (files, terminals, trust, checkpoints, MCP servers) is injected, so the
  * whole flow is unit-tested against an in-process fake agent.
  */
-
-const MAX_REVIEW_PATHS = 5000;
-const MAX_HUNK_IDS = 5000;
-
-/** #521: hunk ids from the renderer (core/agent-review `hunkId`): a non-empty list of short strings. */
-function hunkIds(value: unknown): readonly string[] {
-    if (!Array.isArray(value) || value.length === 0 || value.length > MAX_HUNK_IDS) {
-        throw new Error('Invalid list of changes.');
-    }
-    return [...new Set(value.map((entry) => requireString(entry, 'change id', 64)))];
-}
-
-/** Paths from the renderer: an array of project-relative paths (normalised), or 'all'. */
-function reviewPaths(value: unknown): readonly string[] | 'all' {
-    if (value === 'all') {
-        return 'all';
-    }
-    if (!Array.isArray(value) || value.length === 0 || value.length > MAX_REVIEW_PATHS) {
-        throw new Error('Invalid list of files.');
-    }
-    return [...new Set(value.map((entry) => normalizeProjectPath(requireString(entry, 'file path'))))];
-}
 
 /** #522: the renderer's attachments, checked and sorted by what they become. */
 interface ParsedAttachments {
@@ -251,7 +225,6 @@ const DECISIONS_KEY = 'decisions';
 const MAX_PROMPT_LENGTH = 200_000;
 const MAX_ATTACHMENTS = 50;
 const MAX_EMBEDDED_FILE = 256 * 1024;
-const MAX_READ_FILE = 10 * 1024 * 1024;
 const TERMINAL_FLUSH_MS = 50;
 /** #987: how long a chat waits for Claude Code to finish connecting Remote Control by itself. */
 const REMOTE_STARTUP_WAIT_MS = 20_000;
@@ -284,6 +257,7 @@ export class AgentSessionService {
     private readonly platform: NodeJS.Platform;
     private readonly accounts: AgentAccounts;
     private readonly worktrees: ChatWorktrees;
+    private readonly review: ChatReview;
     private readonly now: () => string;
     private sessionsChangedTimer: ReturnType<typeof setTimeout> | null = null;
     /** #537: chats whose step changed since the last activity broadcast, with the window that owned them then. */
@@ -303,10 +277,15 @@ export class AgentSessionService {
                 this.remember(window);
                 return this.open(window, sessionId);
             },
+            assertContinuable: (live, window) => this.assertContinuable(live, window),
+            workRoot: (live) => this.workRoot(live),
+            insideRoot: (live, requested) => this.insideRoot(live, requested),
+            setPendingCount: (live, count) => this.setPendingCount(live, count),
             stopAgent: (live) => this.stopAgent(live),
             worktreeRemoved: (live, worktree) => this.worktreeRemoved(live, worktree),
         };
         this.worktrees = new ChatWorktrees(options, host);
+        this.review = new ChatReview(options, host);
         this.accounts = new AgentAccounts(options, {
             broadcast: (message) => this.broadcast(message),
             connectAgent: (launch, cwd, handlers) => this.connectAgent(launch, cwd, handlers),
@@ -1332,7 +1311,7 @@ export class AgentSessionService {
         }
         if (restore && this.options.review) {
             await this.options.review.restoreCheckpoint(root, restore);
-            await this.refreshChanges(live, this.options.review).catch((error: unknown) => this.options.log?.(`Could not refresh the changes of ${live.state.id}: ${errorMessage(error)}`));
+            await this.review.refresh(live, this.options.review).catch((error: unknown) => this.options.log?.(`Could not refresh the changes of ${live.state.id}: ${errorMessage(error)}`));
         }
         // Checkpoints belong to the folder they were taken in: they stay only when both chats work in the project.
         const keepCheckpoints = !worktree && !live.state.worktree;
@@ -1883,136 +1862,54 @@ export class AgentSessionService {
         this.sessionsChanged();
     }
 
-    // ---- Review of changes and checkpoints (AF5, AF6, AF9) ---------------------
+    // ---- Review of changes and checkpoints (AF5, AF6, AF9; chatReview.ts) ---------
 
     async changes(window: WindowPort, sessionId: unknown): Promise<ChatChanges> {
-        const { live, review } = await this.reviewOf(window, sessionId, false);
-        return this.refreshChanges(live, review);
+        return this.review.changes(window, sessionId);
     }
 
     async changeDiff(window: WindowPort, sessionId: unknown, filePath: unknown): Promise<ChangeDiffView> {
-        const { live, review } = await this.reviewOf(window, sessionId, false);
-        const relative = normalizeProjectPath(requireString(filePath, 'file path'));
-        const { oldText, newText } = await review.diff(live.state.id, this.workRoot(live), relative);
-        return { path: relative, oldText, newText };
+        return this.review.changeDiff(window, sessionId, filePath);
     }
 
     async keepChanges(window: WindowPort, sessionId: unknown, paths: unknown): Promise<ChatChanges> {
-        const { live, review } = await this.reviewOf(window, sessionId, true);
-        await review.keep(live.state.id, this.workRoot(live), reviewPaths(paths));
-        return this.refreshChanges(live, review);
+        return this.review.keep(window, sessionId, paths);
     }
 
     async undoChanges(window: WindowPort, sessionId: unknown, paths: unknown): Promise<ChatChanges> {
-        const { live, review } = await this.reviewOf(window, sessionId, true);
-        await review.undo(live.state.id, this.workRoot(live), reviewPaths(paths));
-        return this.refreshChanges(live, review);
+        return this.review.undo(window, sessionId, paths);
     }
 
-    /** #521: keeps some hunks of one file (its base takes them). */
     async keepHunks(window: WindowPort, sessionId: unknown, filePath: unknown, ids: unknown): Promise<ChatChanges> {
-        const { live, review } = await this.reviewOf(window, sessionId, true);
-        const relative = normalizeProjectPath(requireString(filePath, 'file path'));
-        const chosen = hunkIds(ids);
-        if (!review.keepHunks) {
-            throw new Error('Keeping part of a file is not available here.');
-        }
-        await review.keepHunks(live.state.id, this.workRoot(live), relative, chosen);
-        return this.refreshChanges(live, review);
+        return this.review.keepHunks(window, sessionId, filePath, ids);
     }
 
-    /** #521: undoes some hunks of one file (written to disk). */
     async undoHunks(window: WindowPort, sessionId: unknown, filePath: unknown, ids: unknown): Promise<ChatChanges> {
-        const { live, review } = await this.reviewOf(window, sessionId, true);
-        const relative = normalizeProjectPath(requireString(filePath, 'file path'));
-        const chosen = hunkIds(ids);
-        if (!review.undoHunks) {
-            throw new Error('Undoing part of a file is not available here.');
-        }
-        await review.undoHunks(live.state.id, this.workRoot(live), relative, chosen);
-        return this.refreshChanges(live, review);
+        return this.review.undoHunks(window, sessionId, filePath, ids);
     }
 
-    /**
-     * #948 (M8): the file edit a tool call asks permission for, against the
-     * file as it is now. Only a file inside the chat's project is read; any
-     * other path, or a call without a file edit, is null.
-     */
     async pendingEdit(window: WindowPort, sessionId: unknown, toolCallId: unknown): Promise<PendingEditView | null> {
-        this.remember(window);
-        const live = await this.open(window, sessionId);
-        const diffs = pendingDiffs(live.state.items, requireString(toolCallId, 'tool call id', 500));
-        const first = diffs[0];
-        if (!first) {
-            return null;
-        }
-        const file = await this.insideRoot(live, first.path).catch(() => null);
-        if (!file) {
-            return null;
-        }
-        const stat = await fs.promises.stat(file).catch(() => null);
-        if (stat && (!stat.isFile() || stat.size > MAX_READ_FILE)) {
-            return null;
-        }
-        const current = stat ? await this.options.readText(file) : null;
-        const relativePath = path.relative(this.workRoot(live), file).split(path.sep).join('/');
-        return { path: first.path, relativePath, before: current, after: applyDiffs(current, diffs) };
-    }
-
-    // ---- Compare against the last commit or a branch (#946) -------------------
-
-    /** The chat's folder and a git runner in it, for the comparison calls. */
-    private async compareContext(window: WindowPort, sessionId: unknown): Promise<{ readonly root: string; readonly git: GitTextRunner; readonly measure: FileSetMetricsRunner; readonly maxFiles?: number }> {
-        this.remember(window);
-        const live = await this.open(window, sessionId);
-        const compare = this.options.branchCompare;
-        if (!compare) {
-            throw new Error('Comparing against a branch is not available here.');
-        }
-        const root = this.workRoot(live);
-        const git: GitTextRunner = async (args) => (await compare.git(root, args, { timeoutMs: 60_000 })).stdout;
-        return { root, git, measure: compare.measure, ...(compare.maxFiles !== undefined ? { maxFiles: compare.maxFiles } : {}) };
+        return this.review.pendingEdit(window, sessionId, toolCallId);
     }
 
     async compareBases(window: WindowPort, sessionId: unknown): Promise<CompareBasesView> {
-        const { git } = await this.compareContext(window, sessionId);
-        return listCompareBases(git);
+        return this.review.compareBases(window, sessionId);
     }
 
     async compareChanges(window: WindowPort, sessionId: unknown, request: unknown): Promise<BranchCompareView> {
-        const record = request && typeof request === 'object' ? request as { mode?: unknown; ref?: unknown } : {};
-        if (record.mode !== 'commit' && record.mode !== 'branch') {
-            throw new Error('Choose what to compare against.');
-        }
-        const ref = record.mode === 'branch' ? requireString(record.ref, 'branch', 250) : null;
-        const { root, git, measure, maxFiles } = await this.compareContext(window, sessionId);
-        return compareBranchMetrics({ mode: record.mode, ref }, { git, run: measure, root, isSource: sourcePathCheck(isSupportedExtension), ...(maxFiles !== undefined ? { maxFiles } : {}) });
+        return this.review.compareChanges(window, sessionId, request);
     }
 
     async compareDiff(window: WindowPort, sessionId: unknown, commit: unknown, filePath: unknown, oldPath: unknown): Promise<ChangeDiffView> {
-        if (!isCommitHash(commit)) {
-            throw new Error('Not a commit to compare against.');
-        }
-        const relative = normalizeProjectPath(requireString(filePath, 'file path'));
-        const previous = oldPath === null || oldPath === undefined ? relative : normalizeProjectPath(requireString(oldPath, 'file path'));
-        const { root, git } = await this.compareContext(window, sessionId);
-        const [oldText, newText] = await Promise.all([
-            readBaseVersion(git, commit, previous),
-            fs.promises.readFile(path.join(root, ...relative.split('/')), 'utf8').catch(() => null),
-        ]);
-        return { path: relative, oldText, newText };
+        return this.review.compareDiff(window, sessionId, commit, filePath, oldPath);
     }
 
     async previewRestore(window: WindowPort, sessionId: unknown, checkpointId: unknown): Promise<readonly string[]> {
-        const { live, review } = await this.reviewOf(window, sessionId, false);
-        return review.previewRestore(this.workRoot(live), this.checkpointOf(live, checkpointId));
+        return this.review.previewRestore(window, sessionId, checkpointId);
     }
 
     async restoreCheckpoint(window: WindowPort, sessionId: unknown, checkpointId: unknown): Promise<readonly string[]> {
-        const { live, review } = await this.reviewOf(window, sessionId, true);
-        const written = await review.restoreCheckpoint(this.workRoot(live), this.checkpointOf(live, checkpointId));
-        await this.refreshChanges(live, review).catch((error: unknown) => this.options.log?.(`Could not refresh the changes of ${live.state.id}: ${errorMessage(error)}`));
-        return written;
+        return this.review.restoreCheckpoint(window, sessionId, checkpointId);
     }
 
     /** AF9: attaches a metric delta to one of the chat's finished turns (quietly ignored once the chat is gone). */
@@ -2022,15 +1919,6 @@ export class AgentSessionService {
             return;
         }
         this.emit(live, { type: 'metric-delta', turnId, delta });
-    }
-
-    /** Only a checkpoint recorded on one of the chat's own messages can be restored. */
-    private checkpointOf(live: Live, checkpointId: unknown): string {
-        const id = requireString(checkpointId, 'checkpoint', 128);
-        if (!live.state.items.some((item) => item.kind === 'user' && item.checkpoint === id)) {
-            throw new Error('That checkpoint is not part of this chat.');
-        }
-        return id;
     }
 
     // ---- Alternative futures (#1004) ------------------------------------------------
@@ -2965,30 +2853,6 @@ export class AgentSessionService {
         if (typeof count === 'number' && Number.isInteger(count) && count >= 0 && count !== live.state.pendingChanges) {
             this.emit(live, { type: 'pending-changes', count });
         }
-    }
-
-    /** The review calls: the window must have the chat's folder open, and the review must exist. */
-    private async reviewOf(window: WindowPort, sessionId: unknown, mutating: boolean): Promise<{ live: Live; review: ChangeReview }> {
-        this.remember(window);
-        const live = await this.open(window, sessionId);
-        this.assertContinuable(live, window);
-        const review = this.options.review;
-        if (!review) {
-            throw new Error('Checkpoints are not available here.');
-        }
-        if (mutating && live.turnActive) {
-            throw new Error('The agent is still working. Stop it or wait for it to finish, then try again.');
-        }
-        return { live, review };
-    }
-
-    /** Refreshes the chat's pending count after a review action and returns the list. */
-    private async refreshChanges(live: Live, review: ChangeReview): Promise<ChatChanges> {
-        const changes = await review.pending(live.state.id, this.workRoot(live));
-        if (changes.disabledReason === null) {
-            this.setPendingCount(live, changes.files.length);
-        }
-        return changes;
     }
 
     private reportFailure(live: Live, error: unknown): void {

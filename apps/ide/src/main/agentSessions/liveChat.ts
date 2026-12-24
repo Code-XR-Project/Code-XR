@@ -82,6 +82,14 @@ export interface SideQuestion {
 export interface ChatHost {
     /** The chat for a call of a window, loaded from disk when it is not open yet. */
     open(window: WindowPort, sessionId: unknown): Promise<Live>;
+    /** Refuses a window that does not have the chat's folder open, and a chat whose worktree is gone. */
+    assertContinuable(live: Live, window: WindowPort): void;
+    /** The folder the chat's agent works in: its worktree, or the project. */
+    workRoot(live: Live): string;
+    /** An absolute path the agent named, refused unless it is inside the chat's project. */
+    insideRoot(live: Live, requested: unknown): Promise<string>;
+    /** How many changed files await review, told to the windows when it moved. */
+    setPendingCount(live: Live, count: number | null): void;
     /** Stops the chat's agent; resolves once the commands it ran are gone. */
     stopAgent(live: Live): Promise<void>;
     /** The chat's worktree is gone: the chat stays, read-only. */

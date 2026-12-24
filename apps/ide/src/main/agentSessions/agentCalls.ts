@@ -3,6 +3,9 @@ import { errorMessage } from './acpMapping.ts';
 
 /** Small guards shared by everything that talks to an agent for the chats. */
 
+/** The largest file handed to an agent or shown from its edits. */
+export const MAX_READ_FILE = 10 * 1024 * 1024;
+
 /** Fails with `message` when `promise` takes longer than `ms`. */
 export function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
     return new Promise<T>((resolve, reject) => {
