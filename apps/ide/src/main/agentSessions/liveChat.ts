@@ -1,7 +1,8 @@
 import type { InitializeResponse, RequestPermissionResponse, SessionConfigOption } from '@agentclientprotocol/sdk';
-import type { AgentSessionState, ContextMcpServerView, RemoteControlView, PermissionOptionView, ToolKind } from '../../shared/agentSession.ts';
+import type { AgentSessionState, ContextMcpServerView, RemoteControlView, PermissionOptionView, SessionWorktree, ToolKind } from '../../shared/agentSession.ts';
 import type { StoredCursor } from '../../shared/sessionFork.ts';
 import type { AcpConnection } from './acpConnection.ts';
+import type { WindowPort } from './agentSessionPorts.ts';
 import type { AgentTerminals } from './agentTerminals.ts';
 
 /** An open chat in the main process: its state, its agent process, and what waits in between. */
@@ -75,4 +76,14 @@ export interface SideQuestion {
     /** The window that asked: it alone hears the answer. */
     readonly windowId: number;
     cancelled: boolean;
+}
+
+/** What the parts of the chat service (worktrees, review) ask the service that owns the chats. */
+export interface ChatHost {
+    /** The chat for a call of a window, loaded from disk when it is not open yet. */
+    open(window: WindowPort, sessionId: unknown): Promise<Live>;
+    /** Stops the chat's agent; resolves once the commands it ran are gone. */
+    stopAgent(live: Live): Promise<void>;
+    /** The chat's worktree is gone: the chat stays, read-only. */
+    worktreeRemoved(live: Live, worktree: SessionWorktree): Promise<void>;
 }

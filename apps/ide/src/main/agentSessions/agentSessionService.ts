@@ -123,13 +123,14 @@ import { markdownFileName, renderTranscriptMarkdown, type TranscriptMarkdownOpti
 import type { AgentSessionServiceOptions, ChangeReview, WindowPort } from './agentSessionPorts.ts';
 import { AgentAccounts } from './agentAccounts.ts';
 import { REFUSING_HANDLERS, requireString, withTimeout } from './agentCalls.ts';
-import type { AgentRuntime, Live, SideQuestion } from './liveChat.ts';
+import { ChatWorktrees, FUTURES_OWNED_WORKTREE } from './chatWorktrees.ts';
+import type { AgentRuntime, ChatHost, Live, SideQuestion } from './liveChat.ts';
 import { AgentTerminals } from './agentTerminals.ts';
 import { isSessionId } from './sessionStore.ts';
-import { canUseWorktrees, commitAll, createWorktree, mergeIntoCurrent, removeWorktree, worktreeStatus, WorktreeError, type WorktreeInfo } from '@codexr/core/worktrees/worktreeManager';
-import { runWorktreeGit } from '@codexr/core/worktrees/worktreeGit';
+import { removeWorktree } from '@codexr/core/worktrees/worktreeManager';
 import { decisionIn, listDecisions as listRememberedDecisions, withDecision, withoutDecision } from './rememberedDecisions.ts';
 
+export { FUTURES_OWNED_WORKTREE };
 export type { AgentSessionServiceOptions, WindowPort } from './agentSessionPorts.ts';
 
 /**
@@ -274,19 +275,6 @@ async function isDirectory(dir: string): Promise<boolean> {
     return (await fs.promises.stat(dir).catch(() => null))?.isDirectory() === true;
 }
 
-/** AF12: the project's current branch (where a merge lands), or null when detached or unknown. */
-async function currentBranch(repoRoot: string): Promise<string | null> {
-    try {
-        const result = await runWorktreeGit(repoRoot, ['symbolic-ref', '-q', '--short', 'HEAD'], { okExitCodes: [1] });
-        return result.exitCode === 0 ? result.stdout.trim() || null : null;
-    } catch {
-        return null;
-    }
-}
-
-/** #1004: why the Worktree bar cannot commit, merge or discard an alternative future's worktree. */
-export const FUTURES_OWNED_WORKTREE = 'This worktree belongs to an alternative futures session. Adopt or discard it from the Futures board.';
-
 export class AgentSessionService {
     private readonly options: AgentSessionServiceOptions;
     private readonly live = new Map<string, Live>();
@@ -295,14 +283,14 @@ export class AgentSessionService {
     private readonly searchGenerations = new Map<number, number>();
     private readonly platform: NodeJS.Platform;
     private readonly accounts: AgentAccounts;
+    private readonly worktrees: ChatWorktrees;
     private readonly now: () => string;
     private sessionsChangedTimer: ReturnType<typeof setTimeout> | null = null;
     /** #537: chats whose step changed since the last activity broadcast, with the window that owned them then. */
     private readonly activity = new Map<string, number | null>();
     private activityTimer: ReturnType<typeof setTimeout> | null = null;
     private stopped = false;
-    /** AF12: the real path of the worktree folder, once it exists (links followed). */
-    private storageReal: string | null | undefined = undefined;
+
     /** #1004: in-process observers of one chat's events (the futures board's agent port). */
     private readonly observers = new Map<string, Set<(event: SessionEvent, state: AgentSessionState) => void>>();
 
@@ -310,6 +298,15 @@ export class AgentSessionService {
         this.options = options;
         this.platform = options.platform ?? process.platform;
         this.now = options.now ?? (() => new Date().toISOString());
+        const host: ChatHost = {
+            open: (window, sessionId) => {
+                this.remember(window);
+                return this.open(window, sessionId);
+            },
+            stopAgent: (live) => this.stopAgent(live),
+            worktreeRemoved: (live, worktree) => this.worktreeRemoved(live, worktree),
+        };
+        this.worktrees = new ChatWorktrees(options, host);
         this.accounts = new AgentAccounts(options, {
             broadcast: (message) => this.broadcast(message),
             connectAgent: (launch, cwd, handlers) => this.connectAgent(launch, cwd, handlers),
@@ -1252,7 +1249,7 @@ export class AgentSessionService {
         let worktree: SessionWorktree | null = null;
         let dirty = false;
         if (wantsWorktree) {
-            ({ worktree, dirty } = await this.newWorktree(window, root, id, definition.name));
+            ({ worktree, dirty } = await this.worktrees.create(window, root, id, definition.name));
         }
         const at = this.now();
         // #953: a chat of a synced tool is that tool's own session from the start.
@@ -1270,16 +1267,6 @@ export class AgentSessionService {
             void this.ensureAgent(live, window).catch((error: unknown) => this.reportStartFailure(live, error));
         }
         return live.state;
-    }
-
-    /** AF12: a worktree and branch for a new chat; only a trusted folder gets one. */
-    private async newWorktree(window: WindowPort, root: string, id: string, label: string): Promise<{ worktree: SessionWorktree; dirty: boolean }> {
-        // AF12: git creates the worktree with no hook of the repository; still, only a trusted folder gets one.
-        if (!this.options.isTrusted(window)) {
-            throw new Error('This folder is in Restricted Mode. Trust it to start a chat in its own worktree.');
-        }
-        const created = await this.worktreeCall(() => createWorktree({ projectRoot: root, storageDir: this.requireWorktreeStorage(), sessionId: id, label }));
-        return { worktree: { branch: created.branch, path: created.path, cwd: created.cwd, baseCommit: created.baseCommit, repoRoot: created.repoRoot }, dirty: created.dirty };
     }
 
     private dirtyWorktreeNotice(live: Live, worktree: SessionWorktree): void {
@@ -1322,7 +1309,7 @@ export class AgentSessionService {
         }
         const root = live.root;
         const id = randomUUID();
-        const created = wantsWorktree ? await this.newWorktree(window, root, id, live.state.agentName) : null;
+        const created = wantsWorktree ? await this.worktrees.create(window, root, id, live.state.agentName) : null;
         const worktree = created?.worktree ?? null;
         let forked: ForkSessionResult;
         try {
@@ -1334,7 +1321,7 @@ export class AgentSessionService {
             );
         } catch (error) {
             if (worktree) {
-                await removeWorktree(this.worktreeInfoOf(id, live.state.agentName, worktree), { deleteBranch: true }).catch(() => undefined);
+                await removeWorktree(this.worktrees.infoOf(id, live.state.agentName, worktree), { deleteBranch: true }).catch(() => undefined);
             }
             throw error;
         }
@@ -1771,7 +1758,7 @@ export class AgentSessionService {
                 throw new Error(`This chat belongs to ${live.root}; open that folder to remove its worktree.`);
             }
             this.stopAgent(live);
-            await this.worktreeCall(() => removeWorktree(this.worktreeInfo(live), { deleteBranch: true }));
+            await this.worktrees.call(() => removeWorktree(this.worktrees.info(live), { deleteBranch: true }));
         }
         this.stopAgent(live);
         this.live.delete(live.state.id);
@@ -2071,7 +2058,7 @@ export class AgentSessionService {
             throw new Error('Unknown agent.');
         }
         const bound: SessionWorktree = { branch: worktree.branch, path: worktree.path, cwd: worktree.cwd, baseCommit: worktree.baseCommit, repoRoot: worktree.repoRoot, owner: 'futures' };
-        this.checkWorktreeLocation(bound);
+        this.worktrees.checkLocation(bound);
         const at = this.now();
         const next = title.replace(/\s+/g, ' ').trim().slice(0, 200) || 'New chat';
         const state = emptySession({ id: randomUUID(), title: next, agentRef, agentName: definition.name, workspaceRoot: root, createdAt: at, updatedAt: at, worktree: bound });
@@ -2114,181 +2101,44 @@ export class AgentSessionService {
             return;
         }
         this.stopAgent(live);
-        this.emit(live, { type: 'worktree', worktree: { ...worktree, removed: true } });
-        this.setPendingCount(live, 0);
-        await this.hook('review.forget', () => this.options.review?.forget?.(live.state.id));
-        await this.options.store.saveNow(live.state);
-        this.sessionsChanged();
+        await this.worktreeRemoved(live, worktree);
     }
 
-    // ---- Worktrees (AF12) -------------------------------------------------------
+    // ---- Worktrees (AF12, chatWorktrees.ts) -------------------------------------
 
-    /** Whether a new chat of the window's folder can have its own worktree. */
     async worktreeAvailability(window: WindowPort): Promise<WorktreeAvailabilityView> {
         this.remember(window);
-        const root = this.options.rootOf(window);
-        if (!root) {
-            return { ok: false, message: 'Open a folder to start a chat in a worktree.' };
-        }
-        if (!this.options.worktreeStorageDir) {
-            return { ok: false, message: 'Worktrees are not available here.' };
-        }
-        if (!this.options.isTrusted(window)) {
-            return { ok: false, message: 'Trust this folder to start chats in their own worktree.' };
-        }
-        const availability = await canUseWorktrees(root);
-        return availability.ok ? { ok: true, message: null } : { ok: false, message: availability.message };
+        return this.worktrees.availability(window);
     }
 
     async worktreeStatus(window: WindowPort, sessionId: unknown): Promise<WorktreeStatusView> {
-        const { live, worktree } = await this.worktreeOf(window, sessionId);
-        const into = await currentBranch(worktree.repoRoot);
-        if (worktree.removed) {
-            return { branch: worktree.branch, into, exists: false, removed: true, files: [], ahead: 0, behind: 0, hasUncommitted: false };
-        }
-        const status = await this.worktreeCall(() => worktreeStatus(this.worktreeInfo(live)));
-        return {
-            branch: worktree.branch,
-            into,
-            exists: status.exists,
-            removed: false,
-            files: status.files.map((file) => ({ path: file.path, status: file.status, committed: file.committed, uncommitted: file.uncommitted })),
-            ahead: status.ahead,
-            behind: status.behind,
-            hasUncommitted: status.hasUncommitted,
-        };
+        return this.worktrees.status(window, sessionId);
     }
 
     async worktreeCommit(window: WindowPort, sessionId: unknown, message: unknown): Promise<WorktreeCommitView> {
-        const { live } = await this.worktreeOf(window, sessionId, true);
-        const text = typeof message === 'string' ? message.trim() : '';
-        if (!text || text.length > 10_000 || text.includes('\0')) {
-            throw new Error('A commit needs a message of at most 10,000 characters.');
-        }
-        const result = await this.worktreeCall(() => commitAll(this.worktreeInfo(live), text));
-        return { commit: result?.commit ?? null, fileCount: result?.fileCount ?? 0 };
+        return this.worktrees.commit(window, sessionId, message);
     }
 
     async worktreeMerge(window: WindowPort, sessionId: unknown, strategy: unknown): Promise<WorktreeMergeView> {
-        const { live } = await this.worktreeOf(window, sessionId, true);
-        if (strategy !== 'merge' && strategy !== 'squash') {
-            throw new Error('Unknown merge strategy.');
-        }
-        // The merge into the person's branch runs their hooks: only in a trusted folder.
-        if (!this.options.isTrusted(window)) {
-            throw new Error('This folder is in Restricted Mode. Trust it to merge an agent\'s branch into it.');
-        }
-        const message = strategy === 'squash' ? live.state.title : undefined;
-        const result = await this.worktreeCall(() => mergeIntoCurrent(this.worktreeInfo(live), { strategy, message }));
-        return { strategy: result.strategy, into: result.into, commit: result.commit, nothingToMerge: result.nothingToMerge };
+        return this.worktrees.merge(window, sessionId, strategy);
     }
 
-    /** Removes the chat's worktree and deletes its branch; the chat stays, read-only. */
     async worktreeDiscard(window: WindowPort, sessionId: unknown): Promise<void> {
-        const { live, worktree } = await this.worktreeOf(window, sessionId, true);
-        this.stopAgent(live);
-        await this.worktreeCall(() => removeWorktree(this.worktreeInfo(live), { deleteBranch: true }));
-        this.emit(live, { type: 'worktree', worktree: { ...worktree, removed: true } });
-        this.setPendingCount(live, 0);
-        await this.hook('review.forget', () => this.options.review?.forget?.(live.state.id));
-        await this.options.store.saveNow(live.state);
-        this.sessionsChanged();
-    }
-
-    /** The chat and its worktree, for a worktree call of a window that has the chat's folder open. */
-    private async worktreeOf(window: WindowPort, sessionId: unknown, mutating = false): Promise<{ live: Live; worktree: SessionWorktree }> {
-        this.remember(window);
-        const live = await this.open(window, sessionId);
-        if (this.options.rootOf(window) !== live.root) {
-            throw new Error(`This chat belongs to ${live.root}; open that folder to manage its worktree.`);
-        }
-        const worktree = live.state.worktree;
-        if (!worktree) {
-            throw new Error('This chat does not have a worktree.');
-        }
-        if (mutating) {
-            if (worktree.removed) {
-                throw new Error('The worktree of this chat was discarded.');
-            }
-            if (worktree.owner === 'futures') {
-                throw new Error(FUTURES_OWNED_WORKTREE);
-            }
-            if (live.turnActive) {
-                throw new Error('The agent is still working. Stop it or wait for it to finish, then try again.');
-            }
-        }
-        this.checkWorktreeLocation(worktree);
-        return { live, worktree };
-    }
-
-    /** #531: what worktreeManager needs for a worktree made for a chat that is not tracked yet. */
-    private worktreeInfoOf(sessionId: string, label: string, worktree: SessionWorktree): WorktreeInfo {
-        this.checkWorktreeLocation(worktree);
-        return { sessionId, label, repoRoot: worktree.repoRoot, path: worktree.path, cwd: worktree.cwd, branch: worktree.branch, baseCommit: worktree.baseCommit, createdAt: 0 };
-    }
-
-    /** What worktreeManager needs, rebuilt from the chat's stored record (never from the page). */
-    private worktreeInfo(live: Live): WorktreeInfo {
-        const worktree = live.state.worktree;
-        if (!worktree) {
-            throw new Error('This chat does not have a worktree.');
-        }
-        this.checkWorktreeLocation(worktree);
-        return { sessionId: live.state.id, label: live.state.title, repoRoot: worktree.repoRoot, path: worktree.path, cwd: worktree.cwd, branch: worktree.branch, baseCommit: worktree.baseCommit, createdAt: 0 };
-    }
-
-    /** A worktree record is only acted on when it lies in the IDE's own worktree folder. */
-    private checkWorktreeLocation(worktree: SessionWorktree): void {
-        const storage = this.options.worktreeStorageDir;
-        const inside = (dir: string): boolean => isSameOrInside(dir, worktree.path, this.platform) && path.resolve(worktree.path) !== path.resolve(dir);
-        if (!storage || !(inside(path.resolve(storage)) || inside(this.realStorageDir(storage))) || !isSameOrInside(worktree.path, worktree.cwd, this.platform)) {
-            throw new Error('The worktree of this chat is not one the IDE created.');
-        }
-    }
-
-    private realStorageDir(storage: string): string {
-        if (this.storageReal === undefined) {
-            try {
-                this.storageReal = fs.realpathSync.native(storage);
-            } catch {
-                // Not created yet: try again next time.
-                return path.resolve(storage);
-            }
-        }
-        return this.storageReal ?? path.resolve(storage);
-    }
-
-    private requireWorktreeStorage(): string {
-        if (!this.options.worktreeStorageDir) {
-            throw new Error('Worktrees are not available here.');
-        }
-        return this.options.worktreeStorageDir;
-    }
-
-    /** Runs a worktreeManager call; its refusals reach the page as plain errors with the files involved. */
-    private async worktreeCall<T>(run: () => Promise<T>): Promise<T> {
-        try {
-            return await run();
-        } catch (error) {
-            if (error instanceof WorktreeError) {
-                const files = error.files.length === 0 ? '' : ` Files: ${error.files.slice(0, 8).join(', ')}${error.files.length > 8 ? ` and ${error.files.length - 8} more` : ''}.`;
-                throw new Error(`${error.message}${files}`);
-            }
-            throw new Error(errorMessage(error));
-        }
+        return this.worktrees.discard(window, sessionId);
     }
 
     /** The folder the chat's agent works in: its worktree (AF12), or the project. */
     private workRoot(live: Live): string {
-        const worktree = live.state.worktree;
-        if (!worktree) {
-            return live.root;
-        }
-        if (worktree.removed) {
-            throw new Error('The worktree of this chat was discarded, so it cannot continue. Start a new chat.');
-        }
-        this.checkWorktreeLocation(worktree);
-        return worktree.cwd;
+        return this.worktrees.workRoot(live);
+    }
+
+    /** The chat's worktree is gone: the chat stays, read-only. */
+    private async worktreeRemoved(live: Live, worktree: SessionWorktree): Promise<void> {
+        this.emit(live, { type: 'worktree', worktree: { ...worktree, removed: true } });
+        this.setPendingCount(live, 0);
+        await this.hook('review.forget', () => this.options.review?.forget?.(live.state.id));
+        await this.options.store.saveNow(live.state);
+        this.sessionsChanged();
     }
 
     // ---- Windows and shutdown -------------------------------------------------
