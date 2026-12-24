@@ -295,8 +295,11 @@ test('#106: Cancel stops the batch reader, and a failed read is not remembered f
     const files = Array.from({ length: 40 }, (_, index) => ({ repositoryPath: `d/f${index}.js`, blobSha: `blob${index}`, size: 1 }));
     const controller = new AbortController();
     let disposedWith = null;
+    let reading = () => undefined;
+    const readStarted = new Promise((resolve) => { reading = resolve; });
     const hanging = () => ({
         read: () => new Promise((resolve, reject) => {
+            reading();
             controller.signal.addEventListener('abort', () => reject(new Error('git-cat-file-cancelled')));
         }),
         async dispose(force) {
@@ -311,7 +314,7 @@ test('#106: Cancel stops the batch reader, and a failed read is not remembered f
         assertInside: () => undefined,
         signal: controller.signal,
     }));
-    setTimeout(() => controller.abort(), 20);
+    void readStarted.then(() => controller.abort());
     await assert.rejects(writing, /^Error: git-command-cancelled$/);
     assert.equal(disposedWith, true, 'the reader is killed, not drained');
     assert.equal(store.size, 0, 'nothing half-read is kept');
