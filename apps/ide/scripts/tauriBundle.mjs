@@ -54,7 +54,6 @@ export const APP_FILES = ['package.json', 'THIRD_PARTY_NOTICES.md'];
 /**
  * The runtime packages run as files, with their own dependencies: the TypeScript
  * language server (src/main/lsp/lspHost.ts resolves both from app/package.json).
- * package.json's node-pty is not one: only a test of the extension loads it.
  */
 export const APP_PACKAGES = ['typescript-language-server', 'typescript'];
 

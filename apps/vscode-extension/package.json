@@ -1408,6 +1408,7 @@
     "copy-webpack-plugin": "^13.0.0",
     "eslint": "^9.25.1",
     "globals": "^14.0.0",
+    "node-pty": "1.2.0-beta.18",
     "playwright": "^1.61.1",
     "selfsigned": "^5.5.0",
     "sherpa-onnx": "2.0.4",
