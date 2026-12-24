@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import { isProcessAlive } from '@codexr/core/agent-flow/claudeCodeSessionRegistry';
+import { replaceFile } from '@codexr/core/common/replaceFile';
 
 export { isProcessAlive };
 export { parentPid, processAncestors } from '@codexr/core/host/processTree';
@@ -10,7 +11,7 @@ export { parentPid, processAncestors } from '@codexr/core/host/processTree';
  * asked to stop with SIGTERM, which runs its normal shutdown (servers closed,
  * scene record removed), and is only killed when it does not exit in time.
  *
- * Of the core it uses only what asks the system about a process, so the CLI's `codexr stop` and
+ * Of the core it uses only what asks the system about a process and writes a file, so the CLI's `codexr stop` and
  * the unit tests load it without starting anything.
  */
 
@@ -84,9 +85,7 @@ export function readRawSceneRecord(sceneFile: string): SceneProcessRecord | null
 
 /** Writes the scene record, only for this user to read: it says how to talk to the scene. The project's other chats never find it half written. */
 export async function writeSceneRecord(sceneFile: string, record: SceneProcessRecord): Promise<void> {
-    const temporary = `${sceneFile}.${process.pid}.tmp`;
-    await fs.promises.writeFile(temporary, JSON.stringify(record, null, 2), { mode: 0o600 });
-    await fs.promises.rename(temporary, sceneFile);
+    await replaceFile(sceneFile, JSON.stringify(record, null, 2), { mode: 0o600 });
 }
 
 /**

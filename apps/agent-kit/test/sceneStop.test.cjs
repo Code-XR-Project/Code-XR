@@ -55,7 +55,7 @@ test('AI-24: who reads the scene record while it is written again finds the old 
     let reads = 0;
     for (let round = 0; round < 50; round += 1) {
         let written = false;
-        const writing = writeSceneRecord(file, { url: `round-${round}`, pid: 1, padding: 'x'.repeat(400) }).then(() => { written = true; });
+        const writing = writeSceneRecord(file, { url: `round-${round}`, pid: 1, padding: 'x'.repeat(400) }).finally(() => { written = true; });
         while (!written) {
             assert.notEqual(readRawSceneRecord(file), null, `round ${round}`);
             reads += 1;

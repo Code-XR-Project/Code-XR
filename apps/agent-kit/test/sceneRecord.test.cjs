@@ -71,7 +71,8 @@ test('before a new scene, the one of a process that serves and does not answer i
     writeRecordOf(other);
     const gone = once(other.child, 'exit');
     await kit.runtime.replaceOther();
-    assert.deepEqual(await gone, [null, 'SIGTERM']);
+    // Windows has no signals: the process is ended, with code 1.
+    assert.deepEqual(await gone, process.platform === 'win32' ? [1, null] : [null, 'SIGTERM']);
 });
 
 test('one that is closing gets its time, and a program that serves nothing is not touched', async () => {
