@@ -12,7 +12,7 @@ const path = require('node:path');
 const common = path.join(__dirname, '..', '..', 'out', 'core', 'common');
 const { relativeInside, slashPathInside, isSameOrInside, isBelow } = require(path.join(common, 'containment.js'));
 const { escapeHtml } = require(path.join(common, 'escapeHtml.js'));
-const { replaceFile } = require(path.join(common, 'replaceFile.js'));
+const { replaceFile, renameWithRetry } = require(path.join(common, 'replaceFile.js'));
 const { SerialQueue, KeyedSerialQueue } = require(path.join(common, 'serialTasks.js'));
 
 const CONTAINMENT = [
@@ -118,4 +118,18 @@ test('slashPathInside gives forward slashes on both platforms, and null outside'
 
 test('escapeHtml leaves nothing that can open a tag or close an attribute', () => {
     assert.equal(escapeHtml(`<a href="x" title='y'>&amp;ñ`), '&#60;a href=&#34;x&#34; title=&#39;y&#39;&#62;&#38;amp;ñ');
+});
+
+test('renameWithRetry waits on Windows for a target somebody holds, and gives up at once elsewhere', async (t) => {
+    const refused = Object.assign(new Error('held'), { code: 'EPERM' });
+    let left = 2;
+    let calls = 0;
+    t.mock.method(fs.promises, 'rename', async () => { calls += 1; if (left-- > 0) { throw refused; } });
+    await renameWithRetry('a', 'b', 'win32');
+    assert.equal(calls, 3);
+    left = 1;
+    await assert.rejects(renameWithRetry('a', 'b', 'linux'), refused);
+    left = 1;
+    refused.code = 'ENOENT';
+    await assert.rejects(renameWithRetry('a', 'b', 'win32'), refused);
 });

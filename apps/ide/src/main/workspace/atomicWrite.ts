@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { Stats } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { renameWithRetry } from '@codexr/core/common/replaceFile';
 
 /**
  * #507: crash-safe saves, the Node twin of src-tauri/src/atomic_file.rs. The
@@ -17,8 +18,6 @@ import path from 'node:path';
  */
 export type WriteMode = 'replaced' | 'in-place';
 
-const RETRY_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
-
 async function writeInPlace(file: string, data: string | Uint8Array): Promise<WriteMode> {
     const handle = await fs.open(file, 'w');
     try {
@@ -32,23 +31,6 @@ async function writeInPlace(file: string, data: string | Uint8Array): Promise<Wr
 
 function mustWriteInPlace(stats: Stats): boolean {
     return stats.isSymbolicLink() || stats.nlink > 1;
-}
-
-async function renameWithRetry(from: string, to: string, platform: NodeJS.Platform): Promise<void> {
-    let delay = 10;
-    for (let attempt = 0; ; attempt += 1) {
-        try {
-            await fs.rename(from, to);
-            return;
-        } catch (error) {
-            const code = (error as NodeJS.ErrnoException).code ?? '';
-            if (platform !== 'win32' || attempt >= 5 || !RETRY_CODES.has(code)) {
-                throw error;
-            }
-            await new Promise((resolve) => setTimeout(resolve, delay));
-            delay *= 2;
-        }
-    }
 }
 
 /** Writes `data` to `file` (created if missing), atomically where it can; says how. */
