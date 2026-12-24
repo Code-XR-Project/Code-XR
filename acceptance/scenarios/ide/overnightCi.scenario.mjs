@@ -9,7 +9,7 @@ import path from 'node:path';
 import { REPO_ROOT } from '../../lib/project.mjs';
 import { repoFile, runIdeUnitTests } from '../../lib/overnightHelpers.mjs';
 
-const TIMING_TESTS = ['agentSessions', 'agentsChat', 'extensionHost', 'lspEdits', 'watcher'];
+const TIMING_TESTS = ['agentSessions', 'agentsChat', 'extensionHost', 'lspEdits'];
 const REPEAT = 3;
 
 /** The lines of a workflow job's steps, by step name (a minimal reader: `- name:` blocks). */
@@ -97,10 +97,11 @@ export default {
             const read = (name) => repoFile(`apps/ide/test/${name}.test.ts`);
             assert.match(read('agentsChat'), /bothInFlight/);
             assert.match(read('lspEdits'), /t\.mock\.timers\.enable/);
-            assert.match(read('watcher'), /wake = resolve/);
+            // The watcher and its test live in the Rust core (epic #1239, IDE-1): it waits on the channel the watch reports to.
+            assert.match(repoFile('apps/ide/src-tauri/src/watcher.rs'), /receiver\.recv_timeout/);
             return true;
         });
-        await evidence.check(`The five timing tests pass ${REPEAT} times in a row (${TIMING_TESTS.join(', ')})`, () => {
+        await evidence.check(`The timing tests of the unit suite pass ${REPEAT} times in a row (${TIMING_TESTS.join(', ')})`, () => {
             const runs = [];
             for (let i = 0; i < REPEAT; i += 1) {
                 const run = runIdeUnitTests(TIMING_TESTS);
