@@ -97,13 +97,3 @@ export function normalizeLocalBaseUrl(raw: string): string {
 export function serverRoot(baseUrl: string): string {
     return baseUrl.replace(/\/v1$/, '');
 }
-
-/** A short label for an endpoint: `Ollama, qwen2.5-coder` style lists use it. */
-export function describeEndpoint(baseUrl: string): string {
-    try {
-        const url = new URL(baseUrl);
-        return url.host;
-    } catch {
-        return baseUrl;
-    }
-}

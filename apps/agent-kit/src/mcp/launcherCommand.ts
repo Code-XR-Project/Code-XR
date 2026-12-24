@@ -6,16 +6,19 @@ import { AgentVoiceMailbox } from '@codexr/core/voice/agentVoiceMailbox';
 import type { McpToolHandler, McpToolResult } from '@codexr/core/agent-context/mcpProtocol';
 import type { FileMetrics } from '@codexr/core/agent-context/analysisFiles';
 import type { FunctionMetric } from '@codexr/core/metrics/functionMetrics';
-import type { HeadsetAccess, KitRuntime, MeasuredTurn, RuntimeStatus } from '../runtime/kitRuntime';
+import type { LanLink } from '@codexr/core/server/lanLinks';
+import type { KitRuntime, MeasuredTurn, RuntimeStatus } from '../runtime/kitRuntime';
 import { defaultExportFolder } from '../runtime/sceneExport';
 import type { SceneLinkRequest } from '../runtime/sceneLink';
 import type { ShareNews, ShareStatus } from '../runtime/sceneShare';
 import { normalizeSettings, type KitSettings, type SettingValue } from '../settings/kitSettings';
-import { cleanChats, chatsOf, failedClause, keptClause } from './cleanChats';
+import { chatsOf, failedClause, keptClause } from '@codexr/core/agent-flow/claudeCodeChats';
+import { cleanChats } from './cleanChats';
 import { runConfig, showValue } from './launcherConfig';
 import { describeHeadset, describeSharing, runShare, SHARE_USAGE, shareLine } from './launcherShare';
 import { completionTable } from './launcherCompletion';
 import { helpText, hotspotsText, isCommand, matchFile, metricsText, turnText } from './launcherReports';
+import { sessionOf, unquote } from '../cli/typedText';
 
 /**
  * `/code-xr` and its arguments (launcherReports.ts lists them) in Claude Code,
@@ -106,7 +109,7 @@ export interface LauncherActions extends AgentActions {
     forgetTurns(sessionIds: readonly string[]): void;
     showFile(relativePath: string): Promise<PageAnswer>;
     replayTurns(sessionId: string, turns: number): Promise<PageAnswer>;
-    openForHeadset(): Promise<HeadsetAccess>;
+    openForHeadset(): Promise<LanLink>;
     exportScene(destination: string): Promise<string>;
     shareDownload(): ReturnType<KitRuntime['shareDownload']>;
     share(): Promise<ShareStatus>;
@@ -184,7 +187,7 @@ function describeStatus(status: RuntimeStatus): string {
 
 /** The folder an export goes to: a new one, or a dated one inside a folder that exists. */
 export function exportDestination(typed: string, root: string, target: string): string {
-    const bare = typed.replace(/^@/, '').replace(/^(["'])(.*)\1$/, '$2');
+    const bare = unquote(typed.replace(/^@/, ''));
     const dated = defaultExportFolder(target);
     if (!bare) {
         return dated;
@@ -432,8 +435,6 @@ export function answerOtherChats(options: LauncherOptions): (request: SceneLinkR
 
 /** These are about the chat they are typed in, not about the scene. */
 const OF_THE_CHAT = new Set(['help', 'turn', 'clean-chats']);
-
-const sessionOf = (args: Record<string, unknown>): string => (typeof args['session'] === 'string' ? args['session'].trim() : '');
 
 /** What the plugin tells its server without anybody typing /code-xr: it can never open a scene (#1162). */
 export function pluginEventHandler(options: LauncherOptions, asksOwner = true): McpToolHandler {

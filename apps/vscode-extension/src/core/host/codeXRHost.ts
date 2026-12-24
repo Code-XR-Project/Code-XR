@@ -91,6 +91,8 @@ export type HostSignal =
     | { readonly kind: 'refresh'; readonly view: 'servers' | 'activeServers' }
     | { readonly kind: 'state'; readonly key: 'pythonEnv.uiLocked' | 'pythonEnv.retryAvailable'; readonly value: boolean }
     | { readonly kind: 'revealSidebar' }
+    /** Show the page of a server that is already running. */
+    | { readonly kind: 'openServer'; readonly serverId: string }
     | { readonly kind: 'openServerSettings' };
 
 export interface HostPromptOptions {

@@ -5,8 +5,9 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..', '..');
-const { readAssembledRuntime } = require(path.join(root, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { installCommonRuntime, readAssembledRuntime } = require(path.join(root, 'test', 'helpers', 'runtimeAssembly.cjs'));
 const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8');
+const shippedAssets = () => require('../../out/core/analysis/scene-assets/sceneAssets.js').XR_SCENE_ASSETS.map(({ outputName }) => outputName);
 
 test('dependency graph is a first-class analysis table mode', () => {
   const table = readAssembledRuntime('analysis-table', 'analysisTableRuntime.js');
@@ -195,10 +196,9 @@ test('file scope projection keeps symbols and aggregates other project files', (
 });
 
 test('render budget runtime is packaged before dependency rendering', () => {
-  const parser = read('src/core/analysis/parsers/directoryXRParser.ts');
   const template = read('templates/xr/file/xr-visualization.html');
   const budget = readAssembledRuntime('render-budget', 'renderBudgetRuntime.js');
-  assert.match(parser, /RENDER_BUDGET_RUNTIME_OUTPUT_NAME/);
+  assert.ok(shippedAssets().includes('renderBudgetRuntime.js'));
   assert.ok(template.indexOf('codexrCommonRuntime.js') < template.indexOf('dependencyGraphRuntime.js'));
   assert.ok(template.indexOf('renderBudgetRuntime.js') < template.indexOf('dependencyGraphRuntime.js'));
   assert.ok(template.indexOf('dependencyVisualBudgetRuntime.js') < template.indexOf('dependencyGraphRuntime.js'));
@@ -267,7 +267,6 @@ test('dependency detail override combines with performance conservatively', () =
 
 test('dependency graph keeps density control local and packages diagnostics', () => {
   const runtime = readAssembledRuntime('dependency-graph', 'dependencyGraphRuntime.js');
-  const parser = read('src/core/analysis/parsers/directoryXRParser.ts');
   assert.match(runtime, /Detail: /);
   assert.match(runtime, /setDetailOverride/);
   assert.match(runtime, /CodeXRCommonRuntime\?\.createTooltip/);
@@ -279,8 +278,8 @@ test('dependency graph keeps density control local and packages diagnostics', ()
   assert.match(runtime, /'data-codexr-interactive': 'true'/);
   assert.match(runtime, /connectorTarget/);
   assert.doesNotMatch(runtime, /detailOverride: state\.snapshot/);
-  assert.match(parser, /DEPENDENCY_VISUAL_BUDGET_RUNTIME_OUTPUT_NAME/);
-  assert.match(parser, /CODEXR_DEBUG_RUNTIME_OUTPUT_NAME/);
+  assert.ok(shippedAssets().includes('dependencyVisualBudgetRuntime.js'));
+  assert.ok(shippedAssets().includes('codexrDebugRuntime.js'));
 });
 
 test('render budget degrades and recovers with hysteresis', () => {
@@ -387,23 +386,12 @@ test('dependency metric axes use readable shared scales', () => {
   assert.ok(Object.keys(details).every(key => !String(details[key]).includes('\n')));
 });
 
-test('directory XR parser packages the dependency runtime', () => {
-  const parser = read('src/core/analysis/parsers/directoryXRParser.ts');
+test('the XR scene packages the dependency runtime', () => {
   const template = read('templates/xr/file/xr-visualization.html');
-  assert.match(parser, /CODEXR_COMMON_RUNTIME_OUTPUT_NAME/);
-  assert.match(parser, /readCodeXrCommonRuntimeContent/);
-  assert.match(parser, /DEPENDENCY_GRAPH_RUNTIME_OUTPUT_NAME/);
-  assert.match(template, /codexrCommonRuntime\.js/);
-  assert.match(template, /dependencyGraphRuntime\.js/);
-});
-
-test('file XR parser packages the dependency runtime', () => {
-  const parser = read('src/core/analysis/parsers/fileXRParser.ts');
-  assert.match(parser, /copyCodeXrCommonRuntimeToOutput/);
-  assert.match(parser, /CODEXR_COMMON_RUNTIME_OUTPUT_NAME/);
-  assert.match(parser, /copyDependencyGraphRuntimeToOutput/);
-  assert.match(parser, /DEPENDENCY_GRAPH_RUNTIME_OUTPUT_NAME/);
-  assert.match(parser, /copyAnalysisModeRuntimeToOutput/);
+  for (const name of ['codexrCommonRuntime.js', 'dependencyGraphRuntime.js', 'analysisModeRuntime.js']) {
+    assert.ok(shippedAssets().includes(name), name);
+    assert.ok(template.includes(name), name);
+  }
 });
 
 test('analysis mode coordinator deactivates the previous view before activating the next one', async () => {
@@ -542,6 +530,7 @@ async function runNormalRefreshScenario(initialDataSource) {
       renormalizeAll() {},
     },
   };
+  installCommonRuntime(context);
   vm.runInNewContext(source, context);
 
   sharedRuntime.applySharedState({
@@ -596,8 +585,8 @@ test('XR live reload signals normal analysis readiness after Babia stabilization
   assert.match(source, /CodeXRNormalAnalysisRefreshRuntime/);
   assert.match(source, /waitForChartsStable/);
   assert.match(source, /codexr-normal-analysis-refreshed/);
-  assert.match(source, /dataRefresh-boats-settled/);
-  assert.match(source, /analysis-updated-boats-settled/);
+  // The reasons themselves are pinned step by step in liveReloadClient.test.cjs.
+  assert.match(source, /reason \+ '-boats-settled'/);
 });
 
 test('dependency server preserves cached datasets and no longer accepts granularity', () => {
@@ -644,7 +633,6 @@ test('LivePanel dependency graph summary REST endpoint is thin and reuses the ex
   assert.match(server, /public async handleDependencyGraphSummary\(/);
   assert.match(server, /this\.dependencyGraphService\.getAvailability\(\)/);
   assert.match(server, /scope\.kind !== 'directory'/);
-  assert.match(server, /this\.dependencyGraphService\.isBusy\(\)/);
   assert.match(server, /await this\.dependencyGraphService\.analyze\(\)/);
 });
 

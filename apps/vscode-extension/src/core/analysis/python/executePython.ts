@@ -60,14 +60,8 @@ function scriptFailureOf(result: unknown): Partial<PythonScriptFailure> | undefi
 }
 
 /**
- * Utility para ejecutar análisis Python
- * 
- * Esta clase:
- * - Recibe el tipo de análisis y sesión
- * - Determina qué script Python ejecutar  
- * - Ejecuta el análisis y retorna los datos JSON
+ * Runs the Python backend for a session and returns the JSON it prints.
  */
-
 export class ExecutePython {
     private venvManager: VenvManager;
     private context: ExtensionContextPaths;
@@ -117,14 +111,14 @@ export class ExecutePython {
         return result;
     }
 
-      public async executeDependencyAnalysis(
-          targetPath: string,
-          targetType: 'file' | 'directory',
-          deep: boolean,
-          cachePath?: string,
-          refreshRequestPath?: string,
-          projectRoot?: string,
-      ): Promise<PythonPayload> {
+    public async executeDependencyAnalysis(
+        targetPath: string,
+        targetType: 'file' | 'directory',
+        deep: boolean,
+        cachePath?: string,
+        refreshRequestPath?: string,
+        projectRoot?: string,
+    ): Promise<PythonPayload> {
         const args = [
             '--mode', 'dependencies',
             '--type', targetType,
@@ -133,23 +127,23 @@ export class ExecutePython {
         if (deep) {
             args.push('--deep');
         }
-          if (cachePath) {
-              args.push('--cache', cachePath);
-          }
-          if (refreshRequestPath) {
-              args.push('--dependency-refresh', refreshRequestPath);
-          }
-          if (projectRoot) {
-              args.push('--project-root', projectRoot);
-          }
-          return this.executePythonScript('main.py', args);
-      }
+        if (cachePath) {
+            args.push('--cache', cachePath);
+        }
+        if (refreshRequestPath) {
+            args.push('--dependency-refresh', refreshRequestPath);
+        }
+        if (projectRoot) {
+            args.push('--project-root', projectRoot);
+        }
+        return this.executePythonScript('main.py', args);
+    }
 
     /**
-     * Ejecuta análisis Python según el tipo de análisis
-     * 
-     * @param session - Sesión de análisis unificada
-     * @returns Promise con los datos JSON del análisis
+     * Runs the Python analysis the session asks for
+     *
+     * @param session - The analysis session
+     * @returns The JSON data of the analysis
      */
     public async executeAnalysis(
         session: UnifiedAnalysisSession,
@@ -167,20 +161,12 @@ export class ExecutePython {
             });
 
             try {
-                if (session.analysisMode === 'LivePanel' && session.targetType === 'file') {
-                    logger.debug('File LivePanel analysis requested');
-                    return await this.executeFileAnalysis(session, progress);
-                } else if (session.analysisMode === 'LivePanel' && session.targetType === 'directory') {
-                    logger.debug('Directory LivePanel analysis requested');
-                    return await this.executeDirectoryAnalysis(session, progress);
-                } else if (session.analysisMode === 'VisualizeDOM' && session.targetType === 'file') {
-                    logger.debug('HTML DOM analysis requested');
+                if (session.analysisMode === 'VisualizeDOM' && session.targetType === 'file') {
                     return await this.executeHTMLDOMAnalysis(session, progress);
-                } else if (session.analysisMode === 'XR') {
-                    logger.debug('XR analysis requested');
-                    return await this.executeXRAnalysis(session, progress);
                 }
-
+                if (session.analysisMode === 'LivePanel' || session.analysisMode === 'XR') {
+                    return await this.executeCodeAnalysis(session, progress);
+                }
                 throw new Error(`Unknown analysis combination: ${session.analysisMode} + ${session.targetType}`);
             } catch (error) {
                 logger.error('Error during Python analysis:', error);
@@ -199,94 +185,27 @@ export class ExecutePython {
         );
     }
 
-    private async executeFileAnalysis(
-        session: UnifiedAnalysisSession,
-        progress?: HostProgress,
-    ): Promise<PythonPayload> {
-        logger.debug(() => `Executing file analysis for: ${session.targetPath}`);
-
-        try {
-            const args = [
-                '--mode', 'livePanel',
-                '--type', 'file',
-                '--target', session.targetPath,
-            ];
-
-            logger.debug(() => `Executing file analysis with args: ${args.join(' ')}`);
-            const result = await this.executePythonScript('main.py', args, progress);
-            return this.finishAnalysis(result, 'File analysis', progress);
-        } catch (error) {
-            logger.error('Error during file analysis:', error);
-            throw error;
-        }
-    }
-
-    private async executeDirectoryAnalysis(
-        session: UnifiedAnalysisSession,
-        progress?: HostProgress,
-    ): Promise<PythonPayload> {
-        logger.debug('Executing directory analysis...');
-        logger.debug(() => `Will analyze directory: ${session.targetPath}`);
-        logger.debug(() => `Analysis mode: ${session.analysisMode}`);
-
-        try {
-            const isDeepAnalysis = session.isDeep;
-            const args = [
-                '--mode', 'livePanel',
-                '--type', 'directory',
-                '--target', session.targetPath,
-            ];
-
+    /** The metrics of a file or a directory, for a LivePanel or an XR scene. */
+    private async executeCodeAnalysis(session: UnifiedAnalysisSession, progress: HostProgress): Promise<PythonPayload> {
+        const xr = session.analysisMode === 'XR';
+        const directory = session.targetType === 'directory';
+        const args = ['--mode', xr ? 'xr' : 'livePanel', '--type', session.targetType, '--target', session.targetPath];
+        if (directory) {
             logger.debug('Python coordinator will scan and filter directory contents internally');
-            progress?.report({ message: 'Preparing directory analysis...' });
-
-            if (isDeepAnalysis) {
-                logger.debug('Deep analysis requested');
+            const kind = xr ? (session.isDeep ? 'deep XR' : 'XR directory') : 'directory';
+            progress.report({ message: `Preparing ${kind} analysis...` });
+            if (session.isDeep) {
                 args.push('--deep');
             }
-
-            logger.debug(() => `Executing with args: ${args.join(' ')}`);
-
-            const result = await this.executePythonScript('main.py', args, progress);
-            return this.finishAnalysis(result, 'Directory analysis', progress);
-        } catch (error) {
-            logger.error('Error during directory analysis:', error);
-            throw error;
         }
-    }
-
-    private async executeXRAnalysis(
-        session: UnifiedAnalysisSession,
-        progress?: HostProgress,
-    ): Promise<PythonPayload> {
-        logger.debug(() => `Executing XR analysis for: ${session.targetPath}`);
-        logger.debug(() => `Target type: ${session.targetType}`);
-
-        try {
-            const args = [
-                '--mode', 'xr',
-                '--type', session.targetType,
-                '--target', session.targetPath,
-            ];
-
-            if (session.targetType === 'directory') {
-                logger.debug('XR_ANALYSIS: Python coordinator will scan and filter directory contents internally');
-                progress?.report({ message: session.isDeep ? 'Preparing deep XR analysis...' : 'Preparing XR directory analysis...' });
-                if (session.isDeep) {
-                    logger.debug('XR_ANALYSIS: Adding --deep flag for deep directory analysis');
-                    args.push('--deep');
-                }
-            }
-
-            logger.debug(() => `XR_ANALYSIS: Starting XR analysis with main.py, args: ${args.join(' ')}`);
-            progress?.report({ message: 'Starting XR analysis...' });
-
-            const result = await this.executePythonScript('main.py', args, progress);
-            return this.recoverXRResult(result, session, progress);
-        } catch (error) {
-            logger.error('XR_ANALYSIS: Error during XR analysis:', error);
-            throw error;
+        if (xr) {
+            progress.report({ message: 'Starting XR analysis...' });
         }
+
+        const result = await this.executePythonScript('main.py', args, progress);
+        return xr
+            ? this.recoverXRResult(result, session, progress)
+            : this.finishAnalysis(result, directory ? 'Directory analysis' : 'File analysis', progress);
     }
 
     /**
@@ -572,7 +491,7 @@ export class ExecutePython {
             }
             return {
                 success: false,
-                error: `Python script failed with exit code ${code}`,
+                error: this.backendMessage(stdout) ?? `Python script failed with exit code ${code}`,
                 stderr,
                 stdout,
             };
@@ -591,6 +510,16 @@ export class ExecutePython {
                 error: parseError instanceof Error ? parseError.message : String(parseError),
                 rawOutput: stdout,
             };
+        }
+    }
+
+    /** What the backend printed about its own failure: `{error: true, message}`, or the text in `error`. */
+    private backendMessage(stdout: string): string | undefined {
+        try {
+            const { error, message } = this.parsePythonOutput(stdout) as { error?: unknown; message?: unknown };
+            return [message, error].find((text): text is string => typeof text === 'string' && text !== '');
+        } catch {
+            return undefined;
         }
     }
 

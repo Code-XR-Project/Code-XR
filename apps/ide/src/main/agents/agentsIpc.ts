@@ -5,8 +5,7 @@ import type { AgentServices } from './agentsRuntime.ts';
 import { agentMcpView } from './mcp/agentMcpServers.ts';
 import { checkedRef } from './mcp/agentMcpSelection.ts';
 import type { FunctionsSnapshot } from './tools/analysisState.ts';
-
-type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void;
+import type { IpcHandle } from '../ipcHandle.ts';
 
 /**
  * The main-process side of `window.codexr.agents`, registered through ipc.ts's
@@ -15,7 +14,7 @@ type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: un
  * data. Chats belong to the folder open in the calling window.
  */
 export function registerAgentHandlers(
-    handle: Handle,
+    handle: IpcHandle,
     agents: AgentServices,
     analysisOutput: (contents: WebContents) => string | null,
     functionMetrics?: (contents: WebContents) => FunctionsSnapshot | null,

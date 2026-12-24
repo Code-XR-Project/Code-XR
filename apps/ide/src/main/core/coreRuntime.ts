@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from '../host/desktop.ts';
+import { app } from '../host/desktop.ts';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,6 +6,7 @@ import { getHost, initializeHost } from '@codexr/core/host/hostRegistry';
 import { setServerBindHost } from '@codexr/core/server/serverBindHost';
 import { setLocalSceneLibraries } from '@codexr/core/server/http/localSceneLibraries';
 import { IPC_EVENTS, type HostNotification, type ProgressEvent } from '../../shared/api.ts';
+import { broadcast } from '../broadcast.ts';
 import { createIdeHost } from './ideHost.ts';
 import { PythonEnvironmentService } from '../python/pythonEnvironment.ts';
 import { AnalysisService } from '../analysis/analysisService.ts';
@@ -94,12 +95,4 @@ export function startCore(options: { readonly isSmoke: boolean }): CoreServices 
         }
     });
     return { python, analysis, cloudflared, metrics, servers, codexrSettings, analyses };
-}
-
-function broadcast(event: string, payload: unknown): void {
-    for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.webContents.isDestroyed()) {
-            win.webContents.send(event, payload);
-        }
-    }
 }

@@ -17,7 +17,7 @@ import {
 } from '../../../core/chat-sync/chatSync';
 import { cachedLinkApps } from '../../../core/chat-sync/openInEnvironment';
 import { openTargets, usableOpenTargets, type OpenTarget, type OpenTargetEnvironment } from '../../../core/chat-sync/openTargets';
-import { findOnPath } from '../../../core/voice/claudeCodeInterpreter';
+import { findOnPath } from '../../../core/agent-cli/claudeCli';
 import { agentFlowWorkspaceRoot } from './agentFlowCommands';
 import { CONTINUE_ON_CLAUDE_AI_COMMAND } from './claudeSessionCommands';
 

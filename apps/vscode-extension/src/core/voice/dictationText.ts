@@ -1,4 +1,5 @@
 import { SPEECH_PIECE_MAX_BYTES, float32ToPcm16, type SpeechLang } from './speechProtocol';
+import { langOf } from '../common/lang';
 
 /**
  * #951: the text side of dictation, shared by the Code-XR IDE's chat composer
@@ -38,14 +39,9 @@ export function pcmPieces(samples: Float32Array): string[] {
     return pieces;
 }
 
-export type DictationLanguageSetting = 'auto' | 'en' | 'es';
-
 /** The dictation's language: the setting, or the interface's language when it says `auto`. */
 export function dictationLanguage(setting: unknown, uiLocale: string): SpeechLang {
-    if (setting === 'en' || setting === 'es') {
-        return setting;
-    }
-    return /^es\b/i.test(uiLocale) ? 'es' : 'en';
+    return setting === 'en' || setting === 'es' ? setting : langOf(uiLocale);
 }
 
 /**

@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseAgentCost } from '@codexr/core/agent-prompts/agentActivity';
+import { slashPathInside } from '@codexr/core/common/containment';
 import type {
     AuthMethod,
     AvailableCommand,
@@ -76,11 +77,7 @@ function workspaceFile(uri: string, root: string | null): string | null {
     } catch {
         return null;
     }
-    const relative = path.relative(root, absolute);
-    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
-        return null;
-    }
-    return relative.split(path.sep).join('/');
+    return slashPathInside(root, absolute) || null;
 }
 
 /**

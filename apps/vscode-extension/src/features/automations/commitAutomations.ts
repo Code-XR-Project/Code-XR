@@ -1,9 +1,9 @@
-import * as childProcess from 'child_process';
 import * as vscode from 'vscode';
+import { runGit } from '../../core/common/gitCli';
 import { AutomationEngine, type EngineClock, type RunRequest, type RunResult } from '../../core/automations/automationEngine';
 import { describeTrigger, readStoredAutomation, type Automation } from '../../core/automations/automations';
 import { commitLabel } from '../../core/automations/commitTrigger';
-import { changedFiles, dependencyCycles, measureCommit, type GitRun } from '../../core/automations/commitMeasure';
+import { changedFiles, dependencyCycles, measureCommit } from '../../core/automations/commitMeasure';
 import { DEFAULT_PROMPTS } from '../../core/automations/promptTemplate';
 import { ExecutePython } from '../../core/analysis/python/executePython';
 import { getLogger } from '../../platform/logging/sink';
@@ -39,11 +39,6 @@ interface GitApi {
     onDidOpenRepository: vscode.Event<GitRepository>;
 }
 interface GitExtensionExports { getAPI(version: 1): GitApi }
-
-const gitRun: GitRun = (cwd, args) => new Promise((resolve, reject) => {
-    childProcess.execFile('git', ['-c', 'core.quotepath=false', '--no-pager', ...args], { cwd, maxBuffer: 64 * 1024 * 1024, timeout: 30_000, windowsHide: true, encoding: 'utf8' },
-        (error, stdout) => (error ? reject(error) : resolve({ stdout })));
-});
 
 /** The automations a setting value describes; entries that do not check out are dropped (and logged). */
 export function automationsFromSetting(value: unknown): Automation[] {
@@ -96,8 +91,8 @@ class RepositoryAutomations implements vscode.Disposable {
             run: (request) => this.notify(request),
             measure: async (commit, triggers) => {
                 const metrics = await measureCommit({
-                    git: gitRun,
-                    functionMetrics: (target, kind, root) => this.python.executeFunctionMetrics(target, kind, root),
+                    git: runGit,
+                    measureFiles: (target, files) => this.python.executeFunctionMetricsForFiles(target, files),
                     dependencyGraph: (root) => this.python.executeDependencyAnalysis(root, 'directory', true),
                 }, { root: this.root, from: commit.base, to: commit.sha, files: commit.files, triggers, cyclesBefore: this.cycles });
                 if (metrics.cyclesAfter) {
@@ -146,12 +141,12 @@ class RepositoryAutomations implements vscode.Disposable {
             return;
         }
         try {
-            const parents = async (sha: string): Promise<string[]> => (await gitRun(this.root, ['rev-list', '--parents', '-n', '1', sha])).stdout.trim().split(/\s+/).slice(1);
+            const parents = async (sha: string): Promise<string[]> => (await runGit(this.root, ['rev-list', '--parents', '-n', '1', sha])).stdout.trim().split(/\s+/).slice(1);
             const [currentParents, previousParents, subject, files] = await Promise.all([
                 parents(current),
                 parents(previous).catch(() => []),
-                gitRun(this.root, ['log', '-1', '--format=%s', current]).then((result) => result.stdout.trim(), () => ''),
-                changedFiles(gitRun, this.root, previous, current).catch(() => []),
+                runGit(this.root, ['log', '-1', '--format=%s', current]).then((result) => result.stdout.trim(), () => ''),
+                changedFiles(runGit, this.root, previous, current).catch(() => []),
             ]);
             await this.engine.headMoved({ previous, current, currentParents, previousParents }, { sha: current, base: previous, label: commitLabel(current, subject), files });
         } catch (error) {

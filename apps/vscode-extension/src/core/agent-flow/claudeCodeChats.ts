@@ -18,7 +18,9 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
-import { type AgentTraceSource, claudeCodeTranscriptFiles, claudeCodeTranscriptLive, claudeConfigDir, type DiscoveryOptions, isWithinRoot } from './agentTraceSources';
+import { isSameOrInside } from '../common/containment';
+import { type AgentTraceSource, claudeCodeTranscriptFiles, claudeCodeTranscriptLive, type DiscoveryOptions } from './agentTraceSources';
+import { claudeConfigDir } from './sessionStores';
 
 export interface DeleteClaudeCodeChatsOptions {
     /** The analysed folder: chats whose working directory is it or a folder inside it. */
@@ -68,7 +70,7 @@ function safeEntry(entry: string, projects: string, kind: 'file' | 'dir'): strin
     if (stat.isSymbolicLink() || (kind === 'file' ? !stat.isFile() : !stat.isDirectory())) { return null; }
     let real: string;
     try { real = fs.realpathSync(entry); } catch { return null; }
-    return real !== projects && isWithinRoot(projects, real) ? real : null;
+    return real !== projects && isSameOrInside(projects, real) ? real : null;
 }
 
 type Skip = DeleteClaudeCodeChatsResult['skipped'][number];
@@ -125,7 +127,7 @@ export function deleteClaudeCodeChats(options: DeleteClaudeCodeChatsOptions): De
     const discoveryOptions = { claudeConfigDir: configDir, limit: ALL };
     const transcripts = claudeCodeTranscriptFiles(options.root, discoveryOptions)
         // Only a transcript that says where it ran: the folder name alone is lossy.
-        .filter((transcript) => transcript.cwd !== null && isWithinRoot(options.root, transcript.cwd) && SESSION_ID.test(transcript.sessionId));
+        .filter((transcript) => transcript.cwd !== null && isSameOrInside(options.root, transcript.cwd) && SESSION_ID.test(transcript.sessionId));
     const byId = new Map(transcripts.map((transcript) => [transcript.sessionId, transcript.file]));
     const except = options.exceptSessionId ? normalizeId(options.exceptSessionId) : null;
     for (const sessionId of requestedIds(options.sessionIds, () => [...byId.keys()])) {
@@ -167,4 +169,27 @@ export function deleteClaudeCodeChatOrExplain(root: string, source: AgentTraceSo
     const [deleted] = result.deleted;
     if (!deleted) { throw new Error(skipMessage(result.skipped[0])); }
     return deleted;
+}
+
+export const chatsOf = (count: number): string => `${count} Claude Code chat${count === 1 ? '' : 's'}`;
+
+/** What was kept, in one clause; empty when nothing was. */
+export function keptClause(result: DeleteClaudeCodeChatsResult): string {
+    const live = result.skipped.filter((skip) => skip.reason === 'live').length;
+    const parts = [
+        ...(result.skipped.some((skip) => skip.reason === 'excepted') ? ['this chat'] : []),
+        ...(live ? [`${live} live one${live === 1 ? '' : 's'}`] : []),
+    ];
+    return parts.length ? ` Kept: ${parts.join(' and ')}.` : '';
+}
+
+/** The chats that could not be deleted (not live, not this one), with why. */
+export function failures(result: DeleteClaudeCodeChatsResult): DeleteClaudeCodeChatsResult['skipped'] {
+    return result.skipped.filter((skip) => skip.reason === 'failed' || skip.reason === 'unsafe');
+}
+
+/** The chats that could not be deleted, in one clause; empty when none. */
+export function failedClause(result: DeleteClaudeCodeChatsResult): string {
+    const list = failures(result);
+    return list.length ? ` ${list.length} could not be deleted: ${list.map((entry) => `${entry.sessionId} (${entry.detail ?? entry.reason})`).join(', ')}.` : '';
 }

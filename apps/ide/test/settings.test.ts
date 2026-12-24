@@ -4,13 +4,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-    COLOR_THEME_SETTING, cleanSettings, formatSettingsFile, isColorTheme, parseSettingsFile, resolveSettings, SETTINGS, settingOf, stripJsonComments, validSettingValue,
+    COLOR_THEME_SETTING, cleanSettings, formatSettingsFile, isColorTheme, parseSettingsFile, resolveSettings, SETTINGS, settingOf, validSettingValue,
     type SettingDefinition,
 } from '../src/shared/settings.ts';
 import { FOLDER_SETTINGS_PATH, memoryStorage, SettingsService } from '../src/main/settings/settingsService.ts';
 import { Workspace } from '../src/main/workspace/workspace.ts';
 import {
-    controlProblem, defaultAgentOptions, enumControl, highlightRanges, matchesFilter, parseControlValue, parseSettingsQuery, searchScore, settingCategories, settingErrorReason, settingRows, themeChoices,
+    controlProblem, defaultAgentOptions, enumControl, highlightRanges, matchesFilter, parseControlValue, parseSettingsQuery, searchScore, settingCategories, settingRows, themeChoices,
 } from '../src/renderer/settings/settingsModel.ts';
 import { categoryIcon, categorySlug, orderCategories } from '../src/renderer/settings/settingsCategories.ts';
 import { withHints } from '../src/renderer/settings/settingsHints.ts';
@@ -48,7 +48,10 @@ describe('settings schema (#18)', () => {
     it('reads files with comments and trailing commas, and says when it cannot', () => {
         const text = '{\n  // bigger\n  "editor.fontSize": 16, /* block */\n  "editor.fontFamily": "a // not a comment, }",\n}\n';
         assert.deepEqual(parseSettingsFile(text), { values: { 'editor.fontSize': 16, 'editor.fontFamily': 'a // not a comment, }' }, error: null });
-        assert.equal(stripJsonComments('["a\\"//b",]'), '["a\\"//b"]');
+        assert.deepEqual(parseSettingsFile('{ "editor.fontFamily": "a\\"//b", }').values, { 'editor.fontFamily': 'a"//b' });
+        for (const comment of ['// why', '/* why */']) {
+            assert.deepEqual(parseSettingsFile(`{\n  "editor.fontSize": 16, ${comment}\n}\n`), { values: { 'editor.fontSize': 16 }, error: null }, 'a comment after the last comma (IDE-B2)');
+        }
         assert.notEqual(parseSettingsFile('{ nope').error, null);
         assert.deepEqual(parseSettingsFile('   ').values, {});
         assert.equal(formatSettingsFile({ b: 1, a: true }), '{\n    "a": true,\n    "b": 1\n}\n');
@@ -110,6 +113,12 @@ describe('SettingsService (#18)', () => {
         const report = await service.update(null, 'user', 'editor.fontSize', 17);
         assert.deepEqual(report.errors, []);
         assert.deepEqual(JSON.parse((await storage.read()) ?? ''), { a: 1, b: 2, 'editor.fontSize': 17 });
+    });
+
+    it('changes a file whose last comma has a comment after it, keeping the rest (IDE-B2)', async () => {
+        const storage = memoryStorage('{\n  "editor.tabSize": 8,\n  "future.setting": true, // mine\n}\n');
+        await new SettingsService(storage).update(null, 'user', 'editor.fontSize', 17);
+        assert.deepEqual(JSON.parse((await storage.read()) ?? ''), { 'editor.tabSize': 8, 'future.setting': true, 'editor.fontSize': 17 });
     });
 
     it('starts each user change from the file on disk, keeping outside edits (O2, #504)', async () => {
@@ -178,17 +187,6 @@ describe('the colour theme setting (#171)', () => {
         const userRow = settingRows(snapshot, 'user', 'theme').flatMap((group) => group.rows).find((row) => row.setting.key === COLOR_THEME_SETTING);
         assert.deepEqual([userRow?.value, userRow?.modified, userRow?.readOnly, userRow?.note], ['light', true, false, null]);
         assert.deepEqual(themeChoices('dark').map((choice) => [choice.id, choice.description ?? '']), [['system', ''], ['dark', 'current'], ['light', '']]);
-    });
-});
-
-describe('a refused setting change (#579)', () => {
-    it('shows only the reason, whatever shape the IPC rejection has', () => {
-        const reason = 'editor.fontSize must be a number between 6 and 100';
-        const ipc = new Error(`Error invoking remote method 'codexr:settings:update': Error: ${reason}`);
-        assert.equal(settingErrorReason(ipc), reason);
-        assert.equal(settingErrorReason(String(ipc)), reason);
-        assert.equal(settingErrorReason(new Error(reason)), reason);
-        assert.equal(settingErrorReason(reason), reason);
     });
 });
 

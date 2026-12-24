@@ -4,24 +4,13 @@ import * as fs from 'fs';
 import { handleHttpModeClick, handlePortClick, handleAutoOpenClick, handleOpenModeClick } from '../views/handleConfigurationClicks';
 import { MultiServerLauncher } from '../../../core/server/multiServerLauncher';
 import { ServerSettingsManager, ServerSettings } from '../../../core/server/serverSettingsManager';
+import { openAllToLan } from '../../../core/server/lanLinks';
 import { CloudflaredBinaryManager } from '../../../core/remote-access/cloudflaredBinaryManager';
+import { confirmSharingEverything } from '../../../core/remote-access/sharingConsent';
 import { RemoteAccessManager } from '../../../core/remote-access/remoteAccessManager';
 import { getLogger } from '../../../platform/logging/sink';
 
 const logger = getLogger('SERVER');
-
-/**
- * Current server configuration state (legacy)
- */
-export interface LegacyServerConfig {
-    mode: string;
-    description: string;
-}
-
-let currentServerConfig: LegacyServerConfig = {
-    mode: 'HTTPS (generated local certificates)',
-    description: 'HTTPS with generated local certificates'
-};
 
 // Global multi-server launcher instance
 let multiServerLauncher: MultiServerLauncher | null = null;
@@ -41,45 +30,6 @@ function requireExtensionContext(
         return false;
     }
     return true;
-}
-
-/**
- * Opens server configuration panel
- */
-export async function configureServer(): Promise<void> {
-    logger.debug('Server configuration triggered');
-    
-    const options = [
-        'HTTPS (generated local certificates)',
-        'HTTPS (custom certificates)',
-        'HTTP (development only)'
-    ];
-    
-    const selected = await vscode.window.showQuickPick(options, {
-        placeHolder: 'Select server mode',
-        canPickMany: false
-    });
-    
-    if (selected) {
-        currentServerConfig.mode = selected;
-        switch (selected) {
-            case 'HTTPS (generated local certificates)':
-                currentServerConfig.description = 'HTTPS with generated local certificates';
-                break;
-            case 'HTTPS (custom certificates)':
-                currentServerConfig.description = 'HTTPS with custom certificates';
-                break;
-            case 'HTTP (development only)':
-                currentServerConfig.description = 'HTTP for development only';
-                break;
-        }
-        
-        logger.debug(() => `Configuration changed to ${currentServerConfig.mode}`);
-        void vscode.window.showInformationMessage(`SERVER: Configuration updated to ${currentServerConfig.mode}`);
-        
-        // Refresh the tree view
-        void vscode.commands.executeCommand('codexr.servers.refresh');
-    }
 }
 
 /**
@@ -194,6 +144,21 @@ export async function configureOpenMode(): Promise<void> {
     await handleOpenModeClick();
 }
 
+/** #1220: whether servers open to the local network, for who has their link; the ones that run follow at once. */
+export async function toggleLocalNetwork(): Promise<void> {
+    if (!requireExtensionContext(extensionContext)) {
+        return;
+    }
+    const settingsManager = ServerSettingsManager.getInstance(extensionContext);
+    await settingsManager.ensureInitialized();
+    const localNetwork = !settingsManager.getServerSettings().localNetwork;
+    await settingsManager.updateServerSettings({ localNetwork });
+    await openAllToLan(localNetwork);
+    void vscode.window.showInformationMessage(localNetwork
+        ? 'Your local network can open your servers now, with the link or QR code of each one.'
+        : 'Only this computer opens your servers now. The links you gave do not work any more.');
+}
+
 export async function configureRemoteAccess(): Promise<void> {
     if (!requireExtensionContext(extensionContext)) {
         return;
@@ -203,20 +168,20 @@ export async function configureRemoteAccess(): Promise<void> {
     const current = settingsManager.getServerSettings().remoteAccess.enabled;
     const selection = await vscode.window.showQuickPick([
         {
-            label: 'Disabled',
-            description: 'Servers are only reachable on the local network.',
+            label: 'Off',
+            description: 'No link opens by itself. Share one server from Active Servers when you want to.',
             enabled: false,
         },
         {
-            label: 'Enabled',
-            description: 'Allows explicitly sharing servers through a Cloudflare Quick Tunnel.',
+            label: 'On',
+            description: 'Every server you start opens a public Cloudflare link by itself.',
             enabled: true,
         },
     ], {
-        title: 'Cross-network connections',
-        placeHolder: current ? 'Currently enabled' : 'Currently disabled',
+        title: 'Internet link with every analysis',
+        placeHolder: current ? 'Now on' : 'Now off. Turning it off also ends every internet link that is open.',
     });
-    if (!selection) {
+    if (!selection || (selection.enabled && !current && !await confirmSharingEverything())) {
         return;
     }
     await settingsManager.updateServerSettings({

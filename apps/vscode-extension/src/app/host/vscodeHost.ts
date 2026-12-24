@@ -16,7 +16,6 @@ import { getLogger } from '../../platform/logging/sink';
 
 const logger = getLogger('HOST');
 
-/** The VS Code command (and arguments) behind each host signal. */
 /**
  * The `when`-clause context keys behind each state signal, spelled out in full:
  * package.json menus read them, and the feature baseline looks for the literals.
@@ -26,6 +25,7 @@ const CONTEXT_KEYS: Record<Extract<HostSignal, { kind: 'state' }>['key'], string
     'pythonEnv.retryAvailable': 'codeXR.pythonEnv.retryAvailable',
 };
 
+/** The VS Code command (and arguments) behind each host signal. */
 export function signalToCommand(signal: HostSignal): { command: string; args: unknown[] } {
     switch (signal.kind) {
         case 'refresh':
@@ -36,6 +36,8 @@ export function signalToCommand(signal: HostSignal): { command: string; args: un
             return { command: 'setContext', args: [CONTEXT_KEYS[signal.key], signal.value] };
         case 'revealSidebar':
             return { command: 'workbench.view.extension.codeXRView', args: [] };
+        case 'openServer':
+            return { command: 'codeXR.activeServers.open', args: [signal.serverId] };
         case 'openServerSettings':
             return { command: 'codexr.server.configure', args: [] };
     }

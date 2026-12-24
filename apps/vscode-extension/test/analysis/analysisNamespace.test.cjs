@@ -80,14 +80,10 @@ test('package manifest keeps runtime artifacts inside dist-based packaging', () 
 });
 
 test('analysis settings no longer expose the XR mapping UI toggle', () => {
-    const analysisProvider = fs.readFileSync(
-        path.join(projectRoot, 'src', 'features', 'analysis', 'sections', 'settings', 'analysisSettingsSubsectionProvider.ts'),
-        'utf8',
-    );
-    const analysisCommands = fs.readFileSync(
-        path.join(projectRoot, 'src', 'features', 'analysis', 'sections', 'settings', 'analysisSettingsCommands.ts'),
-        'utf8',
-    );
+    const settingsDir = path.join(projectRoot, 'src', 'features', 'analysis', 'sections', 'settings');
+    const settings = fs.readdirSync(settingsDir).filter((file) => file.endsWith('.ts'))
+        .map((file) => fs.readFileSync(path.join(settingsDir, file), 'utf8'));
+    assert.ok(settings.length > 1);
     const commandCollector = fs.readFileSync(
         path.join(projectRoot, 'src', 'features', 'analysis', 'commands', 'analysisCommands.ts'),
         'utf8',
@@ -100,7 +96,7 @@ test('analysis settings no longer expose the XR mapping UI toggle', () => {
         ['Babia', 'Ui', 'Commands'].join(''),
         ['babia', 'ui'].join('_'),
     ];
-    for (const source of [analysisProvider, analysisCommands, commandCollector]) {
+    for (const source of [...settings, commandCollector]) {
         for (const marker of removedMarkers) {
             assert.equal(source.includes(marker), false);
         }

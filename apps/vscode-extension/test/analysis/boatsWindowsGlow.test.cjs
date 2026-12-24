@@ -7,7 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const out = (...segments) => require(['..', '..', 'out', ...segments].join('/'));
-const { buildMappingUiSchema, withOptionalDimensionDefaults } = out('core', 'charts', 'processing', 'mappingUiSchema.js');
+const { buildMappingUiSchema, defaultChartMapping, usableMapping, withOptionalDimensionDefaults } = out('core', 'charts', 'processing', 'mappingUiSchema.js');
 const { DimensionValidator } = out('core', 'charts', 'processing', 'dimensionValidator.js');
 const { chartTemplates } = out('core', 'charts', 'templateCharts.js');
 const { renormalizeHeat, upsertXRFiles, removeDeletedFileFromXRFormat } = out('core', 'analysis', 'watchers', 'directoryReanalysisData.js');
@@ -89,4 +89,26 @@ test('heat follows the hottest file after a partial re-analysis or a deletion', 
     const cold = [{ recentCommits: 0, heat: 0.4 }];
     renormalizeHeat(cold);
     assert.equal(cold[0].heat, 0);
+});
+
+test('#1230 every chart starts with a mapping the launcher accepts, for a folder and for a file', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const source = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', '..', 'backend', 'src', 'utils', 'xr_field_schema.py'), 'utf8');
+    const fieldsOf = (list) => {
+        const start = source.search(new RegExp(`^${list}\\b`, 'm'));
+        const block = source.slice(start, source.indexOf('\n]', start));
+        return Object.fromEntries([...block.matchAll(/_(numeric|text)_field\(\s*"(\w+)"/g)].map(([, type, name]) => [name, type]));
+    };
+    for (const [list, directory] of [['XR_FILE_FIELDS', false], ['XR_DIRECTORY_FIELDS', true]]) {
+        const fields = fieldsOf(list);
+        assert.ok(Object.keys(fields).length > 5, list);
+        for (const chart of chartTemplates) {
+            const mapping = defaultChartMapping(chart.id, directory);
+            const result = DimensionValidator.validateMappings(chart, Object.entries(mapping).map(([dimension, dataField]) => ({ dimension, dataField })), fields);
+            assert.equal(result.isValid, true, `${chart.id} ${list}: ${result.errors.join(' ')}`);
+            assert.deepEqual(usableMapping(chart.id, {}, directory), mapping, 'an empty one recovers');
+        }
+    }
+    assert.deepEqual(usableMapping('bars', { x_axis: 'fileName', y_axis: '' }, true), { x_axis: 'fileName', y_axis: '' }, 'cleared in part by hand: theirs');
 });

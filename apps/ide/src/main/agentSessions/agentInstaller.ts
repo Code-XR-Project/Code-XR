@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { AGENT_PRESET_IDS, type AgentPresetId, type InstallDescription } from '../../shared/agentSession.ts';
 import { PRESETS, diskProbe, findOnPath, type FileProbe } from './agentCatalog.ts';
+import { formatSize } from '../../shared/formatSize.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * AF2 (#267): installs a preset's ACP adapter for the person, on request.
@@ -370,7 +372,7 @@ export class AgentInstaller {
         try {
             raw = await this.options.fetchJson(`${this.registry}${registryPath(preset.packageName)}/latest`);
         } catch (error) {
-            throw new Error(`Could not read ${preset.packageName} from ${this.registry}: ${error instanceof Error ? error.message : String(error)}`);
+            throw new Error(`Could not read ${preset.packageName} from ${this.registry}: ${errorText(error)}`);
         }
         const manifest = (raw && typeof raw === 'object' ? raw : {}) as Manifest;
         if (manifest.name !== preset.packageName || typeof manifest.version !== 'string' || !VERSION.test(manifest.version)) {
@@ -610,7 +612,7 @@ export class AgentInstaller {
             try {
                 child = spawn(npm.command, [...npm.prefixArgs, ...args], { cwd: this.options.packagesDir, env: this.npmEnv(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
             } catch (error) {
-                reject(new Error(`Could not start npm (${npm.path}): ${error instanceof Error ? error.message : String(error)}`));
+                reject(new Error(`Could not start npm (${npm.path}): ${errorText(error)}`));
                 return;
             }
             const timer = setTimeout(() => {
@@ -653,26 +655,11 @@ export class AgentInstaller {
     }
 }
 
-/** "3.4 MB". */
-export function formatBytes(bytes: number): string {
-    if (bytes < 1024) {
-        return `${bytes} B`;
-    }
-    const units = ['KB', 'MB', 'GB'];
-    let value = bytes / 1024;
-    let unit = 0;
-    while (value >= 1024 && unit < units.length - 1) {
-        value /= 1024;
-        unit += 1;
-    }
-    return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[unit] ?? 'GB'}`;
-}
-
 /** The text of the consent dialog: what will be downloaded, from where, and what runs. */
 export function consentDetail(description: InstallDescription): string {
     const size = [
-        description.unpackedSize !== null ? `${formatBytes(description.unpackedSize)} (the adapter)` : 'unknown (the registry does not say)',
-        description.dependenciesSize !== null ? `at least ${formatBytes(description.dependenciesSize)} more for its dependencies on this platform` : null,
+        description.unpackedSize !== null ? `${formatSize(description.unpackedSize)} (the adapter)` : 'unknown (the registry does not say)',
+        description.dependenciesSize !== null ? `at least ${formatSize(description.dependenciesSize)} more for its dependencies on this platform` : null,
     ].filter(Boolean).join(', ');
     const lines = [
         `Package: ${description.packageName}@${description.version}${description.installedVersion ? ` (installed now: ${description.installedVersion})` : ''}`,
@@ -681,7 +668,7 @@ export function consentDetail(description: InstallDescription): string {
         `Source: ${description.registry}${description.repository ? `\nRepository: ${description.repository}` : ''}`,
         ...(description.published ? [`Published: ${description.published.slice(0, 10)}`] : []),
         ...(description.dependencies.length ? [`Dependencies: ${description.dependencies.join(', ')}`] : []),
-        ...(description.nativeBinaries.length ? [`Native binaries (one per platform, npm picks yours): ${description.nativeBinaries.map((binary) => `${binary.name}${binary.size !== null ? ` (${formatBytes(binary.size)})` : ''}`).join('; ')}`] : []),
+        ...(description.nativeBinaries.length ? [`Native binaries (one per platform, npm picks yours): ${description.nativeBinaries.map((binary) => `${binary.name}${binary.size !== null ? ` (${formatSize(binary.size)})` : ''}`).join('; ')}`] : []),
         description.installScripts.length ? `Install scripts will run for: ${description.installScripts.join(', ')}` : 'Install scripts: none declared by the adapter or its direct dependencies.',
         '',
         `Code-XR IDE will run, with your npm configuration and network settings:\n${description.command}`,

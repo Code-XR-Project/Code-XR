@@ -24,7 +24,6 @@
   // maxHeight keeps the skyline under a standing viewer's eye line (the table
   // top is 0.935 m up), so the UFO lane above it is at eye height.
   var CITY = { width: 4.7, depth: 2.35, maxHeight: 0.55, minHeight: 0.04 };
-  var SURFACE = { width: 6.514, depth: 4.118 };
   // The timeline is a lectern along the front edge (the side facing the
   // viewer, +z), tilted toward the user: flat on the table it would be read at
   // a grazing angle from where people stand.
@@ -138,12 +137,9 @@
   function setNodeVisible(node, visible) { common().setNodeVisible(node, visible); }
   function compact(value, max) { return common().truncateText(value, max); }
 
+  var TEXT = { position: '0 0 0.02', width: 5, color: '#ffffff', align: 'center', wrapCount: 42, fold: true };
   function text(value, position, width, color, align, wrapCount) {
-    return entity('a-text', {
-      value: sceneText(value || ''), position: position || '0 0 0.02', width: width || 5,
-      color: color || '#ffffff', align: align || 'center', baseline: 'center',
-      'wrap-count': wrapCount || 42
-    });
+    return common().createText(TEXT, value, position, width, color, align, wrapCount);
   }
 
   function setText(node, value, color) {

@@ -73,7 +73,6 @@ test('virtual screen runtime includes WebRTC broadcasting primitives and shared-
     const httpServerSource = readProjectFile('src', 'core', 'server', 'httpServer.ts');
     const sessionApiSource = readProjectFile('src', 'core', 'server', 'collaboration', 'collaborationSessionApi.ts');
     const broadcastServerSource = readProjectFile('src', 'core', 'server', 'broadcast', 'screenBroadcastSignalingServer.ts');
-    const runtimeIndexSource = readProjectFile('src', 'core', 'server', 'launchServerWithFile.ts');
 
     assert.match(runtimeSource, /broadcastEnabled: true/);
     assert.match(runtimeSource, /signalingPath: '\/codexr-broadcast'/);
@@ -174,8 +173,6 @@ test('virtual screen runtime includes WebRTC broadcasting primitives and shared-
     assert.match(httpServerSource, /new CollaborationRoomServer\(server, '\/codexr-room'/);
     assert.match(httpServerSource, /ScreenBroadcastSignalingServer/);
     assert.match(httpServerSource, /new ScreenBroadcastSignalingServer\(/);
-    assert.match(runtimeIndexSource, /CollaborationRoomServer/);
-    assert.match(runtimeIndexSource, /ScreenBroadcastSignalingServer/);
 });
 
 test('virtual screen runtime requests screen audio and exposes broadcast-aware state without a DOM', async () => {
@@ -242,34 +239,14 @@ test('virtual screen runtime requests screen audio and exposes broadcast-aware s
 });
 
 test('analysis asset pipeline packages collaboration, screen, manager, and DOM shared runtimes together', () => {
-    const fileParser = readProjectFile('src', 'core', 'analysis', 'parsers', 'fileXRParser.ts');
-    const directoryParser = readProjectFile('src', 'core', 'analysis', 'parsers', 'directoryXRParser.ts');
-    const domParser = readProjectFile('src', 'core', 'analysis', 'parsers', 'visualizeDOMParser.ts');
-    const componentAsset = readProjectFile('src', 'core', 'analysis', 'scene-assets', 'virtualScreenComponentAsset.ts');
-    const collaborationAsset = readProjectFile('src', 'core', 'analysis', 'scene-assets', 'collaborationComponentAsset.ts');
-    const avatarAsset = readProjectFile('src', 'core', 'analysis', 'scene-assets', 'avatarComponentAsset.ts');
-
-    assert.match(fileParser, /copyVirtualScreenRuntimeToOutput/);
-    assert.match(fileParser, /copyVirtualScreenManagerRuntimeToOutput/);
-    assert.match(fileParser, /copyCodeXrCollaborationRuntimeToOutput/);
-    assert.match(fileParser, /copyCodeXrAvatarRuntimeToOutput/);
-    assert.doesNotMatch(fileParser, /CollaborationUi/);
-    assert.match(directoryParser, /readVirtualScreenRuntimeContent/);
-    assert.match(directoryParser, /readCodeXrCollaborationRuntimeContent/);
-    assert.match(directoryParser, /readCodeXrAvatarRuntimeContent/);
-    assert.doesNotMatch(directoryParser, /CollaborationUi/);
-    assert.match(directoryParser, /\[VIRTUAL_SCREEN_RUNTIME_OUTPUT_NAME, readVirtualScreenRuntimeContent\]/);
-    assert.match(directoryParser, /\[CODEXR_COLLABORATION_RUNTIME_OUTPUT_NAME, readCodeXrCollaborationRuntimeContent\]/);
-    assert.match(domParser, /readVirtualScreenRuntimeContent/);
-    assert.match(domParser, /readCodeXrCollaborationRuntimeContent/);
-    assert.match(domParser, /readCodeXrAvatarRuntimeContent/);
-    assert.doesNotMatch(domParser, /CollaborationUi/);
-    assert.match(domParser, /readVirtualScreenManagerRuntimeContent/);
-    assert.match(domParser, /readCodeXrDomSceneCollaborationRuntimeContent/);
-    assert.match(componentAsset, /copyVirtualScreenRuntimeToOutput/);
-    assert.match(collaborationAsset, /copyCodeXrCollaborationRuntimeToOutput/);
-    assert.match(collaborationAsset, /copyCodeXrDomSceneCollaborationRuntimeToOutput/);
-    assert.match(avatarAsset, /copyCodeXrAvatarRuntimeToOutput/);
+    const { XR_SCENE_ASSETS, DOM_SCENE_ASSETS } = require('../../out/core/analysis/scene-assets/sceneAssets.js');
+    const names = (assets) => assets.map(({ outputName }) => outputName);
+    const shared = ['virtualScreenRuntime.js', 'codexrMultiScreenManagerRuntime.js', 'codexrCollaborationRuntime.js', 'codexrAvatarRuntime.js'];
+    for (const shipped of [names(XR_SCENE_ASSETS), names(DOM_SCENE_ASSETS)]) {
+        assert.deepEqual(shared.filter((name) => !shipped.includes(name)), []);
+        assert.deepEqual(shipped.filter((name) => /CollaborationUi/.test(name)), []);
+    }
+    assert.ok(names(DOM_SCENE_ASSETS).includes('codexrDomSceneCollaborationRuntime.js'));
 
     assert.doesNotMatch(runtimeSource, /request-host-start/);
     assert.doesNotMatch(runtimeSource, /virtualScreenSupportsHostBroadcast/);
@@ -1171,21 +1148,40 @@ test('#1202 the panel beside the screen: shown while it has something, folded aw
     const told = [];
     const seen = [];
     let given = null;
-    const look = (screen) => seen.push([screen.isSidePanelShown(), told.at(-1)]);
+    const look = (screen) => seen.push([screen.isSidePanelShown('right'), told.at(-1)]);
     const log = screenChromeTranscript({ screenId: 'default' }, [
         ['mounted', (screen) => {
-            screen.setSidePanel((container, design) => { given = design; return { setShown: (shown) => told.push(shown) }; });
+            screen.setSidePanel((container, design) => { given = design; return { setShown: (shown) => told.push(shown) }; }, 'right');
             look(screen);
         }],
-        ['something to show', (screen) => { screen.setSidePanelActive(true); look(screen); }],
+        ['something to show', (screen) => { screen.setSidePanelActive(true, 'right'); look(screen); }],
         ['minimized', (screen) => { screen.minimize(); look(screen); }],
         ['expanded', (screen) => { screen.expand(); look(screen); }],
-        ['nothing to show', (screen) => { screen.setSidePanelActive(false); look(screen); }],
-        ['removed', (screen) => { screen.setSidePanelActive(true).setSidePanel(null); seen.push([screen.isSidePanelShown()]); }],
+        ['nothing to show', (screen) => { screen.setSidePanelActive(false, 'right'); look(screen); }],
+        ['removed', (screen) => { screen.setSidePanelActive(true, 'right').setSidePanel(null, 'right'); seen.push([screen.isSidePanelShown('right')]); }],
     ]);
     assert.deepEqual(seen, [[false, false], [true, true], [false, false], [true, true], [false, false], [false]]);
     assert.ok(given.width > 0 && given.height > 0 && typeof given.setInteractive === 'function');
     assert.match(JSON.stringify(log), /SidePanel/);
+});
+
+test('#1228 a panel at each edge: its own state, and only an open one keeps the other screens away', () => {
+    const seen = [];
+    const look = (screen) => {
+        const { left, right } = screen.sidePanelExtents(4.8);
+        seen.push([screen.isSidePanelShown('left'), screen.isSidePanelShown('right'), left > 0, right > 0]);
+    };
+    screenChromeTranscript({ screenId: 'default' }, [
+        ['both, the left one folded', (screen) => {
+            screen.setSidePanel(() => ({}), 'left').setSidePanel(() => ({}), 'right');
+            screen.setSidePanelActive(true, 'left', true).setSidePanelActive(true, 'right');
+            look(screen);
+        }],
+        ['the left one open', (screen) => { screen.setSidePanelActive(true, 'left', false); look(screen); }],
+        ['the right one gone', (screen) => { screen.setSidePanelActive(false, 'right'); look(screen); }],
+        ['minimized', (screen) => { screen.minimize(); look(screen); }],
+    ]);
+    assert.deepEqual(seen, [[true, true, false, true], [true, true, true, true], [true, false, true, false], [false, false, false, false]]);
 });
 
 test('#1196 the row under the screen: sound, language and chat, each only while it has something to do', () => {

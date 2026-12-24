@@ -4,6 +4,40 @@
 
 #### Added
 
+- **Choose what opens when an analysis starts** (#1217): Analysis Settings > First View, or the setting `codeXR.analysis.firstView`.
+  - Classic analysis, dependency graph, historical comparison, project evolution, Agent Flow, or the scene's own start (the default).
+  - The same menu can leave everything closed when an analysis starts (Auto-Open).
+  - Without Git history or an agent chat the default stays, and a notification says why.
+- **Guests from other networks do not read your AI chat** (#1219): in Agent Flow they see which files the agent touches, not your prompts or its commands, until you allow it.
+  - "Guests cannot read the AI chat", under Cross-network connection in Active Servers: click to let them, after a question, and click again to take it back.
+  - Every share starts without the chat. Your local network is not affected.
+  - Before sharing, Code-XR says what a guest sees, does not see and can do.
+- **An internet link opens only when you ask for it** (#1226): starting an analysis no longer opens a public Cloudflare link or offers to download `cloudflared` by itself.
+  - Active Servers > Start remote connection shares one server, whatever the setting says.
+  - Server Configuration > Internet link with every analysis brings the old behaviour back. It is off in a new installation; a value you already have saved is kept.
+- **Your local network enters only with the link** (#1220): the address of a server ends in a key, and without it every address answers a refusal that says nothing about the project.
+  - The QR code, the copied address, the details and the notification carry the key. With HTTPS there is one notification instead of two. An address without it, saved from before, no longer opens.
+  - Server Configuration > Local network opens or closes it for every server, also the ones that are running. Open by default.
+  - Close to the local network, in the actions of a server, ends its visits at once. Opened again, the link is another one.
+  - HTTPS with Code-XR's certificate or your own, and HTTP. The address of WSL, Docker or a VPN is no longer offered first.
+- **Open Project in Agent Flow** (AI AGENTS, Command Palette, #1218): analyses the whole project and follows your newest live Claude Code or Codex chat. Run it again and the scene that is running opens.
+- **Commands on the open scene** (AI AGENTS > On the open scene..., Command Palette, #1221), what `/code-xr` does in Claude Code:
+  - Go to File in XR Scene: the camera flies to the building. Also in the menus of the editor and the explorer.
+  - Replay the Last Turns in Agent Flow: the last one, or up to ten.
+  - Measure Again in the Open XR Scene: now, in place, at the same address.
+  - Show Hotspots, Show Metrics of This File and Show What the Last Prompt Changed: lists whose rows open the code.
+  - The last prompt is read from your Claude Code chat, which does not record what shell commands change: the list says so.
+  - The chat that Agent Flow shows is marked in AI AGENTS.
+- **Delete Old Claude Code Chats of This Project** (AI AGENTS > Agent chats, Command Palette, #1222): says how many there are and asks first. A chat that is running is always kept.
+- **VS Code's AI chat points at buildings** (#1223): when an answer is mainly about one file, or one function, its building lights up in the open scene.
+  - It only points: the chat gets no measurement of your code.
+  - Setting `codeXR.agents.pointing`, on by default.
+- **The chat panel and the microphone without the Code-XR plugin** (#1224): in Agent Flow, for the chat it shows.
+  - The panel has what you type in your Claude Code or Codex chat and what it answers, not only what is said in the scene.
+  - What you say in the scene is typed in the Claude Code of an integrated terminal, and its answer comes back to be read aloud.
+  - Only while that Claude Code waits for a message: a sentence never answers a permission question. Nor is it typed while Claude Code is suspended with Ctrl+Z.
+  - A message left half-written in that terminal is sent together with the sentence.
+  - Without a sure match between chat and terminal there is no microphone. With the plugin, the plugin listens.
 - **Explore Alternative Futures...** (Command Palette, #997): describe a change and Claude Code implements it in two to four ways at once (Minimal change, Clean structure, Defensive and tested, or your own strategies), each in its own disposable git worktree.
   - Every result is committed on its own branch and measured against the same commit: complexity added to product code and to tests, lines of code, functions, files, lines added and removed, the file that grows most, and your test command.
   - A panel compares them side by side, names the best future per criterion and suggests a balanced one with its reason. Adopt one (merged into your branch) or discard all; every worktree and branch is then removed.
@@ -26,11 +60,31 @@
   - A connection that comes back, or a refreshed analysis, no longer takes the controller to the first chart and fields.
   - A guest no longer sees buttons that only the host's computer can use; a refused request says why.
   - A short notice says who changed the table.
+- **Talk to each other in the scene** (#367): the people of a session hear each other, on the same network and from other networks.
+  - Everybody arrives muted. A click on the microphone, M, or a short press of Y or B in a headset mutes and unmutes.
+  - Each voice comes from where its avatar stands, and the name over whoever speaks lights up.
+  - Silencing somebody or changing their volume is only for you.
+  - The voices go through the session itself, with no other service and nothing stored.
+- **Say "Code XR" to talk to your AI chat** (#1227): with your microphone open, what you say after "Code XR" is the prompt, until you are silent for two seconds. Esc cancels it.
+  - Only the person of the computer that runs Code-XR can do it, never a guest, not even through your loudspeakers.
+  - A green light tells you that the AI is listening: around the window, and in a headset a thin still ring around you. The others see your name in green.
+  - Holding V, the microphone or Y/B still talks to the AI alone.
 - **The conversation with the AI, beside the shared screen** (#1202): what you say or type to your AI chat and what it answers stay in a chat panel attached to the right of the screen, next to the video call. The pop-ups that showed it before are gone. The answers keep their format: tables, lists, titles and code. You can scroll back, and everybody on your network reads it, also on a phone. Guests from other networks see it only with `/code-xr share chat on`, until `/code-xr share chat off`.
+- **People panel** (#1228), beside the shared screen in every analysis:
+  - Everybody sees who is in and changes their own name from the scene, in a headset too.
+  - The administrator sees who wants to join and the code to give them, and where each person comes from. Guests are never sent the codes.
+  - The administrator can expel a person, who is told so and cannot enter again with the link, and let them back in.
+  - The administrator can make somebody else the administrator, and the person of the computer can take it back.
 - **Whoever joins appears beside you, not on top of you** (#1208): everybody opened the scene on the same spot, and the avatar of who was already there covered the shared screen and the chat.
 - **Your name when you join from the same network** (#1203): a headset, phone or computer on your local network is asked for a name before the scene, as guests from other networks already were. It is asked once per scene, remembers the last one you used there, and you can enter without a name. This computer is not asked.
 - **The AI greets you by name** (#1200): when somebody starts or joins the session, the AI's face on the video call of Agent Flow says hello with their name, in Spanish or English, with different phrases for who comes back. Everybody hears it. It waits until you can: a browser that keeps new pages silent plays it with your first click, key or touch, whatever it is for. Without Code-XR's voice downloaded, or with `readAloud` off, the greeting is only shown. On your computer it is the name of your settings, which now counts however you open the scene and changes at once. Who has set no name is called "User" ("Usuario" in Spanish).
 - **No more Star Wars names** (#1210): who enters without a name is User1, User2 and so on over their avatar and everywhere else, or Usuario1, Usuario2 when their browser is in Spanish. Everybody sees the same name for the same person.
+- **Your AI chat can ask Code-XR for three things, and you choose which** (#1215):
+  - What you last selected in the scene, so "this one" means the same to both of you.
+  - What each turn of the chat changed (files, lines, functions, tests), from Agent Flow: a starting point, not a review.
+  - The complexity hot spots and the metrics of a file or folder.
+  - One setting each, on by default: `codeXR.agentData.*` in VS Code, Settings > AI Data in the IDE, `/config` in Claude Code. Off, the AI is not offered it, and the scene keeps your clicks to itself.
+  - Only clicks made on your own computer count, never a guest's.
 - **Everybody hears the AI agent** (#1191): what Code-XR's voice reads of your AI chat (its messages while it works and its answer) sounds for everybody in the scene: headsets and computers on your network, and guests from other networks.
   - Each person mutes it only for themselves with "Mute sound" under the shared screen, which also works in a headset. It becomes "Unmute sound" while muted.
   - The language and the AI chat are beside it (#1196). The page keeps only the microphone.
@@ -232,6 +286,39 @@
   - Pointers (mouse, gaze, both lasers) are no longer re-tested against the scene every frame: a still pointer about ten times a second, a moving one every other frame, and a click always lands on what the pointer showed. Instanced objects (Agent Flow's buildings and floors) skip the instances a ray cannot reach.
   - The label placer (Agent Flow's floating cards and plates) only ray-tests what can actually hide a label, the largest JavaScript cost of an Agent Flow replay.
   - `npm run bench:xr` also reports the CPU time of a whole frame and the pointer raycasting per frame.
+- **Dependency graph from the first second** (#1217): choosing it while it is still being made waits for it, instead of saying that an analysis is already running.
+- **Changing the chart** (#1230): a new chart comes with its dimensions already mapped, so the next analysis opens. A configuration left without a mapping recovers by itself.
+- **Saving a file keeps its recent activity** (#1233): the building lost its recent commits and its glow until the project was measured again.
+- **LivePanel of a project** (#1238): Max Complexity is the one of its most complex function, not the highest average of a file, and the date is the newest of its files.
+- **Open Babia examples view** opens the Code-XR side bar (#1236): it did nothing.
+- **Exports** (#1232): the folder no longer carries the path of the project or of the home folder of the computer that made it.
+- **Failed analyses** (#1231): counted apart ("1 failed"), and choosing one offers the reason, Try Again and removing it.
+- **Ending a share** (#1229): only its guests lose access. A page of this computer keeps its place, and a link of it not opened yet still works.
+
+#### Fixed
+
+- **Server Configuration command and the Configure buttons** of a missing certificate: they ask for the mode and its files, and save them. They said that the configuration was updated and changed nothing.
+- **Guests from other networks are told that the session ended** however its server stops: also when its analysis is closed or launched again.
+- **Analysis settings** (#1241):
+  - Choosing a delay no longer turns on an auto-analysis that you had turned off.
+  - After Reset to Defaults or Load Profile, the first click on a setting works.
+  - Reset to Defaults brings back every default, the secondary sort too.
+  - A custom delay of 0 ms is 0 ms. It waited 3 seconds.
+  - A setting that cannot be saved says so.
+- **Errors that say what happened** (#1241): when an analysis fails, the message is the analyzer's own, not "exit code 1". A wrong XR configuration is reported once, not twice.
+- **Two XR launches of a folder at the same time** no longer delete each other's files (#1241).
+- **Names with `$`** in files and projects are written as they are in the scene (#1241).
+- **Refresh of the BabiaXR examples** works, and a stored visualization whose server fails no longer says that it was launched (#1241).
+- **Installed Python packages**: a warning from pip is no longer listed as a package (#1241).
+- **A server with its own certificate that cannot be used** is no longer shown as one, so the advice about the browser's warning appears (#1240).
+- **LivePanel of a folder**: the file rows no longer look like links, since nothing opened (#1242).
+- **DOM scene**: saving the file no longer leaves a copy of the previous page behind (#1242).
+- **Preview that failed to load**: "Open in Browser" works (#1242).
+- **AI agents** (#1243):
+  - Windows: Claude Code starts also from a folder with spaces in its path.
+  - Letters such as "ñ" are no longer broken now and then in a chat.
+  - The review guidelines count the changed files with accents in their names.
+  - Sessions are found also when `CLAUDE_CONFIG_DIR` or `CODEX_HOME` is set but empty.
 
 #### Removed
 

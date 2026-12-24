@@ -100,7 +100,7 @@ export class ExampleClickHandler {
             details.push('- No valid HTML file found in the example directory');
         }
 
-        const content = details.join('\\n');
+        const content = details.join('\n');
 
         // Create and show a new untitled document with the details
         const doc = await vscode.workspace.openTextDocument({

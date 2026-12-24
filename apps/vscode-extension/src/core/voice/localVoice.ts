@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { defaultEngineThreads, loadEngineInWorker } from './engineWorker';
-import { downloadFile, type SpeechModelState } from './localSpeech';
+import { downloadFile, LocalModel, onePerHost, type LocalModelStatus } from './localModelService';
 import { VOICE_MODEL, voiceModelSummary, voiceModelUrl, type VoiceLang } from './voiceOutputProtocol';
 
 /**
@@ -14,13 +14,7 @@ import { VOICE_MODEL, voiceModelSummary, voiceModelUrl, type VoiceLang } from '.
  * goes over the network, and the text and the audio stay in memory.
  */
 
-export interface VoiceStatus {
-    readonly state: SpeechModelState;
-    readonly received?: number;
-    readonly total?: number;
-    readonly detail?: string;
-    readonly model: { readonly label: string; readonly megabytes: number; readonly source: string; readonly licence: string };
-}
+export type VoiceStatus = LocalModelStatus;
 
 export interface VoiceSynthesizer {
     synthesize(text: string, lang: VoiceLang): Promise<{ audio: Float32Array; sampleRate: number }>;
@@ -52,147 +46,54 @@ export interface LocalVoiceService {
 }
 
 export const VOICE_ENGINE_FILE = 'voiceEngine.js';
-const COMPLETE_MARKER = '.complete.json';
-const PROGRESS_EVERY_MS = 250;
 
 export function voiceModelDir(modelRoot: string): string {
     return path.join(modelRoot, ...VOICE_MODEL.id.split('/'));
 }
 
-function isComplete(modelRoot: string): boolean {
-    const dir = voiceModelDir(modelRoot);
-    return fs.existsSync(path.join(dir, COMPLETE_MARKER)) && VOICE_MODEL.files.every((file) => fs.existsSync(path.join(dir, file)));
-}
-
-function errorText(error: unknown): string {
-    return (error instanceof Error ? error.message : String(error)).slice(0, 200);
-}
-
-class LocalVoice implements LocalVoiceService {
-    private readonly engineFile: string;
-    private readonly approxTotal = VOICE_MODEL.approxMegabytes * 1_000_000;
-    private downloading: Promise<VoiceStatus> | null = null;
-    private received = 0;
-    private lastError = '';
-    private synthesizer: Promise<VoiceSynthesizer> | null = null;
-    private queue: Promise<unknown> = Promise.resolve();
-    private readonly options: LocalVoiceOptions;
-
-    constructor(options: LocalVoiceOptions) {
-        this.options = options;
-        this.engineFile = path.join(options.engineDir, VOICE_ENGINE_FILE);
+/** Every file of the voice into `folder`; its JSON files must parse. Answers their sizes. */
+async function fetchVoiceModel(fetchImpl: typeof fetch, folder: string, onBytes: (count: number) => void): Promise<Record<string, number>> {
+    const sizes: Record<string, number> = {};
+    for (const file of VOICE_MODEL.files) {
+        sizes[file] = await downloadFile(fetchImpl, voiceModelUrl(file), path.join(folder, file), onBytes);
     }
-
-    status(): VoiceStatus {
-        const model = voiceModelSummary();
-        if (!fs.existsSync(this.engineFile)) {
-            return { state: 'unavailable', detail: 'the speech engine is not installed with this build', model };
-        }
-        if (this.downloading) {
-            return { state: 'downloading', received: this.received, total: Math.max(this.approxTotal, this.received), model };
-        }
-        if (isComplete(this.options.modelRoot)) {
-            return { state: 'ready', model };
-        }
-        return this.lastError ? { state: 'failed', detail: this.lastError, model } : { state: 'absent', model };
+    for (const file of VOICE_MODEL.files.filter((name) => name.endsWith('.json'))) {
+        JSON.parse(fs.readFileSync(path.join(folder, file), 'utf8'));
     }
-
-    download(onProgress?: (value: VoiceStatus) => void): Promise<VoiceStatus> {
-        const current = this.status();
-        if (current.state === 'ready' || current.state === 'unavailable' || this.downloading) {
-            return this.downloading ?? Promise.resolve(current);
-        }
-        this.received = 0;
-        this.lastError = '';
-        const run = this.fetchAll(onProgress).catch((error: unknown) => {
-            this.downloading = null;
-            this.lastError = `the download failed: ${errorText(error)}`;
-            fs.rmSync(`${voiceModelDir(this.options.modelRoot)}.partial`, { recursive: true, force: true });
-            return this.status();
-        });
-        this.downloading = run;
-        return run;
-    }
-
-    synthesize(text: string, lang: VoiceLang): Promise<{ audio: Float32Array; sampleRate: number }> {
-        const state = this.status().state;
-        if (state !== 'ready') {
-            return Promise.reject(new Error(`the voice is ${state}`));
-        }
-        const run = this.queue.then(() => this.engine()).then((instance) => instance.synthesize(text, lang));
-        this.queue = run.catch(() => undefined);
-        return run;
-    }
-
-    warm(): void {
-        if (this.synthesizer || this.status().state !== 'ready') {
-            return;
-        }
-        this.queue = this.queue.then(() => this.engine()).catch(() => undefined);
-    }
-
-    private async fetchAll(onProgress?: (value: VoiceStatus) => void): Promise<VoiceStatus> {
-        const finalDir = voiceModelDir(this.options.modelRoot);
-        const partial = `${finalDir}.partial`;
-        fs.rmSync(partial, { recursive: true, force: true });
-        let reportedAt = 0;
-        const sizes: Record<string, number> = {};
-        for (const file of VOICE_MODEL.files) {
-            sizes[file] = await downloadFile(this.options.fetchImpl ?? fetch, voiceModelUrl(file), path.join(partial, file), (count) => {
-                this.received += count;
-                if (Date.now() - reportedAt >= PROGRESS_EVERY_MS) {
-                    reportedAt = Date.now();
-                    onProgress?.(this.status());
-                }
-            });
-        }
-        for (const file of VOICE_MODEL.files.filter((name) => name.endsWith('.json'))) {
-            JSON.parse(fs.readFileSync(path.join(partial, file), 'utf8'));
-        }
-        fs.writeFileSync(path.join(partial, COMPLETE_MARKER), JSON.stringify({ id: VOICE_MODEL.id, revision: VOICE_MODEL.revision, sizes, at: new Date().toISOString() }));
-        fs.rmSync(finalDir, { recursive: true, force: true });
-        fs.renameSync(partial, finalDir);
-        this.downloading = null;
-        this.warm();
-        return this.status();
-    }
-
-    private engine(): Promise<VoiceSynthesizer> {
-        // #1164: in a worker thread, so synthesizing never blocks the server (engineWorker.ts).
-        const loadEngine = this.options.loadEngine ?? ((file: string) => loadEngineInWorker(file) as VoiceEngineModule);
-        this.synthesizer ??= Promise.resolve()
-            .then(() => loadEngine(this.engineFile).createSynthesizer({
-                modelRoot: this.options.modelRoot,
-                modelId: VOICE_MODEL.id,
-                threads: this.options.threads ?? defaultEngineThreads(),
-                voiceFile: path.join(voiceModelDir(this.options.modelRoot), VOICE_MODEL.voice),
-                steps: VOICE_MODEL.steps,
-                speed: VOICE_MODEL.speed,
-            }))
-            .catch((error: unknown) => {
-                this.synthesizer = null;
-                throw error;
-            });
-        return this.synthesizer;
-    }
+    return sizes;
 }
 
 export function createLocalVoiceService(options: LocalVoiceOptions): LocalVoiceService {
-    return new LocalVoice(options);
+    const engineFile = path.join(options.engineDir, VOICE_ENGINE_FILE);
+    const modelDir = voiceModelDir(options.modelRoot);
+    // #1164: in a worker thread, so synthesizing never blocks the server (engineWorker.ts).
+    const loadEngine = options.loadEngine ?? ((file: string) => loadEngineInWorker(file) as VoiceEngineModule);
+    const service = new LocalModel<VoiceSynthesizer>({
+        name: 'the voice',
+        summary: voiceModelSummary(),
+        engineFile,
+        modelDir,
+        files: VOICE_MODEL.files,
+        expectedBytes: VOICE_MODEL.approxMegabytes * 1_000_000,
+        fetchFiles: async (folder, onBytes) => ({
+            id: VOICE_MODEL.id, revision: VOICE_MODEL.revision, sizes: await fetchVoiceModel(options.fetchImpl ?? fetch, folder, onBytes),
+        }),
+        loadEngine: () => loadEngine(engineFile).createSynthesizer({
+            modelRoot: options.modelRoot,
+            modelId: VOICE_MODEL.id,
+            threads: options.threads ?? defaultEngineThreads(),
+            voiceFile: path.join(modelDir, VOICE_MODEL.voice),
+            steps: VOICE_MODEL.steps,
+            speed: VOICE_MODEL.speed,
+        }),
+    });
+    return {
+        status: () => service.status(),
+        download: (onProgress) => service.download(onProgress),
+        synthesize: (text, lang) => service.ask((engine) => engine.synthesize(text, lang)),
+        warm: () => service.warm(),
+    };
 }
-
-const services = new Map<string, LocalVoiceService>();
 
 /** The service of a host's paths (one per install and storage folder). */
-export function localVoiceFor(paths: { installRoot: string; globalStorageDir: string }): LocalVoiceService {
-    const key = `${paths.installRoot}\u0000${paths.globalStorageDir}`;
-    let service = services.get(key);
-    if (!service) {
-        service = createLocalVoiceService({
-            engineDir: path.join(paths.installRoot, 'dist', 'speech'),
-            modelRoot: path.join(paths.globalStorageDir, 'speech-models'),
-        });
-        services.set(key, service);
-    }
-    return service;
-}
+export const localVoiceFor = onePerHost(createLocalVoiceService);

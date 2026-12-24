@@ -44,23 +44,13 @@ async function render(sessions) {
 const ICONS = [
     // [analysisMode, targetType, icon id, colour]
     ['LivePanel', 'file', 'file', 'charts.green'],
-    ['FileLivePanel', 'file', 'file', 'charts.green'],
     ['XR', 'file', 'file', 'charts.purple'],
-    ['FileXRAnalysis', 'file', 'file', 'charts.purple'],
     ['VisualizeDOM', 'file', 'file', 'charts.orange'],
-    ['FileVisualizeDOM', 'file', 'file', 'charts.orange'],
-    ['DirectoryLivePanel', 'file', 'file', undefined],
     ['Unknown', 'file', 'file', undefined],
     [undefined, 'file', 'file', undefined],
     ['LivePanel', 'directory', 'folder', 'charts.green'],
-    ['DirectoryLivePanel', 'directory', 'folder', 'charts.green'],
-    ['DeepDirectoryLivePanel', 'directory', 'folder', 'charts.green'],
     ['XR', 'directory', 'folder', 'charts.purple'],
-    ['DirectoryXRAnalysis', 'directory', 'folder', 'charts.purple'],
-    ['DeepDirectoryXRAnalysis', 'directory', 'folder', 'charts.purple'],
     ['VisualizeDOM', 'directory', 'folder', 'charts.orange'],
-    ['FileVisualizeDOM', 'directory', 'folder', undefined],
-    ['FileLivePanel', 'directory', 'folder', undefined],
     ['Other', 'directory', 'folder', undefined],
     // Anything that is not 'directory' renders as a file.
     ['XR', undefined, 'file', 'charts.purple'],
@@ -79,13 +69,6 @@ const LABELS = [
     ['LivePanel', 'Live Panel'],
     ['XR', 'XR Analysis'],
     ['VisualizeDOM', 'Visualize DOM'],
-    ['FileLivePanel', 'Live Panel'],
-    ['FileVisualizeDOM', 'Visualize DOM'],
-    ['FileXRAnalysis', 'XR Analysis'],
-    ['DirectoryLivePanel', 'Directory Live Panel'],
-    ['DeepDirectoryLivePanel', 'Deep Directory Live Panel'],
-    ['DirectoryXRAnalysis', 'Directory XR Analysis'],
-    ['DeepDirectoryXRAnalysis', 'Deep Directory XR Analysis'],
     ['Custom', 'Custom'],
 ];
 const STATUSES = [
@@ -176,4 +159,37 @@ test('session fields reach the TreeItem for the context-menu commands', async ()
         assignedPort: 3000,
         command: 'codeXR.analysis.activeAnalyses.showActions',
     });
+});
+
+test('#1231 the section counts the failed analyses apart', async () => {
+    const section = (statuses) => withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+        const service = requireOut(MODULE).ActiveAnalysesDataService.getInstance();
+        service.sessionRegistry = { getAllSessions: () => statuses.map((status, index) => ({ id: `s${index}`, analysisMode: 'XR', targetType: 'file', status, targetPath: `/t/${index}` })) };
+        const item = service.getSubsectionItem();
+        return [item.label, item.description];
+    });
+    assert.deepEqual(await section([]), ['Active Analyses (0)', 'No active sessions']);
+    assert.deepEqual(await section(['error']), ['Active Analyses (0)', '1 failed']);
+    assert.deepEqual(await section(['monitoring', 'error', 'failed']), ['Active Analyses (1)', '1 running, 2 failed']);
+});
+
+test('#1231 launching again takes the failed row away, and only that one', async () => {
+    const os = require('node:os');
+    const fs = require('node:fs');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-retry-'));
+    try {
+        await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+            const { UnifiedSessionRegistry } = requireOut('core/analysis/session/sessionRegistry.js');
+            const registry = UnifiedSessionRegistry.getInstance({});
+            const launch = async (analysisMode) => (await registry.createSession({ targetPath: root, analysisMode, targetType: 'directory', context: { storageUri: { fsPath: root } } })).session.id;
+            const failed = await launch('XR');
+            const other = await launch('LivePanel');
+            registry.updateSessionStatus(failed, 'error', undefined, 'why');
+            registry.updateSessionStatus(other, 'error', undefined, 'why');
+            const again = await launch('XR');
+            assert.deepEqual(registry.getAllSessions().map((session) => session.id).sort(), [other, again].sort());
+        });
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
 });

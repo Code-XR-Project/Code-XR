@@ -202,8 +202,6 @@
         Number.isFinite(zFactor) && zFactor > 0 ? zFactor : 1
       ),
       reason: (xFactor < 0.9995 || zFactor < 0.9995) ? 'bootstrap-containment' : 'bootstrap-visible',
-      maxRatioX: xRatio,
-      maxRatioZ: zRatio,
       containmentWidthLimit: containmentWidthLimit,
       containmentDepthLimit: containmentDepthLimit,
       edgeMargin: containmentLimit ? containmentLimit.edgeMargin : 0,

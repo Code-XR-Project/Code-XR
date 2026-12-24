@@ -1,5 +1,6 @@
 import { DEFAULT_KIT_SETTINGS, findSetting, KIT_SETTINGS, parseSetting, type KitSetting, type KitSettings, type SettingApplies, type SettingValue } from '../settings/kitSettings';
 import { table } from './launcherReports';
+import { unquote } from '../cli/typedText';
 
 /** `/code-xr config` (#1154): what it prints and which settings it changes. Pure. */
 
@@ -59,7 +60,7 @@ export function runConfig(rest: string, settings: KitSettings): ConfigAnswer {
     if (!typed) {
         return { text: `${setting.key}: ${now}${settings[setting.key] === setting.default ? '' : ` (default: ${showValue(setting.default)})`}\n${setting.description}\nValues: ${accepts(setting)}\n${WHEN[setting.applies]}` };
     }
-    const bare = typed.trim().replace(/^(["'])(.*)\1$/, '$2');
+    const bare = unquote(typed.trim());
     // "default" is also the name of an environment, its default.
     const value = bare.toLowerCase() === 'default' ? DEFAULT_KIT_SETTINGS[setting.key] : parseSetting(setting, bare);
     if (value === undefined) {

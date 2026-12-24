@@ -232,29 +232,21 @@
     renderPanel();
   }
 
-  async function loadDataset(shared, options) {
-    var generation = ++state.loadGeneration;
-    var signal = options?.signal || null;
-    try {
-      var url = shared.datasetUrl + (shared.datasetUrl.indexOf('?') >= 0 ? '&' : '?') + 'revision=' + shared.revision;
-      var response = await root.fetch(url, signal ? { cache: 'no-store', signal: signal } : { cache: 'no-store' });
-      if (!response.ok) { throw new Error('The forecast could not be loaded (HTTP ' + response.status + ').'); }
-      var raw = await response.json();
-      if (generation !== state.loadGeneration) { return false; }
-      var dataset = normalizeDataset(raw);
-      if (!dataset) { throw new Error('The forecast data is not a valid Code Forecast dataset.'); }
-      state.loadedKey = shared.datasetUrl + '#' + shared.revision;
-      applyDataset(dataset);
-      return true;
-    } catch (error) {
-      if (signal?.aborted) { return false; }
-      var message = error && typeof error.message === 'string' ? error.message : String(error);
-      setStatus(message, true);
-      if (!view) { showHint('The forecast could not be loaded', message); }
-      renderPanel();
-      if (options?.rethrow) { throw error; }
-      return false;
-    }
+  function loadDataset(shared, options) {
+    return common().loadModeDataset(state, shared, options, {
+      normalize: normalizeDataset,
+      httpError: 'The forecast could not be loaded',
+      invalid: 'The forecast data is not a valid Code Forecast dataset.',
+      apply: function (dataset) {
+        state.loadedKey = shared.datasetUrl + '#' + shared.revision;
+        applyDataset(dataset);
+      },
+      fail: function (message) {
+        setStatus(message, true);
+        if (!view) { showHint('The forecast could not be loaded', message); }
+        renderPanel();
+      }
+    });
   }
 
   function applyDataset(dataset) {
@@ -317,56 +309,55 @@
 
   // ---- Mounting ----------------------------------------------------------------
 
-  function parkOriginal() {
-    var surface = root.CodeXRAnalysisSurfaceRuntime;
-    if (surface?.setNormalVisible) { surface.setNormalVisible(false); }
+  var modeShell = null;
+
+  /**
+   * The switcher option, the root on the table, the room entity and the mount
+   * retries: common's createAnalysisModeShell with this mode's own names.
+   */
+  function shell() {
+    modeShell = modeShell || common().createAnalysisModeShell(state, refs, {
+      mode: MODE,
+      label: 'Code forecast',
+      color: ACCENT,
+      logName: 'Forecast',
+      capability: 'forecast',
+      unavailable: FORECAST_UNAVAILABLE_REASON,
+      unchecked: 'Code forecast availability could not be checked.',
+      rootId: ROOT_ID,
+      component: COMPONENT,
+      position: ROOT_POSITION,
+      buildHint: buildHint,
+      disposeView: disposeCurrentView,
+      lifecycle: {
+        // Reading a long history and fitting four models takes a while on a big repository.
+        activateTimeoutMs: 120000,
+        activate: activate,
+        deactivate: deactivate,
+        captureState: function () { return { target: state.target, focusPath: state.focusPath, layer: state.layer, showNames: state.showNames }; },
+        restoreState: function (activation) {
+          var saved = activation?.savedState;
+          if (saved && (saved.target === 'fix' || saved.target === 'change')) { state.target = saved.target; }
+          if (saved && LAYERS.indexOf(saved.layer) >= 0) { state.layer = saved.layer; }
+          if (saved && typeof saved.showNames === 'boolean') { state.showNames = saved.showNames; }
+        }
+      },
+      entityKind: ENTITY_KIND,
+      entityId: ENTITY_ID,
+      applySharedState: applySharedState,
+      removedEntity: { status: 'idle', revision: 0, datasetUrl: null },
+      messages: {
+        'forecast-error': handleError,
+        'forecast-state': handleState
+      },
+      buildPanel: buildPanel,
+      setStatus: setStatus
+    });
+    return modeShell;
   }
 
-  function restoreOriginal() {
-    var surface = root.CodeXRAnalysisSurfaceRuntime;
-    if (surface?.setNormalVisible && root.CodeXRAnalysisModeRuntime?.getState?.().mode === 'single') {
-      surface.setNormalVisible(true);
-    }
-  }
-
-  function ensureRoot() {
-    if (!doc()) { return null; }
-    if (refs.root && refs.root.isConnected === false) {
-      disposeCurrentView();
-      refs.root = null;
-      refs.hint = null;
-    }
-    if (!refs.root) {
-      refs.root = entity('a-entity', {
-        id: ROOT_ID,
-        position: ROOT_POSITION.x + ' ' + ROOT_POSITION.y + ' ' + ROOT_POSITION.z,
-        'data-codexr-analysis-root': 'true',
-        'data-codexr-analysis-mode': MODE
-      });
-      refs.root.setAttribute(COMPONENT, '');
-      refs.hint = buildHint(refs.root);
-      setNodeVisible(refs.hint.el, false);
-    }
-    var surface = root.CodeXRAnalysisSurfaceRuntime;
-    // Mount once per root: mountRoot shows the root's WHOLE tree (every
-    // Object3D visible), so calling it again on each entity update re-showed
-    // what the city hides on purpose: the weather in the Knowledge layer, the
-    // unlit bolts, the hidden cards and plates.
-    if (surface?.mountRoot) {
-      if (!refs.root.parentNode) { surface.mountRoot(MODE, refs.root); }
-    } else if (refs.root.parentNode !== sceneEl()) {
-      sceneEl()?.appendChild(refs.root);
-    }
-    setNodeVisible(refs.root, true);
-    return refs.root;
-  }
-
-  function removeRoot() {
-    disposeCurrentView();
-    refs.root?.parentNode?.removeChild?.(refs.root);
-    refs.root = null;
-    refs.hint = null;
-  }
+  function ensureRoot() { return shell().ensureRoot(); }
+  function selectMode() { shell().selectMode(); }
 
   function bindRenderBudget() {
     if (state.unsubscribeBudget) { return; }
@@ -397,7 +388,7 @@
       state.tourPending = state.bounce.tour;
     }
     state.bounce = null;
-    parkOriginal();
+    shell().parkOriginal();
     if (!ensureRoot()) { return false; }
     bindRenderBudget();
     buildPanel();
@@ -426,105 +417,18 @@
     team.playing = false;
     team.pendingLayer = false;
     team.pendingReplay = false;
-    removeRoot();
-    restoreOriginal();
+    shell().removeRoot();
+    shell().restoreOriginal();
     renderTeamHud();
     renderPanel();
-  }
-
-  function selectMode() {
-    if (state.availability !== 'enabled') {
-      setStatus(state.unavailableReason || FORECAST_UNAVAILABLE_REASON, true);
-      return;
-    }
-    if (!client()?.isOfflineExport?.()) {
-      client()?.sendMessage?.('analysis-mode-activate', { mode: MODE });
-    }
-    void root.CodeXRAnalysisModeRuntime?.changeAnalysis?.(MODE, { reason: 'local-forecast-mode-option', panelViewId: MODE });
-  }
-
-  function registerModeOption() {
-    state.unregisterMode?.();
-    state.unregisterMode = root.CodeXRAnalysisModeRuntime?.registerModeOption?.({
-      id: MODE,
-      label: 'Code forecast',
-      color: ACCENT,
-      disabled: state.availability !== 'enabled',
-      disabledReason: state.unavailableReason || FORECAST_UNAVAILABLE_REASON,
-      onSelect: selectMode
-    }) || null;
-  }
-
-  async function configureAvailability() {
-    try {
-      var info = await client()?.getSessionInfoAsync?.();
-      state.availability = info?.capabilities?.forecast === true ? 'enabled' : 'disabled';
-      state.unavailableReason = info?.capabilities?.forecastReason || FORECAST_UNAVAILABLE_REASON;
-    } catch {
-      state.availability = 'disabled';
-      state.unavailableReason = 'Code forecast availability could not be checked.';
-    }
-    registerModeOption();
-  }
-
-  function registerLifecycle() {
-    if (state.unregisterLifecycle || !root.CodeXRAnalysisModeRuntime?.register) { return !!state.unregisterLifecycle; }
-    state.unregisterLifecycle = root.CodeXRAnalysisModeRuntime.register(MODE, {
-      mappingContextId: null,
-      // Reading a long history and fitting four models takes a while on a big repository.
-      activateTimeoutMs: 120000,
-      activate: activate,
-      deactivate: deactivate,
-      captureState: function () { return { target: state.target, focusPath: state.focusPath, layer: state.layer, showNames: state.showNames }; },
-      restoreState: function (activation) {
-        var saved = activation?.savedState;
-        if (saved && (saved.target === 'fix' || saved.target === 'change')) { state.target = saved.target; }
-        if (saved && LAYERS.indexOf(saved.layer) >= 0) { state.layer = saved.layer; }
-        if (saved && typeof saved.showNames === 'boolean') { state.showNames = saved.showNames; }
-      },
-      resolveControllerView: function () { return MODE; }
-    }) || null;
-    return !!state.unregisterLifecycle;
-  }
-
-  function registerCollaboration() {
-    var connection = client();
-    if (!connection || state.collaborationRegistered) { return !!state.collaborationRegistered; }
-    state.collaborationRegistered = true;
-    state.disposables.push(connection.onMessage?.('forecast-error', handleError));
-    state.disposables.push(connection.onMessage?.('forecast-state', handleState));
-    connection.registerEntityRuntime?.({
-      entityKind: ENTITY_KIND,
-      entityId: ENTITY_ID,
-      applySharedState: applySharedState,
-      publishInitialSharedState: function () {},
-      handleCollaborationMessage: function (message) {
-        if (message?.type === 'entity-removed') { void applySharedState({ status: 'idle', revision: 0, datasetUrl: null }); }
-      }
-    });
-    return true;
-  }
-
-  function mount(attempt) {
-    var ready = [registerLifecycle(), buildPanel(), registerCollaboration()].every(Boolean);
-    if (!state.unregisterMode && root.CodeXRAnalysisModeRuntime?.registerModeOption) { registerModeOption(); }
-    if (ready && state.unregisterMode) { return; }
-    if (attempt < 30) {
-      root.setTimeout?.(function () { mount(attempt + 1); }, 100);
-    } else {
-      root.console?.warn?.('[CodeXR][Forecast] Gave up mounting after 3 s: '
-        + [!state.unregisterLifecycle && 'mode lifecycle', !refs.panel && 'controller panel',
-          !state.collaborationRegistered && 'collaboration client', !state.unregisterMode && 'mode option']
-          .filter(Boolean).join(', ') + ' not available.');
-    }
   }
 
   function autoInit() {
     if (state.initialized || !doc()) { return; }
     state.initialized = true;
     registerComponent();
-    mount(0);
-    void configureAvailability();
+    shell().mount(0);
+    void shell().configureAvailability();
   }
 
   function debugSnapshot() {
@@ -732,22 +636,9 @@
       setMotion: function (motion) { state.motion = !!motion; if (!state.motion) { settleWeather(view); settleClimate(view); } }
     },
     destroy: function () {
-      state.disposables.forEach(function (dispose) { if (typeof dispose === 'function') { dispose(); } });
-      state.disposables = [];
-      state.unsubscribeBudget?.();
-      state.unsubscribeBudget = null;
-      state.unregisterMode?.();
-      state.unregisterPanel?.();
-      state.unregisterLifecycle?.();
-      state.unregisterMode = null;
-      state.unregisterPanel = null;
-      state.unregisterLifecycle = null;
-      state.collaborationRegistered = false;
-      removeRoot();
+      shell().destroy();
       removeTourHud();
       removeTeamHud();
-      refs.panel = null;
-      state.initialized = false;
     }
   };
 

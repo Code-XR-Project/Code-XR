@@ -144,28 +144,14 @@
   function entity(tag, attrs) { return common().createEntity(tag, attrs); }
   function setNodeVisible(node, visible) { common().setNodeVisible(node, visible); }
 
+  var TEXT = { position: '0 0 0', width: 5, color: '#ffffff', align: 'center', wrapCount: 42 };
   function text(value, position, width, color, align) {
-    return entity('a-text', {
-      value: value || '',
-      position: position || '0 0 0',
-      width: width || 5,
-      color: color || '#ffffff',
-      align: align || 'center',
-      baseline: 'center',
-      'wrap-count': 42
-    });
+    return common().createText(TEXT, value, position, width, color, align);
   }
 
+  var SMALL_TEXT = { position: '0 0 0', width: 3, color: '#ffffff', align: 'left', wrapCount: 60 };
   function smallText(value, position, width, color, align, wrapCount) {
-    return entity('a-text', {
-      value: value || '',
-      position: position || '0 0 0',
-      width: width || 3,
-      color: color || '#ffffff',
-      align: align || 'left',
-      baseline: 'center',
-      'wrap-count': wrapCount || 60
-    });
+    return common().createText(SMALL_TEXT, value, position, width, color, align, wrapCount);
   }
 
   // Buttons come from the shared Git chrome so this panel and the historical

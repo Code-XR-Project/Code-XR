@@ -3,9 +3,8 @@ import * as vscode from 'vscode';
 import { ActiveServer } from '../../../core/server/registry/activeServerModel';
 import { COLLABORATION_AVATARS } from '../../../core/collaboration/collaborationProfile';
 import { ConnectedParticipantSummary } from '../../../core/collaboration/connectedParticipant';
-import { NetworkUtils } from '../../../core/server/networkUtils';
+import { CONNECTION_LABELS } from './serverDetailsFormat';
 import { CollaborationTreeItem } from '../../collaboration/views/collaborationItems';
-import { ServerSettingsManager } from '../../../core/server/serverSettingsManager';
 import { getLogger } from '../../../platform/logging/sink';
 
 const logger = getLogger('ACTIVE_SERVERS');
@@ -166,20 +165,9 @@ export class ActiveServerItemFactory {
 
     static createServerChildren(
         server: ActiveServer,
-        participants: ConnectedParticipantSummary[],
+        participants: readonly ConnectedParticipantSummary[],
     ): ActiveServerTreeItem[] {
-        const protocol = server.certMode === 'http' ? 'http' : 'https';
-        const lanUrl = NetworkUtils.getPrimaryExternalUrl(server.port, protocol);
-        const children = [
-            this.createCommandItem(
-                'Local network address',
-                lanUrl,
-                'globe',
-                'codeXR.activeServers.copyLanUrl',
-                server,
-                'info-item',
-            ),
-        ];
+        const children = [this.createLanItem(server)];
 
         // While shared, the invitation URL sits right below the local address:
         // one click copies the link to hand out.
@@ -206,12 +194,7 @@ export class ActiveServerItemFactory {
             'Show the address a standalone headset (Quest browser...) opens to join this scene, with its QR code.',
         ));
 
-        // The cross-network group exists only when the global setting allows it.
-        // Defensive: a live tunnel is never hidden, even if the setting was
-        // disabled underneath it.
-        if (this.isRemoteAccessRelevant(server)) {
-            children.push(this.createRemoteGroupItem(server));
-        }
+        children.push(this.createRemoteGroupItem(server));
 
         children.push(new ActiveServerTreeItem(
             `Connected users (${participants.length})`,
@@ -238,9 +221,18 @@ export class ActiveServerItemFactory {
         return children;
     }
 
+    /** #1220: the link the local network needs, or the way to open it. */
+    private static createLanItem(server: ActiveServer): ActiveServerTreeItem {
+        return server.lan
+            ? this.createCommandItem('Local network address', server.lan.url, 'globe', 'codeXR.activeServers.copyLanUrl', server, 'info-item',
+                `Only who has this link or its QR code gets in. Click to copy.\n${server.lan.url}`)
+            : this.createCommandItem('Local network: closed', 'click to open it', 'circle-slash', 'codeXR.activeServers.toggleLan', server, 'info-item',
+                'Only this computer opens this server. Click to get a link for a headset, a phone or another computer of your network.');
+    }
+
     static createParticipantItems(
         server: ActiveServer,
-        participants: ConnectedParticipantSummary[],
+        participants: readonly ConnectedParticipantSummary[],
     ): ActiveServerTreeItem[] {
         if (participants.length === 0) {
             return [new ActiveServerTreeItem(
@@ -259,7 +251,7 @@ export class ActiveServerItemFactory {
         return participants.map((participant) => {
             const avatar = COLLABORATION_AVATARS.find((candidate) => candidate.id === participant.avatarId);
             const client = participant.clientKind === 'codexr' ? 'Code-XR' : 'Browser';
-            const scope = participant.connectionScope === 'remote' ? 'Remote' : 'Local';
+            const scope = CONNECTION_LABELS[participant.connectionScope];
             const avatarLabel = avatar?.label || participant.avatarId;
             return new ActiveServerTreeItem(
                 participant.displayName,
@@ -289,24 +281,6 @@ export class ActiveServerItemFactory {
                 participant,
             );
         });
-    }
-
-    /**
-     * Whether the cross-network group should render for this server: the
-     * global setting enables it, or a tunnel is already live/starting/failed.
-     */
-    static isRemoteAccessRelevant(server: ActiveServer): boolean {
-        const status = server.remoteAccess?.status || 'stopped';
-        if (status !== 'stopped') {
-            return true;
-        }
-        try {
-            return ServerSettingsManager.getInstance().getServerSettings().remoteAccess.enabled;
-        } catch {
-            // Settings manager not initialized yet (cannot happen while a
-            // server is running, but never break the tree over it).
-            return false;
-        }
     }
 
     /**
@@ -361,6 +335,7 @@ export class ActiveServerItemFactory {
                     server,
                     'action-item',
                 ),
+                ...(status === 'shared' ? [this.createGuestChatItem(server)] : []),
                 this.createCommandItem(
                     'Stop remote connection',
                     undefined,
@@ -406,6 +381,20 @@ export class ActiveServerItemFactory {
         ];
     }
 
+    /** #1219: guests see which files the agent touches, not the words of the chat, until the person allows it. */
+    private static createGuestChatItem(server: ActiveServer): ActiveServerTreeItem {
+        const allowed = server.remoteAccess?.guestsReadChat === true;
+        return this.createCommandItem(
+            allowed ? 'Guests can read the AI chat' : 'Guests cannot read the AI chat',
+            allowed ? 'click to take it back' : 'click to let them',
+            allowed ? 'eye' : 'eye-closed',
+            'codeXR.activeServers.toggleGuestChat',
+            server,
+            'action-item',
+            'Whether guests from other networks read your prompts and the commands of your AI agent in Agent Flow. Your local network is not affected.',
+        );
+    }
+
     static createActionItems(server: ActiveServer): ActiveServerTreeItem[] {
         const actions: Array<[string, string, string]> = [
             ['Open in browser', 'codeXR.activeServers.openInBrowser', 'link-external'],
@@ -414,6 +403,7 @@ export class ActiveServerItemFactory {
             actions.push(['Open in panel', 'codeXR.activeServers.openInPanel', 'open-preview']);
         }
         actions.push(
+            [server.lan ? 'Close to the local network' : 'Open to the local network', 'codeXR.activeServers.toggleLan', server.lan ? 'circle-slash' : 'globe'],
             ['Copy address', 'codeXR.activeServers.copyUrl', 'copy'],
             ['Server information', 'codeXR.activeServers.showDetails', 'info'],
             ['Stop server', 'codeXR.activeServers.stopServer', 'stop-circle'],

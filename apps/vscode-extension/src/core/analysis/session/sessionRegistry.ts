@@ -8,13 +8,12 @@ import * as fs from 'fs/promises';
 import { generateNonce } from '../../../shared/nonceGenerator';
 import { 
     UnifiedAnalysisSession, 
-    AnalysisMode, 
-    TargetType, 
     AnalysisStatus,
     SessionCreationParams
 } from './analysisSession';
 import { SHA256Generator } from '../utils/sha256Generator';
 import { getLogger } from '../../../platform/logging/sink';
+import { ANALYSIS_STORAGE_FOLDERS } from '../launch/storageFolders';
 import { targetKey } from '../launch/targetKey';
 import { HostEmitter } from '../../host/hostEmitter';
 
@@ -29,6 +28,10 @@ export type SessionCreationResult =
     | { kind: 'created'; session: UnifiedAnalysisSession }
     | { kind: 'duplicate'; existing: UnifiedAnalysisSession };
 
+/** An analysis that did not open: it has a reason, and nothing to show. */
+export function isFailedSession(session: { readonly status?: string }): boolean {
+    return session.status === 'error' || session.status === 'failed';
+}
 
 export class UnifiedSessionRegistry {
     private static instance: UnifiedSessionRegistry;
@@ -121,12 +124,11 @@ export class UnifiedSessionRegistry {
                 hash256: '',
                 outputDirectory,
                 outputPath,
-                requiredFiles: new Map<string, string>(),
-                templatePaths: new Map<string, string>(),
                 metadata: {}
             };
 
             this.sessions.set(id, session);
+            this.forgetFailed(session);
 
             try {
                 if (params.targetType === 'file') {
@@ -136,7 +138,6 @@ export class UnifiedSessionRegistry {
 
                     // Directory scanning and initial hashes are populated after Python
                     // completes the first analysis, keeping the startup path lightweight.
-                    session.directoriesToAnalyze = [];
                     session.filesToHash = [];
                     logger.debug('Directory session will populate tracked files after initial analysis');
                 }
@@ -158,6 +159,16 @@ export class UnifiedSessionRegistry {
         }
     }
 
+    /** #1231: launching again takes away the row of the attempt that failed before opening. */
+    private forgetFailed(next: UnifiedAnalysisSession): void {
+        for (const old of this.getAllSessions()) {
+            if (old.id !== next.id && isFailedSession(old) && !old.serverId && old.analysisMode === next.analysisMode
+                && old.targetType === next.targetType && old.isDeep === next.isDeep && targetKey(old.targetPath) === targetKey(next.targetPath)) {
+                this.removeSession(old.id);
+            }
+        }
+    }
+
     /**
      * `<target name without extension>_<mode>_<type>_<id>`, under
      * `fileAnalysis/` or `directoryAnalysis/` in the workspace storage.
@@ -173,7 +184,7 @@ export class UnifiedSessionRegistry {
         }
 
         const outputDirectory = `${path.parse(targetName).name}_${params.analysisMode}_${params.targetType}_${id}`;
-        const baseDirectory = params.targetType === 'file' ? 'fileAnalysis' : 'directoryAnalysis';
+        const baseDirectory = params.targetType === 'file' ? ANALYSIS_STORAGE_FOLDERS.file : ANALYSIS_STORAGE_FOLDERS.directory;
         const outputPath = path.join(storageUri.fsPath, baseDirectory, outputDirectory);
         return { outputDirectory, outputPath };
     }
@@ -224,20 +235,6 @@ export class UnifiedSessionRegistry {
     }
 
     /**
-     * Add required file to session
-     */
-    addRequiredFile(sessionId: string, fileName: string, content: string): boolean {
-        const session = this.sessions.get(sessionId);
-        if (!session) {
-            return false;
-        }
-
-        session.requiredFiles.set(fileName, content);
-        this._onSessionChanged.fire(session);
-        return true;
-    }
-
-    /**
      * Get session by ID
      */
     getSession(sessionId: string): UnifiedAnalysisSession | undefined {
@@ -276,34 +273,6 @@ export class UnifiedSessionRegistry {
     }
 
     /**
-     * Get active sessions - SIMPLE
-     */
-    getActiveSessions(): UnifiedAnalysisSession[] {
-        return this.getAllSessions().filter(s => 
-            s.status === 'creating' || s.status === 'analyzing' || s.status === 'monitoring'
-        );
-    }
-
-    /**
-     * Set session monitoring - SIMPLE
-     */
-    setSessionMonitoring(sessionId: string, port?: number): boolean {
-        const session = this.sessions.get(sessionId);
-        if (!session) {
-            return false;
-        }
-
-        session.status = 'monitoring';
-        session.endTime = new Date();
-        if (port) {
-            session.port = port;
-        }
-
-        this._onSessionChanged.fire(session);
-        return true;
-    }
-
-    /**
      * Register server port for session - Centralized function for port assignment
      */
     registerSessionPort(sessionId: string, port: number): boolean {
@@ -331,55 +300,6 @@ export class UnifiedSessionRegistry {
     }
 
     /**
-     * Get sessions by analysis mode - SIMPLE
-     */
-    getSessionsByAnalysisMode(analysisMode: AnalysisMode): UnifiedAnalysisSession[] {
-        return this.getAllSessions().filter(s => s.analysisMode === analysisMode);
-    }
-
-    /**
-     * Get sessions by target type - SIMPLE
-     */
-    getSessionsByTargetType(targetType: TargetType): UnifiedAnalysisSession[] {
-        return this.getAllSessions().filter(s => s.targetType === targetType);
-    }
-
-    /**
-     * Clean up old sessions - COMPATIBLE
-     */
-    cleanupOldSessions(maxAge?: number): number {
-        const now = Date.now();
-        const ageLimit = maxAge || 3600000; // Default 1 hour
-        let cleaned = 0;
-        
-        for (const [id, session] of this.sessions) {
-            if (session.status === 'closed' && session.endTime) {
-                const age = now - session.endTime.getTime();
-                if (age > ageLimit) {
-                    this.sessions.delete(id);
-                    cleaned++;
-                }
-            }
-        }
-        
-        return cleaned;
-    }
-
-    /**
-     * Get statistics - SIMPLE
-     */
-    getStatistics() {
-        const sessions = this.getAllSessions();
-        return {
-            total: sessions.length,
-            active: this.getActiveSessions().length,
-            monitoring: sessions.filter(s => s.status === 'monitoring').length,
-            error: sessions.filter(s => s.status === 'error').length,
-            closed: sessions.filter(s => s.status === 'closed').length
-        };
-    }
-
-    /**
      * Close session - SIMPLIFIED
      */
     closeSession(sessionId: string): boolean {
@@ -396,7 +316,6 @@ export class UnifiedSessionRegistry {
         setTimeout(() => this.sessions.delete(sessionId), 2000);
         return true;
     }
-
 
     /**
      * Dispose of registry - SIMPLIFIED

@@ -35,7 +35,6 @@ declare const __non_webpack_require__: NodeRequire | undefined;
 const runtimeRequire: NodeRequire = typeof __non_webpack_require__ === 'function' ? __non_webpack_require__ : require;
 
 export const SHERPA_RUNTIME_DIR = 'sherpa-onnx';
-export const SHERPA_RUNTIME_FILES: readonly string[] = Object.freeze(['sherpa-onnx-wasm-nodejs.js', 'sherpa-onnx-wasm-nodejs.wasm', 'sherpa-onnx-asr.js']);
 
 export interface RecognizerOptions {
     /** The folder holding encoder.int8.onnx, decoder.int8.onnx, joiner.int8.onnx and tokens.txt. */

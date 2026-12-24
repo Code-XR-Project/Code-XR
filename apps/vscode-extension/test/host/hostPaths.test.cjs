@@ -15,6 +15,7 @@ const out = path.join(__dirname, '..', '..', 'out', 'core', 'host', 'hostPaths.j
 const {
     EXTENSION_MODE,
     hostModeFromExtensionMode,
+    contextFromHost,
     hostPathsFromContext,
     privateStorageRoot,
 } = require(out);
@@ -26,7 +27,6 @@ const MIGRATED = [
     'core/charts/settings/settingsFile.ts',
     'core/server/generatedHttpsCertificateManager.ts',
     'core/python-env/pythonEnvStorage.ts',
-    'core/analysis/utils/themeUtils.ts',
     // step 5: the visualization settings read globalState through GlobalStateContext
     'core/charts/settings/settingsStorage.ts',
     'core/charts/settings/settingsAccessors.ts',
@@ -70,6 +70,18 @@ test('hostPathsFromContext reads the four context fields as plain strings', () =
     assert.deepEqual(paths, { installRoot: '/ext', globalStorageDir: '/global', workspaceStorageDir: '/workspace', mode: 'development' });
     const noFolder = hostPathsFromContext({ extensionPath: '/ext', extensionMode: 1, globalStorageUri: { fsPath: '/global' } });
     assert.equal(noFolder.workspaceStorageDir, undefined);
+});
+
+test('contextFromHost gives back the paths of the host it is made from', () => {
+    const globalState = {};
+    for (const paths of [
+        { installRoot: '/ide', globalStorageDir: '/global', workspaceStorageDir: undefined, mode: 'production' },
+        { installRoot: '/kit', globalStorageDir: '/global', workspaceStorageDir: '/project', mode: 'development' },
+    ]) {
+        const context = contextFromHost({ paths, globalState });
+        assert.deepEqual(hostPathsFromContext(context), paths);
+        assert.equal(context.globalState, globalState);
+    }
 });
 
 test('privateStorageRoot keeps the old `storageUri?.fsPath || globalStorageUri.fsPath` rule exactly', () => {

@@ -2,6 +2,7 @@ import * as childProcess from 'child_process';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import { isSameOrInside, slashPathInside } from '../common/containment';
 import { promisify } from 'util';
 import {
     MAX_SINGLE_FILE_BYTES,
@@ -561,14 +562,11 @@ export class GitRepositoryService {
         // can arrive through a symlink (macOS /var -> /private/var, a linked
         // workspace) or a Windows 8.3 short name (C:\Users\RUNNER~1). Compare
         // canonical paths, or a target inside the repository looks outside it.
-        const relativePath = path.relative(canonicalPath(repositoryRoot), canonicalPath(this.targetPath));
-        if (!relativePath || relativePath === '.') {
-            return '.';
-        }
-        if (relativePath.startsWith('..') || path.isAbsolute(relativePath)) {
+        const relativePath = slashPathInside(canonicalPath(repositoryRoot), canonicalPath(this.targetPath));
+        if (relativePath === null) {
             throw new Error('analysis-target-outside-repository');
         }
-        return relativePath.split(path.sep).join('/');
+        return relativePath || '.';
     }
 
     private async revisionExists(repositoryRoot: string, revision: string): Promise<boolean> {
@@ -639,8 +637,7 @@ export class GitRepositoryService {
     }
 
     private assertInside(root: string, candidate: string): void {
-        const relativePath = path.relative(path.resolve(root), path.resolve(candidate));
-        if (relativePath.startsWith('..') || path.isAbsolute(relativePath)) {
+        if (!isSameOrInside(root, candidate)) {
             throw new Error('comparison-snapshot-path-escape');
         }
     }

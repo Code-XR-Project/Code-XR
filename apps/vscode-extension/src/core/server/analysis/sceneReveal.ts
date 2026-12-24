@@ -1,4 +1,4 @@
-import * as path from 'path';
+import { slashPathInside } from '../../common/containment';
 import { getActiveServerRegistry } from '../registry/activeServerRegistry';
 
 /**
@@ -121,11 +121,7 @@ export function sceneViewerCount(serverIds: readonly string[]): number {
 
 /** The file's path relative to the analysed folder, with forward slashes, or null when it is outside. */
 export function scenePathOf(analysisRoot: string, absolutePath: string): string | null {
-    const relative = path.relative(path.resolve(analysisRoot), path.resolve(absolutePath));
-    if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) {
-        return null;
-    }
-    return relative.split(path.sep).join('/');
+    return slashPathInside(analysisRoot, absolutePath) || null;
 }
 
 /**

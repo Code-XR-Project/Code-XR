@@ -13,6 +13,8 @@ import os
 import re
 from typing import Any
 
+from vue_script import find_vue_script
+
 
 # Python: dataclasses first (they would otherwise also match the plain class pattern)
 _PYTHON_DATACLASS_PATTERNS: list[tuple[str, str]] = [
@@ -353,7 +355,8 @@ def _python_classes(content: str) -> list[dict[str, Any]]:
 
 def _vue_classes(content: str) -> list[dict[str, Any]]:
     """Vue single-file components: the first <script> block, lines relative to it."""
-    script_content = extract_script_from_vue(content)
+    script = find_vue_script(content)
+    script_content = script.group('body').strip() if script else ''
     if not script_content:
         return []
     return _scan(script_content, _VUE_PATTERNS, re.MULTILINE)
@@ -390,23 +393,3 @@ def analyze_classes(file_path):
         "classCount": len(class_details),
         "classes": class_details
     }
-
-
-def extract_script_from_vue(content):
-    """
-    Extract JavaScript/TypeScript content from Vue.js <script> blocks
-    
-    Args:
-        content (str): Vue file content
-        
-    Returns:
-        str: Script content or empty string if no script found
-    """
-    script_pattern = r'<script[^>]*>(.*?)</script>'
-    matches = re.findall(script_pattern, content, re.DOTALL | re.IGNORECASE)
-    
-    if matches:
-        # Return the first script block content
-        return matches[0].strip()
-    
-    return ""

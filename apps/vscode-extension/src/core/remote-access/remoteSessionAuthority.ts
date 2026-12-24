@@ -16,7 +16,7 @@ import {
 
 /**
  * An invitation lives for as long as the host keeps sharing: it is minted once
- * per share and dies only through revocation (`revokeSession`/`revokeAll` when
+ * per share and dies only through revocation (`revokeRemote` when
  * sharing stops). It used to carry a 30-minute TTL, which silently outlived
  * the sidebar's copy of the link: the tunnel stayed up, the sidebar kept
  * showing the address, and guests got a 404. The real gate against a leaked
@@ -30,9 +30,8 @@ interface InvitationRecord {
 interface PairingRequest {
     id: string;
     invitationHash: string;
-    codeHash: string;
-    codeSalt: string;
-    codeValid: boolean;
+    /** Null once a wrong try burnt it. */
+    code: string | null;
     displayName: string;
     remoteAddress: string;
     installationId: string;
@@ -79,7 +78,8 @@ export interface PairingRequestSummary {
     displayName: string;
     remoteAddress: string;
     clientKind: CollaborationClientKind;
-    codeValid: boolean;
+    /** For who shares the scene only: a code lets somebody in. Null once a wrong try burnt it. */
+    code: string | null;
     expiresAt: number;
 }
 
@@ -220,14 +220,11 @@ export class RemoteSessionAuthority {
 
         const requestId = this.randomToken(18);
         const code = this.createPairingCode();
-        const codeSalt = this.randomToken(16);
         const expiresAt = Date.now() + PAIRING_TTL_MS;
         const request: PairingRequest = {
             id: requestId,
             invitationHash,
-            codeHash: this.hash(`${codeSalt}:${code}`),
-            codeSalt,
-            codeValid: true,
+            code,
             displayName: profile.identityMode === 'custom'
                 ? profile.customName
                 : anonymousAlias!,
@@ -264,9 +261,7 @@ export class RemoteSessionAuthority {
         }
 
         const code = this.createPairingCode();
-        request.codeSalt = this.randomToken(16);
-        request.codeHash = this.hash(`${request.codeSalt}:${code}`);
-        request.codeValid = true;
+        request.code = code;
         request.attempts = 0;
         request.expiresAt = Date.now() + PAIRING_TTL_MS;
 
@@ -291,7 +286,7 @@ export class RemoteSessionAuthority {
             displayName: request.displayName,
             remoteAddress: request.remoteAddress,
             clientKind: request.clientKind,
-            codeValid: request.codeValid,
+            code: request.code,
             expiresAt: request.expiresAt,
         }));
     }
@@ -311,7 +306,7 @@ export class RemoteSessionAuthority {
         }
         // A burnt code stays dead even if the right digits arrive later: the
         // host must issue a new one.
-        if (!request.codeValid) {
+        if (request.code === null) {
             throw new Error('pairing-code-revoked');
         }
         request.attempts += 1;
@@ -322,11 +317,10 @@ export class RemoteSessionAuthority {
             throw new Error('pairing-attempts-exceeded');
         }
 
-        const candidate = this.hash(`${request.codeSalt}:${String(code || '').trim()}`);
-        if (!this.constantTimeEqual(candidate, request.codeHash)) {
+        if (!this.constantTimeEqual(this.hash(String(code || '').trim()), this.hash(request.code))) {
             // One wrong guess burns the code; the request itself survives so
             // the host can hand over a fresh one.
-            request.codeValid = false;
+            request.code = null;
             if (request.attempts >= MAX_PAIRING_ATTEMPTS) {
                 this.pairingRequests.delete(requestId);
                 this.emitPendingCount();
@@ -403,6 +397,16 @@ export class RemoteSessionAuthority {
         return updated;
     }
 
+    /** A guest changed their name from the scene (#1228): their own session, whichever program they came with. */
+    public renameSession(sessionId: string, customName: string): AuthenticatedCollaborationSession | null {
+        const session = this.sessions.get(sessionId);
+        if (!session) {
+            return null;
+        }
+        session.profile = this.validateProfile({ ...session.profile, identityMode: customName ? 'custom' : 'anonymous', customName });
+        return session;
+    }
+
     public updateInstallationProfile(
         installationId: string,
         profile: CollaborationProfile,
@@ -447,14 +451,29 @@ export class RemoteSessionAuthority {
         return existed;
     }
 
-    public revokeAll(): void {
+    /**
+     * Ends a share (#1229): its invitations, who was waiting, and every session
+     * of a guest with the credentials that resolve to it. The sessions and
+     * one-use links of this computer stay.
+     */
+    public revokeRemote(): void {
         this.invitations.clear();
         this.pairingRequests.clear();
+        this.browserIdentities.clear();
+        for (const session of [...this.sessions.values()]) {
+            if (session.remote) {
+                this.revokeSession(session.sessionId);
+            }
+        }
+        this.emitPendingCount();
+    }
+
+    /** The server closes: nobody keeps anything. */
+    public revokeAll(): void {
+        this.revokeRemote();
         this.sessions.clear();
         this.extensionTokens.clear();
         this.browserTokens.clear();
-        this.browserIdentities.clear();
-        this.emitPendingCount();
     }
 
     private createSession(
@@ -555,7 +574,8 @@ export class RemoteSessionAuthority {
         return normalized.slice(0, 80) || `installation-${this.randomToken(8)}`;
     }
 
-    private scopeInstallationId(value: string, remote: boolean): string {
+    /** What the session of that installation of Code-XR carries. */
+    public scopeInstallationId(value: string, remote: boolean): string {
         return `${remote ? 'remote' : 'local'}:${this.normalizeInstallationId(value)}`;
     }
 

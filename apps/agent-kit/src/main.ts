@@ -2,12 +2,13 @@ import type { SceneInfo } from '@codexr/core/agent-context/agentActions';
 import { createStdioTransport } from '@codexr/core/agent-context/mcpStdioTransport';
 import { PythonEnvStorage } from '@codexr/core/python-env/pythonEnvStorage';
 import { parseCommandLine, USAGE, type CommandLine } from './cli/args';
-import { HeadlessHost, openWithSystem } from './host/headlessHost';
+import { askYesNo, HeadlessHost, openWithSystem } from './host/headlessHost';
 import { projectPaths, resolveInstallRoot, storageDirOf } from './host/kitPaths';
 import { cleanChats, describeCleanChats } from './mcp/cleanChats';
 import { createKitMcpServer } from './mcp/kitMcp';
 import { answerOtherChats } from './mcp/launcherCommand';
-import { KitRuntime, readSceneRecord } from './runtime/kitRuntime';
+import { KitRuntime } from './runtime/kitRuntime';
+import { readSceneRecord } from './runtime/projectScene';
 import { defaultExportFolder } from './runtime/sceneExport';
 import { readStoredSettings } from './settings/applySettings';
 import { settingsFromEnv } from './settings/kitSettings';
@@ -240,17 +241,6 @@ async function stop(line: CommandLine): Promise<number> {
     return 0;
 }
 
-/** A y/N question on stderr; false unless the person types y or yes. */
-async function askYesNo(question: string): Promise<boolean> {
-    const readline = await import('node:readline/promises');
-    const prompt = readline.createInterface({ input: process.stdin, output: process.stderr });
-    try {
-        return /^(y|yes)$/i.test((await prompt.question(`${question} [y/N] `)).trim());
-    } finally {
-        prompt.close();
-    }
-}
-
 /** `codexr clean-chats` (#1139): counts, asks (unless --yes), deletes. */
 async function cleanChatsCommand(line: CommandLine): Promise<number> {
     const exceptSessionId = envSessionId();
@@ -291,7 +281,7 @@ async function mcp(line: CommandLine): Promise<number> {
         followContext: () => ({ clientName: server?.clientInfo()?.name ?? null, envSessionId: envSessionId() }),
     });
     runtime?.setAnswerOthers(answerOtherChats({ root: line.root, runtime }));
-    server = createKitMcpServer({ root: line.root, stateFile: paths.stateFile, runtime, sessionId: () => envSessionId(), launcher: line.launcher });
+    server = createKitMcpServer({ root: line.root, stateFile: paths.stateFile, runtime, sessionId: () => envSessionId(), launcher: line.launcher, settings: personSettings() });
     await server.connect(createStdioTransport());
     // The client went away: it closed stdin, closed the terminal (SIGHUP),
     // stopped us (SIGTERM/SIGINT), or stdout broke under a write (EPIPE).

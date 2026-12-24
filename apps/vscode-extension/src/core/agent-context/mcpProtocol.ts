@@ -13,6 +13,8 @@
  * state between calls beyond what the client said in `initialize`.
  */
 
+import { asRecord } from '../common/jsonRecord';
+
 export const LATEST_PROTOCOL_VERSION = '2025-06-18';
 export const SUPPORTED_PROTOCOL_VERSIONS: readonly string[] = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 
@@ -231,7 +233,7 @@ export class McpToolServer {
     private initializeResult(params: Record<string, unknown>): Record<string, unknown> {
         const asked = typeof params['protocolVersion'] === 'string' ? params['protocolVersion'] : '';
         const capabilities = params['capabilities'];
-        this.clientCapabilitiesSeen = capabilities && typeof capabilities === 'object' && !Array.isArray(capabilities) ? capabilities as Record<string, unknown> : {};
+        this.clientCapabilitiesSeen = asRecord(capabilities) ?? {};
         this.clientInfoSeen = clientInfoOf(params['clientInfo']);
         return {
             protocolVersion: SUPPORTED_PROTOCOL_VERSIONS.includes(asked) ? asked : LATEST_PROTOCOL_VERSION,
@@ -282,7 +284,7 @@ export class McpToolServer {
             throw new RpcError(JSONRPC_INVALID_PARAMS, `Unknown tool: ${String(name)}`);
         }
         const raw = params['arguments'];
-        const args = (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+        const args = asRecord(raw) ?? {};
         const invalid = validateArguments(handler.tool.inputSchema, args);
         if (invalid) {
             return { content: [{ type: 'text', text: invalid }], isError: true };

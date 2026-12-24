@@ -1,6 +1,6 @@
 /** #714: declarations of scenePreferences.js (see the module comment there). */
 
-export type ScenePreferenceCategory = 'Voice' | 'Team' | 'Agent Flow';
+export type ScenePreferenceCategory = 'Voice' | 'Team' | 'Agent Flow' | 'AI Data';
 
 interface DefinitionBase<T> {
     /** Host-neutral key; the extension prefixes it with `codeXR.`. */
@@ -39,6 +39,12 @@ export interface ScenePreferencesPayload {
         /** #1168: the video call with the AI and the color of its robot. */
         readonly aiFace: boolean;
         readonly aiRobot: string;
+    };
+    /** #1215: what the person's AI chat may ask Code-XR for. */
+    readonly agentData: {
+        readonly sceneSelection: boolean;
+        readonly agentTurns: boolean;
+        readonly metrics: boolean;
     };
 }
 

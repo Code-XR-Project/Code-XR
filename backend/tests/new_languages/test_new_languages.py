@@ -25,17 +25,16 @@ import unittest
 from pathlib import Path
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
-for extra in ('src', 'src/utils', 'src/tools', 'src/XR', 'src/livePanels'):
+for extra in ('src', 'src/utils', 'src/tools'):
     path = str(BACKEND_ROOT / extra)
     if path not in sys.path:
         sys.path.insert(0, path)
 
 from code_metrics import LANGUAGES, analyze_source, language_for_extension  # noqa: E402
 from code_metrics_analyzer import analyze_file  # noqa: E402
-from livePanel_file_analysis_coordinator import analyze_file_comprehensive  # noqa: E402
+from main import run_code_analysis  # noqa: E402
 from metric_language_contract import get_metric_language  # noqa: E402
 from xr_field_schema import get_xr_schema  # noqa: E402
-from xr_file_analysis_coordinator import analyze_file_for_xr  # noqa: E402
 
 MANUAL_TEST = BACKEND_ROOT / 'manual_test'
 
@@ -112,8 +111,8 @@ class EveryFieldIsFilledTests(unittest.TestCase):
         for fixture, (language, has_classes, expected) in EXPECTED.items():
             with self.subTest(fixture=fixture):
                 path = str(MANUAL_TEST / fixture)
-                xr_rows = _quiet(analyze_file_for_xr, path)
-                self.assertEqual(xr_rows, _quiet(analyze_file_comprehensive, path))
+                xr_rows = _quiet(run_code_analysis, 'xr', 'file', path)
+                self.assertEqual(xr_rows, _quiet(run_code_analysis, 'livePanel', 'file', path))
                 self.assertEqual(len(xr_rows), len(analyze_file(path)['functions']))
                 for row in xr_rows:
                     self.assertEqual(row['language'], language)

@@ -1,4 +1,5 @@
 import { CHAT_SYNC_TOOL_IDS, canSync, storeSignature, type ChatSyncToolId } from '@codexr/core/chat-sync/chatSync';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #953: when to run a sync pass. For every open, trusted folder and every
@@ -102,7 +103,7 @@ export class ChatSyncWatcher<T extends ChatSyncTarget> {
                     }, (error: unknown) => {
                         // Keep the signature: the next change of the store tries again, not every tick.
                         state.signature = signature;
-                        const text = error instanceof Error ? error.message : String(error);
+                        const text = errorText(error);
                         if (text !== state.lastError) {
                             state.lastError = text;
                             this.options.log?.(`[chat-sync] ${tool} in ${target.root}: ${text}`);

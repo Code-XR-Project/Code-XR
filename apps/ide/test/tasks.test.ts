@@ -2,12 +2,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     findProgram, interpreterFor, makeTargets, makeTasks, matchersFor, npmTasks, packageManagerOf, shellCommand, shellKind,
-    stripJsonComments, USER_TASKS_TEMPLATE, userTasks,
+    USER_TASKS_TEMPLATE, userTasks,
 } from '../src/shared/tasks.ts';
 import { matchProblems, workspacePath } from '../src/main/tasks/problemMatchers.ts';
-import { TerminalService, type PtyProcess, type TerminalOwner } from '../src/main/terminal/terminalService.ts';
-import { shellInvocation } from '../src/main/agents/tools/commandTool.ts';
-import type { TerminalDataEvent, TerminalExitEvent, TerminalProfile } from '../src/shared/api.ts';
 
 describe('Task detection (#176)', () => {
     it('lists package.json scripts with the folder\'s package manager, without lifecycle hooks', () => {
@@ -60,7 +57,8 @@ describe('Task detection (#176)', () => {
         ]);
         assert.deepEqual(userTasks(USER_TASKS_TEMPLATE).length, 1);
         assert.throws(() => userTasks('{ "tasks": [ }'), /not valid JSON/);
-        assert.equal(stripJsonComments('{"a": "//not a comment", /* x */ "b": [1,],}'), '{"a": "//not a comment",  "b": [1]}');
+        const [task] = userTasks('{"tasks": [{"label": "//not a comment", /* x */ "command": "echo [a,] {b, }", "problemMatchers": [],}, // last\n]}');
+        assert.deepEqual([task?.label, task?.command], ['//not a comment', 'echo [a,] {b, }'], 'a comma before a bracket inside a string stays (IDE-B1)');
     });
 
     it('attaches matchers by what a command runs', () => {
@@ -151,65 +149,5 @@ describe('Problem matchers (#176)', () => {
         assert.equal(workspacePath('D:\\x.ts', 'C:\\work', 'win32'), null);
         assert.equal(workspacePath('../x.ts', '/work', 'linux'), null);
         assert.equal(workspacePath('/work', '/work', 'linux'), null);
-    });
-});
-
-describe('Task terminals (#176)', () => {
-    class FakePty implements PtyProcess {
-        readonly pid = 1;
-        private data: ((data: string) => void) | undefined;
-        private exitListener: ((event: { exitCode: number }) => void) | undefined;
-        readonly file: string;
-        readonly args: readonly string[];
-        constructor(file: string, args: readonly string[]) {
-            this.file = file;
-            this.args = args;
-        }
-        onData(listener: (data: string) => void): void { this.data = listener; }
-        onExit(listener: (event: { exitCode: number }) => void): void { this.exitListener = listener; }
-        write(): void {}
-        resize(): void {}
-        kill(): void {}
-        emit(data: string): void { this.data?.(data); }
-        exit(exitCode: number): void { this.exitListener?.({ exitCode }); }
-    }
-    const owner: TerminalOwner & { events: Array<[string, TerminalDataEvent | TerminalExitEvent]> } = {
-        id: 7,
-        events: [],
-        send(channel, payload) { this.events.push([channel, payload]); },
-        isDestroyed: () => false,
-    };
-    const profile: TerminalProfile = { id: 'bash', name: 'bash', path: '/bin/bash', args: ['-l'], source: 'detected' };
-
-    it('runs one command with the default shell and reports its output and exit code', async () => {
-        const ptys: FakePty[] = [];
-        const terminals = new TerminalService({
-            spawn: (file, args) => {
-                const pty = new FakePty(file, args);
-                ptys.push(pty);
-                return pty;
-            },
-            resolveProfile: () => Promise.resolve(profile),
-            env: {},
-            dataChannel: 'data',
-            exitChannel: 'exit',
-            flushDelayMs: 0,
-        });
-        const heard: string[] = [];
-        let finished: [number, number] | null = null;
-        const created = await terminals.createCommand(owner, 80, 24, '/work', (p) => shellInvocation(p.path, 'npm run build'), {
-            onData: (data) => heard.push(data),
-            onExit: (id, exitCode) => { finished = [id, exitCode]; },
-        });
-        const [pty] = ptys;
-        assert.ok(pty);
-        assert.deepEqual(pty.args, ['-c', 'npm run build'], 'the profile\'s own arguments are not used');
-        pty.emit('ok\r\n');
-        pty.exit(2);
-        assert.deepEqual(heard, ['ok\r\n']);
-        assert.deepEqual(finished, [created.id, 2]);
-        assert.ok(owner.events.some(([channel, payload]) => channel === 'exit' && 'exitCode' in payload && payload.exitCode === 2));
-        assert.equal(terminals.size, 0);
-        await assert.rejects(terminals.createCommand(owner, 0, 24, '/work', () => [], {}), /Invalid terminal size/);
     });
 });

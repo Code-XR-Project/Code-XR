@@ -9,7 +9,7 @@ import { JobCancelledError } from '../../analysis/launch/jobRunner';
 import { GitAnalysisSourceCatalog } from '../../history/gitAnalysisEligibility';
 import { ProjectEvolutionService } from '../../history/projectEvolutionService';
 import { hasEvolutionMovie } from '../../history/projectEvolutionArtifacts';
-import { analysisUpdateEvents } from '../../history/analysisUpdateEvents';
+import { analysisUpdateEvents } from '../../analysis/refresh/analysisUpdateEvents';
 import { DependencyGraphService } from '../../dependencies/dependencyGraphService';
 import { AGENT_FLOW_NOT_ATTACHED, agentFlowAvailability, linkAgentFlowForecast, releaseAgentFlow, wireAgentFlow, type AgentFlowWiringInput } from './agentFlowHostWiring';
 import { DRILL_DOWN_NOT_ATTACHED, drillDownAvailability, releaseDrillDown, wireDrillDown } from './drillDownHostWiring';
@@ -224,6 +224,13 @@ export class AnalysisFeatureHost {
             context: this.config.extensionContext,
             disposables: this.refreshCoordinatorDisposables,
             publish: (entity) => this.hooks.getRoom()?.upsertServerEntity(this.hooks.getRoomId(), { ...entity }),
+            chatRoom: () => {
+                const room = this.hooks.getRoom();
+                return room ? {
+                    getSharedEntity: (kind, id) => room.getServerEntity(this.hooks.getRoomId(), kind, id),
+                    upsertSharedEntity: (entity) => room.upsertServerEntity(this.hooks.getRoomId(), entity),
+                } : null;
+            },
             activate: () => { void this.activateAnalysisViewMode('agent-flow', 'agent-flow'); },
         };
     }

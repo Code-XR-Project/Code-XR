@@ -1,0 +1,154 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { slashPathInside } from '../../common/containment';
+import type { AgentTraceEvent } from '../../agent-flow/agentFlowModels';
+import { claudeSubagentTranscripts } from '../../agent-flow/agentTraceSources';
+import { ClaudeCodeTranscriptParser } from '../../agent-flow/claudeCodeTranscript';
+import { claudeCodeTranscriptFile } from '../../agent-flow/sessionStores';
+import { asRecord, parseRecord } from '../../common/jsonRecord';
+import type { FileVersions } from '../../metrics/fileVersionMetrics';
+
+/**
+ * What the chat's last turn did to the files (#1148, `/code-xr turn`; #1221,
+ * the extension's command). In the Agent Kit, only for a turn its
+ * turnSnapshots.ts did not keep (one older than the first /code-xr). Read
+ * from the transcript Claude Code writes: every Edit and Write records the
+ * whole file as it was before it, so the turn's "before" needs no Git and no
+ * snapshot of ours. "After" is the file on disk now.
+ */
+
+export interface LastTurn {
+    /** What the person typed (empty when unknown). */
+    readonly prompt: string;
+    /** The files whose earlier text the transcript has, relative to the root. */
+    readonly files: readonly FileVersions[];
+    /** Files the turn wrote another way (a shell command, a notebook): their earlier text is unknown. */
+    readonly unmeasured: readonly string[];
+    /** False when a shell command may have changed files that are not here. */
+    readonly complete: boolean;
+}
+
+/** Collects one turn; a new one starts over. */
+class TurnFiles {
+    public prompt = '';
+    public startedAt = 0;
+    public started = false;
+    /** Absolute path -> its text before the turn (null: the turn created it). */
+    private readonly before = new Map<string, string | null>();
+    /** Write steps by call id: the paths they name, dropped when the call fails. */
+    private readonly written = new Map<string, string[]>();
+
+    public start(prompt: string, at: number): void {
+        this.prompt = prompt;
+        this.startedAt = at;
+        this.started = true;
+        this.before.clear();
+        this.written.clear();
+    }
+
+    public step(event: Extract<AgentTraceEvent, { type: 'step' }>): void {
+        if (event.status === 'failed') {
+            this.written.delete(event.id);
+            return;
+        }
+        const paths = [
+            ...(event.kind === 'write' ? (event.locations ?? []).map((location) => location.path) : []),
+            ...(event.created ?? []), ...(event.deleted ?? []),
+        ];
+        if (paths.length) {
+            this.written.set(event.id, [...(this.written.get(event.id) ?? []), ...paths]);
+        }
+    }
+
+    /** The first edit of a file in the turn carries the text the turn found. */
+    public result(value: unknown): void {
+        const result = asRecord(value);
+        const file = result?.['filePath'];
+        if (!result || typeof file !== 'string' || this.before.has(file)) {
+            return;
+        }
+        if (typeof result['originalFile'] === 'string') {
+            this.before.set(file, result['originalFile']);
+        } else if (result['type'] === 'create') {
+            this.before.set(file, null);
+        }
+    }
+
+    public finish(root: string): LastTurn | null {
+        if (!this.started) {
+            return null;
+        }
+        const files: FileVersions[] = [];
+        for (const [file, before] of this.before) {
+            const relative = insideRoot(root, file);
+            const after = readText(path.resolve(root, file));
+            if (relative && before !== after) {
+                files.push({ path: relative, before, after });
+            }
+        }
+        const known = new Set([...this.before.keys()].map((file) => insideRoot(root, file)));
+        const others = [...this.written.values()].flat().map((file) => insideRoot(root, file))
+            .filter((file): file is string => file !== null && !known.has(file));
+        return { prompt: this.prompt, complete: false, files, unmeasured: [...new Set(others)].sort() };
+    }
+}
+
+function insideRoot(root: string, file: string): string | null {
+    return slashPathInside(root, path.resolve(root, file)) || null;
+}
+
+function readText(file: string): string | null {
+    try {
+        return fs.readFileSync(file, 'utf8');
+    } catch {
+        return null;
+    }
+}
+
+/** The chat's own transcript: a prompt starts the turn over, so the last one stays. */
+function readMain(file: string, turn: TurnFiles): void {
+    const parser = new ClaudeCodeTranscriptParser();
+    for (const line of (readText(file) ?? '').split('\n')) {
+        const entry = parseRecord(line);
+        for (const event of entry ? parser.pushEntry(entry) : []) {
+            if (event.type === 'turn-start') {
+                turn.start(event.prompt ?? '', event.at);
+            } else if (event.type === 'step') {
+                turn.step(event);
+            }
+        }
+        turn.result(entry?.['toolUseResult']);
+    }
+}
+
+/** What a sub-agent did since the turn started. */
+function readSubagent(companion: ReturnType<typeof claudeSubagentTranscripts>[number], turn: TurnFiles): void {
+    const parser = companion.createParser();
+    for (const line of (readText(companion.file) ?? '').split('\n')) {
+        const entry = parseRecord(line);
+        const events = entry ? parser.pushEntry(entry) : [];
+        if (!(Date.parse(String(entry?.['timestamp'] ?? '')) >= turn.startedAt)) {
+            continue;
+        }
+        for (const event of events) {
+            if (event.type === 'step') {
+                turn.step(event);
+            }
+        }
+        turn.result(entry?.['toolUseResult']);
+    }
+}
+
+/** The last turn of a chat, its sub-agents' edits included; null when no turn is written yet. */
+export function readLastTurn(root: string, sessionId: string, configDir?: string): LastTurn | null {
+    const file = claudeCodeTranscriptFile(sessionId, configDir);
+    if (!file) {
+        return null;
+    }
+    const turn = new TurnFiles();
+    readMain(file, turn);
+    if (turn.started) {
+        claudeSubagentTranscripts(file).forEach((companion) => readSubagent(companion, turn));
+    }
+    return turn.finish(root);
+}

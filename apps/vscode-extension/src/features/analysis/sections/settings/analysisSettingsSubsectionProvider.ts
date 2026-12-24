@@ -1,137 +1,37 @@
-/**
- * Analysis Settings Subsection Provider
- * Manages the Analysis Settings subsection of New Code Analysis
- */
-
 import * as vscode from 'vscode';
 import { CodeAnalysisTreeItem } from '../../views/analysisItems';
-import { AnalysisFileSetting } from './analysis-file-mode/analysisFileMode';
-import { AnalysisDirectorySetting } from './analysis-directory-mode/analysisDirectoryMode';
-import { ViewThemeSetting } from './view-theme/viewTheme';
-import { ChartTypeFileSetting } from './chart-type-file/chartTypeFile';
-import { ChartTypeDirectorySetting } from './chart-type-directory/chartTypeDirectory';
-import { DimensionMappingFileSetting } from './dimension-mapping-file/dimensionMappingFile';
-import { DimensionMappingDirectorySetting } from './dimension-mapping-directory/dimensionMappingDirectory';
-import { AutoAnalysisDelaySetting } from './auto-analysis-delay/autoAnalysisDelay';
-import { AutoAnalysisEnabledSetting } from './auto-analysis-enabled/autoAnalysisEnabled';
-import { FilesByLanguageSortingSetting } from './files-by-language-sorting/filesByLanguageSorting';
-import { ProfileConfigurationSetting } from './profile-configuration/profileConfiguration';
-import { AnalysisConfigurationStorage } from '../../../../core/analysis/configuration/analysisConfigurationStorage';
 import { getLogger } from '../../../../platform/logging/sink';
+import { createAnalysisSettings } from './analysisSettings';
+import type { AnalysisSetting } from './settingModel';
 
 const logger = getLogger('ANALYSIS');
 
+/** The Analysis Settings subsection of the sidebar. The rows read the stored values on every draw. */
 export class AnalysisSettingsSubsectionProvider {
-    private analysisFileSetting: AnalysisFileSetting;
-    private analysisDirectorySetting: AnalysisDirectorySetting;
-    private viewThemeSetting: ViewThemeSetting;
-    private chartTypeFileSetting: ChartTypeFileSetting;
-    private chartTypeDirectorySetting: ChartTypeDirectorySetting;
-    private dimensionMappingFileSetting: DimensionMappingFileSetting;
-    private dimensionMappingDirectorySetting: DimensionMappingDirectorySetting;
-    private autoAnalysisDelaySetting: AutoAnalysisDelaySetting;
-    private autoAnalysisEnabledSetting: AutoAnalysisEnabledSetting;
-    private filesByLanguageSortingSetting: FilesByLanguageSortingSetting;
-    private profileConfigurationSetting: ProfileConfigurationSetting;
-    
+    private readonly settings: readonly AnalysisSetting[];
+
     constructor(context: vscode.ExtensionContext) {
-        logger.debug('Initializing Analysis Settings subsection provider');
-        
-        // Initialize setting components
-        this.analysisFileSetting = new AnalysisFileSetting(context);
-        this.analysisDirectorySetting = new AnalysisDirectorySetting(context);
-        this.viewThemeSetting = new ViewThemeSetting(context);
-        this.chartTypeFileSetting = new ChartTypeFileSetting(context);
-        this.chartTypeDirectorySetting = new ChartTypeDirectorySetting(context);
-        this.dimensionMappingFileSetting = new DimensionMappingFileSetting(context);
-        this.dimensionMappingDirectorySetting = new DimensionMappingDirectorySetting(context);
-        this.autoAnalysisDelaySetting = new AutoAnalysisDelaySetting(context);
-        this.autoAnalysisEnabledSetting = new AutoAnalysisEnabledSetting(context);
-        this.filesByLanguageSortingSetting = new FilesByLanguageSortingSetting(context);
-        
-        // Initialize profile configuration setting with storage
-        const storage = AnalysisConfigurationStorage.getInstance(context);
-        this.profileConfigurationSetting = new ProfileConfigurationSetting(context, storage);
+        this.settings = createAnalysisSettings(context);
     }
 
-    /**
-     * Get subsection item for Analysis Settings
-     */
-    async getSubsectionItem(): Promise<CodeAnalysisTreeItem> {
+    getSubsectionItem(): CodeAnalysisTreeItem {
         return new CodeAnalysisTreeItem(
             'Analysis Settings',
-            vscode.TreeItemCollapsibleState.Expanded, // Expanded by default as requested
+            vscode.TreeItemCollapsibleState.Expanded,
             'subsection',
             undefined,
             new vscode.ThemeIcon('gear'),
             'Configure analysis behavior and preferences',
             'Configuration options',
-            'analysisSettingsSubsection'
+            'analysisSettingsSubsection',
         );
     }
 
-    /**
-     * Get children items for Analysis Settings
-     */
     async getChildren(): Promise<CodeAnalysisTreeItem[]> {
-        logger.debug('Getting Analysis Settings children');
-        
         try {
-            const children: CodeAnalysisTreeItem[] = [];
-            
-            // Analysis File Mode setting
-            const analysisFileItem = await this.analysisFileSetting.getSettingItem();
-            children.push(analysisFileItem);
-            
-            // Analysis Directory Mode setting
-            const analysisDirectoryItem = await this.analysisDirectorySetting.getSettingItem();
-            children.push(analysisDirectoryItem);
-            
-            // View Theme setting
-            const viewThemeItem = await this.viewThemeSetting.getSettingItem();
-            children.push(viewThemeItem);
-
-            // Chart Type (File) setting
-            const chartTypeFileItem = await this.chartTypeFileSetting.getSettingItem();
-            children.push(chartTypeFileItem);
-
-            // Chart Type (Directory) setting - NEW
-            const chartTypeDirectoryItem = await this.chartTypeDirectorySetting.getSettingItem();
-            children.push(chartTypeDirectoryItem);
-
-            // Dimension Mapping (File) setting
-            const dimensionMappingFileItem = await this.dimensionMappingFileSetting.getSettingItem();
-            children.push(dimensionMappingFileItem);
-
-            // Dimension Mapping (Directory) setting - NEW
-            logger.debug('Getting Dimension Mapping Directory setting item');
-            const dimensionMappingDirectoryItem = await this.dimensionMappingDirectorySetting.getSettingItem();
-            children.push(dimensionMappingDirectoryItem);
-            logger.debug('Dimension Mapping Directory setting item added to children');
-            
-            // Auto Analysis Delay setting
-            const autoAnalysisDelayItem = await this.autoAnalysisDelaySetting.getSettingItem();
-            children.push(autoAnalysisDelayItem);
-
-            // Auto Analysis Enabled setting
-            const autoAnalysisEnabledItem = await this.autoAnalysisEnabledSetting.getSettingItem();
-            children.push(autoAnalysisEnabledItem);
-            
-            // Files by Language Sorting setting - NEW
-            const filesByLanguageSortingItem = await this.filesByLanguageSortingSetting.getSettingItem();
-            children.push(filesByLanguageSortingItem);
-            
-            // Profile Configuration setting - NEW
-            const profileConfigurationItem = await this.profileConfigurationSetting.getSettingItem();
-            children.push(profileConfigurationItem);
-            
-            logger.debug(() => `Analysis Settings children count: ${children.length}`);
-            return children;
-            
+            return await Promise.all(this.settings.map((setting) => setting.row()));
         } catch (error) {
             logger.error('Error getting Analysis Settings children:', error);
-            
-            // Return error item
             return [new CodeAnalysisTreeItem(
                 'Error loading settings',
                 vscode.TreeItemCollapsibleState.None,
@@ -140,121 +40,19 @@ export class AnalysisSettingsSubsectionProvider {
                 new vscode.ThemeIcon('error'),
                 `Failed to load analysis settings: ${error}`,
                 'Configuration error',
-                'analysisSettingsError'
+                'analysisSettingsError',
             )];
         }
     }
 
-    /**
-     * Get specific children for a setting item (for nested items like Dimension Mapping)
-     */
+    /** The rows under a setting that opens. */
     async getSettingChildren(element: CodeAnalysisTreeItem): Promise<CodeAnalysisTreeItem[]> {
-        logger.debug(() => `Getting children for setting: ${element.contextValue}`);
-        
+        const children = this.settings.find((setting) => setting.children?.of === element.contextValue)?.children;
         try {
-            switch (element.contextValue) {
-                case 'dimensionMappingFileSetting':
-                    // Return children for Dimension Mapping (File) - TODO1, TODO2, TODO3
-                    return await this.dimensionMappingFileSetting.getChildren();
-
-                case 'dimensionMappingDirectorySetting':
-                    // Return children for Dimension Mapping (Directory)
-                    return await this.dimensionMappingDirectorySetting.getChildren();
-                
-                case 'filesByLanguageSortingSetting':
-                    // Return children for Files by Language Sorting
-                    return await this.filesByLanguageSortingSetting.getChildren();
-                
-                case 'profileConfigurationSetting':
-                    // Return children for Profile Configuration
-                    return await this.profileConfigurationSetting.getChildren();
-                
-                default:
-                    logger.debug(() => `No children available for setting: ${element.contextValue}`);
-                    return [];
-            }
+            return await children?.rows() ?? [];
         } catch (error) {
             logger.error(`Error getting children for setting ${element.contextValue}:`, error);
             return [];
         }
     }
-
-    /**
-     * Refresh all settings (can be called when configuration changes)
-     */
-    async refresh(): Promise<void> {
-        logger.debug('Refreshing Analysis Settings subsection');
-        // Settings will be refreshed automatically when getChildren() is called
-    }
-
-    /**
-     * Get analysis file setting instance (for command integration)
-     */
-    getAnalysisFileSetting(): AnalysisFileSetting {
-        return this.analysisFileSetting;
-    }
-
-    /**
-     * Get analysis directory setting instance (for command integration)
-     */
-    getAnalysisDirectorySetting(): AnalysisDirectorySetting {
-        return this.analysisDirectorySetting;
-    }
-
-    /**
-     * Get view theme setting instance (for command integration)
-     */
-    getViewThemeSetting(): ViewThemeSetting {
-        return this.viewThemeSetting;
-    }
-
-    /**
-     * Get chart type file setting instance (for command integration)
-     */
-    getChartTypeFileSetting(): ChartTypeFileSetting {
-        return this.chartTypeFileSetting;
-    }
-
-    /**
-     * Get chart type directory setting instance (for command integration)
-     */
-    getChartTypeDirectorySetting(): ChartTypeDirectorySetting {
-        return this.chartTypeDirectorySetting;
-    }
-
-    /**
-     * Get dimension mapping file setting instance (for command integration)
-     */
-    getDimensionMappingFileSetting(): DimensionMappingFileSetting {
-        return this.dimensionMappingFileSetting;
-    }
-
-    /**
-     * Get dimension mapping directory setting instance (for command integration)
-     */
-    getDimensionMappingDirectorySetting(): DimensionMappingDirectorySetting {
-        return this.dimensionMappingDirectorySetting;
-    }
-
-    /**
-     * Get auto analysis delay setting instance (for command integration)
-     */
-    getAutoAnalysisDelaySetting(): AutoAnalysisDelaySetting {
-        return this.autoAnalysisDelaySetting;
-    }
-
-    /**
-     * Get auto analysis enabled setting instance (for command integration)
-     */
-    getAutoAnalysisEnabledSetting(): AutoAnalysisEnabledSetting {
-        return this.autoAnalysisEnabledSetting;
-    }
-
-    /**
-     * Get files by language sorting setting instance (for command integration)
-     */
-    getFilesByLanguageSortingSetting(): FilesByLanguageSortingSetting {
-        return this.filesByLanguageSortingSetting;
-    }
 }
-

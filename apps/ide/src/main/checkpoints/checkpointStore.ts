@@ -2,6 +2,8 @@ import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { slashPathInside } from '@codexr/core/common/containment';
+import { KeyedSerialQueue } from '@codexr/core/common/serialTasks';
 
 /**
  * Snapshots of a project's working tree in a shadow git repository the IDE
@@ -147,21 +149,8 @@ interface StagedTree {
     readonly fileCount: number;
 }
 
-/** One promise chain per shadow repository: every operation on a project runs alone. */
-const projectLocks = new Map<string, Promise<void>>();
-
-function withProjectLock<T>(key: string, task: () => Promise<T>): Promise<T> {
-    const previous = projectLocks.get(key) ?? Promise.resolve();
-    const result = previous.then(task);
-    const settled = result.then(() => undefined, () => undefined);
-    projectLocks.set(key, settled);
-    void settled.then(() => {
-        if (projectLocks.get(key) === settled) {
-            projectLocks.delete(key);
-        }
-    });
-    return result;
-}
+/** One queue per shadow repository: every operation on a project runs alone. */
+const projectQueues = new KeyedSerialQueue<string>();
 
 /** The shadow repository's directory name: a hash of the resolved project root (case-folded on Windows). */
 export function shadowRepoName(projectRoot: string): string {
@@ -435,7 +424,7 @@ export class CheckpointStore {
         if (this.disposed) {
             return;
         }
-        await withProjectLock(this.gitDir, async () => {
+        await projectQueues.run(this.gitDir, async () => {
             this.disposed = true;
         });
     }
@@ -446,7 +435,7 @@ export class CheckpointStore {
         if (this.disposed) {
             return Promise.reject(new Error('The checkpoint store was disposed.'));
         }
-        return withProjectLock(this.gitDir, async () => {
+        return projectQueues.run(this.gitDir, async () => {
             if (this.disposed) {
                 throw new Error('The checkpoint store was disposed.');
             }
@@ -539,9 +528,9 @@ export class CheckpointStore {
     /** Rewrites `info/exclude`: the defaults, the project's own exclude file, and the shadow repo if it sits inside the project. */
     private async writeExcludes(): Promise<void> {
         const lines = ['# Written by Code-XR checkpoints; rewritten before every snapshot.', ...DEFAULT_EXCLUDES];
-        const inside = path.relative(this.projectRoot, path.dirname(this.gitDir));
-        if (inside === '' || (!inside.startsWith('..') && !path.isAbsolute(inside))) {
-            lines.push(`/${path.relative(this.projectRoot, this.gitDir).split(path.sep).join('/')}/`);
+        const inside = slashPathInside(this.projectRoot, this.gitDir);
+        if (inside) {
+            lines.push(`/${inside}/`);
         }
         lines.push(...await readProjectExclude(this.projectRoot));
         const file = path.join(this.gitDir, 'info', 'exclude');

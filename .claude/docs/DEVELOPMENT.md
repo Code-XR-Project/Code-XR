@@ -10,7 +10,7 @@
 
 - **Platform**: developed on Windows 11; npm scripts deliberately call tool binaries via `node ./node_modules/<tool>/bin/...` instead of bare CLI names (Windows robustness). Keep that style when adding scripts.
 - **Requirements**: VS Code ≥ 1.98.0, **Node.js 24** (pinned in `.nvmrc`, which CI reads; the unit runner passes `--test-isolation=none`, which older Node versions do not have), Python 3.7+ (the extension creates and manages its own venv — see `PYTHON_ANALYSIS.md`).
-- **Git**: work happens on branch `v1.2.1`; `master` is the default/PR target. Expect CRLF warnings from git on this machine — they are noise, but be aware `git status` may list files whose only difference is line endings.
+- **Git**: work happens on `feature/*` branches off `v1.3.0`; `master` only receives a release. Expect CRLF warnings from git on this machine — they are noise, but be aware `git status` may list files whose only difference is line endings.
 
 ## npm scripts
 
@@ -77,7 +77,7 @@ test/
 ├── helpers/             sourceText.cjs (LF readers, assertAbsent with a mandatory canary),
 │                        fakeVscode.cjs (scoped fake `vscode` to EXECUTE out/ modules),
 │                        runtimeAssembly.cjs (test-side mirror of the runtime assembler),
-│                        logCapture.cjs, templatesRoot.cjs, sceneAssetModules.cjs
+│                        logCapture.cjs, templatesRoot.cjs
 ├── baseline/            the feature baseline of the cleanup epic: snapshot of the user-visible
 │                        surface + the register of authorized removals (featureSurface.cjs --write)
 ├── tooling/             measureGuardrails.cjs + guardrail-baseline.json + the ratchet test;

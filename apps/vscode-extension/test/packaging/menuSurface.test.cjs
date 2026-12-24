@@ -13,6 +13,8 @@ const { commands, menus, submenus } = manifest.contributes;
 const UI_LOCK_GUARD = '!codeXR.pythonEnv.uiLocked';
 const SUBMENU = 'codeXR.analysis.contextMenu';
 const REVEAL_IN_SCENE = 'codeXR.analysis.revealInScene';
+/** #1221: reveal, with the camera going there. */
+const GO_TO_FILE = 'codeXR.scene.goToFile';
 const ANALYZE_IN_SCENE = 'codeXR.analysis.analyzeInScene';
 
 const RUN_LAST_FILE = ['analyzeFile', 'analyzeFileXR'];
@@ -28,6 +30,7 @@ const MENU_SURFACE = {
     ],
     'explorer/context': [
         ...runLast([...RUN_LAST_FILE, ...RUN_LAST_DIRECTORY, ...RUN_LAST_PROJECT, 'visualizeDOM']),
+        GO_TO_FILE,
         // #339 and #178: on a file or folder (reveal: files only), while an analysis server runs.
         ANALYZE_IN_SCENE,
         REVEAL_IN_SCENE,
@@ -36,6 +39,7 @@ const MENU_SURFACE = {
     // The editor has no folder under the cursor: no directory entries.
     'editor/context': [
         ...runLast([...RUN_LAST_FILE, ...RUN_LAST_PROJECT, 'visualizeDOM']),
+        GO_TO_FILE,
         // #1005: ask the file about itself (talk to the buildings), while an analysis server runs.
         'codeXR.editor.askFile',
         // #536: "Ask agent" about the function under the cursor, once the metric checks measured something.
@@ -51,6 +55,7 @@ const MENU_SURFACE = {
         'codeXR.analysis.activeAnalyses.viewInBrowser',
         'codeXR.analysis.activeAnalyses.exportFolder',
         'codeXR.analysis.activeAnalyses.close',
+        'codeXR.analysis.activeAnalyses.retry',
         'codeXR.activeServers.removeParticipant',
         // #953: a chat row of AI AGENTS > Agent chats.
         'codeXR.agentChats.openIn',

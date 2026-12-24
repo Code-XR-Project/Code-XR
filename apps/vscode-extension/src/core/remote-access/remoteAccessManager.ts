@@ -2,9 +2,9 @@ import { ChildProcessWithoutNullStreams, spawn } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { HostDisposable } from '../host/codeXRHost';
-import { CollaborationProfileManager } from '../collaboration/collaborationProfileManager';
-import { ActiveServer } from '../server/registry/activeServerModel';
+import type { ActiveServer, ActiveServerRuntime } from '../server/registry/activeServerModel';
 import { getActiveServerRegistry } from '../server/registry/activeServerRegistry';
+import { ServerControl } from '../server/serverControl';
 import { ServerSettingsManager } from '../server/serverSettingsManager';
 import { DEFAULT_REMOTE_ACCESS_STATE, RemoteAccessState, tunnelOriginUrl } from './remoteAccessModel';
 import {
@@ -12,9 +12,9 @@ import {
     PairingRequestCreatedEvent,
     RemoteSessionAuthority,
 } from './remoteSessionAuthority';
+import { GuestSessions } from './guestSession';
 import { CloudflaredBinaryManager, type CloudflaredDownload } from './cloudflaredBinaryManager';
 import { NoTunnelAddressError, quickTunnelAddress } from './quickTunnelAddress';
-import { invitationTokenOf, isWholeInvitationToken } from './invitationLink';
 import { linkAdvice, watchPublicLink, type LinkNews } from './publicLinkCheck';
 import { getLogger } from '../../platform/logging/sink';
 import { getHost } from '../host/hostRegistry';
@@ -40,35 +40,24 @@ const NOTHING = (): void => { /* a share on demand shows its codes itself */ };
 
 export interface StartSharingOptions {
     /**
-     * The person asked for this one share and agreed to its download, whatever
-     * the setting says (`/code-xr share internet on`, #1166). The application shows the
-     * codes itself: this manager notifies nothing.
+     * The person agreed to this one share and to its download already
+     * (`/code-xr share internet on`, #1166). The application shows the codes
+     * itself: this manager notifies nothing.
      */
     readonly onDemand?: boolean;
 }
 
-interface RemoteCapableServer {
-    endRemoteSessions?(): number;
-    createInvitation(): string;
-    getRemoteSessionAuthority(): RemoteSessionAuthority;
-    setRemotePublicUrl(publicUrl: string | null): void;
-}
-
-interface GuestConnection {
-    origin: string;
-    extensionToken: string;
-    profileSubscription: HostDisposable;
-}
-
-/** Mirrors the authority's per-request attempt budget. */
-const MAX_PAIRING_CODE_PROMPTS = 5;
+/** A server that can be shared: it has what a share needs. */
+type RemoteCapableServer = ActiveServerRuntime
+    & Required<Pick<ActiveServerRuntime, 'createInvitation' | 'getRemoteSessionAuthority' | 'setRemotePublicUrl'>>;
 
 export class RemoteAccessManager implements HostDisposable {
     private static instance: RemoteAccessManager | null = null;
     private readonly binaryManager: CloudflaredBinaryManager;
     private readonly shares = new Map<string, ShareRecord>();
-    private readonly guestConnections = new Map<string, GuestConnection>();
+    private readonly guests = new GuestSessions();
     private readonly registrySubscription: HostDisposable;
+    private readonly beforeStopSubscription: HostDisposable;
     /** Says when the link opens and when it stops (#1179); replaced in tests, where no link is real. */
     public watchLink: typeof watchPublicLink = watchPublicLink;
     private disposed = false;
@@ -76,12 +65,18 @@ export class RemoteAccessManager implements HostDisposable {
 
     private constructor(private readonly context: CoreContext) {
         this.binaryManager = new CloudflaredBinaryManager(context);
+        // The guests are told and the tunnel ends while the server still answers.
+        this.beforeStopSubscription = ServerControl.onBeforeStop(async (serverId) => {
+            if (this.shares.has(serverId)) {
+                await this.stopSharing(serverId, false);
+            }
+        });
         this.registrySubscription = getActiveServerRegistry().onRegistryChange((event) => {
             if (event.type === 'serverRemoved' && event.serverId) {
                 void this.stopSharing(event.serverId, false);
             }
-            // With cross-network connections enabled, a freshly launched server
-            // starts sharing on its own. serverAdded fires exactly once per
+            // With an internet link for every analysis (off by default, #1226), a
+            // freshly launched server starts sharing on its own. serverAdded fires exactly once per
             // server, so this cannot feed back on itself.
             if (event.type === 'serverAdded' && event.serverId) {
                 void this.autoStartSharing(event.serverId);
@@ -107,12 +102,10 @@ export class RemoteAccessManager implements HostDisposable {
         return this.binaryManager.missingDownload();
     }
 
+    /** Shares one server, because the person asked or because every one is shared (`autoStartSharing`, the only reader of the setting, #1226). */
     public async startSharing(serverId: string, { onDemand = false }: StartSharingOptions = {}): Promise<RemoteAccessState> {
         const settings = ServerSettingsManager.getInstance(this.context);
         await settings.ensureInitialized();
-        if (!onDemand && !settings.getServerSettings().remoteAccess.enabled) {
-            throw new Error('Enable "Cross-network connections" in Server Configuration first.');
-        }
         const registry = getActiveServerRegistry();
         const server = registry.getServer(serverId);
         if (!server) {
@@ -128,6 +121,8 @@ export class RemoteAccessManager implements HostDisposable {
             return { ...DEFAULT_REMOTE_ACCESS_STATE };
         }
 
+        // #1219: before anybody can come in, however the share started and whatever the last one allowed.
+        remoteServer.setRemoteChatVisible?.(false);
         this.updateState(serverId, { status: 'starting', pendingRequests: 0 });
         const authority = remoteServer.getRemoteSessionAuthority();
         const record: ShareRecord = { process: this.spawnTunnel(binaryPath, server.url), stopping: false, ...this.listenToPairing(serverId, authority, onDemand) };
@@ -245,18 +240,19 @@ export class RemoteAccessManager implements HostDisposable {
      * Declining the cloudflared download means "not right now": treat it the
      * same as an explicit disable, so the Server Configuration row reflects
      * reality instead of sitting on a silently broken Enabled state. Re-enabling
-     * later (which calls startAllEligible) offers the download again. A share on demand changes no setting.
+     * later (which calls startAllEligible) offers the download again. A share on demand,
+     * or one asked for with the setting off, changes no setting.
      */
     private async declined(settings: ServerSettingsManager, onDemand: boolean): Promise<void> {
-        if (onDemand) {
+        if (onDemand || !settings.getServerSettings().remoteAccess.enabled) {
             return;
         }
         await settings.updateServerSettings({
             remoteAccess: { ...settings.getServerSettings().remoteAccess, enabled: false },
         });
         void getHost().notifier.notify('info',
-            'Cross-network connections were turned off: cloudflared was not installed. '
-            + 'Re-enable it in Server Configuration to be asked again.',
+            '"Internet link with every analysis" was turned off: cloudflared was not installed. '
+            + 'You can still share one scene from Active Servers.',
         );
     }
 
@@ -375,7 +371,7 @@ export class RemoteAccessManager implements HostDisposable {
         const remoteServer = this.getRemoteServer(server);
         const guests = remoteServer?.endRemoteSessions?.() ?? 0;
         remoteServer?.setRemotePublicUrl(null);
-        this.getAuthority(server)?.revokeAll();
+        this.getAuthority(server)?.revokeRemote();
         if (guests > 0 && !this.disposed) {
             await new Promise((resolve) => { setTimeout(resolve, GOODBYE_MS); });
         }
@@ -383,6 +379,16 @@ export class RemoteAccessManager implements HostDisposable {
 
     public async stopAll(): Promise<void> {
         await Promise.all(Array.from(this.shares.keys()).map((serverId) => this.stopSharing(serverId, false)));
+    }
+
+    /** Lets the guests of a shared server read the words of the AI chat, or not any more (#1219). The person agreed before. */
+    public setGuestsReadChat(serverId: string, visible: boolean): void {
+        const server = getActiveServerRegistry().getServer(serverId);
+        if (server?.remoteAccess?.status !== 'shared') {
+            throw new Error('This server is not shared across networks.');
+        }
+        this.getRemoteServer(server)?.setRemoteChatVisible?.(visible);
+        this.updateState(serverId, { ...server.remoteAccess, guestsReadChat: visible });
     }
 
     public async copyInvitation(serverId: string): Promise<void> {
@@ -394,84 +400,9 @@ export class RemoteAccessManager implements HostDisposable {
         void getHost().notifier.notify('info', 'Remote invitation link copied.');
     }
 
-    public async joinInvitation(value?: string): Promise<void> {
-        const invitationValue = value || await getHost().prompt({
-            title: 'Join Remote Session',
-            prompt: 'Paste the invitation link generated by Code-XR.',
-            placeHolder: 'https://...trycloudflare.com/join?invite=...',
-            keepOpen: true,
-        });
-        if (!invitationValue) {
-            return;
-        }
-        const invitationUrl = this.parseInvitationUrl(invitationValue);
-        const profileManager = CollaborationProfileManager.getInstance();
-        if (!profileManager) {
-            throw new Error('The Code-XR collaboration profile is not available.');
-        }
-        const configuration = profileManager.getConfiguration();
-        const request = await this.postJson(`${invitationUrl.origin}/api/remote/pair/request`, {
-            invitationToken: invitationTokenOf(invitationUrl),
-            clientKind: 'codexr',
-            installationId: profileManager.getInstallationId(),
-            profile: configuration.profile,
-        });
-        // A wrong code burns itself but keeps the request alive, so the host can
-        // hand over a new one without the guest pasting the link again.
-        const paired = await this.confirmPairingWithRetries(
-            invitationUrl.origin,
-            String(request.requestId || ''),
-        );
-        if (!paired) {
-            return;
-        }
-        const extensionToken = String(paired.extensionToken || '');
-        const browserUrl = String(paired.browserUrl || '');
-        if (!extensionToken || !browserUrl) {
-            throw new Error('The pairing response does not contain a valid session.');
-        }
-        this.trackGuestConnection(invitationUrl.origin, extensionToken, profileManager);
-        await getHost().openExternal(browserUrl);
-        void getHost().notifier.notify('info', 'Remote session paired and opened with this Code-XR profile.');
-    }
-
-    /**
-     * Ask for the pairing code until it is accepted, the user cancels, or the
-     * server rejects the request itself (expired / out of attempts).
-     * Returns null when the user cancelled.
-     */
-    private async confirmPairingWithRetries(
-        origin: string,
-        requestId: string,
-    ): Promise<Record<string, unknown> | null> {
-        let prompt = 'Enter the six-digit code that Code-XR shows to the host.';
-
-        for (let attempt = 0; attempt < MAX_PAIRING_CODE_PROMPTS; attempt += 1) {
-            const code = await getHost().prompt({
-                title: 'Pairing code',
-                prompt,
-                placeHolder: '000000',
-                validate: (input) => /^\d{6}$/.test(input) ? undefined : 'Enter exactly six digits.',
-                keepOpen: true,
-            });
-            if (!code) {
-                return null;
-            }
-
-            try {
-                return await this.postJson(`${origin}/api/remote/pair/confirm`, { requestId, code });
-            } catch (error) {
-                const message = error instanceof Error ? error.message : String(error);
-                // Only a rejected code is worth retrying: an expired request or
-                // an exhausted attempt budget cannot be recovered here.
-                if (!/no longer valid|Invalid pairing code/i.test(message)) {
-                    throw error;
-                }
-                prompt = `${message} Ask the host to generate a new code, then enter it here.`;
-            }
-        }
-
-        throw new Error('Too many invalid pairing codes. Ask the host for a new invitation.');
+    /** Enters somebody else's session (guestSession.ts). */
+    public joinInvitation(value?: string): Promise<void> {
+        return this.guests.join(value);
     }
 
     public dispose(): void {
@@ -480,16 +411,14 @@ export class RemoteAccessManager implements HostDisposable {
         }
         this.disposed = true;
         this.registrySubscription.dispose();
-        for (const connection of this.guestConnections.values()) {
-            connection.profileSubscription.dispose();
-        }
-        this.guestConnections.clear();
+        this.beforeStopSubscription.dispose();
+        this.guests.dispose();
         void this.stopAll();
         RemoteAccessManager.instance = null;
     }
 
     private asRemoteCapableServer(server: ActiveServer): RemoteCapableServer {
-        const instance = server.serverInstance as Partial<RemoteCapableServer> | undefined;
+        const instance = server.serverInstance;
         if (
             !instance
             || typeof instance.createInvitation !== 'function'
@@ -575,7 +504,7 @@ export class RemoteAccessManager implements HostDisposable {
         this.shares.delete(serverId);
         const server = getActiveServerRegistry().getServer(serverId);
         this.getRemoteServer(server)?.setRemotePublicUrl(null);
-        this.getAuthority(server)?.revokeAll();
+        this.getAuthority(server)?.revokeRemote();
         this.updateState(serverId, {
             status: 'error',
             pendingRequests: 0,
@@ -587,60 +516,5 @@ export class RemoteAccessManager implements HostDisposable {
     private updateState(serverId: string, state: RemoteAccessState): void {
         getActiveServerRegistry().updateRemoteAccessState(serverId, state);
         getHost().signal({ kind: 'refresh', view: 'activeServers' });
-    }
-
-    private parseInvitationUrl(value: string): URL {
-        let parsed: URL;
-        try {
-            parsed = new URL(value.trim());
-        } catch {
-            throw new Error('The invitation link is not valid.');
-        }
-        if (
-            parsed.protocol !== 'https:'
-            || !parsed.hostname.endsWith('.trycloudflare.com')
-            || parsed.pathname !== '/join'
-            || !isWholeInvitationToken(invitationTokenOf(parsed))
-        ) {
-            throw new Error('The link is not a valid Code-XR temporary invitation.');
-        }
-        return parsed;
-    }
-
-    private async postJson(url: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
-        const response = await fetch(url, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(body),
-        });
-        const payload = await response.json() as Record<string, unknown>;
-        if (!response.ok) {
-            throw new Error(String(payload.message || `The remote connection responded with HTTP ${response.status}.`));
-        }
-        return payload;
-    }
-
-    private trackGuestConnection(
-        origin: string,
-        extensionToken: string,
-        profileManager: CollaborationProfileManager,
-    ): void {
-        this.guestConnections.get(origin)?.profileSubscription.dispose();
-        const synchronize = async () => {
-            try {
-                await fetch(`${origin}/api/remote/profile`, {
-                    method: 'PUT',
-                    headers: {
-                        authorization: `Bearer ${extensionToken}`,
-                        'content-type': 'application/json',
-                    },
-                    body: JSON.stringify({ profile: profileManager.getConfiguration().profile }),
-                });
-            } catch {
-                // A later profile update can retry while the remote session remains active.
-            }
-        };
-        const profileSubscription = profileManager.onDidChange(() => void synchronize());
-        this.guestConnections.set(origin, { origin, extensionToken, profileSubscription });
     }
 }

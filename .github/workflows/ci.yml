@@ -52,6 +52,8 @@ jobs:
   gate:
     name: npm test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # It takes about ten minutes; a test that hangs must not run for hours.
+    timeout-minutes: 40
     # The repo is developed on Windows with a CRLF working tree; ubuntu is its
     # LF/POSIX run. Both block. macOS runs after each merge, in macos.yml (#1206):
     # GitHub often has no macOS machine to give, and a pull request must not

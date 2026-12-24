@@ -79,10 +79,6 @@ export class PythonEnvCommands {
         }
     }
 
-    public getVenvManager(): VenvManager {
-        return this.venvManager;
-    }
-
     private async createEnvironment(): Promise<void> {
         logger.info('Create environment command triggered.');
 
@@ -139,6 +135,7 @@ export class PythonEnvCommands {
                 status = this.venvManager.getEnvironmentStatus();
             }
 
+            const stats = this.venvManager.getStorageStats();
             let message = 'Python Virtual Environment Status:\n\n';
 
             if (!status.exists) {
@@ -155,8 +152,8 @@ export class PythonEnvCommands {
                     message += `Installed Packages: ${status.metadata.dependencies.length}\n`;
                 }
 
-                if (status.stats.venvSize !== undefined) {
-                    message += `Environment Size: ~${status.stats.venvSize} MB\n`;
+                if (stats.venvSize !== undefined) {
+                    message += `Environment Size: ~${stats.venvSize} MB\n`;
                 }
 
                 const pythonPath = this.venvManager.getPythonExecutablePath();
@@ -176,7 +173,7 @@ export class PythonEnvCommands {
             );
 
             if (result === 'Show Details') {
-                this.showDetailedStatus(status);
+                this.showDetailedStatus(status, stats);
             }
         } catch (error) {
             logger.error('Status command failed.', error);
@@ -243,18 +240,21 @@ export class PythonEnvCommands {
         }
     }
 
-    private showDetailedStatus(status: ReturnType<VenvManager['getEnvironmentStatus']>): void {
+    private showDetailedStatus(
+        status: ReturnType<VenvManager['getEnvironmentStatus']>,
+        stats: ReturnType<VenvManager['getStorageStats']>,
+    ): void {
         const outputChannel = vscode.window.createOutputChannel('Code-XR Python Environment Details');
 
         outputChannel.clear();
         outputChannel.appendLine('=== Python Virtual Environment Details ===\n');
         outputChannel.appendLine(`Environment Exists: ${status.exists}`);
         outputChannel.appendLine(`Environment Valid: ${status.isValid}`);
-        outputChannel.appendLine(`State File Exists: ${status.stats.stateExists}`);
-        outputChannel.appendLine(`Environment Directory Exists: ${status.stats.envExists}`);
+        outputChannel.appendLine(`State File Exists: ${stats.stateExists}`);
+        outputChannel.appendLine(`Environment Directory Exists: ${stats.envExists}`);
 
-        if (status.stats.venvSize !== undefined) {
-            outputChannel.appendLine(`Environment Size: ~${status.stats.venvSize} MB`);
+        if (stats.venvSize !== undefined) {
+            outputChannel.appendLine(`Environment Size: ~${stats.venvSize} MB`);
         }
 
         if (status.metadata) {

@@ -17,14 +17,14 @@ describe('Launch configurations (#180)', () => {
         const { configurations, errors } = parseLaunchJson(`{
             // a comment
             "configurations": [
-                { "name": "App", "type": "debugpy", "request": "launch", "program": "\${workspaceFolder}/app.py", "args": ["-v", 3], "justMyCode": false, "python": "/opt/py/bin/python", },
+                { "name": "App", "type": "debugpy", "request": "launch", "program": "\${workspaceFolder}/app.py", "args": ["-v", 3, "[a,]"], "justMyCode": false, "python": "/opt/py/bin/python", },
                 { "name": "Server", "type": "pwa-node", "program": "server.js", "cwd": "web", "env": { "PORT": "8080", "BAD": 1 }, "stopOnEntry": true },
             ],
         }`);
         assert.deepEqual(errors, []);
         assert.equal(configurations.length, 2);
         assert.deepEqual(configurations[0], {
-            name: 'App', type: 'python', request: 'launch', program: '${workspaceFolder}/app.py', args: ['-v'], cwd: null, env: {},
+            name: 'App', type: 'python', request: 'launch', program: '${workspaceFolder}/app.py', args: ['-v', '[a,]'], cwd: null, env: {},
             stopOnEntry: false, justMyCode: false, runtime: '/opt/py/bin/python',
         });
         assert.equal(configurations[1]?.type, 'node');

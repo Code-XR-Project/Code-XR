@@ -58,10 +58,6 @@ export class DrillFileCache<T> {
         this.maxEntries = Math.max(1, options.maxEntries ?? 20000);
     }
 
-    public get size(): number {
-        return this.entries.size;
-    }
-
     public keyOf(absolutePath: string): string {
         const normalized = normalizeBabiaPath(absolutePath);
         return this.caseInsensitive ? normalized.toLowerCase() : normalized;

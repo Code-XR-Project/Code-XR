@@ -1,5 +1,5 @@
-import type { PtyProcess, SpawnPty } from '../../terminal/terminalService.ts';
-import { terminalEnvironment } from '../../terminal/terminalService.ts';
+import type { PtyProcess, SpawnPty } from '../../terminal/pty.ts';
+import { terminalEnvironment } from '../../terminal/pty.ts';
 import { numberArg, stringArg, type AgentTool } from './toolTypes.ts';
 
 /**
@@ -63,7 +63,7 @@ export function capOutput(text: string, max = MAX_OUTPUT_CHARS): string {
     return `${text.slice(0, head)}\n… (${text.length - max} characters left out) …\n${text.slice(text.length - tail)}`;
 }
 
-/** The runner over node-pty: the profile's shell with `-c` (or its equivalent), killed on timeout or abort. */
+/** The runner over a pty: the profile's shell with `-c` (or its equivalent), killed on timeout or abort. */
 export function ptyCommandRunner(spawn: SpawnPty, shellPath: () => Promise<string>, env: Readonly<Record<string, string | undefined>>): CommandRunner & { killAll(): void } {
     const running = new Set<PtyProcess>();
     return {

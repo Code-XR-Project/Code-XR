@@ -90,8 +90,9 @@ class FakeElement {
 /**
  * Runs the bundled directory LivePanel script (shared DataTable + template code)
  * with a fake DOM, and exposes the internals a test needs via `__api`.
+ * `hostBridge` is the `CodeXRHostBridge` the Code-XR IDE gives its pages.
  */
-function loadDirectoryBundle() {
+function loadDirectoryBundle({ hostBridge } = {}) {
     // Exactly the order LivePanelParser bundles the shared components
     // (alphabetical directory read) ahead of the template's own script.
     // Deliberately NO Chart.js stub: the bundle must be fully self-contained.
@@ -111,7 +112,7 @@ function loadDirectoryBundle() {
             CodexrPairedBarChart: CodexrPairedBarChart,
             escapeHtml: escapeHtml,
             buildSummaryFromFiles: buildSummaryFromFiles,
-            getFileComplexityClassification: getFileComplexityClassification,
+            complexityBand: complexityBand,
             formatFileSize: formatFileSize,
             dependencyPanel: dependencyPanel,
             historicalPanel: historicalPanel,
@@ -119,6 +120,8 @@ function loadDirectoryBundle() {
             renderComplexFilesTable: renderComplexFilesTable,
             dataTables: dataTables,
             setFileData: function (rows) { fileData = rows; },
+            normalize: normalizeIncomingDirectoryAnalysisData,
+            findMaxComplexity: findMaxComplexity,
         };`,
     ].join('\n\n');
 
@@ -146,13 +149,15 @@ function loadDirectoryBundle() {
         window: { addEventListener: () => {}, dispatchEvent: () => {}, scrollTo: () => {}, initialTheme: 'light', analysisData: null, innerWidth: 1280, innerHeight: 800 },
         console: { log: () => {}, warn: () => {}, error: () => {} },
         localStorage: { getItem: () => null, setItem: () => {} },
-        acquireVsCodeApi: () => ({ postMessage: () => {} }),
         WebSocket: function WebSocket() { return {}; },
         fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve({}) }),
         setTimeout: () => 0,
         clearTimeout: () => {},
     };
     sandbox.globalThis = sandbox;
+    if (hostBridge) {
+        sandbox.window.CodeXRHostBridge = hostBridge;
+    }
 
     const context = vm.createContext(sandbox);
     vm.runInContext(bundle, context, { filename: 'directoryLivePanelBundle.js' });
@@ -287,9 +292,9 @@ test('buildSummaryFromFiles aggregates totals, ratios and weighted averages from
     assert.deepEqual({ ...summary.languages }, { TypeScript: 2, Python: 1 });
 });
 
-test('getFileComplexityClassification maps CCN boundaries to the four severity bands', () => {
+test('complexityBand maps CCN boundaries to the four severity bands', () => {
     const { api } = loadDirectoryBundle();
-    const band = (ccn) => api.getFileComplexityClassification(ccn).category;
+    const band = (ccn) => api.complexityBand(ccn).key;
     assert.equal(band(5), 'low');
     assert.equal(band(6), 'medium');
     assert.equal(band(10), 'medium');
@@ -309,7 +314,7 @@ test('formatFileSize renders bytes, kilobytes and megabytes', () => {
 // ── File Details table (the reference table) ───────────────────────────────
 
 test('renderFileDetailsTable builds a searchable, sortable table with a clickable file name', () => {
-    const { api } = loadDirectoryBundle();
+    const { api } = loadDirectoryBundle({ hostBridge: { openInEditor() {} } });
     api.setFileData([
         { fileName: 'z.ts', filePath: '/p/z.ts', relativePath: 'src/z.ts', language: 'TypeScript', fileSizeBytes: 2048, totalLines: 120, functionCount: 4, cyclomaticComplexityNumber: 12, commentRatio: 0.25, criticalComplexityFunctions: 1 },
         { fileName: 'a.ts', filePath: '/p/a.ts', relativePath: 'src/a.ts', language: 'TypeScript', fileSizeBytes: 512, totalLines: 30, functionCount: 1, cyclomaticComplexityNumber: 2, commentRatio: 0.5, criticalComplexityFunctions: 0 },
@@ -332,13 +337,39 @@ test('renderFileDetailsTable builds a searchable, sortable table with a clickabl
     assert.deepEqual(table.getVisibleRows().map((r) => r.fileName), ['z.ts', 'a.ts']);
 });
 
+test('a file row is clickable only where something opens it: the IDE, not a browser or the VS Code preview (XR-B1)', () => {
+    const rows = [{ fileName: 'a.ts', filePath: '/p/a.ts', relativePath: 'src/a.ts', functionCount: 1, cyclomaticComplexityNumber: 2 }];
+    const render = (options) => {
+        const { api } = loadDirectoryBundle(options);
+        api.setFileData(rows);
+        api.renderFileDetailsTable();
+        api.renderComplexFilesTable();
+        return ['file-details-table', 'complex-files-table'].map((id) => api.dataTables[id]);
+    };
+
+    for (const table of render()) {
+        assert.equal(table.onRowClick, null);
+        assert.match(table.tbody.innerHTML, /<tr class="low-complexity" /);
+        assert.match(table.tbody.innerHTML, /<span title="\/p\/a\.ts">/, 'the full path stays in the tooltip');
+        assert.doesNotMatch(table.tbody.innerHTML, /clickable|cell-link/);
+    }
+
+    const opened = [];
+    for (const table of render({ hostBridge: { openInEditor: (target) => opened.push(target.path) } })) {
+        assert.match(table.tbody.innerHTML, /class="low-complexity clickable"/);
+        assert.match(table.tbody.innerHTML, /class="cell-link"/);
+        table.onRowClick(rows[0]);
+    }
+    assert.deepEqual(opened, ['/p/a.ts', '/p/a.ts']);
+});
+
 // Characterization of the two file tables, column by column: header metadata,
 // the sort/search value and the rendered cell HTML of a fully populated row and
 // of a row with every metric missing (the `|| 0` / `|| ''` defaults). Lets the
 // column specs be reshaped (R01, column factories) with proof that every cell
 // renders byte-identically.
 function describeFileTables() {
-    const { api } = loadDirectoryBundle();
+    const { api } = loadDirectoryBundle({ hostBridge: { openInEditor() {} } });
     api.setFileData([
         {
             fileName: 'z.ts', filePath: '/p/z.ts', relativePath: 'src/deep/z.ts', language: 'TypeScript',
@@ -828,7 +859,7 @@ test('The Live Updates indicator flashes "New data received" then reverts to the
 
 test('The header renders the file-count and timestamp as icon chips, not solid blocks', () => {
     const html = readTemplate('directoryAnalysis.html');
-    const css = readTemplate('directoryAnalysisstyle.css');
+    const css = readSharedComponent('panelTheme.css');
 
     assert.match(html, /class="info-chip"/);
     assert.match(html, /class="info-chip-icon"/);
@@ -838,4 +869,17 @@ test('The header renders the file-count and timestamp as icon chips, not solid b
     assert.match(css, /\.info-chip-icon\s*\{[\s\S]*width:\s*16px/);
     // The old solid-primary blocks were replaced.
     assert.doesNotMatch(css, /\.analysis-info span \{/);
+});
+
+test('the header gives the most complex function and the newest date, not an average and the first file (#1238)', () => {
+    const { api } = loadDirectoryBundle();
+    const files = [
+        { filePath: '/p/a.ts', timestamp: '2026-12-01 10:00:00', cyclomaticComplexityNumber: 9, maxComplexity: 9 },
+        { filePath: '/p/b.ts', timestamp: '2026-12-23 09:00:00', cyclomaticComplexityNumber: 4.5, maxComplexity: 11 },
+        { filePath: '/p/c.md' },
+    ];
+    api.setFileData(files);
+    assert.equal(api.findMaxComplexity(), 11);
+    assert.equal(api.normalize(files).timestamp, '2026-12-23 09:00:00');
+    assert.equal(api.normalize([]).timestamp, 'Unknown');
 });

@@ -4,6 +4,7 @@ import type { PanelHost } from '../panel/panelHost.ts';
 import { showContextMenu, type ContextMenuItem } from '../contextMenu.ts';
 import { t } from '../../shared/i18n/i18n.ts';
 import { canAskAbout, HOTSPOT_INTENTS, intentLabel, type HotspotIntent } from '../agentFirst/askAgent.ts';
+import { iconButton } from '../ui/buttons.ts';
 
 /**
  * The Problems view of the bottom panel (#173): what the editor's languages
@@ -88,7 +89,7 @@ export function createProblemsView(host: PanelHost, hooks: ProblemsHooks): Probl
         el('option', { text: 'Editor', attrs: { value: 'editor' } }),
         el('option', { text: 'Tasks', attrs: { value: 'task' } }),
     ]);
-    const collapseButton = el('button', { className: 'icon-button', attrs: { type: 'button', title: 'Collapse All', 'aria-label': 'Collapse All', 'data-testid': 'problems-collapse' } }, [icon(COLLAPSE)]);
+    const collapseButton = iconButton('Collapse All', COLLAPSE, 'problems-collapse');
     const list = el('div', { className: 'problems-list', attrs: { role: 'tree', 'aria-label': 'Problems', 'data-testid': 'problems-list' } });
     const message = el('p', { className: 'muted problems-message', attrs: { 'data-testid': 'problems-message' } });
     const body = el('div', { className: 'problems-body', attrs: { 'data-testid': 'problems-body' } }, [message, list]);

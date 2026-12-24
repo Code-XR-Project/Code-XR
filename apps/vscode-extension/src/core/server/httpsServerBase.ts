@@ -2,6 +2,7 @@ import * as https from 'https';
 import * as fs from 'fs';
 import type { AbsoluteRefactorMarker } from './analysis/handsRefactor';
 import type { HttpServer, HttpServerConfig, ParticipantRemovalOutcome } from './httpServer';
+import type { NetworkCertificate, NetworkOpening } from './networkListener';
 import type { SceneModeResult, SceneModes } from './analysis/sceneModeControl';
 import type { SceneHighlightInput } from './analysis/sceneHighlight';
 import type { ConnectedParticipantSummary } from '../collaboration/connectedParticipant';
@@ -85,7 +86,7 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
         // Dispose BEFORE close, exactly as HttpServer.stop() does: close()
         // waits for every socket to drain, and the sockets that never drain
         // on their own are the ones the runtime features own (collaboration
-        // and broadcast WebSockets, open SSE responses). Disposing inside the
+        // and broadcast WebSockets, the live channel). Disposing inside the
         // close callback deadlocks the shutdown (a shipped 1.2.0 fix).
         this.httpHandler.disposeRuntimeFeatures();
         this.server.closeAllConnections();
@@ -141,6 +142,19 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
 
     public createAuthenticatedBrowserUrl(baseUrl: string): string {
         return this.httpHandler.createAuthenticatedBrowserUrl(baseUrl);
+    }
+
+    /** #1220: the network gets the certificate this computer gets, unless told otherwise. */
+    public openToNetwork(key: string, addresses: readonly string[], certificate: NetworkCertificate = this.networkCertificate()): Promise<NetworkOpening> {
+        return this.httpHandler.openToNetwork(key, addresses, certificate);
+    }
+
+    public closeToNetwork(): boolean {
+        return this.httpHandler.closeToNetwork();
+    }
+
+    protected networkCertificate(): NetworkCertificate {
+        return { kind: 'generated' };
     }
 
     /** #178: the scene is served by the embedded HttpServer, which owns the room. */

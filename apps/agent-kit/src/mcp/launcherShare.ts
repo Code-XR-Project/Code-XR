@@ -1,5 +1,6 @@
+import { guestChatTerms, guestTerms, HOW_GUESTS_ENTER } from '@codexr/core/remote-access/sharingTerms';
 import { qrTerminalText } from '@codexr/core/xr/headsetQr';
-import type { HeadsetAccess } from '../runtime/kitRuntime';
+import type { LanLink } from '@codexr/core/server/lanLinks';
 import type { ShareStatus } from '../runtime/sceneShare';
 import type { LauncherActions, LauncherAnswer } from './launcherCommand';
 
@@ -54,7 +55,7 @@ function describeInternet(share: ShareStatus): string {
         qrTerminalText(share.url),
         'Whoever opens it writes a name and waits. You get a code for them here, above the prompt: give it to them only if you know who it is.',
         `Inside: ${people(share.guests)}.`,
-        ...share.waiting.map(({ name, code }) => (code ? `Waiting: ${name}, code ${code}` : `Waiting: ${name}, who failed too many codes and has to open the link again.`)),
+        ...share.waiting.map(({ name, code }) => (code ? `Waiting: ${name}, code ${code}` : `Waiting: ${name}, who failed too many codes: give them another one from the People panel of the scene.`)),
         share.chat ? 'Guests can read this chat. /code-xr share chat off takes it back.' : 'Guests hear what Code-XR\'s voice reads of Claude, but cannot read this chat. /code-xr share chat on lets them.',
         '/code-xr share shows this again. /code-xr share copy copies the link. /code-xr share kick <name> puts somebody out. /code-xr share internet off closes the link and leaves your local network as it was. /code-xr share off closes both.',
     ].join('\n');
@@ -63,7 +64,7 @@ function describeInternet(share: ShareStatus): string {
 const NOT_ON_INTERNET = 'The scene is not shared on the internet.';
 
 /** What the person has to know about the certificate. */
-function certificateLines({ certificate, problem, named }: HeadsetAccess): string[] {
+function certificateLines({ certificate, problem, named }: LanLink): string[] {
     if (certificate === 'none') {
         return ['Warning: without a certificate a VR headset shows the scene in its browser, but cannot enter VR, and anybody on this network could read what is sent. For VR: /code-xr config certificate code-xr, then /code-xr share.'];
     }
@@ -79,7 +80,7 @@ function certificateLines({ certificate, problem, named }: HeadsetAccess): strin
 }
 
 /** The link for the local network (#1181). */
-export function describeHeadset(access: HeadsetAccess): string {
+export function describeHeadset(access: LanLink): string {
     return [
         `A headset, a phone or another computer on this network opens it with:`,
         access.url,
@@ -174,10 +175,8 @@ async function openInternet(runtime: ShareActions, agreed: boolean): Promise<Lau
     }
     const download = await runtime.shareDownload();
     const terms = [
-        'Open this scene to the internet? Cloudflare gives it a temporary public link. To enter, each person needs the link and a code that only you see.',
-        'They see: this project\'s name, its files and functions with their paths and measurements, its dependencies, its Git history (commit messages and authors), which files Claude reads and changes, and any screen you share in the scene.',
-        'They do not see: the code, the text of this chat, the commands Claude runs, or where the project is on this computer.',
-        'They can move around, change which analysis everybody sees and start comparisons, and share their own screen. They cannot talk to Claude, or open or change a file.',
+        `Open this scene to the internet? ${HOW_GUESTS_ENTER}`,
+        ...guestTerms('Claude', 'this chat'),
         'They hear Claude: when you talk to it from the scene, what Code-XR\'s voice reads (Claude\'s messages while it works and its answers, never your words) sounds for them too. Each can mute it. To have nothing read: /code-xr config readAloud off.',
         ...(download ? [`It first downloads cloudflared ${download.version}, Cloudflare's tunnel program (${download.size}, once, from its GitHub, checked by its SHA-256).`] : []),
         'It ends with /code-xr share internet off, /code-xr stop, or this chat.',
@@ -196,7 +195,7 @@ async function openChat(runtime: ShareActions, agreed: boolean): Promise<Launche
     if (!agreed) {
         const terms = [
             'Let the guests read this chat in Agent Flow?',
-            'They will see your prompts, the commands Claude runs, the titles of its steps and sub-agents, and the names of your MCP servers: those of this chat so far, and what comes next.',
+            guestChatTerms('Claude', 'this chat'),
             'They still cannot write or talk to Claude. /code-xr share chat off takes it back: what they have read by then, they have read.',
         ].join('\n');
         return { text: terms, confirm: { question: terms, yes: 'Let them read it', destructive: true, typed: '/code-xr share chat on confirm' } };
@@ -267,7 +266,7 @@ export async function runShare(runtime: ShareActions, rest: string, confirmed: b
             const result = runtime.removeGuest(typed);
             return {
                 text: 'removed' in result
-                    ? `${result.removed.join(', ')} is out. To come back they need a new code from you.`
+                    ? `${result.removed.join(', ')} is out, and the link does not work for them any more. The People panel of the scene can let them back in.`
                     : `${typed ? `No single guest is called "${typed}".` : 'Who? /code-xr share kick <name>.'} Inside: ${people(result.candidates)}.`,
             };
         }

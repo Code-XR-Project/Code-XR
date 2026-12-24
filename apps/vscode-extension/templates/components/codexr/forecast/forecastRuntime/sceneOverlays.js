@@ -123,57 +123,16 @@
   }
 
   function buildCard(rootEl) {
-    var el = entity('a-entity', { visible: 'false' });
-    var left = -CARD.width / 2 + CARD.pad;
-    var card = {
-      el: el,
-      border: entity('a-plane', { position: '0 0 -0.002', width: CARD.width + 0.02, height: 1, material: 'color: ' + ACCENT + '; opacity: 0.6; transparent: true; shader: flat' }),
-      back: entity('a-plane', { width: CARD.width, height: 1, material: 'color: #0b1322; opacity: 0.97; transparent: true; shader: flat' }),
-      bar: entity('a-plane', { width: 0.018, height: 1, material: 'color: ' + ACCENT + '; shader: flat' }),
-      title: text('', left + ' 0 0.003', 1.62, '#f8fafc', 'left', 36),
-      subtitle: text('', left + ' 0 0.003', 1.62, '#93a7c4', 'left', 72),
-      rows: []
-    };
-    [card.border, card.back, card.bar, card.title, card.subtitle].forEach(function (node) { el.appendChild(node); });
-    for (var i = 0; i < CARD.maxRows; i += 1) {
-      var label = text('', left + ' 0 0.003', 1.0, '#7c8aa5', 'left', 38);
-      var value = text('', (left + 0.4) + ' 0 0.003', 2.4, '#e2e8f0', 'left', 92);
-      el.appendChild(label);
-      el.appendChild(value);
-      card.rows.push({ label: label, value: value });
-    }
-    rootEl.appendChild(el);
-    return card;
+    return common().buildInfoCard(rootEl, Object.assign({
+      accent: ACCENT, back: '#0b1322', bar: true, text: text, setText: setText, valueX: 0.4,
+      title: { width: 1.62, color: '#f8fafc', wrapCount: 36, chars: 34 },
+      subtitle: { width: 1.62, color: '#93a7c4', wrapCount: 72, chars: 70 },
+      label: { width: 1.0, color: '#7c8aa5', wrapCount: 38 },
+      value: { width: 2.4, color: '#e2e8f0', wrapCount: 92, chars: 52 }
+    }, CARD));
   }
 
-  function fillCard(card, model) {
-    var rows = model.rows.slice(0, CARD.maxRows);
-    var height = 0.2 + rows.length * CARD.rowStep + 0.05;
-    var top = height / 2;
-    card.border.setAttribute('height', height + 0.02);
-    card.border.setAttribute('material', 'color', model.accentColor);
-    card.back.setAttribute('height', height);
-    card.bar.setAttribute('height', height);
-    card.bar.setAttribute('position', (-CARD.width / 2 + 0.009) + ' 0 0.002');
-    card.bar.setAttribute('material', 'color', model.accentColor);
-    var left = -CARD.width / 2 + CARD.pad;
-    card.title.setAttribute('position', left + ' ' + (top - 0.06) + ' 0.003');
-    card.subtitle.setAttribute('position', left + ' ' + (top - 0.12) + ' 0.003');
-    setText(card.title, compact(model.title, 34));
-    setText(card.subtitle, compact(model.subtitle, 70));
-    card.rows.forEach(function (row, i) {
-      var entry = rows[i];
-      setNodeVisible(row.label, !!entry);
-      setNodeVisible(row.value, !!entry);
-      if (!entry) { return; }
-      var y = top - 0.2 - i * CARD.rowStep;
-      row.label.setAttribute('position', left + ' ' + y + ' 0.003');
-      row.value.setAttribute('position', (left + 0.4) + ' ' + y + ' 0.003');
-      setText(row.label, entry.label);
-      setText(row.value, compact(entry.value, 52));
-    });
-    card.height = height;
-  }
+  function fillCard(card, model) { common().fillInfoCard(card, model); }
 
   function showTooltip(v, index) {
     var card = v?.card;
@@ -276,13 +235,11 @@
   function pollHover(v, timeMs) {
     if (!v?.buildingsEl || v.hoverLocked || timeMs - (v.lastHoverPoll || 0) < 90) { return; }
     v.lastHoverPoll = timeMs;
-    var hovered = -1;
-    doc().querySelectorAll?.('[raycaster]').forEach(function (el) {
-      var raycaster = el.components?.raycaster;
-      if (hovered >= 0 || !raycaster || raycaster.data?.enabled === false) { return; }
-      hovered = fileFromIntersection(raycaster.getIntersection?.(v.buildingsEl));
+    var hovered = common().firstUnderPointer(function (raycaster) {
+      var index = fileFromIntersection(raycaster.getIntersection?.(v.buildingsEl));
+      return index >= 0 ? index : null;
     });
-    setHover(v, hovered);
+    setHover(v, hovered === null ? -1 : hovered);
   }
 
   function setHover(v, index) {
@@ -294,15 +251,10 @@
   }
 
   function buildHint(rootEl) {
-    var hint = entity('a-entity', { position: '0 0.45 0' });
-    var back = entity('a-plane', { width: 3.4, height: 0.42, material: 'color: #0b1220; opacity: 0.88; transparent: true; shader: flat' });
-    var title = text('', '0 0.07 0.002', 3.1, '#e0f2fe', 'center', 44);
-    var detail = text('', '0 -0.08 0.002', 3.1, '#94a3b8', 'center', 60);
-    hint.appendChild(back);
-    hint.appendChild(title);
-    hint.appendChild(detail);
-    rootEl.appendChild(hint);
-    return { el: hint, title: title, detail: detail };
+    return common().buildTableHint(rootEl, { position: '0 0.45 0' },
+      entity('a-plane', { width: 3.4, height: 0.42, material: 'color: #0b1220; opacity: 0.88; transparent: true; shader: flat' }),
+      text('', '0 0.07 0.002', 3.1, '#e0f2fe', 'center', 44),
+      text('', '0 -0.08 0.002', 3.1, '#94a3b8', 'center', 60));
   }
 
   function showHint(title, detail) {

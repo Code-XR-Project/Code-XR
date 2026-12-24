@@ -13,6 +13,8 @@ import re
 import tokenize
 from io import BytesIO
 
+from vue_script import find_vue_script
+
 
 def analyze_comments(file_path):
     try:
@@ -185,10 +187,10 @@ def analyze_vue_comments(content):
         for offset in range(len(lines)):
             comment_lines.add(start + offset)
 
-    script_match = re.search(r'<script[^>]*>(.*?)</script>', content, re.DOTALL | re.IGNORECASE)
+    script_match = find_vue_script(content)
     if script_match:
-        script_start_line = content[:script_match.start(1)].count('\n') + 1
-        for local_line in analyze_c_style_comments(script_match.group(1)):
+        script_start_line = content[:script_match.start('body')].count('\n') + 1
+        for local_line in analyze_c_style_comments(script_match.group('body')):
             comment_lines.add(script_start_line + local_line - 1)
 
     return comment_lines

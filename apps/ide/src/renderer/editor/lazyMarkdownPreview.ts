@@ -1,6 +1,7 @@
 import { t } from '../../shared/i18n/i18n.ts';
 import { el } from '../dom.ts';
 import type { MarkdownPreview, MarkdownPreviewHost } from './markdownPreview.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 type PreviewModule = { createMarkdownPreview(host: MarkdownPreviewHost): MarkdownPreview };
 
@@ -38,7 +39,7 @@ export function lazyMarkdownPreview(host: MarkdownPreviewHost, load: () => Promi
         }
     }).catch((error: unknown) => {
         holder.removeAttribute('aria-busy');
-        holder.replaceChildren(el('div', { className: 'viewer-message muted', text: t('markdownPreview.failed', { error: error instanceof Error ? error.message : String(error) }) }));
+        holder.replaceChildren(el('div', { className: 'viewer-message muted', text: t('markdownPreview.failed', { error: errorText(error) }) }));
     });
     return {
         get element() {

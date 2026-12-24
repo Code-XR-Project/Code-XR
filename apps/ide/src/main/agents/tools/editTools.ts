@@ -1,5 +1,6 @@
 import { diffLines, matchLineEndings } from '../../../shared/lineDiff.ts';
 import { stringArg, type AgentTool, type ToolWorkspace } from './toolTypes.ts';
+import { errorText } from '../../../shared/errorText.ts';
 
 /**
  * `propose_edit` (A8): the agent proposes a file change, the window shows it
@@ -109,7 +110,7 @@ export const proposeEditTool: AgentTool = {
             original = file.text;
             originalMtimeMs = file.mtimeMs;
         } catch (error) {
-            if (edits || !/ENOENT|no such file|not found/i.test(error instanceof Error ? error.message : String(error))) {
+            if (edits || !/ENOENT|no such file|not found/i.test(errorText(error))) {
                 throw error;
             }
             if (!(await parentExists(workspace, path))) {

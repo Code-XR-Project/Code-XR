@@ -3,14 +3,18 @@ import { registerAllCommands } from './app/commands/registerAllCommands';
 import { registerMetricsInEditor } from './features/metrics-in-editor/metricsInEditor';
 import { registerCommitAutomations } from './features/automations/commitAutomations';
 import { registerCodexrMcpProvider } from './features/ai-agents/services/codexrMcpProvider';
+import { registerTerminalChats } from './features/ai-agents/services/terminalChatsService';
+import { registerPointingTool } from './features/ai-agents/services/pointingTool';
 import { registerRiskLens } from './features/ai-agents/services/riskLens';
 import { isFeaturePaused, PAUSABLE_FEATURES } from './core/analysis/launch/pausedFeatures';
+import { registerFirstView } from './features/analysis/services/firstViewSync';
 import { registerExcludedFolders } from './features/analysis/services/excludedFoldersSync';
 import { registerScenePreferences } from './features/visualization-settings/scenePreferencesSync';
 import { initializePythonEnvOnStartup } from './features/python-env/commands/pythonEnvCommandRegistrations';
 import { XRFieldSchemaService } from './core/analysis/python/xrFieldSchemaService';
 import { ModularTreeDataProvider } from './app/sidebar/ModularTreeDataProvider';
 import { CommonCommands } from './app/sidebar/commonCommands';
+import { serveNetworkByLink } from './core/server/lanLinks';
 import { ServerSettingsManager } from './core/server/serverSettingsManager';
 import { GeneratedHttpsCertificateManager } from './core/server/generatedHttpsCertificateManager';
 import { getActiveServerRegistry } from './core/server/registry/activeServerRegistry';
@@ -21,10 +25,10 @@ import { ServerWatcherIntegration } from './features/analysis/services/serverWat
 import { CleanAnalysisCommands } from './features/analysis/commands/cleanAnalysisCommands';
 import { AnalysisConfigurationStorage } from './core/analysis/configuration/analysisConfigurationStorage';
 import { handleError, ErrorDomain, ErrorSeverity } from './platform/ui/errorHandler';
-import { initializeExtensionContext } from './platform/extensionContext';
 import { initializeHost } from './core/host/hostRegistry';
 import { createVSCodeHost } from './app/host/vscodeHost';
 import { setLaunchNotifier } from './core/server/launchNotifier';
+import { showFollowedChat } from './core/server/analysis/followedChat';
 import * as launchNotifications from './features/active-servers/views/launchNotifications';
 import { setServerPanelCloser } from './core/server/serverPanels';
 import { getPanelManager } from './platform/webview/panelManager';
@@ -37,10 +41,28 @@ const startupLogger = CodeXRLogger.getLogger('STARTUP');
 
 let globalModularTreeDataProvider: ModularTreeDataProvider | null = null;
 
+/** What AI agents can call in this VS Code (feature-detected: an older one gets nothing). */
+function registerAgentTools(context: vscode.ExtensionContext): void {
+    // #1224: the scene's panel shows the conversation of the session Agent Flow follows.
+    showFollowedChat(true);
+    // And its microphone talks to the Claude Code of a terminal here.
+    registerTerminalChats(context);
+    // #632: the Code-XR MCP server.
+    registerCodexrMcpProvider(context);
+    // #1223: VS Code's own AI chat points at the building of the file it talks about.
+    registerPointingTool(context);
+}
+
+/** #1220: a server answers on this computer, and on the network only to who has its link. */
+function serveWithLinks(context: vscode.ExtensionContext): ServerSettingsManager {
+    const settings = ServerSettingsManager.getInstance(context);
+    serveNetworkByLink(() => settings.getServerSettings().localNetwork);
+    return settings;
+}
+
 export async function activate(context: vscode.ExtensionContext) {
     const activationStartedAt = Date.now();
 
-    initializeExtensionContext(context);
     initializeHost(createVSCodeHost(context));
     setLaunchNotifier(launchNotifications);
     setServerPanelCloser({ closeServerPanels: (serverIds) => getPanelManager().removePanelsForServers([...serverIds]) });
@@ -53,7 +75,7 @@ export async function activate(context: vscode.ExtensionContext) {
         CollaborationProfileManager.initialize(context);
         RemoteAccessManager.initialize(context);
 
-        const settingsManager = ServerSettingsManager.getInstance(context);
+        const settingsManager = serveWithLinks(context);
         getActiveServerRegistry();
         ServerControl.initialize(context);
 
@@ -68,11 +90,10 @@ export async function activate(context: vscode.ExtensionContext) {
 
         context.subscriptions.push(modularTreeView);
         CommonCommands.setModularTreeProvider(modularTreeDataProvider);
-        registerAllCommands(context, modularTreeDataProvider, undefined);
+        registerAllCommands(context, modularTreeDataProvider);
         // #173/#178: the Code-XR IDE's metric checks and lenses, from the same core.
         registerMetricsInEditor(context);
-        // #632: the Code-XR MCP server for AI agents (feature-detected; older VS Code gets nothing).
-        registerCodexrMcpProvider(context);
+        registerAgentTools(context);
         // #637: the same file-risk briefing as a CodeLens on line 1 of every analysed file (#1119: not while paused).
         if (!isFeaturePaused('fileRisk')) {
             registerRiskLens(context);
@@ -84,6 +105,7 @@ export async function activate(context: vscode.ExtensionContext) {
         // #714, #1168: codeXR.voice.*, codeXR.agentFlow.* and codeXR.analysis.excludedFolders, handed to the core.
         registerScenePreferences(context);
         registerExcludedFolders(context);
+        registerFirstView(context, () => modularTreeDataProvider.refreshSection('analysis'));
         // #950: metric-threshold automations after commits (a notification with the prompt; no agent chat here yet, #216).
         registerCommitAutomations(context);
 

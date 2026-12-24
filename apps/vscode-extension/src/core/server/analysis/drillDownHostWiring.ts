@@ -13,7 +13,7 @@ import { DrillDownService } from '../../drilldown/drillDownService';
 import type { DrillChartResolver } from '../../drilldown/drillDownService';
 import type { DrillAnalyzer, DrillSessionSeed } from '../../drilldown/drillDownDatasetBuilder';
 import type { DrillDownEntity, DrillTargetKind } from '../../drilldown/drillDownModels';
-import { analysisUpdateEvents } from '../../history/analysisUpdateEvents';
+import { analysisUpdateEvents } from '../../analysis/refresh/analysisUpdateEvents';
 import { analysisRefreshCoordinator } from '../../analysis/refresh/analysisRefreshCoordinator';
 import { ExecutePython } from '../../analysis/python/executePython';
 import { getFileStatSnapshot, scanDirectoryScope } from '../../analysis/watchers/directorySnapshot';

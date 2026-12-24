@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { slashPathInside } from '@codexr/core/common/containment';
 import type { Problem, ProblemSeverity } from '../../shared/problems.ts';
 import type { ProblemMatcherName } from '../../shared/tasks.ts';
 import { plainOutput } from '../agents/tools/commandTool.ts';
@@ -70,10 +71,5 @@ export function matchProblems(rawOutput: string, matchers: readonly ProblemMatch
 /** `file` (absolute, or relative to the folder) as a workspace path; null when it is outside. */
 export function workspacePath(file: string, root: string, platform: string): string | null {
     const paths = platform === 'win32' ? path.win32 : path.posix;
-    const absolute = paths.resolve(root, file);
-    const relative = paths.relative(root, absolute);
-    if (!relative || relative.startsWith('..') || paths.isAbsolute(relative)) {
-        return null;
-    }
-    return relative.split(paths.sep).join('/');
+    return slashPathInside(root, paths.resolve(root, file), paths) || null;
 }

@@ -427,28 +427,21 @@ export class VisualizationLauncher {
             fs.copyFileSync(state.selectedJsonPath, dataJsonPath);
             logger.debug('Copied data file to:', dataJsonPath);
 
-            // Prepare output path for index.html
-            const indexHtmlPath = path.join(visualizationDir, 'index.html');
-
             // Use centralized TemplateProcessor to generate the complete XR visualization
-            const result = await TemplateProcessor.generateXRVisualization(
+            const { html, error } = await TemplateProcessor.generateXRVisualization(
                 state.selectedChart.id,
                 state.dimensionMappings,
                 userVisualizationName,
                 './data.json',
                 this.context,
-                indexHtmlPath,
-                undefined // No analysis data available in data visualization context
             );
 
-            if (!result.success) {
-                logger.error('TemplateProcessor failed:', result.error);
-                return { 
-                    success: false, 
-                    error: `Template processing failed: ${result.error}` 
-                };
+            if (html === undefined) {
+                logger.error('TemplateProcessor failed:', error);
+                return { success: false, error: `Template processing failed: ${error}` };
             }
 
+            fs.writeFileSync(path.join(visualizationDir, 'index.html'), html, 'utf8');
             logger.debug('Successfully generated index.html using TemplateProcessor');
             return { success: true };
 
@@ -467,12 +460,5 @@ export class VisualizationLauncher {
     public cleanup(): void {
         logger.debug('VISUALIZE_DATA: Action handler cleanup');
         // Note: We don't dispose the state manager here as it may be used by other components
-    }
-
-    /**
-     * Get state manager instance
-     */
-    public getStateManager(): VisualizeDataStateManager {
-        return this.stateManager;
     }
 }

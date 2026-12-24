@@ -8,6 +8,7 @@ import { getHost } from '../../../core/host/hostRegistry';
 import { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
 import { currentRiskLens } from '../services/riskLens';
 import { isFeaturePaused, pausedFeatureMessage } from '../../../core/analysis/launch/pausedFeatures';
+import { langOf } from '../../../core/common/lang';
 
 /**
  * #1005: "Code-XR: Ask This File..." — the editor half of "talk to the
@@ -66,7 +67,7 @@ let measureFunctions: ((absolutePath: string, folder: string) => Promise<unknown
 
 /** The language of the answers: the editor's display language when it is Spanish, else English. */
 export function editorTalkLang(language: string | undefined = vscode.env.language): TalkLang {
-    return /^es\b/i.test(language ?? '') ? 'es' : 'en';
+    return langOf(language);
 }
 
 function say(lang: TalkLang, key: string, name: string): string {

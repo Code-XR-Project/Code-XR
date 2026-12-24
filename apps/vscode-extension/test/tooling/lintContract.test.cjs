@@ -235,9 +235,9 @@ test('the modernized idioms stay locked over src/', async () => {
     }
 });
 
-test('only the three files with deliberate lazy require() may use it', async () => {
+test('only the two files with deliberate lazy require() may use it', async () => {
     // modernization.md §4: the tree provider's eight lazy requires are
-    // load-bearing, the other two break load-time cycles. Any other file
+    // load-bearing, the other one breaks a load-time cycle. Any other file
     // imports statically.
     const config = await loadEslintConfig();
     const exemptions = config.filter((block) => block.rules
@@ -247,7 +247,6 @@ test('only the three files with deliberate lazy require() may use it', async () 
     assert.deepEqual([...exemptions[0].files].sort(), [
         'src/app/sidebar/ModularTreeDataProvider.ts',
         'src/core/analysis/watchers/directoryReAnalyzer.ts',
-        'src/core/charts/getVisualizationConfiguration.ts',
     ]);
     for (const file of exemptions[0].files) {
         assert.ok(fs.existsSync(path.join(projectRoot, file)), `${file} exists`);

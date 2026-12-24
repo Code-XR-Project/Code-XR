@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { isSameOrInside } from '../../common/containment';
 import { getHost } from '../../host/hostRegistry';
 import type { CoreContext } from '../../host/hostPaths';
 import { UnifiedSessionRegistry } from '../../analysis/session/sessionRegistry';
@@ -46,11 +47,6 @@ function isLineNumber(value: unknown): value is number {
     return typeof value === 'number' && Number.isInteger(value) && value > 0 && value < 10_000_000;
 }
 
-function isInside(root: string, candidate: string): boolean {
-    const relative = path.relative(path.resolve(root), path.resolve(candidate));
-    return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
-}
-
 /**
  * The absolute file to open, or null. `analysisRoot` is the analysed folder
  * (the file's folder for a single-file analysis); `workspaceFolders` are the
@@ -61,7 +57,7 @@ export function resolveEditorTarget(analysisRoot: string, workspaceFolders: read
     const candidate = path.isAbsolute(requested)
         ? path.resolve(requested)
         : path.resolve(analysisRoot, ...requested.split(/[\\/]+/).filter((segment) => segment !== '' && segment !== '.'));
-    if (!isInside(analysisRoot, candidate)) {
+    if (!isSameOrInside(analysisRoot, candidate)) {
         return null;
     }
     let real: string;
@@ -76,11 +72,11 @@ export function resolveEditorTarget(analysisRoot: string, workspaceFolders: read
     const realRoot = (() => {
         try { return fs.realpathSync(analysisRoot); } catch { return path.resolve(analysisRoot); }
     })();
-    if (!isInside(realRoot, real)) {
+    if (!isSameOrInside(realRoot, real)) {
         return null;
     }
     const inWorkspace = workspaceFolders.some((folder) => {
-        try { return isInside(fs.realpathSync(folder), real); } catch { return false; }
+        try { return isSameOrInside(fs.realpathSync(folder), real); } catch { return false; }
     });
     return inWorkspace ? candidate : null;
 }

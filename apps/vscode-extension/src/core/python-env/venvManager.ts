@@ -440,18 +440,20 @@ export class VenvManager {
         exists: boolean;
         isValid: boolean;
         metadata: PythonEnvMetadata | null;
-        stats: any;
     } {
         const metadata = this.storage.loadMetadata();
         const isValid = this.storage.isVenvValid();
-        const stats = this.storage.getStorageStats();
 
         return {
             exists: metadata !== null,
             isValid,
             metadata,
-            stats,
         };
+    }
+
+    /** What is on disk, with the size: it walks the whole environment, so only for the status command. */
+    public getStorageStats(): ReturnType<PythonEnvStorage['getStorageStats']> {
+        return this.storage.getStorageStats();
     }
 
     /**
@@ -772,7 +774,7 @@ export class VenvManager {
     }
 
     private async getInstalledDependencies(): Promise<string[]> {
-        const output = (await this.runVenvPip(['list', '--format=freeze'])).output;
+        const output = (await this.runVenvPip(['list', '--format=freeze'])).stdout;
         return output.split('\n')
             .filter(line => line.trim() && !line.startsWith('#'))
             .map(line => line.trim());

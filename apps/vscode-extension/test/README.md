@@ -9,6 +9,7 @@ Every `*.test.cjs` below `test/` is collected by `npm run test:unit`, except und
 - `test/agent_prompts`: the host-neutral agent prompt templates, context mentions, prompt library, regression prompt and activity helpers of the core (`core/agent-prompts`), shared with the Code-XR IDE (#514, #522, #523, #527, #528).
 - `test/ai_agents`: the pure part of the VS Code adapters of the AI AGENTS feature (`features/ai-agents/services`): "Ask agent" drafts from a function or the top hotspot and the prompt library's placeholder values, all built on the shared core (#536).
 - `test/agent_board`: the host-neutral agent board model of the core (`core/agent-board`): columns, card order, the latest step and arrow-key movement, shared with the Code-XR IDE (#530).
+- `test/agent_cli`: how Code-XR starts the person's own Claude Code and other command line tools (arguments, stdin, timeouts, Windows), and reads that cut a character in two.
 - `test/experiment_mode`: experiment mode (#1024), the user-study tool shared with the Code-XR IDE: the package `packages/experiment-mode` (protocol, counterbalancing, SUS and NASA-TLX, the consent-gated session, scoring, export, controller) and the VS Code adapter (`features/experiment`, `core/experiment/sceneGate.ts`) against fakeVscode.
 - `test/agent_review`: the host-neutral hunk review and review-comment prompt of the core (`core/agent-review`), shared with the Code-XR IDE (#521).
 - `test/agent_transcript`: the host-neutral chat search (accent- and case-insensitive matching, snippets, highlight parts) and the chat-to-Markdown export of the core (`core/agent-transcript`), shared with the Code-XR IDE (#538).
@@ -17,6 +18,7 @@ Every `*.test.cjs` below `test/` is collected by `npm run test:unit`, except und
 - `test/automations`: the host-neutral automations of the core (`core/automations`): triggers, schedule maths, HEAD-move rules, metric thresholds, prompt templates and the engine on a fake clock, shared with the Code-XR IDE (#950).
 - `test/baseline`: the feature baseline of the cleanup epic (#26): a snapshot of everything a user can see, invoke or rely on, and the register of the only removals the maintainer authorized. `node test/baseline/featureSurface.cjs --write` regenerates it and refuses to drop an unauthorized entry.
 - `test/collaboration`: collaborative XR sessions.
+- `test/common`: the small helpers the whole core shares (`core/common`): whether a path is inside a folder (on both platforms), whole-file writes, serial tasks, the `git` command and the language tag.
 - `test/commands`: command registration contract tests (the real `registerAllCommands` under the fake vscode, tied to package.json).
 - `test/directory_analysis`: directory watcher and reanalysis data tests.
 - `test/host`: the `CodeXRHost` seam of the core (#13): `core/host` stays vscode-free, and the VS Code adapter (`app/host/vscodeHost.ts`) forwards each member to the call the core makes today.

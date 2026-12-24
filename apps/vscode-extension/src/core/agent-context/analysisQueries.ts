@@ -1,25 +1,27 @@
+import { normalize } from '../artefacts/readings';
 import type { FunctionsSnapshot } from './analysisState';
 import {
-    NO_EVOLUTION, NO_FORECAST, NO_GRAPH, normalize, readDependencyGraph, readEvolution, readEvolutionManifest, readForecast, readMetrics,
+    NO_EVOLUTION, NO_FORECAST, NO_GRAPH, readAnalysisArtefacts, readDependencyGraph, readEvolution, readEvolutionManifest, readForecast, readMetrics,
 } from './analysisFiles';
 import { dependenciesReport, evolutionReport, functionMetricOf, functionsReport, hotspotsReport, KEY_METRICS, metricsReport, NO_FUNCTION_METRICS } from './metricReports';
 import { anomaliesReport, fileRiskReport, forecastReport, smellKindOf, smellsReport } from './riskReports';
 import { knowledgeFilterOf, knowledgeReport } from './knowledgeReports';
 import { healthTimelineReport } from './healthReports';
 import { climateReport } from './climateReports';
-import { clip, limitArg, stringArg } from './queryArgs';
+import { clip, limitArg, numberArg, stringArg } from './queryArgs';
 import { buildProjectBriefing } from '../briefing/projectBriefing';
 import { briefingText } from '../briefing/briefingText';
 import { briefingLocaleOf } from '../briefing/briefingLocale';
 import { dossierText, readFileDossier } from './building-talk/fileDossier';
 import { isFeaturePaused } from '../analysis/launch/pausedFeatures';
+import { agentTurnsReport, readAgentFlowDataset, readSceneSelection, sceneSelectionReport } from './agentDataReports';
 
 /**
  * Code-XR's analysis queries for AI agents (#632): one definition per query
  * (name, description, JSON Schema, run), shared by every surface that offers
  * them — the Code-XR MCP server the VS Code extension registers
- * (core/agent-context/mcpServer.ts), and the IDE's built-in agent and MCP
- * server (apps/ide, branch `ide`), which import this module as
+ * (core/agent-context/codexrMcpServer.ts), and the IDE's built-in agent and
+ * MCP server (apps/ide), which import this module as
  * `@codexr/core/agent-context/analysisQueries`. Each query only reads what an
  * analysis already wrote into its static folder; none starts an analysis or
  * opens a socket. One, get_file_story (#995), also reads one file's Git log
@@ -52,6 +54,8 @@ export interface AnalysisQuery {
         readonly properties: Readonly<Record<string, QueryParameter>>;
         readonly required?: readonly string[];
     };
+    /** #1215: the answer is about the scene or the chat, not the measurements: no analysis age before it. */
+    readonly bare?: boolean;
     /** One line for a chat: what the call asks. */
     summary(args: Record<string, unknown>): string;
     /** The answer as text (clipped), from the analysis folder `root`; throws a readable Error. */
@@ -92,9 +96,9 @@ export const ALL_ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
         },
         summary: () => 'the project briefing',
         async run(args, root) {
-            const [records, forecast, graph, movie] = await Promise.all([readMetrics(root), readForecast(root), readDependencyGraph(root), readEvolutionManifest(root)]);
+            const artefacts = await readAnalysisArtefacts(root);
             const locale = briefingLocaleOf(stringArg(args, 'locale', false));
-            return clip(briefingText(buildProjectBriefing({ records, forecast, graph, movie }, { limit: limitArg(args, 8, 30), locale })));
+            return clip(briefingText(buildProjectBriefing(artefacts, { limit: limitArg(args, 8, 30), locale })));
         },
     },
     {
@@ -105,10 +109,8 @@ export const ALL_ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
         summary: (args) => `risk of ${pathOf(args)}`,
         async run(args, root, sources) {
             const file = stringArg(args, 'path', true) ?? '';
-            const [records, forecast, graph, movie, functions] = await Promise.all([
-                readMetrics(root), readForecast(root), readDependencyGraph(root), readEvolutionManifest(root), functionsOf(sources),
-            ]);
-            return clip(fileRiskReport({ path: file, records, forecast, graph, movie, functions }));
+            const [artefacts, functions] = await Promise.all([readAnalysisArtefacts(root), functionsOf(sources)]);
+            return clip(fileRiskReport({ path: file, ...artefacts, functions }));
         },
     },
     {
@@ -333,6 +335,35 @@ export const ALL_ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
                 throw new Error(NO_FUNCTION_METRICS);
             }
             return clip(functionsReport(snapshot, stringArg(args, 'path', false), metric, limitArg(args, 10, 100)));
+        },
+    },    {
+        // #1215: what the person last clicked in the scene, so "this one" means the same to both.
+        name: 'get_scene_selection',
+        title: 'Read what the person selected in the scene',
+        description: 'The building, function or record the person last clicked in the Code-XR scene (path relative to the project, line and function when there is one, which analysis, how long ago). Call it when they say "this file", "this one", "the one I selected" or "what I am looking at" and do not name it; not otherwise.',
+        parameters: { type: 'object', properties: {} },
+        bare: true,
+        summary: () => 'what the person selected in the scene',
+        async run(_args, root) {
+            return sceneSelectionReport(await readSceneSelection(root));
+        },
+    },
+    {
+        // #1215: what each turn of this chat changed, from Agent Flow.
+        name: 'get_agent_turns',
+        title: 'Read what each turn of this chat changed',
+        description: 'What your own last turns in this chat changed, as Code-XR\'s Agent Flow recorded them: per turn, the files created, edited, moved or deleted, lines added and removed, functions added, changed or removed, the change in complexity, and the result of the tests it ran. Use it when the person asks what you (or a turn, or "since my last message") changed, or which turn broke something. A starting point: read the changed code before concluding.',
+        parameters: {
+            type: 'object',
+            properties: {
+                limit: limitProperty(5, 30),
+                turn: { type: 'integer', description: 'Only this turn (1 is the first of the chat).' },
+            },
+        },
+        bare: true,
+        summary: (args) => (args['turn'] ? `what turn ${String(args['turn'])} changed` : 'what the last turns changed'),
+        async run(args, root) {
+            return clip(agentTurnsReport(await readAgentFlowDataset(root), limitArg(args, 5, 30), numberArg(args, 'turn')));
         },
     },
 ];

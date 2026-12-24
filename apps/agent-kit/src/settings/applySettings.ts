@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import type { AnalysisConfiguration, ChartType } from '@codexr/core/analysis/configuration/analysisConfiguration';
 import { AnalysisConfigurationStorage } from '@codexr/core/analysis/configuration/analysisConfigurationStorage';
 import { setExcludedFolders } from '@codexr/core/analysis/watchers/excludedFolders';
-import { defaultDirectoryMapping } from '@codexr/core/charts/processing/mappingUiSchema';
+import { defaultChartMapping } from '@codexr/core/charts/processing/mappingUiSchema';
 import { setScenePreferences } from '@codexr/core/charts/scenePreferences';
 import type { ChartPalette, EnvironmentPreset } from '@codexr/core/charts/settings/settingsModel';
 import { VisualizationSettingsStorage } from '@codexr/core/charts/settings/settingsStorage';
@@ -22,7 +22,7 @@ import { AVATAR_IDS, DEFAULT_KIT_SETTINGS, METRIC_FIELDS, normalizeSettings, REF
 
 /** Which metric each dimension of a chart gets. */
 export function cityMapping(settings: KitSettings): Record<string, string> {
-    const mapping = defaultDirectoryMapping(String(settings['chart']));
+    const mapping = defaultChartMapping(String(settings['chart']), true);
     // The size of a building is the radius of a cylinder and the slice of a pie.
     for (const [key, dimensions] of [['height', ['height']], ['area', ['area', 'radius', 'size']], ['color', ['color']]] as const) {
         for (const dimension of dimensions) {

@@ -3,6 +3,7 @@
  * directory and title prompt, read incrementally. Plain Node (fs).
  */
 import * as fs from 'fs';
+import { StringDecoder } from 'string_decoder';
 import { ClaudeCodeTranscriptParser } from './claudeCodeTranscript';
 import type { CodexRolloutParser } from './codexRollout';
 
@@ -14,6 +15,8 @@ export const CLAUDE_PEEK_BYTES = 2 * 1024 * 1024;
 interface PeekState {
     offset: number;
     remainder: string;
+    /** Holds the first bytes of a character the last read cut in two. */
+    decoder: StringDecoder;
     parser: ClaudeCodeTranscriptParser | CodexRolloutParser;
     prompt: string;
 }
@@ -43,7 +46,7 @@ function readPeekChunk(file: string, state: PeekState, size: number, maxBytes: n
         const buffer = Buffer.alloc(Math.min(maxBytes, size - state.offset));
         const read = fs.readSync(fd, buffer, 0, buffer.length, state.offset);
         state.offset += read;
-        const lines = (state.remainder + buffer.subarray(0, read).toString('utf8')).split('\n');
+        const lines = (state.remainder + state.decoder.write(buffer.subarray(0, read))).split('\n');
         state.remainder = lines.pop() ?? '';
         // A last line without its newline is read now if it is whole (it is JSON), else on the next listing.
         if (state.offset >= size && isWholeJson(state.remainder)) { lines.push(state.remainder); state.remainder = ''; }
@@ -65,7 +68,7 @@ function peekLines(state: PeekState, lines: string[]): void {
 function peekState(file: string, size: number, createParser: () => ClaudeCodeTranscriptParser | CodexRolloutParser): PeekState {
     const known = peeks.get(file);
     if (known && size >= known.offset) { return known; }
-    const state: PeekState = { offset: 0, remainder: '', parser: createParser(), prompt: '' };
+    const state: PeekState = { offset: 0, remainder: '', decoder: new StringDecoder('utf8'), parser: createParser(), prompt: '' };
     if (peeks.size >= MAX_PEEKS) { peeks.delete(peeks.keys().next().value as string); }
     peeks.set(file, state);
     return state;

@@ -1,13 +1,14 @@
+import { anomalyFiles, type BacktestQuality, backtestQuality, loopText, nodePath, normalize, numeric, percent } from '../artefacts/readings';
 import { isFeaturePaused } from '../analysis/launch/pausedFeatures';
 import type { ArchitectureSmell, ArchitectureSmellKind } from '../dependencies/architectureSmells';
 import type { ForecastBacktest, ForecastDataset, ForecastFile, ForecastReason, ForecastTarget } from '../forecast/forecastModels';
 import type { EvolutionAnomaly } from '../history/evolutionAnomalies';
 import type { FunctionsSnapshot } from './analysisState';
-import { frameWhen, inScope, nodePath, normalize, samePath, type DependencyGraph, type EvolutionMovie, type FileMetrics, type GraphNode } from './analysisFiles';
-import { formatFunction, numeric } from './metricReports';
+import { frameWhen, inScope, type DependencyGraph, type EvolutionMovie, type FileMetrics, type GraphNode } from './analysisFiles';
+import { formatFunction } from './metricReports';
 import { knowledgeFact, knowledgeFindings } from './knowledgeReports';
 import { climateFact } from './climateReports';
-import { percent, round } from './queryArgs';
+import { round } from './queryArgs';
 
 /**
  * The prediction reports of the agent queries (#632): the Code Forecast
@@ -33,20 +34,16 @@ export function backtestText(backtest: ForecastBacktest | null | undefined): str
         + `recall@10 ${percent(backtest.recallAt10)}, AUC ${auc} vs ${baseAuc}, over ${backtest.folds} held-out windows (base rate ${percent(backtest.baseRate)})`;
 }
 
+const BACKTEST_VERDICTS: Readonly<Record<BacktestQuality, string>> = {
+    unverified: 'unverified: treat the ranking as a hint',
+    better: 'beats the naive baseline: the ranking is informative',
+    similar: 'about as good as the naive baseline: use the ranking together with the reasons',
+    weaker: 'weaker than the naive baseline on this history: treat the ranking as a weak hint and lean on the reasons',
+};
+
 /** Whether the model beat its naive baseline in the back-test: what an agent should make of the ranking. */
 export function backtestVerdict(backtest: ForecastBacktest | null | undefined): string {
-    const auc = backtest?.auc;
-    if (!backtest || typeof auc !== 'number') {
-        return 'unverified: treat the ranking as a hint';
-    }
-    const baseline = backtest.baseline.auc ?? 0.5;
-    if (auc >= baseline + 0.02 && backtest.precisionAt10 >= backtest.baseline.precisionAt10) {
-        return 'beats the naive baseline: the ranking is informative';
-    }
-    if (auc >= 0.6) {
-        return 'about as good as the naive baseline: use the ranking together with the reasons';
-    }
-    return 'weaker than the naive baseline on this history: treat the ranking as a weak hint and lean on the reasons';
+    return BACKTEST_VERDICTS[backtestQuality(backtest)];
 }
 
 function forecastHeader(dataset: ForecastDataset): string[] {
@@ -103,12 +100,6 @@ export function smellKindOf(value: string | undefined): ArchitectureSmellKind | 
     return kind as ArchitectureSmellKind;
 }
 
-/** A cycle's loop as paths, closed once ("a -> b -> a") whether or not the report repeats its start. */
-export function loopText(graph: DependencyGraph, loop: readonly string[]): string {
-    const closed = loop.length > 1 && loop[loop.length - 1] === loop[0] ? loop : [...loop, loop[0]];
-    return closed.map((id) => nodePath(graph, id)).join(' -> ');
-}
-
 function involves(graph: DependencyGraph, smell: ArchitectureSmell, scope: string): boolean {
     return !scope || smell.nodeIds.some((id) => inScope(nodePath(graph, id), scope));
 }
@@ -142,11 +133,6 @@ export function smellsReport(graph: DependencyGraph, kind: ArchitectureSmellKind
 }
 
 // ------------------------------------------------------------------ anomalies
-
-/** An anomaly's files as paths of the analysis (the movie anchors them; data.json does not). */
-export function anomalyFiles(anomaly: EvolutionAnomaly, records: readonly FileMetrics[]): string[] {
-    return anomaly.files.map((file) => records.find((record) => samePath(file, record.relativePath))?.relativePath ?? normalize(file));
-}
 
 export function anomalyLine(movie: EvolutionMovie, anomaly: EvolutionAnomaly, records: readonly FileMetrics[]): string {
     const frame = movie.frames[anomaly.frameIndex];
@@ -230,7 +216,7 @@ function forecastFindings(dataset: ForecastDataset | null, file: ForecastFile | 
     }
     const total = dataset.files.length;
     // A model that lost to its naive baseline in the back-test still names the busy files, but counts for less.
-    const weakFix = backtestVerdict(dataset.models?.fix.backtest).startsWith('weaker');
+    const weakFix = backtestQuality(dataset.models?.fix.backtest) === 'weaker';
     const driven = (target: ForecastTarget): string => {
         const reasons = file.reasons[target].slice(0, 3).map(reasonText).join('; ');
         return reasons ? `, driven by ${reasons}` : '';

@@ -98,55 +98,7 @@ function resolvePalette(fileSettings: StoredVisualizationSettingsJson | null): s
     return fileSettings?.palette || DEFAULT_VISUALIZATION_SETTINGS.chartPalette;
 }
 
-/**
- * Get the currently selected background color
- * @returns Promise<string> Hex color value (e.g., "#B10DC9")
- */
-export async function getSelectedBackgroundColor(): Promise<string> {
-    logger.debug('VISUALIZATION-SETTINGS: Getting selected background color');
-    const color = resolveColor('backgroundColor', readSettingsFromFile());
-    logger.debug(() => `VISUALIZATION-SETTINGS: Background color: ${color}`);
-    return color;
-}
-
-/**
- * Get the currently selected ground color
- * @returns Promise<string> Hex color value (e.g., "#FFFFFF")
- */
-export async function getSelectedGroundColor(): Promise<string> {
-    logger.debug('VISUALIZATION-SETTINGS: Getting selected ground color');
-    const color = resolveColor('groundColor', readSettingsFromFile());
-    logger.debug(() => `VISUALIZATION-SETTINGS: Ground color: ${color}`);
-    return color;
-}
-
-/**
- * Get the currently selected environment preset
- * @returns Promise<string> Environment preset name (e.g., "forest")
- */
-export async function getSelectedEnvironment(): Promise<string> {
-    logger.debug('VISUALIZATION-SETTINGS: Getting selected environment');
-    const environment = resolveEnvironment(readSettingsFromFile());
-    logger.debug(() => `VISUALIZATION-SETTINGS: Environment: ${environment}`);
-    return environment;
-}
-
-/**
- * Get the currently selected chart palette
- * @returns Promise<string> Chart palette name (e.g., "ubuntu")
- */
-export async function getSelectedPalette(): Promise<string> {
-    logger.debug('VISUALIZATION-SETTINGS: Getting selected chart palette');
-    const palette = resolvePalette(readSettingsFromFile());
-    logger.debug(() => `VISUALIZATION-SETTINGS: Palette: ${palette}`);
-    return palette;
-}
-
-/**
- * Get all current settings in a single call: one read of the settings file
- * for the four values (the single accessors read it once each).
- * @returns Promise<object> Object containing all current settings
- */
+/** The four settings, from one read of the settings file. */
 export async function getAllSelectedSettings(): Promise<{
     backgroundColor: string;
     groundColor: string;

@@ -79,10 +79,9 @@ def run_directory_analysis(
     recursive: bool,
     filtered_files: Iterable[str] | None,
     log_label: str,
-    start_message: str,
 ) -> list[dict[str, object]]:
-    """The shared body of the three directory coordinators: log, analyse with progress, normalise."""
-    print(json.dumps({'debug': f'{log_label}: {start_message}'}), file=sys.stderr)
+    """Analyse a directory with progress and normalise its paths, for a LivePanel or an XR scene."""
+    print(json.dumps({'debug': f'{log_label}: Starting analysis for {directory_path} (deep={recursive})'}), file=sys.stderr)
     entries = analyze_directory_entries(
         directory_path,
         recursive=recursive,

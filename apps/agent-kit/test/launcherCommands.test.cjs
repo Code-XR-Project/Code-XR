@@ -16,8 +16,8 @@ const { loadTs } = require('./helpers/loadTs.cjs');
 const { createLauncher, exportDestination } = loadTs('mcp/launcherCommand.ts');
 const { COMMANDS, hotspotsText, matchFile, metricsText, turnText } = loadTs('mcp/launcherReports.ts');
 const { DEFAULT_KIT_SETTINGS } = loadTs('settings/kitSettings.ts');
-const { readLastTurn } = loadTs('runtime/lastTurn.ts');
-const { lanAddresses } = loadTs('runtime/lanAddress.ts');
+const { readLastTurn } = loadTs('../../vscode-extension/src/core/server/analysis/lastTurn.ts');
+const { lanAddresses } = loadTs('../../vscode-extension/src/core/server/lanAddress.ts');
 
 const ROOT = path.resolve('/work/shop');
 const file = (relativePath, maxComplexity, recentCommits = 0) => ({ relativePath, language: 'Python', maxComplexity, recentCommits, codeLines: 10, commentLines: 1, totalLines: 12, functionCount: 2, cyclomaticComplexityNumber: 1.5, averageMaintainabilityIndex: 70, minMaintainabilityIndex: 60 });

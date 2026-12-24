@@ -2,7 +2,9 @@ import * as vscode from 'vscode';
 import type { ServerSettings } from '../../../core/server/serverSettingsManager';
 import type { LaunchMode } from '../../../core/server/registry/activeServerModel';
 import { openServerInBrowser, openServerInPanel } from '../services/serverOpenActions';
-import { NetworkUtils } from '../../../core/server/networkUtils';
+import { showFirstView } from '../../../core/server/analysis/firstView';
+import { getActiveServerRegistry } from '../../../core/server/registry/activeServerRegistry';
+import type { LanLink } from '../../../core/server/lanLinks';
 import { getLogger } from '../../../platform/logging/sink';
 
 const logger = getLogger('SERVER');
@@ -10,7 +12,7 @@ const logger = getLogger('SERVER');
 /*
  * What the user sees around a MultiServerLauncher launch: the HTTPS-to-HTTP
  * override warning for the lateral panel, the busy-port notice, the
- * auto-open (or the "Open Now" / "Copy Network URL" toast when auto-open is
+ * first view (#1217), the auto-open (or the "Open Now" / "Copy Network URL" toast when auto-open is
  * off) and the retry toast when auto-open fails.
  * Kept out of servers/runtime/ so the launcher holds no UI.
  */
@@ -41,6 +43,48 @@ export function notifyPortChanged(requestedPort: number, finalPort: number): voi
     );
 }
 
+/** The page waits this long for its first view; a dependency graph of a big project goes on being computed behind it. */
+const FIRST_VIEW_WAIT_MS = 5000;
+
+/** #1217: the scene starts in the view the person chose; when it cannot, the default stays and they are told why. */
+async function openInFirstView(serverId: string): Promise<void> {
+    const shown = showFirstView(serverId).then((note) => {
+        if (note) {
+            void vscode.window.showInformationMessage(`Code-XR: ${note}`);
+        }
+    }, (error) => logger.warn('The first view could not be shown:', error));
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([shown, new Promise<void>((resolve) => { timer = setTimeout(resolve, FIRST_VIEW_WAIT_MS); })]);
+    clearTimeout(timer);
+}
+
+/** Another device does not know Code-XR's own certificate, and warns the first time. */
+function certificateHint(lan: LanLink | null | undefined): string {
+    return lan?.certificate === 'generated' ? '. On the headset or phone, accept the certificate warning the first time (Advanced, then continue).' : '';
+}
+
+function copyNetworkUrl(url: string): void {
+    void vscode.env.clipboard.writeText(url);
+    void vscode.window.showInformationMessage('Network URL copied to clipboard');
+}
+
+/** VS Code shows no more than three notifications that come together; the rest go to the bell. */
+const AFTER_THE_OTHERS_MS = 1500;
+
+/** Generated HTTPS is what a headset needs for XR: its link, when the server is open to the network (#1220). */
+function notifyHeadsetLink(serverId: string): void {
+    const lan = getActiveServerRegistry().getServer(serverId)?.lan;
+    if (lan?.certificate !== 'generated') {
+        return;
+    }
+    void vscode.window.showInformationMessage(`HTTPS server ready. Headset or phone: ${lan.url}${certificateHint(lan)}`, 'Copy Network URL')
+        .then((action) => {
+            if (action === 'Copy Network URL') {
+                copyNetworkUrl(lan.url);
+            }
+        });
+}
+
 /**
  * Handle auto-opening based on configuration
  */
@@ -51,33 +95,23 @@ export async function handleAutoOpening(
     launchMode: LaunchMode, 
     activeServerId: string
 ): Promise<void> {
+    // #1217: before the page opens, and with auto-open off too, so whenever it opens it is already there.
+    await openInFirstView(activeServerId);
     const isAutoOpenEnabled = settings.launch.autoOpen;
     
     logger.debug(() => `Auto-open configuration: enabled=${isAutoOpenEnabled}, mode=${launchMode}`);
-    
     if (!isAutoOpenEnabled) {
         logger.debug('Auto-open is disabled, showing success notification only');
         
-        // Extract port from serverUrl to generate network URLs
-        const portMatch = serverUrl.match(/:(\d+)/);
-        const port = portMatch ? parseInt(portMatch[1]) : null;
-        const protocol = serverUrl.startsWith('https') ? 'https' : 'http';
-        
-        let notificationMessage = `Server launched successfully on ${serverUrl}`;
-        
-        // Add network access information if port is available
-        if (port) {
-            const localIP = NetworkUtils.getLocalIPAddress();
-            if (localIP !== 'localhost') {
-                const networkUrl = `${protocol}://${localIP}:${port}`;
-                notificationMessage = `Server launched successfully! Network: ${networkUrl} Local: ${serverUrl}`;
-                logger.debug(() => `Network access URL: ${networkUrl}`);
-            }
-        }
+        const lan = getActiveServerRegistry().getServer(activeServerId)?.lan;
+        const networkUrl = lan?.url;
+        const notificationMessage = networkUrl
+            ? `Server launched successfully! Network: ${networkUrl} Local: ${serverUrl}${certificateHint(lan)}`
+            : `Server launched successfully on ${serverUrl}`;
         
         void vscode.window.showInformationMessage(
             notificationMessage,
-            'Open Now', 'Copy Network URL'
+            'Open Now', ...(networkUrl ? ['Copy Network URL'] : [])
         ).then(action => {
             if (action === 'Open Now') {
                 // Use the active server action handler to respect the configured mode
@@ -86,20 +120,14 @@ export async function handleAutoOpening(
                 } else {
                     void openLaunchedServerInPanel(activeServerId);
                 }
-            } else if (action === 'Copy Network URL' && port) {
-                const localIP = NetworkUtils.getLocalIPAddress();
-                if (localIP !== 'localhost') {
-                    const networkUrl = `${protocol}://${localIP}:${port}`;
-                    void vscode.env.clipboard.writeText(networkUrl);
-                    void vscode.window.showInformationMessage('Network URL copied to clipboard');
-                }
+            } else if (action === 'Copy Network URL' && networkUrl) {
+                copyNetworkUrl(networkUrl);
             }
         });
         return;
     }
     
     logger.debug(() => `Auto-opening server in ${launchMode} mode`);
-    
     try {
         // Auto-open using the configured launch mode
         if (launchMode === 'browser') {
@@ -122,6 +150,7 @@ export async function handleAutoOpening(
             }
         });
     }
+    setTimeout(() => notifyHeadsetLink(activeServerId), AFTER_THE_OTHERS_MS);
 }
 
 // 1.3.0: the toast callbacks above start these two helpers with `void`, but

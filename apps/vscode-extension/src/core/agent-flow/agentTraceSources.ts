@@ -13,12 +13,15 @@
  * history and never sends it anywhere.
  */
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
+import { isSameOrInside } from '../common/containment';
 import type { AgentTraceEvent, AgentTraceSourceKind, AgentTraceSourceSummary } from './agentFlowModels';
-import { ClaudeCodeTranscriptParser, encodeClaudeProjectDir } from './claudeCodeTranscript';
+import { ClaudeCodeTranscriptParser } from './claudeCodeTranscript';
 import { claudeCodeSessionRunning } from './claudeCodeSessionRegistry';
+import { ClaudeChatReader, CodexChatReader, type AgentChatMessage } from './chatMessages';
 import { CodexRolloutParser } from './codexRollout';
+import { JsonlTail, type LineReader } from './jsonlTail';
+import { claudeConfigDir, claudeProjectFolders, codexHomeDir, newestCodexDays } from './sessionStores';
 import { CLAUDE_PEEK_BYTES, peekTranscript } from './transcriptPeek';
 
 /** A session that can be opened and followed. */
@@ -35,6 +38,8 @@ export interface AgentTraceSource {
      * Returns the stop function.
      */
     follow(onEvents: (events: AgentTraceEvent[]) => void): () => void;
+    /** The same for the conversation (#1224): its newest messages, then each new one. Absent where the host shows the chat itself. */
+    followMessages?(onMessages: (messages: AgentChatMessage[]) => void): () => void;
     /**
      * The agent's own id for this session, when it is known (an IDE chat
      * running Claude Code over ACP has the id of the transcript Claude Code
@@ -53,6 +58,8 @@ export interface AgentTraceSource {
 export const LIVE_WINDOW_MS = 3 * 60 * 1000;
 const POLL_MS = 900;
 const MAX_LIST = 25;
+/** How much of a transcript's end is read for the chat panel, which keeps only the newest messages. */
+const CHAT_TAIL_BYTES = 2 * 1024 * 1024;
 
 // ---- Live sources registered by a host ------------------------------------
 
@@ -66,12 +73,6 @@ function sameRoot(a: string, b: string): boolean {
         return process.platform === 'win32' || process.platform === 'darwin' ? resolved.toLowerCase() : resolved;
     };
     return norm(a) === norm(b);
-}
-
-/** True when `child` is `root` or inside it. */
-export function isWithinRoot(root: string, child: string): boolean {
-    const rel = path.relative(path.resolve(root), path.resolve(child));
-    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
 /** Registers a live source for a root; returns the unregister function. */
@@ -155,9 +156,7 @@ export class PushAgentTraceSource implements AgentTraceSource {
 
 // ---- Transcript files -------------------------------------------------------
 
-export interface LineParser {
-    pushLine(line: string): AgentTraceEvent[];
-}
+export type LineParser = LineReader<AgentTraceEvent>;
 
 /** Another transcript of the same session (a sub-agent's), followed with its own parser. */
 export interface Companion {
@@ -170,7 +169,7 @@ export interface Companion {
  * `<session>/subagents/agent-<id>.jsonl`, with `agent-<id>.meta.json` naming
  * the Agent/Task call that spawned it (`toolUseId`) and its `description`.
  */
-export function claudeSubagentTranscripts(sessionFile: string): Companion[] {
+export function claudeSubagentTranscripts(sessionFile: string): Array<{ file: string; createParser: () => ClaudeCodeTranscriptParser }> {
     const dir = path.join(sessionFile.replace(/\.jsonl$/, ''), 'subagents');
     let names: string[];
     try {
@@ -201,6 +200,8 @@ export interface JsonlFileSourceOptions {
     file: string;
     title: string;
     createParser: () => LineParser;
+    /** Reads the conversation of the same file. */
+    createChatReader?: () => LineReader<AgentChatMessage>;
     pollMs?: number;
     /** Other transcripts of the session to follow too (Claude Code's sub-agents). */
     companions?: () => Companion[];
@@ -216,6 +217,7 @@ export class JsonlFileAgentTraceSource implements AgentTraceSource {
     private readonly file: string;
     private readonly title: string;
     private readonly createParser: () => LineParser;
+    private readonly createChatReader: (() => LineReader<AgentChatMessage>) | undefined;
     private readonly pollMs: number;
     private readonly companions: (() => Companion[]) | undefined;
     private readonly liveness: (() => boolean | null) | undefined;
@@ -227,6 +229,7 @@ export class JsonlFileAgentTraceSource implements AgentTraceSource {
         this.file = options.file;
         this.title = options.title;
         this.createParser = options.createParser;
+        this.createChatReader = options.createChatReader;
         this.pollMs = options.pollMs ?? POLL_MS;
         this.companions = options.companions;
         this.liveness = options.liveness;
@@ -245,7 +248,7 @@ export class JsonlFileAgentTraceSource implements AgentTraceSource {
     }
 
     public follow(onEvents: (events: AgentTraceEvent[]) => void): () => void {
-        const tails = new Map<string, JsonlTail>([[this.file, new JsonlTail(this.file, this.createParser())]]);
+        const tails = new Map<string, JsonlTail<AgentTraceEvent>>([[this.file, new JsonlTail(this.file, this.createParser())]]);
         let stopped = false;
         let reading = false;
         const readMore = () => {
@@ -268,44 +271,21 @@ export class JsonlFileAgentTraceSource implements AgentTraceSource {
         timer.unref?.();
         return () => { stopped = true; clearInterval(timer); };
     }
-}
 
-/** Reads a JSONL file whole, then only what is appended. */
-class JsonlTail {
-    private offset = 0;
-    private remainder = '';
-    private readonly file: string;
-    private readonly parser: LineParser;
-
-    constructor(file: string, parser: LineParser) {
-        this.file = file;
-        this.parser = parser;
-    }
-
-    public read(): AgentTraceEvent[] {
-        const events: AgentTraceEvent[] = [];
-        try {
-            const size = fs.statSync(this.file).size;
-            if (size < this.offset) { this.offset = 0; this.remainder = ''; } // truncated / rewritten
-            if (size === this.offset) { return events; }
-            const fd = fs.openSync(this.file, 'r');
-            try {
-                const buffer = Buffer.alloc(size - this.offset);
-                fs.readSync(fd, buffer, 0, buffer.length, this.offset);
-                this.offset = size;
-                const lines = (this.remainder + buffer.toString('utf8')).split('\n');
-                this.remainder = lines.pop() ?? '';
-                for (const line of lines) { events.push(...this.parser.pushLine(line)); }
-            } finally {
-                fs.closeSync(fd);
-            }
-        } catch {
-            // The file vanished or is locked for a moment: try again on the next tick.
-        }
-        return events;
+    public followMessages(onMessages: (messages: AgentChatMessage[]) => void): () => void {
+        const reader = this.createChatReader?.();
+        if (!reader) { return () => undefined; }
+        const tail = new JsonlTail(this.file, reader, CHAT_TAIL_BYTES);
+        const readMore = () => {
+            const messages = tail.read();
+            if (messages.length > 0) { onMessages(messages); }
+        };
+        readMore();
+        const timer = setInterval(readMore, this.pollMs);
+        timer.unref?.();
+        return () => clearInterval(timer);
     }
 }
-
 
 function titleFrom(prompt: string, fallback: string): string {
     if (!prompt) { return fallback; }
@@ -338,9 +318,9 @@ export interface DiscoveryOptions {
     limit?: number;
 }
 
-/** Claude Code's config folder: `CLAUDE_CONFIG_DIR`, else `~/.claude`. */
-export function claudeConfigDir(options: DiscoveryOptions = {}): string {
-    return options.claudeConfigDir ?? process.env.CLAUDE_CONFIG_DIR ?? path.join(options.home ?? os.homedir(), '.claude');
+/** The config folder a discovery reads: the one it is given, else this computer's. */
+function claudeDirOf(options: DiscoveryOptions): string {
+    return options.claudeConfigDir ?? claudeConfigDir({ home: options.home });
 }
 
 /** A Claude Code transcript of a root, as the listing found it. */
@@ -355,21 +335,12 @@ export interface ClaudeCodeTranscriptFile {
 
 /** Claude Code transcripts whose working directory is the root or a folder inside it, newest first. */
 export function claudeCodeTranscriptFiles(root: string, options: DiscoveryOptions = {}): ClaudeCodeTranscriptFile[] {
-    const projectsDir = path.join(claudeConfigDir(options), 'projects');
-    const encodedRoot = encodeClaudeProjectDir(path.resolve(root));
-    let dirs: string[];
-    try {
-        dirs = fs.readdirSync(projectsDir)
-            .filter((name) => name === encodedRoot || name.startsWith(`${encodedRoot}-`))
-            .map((name) => path.join(projectsDir, name));
-    } catch {
-        return [];
-    }
+    const dirs = claudeProjectFolders(claudeDirOf(options), root);
     const found: ClaudeCodeTranscriptFile[] = [];
     for (const file of newestFirst(dirs.flatMap(listJsonl), options.limit ?? MAX_LIST)) {
         const { cwd, prompt } = peekTranscript(file, () => new ClaudeCodeTranscriptParser(), CLAUDE_PEEK_BYTES);
         // The encoded name is lossy (`a-b` and `a/b` collide): confirm with the recorded cwd.
-        if (cwd && !isWithinRoot(root, cwd)) { continue; }
+        if (cwd && !isSameOrInside(root, cwd)) { continue; }
         found.push({ file, sessionId: path.basename(file, '.jsonl'), cwd, prompt });
     }
     return found;
@@ -380,55 +351,36 @@ export function claudeCodeTranscriptFiles(root: string, options: DiscoveryOption
  * registry when it keeps one, else a transcript written in the last minutes.
  */
 export function claudeCodeTranscriptLive(file: string, options: DiscoveryOptions = {}, fresh = false): boolean {
-    const known = claudeCodeSessionRunning(claudeConfigDir(options), path.basename(file, '.jsonl'), { fresh });
+    const known = claudeCodeSessionRunning(claudeDirOf(options), path.basename(file, '.jsonl'), { fresh });
     if (known !== null) { return known; }
     try { return Date.now() - fs.statSync(file).mtimeMs < LIVE_WINDOW_MS; } catch { return false; }
 }
 
 /** Claude Code sessions whose working directory is the root or a folder inside it. */
 export function discoverClaudeCodeSessions(root: string, options: DiscoveryOptions = {}): AgentTraceSource[] {
-    const configDir = claudeConfigDir(options);
+    const configDir = claudeDirOf(options);
     return claudeCodeTranscriptFiles(root, options).map(({ file, sessionId, prompt }) => new JsonlFileAgentTraceSource({
         id: `claude-code:${sessionId}`, kind: 'claude-code', agent: 'Claude Code', file, title: titleFrom(prompt, 'Claude Code session'),
-        createParser: () => new ClaudeCodeTranscriptParser(), companions: () => claudeSubagentTranscripts(file),
+        createParser: () => new ClaudeCodeTranscriptParser(), createChatReader: () => new ClaudeChatReader(), companions: () => claudeSubagentTranscripts(file),
         liveness: () => claudeCodeSessionRunning(configDir, sessionId),
     }));
 }
 
-/** Numeric sub-folders of `dir` (YYYY, MM or DD), highest first; none when unreadable. */
-function sortedNumericDirs(dir: string): string[] {
-    try { return fs.readdirSync(dir).filter((name) => /^\d+$/.test(name)).sort().reverse().map((name) => path.join(dir, name)); } catch { return []; }
-}
-
-/** The newest day folders of a Codex sessions tree (YYYY/MM/DD), about 60 of them. */
-function newestCodexDays(sessionsDir: string): string[] {
-    const days: string[] = [];
-    for (const year of sortedNumericDirs(sessionsDir)) {
-        for (const month of sortedNumericDirs(year)) {
-            days.push(...sortedNumericDirs(month));
-            if (days.length >= 60) { break; }
-        }
-        if (days.length >= 60) { break; }
-    }
-    return days;
-}
-
 /** Codex sessions recorded with the root (or a folder inside it) as their cwd. */
 export function discoverCodexSessions(root: string, options: DiscoveryOptions = {}): AgentTraceSource[] {
-    const home = options.home ?? os.homedir();
-    const codexHome = options.codexHome ?? process.env.CODEX_HOME ?? path.join(home, '.codex');
-    // Newest days first: YYYY/MM/DD folders.
-    const days = newestCodexDays(path.join(codexHome, 'sessions'));
+    // About two months: whole ones, newest first.
+    const days = newestCodexDays(options.codexHome ?? codexHomeDir({ home: options.home }), 60);
     const candidates = newestFirst(days.flatMap(listJsonl), 200);
     const limit = options.limit ?? MAX_LIST;
     const sources: AgentTraceSource[] = [];
     for (const file of candidates) {
         if (sources.length >= limit) { break; }
         const { cwd, prompt } = peekTranscript(file, () => new CodexRolloutParser());
-        if (!cwd || !isWithinRoot(root, cwd)) { continue; }
+        if (!cwd || !isSameOrInside(root, cwd)) { continue; }
         const id = `codex:${path.basename(file, '.jsonl')}`;
         sources.push(new JsonlFileAgentTraceSource({
             id, kind: 'codex', agent: 'Codex', file, title: titleFrom(prompt, 'Codex session'), createParser: () => new CodexRolloutParser(),
+            createChatReader: () => new CodexChatReader(),
         }));
     }
     return sources;
@@ -445,7 +397,7 @@ export function coveredByLive(sourceId: string, agentSessionIds: readonly string
 
 /** Every source for a root: live ones first, then transcripts, newest first (a transcript a live chat already shows is left out). */
 export function listAgentTraceSources(root: string, options: DiscoveryOptions = {}): AgentTraceSource[] {
-    const live = [...liveSources.values()].filter((entry) => sameRoot(entry.root, root) || isWithinRoot(root, entry.root)).map((entry) => entry.source);
+    const live = [...liveSources.values()].filter((entry) => sameRoot(entry.root, root) || isSameOrInside(root, entry.root)).map((entry) => entry.source);
     const covered = [...live.map((source) => source.agentSessionId?.() ?? null).filter((id): id is string => !!id), ...hiddenAgentSessions];
     const files = [...discoverClaudeCodeSessions(root, options), ...discoverCodexSessions(root, options)]
         .filter((source) => !coveredByLive(source.id, covered))

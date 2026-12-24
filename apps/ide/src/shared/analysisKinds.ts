@@ -87,10 +87,6 @@ export function isAnalysisKind(value: unknown): value is AnalysisKind {
     return (ANALYSIS_KINDS as readonly unknown[]).includes(value);
 }
 
-export function analysisKindInfo(kind: AnalysisKind): AnalysisKindInfo {
-    return ANALYSIS_KIND_INFO[kind];
-}
-
 /** A file's lowercase extension with its dot (`.ts`), or `''`. */
 function extensionOf(path: string): string {
     const name = path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);

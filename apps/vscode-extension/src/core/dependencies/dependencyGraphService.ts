@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
+import { isSameOrInside, relativeInside } from '../common/containment';
 import { UnifiedSessionRegistry } from '../analysis/session/sessionRegistry';
 import { ExecutePython } from '../analysis/python/executePython';
 import { DependencyGraphDataset, DependencyRefreshRequest } from './dependencyGraphModels';
@@ -53,10 +54,6 @@ export class DependencyGraphService {
             };
         }
         return { enabled: true, reason: null };
-    }
-
-    public isBusy(): boolean {
-        return this.jobs.isBusy();
     }
 
     public getInitialScope(): { kind: 'file' | 'directory'; relativePath: string } {
@@ -123,7 +120,7 @@ export class DependencyGraphService {
             this.resolveProjectRoot(targetPath),
         ));
         if (!result || result.error === true || !Array.isArray(result.nodes) || !Array.isArray(result.edges)) {
-            throw new Error(String(result?.message || 'File dependency analysis returned an invalid dataset.'));
+            throw new Error(String(result?.message || result?.error || 'File dependency analysis returned an invalid dataset.'));
         }
         const dataset: DependencyGraphDataset = {
             ...result,
@@ -153,10 +150,9 @@ export class DependencyGraphService {
         const targetPath = session.targetType === 'file'
             ? path.resolve(session.targetPath)
             : path.resolve(analysisRoot, String(relativePath || ''));
-        const relative = path.relative(analysisRoot, targetPath);
+        const relative = relativeInside(analysisRoot, targetPath);
         if (
-            relative.startsWith('..')
-            || path.isAbsolute(relative)
+            relative === null
             || !fs.existsSync(targetPath)
             || !fs.statSync(targetPath).isFile()
         ) {
@@ -213,7 +209,7 @@ export class DependencyGraphService {
             session.targetType === 'file' ? this.resolveProjectRoot(session.targetPath) : undefined,
         );
         if (!result || result.error === true || !Array.isArray(result.nodes) || !Array.isArray(result.edges)) {
-            throw new Error(String(result?.message || 'Dependency analysis returned an invalid dataset.'));
+            throw new Error(String(result?.message || result?.error || 'Dependency analysis returned an invalid dataset.'));
         }
 
         onProgress?.('Calculating graph metrics and cycles...');
@@ -257,10 +253,7 @@ export class DependencyGraphService {
         const resolvedTarget = path.resolve(targetPath);
         const workspace = getHost().workspaceFolders()
             .map((folder) => path.resolve(folder))
-            .filter((folderPath) => {
-                const relative = path.relative(folderPath, resolvedTarget);
-                return !relative.startsWith('..') && !path.isAbsolute(relative);
-            })
+            .filter((folderPath) => isSameOrInside(folderPath, resolvedTarget))
             .sort((left, right) => right.length - left.length)[0];
         if (workspace) {
             return workspace;

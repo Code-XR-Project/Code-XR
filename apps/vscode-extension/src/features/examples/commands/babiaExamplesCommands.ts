@@ -1,7 +1,6 @@
 import * as vscode from 'vscode';
 import { BABIA_EXAMPLE_LIBRARIES, BabiaExample } from '../model/babiaExampleModel';
 import { ExampleClickHandler } from '../views/handleExampleClicks';
-import { BabiaExamplesTreeDataProvider } from '../views/babiaExamplesTreeView';
 import { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
 import { DetailRow, formatDetailSections } from '../../../platform/ui/detailDialog';
 import { getLogger } from '../../../platform/logging/sink';
@@ -12,9 +11,10 @@ const logger = getLogger('EXAMPLES');
  * Babia Examples command declarations.
  */
 export class BabiaExamplesCommands {
+    /** @param rescanSection looks at the examples again and redraws the section; false when there is no section yet. */
     public static getCommandRegistrations(
         context: vscode.ExtensionContext,
-        treeDataProvider?: BabiaExamplesTreeDataProvider,
+        rescanSection: () => Promise<boolean>,
     ): ExtensionCommandRegistration[] {
         const clickHandler = new ExampleClickHandler(context);
         context.subscriptions.push({
@@ -82,13 +82,12 @@ export class BabiaExamplesCommands {
                 module: 'EXAMPLES',
                 description: 'Refresh Babia examples',
                 handler: async () => {
-                    if (!treeDataProvider) {
+                    logger.debug('Refresh command triggered');
+                    if (!await rescanSection()) {
                         void vscode.window.showInformationMessage('Babia examples view is not ready yet.');
                         return;
                     }
 
-                    logger.debug('Refresh command triggered');
-                    await treeDataProvider.rescan();
                     void vscode.window.showInformationMessage('Babia examples refreshed');
                 },
                 errorMessage: 'Failed to refresh Babia examples'
@@ -161,7 +160,7 @@ export class BabiaExamplesCommands {
                 description: 'Open Babia examples view',
                 handler: async () => {
                     try {
-                        await vscode.commands.executeCommand('codeXR.babiaExamplesView.focus');
+                        await vscode.commands.executeCommand('codexrTree.focus');
                     } catch (error) {
                         logger.error('Error in open view command:', error);
                     }

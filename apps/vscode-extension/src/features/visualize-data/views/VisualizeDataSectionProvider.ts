@@ -1,7 +1,6 @@
 import * as vscode from 'vscode';
 import { SectionProvider } from '../../../platform/tree/baseInterfaces';
 import { VisualizeDataModularTreeItem, VisualizeDataModularItemFactory } from './visualizeDataSectionItems';
-import { VisualizeDataClickHandler } from './handleVisualizeDataClicks';
 import { VisualizeDataStateManager } from '../model/visualizeDataState';
 import { VisualizeDataModel } from '../model/visualizeDataModel';
 
@@ -15,35 +14,9 @@ export class VisualizeDataSectionProvider implements SectionProvider<VisualizeDa
     readonly onDidChangeTreeData: vscode.Event<VisualizeDataModularTreeItem | undefined | null | void> =
         this._onDidChangeTreeData.event;
 
-    private clickHandler: VisualizeDataClickHandler;
     private stateSubscription: vscode.Disposable | null = null;
 
-    constructor(private context: vscode.ExtensionContext) {
-        this.clickHandler = new VisualizeDataClickHandler(context);
-    }
-
-    /**
-     * Get the section name for identification
-     */
-    getSectionName(): string {
-        return 'visualizeData';
-    }
-
-    /**
-     * Get the section header item
-     */
-    getSectionItem(): VisualizeDataModularTreeItem {
-        return new VisualizeDataModularTreeItem(
-            'VISUALIZE DATA',
-            vscode.TreeItemCollapsibleState.Collapsed,
-            'error',
-            undefined,
-            new vscode.ThemeIcon('open-preview', new vscode.ThemeColor('charts.foreground')),
-            'Data visualization configuration and launch',
-            undefined,
-            'visualizeDataSection',
-        );
-    }
+    constructor(private context: vscode.ExtensionContext) {}
 
     /**
      * Get children items for the Visualize Data section
@@ -91,40 +64,6 @@ export class VisualizeDataSectionProvider implements SectionProvider<VisualizeDa
      */
     refresh(): void {
         this._onDidChangeTreeData.fire();
-    }
-
-    /**
-     * Handle item clicks (additional method for interaction)
-     */
-    async handleClick(item: VisualizeDataModularTreeItem): Promise<void> {
-        await this.clickHandler.handleVisualizeDataClick(item);
-    }
-
-    /**
-     * Handle context menu actions (additional method for interaction)
-     */
-    async handleContextMenu(action: string, item: VisualizeDataModularTreeItem): Promise<void> {
-        await this.clickHandler.handleContextMenuAction(action, item);
-    }
-
-    /**
-     * Get current settings (for external access)
-     */
-    getCurrentSettings() {
-        if (!VisualizeDataStateManager.hasInstance()) {
-            return undefined;
-        }
-
-        return VisualizeDataStateManager.getInstance(this.context).getState();
-    }
-
-    /**
-     * Update a single setting (for external access)
-     */
-    async updateSetting(key: string, value: any): Promise<void> {
-        void key;
-        void value;
-        this.refresh();
     }
 
     dispose(): void {

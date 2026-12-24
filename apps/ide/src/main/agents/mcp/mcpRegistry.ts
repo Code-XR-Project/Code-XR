@@ -11,6 +11,7 @@ import { acpServerName, acpServerSpec, unsupportedReason, type AgentMcpCapabilit
 import { McpClient, type McpToolDescription, type McpTransport } from './mcpClient.ts';
 import { McpLog } from './mcpLog.ts';
 import { httpTransport, stdioTransport, type Fetch, type SpawnProcess } from './mcpTransports.ts';
+import { errorText } from '../../../shared/errorText.ts';
 
 /**
  * The person's MCP servers (A12, #709, #710): their settings, one connection
@@ -618,7 +619,7 @@ function envKey(id: string, name: string): string {
 }
 
 function messageOf(failure: unknown): string {
-    return failure instanceof Error ? failure.message : String(failure);
+    return errorText(failure);
 }
 
 function sameNames(a: readonly string[], b: readonly string[]): boolean {

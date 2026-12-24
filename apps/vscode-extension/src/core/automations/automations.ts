@@ -1,3 +1,5 @@
+import { isRecord } from '../common/jsonRecord';
+
 /**
  * #950 (M10): automations. An automation sends a prompt to a coding agent
  * when its trigger fires: on a schedule (every N minutes or hours, daily at a
@@ -27,7 +29,6 @@ export type AutomationTrigger =
     | { readonly kind: 'metric'; readonly metric: MetricKind; readonly threshold: number };
 
 export type TriggerKind = AutomationTrigger['kind'];
-export const TRIGGER_KINDS: readonly TriggerKind[] = ['interval', 'daily', 'commit', 'metric'];
 
 /** Where the prompt goes: a new chat each run, or appended to one chat of the agent. */
 export type AutomationTarget = { readonly kind: 'new-chat' } | { readonly kind: 'chat'; readonly sessionId: string };
@@ -85,10 +86,6 @@ export class AutomationValidationError extends Error {
 
 function fail(message: string): never {
     throw new AutomationValidationError(message);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function text(value: unknown, what: string, max: number): string {

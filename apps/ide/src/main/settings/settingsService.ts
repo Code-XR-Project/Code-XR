@@ -1,7 +1,9 @@
 import fs from 'node:fs/promises';
-import path from 'node:path';
+import { replaceFile } from '@codexr/core/common/replaceFile';
+import { SerialQueue } from '@codexr/core/common/serialTasks';
+import { stripJsonc } from '@codexr/mcp-config/jsonc.js';
 import {
-    cleanSettings, formatSettingsFile, parseSettingsFile, resolveSettings, settingDefinition, stripJsonComments, validSettingValue,
+    cleanSettings, formatSettingsFile, parseSettingsFile, resolveSettings, settingDefinition, validSettingValue,
     type SettingScope, type SettingValues,
 } from '../../shared/settings.ts';
 import type { SettingsReport } from '../../shared/api.ts';
@@ -28,17 +30,11 @@ export interface SettingsStorage {
 
 /** The user's settings file; in the smoke run, memory only. */
 export function fileStorage(file: string): SettingsStorage {
-    let writing: Promise<void> = Promise.resolve();
+    const writes = new SerialQueue();
     return {
         read: () => fs.readFile(file, 'utf8').catch(() => null),
         write(text) {
-            writing = writing.catch(() => undefined).then(async () => {
-                await fs.mkdir(path.dirname(file), { recursive: true });
-                const temporary = `${file}.${process.pid}.tmp`;
-                await fs.writeFile(temporary, text, 'utf8');
-                await fs.rename(temporary, file);
-            });
-            return writing;
+            return writes.run(() => replaceFile(file, text));
         },
     };
 }
@@ -54,7 +50,7 @@ function rawObject(text: string | null): Record<string, unknown> {
         return {};
     }
     try {
-        const parsed: unknown = JSON.parse(stripJsonComments(text));
+        const parsed: unknown = JSON.parse(stripJsonc(text));
         return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? { ...(parsed as Record<string, unknown>) } : {};
     } catch {
         return {};

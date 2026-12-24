@@ -1,6 +1,6 @@
 // == codexrVoiceRuntime.js | localSpeech (assembled per manifest.json; see COMPONENTS.md) ==
   // #687, rewritten for #1175: push-to-talk, the same in every browser. The
-  // scene records the microphone itself (getUserMedia, resampled to 16 kHz
+  // scene records the microphone itself (microphone.js, resampled to 16 kHz
   // mono 16-bit PCM) and streams it, a piece every quarter of a second, to its
   // own host, the analysis server on this machine, which transcribes it there
   // with one local model (src/core/voice/localSpeech.ts, liveTranscript.ts) and
@@ -34,22 +34,22 @@
    * clip. Mirrors downsampleTo16k in speechProtocol.ts operation for operation.
    */
   function downsampleTo16k(samples, inputRate) {
-    var resampler = createResampler(inputRate);
-    return resampler.push(samples, true);
+    return createResampler(inputRate, LOCAL_SAMPLE_RATE).push(samples, true);
   }
 
   /**
-   * #1175: the same filter, fed piece by piece: each push returns the 16 kHz
+   * #1175: the same filter, fed piece by piece: each push returns the
    * samples whose filter window is complete, keeping the raw tail the next ones
    * need; `last` flushes the end. Pushed in any split, the output is the very
    * samples downsampleTo16k gives for the whole clip, so cutting the audio into
    * pieces adds no click at the seams.
    */
-  function createResampler(inputRate) {
-    var passthrough = !(inputRate > LOCAL_SAMPLE_RATE);
-    var ratio = inputRate / LOCAL_SAMPLE_RATE;
-    var cutoff = 0.45 / ratio;
-    var half = Math.ceil(6 * ratio);
+  function createResampler(inputRate, outputRate) {
+    var passthrough = inputRate === outputRate;
+    var ratio = inputRate / outputRate;
+    // Going up (a headset that records at 16 kHz, for the room's 24) there is nothing to filter: the samples between are interpolated.
+    var cutoff = 0.45 / Math.max(1, ratio);
+    var half = Math.ceil(6 * Math.max(1, ratio));
     var buffer = new Float32Array(0);
     var bufferStart = 0;
     var next = 0;
@@ -183,128 +183,144 @@
     };
   }
 
-  function canCaptureAudio(scope) {
-    return typeof scope.navigator?.mediaDevices?.getUserMedia === 'function' && !!(scope.AudioContext || scope.webkitAudioContext);
+  /**
+   * One stretch of speech on its way to the host, piece by piece: send(samples)
+   * at 16 kHz (false when the socket refused it), finish(tail) → a promise of the
+   * final answer ({ ok, text } or { ok: false, reason, detail }), drop().
+   */
+  function createSpeechStream(scope, transport, lang, onPartial) {
+    var requestId = speechRequestId('vp');
+    var seq = 0;
+    var settle = null;
+    var stream = { sent: 0, heard: 0, send: function (samples) { return send(samples, false); }, finish: finish, drop: close };
+    var off = transport.onText(requestId, function (payload) {
+      if (payload.final === true) { settle?.(payload); return; }
+      stream.heard += 1;
+      var text = typeof payload.text === 'string' ? payload.text.trim() : '';
+      if (text) { onPartial?.(text); }
+    });
+
+    function close() {
+      settle = null;
+      off?.();
+      off = null;
+    }
+
+    function send(samples, last) {
+      var pieces = samples.length ? pcmPieces(samples) : [];
+      if (last && !pieces.length) { pieces.push(''); }
+      return pieces.every(function (pcm, index) {
+        var piece = { requestId: requestId, lang: lang, seq: seq++, pcm: pcm };
+        if (last && index === pieces.length - 1) { piece.end = true; }
+        stream.sent += 1;
+        return transport.stream(piece) !== false;
+      });
+    }
+
+    function finish(tail) {
+      return new Promise(function (resolve) {
+        var closesAtSend = transport.connection?.()?.closes;
+        var timer = scope.setTimeout(function () { settle?.({ ok: false, reason: 'timeout' }); }, LOCAL_FINAL_TIMEOUT_MS);
+        // Before the last piece goes: a host may answer at once.
+        settle = function (answer) {
+          close();
+          scope.clearTimeout(timer);
+          // #1164: no answer and the room socket dropped meanwhile: the answer was lost with it, say so.
+          var link = transport.connection?.();
+          var dropped = link && typeof closesAtSend === 'number' && link.closes > closesAtSend;
+          resolve(answer?.reason === 'timeout' && dropped ? { ok: false, reason: 'disconnected', detail: 'code ' + link.lastCloseCode } : answer);
+        };
+        if (!send(tail, true)) { settle?.({ ok: false, reason: 'no-connection' }); }
+      });
+    }
+
+    return stream;
   }
 
   /**
-   * Microphone capture. start() resolves once recording; every LOCAL_PIECE_SECONDS
+   * One press on the microphone. start() resolves once recording; every LOCAL_PIECE_SECONDS
    * of audio goes to onPiece(samples16k); stop() returns the rest ({ tail, rate,
    * seconds, blocks, peak, contextState }).
    */
-  function createAudioCapture(scope, onLimit, onPiece) {
-    var stream = null;
-    var context = null;
-    var source = null;
-    var processor = null;
+  function createAudioCapture(scope, microphone, handlers) {
+    var rate = 0;
     var resampler = null;
     var pending = [];
-    var pendingLength = 0;
     var rawLength = 0;
     var limitTimer = null;
     // #1164: what the press actually received, to tell a blocked or silent microphone from a quiet speaker.
     var blocks = 0;
     var peak = 0;
 
+    var listener = {
+      onBlock: function (samples) {
+        if (!resampler) { return; }
+        blocks += 1;
+        for (var index = 0; index < samples.length; index++) { peak = Math.max(peak, Math.abs(samples[index])); }
+        pending.push(samples);
+        rawLength += samples.length;
+        if (pending.length * samples.length >= LOCAL_PIECE_SECONDS * rate) {
+          var piece = drain(false);
+          if (piece.length) { handlers.onPiece(piece); }
+        }
+      },
+      onLost: function () { handlers.onLimit(); }
+    };
+
     function drain(last) {
-      var raw = new Float32Array(pendingLength);
-      var offset = 0;
-      pending.forEach(function (frame) { raw.set(frame, offset); offset += frame.length; });
+      var raw = joinSamples(pending);
       pending = [];
-      pendingLength = 0;
-      return resampler ? resampler.push(raw, last) : new Float32Array(0);
+      return resampler ? resampler.push(raw, last) : raw;
     }
 
     function release() {
       if (limitTimer) { scope.clearTimeout(limitTimer); limitTimer = null; }
-      try { processor?.disconnect(); } catch (error) { /* gone */ }
-      try { source?.disconnect(); } catch (error) { /* gone */ }
-      stream?.getTracks?.().forEach(function (track) { try { track.stop(); } catch (error) { /* stopped */ } });
-      var closing = context;
-      context = null;
-      try { closing?.close?.(); } catch (error) { /* closed */ }
-      stream = null;
-      source = null;
-      processor = null;
+      resampler = null;
+      pending = [];
+      microphone.leave(listener);
     }
 
     return {
       start: function () {
-        pending = [];
-        pendingLength = 0;
-        rawLength = 0;
-        blocks = 0;
-        peak = 0;
-        // #1164: the context is made and resumed inside the key press (a user gesture): created after the
-        // microphone prompt, a browser that blocks autoplay (Brave) can keep it suspended, and nothing is recorded.
-        var Context = scope.AudioContext || scope.webkitAudioContext;
-        context = new Context();
-        try { context.resume?.(); } catch (error) { /* resumed below */ }
-        var opened = context;
-        return scope.navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(function (media) {
-          stream = media;
-          if (context !== opened) { media.getTracks?.().forEach(function (track) { track.stop(); }); throw new Error('aborted'); }
-          source = context.createMediaStreamSource(media);
-          // ScriptProcessor rather than an AudioWorklet: a worklet module is a script the scene's CSP would have to allow.
-          processor = context.createScriptProcessor(4096, 1, 1);
-          var rate = context.sampleRate;
-          resampler = createResampler(rate);
-          processor.onaudioprocess = function (event) {
-            // A block can still arrive after release (the context is closing): it is not part of the press.
-            if (!context) { return; }
-            var input = event.inputBuffer.getChannelData(0);
-            blocks += 1;
-            for (var index = 0; index < input.length; index++) {
-              var level = input[index] < 0 ? -input[index] : input[index];
-              if (level > peak) { peak = level; }
-            }
-            pending.push(new Float32Array(input));
-            pendingLength += input.length;
-            rawLength += input.length;
-            if (pendingLength >= LOCAL_PIECE_SECONDS * rate) {
-              var piece = drain(false);
-              try { if (piece.length) { onPiece(piece); } } catch (error) { /* the next piece carries on */ }
-            }
-          };
-          source.connect(processor);
-          processor.connect(context.destination);
-          context.resume?.();
-          limitTimer = scope.setTimeout(function () { onLimit?.(); }, LOCAL_MAX_SECONDS * 1000);
+        // #1164: called inside the key press (a user gesture), so the browser lets the audio run.
+        return microphone.join(listener).then(function (sampleRate) {
+          rate = sampleRate;
+          resampler = createResampler(rate, LOCAL_SAMPLE_RATE);
+          limitTimer = scope.setTimeout(handlers.onLimit, LOCAL_MAX_SECONDS * 1000);
         });
       },
       stop: function () {
-        var rate = context?.sampleRate || 48000;
-        var contextState = context?.state || 'closed';
-        var tail = drain(true);
-        var result = { tail: tail, rate: rate, seconds: rawLength / rate, blocks: blocks, peak: peak, contextState: contextState };
+        var result = { tail: drain(true), rate: rate, seconds: rate ? rawLength / rate : 0, blocks: blocks, peak: peak, contextState: microphone.contextState() };
         release();
-        resampler = null;
         return result;
       },
-      abort: function () {
-        pending = []; pendingLength = 0; resampler = null;
-        if (!stream && context) { try { context.close?.(); } catch (error) { /* closed */ } context = null; }
-        release();
-      }
+      abort: release
     };
+  }
+
+  function joinSamples(blocks) {
+    var joined = new Float32Array(blocks.reduce(function (length, block) { return length + block.length; }, 0));
+    var at = 0;
+    blocks.forEach(function (block) { joined.set(block, at); at += block.length; });
+    return joined;
   }
 
   /**
    * handlers: see the top of this file. getTransport() is asked on every press
    * (the room client connects after mount).
    */
-  function createLocalSpeechListener(scope, handlers, getTransport) {
+  function createLocalSpeechListener(scope, microphone, handlers, getTransport) {
     var state = 'idle';
     var capture = null;
     var lastCapture = null;
     var stopWanted = false;
     var modelReady = false;
     var lang = 'en';
-    // The press being recorded: { requestId, seq, off, sent, heard, transport }.
+    // The press being recorded (createSpeechStream).
     var press = null;
 
     function end(delivered) {
-      if (press?.off) { try { press.off(); } catch (error) { /* gone */ } }
+      press?.drop();
       press = null;
       state = 'idle';
       handlers.onEnd?.(delivered);
@@ -329,36 +345,14 @@
       });
     }
 
-    /** One piece to the host (split when longer than three seconds); false when the socket refused it. */
-    function sendPieces(current, samples, last) {
-      var pieces = samples.length ? pcmPieces(samples) : [];
-      if (last && !pieces.length) { pieces.push(''); }
-      for (var index = 0; index < pieces.length; index++) {
-        var piece = { requestId: current.requestId, lang: lang, seq: current.seq++, pcm: pieces[index] };
-        if (last && index === pieces.length - 1) { piece.end = true; }
-        current.sent += 1;
-        if (current.transport.stream(piece) === false) { return false; }
-      }
-      return true;
-    }
-
-    function onText(current, payload) {
-      if (press !== current) { return; }
-      var text = typeof payload.text === 'string' ? payload.text.trim() : '';
-      if (payload.final !== true) {
-        current.heard += 1;
-        if (state === 'recording' && text) { handlers.onPartial?.(text); }
-        return;
-      }
-      current.settle?.(payload);
-    }
-
     function record(transport) {
-      var current = { requestId: speechRequestId('vp'), seq: 0, off: null, sent: 0, heard: 0, transport: transport, settle: null };
+      var current = createSpeechStream(scope, transport, lang, function (text) {
+        if (press === current && state === 'recording') { handlers.onPartial?.(text); }
+      });
       press = current;
-      current.off = transport.onText(current.requestId, function (payload) { onText(current, payload); });
-      capture = createAudioCapture(scope, function () { if (state === 'recording') { finish(); } }, function (samples) {
-        if (press === current && state === 'recording') { sendPieces(current, samples, false); }
+      capture = createAudioCapture(scope, microphone, {
+        onLimit: function () { if (press === current && state === 'recording') { finish(); } },
+        onPiece: function (samples) { if (press === current && state === 'recording') { current.send(samples); } }
       });
       return capture.start().then(function () {
         if (state !== 'starting') { capture?.abort(); return; }
@@ -369,8 +363,7 @@
         capture = null;
         // Released while the microphone prompt was open: the press is already over.
         if (state !== 'starting') { return; }
-        var name = String(error?.name || '');
-        fail(name === 'NotAllowedError' || name === 'SecurityError' ? 'not-allowed' : name === 'NotFoundError' ? 'audio-capture' : 'local-capture', String(error?.message || name));
+        fail(microphoneFailure(error), String(error?.message || error?.name || ''));
       });
     }
 
@@ -386,26 +379,14 @@
       var problem = recorded.blocks === 0 ? [brave ? 'local-no-audio-brave' : 'local-no-audio', 'audio context ' + recorded.contextState]
         : recorded.peak < LOCAL_SILENT_PEAK ? [brave ? 'local-silent-brave' : 'local-silent', 'peak ' + recorded.peak]
           : recorded.seconds < LOCAL_MIN_SECONDS ? ['no-speech'] : null;
-      if (problem) {
-        // The host still closes the press (its answer is ignored).
-        sendPieces(current, recorded.tail, true);
-        fail(problem[0], problem[1]);
-        return;
-      }
+      var releasedAt = Date.now();
+      // Even then the host closes the press (its answer is ignored).
+      var answered = current.finish(recorded.tail);
+      if (problem) { fail(problem[0], problem[1]); return; }
       state = 'transcribing';
       handlers.onTranscribing?.();
-      var releasedAt = Date.now();
-      var closesAtSend = current.transport.connection?.()?.closes;
-      var timer = scope.setTimeout(function () { settle({ final: true, ok: false, reason: 'timeout' }); }, LOCAL_FINAL_TIMEOUT_MS);
-      function settle(answer) {
-        if (current.settle !== settle || press !== current) { return; }
-        current.settle = null;
-        scope.clearTimeout(timer);
-        // #1164: no answer and the room socket dropped meanwhile: the answer was lost with it, say so.
-        var link = current.transport.connection?.();
-        var dropped = link && typeof closesAtSend === 'number' && link.closes > closesAtSend;
-        if (link) { lastCapture.socketCloses = dropped ? link.closes - closesAtSend : 0; lastCapture.lastCloseCode = link.lastCloseCode; }
-        if (answer?.reason === 'timeout' && dropped) { answer = { ok: false, reason: 'disconnected', detail: 'code ' + link.lastCloseCode }; }
+      answered.then(function (answer) {
+        if (press !== current) { return; }
         // #1175: how long the final text took after the release (only the last segment is left by then).
         lastCapture.finalMs = Date.now() - releasedAt;
         lastCapture.result = answer?.ok ? 'ok' : String(answer?.reason || 'failed');
@@ -417,17 +398,14 @@
         }
         if (answer?.reason === 'model-missing') { modelReady = false; }
         fail(answer?.reason === 'empty' ? 'no-speech' : 'local-' + (answer?.reason || 'failed'), answer?.detail);
-      }
-      // Before the last piece goes: a host may answer at once.
-      current.settle = settle;
-      if (!sendPieces(current, recorded.tail, true)) { settle({ final: true, ok: false, reason: 'no-connection' }); }
+      });
     }
 
     return {
-      supported: canCaptureAudio(scope),
+      supported: microphone.supported,
       local: true,
       start: function (nextLang) {
-        if (state !== 'idle' || !canCaptureAudio(scope)) { return false; }
+        if (state !== 'idle' || !microphone.supported) { return false; }
         var transport = getTransport();
         if (!transport) { handlers.onError?.('local-no-connection'); return false; }
         lang = nextLang === 'es' ? 'es' : 'en';
@@ -453,6 +431,7 @@
       /** #1164: what the last press received ({ seconds, rate, blocks, peak, contextState, brave, live, finalMs, result }). */
       lastCapture: function () { return lastCapture; },
       /** The model became ready (downloaded, or found ready when a chat appeared): the next press records at once. */
-      setModelReady: function (ready) { modelReady = !!ready; }
+      setModelReady: function (ready) { modelReady = !!ready; },
+      modelReady: function () { return modelReady; }
     };
   }

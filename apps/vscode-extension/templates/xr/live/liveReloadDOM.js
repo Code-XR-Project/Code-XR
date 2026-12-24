@@ -14,48 +14,6 @@ function liveReloadDebugLog(...args) {
   }
 }
 
-let isXRMode = false;
-
-function checkXRMode() {
-  isXRMode = !!document.querySelector('a-scene');
-  liveReloadDebugLog(isXRMode ? 'XR mode detected' : 'Standard mode detected');
-  return isXRMode;
-}
-
-function getCurrentDistanceLevel(entity) {
-  const currentConfig = entity.getAttribute('babia-html');
-  return currentConfig && typeof currentConfig.distanceLevels === 'number'
-    ? currentConfig.distanceLevels
-    : 0.7;
-}
-
-// The re-add waits for the scene's next frame through the page's helper
-// (dom-visualization-template.html), which also runs inside a headset, where
-// window.requestAnimationFrame stops firing during an immersive session.
-function afterDomSceneFrame(callback) {
-  const helper = window.CodeXRDomCollaborationHelpers?.afterSceneFrame;
-  if (typeof helper === 'function') {
-    helper(callback);
-    return;
-  }
-  setTimeout(callback, 16);
-}
-
-function applyBabiaHtmlComponent(entity, htmlContent, distanceLevels) {
-  window.__CODEXR_DOM_HTML_PAYLOAD__ = htmlContent;
-  entity.removeAttribute('babia-html');
-  afterDomSceneFrame(() => {
-    entity.setAttribute('babia-html', {
-      renderHTML: true,
-      renderHTMLOnlyLeafs: true,
-      html: htmlContent,
-      distanceLevels,
-    });
-  });
-}
-
-document.addEventListener('DOMContentLoaded', checkXRMode);
-
 // Live updates arrive over the shared live channel (CodeXRLiveChannel,
 // templates/components/live/liveChannel.js, bundled ahead of this script). It
 // reconnects with back-off on its own; when a reconnect shows that an update
@@ -85,8 +43,7 @@ function handleLiveReloadMessage(data) {
         if (data.type === 'htmlUpdated' && data.action === 'reload-html') {
             liveReloadDebugLog('HTML content updated, updating babia-html component...');
             
-            let entity = document.querySelector('#htmlDOM');
-            if (!entity) {
+            if (!document.querySelector('#htmlDOM')) {
                 console.warn('#htmlDOM entity not found, falling back to page reload');
                 location.reload();
                 return;
@@ -98,7 +55,7 @@ function handleLiveReloadMessage(data) {
                 return;
             }
             
-            updateBabiaHtmlComponent(entity, data.htmlContent);
+            updateBabiaHtmlComponent(data.htmlContent);
             
         } else if (data.type === 'analysis-updated' && data.action === 'reload-data') {
             liveReloadDebugLog('Analysis data updated, refreshing...');
@@ -109,11 +66,13 @@ function handleLiveReloadMessage(data) {
     }
 }
 
-function updateBabiaHtmlComponent(entity, htmlContent) {
+function updateBabiaHtmlComponent(htmlContent) {
     try {
         liveReloadDebugLog('Updating babia-html component with new content...');
-        const distanceLevels = getCurrentDistanceLevel(entity);
-        applyBabiaHtmlComponent(entity, htmlContent, distanceLevels);
+        // The page's own helper (dom-visualization-template.html): it removes the
+        // copy of the previous page and re-adds the model on the scene's next frame.
+        const helpers = window.CodeXRDomCollaborationHelpers;
+        helpers.applyBabiaHtml(helpers.getCurrentBabiaHtmlState().distanceLevels, htmlContent);
         liveReloadDebugLog('babia-html component updated successfully');
     } catch (error) {
         console.error('Failed to update babia-html component:', error);

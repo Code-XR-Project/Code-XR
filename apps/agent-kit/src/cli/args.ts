@@ -1,4 +1,5 @@
 import * as path from 'node:path';
+import { isSameOrInside } from '@codexr/core/common/containment';
 
 /**
  * The `codexr` command line (#1102). Pure: `parseCommandLine` turns argv
@@ -59,11 +60,6 @@ Common options:
   --verbose         Print the core's log on stderr (it always goes to codexr.log in the project storage).
 
 Environment: CODEXR_HOME (storage, default ~/.codexr), CODEXR_INSTALL_ROOT, CODEXR_NO_BROWSER=1.`;
-
-const isInside = (parent: string, child: string): boolean => {
-    const relative = path.relative(parent, child);
-    return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
-};
 
 const COMMANDS: readonly CommandName[] = ['analyze', 'serve', 'setup', 'status', 'open', 'stop', 'export', 'clean-chats', 'mcp', 'help', 'version'];
 
@@ -133,7 +129,7 @@ export function parseCommandLine(argv: readonly string[], cwd: string, env: Node
     }
     const defaultRoot = env['CLAUDE_PROJECT_DIR'] ? path.resolve(env['CLAUDE_PROJECT_DIR']) : path.resolve(cwd);
     // A folder outside the default project is a project of its own (`codexr analyze ~/other`).
-    const projectRoot = root ?? (target && !isInside(defaultRoot, target) ? target : defaultRoot);
+    const projectRoot = root ?? (target && !isSameOrInside(defaultRoot, target) ? target : defaultRoot);
     return {
         command,
         root: projectRoot,

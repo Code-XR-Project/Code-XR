@@ -6,6 +6,9 @@ import { treeKeyAction } from './treeKeyModel.ts';
 import { footprintKeeps, footprintMark, foldersToReveal, type ChatFootprint } from './chatFootprint.ts';
 import { treeKeyRow } from './treeKeyboard.ts';
 import { askConfirm } from './confirmDialog.ts';
+import { errorText } from '../shared/errorText.ts';
+import { baseName } from '../shared/baseName.ts';
+import { iconButton } from './ui/buttons.ts';
 
 /**
  * The explorer (#14): the open folder as a tree that loads each folder's
@@ -105,19 +108,14 @@ export function createExplorer(
     },
 ): Explorer {
     const title = el('h2', { className: 'side-bar-title', text: t('view.explorer') });
-    const actionButton = (label: string, path: string, testId: string, run: () => void): HTMLButtonElement => {
-        const button = el('button', { className: 'icon-button', attrs: { type: 'button', title: label, 'aria-label': label, 'data-testid': testId } }, [icon(path)]);
-        button.addEventListener('click', run);
-        return button;
-    };
     const actions = el('div', { className: 'side-bar-actions' }, [
-        actionButton(t('explorer.newFile'), NEW_FILE, 'new-file', () => void createEntry('file')),
-        actionButton(t('explorer.newFolder'), NEW_FOLDER, 'new-folder', () => void createEntry('directory')),
-        actionButton(t('explorer.refresh'), REFRESH, 'explorer-refresh', () => void refreshAll()),
-        actionButton(t('explorer.collapseAll'), COLLAPSE_ALL, 'explorer-collapse-all', () => collapseAll()),
+        iconButton(t('explorer.newFile'), NEW_FILE, 'new-file', () => void createEntry('file')),
+        iconButton(t('explorer.newFolder'), NEW_FOLDER, 'new-folder', () => void createEntry('directory')),
+        iconButton(t('explorer.refresh'), REFRESH, 'explorer-refresh', () => void refreshAll()),
+        iconButton(t('explorer.collapseAll'), COLLAPSE_ALL, 'explorer-collapse-all', () => collapseAll()),
     ]);
     // #525: "Files touched by this chat" hides every other row.
-    const chatFilter = actionButton(t('explorer.chatFilter'), FILTER, 'explorer-chat-filter', () => setChatFilter(!chatFilterOn));
+    const chatFilter = iconButton(t('explorer.chatFilter'), FILTER, 'explorer-chat-filter', () => setChatFilter(!chatFilterOn));
     chatFilter.setAttribute('aria-pressed', 'false');
     actions.prepend(chatFilter);
     const filterNote = el('p', { className: 'muted side-note small explorer-filter-note', attrs: { hidden: '', 'data-testid': 'explorer-filter-note' } });
@@ -522,7 +520,7 @@ export function createExplorer(
         }
         const list = el('ul', { className: 'recent-list', attrs: { 'aria-label': t('explorer.recentFolders'), 'data-testid': 'recent-folders' } });
         for (const folder of folders) {
-            const name = folder.split(/[\\/]/).filter(Boolean).pop() ?? folder;
+            const name = baseName(folder);
             const button = el('button', { className: 'recent-item', attrs: { type: 'button', title: folder } }, [
                 el('span', { className: 'recent-name', text: name }),
                 el('span', { className: 'recent-path muted small', text: folder }),
@@ -805,9 +803,4 @@ export function createExplorer(
         collapseAll,
         refreshAll,
     };
-}
-
-/** The message of an IPC rejection, without the bridge's "Error invoking remote method" prefix. */
-function errorText(error: unknown): string {
-    return String(error instanceof Error ? error.message : error).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
 }

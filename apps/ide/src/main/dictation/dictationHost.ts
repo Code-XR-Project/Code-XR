@@ -1,10 +1,10 @@
 import { handleDictationMessage } from '@codexr/core/server/analysis/dictationHost';
-import { BrowserWindow, session, type IpcMainInvokeEvent, type WebContents } from '../host/desktop.ts';
+import { BrowserWindow, session, type WebContents } from '../host/desktop.ts';
 import { DICTATION_IPC_CHANNELS, DICTATION_IPC_EVENTS } from '../../shared/dictation.ts';
 import { log } from '../log.ts';
 import { allowDictationMicrophone } from './dictationMicrophonePolicy.ts';
-
-type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void;
+import type { IpcHandle } from '../ipcHandle.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #951: dictation in the chat composer, the main-process side. Each message
@@ -19,7 +19,7 @@ type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: un
  * a window that armed dictation in the last few seconds
  * (dictationMicrophonePolicy.ts) and refuses everything else, as before.
  */
-export function registerDictationHandlers(handle: Handle, appOrigins: ReadonlySet<string>): void {
+export function registerDictationHandlers(handle: IpcHandle, appOrigins: ReadonlySet<string>): void {
     const armed = new Map<number, number>();
     handle(DICTATION_IPC_CHANNELS.dictationSend, (event, message) => {
         const contents = event.sender;
@@ -28,7 +28,7 @@ export function registerDictationHandlers(handle: Handle, appOrigins: ReadonlySe
             if (!handled) {
                 log.warn('Dictation: ignored a message that is not part of the speech protocol');
             }
-        }, (error: unknown) => log.warn(`Dictation: the speech host failed: ${error instanceof Error ? error.message : String(error)}`));
+        }, (error: unknown) => log.warn(`Dictation: the speech host failed: ${errorText(error)}`));
     });
     handle(DICTATION_IPC_CHANNELS.dictationArm, (event) => {
         armed.set(event.sender.id, Date.now());

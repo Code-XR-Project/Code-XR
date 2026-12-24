@@ -6,7 +6,7 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import { UnifiedAnalysisSession } from '../../../../core/analysis/session/analysisSession';
-import { UnifiedSessionRegistry } from '../../../../core/analysis/session/sessionRegistry';
+import { isFailedSession, UnifiedSessionRegistry } from '../../../../core/analysis/session/sessionRegistry';
 import type { CodeAnalysisTreeItem } from '../../views/analysisItems';
 import { getLogger } from '../../../../platform/logging/sink';
 
@@ -41,24 +41,10 @@ type ActiveAnalysisTreeItem = vscode.TreeItem & Pick<
     'sessionId' | 'analysisType' | 'status' | 'targetPath' | 'serverUrl' | 'assignedPort'
 >;
 
-/** Icon colour per analysis mode for file targets; legacy mode names included. */
-const FILE_ICON_COLORS: Readonly<Record<string, string>> = {
+/** Icon colour per analysis mode. */
+const ICON_COLORS: Readonly<Record<string, string>> = {
     LivePanel: 'charts.green',
-    FileLivePanel: 'charts.green',
     XR: 'charts.purple',
-    FileXRAnalysis: 'charts.purple',
-    VisualizeDOM: 'charts.orange',
-    FileVisualizeDOM: 'charts.orange',
-};
-
-/** Icon colour per analysis mode for directory targets; legacy mode names included. */
-const DIRECTORY_ICON_COLORS: Readonly<Record<string, string>> = {
-    LivePanel: 'charts.green',
-    DirectoryLivePanel: 'charts.green',
-    DeepDirectoryLivePanel: 'charts.green',
-    XR: 'charts.purple',
-    DirectoryXRAnalysis: 'charts.purple',
-    DeepDirectoryXRAnalysis: 'charts.purple',
     VisualizeDOM: 'charts.orange',
 };
 
@@ -311,8 +297,7 @@ export class ActiveAnalysesDataService {
      */
     private getAnalysisTypeIcon(analysisMode: string, targetType: 'file' | 'directory'): vscode.ThemeIcon {
         const iconId = targetType === 'file' ? 'file' : 'folder';
-        const colors = targetType === 'file' ? FILE_ICON_COLORS : DIRECTORY_ICON_COLORS;
-        const color = Object.prototype.hasOwnProperty.call(colors, analysisMode) ? colors[analysisMode] : undefined;
+        const color = Object.prototype.hasOwnProperty.call(ICON_COLORS, analysisMode) ? ICON_COLORS[analysisMode] : undefined;
         return color ? new vscode.ThemeIcon(iconId, new vscode.ThemeColor(color)) : new vscode.ThemeIcon(iconId);
     }
 
@@ -347,105 +332,15 @@ export class ActiveAnalysesDataService {
      */
     private getAnalysisTypeLabel(analysisType: string): string {
         switch (analysisType) {
-            // New engine modes
             case 'LivePanel':
                 return 'Live Panel';
             case 'XR':
                 return 'XR Analysis';
             case 'VisualizeDOM':
                 return 'Visualize DOM';
-            // Legacy modes
-            case 'FileLivePanel':
-                return 'Live Panel';
-            case 'FileVisualizeDOM':
-                return 'Visualize DOM';
-            case 'FileXRAnalysis':
-                return 'XR Analysis';
-            case 'DirectoryLivePanel':
-                return 'Directory Live Panel';
-            case 'DeepDirectoryLivePanel':
-                return 'Deep Directory Live Panel';
-            case 'DirectoryXRAnalysis':
-                return 'Directory XR Analysis';
-            case 'DeepDirectoryXRAnalysis':
-                return 'Deep Directory XR Analysis';
             default:
                 return analysisType;
         }
-    }
-
-    /**
-     * Get analysis by ID
-     */
-    public getAnalysisById(id: string): UnifiedAnalysisSession | undefined | null {
-        try {
-            if (!this.sessionRegistry) {
-                logger.warn('Session registry not initialized');
-                return null;
-            }
-
-            return this.sessionRegistry.getSession(id);
-        } catch (error) {
-            logger.error(`Error getting analysis ${id}:`, error);
-            return null;
-        }
-    }
-
-    /**
-     * Get analysis count by status
-     */
-    public getAnalysisCountByStatus(): { creating: number; analyzing: number; monitoring: number; completed: number; error: number; failed: number; closed: number; closing: number; total: number } {
-        const analyses = this.getAllActiveAnalyses();
-        
-        const counts = {
-            creating: 0,
-            analyzing: 0,
-            monitoring: 0,
-            completed: 0,
-            error: 0,
-            failed: 0,
-            closed: 0,
-            closing: 0,
-            total: analyses.length
-        };
-
-        for (const analysis of analyses) {
-            switch (analysis.status) {
-                case 'creating':
-                    counts.creating++;
-                    break;
-                case 'analyzing':
-                    counts.analyzing++;
-                    break;
-                case 'monitoring':
-                    counts.monitoring++;
-                    break;
-                case 'completed':
-                    counts.completed++;
-                    break;
-                case 'error':
-                    counts.error++;
-                    break;
-                case 'failed':
-                    counts.failed++;
-                    break;
-                case 'closed':
-                    counts.closed++;
-                    break;
-                case 'closing':
-                    counts.closing++;
-                    break;
-            }
-        }
-
-        return counts;
-    }
-
-    /**
-     * Get active analyses (alias for getAllActiveAnalyses for compatibility)
-     */
-    public getActiveAnalyses(): ActiveAnalysisItem[] {
-        return this.getAllActiveAnalyses();
     }
 
     /**
@@ -453,7 +348,10 @@ export class ActiveAnalysesDataService {
      */
     public getSubsectionItem(): CodeAnalysisTreeItem {
         try {
-            const activeCount = this.getAllActiveAnalyses().length;
+            const analyses = this.getAllActiveAnalyses();
+            const failedCount = analyses.filter(isFailedSession).length;
+            const activeCount = analyses.length - failedCount;
+            const parts = [...(activeCount > 0 ? [`${activeCount} running`] : []), ...(failedCount > 0 ? [`${failedCount} failed`] : [])];
             return {
                 label: `Active Analyses (${activeCount})`,
                 collapsibleState: 1, // Expanded
@@ -464,7 +362,7 @@ export class ActiveAnalysesDataService {
                     activeCount > 0 ? new vscode.ThemeColor('charts.green') : new vscode.ThemeColor('charts.gray')
                 ),
                 tooltip: `${activeCount} active analysis sessions`,
-                description: activeCount > 0 ? `${activeCount} running` : 'No active sessions'
+                description: parts.join(', ') || 'No active sessions'
             };
         } catch (error) {
             logger.error('Error creating subsection item:', error);
@@ -480,4 +378,3 @@ export class ActiveAnalysesDataService {
         }
     }
 }
-

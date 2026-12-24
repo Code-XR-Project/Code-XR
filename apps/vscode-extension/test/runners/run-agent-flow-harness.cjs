@@ -1547,7 +1547,7 @@ async function runDirectorScenario(browser, port) {
             `${order}: the Director moved the camera away (${JSON.stringify({ preDirector, shotPose })})`);
         await page.evaluate((rigFirst) => {
             const scene = document.querySelector('a-scene');
-            scene.xrSession = { addEventListener() {}, removeEventListener() {} };
+            scene.xrSession = { addEventListener() {}, removeEventListener() {}, requestReferenceSpace: () => new Promise(() => {}) };
             scene.addState('vr-mode');
             if (rigFirst) { document.getElementById('rig').components['codexr-immersive-rig'].onEnterVR(); }
             scene.emit('enter-vr');

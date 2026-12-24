@@ -20,7 +20,7 @@ import {
     DEFAULT_ANALYSIS_CONFIGURATION
 } from './analysisConfiguration';
 import { getLogger } from '../../../platform/logging/sink';
-import { withOptionalDimensionDefaults } from '../../charts/processing/mappingUiSchema';
+import { defaultChartMapping, usableMapping } from '../../charts/processing/mappingUiSchema';
 import type { GlobalStorageContext } from '../../host/hostPaths';
 
 const logger = getLogger('ANALYSIS');
@@ -275,14 +275,6 @@ export class AnalysisConfigurationStorage {
     }
 
     /**
-     * Reset configuration to defaults
-     */
-    public async resetConfiguration(): Promise<void> {
-        await this.saveConfiguration(DEFAULT_ANALYSIS_CONFIGURATION);
-        this.cachedConfiguration = null; // Clear cache
-    }
-
-    /**
      * Get configuration file path for debugging
      */
     public getConfigurationFilePath(): string {
@@ -316,14 +308,6 @@ export class AnalysisConfigurationStorage {
     }
 
     /**
-     * Force reload configuration from disk (bypassing cache)
-     */
-    public async forceReloadConfiguration(): Promise<AnalysisConfiguration> {
-        this.cachedConfiguration = null;
-        return await this.loadConfiguration();
-    }
-
-    /**
      * Get chart type for file analysis
      */
     public async getChartTypeFile(): Promise<ChartType> {
@@ -332,19 +316,12 @@ export class AnalysisConfigurationStorage {
     }
 
     /**
-     * Set chart type for file analysis
-     */
-    public async setChartTypeFile(chartType: ChartType): Promise<void> {
-        await this.updateConfiguration({ chartTypeFile: chartType });
-    }
-
-    /**
      * Get dimension mapping for file analysis
      */
     public async getDimensionMappingFile(): Promise<DimensionMapping> {
         const config = await this.loadConfiguration();
         // A mapping saved before boats had windows/glow gets their defaults (#383).
-        return withOptionalDimensionDefaults(String(config.chartTypeFile), config.dimensionMappingFile, false);
+        return usableMapping(String(await this.getChartTypeFile()), config.dimensionMappingFile, false);
     }
 
     /**
@@ -355,17 +332,19 @@ export class AnalysisConfigurationStorage {
     }
 
     /**
-     * Get current analysis mode (alias for getAnalysisFileMode for compatibility)
+     * The person chose a chart (#1230): it comes with its own mapping, saved
+     * together, so the next analysis opens. The chart already set keeps theirs.
      */
-    public async getAnalysisMode(): Promise<AnalysisFileMode> {
-        return await this.getAnalysisFileMode();
-    }
-
-    /**
-     * Set analysis mode (alias for setAnalysisFileMode for compatibility)
-     */
-    public async setAnalysisMode(mode: AnalysisFileMode): Promise<void> {
-        await this.setAnalysisFileMode(mode);
+    public async chooseChart(target: 'file' | 'directory', chart: ChartType): Promise<void> {
+        const directory = target === 'directory';
+        const current = directory ? await this.getDirectoryChartType() : await this.getChartTypeFile();
+        if (current === chart) {
+            return;
+        }
+        const mapping = defaultChartMapping(String(chart), directory);
+        await this.updateConfiguration(directory
+            ? { chartTypeDirectory: chart, dimensionMappingDirectory: mapping }
+            : { chartTypeFile: chart, dimensionMappingFile: mapping });
     }
 
     /**
@@ -396,13 +375,6 @@ export class AnalysisConfigurationStorage {
         return String(config.chartTypeDirectory) === 'codexr-boats' ? 'boats' : config.chartTypeDirectory;
     }
 
-    /**
-     * Set chart type for directory analysis
-     */
-    public async setDirectoryChartType(chartType: ChartType): Promise<void> {
-        await this.updateConfiguration({ chartTypeDirectory: chartType });
-    }
-
     // ============================================================================
     // Directory Dimension Mapping Methods
     // ============================================================================
@@ -412,7 +384,7 @@ export class AnalysisConfigurationStorage {
      */
     public async getDimensionMappingDirectory(): Promise<DimensionMapping> {
         const config = await this.loadConfiguration();
-        return withOptionalDimensionDefaults(String(config.chartTypeDirectory), config.dimensionMappingDirectory, true);
+        return usableMapping(String(await this.getDirectoryChartType()), config.dimensionMappingDirectory, true);
     }
 
     /**
@@ -431,17 +403,4 @@ export class AnalysisConfigurationStorage {
             visibleByDefault: config.xrBabiaUi.visibleByDefault !== false,
         };
     }
-
-    /**
-     * Set XR Babia UI configuration.
-     */
-    public async setXRBabiaUiConfig(value: XRBabiaUiConfig): Promise<void> {
-        await this.updateConfiguration({
-            xrBabiaUi: {
-                visibleByDefault: value.visibleByDefault !== false,
-            },
-        });
-    }
-
 }
-

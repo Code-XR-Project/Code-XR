@@ -8,9 +8,10 @@
  */
 import type { CodeXRApi, WorkspaceTrustInfo } from '../shared/api.ts';
 import { t } from '../shared/i18n/i18n.ts';
-import { lastSegment, restrictedSummary, trustChoices, trustTooltip, type TrustChoice, type TrustPickItem } from './trustChoices.ts';
+import { restrictedSummary, trustChoices, trustTooltip, type TrustChoice, type TrustPickItem } from './trustChoices.ts';
 import { icon } from './dom.ts';
 import type { NotificationCenter, NotificationHandle } from './notifications.ts';
+import { baseName } from '../shared/baseName.ts';
 
 const SHIELD = 'M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6l7-3z';
 
@@ -59,12 +60,12 @@ export function createWorkspaceTrustView(options: {
     function ask(target: WorkspaceTrustInfo): void {
         askedFor = target.folder;
         question?.close();
-        question = notifications.notify('warning', t('trust.question', { name: lastSegment(target.folder ?? '') }), {
+        question = notifications.notify('warning', t('trust.question', { name: baseName(target.folder ?? '') }), {
             detail: restrictedSummary(),
             timeoutMs: 0,
             actions: [
                 { label: t('trust.trustFolder'), run: () => choose('folder') },
-                ...(target.parent ? [{ label: t('trust.trustAllIn', { name: lastSegment(target.parent) }), run: () => choose('parent') }] : []),
+                ...(target.parent ? [{ label: t('trust.trustAllIn', { name: baseName(target.parent) }), run: () => choose('parent') }] : []),
                 { label: t('trust.restrictedMode'), run: () => choose('restrict') },
             ],
         });

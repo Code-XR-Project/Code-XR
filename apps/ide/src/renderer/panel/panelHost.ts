@@ -1,5 +1,6 @@
 import { el, icon } from '../dom.ts';
 import { tablistKeyTarget } from '../tablistKeyModel.ts';
+import { iconButton } from '../ui/buttons.ts';
 
 /**
  * The bottom panel (#174): one frame under the editors holding several views
@@ -52,14 +53,12 @@ export function createPanelHost(panel: HTMLElement, hooks: { toggleMaximized?():
     const tabList = el('div', { className: 'panel-views', attrs: { role: 'tablist', 'aria-label': 'Panel views' } });
     const center = el('div', { className: 'panel-center' });
     const viewActions = el('div', { className: 'panel-actions' });
-    const button = (label: string, path: string, testId: string): HTMLButtonElement =>
-        el('button', { className: 'icon-button', attrs: { type: 'button', title: label, 'aria-label': label, 'data-testid': testId } }, [icon(path)]);
     // The test ids predate the other views (#137, #169); scripts and the smoke run use them.
-    const maximizeButton = button('Maximize Panel Size', MAXIMIZE, 'terminal-maximize');
+    const maximizeButton = iconButton('Maximize Panel Size', MAXIMIZE, 'terminal-maximize');
     maximizeButton.setAttribute('aria-pressed', 'false');
     maximizeButton.hidden = !hooks.toggleMaximized;
     maximizeButton.addEventListener('click', () => hooks.toggleMaximized?.());
-    const closeButton = button('Close Panel', CLOSE, 'terminal-close-panel');
+    const closeButton = iconButton('Close Panel', CLOSE, 'terminal-close-panel');
     closeButton.addEventListener('click', () => hide());
     const header = el('div', { className: 'panel-header' }, [
         tabList, center, el('div', { className: 'panel-actions' }, [viewActions, maximizeButton, closeButton]),

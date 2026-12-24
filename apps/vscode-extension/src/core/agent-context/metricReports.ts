@@ -1,5 +1,6 @@
+import { nodePath, normalize, numeric } from '../artefacts/readings';
 import type { FunctionRecord, FunctionsSnapshot } from './analysisState';
-import { inScope, nodePath, normalize, type DependencyGraph, type EvolutionFrame, type FileMetrics, frameWhen } from './analysisFiles';
+import { inScope, type DependencyGraph, type EvolutionFrame, type FileMetrics, frameWhen } from './analysisFiles';
 import { round } from './queryArgs';
 
 /**
@@ -16,11 +17,6 @@ export const KEY_METRICS = [
     'maxFunctionLines', 'averageFunctionLines', 'maxFunctionParameters', 'averageFunctionNestingDepth',
     'maxCognitiveComplexity', 'averageMaintainabilityIndex', 'totalHalsteadBugs',
 ] as const;
-
-export function numeric(record: FileMetrics, metric: string): number | null {
-    const value = record[metric];
-    return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
 
 /** Totals and averages over `records`: what "how big / how complex is this folder" asks. */
 export function summarize(records: readonly FileMetrics[]): Record<string, number> {
@@ -52,7 +48,13 @@ function formatSummary(summary: Record<string, number>): string {
     return Object.entries(summary).map(([key, value]) => `${key}: ${value}`).join('\n');
 }
 
+/** #1215: an analysis that measured no file (an Agent Flow scene opened on its own). */
+export const NO_FILE_METRICS = 'This Code-XR scene has no file metrics: it was opened to watch an agent, not to analyse the project. Ask the person to analyse the project in Code-XR first.';
+
 export function metricsReport(records: readonly FileMetrics[], scopeArg: string | undefined): string {
+    if (records.length === 0) {
+        throw new Error(NO_FILE_METRICS);
+    }
     const scope = normalize(scopeArg);
     const exact = records.find((record) => record.relativePath === scope);
     if (exact) {
@@ -74,6 +76,9 @@ export function metricsReport(records: readonly FileMetrics[], scopeArg: string 
 }
 
 export function hotspotsReport(records: readonly FileMetrics[], metric: string, limit: number, scopeArg: string | undefined): string {
+    if (records.length === 0) {
+        throw new Error(NO_FILE_METRICS);
+    }
     const scope = normalize(scopeArg);
     const ranked = records
         .filter((record) => inScope(record.relativePath, scope))

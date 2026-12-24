@@ -8,7 +8,7 @@
  * No `vscode` import, so test/ai_agents runs it in Node.
  */
 
-import * as path from 'path';
+import { slashPathInside } from '../../../core/common/containment';
 import {
     DEFAULT_HOTSPOT_INTENT, codeSpan, functionAtLine, hotspotPrompt, hotspotTarget, isHotspotIntent, topHotspot, topHotspots,
     type HotspotIntent, type HotspotTarget,
@@ -58,11 +58,7 @@ export function parseAskAboutFunctionArgs(args: readonly unknown[]): AskAboutFun
 
 /** A file under the analysed root as the snapshot names it (forward slashes), or null outside it. */
 export function relativeToRoot(root: string, filePath: string): string | null {
-    const relative = path.relative(root, filePath);
-    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
-        return null;
-    }
-    return relative.split(path.sep).join('/');
+    return slashPathInside(root, filePath) || null;
 }
 
 function filesOf(measured: MeasuredFunctions): readonly FileFunctionMetrics[] {

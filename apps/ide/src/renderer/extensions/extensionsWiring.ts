@@ -15,6 +15,7 @@ import { createWebviewHost } from './webviewHost.ts';
 import type { CustomEditorInput } from '../editor/customEditor.ts';
 import type { DocumentSync } from './documentSync.ts';
 import type { LanguageBridge } from './languageBridge.ts';
+import { errorText } from '../../shared/errorText.ts';
 import './extensions.css';
 
 /**
@@ -126,7 +127,7 @@ export function installExtensions(deps: ExtensionsWorkbenchDeps): ExtensionsWork
     const contextKeys = new ContextKeys();
     const runCommand = (command: string, args: readonly unknown[] = []): void => {
         api.extensions.executeCommand(command, args).catch((error: unknown) => {
-            deps.notify('error', `Command '${command}' failed: ${error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(error)}`);
+            deps.notify('error', `Command '${command}' failed: ${errorText(error)}`);
         });
     };
     const webviews = createWebviewHost({
@@ -253,7 +254,7 @@ export function installExtensions(deps: ExtensionsWorkbenchDeps): ExtensionsWork
                 openFile: deps.openFile,
                 saveFile: deps.saveFile,
                 runCommand: (id, args) => {
-                    api.extensions.executeCommand(id, args).catch((error: unknown) => deps.notify('error', `Command '${id}' failed: ${error instanceof Error ? error.message : String(error)}`));
+                    api.extensions.executeCommand(id, args).catch((error: unknown) => deps.notify('error', `Command '${id}' failed: ${errorText(error)}`));
                 },
             });
             languages = { bridge: languageBridge, sync };

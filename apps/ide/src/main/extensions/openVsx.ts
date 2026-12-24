@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { extensionIdOf, GALLERY_SORTS, type ExtensionId, type GalleryDetails, type GalleryExtension, type GalleryQuery, type GallerySearchResult } from '../../shared/extensions.ts';
+import { asRecord } from '../../shared/records.ts';
 
 /**
  * A client for an Open VSX registry (#254, ADR 0002): open-vsx.org by
@@ -61,10 +62,6 @@ export function targetPlatform(platform: string = process.platform, arch: string
     return os && cpu && !(os !== 'linux' && cpu === 'armhf') ? `${os}-${cpu}` : 'universal';
 }
 
-function record(value: unknown): Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {};
-}
-
 function text(value: unknown, fallback = ''): string {
     return typeof value === 'string' ? value : fallback;
 }
@@ -74,13 +71,13 @@ function num(value: unknown): number {
 }
 
 function toGalleryExtension(raw: unknown): GalleryExtension | null {
-    const item = record(raw);
+    const item = asRecord(raw);
     const namespace = text(item.namespace);
     const name = text(item.name);
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(namespace) || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)) {
         return null;
     }
-    const icon = record(item.files).icon;
+    const icon = asRecord(item.files).icon;
     return {
         id: extensionIdOf(namespace, name),
         namespace,
@@ -179,7 +176,7 @@ export class OpenVsxClient {
 
     private async getJson(path: string): Promise<Record<string, unknown>> {
         const response = await this.request(`${this.base}${path}`);
-        const body = record(await response.json());
+        const body = asRecord(await response.json());
         if (typeof body.error === 'string') {
             throw new GalleryError(body.error);
         }
@@ -227,7 +224,7 @@ export class OpenVsxClient {
         if (!base) {
             throw new GalleryError('The registry sent an extension without a valid name.');
         }
-        const files = record(body.files);
+        const files = asRecord(body.files);
         let readme: string | null = null;
         if (typeof files.readme === 'string') {
             try {
@@ -236,10 +233,10 @@ export class OpenVsxClient {
                 readme = null;
             }
         }
-        const versions = Object.keys(record(body.allVersions)).filter((v) => v !== 'latest' && v !== 'pre-release').sort(compareDesc);
-        const publishedBy = record(body.publishedBy);
+        const versions = Object.keys(asRecord(body.allVersions)).filter((v) => v !== 'latest' && v !== 'pre-release').sort(compareDesc);
+        const publishedBy = asRecord(body.publishedBy);
         const targets = Array.isArray(body.allTargetPlatformVersions)
-            ? body.allTargetPlatformVersions.flatMap((entry) => (Array.isArray(record(entry).targetPlatforms) ? record(entry).targetPlatforms as unknown[] : [])).filter((t): t is string => typeof t === 'string')
+            ? body.allTargetPlatformVersions.flatMap((entry) => (Array.isArray(asRecord(entry).targetPlatforms) ? asRecord(entry).targetPlatforms as unknown[] : [])).filter((t): t is string => typeof t === 'string')
             : [text(body.targetPlatform, 'universal')];
         const repository = text(body.repository);
         const homepage = text(body.homepage);
@@ -251,7 +248,7 @@ export class OpenVsxClient {
             homepage: /^https:\/\//.test(homepage) ? homepage : null,
             categories: Array.isArray(body.categories) ? body.categories.filter((c): c is string => typeof c === 'string') : [],
             tags: Array.isArray(body.tags) ? body.tags.filter((t): t is string => typeof t === 'string').slice(0, 30) : [],
-            engine: text(record(body.engines).vscode) || null,
+            engine: text(asRecord(body.engines).vscode) || null,
             versions,
             readme,
             targetPlatforms: [...new Set(targets)],
@@ -265,7 +262,7 @@ export class OpenVsxClient {
      */
     async download(id: ExtensionId, version?: string): Promise<DownloadedVsix> {
         const body = await this.metadata(id, version);
-        const files = record(body.files);
+        const files = asRecord(body.files);
         const downloadUrl = checkFileUrl(files.download, this.base);
         if (typeof files.sha256 !== 'string') {
             throw new GalleryError('The registry publishes no SHA-256 for this extension; it was not installed.');

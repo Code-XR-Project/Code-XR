@@ -4,7 +4,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { readAssembledRuntime, installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 
 test('XR mode panel exposes one labelled Analyses button and no dependency header button', () => {
   const modeRuntime = readAssembledRuntime('analysis-mode', 'analysisModeRuntime.js');
@@ -82,7 +82,9 @@ test('XR mode panel exposes one labelled Analyses button and no dependency heade
   assert.match(modeRuntime, /await invokeSafely\(lifecycles\[previousMode\], 'deactivate'/);
   assert.doesNotMatch(modeRuntime, /invokeSafely\(lifecycles\[mode\], 'disposeView'/);
   assert.match(historyRuntime, /whenPanelReady\?\.\(function \(\) \{/);
-  assert.match(dependencyRuntime, /whenPanelReady\?\.\(function \(\) \{/);
+  // The others ask through common's controllerPanelReady (commonSceneHelpers.test.cjs).
+  assert.match(dependencyRuntime, /controllerPanelReady\(refs, buildPanel\)/);
+  assert.match(evolutionRuntime, /controllerPanelReady\(refs, buildPanel\)/);
   assert.match(tableRuntime, /oneOf: \['selection', 'single', 'historical-compare', 'project-evolution', 'dependency-graph', 'agent-flow', 'drill-down', 'forecast', 'futures'\]/);
   assert.match(tableRuntime, /selection[\s\S]*#f8fafc/);
   assert.match(tableRuntime, /MODE_THEME_BY_ID = \{/);
@@ -217,6 +219,7 @@ test('Visualization mode is neutral and removes every analysis root before showi
     },
   };
   const context = { setTimeout, clearTimeout, console };
+  installCommonRuntime(context);
   vm.runInNewContext(source, context);
   const runtime = context.CodeXRAnalysisModeRuntime;
   context.document = document;
@@ -263,6 +266,7 @@ test('Project evolution leaves the neutral selection table theme through the aut
       },
     },
   };
+  installCommonRuntime(context);
   vm.runInNewContext(source, context);
   const runtime = context.CodeXRAnalysisModeRuntime;
 
@@ -312,6 +316,7 @@ test('Historical selection lives under the historical table theme', async () => 
       },
     },
   };
+  installCommonRuntime(context);
   vm.runInNewContext(source, context);
   const runtime = context.CodeXRAnalysisModeRuntime;
 
@@ -471,6 +476,7 @@ test('first Visualization mode click hides but preserves normal visualization ro
       renormalizeAll() {},
     },
   };
+  installCommonRuntime(context);
   vm.runInNewContext(source, context);
   const runtime = context.CodeXRAnalysisModeRuntime;
 
@@ -590,6 +596,7 @@ test('mounting a non-normal surface root keeps the preserved normal chart hidden
     },
   };
   const context = { setTimeout, clearTimeout, console, document };
+  installCommonRuntime(context);
   vm.runInNewContext(source, context);
   const surfaceRuntime = context.CodeXRAnalysisSurfaceRuntime;
 
@@ -614,6 +621,7 @@ test('mounting a non-normal surface root keeps the preserved normal chart hidden
 test('XR mode megatest keeps one visual root and preserves mode-owned state', async () => {
   const source = readAssembledRuntime('analysis-mode', 'analysisModeRuntime.js');
   const context = { setTimeout, clearTimeout, console };
+  installCommonRuntime(context);
   vm.runInNewContext(source, context);
   const runtime = context.CodeXRAnalysisModeRuntime;
   const roots = new Set();
@@ -692,6 +700,7 @@ test('opening Visualization mode clears locally before publishing shared selecti
       },
     },
   };
+  installCommonRuntime(context);
   vm.runInNewContext(source, context);
   const runtime = context.CodeXRAnalysisModeRuntime;
   runtime.register('selection', {
@@ -715,6 +724,7 @@ test('opening Visualization mode clears locally before publishing shared selecti
 test('a superseded dependency activation cannot recreate its visual root', async () => {
   const source = readAssembledRuntime('analysis-mode', 'analysisModeRuntime.js');
   const context = { setTimeout, clearTimeout, console };
+  installCommonRuntime(context);
   vm.runInNewContext(source, context);
   const runtime = context.CodeXRAnalysisModeRuntime;
   const roots = new Set();
@@ -749,6 +759,7 @@ test('a superseded dependency activation cannot recreate its visual root', async
 test('Visualization mode waits for a long historical activation and then clears it', async () => {
   const source = readAssembledRuntime('analysis-mode', 'analysisModeRuntime.js');
   const context = { setTimeout, clearTimeout, console };
+  installCommonRuntime(context);
   vm.runInNewContext(source, context);
   const runtime = context.CodeXRAnalysisModeRuntime;
   const roots = new Set();
@@ -787,6 +798,7 @@ test('Visualization mode waits for a long historical activation and then clears 
 test('late dependency activation is disposed after user returns to normal', async () => {
   const source = readAssembledRuntime('analysis-mode', 'analysisModeRuntime.js');
   const context = { setTimeout, clearTimeout, console };
+  installCommonRuntime(context);
   vm.runInNewContext(source, context);
   const runtime = context.CodeXRAnalysisModeRuntime;
   const roots = new Set();
@@ -825,6 +837,7 @@ test('a failed mode activation returns to an empty selection state', async () =>
     clearTimeout,
     console: { error() {}, warn() {}, log() {}, table() {} },
   };
+  installCommonRuntime(context);
   vm.runInNewContext(source, context);
   const runtime = context.CodeXRAnalysisModeRuntime;
   let disposed = false;
@@ -850,6 +863,7 @@ test('a failed mode activation returns to an empty selection state', async () =>
 test('a mode whose deactivate throws synchronously cannot abort the selection transition', async () => {
   const source = readAssembledRuntime('analysis-mode', 'analysisModeRuntime.js');
   const context = { setTimeout, clearTimeout, console };
+  installCommonRuntime(context);
   vm.runInNewContext(source, context);
   const runtime = context.CodeXRAnalysisModeRuntime;
   context.document = {

@@ -111,10 +111,6 @@ export class DrillDownService {
         return this.boundaryRoot;
     }
 
-    public get home(): DrillTarget {
-        return this.history.home;
-    }
-
     public get current(): DrillTarget {
         return this.history.current;
     }

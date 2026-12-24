@@ -3,6 +3,7 @@ import type { AgentSessionsApi, AgentView, ChatSyncAgentView, ImportableSession,
 import type { TerminalCreated } from '../../shared/api.ts';
 import { el } from '../dom.ts';
 import { describeRows, importedWhen, isUpToDate, setupActions } from './agentSetupModel.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * The actions of one agent (AF1, AF2 #267), shared by the Agents section of
@@ -425,8 +426,4 @@ function showDescription(panel: HTMLElement, description: InstallDescription, de
         note,
         el('div', { className: 'af-install-actions' }, [go, cancel]),
     );
-}
-
-export function errorText(error: unknown): string {
-    return (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 }

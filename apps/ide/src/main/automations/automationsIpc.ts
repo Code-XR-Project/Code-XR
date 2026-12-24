@@ -1,6 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
-import { app, type IpcMainInvokeEvent, type WebContents } from '../host/desktop.ts';
+import { app, type WebContents } from '../host/desktop.ts';
 import { AUTOMATION_IPC_CHANNELS, AUTOMATION_IPC_EVENTS } from '../../shared/automations.ts';
 import type { AgentSessionsRuntime } from '../agentSessions/agentSessionsRuntime.ts';
 import { runGit } from '../git/gitRunner.ts';
@@ -9,8 +9,7 @@ import type { PythonEnvironmentService } from '../python/pythonEnvironment.ts';
 import { addTrustChangeListener, isWorkspaceTrusted } from '../trust/workspaceTrust.ts';
 import { addFolderChangeListener, currentWorkspaceInfo } from '../workspace/workspaceWindows.ts';
 import { AutomationService, type AutomationWindow } from './automationService.ts';
-
-type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void;
+import type { IpcHandle } from '../ipcHandle.ts';
 
 const log = channelLog('ide');
 
@@ -22,13 +21,13 @@ const log = channelLog('ide');
  * project's engine as soon as the folder opens, so automations run without
  * the view being open.
  */
-export function registerAutomationHandlers(handle: Handle, agentSessions: AgentSessionsRuntime, python: () => Pick<PythonEnvironmentService, 'functionMetrics' | 'dependencyGraph'>, isSmoke: boolean): AutomationService {
+export function registerAutomationHandlers(handle: IpcHandle, agentSessions: AgentSessionsRuntime, python: () => Pick<PythonEnvironmentService, 'functionMetrics' | 'dependencyGraph'>, isSmoke: boolean): AutomationService {
     const storageDir = isSmoke ? path.join(os.tmpdir(), `codexr-ide-smoke-automations-${process.pid}`) : path.join(app.getPath('userData'), 'automations');
     const service = new AutomationService({
         storageDir,
         git: runGit,
         measure: {
-            functionMetrics: (target, kind, root, signal) => python().functionMetrics(target, kind, root, signal),
+            measureFiles: (target, files, signal) => python().functionMetrics(target, 'directory', target, signal, files),
             dependencyGraph: (root, signal) => python().dependencyGraph(root, signal),
         },
         runsAllowed: !isSmoke,

@@ -238,34 +238,4 @@ export class CreateChart {
     private static escapeRegex(str: string): string {
         return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     }
-
-    /**
-     * Get available charts with their dimensions
-     */
-    public static getAvailableCharts(): { id: string; name: string; dimensions: string[] }[] {
-        return chartTemplates.map(chart => ({
-            id: chart.id,
-            name: chart.name,
-            dimensions: chart.dimensions.map(d => d.name)
-        }));
-    }
-
-    /**
-     * Get chart metadata by ID
-     */
-    public static getChartMetadata(chartId: string): ChartMetadata | null {
-        return chartTemplates.find(c => c.id === chartId) ?? null;
-    }
-
-    /**
-     * Create default mappings for XR analysis (boats chart)
-     */
-    public static createDefaultXRMappings(): DimensionMapping[] {
-        return [
-            { dimension: 'area', dataField: 'parameters' },
-            { dimension: 'height', dataField: 'lineCount' },
-            { dimension: 'color', dataField: 'complexity' }
-        ];
-    }
 }
-

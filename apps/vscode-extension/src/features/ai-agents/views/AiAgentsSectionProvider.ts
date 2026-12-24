@@ -1,7 +1,6 @@
 import * as vscode from 'vscode';
 import { BaseSectionProvider } from '../../../platform/tree/baseInterfaces';
 import {
-    AI_AGENTS_TOOLTIP,
     AiAgentsTreeItem,
     createAgentSessionItem,
     createComingSoonItem,
@@ -12,6 +11,9 @@ import {
     createAskTopHotspotItem,
     createPromptLibraryItem,
     createSuggestNextPromptsItem,
+    createOpenProjectItem,
+    createSceneCommandsItem,
+    createCleanChatsItem,
     createWatchAgentFlowItem,
     createConnectorsGroupItem,
     createConnectorAgentItem,
@@ -26,7 +28,8 @@ import {
 import { CHAT_SYNC_TOOL_IDS, CHAT_SYNC_TOOLS } from '../../../core/chat-sync/chatSync';
 import { chatSyncEnabled, syncedTools, workspaceToolChats } from '../commands/agentChatsCommands';
 import { detectConnectors, onDidChangeConnectors, type ConnectorsReport } from '../services/connectorsStatus';
-import { describeAge, listWorkspaceAgentSessions, workspaceInbox } from '../commands/agentFlowCommands';
+import { followedAgentSessions, onFollowedAgentChanged } from '../../../core/agent-flow/agentFlowScenes';
+import { agentFlowWorkspaceRoot, describeAge, listWorkspaceAgentSessions, workspaceInbox } from '../commands/agentFlowCommands';
 import { needingInput } from '../../../core/agent-board/sessionInbox';
 import { autoRemoteControlEnabled } from '../commands/claudeSessionCommands';
 
@@ -42,6 +45,8 @@ export class AiAgentsSectionProvider extends BaseSectionProvider<AiAgentsTreeIte
         super(context);
         context.subscriptions.push(
             onDidChangeConnectors(() => this.recheckConnectors()),
+            // #1221: which session the open scene shows.
+            { dispose: onFollowedAgentChanged(() => this.refresh()) },
             // #953: the sync settings (the same names as the IDE's) redraw the Agent chats group.
             vscode.workspace.onDidChangeConfiguration((event) => {
                 if (event.affectsConfiguration('codeXR.agents.chatSync')) {
@@ -65,23 +70,6 @@ export class AiAgentsSectionProvider extends BaseSectionProvider<AiAgentsTreeIte
     private connectorsReport(): Promise<ConnectorsReport> {
         this.connectors ??= this.detect();
         return this.connectors;
-    }
-
-    getSectionName(): string {
-        return 'aiAgents';
-    }
-
-    getSectionItem(): AiAgentsTreeItem {
-        return new AiAgentsTreeItem(
-            'AI AGENTS',
-            vscode.TreeItemCollapsibleState.Collapsed,
-            'coming-soon',
-            undefined,
-            new vscode.ThemeIcon('sparkle'),
-            AI_AGENTS_TOOLTIP,
-            'Agent Flow',
-            'aiAgentsSection',
-        );
     }
 
     private async connectorsSummary(): Promise<string | undefined> {
@@ -109,6 +97,7 @@ export class AiAgentsSectionProvider extends BaseSectionProvider<AiAgentsTreeIte
                 ...CHAT_SYNC_TOOL_IDS.map((tool) => createChatSyncToggleItem(tool, chatSyncEnabled(tool))),
                 ...(chats.length > 0 ? chats.slice(0, 25).map((chat) => createAgentChatItem(chat, describeAge(chat.updatedAt, now))) : [createNoAgentChatsItem(syncedTools().length > 0)]),
                 createOpenInIdeItem(),
+                createCleanChatsItem(),
             ];
         }
         if (element) {
@@ -124,14 +113,18 @@ export class AiAgentsSectionProvider extends BaseSectionProvider<AiAgentsTreeIte
         // #942 (M1): which sessions finished since the person last looked, in the IDE's next-chat order.
         const inbox = workspaceInbox(sessions);
         const unread = new Set(inbox.filter((session) => session.unread).map((session) => session.id));
+        const root = agentFlowWorkspaceRoot();
+        const shown = new Set(root ? followedAgentSessions(root) : []);
         return [
+            createOpenProjectItem(),
             createWatchAgentFlowItem(),
+            createSceneCommandsItem(),
             createConnectorsGroupItem(await this.connectorsSummary()),
             createAgentChatsGroupItem(syncedTools().map((tool) => CHAT_SYNC_TOOLS[tool].name).join(', ') || 'Sync off'),
             ...(sessions.length > 0
                 ? [
                     createNextAgentSessionItem(needingInput(inbox).length),
-                    ...sessions.slice(0, RECENT_SESSIONS).map((session) => createAgentSessionItem(session, describeAge(session.updatedAt, now), unread.has(session.id))),
+                    ...sessions.slice(0, RECENT_SESSIONS).map((session) => createAgentSessionItem(session, describeAge(session.updatedAt, now), { unread: unread.has(session.id), shown: shown.has(session.id) })),
                 ]
                 : [createNoAgentSessionsItem()]),
             createImportFromWebItem(),

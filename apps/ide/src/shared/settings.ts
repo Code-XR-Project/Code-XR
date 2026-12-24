@@ -11,12 +11,14 @@
 
 import { LOCALE_SETTING, LOCALE_SETTING_VALUES } from './i18n/i18n.ts';
 import { SCENE_PREFERENCES, type ScenePreferenceDefinition } from '@codexr/user-preferences/scenePreferences.js';
+import { stripJsonc } from '@codexr/mcp-config/jsonc.js';
 import {
     ACCENT_COLOR_SETTING, ACCENT_COLORS, AGENT_SOUND_SETTING, CHAT_FONT_SIZE_DEFAULT, CHAT_FONT_SIZE_MAX, CHAT_FONT_SIZE_MIN, CHAT_FONT_SIZE_SETTING,
     CHAT_SEND_KEY_SETTING, CHAT_SEND_KEYS, CHAT_TOOL_CALLS, CHAT_TOOL_CALLS_SETTING, CHAT_COLLAPSE_TURNS_SETTING, DEFAULT_AGENT_SETTING, DENSITIES, DENSITY_SETTING,
     INTERFACE_FONT_SETTING, INTERFACE_SIZE_SETTING, INTERFACE_SIZES, REDUCE_MOTION_SETTING, REDUCE_MOTION_VALUES, SOUND_ONLY_UNFOCUSED_SETTING,
 } from './workbenchPreferences.ts';
 import { DICTATION_LANGUAGE_SETTING, DICTATION_LANGUAGES } from './workbenchPreferences.ts';
+import { errorText } from './errorText.ts';
 
 export const EXCLUDED_FOLDERS_SETTING = 'analysis.excludedFolders';
 
@@ -304,44 +306,8 @@ export function parseSettingsFile(text: string): { readonly values: SettingValue
         return { values: {}, error: null };
     }
     try {
-        return { values: cleanSettings(JSON.parse(stripJsonComments(text))), error: null };
+        return { values: cleanSettings(JSON.parse(stripJsonc(text))), error: null };
     } catch (error) {
-        return { values: {}, error: error instanceof Error ? error.message : String(error) };
+        return { values: {}, error: errorText(error) };
     }
-}
-
-/** Removes comments and trailing commas outside strings. */
-export function stripJsonComments(text: string): string {
-    let out = '';
-    let inString = false;
-    for (let i = 0; i < text.length; i++) {
-        const char = text[i];
-        const next = text[i + 1];
-        if (inString) {
-            out += char;
-            if (char === '\\') {
-                out += next ?? '';
-                i++;
-            } else if (char === '"') {
-                inString = false;
-            }
-            continue;
-        }
-        if (char === '"') {
-            inString = true;
-            out += char;
-        } else if (char === '/' && next === '/') {
-            while (i < text.length && text[i] !== '\n') { i++; }
-            out += '\n';
-        } else if (char === '/' && next === '*') {
-            i += 2;
-            while (i < text.length && !(text[i] === '*' && text[i + 1] === '/')) { i++; }
-            i++;
-        } else if (char === ',' && /^\s*[}\]]/.test(text.slice(i + 1))) {
-            // A trailing comma: dropped.
-        } else {
-            out += char;
-        }
-    }
-    return out;
 }

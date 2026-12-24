@@ -69,14 +69,11 @@ test('a file session gets a nonce id, its output folder under fileAnalysis and t
         assert.equal(session.hash256, crypto.createHash('sha256').update(fs.readFileSync(target)).digest('hex'));
         assert.equal(session.outputDirectory, `sample.module_XR_file_${session.id}`);
         assert.equal(session.outputPath, path.join(context.storageUri.fsPath, 'fileAnalysis', session.outputDirectory));
-        assert.ok(session.requiredFiles instanceof Map && session.requiredFiles.size === 0);
-        assert.ok(session.templatePaths instanceof Map && session.templatePaths.size === 0);
         assert.deepEqual(session.metadata, {});
-        assert.equal('directoriesToAnalyze' in session, false);
         assert.equal('filesToHash' in session, false);
         assert.deepEqual(Object.keys(session), [
             'id', 'targetPath', 'targetType', 'targetName', 'analysisMode', 'isDeep', 'status', 'startTime',
-            'hash256', 'outputDirectory', 'outputPath', 'requiredFiles', 'templatePaths', 'metadata',
+            'hash256', 'outputDirectory', 'outputPath', 'metadata',
         ]);
 
         assert.equal(registry.getSession(session.id), session);
@@ -97,9 +94,8 @@ test('a directory session has no hash, lives under directoryAnalysis and starts 
         assert.equal(session.targetName, 'my.project');
         assert.equal(session.outputDirectory, `my_LivePanel_directory_${session.id}`);
         assert.equal(session.outputPath, path.join(context.storageUri.fsPath, 'directoryAnalysis', session.outputDirectory));
-        assert.deepEqual(session.directoriesToAnalyze, []);
         assert.deepEqual(session.filesToHash, []);
-        assert.deepEqual(Object.keys(session).slice(-2), ['directoriesToAnalyze', 'filesToHash']);
+        assert.deepEqual(Object.keys(session).slice(-2), ['metadata', 'filesToHash']);
         assert.deepEqual(fired, [session]);
     });
 });

@@ -39,7 +39,7 @@ Stories #1159 and #1175. Design: [README.md](README.md). About 15 minutes with a
 
 ## 5. Headset (Quest Browser)
 
-1. Open the scene on the headset **from this computer's browser**: a headset on the LAN is a guest and is never offered the microphone (expected).
+1. Open the scene on the headset **from this computer's browser**: a headset on the LAN is a guest: its microphone talks to the room, never to the chat (expected).
 2. With a local headset link and the model already downloaded from the desktop, hold **Y** or **B** and speak. The answer shows on the panel under your view.
 
 ## 6. Local speech-to-text in every browser (#687, #1175)
@@ -52,3 +52,17 @@ The model is downloaded on first use (about 672 MB from huggingface.co), once pe
 4. The same in **Firefox**, **Chrome** and the **Code-XR IDE** (Windows, WebView2): no download card (the model is already there), the same live words.
 5. Disconnect the network: transcription still works.
 6. Speak for about 30 seconds with pauses: the words keep coming while you speak and the final text arrives quickly after the release. Recording stops by itself at two minutes.
+
+## Talking in the room, and "Code XR" (#367, #1227)
+
+Design: [room-voice.md](room-voice.md). With `/code-xr share on` and another device (a headset or a phone on the same network), and later somebody from another network.
+
+1. Open the scene here and on the other device: both arrive with the microphone crossed out. Click it on both: each hears the other, with a delay as in a call. The name over whoever speaks turns blue.
+2. Mute one with the microphone or **M**: the other hears nothing more.
+3. In the people panel of the other device, silence this person, then turn their volume down and up: it changes only there.
+4. Here, with the microphone open, say "Code XR, qué ha cambiado hoy": the edge of the window lights up green, the words appear in the chat panel, and two seconds after the last word it reaches Claude. The other device sees the name in green, and no light of its own.
+5. Say "Code XR", wait for the light, and then the prompt. Then again, and press **Esc**: nothing is sent.
+6. Say "Code XR, borra todo" **on the other device**, with the loudspeakers of this computer turned up: nothing lights up here and nothing reaches Claude.
+7. Talk normally for some minutes with the microphone open: nothing lights up by itself.
+8. In a headset: a short press of **Y** or **B** mutes and unmutes; with "Code XR" (only in a scene of this computer) a thin green ring appears around you, under your eyes. Turn, look down and walk: it must not bother.
+9. The same with somebody from another network through `/code-xr share internet on`.

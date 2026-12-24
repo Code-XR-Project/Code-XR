@@ -56,8 +56,8 @@
     idle: { color: '#94a3b8', en: '', es: '' }
   };
   let HINTS = {
-    en: { talk: 'Hold V to talk', talkVr: 'Hold Y or B to talk', offline: 'Not connected', choose: 'Choose a chat to talk', muted: 'Muted for you' },
-    es: { talk: 'Mantén V para hablar', talkVr: 'Mantén Y o B para hablar', offline: 'Sin conexión', choose: 'Elige un chat para hablar', muted: 'Silenciado para ti' }
+    en: { call: 'Say "Code XR" to talk', talk: 'Hold V to talk', talkVr: 'Hold Y or B to talk', offline: 'Not connected', choose: 'Choose a chat to talk', muted: 'Muted for you' },
+    es: { call: 'Di "Code XR" para hablar', talk: 'Mantén V para hablar', talkVr: 'Mantén Y o B para hablar', offline: 'Sin conexión', choose: 'Elige un chat para hablar', muted: 'Silenciado para ti' }
   };
   // What a sub-agent is doing, by the kind of its step.
   let ACTIONS = {
@@ -105,6 +105,7 @@
     // #1200: this page has asked to be greeted; the greeting on the panel, { text, until }, and what shows it.
     asked: false,
     client: null,
+    stopGreetings: null,
     greeting: null,
     banner: null,
     design: null,
@@ -146,6 +147,7 @@
     if (!options.agent && options.hears) { return options.muted ? HINTS[lang].muted : ''; }
     // Several chats and none chosen (#1169): the voice's chip asks which one.
     if (!options.agent) { return options.chats ? HINTS[lang].choose : HINTS[lang].offline; }
+    if (options.callable) { return HINTS[lang].call; }
     return options.immersive ? HINTS[lang].talkVr : HINTS[lang].talk;
   }
 
@@ -736,7 +738,7 @@
     let chat = state.chat || {};
     let tiles = [{
       key: 'main', name: state.agent?.label || chat.agent || 'AI', phase: state.phase, dot: PHASES[state.phase].color,
-      caption: captionOf(state.phase, { lang: state.lang, agent: state.agent, chats: state.chats, immersive: immersive, voiceOff: state.voiceOff, hears: state.hears, muted: state.muted })
+      caption: captionOf(state.phase, { lang: state.lang, agent: state.agent, chats: state.chats, callable: state.callable, immersive: immersive, voiceOff: state.voiceOff, hears: state.hears, muted: state.muted })
     }];
     let shown = state.crew.slice(0, MAX_TILES - 1);
     let more = state.crew.length - shown.length;
@@ -778,8 +780,9 @@
     let client = root.CodeXRCollaborationRuntime?.getClient?.(root);
     if (typeof client?.onMessage !== 'function') { return; }
     if (state.client !== client) {
+      state.stopGreetings?.();
       state.client = client;
-      client.onMessage('agent-greeting', function (message) { showGreeting(message?.payload); });
+      state.stopGreetings = client.onMessage('agent-greeting', function (message) { showGreeting(message?.payload); });
     }
     if (state.asked || root.document?.visibilityState === 'hidden' || !client.getState?.().peerId || root.CodeXRVoiceRuntime?.canSound?.() === false) { return; }
     // The tab keeps its own id: a reload is not a new arrival.
@@ -842,6 +845,7 @@
       state.voiceOff = !!seen?.disabledByHost;
       state.hears = !!seen?.hears;
       state.muted = seen?.readAloud === false;
+      state.callable = !!seen?.callable;
       state.lang = seen?.lang === 'es' ? 'es' : 'en';
     }
     let active = !!chat && !!state.faces[0] && state.wanted;
@@ -868,6 +872,9 @@
     root.clearInterval?.(state.timer);
     state.timer = null;
     state.unsubscribe?.();
+    state.stopGreetings?.();
+    state.stopGreetings = null;
+    state.client = null;
     state.active = false;
     screen()?.setIdleContent?.(null);
     screen()?.setIdleContentActive?.(false);

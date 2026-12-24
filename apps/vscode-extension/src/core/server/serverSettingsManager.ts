@@ -26,6 +26,8 @@ export interface ServerSettings {
         autoOpen: boolean;
         openMode: 'browser' | 'lateralPanel';
     };
+    /** Whether a server that starts opens to the local network, for who has its link (lanLinks.ts, #1220). */
+    localNetwork: boolean;
     remoteAccess: RemoteAccessSettings;
     configNonce: string;
     version: string;
@@ -46,6 +48,7 @@ export const DEFAULT_SERVER_SETTINGS: ServerSettings = {
         autoOpen: true,
         openMode: 'browser',
     },
+    localNetwork: true,
     remoteAccess: { ...DEFAULT_REMOTE_ACCESS_SETTINGS },
     configNonce: generateNonce(),
     version: '1.2.0',
@@ -58,14 +61,12 @@ export const DEFAULT_SERVER_SETTINGS: ServerSettings = {
 export class ServerSettingsManager {
     private static instance: ServerSettingsManager;
     private settings: ServerSettings;
-    private context: CoreContext;
     private readonly SETTINGS_FILENAME = 'server-settings.json';
     private settingsFilePath: string;
     private initializationPromise: Promise<void> | null = null;
     private initialized = false;
 
     private constructor(context: CoreContext) {
-        this.context = context;
         this.settings = { ...DEFAULT_SERVER_SETTINGS, configNonce: generateNonce() };
         this.settingsFilePath = path.join(context.globalStorageUri.fsPath, this.SETTINGS_FILENAME);
         this.ensureStorageDirectory();
@@ -110,24 +111,10 @@ export class ServerSettingsManager {
     }
 
     /**
-     * Backward-compatible restore entry point.
-     */
-    public async restoreServerSettings(): Promise<void> {
-        await this.ensureInitialized();
-    }
-
-    /**
      * Get current server settings.
      */
     public getServerSettings(): ServerSettings {
         return this.deepMerge({}, this.settings);
-    }
-
-    /**
-     * Get extension context.
-     */
-    public getExtensionContext(): CoreContext {
-        return this.context;
     }
 
     /**
@@ -218,112 +205,10 @@ export class ServerSettingsManager {
         return result;
     }
 
-    /**
-     * Get settings in legacy format for UI compatibility.
-     */
-    public getLegacyConfig(): {
-        httpMode: string;
-        port: number;
-        autoOpen: boolean;
-        openMode: string;
-        remoteAccessEnabled: boolean;
-    } {
-        let httpModeDisplay: string;
-
-        if (this.settings.mode === 'HTTP') {
-            httpModeDisplay = 'HTTP';
-        } else if (this.settings.https.certSource === 'default') {
-            httpModeDisplay = 'HTTPS (generated local certificates)';
-        } else {
-            const certInfo = this.settings.https.certPath && this.settings.https.keyPath
-                ? ` [Cert: ${this.settings.https.certPath}, Key: ${this.settings.https.keyPath}]`
-                : ' [Paths not configured]';
-            httpModeDisplay = `HTTPS (custom certificates)${certInfo}`;
-        }
-
-        return {
-            httpMode: httpModeDisplay,
-            port: this.settings.defaultPort,
-            autoOpen: this.settings.launch.autoOpen,
-            openMode: this.settings.launch.openMode === 'browser' ? 'Browser' : 'Lateral Panel',
-            remoteAccessEnabled: this.settings.remoteAccess.enabled,
-        };
-    }
-
-    /**
-     * Update settings from legacy format.
-     */
-    public async updateFromLegacyConfig(updates: any): Promise<void> {
-        await this.ensureInitialized();
-
-        const newUpdates: Partial<ServerSettings> = {};
-
-        if (updates.httpMode) {
-            if (updates.httpMode === 'HTTP') {
-                newUpdates.mode = 'HTTP';
-            } else if (updates.httpMode === 'HTTPS (generated local certificates)') {
-                newUpdates.mode = 'HTTPS';
-                newUpdates.https = {
-                    ...this.settings.https,
-                    certSource: 'default',
-                };
-            } else if (updates.httpMode === 'HTTPS (custom certificates)') {
-                newUpdates.mode = 'HTTPS';
-                newUpdates.https = {
-                    ...this.settings.https,
-                    certSource: 'custom',
-                };
-            }
-        }
-
-        if (updates.customCertPath !== undefined || updates.customKeyPath !== undefined) {
-            const currentHttps = newUpdates.https || this.settings.https;
-            newUpdates.https = {
-                ...currentHttps,
-                ...(updates.customCertPath !== undefined && { certPath: updates.customCertPath }),
-                ...(updates.customKeyPath !== undefined && { keyPath: updates.customKeyPath }),
-            };
-        }
-
-        if (updates.port !== undefined) {
-            newUpdates.defaultPort = updates.port;
-        }
-
-        if (updates.autoOpen !== undefined || updates.openMode !== undefined) {
-            newUpdates.launch = {
-                ...this.settings.launch,
-                ...(updates.autoOpen !== undefined && { autoOpen: updates.autoOpen }),
-                ...(updates.openMode !== undefined && {
-                    openMode: updates.openMode === 'Browser' ? 'browser' : 'lateralPanel',
-                }),
-            };
-        }
-
-        if (updates.remoteAccessEnabled !== undefined) {
-            newUpdates.remoteAccess = {
-                ...this.settings.remoteAccess,
-                enabled: !!updates.remoteAccessEnabled,
-            };
-        }
-
-        await this.updateServerSettings(newUpdates);
-    }
-
     private normalizePersistedSettings(savedSettings: Partial<ServerSettings>): ServerSettings {
         const mergedSettings = this.deepMerge(DEFAULT_SERVER_SETTINGS, savedSettings);
-        // One-shot migration: cross-network is now enabled by default, but
-        // saved values win over defaults on merge and every pre-existing
-        // install persisted `enabled: false`. A file without the marker
-        // predates the new default: flip it once and seal the marker, so a
-        // user who disables it afterwards keeps their choice forever.
-        const remoteAccess = { ...mergedSettings.remoteAccess };
-        if (!savedSettings.remoteAccess?.enabledByDefaultApplied) {
-            remoteAccess.enabled = true;
-            remoteAccess.enabledByDefaultApplied = true;
-        }
         return {
             ...mergedSettings,
-            remoteAccess,
             configNonce: mergedSettings.configNonce || DEFAULT_SERVER_SETTINGS.configNonce,
         };
     }

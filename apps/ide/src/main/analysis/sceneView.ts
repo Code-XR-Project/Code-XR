@@ -151,11 +151,6 @@ export async function enterSceneXr(win: BrowserWindow): Promise<void> {
     }
 }
 
-/** The URL the window's scene shows, for the smoke run and tests. */
-export function sceneUrlOf(win: BrowserWindow): string | null {
-    return views.get(win.id)?.webContents.getURL() ?? null;
-}
-
 /** The window whose scene view `contents` is, or null: anything else that sends is not a scene. */
 export function windowOfScene(contents: WebContents): BrowserWindow | null {
     for (const [windowId, view] of views) {

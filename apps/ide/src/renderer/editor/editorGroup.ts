@@ -28,6 +28,7 @@ import { EDITORCONFIG_NAME, editorConfigFolders, parseEditorConfig, resolveEdito
 import { FORMAT_TIMEOUT_MS, indentationOf, saveRules, whitespaceEdits, type AutoSave, type FileSettings, type SaveReason } from './saveTransforms.ts';
 import { createClosedEditors } from './closedEditors.ts';
 import { askConfirm } from '../confirmDialog.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * The editor area (#14): one model per open file, and one or two editor
@@ -1028,7 +1029,7 @@ export function createEditorGroup(
             try {
                 await formatActive();
             } catch (error) {
-                callbacks.onStatus(`${doc.path} was saved without formatting: ${error instanceof Error ? error.message : String(error)}`);
+                callbacks.onStatus(`${doc.path} was saved without formatting: ${errorText(error)}`);
             }
         }
         const cursorLines = reason === 'afterDelay' && isActive
@@ -1736,7 +1737,7 @@ export function createEditorGroup(
                 try {
                     after = applyTextEdits(bom ? content.text.slice(BOM.length) : content.text, file.edits);
                 } catch (error) {
-                    return { applied: [], error: error instanceof Error ? error.message : String(error) };
+                    return { applied: [], error: errorText(error) };
                 }
                 closed.push({ path: file.path, before: content.text, after: bom ? BOM + after : after, mtimeMs: content.mtimeMs });
             }
@@ -1978,7 +1979,7 @@ export function createEditorGroup(
             try {
                 return await formatActive();
             } catch (error) {
-                callbacks.onStatus(`Could not format ${doc.path}: ${error instanceof Error ? error.message : String(error)}`);
+                callbacks.onStatus(`Could not format ${doc.path}: ${errorText(error)}`);
                 return true;
             }
         },
@@ -2094,7 +2095,7 @@ export function createEditorGroup(
             try {
                 result = await api.saveAs(doc.path, fileText(doc));
             } catch (error) {
-                const message = (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+                const message = errorText(error);
                 callbacks.onStatus(`Could not save ${doc.path} as another file: ${message}`);
                 return;
             }
@@ -2127,7 +2128,7 @@ export function createEditorGroup(
             try {
                 content = await api.readFile(doc.path);
             } catch (error) {
-                callbacks.onStatus(`Could not revert ${doc.path}: ${error instanceof Error ? error.message : String(error)}`);
+                callbacks.onStatus(`Could not revert ${doc.path}: ${errorText(error)}`);
                 return;
             }
             if (content.kind !== 'text' || docs.get(doc.path) !== doc) {

@@ -1,3 +1,5 @@
+import { escapeHtml } from '../../common/escapeHtml';
+import type * as http from 'http';
 import { CODEXR_BRAND_MARK_SVG } from './brandMark';
 
 /**
@@ -248,7 +250,7 @@ document.querySelector('#anonymous').onclick=()=>enter('');
 
 /**
  * Shown instead of raw JSON when a guest opens an invitation link that is
- * expired, already consumed, or malformed.
+ * expired, already consumed, or malformed, or that is not for them any more.
  */
 export function renderInvitationErrorPage(title: string, message: string): string {
     const body = `<div class="card">
@@ -260,10 +262,12 @@ export function renderInvitationErrorPage(title: string, message: string): strin
     return shell('Code-XR · invitation unavailable', body);
 }
 
-function escapeHtml(value: string): string {
-    return value
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
+/** Sends one of these pages. Everything they need is inlined, so the policy stays as tight as the pairing flow requires. */
+export function sendGuestPage(response: http.ServerResponse, statusCode: number, html: string): void {
+    response.writeHead(statusCode, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'Content-Security-Policy': "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'",
+    });
+    response.end(html);
 }

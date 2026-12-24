@@ -950,8 +950,6 @@ export const IPC_CHANNELS = {
     ...PREVIEW_IPC_CHANNELS,
 } as const;
 
-export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
-
 export const ALLOWED_IPC_CHANNELS: ReadonlySet<string> = new Set(Object.values(IPC_CHANNELS));
 
 /** Events the main process sends to the renderer (main -> renderer only, never invoked). */

@@ -1,3 +1,5 @@
+import { isRecord } from '../common/jsonRecord';
+
 import * as fs from 'fs';
 import {
     ComparisonSource,
@@ -47,10 +49,6 @@ interface CachedCommitEligibility {
 }
 
 const ELIGIBILITY_CACHE_VERSION = 'git-analysis-eligibility-v1';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return !!value && typeof value === 'object' && !Array.isArray(value);
-}
 
 export function validateGitAnalysisPayload(value: unknown): GitPayloadValidation {
     if (!Array.isArray(value)) {

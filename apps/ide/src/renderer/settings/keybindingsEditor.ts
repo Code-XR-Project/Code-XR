@@ -8,6 +8,7 @@ import {
     conflictsOf, createKeyRecorder, keybindingCounts, keybindingRows, keyCaps, KEYBINDINGS_TAB_ID, sortKeybindingRows,
     type KeybindingFilter, type KeybindingRow, type KeybindingSort, type KeybindingSource,
 } from './keybindingsModel.ts';
+import { errorText } from '../../shared/errorText.ts';
 import './settingsEditor.css';
 import './keybindingsEditor.css';
 
@@ -98,7 +99,7 @@ export function createKeybindingsEditor(deps: KeybindingsEditorDeps): Keybinding
 
     function save(entries: UserKeybinding[], what: string, onFail: () => void): void {
         deps.api.update(entries).then(show, (error: unknown) => {
-            deps.onError(t('keybindings.couldNotChange', { what, error: String(error).replace(/^Error invoking remote method '[^']*': (Error: )?/, '') }));
+            deps.onError(t('keybindings.couldNotChange', { what, error: errorText(error) }));
             onFail();
         });
     }

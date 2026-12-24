@@ -1,9 +1,8 @@
 import { randomBytes } from 'crypto';
 import type * as http from 'http';
-import { AUTO_AVATAR_ID, sanitizeCollaborationName, type CollaborationProfile } from '../../collaboration/collaborationProfile';
+import { AUTO_AVATAR_ID, DEFAULT_COLLABORATION_PROFILE, sanitizeCollaborationName, type CollaborationProfile } from '../../collaboration/collaborationProfile';
 import { CollaborationProfileManager } from '../../collaboration/collaborationProfileManager';
-import { CODEXR_COLLABORATION_RUNTIME_OUTPUT_NAME } from '../../analysis/scene-assets/collaborationComponentAsset';
-import { readJsonBody, sendErrorResponse } from '../http/httpRespond';
+import { COLLABORATION_RUNTIME } from '../../analysis/scene-assets/sceneAssets';
 import { renderVisitorNamePage } from '../remote/pairingPage';
 
 /**
@@ -11,7 +10,7 @@ import { renderVisitorNamePage } from '../remote/pairingPage';
  * Guests from other networks write theirs while they are paired; these have no
  * pairing, so the first page of a shared scene they open is one that asks. It
  * is asked once per scene: the answer is a cookie of the browser, and goes with
- * its room socket.
+ * its room socket. They change it later from the panel of people (nameChange.ts).
  */
 export class VisitorNames {
     /** Of this server: the answer given to another scene is not asked for again as if it were for this one. */
@@ -22,7 +21,7 @@ export class VisitorNames {
     constructor(
         port: number,
         private readonly isLocal: (request: http.IncomingMessage) => boolean,
-        private readonly isVisitor: (request: http.IncomingMessage) => boolean,
+        public readonly isVisitor: (request: http.IncomingMessage) => boolean,
     ) {
         this.cookie = `codexr_visitor_${port}`;
     }
@@ -51,31 +50,22 @@ export class VisitorNames {
             return CollaborationProfileManager.getInstance()?.getConfiguration().profile ?? null;
         }
         const name = this.isVisitor(request) ? this.answerOf(request)?.name : '';
-        return name ? { identityMode: 'custom', customName: name, avatarId: AUTO_AVATAR_ID } : null;
+        return name ? this.profileCalled(name) : null;
+    }
+
+    /** A visitor chooses their name and nothing else; without one they are User1, User2.... */
+    public profileCalled(customName: string): CollaborationProfile {
+        return customName ? { identityMode: 'custom', customName, avatarId: AUTO_AVATAR_ID } : { ...DEFAULT_COLLABORATION_PROFILE };
     }
 
     /** The page that asks, in the place of one that joins a room, to a visitor who has not answered for this scene; else `html`. */
     public pageFor(request: http.IncomingMessage, html: string): string {
-        const asks = html.includes(CODEXR_COLLABORATION_RUNTIME_OUTPUT_NAME) && this.isVisitor(request) && this.answerOf(request)?.scene !== this.scene;
+        const asks = html.includes(COLLABORATION_RUNTIME.outputName) && this.isVisitor(request) && this.answerOf(request)?.scene !== this.scene;
         return asks ? renderVisitorNamePage() : html;
     }
 
-    /** `POST { name }`; an empty one goes in as User1, User2.... */
-    public async handleAnswer(request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
-        if (request.method !== 'POST') {
-            sendErrorResponse(response, 405, 'Method not allowed');
-            return;
-        }
-        const given = await readJsonBody(request).then((body) => body.name, () => null);
-        const name = sanitizeCollaborationName(given);
-        if (typeof given !== 'string' || (given.trim() && !name)) {
-            sendErrorResponse(response, 400, 'A name has between 2 and 32 characters');
-            return;
-        }
-        response.writeHead(204, {
-            'Cache-Control': 'no-store',
-            'Set-Cookie': `${this.cookie}=${this.scene}.${encodeURIComponent(name)}; HttpOnly; SameSite=Lax; Path=/`,
-        });
-        response.end();
+    /** The answer of a visitor, for this scene. */
+    public cookieFor(name: string): string {
+        return `${this.cookie}=${this.scene}.${encodeURIComponent(name)}; HttpOnly; SameSite=Lax; Path=/`;
     }
 }

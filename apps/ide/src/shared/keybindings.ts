@@ -1,4 +1,5 @@
-import { stripJsonComments } from './settings.ts';
+import { stripJsonc } from '@codexr/mcp-config/jsonc.js';
+import { errorText } from './errorText.ts';
 
 /**
  * User keybindings (#18, part 3): the file format, its validation and how it
@@ -174,9 +175,9 @@ export function parseKeybindingsFile(text: string | null): { readonly entries: U
     }
     let parsed: unknown;
     try {
-        parsed = JSON.parse(stripJsonComments(text));
+        parsed = JSON.parse(stripJsonc(text));
     } catch (error) {
-        return { entries: [], errors: [`The keybindings file is not valid JSON: ${error instanceof Error ? error.message : String(error)}`] };
+        return { entries: [], errors: [`The keybindings file is not valid JSON: ${errorText(error)}`] };
     }
     return cleanUserKeybindings(parsed);
 }

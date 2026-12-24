@@ -7,15 +7,10 @@ export type RemoteAccessProvider = 'cloudflare-quick';
 export type RemoteAccessStatus = 'stopped' | 'starting' | 'shared' | 'error';
 
 export interface RemoteAccessSettings {
+    /** Every server that starts is shared by itself. Off by default (#1226); one server can be shared either way. */
     enabled: boolean;
     provider: RemoteAccessProvider;
-    /**
-     * One-shot migration marker: cross-network became enabled by default, and
-     * settings persisted before that carried `enabled: false` (saved values
-     * win over defaults on merge). Its absence means the stored value predates
-     * the new default and gets flipped once; once sealed, the user's own
-     * choice always wins.
-     */
+    /** Left by versions whose default was on; still written, so that such a version keeps the person's choice. */
     enabledByDefaultApplied?: boolean;
 }
 
@@ -26,6 +21,8 @@ export interface RemoteAccessState {
     pendingRequests: number;
     /** Why the link may not open yet, for the person who shares it (publicLinkCheck.ts); absent while it opens from here. */
     linkAdvice?: string;
+    /** Whether its guests read the words of the AI chat (#1219); no share starts so. */
+    guestsReadChat?: boolean;
     error?: string;
 }
 
@@ -40,7 +37,7 @@ export interface AuthenticatedCollaborationSession {
 }
 
 export const DEFAULT_REMOTE_ACCESS_SETTINGS: RemoteAccessSettings = {
-    enabled: true,
+    enabled: false,
     provider: 'cloudflare-quick',
     enabledByDefaultApplied: true,
 };
@@ -51,7 +48,7 @@ export const DEFAULT_REMOTE_ACCESS_STATE: RemoteAccessState = {
 };
 
 /**
- * The origin cloudflared forwards to. Servers listen on 0.0.0.0 (IPv4 only),
+ * The origin cloudflared forwards to. Servers listen on 127.0.0.1 (IPv4 only),
  * and on Windows `localhost` resolves to `::1` first, where nothing listens:
  * the tunnel then comes up but every request through it fails (#159). The
  * IPv4 loopback is always where the server is.

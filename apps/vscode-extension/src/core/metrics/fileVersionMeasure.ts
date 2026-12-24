@@ -39,14 +39,17 @@ async function writeVersion(root: string, side: string, relative: string, text: 
     return target;
 }
 
+const isSafe = (version: FileVersions): boolean => isSafeRelativePath(version.path) && (!version.oldPath || isSafeRelativePath(version.oldPath));
+
 /**
- * The delta of each file between its two versions. Files with an unsafe path
- * are returned unmeasured; a failed backend run rejects.
+ * The backend's answer about both versions of every file, `relativePath`
+ * under BEFORE_DIR or AFTER_DIR. Files with an unsafe path are left out; a
+ * failed run rejects.
  */
-export async function measureFileVersions(versions: readonly FileVersions[], run: FileSetMetricsRunner, options: MeasureVersionsOptions = {}): Promise<FileVersionDelta[]> {
-    const safe = versions.filter((version) => isSafeRelativePath(version.path) && (!version.oldPath || isSafeRelativePath(version.oldPath)));
+export async function runOnFileVersions(versions: readonly FileVersions[], run: FileSetMetricsRunner, options: MeasureVersionsOptions = {}): Promise<unknown> {
+    const safe = versions.filter(isSafe);
     if (safe.length === 0) {
-        return fileVersionDeltas(versions, []);
+        return [];
     }
     const root = await fs.promises.mkdtemp(path.join(options.tempRoot ?? os.tmpdir(), 'codexr-versions-'));
     try {
@@ -59,11 +62,19 @@ export async function measureFileVersions(versions: readonly FileVersions[], run
                 files.push(await writeVersion(root, AFTER_DIR, version.path.replace(/\\/g, '/'), version.after));
             }
         }
-        const payload = files.length > 0 ? await run(root, files, options.signal) : [];
-        return fileVersionDeltas(versions.map((version) => (safe.includes(version) ? version : { ...version, before: null, after: null })), payload);
+        return files.length > 0 ? await run(root, files, options.signal) : [];
     } finally {
         await fs.promises.rm(root, { recursive: true, force: true }).catch(() => undefined);
     }
+}
+
+/**
+ * The delta of each file between its two versions. Files with an unsafe path
+ * are returned unmeasured; a failed backend run rejects.
+ */
+export async function measureFileVersions(versions: readonly FileVersions[], run: FileSetMetricsRunner, options: MeasureVersionsOptions = {}): Promise<FileVersionDelta[]> {
+    const payload = await runOnFileVersions(versions, run, options);
+    return fileVersionDeltas(versions.map((version) => (isSafe(version) ? version : { ...version, before: null, after: null })), payload);
 }
 
 /** #948: the delta of one file between two texts (null: the file does not exist on that side). */

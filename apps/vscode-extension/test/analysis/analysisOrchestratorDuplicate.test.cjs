@@ -101,3 +101,19 @@ for (const scenario of SCENARIOS) {
         });
     });
 }
+
+test('a finished analysis whose page is still served offers to open it (#1218)', async () => {
+    await withOrchestrator(async ({ registry, AnalysisOrchestrator, fake, context, workRoot }) => {
+        const target = path.join(workRoot, 'dup.ts');
+        fs.writeFileSync(target, 'let a = 1;\n');
+        const { session: existing } = await registry.createSession({ targetPath: target, analysisMode: 'XR', targetType: 'file', context });
+        registry.updateSessionStatus(existing.id, 'monitoring');
+        const { getActiveServerRegistry } = require('../../out/core/server/registry/activeServerRegistry.js');
+        const server = getActiveServerRegistry().registerServer({ port: 3000, url: 'http://localhost:3000', launchMode: 'browser', certMode: 'http', timestamp: 1, metadata: { sessionId: existing.id } });
+        fake.queueAnswer('Open');
+        await AnalysisOrchestrator.orchestrateAnalysis(target, 'XR', 'file', context, false);
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.deepEqual(fake.messages[0].items, ['Open', 'Open Active Analyses']);
+        assert.deepEqual(fake.executedCommands, [{ id: 'codeXR.activeServers.open', args: [server.id] }]);
+    });
+});

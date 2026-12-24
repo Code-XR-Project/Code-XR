@@ -137,11 +137,14 @@ export class VisualizationRestorer {
             // Launch the visualization using the existing server launcher
             logger.debug(() => `BROWSE-VISUALIZATIONS: Launching server for visualization "${visualization.name}" with file: ${visualization.indexPath}`);
             
-            await launchServerWithFile(
+            const launch = await launchServerWithFile(
                 this.context,
                 visualization.indexPath,
                 visualization.name // Use the extracted name as customName
             );
+            if (!launch.success) {
+                throw new Error(launch.error || 'Unknown error');
+            }
 
             logger.debug(() => `BROWSE-VISUALIZATIONS: Successfully launched visualization "${visualization.name}"`);
             void vscode.window.showInformationMessage(`Launched visualization: ${visualization.name}`);
@@ -209,12 +212,5 @@ export class VisualizationRestorer {
             logger.error('BROWSE-VISUALIZATIONS: Error during reset:', error);
             void vscode.window.showErrorMessage(`Failed to reset visualizations: ${error instanceof Error ? error.message : String(error)}`);
         }
-    }
-
-    /**
-     * Get the visualize-data directory path
-     */
-    public getVisualizeDataPath(): string {
-        return this.visualizeDataPath;
     }
 }

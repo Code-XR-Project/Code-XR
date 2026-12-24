@@ -7,26 +7,14 @@
 import type { AgentTraceEvent } from './agentFlowModels';
 import { classifyShellCommand, parseApplyPatch, searchHitsFromOutput, unwrapShell } from './shellCommandClassifier';
 import { parseCodexMcpToolName } from './mcpServers';
-
-type Json = Record<string, unknown>;
-
-function asObject(value: unknown): Json | null {
-    return value && typeof value === 'object' && !Array.isArray(value) ? value as Json : null;
-}
+import { asRecord, parseRecord, type JsonRecord as Json } from '../common/jsonRecord';
 
 function str(value: unknown): string | undefined {
     return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
 function parseJson(value: unknown): Json | null {
-    if (typeof value !== 'string') {
-        return asObject(value);
-    }
-    try {
-        return asObject(JSON.parse(value));
-    } catch {
-        return null;
-    }
+    return typeof value === 'string' ? parseRecord(value) : asRecord(value);
 }
 
 function commandText(command: unknown): string | undefined {
@@ -47,7 +35,7 @@ type CallKind = 'execute' | 'write' | 'read' | 'search' | 'mcp';
 
 function userText(item: Json): string {
     return (Array.isArray(item.content) ? item.content : [])
-        .map((part) => str(asObject(part)?.text) ?? '')
+        .map((part) => str(asRecord(part)?.text) ?? '')
         .join(' ')
         .trim();
 }
@@ -55,13 +43,13 @@ function userText(item: Json): string {
 /** A call's arguments: a custom tool's raw input, a local shell's action, or the JSON arguments. */
 function callArguments(kind: string, item: Json): Json {
     if (kind === 'custom_tool_call') { return { input: item.input }; }
-    if (kind === 'local_shell_call') { return asObject(item.action) ?? {}; }
+    if (kind === 'local_shell_call') { return asRecord(item.action) ?? {}; }
     return parseJson(item.arguments) ?? {};
 }
 
 /** A call's exit code, from the output's metadata or the output itself. */
 function outputExitCode(output: Json | null): number | undefined {
-    const metadata = asObject(output?.metadata);
+    const metadata = asRecord(output?.metadata);
     const code = metadata?.exit_code ?? output?.exit_code;
     return typeof code === 'number' ? code : undefined;
 }
@@ -106,6 +94,12 @@ function shellStep(id: string, at: number, name: string, command: string): StepE
     return step;
 }
 
+/** What the person typed in a user message, or null for the context Codex adds as theirs. */
+export function rolloutPrompt(item: Record<string, unknown>): string | null {
+    const text = userText(item);
+    return text && !SYNTHETIC_PREFIXES.some((prefix) => text.startsWith(prefix)) ? text : null;
+}
+
 export class CodexRolloutParser {
     private readonly calls = new Map<string, CallKind>();
     /** A search's command, until its output names the hits. */
@@ -132,7 +126,7 @@ export class CodexRolloutParser {
         this.lastAt = at;
         // Current rollouts wrap each item as {timestamp, type, payload}; early ones wrote items bare.
         const type = str(entry.type);
-        const payload = asObject(entry.payload);
+        const payload = asRecord(entry.payload);
         if (payload && type && ENVELOPE_TYPES.has(type)) {
             return this.envelopeEvents(type, payload, at);
         }
@@ -166,7 +160,7 @@ export class CodexRolloutParser {
      * an `mcp` step, and a server not seen yet joins the loaded ones.
      */
     private mcpCallBegin(payload: Json, at: number): AgentTraceEvent[] {
-        const invocation = asObject(payload.invocation);
+        const invocation = asRecord(payload.invocation);
         const server = str(invocation?.server);
         const tool = str(invocation?.tool);
         const id = str(payload.call_id);
@@ -204,8 +198,8 @@ export class CodexRolloutParser {
     }
 
     private userMessage(item: Json, at: number): AgentTraceEvent[] {
-        const text = userText(item);
-        if (!text || SYNTHETIC_PREFIXES.some((prefix) => text.startsWith(prefix))) {
+        const text = rolloutPrompt(item);
+        if (!text) {
             return [];
         }
         const events: AgentTraceEvent[] = [];

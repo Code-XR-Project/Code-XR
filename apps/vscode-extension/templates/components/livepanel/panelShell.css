@@ -1,7 +1,8 @@
 /**
  * Shared LivePanel page shell styles (companion to panelShell.js).
- * Currently: the fixed live-updates indicator shown by showLiveStatus().
- * Its colors are set inline by panelShell.js per connection state.
+ * The fixed live-updates indicator shown by showLiveStatus(), whose colors are
+ * set inline by panelShell.js per connection state, and the entrance of the
+ * toasts of showNotification().
  */
 
 .live-status {
@@ -14,4 +15,15 @@
   z-index: 1000;
   transition: all 0.3s ease;
   font-family: inherit;
+}
+
+@keyframes slideIn {
+  from {
+    transform: translateX(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
 }

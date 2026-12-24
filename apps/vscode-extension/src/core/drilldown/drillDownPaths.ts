@@ -1,4 +1,5 @@
 import * as path from 'path';
+import { isSameOrInside } from '../common/containment';
 import type { DrillCrumb, DrillTarget, DrillTargetKind } from './drillDownModels';
 
 /**
@@ -7,12 +8,6 @@ import type { DrillCrumb, DrillTarget, DrillTargetKind } from './drillDownModels
  * else the analysed folder (directory session) or the file's own folder
  * (file session). Nothing above it is ever analysed.
  */
-
-/** True when `candidate` is `root` or inside it. */
-export function isInside(root: string, candidate: string, platformPath: typeof path = path): boolean {
-    const relative = platformPath.relative(platformPath.resolve(root), platformPath.resolve(candidate));
-    return relative === '' || (!relative.startsWith('..') && !platformPath.isAbsolute(relative));
-}
 
 /**
  * The boundary root of a session: the deepest workspace folder containing
@@ -27,7 +22,7 @@ export function resolveBoundaryRoot(
     const target = platformPath.resolve(targetPath);
     const containing = workspaceFolders
         .map((folder) => platformPath.resolve(folder))
-        .filter((folder) => isInside(folder, target, platformPath))
+        .filter((folder) => isSameOrInside(folder, target, platformPath))
         .sort((left, right) => right.length - left.length);
     if (containing.length) {
         return containing[0];
@@ -37,7 +32,7 @@ export function resolveBoundaryRoot(
 
 /** `absolutePath` relative to the root with forward slashes ('' for the root), or null when outside. */
 export function toRelative(root: string, absolutePath: string, platformPath: typeof path = path): string | null {
-    if (!isInside(root, absolutePath, platformPath)) {
+    if (!isSameOrInside(root, absolutePath, platformPath)) {
         return null;
     }
     const relative = platformPath.relative(platformPath.resolve(root), platformPath.resolve(absolutePath));
@@ -85,7 +80,7 @@ export function resolveScenePath(
         }
     }
     for (const candidate of candidates) {
-        if (isInside(boundaryRoot, candidate, platformPath)) {
+        if (isSameOrInside(boundaryRoot, candidate, platformPath)) {
             return candidate;
         }
     }
@@ -113,12 +108,6 @@ export function buildCrumbs(target: DrillTarget, home: DrillTarget, rootLabel: s
         crumbs.push({ kind, relativePath, label: parts[index], home: isHome(kind, relativePath) });
     }
     return crumbs;
-}
-
-/** The folder that holds a target ('' for top-level entries). */
-export function parentOf(relativePath: string): string {
-    const index = relativePath.lastIndexOf('/');
-    return index < 0 ? '' : relativePath.slice(0, index);
 }
 
 export function sameTarget(left: DrillTarget | null | undefined, right: DrillTarget | null | undefined): boolean {

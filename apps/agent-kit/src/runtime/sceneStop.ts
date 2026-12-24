@@ -1,5 +1,9 @@
-import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
+import { isProcessAlive } from '@codexr/core/agent-flow/claudeCodeSessionRegistry';
+import { replaceFile } from '@codexr/core/common/replaceFile';
+
+export { isProcessAlive };
+export { parentPid, processAncestors } from '@codexr/core/host/processTree';
 
 /**
  * Stopping a scene that ANOTHER `codexr` process serves (#1126, KX3): the
@@ -7,8 +11,8 @@ import * as fs from 'node:fs';
  * asked to stop with SIGTERM, which runs its normal shutdown (servers closed,
  * scene record removed), and is only killed when it does not exit in time.
  *
- * Kept free of the core so the CLI's `codexr stop` and the unit tests load it
- * without starting anything.
+ * Of the core it uses only what asks the system about a process and writes a file, so the CLI's `codexr stop` and
+ * the unit tests load it without starting anything.
  */
 
 /**
@@ -44,15 +48,6 @@ export interface ProcessOps {
     sleep(ms: number): Promise<void>;
 }
 
-export function isProcessAlive(pid: number): boolean {
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch (error) {
-        return (error as NodeJS.ErrnoException).code === 'EPERM';
-    }
-}
-
 export const SYSTEM_PROCESS_OPS: ProcessOps = {
     alive: isProcessAlive,
     signal: (pid, signal) => {
@@ -60,44 +55,6 @@ export const SYSTEM_PROCESS_OPS: ProcessOps = {
     },
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
-
-/** The parent of a process, or null where it cannot be read (Windows, a process gone). */
-export function parentPid(pid: number): number | null {
-    if (pid === process.pid) {
-        return process.ppid;
-    }
-    try {
-        // /proc/<pid>/stat: "pid (comm) state ppid …"; comm may hold spaces and parentheses.
-        const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
-        const ppid = Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1]);
-        return Number.isInteger(ppid) && ppid > 0 ? ppid : null;
-    } catch {
-        // No /proc (macOS): ask ps.
-    }
-    if (process.platform === 'win32') {
-        return null;
-    }
-    try {
-        const ppid = Number(execFileSync('ps', ['-o', 'ppid=', '-p', String(pid)], { encoding: 'utf8', timeout: 500 }).trim());
-        return Number.isInteger(ppid) && ppid > 0 ? ppid : null;
-    } catch {
-        return null;
-    }
-}
-
-/** A process' ancestors, nearest first, at most `depth`, stopping before init (pid 1). */
-export function processAncestors(pid: number, depth = 6, parentOf: (pid: number) => number | null = parentPid): number[] {
-    const out: number[] = [];
-    let current: number | null = pid;
-    while (out.length < depth && current !== null) {
-        current = parentOf(current);
-        if (current === null || current <= 1 || out.includes(current)) {
-            break;
-        }
-        out.push(current);
-    }
-    return out;
-}
 
 /**
  * Whether a scene belongs to the agent session a hook runs for: the same
@@ -124,6 +81,11 @@ export function readRawSceneRecord(sceneFile: string): SceneProcessRecord | null
     } catch {
         return null;
     }
+}
+
+/** Writes the scene record, only for this user to read: it says how to talk to the scene. The project's other chats never find it half written. */
+export async function writeSceneRecord(sceneFile: string, record: SceneProcessRecord): Promise<void> {
+    await replaceFile(sceneFile, JSON.stringify(record, null, 2), { mode: 0o600 });
 }
 
 /**

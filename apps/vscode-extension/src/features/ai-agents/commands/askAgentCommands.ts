@@ -1,5 +1,5 @@
-import * as childProcess from 'child_process';
 import * as vscode from 'vscode';
+import { runGit } from '../../../core/common/gitCli';
 import { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
 import { HOTSPOT_INTENTS, hotspotListText, type HotspotIntent } from '../../../core/agent-prompts/hotspotPrompt';
 import { formatProblems, type MentionProblem } from '../../../core/agent-prompts/contextMentions';
@@ -202,10 +202,7 @@ function diffValue(root: vscode.Uri | undefined): Promise<string> {
     if (!root || root.scheme !== 'file') {
         return Promise.resolve('');
     }
-    return new Promise((resolve) => {
-        childProcess.execFile('git', ['-C', root.fsPath, 'diff', 'HEAD', '--'], { maxBuffer: 16 * 1024 * 1024, timeout: 15_000, windowsHide: true },
-            (error, stdout) => resolve(error ? '' : String(stdout)));
-    });
+    return runGit(root.fsPath, ['diff', 'HEAD', '--'], { maxOutputBytes: 16 * 1024 * 1024, timeoutMs: 15_000 }).then(({ stdout }) => stdout, () => '');
 }
 
 async function placeholderValue(placeholder: PromptPlaceholder, measured: MeasuredFunctionsSource, root: vscode.Uri | undefined): Promise<string> {

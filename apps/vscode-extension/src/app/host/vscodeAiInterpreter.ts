@@ -10,7 +10,8 @@
  */
 import * as vscode from 'vscode';
 import type { HostAiAnswer, HostAiRequest } from '../../core/host/codeXRHost';
-import { claudeOnPath, interpretWithClaudeCode, type ClaudeCodeLaunch } from '../../core/voice/claudeCodeInterpreter';
+import { claudeOnPath, type ClaudeCodeLaunch } from '../../core/agent-cli/claudeCli';
+import { interpretWithClaudeCode } from '../../core/voice/claudeCodeInterpreter';
 import { getLogger } from '../../platform/logging/sink';
 
 const logger = getLogger('VOICE_AI');

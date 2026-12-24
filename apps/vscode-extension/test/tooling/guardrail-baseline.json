@@ -24,20 +24,16 @@
     },
     "catch.consoleOnly": 0,
     "catch.emptyNoComment": 0,
-    "any.total": 82,
+    "any.total": 62,
     "any.byModule": {
       "app": 8,
-      "core/analysis": 13,
-      "core/charts": 6,
-      "core/python-env": 5,
-      "core/server": 9,
+      "core/analysis": 6,
+      "core/charts": 5,
+      "core/python-env": 4,
+      "core/server": 7,
       "features/active-servers": 1,
       "features/analysis": 10,
-      "features/examples": 3,
-      "features/learn-more": 1,
-      "features/servers": 1,
-      "features/visualization-settings": 3,
-      "features/visualize-data": 10,
+      "features/visualize-data": 9,
       "platform": 12
     },
     "suppressions.total": 0,
@@ -54,18 +50,16 @@
       "src/core/server/collaboration/collaborationRoomServer.ts",
       "src/core/server/httpServer.ts",
       "src/features/active-servers/views/activeServerItems.ts",
-      "src/features/active-servers/views/handleServerActions.ts",
-      "src/features/analysis/sections/active-analyses/activeAnalysesCommands.ts"
+      "src/features/active-servers/views/handleServerActions.ts"
     ],
-    "functions.over80Lines": 30,
-    "complexity.over10": 50,
-    "complexity.over15": 8,
+    "functions.over80Lines": 26,
+    "complexity.over10": 47,
+    "complexity.over15": 7,
     "complexity.over20": 0,
     "complexity.over30": 0,
     "reachability.unreachable": [
       "src/core/agent-board/agentBoard.ts",
       "src/core/agent-flow/acpSessionEvents.ts",
-      "src/core/agent-flow/agentFlowFollow.ts",
       "src/core/agent-flow/agentFlowReplay.ts",
       "src/core/agent-prompts/agentActivity.ts",
       "src/core/agent-prompts/contextBudget.ts",
@@ -78,21 +72,21 @@
       "src/core/agent-transcript/transcriptSearch.ts",
       "src/core/agent-transcript/turnNavigator.ts",
       "src/core/agent-transcript/turnSummary.ts",
-      "src/core/analysis/session/activeAnalyses.ts"
+      "src/core/server/headlessSettings.ts"
     ],
     "templates.consoleLog": 29,
     "eslint.maxWarnings": 151,
     "commands.internalByKind": {
       "legacy-alias": 2,
-      "programmatic": 2,
-      "tree-item": 32
+      "programmatic": 3,
+      "tree-item": 34
     }
   },
   "informational": {
-    "src.files": 583,
-    "src.lines": 102417,
-    "src.functions": 8738,
-    "src.unreachableLines": 2978,
+    "src.files": 582,
+    "src.lines": 99457,
+    "src.functions": 8735,
+    "src.unreachableLines": 2717,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -106,39 +100,28 @@
       "src/app/commands/registerAllCommands.ts": 1,
       "src/app/sidebar/ModularTreeDataProvider.ts": 5,
       "src/app/sidebar/commonCommands.ts": 2,
-      "src/core/analysis/parsers/directoryXRParser.ts": 2,
-      "src/core/analysis/parsers/fileXRParser.ts": 3,
       "src/core/analysis/processors/analysisBootstrap.ts": 2,
       "src/core/analysis/python/executePython.ts": 2,
-      "src/core/analysis/session-servers/serverLaunchOrchestrator.ts": 2,
+      "src/core/analysis/session-servers/serverLaunchOrchestrator.ts": 1,
       "src/core/analysis/session/analysisSession.ts": 1,
-      "src/core/analysis/utils/themeUtils.ts": 1,
       "src/core/charts/processing/templateProcessor.ts": 2,
       "src/core/charts/settings/settingsAccessors.ts": 1,
-      "src/core/charts/settings/settingsStorage.ts": 3,
-      "src/core/python-env/venvManager.ts": 5,
+      "src/core/charts/settings/settingsStorage.ts": 2,
+      "src/core/python-env/venvManager.ts": 4,
       "src/core/server/http/httpRespond.ts": 1,
       "src/core/server/httpsTlsOptions.ts": 1,
-      "src/core/server/launchServerWithFile.ts": 1,
       "src/core/server/multiServerLauncher.ts": 1,
       "src/core/server/serverFactory.ts": 1,
-      "src/core/server/serverSettingsManager.ts": 4,
+      "src/core/server/serverSettingsManager.ts": 3,
       "src/features/active-servers/views/activeServerItems.ts": 1,
       "src/features/analysis/commands/analysisCommandRegistrations.ts": 5,
       "src/features/analysis/commands/dom/uriPathConverter.ts": 1,
-      "src/features/analysis/sections/settings/analysis-file-mode/analysisFileModeCommands.ts": 1,
-      "src/features/analysis/sections/settings/files-by-language-sorting/filesByLanguageSortingUtils.ts": 1,
-      "src/features/analysis/sections/settings/profile-configuration/profileConfiguration.ts": 1,
+      "src/features/analysis/sections/files-by-language/filesByLanguageSorting.ts": 1,
+      "src/features/analysis/sections/settings/settingModel.ts": 2,
       "src/features/analysis/views/AnalysisSectionProvider.ts": 1,
-      "src/features/examples/views/handleBabiaExampleClicks.ts": 3,
-      "src/features/learn-more/views/handleLearnMoreClicks.ts": 1,
-      "src/features/servers/views/configurationItems.ts": 1,
-      "src/features/visualization-settings/views/VisualizationSettingsSectionProvider.ts": 2,
-      "src/features/visualization-settings/views/visualizationSettingsItems.ts": 1,
       "src/features/visualize-data/services/jsonFieldAnalyzer.ts": 5,
       "src/features/visualize-data/services/visualizationLauncher.ts": 1,
       "src/features/visualize-data/services/visualizationRestorer.ts": 1,
-      "src/features/visualize-data/views/VisualizeDataSectionProvider.ts": 1,
       "src/features/visualize-data/views/visualizeDataSectionItems.ts": 2,
       "src/platform/commands/commandBuilder.ts": 5,
       "src/platform/commands/commandRegistry.ts": 2,
@@ -147,10 +130,6 @@
     "any.topFiles": [
       {
         "file": "src/app/sidebar/ModularTreeDataProvider.ts",
-        "count": 5
-      },
-      {
-        "file": "src/core/python-env/venvManager.ts",
         "count": 5
       },
       {
@@ -170,27 +149,15 @@
         "count": 5
       },
       {
-        "file": "src/core/server/serverSettingsManager.ts",
+        "file": "src/core/python-env/venvManager.ts",
         "count": 4
       },
       {
-        "file": "src/core/analysis/parsers/fileXRParser.ts",
-        "count": 3
-      },
-      {
-        "file": "src/core/charts/settings/settingsStorage.ts",
-        "count": 3
-      },
-      {
-        "file": "src/features/examples/views/handleBabiaExampleClicks.ts",
+        "file": "src/core/server/serverSettingsManager.ts",
         "count": 3
       },
       {
         "file": "src/app/sidebar/commonCommands.ts",
-        "count": 2
-      },
-      {
-        "file": "src/core/analysis/parsers/directoryXRParser.ts",
         "count": 2
       },
       {
@@ -202,7 +169,23 @@
         "count": 2
       },
       {
-        "file": "src/core/analysis/session-servers/serverLaunchOrchestrator.ts",
+        "file": "src/core/charts/processing/templateProcessor.ts",
+        "count": 2
+      },
+      {
+        "file": "src/core/charts/settings/settingsStorage.ts",
+        "count": 2
+      },
+      {
+        "file": "src/features/analysis/sections/settings/settingModel.ts",
+        "count": 2
+      },
+      {
+        "file": "src/features/visualize-data/views/visualizeDataSectionItems.ts",
+        "count": 2
+      },
+      {
+        "file": "src/platform/commands/commandRegistry.ts",
         "count": 2
       }
     ],
@@ -220,8 +203,8 @@
         "file": "src/core/server/analysis/analysisMessageRouter.ts"
       },
       {
-        "ccn": 18,
-        "lines": 47,
+        "ccn": 19,
+        "lines": 51,
         "function": "closeAnalysis",
         "file": "src/features/analysis/sections/active-analyses/activeAnalysesCommands.ts"
       },
@@ -238,12 +221,6 @@
         "file": "src/core/server/broadcast/screenBroadcastSignalingServer.ts"
       },
       {
-        "ccn": 17,
-        "lines": 55,
-        "function": "updateFromLegacyConfig",
-        "file": "src/core/server/serverSettingsManager.ts"
-      },
-      {
         "ccn": 16,
         "lines": 46,
         "function": "handleMessage",
@@ -257,57 +234,63 @@
       },
       {
         "ccn": 15,
-        "lines": 68,
-        "function": "handleApiRequest",
-        "file": "src/core/server/httpServer.ts"
+        "lines": 159,
+        "function": "launchServer",
+        "file": "src/core/server/multiServerLauncher.ts"
       },
       {
         "ccn": 15,
-        "lines": 157,
-        "function": "launchServer",
-        "file": "src/core/server/multiServerLauncher.ts"
+        "lines": 37,
+        "function": "handlePairingRequest",
+        "file": "src/core/server/remote/remotePairingApi.ts"
+      },
+      {
+        "ccn": 15,
+        "lines": 88,
+        "function": "startLocalServer",
+        "file": "src/features/servers/commands/serverCommands.ts"
       }
     ],
     "size.largest10": [
       {
         "file": "src/core/python-env/venvManager.ts",
-        "lines": 887
-      },
-      {
-        "file": "src/core/server/httpServer.ts",
-        "lines": 822
-      },
-      {
-        "file": "src/features/analysis/sections/active-analyses/activeAnalysesCommands.ts",
-        "lines": 803
-      },
-      {
-        "file": "src/core/export/exportManifest.ts",
-        "lines": 766
+        "lines": 889
       },
       {
         "file": "src/core/server/collaboration/collaborationRoomServer.ts",
-        "lines": 727
+        "lines": 814
+      },
+      {
+        "file": "src/core/server/httpServer.ts",
+        "lines": 807
+      },
+      {
+        "file": "src/core/export/exportManifest.ts",
+        "lines": 751
       },
       {
         "file": "src/core/history/gitRepositoryService.ts",
-        "lines": 679
+        "lines": 676
       },
       {
-        "file": "src/core/remote-access/remoteAccessManager.ts",
+        "file": "src/core/remote-access/remoteSessionAuthority.ts",
         "lines": 647
       },
       {
         "file": "src/features/active-servers/views/handleServerActions.ts",
-        "lines": 634
+        "lines": 617
       },
       {
-        "file": "src/core/remote-access/remoteSessionAuthority.ts",
-        "lines": 633
+        "file": "src/core/server/analysis/analysisFeatureHost.ts",
+        "lines": 611
+      },
+      {
+        "file": "src/core/server/broadcast/screenBroadcastSignalingServer.ts",
+        "lines": 608
       },
       {
         "file": "src/core/analysis/python/executePython.ts",
-        "lines": 620
+        "lines": 549
       }
     ]
   },
@@ -416,6 +399,13 @@
       "to": 16,
       "reason": "#1124: core/agent-flow/agentFlowFollow.ts is used by the Agent Kit (apps/agent-kit), not by an extension entry, like acpSessionEvents.ts for the IDE",
       "date": "2026-12-21"
+    },
+    {
+      "metric": "reachability.unreachable",
+      "from": 14,
+      "to": 15,
+      "reason": "SRV-7: headlessSettings.ts is used by the IDE and /code-xr, not by the extension",
+      "date": "2026-12-23"
     }
   ]
 }

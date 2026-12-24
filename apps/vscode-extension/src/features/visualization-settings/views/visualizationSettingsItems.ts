@@ -120,16 +120,4 @@ export class VisualizationSettingsItemFactory {
 
         return item;
     }
-
-    /**
-     * Create setting item with updated value
-     */
-    public static async createUpdatedSettingItem(
-        field: SettingField, 
-        newValue: string, 
-        context: vscode.ExtensionContext
-    ): Promise<VisualizationSettingsTreeItem> {
-        const dummySettings = { [field.key]: newValue } as any;
-        return await this.createSettingItem(field, dummySettings, context);
-    }
 }

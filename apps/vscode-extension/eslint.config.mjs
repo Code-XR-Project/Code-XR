@@ -38,6 +38,7 @@ export default [{
         // Multi-part runtimes: each part is a fragment of one function body,
         // concatenated in manifest.json order, and does not parse on its own.
         "templates/components/codexr/*/*Runtime/**",
+        "templates/components/common/*Runtime/**",
     ],
 }, {
     files: ["**/*.ts"],
@@ -147,19 +148,17 @@ export default [{
         "src/core/server/collaboration/roomSharedState.ts",
         "src/core/server/serverSettingsManager.ts",
         "src/features/visualize-data/model/visualizeDataState.ts",
-        "src/features/analysis/sections/settings/sharedDimensionMappingSettingCore.ts",
     ],
     rules: {
         "@typescript-eslint/prefer-nullish-coalescing": "off",
     },
 }, {
     // The lazy require() calls that stay (modernization.md §4): the eight in
-    // the tree provider are load-bearing (cleanup skill §4), and the other two
-    // defer a relative import to break a load-time module cycle.
+    // the tree provider are load-bearing (cleanup skill §4), and the other
+    // one defers a relative import to break a load-time module cycle.
     files: [
         "src/app/sidebar/ModularTreeDataProvider.ts",
         "src/core/analysis/watchers/directoryReAnalyzer.ts",
-        "src/core/charts/getVisualizationConfiguration.ts",
     ],
     rules: {
         "@typescript-eslint/no-require-imports": "off",
@@ -283,7 +282,7 @@ export default [{
             "acquireVsCodeApi", "vscode",
             "applyTheme", "getStoredTheme", "toggleTheme", "createLivePanelLiveChannel",
             "showUpdateNotification", "showReloadNotification", "upsertDataTable",
-            "escapeHtml", "formatMetricValue", "formatRatio", "codexrSeriesClass",
+            "escapeHtml", "formatMetricValue", "formatRatio", "formatFileSize", "complexityBand", "COMPLEXITY_BANDS", "codexrSeriesClass",
             "numericColumn", "DataTable",
             "CodexrBarChart", "CodexrDonutChart", "CodexrPairedBarChart",
             "CodexrDependencySummaryPanel", "CodexrHistoricalPanel",

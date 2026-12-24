@@ -196,8 +196,6 @@ export class GitAnalysisSessionContext {
             targetName: path.basename(materialized.targetPath),
             status: 'analyzing',
             startTime: new Date(),
-            requiredFiles: new Map(),
-            templatePaths: new Map(),
             metadata: { [this.policy.metadataKey]: source },
         };
         const analysisResult = await this.runRevisionAnalysis(source, revisionSession);

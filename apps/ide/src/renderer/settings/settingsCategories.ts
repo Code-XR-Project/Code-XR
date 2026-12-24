@@ -8,7 +8,7 @@
 
 /** The navigation order, top to bottom. */
 export const CATEGORY_ORDER: readonly string[] = [
-    'Appearance', 'Workbench', 'Editor', 'Chat', 'Agents', 'XR Scene', 'Agent Flow', 'Voice', 'Team', 'Notifications',
+    'Appearance', 'Workbench', 'Editor', 'Chat', 'Agents', 'AI Data', 'XR Scene', 'Agent Flow', 'Voice', 'Team', 'Notifications',
     'Files', 'Analysis', 'Problems', 'Git', 'Terminal', 'Run', 'Outline', 'Breadcrumbs', 'Extensions', 'Application',
 ];
 
@@ -19,6 +19,8 @@ const CATEGORY_ICONS: Readonly<Record<string, string>> = {
     Editor: 'M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14',
     Chat: 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5',
     Agents: 'M6 8h12v11H6zM12 4v4M9.5 13v1M14.5 13v1M3 12v3M21 12v3',
+    // #1215: a document handed to the AI (a page with a folded corner and an arrow out of it).
+    'AI Data': 'M5 3h9l4 4v6M14 3v4h4M5 3v18h8M8 11h6M8 15h4M16 18h6M19 15l3 3-3 3',
     'XR Scene': 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5',
     // #1154: a step's path from file to file.
     'Agent Flow': 'M6 21a2.5 2.5 0 1 0 0-5a2.5 2.5 0 1 0 0 5zM18 8a2.5 2.5 0 1 0 0-5a2.5 2.5 0 1 0 0 5zM8.5 18.5H15a3.5 3.5 0 0 0 0-7H9a3 3 0 0 1 0-6h6.5',

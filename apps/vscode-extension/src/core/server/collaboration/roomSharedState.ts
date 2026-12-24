@@ -330,6 +330,7 @@ export function updatePresence(context: RoomContext, peer: CollaborationPeer, pa
         peerId: participant.peerId,
         lastSeenAt: new Date().toISOString(),
     };
+    peer.activeAt = Date.now();
 
     room.presence.set(participant.peerId, nextPresence);
     room.revision += 1;

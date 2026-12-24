@@ -9,7 +9,6 @@ import { getLocale, type Locale } from '../shared/i18n/i18n.ts';
 import { benchUrl } from '../main/bench.ts';
 import { runTauriSmoke } from './smokeRun.ts';
 import { log } from '../main/log.ts';
-import { NATIVE_IPC_CHANNELS } from '../shared/nativeChannels.ts';
 import { createNativeTerminalHost, listenToCoreTerminals } from './nativeTerminal.ts';
 import { coreRecentFolders } from './nativeRecent.ts';
 import { listenToCoreWorkspaces, mirrorWorkspacesToCore } from './nativeWorkspace.ts';
@@ -76,7 +75,6 @@ export async function runSession(start: SessionStart): Promise<void> {
         isBench: start.isBench,
         extensionHostPath: path.join(start.outDir, 'extensionHost', 'index.cjs'),
         // #485: the Rust core answers the workspace and terminal channels and owns the ptys.
-        nativeChannels: NATIVE_IPC_CHANNELS,
         createTerminalHost: createNativeTerminalHost,
         createRecentFolders: coreRecentFolders,
     };

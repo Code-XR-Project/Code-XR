@@ -6,6 +6,7 @@
 import type { SceneModeResult, SceneModes } from '../analysis/sceneModeControl';
 import type { SceneHighlightInput } from '../analysis/sceneHighlight';
 import type { ConnectedParticipantSummary } from '../../collaboration/connectedParticipant';
+import type { LanLink } from '../lanLinks';
 import type { NetworkCertificate, NetworkOpening } from '../networkListener';
 import type { RemoteSessionAuthority } from '../../remote-access/remoteSessionAuthority';
 
@@ -51,6 +52,9 @@ export interface ActiveServer {
 
     /** Optional public tunnel state for this server. */
     remoteAccess?: RemoteAccessState;
+
+    /** The link of the local network, while this server is open to it (lanLinks.ts). */
+    lan?: LanLink;
     
     /** HTML file being served (if any) */
     htmlFile?: string;
@@ -80,19 +84,25 @@ export interface ActiveServerRuntime {
      * #646: `'dependency-graph'` and `'evolution'` (and `'futures'`, #1006) switch to those analyses first, and `tour: true`
      * with `'forecast'` starts the Briefing tour instead of focusing the file.
      */
+    revealInScene?(absolutePath: string, options?: { readonly mode?: 'forecast' | 'dependency-graph' | 'evolution' | 'futures'; readonly fly?: boolean; readonly tour?: true; readonly team?: 'show' | 'replay' | 'tour'; readonly by?: string; readonly function?: string; readonly moveCamera?: true }): boolean;
     /** #934: the host's scene preferences changed: tell the open scene (httpServer.ts). */
     sendScenePreferences?(payload: object): boolean;
-    revealInScene?(absolutePath: string, options?: { readonly mode?: 'forecast' | 'dependency-graph' | 'evolution' | 'futures'; readonly fly?: boolean; readonly tour?: true; readonly team?: 'show' | 'replay' | 'tour'; readonly by?: string; readonly function?: string; readonly moveCamera?: true }): boolean;
     /** #1151: also serves the scene to the local network to who has the link with `key` (networkListener.ts). */
-    openToNetwork?(key: string, addresses: readonly string[], certificate: NetworkCertificate): Promise<NetworkOpening>;
+    openToNetwork?(key: string, addresses: readonly string[], certificate?: NetworkCertificate): Promise<NetworkOpening>;
     closeToNetwork?(): boolean;
-    /** The people in the scene's room right now (httpServer.ts). */
+    /** The people in the scene's room right now (httpServer.ts); roomFollower.ts says when they change. */
     getConnectedParticipants?(): readonly ConnectedParticipantSummary[];
-    removeParticipant?(peerId: string): { readonly removed: boolean };
+    /** Out, and kept out until the scene closes unless they are a page of this computer (expelledPeople.ts). */
+    removeParticipant?(peerId: string): { readonly removed: boolean; readonly keptOut: boolean };
     onConnectedParticipantsChanged?(listener: () => void): () => void;
     /** #1166: sharing with other networks (httpServer.ts, remote/guestView.ts). */
     setRemoteChatVisible?(visible: boolean): void;
     getRemoteSessionAuthority?(): RemoteSessionAuthority;
+    /** A new invitation's token, and the public address its guests come in by (null: not shared). */
+    createInvitation?(): string;
+    setRemotePublicUrl?(publicUrl: string | null): void;
+    /** Tells the guests from other networks that the share is over and cuts them; how many were told. */
+    endRemoteSessions?(): number;
     notifyLocalViews?(message: string): number;
     /** #541: outlines files (and functions) of its analysed folder in the scene, or clears (null); false when none is in it. */
     highlightInScene?(inputs: readonly SceneHighlightInput[] | null): boolean;

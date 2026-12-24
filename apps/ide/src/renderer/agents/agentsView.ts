@@ -1,6 +1,6 @@
 import { t } from '../../shared/i18n/i18n.ts';
 import type { AgentChatEvent, AgentProfile, ApprovalRequest, EditReviewRequest, EditReviewResult, AgentsApi, ChatMessageView, ChatSession, ChatSessionSummary, ModelInfo, ProviderView, TokenUsage, ToolInfo } from '../../shared/agents.ts';
-import { el, icon } from '../dom.ts';
+import { el } from '../dom.ts';
 import { createAttachmentBar, labelOf, type AttachmentSources } from './chatAttachments.ts';
 import { renderMarkdown } from './chatMarkdown.ts';
 import { renderApproval, renderToolRuns, upsertToolRun } from './chatTools.ts';
@@ -12,6 +12,8 @@ import { budgetNote, createUsageSection } from './usageSection.ts';
 import { addUsage, formatUsage } from '../../shared/usageFormat.ts';
 import { createProvidersSection } from './providersSection.ts';
 import { askConfirm } from '../confirmDialog.ts';
+import { errorText } from '../../shared/errorText.ts';
+import { innerIconButton } from '../ui/buttons.ts';
 
 /**
  * The Agents view of the side bar (epic #189). Two faces in one pane:
@@ -61,15 +63,6 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
             }
         },
     };
-    const iconButton = (label: string, path: string, onClick: () => void): HTMLButtonElement => {
-        const button = el('button', { className: 'icon-button', attrs: { type: 'button', title: label, 'aria-label': label } }, [icon(path)]);
-        button.addEventListener('click', (event) => {
-            event.stopPropagation();
-            onClick();
-        });
-        return button;
-    };
-    const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 
     // ---- Home --------------------------------------------------------------
     const providersSection = createProvidersSection(api, { onStatus: callbacks.onStatus, onChanged: () => void refresh() });
@@ -144,8 +137,8 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
                     el('span', { className: 'agents-row-sub muted', text: `${agent?.name ?? 'Deleted agent'} · ${formatWhen(session.updatedAt)}` }),
                 ]),
                 el('span', { className: 'agents-row-actions' }, [
-                    iconButton('Rename chat', ICONS.edit, () => renameInline(row, session)),
-                    iconButton('Delete chat', ICONS.trash, () => {
+                    innerIconButton('Rename chat', ICONS.edit, null, () => renameInline(row, session)),
+                    innerIconButton('Delete chat', ICONS.trash, null, () => {
                         void askConfirm(`Delete the chat "${session.title}"?`).then((yes) => {
                             if (yes) {
                                 api.deleteSession(session.id).then(() => refresh(), (error: unknown) => callbacks.onStatus(errorText(error)));
@@ -207,12 +200,12 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
                 el('span', { className: ready(agent) ? 'agents-row-sub muted' : 'agents-row-sub agents-warn', text: agentSummary(agent) }),
             ]),
             el('span', { className: 'agents-row-actions is-visible' }, [
-                iconButton(`Edit ${agent.name}`, ICONS.edit, () => openAgentForm(agent)),
-                iconButton(`Duplicate ${agent.name}`, ICONS.copy, () => {
+                innerIconButton(`Edit ${agent.name}`, ICONS.edit, null, () => openAgentForm(agent)),
+                innerIconButton(`Duplicate ${agent.name}`, ICONS.copy, null, () => {
                     const { id: _id, ...rest } = agent;
                     api.saveAgent({ ...rest, name: `${agent.name} copy`.slice(0, 60) }).then(() => refresh(), (error: unknown) => callbacks.onStatus(errorText(error)));
                 }),
-                iconButton(`Delete ${agent.name}`, ICONS.trash, () => {
+                innerIconButton(`Delete ${agent.name}`, ICONS.trash, null, () => {
                     void askConfirm(`Delete the agent "${agent.name}"? Its chats stay, but cannot continue.`).then((yes) => {
                         if (yes) {
                             api.removeAgent(agent.id).then(() => refresh(), (error: unknown) => callbacks.onStatus(errorText(error)));
@@ -493,12 +486,12 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
 
         chatPane.replaceChildren(
             el('div', { className: 'agents-chat-header' }, [
-                iconButton('Back to chats', ICONS.back, showHome),
+                innerIconButton('Back to chats', ICONS.back, null, showHome),
                 title,
-                iconButton('Copy chat as Markdown', ICONS.download, () => {
+                innerIconButton('Copy chat as Markdown', ICONS.download, null, () => {
                     api.exportSession(state.session.id).then(copy, (error: unknown) => callbacks.onStatus(errorText(error)));
                 }),
-                iconButton('New chat with this agent', ICONS.plus, () => void startChat(state.session.agentId)),
+                innerIconButton('New chat with this agent', ICONS.plus, null, () => void startChat(state.session.agentId)),
             ]),
             transcript,
             el('div', { className: 'agents-composer' }, [
@@ -542,7 +535,7 @@ export function createAgentsView(container: HTMLElement, api: AgentsApi, callbac
         const footer = !isUser && message.usage
             ? [el('p', { className: 'muted small agents-usage', text: [message.provider, message.model, formatUsage(message.usage)].filter(Boolean).join(' · ') })]
             : [];
-        const actions = isUser || !message.content ? [] : [iconButton('Copy answer', ICONS.copy, () => copy(message.content))];
+        const actions = isUser || !message.content ? [] : [innerIconButton('Copy answer', ICONS.copy, null, () => copy(message.content))];
         return el('article', { className: `agents-message ${isUser ? 'is-user' : 'is-assistant'}`, attrs: { 'data-role': message.role } }, [
             el('div', { className: 'agents-message-head' }, [el('span', { className: 'agents-message-author', text: isUser ? 'You' : agentName(message) }), ...actions]),
             body,

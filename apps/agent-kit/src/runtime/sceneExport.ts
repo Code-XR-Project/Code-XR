@@ -7,6 +7,7 @@ import type { UnifiedAnalysisSession } from '@codexr/core/analysis/session/analy
 import { buildExportManifest, configureOfflineExportHtml, refreshRuntimeCopies, relativizeExportArtifacts, writeExportReadme } from '@codexr/core/export/exportManifest';
 import type { ExportSelection } from '@codexr/core/export/exportModeSelection';
 import { abortExportPackage, beginExportPackageTransaction, pruneExportPackage, publishExportPackage, validateExportPackage, type ExportPackageTransaction } from '@codexr/core/export/exportPackageTransaction';
+import { hideLocalPaths } from '@codexr/core/export/localPaths';
 import { resolveAnalysisServerCapabilities } from '@codexr/core/server/analysisServerCapabilities';
 
 /**
@@ -73,6 +74,7 @@ export async function exportSession(session: UnifiedAnalysisSession, destination
         });
         await writeExportReadme(staging, manifest);
         await validateExportPackage(staging, manifest);
+        await hideLocalPaths(staging, session);
         await publishExportPackage(transaction);
     } catch (error) {
         await abortExportPackage(transaction);

@@ -108,12 +108,9 @@
   function entity(tag, attributes) { return common().createEntity(tag, attributes); }
   function setNodeVisible(node, visible) { common().setNodeVisible(node, visible); }
 
+  var TEXT = { position: '0 0 0.02', width: 3, color: COLORS.text, align: 'center', wrapCount: 40 };
   function text(value, position, width, color, align, wrapCount) {
-    return entity('a-text', {
-      value: value || '', position: position || '0 0 0.02', width: width || 3,
-      color: color || COLORS.text, align: align || 'center', baseline: 'center',
-      'wrap-count': wrapCount || 40
-    });
+    return common().createText(TEXT, value, position, width, color, align, wrapCount);
   }
 
   function setText(node, value, color) {

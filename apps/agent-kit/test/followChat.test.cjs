@@ -1,0 +1,117 @@
+'use strict';
+
+/**
+ * Which chat the scene follows in Agent Flow (#1124, #1144): the one asked
+ * for, the wait for a chat that has written nothing yet, and what the scene
+ * record says of who opened it (#1126).
+ */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { core, createRuntime } = require('./helpers/runtimeHarness.cjs');
+
+const { registerAgentFlowController } = core('agent-flow/agentFlowService.ts');
+
+const claude = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-claude-'));
+const configured = process.env.CLAUDE_CONFIG_DIR;
+let kit;
+/** What the scene's Agent Flow was asked to open, in order. */
+const opened = [];
+let unregister = () => {};
+
+function showAgentFlow(open = (id) => opened.push(id)) {
+    unregister();
+    unregister = registerAgentFlowController({ service: { root: kit.root, open }, activate: () => opened.push('shown') });
+}
+
+/** A chat of Claude Code in the project, as its transcript. */
+function writeChat(id) {
+    const folder = path.join(claude, 'projects', kit.root.replace(/[^a-zA-Z0-9]/g, '-'));
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(path.join(folder, `${id}.jsonl`), `${JSON.stringify({ type: 'user', sessionId: id, cwd: kit.root, timestamp: new Date().toISOString(), message: { role: 'user', content: 'hello' } })}\n`);
+}
+
+const recordedOwner = () => JSON.parse(fs.readFileSync(kit.paths.sceneFile, 'utf8')).owner.sessionId;
+const follow = async (chat) => (await kit.runtime.openScene({ open: false, view: 'agent-flow', follow: chat })).agentFlow;
+
+async function until(condition) {
+    for (let tries = 0; tries < 200 && !condition(); tries++) {
+        await new Promise((resolve) => { setTimeout(resolve, 5); });
+    }
+    assert.ok(condition());
+}
+
+test.before(async () => {
+    process.env.CLAUDE_CONFIG_DIR = claude;
+    kit = await createRuntime({ agentFlowTimeoutMs: 20, chatPollMs: 10, followContext: () => ({ clientName: 'claude-code', envSessionId: 'chat-env' }) });
+    writeChat('chat-a');
+});
+test.after(async () => {
+    unregister();
+    await kit.close();
+    if (configured === undefined) { delete process.env.CLAUDE_CONFIG_DIR; } else { process.env.CLAUDE_CONFIG_DIR = configured; }
+    fs.rmSync(claude, { recursive: true, force: true });
+});
+
+test('a scene whose Agent Flow does not come up says so and keeps its view', async () => {
+    const { agentFlow } = await kit.analyze({ view: 'agent-flow', follow: 'chat-a' });
+    assert.deepEqual(agentFlow, {
+        sourceId: null, agent: null, label: null, live: false,
+        summary: 'Agent Flow could not be opened in this scene; it shows its default view. Pick the session in the scene\'s Analyses menu.',
+    });
+    assert.equal(recordedOwner(), 'chat-env');
+    showAgentFlow(() => { throw new Error('gone'); });
+    assert.equal((await follow('chat-a')).sourceId, null);
+});
+
+test('the chat asked for is shown, told and recorded as the one that opened the scene', async () => {
+    showAgentFlow();
+    opened.length = 0;
+    const flow = await follow('chat-a');
+    assert.deepEqual(opened, ['claude-code:chat-a', 'shown']);
+    assert.equal(flow.sourceId, 'claude-code:chat-a');
+    assert.equal(flow.agent, 'Claude Code');
+    assert.deepEqual((await kit.runtime.status()).agentFlow, flow);
+    assert.equal(recordedOwner(), 'chat-a');
+});
+
+test('a chat with no transcript falls back to the newest, and is followed once it writes', async () => {
+    opened.length = 0;
+    assert.equal((await follow('chat-b')).sourceId, 'claude-code:chat-a');
+    assert.equal(recordedOwner(), 'chat-a');
+    kit.runtime.followWhenStarted('chat-b');
+    await new Promise((resolve) => { setTimeout(resolve, 40); });
+    assert.deepEqual(opened, ['claude-code:chat-a', 'shown']);
+    writeChat('chat-b');
+    await until(() => opened.length === 4 && recordedOwner() === 'chat-b');
+    assert.deepEqual(opened.slice(2), ['claude-code:chat-b', 'shown']);
+    await new Promise((resolve) => { setTimeout(resolve, 40); });
+    assert.equal(opened.length, 4, 'once');
+});
+
+test('another chat asked for replaces the one waited for; a new scene waits for none', async () => {
+    opened.length = 0;
+    kit.runtime.followWhenStarted('chat-c');
+    kit.runtime.followWhenStarted('chat-d');
+    writeChat('chat-c');
+    await new Promise((resolve) => { setTimeout(resolve, 40); });
+    assert.deepEqual(opened, []);
+    await kit.analyze();
+    assert.equal((await kit.runtime.status()).agentFlow, null, 'a new scene follows nobody');
+    writeChat('chat-d');
+    await new Promise((resolve) => { setTimeout(resolve, 40); });
+    assert.deepEqual(opened, []);
+});
+
+test('answering another chat follows it, but the scene stays with the chat that opened it', async () => {
+    const owner = recordedOwner();
+    kit.runtime.setAnswerOthers(async () => JSON.stringify(await follow('chat-a')));
+    await kit.analyze();
+    const { link } = JSON.parse(fs.readFileSync(kit.paths.sceneFile, 'utf8'));
+    const { askSceneLink } = require('./helpers/loadTs.cjs').loadTs('runtime/sceneLink.ts');
+    const answer = JSON.parse(await askSceneLink(link, { tool: 'run_command', args: {} }));
+    assert.equal(answer.sourceId, 'claude-code:chat-a');
+    assert.equal(recordedOwner(), owner);
+});

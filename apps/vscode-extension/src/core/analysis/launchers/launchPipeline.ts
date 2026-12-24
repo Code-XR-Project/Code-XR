@@ -20,7 +20,7 @@
 
 import { UnifiedAnalysisSession } from '../session/analysisSession';
 import { UnifiedSessionRegistry } from '../session/sessionRegistry';
-import { ProcessedRequirements } from '../processors/FileRequirementProcessor';
+import type { ProcessedRequirements } from '../processors/analysisBootstrap';
 import { SaveFiles } from '../utils/saveFiles';
 import { ServerLaunchOrchestrator } from '../session-servers/serverLaunchOrchestrator';
 import { SessionWatcherManager } from '../watchers/sessionWatcherManager';
@@ -146,9 +146,6 @@ export async function executeLaunchPipeline(
             log(`Files successfully saved to: ${savedPath}`);
 
             session.savedFilesPath = savedPath;
-            for (const [fileName, content] of processedFiles.loadedFiles) {
-                session.requiredFiles.set(fileName, content);
-            }
 
             const steps: StepContext = { session, context, registry, config, control, log, step };
 
@@ -281,7 +278,7 @@ async function startServer(ctx: StepContext): Promise<void> {
 }
 
 async function startWatcher(ctx: StepContext, savedPath: string): Promise<void> {
-    const { session, context, registry, config, control, log, step } = ctx;
+    const { session, registry, config, control, log, step } = ctx;
     log(`Starting watcher...`);
     registry.updateSessionStatus(session.id, 'analyzing', config.progress.serverOrWatcher);
 
@@ -289,7 +286,7 @@ async function startWatcher(ctx: StepContext, savedPath: string): Promise<void> 
     if (watcherId) {
         log(`Watcher started successfully with ID: ${watcherId}`);
         session.watcherId = watcherId;
-        control.push(session.id, 'watcher', () => new SessionWatcherManager(context).stopWatchingSession(session.id));
+        control.push(session.id, 'watcher', () => SessionWatcherManager.stopSession(session.id));
     } else {
         log(`Watcher could not be started`);
     }

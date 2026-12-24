@@ -1,4 +1,5 @@
-import type { JsonRpcMessage, McpTransport } from './mcpProtocol';
+import { StringDecoder } from 'string_decoder';
+import { JSONRPC_PARSE_ERROR, type JsonRpcMessage, type McpTransport } from './mcpProtocol';
 
 /**
  * The MCP stdio transport (#632): one JSON-RPC message per line on stdin and
@@ -14,11 +15,13 @@ export interface StdioStreams {
 export function createStdioTransport(streams: StdioStreams = { input: process.stdin, output: process.stdout }): McpTransport {
     let handler: ((message: unknown) => void) | null = null;
     let buffer = '';
+    // A character can fall across two reads.
+    const decoder = new StringDecoder('utf8');
     const send = (message: JsonRpcMessage): Promise<void> => new Promise((resolve, reject) => {
         streams.output.write(`${JSON.stringify(message)}\n`, (error) => (error ? reject(error) : resolve()));
     });
     const onData = (chunk: Buffer | string): void => {
-        buffer += typeof chunk === 'string' ? chunk : chunk.toString('utf8');
+        buffer += typeof chunk === 'string' ? chunk : decoder.write(chunk);
         let newline = buffer.indexOf('\n');
         while (newline >= 0) {
             const line = buffer.slice(0, newline).replace(/\r$/, '').trim();
@@ -31,7 +34,7 @@ export function createStdioTransport(streams: StdioStreams = { input: process.st
             try {
                 message = JSON.parse(line);
             } catch {
-                void send({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error: a line was not JSON.' } });
+                void send({ jsonrpc: '2.0', id: null, error: { code: JSONRPC_PARSE_ERROR, message: 'Parse error: a line was not JSON.' } });
                 continue;
             }
             handler?.(message);

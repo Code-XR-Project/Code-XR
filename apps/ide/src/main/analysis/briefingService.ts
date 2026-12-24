@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { slashPathInside } from '@codexr/core/common/containment';
 import { analysedFolderOf } from '@codexr/core/agent-context/analysisFiles';
 import { readRiskSources } from '@codexr/core/agent-context/riskLens';
 import type { ProjectBriefing } from '@codexr/core/briefing/briefingModels';
@@ -9,6 +10,7 @@ import { buildProjectBriefing } from '@codexr/core/briefing/projectBriefing';
 import { briefingAgentPrompt, briefingGoThrough, briefingText } from '@codexr/core/briefing/briefingText';
 import { briefingLocaleOf, briefingStrings, type BriefingLocale } from '@codexr/core/briefing/briefingLocale';
 import { briefingWorkspacePath, type BriefingCommand, type BriefingTheme, type ProjectBriefingResult } from '../../shared/briefing.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #646: the Project Briefing of a window's analysis, for the IDE. The same
@@ -50,7 +52,7 @@ export async function projectBriefingOf(analysisDir: string | null, workspaceRoo
         const agentBriefing = locale === 'en' ? briefing : named(buildProjectBriefing(sources, { locale: 'en' }));
         return { ok: true, briefing, agentBriefing, folder: workspaceFolderOf(workspaceRoot, analysed) };
     } catch (error) {
-        return { ok: false, reason: 'unreadable', message: error instanceof Error ? error.message : String(error) };
+        return { ok: false, reason: 'unreadable', message: errorText(error) };
     }
 }
 
@@ -59,11 +61,7 @@ export function workspaceFolderOf(root: string | null, folder: string | null): s
     if (!root || !folder) {
         return null;
     }
-    const relative = path.relative(path.resolve(root), path.resolve(folder));
-    if (relative.startsWith('..') || path.isAbsolute(relative)) {
-        return null;
-    }
-    return relative.split(path.sep).join('/');
+    return slashPathInside(root, folder);
 }
 
 /**

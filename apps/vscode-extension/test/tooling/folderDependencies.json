@@ -33,6 +33,7 @@
       "platform"
     ],
     "app": [
+      "core/agent-cli",
       "core/agent-context",
       "core/host",
       "core/python-env",
@@ -55,16 +56,22 @@
       "platform"
     ],
     "core/agent-board": [],
+    "core/agent-cli": [],
     "core/agent-context": [
       "core/analysis",
+      "core/artefacts",
       "core/briefing",
+      "core/common",
       "core/dependencies",
       "core/forecast",
       "core/history",
       "core/host",
       "core/metrics"
     ],
-    "core/agent-flow": [],
+    "core/agent-flow": [
+      "core/artefacts",
+      "core/common"
+    ],
     "core/agent-prompts": [
       "core/metrics"
     ],
@@ -75,19 +82,24 @@
     "core/agent-transcript": [],
     "core/analysis": [
       "core/charts",
-      "core/history",
       "core/host",
       "core/python-env",
       "core/server",
       "platform",
       "shared"
     ],
+    "core/artefacts": [
+      "core/common"
+    ],
     "core/automations": [
+      "core/common",
       "core/dependencies",
       "core/metrics"
     ],
     "core/briefing": [
       "core/analysis",
+      "core/artefacts",
+      "core/common",
       "core/dependencies",
       "core/forecast",
       "core/history"
@@ -98,39 +110,50 @@
       "shared"
     ],
     "core/chat-sync": [
-      "core/agent-flow"
+      "core/agent-flow",
+      "core/common"
     ],
     "core/claude-sessions": [],
     "core/collaboration": [
       "core/host",
       "platform"
     ],
+    "core/common": [],
     "core/dependencies": [
       "core/analysis",
+      "core/common",
       "core/host"
     ],
-    "core/drilldown": [],
+    "core/drilldown": [
+      "core/common"
+    ],
     "core/experiment": [
       "core/agent-flow",
       "platform"
     ],
     "core/export": [
       "core/analysis",
+      "core/common",
       "core/history",
       "core/host",
       "core/python-env",
       "platform"
     ],
     "core/forecast": [
+      "core/artefacts",
+      "core/common",
       "core/history"
     ],
     "core/futures": [
+      "core/agent-cli",
+      "core/artefacts",
+      "core/common",
       "core/metrics",
-      "core/voice",
       "core/worktrees"
     ],
     "core/history": [
       "core/analysis",
+      "core/common",
       "core/host"
     ],
     "core/host": [],
@@ -153,6 +176,7 @@
       "core/briefing",
       "core/charts",
       "core/collaboration",
+      "core/common",
       "core/dependencies",
       "core/drilldown",
       "core/forecast",
@@ -166,12 +190,17 @@
       "shared"
     ],
     "core/voice": [
+      "core/agent-cli",
+      "core/common",
       "core/host"
     ],
-    "core/worktrees": [],
+    "core/worktrees": [
+      "core/common"
+    ],
     "core/xr": [],
     "features/active-servers": [
       "core/collaboration",
+      "core/common",
       "core/remote-access",
       "core/server",
       "core/xr",
@@ -180,6 +209,7 @@
     ],
     "features/ai-agents": [
       "core/agent-board",
+      "core/agent-cli",
       "core/agent-context",
       "core/agent-flow",
       "core/agent-prompts",
@@ -188,10 +218,10 @@
       "core/briefing",
       "core/chat-sync",
       "core/claude-sessions",
+      "core/common",
       "core/host",
       "core/metrics",
       "core/server",
-      "core/voice",
       "platform"
     ],
     "features/analysis": [
@@ -208,10 +238,12 @@
     "features/automations": [
       "core/analysis",
       "core/automations",
+      "core/common",
       "platform"
     ],
     "features/collaboration": [
       "core/collaboration",
+      "core/common",
       "core/remote-access",
       "platform"
     ],
@@ -221,15 +253,16 @@
     ],
     "features/experiment": [
       "core/agent-flow",
+      "core/common",
       "core/experiment",
       "platform"
     ],
     "features/futures": [
+      "core/agent-cli",
       "core/analysis",
       "core/futures",
       "core/metrics",
       "core/server",
-      "core/voice",
       "platform"
     ],
     "features/learn-more": [
@@ -241,6 +274,7 @@
     "features/metrics-in-editor": [
       "core/agent-review",
       "core/analysis",
+      "core/common",
       "core/metrics",
       "platform"
     ],
@@ -268,7 +302,6 @@
     "shared": []
   },
   "twoWayPairs": {
-    "core/analysis<->core/history": "Was inside code_analysis before #55. The Git history services compose the analysis session, the session registry, ExecutePython, the configuration storage and the analysis file policy (core/history -> core/analysis), while the re-analysis watchers publish on analysisUpdateEvents (core/analysis/watchers -> core/history/analysisUpdateEvents.ts). Moving that event bus next to the watchers would remove the pair.",
     "core/analysis<->core/server": "The analysis<->server pair of docs/cleanup/src-layout.md §3.5. The analysis bridges are hosted by the HTTP server (core/server/analysis/* -> core/analysis refresh, watchers and the session registry) and stopping a server closes its analysis session (core/server/serverControl.ts -> core/analysis/session); the analysis engine launches and notifies servers (core/analysis/session-servers -> multiServerLauncher, liveChannelHub, fileToServerMap, ServerSettingsManager). Inverting it means registering the bridges from the analysis side and an event or callback seam for the session (#13).",
     "core/remote-access<->core/server": "The servers authorize remote requests with RemoteSessionAuthority and the remote-access model (core/server -> core/remote-access), and RemoteAccessManager watches the running-server registry to stop a tunnel when its server goes and reads and turns off the cross-network setting through ServerSettingsManager (core/remote-access -> core/server). Breaking it needs that setting and the registry events behind an injected accessor (#13)."
   },

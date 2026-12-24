@@ -5,6 +5,7 @@ Shared code-analysis engine used by XR and LivePanel file/directory analysis.
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import time
@@ -245,3 +246,11 @@ def build_file_payload(
         )
 
     return normalize_output_paths(payload)
+
+
+def run_file_analysis(file_path: str, log_label: str) -> list[dict[str, Any]]:
+    """The function records of one file, for a LivePanel or an XR scene."""
+    print(json.dumps({'debug': f'{log_label}: Starting analysis for {file_path}'}), file=sys.stderr)
+    payload = build_file_payload(file_path, build_file_snapshot(file_path), with_heat=True)
+    print(json.dumps({'debug': f'{log_label}: Generated {len(payload)} function records'}), file=sys.stderr)
+    return payload

@@ -9,7 +9,7 @@
 //   its first row;
 // - with no word begun Claude Code shows no menu, so Tab is answered here.
 
-import { tellServer, connect } from './server.js';
+import { connect, tellServer, textOf } from './server.js';
 
 const DRAFT = /^\/code-xr(?::code-xr)?(?=\s|$)/;
 const TYPED = /^\/code-xr(?::code-xr)?\s+([^]*)$/;
@@ -102,7 +102,7 @@ async function refresh($, settings) {
   try {
     const { server } = await connect($);
     const result = server && await tellServer($, server, { event: 'complete', settings });
-    const loaded = result && !result.isError ? JSON.parse(result.content.map((block) => block.text ?? '').join('')) : undefined;
+    const loaded = result && !result.isError ? JSON.parse(textOf(result)) : undefined;
     // A server older than this file, under a chat that was open during an update, has no table to give (#1162).
     if (loaded?.commands) {
       const first = !table;

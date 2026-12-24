@@ -6,7 +6,8 @@ export interface ConnectedParticipantSummary {
     displayName: string;
     avatarId: string;
     clientKind: CollaborationClientKind;
-    connectionScope: 'local' | 'remote';
+    /** This computer, its local network, or another network through the tunnel. */
+    connectionScope: 'local' | 'network' | 'remote';
     connectedAt: string;
     role: 'host' | 'guest';
     remoteAddress: string;

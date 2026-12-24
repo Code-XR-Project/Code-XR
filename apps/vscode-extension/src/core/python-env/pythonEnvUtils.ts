@@ -17,13 +17,6 @@ export class PythonEnvUtils {
     public static readonly REQUIRED_BASE_PACKAGES = ['setuptools', 'wheel'] as const;
 
     /**
-     * Get the preferred Python executable command for the current platform.
-     */
-    public static getPythonCommand(platform: NodeJS.Platform = os.platform()): string {
-        return this.getSystemPythonCandidates(platform)[0].executable;
-    }
-
-    /**
      * Return the ordered list of system Python launchers to try.
      */
     public static getSystemPythonCandidates(
@@ -41,20 +34,6 @@ export class PythonEnvUtils {
             { executable: 'python3', args: [] },
             { executable: 'python', args: [] },
         ];
-    }
-
-    /**
-     * Get the virtual environment activation command for the current platform.
-     */
-    public static getActivationCommand(
-        venvPath: string,
-        platform: NodeJS.Platform = os.platform(),
-    ): string {
-        if (platform === 'win32') {
-            return path.join(venvPath, 'Scripts', 'activate.bat');
-        }
-
-        return `source ${path.join(venvPath, 'bin', 'activate')}`;
     }
 
     /**
@@ -199,33 +178,6 @@ export class PythonEnvUtils {
     }
 
     /**
-     * Validate a path is safe for virtual environment creation.
-     */
-    public static isValidPath(targetPath: string): boolean {
-        try {
-            const parentDir = path.dirname(targetPath);
-
-            if (!fs.existsSync(parentDir)) {
-                return false;
-            }
-
-            if (fs.existsSync(targetPath)) {
-                const stats = fs.statSync(targetPath);
-                if (stats.isDirectory()) {
-                    const contents = fs.readdirSync(targetPath);
-                    return contents.length === 0;
-                }
-                return false;
-            }
-
-            return true;
-        } catch (error) {
-            logger.warn(`Error validating path ${targetPath}:`, error);
-            return false;
-        }
-    }
-
-    /**
      * Extract Python version from a pyvenv.cfg file.
      */
     public static extractPythonVersion(venvPath: string): string | null {
@@ -244,13 +196,6 @@ export class PythonEnvUtils {
             logger.warn(`Error extracting version from ${venvPath}:`, error);
             return null;
         }
-    }
-
-    /**
-     * Get platform-specific environment separator.
-     */
-    public static getPathSeparator(): string {
-        return os.platform() === 'win32' ? ';' : ':';
     }
 
     /**

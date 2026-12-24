@@ -5,24 +5,24 @@
 
 import * as vscode from 'vscode';
 import { AnalysisOrchestrator } from '../../../../core/analysis/analysisOrchestrator';
-import { CommandRegistration } from '../../sections/settings/analysis-file-mode/analysisFileModeCommands';
+import type { ExtensionCommandRegistration } from '../../../../platform/commands/commandRegistry';
 
 export class ProjectAnalysisCommands {
     constructor(private context: vscode.ExtensionContext) {}
 
-    static getCommandRegistrations(context: vscode.ExtensionContext): CommandRegistration[] {
+    static getCommandRegistrations(context: vscode.ExtensionContext): ExtensionCommandRegistration[] {
         const commands = new ProjectAnalysisCommands(context);
         return [
             {
-                commandId: 'codeXR.analysis.analyzeProject',
-                callback: () => commands.analyzeProjectLivePanel(),
+                id: 'codeXR.analysis.analyzeProject',
+                handler: () => commands.analyzeProjectLivePanel(),
                 description: 'Analyze project in LivePanel mode',
                 module: 'ANALYSIS',
                 errorMessage: 'Failed to analyze project in LivePanel mode'
             },
             {
-                commandId: 'codeXR.analysis.analyzeProjectDeep',
-                callback: () => commands.analyzeProjectLivePanelDeep(),
+                id: 'codeXR.analysis.analyzeProjectDeep',
+                handler: () => commands.analyzeProjectLivePanelDeep(),
                 description: 'Analyze project in LivePanel deep mode',
                 module: 'ANALYSIS',
                 errorMessage: 'Failed to analyze project in LivePanel deep mode'

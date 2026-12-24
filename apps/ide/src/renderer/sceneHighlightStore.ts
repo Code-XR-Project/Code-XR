@@ -2,6 +2,7 @@ import type { CodeXRApi, SceneInfo } from '../shared/api.ts';
 import { ANALYSIS_KIND_INFO } from '../shared/analysisKinds.ts';
 import { SCENE_HIGHLIGHT_BLOCK_KEYS, sceneHighlightBlock, type SceneHighlightBlock, type SceneHighlightFile, type SceneHighlightResult } from '../shared/sceneHighlight.ts';
 import { t, type MessageKey } from '../shared/i18n/i18n.ts';
+import { errorText } from '../shared/errorText.ts';
 
 /**
  * #541 (O38): the window's side of "Show in scene": which scene is open and
@@ -85,7 +86,7 @@ export function createSceneHighlightStore(api: Pick<CodeXRApi, 'analysis' | 'cod
                 onStatus(files.length === 1 ? t('chat.sceneHighlight.shownOne') : t('chat.sceneHighlight.shownMany', { count: files.length }));
                 changed();
             } catch (error) {
-                onStatus(error instanceof Error ? error.message : String(error));
+                onStatus(errorText(error));
             }
         },
         async clear() {

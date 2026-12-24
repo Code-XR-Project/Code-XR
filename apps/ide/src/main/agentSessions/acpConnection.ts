@@ -31,6 +31,7 @@ import {
     type WaitForTerminalExitResponse,
     type WriteTextFileRequest,
 } from '@agentclientprotocol/sdk';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * AF1: one Agent Client Protocol connection to one agent process. The IDE is
@@ -126,7 +127,7 @@ async function answer<T>(run: () => T | Promise<T>): Promise<T> {
         if (error instanceof RequestError) {
             throw error;
         }
-        throw new RequestError(-32603, error instanceof Error ? error.message : String(error));
+        throw new RequestError(-32603, errorText(error));
     }
 }
 

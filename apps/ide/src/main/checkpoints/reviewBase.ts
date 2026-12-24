@@ -60,11 +60,6 @@ export function basesToQuery(state: ReviewBaseState): string[] {
     return [...new Set([state.baseId, ...Object.values(state.fileBases)])];
 }
 
-/** All checkpoint ids the state refers to (what a pruning pass must keep). */
-export function referencedCheckpoints(state: ReviewBaseState): string[] {
-    return basesToQuery(state);
-}
-
 /**
  * Assembles the pending list from `changes(base)` per base: each file comes
  * from the result of its own base, and the list is sorted by path.

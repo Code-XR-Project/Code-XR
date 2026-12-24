@@ -231,7 +231,7 @@ async function withPipeline(body) {
             return true;
         };
         const { SessionWatcherManager } = requireOut('core/analysis/watchers/sessionWatcherManager.js');
-        SessionWatcherManager.prototype.stopWatchingSession = async () => {
+        SessionWatcherManager.stopSession = async () => {
             events.push('watcher:stop');
         };
         const { LaunchControl } = requireOut('core/analysis/launch/launchControl.js');
@@ -242,7 +242,6 @@ async function withPipeline(body) {
             id: 'session-1',
             targetPath: '/tmp/a.ts',
             outputDirectory: 'a_XR_file_session-1',
-            requiredFiles: new Map(),
         };
         const config = (overrides = {}) => ({
             logPrefix: 'TEST',

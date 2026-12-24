@@ -88,7 +88,6 @@ export class ServerLaunchOrchestrator {
                     port: launchResult.port,
                     tempDir,
                     fileUri: request.targetPath,
-                    serverRef: this.getServerRefById(launchResult.serverId),
                     activeServerId: launchResult.activeServerId,
                 });
 
@@ -159,10 +158,6 @@ export class ServerLaunchOrchestrator {
         }
 
         return htmlFiles;
-    }
-
-    private getServerRefById(_serverId: string): any {
-        return null;
     }
 
     private generateDescriptiveServerName(request: ServerLaunchRequest, session?: UnifiedAnalysisSession): string {

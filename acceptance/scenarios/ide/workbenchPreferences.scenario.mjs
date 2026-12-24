@@ -91,7 +91,7 @@ export default {
             }, 'after the change'), { issues: [712] });
             await ide.exec(() => document.querySelector('button[data-view="settings"]')?.click());
             await ide.exec(() => {
-                const heading = [...document.querySelectorAll('h2, h3, .settings-category, [data-category]')].find((node) => /Appearance/.test(node.textContent || ''));
+                const heading = [...document.querySelectorAll('h2, h3, [data-category]')].find((node) => /Appearance/.test(node.textContent || ''));
                 heading?.scrollIntoView({ block: 'start' });
             });
             await shot('712-dark-wide-rose-spacious-125-settings', 'Dark, 1600 px, live change: rose, spacious, 125 %, DejaVu Sans; the Settings view on Appearance.');

@@ -13,7 +13,7 @@
 //
 //   app/          the IDE: out/ (no source maps), package.json, THIRD_PARTY_NOTICES.md, and
 //                 node_modules/ with the runtime packages run as files (typescript-language-server
-//                 and TypeScript; node-pty is not shipped, the core owns the ptys)
+//                 and TypeScript)
 //   node/         the pinned Node runtime (scripts/bundledNode.mjs) and its LICENSE
 //   dist/code_analysis, dist/speech, templates, examples, resources (filtered), test/vendor/scene-libraries,
 //   LICENSE, THIRD_PARTY_NOTICES-extension.md
@@ -54,8 +54,6 @@ export const APP_FILES = ['package.json', 'THIRD_PARTY_NOTICES.md'];
 /**
  * The runtime packages run as files, with their own dependencies: the TypeScript
  * language server (src/main/lsp/lspHost.ts resolves both from app/package.json).
- * node-pty is left out: the core owns every pty (#485) and the sidecar never loads
- * it (nativeTerminal.ts).
  */
 export const APP_PACKAGES = ['typescript-language-server', 'typescript'];
 

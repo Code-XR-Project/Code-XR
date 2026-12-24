@@ -33,7 +33,7 @@ const KNOWN_MULTI_PART_RUNTIMES = 11;
 
 // Both assemblers hard-code this layout and address a runtime by
 // (component folder, output name); neither one can reach a manifest elsewhere.
-const ADDRESSABLE_MANIFEST = /^templates\/components\/codexr\/([^/]+)\/([^/]+)\/manifest\.json$/;
+const ADDRESSABLE_MANIFEST = /^templates\/components\/(?:codexr\/([^/]+)|(common))\/([^/]+)\/manifest\.json$/;
 
 const manifestPaths = collectFiles('templates/components', { extensions: ['.json'] })
     .filter((posixPath) => path.posix.basename(posixPath) === 'manifest.json');
@@ -41,7 +41,8 @@ const manifestPaths = collectFiles('templates/components', { extensions: ['.json
 const runtimes = manifestPaths
     .map((manifestPath) => ADDRESSABLE_MANIFEST.exec(manifestPath))
     .filter(Boolean)
-    .map(([manifestPath, componentFolder, runtimeBase]) => ({
+    .map(([manifestPath, component, common, runtimeBase]) => ({ manifestPath, componentFolder: component || common, runtimeBase }))
+    .map(({ manifestPath, componentFolder, runtimeBase }) => ({
         manifestPath,
         componentFolder,
         outputName: `${runtimeBase}.js`,
@@ -167,7 +168,7 @@ test('Every multi-part runtime is found through its manifest.json, where both as
     assert.deepEqual(
         manifestPaths.filter((manifestPath) => !ADDRESSABLE_MANIFEST.test(manifestPath)),
         [],
-        'a manifest.json outside templates/components/codexr/<component>/<runtimeBase>/ is reachable by neither assembler',
+        'a manifest.json outside templates/components/codexr/<component>/<runtimeBase>/ or templates/components/common/<runtimeBase>/ is reachable by neither assembler',
     );
 
     for (const runtime of runtimes) {
@@ -188,28 +189,6 @@ for (const runtime of runtimes) {
         assertSameAssembly(tested, shipped, runtime.label);
     });
 }
-
-test('The runtime file written into an analysis output folder holds exactly the bytes the test helper returns', async (t) => {
-    // assembleRuntimeContent feeds the inlined scenes; this is the other
-    // production path, the flat <runtime>.js that lands next to a generated
-    // scene. A banner, a minifier or another encoding added there would drift
-    // from the suites just as silently.
-    const outputDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-runtime-parity-'));
-    t.after(() => fs.rmSync(outputDirectory, { recursive: true, force: true }));
-
-    assert.ok(runtimes.length > 0, 'no runtime was discovered, so the loop below would compare nothing');
-    for (const runtime of runtimes) {
-        const writtenPath = await production.writeAssembledRuntimeToOutput(
-            projectRoot, runtime.componentFolder, runtime.outputName, outputDirectory,
-        );
-        const tested = Buffer.from(helper.readAssembledRuntime(runtime.componentFolder, runtime.outputName), 'utf8');
-
-        // A generated scene loads the runtime by its flat name from its own
-        // folder, so the file must land directly in it, not merely be named so.
-        assert.equal(path.resolve(writtenPath), path.resolve(outputDirectory, runtime.outputName));
-        assertSameAssembly(tested, fs.readFileSync(writtenPath), runtime.label);
-    }
-});
 
 test('Both assemblers join awkward part contents (BOM, CRLF, multi-byte text, an empty part, no final newline) verbatim, in manifest order, one line feed apart', async (t) => {
     await assertFixtureAssemblesIdentically(createFixtureTree(t));

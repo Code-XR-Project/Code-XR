@@ -199,14 +199,14 @@ test('inside withFakeVscode, a core notification lands in fake.messages, and the
 const NOTIFYING_THROUGH_HOST = [
     'src/core/analysis/launchers/launchPipeline.ts',
     'src/core/analysis/launchers/launcherXRAnalysis.ts',
-    'src/core/analysis/parsers/fileXRParser.ts',
+    'src/core/analysis/parsers/xrSceneParser.ts',
     'src/core/analysis/analysisOrchestrator.ts',
     'src/core/analysis/watchers/fileWatcherOrchestrator.ts',
     'src/core/server/serverControl.ts',
     'src/core/server/httpsCustomServer.ts',
-    'src/core/server/httpsDefaultServer.ts',
     'src/core/python-env/venvManager.ts',
     'src/core/remote-access/remoteAccessManager.ts',
+    'src/core/remote-access/guestSession.ts',
 ];
 
 // Modules that only used vscode.window for progress or the status line; no notifier canary applies.

@@ -1,3 +1,5 @@
+import { isRecord } from '../shared/records.ts';
+
 /**
  * `vscode.workspace.getConfiguration` (#259): the defaults every extension
  * declares in `contributes.configuration`, overlaid with the person's values.
@@ -7,10 +9,6 @@
  */
 
 export type ConfigurationTargetName = 'user' | 'workspace';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function clone<T>(value: T): T {
     return value === undefined ? value : structuredClone(value);

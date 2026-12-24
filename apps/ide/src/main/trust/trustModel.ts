@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { isSameOrInside as isPathSameOrInside } from '@codexr/core/common/containment';
 import type { WorkspaceTrustState } from '../../shared/api.ts';
 
 /**
@@ -28,9 +29,7 @@ function key(folder: string, platform: NodeJS.Platform): string {
 
 /** True when `child` is `parent` or inside it. */
 export function isSameOrInside(parent: string, child: string, platform: NodeJS.Platform): boolean {
-    const api = pathApi(platform);
-    const relative = api.relative(key(parent, platform), key(child, platform));
-    return relative === '' || (!relative.startsWith('..') && !api.isAbsolute(relative));
+    return isPathSameOrInside(key(parent, platform), key(child, platform), pathApi(platform));
 }
 
 export function trustOf(folder: string, decisions: readonly TrustDecision[], platform: NodeJS.Platform): WorkspaceTrustState {

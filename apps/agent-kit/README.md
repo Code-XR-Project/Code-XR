@@ -103,6 +103,15 @@ deleted) and nothing about the code. The data tools
 turns them on for one process. The rest of this README describes them as
 they are when the switch is off.
 
+**Since #1215 (2026-12-23) Claude may ask for three kinds of data**, each a row
+of `/config` (and of `/code-xr config`), all on by default: what you last
+selected in the scene (`claudeSeesSelection`, tool `get_scene_selection`), what
+each of its turns changed according to Agent Flow (`claudeSeesTurns`,
+`get_agent_turns`) and the hot spots and metrics (`claudeSeesMetrics`,
+`get_hotspots`, `get_metrics`). Off, the tool is not offered;
+turned on, it reaches Claude in the next chat. See
+[docs/agents/code-xr-mcp.md](../../docs/agents/code-xr-mcp.md).
+
 Then, in a chat working in a Git repository, type **`/code-xr`**: it does
 what the Code-XR IDE does when a project opens (a deep XR analysis of the
 whole project) and opens the scene in the browser, in Agent Flow following
@@ -255,7 +264,7 @@ this computer until `/code-xr share on`.
   scene and change what everybody sees. They hear what Code-XR's voice reads of Claude, and each
   mutes it for themselves (#1191). They cannot talk to Claude, or open or change a file, never become host by themselves, and do not see the folders above the project.
 - The address is that of the first real network adapter; WSL, Hyper-V, Docker and VPN ones
-  are listed as alternatives (`src/runtime/lanAddress.ts`). On no network the scene opens
+  are listed as alternatives (`core/server/lanAddress.ts`). On no network the scene opens
   the same, and it says so.
 
 **What `export` leaves out (#1148).** Agent Flow and its data, which quote the
@@ -310,7 +319,7 @@ before the yes. macOS has no pinned binary: there it says to run
 | `/code-xr share copy code` | Copies the code of the last person who asked to enter |
 | `/code-xr share chat on` | Asks, then lets guests from the internet read this chat in Agent Flow, and the conversation beside the shared screen (#1202). Without `on` it is the same |
 | `/code-xr share chat off` | Guests from the internet read it no more (#1212). The local network still does |
-| `/code-xr share kick <name>` | Puts a guest from the internet out |
+| `/code-xr share kick <name>` | Expels a guest from the internet: they cannot enter again until you let them back in from the People panel of the scene (#1228), where you also see the codes |
 
 **When the link works (#1179).** The command gives it in about five seconds, but Cloudflare
 opens a new address later: 130 to 140 s in the tests that got there, more in others, and
@@ -342,7 +351,7 @@ burnt and replaced, three times at most; then the guest has to knock again.
 
 | Sees | Does not see | Can | Cannot |
 |---|---|---|---|
-| The city: names of folders, files and functions, their measurements and dependencies, and the Git history (commit messages and authors) | The code inside the files | Move and share their own screen | Talk to the chat by voice or text |
+| The city: names of folders, files and functions, their measurements and dependencies, and the Git history (commit messages and authors) | The code inside the files | Move, share their own screen and talk to the others | Talk to the chat by voice or text |
 | Agent Flow: which file is read, edited or searched, and when | The chat's words: prompts, commands, titles, sub-agent and MCP names | Change which analysis everybody sees and start comparisons | Open or change a file, delete chats, choose another chat |
 | The project folder's name, and any screen the person shares in the scene | Where the project is on this computer (the folders above it read `-`) | | Become the host by themselves |
 
@@ -353,6 +362,11 @@ voice reads (Claude's messages while it works and its answers, prose only) sound
 the scene. Guests get the sound, never the text, and each mutes it for themselves with **Mute sound**
 under the shared screen. The question before sharing says so. `readAloud off`
 reads nothing to anybody.
+
+**Talking to each other** (#367). Everybody arrives with the microphone muted; whoever opens it is
+heard by the rest of the scene, guests included. Only the person of this computer can give Claude a
+prompt by voice, holding **V** or saying "Code XR" with the microphone open (#1227). Design:
+`docs/voice/room-voice.md`.
 
 **How it ends.** `share internet off`, `share off`, `/code-xr stop`, or closing the
 chat. The tunnel process, the link, the codes and the sessions end with it,
@@ -504,7 +518,7 @@ src/cli/args.ts        argv parsing (pure)
 src/host/              headless CodeXRHost, paths
 src/runtime/           KitRuntime: the AgentActions over the core (analysis queue, scene, focus, Agent Flow);
                        sceneStop.ts stops another process' scene (codexr stop, the SessionEnd hook);
-                       lastTurn.ts, lanAddress.ts, sceneExport.ts serve /code-xr turn, vr and export;
+                       lastTurn.ts, sceneExport.ts serve /code-xr turn, vr and export;
                        sceneShare.ts serves /code-xr share internet
 src/mcp/               the MCP server: core tools + show_city + the view resource
 src/view/              the city view (Canvas2D, no network) and its HTML template
@@ -514,7 +528,6 @@ codex/                 Codex custom prompt source (prompts/code-xr.md)
 gemini/                Gemini CLI extension sources (gemini-extension.json, commands/code-xr.toml)
 scripts/stagePlugin.cjs  stages dist/claude-plugin, dist/codex and dist/gemini-extension
 vendor/ext-apps/       @modelcontextprotocol/ext-apps 2.2.0 App SDK (MIT), bundled into the view
-spike/                 the K0 spike, kept as the record of the first headless run
 ```
 
 Third-party code: [THIRD_PARTY.md](THIRD_PARTY.md).

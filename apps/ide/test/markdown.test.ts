@@ -1,11 +1,7 @@
-import { after, describe, it } from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { blockIndexForLine, headingSlugger, renderMarkdownBlocks, resolveImage, resolveLink, resolveRelativePath } from '../src/renderer/editor/markdownModel.ts';
 import { isMarkdownPath } from '../src/renderer/editor/markdownPath.ts';
-import { imageMimeType, MAX_PREVIEW_IMAGE_BYTES, Workspace } from '../src/main/workspace/workspace.ts';
 import { isOpenableExternalLink } from '../src/main/security.ts';
 
 describe('Markdown preview model (#179)', () => {
@@ -103,24 +99,6 @@ describe('Markdown preview model (#179)', () => {
 });
 
 describe('Markdown preview, main process (#179)', () => {
-    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-ide-markdown-'));
-    const root = path.join(base, 'project');
-    fs.mkdirSync(path.join(root, 'img'), { recursive: true });
-    fs.writeFileSync(path.join(root, 'img', 'dot.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
-    fs.writeFileSync(path.join(root, 'img', 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
-    fs.writeFileSync(path.join(base, 'outside.png'), Buffer.from([1]));
-    after(() => fs.rmSync(base, { recursive: true, force: true }));
-
-    it('inlines raster images of the folder only', async () => {
-        const workspace = await Workspace.open(root);
-        assert.equal(await workspace.readImage('img/dot.png'), 'data:image/png;base64,iVBORw==');
-        assert.equal(await workspace.readImage('img/logo.svg'), null, 'no SVG');
-        await assert.rejects(workspace.readImage('../outside.png'));
-        assert.equal(imageMimeType('a/b.JPG'), 'image/jpeg');
-        assert.equal(imageMimeType('a.b/c'), null);
-        assert.ok(MAX_PREVIEW_IMAGE_BYTES >= 1024 * 1024);
-    });
-
     it('opens only http, https and mailto links outside', () => {
         for (const url of ['https://example.com', 'http://localhost:3000/x', 'mailto:a@b.c']) {
             assert.equal(isOpenableExternalLink(url), true, url);

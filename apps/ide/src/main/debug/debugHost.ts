@@ -1,4 +1,4 @@
-import type { IpcMainInvokeEvent, WebContents } from '../host/desktop.ts';
+import type { WebContents } from '../host/desktop.ts';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,15 +13,16 @@ import { channelLog } from '../log.ts';
 import type { PythonEnvironmentService } from '../python/pythonEnvironment.ts';
 import type { SettingsService } from '../settings/settingsService.ts';
 import { workspacePath } from '../tasks/problemMatchers.ts';
-import { isWorkspaceTrusted } from '../trust/workspaceTrust.ts';
+import { isWorkspaceTrusted, trustedWorkspace } from '../trust/workspaceTrust.ts';
 import type { Workspace } from '../workspace/workspace.ts';
 import { workspaceOrNull } from '../workspace/workspaceWindows.ts';
 import { DebugSession, type DebugAdapter } from './debugSession.ts';
 import { startNodeAdapter } from './nodeAdapter.ts';
-
-type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void;
+import type { IpcHandle } from '../ipcHandle.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 const log = channelLog('debug');
+const NO_FOLDER_MESSAGE = 'Open a folder to debug its code.';
 
 /**
  * #180: the debugger in the main process. One session per window at a time.
@@ -61,7 +62,7 @@ export async function stopAllDebugSessions(): Promise<void> {
     await Promise.all([...windows.values()].map((state) => state.session?.stop()));
 }
 
-export function registerDebugHandlers(handle: Handle, settings: SettingsService, python: () => PythonEnvironmentService): void {
+export function registerDebugHandlers(handle: IpcHandle, settings: SettingsService, python: () => PythonEnvironmentService): void {
     handle(DEBUG_IPC_CHANNELS.debugConfigurations, (event) => listConfigurations(event.sender));
     handle(DEBUG_IPC_CHANNELS.debugStart, (event, name, activeFile) =>
         start(event.sender, settings, python(), optionalString(name), optionalString(activeFile)));
@@ -73,7 +74,7 @@ export function registerDebugHandlers(handle: Handle, settings: SettingsService,
         return start(event.sender, settings, python(), last.name, last.activeFile);
     });
     handle(DEBUG_IPC_CHANNELS.debugInstallAdapter, async (event, adapter) => {
-        requireTrusted(event.sender);
+        trustedWorkspace(event.sender, NO_FOLDER_MESSAGE, RESTRICTED_DEBUG_MESSAGE);
         if (adapter !== 'debugpy') {
             throw new Error('Unknown debug adapter.');
         }
@@ -116,14 +117,7 @@ export function registerDebugHandlers(handle: Handle, settings: SettingsService,
         if (!workspace) {
             throw new Error('Open a folder to configure its debugging.');
         }
-        const existing = await workspace.readFile(LAUNCH_PATH).then(() => true, () => false);
-        if (!existing) {
-            const [dir = '', name = ''] = LAUNCH_PATH.split('/');
-            await workspace.createEntry('', dir, 'directory').catch(() => undefined);
-            await workspace.createEntry(dir, name, 'file').catch(() => undefined);
-            await workspace.writeFile(LAUNCH_PATH, LAUNCH_TEMPLATE);
-        }
-        return LAUNCH_PATH;
+        return workspace.ensureFile(LAUNCH_PATH, LAUNCH_TEMPLATE);
     });
 }
 
@@ -143,17 +137,6 @@ async function readLaunch(workspace: Workspace): Promise<{ configurations: Launc
     return parseLaunchJson(content.text);
 }
 
-function requireTrusted(contents: WebContents): Workspace {
-    const workspace = workspaceOrNull(contents);
-    if (!workspace) {
-        throw new Error('Open a folder to debug its code.');
-    }
-    if (!isWorkspaceTrusted(contents)) {
-        throw new Error(RESTRICTED_DEBUG_MESSAGE);
-    }
-    return workspace;
-}
-
 function sessionOf(contents: WebContents): DebugSession {
     const session = stateOf(contents).session;
     if (!session || session.ended) {
@@ -169,7 +152,7 @@ async function start(
     name: string | null,
     activeFile: string | null,
 ): Promise<DebugStartResult> {
-    const workspace = requireTrusted(contents);
+    const workspace = trustedWorkspace(contents, NO_FOLDER_MESSAGE, RESTRICTED_DEBUG_MESSAGE);
     const state = stateOf(contents);
     let configuration: LaunchConfiguration;
     if (name !== null) {
@@ -206,7 +189,7 @@ async function start(
         args = configuration.args.map((arg) => substituteVariables(arg, variables));
         env = Object.fromEntries(Object.entries(configuration.env).map(([key, value]) => [key, substituteVariables(value, variables)]));
     } catch (error) {
-        return { ok: false, missing: null, message: error instanceof Error ? error.message : String(error) };
+        return { ok: false, missing: null, message: errorText(error) };
     }
     if (!(await isFile(program))) {
         return { ok: false, missing: null, message: `"${configuration.name}": ${program} is not a file.` };
@@ -308,7 +291,7 @@ async function start(
     try {
         await session.start();
     } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorText(error);
         log.warn(`Debug session "${configuration.name}" could not start: ${message}`);
         return { ok: false, missing: null, message: `Could not start "${configuration.name}": ${message}` };
     }

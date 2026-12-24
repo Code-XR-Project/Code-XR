@@ -27,6 +27,8 @@
  * under the room's 256 KB limit. Pure: no I/O.
  */
 
+import type { Lang } from '../common/lang';
+
 export const VOICE_TTS_MESSAGE = 'voice-tts';
 export const VOICE_TTS_STATUS_MESSAGE = 'voice-tts-status';
 export const VOICE_TTS_AUDIO_MESSAGE = 'voice-tts-audio';
@@ -40,7 +42,7 @@ export const VOICE_CHUNK_BYTES = Math.round(VOICE_SAMPLE_RATE * VOICE_CHUNK_SECO
 /** What one request may ask to say: the scene sends the answer sentence by sentence. */
 export const VOICE_TEXT_MAX_CHARS = 600;
 
-export type VoiceLang = 'en' | 'es';
+export type VoiceLang = Lang;
 
 /**
  * The voice, downloaded once after the person consents in the scene and kept

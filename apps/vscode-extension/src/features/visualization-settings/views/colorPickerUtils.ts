@@ -80,24 +80,4 @@ export class ColorPickerUtils {
         }
         return '#FFFFFF'; // Default fallback
     }
-    
-    /**
-     * Get predefined colors for fallback
-     */
-    public static getPredefinedColors(): string[] {
-        return [
-            '#FFFFFF', // White
-            '#000000', // Black
-            '#B10DC9', // Purple
-            '#FF4081', // Pink
-            '#F44336', // Red
-            '#FF9800', // Orange
-            '#FFEB3B', // Yellow
-            '#4CAF50', // Green
-            '#2196F3', // Blue
-            '#9C27B0', // Violet
-            '#607D8B', // Blue Grey
-            '#795548'  // Brown
-        ];
-    }
 }

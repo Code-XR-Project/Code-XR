@@ -11,6 +11,7 @@ import { getLogger } from '../../platform/logging/sink';
 import { recordExperimentEvent, setExperimentGate } from '../../core/experiment/sceneGate';
 import { watchExternalAgentPrompts } from '../../core/experiment/externalAgentPrompts';
 import { agentFlowExperimentFiles } from '../../core/agent-flow/agentFlowReportArchive';
+import { langOf, type Lang } from '../../core/common/lang';
 
 /**
  * #1028: "Code-XR: Open Experiment Mode". The study screens are the shared
@@ -45,13 +46,6 @@ const WORDS = {
         exported: 'Datos del experimento exportados a {where}',
     },
 } as const;
-
-type Lang = keyof typeof WORDS;
-
-/** VS Code's display language: Spanish for es-*, else English. */
-export function experimentLocale(language: string): Lang {
-    return /^es\b/i.test(language) ? 'es' : 'en';
-}
 
 function say(lang: Lang, key: keyof typeof WORDS.en, values: Record<string, string> = {}): string {
     return WORDS[lang][key].replace(/\{(\w+)\}/g, (_m, name: string) => values[name] ?? '');
@@ -196,7 +190,7 @@ interface ExperimentMode {
 let mode: ExperimentMode | undefined;
 
 function startExperimentMode(context: vscode.ExtensionContext): ExperimentMode {
-    const lang = experimentLocale(vscode.env.language);
+    const lang = langOf(vscode.env.language);
     const dir = path.join(context.globalStorageUri.fsPath, 'experiments');
     const protocolFile = path.join(dir, 'last-protocol.json');
     let panel: vscode.WebviewPanel | undefined;

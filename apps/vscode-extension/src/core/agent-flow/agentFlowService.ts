@@ -18,13 +18,15 @@ import { buildAgentFlowDataset } from './agentFlowBuilder';
 import { buildAgentFlowForecast, type AgentFlowForecastState } from './agentFlowForecast';
 import type { CityLayout } from './agentFlowLayout';
 import { type AgentTraceSource, type DiscoveryOptions, listAgentTraceSources, onLiveAgentTraceSourcesChanged, summarizeSource } from './agentTraceSources';
+import type { AgentChatMessage } from './chatMessages';
+import { readAnalysisRows, readArtefact, rowPath } from '../artefacts/analysisRows';
+import type { JsonRecord } from '../common/jsonRecord';
 import { deleteClaudeCodeChatOrExplain, type DeletedClaudeCodeChat } from './claudeCodeChats';
 
 export const AGENT_FLOW_FOLDER = 'agent-flow';
 const REBUILD_THROTTLE_MS = 600;
 /** Dataset files kept on disk; older revisions are removed (a viewer mid-fetch still finds the previous one). */
 const KEEP_REVISIONS = 3;
-const MAX_JSON_BYTES = 64 * 1024 * 1024;
 
 /**
  * The functions of files as they are now (the backend's functions mode),
@@ -46,6 +48,9 @@ export interface AgentFlowForecastSource {
     onChange(listener: () => void): () => void;
 }
 
+/** The conversation of the open session (#1224): `first` with what there was when it opened, then what is new. */
+export type ChatMessagesListener = (source: AgentTraceSource, messages: readonly AgentChatMessage[], first: boolean) => void;
+
 export interface AgentFlowServiceOptions {
     /** The analysed folder (absolute). */
     root: string;
@@ -66,20 +71,12 @@ function numberField(record: Record<string, unknown>, ...names: string[]): numbe
     return undefined;
 }
 
-function readJsonFile(file: string): unknown {
-    const stat = fs.statSync(file);
-    if (stat.size > MAX_JSON_BYTES) { throw new Error(`${path.basename(file)} is too large.`); }
-    return JSON.parse(fs.readFileSync(file, 'utf8')) as unknown;
-}
-
 /** One classic analysis record as city metrics, or null when it names no file. */
-function recordMetrics(item: unknown): AgentFlowFileMetrics | null {
-    if (!item || typeof item !== 'object') { return null; }
-    const record = item as Record<string, unknown>;
-    const rel = typeof record.relativePath === 'string' ? record.relativePath : (typeof record.filePath === 'string' ? record.filePath : null);
-    if (!rel) { return null; }
+function recordMetrics(record: JsonRecord): AgentFlowFileMetrics | null {
+    const rel = rowPath(record);
+    if (rel === null) { return null; }
     const metrics: AgentFlowFileMetrics = {
-        path: rel.replace(/\\/g, '/').replace(/^\.?\/+/, ''),
+        path: rel,
         loc: numberField(record, 'codeLines', 'linesCount', 'totalLines') ?? 0,
     };
     const complexity = numberField(record, 'cyclomaticComplexityNumber', 'maxComplexity', 'complexity');
@@ -92,19 +89,7 @@ function recordMetrics(item: unknown): AgentFlowFileMetrics | null {
 
 /** The classic analysis records as city metrics. */
 export function readAnalysisMetrics(staticRoot: string): AgentFlowFileMetrics[] {
-    let data: unknown;
-    try {
-        data = readJsonFile(path.join(staticRoot, 'data.json'));
-    } catch {
-        return [];
-    }
-    if (!Array.isArray(data)) { return []; }
-    const out: AgentFlowFileMetrics[] = [];
-    for (const item of data) {
-        const metrics = recordMetrics(item);
-        if (metrics) { out.push(metrics); }
-    }
-    return out;
+    return readAnalysisRows(staticRoot).map(recordMetrics).filter((metrics) => metrics !== null);
 }
 
 interface DependencyGraphJson {
@@ -114,13 +99,7 @@ interface DependencyGraphJson {
 
 /** The scene's dependency graph file, when it ran and has nodes and edges. */
 function readDependencyGraph(staticRoot: string): DependencyGraphJson | undefined {
-    let data: unknown;
-    try {
-        data = readJsonFile(path.join(staticRoot, 'dependency-graph.json'));
-    } catch {
-        return undefined;
-    }
-    const graph = data as Partial<DependencyGraphJson> | null;
+    const graph = readArtefact(staticRoot, 'dependency-graph.json') as Partial<DependencyGraphJson> | null | undefined;
     if (!Array.isArray(graph?.nodes) || !Array.isArray(graph?.edges)) { return undefined; }
     return graph as DependencyGraphJson;
 }
@@ -157,6 +136,8 @@ export class AgentFlowService {
     private timer: NodeJS.Timeout | null = null;
     private entity: AgentFlowEntity = { entityKind: 'agent-flow', entityId: 'main', status: 'idle', revision: 0, datasetUrl: null, sourceId: null, live: false };
     private readonly listeners = new Set<(entity: AgentFlowEntity) => void>();
+    private readonly chatListeners = new Set<ChatMessagesListener>();
+    private stopMessages: (() => void) | null = null;
     private lastDataset: AgentFlowDataset | null = null;
     private disposed = false;
     /** Functions per root-relative path, filled by the provider (whole root once, written files after). */
@@ -189,6 +170,24 @@ export class AgentFlowService {
     public onEntity(listener: (entity: AgentFlowEntity) => void): () => void {
         this.listeners.add(listener);
         return () => this.listeners.delete(listener);
+    }
+
+    /** Follows the conversation of every session opened from now on. */
+    public onChatMessages(listener: ChatMessagesListener): () => void {
+        this.chatListeners.add(listener);
+        return () => { this.chatListeners.delete(listener); };
+    }
+
+    private followMessages(source: AgentTraceSource): void {
+        if (this.chatListeners.size === 0) { return; }
+        let first = true;
+        const tell = (messages: readonly AgentChatMessage[]): void => {
+            for (const listener of this.chatListeners) { listener(source, messages, first); }
+            first = false;
+        };
+        this.stopMessages = source.followMessages?.(tell) ?? null;
+        // Nothing written yet: the panel leaves the session before it all the same.
+        if (first && this.stopMessages) { tell([]); }
     }
 
     /**
@@ -229,6 +228,12 @@ export class AgentFlowService {
         return deleted;
     }
 
+    /** Chats of this folder were deleted by a command (#1222): the table stops showing one of them, and the picker drops them. */
+    public forgetSources(sourceIds: readonly string[]): void {
+        if (this.entity.sourceId && sourceIds.includes(this.entity.sourceId)) { this.close(); }
+        this.setEntity({ sourcesRevision: (this.entity.sourcesRevision ?? 0) + 1 });
+    }
+
     /** Opens a source object directly (the IDE's live chats, tests). */
     public openSource(source: AgentTraceSource): AgentFlowEntity {
         this.close(false);
@@ -245,6 +250,7 @@ export class AgentFlowService {
             this.events.push(...events);
             this.schedule();
         });
+        this.followMessages(source);
         // A session with no events yet still gets its (empty) city at once.
         this.schedule(0);
         return this.entity;
@@ -258,6 +264,8 @@ export class AgentFlowService {
     public close(publish = true): void {
         this.stopFollow?.();
         this.stopFollow = null;
+        this.stopMessages?.();
+        this.stopMessages = null;
         this.source = null;
         this.events = [];
         this.lastDataset = null;
@@ -274,6 +282,7 @@ export class AgentFlowService {
         this.stopForecast = null;
         this.stopSourcesWatch();
         this.listeners.clear();
+        this.chatListeners.clear();
     }
 
     /** The analysis re-ran (the agent saved files): rebuild for fresh deltas. */

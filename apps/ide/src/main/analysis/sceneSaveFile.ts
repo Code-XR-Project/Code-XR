@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { promises as fs } from 'node:fs';
 import type { SceneSaveFile } from '../../shared/sceneBridge.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #1128: a file the scene made (an Agent Flow video or replay,
@@ -32,7 +33,7 @@ export async function saveSceneFile(file: SceneSaveFile, deps: SceneSaveDeps): P
         await deps.writeFile(picked.filePath, Buffer.from(file.data, 'base64'));
         return { status: 'saved', filePath: picked.filePath };
     } catch (error) {
-        return { status: 'failed', message: error instanceof Error ? error.message : String(error) };
+        return { status: 'failed', message: errorText(error) };
     }
 }
 

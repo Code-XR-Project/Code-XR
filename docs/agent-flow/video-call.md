@@ -7,7 +7,7 @@ window, or browser tab in this XR scene.".
 | Phase | When | What it does |
 |---|---|---|
 | Speaking | Code-XR's voice is sounding | the mouth follows the loudness, the head moves |
-| Listening | the microphone is open | looks at the person, mouth shut, still (nothing is redrawn once it settles) |
+| Listening | the person talks to the AI (V held, or "Code XR") | looks at the person, mouth shut, still (nothing is redrawn once it settles) |
 | Thinking | transcribing, sending or waiting for the answer | looks up and aside |
 | Working | a live chat is in the middle of a turn | looks down at its work |
 | Idle | otherwise | calm; the caption says how to talk, "Choose a chat to talk" when there are several and none is chosen, or "Not connected" when no chat can take words |

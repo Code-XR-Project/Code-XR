@@ -158,16 +158,3 @@ export function getAllSupportedExtensions(): string[] {
 export function isSupportedExtension(extension: string): boolean {
     return getLanguageByExtension(extension) !== null;
 }
-
-/**
- * Get language statistics for logging
- */
-export function getLanguageStats(): { totalLanguages: number; totalExtensions: number } {
-    const languages = Object.keys(SUPPORTED_LANGUAGES);
-    const extensions = getAllSupportedExtensions();
-    
-    return {
-        totalLanguages: languages.length,
-        totalExtensions: extensions.length
-    };
-}

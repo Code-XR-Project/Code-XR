@@ -11,6 +11,7 @@
  * What is sent: the question, the file's path, the facts (metrics, dates,
  * author names, commit subjects). Never file contents.
  */
+import { parseRecord } from '../../common/jsonRecord';
 import type { FileDossier } from './fileDossier';
 import { dossierText } from './fileDossier';
 import type { BuildingAnswer } from './localAnswer';
@@ -70,21 +71,11 @@ function firstJsonObject(text: string): Record<string, unknown> | null {
     if (start < 0 || end <= start) {
         return null;
     }
-    try {
-        const value = JSON.parse(text.slice(start, end + 1)) as unknown;
-        return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
-    } catch {
-        return null;
-    }
+    return parseRecord(text.slice(start, end + 1));
 }
 
 const ID_IN_TEXT = /\s*[[(]\s*(F\d+(?:\s*[,;]\s*F\d+)*)\s*[\])]/g;
 
-/**
- * Checks the AI's JSON against the dossier. Returns null when it is not
- * usable (no JSON, empty answer, nothing valid cited): the caller falls back
- * to the local answer.
- */
 /** The answer's text without the ids written into it (collected into `cited`), markdown or excess length. */
 function cleanAnswerText(raw: string, cited: Set<string>): string {
     // Ids the model wrote into the text count as citations, and leave the text.
@@ -99,6 +90,11 @@ function stringsOf(value: unknown): string[] {
     return (Array.isArray(value) ? value : []).filter((item): item is string => typeof item === 'string' && item.trim().length > 0).map((item) => item.trim());
 }
 
+/**
+ * Checks the AI's JSON against the dossier. Returns null when it is not
+ * usable (no JSON, empty answer, nothing valid cited): the caller falls back
+ * to the local answer.
+ */
 export function parseBuildingAiAnswer(text: string, dossier: FileDossier, question: string, lang: TalkLang, provider?: string): BuildingAnswer | null {
     const json = firstJsonObject(text);
     if (!json || typeof json['answer'] !== 'string') {

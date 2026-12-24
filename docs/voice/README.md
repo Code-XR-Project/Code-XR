@@ -13,8 +13,8 @@ Which chats count:
 
 | Where | Talk | Type |
 |---|---|---|
-| Desktop browser | Hold **V** and speak, release to send. Or click the microphone (bottom left): it listens for one utterance; click again to stop early. | Press **/**, type, **Enter**. **Esc** closes. |
-| Headset (Quest browser, any WebXR session) | Hold **Y** (left controller) or **B** (right controller). The conversation shows on its panel beside the shared screen; notices, on a small panel under your view. | n/a |
+| Desktop browser | Hold **V**, or the microphone (bottom left), and speak; release to send. With the microphone open (a click or **M**), say "Code XR" and speak ([room-voice.md](room-voice.md)). | Press **/**, type, **Enter**. **Esc** closes. |
+| Headset (Quest browser, any WebXR session) | Hold **Y** (left controller) or **B** (right controller), or say "Code XR" with the microphone open (a short press). The conversation shows on its panel beside the shared screen; notices, on a small panel under your view. | n/a |
 
 ### One engine in every browser (#1175, 22 Dec 2026)
 
@@ -27,7 +27,7 @@ Why (Adrián, 22 Dec 2026: "no quiero distintos modelos, quiero uno, el mejor ..
 | Every browser | The microphone prompt (`not-allowed`), no audio blocks (`local-no-audio`: autoplay or a suspended context), pure silence (`local-silent`), the engine missing from the install (`local-unavailable`), the model not downloaded (the card), and the room socket dropping (`local-disconnected`). |
 | Brave | The same as every browser. Its Shields and autoplay setting can keep the audio context silent: the two errors above name the setting to change (`local-silent-brave`, `local-no-audio-brave`). |
 | Code-XR IDE (WebView2, WebKitGTK, WKWebView) | The IDE grants the microphone to the scene's own loopback page only. |
-| Quest browser, LAN or tunnel guests | The microphone is local-only (guests hear the answers, see below): a guest is refused (`refused`), and over plain http the browser offers no microphone at all. |
+| Quest browser, LAN or tunnel guests | They talk to the room, not to the AI (guests hear the answers, see below): a guest is refused (`refused`), and over plain http the browser offers no microphone at all. |
 
 Measured on a 4-core cloud machine through the real worker and engine with a 5 s Spanish recording streamed in quarter seconds: the live text follows the speech about 1-2 s behind, the final text arrives 2.3-3 s after the release, and the words were exact ("No preguntes qué puede hacer tu país por ti, pregunta qué puedes hacer por tu país.", "He simplificado el parcer y ya pasan todas las pruebas."). A desktop processor is several times faster.
 
@@ -68,7 +68,7 @@ A chat that is answering is never interrupted: Claude Code takes the sentence wh
 
 | | |
 |---|---|
-| Scene | `localSpeech.js`: push-to-talk records with `getUserMedia` (mono, echo cancellation and noise suppression on) through a ScriptProcessor, at most 120 s. Every quarter second the new audio is downsampled to 16 kHz as it arrives (`createResampler`: the Hann-windowed sinc low-pass at 7.2 kHz of #692, fed piece by piece with no edge between pieces, so the pieces joined are exactly the whole clip) and sent to the host as 16-bit PCM. The caption shows the text the host sends back; after the release it says *Finishing* / *Terminando* with the words heard so far, and the final text goes to the AI chat. |
+| Scene | `localSpeech.js`: push-to-talk records with the page's one microphone (`microphone.js`: `getUserMedia`, mono, echo cancellation and noise suppression on, an AudioWorklet), at most 120 s. Every quarter second the new audio is downsampled to 16 kHz as it arrives (`createResampler`: the Hann-windowed sinc low-pass at 7.2 kHz of #692, fed piece by piece with no edge between pieces, so the pieces joined are exactly the whole clip) and sent to the host as 16-bit PCM. The caption shows the text the host sends back; after the release it says *Finishing* / *Terminando* with the words heard so far, and the final text goes to the AI chat. |
 | Protocol | Room messages, answered to the asking peer only. `voice-speech` { requestId, action: status \| download } → `voice-speech-status` { state: absent \| downloading \| ready \| failed \| unavailable, received, total, model }. `voice-stream` { requestId, lang, seq, pcm (base64, at most 3 s), end? }: piece 0 opens the press, pieces come in order, the release sends the rest with `end: true` (or an empty piece). The host answers `voice-stream-text` { requestId, final: false, text } each time the text so far changes, and once, after the end, { requestId, final: true, ok, text } or { final: true, ok: false, reason: empty \| too-long \| model-missing \| unavailable \| refused \| failed, detail? }. A page that defines `window.CodeXRVoiceSpeechHost` { status(), download(onStatus), stream(piece, answer) } (the harness) is used instead of the room. Contract: `core/voice/speechProtocol.ts`. |
 | Voice (#1164) | `voice-tts` { requestId, action: status \| download \| speak \| hush, text?, lang?, stream? } → `voice-tts-status` { state, received, total, model } for status and download, `voice-tts-audio` { ok, index, total, sampleRate: 22050, pcm (16-bit, base64, 2.5 s a piece) } or { ok: false, reason: model-missing \| unavailable \| failed } for speak. Host: `core/voice/localVoice.ts` (model under `<globalStorage>/speech-models`), contract `core/voice/voiceOutputProtocol.ts`, handler `core/server/analysis/voiceOutputBridge.ts`. A page that defines `window.CodeXRVoiceOutputHost` (the harness) is used instead of the room. |
 | Host (shared) | `core/server/analysis/voiceSpeechBridge.ts` (local peers only; one press per peer, a new piece 0 drops the press before it; order and the two-minute limit checked) feeds each press to a `LiveTranscript` (`core/voice/liveTranscript.ts`): after each piece the open segment is transcribed again and the text so far sent back, one run at a time (pieces that land meanwhile are covered by the next run). A press longer than 10 s is cut at its pauses (the quietest 0.3 s after its first 4 s, `quietestCut`), the part before the cut is kept and only the rest is transcribed from then on, so a run never costs more than 10 s of audio however long the press. Every run goes through `prepareSpeechAudio` (#692: the silence before and after the speech cut with 0.25 s / 0.35 s margins, the DC offset removed, the peak brought to 0.9 at most 12x; no speech is never sent to the model) and `cleanTranscript` (one line, bracketed tags, fillers alone such as "hmm", and repeated words). `core/voice/localSpeech.ts` keeps the model (download, check, engine). Both hosts use them as they are: the paths come from `CodeXRHost.paths` (`<installRoot>/dist/speech` for the engine, `<globalStorage>/speech-models` for the model). The host logs how long each final text took after the release (a warning past 5 s). |
@@ -103,7 +103,7 @@ The acceptance scenario `acceptance/scenarios/ide/morningDictation.scenario.mjs`
 
 ## Privacy and consent
 
-Code-XR records only while you hold the key (or until you click the microphone again) and sends the audio to the analysis server on this computer, nowhere else; only the final text goes to the chat. The conversation of the panel (#1202) is kept in the memory of that server while the scene is open: it is not written to disk nor exported, and reaches the pages of the local network, but guests from other networks only with `/code-xr share chat on`. The only network use is the one-time model download, after its card. The typed box never needs anything.
+What you say to the AI is recorded while you hold the key, or from "Code XR" until you are silent, and goes to the analysis server on this computer, nowhere else; only the final text goes to the chat. With the microphone open, the others in the room hear you (#367), and what you say is also written on this computer to look for "Code XR", then forgotten. The conversation of the panel (#1202) is kept in the memory of that server while the scene is open: it is not written to disk nor exported, and reaches the pages of the local network, but guests from other networks only with `/code-xr share chat on`. The only network use is the one-time model download, after its card. The typed box never needs anything.
 
 ## Where it lives
 
@@ -112,17 +112,18 @@ Code-XR records only while you hold the key (or until you click the microphone a
 | Part | Role |
 |---|---|
 | `recognition.js` | Opens the IIFE. The worded errors in English and Spanish (`describeRecognitionError`) |
-| `localSpeech.js` | #687, #1175: the listener: microphone capture, streaming 16 kHz resampling, quarter-second pieces to the host, the live and final text, model status |
-| `hud.js` | Microphone button with listening ring (static under `prefers-reduced-motion`), notices (hints, download progress, failures), consent cards, typed box, the hidden log for screen readers, in-headset notice panel |
+| `microphone.js`, `voiceCodec.js`, `roomVoice.js`, `wakePhrase.js`, `spokenPrompt.js`, `promptSign.js` | The microphone everything shares, the voices of the room and "Code XR": [room-voice.md](room-voice.md) |
+| `localSpeech.js` | #687, #1175: the push-to-talk listener: streaming 16 kHz resampling, quarter-second pieces to the host, the live and final text, model status |
+| `hud.js` | Microphone button (muted, open, listening) with its ring (static under `prefers-reduced-motion`), notices (hints, download progress, failures), consent cards, typed box, the hidden log for screen readers, in-headset notice panel |
 | `agentLink.js` | The chats detected and the answer polling over the collaboration room (or `window.CodeXRAgentVoiceHost`, used by the harness) |
 | `agentSpeech.js` | `speakableText(markdown)` and the local-voices-only speaker |
-| `registration.js` | Keys (V, /, Esc, N), the reading queue (#1178), the buttons under the shared screen (`SCREEN_CONTROLS`, #1196), controller buttons, the model and voice cards, sending, public API `window.CodeXRVoiceRuntime`; closes the IIFE |
+| `registration.js` | Keys (V, M, /, Esc, N), the reading queue (#1178), the buttons under the shared screen (`SCREEN_CONTROLS`, #1196), controller buttons, the model and voice cards, sending, public API `window.CodeXRVoiceRuntime`; closes the IIFE |
 
-It is injected into every XR analysis scene (file, directory and project analyses share `templates/xr/file/xr-visualization.html`): `src/core/analysis/scene-assets/voiceComponentAsset.ts`, the copy step and required list of `fileXRParser.ts`, the asset list of `directoryXRParser.ts`, and the script tag after the drill-down runtime. The DOM visualization scene does not load it. It owns no scene state and runs no scene action.
+It is injected into every XR analysis scene (file, directory and project analyses share `templates/xr/file/xr-visualization.html`): its row in `XR_SCENE_ASSETS` (`src/core/analysis/scene-assets/sceneAssets.ts`) and the script tag after the drill-down runtime. The DOM visualization scene does not load it. It owns no scene state and runs no scene action.
 
 ### API
 
-`window.CodeXRVoiceRuntime`: `send(text)` (as typed), `handleTranscript(alternatives)` (as spoken), `refreshAgents()`, `selectAgent(id)`, `setReadAloud(on)`, `startListening()`, `stopListening()`, `openCommandBox()` (false without a chat), `setLang('en'|'es')`, `getPresence()` (for an avatar of the chat, every frame, one reused object: `{ agent, phase: listening | speaking | thinking | idle, level }`; speaking only while Code-XR's voice really sounds, level = its RMS from an AnalyserNode), `getState()` (capture, the last press: seconds, rate, blocks, peak, contextState, brave, live { sent, heard }, finalMs, result, socketCloses; available, agent, agents, supported, listening, transcribing, sending, waitingForReply, readAloud, lang, last, history). Every sentence sent dispatches a `codexr-voice-message` DOM event with `{ text, typed, agent, result }`.
+`window.CodeXRVoiceRuntime`: `send(text)` (as typed), `handleTranscript(alternatives)` (as spoken), `refreshAgents()`, `selectAgent(id)`, `setReadAloud(on)`, `openCommandBox()` (false without a chat), `setLang('en'|'es')`, `getPresence()` (for an avatar of the chat, every frame, one reused object: `{ agent, phase: listening | speaking | thinking | idle, level }`; speaking only while Code-XR's voice really sounds, level = its RMS from an AnalyserNode), `getState()` (capture, the last press: seconds, rate, blocks, peak, contextState, brave, live { sent, heard }, finalMs, result; available, callable ("Code XR" would be heard), agent, agents, supported, listening, transcribing, sending, waitingForReply, readAloud, lang, last, history). Every sentence sent dispatches a `codexr-voice-message` DOM event with `{ text, typed, agent, result }`.
 
 ## Tests
 
@@ -136,7 +137,7 @@ It is injected into every XR analysis scene (file, directory and project analyse
 
 ## Known limits
 
-- Only chats on this computer: a headset on the LAN or a guest through a tunnel hears the chat but cannot talk to it (the scene's own server refuses it).
+- Only chats on this computer: a headset on the LAN or a guest through a tunnel hears the chat and talks to the room, but cannot talk to the chat (the scene's own server refuses it).
 - Claude Code needs the Code-XR plugin and its hooks modules; Codex, Gemini or a chat in another tool are not detected.
 - Reading aloud needs Code-XR's voice downloaded once (about 264 MB); only English and Spanish.
 - Checked with the real model on 22 Dec 2026 (Linux, Node 24): load 1.2 s, a 3-second Spanish sentence synthesized in about 1-2 s.

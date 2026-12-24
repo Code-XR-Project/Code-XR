@@ -2,6 +2,8 @@ import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as readline from 'node:readline';
+import { replaceFile } from '@codexr/core/common/replaceFile';
+import { SerialQueue } from '@codexr/core/common/serialTasks';
 import type {
     CodeXRHost,
     HostDisposable,
@@ -42,10 +44,11 @@ export interface HeadlessHostOptions {
     readonly openUrl?: (url: string) => Promise<boolean>;
 }
 
-/** A JSON file as the core's key/value store; written on every update. */
+/** A JSON file as the core's key/value store; written on every update, one after the other. */
 export class JsonFileStore implements HostKeyValueStore {
     private readonly file: string;
     private values: Record<string, unknown>;
+    private readonly writes = new SerialQueue();
 
     public constructor(file: string) {
         this.file = file;
@@ -67,16 +70,14 @@ export class JsonFileStore implements HostKeyValueStore {
         return Object.prototype.hasOwnProperty.call(this.values, key) ? this.values[key] as T : defaultValue;
     }
 
-    public async update(key: string, value: unknown): Promise<void> {
+    public update(key: string, value: unknown): Promise<void> {
         if (value === undefined) {
             delete this.values[key];
         } else {
             this.values[key] = value;
         }
-        await fs.promises.mkdir(path.dirname(this.file), { recursive: true });
-        const temporary = `${this.file}.${process.pid}.tmp`;
-        await fs.promises.writeFile(temporary, JSON.stringify(this.values, null, 2));
-        await fs.promises.rename(temporary, this.file);
+        const text = JSON.stringify(this.values, null, 2);
+        return this.writes.run(() => replaceFile(this.file, text));
     }
 }
 
@@ -120,8 +121,9 @@ export function askYesNo(question: string, input: NodeJS.ReadableStream = proces
     const rl = readline.createInterface({ input, output });
     return new Promise((resolve) => {
         rl.question(`${question} [y/N] `, (answer) => {
-            rl.close();
+            // Before closing: "close" comes at once, and it means nobody answered.
             resolve(/^\s*y(es)?\s*$/i.test(answer));
+            rl.close();
         });
         rl.once('close', () => resolve(false));
     });

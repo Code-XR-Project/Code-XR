@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { replaceFile } from '../common/replaceFile';
 
 /**
  * The live state of a project's Code-XR analysis, as a host hands it to the
@@ -126,10 +127,7 @@ export async function readLiveState(file: string): Promise<AnalysisLiveState | n
 
 /** Writes a state file atomically (temp file + rename), stamped now; the server may read it at any moment. */
 export async function writeLiveState(file: string, state: AnalysisSceneState, now: Date = new Date()): Promise<void> {
-    await fs.promises.mkdir(path.dirname(file), { recursive: true });
-    const temporary = `${file}.${process.pid}.tmp`;
-    await fs.promises.writeFile(temporary, `${JSON.stringify({ ...state, updatedAt: now.toISOString() }, null, 2)}\n`, 'utf8');
-    await fs.promises.rename(temporary, file);
+    await replaceFile(file, `${JSON.stringify({ ...state, updatedAt: now.toISOString() }, null, 2)}\n`);
 }
 
 function isFunction(value: unknown): value is FunctionRecord {

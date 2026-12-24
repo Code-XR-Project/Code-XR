@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { isSameOrInside } from '../../common/containment';
 import { getHost } from '../../host/hostRegistry';
 import { getActiveServerRegistry } from '../registry/activeServerRegistry';
 import { getLogger } from '../../../platform/logging/sink';
@@ -22,11 +23,6 @@ const logger = getLogger('SCENE_NOTES');
  *   yet (`scene-note-markers`, paths relative to each scene's analysed folder),
  *   so the scene marks those buildings.
  */
-
-function isInside(root: string, candidate: string): boolean {
-    const relative = path.relative(path.resolve(root), path.resolve(candidate));
-    return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
-}
 
 function realOrResolved(folder: string): string {
     try {
@@ -66,14 +62,14 @@ export function placeSceneNote(analysisRoot: string, workspaceFolders: readonly 
     const candidate = path.isAbsolute(requested) || posixAbsolute
         ? path.resolve(path.parse(path.resolve(analysisRoot)).root, requested.replace(/^[\\/]+/, ''))
         : path.resolve(analysisRoot, ...requested.split(/[\\/]+/).filter((segment) => segment !== '' && segment !== '.'));
-    if (!isInside(analysisRoot, candidate)) {
+    if (!isSameOrInside(analysisRoot, candidate)) {
         return null;
     }
     const real = existingOfKind(candidate, kind);
-    if (real === null || !isInside(realOrResolved(analysisRoot), real)) {
+    if (real === null || !isSameOrInside(realOrResolved(analysisRoot), real)) {
         return null;
     }
-    const folder = workspaceFolders.find((root) => isInside(realOrResolved(root), real));
+    const folder = workspaceFolders.find((root) => isSameOrInside(realOrResolved(root), real));
     if (!folder) {
         return null;
     }

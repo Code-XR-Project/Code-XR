@@ -3,6 +3,7 @@ import type {
     DebugVariable,
 } from '../../shared/debug.ts';
 import { DapClient, type DapTransport } from './dapClient.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #180: one debug session, whatever the adapter (debugpy for Python, the
@@ -273,7 +274,7 @@ export class DebugSession {
                 };
             });
         } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
+            const message = errorText(error);
             placed = unique.map((line) => ({ id: null, line, verified: false, message }));
         }
         if (placed.length === 0) {

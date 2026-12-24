@@ -1,3 +1,4 @@
+import { escapeHtml } from '../../../core/common/escapeHtml';
 import type { ActiveServer } from '../../../core/server/registry/activeServerModel';
 import { qrSvgMarkup } from '../../../core/xr/headsetQr';
 
@@ -11,25 +12,23 @@ import { qrSvgMarkup } from '../../../core/xr/headsetQr';
  *   pairing code VS Code shows);
  * - else the local network address of an HTTPS server (same network only;
  *   the headset's browser warns about the self-signed certificate once);
- * - else nothing: a plain HTTP server must be shared first.
+ * - else nothing: a server closed to the network must be opened to it, and a
+ *   plain HTTP one shared first.
  */
 export type HeadsetTarget =
     | { readonly kind: 'invitation' | 'lan'; readonly url: string }
-    | { readonly kind: 'none' };
+    /** `closed`: the local network is; otherwise the server is plain HTTP. */
+    | { readonly kind: 'none'; readonly closed: boolean };
 
-export function headsetTarget(server: Pick<ActiveServer, 'certMode' | 'remoteAccess'>, lanUrl: string): HeadsetTarget {
+export function headsetTarget(server: Pick<ActiveServer, 'lan' | 'remoteAccess'>): HeadsetTarget {
     const invitation = server.remoteAccess?.status === 'shared' ? server.remoteAccess.invitationUrl : undefined;
     if (invitation?.startsWith('https://')) {
         return { kind: 'invitation', url: invitation };
     }
-    if (server.certMode !== 'http' && lanUrl.startsWith('https://')) {
-        return { kind: 'lan', url: lanUrl };
+    if (server.lan?.url.startsWith('https://')) {
+        return { kind: 'lan', url: server.lan.url };
     }
-    return { kind: 'none' };
-}
-
-function escapeHtml(text: string): string {
-    return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+    return { kind: 'none', closed: !server.lan };
 }
 
 const STEPS: Readonly<Record<'invitation' | 'lan', string>> = {
@@ -40,7 +39,8 @@ const STEPS: Readonly<Record<'invitation' | 'lan', string>> = {
 /** The webview's whole page: no script, inline styles only, the QR code as inline SVG. */
 export function headsetPageHtml(target: HeadsetTarget, serverLabel: string, cspSource: string): string {
     const body = target.kind === 'none'
-        ? `<p>A headset needs an HTTPS address it can reach, and this server is served over plain HTTP.</p>
+        ? target.closed ? `<p>This server is closed to the local network, so a headset cannot reach it.</p>
+<p>Click <strong>Local network: closed</strong> on the server in ACTIVE SERVERS to open it, then open this page again. Its link needs an HTTPS server for VR.</p>` : `<p>A headset needs an HTTPS address it can reach, and this server is served over plain HTTP.</p>
 <p>Start remote access for it (<strong>Start Remote Access</strong> on the server in ACTIVE SERVERS), then open this page again.</p>`
         : `<div class="qr">${qrSvgMarkup(target.url)}</div>
 <p>${escapeHtml(STEPS[target.kind])}</p>

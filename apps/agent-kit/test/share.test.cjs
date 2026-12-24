@@ -209,9 +209,13 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
 
     const inScene = [];
     server.notifyLocalViews = (message) => inScene.push(message);
+    const shown = [];
+    const setRemoteChatVisible = server.setRemoteChatVisible.bind(server);
+    server.setRemoteChatVisible = (visible) => { shown.push(visible); setRemoteChatVisible(visible); };
     const share = new SceneShare();
-    await assert.rejects(manager.startSharing(id), /Enable "Cross-network/, 'on its own it shares nothing');
-    assert.equal((await share.news(0)).active, false);
+    share.showChat(true);
+    assert.deepEqual(shown, [], 'with nothing shared, no chat to show');
+    assert.equal((await share.news(0)).active, false, 'on its own it shares nothing');
     assert.equal(await share.missingDownload(), null, 'the one on PATH is used');
     const { url, advice } = await share.start(id);
     // The link comes at once, not to be opened yet; the person is told when it works, and when it stops.
@@ -226,6 +230,14 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
     say(null);
     assert.match((await share.news(0)).notices[0], /The link is active/);
     assert.equal(share.status().url, url);
+    // The chat: never at first, and the same answer for everybody who asks, Active Servers included.
+    assert.deepEqual([share.status().chat, shown.includes(true), shown.at(-1)], [false, false, false]);
+    for (const visible of [true, false]) {
+        share.showChat(visible);
+        assert.deepEqual([share.status().chat, shown.at(-1)], [visible, visible]);
+        assert.equal(registry.getServer(id).remoteAccess.guestsReadChat === true, visible);
+    }
+    assert.deepEqual((await share.news(0)).notices, [], 'the person did it: nothing to tell');
     const { pid, args } = tunnel();
     assert.deepEqual(args.slice(0, 4), ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`]);
     const invitationToken = new URL(url).searchParams.get('invite');
@@ -241,7 +253,7 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
     assert.match(knock.status, new RegExp(code));
     assert.deepEqual(knock.waiting.map((guest) => guest.code), [code], 'for the row above the prompt (#1199)');
     assert.equal(log.some((line) => line.includes(code)), false, 'no code in the server\'s log');
-    assert.match(inScene.at(-1), /^Ana.* wants to enter the scene\. Their code is in Claude Code\.$/);
+    assert.match(inScene.at(-1), /^Ana.* wants to enter the scene\. Their code is in the People panel and in Claude Code\.$/);
 
     // A wrong code is burnt, and a new one comes on its own.
     assert.notEqual((await post(port, '/api/remote/pair/confirm', { requestId, code: code === '000000' ? '000001' : '000000' })).status, 200);
@@ -279,7 +291,7 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
     assert.equal(share.remove('ana').removed.length, 1);
     assert.equal(await page.closed, 4001);
     await until(() => share.status().guests.length === 0, 'nobody inside');
-    assert.equal((await post(port, '/health', undefined, { ...TUNNEL, cookie })).status, 404);
+    assert.equal((await post(port, '/health', undefined, { ...TUNNEL, cookie })).status, 403);
 
     // A newer listener takes over; stopping ends the tunnel, the link and the news.
     const old = share.news(10_000).then((first) => (first.superseded ? first : share.news(10_000)));

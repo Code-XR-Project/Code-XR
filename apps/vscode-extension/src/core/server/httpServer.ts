@@ -1,11 +1,9 @@
 import * as http from 'http';
 import type { HostDisposable } from '../host/codeXRHost';
 import { fileToServerMap } from './fileToServerMap';
-import { NetworkUtils } from './networkUtils';
 import { NetworkAccess, type NetworkCertificate, type NetworkOpening } from './networkListener';
 import { ScreenBroadcastSignalingServer } from './broadcast/screenBroadcastSignalingServer';
 import { CollaborationApplicationMessageContext, CollaborationMessage, CollaborationRoomServer } from './collaboration/collaborationRoomServer';
-import type { ParticipantRemovalResult } from './collaboration/roomTypes';
 import { CollaborationProfileManager } from '../collaboration/collaborationProfileManager';
 import { ConnectedParticipantSummary } from '../collaboration/connectedParticipant';
 import { RemoteSessionAuthority } from '../remote-access/remoteSessionAuthority';
@@ -29,6 +27,8 @@ import { RemoteAccessPolicy } from './remote/remoteAccessPolicy';
 import { RemotePairingApi } from './remote/remotePairingApi';
 import { CollaborationSessionApi } from './collaboration/collaborationSessionApi';
 import { VisitorNames } from './collaboration/visitorName';
+import { deviceOf, ExpelledPeople } from './collaboration/expelledPeople';
+import { PeopleAdmin } from './collaboration/peopleAdmin';
 import { ROOM_HANDLERS_WITH_ROOT, VOICE_ROOM_HANDLERS } from './analysis/roomMessageHandlers';
 import { AnalysisFeatureHost } from './analysis/analysisFeatureHost';
 import { AnalysisMessageRouter } from './analysis/analysisMessageRouter';
@@ -42,16 +42,16 @@ import type { CoreContext } from '../host/hostPaths';
 
 const logger = getLogger('SERVER');
 
-/**
- * HTTP Server Configuration
- */
 /** What the host learns after removing a participant from the session. */
 export interface ParticipantRemovalOutcome {
     removed: boolean;
-    /** True when the guest also lost their remote session (re-pairing needed). */
-    sessionRevoked: boolean;
+    /** The link does not work for them any more; false for a page of this computer. */
+    keptOut: boolean;
 }
 
+/**
+ * HTTP Server Configuration
+ */
 export interface HttpServerConfig {
     port: number;
     host?: string;
@@ -69,13 +69,14 @@ export interface HttpServerConfig {
  */
 export class HttpServer {
     private server: http.Server | null = null;
+    /** Whose requests this one answers: its own server, or the one of an HTTPS server (httpsServerBase.ts). */
+    private nodeServer: http.Server | null = null;
     private readonly staticAssets: StaticAssetServer;
     private readonly policy: RemoteAccessPolicy;
     private readonly pairingApi: RemotePairingApi;
     private readonly sessionApi: CollaborationSessionApi;
     private config: HttpServerConfig;
     private isRunning: boolean = false;
-    private upgradeAttached = false;
     private broadcastSignalingServer: ScreenBroadcastSignalingServer | null = null;
     private collaborationRoomServer: CollaborationRoomServer | null = null;
     private liveChannelEndpoint: LiveChannelEndpoint | null = null;
@@ -87,6 +88,8 @@ export class HttpServer {
     /** #1181: the local network reads the chat in Agent Flow and the conversation (#1202), but not where the project is on this computer. */
     private readonly networkView = new GuestView(() => this.projectRoot(), true);
     private readonly visitorNames: VisitorNames;
+    private readonly expelled = new ExpelledPeople();
+    private readonly peopleAdmin: PeopleAdmin;
     private readonly analysisHost: AnalysisFeatureHost;
     private readonly dependencyBridge: DependencyGraphBridge;
     private readonly historicalBridge: HistoricalComparisonBridge;
@@ -118,11 +121,13 @@ export class HttpServer {
             authority: this.remoteSessionAuthority,
             getOrigin: (req) => this.policy.originOf(req, this.remotePublicUrl, this.config.port),
             isRemoteRequest: (req) => this.policy.isRemoteRequest(req),
+            isExpelled: (req, installationId) => this.expelled.has(deviceOf(req, this.remoteSessionAuthority.scopeInstallationId(installationId, true))),
             getRoom: () => this.collaborationRoomServer,
         });
-        this.visitorNames = new VisitorNames(this.config.port, (req) => this.policy.isLocalRequest(req, isLoopbackAddress), (req) => this.isNetworkVisitor(req));
+        this.visitorNames = new VisitorNames(this.config.port, (req) => this.isLocal(req), (req) => this.isNetworkVisitor(req));
         this.sessionApi = new CollaborationSessionApi({
             port: this.config.port, authority: this.remoteSessionAuthority, visitorNames: this.visitorNames,
+            getRoom: () => this.collaborationRoomServer,
             getAnalysisAvailability: () => this.analysisHost.getAnalysisAvailability(),
         });
 
@@ -132,6 +137,7 @@ export class HttpServer {
             getRoom: () => this.collaborationRoomServer,
             getRoomId: () => this.sessionApi.getCollaborationRoomId(),
         };
+        this.peopleAdmin = new PeopleAdmin({ authority: this.remoteSessionAuthority, expelled: this.expelled, ...roomHooks });
         this.analysisHost = new AnalysisFeatureHost(
             {
                 extensionContext: this.config.extensionContext,
@@ -186,13 +192,10 @@ export class HttpServer {
                     logger.debug(() => `HTTP server listening on http://${this.config.host}:${this.config.port}`);
                     logger.debug('Server address info:', address);
                     
-                    // Display network information for external access
-                    NetworkUtils.displayNetworkInfo(portNumber, 'http');
-                    
                     this.isRunning = true;
                     
                     // Return the localhost URL for browser/panel access
-                    const localhostUrl = NetworkUtils.getLocalhostUrl(portNumber, 'http');
+                    const localhostUrl = `http://localhost:${portNumber}`;
                     resolve(localhostUrl);
                 });
 
@@ -224,7 +227,7 @@ export class HttpServer {
         // Release the long-lived connections FIRST: server.close() waits for
         // every socket to drain, and the sockets that never drain on their own
         // are exactly the ones these features own (collaboration/broadcast
-        // WebSockets and open SSE responses). Disposing inside the close
+        // WebSockets, the live channel). Disposing inside the close
         // callback deadlocks the shutdown.
         this.disposeRuntimeFeatures();
         this.server.closeAllConnections();
@@ -244,13 +247,14 @@ export class HttpServer {
         });
     }
 
-    /** #1151: also serves this scene to the local network, at this computer's `addresses`, to who has the link with `key` (networkListener.ts). */
-    public async openToNetwork(key: string, addresses: readonly string[], certificate: NetworkCertificate): Promise<NetworkOpening> {
+    /** #1151: also serves this scene to the local network, at this computer's `addresses`, to who has the link with `key` (networkListener.ts); without a certificate unless one is given. */
+    public async openToNetwork(key: string, addresses: readonly string[], certificate: NetworkCertificate = { kind: 'none' }): Promise<NetworkOpening> {
+        const server = this.nodeServer;
         return this.network.open({
-            context: this.config.extensionContext, port: this.config.port, addresses, key, certificate,
+            context: this.config.extensionContext, port: this.getListeningPort() ?? this.config.port, addresses, key, certificate,
             onRequest: (request, response) => this.handleRequest(request, response),
-            onUpgrade: (request, socket, head) => { this.server?.emit('upgrade', request, socket, head); },
-        }, () => this.isRunning);
+            onUpgrade: (request, socket, head) => { server?.emit('upgrade', request, socket, head); },
+        }, () => !!server?.listening);
     }
 
     /** #1181: only this computer (and who came through the tunnel) keeps the scene; false when the network did not have it. */
@@ -258,18 +262,22 @@ export class HttpServer {
         return this.network.close(() => this.collaborationRoomServer?.endNetworkSessions());
     }
 
+    /** From this computer. */
+    private isLocal(request: http.IncomingMessage): boolean {
+        return this.policy.isLocalRequest(request, isLoopbackAddress);
+    }
+
+    /** Whether a socket may be opened: with a session through the tunnel, and by nobody who was expelled. */
+    private letIn(request: http.IncomingMessage): boolean {
+        return this.policy.isWebSocketAuthorized(request) && (this.isLocal(request) || this.expelled.letIn(request));
+    }
+
     /** What a visitor gets of what this server says; undefined for this computer, which gets everything. */
     private viewOf(request: http.IncomingMessage): GuestView | undefined {
         if (this.policy.isRemoteRequest(request)) {
             return this.guestView;
         }
-        return this.policy.isLocalRequest(request, isLoopbackAddress) ? undefined : this.networkView;
-    }
-
-    /** Whether the request came through the tunnel or with the local network's link. */
-    private cameWithLink(request: http.IncomingMessage): boolean {
-        return this.policy.isRemoteRequest(request)
-            || (this.network.brought(request) && !this.policy.isLocalRequest(request, isLoopbackAddress));
+        return this.isLocal(request) ? undefined : this.networkView;
     }
 
     /**
@@ -291,7 +299,7 @@ export class HttpServer {
 
     /** The port the listener is actually bound to, or null when not listening. */
     public getListeningPort(): number | null {
-        const address = this.server?.address();
+        const address = this.nodeServer?.address();
         return address && typeof address === 'object' ? address.port : null;
     }
 
@@ -331,48 +339,12 @@ export class HttpServer {
     }
 
     /**
-     * Disconnect one participant on the host's behalf. A remote guest also
-     * loses their session, so the removal cannot be undone by reloading the
-     * invitation link; local-network guests keep no session to revoke.
+     * Disconnect one participant on the host's behalf, as when they are
+     * expelled inside the scene (PeopleAdmin.expel).
      */
     public removeParticipant(peerId: string): ParticipantRemovalOutcome {
-        if (!this.collaborationRoomServer) {
-            return { removed: false, sessionRevoked: false };
-        }
-
-        // The room emits 'participant-removed', which revokes the session and
-        // closes the other sockets (handleParticipantRemoved).
-        const result = this.collaborationRoomServer.removeParticipant(
-            this.sessionApi.getCollaborationRoomId(),
-            peerId,
-        );
-        const sessionRevoked = result.removed && result.remote && !!result.sessionId
-            && this.remoteSessionAuthority.resolveCookie(`codexr_session=${result.sessionId}`) === null;
-
-        return { removed: result.removed, sessionRevoked };
-    }
-
-    /**
-     * A removed participant (from the host's UI or kicked inside the room)
-     * leaves completely: their screen-broadcast and live sockets close too,
-     * and a remote guest's session is revoked so a reload cannot bring them
-     * back (COLLAB-ROOM-3, COLLAB-SYNC-10).
-     */
-    private handleParticipantRemoved(result: ParticipantRemovalResult): void {
-        if (!result.removed || result.local) {
-            return;
-        }
-        const sessionId = result.sessionId;
-        const matches = sessionId
-            ? (request: http.IncomingMessage) => this.remoteSessionAuthority.resolveCookie(request.headers.cookie)?.sessionId === sessionId
-            : (request: http.IncomingMessage) => !!result.remoteAddress
-                && !isLoopbackAddress(request.socket.remoteAddress)
-                && request.socket.remoteAddress === result.remoteAddress;
-        this.broadcastSignalingServer?.closeWhere(matches);
-        this.liveChannelEndpoint?.closeWhere(matches);
-        if (result.removed && result.remote && !!result.sessionId) {
-            this.remoteSessionAuthority.revokeSession(result.sessionId);
-        }
+        const result = this.collaborationRoomServer?.removeParticipant(this.sessionApi.getCollaborationRoomId(), peerId);
+        return { removed: !!result?.removed, keptOut: !!result?.removed && !result.local };
     }
 
     public onConnectedParticipantsChanged(
@@ -396,7 +368,7 @@ export class HttpServer {
         this.remotePublicUrl = publicUrl;
     }
 
-    /** #1166: whether guests from other networks see the words of the chat in Agent Flow (guestView.ts); they do unless told otherwise. And, only once told so, the conversation from the scene (#1202). */
+    /** #1166: whether guests from other networks see the words of the chat in Agent Flow (guestView.ts) and the conversation from the scene (#1202): only once told so (#1219). */
     public setRemoteChatVisible(visible: boolean): void {
         this.guestView.chatVisible = this.guestView.conversationVisible = visible;
         // #1202: who is already here gets the conversation, or loses it, now.
@@ -407,7 +379,7 @@ export class HttpServer {
     public endRemoteSessions(): number {
         const guests = this.collaborationRoomServer?.endRemoteSessions() ?? 0;
         [this.broadcastSignalingServer, this.liveChannelEndpoint].forEach((sockets) => sockets?.closeWhere((request) => this.policy.isRemoteRequest(request)));
-        this.remoteSessionAuthority.revokeAll();
+        this.remoteSessionAuthority.revokeRemote();
         return guests;
     }
 
@@ -555,6 +527,7 @@ export class HttpServer {
 
     public disposeRuntimeFeatures(): void {
         this.network.close();
+        this.peopleAdmin.dispose();
         this.collaborationProfileSubscription?.dispose();
         this.collaborationProfileSubscription = null;
         this.collaborationRoomServer?.dispose();
@@ -579,6 +552,10 @@ export class HttpServer {
         const method = req.method || 'GET';
         
         logger.debug(() => `${method} ${safeRequestUrl} - Processing request`);
+
+        if (!this.isLocal(req) && this.expelled.refuse(req, res)) {
+            return;
+        }
 
         if (!this.policy.isRequestAuthorized(req, requestUrl)) {
             sendErrorResponse(res, 404, 'Resource not found');
@@ -668,7 +645,7 @@ export class HttpServer {
 
     /** Somebody on another device of the network (#1203): not this computer, nor a guest of the tunnel, nor a page this computer's person opened as themselves. */
     private isNetworkVisitor(req: http.IncomingMessage): boolean {
-        return !this.policy.isRemoteRequest(req) && !this.policy.isLocalRequest(req, isLoopbackAddress) && !this.remoteSessionAuthority.resolveCookie(req.headers.cookie);
+        return !this.policy.isRemoteRequest(req) && !this.isLocal(req) && !this.remoteSessionAuthority.resolveCookie(req.headers.cookie);
     }
 
     /** A vendored scene library (localSceneLibraries.ts); anything else under the route is not found. */
@@ -758,10 +735,13 @@ export class HttpServer {
         messageContext: CollaborationApplicationMessageContext,
         message: CollaborationMessage,
     ): Promise<boolean> | boolean {
+        if (this.peopleAdmin.handle(messageContext, message)) {
+            return true;
+        }
         const folder = this.analysedFolder();
         const withRoot = ROOM_HANDLERS_WITH_ROOT.get(message.type);
         if (withRoot) {
-            return withRoot(messageContext, message.payload, folder);
+            return withRoot(messageContext, message.payload, folder, this.config.staticRoot ?? null);
         }
         const voice = VOICE_ROOM_HANDLERS.get(message.type);
         if (voice) {
@@ -775,27 +755,30 @@ export class HttpServer {
     }
 
     public attachToNodeServer(server: http.Server): void {
-        if (this.upgradeAttached) {
+        if (this.nodeServer) {
             return;
         }
-        this.upgradeAttached = true;
+        this.nodeServer = server;
         // Live updates (live reload, LivePanel) share the upgrade event and the
         // room's authorisation policy; channels are keyed like the watchers publish.
         this.liveChannelEndpoint = attachLiveChannelEndpoint(server, {
-            authorize: (request) => this.policy.isWebSocketAuthorized(request),
+            authorize: (request) => this.letIn(request),
             resolveChannel: () => fileToServerMap.findFileByPort(this.config.port) ?? null,
         });
         this.collaborationRoomServer = new CollaborationRoomServer(server, '/codexr-room', {
-            authorizeUpgrade: (request) => this.policy.isWebSocketAuthorized(request),
+            authorizeUpgrade: (request) => this.letIn(request),
             resolveSession: (request) => this.remoteSessionAuthority.resolveCookie(request.headers.cookie),
             resolveProfile: (request) => this.visitorNames.profileOf(request),
             anonymousNames: this.remoteSessionAuthority.anonymousNames,
-            isLocalRequest: (request) => this.policy.isLocalRequest(request, isLoopbackAddress),
+            isLocalRequest: (request) => this.isLocal(request),
             guestViewOf: (request) => this.viewOf(request),
-            cameWithLink: (request) => this.cameWithLink(request),
             handleApplicationMessage: (messageContext, message) => this.handleRoomMessage(messageContext, message),
         });
-        this.collaborationRoomServer.onParticipantRemoved((_roomId, result) => this.handleParticipantRemoved(result));
+        // Expelled from the scene or by the host: their screen-broadcast and live sockets close too (COLLAB-ROOM-3).
+        this.collaborationRoomServer.onParticipantRemoved((_roomId, result) => this.peopleAdmin.expel(result, (isOut) => {
+            [this.broadcastSignalingServer, this.liveChannelEndpoint].forEach((sockets) => sockets?.closeWhere((request) => !this.isLocal(request) && isOut(request)));
+        }));
+        this.collaborationRoomServer.onParticipantsChanged(() => this.peopleAdmin.publish());
         if (this.config.analysisSessionId) {
             this.analysisHost.publishAnalysisViewState();
         }
@@ -813,7 +796,7 @@ export class HttpServer {
         this.broadcastSignalingServer = new ScreenBroadcastSignalingServer(
             server,
             '/codexr-broadcast',
-            (request) => this.policy.isWebSocketAuthorized(request),
+            (request) => this.letIn(request),
             // Guests arriving through the tunnel cannot be reached peer-to-peer,
             // so their media is relayed by this server instead.
             (request) => (this.policy.isRemoteRequest(request) ? 'remote' : 'local'),

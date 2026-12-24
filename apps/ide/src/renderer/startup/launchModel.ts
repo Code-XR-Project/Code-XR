@@ -1,4 +1,5 @@
 import { t } from '../../shared/i18n/i18n.ts';
+import { baseName } from '../../shared/baseName.ts';
 
 // #518: the gate is a module of its own, so the page decides without loading the animation.
 export { LAUNCH_WINDOW_MS, shouldPlayLaunchAnimation, type LaunchGate } from './launchGate.ts';
@@ -82,11 +83,6 @@ export function itemAt<T>(list: readonly T[], index: number): T {
         throw new RangeError(`No item at ${index} of ${list.length}`);
     }
     return value;
-}
-
-export function baseName(path: string): string {
-    const parts = path.split(/[\\/]/).filter((part) => part !== '');
-    return parts.at(-1) ?? path;
 }
 
 /** The share of the city that stands: the real progress, or a slow ambient rise while the backend has not counted yet. */
