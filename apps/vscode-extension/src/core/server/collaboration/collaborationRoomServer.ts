@@ -40,6 +40,7 @@ import { CollaborationRoomRegistry } from './roomRegistry';
 import { AnonymousNames, nameLanguageOf } from '../../collaboration/anonymousName';
 import * as audience from './roomAudience';
 import * as sharedState from './roomSharedState';
+import { publishMicrophone, relayVoice, setApart, setMicrophone } from './voiceRelay';
 import { welcomeOnce } from './roomWelcome';
 import { shareInteraction } from './sharedInteractions';
 import { isRemoteParticipant, resolveRejoin, socketsOf } from './roomRejoin';
@@ -112,11 +113,13 @@ export interface CollaborationApplicationMessageContext {
 
 type PeerHandler = (registry: CollaborationRoomRegistry, peer: CollaborationPeer, payload: Record<string, unknown>) => void;
 
-/** The messages a peer sends about itself: presence, presenting, and its camera for its other local views. */
+/** The messages a peer sends about itself: presence, microphone, presenting, and its camera for its other local views. */
 const PEER_HANDLERS = new Map<string, PeerHandler>([
     ['presence-update', sharedState.updatePresence],
     ['self-view', relaySelfView],
     ['shared-interaction', shareInteraction],
+    ['microphone', setMicrophone],
+    ['microphone-apart', setApart],
     ['presenter-started', (registry, peer) => sharedState.startPresenter(registry, peer)],
     ['presenter-stopped', sharedState.stopPresenter],
 ]);
@@ -317,7 +320,18 @@ export class CollaborationRoomServer {
         }
 
         this.registry.peers.set(peerId, peer);
-        socket.on('message', (raw: RawData) => this.handleMessage(peer, raw));
+        socket.on('message', (raw: RawData, isBinary: boolean) => {
+            // An expelled page may keep sending while its socket closes: it is out from the moment it is told.
+            if (socket.readyState !== WebSocket.OPEN) {
+                return;
+            }
+            // #367: the only binary messages are somebody's voice.
+            if (isBinary) {
+                relayVoice(this.registry, peer, raw);
+                return;
+            }
+            this.handleMessage(peer, raw);
+        });
         socket.on('close', (code: number, reason: Buffer) => {
             // #1164: a view that drops and comes back is otherwise invisible; the code says who closed it and why.
             // 1000 (closed) and 1001 (page left) are ordinary; anything else is in the log even without verbose logging.
@@ -645,11 +659,12 @@ export class CollaborationRoomServer {
         const room = this.registry.getRoomForPeer(peer);
         if (!room || otherViewsOf(this.registry, peer, room).length > 0) {
             // Another view of the same person is still here: only this socket goes.
+            peer.joinedRoom = false;
             if (room) {
                 sharedState.releaseEntityLocks(this.registry, room, peer.id);
                 sharedState.releaseScreensOf(this.registry, room, [peer.id]);
+                publishMicrophone(this.registry, room, peer);
             }
-            peer.joinedRoom = false;
             peer.roomId = null;
             return;
         }

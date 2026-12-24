@@ -57,7 +57,7 @@ The scripts are in `apps/vscode-extension/test/manual/collaboration-e2e/` (see i
 
 ICE uses only `stun:stun.cloudflare.com:3478`; there is no TURN server. That is why the relay exists, and why the fallbacks above matter.
 
-**There is no voice chat.** No code captures a microphone; the only audio is the shared source's own audio (`getDisplayMedia` with `systemAudio`). Talking to each other needs a new feature (a story in the epic).
+**There is no voice chat.** No code captures a microphone; the only audio is the shared source's own audio (`getDisplayMedia` with `systemAudio`). Talking to each other needs a new feature (a story in the epic). *Since #367 there is: [room-voice.md](../../voice/room-voice.md).*
 
 ### Room, presence, identity and host role
 

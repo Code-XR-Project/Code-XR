@@ -34,6 +34,12 @@
   // procedural avatar, which is measured differently.
   const LABEL_MARGIN = 0.62;
   const LABEL_HEIGHT = 0.55;
+  const LABEL_LOOKS = {
+    quiet: 'color: #0b1220; opacity: 0.55; transparent: true; shader: flat',
+    speaking: 'color: #0369a1; opacity: 0.92; transparent: true; shader: flat',
+    prompting: 'color: #15803d; opacity: 0.92; transparent: true; shader: flat',
+  };
+  const VOICE_CHECK_MS = 120;
   const SKINS = [
     { id: 'avatar-1', label: 'Azure', color: '#38bdf8' },
     { id: 'avatar-2', label: 'Amber', color: '#f59e0b' },
@@ -208,6 +214,8 @@
         this.target = null;
         this.lastBodyPosition = null;
         this.lastMovementAt = 0;
+        this.voiceShownAt = 0;
+        this.labelLook = LABEL_LOOKS.quiet;
         this.currentAnimation = '';
         this.modelActive = false;
         this.clips = { idle: '', walk: '', run: '' };
@@ -270,7 +278,7 @@
         this.labelBackingEl = document.createElement('a-plane');
         this.labelBackingEl.setAttribute('width', '0.9');
         this.labelBackingEl.setAttribute('height', '0.18');
-        this.labelBackingEl.setAttribute('material', 'color: #0b1220; opacity: 0.55; transparent: true; shader: flat');
+        this.labelBackingEl.setAttribute('material', LABEL_LOOKS.quiet);
         this.labelBackingEl.setAttribute('position', '0 0 -0.005');
 
         this.labelEl.setAttribute('align', 'center');
@@ -434,6 +442,7 @@
         this.updateHand(this.leftHandEl, this.target.leftHand, factor);
         this.updateHand(this.rightHandEl, this.target.rightHand, factor);
         this.updateLod();
+        this.showVoice(time);
 
         const horizontalDistance = Math.hypot(
           bodyPosition.x - previousPosition.x,
@@ -448,6 +457,20 @@
           this.lastMovementAt = time;
         } else if (time - this.lastMovementAt > 220) {
           this.playAnimation('idle');
+        }
+      },
+
+      /** The name tag lights up while its person talks (#367), in the AI's green while it is to the AI (#1227). */
+      showVoice: function (time) {
+        if (time - this.voiceShownAt < VOICE_CHECK_MS || !global.CodeXRRoomVoice) {
+          return;
+        }
+        this.voiceShownAt = time;
+        const voice = global.CodeXRRoomVoice.person(this.data.peerId);
+        const look = voice.prompting ? LABEL_LOOKS.prompting : voice.speaking ? LABEL_LOOKS.speaking : LABEL_LOOKS.quiet;
+        if (look !== this.labelLook) {
+          this.labelLook = look;
+          this.labelBackingEl.setAttribute('material', look);
         }
       },
 

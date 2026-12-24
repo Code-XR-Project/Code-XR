@@ -1,13 +1,16 @@
 // == codexrVoiceRuntime.js | registration (assembled per manifest.json; see COMPONENTS.md) ==
-  // Wiring: push-to-talk (hold V, the microphone button, or Y/B on a
-  // controller in a headset), the typed box ("/"), the local speech-to-text
+  // Wiring. The microphone button (or M, or a short press of Y/B on a controller
+  // in a headset) mutes and unmutes: open, the others in the room hear the person
+  // (#367, roomVoice.js) and "Code XR" gives the AI a prompt (#1227,
+  // spokenPrompt.js). Held (or V held), the words go to the AI alone:
+  // push-to-talk. Beside them the typed box ("/"), the local speech-to-text
   // (#687, #1175: one model, the same in every browser, its download offered
-  // once), the link to the open AI chat (#1159, agentLink.js) and the public API. The microphone, the typed box and
-  // their keys exist only while a chat is open for this folder.
+  // once), the link to the open AI chat (#1159, agentLink.js) and the public API.
+  // What talks to the AI exists only while a chat is open for this folder.
   // Without a document (unit tests) nothing mounts.
 
   var LANG_KEY = 'codexr:voice:lang';
-  var HOLD_TO_TALK_MS = 400;
+  var HOLD_TO_TALK_MS = 300;
   var HISTORY_LIMIT = 20;
   var CONTROLLER_BUTTONS = [['leftController', 'ybutton'], ['rightController', 'bbutton']];
   // #714: the host's defaults (codeXR.voice.* in VS Code, Settings > Voice in
@@ -40,7 +43,8 @@
     lang: 'en',
     vrNoticeToken: 0,
     vrNoticeKey: '',
-    keyHeld: false,
+    // V, the microphone button or a controller's button is kept pressed to talk to the AI.
+    holding: false,
     hud: null,
     link: null,
     speaker: null,
@@ -52,7 +56,11 @@
     reading: null,
     agents: [],
     agent: null,
+    microphone: null,
     listener: null,
+    room: null,
+    spoken: null,
+    sign: null,
     speechDeclined: false,
     sending: false,
     // #1202: what is being said, before it is in the conversation.
@@ -111,6 +119,7 @@
     }
     voice.link.stop();
     stopReading();
+    voice.room.api.setMuted(true);
     voice.hud.closeCommandBox();
     onHear(false);
     onAgents([], null);
@@ -324,7 +333,7 @@
       presence.agent = agent ? { id: agent.id, kind: agent.kind, label: agent.label } : null;
     }
     var speaking = !!voice.speaker && typeof voice.speaker.sounding === 'function' && voice.speaker.sounding();
-    if (voice.listener && voice.listener.isListening()) {
+    if (talkingToAgent()) {
       presence.phase = 'listening';
     } else if (speaking) {
       presence.phase = 'speaking';
@@ -385,7 +394,7 @@
 
   function roomClient() { return root.CodeXRCollaborationRuntime?.getClient?.(root) || null; }
 
-  function othersInRoom() { return (roomClient()?.getParticipants?.() || []).length > 1; }
+  function othersInRoom() { return !!voice.room && !voice.room.alone(); }
 
   /** Whether the chat's voice may sound here, so whether there is something to mute (or to hear again). */
   function voicePresent() { return !voice.disabledByHost && !!voice.speaker && (!!voice.agent || (voice.hears && hostPreferences().readAloud !== 'off')); }
@@ -444,18 +453,35 @@
     var client = roomClient();
     if (typeof client?.onMessage !== 'function' || voice.heardClient === client) { return; }
     voice.heardClient = client;
+    voice.room.connect(client, root.CodeXRCollaborationRuntime.STATE_CHANGED_EVENT);
     client.onMessage('agent-voice-heard', function (message) {
       if (!voice.disabledByHost) { voice.speaker?.hear(voicePayload(message)); }
     });
     client.onMessage('agent-voice-hushed', function (message) { voice.speaker?.hushed(String(voicePayload(message).stream || '')); });
   }
 
-  /** Any click or key on a page that hears the chat lets it sound. */
-  function wireSoundUnlock(doc) {
-    ['pointerup', 'click', 'keydown', 'touchend'].forEach(function (type) {
-      doc.addEventListener(type, function () { if (voice.hears || voice.speaker?.waiting()) { voice.speaker.prime(); } }, true);
-    });
+  /** Any click or key on a page that hears the chat or the others lets them sound. */
+  function unlockSound() {
+    if (voice.hears || voice.speaker.waiting()) { voice.speaker.prime(); }
+    if (!voice.room.alone()) { voice.room.wake(); }
   }
+
+  function wireSoundUnlock(doc) {
+    ['pointerup', 'click', 'keydown', 'touchend'].forEach(function (type) { doc.addEventListener(type, unlockSound, true); });
+  }
+
+  function onRoomBlocked(blocked) {
+    if (blocked) { voice.hud.setHint(voice.hud.text('roomBlocked')); } else { voice.hud.clearCaption(); }
+  }
+
+  /** #1248: somebody's device is in this real room: said once, or their silence would look like a fault. */
+  function onSameRoom(name) {
+    var text = voice.hud.text('sameRoom').replace('{name}', name);
+    if (isImmersive()) { showVrNotice('sameRoom', 6000, null, text); } else { speechNotice(text, true); }
+  }
+
+  /** What this page is playing now, the others' voices and the AI's: what the microphone may be hearing back. */
+  function playedLevel() { return (voice.room?.playedLevel() || 0) + (voice.speaker?.level() || 0) / 4; }
 
   function onAgents(agents, current) {
     // Turned off while a check was on its way: nothing is offered.
@@ -465,9 +491,11 @@
     if (!voice.agent) {
       // The chat closed: stop listening, nothing would take the words.
       if (voice.listener?.isListening?.()) { voice.listener.abort(); }
+      voice.spoken?.cancel();
       if (voice.hud?.isConsentOpen()) { voice.hud.hideConsent(); }
     }
     voice.hud?.setAgent(voice.agent, agents.length);
+    refreshMicrophone();
     refreshScreenSound();
     // #1164: a chat is there, so answers will come: learn whether Code-XR's voice is on this computer (and warm it up).
     if (voice.agent && voice.speaker && !voice.speaker.voice()) { voice.speaker.status().then(refreshScreenSound, function () { /* asked again later */ }); }
@@ -477,7 +505,7 @@
       if (transport) {
         voice.speechWarmed = true;
         transport.status().then(function (status) {
-          if (status?.state === 'ready') { voice.listener.setModelReady(true); }
+          if (status?.state === 'ready') { onModelReady(); }
         }, function () { voice.speechWarmed = false; });
       }
     }
@@ -495,16 +523,23 @@
     // #1164: what the answers need comes first, before the microphone opens.
     if (!voice.voiceChecked) {
       voice.voiceChecked = true;
-      var held = voice.keyHeld;
-      offerVoiceFirst(function () { if (!held || voice.keyHeld) { startListening(); } });
+      offerVoiceFirst(function () { if (voice.holding) { startListening(); } });
       return false;
     }
     return voice.listener.start(voice.lang);
   }
 
-  function stopListening() { voice.listener?.stop(); }
+  function stopListening() {
+    voice.holding = false;
+    if (voice.listener?.isListening()) { voice.listener.stop(); }
+  }
 
-  function onMicDown() {
+  /** The AI is being told something: V (or the button) held, or "Code XR" said. */
+  function talkingToAgent() { return !!voice.listener?.isListening() || !!voice.spoken?.prompting(); }
+
+  /** Push-to-talk begins: V, or the microphone button kept pressed. */
+  function onTalk() {
+    voice.holding = true;
     if (!voice.agent) { voice.hud.setHint(voice.hud.text('agentChooseHint')); return; }
     // Talking again: the previous answer stops reading. The click also lets the page play the next one.
     stopReading();
@@ -514,12 +549,88 @@
       voice.hud.openCommandBox();
       return;
     }
-    if (voice.listener.isListening()) { stopListening(); return; }
     startListening();
   }
 
-  function onMicUp(heldMs) {
-    if (heldMs >= HOLD_TO_TALK_MS && voice.listener?.isListening()) { stopListening(); }
+  function onHold(down) {
+    // A guest has no AI to talk to: however long the press, it is a click.
+    if (!voice.agents.length) { if (!down) { toggleMicrophone(); } return; }
+    if (down) { onTalk(); } else { stopListening(); }
+  }
+
+  // ---- The microphone: the room (#367) and "Code XR" (#1227) --------------------
+
+  /** Muted or not, from the button, M, the controllers or the people panel; always a click or a key. */
+  function toggleMicrophone() { voice.room.api.setMuted(!voice.room.api.microphone().muted); }
+
+  function onMicrophone(state, reason) {
+    if (state === 'on') {
+      if (voice.agent) { prepareSpokenPrompt(); }
+      voice.spoken.start();
+    } else {
+      voice.spoken.stop();
+    }
+    if (state === 'unavailable') { voice.hud.showResult({ ok: false, intent: 'error', message: reason }); }
+    if (isImmersive() && state !== 'opening') { showVrNotice(state === 'on' ? 'vrOpen' : 'vrMuted', 2500, null, reason); }
+    refreshMicrophone();
+  }
+
+  function microphoneOpen() { return !!voice.room && !voice.room.api.microphone().muted; }
+
+  /** #1227: the AI would hear "Code XR": there is a chat, an open microphone and the model that writes what it hears. */
+  function callable() { return !!voice.agent && microphoneOpen() && voice.listener.modelReady(); }
+
+  function refreshMicrophone() {
+    if (voice.room) { voice.hud?.setMicrophone(microphoneOpen() ? 'open' : 'muted', !voice.room.alone(), callable()); }
+  }
+
+  function onModelReady() {
+    voice.listener.setModelReady(true);
+    refreshMicrophone();
+  }
+
+  /** With the microphone open the AI can be called by name, for which its speech model has to be here: offered as push-to-talk does. */
+  function prepareSpokenPrompt() {
+    if (voice.listener.modelReady() || voice.speechDeclined || isImmersive()) { return; }
+    voice.voiceChecked = true;
+    offerVoiceFirst(function () {
+      speechTransport(root)?.status().then(function (status) {
+        if (status?.state === 'ready') { onModelReady(); } else if (status?.model) { onModelStatus(status); }
+      });
+    });
+  }
+
+  /** The sign, the volume of the others and what the room is told follow whoever talks to the AI. */
+  function onTalkingToAgent() {
+    var talking = talkingToAgent();
+    voice.hud.setListening(talking);
+    voice.sign.set(talking);
+    voice.room.promptChanged();
+    if (isImmersive()) { showVrNotice(talking ? 'vrPromptOn' : ''); }
+  }
+
+  var SPOKEN = {
+    transport: function () { return speechTransport(root); },
+    lang: function () { return voice.lang; },
+    ready: function () { return !!voice.agent && voice.listener.modelReady() && !voice.listener.isListening() && !voice.listener.isBusy(); },
+    onPrompt: function () {
+      stopReading();
+      voice.draft = '';
+      onTalkingToAgent();
+      if (!isImmersive()) { voice.hud.setHint(voice.hud.text('promptOn')); }
+    },
+    onText: function (text) { voice.draft = text; },
+    onDone: function (text) {
+      endSpokenPrompt();
+      if (text) { sendToAgent([text], { typed: false }); return; }
+      voice.hud.showResult({ ok: false, intent: 'error', message: describeRecognitionError('no-speech', voice.lang) });
+    },
+    onCancel: function () { voice.draft = ''; endSpokenPrompt(); }
+  };
+
+  function endSpokenPrompt() {
+    voice.hud.clearCaption();
+    onTalkingToAgent();
   }
 
   function setLang(next) {
@@ -542,6 +653,12 @@
       stopReading();
       if (voice.hud.isConsentOpen()) { voice.hud.hideConsent(); }
       voice.listener?.abort();
+      voice.spoken.cancel();
+      return;
+    }
+    if ((event.key === 'm' || event.key === 'M') && !event.repeat && !voice.disabledByHost && (voice.agent || !voice.room.alone())) {
+      event.preventDefault();
+      toggleMicrophone();
       return;
     }
     // #1159: with no chat open, V and / are the scene's own keys again (nothing here takes them).
@@ -560,16 +677,12 @@
     if ((event.key === 'v' || event.key === 'V') && !event.repeat) {
       // Or the "v" lands in the box that an unsupported browser opens.
       event.preventDefault();
-      voice.keyHeld = true;
-      onMicDown();
+      onTalk();
     }
   }
 
   function onKeyUp(event) {
-    if ((event.key === 'v' || event.key === 'V') && voice.keyHeld) {
-      voice.keyHeld = false;
-      if (voice.listener?.isListening()) { stopListening(); }
-    }
+    if (event.key === 'v' || event.key === 'V') { stopListening(); }
   }
 
   // ---- Controllers (headset) ---------------------------------------------------
@@ -595,16 +708,27 @@
     }
   }
 
+  var controllerHold = null;
+
+  /** Y or B: a short press mutes and unmutes; kept pressed, it talks to the AI. */
   function onControllerDown() {
-    if (!voice.agent) { return; }
     if (!voice.listener?.supported) {
       showVrNotice('vrUnsupported', 4000);
       return;
     }
-    startListening();
+    voice.room?.wake();
+    controllerHold = root.setTimeout(function () { controllerHold = null; voice.holding = true; startListening(); }, HOLD_TO_TALK_MS);
   }
 
-  function onControllerUp() { if (voice.listener?.isListening()) { stopListening(); } }
+  function onControllerUp() {
+    if (controllerHold) {
+      root.clearTimeout(controllerHold);
+      controllerHold = null;
+      toggleMicrophone();
+      return;
+    }
+    stopListening();
+  }
 
   function wireScene(attempt) {
     var doc = root.document;
@@ -623,7 +747,8 @@
     if (scene.hasLoaded) { ready(); } else { scene.addEventListener('loaded', ready, { once: true }); }
     scene.addEventListener('enter-vr', function () {
       voice.hud.setImmersive(true);
-      if (voice.hears || voice.speaker?.waiting()) { voice.speaker.prime(); }
+      voice.sign.immersiveChanged();
+      unlockSound();
     });
     scene.addEventListener('exit-vr', function () { voice.hud.setImmersive(false); });
   }
@@ -641,7 +766,7 @@
     transport.download(function (status) { voice.hud.setDownload(status); }).then(function (status) {
       voice.hud.clearCaption();
       if (status?.state === 'ready') {
-        voice.listener.setModelReady(true);
+        onModelReady();
         speechNotice(voice.hud.text('localReady'), true);
         return;
       }
@@ -685,26 +810,32 @@
     voice.mounted = true;
     voice.lang = initialLanguage();
     voice.hud = createVoiceHud(root, {
-      onMicDown: onMicDown,
-      onMicUp: onMicUp,
+      onMic: toggleMicrophone,
+      onHold: onHold,
       onSubmit: function (text) { voice.speaker?.prime(); sendToAgent([text], { typed: true }); }
     });
     var heard = '';
-    voice.listener = createLocalSpeechListener(root, {
-      onStart: function () { heard = ''; voice.draft = ''; voice.hud.setListening(true); },
+    voice.microphone = createMicrophone(root, playedLevel);
+    voice.room = createRoomVoice(root, { microphone: voice.microphone, prompting: talkingToAgent, lang: function () { return voice.lang; }, onMicrophone: onMicrophone, onBlocked: onRoomBlocked, onSameRoom: onSameRoom });
+    voice.spoken = createSpokenPrompt(root, Object.assign({ microphone: voice.microphone }, SPOKEN));
+    voice.sign = createPromptSign(root, { level: function () { return voice.room.api.microphone().level; } });
+    voice.room.api.onChange(refreshMicrophone);
+    root.CodeXRRoomVoice = voice.room.api;
+    voice.listener = createLocalSpeechListener(root, voice.microphone, {
+      onStart: function () { heard = ''; voice.draft = ''; onTalkingToAgent(); },
       onPartial: function (text) { if (String(text || '').trim()) { heard = String(text).trim(); voice.draft = heard; } },
-      onTranscribing: function () { voice.hud.setListening(false); },
+      onTranscribing: onTalkingToAgent,
       onFinal: function (alternatives) { sendToAgent(alternatives, { typed: false }); },
       onError: function (code, detail) {
         voice.hud.showResult({ ok: false, intent: 'error', message: describeRecognitionError(code, voice.lang, detail) });
       },
       onModel: onModelStatus,
-      onEnd: function () { voice.hud.setListening(false); }
+      onEnd: onTalkingToAgent
     }, function () { return speechTransport(root); });
     voice.hud.setLang(voice.lang);
     voice.hud.setAgent(null, 0);
     voice.speaker = createAgentSpeaker(root, { onError: onSpeechError, setting: function () { return hostPreferences().readAloud; }, others: othersInRoom, onBlocked: onBlocked,
-      listening: function () { return !!voice.listener.isListening(); } });
+      listening: talkingToAgent });
     voice.hud.setSupported(!!voice.listener.supported);
     voice.link = createAgentLink(root, { onAgents: onAgents, onProgress: onProgress, onReply: onReply, onHear: onHear });
     voice.link.start();
@@ -741,8 +872,6 @@
     setReadAloud: function (on) { setReadAloud(on); return !!on; },
     /** #1159: picks the chat the words go to, by its id. */
     selectAgent: function (id) { return voice.link ? voice.link.select(id) : null; },
-    startListening: startListening,
-    stopListening: stopListening,
     openCommandBox: function () { return voice.hud ? voice.hud.openCommandBox() !== false : false; },
     setLang: setLang,
     mount: mount,
@@ -764,7 +893,9 @@
         agents: voice.agents.map(function (agent) { return { id: agent.id, kind: agent.kind, label: agent.label }; }),
         supported: !!voice.listener?.supported,
         transcribing: !!voice.listener?.isBusy?.(),
-        listening: !!voice.listener?.isListening(),
+        listening: talkingToAgent(),
+        // #1227: saying "Code XR" now would be heard.
+        callable: callable(),
         sending: voice.sending,
         waitingForReply: !!voice.link?.waiting(),
         followingChat: !!voice.link?.following?.(),
@@ -788,6 +919,18 @@
     __testing: {
       createLocalSpeechListener: createLocalSpeechListener,
       createResampler: createResampler,
+      createMicrophone: createMicrophone,
+      createVoiceDetector: createVoiceDetector,
+      createEchoGuard: createEchoGuard,
+      createReturnFinder: createReturnFinder,
+      createSameRoom: createSameRoom,
+      createVoiceEncoder: createVoiceEncoder,
+      decodeRoomFrame: decodeRoomFrame,
+      createRoomVoice: createRoomVoice,
+      findWakePhrase: findWakePhrase,
+      textAfterWords: textAfterWords,
+      createSpokenPrompt: createSpokenPrompt,
+      nextSignLight: nextSignLight,
       createAgentLink: createAgentLink,
       createAgentSpeaker: createAgentSpeaker,
       speakableText: speakableText,

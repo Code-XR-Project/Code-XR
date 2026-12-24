@@ -1,6 +1,7 @@
 // == codexrVoiceRuntime.js | hud (assembled per manifest.json; see COMPONENTS.md) ==
-  // The voice HUD (#1159: talking to the person's AI chat): a microphone button
-  // (bottom left) with a listening ring, the typed box ("/") and the notices: what
+  // The voice HUD (#1159: talking to the person's AI chat; #367: and to the room): a
+  // microphone button (bottom left) that mutes and unmutes, and held talks to the
+  // AI, with a listening ring; the typed box ("/") and the notices: what
   // to do, a download, a failure. What is said and answered is not here but in the
   // chat beside the shared screen (codexr/agent-chat, #1202); a screen reader, which
   // cannot read that panel, gets it from a hidden log. In an immersive session the
@@ -27,10 +28,14 @@
     '.cxv-mic{pointer-events:auto;position:relative;width:52px;height:52px;border-radius:50%;border:1px solid rgba(148,163,184,.4);background:rgba(11,18,32,.88);color:#e2e8f0;display:grid;place-items:center;cursor:pointer;padding:0;transition:background .15s,border-color .15s}',
     '.cxv-mic:hover{border-color:' + ACCENT + '}',
     '.cxv-mic:focus-visible{outline:2px solid ' + ACCENT + ';outline-offset:3px}',
+    // The press belongs to the button: its icon is drawn again whenever its state changes.
+    '.cxv-mic>*{pointer-events:none}',
     '.cxv-mic svg{width:24px;height:24px}',
-    '.cxv-mic[data-state="listening"]{background:' + ACCENT + ';border-color:' + ACCENT + ';color:#04121f}',
+    '.cxv-mic[data-state="muted"]{color:#94a3b8}',
+    '.cxv-mic[data-state="open"]{border-color:' + ACCENT + ';color:' + ACCENT + '}',
+    '.cxv-mic[data-state="listening"]{background:' + SIGN_COLOR + ';border-color:' + SIGN_COLOR + ';color:#04121f}',
     '.cxv-mic[data-state="unsupported"]{color:#94a3b8;border-style:dashed}',
-    '.cxv-ring{position:absolute;inset:-6px;border-radius:50%;border:2px solid ' + ACCENT + ';opacity:0;pointer-events:none}',
+    '.cxv-ring{position:absolute;inset:-6px;border-radius:50%;border:2px solid ' + SIGN_COLOR + ';opacity:0;pointer-events:none}',
     '.cxv-mic[data-state="listening"] .cxv-ring{animation:cxv-pulse 1.4s ease-out infinite}',
     '.cxv-mic[data-state="listening"] .cxv-ring.cxv-ring2{animation-delay:.7s}',
     '@keyframes cxv-pulse{0%{transform:scale(.92);opacity:.85}100%{transform:scale(1.55);opacity:0}}',
@@ -66,6 +71,8 @@
     '.cxv-box input::placeholder{color:#64748b}',
     '.cxv-box .cxv-note{font-size:12px;color:#94a3b8;margin-top:4px}',
     '.cxv-row[data-shown="false"]{display:none}',
+    // promptSign.js: the light at the edge of the page while the AI listens.
+    '.cxv-edge{position:fixed;inset:0;z-index:9990;pointer-events:none;opacity:0;box-shadow:inset 0 0 0 3px ' + SIGN_COLOR + ',inset 0 0 26px 2px rgba(34,197,94,.55),inset 0 0 90px 6px rgba(34,197,94,.22)}',
     '.cxv-log{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}'
   ].join('\n');
 
@@ -75,7 +82,16 @@
 
   var HUD_TEXT = {
     en: {
-      micIdle: 'Talk to {agent}: hold V or click (/ to type)',
+      micMuted: 'Unmute the microphone (M)',
+      micOpen: 'Mute the microphone (M)',
+      micHold: 'Hold V to talk only to {agent} (/ to type)',
+      micCall: 'Say "Code XR" to talk to {agent}',
+      promptOn: '{agent} is listening: stop talking to send it, Esc cancels',
+      vrPromptOn: '{agent} is listening: stop talking to send it',
+      vrMuted: 'Microphone muted',
+      vrOpen: 'Microphone on: the room hears you',
+      roomBlocked: 'Somebody is talking: click anywhere to hear them',
+      sameRoom: '{name} is in the same room as you: to avoid an echo, your devices do not play each other.',
       micUnsupported: 'Voice is not available in this browser: press / to type to {agent}',
       boxPlaceholder: 'Write to {agent}',
       boxNote: 'Enter sends it to {agent}, Esc closes.',
@@ -105,13 +121,22 @@
       speechConsentTitle: 'Download the speech model?',
       speechConsentBody: 'Code-XR turns what you say into text on this computer, the same in every browser, and shows it while you speak: {label}, about {mb} MB, downloaded once from {source} (licence {licence}) and kept on this computer. It only transcribes: what you say then goes to your open chat. Your audio never leaves this computer and is never stored.',
       speechConsentYes: 'Download', speechConsentNo: 'Not now',
-      localReady: 'The speech model is ready: hold V (or click the microphone) and speak.',
+      localReady: 'The speech model is ready: hold V and speak, or open the microphone and say "Code XR".',
       localDeclined: 'Voice needs the speech model. Press / to type instead.',
       vrModel: 'Download the speech model outside the headset first',
       vrUnsupported: 'Voice is not available in this browser'
     },
     es: {
-      micIdle: 'Habla con {agent}: mantén V o haz clic (/ para escribir)',
+      micMuted: 'Activar el micrófono (M)',
+      micOpen: 'Silenciar el micrófono (M)',
+      micHold: 'Mantén V para hablar solo con {agent} (/ para escribir)',
+      micCall: 'Di "Code XR" para hablar con {agent}',
+      promptOn: '{agent} te escucha: calla para enviarlo, Esc lo cancela',
+      vrPromptOn: '{agent} te escucha: calla para enviarlo',
+      vrMuted: 'Micrófono silenciado',
+      vrOpen: 'Micrófono activado: la sala te oye',
+      roomBlocked: 'Alguien está hablando: haz clic en cualquier sitio para oírlo',
+      sameRoom: '{name} está en la misma habitación que tú: para que no haya eco, vuestros dispositivos no se oyen entre sí.',
       micUnsupported: 'La voz no está disponible en este navegador: pulsa / para escribir a {agent}',
       boxPlaceholder: 'Escribe a {agent}',
       boxNote: 'Intro lo envía a {agent}, Esc cierra.',
@@ -141,7 +166,7 @@
       speechConsentTitle: '¿Descargar el modelo de voz?',
       speechConsentBody: 'Code-XR convierte lo que dices en texto en este ordenador, igual en todos los navegadores, y lo muestra mientras hablas: {label}, unos {mb} MB, descargados una sola vez desde {source} (licencia {licence}) y guardados en este ordenador. Solo transcribe: lo que digas va después a tu chat abierto. Tu audio nunca sale de este ordenador ni se guarda.',
       speechConsentYes: 'Descargar', speechConsentNo: 'Ahora no',
-      localReady: 'El modelo de voz está listo: mantén V (o haz clic en el micrófono) y habla.',
+      localReady: 'El modelo de voz está listo: mantén V y habla, o activa el micrófono y di "Code XR".',
       localDeclined: 'La voz necesita el modelo de voz. Pulsa / para escribir.',
       vrModel: 'Descarga primero el modelo de voz fuera del casco',
       vrUnsupported: 'La voz no está disponible en este navegador'
@@ -233,7 +258,7 @@
   }
 
   /**
-   * callbacks: onMicDown(), onMicUp(heldMs),
+   * callbacks: onMic() (a click), onHold(down) (kept pressed, and released),
    * onSubmit(text), onConsent(accepted), onBoxClosed().
    */
   function createVoiceHud(scope, callbacks) {
@@ -241,8 +266,15 @@
     var lang = 'en';
     var supported = true;
     var listening = false;
+    // #367: 'muted' or 'open', and whether somebody else is here to talk to.
+    var microphone = 'muted';
+    var company = false;
+    var canCall = false;
     var toastTimer = null;
-    var micDownAt = 0;
+    var holdTimer = null;
+    var pressedAt = 0;
+    var holding = false;
+    var held = false;
     var vrPanel = null;
     var captionState = { label: '', text: '' };
     var toastState = null;
@@ -260,7 +292,7 @@
     var consent = el(doc, 'div', 'cxv-consent cxv-panel', { 'data-codexr-voice': 'consent' });
     var caption = el(doc, 'div', 'cxv-caption cxv-panel', { 'data-codexr-voice': 'caption' });
     var row = el(doc, 'div', 'cxv-row');
-    var mic = el(doc, 'button', 'cxv-mic', { type: 'button', 'data-codexr-voice': 'mic', 'data-state': 'idle' });
+    var mic = el(doc, 'button', 'cxv-mic', { type: 'button', 'data-codexr-voice': 'mic', 'data-state': 'muted' });
     var log = el(doc, 'div', 'cxv-log', { role: 'log', 'data-codexr-voice': 'log' });
     row.appendChild(mic);
     hud.appendChild(log);
@@ -302,32 +334,39 @@
     });
     mic.addEventListener('pointerdown', function (event) {
       if (event.button !== undefined && event.button !== 0) { return; }
-      micDownAt = Date.now();
-      callbacks.onMicDown?.();
+      held = false;
+      pressedAt = event.timeStamp;
+      holdTimer = scope.setTimeout(hold, HOLD_TO_TALK_MS);
     });
-    mic.addEventListener('pointerup', function () {
-      if (!micDownAt) { return; }
-      var held = Date.now() - micDownAt;
-      micDownAt = 0;
-      callbacks.onMicUp?.(held);
+    function hold() { holdTimer = null; held = holding = true; callbacks.onHold?.(true); }
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (type) {
+      mic.addEventListener(type, function (event) {
+        if (holdTimer) {
+          scope.clearTimeout(holdTimer);
+          holdTimer = null;
+          // A busy page can be late to count the time: a long press never opens the microphone to the room by mistake.
+          if (event.timeStamp - pressedAt >= HOLD_TO_TALK_MS) { hold(); }
+        }
+        if (holding) { holding = false; callbacks.onHold?.(false); }
+        if (type !== 'pointerup') { held = false; }
+      });
     });
-    mic.addEventListener('keydown', function (event) {
-      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); callbacks.onMicDown?.(); }
-    });
+    // The click that ends a hold is not one.
+    mic.addEventListener('click', function () { if (held) { held = false; return; } callbacks.onMic?.(); });
 
     function agentName() { return agent ? agent.label : 'Claude Code'; }
 
     function renderMic() {
       var fill = { agent: agentName(), count: agentCount };
-      // #1159: no open chat, no microphone and no typed box.
+      // #1159: no open chat and nobody else in the room, no microphone.
       var choosing = !agent && agentCount > 0;
-      row.setAttribute('data-shown', agent || choosing ? 'true' : 'false');
-      mic.innerHTML = (supported ? MIC_ICON : MIC_OFF_ICON) + '<span class="cxv-ring"></span><span class="cxv-ring cxv-ring2"></span>';
-      mic.setAttribute('data-state', !supported ? 'unsupported' : listening ? 'listening' : 'idle');
-      var label = hudText(lang, choosing ? 'agentChooseHint' : supported ? 'micIdle' : 'micUnsupported', fill);
+      row.setAttribute('data-shown', agent || choosing || company ? 'true' : 'false');
+      mic.innerHTML = (supported && (listening || microphone === 'open') ? MIC_ICON : MIC_OFF_ICON) + '<span class="cxv-ring"></span><span class="cxv-ring cxv-ring2"></span>';
+      mic.setAttribute('data-state', !supported ? 'unsupported' : listening ? 'listening' : microphone);
+      var label = hudText(lang, !supported ? (agent ? 'micUnsupported' : 'vrUnsupported') : microphone === 'open' ? 'micOpen' : 'micMuted', fill);
+      if (supported && agent) { label += '. ' + (microphone === 'open' && canCall ? hudText(lang, 'micCall', fill) + '. ' : '') + hudText(lang, 'micHold', fill); }
       mic.setAttribute('aria-label', label);
       mic.setAttribute('title', label);
-      mic.setAttribute('aria-pressed', listening ? 'true' : 'false');
       input.setAttribute('placeholder', hudText(lang, 'boxPlaceholder', fill));
       note.textContent = hudText(lang, supported ? 'boxNote' : 'boxNoteUnsupported', fill);
     }
@@ -421,6 +460,14 @@
         renderMic();
       },
       hasAgent: function () { return !!agent; },
+      /** #367: the microphone 'muted' or 'open', whether somebody else is in the room, and whether "Code XR" would be heard. */
+      setMicrophone: function (next, others, call) {
+        if (microphone === next && company === others && canCall === call) { return; }
+        microphone = next;
+        company = others;
+        canCall = call;
+        renderMic();
+      },
       setListening: function (value) {
         listening = !!value;
         renderMic();
@@ -516,7 +563,7 @@
       setVrNotice: function (key, text) {
         var panel = ensureVrPanel();
         if (!panel) { return; }
-        panel.override = key ? (text || hudText(lang, key)) : '';
+        panel.override = key ? (text || hudText(lang, key, { agent: agentName() })) : '';
         updateVr();
       }
     };
