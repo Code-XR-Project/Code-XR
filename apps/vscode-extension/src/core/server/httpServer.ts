@@ -743,7 +743,7 @@ export class HttpServer {
         const folder = this.analysedFolder();
         const withRoot = ROOM_HANDLERS_WITH_ROOT.get(message.type);
         if (withRoot) {
-            return withRoot(messageContext, message.payload, folder);
+            return withRoot(messageContext, message.payload, folder, this.config.staticRoot ?? null);
         }
         const voice = VOICE_ROOM_HANDLERS.get(message.type);
         if (voice) {

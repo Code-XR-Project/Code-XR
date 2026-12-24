@@ -18,7 +18,7 @@ test('package.json contributes every shared scene preference exactly as the pack
     const expected = shared.extensionConfigurationProperties();
     assert.equal(Object.keys(expected).length, shared.SCENE_PREFERENCES.length);
     for (const [key, schema] of Object.entries(expected)) {
-        assert.match(key, /^codeXR\.(voice|team|agentFlow)\./, key);
+        assert.match(key, /^codeXR\.(voice|team|agentFlow|agentData)\./, key);
         assert.deepEqual(contributed[key], schema, `${key} drifted from packages/user-preferences`);
     }
 });
@@ -30,7 +30,7 @@ test('the payload is read from codeXR.* on activation and follows a configuratio
         const { registerScenePreferences } = requireOut('features/visualization-settings/scenePreferencesSync.js');
         const context = fakeExtensionContext();
         registerScenePreferences(context);
-        assert.deepEqual(holder.getScenePreferences(), { version: 1, voice: { enabled: true, language: 'es', readAloud: 'all' }, team: { authorNames: 'initials', aiNarrator: false }, agentFlow: { realTime: true, speed: 1, director: false, seeThrough: true, heat: false, aiFace: true, aiRobot: 'original' } });
+        assert.deepEqual(holder.getScenePreferences(), { version: 1, voice: { enabled: true, language: 'es', readAloud: 'all' }, team: { authorNames: 'initials', aiNarrator: false }, agentFlow: { realTime: true, speed: 1, director: false, seeThrough: true, heat: false, aiFace: true, aiRobot: 'original' }, agentData: { sceneSelection: true, agentTurns: true, metrics: true } });
         fake.setConfig('codeXR.voice.enabled', false);
         fake.fireConfigChange('codeXR.voice.enabled');
         assert.deepEqual(holder.getScenePreferences().voice, { enabled: false, language: 'es', readAloud: 'all' });

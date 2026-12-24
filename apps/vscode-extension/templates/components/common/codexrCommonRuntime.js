@@ -2461,6 +2461,35 @@
     return function () { preferenceListeners.delete(listener); };
   }
 
+  // #1215: what the person clicks (a building, a function's floor, a record)
+  // goes to the server of this computer, which keeps the last one for the
+  // person's AI chat (get_scene_selection). Only from a page of this computer
+  // (askHost), never a guest's, and never while the host's settings turn
+  // `agentData.sceneSelection` off. The same selection twice in a row is sent once.
+  const SCENE_SELECTION_MESSAGE = 'scene-selection';
+  const selectionState = { preferences: null, last: null };
+
+  function sceneSelectionAllowed() {
+    const preferences = selectionState.preferences || embeddedScenePreferences();
+    return !(preferences && preferences.agentData && preferences.agentData.sceneSelection === false);
+  }
+
+  /** `target` is { path, line?, function?, view? }, the path as the scene's editor targets carry it. */
+  function reportSceneSelection(target) {
+    if (!target || typeof target.path !== 'string' || !target.path || hostRoute('reportSceneSelection') === null) { return false; }
+    // From now on a change of the host's settings reaches this page too.
+    registerScenePreferencesMessage(0);
+    if (!sceneSelectionAllowed()) { return false; }
+    const payload = { path: target.path, view: typeof target.view === 'string' ? target.view : 'city' };
+    if (Number.isInteger(target.line) && target.line > 0) { payload.line = target.line; }
+    if (typeof target.function === 'string' && target.function) { payload.function = target.function; }
+    const key = JSON.stringify(payload);
+    if (key === selectionState.last) { return true; }
+    const sent = askHost('reportSceneSelection', SCENE_SELECTION_MESSAGE, payload);
+    if (sent) { selectionState.last = key; }
+    return sent;
+  }
+
   function osReducedMotion() {
     try {
       if (motionState.query === undefined) {
@@ -2529,6 +2558,7 @@
     }
     motionState.registered = true;
     client.onMessage(SCENE_PREFERENCES_MESSAGE, function (message) {
+      if (message?.payload && typeof message.payload === 'object') { selectionState.preferences = message.payload; }
       setHostReducedMotion(hostReducedMotionOf(message?.payload));
       preferenceListeners.forEach(function (listener) {
         try { listener(message?.payload || null); } catch (error) { root.console?.error?.('[CodeXR] A scene preferences listener failed:', error); }
@@ -3355,6 +3385,7 @@
     askHost: askHost,
     canOpenInEditor: canOpenInEditor,
     openInEditor: openInEditor,
+    reportSceneSelection: reportSceneSelection,
     trackResource: trackResource,
     disposeTracked: disposeTracked,
     isEditableTarget: isEditableTarget,

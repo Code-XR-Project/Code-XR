@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { AGENT_DATA_VARIABLE } from '@codexr/core/agent-context/agentDataTools';
 
 /**
  * The stdio MCP server spec that hands Code-XR's analysis to an external
@@ -31,6 +32,8 @@ export interface CodexrMcpSpecOptions {
      */
     readonly stateFile?: string | null;
     readonly isPackaged: boolean;
+    /** #1215: CODEXR_AGENT_DATA, the kinds of data the person lets agents ask for; absent: the server's default (all). */
+    readonly agentData?: string;
 }
 
 /** ACP's McpServerStdio: `env` is a list of name/value pairs, not a map. */
@@ -56,6 +59,6 @@ export function codexrMcpServerSpec(options: CodexrMcpSpecOptions): CodexrMcpSer
             codexrMcpEntry(options.appPath), '--root', options.root, '--analysis', options.analysisDir ?? '',
             ...(options.stateFile ? ['--state', options.stateFile] : []),
         ],
-        env: [],
+        env: options.agentData === undefined ? [] : [{ name: AGENT_DATA_VARIABLE, value: options.agentData }],
     };
 }
