@@ -47,7 +47,7 @@ const SHARED_SCENE_ASSETS: readonly SceneAsset[] = [
 /** The runtimes of the XR scene, for a file and for a directory. A new runtime is a row here and a tag in xr-visualization.html. */
 export const XR_SCENE_ASSETS: readonly SceneAsset[] = [
     ...SHARED_SCENE_ASSETS,
-    singleFile(['common'], 'codexrCommonRuntime.js', 'Code-XR common runtime'),
+    parts('common', 'codexrCommonRuntime.js'),
     singleFile(['common'], 'codexrGitRefPickerRuntime.js', 'Code-XR Git ref picker runtime'),
     singleFile(['codexr', 'xr-room'], 'codexrRoomRuntime.js', 'Code-XR room runtime'),
     parts('xr-chart-mapping-ui', 'xrChartMappingUiRuntime.js'),

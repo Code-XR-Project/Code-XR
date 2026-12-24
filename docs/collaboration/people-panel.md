@@ -45,7 +45,7 @@ Somebody who changes both their browser and their network is a new person for th
 | What | Code |
 |---|---|
 | The panel | `templates/components/codexr/people-panel/codexrPeoplePanelRuntime.js` |
-| A panel drawn in a canvas, and the text box: shared with the conversation and the notes | `createCanvasPanel`, `openTextBox` in `templates/components/common/codexrCommonRuntime.js` |
+| A panel drawn in a canvas, and the text box: shared with the conversation and the notes | `createCanvasPanel`, `openTextBox` in `templates/components/common/codexrCommonRuntime/` (`canvasPanel.js`, `textBox.js`) |
 | The two edges of the screen | `setSidePanel(build, 'left' \| 'right')` in `templates/components/codexr/virtual-screen/virtualScreenRuntime/` |
 | What administrators are told | `src/core/server/collaboration/peopleAdmin.ts` |
 | Who was expelled | `src/core/server/collaboration/expelledPeople.ts` |

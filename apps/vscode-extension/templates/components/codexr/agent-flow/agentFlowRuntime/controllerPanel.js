@@ -34,17 +34,13 @@
   var BUTTON_WRAP = 26;
 
   function panelButton(label, x, y, width, onClick, color, textWidth) {
-    var el = entity('a-plane', {
-      position: x + ' ' + y + ' 0.02', width: width, height: 0.36,
-      material: 'color: ' + (color || BUTTON_IDLE) + '; opacity: 0.97; shader: flat'
-    });
     // One glyph size for every button: the wrap count scales with the text
     // box, so a wide row and a narrow button print letters of the same size.
     var boxWidth = textWidth || BUTTON_TEXT_WIDTH;
-    var labelEl = text(label, '0 0 0.02', boxWidth, '#ffffff', 'center', Math.round(BUTTON_WRAP * boxWidth / BUTTON_TEXT_WIDTH));
-    el.appendChild(labelEl);
-    common().pressable(el, onClick, BUTTON_CLASS);
-    return { el: el, label: labelEl };
+    return common().panelButton({
+      label: label, x: x, y: y, width: width, height: 0.36, color: color || BUTTON_IDLE, className: BUTTON_CLASS,
+      text: text, textWidth: boxWidth, wrapCount: Math.round(BUTTON_WRAP * boxWidth / BUTTON_TEXT_WIDTH), onPress: onClick
+    });
   }
 
   function paintButton(button, color) {
@@ -249,16 +245,7 @@
   function buildPanel() {
     var mapping = root.CodeXRMappingUiRuntime;
     if (refs.panel || !mapping?.registerPanelView) { return !!refs.panel; }
-    if (mapping.isPanelReady && !mapping.isPanelReady()) {
-      if (!refs.panelMountQueued) {
-        refs.panelMountQueued = true;
-        mapping.whenPanelReady?.(function () {
-          refs.panelMountQueued = false;
-          buildPanel();
-        });
-      }
-      return false;
-    }
+    if (!common().controllerPanelReady(refs, buildPanel)) { return false; }
     refs.panel = buildPanelContent();
     state.unregisterPanel = mapping.registerPanelView({
       id: MODE,

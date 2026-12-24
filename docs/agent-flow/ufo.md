@@ -76,7 +76,7 @@ the action the UFO flew there to do (`actionColor`), live and after a seek.
 | Idle | the agent's colour | none |
 
 `skinFor` / `setWorkerSkin` / `buildOutfit` / `tickSkin` in
-`constructionSite.js`; accessories are built once per worker and kind and
+`workerSkins.js`; accessories are built once per worker and kind and
 hang off the saucer's body, so they bank with it. The colour blends in
 320 ms, the accessory pops in. Contact sheet:
 `/mnt/project-files/agent-flow/ufo/skins/ufo-skins.png` (harness shots

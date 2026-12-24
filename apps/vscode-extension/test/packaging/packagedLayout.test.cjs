@@ -272,7 +272,7 @@ test('the compiled resolvers find what they need in a materialized packaged layo
             assert.ok(script.startsWith(extensionRoot), `${script} resolved outside the installed extension`);
             assert.ok(fs.existsSync(script), `${script} is not in the packaged layout`);
         }
-        assert.ok(result.sceneAssets.get('codexrCommonRuntime.js').length > 0);
+        assert.match(result.sceneAssets.get('codexrCommonRuntime.js'), /CodeXRCommonRuntime/);
         assert.deepEqual(result.examples.errors, []);
         assert.ok(result.examples.validCount > 0, 'the installed extension lists no chart examples');
         assert.ok(

@@ -83,7 +83,7 @@ test (same centre; radius times the Frobenius norm of the world matrix,
 which bounds every column of the product). Same hits, same order; the
 immersive harness compares it with three's raycast on 300 random rays.
 
-**Label placer** (`templates/components/common/codexrCommonRuntime.js`):
+**Label placer** (`templates/components/common/codexrCommonRuntime/labelPlacer.js`):
 occluders are gathered once per check, skipping what `ignoredOccluder`
 discards for every hit (hidden subtrees, the labels themselves, lines,
 points, sprites, additive or see-through materials), and each plain mesh's

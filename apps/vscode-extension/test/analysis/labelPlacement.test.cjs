@@ -3,11 +3,10 @@
 // another label covers it from the viewer's eye.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const path = require('node:path');
 
-const runtimePath = path.resolve(__dirname, '..', '..', 'templates', 'components', 'common', 'codexrCommonRuntime.js');
+const { requireAssembledRuntime } = require('../helpers/runtimeAssembly.cjs');
 
-const runtime = require(runtimePath);
+const runtime = requireAssembledRuntime('common', 'codexrCommonRuntime.js');
 
 // The placer reads THREE when it is created.
 function placerWith(three, options) {

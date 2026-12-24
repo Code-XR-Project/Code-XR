@@ -33,7 +33,7 @@ const KNOWN_MULTI_PART_RUNTIMES = 11;
 
 // Both assemblers hard-code this layout and address a runtime by
 // (component folder, output name); neither one can reach a manifest elsewhere.
-const ADDRESSABLE_MANIFEST = /^templates\/components\/codexr\/([^/]+)\/([^/]+)\/manifest\.json$/;
+const ADDRESSABLE_MANIFEST = /^templates\/components\/(?:codexr\/([^/]+)|(common))\/([^/]+)\/manifest\.json$/;
 
 const manifestPaths = collectFiles('templates/components', { extensions: ['.json'] })
     .filter((posixPath) => path.posix.basename(posixPath) === 'manifest.json');
@@ -41,7 +41,8 @@ const manifestPaths = collectFiles('templates/components', { extensions: ['.json
 const runtimes = manifestPaths
     .map((manifestPath) => ADDRESSABLE_MANIFEST.exec(manifestPath))
     .filter(Boolean)
-    .map(([manifestPath, componentFolder, runtimeBase]) => ({
+    .map(([manifestPath, component, common, runtimeBase]) => ({ manifestPath, componentFolder: component || common, runtimeBase }))
+    .map(({ manifestPath, componentFolder, runtimeBase }) => ({
         manifestPath,
         componentFolder,
         outputName: `${runtimeBase}.js`,
@@ -167,7 +168,7 @@ test('Every multi-part runtime is found through its manifest.json, where both as
     assert.deepEqual(
         manifestPaths.filter((manifestPath) => !ADDRESSABLE_MANIFEST.test(manifestPath)),
         [],
-        'a manifest.json outside templates/components/codexr/<component>/<runtimeBase>/ is reachable by neither assembler',
+        'a manifest.json outside templates/components/codexr/<component>/<runtimeBase>/ or templates/components/common/<runtimeBase>/ is reachable by neither assembler',
     );
 
     for (const runtime of runtimes) {

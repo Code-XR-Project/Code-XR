@@ -1,18 +1,3 @@
-// Use existing vscode API or get a reference to it
-let vsCodeApi;
-try {
-  // If vscode is already declared in HTML, use it
-  if (typeof vscode !== 'undefined') {
-    vsCodeApi = vscode;
-  } else {
-    // Otherwise try to acquire it
-    vsCodeApi = acquireVsCodeApi();
-  }
-} catch (error) {
-  console.warn('VS Code API not available:', error);
-  vsCodeApi = null;
-}
-
 // Global data storage
 let analysisData = null;
 let fileData = [];
@@ -177,19 +162,6 @@ function normalizeIncomingDirectoryAnalysisData(data) {
   return data;
 }
 
-function formatFileSize(bytes) {
-  if (!bytes) {
-    return '0 KB';
-  }
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1)} KB`;
-  }
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
 function loadAnalysisData(data) {
   debugLog(' loadAnalysisData called with:', data);
   debugLog('Loading analysis data:', data);
@@ -279,20 +251,30 @@ function initializeLiveUpdates() {
   });
 }
 
+function fetchAnalysisData(url) {
+  return fetch(url).then(response => {
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    }
+    return response.json();
+  });
+}
+
+// The first load says nothing on the page: until it arrives, the "no data" notice is there.
+function loadInitialAnalysisData() {
+  fetchAnalysisData('./data.json')
+    .then(loadAnalysisData)
+    .catch(error => console.error('DIRECTORY_ANALYSIS: Failed to load data.json:', error));
+}
+
 /**
  * Reload analysis data after a live update notification
  */
 function reloadAnalysisData() {
   debugLog('DIRECTORY_ANALYSIS: Reloading analysis data due to a live update...');
   
-  // Add cache busting to ensure fresh data
-  fetch('./data.json?t=' + Date.now())
-    .then(response => {
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-      }
-      return response.json();
-    })
+  // Cache busting ensures fresh data
+  fetchAnalysisData('./data.json?t=' + Date.now())
     .then(data => {
       debugLog('DIRECTORY_ANALYSIS: Successfully reloaded data.json after a live update');
       loadAnalysisData(data);
@@ -322,25 +304,6 @@ function reloadAnalysisData() {
         errorDiv.remove();
       }, 5000);
     });
-}
-
-// Add CSS for animations if not already present
-if (!document.getElementById('live-animations')) {
-  const style = document.createElement('style');
-  style.id = 'live-animations';
-  style.textContent = `
-    @keyframes slideIn {
-      from {
-        transform: translateX(100%);
-        opacity: 0;
-      }
-      to {
-        transform: translateX(0);
-        opacity: 1;
-      }
-    }
-  `;
-  document.head.appendChild(style);
 }
 
 // Update header information (directory path, file counts, timestamp)
@@ -518,44 +481,33 @@ function updateFileSizeDistribution() {
   }
 }
 
+// How many files fall in each complexity band, by their average CCN.
+function countFilesByBand() {
+  const counts = { low: 0, medium: 0, high: 0, critical: 0 };
+  fileData.forEach(file => {
+    counts[complexityBand(file.cyclomaticComplexityNumber || 0).key]++;
+  });
+  return counts;
+}
+
+// Complexity bands are severities: status colors, direct-labeled.
+function complexityBandSegments(counts) {
+  const labels = { low: 'Low (≤5)', medium: 'Medium (6-10)', high: 'High (11-20)', critical: 'Critical (>20)' };
+  return COMPLEXITY_BANDS.map(band => ({ label: labels[band.key], value: counts[band.key], colorClass: band.colorClass }));
+}
+
 // Update complexity overview (using same classification as distribution)
 function updateComplexityOverview() {
   try {
     debugLog('Starting updateComplexityOverview');
-    const complexityBuckets = { low: 0, medium: 0, high: 0, critical: 0 };
-    
-    fileData.forEach(file => {
-      const avgComplexity = file.cyclomaticComplexityNumber || 0;
-      const classification = getFileComplexityClassification(avgComplexity);
-      
-      switch (classification.category) {
-        case 'low':
-          complexityBuckets.low++;
-          break;
-        case 'medium':
-          complexityBuckets.medium++;
-          break;
-        case 'high':
-          complexityBuckets.high++;
-          break;
-        case 'critical':
-          complexityBuckets.critical++;
-          break;
-      }
-    });
+    const complexityBuckets = countFilesByBand();
 
     debugLog('Complexity buckets calculated:', complexityBuckets);
 
-    // Complexity bands are severities: status colors, direct-labeled per bar.
     if (!chartInstances.complexity) {
       chartInstances.complexity = new CodexrBarChart('complexity-chart');
     }
-    chartInstances.complexity.setData([
-      { label: 'Low (≤5)', value: complexityBuckets.low, colorClass: 'codexr-status-good', detail: 'files' },
-      { label: 'Medium (6-10)', value: complexityBuckets.medium, colorClass: 'codexr-status-warning', detail: 'files' },
-      { label: 'High (11-20)', value: complexityBuckets.high, colorClass: 'codexr-status-serious', detail: 'files' },
-      { label: 'Critical (>20)', value: complexityBuckets.critical, colorClass: 'codexr-status-critical', detail: 'files' },
-    ]);
+    chartInstances.complexity.setData(complexityBandSegments(complexityBuckets).map(segment => ({ ...segment, detail: 'files' })));
 
     debugLog('Complexity overview chart created successfully');
   } catch (error) {
@@ -563,32 +515,25 @@ function updateComplexityOverview() {
   }
 }
 
-// Ask the extension to open a single file's own analysis (from a clickable row).
-function openFileAnalysis(filePath) {
-  if (!filePath) {
-    return;
-  }
-  try {
-    // The Code-XR IDE (#16) shows the panel beside its editor: the row opens there.
-    if (window.CodeXRHostBridge && typeof window.CodeXRHostBridge.openInEditor === 'function') {
-      window.CodeXRHostBridge.openInEditor({ path: filePath });
-      return;
-    }
-    if (vsCodeApi) {
-      vsCodeApi.postMessage({ command: 'openFileAnalysis', filePath: filePath });
-    }
-  } catch (error) {
-    console.error('Failed to open file analysis:', error);
-  }
+// Opens a file beside the panel. Only the Code-XR IDE (#16) can: a browser page
+// and the VS Code preview (an iframe) have no way to the editor, so the rows are
+// clickable only where the bridge is there. It is there before any page script.
+function canOpenFiles() {
+  return typeof window.CodeXRHostBridge?.openInEditor === 'function';
+}
+
+function fileRowClick() {
+  return canOpenFiles() ? file => window.CodeXRHostBridge.openInEditor({ path: file.filePath }) : null;
 }
 
 // Shared cell renderers / row helpers for the file tables.
 function renderFileNameCell(file, displayName) {
-  return `<span class="cell-link" title="${escapeHtml(file.filePath || '')}">${escapeHtml(displayName || '')}</span>`;
+  const linkClass = canOpenFiles() ? 'class="cell-link" ' : '';
+  return `<span ${linkClass}title="${escapeHtml(file.filePath || '')}">${escapeHtml(displayName || '')}</span>`;
 }
 
 function fileComplexityRowClass(file) {
-  return getFileComplexityClassification(file.cyclomaticComplexityNumber || 0).cssClass;
+  return complexityBand(file.cyclomaticComplexityNumber || 0).rowClass;
 }
 
 // Most Complex Files — the files carrying cyclomatic complexity, searchable and
@@ -600,7 +545,7 @@ function renderComplexFilesTable() {
     emptyMessage: 'No complex files detected.',
     sort: { key: 'cyclomaticComplexityNumber', dir: 'desc' },
     rowClass: fileComplexityRowClass,
-    onRowClick: file => openFileAnalysis(file.filePath),
+    onRowClick: fileRowClick(),
     columns: [
       {
         key: 'fileName', label: 'File',
@@ -620,14 +565,14 @@ function renderComplexFilesTable() {
 
 // File Details — the full per-file metric table (the reference table style):
 // search box, "Sort by" menu, sortable headers, fixed-height internal scroll,
-// and a clickable file name that opens that file's own analysis.
+// and, in the IDE, a clickable file name that opens the file in the editor.
 function renderFileDetailsTable() {
   upsertDataTable('file-details-table', {
     searchPlaceholder: 'Search files...',
     emptyMessage: 'No files analyzed.',
     sort: { key: 'fileName', dir: 'asc' },
     rowClass: fileComplexityRowClass,
-    onRowClick: file => openFileAnalysis(file.filePath),
+    onRowClick: fileRowClick(),
     columns: [
       { key: 'fileName', label: 'File', render: file => renderFileNameCell(file, file.fileName) },
       {
@@ -668,40 +613,6 @@ function hasMaintainability(file) {
   return (file.functionCount || 0) > 0 && typeof file.minMaintainabilityIndex === 'number';
 }
 
-//  SHARED: Get complexity classification based on file's average CCN
-function getFileComplexityClassification(avgCCN) {
-  if (avgCCN <= 5) {
-    return {
-      category: 'low',
-      label: 'Low',
-      cssClass: 'low-complexity',
-      color: '#27ae60' // Green
-    };
-  }
-  if (avgCCN <= 10) {
-    return {
-      category: 'medium',
-      label: 'Medium', 
-      cssClass: 'medium-complexity',
-      color: '#f39c12' // Orange
-    };
-  }
-  if (avgCCN <= 20) {
-    return {
-      category: 'high',
-      label: 'High',
-      cssClass: 'high-complexity', 
-      color: '#e67e22' // Dark orange
-    };
-  }
-  return {
-    category: 'critical',
-    label: 'Critical',
-    cssClass: 'critical-complexity',
-    color: '#e74c3c' // Red
-  };
-}
-
 // (File Details filtering and sorting are now handled by the shared DataTable.)
 
 // Update complexity distribution based on file-level average CCN
@@ -716,39 +627,13 @@ function updateComplexityDistribution() {
       return;
     }
 
-    const distribution = {
-      simple: 0,    // Low: CCN ≤ 5
-      moderate: 0,  // Medium: CCN 6-10
-      complex: 0,   // High: CCN 11-20
-      veryComplex: 0 // Critical: CCN > 20
-    };
-
-    // Classify each file based on its average CCN (cyclomaticComplexityNumber)
-    fileData.forEach(file => {
-      const avgComplexity = file.cyclomaticComplexityNumber || 0;
-      const classification = getFileComplexityClassification(avgComplexity);
-      
-      switch (classification.category) {
-        case 'low':
-          distribution.simple++;
-          break;
-        case 'medium':
-          distribution.moderate++;
-          break;
-        case 'high':
-          distribution.complex++;
-          break;
-        case 'critical':
-          distribution.veryComplex++;
-          break;
-      }
-    });
+    const distribution = countFilesByBand();
 
     // Update the counts
-    document.getElementById('simple-count').textContent = distribution.simple;
-    document.getElementById('moderate-count').textContent = distribution.moderate;
-    document.getElementById('complex-count').textContent = distribution.complex;
-    document.getElementById('very-complex-count').textContent = distribution.veryComplex;
+    document.getElementById('simple-count').textContent = distribution.low;
+    document.getElementById('moderate-count').textContent = distribution.medium;
+    document.getElementById('complex-count').textContent = distribution.high;
+    document.getElementById('very-complex-count').textContent = distribution.critical;
 
     // Create the doughnut chart
     createComplexityDistributionChart(distribution);
@@ -770,12 +655,7 @@ function createComplexityDistributionChart(distribution) {
       ariaLabel: 'Files per complexity band',
     });
   }
-  chartInstances.complexityDistribution.setData([
-    { label: 'Low (≤5)', value: distribution.simple, colorClass: 'codexr-status-good' },
-    { label: 'Medium (6-10)', value: distribution.moderate, colorClass: 'codexr-status-warning' },
-    { label: 'High (11-20)', value: distribution.complex, colorClass: 'codexr-status-serious' },
-    { label: 'Critical (>20)', value: distribution.veryComplex, colorClass: 'codexr-status-critical' },
-  ]);
+  chartInstances.complexityDistribution.setData(complexityBandSegments(distribution));
 }
 
 // ============================================================
@@ -806,45 +686,6 @@ function initializeDependencyGraphSummary() {
 
 const historicalPanel = new CodexrHistoricalPanel();
 
-// Handle messages from the extension
-window.addEventListener('message', event => {
-  const message = event.data;
-  debugLog(' Received message from extension:', message);
-  switch (message.command) {
-    case 'updateData':
-      debugLog(' Processing updateData message with:', message.data);
-      // Store the new data
-      window.analysisData = message.data;
-      // Reload the analysis with new data
-      loadAnalysisData(message.data);
-      debugLog(' Data updated successfully');
-      break;
-    case 'refresh':
-      debugLog(' Processing refresh command');
-      // Try to reload from window.analysisData if available
-      if (window.analysisData) {
-        debugLog(' Refreshing with existing window.analysisData');
-        loadAnalysisData(window.analysisData);
-      } else {
-        debugLog(' No analysisData available, attempting to fetch from data.json');
-        // Attempt to fetch data.json directly
-        fetch('./data.json')
-          .then(response => response.json())
-          .then(data => {
-            debugLog(' Fetched data from data.json:', data);
-            window.analysisData = data;
-            loadAnalysisData(data);
-          })
-          .catch(error => {
-            console.error(' Failed to fetch data.json:', error);
-          });
-      }
-      break;
-    default:
-      debugLog(' Unknown message command:', message.command);
-  }
-});
-
 // Initialize when DOM is loaded
 document.addEventListener('DOMContentLoaded', function() {
   debugLog(' DOMContentLoaded event fired');
@@ -873,20 +714,8 @@ document.addEventListener('DOMContentLoaded', function() {
   // why the feature is unavailable for this target).
   historicalPanel.initialize();
 
-  // Listen for the analysisDataLoaded event from the template
-  window.addEventListener('analysisDataLoaded', function(event) {
-    debugLog(' Received analysisDataLoaded event, initializing...');
-    loadAnalysisData(event.detail);
-  });
-  
-  // Check if we have analysis data available immediately (fallback)
-  if (window.analysisData) {
-    debugLog(' Found window.analysisData immediately, initializing...');
-    loadAnalysisData(window.analysisData);
-  } else {
-    debugLog('Waiting for analysisDataLoaded event...');
-  }
-  
+  loadInitialAnalysisData();
+
   // Live updates arrive over the live channel; the tables re-render themselves on reload.
   initializeLiveUpdates();
 });

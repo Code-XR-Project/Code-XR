@@ -28,42 +28,55 @@
     state.originalRoots = [];
   }
 
-  /** The mode's root at the table anchor, mounted on the analysis surface. */
-  function ensureRoot() {
-    if (!doc()) { return null; }
-    if (refs.root && refs.root.isConnected === false) {
-      // The selection sweep removed it: the scene inside went with it.
-      disposeCurrentView();
-      refs.root = null;
-      refs.hint = null;
-    }
-    if (!refs.root) {
-      refs.root = entity('a-entity', {
-        id: ROOT_ID,
-        position: ROOT_POSITION.x + ' ' + ROOT_POSITION.y + ' ' + ROOT_POSITION.z,
-        'data-codexr-analysis-root': 'true',
-        'data-codexr-analysis-mode': MODE
-      });
-      refs.root.setAttribute(COMPONENT, '');
-      refs.hint = buildHint(refs.root);
-      setNodeVisible(refs.hint.el, false);
-    }
-    var surface = root.CodeXRAnalysisSurfaceRuntime;
-    if (surface?.mountRoot) {
-      surface.mountRoot(MODE, refs.root);
-    } else if (refs.root.parentNode !== sceneEl()) {
-      sceneEl()?.appendChild(refs.root);
-    }
-    setNodeVisible(refs.root, true);
-    return refs.root;
+  var modeShell = null;
+
+  /**
+   * The switcher option, the root on the table, the room entity and the mount
+   * retries: common's createAnalysisModeShell with this mode's own names.
+   */
+  function shell() {
+    modeShell = modeShell || common().createAnalysisModeShell(state, refs, {
+      mode: MODE,
+      label: 'Agent flow',
+      color: ACCENT,
+      logName: 'AgentFlow',
+      capability: 'agentFlow',
+      unavailable: AGENT_FLOW_UNAVAILABLE_REASON,
+      unchecked: 'Agent flow availability could not be checked.',
+      rootId: ROOT_ID,
+      component: COMPONENT,
+      position: ROOT_POSITION,
+      mountEveryTime: true,
+      buildHint: buildHint,
+      disposeView: disposeCurrentView,
+      lifecycle: {
+        activate: activate,
+        deactivate: deactivate,
+        captureState: captureState,
+        restoreState: restoreState
+      },
+      entityKind: ENTITY_KIND,
+      entityId: ENTITY_ID,
+      applySharedState: applySharedState,
+      removedEntity: { status: 'idle', revision: 0, datasetUrl: null, sourceId: null, live: false },
+      messages: {
+        'agent-flow-sources': handleSources,
+        'agent-flow-error': handleError,
+        'agent-flow-deleted': handleDeleted,
+        [SCENE_PREFERENCES_MESSAGE]: function (message) { applyHostPreferences(message?.payload, true); }
+      },
+      onConnection: function (connection) {
+        registerRefactorMessages(connection);
+        registerSharedTable(connection);
+      },
+      buildPanel: buildPanel,
+      setStatus: setStatus
+    });
+    return modeShell;
   }
 
-  function removeRoot() {
-    disposeCurrentView();
-    refs.root?.parentNode?.removeChild?.(refs.root);
-    refs.root = null;
-    refs.hint = null;
-  }
+  function ensureRoot() { return shell().ensureRoot(); }
+  function selectMode() { shell().selectMode(); }
 
   function prefersReducedMotion() { return common().prefersReducedMotion(); }
 
@@ -115,7 +128,7 @@
     state.viewGeneration += 1;
     state.loadGeneration += 1;
     state.playback?.pause();
-    removeRoot();
+    shell().removeRoot();
     restoreOriginal();
     renderPanel();
   }
@@ -147,95 +160,6 @@
     if (state.dataset && state.dataset.revision === saved.revision) { state.playback?.reset(saved.index); }
   }
 
-  function selectMode() {
-    if (state.availability !== 'enabled') {
-      setStatus(state.unavailableReason || AGENT_FLOW_UNAVAILABLE_REASON, true);
-      return;
-    }
-    if (!client()?.isOfflineExport?.()) {
-      client()?.sendMessage?.('analysis-mode-activate', { mode: MODE });
-    }
-    void root.CodeXRAnalysisModeRuntime?.changeAnalysis?.(MODE, {
-      reason: 'local-agent-flow-mode-option',
-      panelViewId: MODE
-    });
-  }
-
-  function registerModeOption() {
-    state.unregisterMode?.();
-    state.unregisterMode = root.CodeXRAnalysisModeRuntime?.registerModeOption?.({
-      id: MODE,
-      label: 'Agent flow',
-      color: ACCENT,
-      disabled: state.availability !== 'enabled',
-      disabledReason: state.unavailableReason || AGENT_FLOW_UNAVAILABLE_REASON,
-      onSelect: selectMode
-    }) || null;
-  }
-
-  async function configureAvailability() {
-    try {
-      var info = await client()?.getSessionInfoAsync?.();
-      state.availability = info?.capabilities?.agentFlow === true ? 'enabled' : 'disabled';
-      state.unavailableReason = info?.capabilities?.agentFlowReason || AGENT_FLOW_UNAVAILABLE_REASON;
-    } catch {
-      state.availability = 'disabled';
-      state.unavailableReason = 'Agent flow availability could not be checked.';
-    }
-    registerModeOption();
-  }
-
-  function registerLifecycle() {
-    if (state.unregisterLifecycle || !root.CodeXRAnalysisModeRuntime?.register) { return !!state.unregisterLifecycle; }
-    state.unregisterLifecycle = root.CodeXRAnalysisModeRuntime.register(MODE, {
-      mappingContextId: null,
-      activate: activate,
-      deactivate: deactivate,
-      captureState: captureState,
-      restoreState: restoreState,
-      resolveControllerView: function () { return MODE; }
-    }) || null;
-    return !!state.unregisterLifecycle;
-  }
-
-  function registerCollaboration() {
-    var connection = client();
-    if (!connection || state.collaborationRegistered) { return !!state.collaborationRegistered; }
-    state.collaborationRegistered = true;
-    state.disposables.push(connection.onMessage?.('agent-flow-sources', handleSources));
-    state.disposables.push(connection.onMessage?.('agent-flow-error', handleError));
-    state.disposables.push(connection.onMessage?.('agent-flow-deleted', handleDeleted));
-    state.disposables.push(connection.onMessage?.(SCENE_PREFERENCES_MESSAGE, function (message) { applyHostPreferences(message?.payload, true); }));
-    registerRefactorMessages(connection);
-    registerSharedTable(connection);
-    connection.registerEntityRuntime?.({
-      entityKind: ENTITY_KIND,
-      entityId: ENTITY_ID,
-      applySharedState: applySharedState,
-      publishInitialSharedState: function () {},
-      handleCollaborationMessage: function (message) {
-        if (message?.type === 'entity-removed') {
-          void applySharedState({ status: 'idle', revision: 0, datasetUrl: null, sourceId: null, live: false });
-        }
-      }
-    });
-    return true;
-  }
-
-  function mount(attempt) {
-    var ready = [registerLifecycle(), buildPanel(), registerCollaboration()].every(Boolean);
-    if (!state.unregisterMode && root.CodeXRAnalysisModeRuntime?.registerModeOption) { registerModeOption(); }
-    if (ready && state.unregisterMode) { return; }
-    if (attempt < 30) {
-      root.setTimeout?.(function () { mount(attempt + 1); }, 100);
-    } else {
-      root.console?.warn?.('[CodeXR][AgentFlow] Gave up mounting after 3 s: '
-        + [!state.unregisterLifecycle && 'mode lifecycle', !refs.panel && 'controller panel',
-          !state.collaborationRegistered && 'collaboration client', !state.unregisterMode && 'mode option']
-          .filter(Boolean).join(', ') + ' not available.');
-    }
-  }
-
   function createRuntimePlayback() {
     return createPlayback({
       getCount: function () { return view ? view.timeline.count : 0; },
@@ -254,8 +178,8 @@
     registerComponent();
     bindDirectorInput();
     bindPointerInput();
-    mount(0);
-    void configureAvailability();
+    shell().mount(0);
+    void shell().configureAvailability();
   }
 
   function debugSnapshot() {
@@ -577,20 +501,7 @@
     },
     destroy: function () {
       state.playback?.dispose();
-      state.disposables.forEach(function (dispose) { if (typeof dispose === 'function') { dispose(); } });
-      state.disposables = [];
-      state.unsubscribeBudget?.();
-      state.unsubscribeBudget = null;
-      state.unregisterMode?.();
-      state.unregisterPanel?.();
-      state.unregisterLifecycle?.();
-      state.unregisterMode = null;
-      state.unregisterPanel = null;
-      state.unregisterLifecycle = null;
-      state.collaborationRegistered = false;
-      removeRoot();
-      refs.panel = null;
-      state.initialized = false;
+      shell().destroy();
     }
   };
 

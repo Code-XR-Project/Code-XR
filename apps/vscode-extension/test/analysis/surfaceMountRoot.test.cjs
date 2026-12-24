@@ -4,7 +4,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { readAssembledRuntime, installCommonRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 
 // A minimal A-Frame-like entity whose object3D has real children, so the
 // surface's tree traversal reaches the parts a runtime hides on purpose.
@@ -74,6 +74,7 @@ function makeScene() {
     querySelectorAll() { return []; },
   };
   const context = { setTimeout, clearTimeout, console, document };
+  installCommonRuntime(context);
   vm.runInNewContext(readAssembledRuntime('analysis-mode', 'analysisModeRuntime.js'), context);
   return { element, surface: context.CodeXRAnalysisSurfaceRuntime };
 }

@@ -195,26 +195,7 @@
     }
     var at = points[3];
     var branch = [at, [at[0] + 0.035, at[1] - 0.12, at[2]], [at[0] + 0.05, at[1] - 0.22, at[2]]];
-    var positions = [];
-    function ribbon(path, width) {
-      for (var i = 0; i < path.length - 1; i += 1) {
-        var a = path[i];
-        var b = path[i + 1];
-        [[width, 0], [0, width]].forEach(function (offset) {
-          var ox = offset[0] / 2;
-          var oz = offset[1] / 2;
-          positions.push(
-            a[0] - ox, a[1], a[2] - oz, a[0] + ox, a[1], a[2] + oz, b[0] + ox, b[1], b[2] + oz,
-            a[0] - ox, a[1], a[2] - oz, b[0] + ox, b[1], b[2] + oz, b[0] - ox, b[1], b[2] - oz
-          );
-        });
-      }
-    }
-    ribbon(points, 0.026);
-    ribbon(branch, 0.011);
-    var geometry = new T.BufferGeometry();
-    geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
-    return geometry;
+    return common().crossedRibbons(T, [{ path: points, width: 0.026 }, { path: branch, width: 0.011 }]);
   }
 
   function forecastRandom(seed) {

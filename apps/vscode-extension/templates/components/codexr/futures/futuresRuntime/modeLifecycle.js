@@ -180,29 +180,21 @@
     connection.sendMessage('futures-state-request', {});
   }
 
-  async function loadDataset(shared, options) {
-    var generation = ++state.loadGeneration;
-    var signal = options?.signal || null;
-    try {
-      var url = shared.datasetUrl + (shared.datasetUrl.indexOf('?') >= 0 ? '&' : '?') + 'revision=' + shared.revision;
-      var response = await root.fetch(url, signal ? { cache: 'no-store', signal: signal } : { cache: 'no-store' });
-      if (!response.ok) { throw new Error('The futures could not be loaded (HTTP ' + response.status + ').'); }
-      var raw = await response.json();
-      if (generation !== state.loadGeneration) { return false; }
-      var dataset = normalizeDataset(raw);
-      if (!dataset) { throw new Error('The futures data is not a valid Alternative futures dataset.'); }
-      state.loadedKey = shared.datasetUrl + '#' + shared.revision;
-      applyDataset(dataset);
-      return true;
-    } catch (error) {
-      if (signal?.aborted) { return false; }
-      var message = error && typeof error.message === 'string' ? error.message : String(error);
-      setStatus(message, true);
-      if (!view) { showHint('The futures could not be loaded', message); }
-      renderPanel();
-      if (options?.rethrow) { throw error; }
-      return false;
-    }
+  function loadDataset(shared, options) {
+    return common().loadModeDataset(state, shared, options, {
+      normalize: normalizeDataset,
+      httpError: 'The futures could not be loaded',
+      invalid: 'The futures data is not a valid Alternative futures dataset.',
+      apply: function (dataset) {
+        state.loadedKey = shared.datasetUrl + '#' + shared.revision;
+        applyDataset(dataset);
+      },
+      fail: function (message) {
+        setStatus(message, true);
+        if (!view) { showHint('The futures could not be loaded', message); }
+        renderPanel();
+      }
+    });
   }
 
   function applyDataset(dataset) {
@@ -268,51 +260,53 @@
 
   // ---- Mounting ----------------------------------------------------------------
 
-  function parkOriginal() {
-    root.CodeXRAnalysisSurfaceRuntime?.setNormalVisible?.(false);
+  var modeShell = null;
+
+  /**
+   * The switcher option, the root on the table, the room entity and the mount
+   * retries: common's createAnalysisModeShell with this mode's own names.
+   */
+  function shell() {
+    modeShell = modeShell || common().createAnalysisModeShell(state, refs, {
+      mode: MODE,
+      label: 'Alternative futures',
+      color: ACCENT,
+      logName: 'Futures',
+      capability: 'futures',
+      unavailable: FUTURES_UNAVAILABLE_REASON,
+      unchecked: 'Alternative futures availability could not be checked.',
+      rootId: ROOT_ID,
+      component: COMPONENT,
+      position: ROOT_POSITION,
+      buildHint: buildHint,
+      disposeView: disposeCurrentView,
+      lifecycle: {
+        activate: activate,
+        deactivate: deactivate,
+        captureState: function () { return { focusCity: state.focusCity }; },
+        restoreState: function (activation) {
+          var saved = activation?.savedState;
+          if (saved && Number.isInteger(saved.focusCity)) { state.focusCity = saved.focusCity; }
+        }
+      },
+      entityKind: ENTITY_KIND,
+      entityId: ENTITY_ID,
+      applySharedState: applySharedState,
+      removedEntity: { status: 'idle', revision: 0, datasetUrl: null },
+      messages: {
+        'futures-error': handleError,
+        'futures-state': handleState,
+        'futures-adopted': handleAdopted,
+        'futures-discarded': handleDiscarded
+      },
+      buildPanel: buildPanel,
+      setStatus: setStatus
+    });
+    return modeShell;
   }
 
-  function restoreOriginal() {
-    var surface = root.CodeXRAnalysisSurfaceRuntime;
-    if (surface?.setNormalVisible && root.CodeXRAnalysisModeRuntime?.getState?.().mode === 'single') {
-      surface.setNormalVisible(true);
-    }
-  }
-
-  function ensureRoot() {
-    if (!doc()) { return null; }
-    if (refs.root && refs.root.isConnected === false) {
-      disposeCurrentView();
-      refs.root = null;
-      refs.hint = null;
-    }
-    if (!refs.root) {
-      refs.root = entity('a-entity', {
-        id: ROOT_ID,
-        position: ROOT_POSITION.x + ' ' + ROOT_POSITION.y + ' ' + ROOT_POSITION.z,
-        'data-codexr-analysis-root': 'true',
-        'data-codexr-analysis-mode': MODE
-      });
-      refs.root.setAttribute(COMPONENT, '');
-      refs.hint = buildHint(refs.root);
-      setNodeVisible(refs.hint.el, false);
-    }
-    var surface = root.CodeXRAnalysisSurfaceRuntime;
-    if (surface?.mountRoot) {
-      if (!refs.root.parentNode) { surface.mountRoot(MODE, refs.root); }
-    } else if (refs.root.parentNode !== sceneEl()) {
-      sceneEl()?.appendChild(refs.root);
-    }
-    setNodeVisible(refs.root, true);
-    return refs.root;
-  }
-
-  function removeRoot() {
-    disposeCurrentView();
-    refs.root?.parentNode?.removeChild?.(refs.root);
-    refs.root = null;
-    refs.hint = null;
-  }
+  function ensureRoot() { return shell().ensureRoot(); }
+  function selectMode() { shell().selectMode(); }
 
   function bindMotion() {
     state.motion = !prefersReducedMotion();
@@ -324,7 +318,7 @@
     if (activation?.token?.isCurrent && !activation.token.isCurrent()) { return false; }
     state.active = true;
     state.requested = false;
-    parkOriginal();
+    shell().parkOriginal();
     if (!ensureRoot()) { return false; }
     bindMotion();
     buildPanel();
@@ -336,102 +330,17 @@
     state.active = false;
     state.loadGeneration += 1;
     state.confirm = null;
-    removeRoot();
-    restoreOriginal();
+    shell().removeRoot();
+    shell().restoreOriginal();
     renderPanel();
-  }
-
-  function selectMode() {
-    if (state.availability !== 'enabled') {
-      setStatus(state.unavailableReason || FUTURES_UNAVAILABLE_REASON, true);
-      return;
-    }
-    if (!client()?.isOfflineExport?.()) {
-      client()?.sendMessage?.('analysis-mode-activate', { mode: MODE });
-    }
-    void root.CodeXRAnalysisModeRuntime?.changeAnalysis?.(MODE, { reason: 'local-futures-mode-option', panelViewId: MODE });
-  }
-
-  function registerModeOption() {
-    state.unregisterMode?.();
-    state.unregisterMode = root.CodeXRAnalysisModeRuntime?.registerModeOption?.({
-      id: MODE,
-      label: 'Alternative futures',
-      color: ACCENT,
-      disabled: state.availability !== 'enabled',
-      disabledReason: state.unavailableReason || FUTURES_UNAVAILABLE_REASON,
-      onSelect: selectMode
-    }) || null;
-  }
-
-  async function configureAvailability() {
-    try {
-      var info = await client()?.getSessionInfoAsync?.();
-      state.availability = info?.capabilities?.futures === true ? 'enabled' : 'disabled';
-      state.unavailableReason = info?.capabilities?.futuresReason || FUTURES_UNAVAILABLE_REASON;
-    } catch {
-      state.availability = 'disabled';
-      state.unavailableReason = 'Alternative futures availability could not be checked.';
-    }
-    registerModeOption();
-  }
-
-  function registerLifecycle() {
-    if (state.unregisterLifecycle || !root.CodeXRAnalysisModeRuntime?.register) { return !!state.unregisterLifecycle; }
-    state.unregisterLifecycle = root.CodeXRAnalysisModeRuntime.register(MODE, {
-      mappingContextId: null,
-      activate: activate,
-      deactivate: deactivate,
-      captureState: function () { return { focusCity: state.focusCity }; },
-      restoreState: function (activation) {
-        var saved = activation?.savedState;
-        if (saved && Number.isInteger(saved.focusCity)) { state.focusCity = saved.focusCity; }
-      },
-      resolveControllerView: function () { return MODE; }
-    }) || null;
-    return !!state.unregisterLifecycle;
-  }
-
-  function registerCollaboration() {
-    var connection = client();
-    if (!connection || state.collaborationRegistered) { return !!state.collaborationRegistered; }
-    state.collaborationRegistered = true;
-    state.disposables.push(connection.onMessage?.('futures-error', handleError));
-    state.disposables.push(connection.onMessage?.('futures-state', handleState));
-    state.disposables.push(connection.onMessage?.('futures-adopted', handleAdopted));
-    state.disposables.push(connection.onMessage?.('futures-discarded', handleDiscarded));
-    connection.registerEntityRuntime?.({
-      entityKind: ENTITY_KIND,
-      entityId: ENTITY_ID,
-      applySharedState: applySharedState,
-      publishInitialSharedState: function () {},
-      handleCollaborationMessage: function (message) {
-        if (message?.type === 'entity-removed') { void applySharedState({ status: 'idle', revision: 0, datasetUrl: null }); }
-      }
-    });
-    return true;
-  }
-
-  function mount(attempt) {
-    var ready = [registerLifecycle(), buildPanel(), registerCollaboration()].every(Boolean);
-    if (!state.unregisterMode && root.CodeXRAnalysisModeRuntime?.registerModeOption) { registerModeOption(); }
-    if (ready && state.unregisterMode) { return; }
-    if (attempt < 30) {
-      root.setTimeout?.(function () { mount(attempt + 1); }, 100);
-    } else {
-      root.console?.warn?.('[CodeXR][Futures] Gave up mounting after 3 s: '
-        + [!state.unregisterLifecycle && 'mode lifecycle', !refs.panel && 'controller panel',
-          !state.collaborationRegistered && 'collaboration client', !state.unregisterMode && 'mode option']
-          .filter(Boolean).join(', ') + ' not available.');
-    }
   }
 
   function autoInit() {
     if (state.initialized || !doc()) { return; }
     state.initialized = true;
     registerComponent();
-    mount(0);
-    void configureAvailability();
+    shell().mount(0);
+    void shell().configureAvailability();
   }
 
   function debugSnapshot() {
@@ -513,20 +422,9 @@
       tick: tickView
     },
     destroy: function () {
-      state.disposables.forEach(function (dispose) { if (typeof dispose === 'function') { dispose(); } });
-      state.disposables = [];
       state.unbindMotion?.();
       state.unbindMotion = null;
-      state.unregisterMode?.();
-      state.unregisterPanel?.();
-      state.unregisterLifecycle?.();
-      state.unregisterMode = null;
-      state.unregisterPanel = null;
-      state.unregisterLifecycle = null;
-      state.collaborationRegistered = false;
-      removeRoot();
-      refs.panel = null;
-      state.initialized = false;
+      shell().destroy();
     }
   };
 

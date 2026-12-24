@@ -1,7 +1,7 @@
 # Agent Flow: action animations
 
 What each action of the agent looks like on the city, and why (#594, 6-dic-2026).
-Runtime parts: `cityScene.js` (scaffold, demolition rubble), `constructionSite.js`
+Runtime parts: `citySite.js` (scaffold, demolition rubble), `workerProps.js`
 (per-worker action props), `agentEffects.js` (one-shot effects), `sceneOverlays.js`
 (deleted-file outline).
 

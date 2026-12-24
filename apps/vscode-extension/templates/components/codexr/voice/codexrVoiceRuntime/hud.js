@@ -457,7 +457,6 @@
         if (!agent) { api.closeCommandBox(); }
         renderMic();
       },
-      hasAgent: function () { return !!agent; },
       /** #367: the microphone 'muted' or 'open', whether somebody else is in the room, and whether "Code XR" would be heard. */
       setMicrophone: function (next, others, call) {
         if (microphone === next && company === others && canCall === call) { return; }
@@ -538,7 +537,6 @@
       text: function (key, fill) { return hudText(lang, key, Object.assign({ agent: agentName(), count: agentCount }, fill || {})); },
       hideConsent: function () { consent.setAttribute('data-shown', 'false'); if (pendingCardAnswer) { var answer = pendingCardAnswer; pendingCardAnswer = null; answer(false); } },
       isConsentOpen: function () { return consent.getAttribute('data-shown') === 'true'; },
-      consentKind: function () { return consent.getAttribute('data-shown') === 'true' ? consent.getAttribute('data-kind') || 'voice' : null; },
       openCommandBox: function () {
         if (!agent) { return false; }
         box.setAttribute('data-shown', 'true');

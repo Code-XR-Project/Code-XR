@@ -8,7 +8,7 @@
  * privacy pass (no turn prompts, no absolute paths) and of the checks a file
  * must pass before a scene draws it. The XR runtime cannot import this
  * module (runtimes never import host code), so
- * templates/components/codexr/agent-flow/agentFlowRuntime/replayShare.js
+ * templates/components/codexr/agent-flow/agentFlowRuntime/replayFile.js
  * mirrors it; test/analysis/agentFlowReplay.test.cjs runs both on the same
  * inputs and requires the same output.
  */

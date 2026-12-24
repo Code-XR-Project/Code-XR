@@ -160,13 +160,11 @@
   // loaded before this runtime in every A-Frame scene (COMPONENTS.md, load order).
   function common() { return root.CodeXRCommonRuntime; }
   function entity(tag, attributes) { return common().createEntity(tag, attributes); }
+  var TEXT = { position: '0 0 0.02', width: 5, color: '#fff', align: 'center', wrapCount: 42 };
   function text(value, position, width, color, align, wrapCount) {
-    return entity('a-text', {
-      value: value || '', position: position || '0 0 0.02', width: width || 5,
-      color: color || '#fff', align: align || 'center', baseline: 'center',
-      'wrap-count': wrapCount || 42
-    });
+    return common().createText(TEXT, value, position, width, color, align, wrapCount);
   }
+
   function button(label, position, width, onClick, color) {
     var el = entity('a-plane', {
       position: position, width: width || 1.5, height: 0.38,
@@ -238,21 +236,4 @@
     refs.status.setAttribute('value', message || '');
     refs.status.setAttribute('color', error ? '#fca5a5' : '#fde68a');
     refs.status.setAttribute('visible', !!message);
-  }
-  function collectConfiguredIds(cfg, keys) {
-    var ids = [];
-    keys.forEach(function (key) {
-      var value = cfg?.[key];
-      if (Array.isArray(value)) {
-        value.forEach(function (id) { if (id) { ids.push(String(id)); } });
-      } else if (value) {
-        ids.push(String(value));
-      }
-    });
-    return ids;
-  }
-  function uniqueElements(elements) {
-    return elements.filter(function (element, index) {
-      return !!element && elements.indexOf(element) === index;
-    });
   }

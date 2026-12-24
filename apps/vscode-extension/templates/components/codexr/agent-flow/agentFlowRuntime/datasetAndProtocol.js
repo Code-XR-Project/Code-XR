@@ -267,35 +267,26 @@
     return loadDataset(shared, options);
   }
 
-  async function loadDataset(shared, options) {
-    var generation = ++state.loadGeneration;
-    var signal = options?.signal || null;
-    try {
-      var url = shared.datasetUrl + (shared.datasetUrl.indexOf('?') >= 0 ? '&' : '?') + 'revision=' + shared.revision;
-      var response = await root.fetch(url, signal ? { cache: 'no-store', signal: signal } : { cache: 'no-store' });
-      if (!response.ok) {
-        throw new Error('The agent session could not be loaded (HTTP ' + response.status + ').');
+  function loadDataset(shared, options) {
+    return common().loadModeDataset(state, shared, options, {
+      normalize: normalizeDataset,
+      wanted: function () { return state.active; },
+      httpError: 'The agent session could not be loaded',
+      invalid: 'The agent session data is not a valid Agent Flow dataset.',
+      apply: function (dataset, raw) {
+        state.loadedUrl = shared.datasetUrl;
+        state.loadError = null;
+        // #1128: kept as the server wrote it, for Export replay.
+        state.rawDataset = raw;
+        applyDataset(dataset);
+      },
+      fail: function (message) {
+        state.loadError = message;
+        setStatus(message, true);
+        if (!view) { showHint('The agent session could not be loaded', message, true); }
+        renderPanel();
       }
-      var raw = await response.json();
-      if (generation !== state.loadGeneration || !state.active) { return false; }
-      var dataset = normalizeDataset(raw);
-      if (!dataset) { throw new Error('The agent session data is not a valid Agent Flow dataset.'); }
-      state.loadedUrl = shared.datasetUrl;
-      state.loadError = null;
-      // #1128: kept as the server wrote it, for Export replay.
-      state.rawDataset = raw;
-      applyDataset(dataset);
-      return true;
-    } catch (error) {
-      if (signal?.aborted) { return false; }
-      var message = error && typeof error.message === 'string' ? error.message : String(error);
-      state.loadError = message;
-      setStatus(message, true);
-      if (!view) { showHint('The agent session could not be loaded', message, true); }
-      renderPanel();
-      if (options?.rethrow) { throw error; }
-      return false;
-    }
+    });
   }
 
   /**

@@ -276,9 +276,8 @@ test('XR live reload lets Babia rebuild boats from refreshed sources instead of 
     assert.match(source, /'babia-boats'/);
     assert.match(source, /function getChartEntities\(\)/);
     assert.match(source, /function hasBoatsChart\(chartEntities\)/);
-    assert.match(source, /renormalizeChartContainment\('analysis-updated'/);
-    assert.match(source, /renormalizeChartContainment\('analysis-updated-boats-settled'/);
-    assert.match(source, /renormalizeChartContainment\('dataRefresh-boats-settled'/);
+    // Which refresh normalizes what, and when, is pinned step by step in liveReloadClient.test.cjs.
+    assert.match(source, /renormalizeChartContainment\(settledReason, mappingUiRuntime\)/);
     assert.doesNotMatch(source, /removeAttribute\(type\)/);
     assert.doesNotMatch(source, /babiaxraycasterclass/);
 });

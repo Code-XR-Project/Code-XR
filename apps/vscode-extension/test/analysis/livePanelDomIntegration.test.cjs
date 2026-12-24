@@ -124,8 +124,9 @@ test('VisualizeDOM runtime mounts babia-html from a JSON payload so full documen
     assert.doesNotMatch(template, /babia-html="renderHTML: true; renderHTMLOnlyLeafs: true; distanceLevels: 0\.7; html: \$\{HTML_CONTENT\}"/);
     assert.doesNotMatch(template, /data\.json/);
 
-    assert.match(liveReloadClient, /window\.__CODEXR_DOM_HTML_PAYLOAD__ = htmlContent;/);
-    assert.match(liveReloadClient, /entity\.setAttribute\('babia-html', \{[\s\S]*renderHTML: true,[\s\S]*renderHTMLOnlyLeafs: true,[\s\S]*html: htmlContent,[\s\S]*distanceLevels,[\s\S]*\}\);/);
+    // The live client goes through the template's helper pinned above; what a save
+    // writes is asserted by running both in liveReloadClient.test.cjs.
+    assert.match(liveReloadClient, /helpers\.applyBabiaHtml\(helpers\.getCurrentBabiaHtmlState\(\)\.distanceLevels, htmlContent\);/);
     assert.doesNotMatch(liveReloadClient, /data\.json/);
 
     assert.match(reanalysisManager, /window\\\.__CODEXR_DOM_HTML_PAYLOAD__\\s\*=\\s\*\(\"\(\?:\\\\\.\|\[\^\"\\\\\]\)\*\"\);/);
@@ -248,6 +249,11 @@ test('LivePanelParser actually loads the real directory and file templates from 
     assert.ok(fileFiles.has('fileAnalysis.html'), 'expected fileAnalysis.html to load');
     assert.ok(fileFiles.has('main.js'), 'expected the file main.js to load');
     assert.ok(fileFiles.has('style.css'), 'expected the file style.css to load');
+    // Both panels: the shared components' styles, then the theme, then the panel's own.
+    for (const [css, own] of [[directoryFiles.get('style.css'), null], [fileFiles.get('style.css'), '.complexity.simple']]) {
+        const order = ['.codexr-legend', '.data-table-scroll', '.live-status', '--primary-color: #1f6feb', own].filter(Boolean).map((rule) => css.indexOf(rule));
+        assert.ok(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1])), `style order: ${order}`);
+    }
     // Shared component is bundled into every LivePanel template's main.js.
     assert.match(fileFiles.get('main.js'), /class DataTable/);
 

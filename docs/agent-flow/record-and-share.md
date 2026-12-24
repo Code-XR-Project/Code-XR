@@ -77,7 +77,7 @@ second, fewer while the computer cannot draw that many.
 `MediaRecorder` writes a live WebM whose header has no duration, so players
 showed none and some could not seek. Before saving, Code-XR adds the
 `Duration` element to the file's Segment Info (`withWebmDuration` in
-`replayShare.js`; the other bytes are unchanged, and a file it does not
+`webmDuration.js`; the other bytes are unchanged, and a file it does not
 recognise is saved as recorded).
 
 `Record video` is not shown where the browser has no `MediaRecorder` or the
@@ -174,13 +174,13 @@ Nothing is uploaded; there is no network call in any of this.
 | Piece | File |
 |---|---|
 | Replay file: shape, privacy pass, checks, file names (canonical) | `apps/vscode-extension/src/core/agent-flow/agentFlowReplay.ts` |
-| The same in the runtime, the recorder state machine, the WebM duration, the Share place | `templates/components/codexr/agent-flow/agentFlowRuntime/replayShare.js` |
+| The same in the runtime, the recorder state machine, the WebM duration, the Share place | `templates/components/codexr/agent-flow/agentFlowRuntime/`: `replayFile.js`, `replayRecorder.js`, `webmDuration.js`, `replayShare.js` and `replayShareMenu.js` |
 | Export metrics' result on the Share status line | `templates/components/codexr/agent-flow/agentFlowRuntime/metricsExport.js` (`shareMetricsResult`) |
 | App name and version in the session descriptor | `src/core/server/collaboration/collaborationSessionApi.ts` (`appIdentity`) |
 | IDE save dialog | `apps/ide/src/shared/sceneBridge.ts`, `src/sceneBridge/index.ts`, `src/sidecar/tauriHost.ts`, `src/main/ipc.ts`, `src/main/analysis/sceneSaveFile.ts` |
 
 The runtime cannot import the core (runtimes never import host code), so
-`replayShare.js` mirrors `agentFlowReplay.ts`;
+`replayFile.js` mirrors `agentFlowReplay.ts`;
 `test/analysis/agentFlowReplay.test.cjs` runs both on the same inputs and
 requires the same answers, and covers the recorder against a mock
 `MediaRecorder`, the WebM duration, the export payload, the IDE bridge path

@@ -7,7 +7,8 @@ import { resolveTemplatePath } from '../../../platform/templatePaths';
  *
  * Large runtimes live as focused module files under
  * `templates/components/codexr/<component>/<runtimeBase>/` (for example
- * `analysis-table/analysisTableRuntime/geometryUtils.js`). The concatenation
+ * `analysis-table/analysisTableRuntime/geometryUtils.js`), or under
+ * `templates/components/common/<runtimeBase>/` for the shared one. The concatenation
  * order is declared explicitly in that directory's `manifest.json` — the first
  * listed part opens the runtime's IIFE/UMD wrapper, the last one closes it. At
  * injection time the parts are joined back into the single flat file generated
@@ -28,7 +29,8 @@ function resolveRuntimePartsDir(
     outputName: string,
 ): string {
     const runtimeBase = outputName.replace(/\.js$/, '');
-    return resolveTemplatePath(extensionPath, 'components', 'codexr', componentFolder, runtimeBase);
+    const componentPath = componentFolder === 'common' ? ['common'] : ['codexr', componentFolder];
+    return resolveTemplatePath(extensionPath, 'components', ...componentPath, runtimeBase);
 }
 
 function readManifest(partsDir: string): RuntimePartsManifest {

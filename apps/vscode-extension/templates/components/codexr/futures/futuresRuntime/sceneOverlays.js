@@ -124,53 +124,17 @@
   }
 
   function buildCard(rootEl) {
-    var el = entity('a-entity', { visible: 'false', 'data-codexr-futures-card': 'true' });
-    var left = -CARD.width / 2 + CARD.pad;
-    var card = {
-      el: el,
-      border: entity('a-plane', { position: '0 0 -0.002', width: CARD.width + 0.02, height: 1, material: 'color: ' + ACCENT + '; opacity: 0.6; transparent: true; shader: flat' }),
-      back: entity('a-plane', { width: CARD.width, height: 1, material: 'color: #0d1020; opacity: 0.97; transparent: true; shader: flat' }),
-      title: text('', left + ' 0 0.003', 1.4, '#f8fafc', 'left', 32),
-      subtitle: text('', left + ' 0 0.003', 1.4, '#a5b4cb', 'left', 62),
-      rows: []
-    };
-    [card.border, card.back, card.title, card.subtitle].forEach(function (node) { el.appendChild(node); });
-    for (var i = 0; i < CARD.maxRows; i += 1) {
-      var label = text('', left + ' 0 0.003', 0.9, '#8b95ab', 'left', 34);
-      var value = text('', (left + 0.36) + ' 0 0.003', 1.9, '#e2e8f0', 'left', 66);
-      el.appendChild(label);
-      el.appendChild(value);
-      card.rows.push({ label: label, value: value });
-    }
-    rootEl.appendChild(el);
-    return card;
+    return common().buildInfoCard(rootEl, Object.assign({
+      marker: { 'data-codexr-futures-card': 'true' },
+      accent: ACCENT, back: '#0d1020', text: text, setText: setText, valueX: 0.36,
+      title: { width: 1.4, color: '#f8fafc', wrapCount: 32, chars: 30 },
+      subtitle: { width: 1.4, color: '#a5b4cb', wrapCount: 62, chars: 60 },
+      label: { width: 0.9, color: '#8b95ab', wrapCount: 34 },
+      value: { width: 1.9, color: '#e2e8f0', wrapCount: 66, chars: 44 }
+    }, CARD));
   }
 
-  function fillCard(card, model) {
-    var rows = model.rows.slice(0, CARD.maxRows);
-    var height = 0.2 + rows.length * CARD.rowStep + 0.05;
-    var top = height / 2;
-    var left = -CARD.width / 2 + CARD.pad;
-    card.border.setAttribute('height', height + 0.02);
-    card.border.setAttribute('material', 'color', model.accentColor);
-    card.back.setAttribute('height', height);
-    card.title.setAttribute('position', left + ' ' + (top - 0.06) + ' 0.003');
-    card.subtitle.setAttribute('position', left + ' ' + (top - 0.12) + ' 0.003');
-    setText(card.title, compact(model.title, 30));
-    setText(card.subtitle, compact(model.subtitle, 60));
-    card.rows.forEach(function (row, i) {
-      var entry = rows[i];
-      setNodeVisible(row.label, !!entry);
-      setNodeVisible(row.value, !!entry);
-      if (!entry) { return; }
-      var y = top - 0.2 - i * CARD.rowStep;
-      row.label.setAttribute('position', left + ' ' + y + ' 0.003');
-      row.value.setAttribute('position', (left + 0.36) + ' ' + y + ' 0.003');
-      setText(row.label, entry.label);
-      setText(row.value, compact(entry.value, 44));
-    });
-    card.height = height;
-  }
+  function fillCard(card, model) { common().fillInfoCard(card, model); }
 
   function showTooltip(v, ref) {
     var card = v?.card;
@@ -190,13 +154,9 @@
   function pollHover(v, timeMs) {
     if (!v?.buildingsEl || v.hoverLocked || timeMs - (v.lastHoverPoll || 0) < 90) { return; }
     v.lastHoverPoll = timeMs;
-    var hovered = null;
-    doc().querySelectorAll?.('[raycaster]').forEach(function (el) {
-      var raycaster = el.components?.raycaster;
-      if (hovered || !raycaster || raycaster.data?.enabled === false) { return; }
-      hovered = refFromIntersection(v, raycaster.getIntersection?.(v.buildingsEl)) || refFromIntersection(v, raycaster.getIntersection?.(v.ghostsEl));
-    });
-    setHover(v, hovered);
+    setHover(v, common().firstUnderPointer(function (raycaster) {
+      return refFromIntersection(v, raycaster.getIntersection?.(v.buildingsEl)) || refFromIntersection(v, raycaster.getIntersection?.(v.ghostsEl)) || null;
+    }));
   }
 
   function sameRef(a, b) {
@@ -211,13 +171,10 @@
   }
 
   function buildHint(rootEl) {
-    var hint = entity('a-entity', { position: '0 0.95 -0.9' });
-    var back = entity('a-plane', { width: 3.8, height: 0.46, material: 'color: #0b0f1c; opacity: 0.9; transparent: true; shader: flat' });
-    var title = text('', '0 0.08 0.002', 3.5, '#f5d0fe', 'center', 44);
-    var detail = text('', '0 -0.09 0.002', 3.5, '#a5b4cb', 'center', 70);
-    [back, title, detail].forEach(function (node) { hint.appendChild(node); });
-    rootEl.appendChild(hint);
-    return { el: hint, title: title, detail: detail };
+    return common().buildTableHint(rootEl, { position: '0 0.95 -0.9' },
+      entity('a-plane', { width: 3.8, height: 0.46, material: 'color: #0b0f1c; opacity: 0.9; transparent: true; shader: flat' }),
+      text('', '0 0.08 0.002', 3.5, '#f5d0fe', 'center', 44),
+      text('', '0 -0.09 0.002', 3.5, '#a5b4cb', 'center', 70));
   }
 
   function showHint(title, detail) {

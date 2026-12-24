@@ -130,7 +130,7 @@ function greetedPage({ session = {}, local = {}, name = 'Ana' } = {}) {
     const client = {
         getState: () => ({ peerId: page.joined ? 'peer-1' : '' }),
         getParticipant: () => ({ displayName: name }),
-        onMessage: (type, handler) => { page.heard[type] = handler; },
+        onMessage: (type, handler) => { page.heard[type] = handler; return () => { delete page.heard[type]; }; },
         sendMessage: (type, payload) => { page.sent.push([type, payload]); return true; },
     };
     page.runtime = load({ document: page.document, CodeXRCollaborationRuntime: { getClient: () => client }, CodeXRVoiceRuntime: { canSound: () => page.sound }, sessionStorage: storage(session), localStorage: storage(local) });
@@ -185,4 +185,15 @@ test('#1200 the words of a greeting are for the call: they show with it and the 
     page.heard['agent-greeting']({ payload: { text: 'Hola, Leia.' } });
     assert.equal(page.runtime.getState().greeting, 'Hola, Leia.');
     assert.equal(state.faces[0].greeted, false);
+});
+
+test('destroy lets go of the room, and a page that mounts again hears the greetings (XR-B4)', () => {
+    const page = greetedPage();
+    const { meet } = page.runtime.__testing;
+    meet();
+    assert.ok(page.heard['agent-greeting']);
+    page.runtime.destroy();
+    assert.equal(page.heard['agent-greeting'], undefined);
+    meet();
+    assert.ok(page.heard['agent-greeting']);
 });

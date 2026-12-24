@@ -19,10 +19,10 @@ const { readAssembledRuntime } = require('../helpers/runtimeAssembly.cjs');
 const projectRoot = path.resolve(__dirname, '..', '..');
 const TEMPLATES = path.join(projectRoot, 'templates');
 
-/** Runtime file -> its folder under templates/components/codexr (parts), or its path under templates (one file). */
+/** Runtime file -> its component folder (parts, test/helpers/runtimeAssembly.cjs), or its path under templates (one file). */
 const PARTS = {
     'agentFlowRuntime.js': 'agent-flow', 'analysisModeRuntime.js': 'analysis-mode', 'analysisTableRuntime.js': 'analysis-table',
-    'codexrCollaborationRuntime.js': 'collaboration', 'codexrLogoRuntime.js': 'logo', 'codexrTextFontRuntime.js': 'text-font',
+    'codexrCommonRuntime.js': 'common', 'codexrCollaborationRuntime.js': 'collaboration', 'codexrLogoRuntime.js': 'logo', 'codexrTextFontRuntime.js': 'text-font',
     'codexrVoiceRuntime.js': 'voice', 'dependencyGraphRuntime.js': 'dependency-graph', 'drillDownRuntime.js': 'drill-down',
     'forecastRuntime.js': 'forecast', 'futuresRuntime.js': 'futures', 'guideScreenRuntime.js': 'guide-screen',
     'historicalComparisonRuntime.js': 'historical-comparison', 'projectEvolutionRuntime.js': 'project-evolution',
@@ -31,7 +31,7 @@ const PARTS = {
 const ONE_FILE = {
     'codexrAgentCallRuntime.js': 'components/codexr/agent-call', 'codexrAgentChatRuntime.js': 'components/codexr/agent-chat',
     'codexrPeoplePanelRuntime.js': 'components/codexr/people-panel', 'codexrAvatarRuntime.js': 'components/codexr/avatar',
-    'codexrDebugRuntime.js': 'components/codexr/debug', 'codexrCommonRuntime.js': 'components/common',
+    'codexrDebugRuntime.js': 'components/codexr/debug',
     'codexrGitRefPickerRuntime.js': 'components/common', 'codexrImmersiveRigRuntime.js': 'components/codexr/immersive-rig',
     'codexrMultiScreenManagerRuntime.js': 'components/codexr/virtual-screen', 'codexrPointerPolicyRuntime.js': 'components/codexr/pointer-policy',
     'codexrRoomRuntime.js': 'components/codexr/xr-room', 'dependencyVisualBudgetRuntime.js': 'components/codexr/dependency-visual-budget',

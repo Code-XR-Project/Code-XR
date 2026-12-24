@@ -15,7 +15,7 @@
 
 ## Browser runtimes (`templates/components/`)
 
-- `common/codexrCommonRuntime.js` — shared A-Frame helpers (entity creation, tooltips, text, model normalization). Added in v1.2.0; tested by `test/analysis/codexrCommonRuntime.test.cjs`.
+- `common/codexrCommonRuntime/` — the shared runtime, in parts joined into `codexrCommonRuntime.js` (entities, UI atoms, tooltips, label placer, camera, the analysis-mode shell; list in `templates/components/COMPONENTS.md`). Added in v1.2.0; tested by `test/analysis/codexrCommonRuntime.test.cjs`.
 - `codexr/<component>/` — per-feature runtimes: pointer-policy (single-active-pointer arbitration: mouse / gaze / laser, following the last-used controller), immersive-rig (turns `movement-controls` fly on for any immersive session, recenters the rig next to the pedestal in AR only, and on a REAL WebXR session — `sceneEl.xrSession` set, unlike the simulate commands — drops the rig to y=0 so the device's `local-floor` pose supplies the height instead of stacking on the rig's desktop offset; eye height otherwise lives on the rig position in the scene template), analysis-table, chart containment, mapping UI, dependency-graph, agent-flow, drill-down, historical-comparison, project-evolution, virtual-screen, collaboration, avatar, xr-room, render budget, debug. VR/AR locomotion is deliberately NOT a CodeXR component: it is native aframe-extras `movement-controls`/`gamepad-controls` (left stick moves, right stick turns), which requires `gamepad` to stay in the default `controls` list.
 - Runtime `.cjs` tests in `test/analysis/` exercise these browser runtimes directly with Node's test runner.
 

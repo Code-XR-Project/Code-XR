@@ -85,12 +85,12 @@ Costs, and how the implementation contains them:
   `setScaffoldVisible(i, bool)`, `setRoofVisible(i, bool)`.
 - Legend leaders (#1137): a hovered or pinned legend's line ends on its floor
   as it stands now, and a roof leader (step label, building card) on the
-  opened stack's top (`sceneOverlays.leaderEndY`). Every offset write marks
+  opened stack's top (`legendCards.leaderEndY`). Every offset write marks
   `v.overlaysDirty`, and `tickView` re-lays the legends at `OVERLAY_FOLLOW_MS`
   while the stack opens or folds, plus one last pass when it stops: the lines
   follow the floors without per-frame work.
 - Hooks: `viewController.renderAt` / `tickView`, `constructionSite.tickBeam`
-  (`accordionTop`) and its read/write props (`accordionOwns`), `skyLayers`
+  (`accordionTop`) and the read/write props of `workerProps` (`accordionOwns`), `skyLayers`
   (`v.skyExtra`), `sceneOverlays.updateFloatingLabel`.
 - Tests: `test/analysis/agentFlowRuntime.test.cjs` (target, layout, labels) and
   the harness (`test/runners/run-agent-flow-harness.cjs`, accordion shots).

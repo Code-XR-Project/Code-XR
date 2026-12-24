@@ -18,14 +18,14 @@ What is true of each way of travelling, so the tables do not repeat it:
 | **screen** | Gets every screen with the snapshot | Only the fields that changed travel, so two changes stay; one person drags or resizes at a time | The snapshot replaces what the page had | Any guest may do it; a live share only by who shares |
 | **presence** | Appears when they join | Each person their own | The avatar leaves and comes back | Any guest |
 
-**Pointers.** Mouse, touch, controller laser and hand laser all end in the same `click` on the same element: `pointer-policy/codexrPointerPolicyRuntime.js` owns the rays and `pressable()` (`../common/codexrCommonRuntime.js`) makes a button of a plane. No button of the tables below has a path of its own for one pointer. Gestures that do depend on the device say so.
+**Pointers.** Mouse, touch, controller laser and hand laser all end in the same `click` on the same element: `pointer-policy/codexrPointerPolicyRuntime.js` owns the rays and `pressable()` (`../common/codexrCommonRuntime/`) makes a button of a plane. No button of the tables below has a path of its own for one pointer. Gestures that do depend on the device say so.
 
 ## Moving and looking
 
 | Interaction | Devices | Seen by | Travels | Code |
 |---|---|---|---|---|
 | Walk, turn, fly (WASD, arrows, vertical keys, thumbsticks) | keys, controllers | Me; others see the avatar move | presence | `immersive-rig/`, `collaboration/codexrCollaborationRuntime/presenceAvatars.js` |
-| Drag to look, wheel, touch look | mouse, touch | Me | presence | A-Frame look-controls; `watchViewerTakeover` in `../common/codexrCommonRuntime.js` stops any automatic camera |
+| Drag to look, wheel, touch look | mouse, touch | Me | presence | A-Frame look-controls; `watchViewerTakeover` in `../common/codexrCommonRuntime/` stops any automatic camera |
 | Same person, second view on their own computer | | Me | presence (own views) | `selfView.js`, [`same-device-views.md`](same-device-views.md) |
 | Pointing (cursor or ray) | all | Everyone sees the ray | presence | `presenceAvatars.js` |
 | Resting the pointer on anything (hover card, highlight, help text) | mouse, lasers | Me | no | each runtime's `mouseenter` handler |
@@ -49,7 +49,7 @@ Each table (classic, drill-down, evolution, comparison) keeps its own mapping. A
 |---|---|---|---|
 | Click on a building: its card stays open | Everyone | shared, `drill-down:pins` | `drill-down/drillDownRuntime/sharedPins.js` |
 | Enter, breadcrumbs, Back, Forward, Home, Analyze | Everyone | server | `breadcrumbBar.js`, `inspectorCard.js`, `src/core/server/analysis/drillDownBridge.ts` |
-| Open in editor | Host | no | `openInEditor` in `../common/codexrCommonRuntime.js` |
+| Open in editor | Host | no | `openInEditor` in `../common/codexrCommonRuntime/` |
 | Add a note | Host: what it says goes to their AI chat | no | `sceneNotes.js`, `src/core/server/analysis/sceneNotes.ts` |
 | The mark over a building with a note | Everyone | server, entity `scene-note-markers` | the same |
 | Click on the other seven charts | Nothing to open | no | only `babia-boats` has cards |
@@ -77,7 +77,7 @@ Each table (classic, drill-down, evolution, comparison) keeps its own mapping. A
 | Page of the list of chats, Refresh | Me. A guest only ever gets the open chat | no | `controllerPanel.js`, `agentFlowBridge.ts` |
 | Director camera (button, C key) | Me | no | `directorCamera.js` |
 | Building the chat or the editor points at, Escape to clear it | Host | no | `pointer.js`, `analysis-table/.../sceneHighlight.js` |
-| Record a video, export or open a replay, metrics | Me; the last two only on the host | no | `replayShare.js`, `metricsExport.js` |
+| Record a video, export or open a replay, metrics | Me; the last two only on the host | no | `replayShare.js`, `replayShareMenu.js`, `metricsExport.js` |
 | Refactor with the hands: hold (mouse, touch, trigger), grip or pinch a floor, carry it, let it go | Done by the host; everyone sees the floor, its way and the building under it | shared, `agent-flow:carry` | `handsRefactor.js`, `sharedTable.js` |
 | Its card: impact, Send, Cancel | Host | no | `handsRefactor.js` |
 | The frames of proposals still waiting | Everyone | server, entity `scene-refactor-markers` | `handsRefactor.js`, `src/core/server/analysis/handsRefactor.ts` |

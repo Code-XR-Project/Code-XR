@@ -2,14 +2,13 @@
 
 /**
  * Scene helpers the analysis runtimes used to copy and now share from
- * templates/components/common/codexrCommonRuntime.js (#844): sceneText,
+ * templates/components/common/codexrCommonRuntime/ (#844): sceneText,
  * setNodeVisible, trackResource/disposeTracked, isEditableTarget,
  * prefersReducedMotion and watchViewerTakeover, plus the createEntity/truncateText the runtimes now
  * delegate to. The last test pins that the copies stay deleted.
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
@@ -246,7 +245,7 @@ test('the analysis runtimes no longer carry their own copies of the shared helpe
             assert.doesNotMatch(source, pattern, `${output} has its own ${name}: call CodeXRCommonRuntime.${name}`);
         }
     }
-    const common = fs.readFileSync(path.join(projectRoot, 'templates', 'components', 'common', 'codexrCommonRuntime.js'), 'utf8');
+    const common = readAssembledRuntime('common', 'codexrCommonRuntime.js');
     for (const [name] of copies) {
         assert.match(common, new RegExp(`\\b${name}: ${name}\\b`), `common runtime exports ${name}`);
     }
@@ -308,3 +307,19 @@ test('rerootBoatsTree drops the empty districts above the analysed folder, nothi
     assert.equal(common.rerootBoatsTree([], [], 'filePath').length, 0);
 });
 
+test('controllerPanelReady: a view waits for the panel once and is registered as soon as it exists', () => {
+    const waiting = [];
+    let ready = false;
+    const common = load({ CodeXRMappingUiRuntime: { isPanelReady: () => ready, whenPanelReady: (callback) => waiting.push(callback) } });
+    const refs = {};
+    let retried = 0;
+    assert.equal(common.controllerPanelReady(refs, () => { retried += 1; }), false);
+    assert.equal(common.controllerPanelReady(refs, () => { retried += 1; }), false);
+    assert.equal(waiting.length, 1, 'asked for once, however often the mount retries');
+    ready = true;
+    waiting[0]();
+    assert.equal(retried, 1);
+    assert.equal(refs.panelMountQueued, false);
+    assert.equal(common.controllerPanelReady(refs, () => { retried += 1; }), true);
+    assert.equal(retried, 1);
+});

@@ -1101,7 +1101,9 @@ test('3D labels go through the scene text font, so names outside its glyphs are 
     vm.runInNewContext(runtimeSource, sandbox, { filename: 'agentFlowRuntime.js' });
     assert.equal(sandbox.CodeXRAgentFlowRuntime.__testing.sceneText('数据.ts'), '[数据.ts]');
     // Every label path uses it: new texts, updated texts and the accordion's floor names.
-    assert.match(runtimeSource, /value: sceneText\(value \|\| ''\)/);
+    // (what a text made with `fold: true` ends up holding is pinned in sceneUiAtoms.test.cjs).
+    assert.match(runtimeSource, /var TEXT = \{[^}]*\bfold: true \};/);
+    assert.match(runtimeSource, /createText\(TEXT, value, position/);
     assert.match(runtimeSource, /node\.setAttribute\('value', sceneText\(next\)\)/);
     assert.match(runtimeSource, /value: sceneText\(name \+ '\(\)'\)/);
 });

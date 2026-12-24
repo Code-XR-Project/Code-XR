@@ -21,10 +21,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { readAssembledRuntime } = require('../helpers/runtimeAssembly.cjs');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const templatesRoot = path.join(projectRoot, 'templates');
-const commonSource = fs.readFileSync(path.join(templatesRoot, 'components', 'common', 'codexrCommonRuntime.js'), 'utf8');
+const commonSource = readAssembledRuntime('common', 'codexrCommonRuntime.js');
 
 function fakeTimers() {
     let now = 0;
@@ -154,7 +155,8 @@ test('nextSceneFrame resolves on the session frame', async () => {
 const ALLOWED = new Map([
     // The helper itself, and the camera flight (desktop only: it refuses to
     // start in a headset and ends on enter-vr).
-    ['components/common/codexrCommonRuntime.js', 'requestSceneFrame + desktop camera flight'],
+    ['components/common/codexrCommonRuntime/sceneFrames.js', 'requestSceneFrame'],
+    ['components/common/codexrCommonRuntime/cameraFlight.js', 'desktop camera flight'],
     // Samples the XR session's own frames while presenting (#471).
     ['components/codexr/render-budget/renderBudgetRuntime.js', 'session-aware sampler'],
     // Local copy of requestSceneFrame: the DOM scene does not load common/.

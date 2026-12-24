@@ -20,7 +20,6 @@ const MISSING_ROOT = path.join(os.tmpdir(), 'codexr-no-such-extension-root');
 const SINGLE_FILES = [
     ['codexrAvatarRuntime.js', 'components/codexr/avatar', 'Code-XR avatar runtime'],
     ['codexrDebugRuntime.js', 'components/codexr/debug', 'Code-XR debug runtime'],
-    ['codexrCommonRuntime.js', 'components/common', 'Code-XR common runtime'],
     ['codexrGitRefPickerRuntime.js', 'components/common', 'Code-XR Git ref picker runtime'],
     ['dependencyVisualBudgetRuntime.js', 'components/codexr/dependency-visual-budget', 'Dependency visual budget runtime'],
     ['codexrImmersiveRigRuntime.js', 'components/codexr/immersive-rig', 'Code-XR immersive-rig runtime'],

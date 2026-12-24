@@ -5,7 +5,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..', '..');
-const { readAssembledRuntime } = require(path.join(root, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { installCommonRuntime, readAssembledRuntime } = require(path.join(root, 'test', 'helpers', 'runtimeAssembly.cjs'));
 const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8');
 const shippedAssets = () => require('../../out/core/analysis/scene-assets/sceneAssets.js').XR_SCENE_ASSETS.map(({ outputName }) => outputName);
 
@@ -530,6 +530,7 @@ async function runNormalRefreshScenario(initialDataSource) {
       renormalizeAll() {},
     },
   };
+  installCommonRuntime(context);
   vm.runInNewContext(source, context);
 
   sharedRuntime.applySharedState({
@@ -584,8 +585,8 @@ test('XR live reload signals normal analysis readiness after Babia stabilization
   assert.match(source, /CodeXRNormalAnalysisRefreshRuntime/);
   assert.match(source, /waitForChartsStable/);
   assert.match(source, /codexr-normal-analysis-refreshed/);
-  assert.match(source, /dataRefresh-boats-settled/);
-  assert.match(source, /analysis-updated-boats-settled/);
+  // The reasons themselves are pinned step by step in liveReloadClient.test.cjs.
+  assert.match(source, /reason \+ '-boats-settled'/);
 });
 
 test('dependency server preserves cached datasets and no longer accepts granularity', () => {
