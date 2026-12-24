@@ -122,7 +122,8 @@ export async function waitForAssistant(ide, pattern, { timeout = 60000 } = {}) {
 
 /** Answers the visible permission request with the option whose label matches. */
 export async function answerPermission(ide, label = /^Allow/i) {
-    const open = '[data-testid="af-permission"]:not(.is-resolved) button:not(:disabled)';
+    // Only the answers: "Open full diff" of a card that is just being answered is a button too.
+    const open = '[data-testid="af-permission"]:not(.is-resolved) .af-permission-actions button:not(:disabled)';
     await ide.waitFor((sel) => !!document.querySelector(sel), { args: [open], timeout: 30000, what: 'a permission request' });
     const clicked = await ide.exec((source, sel) => {
         const button = [...document.querySelectorAll(sel)].find((node) => new RegExp(source, 'i').test(node.textContent.trim()));
