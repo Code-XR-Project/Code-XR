@@ -1,6 +1,10 @@
 import { randomBytes } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import { KeyedSerialQueue } from './serialTasks';
+
+/** This process renames over one file at a time: on Windows its own simultaneous writes would refuse each other. */
+const renames = new KeyedSerialQueue<string>();
 
 const BUSY_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
 
@@ -41,7 +45,7 @@ export async function replaceFile(file: string, text: string, options: { mode?: 
     const temporary = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
     try {
         await fs.promises.writeFile(temporary, text, { encoding: 'utf8', mode: options.mode });
-        await renameWithRetry(temporary, file);
+        await renames.run(path.resolve(file), () => renameWithRetry(temporary, file));
     } catch (error) {
         await fs.promises.rm(temporary, { force: true }).catch(() => undefined);
         throw error;
