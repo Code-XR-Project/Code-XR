@@ -299,6 +299,26 @@
 
 - **Server Configuration command and the Configure buttons** of a missing certificate: they ask for the mode and its files, and save them. They said that the configuration was updated and changed nothing.
 - **Guests from other networks are told that the session ended** however its server stops: also when its analysis is closed or launched again.
+- **Analysis settings** (#1241):
+  - Choosing a delay no longer turns on an auto-analysis that you had turned off.
+  - After Reset to Defaults or Load Profile, the first click on a setting works.
+  - Reset to Defaults brings back every default, the secondary sort too.
+  - A custom delay of 0 ms is 0 ms. It waited 3 seconds.
+  - A setting that cannot be saved says so.
+- **Errors that say what happened** (#1241): when an analysis fails, the message is the analyzer's own, not "exit code 1". A wrong XR configuration is reported once, not twice.
+- **Two XR launches of a folder at the same time** no longer delete each other's files (#1241).
+- **Names with `$`** in files and projects are written as they are in the scene (#1241).
+- **Refresh of the BabiaXR examples** works, and a stored visualization whose server fails no longer says that it was launched (#1241).
+- **Installed Python packages**: a warning from pip is no longer listed as a package (#1241).
+- **A server with its own certificate that cannot be used** is no longer shown as one, so the advice about the browser's warning appears (#1240).
+- **LivePanel of a folder**: the file rows no longer look like links, since nothing opened (#1242).
+- **DOM scene**: saving the file no longer leaves a copy of the previous page behind (#1242).
+- **Preview that failed to load**: "Open in Browser" works (#1242).
+- **AI agents** (#1243):
+  - Windows: Claude Code starts also from a folder with spaces in its path.
+  - Letters such as "ñ" are no longer broken now and then in a chat.
+  - The review guidelines count the changed files with accents in their names.
+  - Sessions are found also when `CLAUDE_CONFIG_DIR` or `CODEX_HOME` is set but empty.
 
 #### Removed
 
