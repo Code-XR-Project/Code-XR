@@ -1,5 +1,5 @@
 import type { InitializeResponse, RequestPermissionResponse, SessionConfigOption } from '@agentclientprotocol/sdk';
-import type { AgentSessionState, ContextMcpServerView, RemoteControlView, PermissionOptionView, SessionWorktree, ToolKind } from '../../shared/agentSession.ts';
+import type { AgentSessionState, ContextMcpServerView, RemoteControlView, SessionEvent, PermissionOptionView, SessionWorktree, ToolKind } from '../../shared/agentSession.ts';
 import type { StoredCursor } from '../../shared/sessionFork.ts';
 import type { AcpConnection } from './acpConnection.ts';
 import type { WindowPort } from './agentSessionPorts.ts';
@@ -90,6 +90,10 @@ export interface ChatHost {
     insideRoot(live: Live, requested: unknown): Promise<string>;
     /** How many changed files await review, told to the windows when it moved. */
     setPendingCount(live: Live, count: number | null): void;
+    /** Applies an event to the chat, stores it and tells its windows. */
+    emit(live: Live, event: SessionEvent): void;
+    /** The chat's agent, started when it is not running. */
+    ensureAgent(live: Live, window: WindowPort): Promise<AgentRuntime>;
     /** Stops the chat's agent; resolves once the commands it ran are gone. */
     stopAgent(live: Live): Promise<void>;
     /** The chat's worktree is gone: the chat stays, read-only. */
