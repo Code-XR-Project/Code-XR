@@ -122,8 +122,6 @@ export class AnalysisService {
     private readonly scenes = new Map<number, WindowScene>();
     private readonly python: PythonEnvironmentService;
     private readonly hooks: { sceneOpened?(contents: WebContents, folder: string): void };
-    /** AF8: who hears that a window's scene was re-analysed after a change on disk. */
-    private readonly updateListeners = new Set<(contents: WebContents, event: SceneUpdatedEvent) => void>();
     /** O22 (#524): who hears every change of a folder's scene state (opened, refresh state, closed). */
     private readonly stateListeners = new Set<(folder: string, state: AnalysisSceneState | null) => void>();
 
@@ -253,16 +251,6 @@ export class AnalysisService {
             contents.send(IPC_EVENTS.analysisSceneLoad, { url: serverUrl, state } satisfies SceneLoadEvent);
         }
         return state;
-    }
-
-    /**
-     * AF8: `listener` hears each re-analysis of a window's scene that a change
-     * on disk caused (the editor's save, a terminal, an agent). Returns the
-     * function that stops it.
-     */
-    onSceneUpdated(listener: (contents: WebContents, event: SceneUpdatedEvent) => void): () => void {
-        this.updateListeners.add(listener);
-        return () => this.updateListeners.delete(listener);
     }
 
     /**
@@ -868,8 +856,7 @@ export class AnalysisService {
         const folder = this.ownerFolder;
         // O22 (#524): only a project scene's records are relative to the folder (see `sceneMetrics`).
         const projectScene = ANALYSIS_KIND_INFO[this.ownerKind].target === 'project';
-        // AF8, O10 (#512): the scene's refresh state for the window's header,
-        // and each finished re-analysis for whoever listens.
+        // AF8, O10 (#512): the scene's refresh state for the window's header.
         let lastFiles = files;
         let lastStatus: RefreshStatus | null = null;
         // Reads are async: only the newest status reaches the window, never an older one after it.
@@ -888,11 +875,6 @@ export class AnalysisService {
                 if (order === published) {
                     contents.send(IPC_EVENTS.analysisSceneUpdated, event);
                     this.emitSceneState(folder, projectScene ? { analysisDir: this.outputDirectory(contents), refreshState: status.refresh, revision: status.revision, following } : null);
-                }
-                if (refreshed) {
-                    for (const listener of this.updateListeners) {
-                        listener(contents, event);
-                    }
                 }
             })().catch((error: unknown) => log.warn(`Could not report the scene's refresh: ${String(error)}`));
         };

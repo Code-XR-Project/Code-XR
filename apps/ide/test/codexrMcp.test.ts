@@ -324,7 +324,12 @@ describe('McpStateFiles (O22)', () => {
         const gate = new Promise<void>((resolve) => {
             release = resolve;
         });
+        let started: () => void = () => undefined;
+        const firstWrite = new Promise<void>((resolve) => {
+            started = resolve;
+        });
         const files = new McpStateFiles({ dir, write: async (_file, data) => {
+            started();
             await gate;
             written.push(String((JSON.parse(data) as { revision: number }).revision));
         } });
@@ -332,7 +337,7 @@ describe('McpStateFiles (O22)', () => {
         for (let revision = 1; revision <= 4; revision++) {
             void files.update(root, { analysisDir: null, refreshState: 'pending', revision, following: true });
             // Let the first write start (and wait at the gate) before the next ones queue.
-            await new Promise((resolve) => setTimeout(resolve, 5));
+            await firstWrite;
         }
         release();
         await files.flush();
