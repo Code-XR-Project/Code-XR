@@ -14,7 +14,7 @@ const COMMON_RULES = {
 
 export default [
     // vendor/ and test/vendor/ are third-party bundles (ext-apps, MIT), kept byte-identical.
-    { ignores: ['dist/**', 'node_modules/**', 'vendor/**', 'test/vendor/**', 'spike/**'] },
+    { ignores: ['dist/**', 'node_modules/**', 'vendor/**', 'test/vendor/**'] },
     {
         files: ['**/*.ts'],
         plugins: { '@typescript-eslint': typescriptEslint },

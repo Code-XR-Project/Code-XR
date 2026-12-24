@@ -89,6 +89,8 @@ Memory is compared per OS with the same metric before and after (Linux PSS, Wind
 
 ## 6b. R1 spike results (Tauri 2.13, `apps/ide/spike/tauri-engines`, GitHub runners, 4 Dec 2026)
 
+The spike did its job: its code and its workflow were removed in the December 2026 cleanup (#1245) and are in Git at `15d1eea4c`.
+
 Verdict: **go on the three OS; no CEF fallback needed.** Every probe passed on every engine.
 
 | Probe | Windows (WebView2 158) | macOS (WKWebView, arm64) | Linux (WebKitGTK 2.52, Xvfb) |
@@ -424,7 +426,7 @@ State on 5 Dec 2026: every "not yet on Tauri (R9)" line is gone. The pieces eith
 
 - Windows: `TaskDialogIndirect` found through comctl32 v6 (the manifest), buttons in order, Escape and the close button answering the cancel id, the verification checkbox; muda's menu bar with accelerators while WebView2 has focus (WebView2 takes keys first, so a menu accelerator may need the page to pass it on); `ScreenCaptureStarting` on the runner's WebView2 version; HTML5 drop with the drop handler off.
 - macOS: `NSAlert` buttons in order with Return and Escape, the suppression button as checkbox; the app menu (About, Hide, Quit) and Window and Help menus from muda; WKWebView's camera and microphone now denied for the app's pages; the `-webkit-` prefixes on WKWebView (Safari 16 baseline). The minimum macOS version of the bundle belongs to R12.
-- All: the light and dark themes on each engine (the `ide-tauri-spike.yml` engine screenshots, or R11's), and the smoke probes once R11 runs them on Tauri.
+- All: the light and dark themes on each engine (R11's engine screenshots), and the smoke probes once R11 runs them on Tauri.
 
 **Open problems.**
 

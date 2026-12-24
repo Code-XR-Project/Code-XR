@@ -16,8 +16,9 @@
 | `DEVELOPMENT.md` | npm scripts, launch configs, test layers, packaging, tooling quirks |
 | `PYTHON_ANALYSIS.md` | The Python metrics backend, venv, field-schema contract |
 | `XR_COMPONENTS.md` | Scene generation, browser runtimes, table modes, chart system |
-| `V1.2.1_STATUS.md` | **Volatile — the active status doc.** Cleanup backlog (ranked), baseline measurements, session log |
-| `v1.2.1/ROADMAP.md` | **The v1.2.1 programme**: maintainer decisions, per-commit protocol, tool-measured baseline, the override table, commit-by-commit tables per wave (W0-W5), the record-only register for 1.3.0, exit criteria. Read sections A-E, then only your wave |
+| `V1.3.0_STATUS.md` | **The active version**: where its state is recorded, and what the second cleanup changed |
+| `V1.2.1_STATUS.md` | Historical record of the closed 1.2.1 cycle (released 2026-11-27) |
+| `v1.2.1/ROADMAP.md` | The closed v1.2.1 programme: maintainer decisions, per-commit protocol, tool-measured baseline, the override table, commit-by-commit tables per wave (W0-W5), the record-only register for 1.3.0, exit criteria. Read sections A-E, then only your wave |
 | `v1.2.1/AUDIT.md` | Frozen evidence: 220 findings with skeptic verdicts + the "looks dead but is ALIVE" lists. ~275 KB — **grep it** (finding id or file name), never read it whole |
 | `v1.2.1/DESIGN_GUARDRAILS.md` | File-level design for the safety net, the ratchet, H1/H2, the ESLint/tsc/ruff rollout, the vscode-free log sink, typing |
 | `v1.2.1/DESIGN_STRUCTURAL.md` | Target architecture + commit slicing for every W4/W5 refactor, each with the characterization test that must land first, and a cut order |
@@ -35,14 +36,14 @@
 | `runtime-component` | Rules for `templates/components/` runtimes: injection paths, load order, tests |
 | `add-language` | Language-support changes: Python contract ↔ TS metadata, fixtures, test matrix |
 | `capture-media` | README/website screenshots driven from a real running analysis (`media/SHOTLIST.md`) |
-| `cleanup` | **v1.2.1 default**: dead-code removal, file splits, lint tightening, size optimization — proof-before-delete + measurement ritual |
+| `cleanup` | Dead-code removal, file splits, lint tightening, size optimization — proof-before-delete + measurement ritual |
 
 ### Existing project docs (README/CHANGELOG ship in the VSIX; `docs/` does not since 1.2.1 — the README links it on GitHub)
 
 | Document | Language | One-line purpose |
 |---|---|---|
 | `README.md` | EN | User-facing overview, features, install (partly one release behind — see status doc) |
-| `CHANGELOG.md` | EN | Version history; `[1.2.1]` is the active section (provisional date; 1.2.0 released 2026-07-30) |
+| `CHANGELOG.md` | EN | Version history; `[Unreleased] 1.3.0` is the active section |
 | `docs/project/ROADMAP_V1.2.0.md` | EN | v1.2.0 goals, per-area status table, delivery sequence, exit criteria |
 | `docs/features/DEPENDENCY_GRAPH_XR.md` | EN | Dependency-graph XR mode: architecture, 28 languages, layouts, limits |
 | `docs/features/HISTORICAL_COMPARISON_XR.md` | ES | Historical comparator: dual table, safe Git access, caching, limits |
@@ -67,8 +68,8 @@
 | Task | Read (in order) | Likely folders |
 |---|---|---|
 | **Any session (always)** | `CLAUDE.md` → this index | — |
-| **Cleanup / optimization (v1.2.1 default)** | `V1.2.1_STATUS.md` (where we are: waves + session log) → `v1.2.1/ROADMAP.md` §A-E, then your wave's table → `cleanup` skill → grep `v1.2.1/AUDIT.md` for the finding id / file before deleting; `v1.2.1/DESIGN_*.md` for the design of the item | whatever the roadmap row names |
-| **New feature** | `ARCHITECTURE.md` → `V1.2.1_STATUS.md` → area doc(s) → `AI_WORKFLOWS.md` §feature. **Note: features are out of scope for 1.2.1** | per module convention |
+| **Cleanup / optimization** | `docs/cleanup/2026-12/README.md` (repository root) → `cleanup` skill → grep `v1.2.1/AUDIT.md` for the file before deleting | the one folder of the finding |
+| **New feature** | `ARCHITECTURE.md` → `V1.3.0_STATUS.md` → area doc(s) → `AI_WORKFLOWS.md` §feature | per module convention |
 | **Bug fix** | `ARCHITECTURE.md` (module map) → `AI_WORKFLOWS.md` §bug fix; area doc if a contract seam is involved | the one module |
 | **Refactor** | `ARCHITECTURE.md` (contracts!) → `AI_WORKFLOWS.md` §refactor | crossing modules |
 | **XR visuals / scene / runtimes** | `XR_COMPONENTS.md` → `templates/components/COMPONENTS.md`; `docs/xr-testing/XR_DEBUG_COMMANDS.md` when debugging | `templates/`, `src/core/charts/`, `src/core/analysis/scene-assets/` |
@@ -77,8 +78,8 @@
 | **Historical / Project Evolution** | `V1.2.0_STATUS.md` → `docs/features/HISTORICAL_COMPARISON_XR.md` / `docs/features/PROJECT_EVOLUTION_XR.md` | `core/history/`, `core/export/` |
 | **Servers / SSE / collaboration / remote** | `ARCHITECTURE.md` → `docs/features/CLOUDFLARE_REMOTE_ACCESS.md` for tunnels; `docs/collaboration/shared-interactions.md` (repo root) for what people see of each other's actions and `docs/collaboration/interaction-audit.md` for every control of the scene; `docs/collaboration/people-panel.md` for who is in, codes, names and expelling | `src/core/server/`, `src/features/servers/`, `src/features/active-servers/`, `core/collaboration/`, `features/collaboration/`, `core/remote-access/` |
 | **Build / test / tooling** | `DEVELOPMENT.md` | `scripts/`, configs |
-| **Docs update** | `AI_WORKFLOWS.md` §docs → `V1.2.1_STATUS.md` §carried-over debt → `V1.2.0_STATUS.md` §documentation debt | `docs/`, `.claude/docs/` |
-| **Release preparation** | `V1.2.1_STATUS.md` (all) → `docs/cleanup/REPORT.md` (exit criteria, maintainer F5 checklist) → `AI_WORKFLOWS.md` §release → `DEVELOPMENT.md` §packaging; `docs/project/ROADMAP_V1.2.0.md` only for historical exit criteria | everything user-visible |
+| **Docs update** | `AI_WORKFLOWS.md` §docs | `docs/`, `.claude/docs/` |
+| **Release preparation** | `V1.3.0_STATUS.md` → `docs/cleanup/REPORT.md` (F5 checklist) → `AI_WORKFLOWS.md` §release → `DEVELOPMENT.md` §packaging; `docs/project/ROADMAP_V1.2.0.md` only for historical exit criteria | everything user-visible |
 
 ## Folders to avoid (context cost / generated)
 
@@ -87,7 +88,7 @@
 | `node_modules/`, `dist/`, `out/`, `output/`, `artifacts/`, `.vscode-test/` | Generated / dependencies; never read or edit |
 | `tsconfig.tsbuildinfo`, `package-lock.json` | Build cache / lockfile; huge, no signal |
 | `resources/` (media), `examples/` | Binary/media assets; only relevant when explicitly working on them |
-| `src/core/analysis/` + `src/features/analysis/` *as a whole* | about 120 files — enter via `ARCHITECTURE.md` module map, never scan |
+| `src/core/analysis/` + `src/features/analysis/` *as a whole* | large — enter via `ARCHITECTURE.md` module map, never scan |
 | `package.json` *as a whole* | ~70 commands; grep the section you need |
 
 ## Keeping this index current

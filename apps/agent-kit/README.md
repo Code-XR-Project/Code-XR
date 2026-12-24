@@ -528,7 +528,6 @@ codex/                 Codex custom prompt source (prompts/code-xr.md)
 gemini/                Gemini CLI extension sources (gemini-extension.json, commands/code-xr.toml)
 scripts/stagePlugin.cjs  stages dist/claude-plugin, dist/codex and dist/gemini-extension
 vendor/ext-apps/       @modelcontextprotocol/ext-apps 2.2.0 App SDK (MIT), bundled into the view
-spike/                 the K0 spike, kept as the record of the first headless run
 ```
 
 Third-party code: [THIRD_PARTY.md](THIRD_PARTY.md).

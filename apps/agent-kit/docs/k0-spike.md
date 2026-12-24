@@ -3,7 +3,7 @@
 Question: can the analysis pipeline run in a plain Node process, with no
 `vscode` module and no IDE, and serve the same XR scene?
 
-**Answer: yes.** `spike/headlessSpike.cjs` (2026-12-20) drove the compiled core
+**Answer: yes.** `spike/headlessSpike.cjs` (2026-12-20, removed once the kit existed; in Git at `d70ea2c36`) drove the compiled core
 (`out/`) through a minimal `CodeXRHost` and served the analysis of
 `packages/` at `http://localhost:3000` in 2.6 s, with a ready Python
 environment. Creating that environment headless took 7.4 s.
