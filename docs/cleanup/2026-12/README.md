@@ -6,7 +6,7 @@ Asked for by the maintainer on 2026-12-23, after the VS Code extension and `/cod
 
 - **Before** = `c12b9c8a3`: `feature/agent-kit` plus #1216, #1234, #1235 and #1237.
 - **Work branch** = `claude/project-thread-7njuie`. The areas work on branches of their own and are merged into it.
-- **Result** = [REPORT.md](REPORT.md).
+- **Result** = [REPORT.md](REPORT.md). **Comparison** = [before-after.md](before-after.md).
 
 ## 1. State of the code
 
