@@ -7,7 +7,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { CodeAnalysisTreeItem } from '../../views/analysisItems';
 import { WorkspaceFileScanner } from '../../workspace/workspaceFileScanner';
-import { FilesByLanguageSortingUtils } from '../settings/files-by-language-sorting/filesByLanguageSortingUtils';
+import { FilesByLanguageSortingUtils } from './filesByLanguageSorting';
 import { AnalysisConfigurationStorage } from '../../../../core/analysis/configuration/analysisConfigurationStorage';
 import { WorkspaceSnapshotService } from '../../workspace/workspaceSnapshotService';
 import { CodeXRLogger } from '../../../../platform/logging/logger';

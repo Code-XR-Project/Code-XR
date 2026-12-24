@@ -6,7 +6,6 @@
 import * as vscode from 'vscode';
 import { SectionProvider } from '../../../platform/tree/baseInterfaces';
 import { CodeAnalysisTreeItem } from './analysisItems';
-import { CodeAnalysisInteractionHandler } from './handleAnalysisClicks';
 import { UnifiedSessionRegistry } from '../../../core/analysis/session/sessionRegistry';
 import { AnalysisSettingsSubsectionProvider } from '../sections/settings/analysisSettingsSubsectionProvider';
 import { ProjectByLanguageSubsectionProvider } from '../sections/project-by-language/projectByLanguageSubsectionProvider';
@@ -51,39 +50,11 @@ export class AnalysisSectionProvider implements SectionProvider<CodeAnalysisTree
     }
 
     /**
-     * Get the section name for identification
-     */
-    getSectionName(): string {
-        return 'analysis';
-    }
-
-    /**
-     * Get the section header item
-     */
-    getSectionItem(): CodeAnalysisTreeItem {
-        return new CodeAnalysisTreeItem(
-            'ANALYSIS',
-            vscode.TreeItemCollapsibleState.Expanded,
-            'section',
-            undefined,
-            new vscode.ThemeIcon('beaker'),
-            'Analysis tools and settings',
-            undefined,
-            'codeXR.analysis.section.main',
-        );
-    }
-
-    /**
      * Refresh the tree view and subsection state.
      */
     refresh(): void {
         this.activeAnalysesDataService.refresh();
-        void this.analysisSettingsSubsection.refresh();
         this._onDidChangeTreeData.fire();
-    }
-
-    getTreeItem(element: CodeAnalysisTreeItem): vscode.TreeItem {
-        return element;
     }
 
     async getChildren(element?: CodeAnalysisTreeItem): Promise<CodeAnalysisTreeItem[]> {
@@ -123,13 +94,6 @@ export class AnalysisSectionProvider implements SectionProvider<CodeAnalysisTree
 
                 return [];
         }
-    }
-
-    /**
-     * Handle item selection
-     */
-    async onItemSelected(item: CodeAnalysisTreeItem): Promise<void> {
-        await CodeAnalysisInteractionHandler.handleItemClick(item);
     }
 
     /**
@@ -185,4 +149,3 @@ export class AnalysisSectionProvider implements SectionProvider<CodeAnalysisTree
         }
     }
 }
-

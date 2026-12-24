@@ -25,7 +25,6 @@ import { ServerWatcherIntegration } from './features/analysis/services/serverWat
 import { CleanAnalysisCommands } from './features/analysis/commands/cleanAnalysisCommands';
 import { AnalysisConfigurationStorage } from './core/analysis/configuration/analysisConfigurationStorage';
 import { handleError, ErrorDomain, ErrorSeverity } from './platform/ui/errorHandler';
-import { initializeExtensionContext } from './platform/extensionContext';
 import { initializeHost } from './core/host/hostRegistry';
 import { createVSCodeHost } from './app/host/vscodeHost';
 import { setLaunchNotifier } from './core/server/launchNotifier';
@@ -64,7 +63,6 @@ function serveWithLinks(context: vscode.ExtensionContext): ServerSettingsManager
 export async function activate(context: vscode.ExtensionContext) {
     const activationStartedAt = Date.now();
 
-    initializeExtensionContext(context);
     initializeHost(createVSCodeHost(context));
     setLaunchNotifier(launchNotifications);
     setServerPanelCloser({ closeServerPanels: (serverIds) => getPanelManager().removePanelsForServers([...serverIds]) });
@@ -92,7 +90,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
         context.subscriptions.push(modularTreeView);
         CommonCommands.setModularTreeProvider(modularTreeDataProvider);
-        registerAllCommands(context, modularTreeDataProvider, undefined);
+        registerAllCommands(context, modularTreeDataProvider);
         // #173/#178: the Code-XR IDE's metric checks and lenses, from the same core.
         registerMetricsInEditor(context);
         registerAgentTools(context);

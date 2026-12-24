@@ -8,9 +8,9 @@ import * as path from 'path';
 import { UnifiedAnalysisSession } from '../session/analysisSession';
 import { UnifiedSessionRegistry } from '../session/sessionRegistry';
 import { ReAnalysisManager } from './reAnalysisManager';
-import { DebounceManager, DebounceStatus } from './debounceManager';
+import { DebounceManager } from './debounceManager';
 import { AnalysisConfigurationStorage } from '../configuration/analysisConfigurationStorage';
-import { ConfigurationConverter } from './configurationConverter';
+import { loadAutoAnalysisDelay } from './configurationConverter';
 import { getFileStatSnapshot } from './directorySnapshot';
 import { SHA256Generator } from '../utils/sha256Generator';
 import { AnalysisSourceChangeBatch, analysisRefreshCoordinator } from '../refresh/analysisRefreshCoordinator';
@@ -44,20 +44,6 @@ export class FileWatcherOrchestrator {
             analysisRefreshCoordinator.registerHandler(session.id, 'single', refresh),
             analysisRefreshCoordinator.registerHandler(session.id, 'historical-compare', refresh),
         );
-    }
-
-    private async loadDebounceConfiguration(): Promise<number> {
-        try {
-            const autoAnalysisEnabled = await this.configurationStorage.getAutoAnalysisEnabled();
-            if (!autoAnalysisEnabled) {
-                return -1;
-            }
-
-            const config = await this.configurationStorage.loadConfiguration();
-            return ConfigurationConverter.convertToMilliseconds(config.autoAnalysisDelay);
-        } catch {
-            return 3000;
-        }
     }
 
     async startWatching(): Promise<string | null> {
@@ -98,7 +84,7 @@ export class FileWatcherOrchestrator {
     }
 
     public async updateDebounceConfiguration(): Promise<void> {
-        const newDelayMs = await this.loadDebounceConfiguration();
+        const newDelayMs = await loadAutoAnalysisDelay(this.configurationStorage);
         if (newDelayMs === -1) {
             this.debounceManager?.cancel();
             return;
@@ -115,7 +101,7 @@ export class FileWatcherOrchestrator {
             return;
         }
 
-        const delayMs = await this.loadDebounceConfiguration();
+        const delayMs = await loadAutoAnalysisDelay(this.configurationStorage);
         if (delayMs === -1) {
             this.debounceManager?.cancel();
             return;
@@ -229,28 +215,6 @@ export class FileWatcherOrchestrator {
         this.isWatching = false;
         this.watcherId = null;
     }
-
-    getStatus(): WatcherStatus {
-        return {
-            isWatching: this.isWatching,
-            watcherId: this.watcherId,
-            targetPath: this.session.targetPath,
-            sessionId: this.session.id,
-            debounceStatus: this.debounceManager?.getStatus() ?? null,
-        };
-    }
-
-    dispose(): void {
-        this.stopWatching();
-    }
-}
-
-export interface WatcherStatus {
-    isWatching: boolean;
-    watcherId: string | null;
-    targetPath: string;
-    sessionId: string;
-    debounceStatus: DebounceStatus | null;
 }
 
 export default FileWatcherOrchestrator;

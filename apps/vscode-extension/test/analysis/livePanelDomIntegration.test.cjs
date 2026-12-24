@@ -63,28 +63,26 @@ test('FileRequirementProcessor delegates all analysis startup paths to AnalysisB
     const processor = readProjectFile('src', 'core', 'analysis', 'processors', 'FileRequirementProcessor.ts');
     const bootstrap = readProjectFile('src', 'core', 'analysis', 'processors', 'analysisBootstrap.ts');
 
-    assert.match(processor, /import \{ AnalysisBootstrap, BootstrapProcessedRequirements \} from '\.\/analysisBootstrap';/);
+    assert.match(processor, /import \{ AnalysisBootstrap, ProcessedRequirements \} from '\.\/analysisBootstrap';/);
     assert.match(processor, /this\.analysisBootstrap = new AnalysisBootstrap\(context\);/);
     assert.match(processor, /await this\.analysisBootstrap\.bootstrap\(session, theme\)/);
 
     assert.match(bootstrap, /case 'LivePanel':/);
     assert.match(bootstrap, /case 'XR':/);
     assert.match(bootstrap, /case 'VisualizeDOM':/);
-    assert.match(bootstrap, /session\.filesToHash = trackedFiles/);
+    assert.match(bootstrap, /session\.filesToHash = await this\.buildTrackedFiles\(session, payload\);/);
     assert.match(bootstrap, /session\.metadata\.mainHtmlFileName = htmlFileName/);
 });
 
 test('LivePanel and XR bootstrap share the first Python analysis and tracked file hydration', () => {
     const bootstrap = readProjectFile('src', 'core', 'analysis', 'processors', 'analysisBootstrap.ts');
-    const fileXRParser = readProjectFile('src', 'core', 'analysis', 'parsers', 'fileXRParser.ts');
-    const directoryXRParser = readProjectFile('src', 'core', 'analysis', 'parsers', 'directoryXRParser.ts');
+    const sceneParser = readProjectFile('src', 'core', 'analysis', 'parsers', 'xrSceneParser.ts');
 
     assert.match(bootstrap, /const analysisResult = await this\.executePython\.executeAnalysis\(session\);/);
     assert.match(bootstrap, /session\.hash256 = await SHA256Generator\.generateFileHash\(session\.targetPath\);/);
-    assert.match(bootstrap, /const trackedFiles = await this\.buildTrackedFiles\(session, payload\);/);
-    assert.match(fileXRParser, /bootstrap\?\.payload \?\? await new ExecutePython\(this\.context\)\.executeAnalysis\(session\)/);
-    assert.match(directoryXRParser, /bootstrap\?\.payload \?\? await new ExecutePython\(context\)\.executeAnalysis\(/);
-    assert.match(directoryXRParser, /if \(bootstrap\?\.trackedFiles\) \{[\s\S]*session\.filesToHash = bootstrap\.trackedFiles;[\s\S]*\} else \{[\s\S]*session\.filesToHash = await this\.buildTrackedFiles\(session, payload\);/);
+    assert.match(bootstrap, /session\.filesToHash = await this\.buildTrackedFiles\(session, payload\);/);
+    assert.equal(bootstrap.match(/await this\.runAnalysis\(session\)/g).length, 2);
+    assert.doesNotMatch(sceneParser, /ExecutePython|filesToHash/);
 });
 
 test('VisualizeDOM launch and regeneration now go through the shared bootstrap path', () => {
@@ -200,7 +198,7 @@ test('LivePanel directory template and script expose unified directory aggregate
 // Bug: LivePanelParser resolved the extension's install path via a global
 // registry lookup (vscode.extensions.getExtension('amonteSl.code-xr')) instead
 // of the ExtensionContext already threaded through the whole launch pipeline.
-// Every other parser (FileXRParser, directoryXRParser, VisualizeDOMParser) uses
+// Every other parser (xrSceneParser, VisualizeDOMParser) uses
 // context.extensionPath directly, so XR/DOM launches never touched that lookup
 // and always worked, while LivePanel launches depended on the extension being
 // registered under that exact id in the current extension host — and threw
@@ -211,7 +209,6 @@ test('LivePanel directory template and script expose unified directory aggregate
 test('LivePanelParser resolves templates from context.extensionPath like every other parser, never the extension registry', () => {
     const source = readProjectFile('src', 'core', 'analysis', 'parsers', 'livePanelParser.ts');
     const bootstrap = readProjectFile('src', 'core', 'analysis', 'processors', 'analysisBootstrap.ts');
-    const fileXRParser = readProjectFile('src', 'core', 'analysis', 'parsers', 'fileXRParser.ts');
     const visualizeDOMParser = readProjectFile('src', 'core', 'analysis', 'parsers', 'visualizeDOMParser.ts');
 
     assert.match(source, /constructor\(context: CoreContext\)/);
@@ -222,7 +219,6 @@ test('LivePanelParser resolves templates from context.extensionPath like every o
 
     // Same construction pattern as the parsers whose launches already work.
     assert.match(bootstrap, /this\.livePanelParser = new LivePanelParser\(context\);/);
-    assert.match(fileXRParser, /constructor\(context: CoreContext\)/);
     assert.match(visualizeDOMParser, /constructor\(context: CoreContext\)/);
 });
 

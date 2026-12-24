@@ -33,17 +33,17 @@ import { getExperimentCommandRegistrations } from '../../features/experiment/exp
 import { getCollaborationCommandRegistrations } from '../../features/collaboration/commands/collaborationCommands';
 import { ExtensionCommandRegistration, assertUniqueCommandIds } from '../../platform/commands/commandRegistry';
 import { CommandBuilder } from '../../platform/commands/commandBuilder';
-import { BabiaExamplesTreeDataProvider } from '../../features/examples/views/babiaExamplesTreeView';
+import { BabiaExamplesSectionProvider } from '../../features/examples/views/BabiaExamplesSectionProvider';
 import { CodeXRLogger } from '../../platform/logging/logger';
 interface RefreshableTreeProvider {
     refresh(): void;
     refreshSection?(sectionName: string): void;
+    getSectionProvider?(sectionName: string): unknown;
 }
 const logger = CodeXRLogger.getLogger('COMMAND_REGISTRATION');
 export function registerAllCommands(
     context: vscode.ExtensionContext,
     treeDataProvider?: RefreshableTreeProvider,
-    babiaExamplesTreeDataProvider?: BabiaExamplesTreeDataProvider,
 ): void {
     const analysisRefreshCallback = () => {
         if (!treeDataProvider) {
@@ -60,11 +60,20 @@ export function registerAllCommands(
         logger.debug('Refreshing the modular tree through the shared tree provider.');
         treeDataProvider.refresh();
     };
+    const rescanBabiaExamples = async () => {
+        const section = treeDataProvider?.getSectionProvider?.('babiaExamples');
+        if (!(section instanceof BabiaExamplesSectionProvider)) {
+            return false;
+        }
+        await section.rescan();
+        return true;
+    };
+
     const registrations: ExtensionCommandRegistration[] = [
         ...getGeneralCommandRegistrations(),
         ...getServerCommandRegistrations(context),
         ...getActiveServersCommandRegistrations(treeDataProvider),
-        ...getBabiaExamplesCommandRegistrations(context, babiaExamplesTreeDataProvider),
+        ...getBabiaExamplesCommandRegistrations(context, rescanBabiaExamples),
         ...getVisualizeDataCommandRegistrations(context),
         ...getAnalysisCommandRegistrations(context, analysisRefreshCallback),
         ...getPythonEnvCommandRegistrations(context),

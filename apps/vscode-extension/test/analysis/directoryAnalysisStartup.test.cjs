@@ -33,11 +33,7 @@ test('directory python execution avoids passing large --files argument lists', (
 
 test('directory analysis bootstrap hydrates filesToHash after the initial analysis for XR and LivePanel', () => {
     const bootstrapSource = readProjectFile('src', 'core', 'analysis', 'processors', 'analysisBootstrap.ts');
-    const xrSource = readProjectFile('src', 'core', 'analysis', 'parsers', 'directoryXRParser.ts');
 
-    assert.match(bootstrapSource, /const trackedFiles = await this\.buildTrackedFiles\(session, payload\);/);
-    assert.match(bootstrapSource, /session\.filesToHash = trackedFiles/);
+    assert.match(bootstrapSource, /session\.filesToHash = await this\.buildTrackedFiles\(session, payload\);/);
     assert.match(bootstrapSource, /resolveTrackedSystemPath\(session\.targetPath, entry\)/);
-    assert.match(xrSource, /bootstrap\?\.trackedFiles/);
-    assert.match(xrSource, /session\.filesToHash = await this\.buildTrackedFiles\(session, payload\);/);
 });

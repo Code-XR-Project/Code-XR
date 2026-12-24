@@ -53,7 +53,7 @@ export interface BranchCompareDeps {
 }
 
 /** Files bigger than this are compared by their line counts only. */
-const MAX_MEASURED_BYTES = 1024 * 1024;
+export const MAX_MEASURED_BYTES = 1024 * 1024;
 
 async function optional(run: () => Promise<string>): Promise<string | null> {
     try {
@@ -119,8 +119,13 @@ export async function readBaseVersion(git: GitTextRunner, commit: string, relati
     if (!isCommitHash(commit)) {
         throw new Error('Not a commit to compare against.');
     }
+    return textAtRevision(git, commit, relative);
+}
+
+/** The text of a file at any revision of a trusted caller; null when it is not there. */
+export async function textAtRevision(git: GitTextRunner, revision: string, relative: string): Promise<string | null> {
     try {
-        return await git(['show', `${commit}:./${relative.replace(/\\/g, '/')}`]);
+        return await git(['show', `${revision}:./${relative.replace(/\\/g, '/')}`]);
     } catch {
         return null;
     }

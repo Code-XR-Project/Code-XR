@@ -239,34 +239,14 @@ test('virtual screen runtime requests screen audio and exposes broadcast-aware s
 });
 
 test('analysis asset pipeline packages collaboration, screen, manager, and DOM shared runtimes together', () => {
-    const fileParser = readProjectFile('src', 'core', 'analysis', 'parsers', 'fileXRParser.ts');
-    const directoryParser = readProjectFile('src', 'core', 'analysis', 'parsers', 'directoryXRParser.ts');
-    const domParser = readProjectFile('src', 'core', 'analysis', 'parsers', 'visualizeDOMParser.ts');
-    const componentAsset = readProjectFile('src', 'core', 'analysis', 'scene-assets', 'virtualScreenComponentAsset.ts');
-    const collaborationAsset = readProjectFile('src', 'core', 'analysis', 'scene-assets', 'collaborationComponentAsset.ts');
-    const avatarAsset = readProjectFile('src', 'core', 'analysis', 'scene-assets', 'avatarComponentAsset.ts');
-
-    assert.match(fileParser, /copyVirtualScreenRuntimeToOutput/);
-    assert.match(fileParser, /copyVirtualScreenManagerRuntimeToOutput/);
-    assert.match(fileParser, /copyCodeXrCollaborationRuntimeToOutput/);
-    assert.match(fileParser, /copyCodeXrAvatarRuntimeToOutput/);
-    assert.doesNotMatch(fileParser, /CollaborationUi/);
-    assert.match(directoryParser, /readVirtualScreenRuntimeContent/);
-    assert.match(directoryParser, /readCodeXrCollaborationRuntimeContent/);
-    assert.match(directoryParser, /readCodeXrAvatarRuntimeContent/);
-    assert.doesNotMatch(directoryParser, /CollaborationUi/);
-    assert.match(directoryParser, /\[VIRTUAL_SCREEN_RUNTIME_OUTPUT_NAME, readVirtualScreenRuntimeContent\]/);
-    assert.match(directoryParser, /\[CODEXR_COLLABORATION_RUNTIME_OUTPUT_NAME, readCodeXrCollaborationRuntimeContent\]/);
-    assert.match(domParser, /readVirtualScreenRuntimeContent/);
-    assert.match(domParser, /readCodeXrCollaborationRuntimeContent/);
-    assert.match(domParser, /readCodeXrAvatarRuntimeContent/);
-    assert.doesNotMatch(domParser, /CollaborationUi/);
-    assert.match(domParser, /readVirtualScreenManagerRuntimeContent/);
-    assert.match(domParser, /readCodeXrDomSceneCollaborationRuntimeContent/);
-    assert.match(componentAsset, /copyVirtualScreenRuntimeToOutput/);
-    assert.match(collaborationAsset, /copyCodeXrCollaborationRuntimeToOutput/);
-    assert.match(collaborationAsset, /copyCodeXrDomSceneCollaborationRuntimeToOutput/);
-    assert.match(avatarAsset, /copyCodeXrAvatarRuntimeToOutput/);
+    const { XR_SCENE_ASSETS, DOM_SCENE_ASSETS } = require('../../out/core/analysis/scene-assets/sceneAssets.js');
+    const names = (assets) => assets.map(({ outputName }) => outputName);
+    const shared = ['virtualScreenRuntime.js', 'codexrMultiScreenManagerRuntime.js', 'codexrCollaborationRuntime.js', 'codexrAvatarRuntime.js'];
+    for (const shipped of [names(XR_SCENE_ASSETS), names(DOM_SCENE_ASSETS)]) {
+        assert.deepEqual(shared.filter((name) => !shipped.includes(name)), []);
+        assert.deepEqual(shipped.filter((name) => /CollaborationUi/.test(name)), []);
+    }
+    assert.ok(names(DOM_SCENE_ASSETS).includes('codexrDomSceneCollaborationRuntime.js'));
 
     assert.doesNotMatch(runtimeSource, /request-host-start/);
     assert.doesNotMatch(runtimeSource, /virtualScreenSupportsHostBroadcast/);

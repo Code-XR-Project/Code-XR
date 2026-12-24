@@ -206,7 +206,7 @@ The pattern `context.storageUri?.fsPath || context.globalStorageUri.fsPath` is r
 | `context.subscriptions.push` | 12 | ~8 | 2 (collaborationProfileManager, remoteAccessManager) |
 | `vscode.ExtensionMode.Development` / `context.extensionMode` | 2 | 2 | 1 (`core/analysis/python/backendScriptPath.ts:27`); other is `platform/logging/logger.ts:87` |
 
-`platform/extensionContext.ts` is a module-level holder (`initializeExtensionContext` / `getExtensionContext`) — only `extension.ts` and `core/server/serverSettingsManager.ts` use it.
+`platform/extensionContext.ts` is a module-level holder (`initializeExtensionContext` / `getExtensionContext`) — only `extension.ts` and `core/server/serverSettingsManager.ts` use it. (Removed in December 2026: nothing read it any more.)
 
 ### 2.8 Commands
 

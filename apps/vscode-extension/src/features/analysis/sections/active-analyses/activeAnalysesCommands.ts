@@ -11,42 +11,9 @@ import { UnifiedAnalysisSession } from '../../../../core/analysis/session/analys
 import { isFailedSession, UnifiedSessionRegistry } from '../../../../core/analysis/session/sessionRegistry';
 import { ServerWatcherIntegration } from '../../services/serverWatcherIntegration';
 import { ActiveAnalysesDataService } from './activeAnalysesDataService';
-import { CommandRegistration } from '../settings/analysis-file-mode/analysisFileModeCommands';
-import { analysisRefreshCoordinator } from '../../../../core/analysis/refresh/analysisRefreshCoordinator';
-import {
-    AnalysisServerCapabilities,
-    resolveAnalysisServerCapabilities,
-} from '../../../../core/server/analysisServerCapabilities';
-import {
-    buildExportManifest,
-    configureOfflineExportHtml,
-    isXrSceneFolder,
-    refreshRuntimeCopies,
-    relativizeExportArtifacts,
-    writeExportReadme,
-} from '../../../../core/export/exportManifest';
-import { buildExportModeItems, ExportSelection, interpretExportSelection } from '../../../../core/export/exportModeSelection';
-import {
-    exportGitRevisionData,
-    inspectGitRevisionExport,
-} from '../../../../core/export/gitRevisionExporter';
-import { GitExportOutcome } from '../../../../core/export/gitRevisionExportCore';
-import {
-    calculateGitExportWorkerPlan,
-    GitExportPerformanceProfile,
-    GitRevisionExportRequest,
-    GitRevisionScope,
-    validateGitRevisionScope,
-} from '../../../../core/export/gitExportOptions';
-import {
-    abortExportPackage,
-    beginExportPackageTransaction,
-    ExportPackageTransaction,
-    pruneExportPackage,
-    publishExportPackage,
-    validateExportPackage,
-} from '../../../../core/export/exportPackageTransaction';
-import { hideLocalPaths } from '../../../../core/export/localPaths';
+import type { ExtensionCommandRegistration } from '../../../../platform/commands/commandRegistry';
+import { askExportPlan } from './exportAnalysisPlan';
+import { writeExportPackage } from './exportAnalysisWriter';
 import { getLogger } from '../../../../platform/logging/sink';
 
 const logger = getLogger('ACTIVE_ANALYSES_COMMANDS');
@@ -67,29 +34,9 @@ type ActiveAnalysisCommandArg =
     | string
     | (SessionIdCarrier & { originalAnalysisItem?: SessionIdCarrier });
 
-/** The Git steps of the export wizard: a request to run, or the wizard stops. */
-type GitExportPrompt =
-    | { kind: 'cancelled' }
-    | { kind: 'request'; request: GitRevisionExportRequest };
-
-/** What the wizard decided; gitExportRequest is set exactly when selection.gitTimeline is. */
-interface ExportPlan {
-    sourcePath: string;
-    destinationPath: string;
-    selection: ExportSelection;
-    capabilities: AnalysisServerCapabilities;
-    gitExportRequest: GitRevisionExportRequest | undefined;
-}
-
-class ExportCancelledError extends Error {
-    public constructor() {
-        super('export-cancelled');
-    }
-}
-
 export class ActiveAnalysesCommands {
     private static instance: ActiveAnalysesCommands;
-    private commands: CommandRegistration[];
+    private commands: ExtensionCommandRegistration[];
 
     private constructor(
         private sessionRegistry: UnifiedSessionRegistry,
@@ -98,53 +45,53 @@ export class ActiveAnalysesCommands {
     ) {
         this.commands = [
             {
-                commandId: 'codeXR.analysis.activeAnalyses.showActions',
+                id: 'codeXR.analysis.activeAnalyses.showActions',
                 description: 'Show active analysis actions',
                 module: 'ANALYSIS',
                 errorMessage: 'Failed to show active analysis actions',
-                callback: this.showActions.bind(this),
+                handler: this.showActions.bind(this),
             },
             {
-                commandId: 'codeXR.analysis.activeAnalyses.showDetails',
+                id: 'codeXR.analysis.activeAnalyses.showDetails',
                 description: 'Show analysis details',
                 module: 'ANALYSIS',
                 errorMessage: 'Failed to show analysis details',
-                callback: this.showDetails.bind(this),
+                handler: this.showDetails.bind(this),
             },
             {
-                commandId: 'codeXR.analysis.activeAnalyses.retry',
+                id: 'codeXR.analysis.activeAnalyses.retry',
                 description: 'Try a failed analysis again',
                 module: 'ANALYSIS',
                 errorMessage: 'Failed to try the analysis again',
-                callback: this.retryAnalysis.bind(this),
+                handler: this.retryAnalysis.bind(this),
             },
             {
-                commandId: 'codeXR.analysis.activeAnalyses.close',
+                id: 'codeXR.analysis.activeAnalyses.close',
                 description: 'Close analysis',
                 module: 'ANALYSIS',
                 errorMessage: 'Failed to close analysis',
-                callback: this.closeAnalysis.bind(this),
+                handler: this.closeAnalysis.bind(this),
             },
             {
-                commandId: 'codeXR.analysis.activeAnalyses.viewInBrowser',
+                id: 'codeXR.analysis.activeAnalyses.viewInBrowser',
                 description: 'Open analysis in browser',
                 module: 'ANALYSIS',
                 errorMessage: 'Failed to open analysis in browser',
-                callback: this.viewInBrowser.bind(this),
+                handler: this.viewInBrowser.bind(this),
             },
             {
-                commandId: 'codeXR.analysis.activeAnalyses.exportFolder',
+                id: 'codeXR.analysis.activeAnalyses.exportFolder',
                 description: 'Export analysis folder',
                 module: 'ANALYSIS',
                 errorMessage: 'Failed to export analysis folder',
-                callback: this.exportFolder.bind(this),
+                handler: this.exportFolder.bind(this),
             },
             {
-                commandId: 'codeXR.analysis.activeAnalyses.refresh',
+                id: 'codeXR.analysis.activeAnalyses.refresh',
                 description: 'Refresh active analyses',
                 module: 'ANALYSIS',
                 errorMessage: 'Failed to refresh active analyses',
-                callback: this.refreshAnalyses.bind(this),
+                handler: this.refreshAnalyses.bind(this),
             },
         ];
     }
@@ -167,7 +114,7 @@ export class ActiveAnalysesCommands {
         return ActiveAnalysesCommands.instance;
     }
 
-    public getCommandRegistrations(): CommandRegistration[] {
+    public getCommandRegistrations(): ExtensionCommandRegistration[] {
         return [...this.commands];
     }
 
@@ -373,385 +320,9 @@ export class ActiveAnalysesCommands {
             void vscode.window.showErrorMessage('No analysis output folder is available to export');
             return;
         }
-
-        // The modal comes first: what goes into the copy decides how long the
-        // export takes, so the user chooses before picking a destination.
-        const capabilities = resolveAnalysisServerCapabilities(session.analysisMode);
-        const selection = interpretExportSelection(await vscode.window.showQuickPick(
-            buildExportModeItems(capabilities),
-            {
-                canPickMany: true,
-                title: 'Export Analysis Folder: choose the analyses to include',
-                placeHolder: 'Normal is always included; the git analyses pre-compute the whole timeline',
-            },
-        ));
-        if (selection.cancelled) {
-            return;
-        }
-
-        let gitExportRequest: GitRevisionExportRequest | undefined;
-        if (selection.gitTimeline) {
-            const gitPrompt = await this.promptGitExportRequest(session, selection);
-            if (gitPrompt.kind === 'cancelled') {
-                return;
-            }
-            gitExportRequest = gitPrompt.request;
-        }
-
-        const destinationPath = await this.chooseExportDestination(session, sourcePath);
-        if (!destinationPath) {
-            return;
-        }
-        await this.writeExportPackage(session, {
-            sourcePath,
-            destinationPath,
-            selection,
-            capabilities,
-            gitExportRequest,
-        });
-    }
-
-    /**
-     * The Git timeline steps of the export wizard: preflight, history range,
-     * N, performance and the modal 'Continue Export'. Every dismissal and
-     * every failure (already reported) is `cancelled`.
-     */
-    private async promptGitExportRequest(
-        session: UnifiedAnalysisSession,
-        selection: ExportSelection,
-    ): Promise<GitExportPrompt> {
-        try {
-            const preflight = await inspectGitRevisionExport(this.extensionContext, session);
-            if (preflight.commitCount < 1) {
-                void vscode.window.showErrorMessage(
-                    'Historical comparison and Project evolution need at least one Git commit to export.',
-                );
-                return { kind: 'cancelled' };
-            }
-            const scope = await this.promptGitRevisionScope(preflight.commitCount);
-            if (!scope) {
-                return { kind: 'cancelled' };
-            }
-
-            const balancedPlan = calculateGitExportWorkerPlan('balanced');
-            const maximumPlan = calculateGitExportWorkerPlan('maximum');
-            const performanceItem = await vscode.window.showQuickPick([
-                {
-                    label: `Balanced — ${balancedPlan.workerCount} workers`,
-                    description: 'Keeps CPU and memory available for VS Code',
-                    profile: 'balanced' as GitExportPerformanceProfile,
-                },
-                {
-                    label: `Maximum speed — ${maximumPlan.workerCount} workers`,
-                    description: 'Uses the highest safe local concurrency',
-                    profile: 'maximum' as GitExportPerformanceProfile,
-                },
-            ], {
-                title: 'Export Git timeline: choose performance',
-                placeHolder: 'Workers are persistent and analyze distinct Git files in parallel',
-            });
-            if (!performanceItem) {
-                return { kind: 'cancelled' };
-            }
-
-            const selectedCount = scope.kind === 'all'
-                ? preflight.commitCount
-                : scope.count;
-            const selectedPlan = performanceItem.profile === 'maximum'
-                ? maximumPlan
-                : balancedPlan;
-            if (!(await this.confirmGitExport(selection, selectedCount, selectedPlan.workerCount))) {
-                return { kind: 'cancelled' };
-            }
-            return { kind: 'request', request: { scope, performanceProfile: performanceItem.profile } };
-        } catch (error) {
-            void vscode.window.showErrorMessage(
-                `The Git timeline cannot be exported: ${error instanceof Error ? error.message : String(error)}`,
-            );
-            return { kind: 'cancelled' };
-        }
-    }
-
-    /** The modal confirmation; true only on 'Continue Export'. */
-    private async confirmGitExport(
-        selection: ExportSelection,
-        selectedCount: number,
-        workerCount: number,
-    ): Promise<boolean> {
-        const gitModeNames = [
-            selection.historicalComparison ? 'Historical comparison' : '',
-            selection.projectEvolution ? 'Project evolution' : '',
-        ].filter(Boolean).join(' and ');
-        const confirmation = await vscode.window.showWarningMessage(
-            `${gitModeNames} will export ${selectedCount.toLocaleString()} Git commits`
-            + ` plus the working copy using ${workerCount} persistent workers. `
-            + 'Unchanged Git files are analyzed once and shared across revisions.',
-            { modal: true },
-            'Continue Export',
-        );
-        return confirmation === 'Continue Export';
-    }
-
-    /** History range, then N for "latest"; undefined when either is dismissed. */
-    private async promptGitRevisionScope(commitCount: number): Promise<GitRevisionScope | undefined> {
-        const scopeItem = await vscode.window.showQuickPick([
-            {
-                label: `Entire history of the checked-out branch — ${commitCount.toLocaleString()} commits`,
-                description: 'Every commit of HEAD from the first one (first parent: a merge is one step)',
-                scope: { kind: 'all' } as GitRevisionScope,
-            },
-            {
-                label: 'Only the latest N commits…',
-                description: 'The newest commits of the checked-out branch; the working copy is added separately',
-                scope: { kind: 'latest', count: 1 } as GitRevisionScope,
-            },
-        ], {
-            title: 'Export Git timeline: choose history range',
-            placeHolder: `${commitCount.toLocaleString()} commits on the checked-out branch. Other branches, stashes and notes are not exported.`,
-        });
-        if (!scopeItem) {
-            return undefined;
-        }
-        if (scopeItem.scope.kind !== 'latest') {
-            return scopeItem.scope;
-        }
-        const rawCount = await vscode.window.showInputBox({
-            title: 'Export Git timeline: number of latest commits',
-            prompt: `Enter a value from 1 to ${commitCount.toLocaleString()}.`
-                + ' The working copy is included in addition to this number.',
-            value: String(Math.min(100, commitCount)),
-            validateInput: (value) => {
-                const count = Number(value);
-                return Number.isInteger(count)
-                    && count >= 1
-                    && count <= commitCount
-                    ? undefined
-                    : `Enter a whole number between 1 and ${commitCount}.`;
-            },
-        });
-        if (rawCount === undefined) {
-            return undefined;
-        }
-        return validateGitRevisionScope(
-            { kind: 'latest', count: Number(rawCount) },
-            commitCount,
-        );
-    }
-
-    /** The destination picker; refuses (and reports) a folder that already exists. */
-    private async chooseExportDestination(
-        session: UnifiedAnalysisSession,
-        sourcePath: string,
-    ): Promise<string | undefined> {
-        const selectedFolder = await vscode.window.showOpenDialog({
-            canSelectFiles: false,
-            canSelectFolders: true,
-            canSelectMany: false,
-            openLabel: 'Select Export Destination',
-            title: 'Choose where to copy the analysis folder',
-        });
-
-        if (!selectedFolder || selectedFolder.length === 0) {
-            return undefined;
-        }
-
-        const exportFolderName = session.outputDirectory || path.basename(sourcePath);
-        const destinationPath = path.join(selectedFolder[0].fsPath, exportFolderName);
-
-        if (fs.existsSync(destinationPath)) {
-            void vscode.window.showWarningMessage(
-                `The destination folder already exists: ${destinationPath}. Choose a different location or remove the existing folder first.`,
-            );
-            return undefined;
-        }
-        return destinationPath;
-    }
-
-    /**
-     * Stage, post-process and atomically publish the copy, then report. Any
-     * failure or cancellation aborts the transaction, so nothing partial is
-     * ever published.
-     */
-    private async writeExportPackage(session: UnifiedAnalysisSession, plan: ExportPlan): Promise<void> {
-        const { sourcePath, destinationPath, selection, capabilities } = plan;
-        const capturedViewState = analysisRefreshCoordinator.getViewState(session.id);
-        let transaction: ExportPackageTransaction | undefined;
-        try {
-            if (
-                selection.dependencyGraph
-                && capabilities.dependencyGraph
-                && !this.hasDependencyDataset(sourcePath)
-            ) {
-                const dependencyFailure = await this.pregenerateDependencyDataset(
-                    session.id,
-                    sourcePath,
-                );
-                if (dependencyFailure) {
-                    throw new Error(dependencyFailure);
-                }
-            }
-
-            transaction = await beginExportPackageTransaction(sourcePath, destinationPath);
-            const stagingPath = transaction.stagingPath;
-            await pruneExportPackage(stagingPath, selection);
-            await configureOfflineExportHtml(stagingPath);
-
-            // Everything below touches the DESTINATION copy only.
-            await relativizeExportArtifacts(stagingPath);
-            let gitCounts = { analyzedRevisions: 0, partialGitSources: 0 };
-            if (isXrSceneFolder(stagingPath)) {
-                gitCounts = await this.completeXrExport(session, stagingPath, plan, capturedViewState);
-            }
-
-            await hideLocalPaths(stagingPath, session);
-            await publishExportPackage(transaction);
-            this.reportExportPublished(destinationPath, gitCounts.analyzedRevisions, gitCounts.partialGitSources);
-        } catch (error) {
-            await abortExportPackage(transaction);
-            if (error instanceof ExportCancelledError) {
-                void vscode.window.showInformationMessage(
-                    'Analysis export cancelled. No partial folder was published.',
-                );
-            } else {
-                void vscode.window.showErrorMessage(
-                    `Failed to export analysis folder: ${error instanceof Error ? error.message : String(error)}`,
-                );
-            }
-        }
-    }
-
-    /**
-     * XR scene staging: fresh runtimes, the shared Git timeline pass (one pass
-     * serves both historical comparison and project evolution offline), then
-     * the manifest, README and package validation.
-     */
-    private async completeXrExport(
-        session: UnifiedAnalysisSession,
-        stagingPath: string,
-        plan: ExportPlan,
-        capturedViewState: ReturnType<typeof analysisRefreshCoordinator.getViewState>,
-    ): Promise<{ analyzedRevisions: number; partialGitSources: number }> {
-        const { selection, capabilities, gitExportRequest } = plan;
-        await refreshRuntimeCopies(stagingPath, this.extensionContext.extensionPath);
-
-        // gitExportRequest is set exactly when selection.gitTimeline is (exportFolder).
-        const gitOutcome = gitExportRequest
-            ? await this.exportGitTimeline(session, stagingPath, gitExportRequest)
-            : undefined;
-
-        const manifest = await buildExportManifest(stagingPath, {
-            target: {
-                name: session.targetName || path.basename(session.targetPath || '') || 'analysis',
-                type: session.targetType || 'directory',
-                analysisMode: session.analysisMode || 'XR',
-            },
-            serverCapabilities: capabilities,
-            viewState: {
-                mode: String(capturedViewState.mode || 'single'),
-                controllerView: capturedViewState.controllerView,
-            },
-            gitData: gitOutcome?.gitData,
-            gitDataFailureReason: gitOutcome?.failureReason,
-            gitDataSelected: selection.gitTimeline,
-            selectedModes: selection,
-        });
-        await writeExportReadme(stagingPath, manifest);
-        await validateExportPackage(stagingPath, manifest);
-        return {
-            analyzedRevisions: gitOutcome?.gitData?.analyzedRevisionCount || 0,
-            partialGitSources: gitOutcome?.gitData?.skippedRevisions?.length || 0,
-        };
-    }
-
-    /**
-     * Git timeline pre-analysis: one shared pass serves both historical
-     * comparison and project evolution offline. A cancelled pass, or one
-     * without usable revisions, aborts the whole export.
-     */
-    private async exportGitTimeline(
-        session: UnifiedAnalysisSession,
-        stagingPath: string,
-        gitExportRequest: GitRevisionExportRequest,
-    ): Promise<GitExportOutcome> {
-        const gitOutcome = await vscode.window.withProgress(
-            {
-                location: vscode.ProgressLocation.Notification,
-                title: 'Code-XR: analyzing the complete Git timeline for the export…',
-                cancellable: true,
-            },
-            (progress, token) => exportGitRevisionData(
-                this.extensionContext,
-                session,
-                stagingPath,
-                gitExportRequest,
-                { progress, token },
-            ),
-        );
-        if (gitOutcome.cancelled) {
-            throw new ExportCancelledError();
-        }
-        if (!gitOutcome.gitData) {
-            throw new Error(
-                gitOutcome.failureReason
-                || 'The Git timeline did not produce enough usable revisions.',
-            );
-        }
-        return gitOutcome;
-    }
-
-    private reportExportPublished(destinationPath: string, analyzedRevisions: number, partialGitSources: number): void {
-        const revisionsNote = analyzedRevisions
-            ? ` ${analyzedRevisions} git revisions travel with it.`
-            : '';
-        const partialNote = partialGitSources
-            ? ` ${partialGitSources} revision source(s) were discarded because they had no usable data; details are listed in the manifest.`
-            : '';
-        const completionMessage = `Analysis folder exported to ${destinationPath}.${revisionsNote}${partialNote} `
-            + 'Serve it with any static HTTP server (e.g. "npx serve") to open it outside VS Code.';
-        if (partialGitSources) {
-            void vscode.window.showWarningMessage(completionMessage);
-        } else {
-            void vscode.window.showInformationMessage(completionMessage);
-        }
-    }
-
-    private hasDependencyDataset(sourcePath: string): boolean {
-        const dependenciesDir = path.join(sourcePath, 'dependencies');
-        if (!fs.existsSync(dependenciesDir)) {
-            return false;
-        }
-        return fs.readdirSync(dependenciesDir)
-            .some((name) => /^dependency-graph-\d+\.json$/.test(name));
-    }
-
-    /**
-     * Run the same dependency analysis the in-scene "dependency graph" mode
-     * would trigger, and wait for it, so the export ships a usable dataset.
-     * Returns a reason string when the dataset could not be produced. A
-     * selected mode is a package invariant, so the transaction then aborts.
-     */
-    private async pregenerateDependencyDataset(
-        sessionId: string,
-        sourcePath: string,
-    ): Promise<string | undefined> {
-        try {
-            await vscode.window.withProgress(
-                {
-                    location: vscode.ProgressLocation.Notification,
-                    title: 'Code-XR: preparing export (analyzing dependencies)…',
-                },
-                () => analysisRefreshCoordinator.forceRefreshModeAndWait(
-                    sessionId,
-                    'dependency-graph',
-                    600_000,
-                ),
-            );
-            if (!this.hasDependencyDataset(sourcePath)) {
-                return 'The dependency analysis completed without producing an exportable dataset.';
-            }
-            return undefined;
-        } catch (error) {
-            return `The dependency analysis failed during export: ${error instanceof Error ? error.message : String(error)}`;
+        const plan = await askExportPlan(this.extensionContext, session, sourcePath);
+        if (plan) {
+            await writeExportPackage(this.extensionContext, session, plan);
         }
     }
 

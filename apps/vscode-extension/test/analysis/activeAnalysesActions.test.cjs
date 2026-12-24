@@ -40,6 +40,12 @@ test('Active Analyses tree items use showActions on left click', () => {
     assert.match(dataService, /Left-click to show available actions/);
 });
 
+/** The export: its questions, then the write. */
+function readExportSource() {
+    return ['exportAnalysisPlan.ts', 'exportAnalysisWriter.ts']
+        .map((file) => readProjectFile('src', 'features', 'analysis', 'sections', 'active-analyses', file)).join('\n');
+}
+
 test('Active Analyses commands implement quick pick actions and recursive export from savedFilesPath first', () => {
     const source = readProjectFile(
         'src',
@@ -50,13 +56,14 @@ test('Active Analyses commands implement quick pick actions and recursive export
         'activeAnalysesCommands.ts',
     );
 
-    assert.match(source, /commandId: 'codeXR\.analysis\.activeAnalyses\.showActions'/);
-    assert.match(source, /commandId: 'codeXR\.analysis\.activeAnalyses\.exportFolder'/);
+    assert.match(source, /id: 'codeXR\.analysis\.activeAnalyses\.showActions'/);
+    assert.match(source, /id: 'codeXR\.analysis\.activeAnalyses\.exportFolder'/);
     assert.match(source, /showQuickPick\(quickPickItems/);
     assert.match(source, /session\.savedFilesPath && fs\.existsSync\(session\.savedFilesPath\)/);
     assert.match(source, /session\.outputPath && fs\.existsSync\(session\.outputPath\)/);
-    assert.match(source, /beginExportPackageTransaction\(sourcePath, destinationPath\)/);
-    assert.match(source, /publishExportPackage\(transaction\)/);
+    assert.match(source, /const plan = await askExportPlan\([\s\S]*if \(plan\) \{\s*await writeExportPackage\(/);
+    assert.match(readExportSource(), /beginExportPackageTransaction\(sourcePath, destinationPath\)/);
+    assert.match(readExportSource(), /publishExportPackage\(transaction\)/);
 });
 
 test('Active Analyses command registration injects ExtensionContext into its singleton', () => {
@@ -92,20 +99,13 @@ test('Active Analyses command registration injects ExtensionContext into its sin
 });
 
 test('Export produces a self-contained copy: dependency pre-generation plus destination-only post-processing', () => {
-    const source = readProjectFile(
-        'src',
-        'features',
-        'analysis',
-        'sections',
-        'active-analyses',
-        'activeAnalysesCommands.ts',
-    );
+    const source = readExportSource();
 
     // Scope A: a missing dependency dataset is generated BEFORE the copy,
     // gated on the mode's capability, behind a progress notification with a
     // timeout that lets the export continue.
     assert.match(source, /resolveAnalysisServerCapabilities\(session\.analysisMode\)/);
-    assert.match(source, /capabilities\.dependencyGraph\s*&&\s*!this\.hasDependencyDataset\(sourcePath\)/);
+    assert.match(source, /capabilities\.dependencyGraph\s*&&\s*!hasDependencyDataset\(sourcePath\)/);
     assert.match(source, /forceRefreshModeAndWait\(\s*sessionId,\s*'dependency-graph'/);
     assert.match(source, /withProgress\(/);
     assert.match(source, /\/\^dependency-graph-\\d\+\\\.json\$\//);
@@ -117,7 +117,7 @@ test('Export produces a self-contained copy: dependency pre-generation plus dest
     assert.match(source, /relativizeExportArtifacts\(stagingPath\)/);
     assert.match(
         source,
-        /refreshRuntimeCopies\(stagingPath, this\.extensionContext\.extensionPath\)/,
+        /refreshRuntimeCopies\(stagingPath, context\.extensionPath\)/,
     );
     assert.match(source, /buildExportManifest\(stagingPath, \{/);
     assert.match(source, /writeExportReadme\(stagingPath, manifest\)/);
@@ -138,21 +138,14 @@ test('Export produces a self-contained copy: dependency pre-generation plus dest
 });
 
 test('the export modal decides what ships, before the destination is picked', () => {
-    const source = readProjectFile(
-        'src',
-        'features',
-        'analysis',
-        'sections',
-        'active-analyses',
-        'activeAnalysesCommands.ts',
-    );
+    const source = readExportSource();
 
     // Modal wiring: multi-select, interpreted, cancel aborts before the
     // destination dialog; dependency pregeneration and the git timeline step
     // are both gated on the selection.
     assert.match(source, /canPickMany: true/);
     assert.match(source, /interpretExportSelection\(await vscode\.window\.showQuickPick\(/);
-    assert.match(source, /if \(selection\.cancelled\) \{\s*return;\s*\}/);
+    assert.match(source, /if \(selection\.cancelled\) \{\s*return undefined;\s*\}/);
     const modalIndex = source.indexOf('canPickMany: true');
     const destinationIndex = source.indexOf("openLabel: 'Select Export Destination'");
     assert.ok(modalIndex > -1 && destinationIndex > -1 && modalIndex < destinationIndex,

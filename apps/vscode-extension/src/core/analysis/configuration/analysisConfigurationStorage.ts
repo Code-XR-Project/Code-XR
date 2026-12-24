@@ -275,14 +275,6 @@ export class AnalysisConfigurationStorage {
     }
 
     /**
-     * Reset configuration to defaults
-     */
-    public async resetConfiguration(): Promise<void> {
-        await this.saveConfiguration(DEFAULT_ANALYSIS_CONFIGURATION);
-        this.cachedConfiguration = null; // Clear cache
-    }
-
-    /**
      * Get configuration file path for debugging
      */
     public getConfigurationFilePath(): string {
@@ -316,26 +308,11 @@ export class AnalysisConfigurationStorage {
     }
 
     /**
-     * Force reload configuration from disk (bypassing cache)
-     */
-    public async forceReloadConfiguration(): Promise<AnalysisConfiguration> {
-        this.cachedConfiguration = null;
-        return await this.loadConfiguration();
-    }
-
-    /**
      * Get chart type for file analysis
      */
     public async getChartTypeFile(): Promise<ChartType> {
         const config = await this.loadConfiguration();
         return String(config.chartTypeFile) === 'codexr-boats' ? 'boats' : config.chartTypeFile;
-    }
-
-    /**
-     * Set chart type for file analysis
-     */
-    public async setChartTypeFile(chartType: ChartType): Promise<void> {
-        await this.updateConfiguration({ chartTypeFile: chartType });
     }
 
     /**
@@ -371,20 +348,6 @@ export class AnalysisConfigurationStorage {
     }
 
     /**
-     * Get current analysis mode (alias for getAnalysisFileMode for compatibility)
-     */
-    public async getAnalysisMode(): Promise<AnalysisFileMode> {
-        return await this.getAnalysisFileMode();
-    }
-
-    /**
-     * Set analysis mode (alias for setAnalysisFileMode for compatibility)
-     */
-    public async setAnalysisMode(mode: AnalysisFileMode): Promise<void> {
-        await this.setAnalysisFileMode(mode);
-    }
-
-    /**
      * Get Files by Language sorting configuration
      */
     public async getFilesByLanguageSorting(): Promise<FilesByLanguageSortingConfig> {
@@ -410,13 +373,6 @@ export class AnalysisConfigurationStorage {
     public async getDirectoryChartType(): Promise<ChartType> {
         const config = await this.loadConfiguration();
         return String(config.chartTypeDirectory) === 'codexr-boats' ? 'boats' : config.chartTypeDirectory;
-    }
-
-    /**
-     * Set chart type for directory analysis
-     */
-    public async setDirectoryChartType(chartType: ChartType): Promise<void> {
-        await this.updateConfiguration({ chartTypeDirectory: chartType });
     }
 
     // ============================================================================
@@ -447,17 +403,4 @@ export class AnalysisConfigurationStorage {
             visibleByDefault: config.xrBabiaUi.visibleByDefault !== false,
         };
     }
-
-    /**
-     * Set XR Babia UI configuration.
-     */
-    public async setXRBabiaUiConfig(value: XRBabiaUiConfig): Promise<void> {
-        await this.updateConfiguration({
-            xrBabiaUi: {
-                visibleByDefault: value.visibleByDefault !== false,
-            },
-        });
-    }
-
 }
-

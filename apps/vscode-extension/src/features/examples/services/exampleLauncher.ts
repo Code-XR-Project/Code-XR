@@ -36,11 +36,12 @@ export class ExampleLauncher {
             errors: []
         };
 
-        try {            let workspaceRoot = this.context.extensionPath;
+        try {
+            let workspaceRoot = this.context.extensionPath;
             let chartsPath = path.join(workspaceRoot, 'examples', 'charts');
             logger.debug(() => `Resolved extension root: ${workspaceRoot}`);
             if (!fs.existsSync(chartsPath)) {
-                // Method 3: Try to find from VS Code workspace folders as fallback
+                // Not packaged with the extension: look in the workspace folders.
                 const workspaceRoots = vscode.workspace.workspaceFolders;
                 if (workspaceRoots && workspaceRoots.length > 0) {
                     const potentialCodeXRRoot = workspaceRoots.find(folder => 
@@ -62,9 +63,8 @@ export class ExampleLauncher {
                     return result;
                 }
             }
-            
+
             logger.debug(() => `Using workspace root: ${workspaceRoot}`);
-            
             logger.debug(() => `Scanning charts directory: ${chartsPath}`);
 
             if (!fs.existsSync(chartsPath)) {

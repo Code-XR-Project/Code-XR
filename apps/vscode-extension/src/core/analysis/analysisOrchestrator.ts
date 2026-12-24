@@ -127,17 +127,4 @@ export class AnalysisOrchestrator {
             throw error;
         }
     }
-    
-    /**
-     * Get analysis type identifier for the given parameters
-     */
-    static getAnalysisTypeId(analysisMode: AnalysisMode, targetType: TargetType, isDeep: boolean): string {
-        const modePrefix = analysisMode === 'LivePanel' ? 'LP' : 
-                          analysisMode === 'XR' ? 'XR' : 
-                          analysisMode === 'VisualizeDOM' ? 'DOM' : 'UNKNOWN';
-        const targetPrefix = targetType === 'file' ? 'File' : 'Dir';
-        const depthSuffix = isDeep ? 'Deep' : '';
-        
-        return `${modePrefix}_${targetPrefix}${depthSuffix}`;
-    }
 }

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 
 from code_metrics.lexer import Token
@@ -104,7 +103,3 @@ def split_params(tokens: list[Token], ignore: tuple[str, ...] = ()) -> list[list
             continue
         cleaned.append(param)
     return cleaned
-
-
-def normalize_space(text: str) -> str:
-    return re.sub(r'\s+', '', text or '')

@@ -409,13 +409,6 @@ export class VisualizationSettingsInteractionHandler {
     }
 
     /**
-     * Get current storage instance for external access
-     */
-    public getStorage(): VisualizationSettingsStorage {
-        return this.storage;
-    }
-
-    /**
      * Cleanup resources
      */
     public dispose(): void {

@@ -15,7 +15,6 @@ const logger = getLogger('SESSION_WATCHER_MANAGER');
 interface ManagedWatcher {
     startWatching(): Promise<string | null>;
     stopWatching(): void | Promise<void>;
-    getWatchedFilesCount?(): number;
     updateDebounceConfiguration?(): Promise<void>;
     reconcileNow?(): Promise<boolean>;
 }
@@ -27,9 +26,7 @@ export class SessionWatcherManager {
 
     async startWatchingSession(session: UnifiedAnalysisSession): Promise<string | null> {
         try {
-            if (SessionWatcherManager.activeWatchers.has(session.id)) {
-                await this.stopWatchingSession(session.id);
-            }
+            await SessionWatcherManager.stopSession(session.id);
 
             if (!fs.existsSync(session.targetPath)) {
                 logger.error(`Target does not exist: ${session.targetPath}`);
@@ -61,34 +58,7 @@ export class SessionWatcherManager {
         }
     }
 
-    async stopWatchingSession(sessionId: string): Promise<boolean> {
-        try {
-            const orchestrator = SessionWatcherManager.activeWatchers.get(sessionId);
-            if (!orchestrator) {
-                return false;
-            }
-
-            await orchestrator.stopWatching();
-            SessionWatcherManager.activeWatchers.delete(sessionId);
-            return true;
-        } catch (error) {
-            logger.error(`Error stopping watcher for session ${sessionId}:`, error);
-            return false;
-        }
-    }
-
-    async stopAllWatchers(): Promise<number> {
-        let stoppedCount = 0;
-        for (const sessionId of Array.from(SessionWatcherManager.activeWatchers.keys())) {
-            if (await this.stopWatchingSession(sessionId)) {
-                stoppedCount++;
-            }
-        }
-
-        return stoppedCount;
-    }
-
-    async updateAllWatcherConfigurations(): Promise<number> {
+    static async refreshActiveWatcherConfigurations(): Promise<number> {
         let updatedCount = 0;
 
         for (const [sessionId, orchestrator] of SessionWatcherManager.activeWatchers) {
@@ -107,12 +77,7 @@ export class SessionWatcherManager {
         return updatedCount;
     }
 
-    static async refreshActiveWatcherConfigurations(context: CoreContext): Promise<number> {
-        const manager = new SessionWatcherManager(context);
-        return manager.updateAllWatcherConfigurations();
-    }
-
-    /** Stops a session's watcher, if it has one (#399: closing an analysis from a host). */
+    /** Stops a session's watcher, if it has one. */
     static async stopSession(sessionId: string): Promise<boolean> {
         const watcher = SessionWatcherManager.activeWatchers.get(sessionId);
         if (!watcher) {
@@ -134,20 +99,5 @@ export class SessionWatcherManager {
             return false;
         }
         return watcher.reconcileNow();
-    }
-
-    getActiveWatchersInfo(): { sessionId: string; count: number }[] {
-        const info: { sessionId: string; count: number }[] = [];
-
-        for (const [sessionId, orchestrator] of SessionWatcherManager.activeWatchers) {
-            const count = orchestrator.getWatchedFilesCount ? orchestrator.getWatchedFilesCount() : 1;
-            info.push({ sessionId, count });
-        }
-
-        return info;
-    }
-
-    dispose(): void {
-        void this.stopAllWatchers();
     }
 }

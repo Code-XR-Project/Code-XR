@@ -97,7 +97,7 @@ class RepositoryAutomations implements vscode.Disposable {
             measure: async (commit, triggers) => {
                 const metrics = await measureCommit({
                     git: gitRun,
-                    functionMetrics: (target, kind, root) => this.python.executeFunctionMetrics(target, kind, root),
+                    measureFiles: (target, files) => this.python.executeFunctionMetricsForFiles(target, files),
                     dependencyGraph: (root) => this.python.executeDependencyAnalysis(root, 'directory', true),
                 }, { root: this.root, from: commit.base, to: commit.sha, files: commit.files, triggers, cyclesBefore: this.cycles });
                 if (metrics.cyclesAfter) {

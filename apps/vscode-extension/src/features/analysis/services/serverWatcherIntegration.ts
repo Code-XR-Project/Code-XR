@@ -19,11 +19,9 @@ const logger = getLogger('SERVER_WATCHER_INTEGRATION');
 export class ServerWatcherIntegration {
     private static instance: ServerWatcherIntegration;
     private context: vscode.ExtensionContext;
-    private sessionWatcherManager: SessionWatcherManager;
 
     private constructor(context: vscode.ExtensionContext) {
         this.context = context;
-        this.sessionWatcherManager = new SessionWatcherManager(context);
         logger.debug('Initializing service');
         this.setupServerEventListeners();
     }
@@ -99,7 +97,7 @@ export class ServerWatcherIntegration {
     private async stopFileWatcherForSession(sessionId: string, filePath: string): Promise<void> {
         try {
             logger.debug(() => `Stopping watchers for session ${sessionId}, target: ${filePath}`);
-            const sessionWatcherStopped = await this.sessionWatcherManager.stopWatchingSession(sessionId);
+            const sessionWatcherStopped = await SessionWatcherManager.stopSession(sessionId);
 
             if (sessionWatcherStopped) {
                 logger.debug(() => `Stopped session watcher for session ${sessionId}`);

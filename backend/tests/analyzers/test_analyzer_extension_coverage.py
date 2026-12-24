@@ -36,17 +36,20 @@ stderr debug lines.
 import contextlib
 import importlib.util
 import io
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 PYTHON_ROOT = PROJECT_ROOT / 'backend' / 'src'
+if str(PYTHON_ROOT / 'tools') not in sys.path:
+    sys.path.insert(0, str(PYTHON_ROOT / 'tools'))  # vue_script, which both analyzers import
 
 
 def _load_private(name, module_path):
-    # Loaded by path and never registered in sys.modules: the three modules are
-    # stdlib-only, and other suites swap the backend modules in sys.modules for
+    # Loaded by path and never registered in sys.modules: the three modules only
+    # import the stdlib and vue_script, and other suites swap the backend modules in sys.modules for
     # a sandbox. A private copy can neither leak into that
     # sandbox nor be evicted by it, whatever order discovery runs the suites in.
     spec = importlib.util.spec_from_file_location(name, module_path)

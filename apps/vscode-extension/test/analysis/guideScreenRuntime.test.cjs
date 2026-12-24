@@ -72,18 +72,13 @@ test('the XR guide screen is interactive, configurable, and safe without A-Frame
     assert.equal(runtime.getState().sectionIndex, total - 1);
 });
 
-test('both XR parsers ship the guide runtime and the served guide.html page', () => {
-    const fileParser = read('src/core/analysis/parsers/fileXRParser.ts');
-    const directoryParser = read('src/core/analysis/parsers/directoryXRParser.ts');
+test('the XR scene ships the guide runtime and the served guide.html page', () => {
+    const { XR_SCENE_ASSETS } = require('../../out/core/analysis/scene-assets/sceneAssets.js');
+    const shipped = XR_SCENE_ASSETS.map(({ outputName }) => outputName);
     const sceneTemplate = read('templates/xr/file/xr-visualization.html');
     const guidePage = read('templates/guide/guide.html');
 
-    assert.match(fileParser, /copyGuideScreenRuntimeToOutput/);
-    assert.match(fileParser, /copyGuidePageToOutput/);
-    assert.match(fileParser, /GUIDE_SCREEN_RUNTIME_OUTPUT_NAME/);
-    assert.match(fileParser, /GUIDE_PAGE_OUTPUT_NAME/);
-    assert.match(directoryParser, /readGuideScreenRuntimeContent/);
-    assert.match(directoryParser, /readGuidePageContent/);
+    assert.ok(shipped.includes('guideScreenRuntime.js') && shipped.includes('guide.html'));
     assert.match(sceneTemplate, /guideScreenRuntime\.js/);
     // The served page is a thin shell over the shared model — no duplicated copy.
     assert.match(guidePage, /src="\.\/guideScreenRuntime\.js"/);

@@ -119,7 +119,7 @@ What you say to the AI is recorded while you hold the key, or from "Code XR" unt
 | `agentSpeech.js` | `speakableText(markdown)` and the local-voices-only speaker |
 | `registration.js` | Keys (V, M, /, Esc, N), the reading queue (#1178), the buttons under the shared screen (`SCREEN_CONTROLS`, #1196), controller buttons, the model and voice cards, sending, public API `window.CodeXRVoiceRuntime`; closes the IIFE |
 
-It is injected into every XR analysis scene (file, directory and project analyses share `templates/xr/file/xr-visualization.html`): `src/core/analysis/scene-assets/voiceComponentAsset.ts`, the copy step and required list of `fileXRParser.ts`, the asset list of `directoryXRParser.ts`, and the script tag after the drill-down runtime. The DOM visualization scene does not load it. It owns no scene state and runs no scene action.
+It is injected into every XR analysis scene (file, directory and project analyses share `templates/xr/file/xr-visualization.html`): its row in `XR_SCENE_ASSETS` (`src/core/analysis/scene-assets/sceneAssets.ts`) and the script tag after the drill-down runtime. The DOM visualization scene does not load it. It owns no scene state and runs no scene action.
 
 ### API
 

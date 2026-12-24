@@ -1,11 +1,5 @@
-import * as path from 'path';
 import { TemplateHTMLProcessor, HTMLTemplateData } from '../../charts/processing/templateHTMLProcessor';
-import { CODEXR_AVATAR_RUNTIME_OUTPUT_NAME, readCodeXrAvatarRuntimeContent } from '../scene-assets/avatarComponentAsset';
-import { CODEXR_COLLABORATION_RUNTIME_OUTPUT_NAME, CODEXR_DOM_SCENE_COLLAB_RUNTIME_OUTPUT_NAME, readCodeXrCollaborationRuntimeContent, readCodeXrDomSceneCollaborationRuntimeContent } from '../scene-assets/collaborationComponentAsset';
-import { readVirtualScreenManagerRuntimeContent, VIRTUAL_SCREEN_MANAGER_RUNTIME_OUTPUT_NAME, readVirtualScreenRuntimeContent, VIRTUAL_SCREEN_RUNTIME_OUTPUT_NAME } from '../scene-assets/virtualScreenComponentAsset';
-import { readPointerPolicyRuntimeContent, POINTER_POLICY_RUNTIME_OUTPUT_NAME } from '../scene-assets/pointerPolicyComponentAsset';
-import { readImmersiveRigRuntimeContent, IMMERSIVE_RIG_RUNTIME_OUTPUT_NAME } from '../scene-assets/immersiveRigComponentAsset';
-import { readTextFontRuntimeContent, TEXT_FONT_RUNTIME_OUTPUT_NAME } from '../scene-assets/textFontComponentAsset';
+import { DOM_SCENE_ASSETS, readSceneAssets } from '../scene-assets/sceneAssets';
 import { getLogger } from '../../../platform/logging/sink';
 import type { CoreContext } from '../../host/hostPaths';
 
@@ -109,29 +103,10 @@ export class VisualizeDOMParser {
             // Add main.js from templateHTMLProcessor 
             resultFiles.set('main.js', jsContent);
             logger.debug(() => `Added main.js (${jsContent.length} chars)`);
-            // #664: the text font first, so every text in the scene can use it.
-            resultFiles.set(TEXT_FONT_RUNTIME_OUTPUT_NAME, await readTextFontRuntimeContent(this.context.extensionPath));
-            const avatarRuntime = await readCodeXrAvatarRuntimeContent(this.context.extensionPath);
-            resultFiles.set(CODEXR_AVATAR_RUNTIME_OUTPUT_NAME, avatarRuntime);
-            logger.debug(() => `Added ${CODEXR_AVATAR_RUNTIME_OUTPUT_NAME} (${avatarRuntime.length} chars)`);
-            const collaborationRuntime = await readCodeXrCollaborationRuntimeContent(this.context.extensionPath);
-            resultFiles.set(CODEXR_COLLABORATION_RUNTIME_OUTPUT_NAME, collaborationRuntime);
-            logger.debug(() => `Added ${CODEXR_COLLABORATION_RUNTIME_OUTPUT_NAME} (${collaborationRuntime.length} chars)`);
-            const virtualScreenRuntime = await readVirtualScreenRuntimeContent(this.context.extensionPath);
-            resultFiles.set(VIRTUAL_SCREEN_RUNTIME_OUTPUT_NAME, virtualScreenRuntime);
-            logger.debug(() => `Added ${VIRTUAL_SCREEN_RUNTIME_OUTPUT_NAME} (${virtualScreenRuntime.length} chars)`);
-            const virtualScreenManagerRuntime = await readVirtualScreenManagerRuntimeContent(this.context.extensionPath);
-            resultFiles.set(VIRTUAL_SCREEN_MANAGER_RUNTIME_OUTPUT_NAME, virtualScreenManagerRuntime);
-            logger.debug(() => `Added ${VIRTUAL_SCREEN_MANAGER_RUNTIME_OUTPUT_NAME} (${virtualScreenManagerRuntime.length} chars)`);
-            const domSceneCollaborationRuntime = await readCodeXrDomSceneCollaborationRuntimeContent(this.context.extensionPath);
-            resultFiles.set(CODEXR_DOM_SCENE_COLLAB_RUNTIME_OUTPUT_NAME, domSceneCollaborationRuntime);
-            logger.debug(() => `Added ${CODEXR_DOM_SCENE_COLLAB_RUNTIME_OUTPUT_NAME} (${domSceneCollaborationRuntime.length} chars)`);
-            const pointerPolicyRuntime = await readPointerPolicyRuntimeContent(this.context.extensionPath);
-            resultFiles.set(POINTER_POLICY_RUNTIME_OUTPUT_NAME, pointerPolicyRuntime);
-            logger.debug(() => `Added ${POINTER_POLICY_RUNTIME_OUTPUT_NAME} (${pointerPolicyRuntime.length} chars)`);
-            const immersiveRigRuntime = await readImmersiveRigRuntimeContent(this.context.extensionPath);
-            resultFiles.set(IMMERSIVE_RIG_RUNTIME_OUTPUT_NAME, immersiveRigRuntime);
-            logger.debug(() => `Added ${IMMERSIVE_RIG_RUNTIME_OUTPUT_NAME} (${immersiveRigRuntime.length} chars)`);
+            for (const [fileName, content] of await readSceneAssets(DOM_SCENE_ASSETS, this.context.extensionPath)) {
+                resultFiles.set(fileName, content);
+                logger.debug(() => `Added ${fileName} (${content.length} chars)`);
+            }
 
             logger.debug(() => `Successfully created Map with ${resultFiles.size} files`);
             return resultFiles;
@@ -141,34 +116,4 @@ export class VisualizeDOMParser {
             throw error;
         }
     }
-
-    /**
-     * Get supported file extensions for DOM visualization
-     */
-    public static getSupportedExtensions(): string[] {
-        return TemplateHTMLProcessor.getSupportedExtensions();
-    }
-
-    /**
-     * Validate if a file can be processed for DOM visualization
-     */
-    public static canProcessFile(filePath: string): boolean {
-        const supportedExtensions = this.getSupportedExtensions();
-        const fileExtension = path.extname(filePath).toLowerCase();
-        
-        logger.debug(() => `Checking if file can be processed: ${filePath}`);
-        logger.debug(() => `File extension: ${fileExtension}`);
-        
-        const canProcess = supportedExtensions.includes(fileExtension);
-        if (canProcess) {
-            logger.debug(() => `File ${filePath} can be processed`);
-        } else {
-            logger.debug(() => `File ${filePath} cannot be processed. Supported: ${supportedExtensions.join(', ')}`);
-        }
-        
-        return canProcess;
-    }
 }
-
-
-

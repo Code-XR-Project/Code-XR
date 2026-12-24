@@ -15,11 +15,6 @@ const { createFakeVscode, fakeExtensionContext, withFakeVscode } = require('../h
  * most lines of these files, and the 'invalid path resets' extraction folds the
  * five conditional resets that loadState() and updateSelectedJson() each spell
  * out into one helper. Both must leave every state below exactly as it is.
- *
- * Only members with a live caller in src/ are driven. The manager's
- * updateDimensionMapping(s), hasSelected*, getSelected*Name and reset(), and the
- * model's resetVisualizeDataState() and getStateSummary(), have none: pinning
- * them would only make deleting dead code look like a regression.
  */
 
 // The workspaceState key the configuration is saved under. Renaming it silently

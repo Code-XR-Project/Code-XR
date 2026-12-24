@@ -5,7 +5,7 @@
 
 import * as vscode from 'vscode';
 import { AnalysisOrchestrator } from '../../../../core/analysis/analysisOrchestrator';
-import { CommandRegistration } from '../../sections/settings/analysis-file-mode/analysisFileModeCommands';
+import type { ExtensionCommandRegistration } from '../../../../platform/commands/commandRegistry';
 import { getLogger } from '../../../../platform/logging/sink';
 
 const logger = getLogger('DIRECTORY_ANALYSIS_XR_COMMANDS');
@@ -13,33 +13,33 @@ const logger = getLogger('DIRECTORY_ANALYSIS_XR_COMMANDS');
 export class DirectoryAnalysisXRCommands {
     constructor(private context: vscode.ExtensionContext) {}
 
-    static getCommandRegistrations(context: vscode.ExtensionContext): CommandRegistration[] {
+    static getCommandRegistrations(context: vscode.ExtensionContext): ExtensionCommandRegistration[] {
         const commands = new DirectoryAnalysisXRCommands(context);
         return [
             {
-                commandId: 'codeXR.analysis.analyzeDirectoryXR',
-                callback: (uri?: vscode.Uri) => commands.analyzeDirectoryXR(uri),
+                id: 'codeXR.analysis.analyzeDirectoryXR',
+                handler: (uri?: vscode.Uri) => commands.analyzeDirectoryXR(uri),
                 description: 'Analyze directory in XR mode',
                 module: 'ANALYSIS',
                 errorMessage: 'Failed to analyze directory in XR mode'
             },
             {
-                commandId: 'codeXR.analysis.analyzeDirectoryXRDeep',
-                callback: (uri?: vscode.Uri) => commands.analyzeDirectoryXRDeep(uri),
+                id: 'codeXR.analysis.analyzeDirectoryXRDeep',
+                handler: (uri?: vscode.Uri) => commands.analyzeDirectoryXRDeep(uri),
                 description: 'Analyze directory in XR deep mode',
                 module: 'ANALYSIS',
                 errorMessage: 'Failed to analyze directory in XR deep mode'
             },
             {
-                commandId: 'codeXR.analysis.analyzeProjectXR',
-                callback: () => commands.analyzeProjectXR(),
+                id: 'codeXR.analysis.analyzeProjectXR',
+                handler: () => commands.analyzeProjectXR(),
                 description: 'Analyze project in XR mode',
                 module: 'ANALYSIS',
                 errorMessage: 'Failed to analyze project in XR mode'
             },
             {
-                commandId: 'codeXR.analysis.analyzeProjectXRDeep',
-                callback: () => commands.analyzeProjectXRDeep(),
+                id: 'codeXR.analysis.analyzeProjectXRDeep',
+                handler: () => commands.analyzeProjectXRDeep(),
                 description: 'Analyze project in XR deep mode',
                 module: 'ANALYSIS',
                 errorMessage: 'Failed to analyze project in XR deep mode'

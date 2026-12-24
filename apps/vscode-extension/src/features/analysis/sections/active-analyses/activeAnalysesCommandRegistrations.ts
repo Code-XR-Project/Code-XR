@@ -4,7 +4,7 @@
  */
 
 import * as vscode from 'vscode';
-import { CommandRegistration } from '../settings/analysis-file-mode/analysisFileModeCommands';
+import type { ExtensionCommandRegistration } from '../../../../platform/commands/commandRegistry';
 import { UnifiedSessionRegistry } from '../../../../core/analysis/session/sessionRegistry';
 import { ServerWatcherIntegration } from '../../services/serverWatcherIntegration';
 import { ActiveAnalysesCommands as ActiveAnalysesViewCommands } from './activeAnalysesCommands';
@@ -15,7 +15,7 @@ export class ActiveAnalysesCommandRegistrations {
     static getCommandRegistrations(
         context: vscode.ExtensionContext,
         _refreshCallback: () => void,
-    ): CommandRegistration[] {
+    ): ExtensionCommandRegistration[] {
         const sessionRegistry = UnifiedSessionRegistry.getInstance(context);
         const serverWatcher = ServerWatcherIntegration.getInstance(context);
         // This is the canonical command-registration path and therefore the

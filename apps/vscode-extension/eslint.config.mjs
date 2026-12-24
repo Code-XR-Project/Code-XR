@@ -147,19 +147,17 @@ export default [{
         "src/core/server/collaboration/roomSharedState.ts",
         "src/core/server/serverSettingsManager.ts",
         "src/features/visualize-data/model/visualizeDataState.ts",
-        "src/features/analysis/sections/settings/sharedDimensionMappingSettingCore.ts",
     ],
     rules: {
         "@typescript-eslint/prefer-nullish-coalescing": "off",
     },
 }, {
     // The lazy require() calls that stay (modernization.md §4): the eight in
-    // the tree provider are load-bearing (cleanup skill §4), and the other two
-    // defer a relative import to break a load-time module cycle.
+    // the tree provider are load-bearing (cleanup skill §4), and the other
+    // one defers a relative import to break a load-time module cycle.
     files: [
         "src/app/sidebar/ModularTreeDataProvider.ts",
         "src/core/analysis/watchers/directoryReAnalyzer.ts",
-        "src/core/charts/getVisualizationConfiguration.ts",
     ],
     rules: {
         "@typescript-eslint/no-require-imports": "off",

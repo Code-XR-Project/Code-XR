@@ -27,7 +27,6 @@ const MIGRATED = [
     'core/charts/settings/settingsFile.ts',
     'core/server/generatedHttpsCertificateManager.ts',
     'core/python-env/pythonEnvStorage.ts',
-    'core/analysis/utils/themeUtils.ts',
     // step 5: the visualization settings read globalState through GlobalStateContext
     'core/charts/settings/settingsStorage.ts',
     'core/charts/settings/settingsAccessors.ts',

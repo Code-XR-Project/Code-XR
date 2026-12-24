@@ -73,15 +73,3 @@ export async function assembleRuntimeContent(
     );
     return contents.join('\n');
 }
-
-export async function writeAssembledRuntimeToOutput(
-    extensionPath: string,
-    componentFolder: string,
-    outputName: string,
-    outputDirectory: string,
-): Promise<string> {
-    const content = await assembleRuntimeContent(extensionPath, componentFolder, outputName);
-    const outputPath = path.join(outputDirectory, outputName);
-    await fs.promises.writeFile(outputPath, content, 'utf8');
-    return outputPath;
-}

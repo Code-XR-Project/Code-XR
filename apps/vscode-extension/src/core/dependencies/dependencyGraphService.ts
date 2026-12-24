@@ -119,7 +119,7 @@ export class DependencyGraphService {
             this.resolveProjectRoot(targetPath),
         ));
         if (!result || result.error === true || !Array.isArray(result.nodes) || !Array.isArray(result.edges)) {
-            throw new Error(String(result?.message || 'File dependency analysis returned an invalid dataset.'));
+            throw new Error(String(result?.message || result?.error || 'File dependency analysis returned an invalid dataset.'));
         }
         const dataset: DependencyGraphDataset = {
             ...result,
@@ -209,7 +209,7 @@ export class DependencyGraphService {
             session.targetType === 'file' ? this.resolveProjectRoot(session.targetPath) : undefined,
         );
         if (!result || result.error === true || !Array.isArray(result.nodes) || !Array.isArray(result.edges)) {
-            throw new Error(String(result?.message || 'Dependency analysis returned an invalid dataset.'));
+            throw new Error(String(result?.message || result?.error || 'Dependency analysis returned an invalid dataset.'));
         }
 
         onProgress?.('Calculating graph metrics and cycles...');
