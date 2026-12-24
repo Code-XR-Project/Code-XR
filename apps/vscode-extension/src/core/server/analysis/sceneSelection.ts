@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { isSameOrInside } from '../../common/containment';
 import { getScenePreferences } from '../../charts/scenePreferences';
 import { SCENE_SELECTION_FILE, selectionDetails, type SceneSelection } from '../../agent-context/agentDataReports';
 import type { OpenInEditorSender } from './editorNavigation';
@@ -20,11 +21,6 @@ const logger = getLogger('SCENE_SELECTION');
  */
 export const SCENE_SELECTION_MESSAGE = 'scene-selection';
 
-function isInside(root: string, candidate: string): boolean {
-    const relative = path.relative(path.resolve(root), path.resolve(candidate));
-    return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
-}
-
 /** Whether the host's settings let the scene's selection reach the AI chat (on when the host set nothing). */
 export function sceneSelectionAllowed(preferences: object = getScenePreferences()): boolean {
     const agentData = (preferences as { agentData?: { sceneSelection?: unknown } }).agentData;
@@ -36,14 +32,14 @@ function placeInside(analysedFolder: string, requested: string): { relative: str
     const candidate = path.isAbsolute(requested)
         ? path.resolve(requested)
         : path.resolve(analysedFolder, ...requested.split(/[\\/]+/).filter((segment) => segment !== '' && segment !== '.'));
-    if (!isInside(analysedFolder, candidate)) {
+    if (!isSameOrInside(analysedFolder, candidate)) {
         return null;
     }
     try {
         const real = fs.realpathSync(candidate);
         const realRoot = fs.realpathSync(analysedFolder);
         const stat = fs.statSync(real);
-        if (!isInside(realRoot, real) || (!stat.isFile() && !stat.isDirectory())) {
+        if (!isSameOrInside(realRoot, real) || (!stat.isFile() && !stat.isDirectory())) {
             return null;
         }
         return { relative: path.relative(realRoot, real).split(path.sep).join('/'), folder: stat.isDirectory() };

@@ -1,6 +1,7 @@
 import * as childProcess from 'child_process';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { isSameOrInside } from '../../../core/common/containment';
 import { ExtensionCommandRegistration } from '../../../platform/commands/commandRegistry';
 import { REVIEW_FILE_NAME } from '../../../core/agent-review/reviewGuidelines';
 import { coversDescription, parseNameList, reviewGuidelineTargets, type ReviewGuidelineFolder, type ReviewGuidelineTarget } from '../services/reviewGuidelineTargets';
@@ -65,12 +66,8 @@ async function changedFiles(folder: vscode.WorkspaceFolder, api: GitApi | null):
     const root = folder.uri.fsPath;
     const repositories = api?.repositories ?? [];
     const inFolder = repositories.filter((repository) => {
-        const inside = (from: string, to: string): boolean => {
-            const relative = path.relative(from, to);
-            return !relative.startsWith('..') && !path.isAbsolute(relative);
-        };
         // The repository is in the folder, or the folder is in the repository.
-        return inside(root, repository.rootUri.fsPath) || inside(repository.rootUri.fsPath, root);
+        return isSameOrInside(root, repository.rootUri.fsPath) || isSameOrInside(repository.rootUri.fsPath, root);
     });
     if (inFolder.length > 0) {
         const files = new Set<string>();

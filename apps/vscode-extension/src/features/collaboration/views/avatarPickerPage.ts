@@ -1,3 +1,4 @@
+import { escapeHtml } from '../../../core/common/escapeHtml';
 import { AVATAR_GALLERY, isAvatarPreviewUri, type AvatarCard } from '../../../core/collaboration/avatarGallery';
 
 /**
@@ -21,10 +22,6 @@ export function isAvatarPickMessage(value: unknown): value is AvatarPickMessage 
         && (value as { type?: unknown }).type === 'pick'
         && typeof (value as { avatarId?: unknown }).avatarId === 'string'
         && AVATAR_GALLERY.some((card) => card.id === (value as { avatarId: string }).avatarId);
-}
-
-function escapeHtml(text: string): string {
-    return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 }
 
 function cardHtml(card: AvatarCard, selectedId: string): string {

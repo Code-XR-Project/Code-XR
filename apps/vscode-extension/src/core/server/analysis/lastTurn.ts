@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { slashPathInside } from '../../common/containment';
 import type { AgentTraceEvent } from '../../agent-flow/agentFlowModels';
 import { claudeSubagentTranscripts } from '../../agent-flow/agentTraceSources';
 import { ClaudeCodeTranscriptParser } from '../../agent-flow/claudeCodeTranscript';
@@ -93,8 +94,7 @@ class TurnFiles {
 }
 
 function insideRoot(root: string, file: string): string | null {
-    const relative = path.relative(path.resolve(root), path.resolve(root, file));
-    return relative === '' || relative.startsWith('..') || path.isAbsolute(relative) ? null : relative.split(path.sep).join('/');
+    return slashPathInside(root, path.resolve(root, file)) || null;
 }
 
 function readText(file: string): string | null {

@@ -10,7 +10,8 @@ const os = require('node:os');
 const path = require('node:path');
 
 const common = path.join(__dirname, '..', '..', 'out', 'core', 'common');
-const { relativeInside, isSameOrInside, isBelow } = require(path.join(common, 'containment.js'));
+const { relativeInside, slashPathInside, isSameOrInside, isBelow } = require(path.join(common, 'containment.js'));
+const { escapeHtml } = require(path.join(common, 'escapeHtml.js'));
 const { replaceFile } = require(path.join(common, 'replaceFile.js'));
 const { SerialQueue, KeyedSerialQueue } = require(path.join(common, 'serialTasks.js'));
 
@@ -106,4 +107,15 @@ test('KeyedSerialQueue: one key waits for itself, not for another, and is forgot
     assert.deepEqual(log, ['x1+', 'y', 'x1-', 'x2']);
     await tick(0);
     assert.equal(queue.size, 0);
+});
+
+test('slashPathInside gives forward slashes on both platforms, and null outside', () => {
+    assert.equal(slashPathInside('C:\\a', 'c:\\a\\b\\c.ts', path.win32), 'b/c.ts');
+    assert.equal(slashPathInside('/a', '/a/b/c.ts', path.posix), 'b/c.ts');
+    assert.equal(slashPathInside('/a', '/a', path.posix), '');
+    assert.equal(slashPathInside('/a', '/b', path.posix), null);
+});
+
+test('escapeHtml leaves nothing that can open a tag or close an attribute', () => {
+    assert.equal(escapeHtml(`<a href="x" title='y'>&amp;ñ`), '&#60;a href=&#34;x&#34; title=&#39;y&#39;&#62;&#38;amp;ñ');
 });

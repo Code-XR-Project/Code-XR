@@ -20,7 +20,8 @@ const core = (folder, name) => require(path.join(projectRoot, 'out', 'core', fol
 const { buildProjectBriefing } = core('briefing', 'projectBriefing.js');
 const { briefingLevel, singleOwnerIsNews } = core('briefing', 'briefingShared.js');
 const { briefingText, briefingAgentPrompt } = core('briefing', 'briefingText.js');
-const { briefingPageHtml, isBriefingAction, escapeHtml } = core('briefing', 'briefingPage.js');
+const { briefingPageHtml, isBriefingAction } = core('briefing', 'briefingPage.js');
+const { escapeHtml } = core('common', 'escapeHtml.js');
 const { readRiskSources } = core('agent-context', 'riskLens.js');
 // #1119: get_project_briefing is paused (not offered); its code is still tested from the full list.
 const { ALL_ANALYSIS_QUERIES } = core('agent-context', 'analysisQueries.js');

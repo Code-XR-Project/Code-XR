@@ -1,6 +1,7 @@
 import { BrowserWindow, clipboard, webContents, type WebContents } from '../host/desktop.ts';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { isBelow } from '@codexr/core/common/containment';
 import { AnalysisOrchestrator } from '@codexr/core/analysis/analysisOrchestrator';
 import { AnalysisConfigurationStorage } from '@codexr/core/analysis/configuration/analysisConfigurationStorage';
 import { analysisRefreshCoordinator } from '@codexr/core/analysis/refresh/analysisRefreshCoordinator';
@@ -782,10 +783,7 @@ export class AnalysisService {
             .filter((entry): entry is string => typeof entry === 'string' && entry !== '' && entry.length <= 4096 && !entry.includes('\0'))
             .slice(0, SCENE_NOTE_MAX_NOTES)
             .map((entry) => path.resolve(workspaceRoot, entry))
-            .filter((file) => {
-                const relative = path.relative(path.resolve(workspaceRoot), file);
-                return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
-            });
+            .filter((file) => isBelow(workspaceRoot, file));
         showSceneNoteMarkers(files, [scene.serverId]);
     }
 

@@ -1,3 +1,4 @@
+import { escapeHtml } from '../common/escapeHtml';
 import type { BriefingAnalysisLine, BriefingItem, BriefingSource, ProjectBriefing } from './briefingModels';
 import { isFeaturePaused } from '../analysis/launch/pausedFeatures';
 import { briefingStrings, type BriefingStrings } from './briefingLocale';
@@ -45,10 +46,6 @@ export function isBriefingAction(value: unknown, briefing?: ProjectBriefing): va
         return ITEMLESS_ACTIONS.includes(record['action'] as BriefingActionKind);
     }
     return typeof itemId === 'string' && (!briefing || briefing.items.some((item) => item.id === itemId));
-}
-
-export function escapeHtml(text: string): string {
-    return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 }
 
 /** Small line icons (24px grid, stroke = currentColor). */

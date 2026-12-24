@@ -1,3 +1,4 @@
+import { escapeHtml } from '../../common/escapeHtml';
 import type * as http from 'http';
 import { CODEXR_BRAND_MARK_SVG } from './brandMark';
 
@@ -269,12 +270,4 @@ export function sendGuestPage(response: http.ServerResponse, statusCode: number,
         'Content-Security-Policy': "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'",
     });
     response.end(html);
-}
-
-function escapeHtml(value: string): string {
-    return value
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
 }

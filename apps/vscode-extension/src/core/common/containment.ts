@@ -11,12 +11,17 @@ import * as path from 'path';
  */
 
 /** `path.win32` or `path.posix`, for a caller that names its platform. */
-export type PlatformPath = Pick<typeof path, 'relative' | 'isAbsolute'>;
+export type PlatformPath = Pick<typeof path, 'relative' | 'isAbsolute' | 'sep'>;
 
 /** The path of `candidate` below `root` with the platform's separators, '' for the root itself, null outside it. */
 export function relativeInside(root: string, candidate: string, platformPath: PlatformPath = path): string | null {
     const relative = platformPath.relative(root, candidate);
     return relative.startsWith('..') || platformPath.isAbsolute(relative) ? null : relative;
+}
+
+/** `relativeInside` with forward slashes, as scenes, agents and saved files name a path. */
+export function slashPathInside(root: string, candidate: string, platformPath: PlatformPath = path): string | null {
+    return relativeInside(root, candidate, platformPath)?.split(platformPath.sep).join('/') ?? null;
 }
 
 /** `candidate` is `root` or something below it. */

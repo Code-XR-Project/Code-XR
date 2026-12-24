@@ -93,6 +93,7 @@
       "core/common"
     ],
     "core/automations": [
+      "core/common",
       "core/dependencies",
       "core/metrics"
     ],
@@ -123,7 +124,9 @@
       "core/analysis",
       "core/host"
     ],
-    "core/drilldown": [],
+    "core/drilldown": [
+      "core/common"
+    ],
     "core/experiment": [
       "core/agent-flow",
       "platform"
@@ -195,6 +198,7 @@
     "core/xr": [],
     "features/active-servers": [
       "core/collaboration",
+      "core/common",
       "core/remote-access",
       "core/server",
       "core/xr",
@@ -236,6 +240,7 @@
     ],
     "features/collaboration": [
       "core/collaboration",
+      "core/common",
       "core/remote-access",
       "platform"
     ],

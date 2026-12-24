@@ -1,3 +1,5 @@
+import { isRecord } from '../common/jsonRecord';
+
 /**
  * #950 (M10): automations. An automation sends a prompt to a coding agent
  * when its trigger fires: on a schedule (every N minutes or hours, daily at a
@@ -84,10 +86,6 @@ export class AutomationValidationError extends Error {
 
 function fail(message: string): never {
     throw new AutomationValidationError(message);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function text(value: unknown, what: string, max: number): string {

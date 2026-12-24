@@ -2,6 +2,8 @@ import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as readline from 'node:readline';
+import { replaceFile } from '@codexr/core/common/replaceFile';
+import { SerialQueue } from '@codexr/core/common/serialTasks';
 import type {
     CodeXRHost,
     HostDisposable,
@@ -46,7 +48,7 @@ export interface HeadlessHostOptions {
 export class JsonFileStore implements HostKeyValueStore {
     private readonly file: string;
     private values: Record<string, unknown>;
-    private writing: Promise<void> = Promise.resolve();
+    private readonly writes = new SerialQueue();
 
     public constructor(file: string) {
         this.file = file;
@@ -75,13 +77,7 @@ export class JsonFileStore implements HostKeyValueStore {
             this.values[key] = value;
         }
         const text = JSON.stringify(this.values, null, 2);
-        this.writing = this.writing.catch(() => undefined).then(async () => {
-            await fs.promises.mkdir(path.dirname(this.file), { recursive: true });
-            const temporary = `${this.file}.${process.pid}.tmp`;
-            await fs.promises.writeFile(temporary, text);
-            await fs.promises.rename(temporary, this.file);
-        });
-        return this.writing;
+        return this.writes.run(() => replaceFile(this.file, text));
     }
 }
 

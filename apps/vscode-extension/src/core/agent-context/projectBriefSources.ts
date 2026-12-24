@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { relativeInside } from '../common/containment';
+import { slashPathInside } from '../common/containment';
 import { analysedFolderOf, readDependencyGraph, readMetrics, type DependencyGraph, type FileMetrics } from './analysisFiles';
 
 /**
@@ -73,7 +73,7 @@ async function readAnalysis(root: string, analysisDir: string): Promise<{ record
         return { records: null, graph: null };
     }
     const analysed = analysedFolderOf(records);
-    const prefix = analysed ? (relativeInside(root, analysed) ?? '').split(path.sep).join('/') : '';
+    const prefix = analysed ? slashPathInside(root, analysed) ?? '' : '';
     const read = await readDependencyGraph(analysisDir);
     return {
         records: records.map((record) => ({ ...record, relativePath: rootRelative(prefix, record.relativePath) })),

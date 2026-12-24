@@ -1,4 +1,4 @@
-import * as path from 'path';
+import { isSameOrInside } from '../../common/containment';
 import { listActiveAnalyses, type ActiveAnalysisSummary } from '../../analysis/session/activeAnalyses';
 import { UnifiedSessionRegistry } from '../../analysis/session/sessionRegistry';
 import { SessionWatcherManager } from '../../analysis/watchers/sessionWatcherManager';
@@ -21,15 +21,10 @@ export interface OpenScene {
     readonly analysisDir: string;
 }
 
-const holds = (folder: string, file: string): boolean => {
-    const relative = path.relative(folder, file);
-    return !relative.startsWith('..') && !path.isAbsolute(relative);
-};
-
 /** The newest running scene of a folder, or of the one that holds `file`; null without one. */
 export function openSceneOf(file?: string, analyses: readonly ActiveAnalysisSummary[] = listActiveAnalyses()): OpenScene | null {
     const found = analyses.find((analysis) => analysis.analysisMode === 'XR' && analysis.targetType === 'directory'
-        && analysis.serverId !== null && (file === undefined || holds(analysis.targetPath, file)));
+        && analysis.serverId !== null && (file === undefined || isSameOrInside(analysis.targetPath, file)));
     const analysisDir = found && UnifiedSessionRegistry.getInstance(null).getSession(found.id)?.outputPath;
     return found?.serverId && found.url && analysisDir
         ? { sessionId: found.id, serverId: found.serverId, url: found.url, target: found.targetPath, analysisDir }

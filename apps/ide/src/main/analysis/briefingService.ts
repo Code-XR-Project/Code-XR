@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { slashPathInside } from '@codexr/core/common/containment';
 import { analysedFolderOf } from '@codexr/core/agent-context/analysisFiles';
 import { readRiskSources } from '@codexr/core/agent-context/riskLens';
 import type { ProjectBriefing } from '@codexr/core/briefing/briefingModels';
@@ -59,11 +60,7 @@ export function workspaceFolderOf(root: string | null, folder: string | null): s
     if (!root || !folder) {
         return null;
     }
-    const relative = path.relative(path.resolve(root), path.resolve(folder));
-    if (relative.startsWith('..') || path.isAbsolute(relative)) {
-        return null;
-    }
-    return relative.split(path.sep).join('/');
+    return slashPathInside(root, folder);
 }
 
 /**

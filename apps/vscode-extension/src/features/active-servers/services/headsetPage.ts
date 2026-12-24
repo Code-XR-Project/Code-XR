@@ -1,3 +1,4 @@
+import { escapeHtml } from '../../../core/common/escapeHtml';
 import type { ActiveServer } from '../../../core/server/registry/activeServerModel';
 import { qrSvgMarkup } from '../../../core/xr/headsetQr';
 
@@ -28,10 +29,6 @@ export function headsetTarget(server: Pick<ActiveServer, 'lan' | 'remoteAccess'>
         return { kind: 'lan', url: server.lan.url };
     }
     return { kind: 'none', closed: !server.lan };
-}
-
-function escapeHtml(text: string): string {
-    return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 }
 
 const STEPS: Readonly<Record<'invitation' | 'lan', string>> = {
