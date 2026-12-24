@@ -7,7 +7,6 @@ import {
     type AgentSessionMessage,
     type AgentSessionState,
     type AgentSessionsApi,
-    type ChatSyncAgentView,
     type ConfigOptionView,
     type PlanEntryView,
     type PromptAttachment,
@@ -19,18 +18,13 @@ import { createSuggestionChips } from './suggestionChips.ts';
 import type { MetricThresholds } from '../../shared/problems.ts';
 import { createAttachmentBar, type AttachmentSources } from '../agents/chatAttachments.ts';
 import { el, icon } from '../dom.ts';
-import { showContextMenu } from '../contextMenu.ts';
-import { getLocale, t, type MessageKey } from '../../shared/i18n/i18n.ts';
-import { formatAgentCost } from '@codexr/core/agent-prompts/agentActivity';
-import { createWorktreeBar } from './worktreeBar.ts';
-import { branchLabel, branchTitle } from './worktreeModel.ts';
+import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
 import {
     chatAnnouncement,
     chatPhase,
     composerAction,
     escapeIntent,
     ESCAPE_STOP_WINDOW_MS,
-    formatTokens,
     lastUserIndex,
     imageRejection,
     mergeSlashCommands,
@@ -46,9 +40,6 @@ import { canOfferFork } from '../../shared/sessionFork.ts';
 import type { TurnSceneHighlight } from '../sceneHighlightStore.ts';
 import { createTurnRail } from './turnRail.ts';
 import { createSubagentStrip } from './subagentsView.ts';
-import { contextWarning } from './contextModel.ts';
-import { createContextInspector } from './contextInspector.ts';
-import { openInEntries } from './openInModel.ts';
 import { currentChatPreferences, onChatPreferences } from '../preferences/applyPreferences.ts';
 import { composerKeyAction } from '../../shared/workbenchPreferences.ts';
 import type { DictationApi } from '../../shared/dictation.ts';
@@ -57,6 +48,7 @@ import { editQueued, enqueue, nextToSend, promoteForInterrupt, removeQueued, sen
 import { createQueueCards } from './queueCards.ts';
 import { createSidePanel } from './sidePanel.ts';
 import { errorText } from '../../shared/errorText.ts';
+import { createChatHeader } from './chatHeader.ts';
 import { createTranscriptItems, workRootOf } from './transcriptItems.ts';
 
 /**
@@ -142,12 +134,7 @@ export interface ChatView {
 const ICONS = {
     send: 'M5 12h14M13 6l6 6-6 6',
     stop: 'M7 7h10v10H7z',
-    changes: 'M6 3v12M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM18 9a3 3 0 1 0 0-6a3 3 0 1 0 0 6zM18 9c0 6-12 3-12 6',
-    branch: 'M6 3v12M6 15a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM18 9a3 3 0 1 0 0-6a3 3 0 1 0 0 6zM18 9c0 4-4 5-12 6',
-    flow: 'M3 19h18M6 19v-5M10 19V9M14 19v-7M18 19V6M6 14l4-5 4 3 4-6',
-    openIn: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
     down: 'M12 5v14M6 13l6 6 6-6',
-    more: 'M5 11h2v2H5zM11 11h2v2h-2zM17 11h2v2h-2z',
     spark: 'M4 5h16v11H10l-4 4v-4H4zM8 9h8M8 12h5',
     starter: 'M5 12h14M13 6l6 6-6 6',
     side: 'M4 5h11v8H8l-4 3zM15 9h5v8l-3-2h-6v-2',
@@ -165,24 +152,6 @@ function sendTitle(): string {
 
 /** Makes each chat's slash popup id unique: several chats can be open at once. */
 let slashPopupCount = 0;
-
-/**
- * #511: a header button. Below ~640px of chat width (a container query in
- * agentFirst.css) only its icon shows, so it always carries its label as
- * `aria-label`, and a `title` for the pointer.
- */
-function headerButton(path: string, label: string, title: string, attrs: Record<string, string>, quiet = true): HTMLButtonElement {
-    return el('button', { className: quiet ? 'af-header-button is-quiet' : 'af-header-button', attrs: { type: 'button', 'aria-label': label, title, ...attrs } }, [
-        icon(path),
-        el('span', { className: 'af-header-label', text: label }),
-    ]);
-}
-
-function setHeaderLabel(button: HTMLButtonElement, label: string, title: string): void {
-    button.setAttribute('aria-label', label);
-    button.title = title;
-    button.lastElementChild!.textContent = label;
-}
 
 export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView {
     let state: AgentSessionState | null = null;
@@ -210,195 +179,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
     let escapeArmedAt: number | null = null;
     let escapeTimer = 0;
 
-    // ---- Header ------------------------------------------------------------
-    const title = el('h2', { className: 'af-chat-title', text: t('chat.title') });
-    const agentLabel = el('span', { className: 'af-chat-agent muted' });
-    const statusPill = el('span', { className: 'af-status-pill', attrs: { 'data-testid': 'af-chat-status' } });
-    const changesButton = headerButton(ICONS.changes, t('chat.changes'), t('chat.changes'), { hidden: '', 'data-testid': 'af-chat-changes' }, false);
-    changesButton.addEventListener('click', () => {
-        if (state) {
-            deps.openChanges?.(state);
-        }
-    });
-    // #944: the meter is a button: it opens the context inspector (instruction files, MCP servers, attachments).
-    const usageMeter = el('button', { className: 'af-usage muted', attrs: { type: 'button', hidden: '', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'data-testid': 'af-chat-usage' } });
-    const inspector = createContextInspector({
-        load: () => deps.api.contextFiles(sessionId),
-        state: () => state,
-        openFile: (path) => deps.openFile(path),
-        copy: (text) => deps.copy(text),
-        onStatus: (message) => deps.onStatus(message),
-    });
-    usageMeter.addEventListener('click', () => inspector.toggle(usageMeter));
-    // AF12: the branch of a chat that runs in its own worktree, and its Worktree bar.
-    const branchBadge = el('span', { className: 'af-badge af-branch', attrs: { hidden: '', 'data-testid': 'af-chat-branch' } });
-    const worktreeBar = createWorktreeBar(sessionId, { api: deps.api, onStatus: deps.onStatus });
-    const worktreeButton = headerButton(ICONS.branch, t('chat.worktree'), t('chat.worktreeTitle'), { hidden: '', 'aria-expanded': 'false', 'data-testid': 'af-chat-worktree' });
-    worktreeButton.addEventListener('click', () => {
-        worktreeBar.toggle();
-        worktreeButton.setAttribute('aria-expanded', String(worktreeBar.isOpen));
-    });
-    // Agent Flow (#319): the chat on the table of the project's XR scene.
-    const watchButton = headerButton(ICONS.flow, t('chat.watchXr'), t('chat.watchXrTitle'), { 'data-testid': 'af-chat-watch-xr' });
-    watchButton.addEventListener('click', () => {
-        watchButton.disabled = true;
-        deps.api.watchInXr(sessionId)
-            .then(({ scenes }) => {
-                deps.onStatus(scenes > 0 ? t('chat.watchXrFollowing') : t('chat.watchXrNoScene'));
-            })
-            .catch((error: unknown) => deps.onStatus(errorText(error)))
-            .finally(() => {
-                watchButton.disabled = false;
-            });
-    });
-    // #984: opening the chat's claude.ai link says what happened, and when no browser takes it (a
-    // machine with no default browser, or a launcher that fails) it points at Copy link instead of
-    // showing the launcher's raw error.
-    const openChatLink = (url: string): void => {
-        void Promise.resolve()
-            .then(() => deps.openLink?.(url))
-            .then(() => deps.onStatus(t('chat.openIn.opened', { app: 'claude.ai' })), () => deps.onStatus(t('chat.openIn.noBrowser')));
-    };
-    // #431: one Claude Code session everywhere. #984: claude.ai is an entry of Open in; once the chat is
-    // shared, its badge opens it, copies its link or stops sharing (no separate Share button).
-    const remoteBadge = el('button', { className: 'af-badge af-remote', attrs: { type: 'button', hidden: '', 'aria-haspopup': 'menu', 'data-testid': 'af-chat-remote-link' } });
-    remoteBadge.addEventListener('click', () => {
-        const url = state?.remoteControl?.url ?? null;
-        const rect = remoteBadge.getBoundingClientRect();
-        showContextMenu([
-            { label: t('chat.remoteMenu.open'), enabled: !!url && !!deps.openLink, testId: 'af-remote-open', run: () => url && openChatLink(url) },
-            {
-                label: t('chat.remoteMenu.copy'), enabled: !!url, testId: 'af-remote-copy', run: () => {
-                    if (url) {
-                        deps.copy(url);
-                        deps.onStatus(t('chat.remoteCopied'));
-                    }
-                },
-            },
-            {
-                label: t('chat.remoteMenu.stop'), testId: 'af-remote-stop', run: () => {
-                    deps.api.setRemoteControl(sessionId, false)
-                        .then((remote) => {
-                            if (remote !== false) {
-                                deps.onStatus(remote.error ? t('chat.shareFailed', { error: remote.error }) : t('chat.unshared'));
-                            }
-                        })
-                        .catch((error: unknown) => deps.onStatus(errorText(error)));
-                },
-            },
-        ], rect.left, rect.bottom + 2, { label: t('chat.remoteBadge') });
-    });
-    // #431, #953: the agent's own CLI resumes a session (claude --resume, codex resume, gemini --resume): an "Open in" entry.
-    let agentSync: ChatSyncAgentView | null = null;
-    let agentSyncRef: string | null = null;
-    const continueLine = (current: AgentSessionState | null): string | null => {
-        const template = agentSync?.continueCommand;
-        return template && current?.agentSessionId ? template.replace('{id}', current.agentSessionId) : null;
-    };
-    const continueInTerminal = (): void => {
-        const run = deps.runInTerminal;
-        if (!run) {
-            return;
-        }
-        run(agentSync ? `${agentSync.tool}: ${state?.title ?? t('chat.title')}` : t('chat.terminalLabel', { title: state?.title ?? t('chat.title') }), (cols, rows) => deps.api.continueInTerminal(sessionId, cols, rows).then((opened) => ({ ...opened.terminal, command: opened.command })))
-            .catch((error: unknown) => deps.onStatus(errorText(error)));
-    };
-    // Adrian, 12-dic: "Open in" lists the official apps of the chat's agent (shared core `openTargets`).
-    // #984: only the ones that can open it here.
-    const shareAndOpen = (): void => {
-        const open = (url: string | null | undefined): void => {
-            if (url) {
-                openChatLink(url);
-            }
-        };
-        if (state?.remoteControl?.active) {
-            open(state.remoteControl.url);
-            return;
-        }
-        deps.onStatus(t('chat.openIn.waiting'));
-        deps.api.setRemoteControl(sessionId, true)
-            .then((remote) => {
-                if (remote === false) {
-                    return;
-                }
-                if (remote.error) {
-                    // #1053: a missing claude.ai sign-in (an API key) is said as what to do, not as the raw reason.
-                    deps.onStatus(remote.signIn ? t('chat.openIn.why.claudeWebSignIn') : t('chat.shareFailed', { error: remote.error }));
-                } else if (remote.url) {
-                    open(remote.url);
-                } else {
-                    deps.onStatus(t('chat.shared'));
-                }
-            })
-            .catch((error: unknown) => deps.onStatus(errorText(error)));
-    };
-    const openInButton = headerButton(ICONS.openIn, t('chat.openIn'), t('chat.openInTitle'), { hidden: '', 'aria-haspopup': 'menu', 'data-testid': 'af-chat-open-in' });
-    openInButton.addEventListener('click', () => {
-        const current = state;
-        if (!current || !agentSync) {
-            return;
-        }
-        const remote = current.remoteControl;
-        const entries = openInEntries(agentSync.openIn, {
-            hasSession: !!current.agentSessionId,
-            busy: current.status === 'running' || current.status === 'awaiting',
-            canRunTerminal: !!deps.runInTerminal,
-            canOpenLinks: !!deps.openLink,
-            claudeAi: remote?.available === false ? 'none' : remote?.active ? 'shared' : remote?.signIn ? 'sign-in' : 'ready',
-        }, (key) => t(key));
-        const rect = openInButton.getBoundingClientRect();
-        showContextMenu(entries.map((entry) => ({
-            label: entry.label,
-            enabled: entry.enabled,
-            testId: `af-open-in-${entry.id}`,
-            title: entry.why,
-            run: () => {
-                switch (entry.action) {
-                    case 'terminal':
-                        continueInTerminal();
-                        break;
-                    case 'link':
-                        deps.api.openInApp(sessionId, entry.id)
-                            .then(() => deps.onStatus(t('chat.openIn.opened', { app: entry.label })))
-                            .catch((error: unknown) => deps.onStatus(errorText(error)));
-                        break;
-                    case 'share':
-                    case 'open-shared':
-                        shareAndOpen();
-                        break;
-                    default:
-                        deps.onStatus(entry.why);
-                }
-            },
-        })), rect.left, rect.bottom + 2, { label: t('chat.openIn') });
-    });
-    // #538: the chat's less frequent actions, in a menu (Export as Markdown).
-    const moreButton = headerButton(ICONS.more, t('chat.more'), t('chat.more'), { 'aria-haspopup': 'menu', 'data-testid': 'af-chat-more' });
-    moreButton.addEventListener('click', () => {
-        const rect = moreButton.getBoundingClientRect();
-        const line = continueLine(state);
-        showContextMenu([
-            { label: t('chat.exportMarkdown'), enabled: state !== null, testId: 'af-chat-export', run: () => {
-                if (state) {
-                    deps.exportMarkdown?.(state);
-                }
-            } },
-            // #953: the tool's own command, to run it anywhere.
-            ...(line && agentSync ? [{ label: t('chat.continueCopy', { tool: agentSync.tool }), enabled: true, testId: 'af-chat-copy-continue', run: () => {
-                deps.copy(line);
-                deps.onStatus(t('chat.continueCopied', { command: line }));
-            } }] : []),
-        ], rect.left, rect.bottom + 2, { label: t('chat.more') });
-    });
-    const header = el('header', { className: 'af-chat-header' }, [
-        el('div', { className: 'af-chat-heading' }, [title, el('div', { className: 'af-chat-sub' }, [agentLabel, branchBadge, remoteBadge, statusPill])]),
-        usageMeter,
-        worktreeButton,
-        openInButton,
-        watchButton,
-        ...(deps.exportMarkdown ? [moreButton] : []),
-        changesButton,
-    ]);
+    const header = createChatHeader(sessionId, deps, () => state);
 
     // ---- Transcript --------------------------------------------------------
     // #511: aria-busy while the agent streams, so a screen reader reads the reply once it is complete.
@@ -545,7 +326,7 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         insertText(text);
         files.forEach((path) => bar.restore({ kind: 'file', path }));
     });
-    const element = el('section', { className: 'af-chat', attrs: { 'data-testid': 'af-chat', 'data-session': sessionId } }, [header, worktreeBar.element, transcriptArea, subagentStrip.element, plan, suggestions.element, sidePanel.element, queueCards.element, composer, announcer]);
+    const element = el('section', { className: 'af-chat', attrs: { 'data-testid': 'af-chat', 'data-session': sessionId } }, [header.element, header.worktreeBar, transcriptArea, subagentStrip.element, plan, suggestions.element, sidePanel.element, queueCards.element, composer, announcer]);
 
     // ---- Rendering ---------------------------------------------------------
     function schedule(): void {
@@ -572,47 +353,15 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
         if (!state) {
             return;
         }
-        title.textContent = state.title;
-        agentLabel.textContent = state.agentName;
-        statusPill.textContent = statusText(state);
-        statusPill.dataset['status'] = state.status;
-        changesButton.hidden = state.pendingChanges === 0 || !deps.openChanges;
-        setHeaderLabel(changesButton, t('chat.changesCount', { count: state.pendingChanges }), t('chat.changesTitle', { count: state.pendingChanges }));
-        // #944: shown as soon as the chat is loaded, so the inspector is there before the first answer.
-        usageMeter.hidden = false;
-        usageMeter.classList.remove('is-low');
-        usageMeter.textContent = t('chat.contextUnknown');
-        usageMeter.title = t('chat.contextOpen');
-        if (state.usage) {
-            // #523: "Context 41k / 200k · $0.42"; no figure (never $0.00) when the agent reports no cost.
-            const cost = formatAgentCost(state.usage.cost, getLocale());
-            usageMeter.textContent = t('chat.context', { tokens: formatTokens(state.usage.used, state.usage.size) }) + (cost ? ` · ${cost}` : '');
-            usageMeter.title = `${t('chat.contextTitle', { used: state.usage.used.toLocaleString(), size: state.usage.size.toLocaleString() })}\n${cost ? t('chat.costTitle', { cost }) : t('chat.costNone')}\n${t('chat.contextOpen')}`;
-            // #588: 20 % or less of the window left: said in words, not only by the colour.
-            const low = contextWarning(state.usage);
-            usageMeter.classList.toggle('is-low', low !== null);
-            if (low) {
-                usageMeter.textContent += ` · ${t('chat.contextLow', { percent: low.percentLeft })}`;
-                usageMeter.title += `\n${t('chat.contextLowTitle')}`;
-            }
-        }
-        const worktree = state.worktree;
-        branchBadge.hidden = !worktree;
-        worktreeButton.hidden = !worktree;
-        if (worktree) {
-            branchBadge.textContent = worktree.removed ? t('chat.discarded', { branch: branchLabel(worktree) }) : branchLabel(worktree);
-            branchBadge.title = branchTitle(worktree);
-            worktreeBar.update(state);
-        }
+        header.update(state);
         // #1063: say it before the person types, not after Send drops the message.
-        const readOnly = !!worktree?.removed;
+        const readOnly = !!state.worktree?.removed;
         input.readOnly = readOnly;
         input.placeholder = readOnly ? t('chat.readOnlyPlaceholder') : t('chat.placeholder');
         input.setAttribute('aria-readonly', String(readOnly));
         if (escapeArmedAt !== null && state.status !== 'running' && state.status !== 'awaiting') {
             disarmEscape();
         }
-        renderRemote(state);
         const grew = drawnItems !== null && drawnItems !== state.items;
         drawnItems = state.items;
         renderItems(state);
@@ -692,24 +441,6 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
                 rendered.delete(key);
             }
         }
-    }
-
-    /** #431: the "On claude.ai" badge follows the chat's Remote Control state (#984: no Share button). */
-    function renderRemote(current: AgentSessionState): void {
-        const remote = current.remoteControl;
-        remoteBadge.hidden = !remote?.active;
-        remoteBadge.textContent = t('chat.remoteBadge');
-        remoteBadge.title = remote?.url ? t('chat.remoteBadgeUrlTitle', { url: remote.url }) : t('chat.remoteBadgeTitle');
-        if (agentSyncRef !== current.agentRef) {
-            agentSyncRef = current.agentRef;
-            void deps.api.listAgents().then((agents) => {
-                agentSync = agents.find((agent) => agent.ref === current.agentRef)?.chatSync ?? null;
-                if (state) {
-                    renderRemote(state);
-                }
-            }, () => undefined);
-        }
-        openInButton.hidden = !agentSync || agentSync.openIn.length === 0 || !!current.worktree?.removed;
     }
 
     function renderPlan(entries: readonly PlanEntryView[]): void {
@@ -1265,25 +996,12 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
             transcriptItems.dispose();
             disarmEscape();
             mentionObserver.disconnect();
-            inspector.dispose();
+            header.dispose();
             if (frame) {
                 cancelAnimationFrame(frame);
             }
         },
     };
-}
-
-function statusText(state: AgentSessionState): string {
-    switch (state.status) {
-        case 'idle':
-            return t('chat.status.idle');
-        case 'running':
-            return t('chat.status.running');
-        case 'awaiting':
-            return t('chat.status.awaiting');
-        case 'error':
-            return t('chat.status.error');
-    }
 }
 
 export { lastUserIndex };
