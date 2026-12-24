@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { app, BrowserWindow, dialog, type IpcMainInvokeEvent, type WebContents } from '../host/desktop.ts';
+import { app, BrowserWindow, dialog, type WebContents } from '../host/desktop.ts';
 import { createExperimentController, type ExperimentController, type ExperimentStatus } from '@codexr/experiment-mode/controller.js';
 import { createFileStorage, writeExportBundle } from '@codexr/experiment-mode/fileStorage.js';
 import { toViewMessage, type ExperimentViewModel } from '@codexr/experiment-mode/viewModel.js';
@@ -10,8 +10,9 @@ import { agentFlowExperimentFiles } from '@codexr/core/agent-flow/agentFlowRepor
 import { EXPERIMENT_IPC_CHANNELS, EXPERIMENT_IPC_EVENTS, RENDERER_EXPERIMENT_EVENTS, type ExperimentSnapshot } from '../../shared/experiment.ts';
 import { getLocale } from '../../shared/i18n/i18n.ts';
 import { channelLog } from '../log.ts';
-
-type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void;
+import type { IpcHandle } from '../ipcHandle.ts';
+import { broadcast } from '../broadcast.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 const log = channelLog('ide');
 
@@ -20,14 +21,6 @@ export interface ExperimentHost {
     record(kind: EnvKind, data?: Readonly<Record<string, unknown>>): void;
     sceneAllowed(): boolean;
     status(): ExperimentStatus;
-}
-
-function broadcast(channel: string, payload: unknown): void {
-    for (const win of BrowserWindow.getAllWindows()) {
-        if (!win.webContents.isDestroyed()) {
-            win.webContents.send(channel, payload);
-        }
-    }
 }
 
 function ownerOf(contents: WebContents | null): BrowserWindow | null {
@@ -40,7 +33,7 @@ function ownerOf(contents: WebContents | null): BrowserWindow | null {
  * page's messages are checked by the shared `toViewMessage`; the pickers
  * open on the window that asked.
  */
-export function registerExperimentHandlers(handle: Handle, isSmoke: boolean): ExperimentHost {
+export function registerExperimentHandlers(handle: IpcHandle, isSmoke: boolean): ExperimentHost {
     const dir = isSmoke ? path.join(os.tmpdir(), `codexr-ide-smoke-experiments-${process.pid}`) : path.join(app.getPath('userData'), 'experiments');
     const protocolFile = path.join(dir, 'last-protocol.json');
     /** The window whose message is being handled: the pickers open on it. */
@@ -86,7 +79,7 @@ export function registerExperimentHandlers(handle: Handle, isSmoke: boolean): Ex
         onModel: (model: ExperimentViewModel) => broadcast(EXPERIMENT_IPC_EVENTS.experimentModel, model),
         onStatus: (status) => broadcast(EXPERIMENT_IPC_EVENTS.experimentStatus, status),
         onNotice: (_kind, where) => log.info(`Experiment data exported to ${where}`),
-        onError: (error) => log.error(`Experiment mode: ${error instanceof Error ? error.message : String(error)}`),
+        onError: (error) => log.error(`Experiment mode: ${errorText(error)}`),
     });
     const ready = controller.init().catch((error: unknown) => log.error(`Experiment mode could not start: ${String(error)}`));
     const C = EXPERIMENT_IPC_CHANNELS;

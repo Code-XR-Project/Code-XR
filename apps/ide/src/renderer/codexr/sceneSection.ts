@@ -3,9 +3,10 @@ import type { CodeXRApi, SceneInfo } from '../../shared/api.ts';
 import type { CodeXrViewApi, SceneModes } from '../../shared/codexr.ts';
 import { closeIcon, el, icon } from '../dom.ts';
 import { CHEVRON_DOWN_ICON, HEADSET_ICON, INFO_ICON, OPEN_EXTERNAL_ICON, REVEAL_ICON, SHARE_ICON, STOP_SHARE_ICON, XR_ICON } from './codexrIcons.ts';
-import { analysedFilesLabel, analysisKindLabel, displayAddress, enterXrNote, enterXrState, INITIAL_SHARE_VIEW, ipcErrorMessage, reduceShare, shareControls, type ShareAction, type ShareView } from '../sceneHeaderModel.ts';
+import { analysedFilesLabel, analysisKindLabel, displayAddress, enterXrNote, enterXrState, INITIAL_SHARE_VIEW, reduceShare, shareControls, type ShareAction, type ShareView } from '../sceneHeaderModel.ts';
 import type { CodeXrSection } from './codexrView.ts';
 import { modeLabel, modePicker, withActive } from './sceneModel.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #399 (CI7): the Scene section of the Code-XR view: the scene this window
@@ -128,7 +129,7 @@ export function createSceneSection(
                 modes = next;
                 drawModes();
             }
-        }, (reason: unknown) => hooks.onError(`Could not read the scene's analyses: ${ipcErrorMessage(reason)}`));
+        }, (reason: unknown) => hooks.onError(`Could not read the scene's analyses: ${errorText(reason)}`));
     }
 
     function drawShare(): void {
@@ -177,7 +178,7 @@ export function createSceneSection(
                     el('p', { className: 'codexr-address-value', text: link, attrs: { title: link } }),
                 ]
                 : [el('p', { className: 'ui-field-hint', text: 'A standalone headset needs an address it can reach: share the scene, and the code to scan appears here.' })]));
-        }, (reason: unknown) => hooks.onError(`Could not read the headset address: ${ipcErrorMessage(reason)}`));
+        }, (reason: unknown) => hooks.onError(`Could not read the headset address: ${errorText(reason)}`));
     }
 
     function draw(): void {
@@ -214,7 +215,7 @@ export function createSceneSection(
             }
             drawModes();
         }, (reason: unknown) => {
-            hooks.onError(ipcErrorMessage(reason));
+            hooks.onError(errorText(reason));
             drawModes();
         }).finally(() => {
             mode.disabled = false;
@@ -223,13 +224,13 @@ export function createSceneSection(
     enter.addEventListener('click', () => {
         say('');
         enter.disabled = true;
-        api.analysis.enterXr().then((result) => say(enterXrNote(result)), (reason: unknown) => say(ipcErrorMessage(reason)))
+        api.analysis.enterXr().then((result) => say(enterXrNote(result)), (reason: unknown) => say(errorText(reason)))
             .finally(() => {
                 enter.disabled = false;
             });
     });
     browser.addEventListener('click', () => {
-        api.analysis.openSceneInBrowser().catch((reason: unknown) => hooks.onError(`Could not open the browser: ${ipcErrorMessage(reason)}`));
+        api.analysis.openSceneInBrowser().catch((reason: unknown) => hooks.onError(`Could not open the browser: ${errorText(reason)}`));
     });
     headsetToggle.addEventListener('click', () => {
         headsetOpen = !headsetOpen;
@@ -241,7 +242,7 @@ export function createSceneSection(
         dispatch({ type: 'share' });
         api.analysis.shareScene().then(
             (state) => { if (shown === scene) { dispatch({ type: 'update', share: state }); } },
-            (reason: unknown) => { if (shown === scene) { dispatch({ type: 'failed', message: ipcErrorMessage(reason) }); } },
+            (reason: unknown) => { if (shown === scene) { dispatch({ type: 'failed', message: errorText(reason) }); } },
         );
     });
     stop.addEventListener('click', () => {
@@ -250,7 +251,7 @@ export function createSceneSection(
         dispatch({ type: 'stop' });
         api.analysis.stopSharingScene().then(
             (state) => { if (shown === scene) { dispatch({ type: 'update', share: state }); } },
-            (reason: unknown) => { if (shown === scene) { dispatch({ type: 'failed', message: ipcErrorMessage(reason) }); } },
+            (reason: unknown) => { if (shown === scene) { dispatch({ type: 'failed', message: errorText(reason) }); } },
         );
     });
     reveal.addEventListener('click', () => hooks.revealActiveFile());

@@ -1,5 +1,6 @@
-import { el, icon } from '../dom.ts';
+import { el } from '../dom.ts';
 import type { PanelHost } from '../panel/panelHost.ts';
+import { iconButton } from '../ui/buttons.ts';
 
 /**
  * #180: the Debug Console, a view of the bottom panel. It shows what the
@@ -35,7 +36,7 @@ export function createDebugConsole(host: PanelHost, evaluate: (expression: strin
     });
     const prompt = el('span', { className: 'debug-console-prompt', text: '>', attrs: { 'aria-hidden': 'true' } });
     const body = el('div', { className: 'debug-console', attrs: { 'data-testid': 'debug-console' } }, [lines, el('div', { className: 'debug-console-row' }, [prompt, input])]);
-    const clearButton = el('button', { className: 'icon-button', attrs: { type: 'button', title: 'Clear Console', 'aria-label': 'Clear Console', 'data-testid': 'debug-console-clear' } }, [icon(ICONS.clear)]);
+    const clearButton = iconButton('Clear Console', ICONS.clear, 'debug-console-clear');
     clearButton.addEventListener('click', () => clear());
     host.register({ id: 'debug', label: 'Debug Console', body, actions: [clearButton], onShow: () => scrollToEnd() });
 

@@ -1,7 +1,8 @@
 import { el } from '../dom.ts';
 import type { CustomEditorView } from '../editor/customEditor.ts';
 import { clampZoom, dataUrlBytes, formatBytes, stepZoom, zoomLabel } from './viewerModel.ts';
-import { VIEWER_ICONS, viewerButton } from './viewerChrome.ts';
+import { VIEWER_ICONS } from './viewerChrome.ts';
+import { innerIconButton } from '../ui/buttons.ts';
 
 /**
  * #256: an image of the folder in an editor tab. The bytes come from the
@@ -15,13 +16,13 @@ export function createImageView(path: string, readImage: (path: string) => Promi
     const message = el('div', { className: 'viewer-message muted', attrs: { hidden: '' } });
     const zoomText = el('span', { className: 'viewer-zoom', attrs: { 'data-testid': 'viewer-zoom' } });
     const info = el('span', { className: 'viewer-info muted', attrs: { 'data-testid': 'image-viewer-info' } });
-    const fitButton = viewerButton('Fit to the tab', VIEWER_ICONS.fit, 'viewer-fit', () => setFit(true));
+    const fitButton = innerIconButton('Fit to the tab', VIEWER_ICONS.fit, 'viewer-fit', () => setFit(true));
     const toolbar = el('div', { className: 'viewer-toolbar', attrs: { role: 'toolbar', 'aria-label': 'Image' } }, [
-        viewerButton('Zoom out (Ctrl+-)', VIEWER_ICONS.zoomOut, 'viewer-zoom-out', () => zoomBy(-1)),
+        innerIconButton('Zoom out (Ctrl+-)', VIEWER_ICONS.zoomOut, 'viewer-zoom-out', () => zoomBy(-1)),
         zoomText,
-        viewerButton('Zoom in (Ctrl+=)', VIEWER_ICONS.zoomIn, 'viewer-zoom-in', () => zoomBy(1)),
+        innerIconButton('Zoom in (Ctrl+=)', VIEWER_ICONS.zoomIn, 'viewer-zoom-in', () => zoomBy(1)),
         fitButton,
-        viewerButton('Actual size', VIEWER_ICONS.actualSize, 'viewer-actual-size', () => setZoom(1)),
+        innerIconButton('Actual size', VIEWER_ICONS.actualSize, 'viewer-actual-size', () => setZoom(1)),
         el('span', { className: 'viewer-spacer' }),
         info,
     ]);

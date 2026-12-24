@@ -3,6 +3,8 @@ import type { DebugBreakpoint, DebugScope, DebugStackFrame, DebugVariable, Launc
 import { el, icon } from '../dom.ts';
 import { installTreeKeyboard, type TreeKeyboard } from '../treeKeyboard.ts';
 import './debug.css';
+import { errorText } from '../../shared/errorText.ts';
+import { innerIconButton } from '../ui/buttons.ts';
 
 /** A tree of the view (Variables, Watch): its redraw count and its keyboard (#525). */
 interface DebugTree {
@@ -68,18 +70,10 @@ export interface DebugView {
 }
 
 export function createDebugView(container: HTMLElement, hooks: DebugViewHooks): DebugView {
-    const iconButton = (label: string, path: string, testId: string, run: () => void): HTMLButtonElement => {
-        const button = el('button', { className: 'icon-button', attrs: { type: 'button', title: label, 'aria-label': label, 'data-testid': testId } }, [icon(path)]);
-        button.addEventListener('click', (event) => {
-            event.stopPropagation();
-            run();
-        });
-        return button;
-    };
 
     const header = el('div', { className: 'side-bar-header' }, [
         el('h2', { className: 'side-bar-title', text: t('view.debug') }),
-        el('div', { className: 'side-bar-actions' }, [iconButton('Open launch.json', DEBUG_ICONS.gear, 'debug-configure', hooks.configure)]),
+        el('div', { className: 'side-bar-actions' }, [innerIconButton('Open launch.json', DEBUG_ICONS.gear, 'debug-configure', hooks.configure)]),
     ]);
     const select = el('select', { className: 'debug-config', attrs: { 'aria-label': 'Debug configuration', 'data-testid': 'debug-config' } });
     select.addEventListener('change', () => hooks.selectConfiguration(select.value));
@@ -100,7 +94,7 @@ export function createDebugView(container: HTMLElement, hooks: DebugViewHooks): 
 
     const variables = section(t('debug.variables'), 'debug-variables');
     const watchInput = el('input', { className: 'debug-watch-input', attrs: { type: 'text', placeholder: 'Expression to watch', 'aria-label': 'Expression to watch', spellcheck: 'false', 'data-testid': 'debug-watch-input', hidden: '' } });
-    const addWatchButton = iconButton('Add Expression', DEBUG_ICONS.add, 'debug-watch-add', () => {
+    const addWatchButton = innerIconButton('Add Expression', DEBUG_ICONS.add, 'debug-watch-add', () => {
         watch.root.open = true;
         watchInput.hidden = false;
         watchInput.focus();
@@ -128,7 +122,7 @@ export function createDebugView(container: HTMLElement, hooks: DebugViewHooks): 
         }
     });
     const callStack = section(t('debug.callStack'), 'debug-call-stack');
-    const breakpoints = section(t('debug.breakpoints'), 'debug-breakpoints', [iconButton(t('debug.removeAllBreakpoints'), DEBUG_ICONS.removeAll, 'debug-breakpoints-clear', hooks.removeAllBreakpoints)]);
+    const breakpoints = section(t('debug.breakpoints'), 'debug-breakpoints', [innerIconButton(t('debug.removeAllBreakpoints'), DEBUG_ICONS.removeAll, 'debug-breakpoints-clear', hooks.removeAllBreakpoints)]);
 
     container.replaceChildren(
         header,
@@ -184,7 +178,7 @@ export function createDebugView(container: HTMLElement, hooks: DebugViewHooks): 
                         : list.map((child) => variableRow(tree, `${key}/${child.name}`, child.name, child.value, child.type, child.variablesReference, depth + 1))));
                     tree.keyboard.sync();
                 }, (error: unknown) => {
-                    children.replaceChildren(el('li', { className: 'debug-empty muted', text: error instanceof Error ? error.message : String(error) }));
+                    children.replaceChildren(el('li', { className: 'debug-empty muted', text: errorText(error) }));
                 });
             };
             const close = (): void => {
@@ -242,7 +236,7 @@ export function createDebugView(container: HTMLElement, hooks: DebugViewHooks): 
     function setWatches(rows: readonly WatchRow[]): void {
         watchTree.generation += 1;
         watchTree.keyboard.render(() => watchList.replaceChildren(...rows.map((row, index) => {
-            const remove = iconButton('Remove Expression', DEBUG_ICONS.remove, 'debug-watch-remove', () => hooks.removeWatch(index));
+            const remove = innerIconButton('Remove Expression', DEBUG_ICONS.remove, 'debug-watch-remove', () => hooks.removeWatch(index));
             remove.classList.add('debug-row-action');
             const value = row.value === null ? 'not available' : row.value.text;
             return variableRow(watchTree, `watch:${index}:${row.expression}`, row.expression, value, null, row.value?.reference ?? 0, 0, row.value?.failed ?? false, [remove]);
@@ -282,7 +276,7 @@ export function createDebugView(container: HTMLElement, hooks: DebugViewHooks): 
         const items = el('ul', { className: 'debug-tree', attrs: { role: 'list', 'aria-label': 'Breakpoints' } });
         for (const breakpoint of list) {
             const name = breakpoint.path.split('/').pop() ?? breakpoint.path;
-            const remove = iconButton('Remove Breakpoint', DEBUG_ICONS.remove, 'debug-breakpoint-remove', () => hooks.removeBreakpoint(breakpoint.path, breakpoint.line));
+            const remove = innerIconButton('Remove Breakpoint', DEBUG_ICONS.remove, 'debug-breakpoint-remove', () => hooks.removeBreakpoint(breakpoint.path, breakpoint.line));
             remove.classList.add('debug-row-action');
             const row = el('li', {
                 className: 'debug-row debug-breakpoint-row',

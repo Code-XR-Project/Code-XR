@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, shell, type IpcMainInvokeEvent, type WebContents } from '../host/desktop.ts';
+import { app, BrowserWindow, clipboard, dialog, shell, type WebContents } from '../host/desktop.ts';
 import { fork, type ChildProcess } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -26,8 +26,7 @@ import { inlineTreeIcons } from './viewIcons.ts';
 import { ExtensionSettingsStore } from './extensionSettings.ts';
 import type { ActivationSource, ExtensionsService } from './extensionsService.ts';
 import type { LoadedExtension } from './extensionStore.ts';
-
-type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void;
+import type { IpcHandle } from '../ipcHandle.ts';
 
 const extLog = channelLog('extensions');
 
@@ -559,7 +558,7 @@ export class ExtensionHostManager implements ActivationSource {
 
     /* ------------------------------ renderer -> main ------------------------------ */
 
-    register(handle: Handle): void {
+    register(handle: IpcHandle): void {
         handle(EXTENSION_IPC_CHANNELS.extensionsHostReady, (event) => {
             const contents = event.sender;
             if (!this.readyWindows.has(contents.id)) {

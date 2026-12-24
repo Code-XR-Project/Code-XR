@@ -10,6 +10,7 @@ import {
 import type { PromptCommandView } from '../../shared/agentSession.ts';
 import { ANALYSIS_QUERIES, NO_ANALYSIS } from '../agents/tools/analysisQueries.ts';
 import type { GitRunner } from '../git/gitRunner.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #522 (O20) and #528 (O26): the main-process half of a chat's live context.
@@ -128,7 +129,7 @@ export async function resolveContext(request: ContextRequest, roots: ContextRoot
             }
         }
     } catch (error) {
-        return { label, body: `(unavailable: ${error instanceof Error ? error.message : String(error)})` };
+        return { label, body: `(unavailable: ${errorText(error)})` };
     }
 }
 

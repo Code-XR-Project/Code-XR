@@ -26,7 +26,7 @@ import { folderArgument } from './workspace/workspacePath.ts';
 import { initRecentFolders, openRecentFolder, recentFolderList, setWorkspace } from './workspace/workspaceWindows.ts';
 import { chooseStartupFolder } from './workspace/startupFolder.ts';
 import type { RecentFolderStore } from './recentFolders.ts';
-import { createTerminalHost, type TerminalHost } from './terminal/terminalHost.ts';
+import type { TerminalHost } from './terminal/terminalHost.ts';
 import { startAgents, type AgentServices } from './agents/agentsRuntime.ts';
 import { startAgentSessions, type AgentSessionsRuntime } from './agentSessions/agentSessionsRuntime.ts';
 import { agentMcpSpecs } from './agents/mcp/agentMcpServers.ts';
@@ -48,14 +48,12 @@ export interface BootOptions {
     readonly isDevelopment: boolean;
     readonly isSmoke: boolean;
     readonly isBench: boolean;
-    /** The extension host script, out of the asar archive when packaged. */
+    /** The extension host script. */
     readonly extensionHostPath: string;
-    /** #485: channels the shell answers itself (the Tauri core); they get no handler here. */
-    readonly nativeChannels?: ReadonlySet<string>;
-    /** #485: the terminal host, when the shell owns the ptys (the Tauri core); node-pty otherwise. */
-    readonly createTerminalHost?: (options: { readonly isSmoke: boolean }) => TerminalHost;
-    /** #485: the recent folders, when the shell keeps them (the Tauri core); a file here otherwise. */
-    readonly createRecentFolders?: (onChange: (list: readonly string[]) => void) => RecentFolderStore;
+    /** #485: this side's terminals, over the ptys the Rust core owns. */
+    readonly createTerminalHost: () => TerminalHost;
+    /** #485: the recent folders, which the Rust core keeps. */
+    readonly createRecentFolders: (onChange: (list: readonly string[]) => void) => RecentFolderStore;
 }
 
 export interface BootedServices {
@@ -114,7 +112,7 @@ export async function startServices(options: BootOptions): Promise<BootedService
     // #174: the Output panel collects from the first line on.
     const output = new OutputService();
     output.install();
-    const terminalHost = (options.createTerminalHost ?? createTerminalHost)({ isSmoke });
+    const terminalHost = options.createTerminalHost();
     terminals = terminalHost;
     const core = startCore({ isSmoke });
     setAboutDependencies({
@@ -180,7 +178,10 @@ export async function startServices(options: BootOptions): Promise<BootedService
     const hostManager = new ExtensionHostManager({ service: extensions, hostScript: options.extensionHostPath, isDevelopment });
     extensionHosts = hostManager;
     extensions.attachHost((handle) => hostManager.register(handle));
-    registerIpcHandlers(options.origins, isDevelopment, core, terminalHost, settings, keybindings, output, agentServices, lsp, agentSessions, extensions, options.nativeChannels, isSmoke);
+    registerIpcHandlers({
+        origins: options.origins, isDevelopment, isSmoke, core, terminal: terminalHost, settings, keybindings, output,
+        agents: agentServices, lsp, agentSessions, extensions,
+    });
     const userSettings = (await settings.snapshot(null)).effective;
     // #171: the stored theme, before the first window paints.
     applyColorTheme(userSettings[COLOR_THEME_SETTING]);
@@ -192,7 +193,7 @@ export async function startServices(options: BootOptions): Promise<BootedService
     log.info(`Display language: ${locale}.`);
     installApplicationMenu(isDevelopment);
     if (!isSmoke && !isBench) {
-        await initRecentFolders(path.join(app.getPath('userData'), 'recent-folders.json'), (list) => installApplicationMenu(isDevelopment, list), options.createRecentFolders)
+        await initRecentFolders(options.createRecentFolders((list) => installApplicationMenu(isDevelopment, list)))
             .catch((error: unknown) => log.warn(`Recent folders unavailable: ${String(error)}`));
     }
     return { core, terminals: terminalHost, languageServers: lsp, settings, locale };

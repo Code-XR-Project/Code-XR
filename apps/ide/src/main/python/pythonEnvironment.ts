@@ -9,6 +9,7 @@ import type { PythonEnvStatus, PythonPackageInfo } from '../../shared/api.ts';
 import { parseParsersCheck, type ParsersStatus } from '../dependencies/dependencyReport.ts';
 import { channelLog } from '../log.ts';
 import { describePythonEnv, setUpDisclosure, type PythonFacts } from './pythonStatus.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 const log = channelLog('python');
 
@@ -94,7 +95,7 @@ export class PythonEnvironmentService {
                 await this.venv.createEnvironment();
             }
         } catch (error) {
-            this.lastError = error instanceof Error ? error.message : String(error);
+            this.lastError = errorText(error);
             log.error('Python environment set-up failed.', error);
         } finally {
             this.busy = null;

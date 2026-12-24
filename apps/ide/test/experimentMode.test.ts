@@ -53,13 +53,13 @@ describe('experiment mode in the IDE (#1027)', () => {
     });
 
     it('main refuses Code-XR views while the condition turns them off, and counts prompts by length only', () => {
-        const ipc = read('main/ipc.ts');
+        const ipc = read('main/analysis/analysisIpc.ts');
         for (const channel of ['analysisAnalyse', 'analysisEnterXr', 'analysisAnalyzeInScene']) {
             const start = ipc.indexOf(`handle(IPC_CHANNELS.${channel},`);
             assert.ok(start >= 0, channel);
             assert.match(ipc.slice(start, start + 700), /assertSceneAllowed\(\)|sceneAllowed\(\)/, `${channel} asks the experiment gate`);
         }
-        assert.match(ipc, /record\('agent\.prompt', \{ chars: typeof args\[1\] === 'string' \? args\[1\]\.length : 0 \}\)/);
+        assert.match(read('main/ipc.ts'), /record\('agent\.prompt', \{ chars: typeof args\[1\] === 'string' \? args\[1\]\.length : 0 \}\)/);
         assert.doesNotMatch(read('main/experiment/experimentHost.ts'), /fetch\(|https?:\/\//, 'experiment mode never goes to the network');
     });
 
@@ -78,7 +78,7 @@ describe('experiment mode in the IDE (#1027)', () => {
         assert.ok(gate > start && gate < runView.indexOf('callbacks.onStarted?.(title, automatic)', start), 'auto start is gated before onStarted');
         // A start main skips anyway (a race with the condition) ends quietly instead of leaving the overlay up.
         assert.match(runView, /result\.reason === 'skipped'[\s\S]{0,120}callbacks\.onFinished\?\.\(false, result\.message, true\)/);
-        assert.match(read('main/ipc.ts'), /auto && !experiment\.sceneAllowed\(\)\) \{\s*return \{ ok: false, reason: 'skipped'/);
+        assert.match(read('main/analysis/analysisIpc.ts'), /auto && !experiment\.sceneAllowed\(\)\) \{\s*return \{ ok: false, reason: 'skipped'/);
         const main = read('renderer/main.ts');
         assert.match(main, /autoAllowed: \(\) => experimentPanel\?\.sceneAllowed\(\) \?\? true/);
         assert.match(main, /if \(!ok && !quiet\) \{\s*notifications\.notify\('error'/);

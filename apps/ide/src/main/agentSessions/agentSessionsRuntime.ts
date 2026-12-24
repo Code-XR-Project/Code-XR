@@ -12,7 +12,7 @@ import { log } from '../log.ts';
 import type { AgentProfiles } from '../agents/agentProfiles.ts';
 import type { UsageLedger } from '../agents/usageLedger.ts';
 import type { TerminalHost } from '../terminal/terminalHost.ts';
-import { terminalEnvironment } from '../terminal/terminalService.ts';
+import { terminalEnvironment } from '../terminal/pty.ts';
 import { isWorkspaceTrusted } from '../trust/workspaceTrust.ts';
 import { addFolderChangeListener, currentWorkspaceInfo } from '../workspace/workspaceWindows.ts';
 import { AgentCatalog } from './agentCatalog.ts';
@@ -43,6 +43,7 @@ import type { FunctionMetricsSnapshot } from '@codexr/core/metrics/functionMetri
 import type { FileSetMetricsRunner } from '@codexr/core/metrics/fileVersionMeasure';
 import type { AnalysisService } from '../analysis/analysisService.ts';
 import type { FileMetrics } from '../agents/tools/analysisQueries.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * AF1: builds the agent-first chat service and wires it into the desktop host: the
@@ -83,8 +84,8 @@ export interface AgentSessionsRuntime {
 const MAX_REGISTRY_RESPONSE = 32 * 1024 * 1024;
 
 /**
- * AF2: one registry GET through Chromium's network stack (`net.fetch`), so the
- * system's proxy and certificate settings apply as they do in the browser.
+ * AF2: one registry GET through the host's `net.fetch`, which is Node's fetch
+ * in the sidecar: the system's proxy settings do not reach it.
  */
 async function fetchRegistryJson(url: string): Promise<unknown> {
     const controller = new AbortController();
@@ -423,7 +424,7 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
             // A failure there must not cost the chat the IDE's own server.
             const person = options.personMcpServers
                 ? await options.personMcpServers(agent.agentRef, agent.agentCapabilities, own.map((server) => server.name)).catch((error: unknown) => {
-                    log.warn(`[agent] The MCP servers chosen for ${agent.agentRef} could not be resolved: ${error instanceof Error ? error.message : String(error)}`);
+                    log.warn(`[agent] The MCP servers chosen for ${agent.agentRef} could not be resolved: ${errorText(error)}`);
                     return [];
                 })
                 : [];

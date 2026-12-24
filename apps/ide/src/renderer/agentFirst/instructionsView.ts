@@ -6,6 +6,7 @@ import {
     draftAction, draftAgentsFor, findInstructionFiles, instructionEntries, otherRuleFiles, splitWorkspacePath,
     type DraftableFile, type InstructionDirEntry, type InstructionEntry,
 } from './instructionsModel.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * The "Project instructions" section of the Chats view (AF11, #276): which
@@ -56,7 +57,7 @@ export function createInstructionsView(deps: InstructionsViewDeps): Instructions
             deps.openFile(path);
             await refresh();
         } catch (error) {
-            deps.onStatus(`Could not create ${entry.path}: ${error instanceof Error ? error.message : String(error)}`);
+            deps.onStatus(`Could not create ${entry.path}: ${errorText(error)}`);
         }
     }
 
@@ -69,7 +70,7 @@ export function createInstructionsView(deps: InstructionsViewDeps): Instructions
                 deps.onStatus(draft.analysed ? t('instructions.drafted', { agent: agent.name }) : t('instructions.draftedNoAnalysis', { agent: agent.name }));
             }
         } catch (error) {
-            deps.onStatus(t('instructions.draftFailed', { error: error instanceof Error ? error.message : String(error) }));
+            deps.onStatus(t('instructions.draftFailed', { error: errorText(error) }));
         }
     }
 

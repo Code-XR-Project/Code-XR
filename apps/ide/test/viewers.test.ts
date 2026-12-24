@@ -1,11 +1,8 @@
-import { after, describe, it } from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { clampZoom, dataUrlBytes, findInPages, fitZoom, formatBytes, itemsInRange, MAX_FIND_MATCHES, MAX_ZOOM, MIN_ZOOM, stepZoom, zoomLabel } from '../src/renderer/viewers/viewerModel.ts';
 import { compareFilesId, compareSavedId, CustomEditorRegistry, extensionOf, isSchemeId, parseCompareId, VIEWER_IMAGE_EXTENSIONS } from '../src/renderer/editor/customEditorRegistry.ts';
-import { imageMimeType, MAX_DOCUMENT_BYTES, Workspace } from '../src/main/workspace/workspace.ts';
 
 describe('Viewer model (#256)', () => {
     it('steps the zoom through the fixed levels, from any value', () => {
@@ -68,8 +65,10 @@ describe('Custom editor seam (#256)', () => {
         assert.equal(extensionOf('docs/Paper.PDF'), 'pdf');
         assert.equal(extensionOf('a.b/c'), '');
         assert.equal(extensionOf('.gitignore'), '', 'a dot file has no extension');
+        const rust = fs.readFileSync(new URL('../src-tauri/src/workspace.rs', import.meta.url), 'utf8');
+        const served = /fn image_mime_type[\s\S]*?\n}/.exec(rust)?.[0] ?? '';
         for (const extension of VIEWER_IMAGE_EXTENSIONS) {
-            assert.ok(imageMimeType(`x.${extension}`), `the image viewer's ${extension} is one readImage serves`);
+            assert.ok(served.includes(`"${extension}"`), `the image viewer's ${extension} is one the core's readImage serves`);
         }
         assert.equal(VIEWER_IMAGE_EXTENSIONS.has('svg'), false, 'SVG stays text');
         assert.equal(isSchemeId('chat:42'), true);
@@ -92,36 +91,5 @@ describe('Comparison tab ids (#288)', () => {
         assert.equal(parseCompareId('compare:a|b|c'), null);
         assert.equal(parseCompareId('compare:%E0%A4%A|b'), null, 'bad escape');
         assert.equal(parseCompareId('src/a.ts'), null);
-    });
-});
-
-describe('Document reads, main process (#256)', () => {
-    const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-ide-viewers-')));
-    const root = path.join(base, 'project');
-    fs.mkdirSync(path.join(root, 'docs'), { recursive: true });
-    fs.writeFileSync(path.join(root, 'docs', 'paper.pdf'), Buffer.from('%PDF-1.7\n%âã\n', 'latin1'));
-    fs.writeFileSync(path.join(root, 'docs', 'notes.txt'), 'text');
-    fs.writeFileSync(path.join(base, 'outside.pdf'), Buffer.from('%PDF'));
-    let linked = true;
-    try {
-        fs.symlinkSync(path.join(base, 'outside.pdf'), path.join(root, 'link.pdf'));
-    } catch {
-        linked = false; // Windows without the symlink privilege
-    }
-    after(() => fs.rmSync(base, { recursive: true, force: true }));
-
-    it('reads PDFs of the folder only, as bytes', async () => {
-        const workspace = await Workspace.open(root);
-        const bytes = await workspace.readDocument('docs/paper.pdf');
-        assert.ok(bytes instanceof Uint8Array);
-        assert.equal(Buffer.from(bytes).subarray(0, 8).toString('latin1'), '%PDF-1.7');
-        assert.equal(await workspace.readDocument('docs/notes.txt'), null, 'not a document type');
-        assert.equal(await workspace.readDocument('docs'), null, 'no extension');
-        await assert.rejects(workspace.readDocument('../outside.pdf'));
-        if (linked) {
-            await assert.rejects(workspace.readDocument('link.pdf'), 'a symlink out of the folder');
-        }
-        await assert.rejects(workspace.readDocument(42));
-        assert.ok(MAX_DOCUMENT_BYTES >= 32 * 1024 * 1024);
     });
 });

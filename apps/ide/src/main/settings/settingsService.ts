@@ -1,7 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { stripJsonc } from '@codexr/mcp-config/jsonc.js';
 import {
-    cleanSettings, formatSettingsFile, parseSettingsFile, resolveSettings, settingDefinition, stripJsonComments, validSettingValue,
+    cleanSettings, formatSettingsFile, parseSettingsFile, resolveSettings, settingDefinition, validSettingValue,
     type SettingScope, type SettingValues,
 } from '../../shared/settings.ts';
 import type { SettingsReport } from '../../shared/api.ts';
@@ -54,7 +55,7 @@ function rawObject(text: string | null): Record<string, unknown> {
         return {};
     }
     try {
-        const parsed: unknown = JSON.parse(stripJsonComments(text));
+        const parsed: unknown = JSON.parse(stripJsonc(text));
         return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? { ...(parsed as Record<string, unknown>) } : {};
     } catch {
         return {};

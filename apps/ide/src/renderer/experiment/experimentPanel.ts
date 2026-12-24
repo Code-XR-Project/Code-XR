@@ -3,6 +3,7 @@ import type { ExperimentApi, ExperimentStatus, ExperimentViewModel } from '../..
 import { t } from '../../shared/i18n/i18n.ts';
 import { el } from '../dom.ts';
 import './experiment.css';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #1027: experiment mode in the IDE's window. The study screens are the
@@ -71,7 +72,7 @@ export function createExperimentPanel(deps: ExperimentPanelDeps): ExperimentPane
             injectStyles(EXPERIMENT_CSS);
             view = mountExperimentView(body, {
                 post: (message) => {
-                    deps.api.send(message).catch((error: unknown) => deps.onError(error instanceof Error ? error.message : String(error)));
+                    deps.api.send(message).catch((error: unknown) => deps.onError(errorText(error)));
                 },
             });
             if (model) {
@@ -79,7 +80,7 @@ export function createExperimentPanel(deps: ExperimentPanelDeps): ExperimentPane
             }
         }).catch((error: unknown) => {
             loading = null;
-            deps.onError(error instanceof Error ? error.message : String(error));
+            deps.onError(errorText(error));
         });
         return loading;
     };
@@ -145,7 +146,7 @@ export function createExperimentPanel(deps: ExperimentPanelDeps): ExperimentPane
     void deps.api.snapshot().then((snapshot) => {
         showModel(snapshot.model);
         showStatus(snapshot.status);
-    }).catch((error: unknown) => deps.onError(error instanceof Error ? error.message : String(error)));
+    }).catch((error: unknown) => deps.onError(errorText(error)));
 
     const report = (kind: 'file.opened' | 'scene.shown' | 'scene.hidden', path?: string): void => {
         if (status?.recording) {

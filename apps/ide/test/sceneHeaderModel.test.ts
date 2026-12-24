@@ -1,7 +1,7 @@
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    analysedFilesLabel, analysisKindLabel, displayAddress, elapsedLabel, INITIAL_SHARE_VIEW, ipcErrorMessage, reduceShare, SCENE_LOADING, SCENE_PLACEHOLDER_TIMEOUT_MS,
+    analysedFilesLabel, analysisKindLabel, displayAddress, elapsedLabel, INITIAL_SHARE_VIEW, reduceShare, SCENE_LOADING, SCENE_PLACEHOLDER_TIMEOUT_MS,
     initialSceneLoad, initialSceneStatus, sceneFreshness, sceneLoadView, scenePlaceholderText, sceneStatusLabel, sceneStatusTitle, sceneStatusVisible, shareControls, type ShareAction, type ShareView,
 } from '../src/renderer/sceneHeaderModel.ts';
 import { SCENE_LOAD_TIMEOUT_MS, type SceneUpdatedEvent } from '../src/shared/api.ts';
@@ -32,11 +32,6 @@ describe('scene header labels', () => {
     it('keeps a path and shows anything unparseable as given', () => {
         assert.equal(displayAddress('http://127.0.0.1:3000/scene/index.html'), 'http://127.0.0.1:3000/scene/index.html');
         assert.equal(displayAddress('not a url'), 'not a url');
-    });
-
-    it('strips the IPC prefix from a rejected call', () => {
-        assert.equal(ipcErrorMessage(new Error("Error invoking remote method 'codexr:analysis:share-scene': Error: This window shows no running analysis.")), 'This window shows no running analysis.');
-        assert.equal(ipcErrorMessage('plain'), 'plain');
     });
 });
 

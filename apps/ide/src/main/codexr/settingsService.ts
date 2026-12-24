@@ -1,10 +1,10 @@
-import { BrowserWindow } from '../host/desktop.ts';
 import { DEFAULT_COLLABORATION_PROFILE } from '@codexr/core/collaboration/collaborationProfile';
 import { CollaborationProfileManager } from '@codexr/core/collaboration/collaborationProfileManager';
 import { ServerSettingsManager } from '@codexr/core/server/serverSettingsManager';
 import { CODEXR_IPC_EVENTS, type CodeXrSettings, type CodeXrSettingsPatch } from '../../shared/codexr.ts';
 import type { AnalysisService } from '../analysis/analysisService.ts';
 import { AVATARS, nextProfile } from './settingsRules.ts';
+import { broadcast } from '../broadcast.ts';
 
 /**
  * #400 (CI8): the Code-XR view's Settings section. The display name and
@@ -67,11 +67,7 @@ export class SettingsService {
     /** Every window's Settings section shows the new values. */
     private async publish(): Promise<CodeXrSettings> {
         const settings = await this.snapshot();
-        for (const win of BrowserWindow.getAllWindows()) {
-            if (!win.webContents.isDestroyed()) {
-                win.webContents.send(CODEXR_IPC_EVENTS.codexrSettingsChanged, settings);
-            }
-        }
+        broadcast(CODEXR_IPC_EVENTS.codexrSettingsChanged, settings);
         this.changed();
         return settings;
     }

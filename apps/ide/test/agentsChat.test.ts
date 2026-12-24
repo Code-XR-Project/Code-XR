@@ -18,7 +18,7 @@ import type { AgentTool, ToolWorkspace } from '../src/main/agents/tools/toolType
 import { buildAttachmentContext } from '../src/main/agents/attachments.ts';
 import { applyReplacements, proposeEditTool } from '../src/main/agents/tools/editTools.ts';
 import { capOutput, plainOutput, ptyCommandRunner, runCommandTool, shellInvocation } from '../src/main/agents/tools/commandTool.ts';
-import type { PtyProcess } from '../src/main/terminal/terminalService.ts';
+import type { PtyProcess } from '../src/main/terminal/pty.ts';
 import { applyHunks, diffLines, matchLineEndings } from '../src/shared/lineDiff.ts';
 import type { FetchLike } from '../src/main/agents/providers/types.ts';
 import { parseInline, parseMarkdown } from '../src/renderer/agents/markdownModel.ts';

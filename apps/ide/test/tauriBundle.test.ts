@@ -68,7 +68,9 @@ describe('Installers: what they ship (R12 #490)', () => {
 
     it('ships the language server packages, not node-pty (the core owns the ptys)', () => {
         assert.deepEqual(bundle.APP_PACKAGES, ['typescript-language-server', 'typescript']);
-        assert.match(fs.readFileSync(path.join(IDE_ROOT, 'src', 'sidecar', 'nativeTerminal.ts'), 'utf8'), /node-pty is not loaded at all on this build/);
+        const loading = fs.readdirSync(path.join(IDE_ROOT, 'src'), { recursive: true, encoding: 'utf8' })
+            .filter((file) => file.endsWith('.ts') && fs.readFileSync(path.join(IDE_ROOT, 'src', file), 'utf8').includes('node-pty'));
+        assert.deepEqual(loading, [], 'nothing in src/ loads node-pty');
         const closure = bundle.packageClosure(bundle.APP_PACKAGES) as Map<string, string>;
         assert.ok(closure.has('typescript') && closure.has('typescript-language-server'));
     });

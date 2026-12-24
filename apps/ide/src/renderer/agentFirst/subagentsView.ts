@@ -2,6 +2,7 @@ import type { SubagentView } from '../../shared/agentSession.ts';
 import { t } from '../../shared/i18n/i18n.ts';
 import { el } from '../dom.ts';
 import { activeSubagents, subagentStateKey, subagentTone } from './subagentsModel.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 export interface SubagentStripDeps {
     /** Stops one subagent's work (`session/cancel` for the child), the main agent keeps going. */
@@ -45,7 +46,7 @@ export function createSubagentStrip(deps: SubagentStripDeps): SubagentStrip {
                 stop.disabled = true;
                 deps.cancel(child.sessionId).catch((error: unknown) => {
                     stop.disabled = false;
-                    deps.onStatus(error instanceof Error ? error.message : String(error));
+                    deps.onStatus(errorText(error));
                 });
             });
             children.push(stop);

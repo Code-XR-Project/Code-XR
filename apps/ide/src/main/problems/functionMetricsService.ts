@@ -5,6 +5,7 @@ import type { FunctionDelta } from '@codexr/core/metrics/functionMetricsDelta';
 import { IPC_EVENTS } from '../../shared/api.ts';
 import { channelLog } from '../log.ts';
 import type { PythonEnvironmentService } from '../python/pythonEnvironment.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 const log = channelLog('core');
 
@@ -123,7 +124,7 @@ export class FunctionMetricsService {
             const [file] = parseFunctionMetrics(await this.python.functionMetrics(absolutePath, 'file', root));
             return file ? { path: relativePath, functions: file.functions } : null;
         } catch (error) {
-            log.info(`Outline: could not measure ${relativePath}: ${error instanceof Error ? error.message : String(error)}`);
+            log.info(`Outline: could not measure ${relativePath}: ${errorText(error)}`);
             return null;
         }
     }

@@ -16,6 +16,7 @@ import { highlightParts, type TextRange } from '@codexr/core/agent-transcript/tr
 import { createChatSearchController, searchProjects, searchStatus, type SessionMatch } from './chatSearch.ts';
 import { formatKeybinding, matchesKeybinding, parseKeybinding, type KeyPlatform } from '../commands/keybindings.ts';
 import { currentChatPreferences, onChatPreferences } from '../preferences/applyPreferences.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * The left column of the agent-first workbench (AF7, #272): the person's
@@ -1027,8 +1028,4 @@ function capitalize(text: string): string {
 function keyPlatform(platform: string | undefined): KeyPlatform {
     const name = platform ?? (navigator.userAgent.includes('Macintosh') ? 'darwin' : navigator.userAgent.includes('Windows') ? 'win32' : 'linux');
     return name as KeyPlatform;
-}
-
-function errorText(error: unknown): string {
-    return (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 }

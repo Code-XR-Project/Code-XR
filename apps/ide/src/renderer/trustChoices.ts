@@ -1,6 +1,7 @@
 /** #177: what the trust view shows and offers, apart from the DOM (unit-tested in Node). */
 import type { WorkspaceTrustInfo } from '../shared/api.ts';
 import { t } from '../shared/i18n/i18n.ts';
+import { baseName } from '../shared/baseName.ts';
 
 /** CI13 (#405): read in the display language. */
 export function restrictedSummary(): string {
@@ -15,10 +16,6 @@ export interface TrustPickItem {
     readonly description?: string;
 }
 
-export function lastSegment(folder: string): string {
-    return folder.split(/[\\/]/).filter(Boolean).pop() ?? folder;
-}
-
 /** The choices "Manage Workspace Trust" offers for the folder as it stands. */
 export function trustChoices(info: WorkspaceTrustInfo): TrustPickItem[] {
     if (!info.folder) {
@@ -29,7 +26,7 @@ export function trustChoices(info: WorkspaceTrustInfo): TrustPickItem[] {
         items.push({ id: 'folder', label: t('trust.pick.folder'), description: info.folder });
     }
     if (info.parent && info.trustedThrough !== info.parent) {
-        items.push({ id: 'parent', label: t('trust.pick.parent', { name: lastSegment(info.parent) }), description: info.parent });
+        items.push({ id: 'parent', label: t('trust.pick.parent', { name: baseName(info.parent) }), description: info.parent });
     }
     if (info.state !== 'restricted') {
         items.push({ id: 'restrict', label: t('trust.pick.restrict'), description: t('trust.pick.restrictDetail') });

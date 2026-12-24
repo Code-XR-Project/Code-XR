@@ -5,6 +5,7 @@ import {
 import type { FunctionMetric, FunctionMetricsSnapshot, MetricThresholds, Problem } from '../../shared/problems.ts';
 import { t, type MessageKey } from '../../shared/i18n/i18n.ts';
 import type { CommandDefinition } from '../commands/commandRegistry.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #514 (O12): "Ask the agent about a hotspot", from the live analysis. The
@@ -67,7 +68,7 @@ export function createAskAgent(deps: AskAgentDeps): AskAgent {
         try {
             drafted = await deps.draft(hotspotPrompt(target, intent, deps.thresholds() ?? undefined));
         } catch (error) {
-            deps.onStatus(error instanceof Error ? error.message : String(error));
+            deps.onStatus(errorText(error));
         }
         if (drafted) {
             deps.onStatus(t('askAgent.drafted', { name: target.name }));

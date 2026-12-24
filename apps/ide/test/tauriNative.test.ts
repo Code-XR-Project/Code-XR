@@ -62,7 +62,6 @@ describe('The sidecar\'s terminals on the Rust core (#485)', () => {
         assert.equal(spawn?.params?.['window'], 'main-test');
         assert.deepEqual(spawn?.params?.['args'], ['-c', 'npm run build']);
         assert.equal(spawn?.params?.['env'], null);
-        assert.throws(() => host.create(contents as never, null, 80, 24), /Rust core/);
         // #489: this side's own typing into a window's terminal goes to the core, as the renderer's does.
         host.input(contents as never, 7, 'x');
         host.kill(contents as never, 7);

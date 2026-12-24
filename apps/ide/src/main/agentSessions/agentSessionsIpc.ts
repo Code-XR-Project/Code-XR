@@ -1,8 +1,6 @@
-import type { IpcMainInvokeEvent } from '../host/desktop.ts';
 import { AGENT_SESSION_CHANNELS } from '../../shared/agentSession.ts';
 import type { AgentSessionsRuntime } from './agentSessionsRuntime.ts';
-
-type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void;
+import type { IpcHandle } from '../ipcHandle.ts';
 
 /**
  * AF1: the main-process side of `window.codexr.agentSessions`, registered
@@ -11,7 +9,7 @@ type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: un
  * validated there, and the calling window (never an id the page sends) decides
  * which folder a chat belongs to. Only the documented members are returned.
  */
-export function registerAgentSessionHandlers(handle: Handle, runtime: AgentSessionsRuntime): void {
+export function registerAgentSessionHandlers(handle: IpcHandle, runtime: AgentSessionsRuntime): void {
     const { service, portOf } = runtime;
     const C = AGENT_SESSION_CHANNELS;
     handle(C.listAgents, (event) => service.listAgents(portOf(event.sender)));

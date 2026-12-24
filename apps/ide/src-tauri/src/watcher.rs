@@ -1,8 +1,7 @@
 //! Watches what a window shows (#14, served in Rust since #485): the folders
-//! expanded in the explorer and the folders that hold its open files, the
-//! port of src/main/workspace/watcher.ts on `notify`. One non-recursive
-//! watch per folder, so a large project costs only what is on screen, and
-//! watching the folder rather than the file survives editors that save by
+//! expanded in the explorer and the folders that hold its open files, on
+//! `notify`. One non-recursive watch per folder, so a large project costs
+//! only what is on screen, and watching the folder rather than the file survives editors that save by
 //! rename. Changes are reported as workspace paths, batched over 150 ms: the
 //! entry that changed and the folder whose listing it belongs to.
 
@@ -195,6 +194,8 @@ mod tests {
         assert!(folders_to_watch(&json!([{ "path": "../x", "kind": "file" }])).is_err());
         assert!(folders_to_watch(&json!([{ "path": "x" }])).unwrap_err().contains("path and a kind"));
         assert!(folders_to_watch(&json!("x")).is_err());
+        assert!(folders_to_watch(&json!(vec![json!({ "path": "", "kind": "directory" }); MAX_WATCHED_ENTRIES + 1])).is_err());
+        assert!(folders_to_watch(&json!([{ "path": 3, "kind": "file" }])).is_err());
     }
 
     #[test]
@@ -225,6 +226,8 @@ mod tests {
         let _ = std::fs::read_to_string(dir.0.join("src/a.ts")).unwrap();
         let late = receiver.recv_timeout(Duration::from_millis(500));
         assert!(late.is_err(), "a read was reported as a change: {late:?}");
+        watcher.set_folders(&["src".to_string()]);
+        assert_eq!(watcher.watched_folders(), vec!["src"]);
         watcher.set_folders(&[]);
         assert!(watcher.watched_folders().is_empty());
     }

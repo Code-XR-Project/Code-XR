@@ -33,13 +33,6 @@ export const USER_PREFERENCES_SRC = path.resolve(IDE_ROOT, '..', '..', 'packages
 export const EXPERIMENT_MODE_SRC = path.resolve(IDE_ROOT, '..', '..', 'packages', 'experiment-mode', 'src');
 
 const BUILTIN_EXTERNALS = [...builtinModules, ...builtinModules.map((m) => `node:${m}`)];
-/**
- * Native modules cannot be bundled: they load their compiled `.node` file
- * from their own package folder at run time. node-pty (#137) stays a plain
- * `require('node-pty')`, loaded only by the terminal fallback of
- * src/main/terminal/terminalHost.ts; the sidecar's terminals are the core's.
- */
-const NATIVE_EXTERNALS = ['node-pty'];
 
 /** @param {'codexrMcp' | 'extensionHost' | 'localAgent' | 'sidecar'} target @param {{ dev?: boolean }} [opts] */
 export function nodeTargetConfig(target, opts = {}) {
@@ -56,9 +49,8 @@ export function nodeTargetConfig(target, opts = {}) {
             sourcemap: opts.dev ? 'inline' : false,
             ssr: path.join(IDE_ROOT, 'src', target, 'index.ts'),
             rolldownOptions: {
-                // Everything but Node's own modules is bundled in, so out/ is
-                // self-contained, native modules aside.
-                external: target === 'sidecar' ? [...BUILTIN_EXTERNALS, ...NATIVE_EXTERNALS] : BUILTIN_EXTERNALS,
+                // Everything but Node's own modules is bundled in, so out/ is self-contained.
+                external: BUILTIN_EXTERNALS,
                 output: { format: 'cjs', entryFileNames: 'index.cjs' },
             },
         },
@@ -225,6 +217,16 @@ function withoutUnusedMonacoContributions() {
     };
 }
 
+/**
+ * #499: modules the window's entry and the views loaded later both use. They
+ * go in one chunk with what they import (the texts in theirs): each on its
+ * own, the first load asks for a file of a hundred bytes per utility.
+ */
+const FIRST_LOAD_CHUNKS = [
+    { name: 'i18n', test: /src[\\/]shared[\\/]i18n[\\/]/, priority: 1 },
+    { name: 'settings', test: /src[\\/](?:renderer[\\/]dom|shared[\\/](?:api|defaultKeybindings|errorText|records|settings))\.ts$/ },
+];
+
 /** @param {{ dev?: boolean }} [opts] */
 export function rendererConfig(opts = {}) {
     return {
@@ -238,6 +240,7 @@ export function rendererConfig(opts = {}) {
             emptyOutDir: true,
             target: RENDERER_TARGETS,
             sourcemap: false,
+            rolldownOptions: { output: { codeSplitting: { groups: FIRST_LOAD_CHUNKS } } },
         },
         plugins: [withoutMonacoLspClient(), withoutUnusedMonacoContributions()],
         // #173/#178: the pure, dependency-free metric logic of the core is

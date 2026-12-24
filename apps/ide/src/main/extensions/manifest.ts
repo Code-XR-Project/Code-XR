@@ -1,4 +1,5 @@
 import { extensionIdOf, HOST_VSCODE_API_VERSION, type ContributionSummary, type ExtensionId } from '../../shared/extensions.ts';
+import { asRecord } from '../../shared/records.ts';
 
 /**
  * The `package.json` of a VS Code extension (#254), validated. Pure: no file
@@ -42,10 +43,6 @@ function strings(value: unknown): string[] {
     return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 }
 
-function record(value: unknown): Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {};
-}
-
 /**
  * Replaces `%key%` placeholders with the strings of `package.nls.json`, as
  * VS Code does for `displayName`, `description`, command titles and settings.
@@ -60,7 +57,7 @@ export function localizeManifest(value: unknown, nls: Readonly<Record<string, un
                 return entry;
             }
             // { message, comment } entries (vscode-nls format).
-            const message = record(entry).message;
+            const message = asRecord(entry).message;
             if (typeof message === 'string') {
                 return message;
             }
@@ -81,7 +78,7 @@ export function localizeManifest(value: unknown, nls: Readonly<Record<string, un
 }
 
 function repositoryUrl(value: unknown): string | null {
-    const url = typeof value === 'string' ? value : str(record(value).url);
+    const url = typeof value === 'string' ? value : str(asRecord(value).url);
     if (!url) {
         return null;
     }
@@ -91,7 +88,7 @@ function repositoryUrl(value: unknown): string | null {
 
 /** Parses and validates a manifest already read as JSON (and localised). */
 export function parseManifest(json: unknown): ExtensionManifest {
-    const raw = record(json);
+    const raw = asRecord(json);
     const publisher = str(raw.publisher);
     const name = str(raw.name);
     const version = str(raw.version);
@@ -104,7 +101,7 @@ export function parseManifest(json: unknown): ExtensionManifest {
     if (!version || !/^\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?$/.test(version)) {
         throw new ManifestError('The extension has no valid "version".');
     }
-    const engine = str(record(raw.engines).vscode);
+    const engine = str(asRecord(raw.engines).vscode);
     if (!engine) {
         throw new ManifestError('The extension does not declare "engines.vscode": it is not a VS Code extension.');
     }
@@ -115,7 +112,7 @@ export function parseManifest(json: unknown): ExtensionManifest {
             throw new ManifestError(`"${field}" points outside the extension.`);
         }
     }
-    const untrusted = record(record(raw.capabilities).untrustedWorkspaces).supported;
+    const untrusted = asRecord(asRecord(raw.capabilities).untrustedWorkspaces).supported;
     return {
         id: extensionIdOf(publisher, name),
         publisher,
@@ -133,7 +130,7 @@ export function parseManifest(json: unknown): ExtensionManifest {
         activationEvents: strings(raw.activationEvents),
         extensionDependencies: strings(raw.extensionDependencies).map((id) => id.toLowerCase()),
         extensionPack: strings(raw.extensionPack).map((id) => id.toLowerCase()),
-        contributes: record(raw.contributes),
+        contributes: asRecord(raw.contributes),
         supportsUntrusted: untrusted === true || untrusted === 'limited',
         raw,
     };
@@ -150,9 +147,9 @@ export function isSafeRelativePath(value: string): boolean {
 /** The contributions as counts and names for the Extensions view. */
 export function summarizeContributions(manifest: ExtensionManifest): ContributionSummary {
     const c = manifest.contributes;
-    const list = (key: string): Record<string, unknown>[] => (Array.isArray(c[key]) ? (c[key] as unknown[]).map(record) : []);
-    const views = Object.values(record(c.views)).flatMap((entries) => (Array.isArray(entries) ? entries.map(record) : []));
-    const configuration = Array.isArray(c.configuration) ? c.configuration.map(record) : [record(c.configuration)];
+    const list = (key: string): Record<string, unknown>[] => (Array.isArray(c[key]) ? (c[key] as unknown[]).map(asRecord) : []);
+    const views = Object.values(asRecord(c.views)).flatMap((entries) => (Array.isArray(entries) ? entries.map(asRecord) : []));
+    const configuration = Array.isArray(c.configuration) ? c.configuration.map(asRecord) : [asRecord(c.configuration)];
     return {
         themes: list('themes').map((theme) => str(theme.label) ?? str(theme.id) ?? '').filter(Boolean),
         iconThemes: list('iconThemes').map((theme) => str(theme.label) ?? str(theme.id) ?? '').filter(Boolean),
@@ -161,7 +158,7 @@ export function summarizeContributions(manifest: ExtensionManifest): Contributio
         snippets: list('snippets').length,
         commands: list('commands').map((command) => str(command.title) ?? str(command.command) ?? '').filter(Boolean),
         views: views.map((view) => str(view.name) ?? str(view.id) ?? '').filter(Boolean),
-        settings: configuration.reduce((sum, section) => sum + Object.keys(record(section.properties)).length, 0),
+        settings: configuration.reduce((sum, section) => sum + Object.keys(asRecord(section.properties)).length, 0),
         keybindings: list('keybindings').length,
         localizations: list('localizations').map((loc) => str(loc.languageName) ?? str(loc.languageId) ?? '').filter(Boolean),
     };

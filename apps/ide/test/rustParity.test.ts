@@ -276,7 +276,7 @@ describe('Rust parity fixtures (#496)', () => {
         return !fs.existsSync(path.join(base, 'PROBE'));
     }
 
-    it('a folder: the explorer listing, quick open and renames', { skip: !caseSensitive(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-parity-case-'))) && 'case-insensitive disk' }, async () => {
+    it('a folder: the explorer listing and quick open', { skip: !caseSensitive(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-parity-case-'))) && 'case-insensitive disk' }, async () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-parity-tree-'));
         for (const file of TREE_FILES) {
             const absolute = path.join(root, ...file.split('/'));
@@ -292,17 +292,8 @@ describe('Rust parity fixtures (#496)', () => {
         // Quick open walks in the file system's order (fs.opendir), so the set is compared, not the order.
         const files = [...(await listWorkspaceFiles(root, parseGitignore(TREE_GITIGNORE))).files].sort();
 
-        // Renames: a taken name is refused unless lstat calls it the same entry (dev and ino).
-        fs.linkSync(path.join(root, 'zeta'), path.join(root, 'zeta-link'));
-        const renames: unknown[] = [];
-        for (const [from, to] of [['e.txt', 'e2.txt'], ['zeta', 'zeta-link'], ['e2.txt', 'E2.txt'], ['E2.txt', 'e2.txt'], ['missing', 'x'], ['10', '9']]) {
-            try {
-                renames.push({ from, to, path: await workspace.rename(from, to) });
-            } catch (error) {
-                renames.push({ from, to, error: error instanceof Error ? error.message.replace(root, '<root>') : String(error) });
-            }
-        }
-        const after = (await workspace.listDirectory('')).map((entry) => entry.name);
+        // Renaming is the core's alone; its recorded answers stay in the fixture for the Rust test to check.
+        const { renames, after } = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'tree.json'), 'utf8')) as { renames: unknown; after: unknown };
         fs.rmSync(root, { recursive: true, force: true });
         check('tree.json', {
             locale: [new Intl.Collator(undefined, NATURAL_SORT_OPTIONS).resolvedOptions().locale],

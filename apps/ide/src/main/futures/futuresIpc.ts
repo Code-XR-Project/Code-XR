@@ -1,7 +1,7 @@
 import { isSupportedExtension } from '@codexr/core/analysis/languages/supportedLanguages';
 import { sourcePathCheck } from '@codexr/core/metrics/branchMetricsCompare';
 import { branchMetricsMeasure } from '@codexr/core/futures/futuresOrchestrator';
-import type { IpcMainInvokeEvent, WebContents } from '../host/desktop.ts';
+import type { WebContents } from '../host/desktop.ts';
 import { FUTURES_IPC_CHANNELS, FUTURES_IPC_EVENTS } from '../../shared/futures.ts';
 import type { AgentSessionsRuntime } from '../agentSessions/agentSessionsRuntime.ts';
 import { channelLog } from '../log.ts';
@@ -9,8 +9,7 @@ import { isWorkspaceTrusted } from '../trust/workspaceTrust.ts';
 import { currentWorkspaceInfo } from '../workspace/workspaceWindows.ts';
 import { CLAUDE_CODE_REF } from './chatFutureAgent.ts';
 import { FuturesService, type FuturesWindow } from './futuresService.ts';
-
-type Handle = (channel: string, handler: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown) => void;
+import type { IpcHandle } from '../ipcHandle.ts';
 
 const log = channelLog('ide');
 
@@ -22,7 +21,7 @@ const log = channelLog('ide');
  * drives are the window's own Claude Code chats (agentSessionService), bound
  * to the future's worktree.
  */
-export function registerFuturesHandlers(handle: Handle, agentSessions: AgentSessionsRuntime, isSmoke: boolean): FuturesService {
+export function registerFuturesHandlers(handle: IpcHandle, agentSessions: AgentSessionsRuntime, isSmoke: boolean): FuturesService {
     const measureFiles = agentSessions.measureFiles;
     const service = new FuturesService({
         worktreeStorageDir: agentSessions.worktreeStorageDir,

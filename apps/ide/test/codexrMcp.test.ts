@@ -324,20 +324,20 @@ describe('McpStateFiles (O22)', () => {
         const gate = new Promise<void>((resolve) => {
             release = resolve;
         });
-        let started: () => void = () => undefined;
-        const firstWrite = new Promise<void>((resolve) => {
-            started = resolve;
+        let start: () => void = () => undefined;
+        const started = new Promise<void>((resolve) => {
+            start = resolve;
         });
         const files = new McpStateFiles({ dir, write: async (_file, data) => {
-            started();
+            start();
             await gate;
             written.push(String((JSON.parse(data) as { revision: number }).revision));
         } });
         const root = path.resolve(base, 'p');
         for (let revision = 1; revision <= 4; revision++) {
             void files.update(root, { analysisDir: null, refreshState: 'pending', revision, following: true });
-            // Let the first write start (and wait at the gate) before the next ones queue.
-            await firstWrite;
+            // The first write has started, and waits at the gate, before the next ones queue.
+            await started;
         }
         release();
         await files.flush();

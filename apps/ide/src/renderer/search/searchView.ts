@@ -4,6 +4,7 @@ import { compileQuery, replaceInText } from '../../shared/searchText.ts';
 import { el, fileIcon, icon } from '../dom.ts';
 import { installTreeKeyboard } from '../treeKeyboard.ts';
 import { searchSummary } from './searchModel.ts';
+import { iconButton } from '../ui/buttons.ts';
 
 /**
  * The Search view (#165): find text in every file of the workspace and
@@ -49,11 +50,6 @@ export function createSearchView(container: HTMLElement, api: CodeXRApi['workspa
             button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true'));
             runSoon(0);
         });
-        return button;
-    };
-    const iconButton = (label: string, path: string, testId: string, run: () => void): HTMLButtonElement => {
-        const button = el('button', { className: 'icon-button', attrs: { type: 'button', title: label, 'aria-label': label, 'data-testid': testId } }, [icon(path)]);
-        button.addEventListener('click', run);
         return button;
     };
 

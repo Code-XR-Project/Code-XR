@@ -76,25 +76,3 @@ export function menuNodes(template: readonly MenuTemplateItem[], register: (item
     }
     return nodes;
 }
-
-/** The about panel options (app.setAboutPanelOptions), as the core's About item takes them. */
-export interface AboutPanel {
-    readonly name: string | null;
-    readonly version: string | null;
-    readonly copyright: string | null;
-    readonly credits: string | null;
-    readonly authors: readonly string[];
-    readonly website: string | null;
-}
-
-export function aboutPanel(options: Readonly<Record<string, unknown>>, name: string, version: string): AboutPanel {
-    const text = (key: string): string | null => (typeof options[key] === 'string' ? (options[key] as string) : null);
-    return {
-        name: text('applicationName') ?? name,
-        version: text('applicationVersion') ?? version,
-        copyright: text('copyright'),
-        credits: text('credits'),
-        authors: Array.isArray(options['authors']) ? options['authors'].filter((entry): entry is string => typeof entry === 'string') : [],
-        website: text('website'),
-    };
-}

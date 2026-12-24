@@ -2,6 +2,7 @@ import type { TreeItemData, ViewRequest } from '../../shared/extensionViewsProto
 import { el, icon } from '../dom.ts';
 import { extensionIcon } from './extensionIcons.ts';
 import type { MenuAction, MenuGroup } from './menuModel.ts';
+import { errorText } from '../../shared/errorText.ts';
 
 /**
  * #261: an extension's tree view in the side bar. Children load when a node
@@ -75,7 +76,7 @@ export function createTreeView(deps: TreeViewDeps): ExtensionTreeView {
     };
 
     const request = (req: ViewRequest): Promise<unknown> => deps.request(req).catch((error: unknown) => {
-        deps.onError(error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(error));
+        deps.onError(errorText(error));
         return null;
     });
 

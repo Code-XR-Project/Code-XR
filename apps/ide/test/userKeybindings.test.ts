@@ -54,6 +54,7 @@ describe('keybinding validation (#18, part 3)', () => {
             { command: '-view.toggleZenMode' },
         ]);
         assert.equal(errors.length, 4);
+        assert.deepEqual(parseKeybindingsFile('[\n  { "key": "F2", "command": "file.save" }, // mine\n]'), { entries: [{ key: 'F2', command: 'file.save' }], errors: [] }, 'a comment after the last comma (IDE-B2)');
         assert.deepEqual(parseKeybindingsFile(null), { entries: [], errors: [] });
         assert.match(parseKeybindingsFile('{ nope').errors[0] ?? '', /not valid JSON/);
         assert.match(cleanUserKeybindings({}).errors[0] ?? '', /array/);

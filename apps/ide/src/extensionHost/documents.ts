@@ -5,6 +5,7 @@ import { MAX_DOCUMENT_EVENTS } from '../shared/extensionLanguageProtocol.ts';
 import type { ExtensionHost } from './host.ts';
 import { TextDocumentModel } from './textDocument.ts';
 import { EventEmitter, Position, Range, Selection, SnippetString, TabInputText, TextEdit, TextEditorSelectionChangeKind, Uri, WorkspaceEdit } from './types.ts';
+import { errorText } from '../shared/errorText.ts';
 
 /**
  * The editor's documents and its active editor as extensions see them
@@ -201,7 +202,7 @@ export class DocumentsAndEditors {
             try {
                 this.acceptOne(event);
             } catch (error) {
-                this.host.log({ level: 'warn', extensionId: null, message: `A document event could not be applied: ${error instanceof Error ? error.message : String(error)}` });
+                this.host.log({ level: 'warn', extensionId: null, message: `A document event could not be applied: ${errorText(error)}` });
             }
         }
     }
@@ -339,7 +340,7 @@ export class DocumentsAndEditors {
                 }
             }
         } catch (error) {
-            this.host.log({ level: 'warn', extensionId: null, message: `workspace.applyEdit: ${error instanceof Error ? error.message : String(error)}` });
+            this.host.log({ level: 'warn', extensionId: null, message: `workspace.applyEdit: ${errorText(error)}` });
             return false;
         }
         const forEditor: { path: string; edits: { range: RangeData; text: string }[] }[] = [];

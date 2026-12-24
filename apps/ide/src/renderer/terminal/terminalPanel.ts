@@ -7,6 +7,8 @@ import type * as XtermModule from './xtermView.ts';
 import { startupMark } from '../startup/startupMarks.ts';
 import { tablistKeyTarget } from '../tablistKeyModel.ts';
 import type { XtermView } from './xtermView.ts';
+import { errorText } from '../../shared/errorText.ts';
+import { iconButton } from '../ui/buttons.ts';
 
 /**
  * The terminal panel (#137): the Terminal view of the bottom panel (#174),
@@ -102,13 +104,11 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
     let starting = 0;
 
     const tabList = el('div', { className: 'terminal-tabs', attrs: { role: 'tablist', 'aria-label': 'Terminals', 'data-testid': 'terminal-tabs' } });
-    const button = (label: string, path: string, testId: string): HTMLButtonElement =>
-        el('button', { className: 'icon-button', attrs: { type: 'button', title: label, 'aria-label': label, 'data-testid': testId } }, [icon(path)]);
-    const newButton = button('New Terminal (Ctrl+Shift+`)', ICONS.plus, 'terminal-new');
-    const menuButton = button('Terminal profiles', ICONS.menu, 'terminal-menu-button');
+    const newButton = iconButton('New Terminal (Ctrl+Shift+`)', ICONS.plus, 'terminal-new');
+    const menuButton = iconButton('Terminal profiles', ICONS.menu, 'terminal-menu-button');
     menuButton.setAttribute('aria-haspopup', 'menu');
     menuButton.setAttribute('aria-expanded', 'false');
-    const killButton = button('Kill Terminal', ICONS.trash, 'terminal-kill');
+    const killButton = iconButton('Kill Terminal', ICONS.trash, 'terminal-kill');
     const body = el('div', { className: 'terminal-body', attrs: { 'data-testid': 'terminal-body' } });
     const empty = el('p', { className: 'muted terminal-empty', text: 'No terminal is running. Start one with + or Ctrl+Shift+`.' });
     body.append(empty);
@@ -297,7 +297,7 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         } catch (error) {
             view.dispose();
             host.remove();
-            hooks.onError(`Could not start ${task === null ? 'a terminal' : `"${task}"`}: ${error instanceof Error ? error.message : String(error)}`);
+            hooks.onError(`Could not start ${task === null ? 'a terminal' : `"${task}"`}: ${errorText(error)}`);
             activate(activeId);
             return null;
         } finally {
@@ -416,7 +416,7 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         const argsInput = el('input', { className: 'terminal-menu-input', attrs: { type: 'text', placeholder: 'Arguments (optional)', 'aria-label': 'Arguments for the custom profile' } });
         const add = el('button', { className: 'secondary-button', attrs: { type: 'button' }, text: 'Choose executable…' });
         add.addEventListener('click', () => {
-            void api.addCustomProfile(argsInput.value).then((list) => { profiles = list; renderMenu(); }, (error: unknown) => hooks.onError(error instanceof Error ? error.message : String(error)));
+            void api.addCustomProfile(argsInput.value).then((list) => { profiles = list; renderMenu(); }, (error: unknown) => hooks.onError(errorText(error)));
         });
         argsInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') { add.click(); } });
         items.push(

@@ -26,11 +26,6 @@ function loadFont(): void {
     }
 }
 
-/** Whether `name` is a codicon this IDE has. */
-export function hasCodicon(name: string): boolean {
-    return Object.prototype.hasOwnProperty.call(getCodiconFontCharacters(), name);
-}
-
 /** The colours of `ThemeColor` ids extensions use on icons, in the workbench's palette. */
 const THEME_COLORS: Readonly<Record<string, string>> = {
     'charts.red': 'var(--crit)', 'charts.orange': 'var(--warn)', 'charts.yellow': 'var(--warn)', 'charts.green': 'var(--ok, #3fb950)',
