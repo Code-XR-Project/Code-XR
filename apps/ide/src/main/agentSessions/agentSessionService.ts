@@ -73,9 +73,9 @@ import {
     toolKindOf,
     type MappingContext,
 } from './acpMapping.ts';
-import { diskProbe, findOnPath, loginProgram, nativeLoginProgram } from './agentCatalog.ts';
+import { diskProbe, findOnPath } from './agentCatalog.ts';
 import { promptCommandViews } from './promptContext.ts';
-import { commandLine, parseCloudSessionRef, remoteControlSessionMeta, resumeArgs, teleportArgs } from '@codexr/core/claude-sessions/claudeSessionContinuity';
+import { remoteControlSessionMeta } from '@codexr/core/claude-sessions/claudeSessionContinuity';
 import {
     CHAT_SYNC_TOOLS,
     OWN_WRITE_GRACE_MS,
@@ -88,7 +88,7 @@ import {
     type ChatSyncToolId,
     type ListedToolSession,
 } from '@codexr/core/chat-sync/chatSync';
-import { isOpenTargetId, openTarget, openTargets, usableOpenTargets, type OpenTargetEnvironment } from '@codexr/core/chat-sync/openTargets';
+import { openTargets, usableOpenTargets, type OpenTargetEnvironment } from '@codexr/core/chat-sync/openTargets';
 import { newAgentCost } from '@codexr/core/agent-prompts/agentActivity';
 import { readOnlyModeId, refusalOption, sideQuestionPrompt, validSideQuestion } from '@codexr/core/agent-prompts/sideQuestion';
 import { READER_NAMES, relativeTo } from '@codexr/core/agent-context/instructionFiles';
@@ -98,9 +98,10 @@ import { createSnooze, parseSnooze, snoozeEnded, SNOOZE_KINDS, type SnoozeKind }
 import { markdownFileName, renderTranscriptMarkdown, type TranscriptMarkdownOptions } from '@codexr/core/agent-transcript/transcriptMarkdown';
 import type { AgentSessionServiceOptions, WindowPort } from './agentSessionPorts.ts';
 import { AgentAccounts } from './agentAccounts.ts';
-import { MAX_READ_FILE, REFUSING_HANDLERS, requireString, withTimeout } from './agentCalls.ts';
+import { MAX_READ_FILE, REFUSING_HANDLERS, requireString, syncToolOf, withTimeout } from './agentCalls.ts';
 import { ChatMessages, MAX_PROMPT_LENGTH, withPageElements, type PreparedMessage } from './chatMessages.ts';
 import { RemoteControl } from './remoteControl.ts';
+import { ChatElsewhere } from './chatElsewhere.ts';
 import { ChatReview } from './chatReview.ts';
 import { ChatWorktrees, FUTURES_OWNED_WORKTREE } from './chatWorktrees.ts';
 import type { AgentRuntime, ChatHost, Live, SideQuestion } from './liveChat.ts';
@@ -196,6 +197,7 @@ export class AgentSessionService {
     private readonly accounts: AgentAccounts;
     private readonly worktrees: ChatWorktrees;
     private readonly review: ChatReview;
+    private readonly elsewhere: ChatElsewhere;
     private readonly remote: RemoteControl;
     private readonly decisions: ToolDecisions;
     private readonly messages: ChatMessages;
@@ -229,6 +231,7 @@ export class AgentSessionService {
         };
         this.worktrees = new ChatWorktrees(options, host);
         this.review = new ChatReview(options, host);
+        this.elsewhere = new ChatElsewhere(options, host);
         this.remote = new RemoteControl(options, host);
         this.decisions = new ToolDecisions(options, (message) => this.broadcast(message));
         this.messages = new ChatMessages(options, host);
@@ -434,12 +437,6 @@ export class AgentSessionService {
 
     // ---- #953: chat sync with the agents' own tools --------------------------
 
-    /** The tool behind an agent, when it is a preset Code-XR can sync with. */
-    private syncToolOf(agentRef: string): ChatSyncToolId | null {
-        const preset = this.options.catalog.definition(agentRef)?.preset;
-        return isChatSyncTool(preset) ? preset : null;
-    }
-
     private async syncEnabled(tool: ChatSyncToolId): Promise<boolean> {
         return canSync(tool) && (await this.options.chatSync?.enabled(tool)) === true;
     }
@@ -499,7 +496,7 @@ export class AgentSessionService {
         this.remember(window);
         const agentRef = requireString(ref, 'agent', 200);
         const definition = this.options.catalog.definition(agentRef);
-        const tool = this.syncToolOf(agentRef);
+        const tool = syncToolOf(this.options.catalog, agentRef);
         if (!definition || !tool || !this.options.chatSync) {
             throw new Error('Only Claude Code and Codex chats can be synced with their own tools.');
         }
@@ -617,7 +614,7 @@ export class AgentSessionService {
     async syncChats(window: WindowPort, ref: unknown): Promise<{ readonly added: number; readonly updated: number }> {
         this.remember(window);
         const agentRef = requireString(ref, 'agent', 200);
-        const tool = this.syncToolOf(agentRef);
+        const tool = syncToolOf(this.options.catalog, agentRef);
         const root = this.options.rootOf(window);
         if (!tool || !root || !(await this.syncEnabled(tool)) || !this.options.isTrusted(window) || !this.options.spawnAllowed) {
             return { added: 0, updated: 0 };
@@ -716,168 +713,6 @@ export class AgentSessionService {
         return this.remote.set(window, sessionId, on, consent);
     }
 
-    /**
-     * #431: brings a claude.ai/code session into the folder with `claude
-     * --teleport <id>`, run by the agent's own Claude CLI (the adapter's
-     * `--cli`) in a new terminal of the window. Once there it is a local
-     * session the person adds with Import chats (#298).
-     */
-    async importFromWeb(window: WindowPort, ref: unknown, link: unknown, cols: unknown, rows: unknown, confirm: (commandLine: string) => Promise<boolean>): Promise<LoginTerminal | null> {
-        this.remember(window);
-        const agentRef = requireString(ref, 'agent', 200);
-        const cloudId = typeof link === 'string' && link.length <= 2000 ? parseCloudSessionRef(link) : null;
-        if (!cloudId) {
-            throw new Error('Paste a claude.ai/code session link or its id (session_...).');
-        }
-        if (!this.options.rootOf(window)) {
-            throw new Error('Open a folder to import a chat into it.');
-        }
-        const args = teleportArgs(cloudId);
-        if (!(await confirm(commandLine(args)))) {
-            return null;
-        }
-        return this.openClaudeCli(window, agentRef, args, 'Claude Code: import from claude.ai', cols, rows);
-    }
-
-    /**
-     * #431: continues the chat in a terminal with the Claude CLI (`claude
-     * --resume`). The IDE lets go of the chat's agent first, so only one
-     * process writes the session; the next message here starts it again and
-     * reads what was done meanwhile.
-     */
-    async continueInTerminal(window: WindowPort, sessionId: unknown, cols: unknown, rows: unknown): Promise<LoginTerminal> {
-        this.remember(window);
-        const live = await this.open(window, sessionId);
-        this.assertContinuable(live, window);
-        const agentSessionId = live.state.agentSessionId;
-        if (!agentSessionId) {
-            throw new Error('This chat has not reached Claude Code yet: send a first message.');
-        }
-        if (live.turnActive) {
-            throw new Error('The agent is still answering; wait for it or stop it first.');
-        }
-        // #953: Codex and Gemini CLI continue in their own CLI (`codex resume <id>`, `gemini --resume <id>`), found on PATH.
-        const tool = this.syncToolOf(live.state.agentRef);
-        if (tool && tool !== 'claude') {
-            const name = CHAT_SYNC_TOOLS[tool].name;
-            const opened = await this.openToolCli(window, live, tool, agentSessionId, cols, rows);
-            this.stopAgent(live);
-            this.emit(live, { type: 'notice', id: randomUUID(), level: 'info', text: `Continued in ${name} in a terminal. The next message here picks up what was done there; close that ${name} session first.` });
-            return opened;
-        }
-        const args = resumeArgs(agentSessionId);
-        const opened = await this.openClaudeCli(window, live.state.agentRef, args, `Claude Code: ${live.state.title}`, cols, rows, this.workRoot(live));
-        this.stopAgent(live);
-        this.emit(live, { type: 'notice', id: randomUUID(), level: 'info', text: 'Continued in a terminal. The next message here picks up what was done there; close that terminal session first.' });
-        return opened;
-    }
-
-    /**
-     * "Open in" (12-dic): opens the chat in an official app of its agent
-     * through that app's deep link (Claude Code for VS Code, the Codex app).
-     * The link is built here from the chat's own session id, never taken from
-     * the page. Like Continue in terminal, the IDE lets go of the session
-     * first, so only one process writes it.
-     */
-    async openInApp(window: WindowPort, sessionId: unknown, targetId: unknown): Promise<string> {
-        this.remember(window);
-        if (!isOpenTargetId(targetId)) {
-            throw new Error('Unknown app.');
-        }
-        const live = await this.open(window, sessionId);
-        this.assertContinuable(live, window);
-        const tool = this.syncToolOf(live.state.agentRef);
-        const agentSessionId = live.state.agentSessionId;
-        if (!tool || !agentSessionId) {
-            throw new Error('This chat has not reached its agent yet: send a first message.');
-        }
-        const target = openTarget(tool, targetId, agentSessionId);
-        if (!target) {
-            throw new Error(`${live.state.agentName} chats do not open in that app.`);
-        }
-        if (target.kind !== 'link' || !target.link) {
-            throw new Error(`${target.label}: ${target.why}`);
-        }
-        if (!this.options.openExternal) {
-            throw new Error('This IDE cannot open other apps\' links in this mode.');
-        }
-        if (live.turnActive) {
-            throw new Error('The agent is still answering; wait for it or stop it first.');
-        }
-        await this.options.openExternal(target.link);
-        this.stopAgent(live);
-        this.emit(live, { type: 'notice', id: randomUUID(), level: 'info', text: `Opened in ${target.label}. The next message here picks up what was done there; close the chat there first.` });
-        return target.label;
-    }
-
-    /** #953: a tool's own CLI (found on PATH) continuing `agentSessionId`, in a new terminal of the window. */
-    private async openToolCli(window: WindowPort, live: Live, tool: ChatSyncToolId, agentSessionId: string, cols: unknown, rows: unknown): Promise<LoginTerminal> {
-        const command = continueCommand(tool, agentSessionId);
-        if (!command) {
-            throw new Error(`${CHAT_SYNC_TOOLS[tool].name} cannot continue a session from the command line.`);
-        }
-        if (!this.options.spawnAllowed) {
-            throw new Error('Agents cannot start in this mode.');
-        }
-        if (!this.options.isTrusted(window)) {
-            throw new Error('This folder is in Restricted Mode. Trust it to start an agent.');
-        }
-        const definition = this.options.catalog.definition(live.state.agentRef);
-        const resolution = definition ? await this.options.catalog.resolve(definition) : null;
-        const env: Record<string, string> = resolution?.found ? { ...resolution.launch.env } : {};
-        const found = await findOnPath(command.bin, { ...process.env, ...env }, this.platform, diskProbe);
-        if (!found) {
-            throw new Error(`${CHAT_SYNC_TOOLS[tool].name}'s own command line (${command.bin}) is not on PATH. Install it, or run this in a terminal: ${command.line}`);
-        }
-        const viaShell = this.platform === 'win32' && /\.(cmd|bat)$/i.test(found);
-        const size = (value: unknown, fallback: number): number => (typeof value === 'number' && Number.isInteger(value) && value >= 2 && value <= 1000 ? value : fallback);
-        const opened = await this.options.openTerminal(window, {
-            command: viaShell ? (process.env['ComSpec'] ?? 'cmd.exe') : found,
-            args: viaShell ? ['/d', '/c', found, ...command.args] : [...command.args],
-            cwd: this.workRoot(live),
-            env: { ...(process.env as Record<string, string>), ...env },
-            title: `${CHAT_SYNC_TOOLS[tool].name}: ${live.state.title}`,
-            cols: size(cols, 100),
-            rows: size(rows, 30),
-        });
-        return opened.terminal;
-    }
-
-    /** #431: the Claude CLI that Claude Code's ACP adapter wraps, with `args`, in a new terminal of the window. */
-    private async openClaudeCli(window: WindowPort, agentRef: string, args: readonly string[], title: string, cols: unknown, rows: unknown, cwd?: string): Promise<LoginTerminal> {
-        const definition = this.options.catalog.definition(agentRef);
-        if (!definition || definition.preset !== 'claude') {
-            throw new Error('Only Claude Code chats move between claude.ai, the terminal and the IDE.');
-        }
-        if (!this.options.spawnAllowed) {
-            throw new Error('Agents cannot start in this mode.');
-        }
-        if (!this.options.isTrusted(window)) {
-            throw new Error('This folder is in Restricted Mode. Trust it to start an agent.');
-        }
-        const resolution = await this.options.catalog.resolve(definition);
-        if (!resolution.found) {
-            throw new Error(resolution.detail);
-        }
-        const launch = resolution.launch;
-        const program = await nativeLoginProgram(loginProgram(launch, { args: ['--cli', ...args] }), {
-            platform: this.platform,
-            arch: process.arch,
-            env: launch.env,
-            exists: (file) => fs.promises.stat(file).then((stat) => stat.isFile(), () => false),
-        });
-        const size = (value: unknown, fallback: number): number => (typeof value === 'number' && Number.isInteger(value) && value >= 2 && value <= 1000 ? value : fallback);
-        const opened = await this.options.openTerminal(window, {
-            ...program,
-            cwd: cwd ?? this.options.rootOf(window) ?? this.options.homeDir,
-            env: { ...launch.env },
-            title,
-            cols: size(cols, 100),
-            rows: size(rows, 30),
-        });
-        return opened.terminal;
-    }
-
     /** #431: a message typed on claude.ai, joined from its chunks, becomes the chat's message. */
     private flushRemoteUser(live: Live): void {
         const text = live.remoteUser;
@@ -885,6 +720,21 @@ export class AgentSessionService {
         if (text !== null && text.trim()) {
             this.emit(live, { type: 'user', id: randomUUID(), text, at: this.now(), remote: true });
         }
+    }
+
+    async importFromWeb(window: WindowPort, ref: unknown, link: unknown, cols: unknown, rows: unknown, confirm: (commandLine: string) => Promise<boolean>): Promise<LoginTerminal | null> {
+        this.remember(window);
+        return this.elsewhere.importFromWeb(window, ref, link, cols, rows, confirm);
+    }
+
+    async continueInTerminal(window: WindowPort, sessionId: unknown, cols: unknown, rows: unknown): Promise<LoginTerminal> {
+        this.remember(window);
+        return this.elsewhere.continueInTerminal(window, sessionId, cols, rows);
+    }
+
+    async openInApp(window: WindowPort, sessionId: unknown, targetId: unknown): Promise<string> {
+        this.remember(window);
+        return this.elsewhere.openInApp(window, sessionId, targetId);
     }
 
     /** The agent-side ids of the folder's chats with `agentRef`, so a chat is not imported twice. */
@@ -996,7 +846,7 @@ export class AgentSessionService {
         }
         const at = this.now();
         // #953: a chat of a synced tool is that tool's own session from the start.
-        const syncTool = this.syncToolOf(ref);
+        const syncTool = syncToolOf(this.options.catalog, ref);
         const sync = syncTool && (await this.syncEnabled(syncTool)) ? { sync: { tool: CHAT_SYNC_TOOLS[syncTool].name, baseline: null } } : {};
         const state = emptySession({ id, title: 'New chat', agentRef: ref, agentName: definition.name, workspaceRoot: root, createdAt: at, updatedAt: at, ...(worktree ? { worktree } : {}), ...sync });
         const live = this.track(state, root, window.id);
@@ -1506,7 +1356,7 @@ export class AgentSessionService {
         this.stopAgent(live);
         this.live.delete(live.state.id);
         // #953: the tool keeps its session; sync must not bring the chat back into the list.
-        if (live.state.agentSessionId && this.syncToolOf(live.state.agentRef)) {
+        if (live.state.agentSessionId && syncToolOf(this.options.catalog, live.state.agentRef)) {
             await this.dismiss(live.root, live.state.agentSessionId);
         }
         this.options.agentFlow?.forget(live.state.id, live.state.agentSessionId);

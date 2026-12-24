@@ -8,7 +8,7 @@ import { errorMessage, isAuthRequiredError, mapAuthMethods } from './acpMapping.
 import { loginProgram, nativeLoginProgram } from './agentCatalog.ts';
 import { parsePresetId, type AgentInstaller } from './agentInstaller.ts';
 import type { AgentSessionServiceOptions, WindowPort } from './agentSessionPorts.ts';
-import { REFUSING_HANDLERS, requireString, withTimeout } from './agentCalls.ts';
+import { REFUSING_HANDLERS, requireString, terminalSize, withTimeout } from './agentCalls.ts';
 
 /** #297: how often to ask `auth/status` again while the agent answers `unknown`. */
 const AUTH_STATUS_ATTEMPTS = 4;
@@ -162,14 +162,12 @@ export class AgentAccounts {
                 exists: (file) => fs.promises.stat(file).then((stat) => stat.isFile(), () => false),
             });
             const cwd = this.options.rootOf(window) ?? this.options.homeDir;
-            const size = (value: unknown, fallback: number): number => (typeof value === 'number' && Number.isInteger(value) && value >= 2 && value <= 1000 ? value : fallback);
             const opened = await this.options.openTerminal(window, {
                 ...program,
                 cwd,
                 env: { ...launch.env, ...(spec.env ?? {}) },
                 title: `${definition.name}: ${spec.view.name}`,
-                cols: size(cols, 100),
-                rows: size(rows, 30),
+                ...terminalSize(cols, rows),
             });
             // Once the login command ends, the agent is probed again; the picker hears `agents-changed`.
             void opened.exited

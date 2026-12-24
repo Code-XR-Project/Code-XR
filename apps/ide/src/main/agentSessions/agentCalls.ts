@@ -1,3 +1,5 @@
+import { isChatSyncTool, type ChatSyncToolId } from '@codexr/core/chat-sync/chatSync';
+import type { AgentCatalog } from './agentCatalog.ts';
 import type { AcpClientHandlers } from './acpConnection.ts';
 import { errorMessage } from './acpMapping.ts';
 
@@ -30,6 +32,12 @@ export function requireString(value: unknown, what: string, max = 4096): string 
     return value;
 }
 
+/** The size of a terminal the page asked for; 100 x 30 when it is not one. */
+export function terminalSize(cols: unknown, rows: unknown): { readonly cols: number; readonly rows: number } {
+    const size = (value: unknown, fallback: number): number => (typeof value === 'number' && Number.isInteger(value) && value >= 2 && value <= 1000 ? value : fallback);
+    return { cols: size(cols, 100), rows: size(rows, 30) };
+}
+
 /** A handler set that refuses everything: probes and logins never run a turn. */
 export const REFUSING_HANDLERS: AcpClientHandlers = {
     onUpdate: () => undefined,
@@ -44,3 +52,9 @@ export const REFUSING_HANDLERS: AcpClientHandlers = {
     killTerminal: () => undefined,
     releaseTerminal: () => undefined,
 };
+
+/** #953: the tool behind an agent, when it is a preset Code-XR can sync with. */
+export function syncToolOf(catalog: AgentCatalog, agentRef: string): ChatSyncToolId | null {
+    const preset = catalog.definition(agentRef)?.preset;
+    return isChatSyncTool(preset) ? preset : null;
+}
