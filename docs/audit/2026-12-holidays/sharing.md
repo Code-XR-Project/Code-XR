@@ -188,6 +188,16 @@ Found sound: a host asleep for 90 seconds or with the page closed for 30; the re
 
 A guest of the internet sent 35 kinds of messages and requests by hand (the room, the files and the live channel): nothing leaked and nothing was obeyed.
 
+## Round 13: names, cards and a shared screen, with fresh eyes
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1451 | With the scene open in two windows, typing "Ana" showed everybody "Ana 2", and a new avatar changed the number of a person without a name | `servers/collaborationRoomServer` |
+| #1452 | A click on a building told a guest without the chat the file name that the scene hides from them (a file known only from a command) | `analysis/agentFlowRuntime` |
+| #1453 | The Director setting of the host, turned off, stopped the Director that a guest had turned on (the other half of #1446) | `analysis/agentFlowRuntime` |
+
+Found sound: the chat panel beside a shared screen, moved and folded by three people; two people with one name, names in Arabic, with emojis or with HTML; a shared DOM visualization, which gives a guest the same by HTTP and live; a program that holds the port when a scene is launched.
+
 ## Checked with real browsers
 
 Host, a visitor of the local network and guests through a stand-in for Cloudflare, each with a browser of their own: shared screen with sound, and the people panel complete (codes, names, administrator, expulsion, and that whoever was expelled does not come back with the same link, a new one or by reloading).

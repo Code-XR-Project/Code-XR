@@ -143,6 +143,21 @@ test('#1446 the Director of the person\'s settings leaves the camera of a guest 
     assert.deepEqual([director.enabled, toggles.heat], [false, true]);
     runtime.setDirector(true);
     assert.equal(runtime.getState().director.enabled, true, 'theirs to turn on');
+    handlers['scene-preferences']({ payload: { agentFlow: { director: false, heat: true } } });
+    assert.equal(runtime.getState().director.enabled, true, 'and theirs to turn off (#1453)');
+});
+
+test('#1452 a file whose name guests may not read is shared as they know it, and found by it', () => {
+    const { sharedPinOf, floorHere } = api;
+    const file = (path, more) => ({ path, floors: [], ...more });
+    const files = (list) => api.normalizeDataset({ files: list, steps: [], turns: [] }).files;
+    const known = file('src/a.ts', { loc: 5, language: 'TypeScript' });
+    const host = files([known, file('acme-merger-letter.md', { loc: 0 })]);
+    const guest = files([known, file('file-1', { loc: 0 })]);
+    const pinOf = (files, index) => sharedPinOf({ files, pin: { file: index, floor: -1 } }).path;
+    assert.deepEqual([pinOf(host, 0), pinOf(host, 1), pinOf(guest, 1)], ['src/a.ts', 'file-1', 'file-1']);
+    const found = (files, path) => floorHere({ path, floor: -1, name: '', rank: 0 }, files)?.file ?? null;
+    assert.deepEqual([found(host, 'file-1'), found(guest, 'file-1'), found(host, 'src/a.ts'), found(host, 'file-9'), found(host, 'file-0')], [1, 1, 0, null, null]);
 });
 
 test('normalizeDataset rejects non-datasets and drops step file indexes that point nowhere', () => {

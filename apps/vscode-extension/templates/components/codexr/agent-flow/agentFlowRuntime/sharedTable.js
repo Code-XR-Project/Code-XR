@@ -131,24 +131,40 @@
     if (!pin) { return null; }
     if (pin.station) { return { station: pin.station }; }
     var file = v.files[pin.file];
-    return file ? sharedFloorOf(file, pin.floor) : null;
+    return file ? sharedFloorOf(v, pin.file, pin.floor) : null;
+  }
+
+  /**
+   * A file's name in the room. One the analysis does not know may be a piece of
+   * a command: a guest without the chat has it as `file-3`, its place in the
+   * dataset (agentFlowGuestView.ts), and must not read more here (#1452).
+   */
+  function hiddenFromGuests(file) { return !file.language && !(file.loc > 0); }
+
+  function sharedPathOf(file, index) { return hiddenFromGuests(file) ? 'file-' + index : file.path; }
+
+  function fileOfSharedPath(files, path) {
+    var place = /^file-(\d+)$/.exec(path);
+    if (place && files[place[1]] && hiddenFromGuests(files[place[1]])) { return Number(place[1]); }
+    return pointerFileIndex(files, path);
   }
 
   /** A floor by the name of its function and its place among those of that name: its number changes as functions come and go. */
-  function sharedFloorOf(file, floor) {
+  function sharedFloorOf(v, index, floor) {
+    var file = v.files[index];
     var name = file.floors?.[floor]?.name || '';
-    return { path: file.path, floor: floor, name: name, rank: name ? floorRank(file, floor) : 0 };
+    return { path: sharedPathOf(file, index), floor: floor, name: name, rank: name ? floorRank(file, floor) : 0 };
   }
 
   /** The same floor in this page's dataset, or null when its file is not there. */
-  function floorHere(wanted) {
-    var file = pointerFileIndex(view.files, wanted.path);
+  function floorHere(wanted, files) {
+    var file = fileOfSharedPath(files, wanted.path);
     if (file < 0) { return null; }
-    var floors = view.files[file].floors || [];
+    var floors = files[file].floors || [];
     var floor = Number.isInteger(wanted.floor) ? wanted.floor : -1;
     // A page of an older version says no rank: its number, when the name is right there.
     if (floor >= 0 && (Number.isInteger(wanted.rank) || floors[floor]?.name !== wanted.name)) {
-      floor = floorOfRank(view.files[file], wanted.name, wanted.rank || 0);
+      floor = floorOfRank(files[file], wanted.name, wanted.rank || 0);
     }
     return { file: file, floor: floor };
   }
@@ -158,7 +174,7 @@
     var wanted = entry.value;
     if (!wanted) { setPin(view, null); return true; }
     if (wanted.station) { setPin(view, { file: -1, floor: -1, station: String(wanted.station) }); return true; }
-    setPin(view, floorHere(wanted));
+    setPin(view, floorHere(wanted, view.files));
     return true;
   }
 
@@ -221,9 +237,9 @@
   /** What this person carries: which floor, over which building, and where on the table. */
   function readCarry(v) {
     var carry = v.refactor.carry;
-    var file = v.files[carry.file];
-    return Object.assign(sharedFloorOf(file, carry.floor), {
-      over: v.files[carry.target]?.path || null,
+    var over = v.files[carry.target];
+    return Object.assign(sharedFloorOf(v, carry.file, carry.floor), {
+      over: over ? sharedPathOf(over, carry.target) : null,
       at: carry.at ? [carry.at.x, carry.at.y, carry.at.z].map(function (n) { return Math.round(n * 1000) / 1000; }) : null
     });
   }
@@ -248,13 +264,13 @@
     if (!sharedReady() || !view.refactor) { return false; }
     // This person's own hands are full.
     if (view.refactor.carry) { return true; }
-    var pick = entry.value ? floorHere(entry.value) : null;
+    var pick = entry.value ? floorHere(entry.value, view.files) : null;
     if (!pick || pick.floor < 0) { endSeenCarry(view); return true; }
     var seen = view.refactor.seen;
     if (seen?.file !== pick.file || seen?.floor !== pick.floor) {
       seen = view.refactor.seen = createCarry(view, pick);
     }
-    seen.over = entry.value.over ? pointerFileIndex(view.files, entry.value.over) : -1;
+    seen.over = entry.value.over ? fileOfSharedPath(view.files, entry.value.over) : -1;
     seen.to = entry.value.at;
     seen.heardAt = Date.now();
     return true;

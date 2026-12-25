@@ -353,6 +353,7 @@
       togglePinByPerson: togglePinByPerson,
       setToggleByPerson: setToggleByPerson,
       sharedPinOf: sharedPinOf,
+      floorHere: floorHere,
       POINTER: POINTER,
       pointerFileIndex: pointerFileIndex,
       crewAt: crewAt,

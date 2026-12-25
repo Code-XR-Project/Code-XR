@@ -79,17 +79,18 @@ export function applyProfileToParticipant(
     // An explicit colour always wins; `auto` (and anything invalid) gets a
     // colour nobody else in this room is wearing.
     const avatarId = normalizeAvatarId(profile.avatarId)
-        || assignDistinctAvatarId(room, peer.id);
+        || assignDistinctAvatarId(room, participant.peerId);
     const customName = profile.identityMode === 'custom'
         ? sanitizeDisplayName(profile.customName)
         : '';
     if (customName) {
         participant.identityMode = 'custom';
-        participant.displayName = createUniqueDisplayName(room, customName, peer.id);
+        participant.displayName = createUniqueDisplayName(room, customName, participant.peerId);
     } else {
+        // Another view of the same person may already have the number (#1451).
+        const kept = peer.anonymousDisplayName || (participant.identityMode === 'anonymous' ? participant.displayName : '');
         participant.identityMode = 'anonymous';
-        const kept = peer.anonymousDisplayName;
-        participant.displayName = kept && createUniqueDisplayName(room, kept, peer.id) === kept ? kept : names.next(peer.language);
+        participant.displayName = kept && createUniqueDisplayName(room, kept, participant.peerId) === kept ? kept : names.next(peer.language);
         peer.anonymousDisplayName = participant.displayName;
     }
     participant.avatarId = avatarId;

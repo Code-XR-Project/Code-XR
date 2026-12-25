@@ -613,6 +613,24 @@ test('every local view is the same person: one participant, one host, left only 
     }
 });
 
+test('#1451 a person with two views is called what they typed, and keeps their number with a new avatar', async () => {
+    const room = await startRoomServer(() => true);
+    try {
+        for (let views = 0; views < 2; views += 1) { await joinRoom(await room.open(), ROOM); }
+        const name = () => room.collaboration.getConnectedParticipants(ROOM).map((one) => one.displayName);
+        const [number] = name();
+        const profile = { identityMode: 'anonymous', customName: '', avatarId: 'auto' };
+        room.collaboration.updateLocalProfile({ ...profile, avatarId: 'coral' });
+        assert.deepEqual(name(), [number]);
+        room.collaboration.updateLocalProfile({ ...profile, identityMode: 'custom', customName: 'Ana' });
+        assert.deepEqual(name(), ['Ana']);
+        room.collaboration.updateLocalProfile(profile);
+        assert.deepEqual(name(), [number]);
+    } finally {
+        await room.close();
+    }
+});
+
 test('the camera moves between the local views, and a view opened later starts where the person is', async () => {
     const room = await startRoomServer(() => true);
     const view = { rig: { position: { x: 1, y: 1.6, z: -3 }, quaternion: { x: 0, y: 0, z: 0, w: 1 } }, look: { pitch: 0.1, yaw: 0.5 } };
