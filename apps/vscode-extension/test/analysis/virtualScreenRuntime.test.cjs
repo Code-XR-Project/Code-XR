@@ -1279,3 +1279,36 @@ test('#1385 a shared screen whose connection says nothing for a minute connects 
     minutes[0].run();
     assert.equal(sockets[1].readyState, 0, 'what the old connection left waiting does not touch the new one');
 });
+
+test('#1401 the screen that folded because a share stopped opens again when its idle content returns', async () => {
+    const pressed = {};
+    let screen;
+    screenChromeTranscript({ screenId: 'default' }, [['call', (runtime) => { screen = runtime; runtime.setIdleContent(() => null); }]], (win) => {
+        const { createElement } = win.document;
+        win.document.createElement = (tag) => {
+            const element = createElement(tag);
+            element.addEventListener = (type, run) => { if (type === 'click') { pressed[element.attrs.id] = run; } };
+            return element;
+        };
+        win.navigator = { mediaDevices: { getDisplayMedia: async () => ({ getTracks: () => [], getVideoTracks: () => [], getAudioTracks: () => [] }) } };
+        win.CustomEvent = class {};
+        win.document.dispatchEvent = () => true;
+    });
+    const folded = () => screen.getState().presentationMode === 'minimized';
+    const stop = pressed[Object.keys(pressed).find((id) => id?.endsWith('HeaderStop'))];
+    const shareAndStop = async () => { await screen.startCapture('screen'); assert.equal(folded(), false); stop(); };
+
+    await shareAndStop();
+    assert.equal(folded(), true, 'another analysis: there is no call to show');
+    screen.setIdleContentActive(true);
+    assert.equal(folded(), false);
+    await shareAndStop();
+    assert.equal(folded(), false, 'the call was waiting');
+
+    screen.setIdleContentActive(false);
+    await shareAndStop();
+    screen.expand();
+    screen.minimize();
+    screen.setIdleContentActive(true);
+    assert.equal(folded(), true, 'somebody folded it on purpose');
+});

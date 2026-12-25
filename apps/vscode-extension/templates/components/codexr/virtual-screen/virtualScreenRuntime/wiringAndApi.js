@@ -70,7 +70,10 @@
         // With idle content waiting (#1165), ending one's own share gives the
         // panel back to it instead of folding the screen away.
         const backToIdleContent = state.streamSourceType === 'local' && state.idleContentActive && !!refs.idleRoot;
+        const foldsForStop = state.streamSourceType === 'local' && !backToIdleContent;
         stopCapture('Sharing stopped.', { minimizeAfterStop: !backToIdleContent });
+        // Nobody asked to fold it: it opens again when the idle content returns (#1401).
+        refs.foldedByStop = foldsForStop;
         showChrome();
       });
     }
