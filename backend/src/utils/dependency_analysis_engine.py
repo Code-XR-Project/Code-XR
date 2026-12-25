@@ -35,7 +35,8 @@ from tree_sitter_parsers import is_available as parser_available
 RELATIONS = ("import", "include", "require", "inheritance", "implementation", "call", "contains")
 # 4: inheritance targets no longer carry generic constraints, Python `class X: pass`
 # bodies or C++ access specifiers (#110), so a version-3 cache holds stale targets.
-CACHE_VERSION = 4
+# 5: keywords (`import static`, `using namespace`) and words of comments are no modules.
+CACHE_VERSION = 5
 
 CAPABILITIES = {
     language: {
@@ -55,13 +56,18 @@ _NOT_JS_IMPORT = r'(?!type\b|typeof\b)(?![^\n]*\bfrom\s*[\'"])'
 
 IMPORT_PATTERNS = [
     ("include", re.compile(r'(?m)^\s*#\s*include\s*[<"]([^>"]+)[>"]')),
-    ("import", re.compile(r'(?m)^\s*(?:from\s+([\w.]+)\s+import|import\s+' + _NOT_JS_IMPORT + r'([\w.]+))')),
+    ("import", re.compile(r'(?m)^\s*(?:from\s+([\w.]+)\s+import|import\s+' + _NOT_JS_IMPORT + r'(?:static\s+)?([\w.]+))')),
     ("import", re.compile(r'(?m)^\s*import\s+(?:[\w.*{},\s]+\s+from\s+)?[\'"]([^\'"]+)[\'"]')),
     # Not the string 'require' (`'import' | 'require'`), and the specifier starts
     # with a non-blank: the gap between two quoted strings is no module (#110).
     ("require", re.compile(r'(?m)(?<![\w\'"`$.])require\s*\(?\s*[\'"]([^\'"\s][^\'"]*)[\'"]')),
-    ("import", re.compile(r'(?m)^\s*(?:use|using)\s+([A-Za-z_][\w.:/]*)')),
-    ("import", re.compile(r'(?m)^\s*import\s+' + _NOT_JS_IMPORT + r'([A-Za-z_][\w.:/]*)')),
+    ("import", re.compile(r'(?m)^\s*use\s+(?:(?:function|const)\s+)?([A-Za-z_][\w.:/]*)')),
+    # `using System;`, `using static A.B;`, `using namespace std;`, `using X = A.B;`. Not the C# declaration
+    # `using var file = ...` nor the C++ alias `using T = int;`, which name no module.
+    ("import", re.compile(
+        r'(?m)^\s*(?:global\s+)?using\s+(?:(?:static|namespace)\s+)?([A-Za-z_][\w.:/]*)[ \t]*(?:;|$|//)')),
+    ("import", re.compile(r'(?m)^\s*(?:global\s+)?using\s+\w+\s*=\s*([A-Za-z_]\w*(?:\.\w+)+)\s*;')),
+    ("import", re.compile(r'(?m)^\s*import\s+' + _NOT_JS_IMPORT + r'(?:static\s+)?([A-Za-z_][\w.:/]*)')),
     ("import", re.compile(r'(?m)^\s*import\s+from\s+([A-Za-z_][\w.:/]*)')),
     # Ada's `with Pkg;` / `with A, B;`, not Python's `with open(...)`.
     ("import", re.compile(r'(?m)^\s*with\s+([A-Za-z_][\w.]*)(?=\s*[;,])')),
@@ -111,6 +117,10 @@ INHERITANCE_PATTERNS = [
     ("inheritance", re.compile(r'(?m)^\s*extends\s+[\'"]?([^\'"\s]+)')),
 ]
 _COLON_BASE_PATTERN = INHERITANCE_PATTERNS[1][1]
+_IMPLEMENTS_PATTERN = INHERITANCE_PATTERNS[2][1]
+_IMPLEMENTS_LANGUAGES = {"Java", "TypeScript", "JavaScript", "Vue", "PHP", "Dart"}
+# What precedes a declaration on its line when it is only written about: "// Foo implements the Bar interface".
+_COMMENTED = re.compile(r'^\s*(?:/?\*|#(?!\[)|--|%)|//')
 # Languages whose `class X:` line ends the header: no base follows the colon.
 _NO_COLON_BASES = {"Python", "GDScript"}
 
@@ -194,7 +204,12 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
     for kind, pattern in IMPORT_PATTERNS + INHERITANCE_PATTERNS:
         if pattern is _COLON_BASE_PATTERN and language in _NO_COLON_BASES:
             continue
+        if pattern is _IMPLEMENTS_PATTERN and language not in _IMPLEMENTS_LANGUAGES:
+            continue
+        declares_type = kind in {"inheritance", "implementation"}
         for match in pattern.finditer(text):
+            if declares_type and _COMMENTED.search(text[text.rfind("\n", 0, match.start()) + 1:match.start()]):
+                continue
             value = next((group for group in match.groups() if group), "")
             for part in re.split(r"\s*,\s*", value):
                 normalized = part.strip().strip("\"'").split("<", 1)[0]
