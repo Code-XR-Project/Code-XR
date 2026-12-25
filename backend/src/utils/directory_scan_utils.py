@@ -31,6 +31,9 @@ EXCLUDED_DIRECTORIES = {
     'tmp', '.tmp', 'temp', 'logs', 'log', 'cache', '.cache',
 }
 
+# A scene exported into the project (EXPORT_MANIFEST_FILE_NAME in the extension): its scripts are not the project's.
+EXPORT_MANIFEST_FILE = 'codexr-export-manifest.json'
+
 # The folders the person leaves out, by name (#1168): the host's setting.
 EXCLUDED_FOLDERS_VARIABLE = 'CODEXR_EXCLUDED_FOLDERS'
 
@@ -90,6 +93,9 @@ def _iter_candidate_paths(directory_path: str, recursive: bool) -> Iterator[str]
     """
     if recursive:
         for root, dirs, files in os.walk(directory_path, topdown=True):
+            if EXPORT_MANIFEST_FILE in files and root != directory_path:
+                dirs.clear()
+                continue
             dirs[:] = sorted(directory for directory in dirs if not should_skip_directory_name(directory))
             for file_name in sorted(files):
                 if not should_skip_file_name(file_name):

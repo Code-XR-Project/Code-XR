@@ -336,7 +336,7 @@
   - In Agent Flow, a file replaced by its edited copy is no new building, and a scratch file made and removed in one command leaves none (#1372).
   - Agent Flow makes no empty turn when Claude only says that a background task ended (#1391).
   - A chat where `/code-xr` was the first thing typed takes its name from its first prompt (#1392).
-  - Agent Flow reads a shell line of thousands of commands at once: 6,000 took 20 s and stopped the scene meanwhile (#1372).
+  - A scene exported into the project (`/code-xr export demo`) no longer adds its scripts to the city (#1393).
 - **Python set-up**:
   - It says which Python it needs (3.10 or later) and skips one that is too old; before it failed with pip's own text.
   - An environment that a system upgrade left without pip is rebuilt instead of failing at every start.
