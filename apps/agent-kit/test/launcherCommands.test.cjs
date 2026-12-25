@@ -238,6 +238,9 @@ test('metrics lists the functions, the most complex first', () => {
     const text = metricsText(RECORDS[0], [fn('easy', 1, 1), fn('hard', 9, 20)]);
     assert.match(text, /^src\/api\.py \(Python\)\n/);
     assert.ok(text.indexOf('hard (line 20)') < text.indexOf('easy (line 1)'));
+    assert.match(text, /Maintainability +70 on average/);
+    const types = { ...RECORDS[0], functionCount: 0, averageMaintainabilityIndex: 0, minMaintainabilityIndex: 0 };
+    assert.match(metricsText(types, []), /Maintainability +no functions to measure/, 'the 0 of a file of types is no score');
 });
 
 // ---- the last turn -----------------------------------------------------------

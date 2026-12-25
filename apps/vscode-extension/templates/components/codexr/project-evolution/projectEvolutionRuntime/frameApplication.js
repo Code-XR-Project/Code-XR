@@ -52,6 +52,7 @@
       }
       render();
       refreshAnomalyHighlight();
+      updateFrameNameplate(frames[frameIndex]);
       updatePlaybackOverlay(frames[state.frameIndex], frames.length, state.playing);
     });
   }

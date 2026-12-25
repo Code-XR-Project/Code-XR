@@ -69,13 +69,18 @@
     return Array.from(new Set(dataEntities));
   }
 
+  // The person has the classic analysis in front of them, and is not leaving it.
+  function isClassicOnTable() {
+    return state.mode === 'single' && state.activeLifecycleMode === 'single'
+      && (!state.transitioning || state.pendingTransitionMode === 'single');
+  }
+
   async function refreshNormalDataSources(modeRevision) {
     var doc = root.document;
     if (!doc || modeRevision <= state.lastNormalModeRevision) {
       return false;
     }
     var mappingRuntime = root.CodeXRMappingUiRuntime;
-    var mappingState = mappingRuntime?.getState?.() || null;
     var dataEntities = getNormalDataEntities(getConfig());
     var timestamp = Date.now();
     dataEntities.forEach(function (dataEntity) {
@@ -100,7 +105,13 @@
     await new Promise(function (resolve) {
       root.setTimeout?.(resolve, 450);
     });
-    if (mappingState && mappingRuntime?.restoreState) {
+    // The fields on screen NOW, not those of when the save arrived, and only
+    // while they are this analysis': the controller of the next one is not to
+    // be written, nor this chart drawn as the kind of that one.
+    var mappingState = isClassicOnTable() && !mappingRuntime?.hasPendingMapping?.()
+      ? mappingRuntime?.getState?.()
+      : null;
+    if (mappingState && mappingRuntime.restoreState) {
       mappingRuntime.restoreState(mappingState);
     }
     state.lastNormalModeRevision = modeRevision;
@@ -183,7 +194,12 @@
             return;
           }
           setNormalVisualizationVisible(true);
-          restoreChartTransforms(activation?.savedState?.chartTransforms);
+          // The transforms are of the chart that was left: one picked since
+          // stands and scales its own way.
+          var chartId = root.CodeXRMappingUiRuntime?.getState?.()?.chartId;
+          if (!activation?.savedState?.chartId || !chartId || chartId === activation.savedState.chartId) {
+            restoreChartTransforms(activation?.savedState?.chartTransforms);
+          }
           if (dataChanged && chartIds.length) {
             root.CodeXRAnalysisTableRuntime?.renormalizeCharts?.(
               chartIds,

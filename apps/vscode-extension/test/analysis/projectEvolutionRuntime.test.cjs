@@ -711,7 +711,7 @@ test('pausing or leaving the movie clears the playback countdown from the status
 });
 
 /** The runtime with a room and no chart, and what it sent. */
-function runtimeInARoom() {
+function runtimeInARoom({ framesLand = false, ...extra } = {}) {
     const handlers = {};
     const sent = [];
     const sandbox = {
@@ -728,8 +728,10 @@ function runtimeInARoom() {
             }),
         },
     };
+    Object.assign(sandbox, extra);
     sandbox.window = sandbox;
     vm.runInNewContext(runtimeSource
+        .replace('async function applyBridgeFrameToChart(frame, appliedBridgeUrl) {', (line) => (framesLand ? `${line} return true;` : line))
         .replace('autoInit: autoInit,', 'autoInit: autoInit, connect: registerCollaboration, inner: state,')
         .replaceAll('var pipeline = await ensureDeclarativeEvolutionPipeline(', 'var pipeline = await noChart('), sandbox, { filename: 'projectEvolutionRuntime.js' });
     const runtime = sandbox.CodeXRProjectEvolutionRuntime;
@@ -765,4 +767,109 @@ test('who joins a paused movie goes to its frame, once their own first frame is 
     runtime.inner.seekInFlight = 0;
     assert.equal(handlers.movie.apply(paused, late), true);
     assert.equal(runtime.getState().frameIndex, 2);
+});
+
+test('a movie left on its way to another frame does not come back with that frame\'s chart', async () => {
+    const mode = { mode: 'project-evolution' };
+    let lifecycle;
+    const asked = [];
+    const buffer = { data: ['commit 5'] };
+    const element = (id) => ({
+        id, isConnected: true, setAttribute() {}, getAttribute: () => null, querySelector: () => null, appendChild() {},
+        components: { 'babia-queryjson': { notiBuffer: buffer }, 'babia-pie': {} }, children: [],
+    });
+    const sandbox = {
+        document: { readyState: 'complete', addEventListener() {}, getElementById: () => null, querySelector: () => element('scene'), createElement: () => element('') },
+        console, setTimeout, clearTimeout,
+        CodeXRCommonRuntime: { nextSceneFrame: async () => true, createEntity: () => element(''), createText: () => element(''), setNodeVisible() {} },
+        CodeXRAnalysisModeRuntime: {
+            getState: () => mode,
+            register(id, hooks) { lifecycle = hooks; return () => {}; },
+        },
+        CodeXRMappingUiRuntime: { setDeclarativeAttribute(_el, _name, value) { asked.push(/data(\d)/.exec(value)[1]); } },
+    };
+    sandbox.window = sandbox;
+    const chart = element('codexrProjectEvolutionChart');
+    sandbox.pipeline = async () => ({ chartId: 'pie', componentName: 'babia-pie', chart, dataSourceCreated: false });
+    vm.runInNewContext(runtimeSource
+        .replace('autoInit: autoInit,', 'autoInit: autoInit, inner: state, refs: refs,')
+        .replaceAll('var pipeline = await ensureDeclarativeEvolutionPipeline(', 'var pipeline = await root.pipeline('), sandbox, { filename: 'projectEvolutionRuntime.js' });
+    const runtime = sandbox.CodeXRProjectEvolutionRuntime;
+    Object.assign(runtime.refs, {
+        evolutionRoot: element('root'), evolutionDataSource: element('data'), evolutionTreeBuilder: element('tree'), evolutionChart: chart,
+    });
+    const until = async (done) => { for (let i = 0; i < 200 && !done(); i += 1) { await new Promise((resolve) => setTimeout(resolve, 10)); } assert.ok(done()); };
+    runtime.inner.result = { revision: 1, frames: [1, 2, 3, 4, 5].map((n, index) => ({ index, url: `/evolution/revision-1/data${n}.json` })) };
+    Object.assign(runtime.inner, { frameIndex: 4, appliedFrameIndex: 4, appliedResultRevision: 1 });
+
+    // To commit 1, whose rows arrive; back to 5, and to another analysis before that one does.
+    const toOne = runtime.seek(0);
+    await until(() => asked.length === 1);
+    buffer.data = ['commit 1'];
+    runtime.seek(4);
+    mode.mode = 'single';
+    lifecycle.deactivate();
+    await toOne;
+
+    mode.mode = 'project-evolution';
+    const back = lifecycle.activate({});
+    assert.equal(runtime.getState().frameIndex, 4, 'the title says commit 5');
+    await until(() => asked.at(-1) === '5');
+    buffer.data = ['commit 5'];
+    assert.equal(await back, true);
+
+    // Left at rest, it comes back as it was, with nothing asked for again.
+    const before = asked.length;
+    mode.mode = 'single';
+    lifecycle.deactivate();
+    mode.mode = 'project-evolution';
+    assert.equal(await lifecycle.activate({}), true);
+    assert.equal(asked.length, before);
+});
+
+test('a movie that could not be generated leaves the one before it on the table', async () => {
+    const { runtime, handlers, sent } = runtimeInARoom();
+    const shown = [];
+    runtime.inner.result.frames.forEach((frame) => { Object.defineProperty(frame, 'url', { get() { shown.push(frame.index); return `/data${frame.index}.json`; } }); });
+    runtime.inner.frameIndex = 3;
+    runtime.start();
+    shown.length = 0;
+    handlers['project-evolution-error']({ payload: { code: 'project-evolution-failed', message: 'It failed.' } });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(shown.includes(3), 'the frame the title names is drawn again');
+    assert.equal(runtime.getState().status, 'It failed.');
+    // "Busy" is of somebody else's movie, which is on its way.
+    shown.length = 0;
+    handlers['project-evolution-error']({ payload: { code: 'project-evolution-busy', message: 'Busy.' } });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(shown, []);
+    assert.equal(sent.filter((message) => message.type === 'project-evolution-apply-frame').length, 1, 'nobody else is moved');
+});
+
+test('Generate works before the list of revisions has arrived', () => {
+    const { runtime, sent } = runtimeInARoom();
+    assert.equal(runtime.inner.references, null);
+    runtime.start();
+    assert.equal(sent.at(-1).type, 'project-evolution-start');
+    assert.equal(sent.at(-1).payload.maxFrames, 24);
+});
+
+test('a frame somebody else asked for is titled with its own commit', async () => {
+    const plates = [];
+    const node = () => ({ setAttribute() {}, appendChild() {} });
+    const { runtime, handlers } = runtimeInARoom({
+        framesLand: true,
+        document: { readyState: 'loading', addEventListener() {}, getElementById: () => null, querySelector: node, body: node() },
+        CodeXRCommonRuntime: { createEntity: node, createText: node, setNodeVisible() {}, compactText: String },
+        CodeXRGitRefPickerRuntime: {
+            createSourceNameplate(source) { plates.push(source.index); return node(); },
+            setSourceNameplate(_plate, source) { plates.push(source.index); },
+        },
+    });
+    for (const frameIndex of [4, 1]) {
+        handlers['project-evolution-frame-applied']({ payload: { revision: 1, frameIndex, requestId: 'somebody-else' } });
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.equal(runtime.getState().frameIndex, frameIndex);
+    }
+    assert.deepEqual(plates, [4, 1]);
 });

@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { getLanguageForFile } from '../languages/languageMetadata';
 
 /**
  * One analyzed file as the Python backend writes it into data.json. Only the
@@ -322,7 +323,6 @@ export function withRootRelativePaths(entries: AnalysisFileEntry[], files: reado
 
 export function createEmptyFileEntry(filePath: string, rootPath?: string): AnalysisFileEntry {
     const fileName = path.basename(filePath);
-    const extension = path.extname(filePath).toLowerCase();
     const publicFilePath = normalizeAnalysisPath(filePath) ?? filePath;
     const relativePath = rootPath
         ? normalizeAnalysisPath(path.relative(rootPath, filePath)) ?? fileName
@@ -332,7 +332,7 @@ export function createEmptyFileEntry(filePath: string, rootPath?: string): Analy
         fileName,
         filePath: publicFilePath,
         relativePath,
-        language: getLanguageFromExtension(extension),
+        language: getLanguageForFile(fileName)?.name ?? 'Unknown',
         timestamp: new Date().toISOString(),
         status: 'empty',
         totalLines: 0,
@@ -375,38 +375,4 @@ export function createEmptyFileEntry(filePath: string, rootPath?: string): Analy
         heat: 0,
         file_path: publicFilePath,
     };
-}
-
-function getLanguageFromExtension(extension: string): string {
-    const languageMap: Record<string, string> = {
-        '.js': 'JavaScript',
-        '.ts': 'TypeScript',
-        '.tsx': 'TypeScript',
-        '.jsx': 'JavaScript',
-        '.py': 'Python',
-        '.java': 'Java',
-        '.cpp': 'C++',
-        '.c': 'C',
-        '.cs': 'C#',
-        '.go': 'Go',
-        '.rs': 'Rust',
-        '.dart': 'Dart',
-        '.sh': 'Shell',
-        '.bash': 'Shell',
-        '.ps1': 'PowerShell',
-        '.psm1': 'PowerShell',
-        '.r': 'R',
-        '.rb': 'Ruby',
-        '.php': 'PHP',
-        '.swift': 'Swift',
-        '.kt': 'Kotlin',
-        '.scala': 'Scala',
-        '.vue': 'Vue',
-        '.html': 'HTML',
-        '.css': 'CSS',
-        '.scss': 'SCSS',
-        '.less': 'LESS',
-    };
-
-    return languageMap[extension] || 'Unknown';
 }

@@ -28,6 +28,16 @@ export function numeric(record: Readonly<Record<string, unknown>> | undefined, m
     return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+/** A file's mean maintainability index, or null without functions: the 0 the analysis writes there is "no data". */
+export function maintainabilityOf(record: Readonly<Record<string, unknown>> | undefined): number | null {
+    return measured(record, 'averageMaintainabilityIndex');
+}
+
+/** `numeric`, where the maintainability of a file without functions is null as well. */
+export function measured(record: Readonly<Record<string, unknown>> | undefined, metric: string): number | null {
+    return /MaintainabilityIndex$/.test(metric) && numeric(record, 'functionCount') === 0 ? null : numeric(record, metric);
+}
+
 /** A node's display path: its relative path for a project file, else its label or id. */
 export function nodePath(graph: { readonly nodes: readonly ReadableNode[] }, id: string): string {
     const node = graph.nodes.find((candidate) => candidate.id === id);

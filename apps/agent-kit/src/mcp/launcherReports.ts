@@ -96,7 +96,7 @@ export function metricsText(record: FileMetrics, functions: readonly FunctionMet
         ['Lines', `${metricOf(record, 'codeLines')} of code, ${metricOf(record, 'commentLines')} of comments, ${metricOf(record, 'totalLines')} in all`],
         ['Functions', `${metricOf(record, 'functionCount')}${metricOf(record, 'classCount') ? `, in ${plural(metricOf(record, 'classCount'), 'class', 'classes')}` : ''}`],
         ['Complexity', `${metricOf(record, 'maxComplexity')} the hardest function, ${metricOf(record, 'cyclomaticComplexityNumber')} on average (CCN)`],
-        ['Maintainability', `${metricOf(record, 'averageMaintainabilityIndex')} on average, ${metricOf(record, 'minMaintainabilityIndex')} the worst function (0-100, higher is better)`],
+        ['Maintainability', record['functionCount'] === 0 ? 'no functions to measure' : `${metricOf(record, 'averageMaintainabilityIndex')} on average, ${metricOf(record, 'minMaintainabilityIndex')} the worst function (0-100, higher is better)`],
         ['Recent commits', String(metricOf(record, 'recentCommits'))],
     ];
     const ranked = [...functions].sort((a, b) => b.complexity - a.complexity || a.lineStart - b.lineStart);
