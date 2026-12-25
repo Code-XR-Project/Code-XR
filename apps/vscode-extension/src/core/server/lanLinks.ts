@@ -103,9 +103,16 @@ export async function openToLanAtLaunch(serverId: string): Promise<void> {
     }
 }
 
+/** How many times the setting changed: only the last one goes on (#1360). */
+let changes = 0;
+
 /** The setting changed: the servers that run follow it. */
 export async function openAllToLan(open: boolean): Promise<void> {
+    const change = changes += 1;
     for (const { id } of getActiveServerRegistry().getAllServers()) {
+        if (change !== changes) {
+            return;
+        }
         if (open) {
             await openToLan(id).catch((error) => logger.warn('The server is not open to the network:', error));
         } else {

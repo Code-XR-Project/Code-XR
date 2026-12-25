@@ -106,6 +106,41 @@ for (const kind of KINDS) {
     });
 }
 
+/** Two scenes of this computer, and what a test does with them. */
+async function withTwoServers(t, run) {
+    if (!ownAddress) {
+        t.skip('no network here');
+        return;
+    }
+    const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-lan-'));
+    const servers = [];
+    try {
+        await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+            const { HttpServer } = requireOut('core/server/httpServer.js');
+            const { getActiveServerRegistry } = requireOut('core/server/registry/activeServerRegistry.js');
+            for (let index = 0; index < 2; index += 1) {
+                const port = await freePort();
+                const instance = new HttpServer({ port, host: '127.0.0.1', staticRoot: templatesRoot(), mainFile: path.join(storage, 'gone.html'), extensionContext: fakeExtensionContext({ root: storage }) });
+                const url = await instance.start();
+                servers.push({ instance, port, ...getActiveServerRegistry().registerServer({ port, url, launchMode: 'browser', certMode: 'http', timestamp: Date.now(), serverInstance: instance }) });
+            }
+            await run(requireOut('core/server/lanLinks.js'), servers);
+        });
+    } finally {
+        await Promise.all(servers.map(({ instance }) => instance.stop()));
+        fs.rmSync(storage, { recursive: true, force: true });
+    }
+}
+
+test('#1360 off is the last word: a server that waited to be opened stays closed', async (t) => withTwoServers(t, async (lan, servers) => {
+    const opening = lan.openAllToLan(true);
+    await lan.openAllToLan(false);
+    await opening;
+    for (const { port } of servers) {
+        assert.equal((await get(`http://${ownAddress}:${port}/health`)).status, 'ECONNREFUSED');
+    }
+}));
+
 test('SRV-11: a custom server that fell back to the certificate Code-XR makes says so in its link', async (t) => {
     if (!ownAddress) {
         t.skip('no network here');

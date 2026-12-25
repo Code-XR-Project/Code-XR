@@ -119,6 +119,14 @@ test('off, or the scene stopped, and the next link is another one', async () => 
     assert.notEqual(keyOf((await kit.runtime.openForHeadset()).url), second);
 });
 
+test('#1360 off while the scene is busy: who had asked for the link before does not open it again', async () => {
+    const off = kit.runtime.applySettings({ ...kit.settings, network: false });
+    const asked = assert.rejects(kit.runtime.openForHeadset(), (error) => error.expected === true && /share on/.test(error.message));
+    await Promise.all([off, asked]);
+    assert.equal(await headset(), null);
+    await kit.runtime.applySettings(kit.settings);
+});
+
 test('a server that cannot be opened says what to do', async () => {
     const { instance } = latest();
     instance.openToNetwork = undefined;
