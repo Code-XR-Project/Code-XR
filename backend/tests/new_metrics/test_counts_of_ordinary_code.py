@@ -37,6 +37,16 @@ class CognitiveSequenceTests(unittest.TestCase):
         self.check('Java', 'class A { boolean f() { return a && g(1, 2) && b; } }', 1)
         self.check('Rust', 'fn f() -> bool { a()? && b()? && c()? }', 1)
 
+    def test_functions_as_operands(self):
+        for callback in ('function (x) { return x; }', '(x) => { return x; }', '(x) => x'):
+            func = next(func for func in analyze_source(
+                f'function f() {{ return a && b.some({callback}) && c; }}', LANGUAGES['JavaScript'])[0] if func.name == 'f')
+            self.assertEqual(func.cognitive_complexity, 1, callback)
+
+    def test_commands_of_a_subshell(self):
+        self.check('Shell', 'f() {\n  (\n    a || true\n    b || true\n    [ c ] &&\n      d && e\n  )\n}', 3)
+        self.check('Shell', 'f() {\n  x=$(a && b\n    c && d)\n}', 2)
+
     def test_brackets(self):
         self.check('JavaScript', 'function f() { return a && (b && c); }', 1)
         self.check('JavaScript', 'function f() { return a && (b || c) && d; }', 3)
@@ -54,6 +64,13 @@ class CognitiveKeywordTests(unittest.TestCase):
         self.check('Python', 'def f(repeat):\n    loop = get_loop()\n    loop.run(repeat)\n    return trap\n', 0)
         self.check('JavaScript', 'function f(guard, until) { const loop = guard; return until + loop; }', 0)
         self.check('Erlang', 'f(L) -> lists:foreach(fun(X) -> g(X) end, L).', 0)
+
+    def test_a_loop_or_a_handler_that_is_a_method(self):
+        self.check('Ruby', 'def f(a)\n  loop do\n    break if a\n  end\nend\n', 2)
+        self.check('Ruby', 'def f(loop)\n  loop.run\n  g(loop)\nend\n', 0)
+        self.check('Perl', 'sub f { try { x(); } catch { y(); }; }', 1)
+        self.check('Perl', 'sub f { try { x(); } catch ($e) { y(); } }', 1)
+        self.check('Perl', 'sub f { my %h = (catch => 1); return catch(1); }', 0)
 
     def test_a_variable_named_end_before_an_if(self):
         self.check('Python', 'def f(end, start):\n    if start:\n        start = end\n    if end:\n        pass\n', 2)
@@ -109,6 +126,16 @@ class ConditionalOperatorTests(unittest.TestCase):
         func = only('TypeScript', 'function f<S>(a: { b: S extends string ? A : B }) { let c: S extends D ? 1 : 2; }')
         self.assertEqual((func.complexity, func.cognitive_complexity), (1, 0))
 
+    def test_what_looks_like_a_conditional_type_or_a_wildcard(self):
+        for expected, language, source in (
+                (2, 'TypeScript', 'function f(config) { return config.extends ? 1 : 2; }'),
+                (2, 'TypeScript', 'function f(a) {\n  class B extends C { }\n  return a ? 1 : 2;\n}'),
+                (1, 'TypeScript', 'function f<T>(a: T extends (...b: any[]) => infer R ? R : never) { }'),
+                (1, 'TypeScript', 'function f<T>(a: T extends new (b: any) => infer R ? R : never) { }'),
+                (2, 'Java', 'class A { Object f() { return a ? new ArrayList<? extends B>() : c; } }')):
+            func = only(language, source)
+            self.assertEqual((func.complexity, func.cognitive_complexity), (expected, expected - 1), source)
+
     def test_a_default_value_counts(self):
         self.assertEqual(only('JavaScript', 'function f(a = b ?? 1, c = d ? 1 : 2) { return a; }').complexity, 3)
         self.assertEqual(only('C++', 'A::A(int a) : b_(a ? 1 : 2) { }').complexity, 2)
@@ -118,8 +145,26 @@ class ConditionalOperatorTests(unittest.TestCase):
         self.assertEqual(only('Swift', 'func || (a: T, b: T) -> T { return a }').complexity, 1)
         self.assertEqual(only('PHP', '<?php class A { function f(): ?A { return $a; } }').complexity, 1)
 
+    def test_the_function_of_a_default_value_counts_apart(self):
+        for source in ('function f(done = () => a || b, c = d ?? 1) { return c; }',
+                       'const f = ({ done = () => { return a || b }, c = d ?? 1 }) => c;',
+                       'const f = (done = function () { return a || b }, c = d ?? 1) => { return c; };'):
+            found = {func.name: (func.complexity, func.cognitive_complexity)
+                     for func in analyze_source(source, LANGUAGES['JavaScript'])[0]}
+            self.assertEqual(found, {'f': (2, 0), 'done': (2, 1)}, source)
+
     def test_the_type_of_this_is_not_a_parameter(self):
         self.assertEqual(only('TypeScript', 'function f(this: Window, a: number) { }').to_record()['parameter_count'], 1)
+
+
+class PowerShellSwitchTests(unittest.TestCase):
+    def test_conditions_in_braces_however_they_are_laid_out(self):
+        for arms in ('{ $_ -gt 3 }\n {\n 1 }\n { $_ -gt 2 }\n {\n 2 }\n default\n {\n 4 }',
+                     '{ $_ -gt 3 } { 1 } { $_ -gt 2 } { 2 } default { 4 }',
+                     '"a" { 1 } { $_ -gt 2 } { if ($b) { 2 } }',
+                     '{ $_ -gt 3 } { 1 }; { $_ -gt 2 } { 2 }'):
+            expected = 4 if 'if' in arms else 3
+            self.assertEqual(only('PowerShell', f'function f($a) {{ switch ($a) {{\n {arms} }} }}').complexity, expected, arms)
 
 
 class BracelessBodyTests(unittest.TestCase):

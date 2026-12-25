@@ -259,7 +259,6 @@
       sweepOrphanChartChildren: sweepOrphanChartChildren,
       computeChartDataSlice: computeChartDataSlice,
       resolveChartDataSourceId: resolveChartDataSourceId,
-      resolveChartDataSourceId: resolveChartDataSourceId,
       getSliceEntityId: getSliceEntityId,
       syncActiveChartDataSlice: syncActiveChartDataSlice,
       PANEL_LAYOUT: PANEL_LAYOUT,

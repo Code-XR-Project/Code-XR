@@ -26,6 +26,21 @@ test('the risk of a file without functions does not name its maintainability', (
     assert.ok(kinds({ ...TYPES, functionCount: 2, averageMaintainabilityIndex: 12 }).includes('maintainability'));
 });
 
+test('an agent does not read a maintainability of 0 for it', () => {
+    const { evolutionReport, metricsReport } = out('agent-context', 'metricReports.js');
+    const { fileRiskReport } = out('agent-context', 'riskReports.js');
+    const other = { ...TYPES, relativePath: 'b.ts', functionCount: 1, averageMaintainabilityIndex: 70 };
+    assert.doesNotMatch(metricsReport([TYPES, other], 'types.ts'), /averageMaintainabilityIndex/);
+    assert.match(metricsReport([TYPES, other], 'b.ts'), /averageMaintainabilityIndex=70/);
+    const frames = [{ frame: { date: '2026-01-01', label: 'v1' }, records: [TYPES, other] }];
+    assert.match(evolutionReport(frames, 'types.ts', 'averageMaintainabilityIndex'), /averageMaintainabilityIndex=not measured/);
+    assert.match(evolutionReport(frames, 'types.ts', 'codeLines'), /codeLines=30/);
+    assert.match(evolutionReport(frames, 'b.ts', 'averageMaintainabilityIndex'), /averageMaintainabilityIndex=70/);
+    const risk = fileRiskReport({ path: 'types.ts', records: [TYPES], graph: null, forecast: null, movie: null, functions: null });
+    assert.match(risk, /codeLines=30/);
+    assert.doesNotMatch(risk, /averageMaintainabilityIndex/);
+});
+
 test('its building has no maintainability fact', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-no-functions-'));
     try {

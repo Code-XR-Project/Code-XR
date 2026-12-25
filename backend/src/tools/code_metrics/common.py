@@ -6,7 +6,7 @@ from code_metrics.languages import Language
 from code_metrics.lexer import Token
 
 _MEMBER_ACCESS = {'.', '->', '::', '?.', '?->'}
-_TERNARY_NOT_AFTER = {':', '(', ',', '=', '|', '&'}
+_TERNARY_NOT_AFTER = {':', '(', '<', ',', '=', '|', '&'}
 _TERNARY_NOT_BEFORE = {':', '.', ')', ',', ']', '>', ';', '=', '}', '?'}
 
 
@@ -46,21 +46,40 @@ def _after_type_arguments(tokens: list[Token], index: int) -> int:
 
 
 def _is_conditional_type(tokens: list[Token], index: int) -> bool:
-    """TypeScript's `T extends string ? A : B` is a type, not a branch."""
+    """TypeScript's `T extends string ? A : B` is a type, not a branch; `config.extends ? a : b` is one."""
     depth = 0
     for before in range(index - 1, max(index - _LONGEST_TYPE, -1), -1):
         text = tokens[before].text
         if tokens[before].kind == 'op':
             if text in ')]}':
+                if text == '}' and depth == 0 and tokens[before + 1].kind == 'id':
+                    return False       # `class A extends B { }` and a statement after it
                 depth += 1
             elif text in '([{':
                 if depth == 0:
                     return False
                 depth -= 1
-            elif depth == 0 and text in (';', ',', '=', '?', ':', '=>', '&&', '||'):
+            elif depth == 0 and text == '=>':
+                return _extends_a_function_type(tokens, before)
+            elif depth == 0 and text in (';', ',', '=', '?', ':', '&&', '||'):
                 return False
         elif depth == 0 and text == 'extends' and tokens[before].kind == 'id':
-            return True
+            return before == 0 or tokens[before - 1].text not in _MEMBER_ACCESS
+    return False
+
+
+def _extends_a_function_type(tokens: list[Token], arrow: int) -> bool:
+    """`T extends (...args: any[]) => infer R ? R : never`, at the `=>`; `(a) => a ? 1 : 2` is a function."""
+    depth = 0
+    for before in range(arrow - 1, max(arrow - _LONGEST_TYPE, 0), -1):
+        text = tokens[before].text
+        if tokens[before].kind == 'op' and text == ')':
+            depth += 1
+        elif tokens[before].kind == 'op' and text == '(':
+            depth -= 1
+        if depth == 0:
+            return text == '(' and 'extends' in (
+                tokens[before - 1].text, tokens[before - 2].text if tokens[before - 1].text == 'new' else '')
     return False
 
 
@@ -69,7 +88,7 @@ def is_ternary(lang: Language, tokens: list[Token], index: int) -> bool:
     if is_optional_mark(lang, tokens, index):
         return False
     if index and tokens[index - 1].kind == 'op' and tokens[index - 1].text in _TERNARY_NOT_AFTER:
-        return False                       # no operand before it: PHP's `(?int $a): ?string`
+        return False                       # no operand before it: PHP's `(?int $a): ?string`, Java's `List<? extends T>`
     nxt = tokens[index + 1] if index + 1 < len(tokens) else None
     if nxt is None or nxt.text in _TERNARY_NOT_BEFORE:
         return False

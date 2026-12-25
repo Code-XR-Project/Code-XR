@@ -44,6 +44,8 @@ _SWITCH_BY_LANGUAGE = {
     'Rust': {'match'}, 'Scala': {'match'}, 'PHP': {'switch', 'match'}, 'Go': {'switch', 'select'},
     'Fortran': {'select'}, 'TTCN-3': {'select', 'alt'}, 'R': {'switch'},
 }
+# Not reserved, but the way to write a loop or a handler when a block follows: `loop do`, `try { } catch { }`
+_METHODS_OF_A_BLOCK = {'Ruby': {'loop'}, 'Perl': {'catch'}}
 _BOOLEAN_RESET = {';', ',', '=', ':', '=>', '->', 'return', 'then', 'do'}
 _NEW_CONDITION = _LOOPS | _CATCH | _FLAT_ELSE_IF | {'if', 'else', 'unless', 'when', 'case', 'match', 'end'}
 _NEGATION = {'!', 'not', '.not.', '-not'}
@@ -59,11 +61,20 @@ def _switch_keywords(lang: Language) -> set[str]:
 def _keywords(name: str) -> frozenset:
     """The words that are keywords here: `repeat`, `loop`, `trap` or `guard` are names in most languages."""
     lang = LANGUAGES[name]
-    return reserved_words(name) | lang.control | lang.decisions | ({'goto'} if name == 'Perl' else set())
+    return reserved_words(name) | lang.control | lang.decisions | _METHODS_OF_A_BLOCK.get(name, set()) \
+        | ({'goto'} if name == 'Perl' else set())
 
 
 def _first_on_line(tokens: list[Token], index: int) -> bool:
     return index == 0 or tokens[index - 1].end_line < tokens[index].line
+
+
+def _takes_a_block(tokens: list[Token], index: int) -> bool:
+    """`loop do`, `loop {`, `catch {`, `catch ($error) {`."""
+    after = index + 1
+    if after < len(tokens) and tokens[after].text == '(':
+        after = next((i + 1 for i in range(after, min(after + 20, len(tokens))) if tokens[i].text == ')'), after)
+    return after < len(tokens) and tokens[after].text in ('do', '{')
 
 
 def _is_else_if(lang: Language, tokens: list[Token], index: int) -> bool:
@@ -220,8 +231,10 @@ class _BooleanSequences:
     def _starts_line(self, index: int) -> bool:
         """The token begins a line that does not continue the expression of the line before."""
         token, prev = self.tokens[index], self.tokens[index - 1]
-        if token.line <= prev.end_line or (self.open and self.open[-1][0] != '{'):
+        if token.line <= prev.end_line:
             return False
+        if self.open and self.open[-1][0] != '{' and self.lang.family != 'shell':
+            return False                       # but `( a || b` in a shell is a command, and the next line another
         if token.text in _MEMBER_ACCESS or token.text == '->' or token.text in self.lang.bool_ops:
             return False
         return prev.text not in self.lang.bool_ops and (prev.kind != 'op' or prev.text in (')', ']', '}'))
@@ -236,6 +249,9 @@ class _BooleanSequences:
             if not self.open[-1][2]:
                 self.last = ''
         elif token.kind == 'op' and text[0] in _CLOSED_BY:
+            if self.lang.separate_closures:    # the `{` of a function inside is here, and its `}` is not
+                while len(self.open) > 1 and self.open[-1][0] == '{' and text[0] != '}':
+                    self.open.pop()
             if self.open and self.open[-1][0] == _CLOSED_BY[text[0]]:
                 _, before, groups = self.open.pop()
                 if not groups or not self._goes_on(index):
@@ -249,17 +265,24 @@ class _BooleanSequences:
         return begins
 
 
-def conditional_operators(lang: Language, tokens: list[Token]) -> set[int]:
-    """The `?` tokens of a file that are the conditional operator (by id). From the whole file: a function
-    does not own the tokens of the functions inside it, and `a ? () => b : c` would be left as `a ? : c`."""
-    if not lang.ternary:
-        return set()
-    return {id(token) for index, token in enumerate(tokens)
-            if token.text == '?' and token.kind == 'op' and is_ternary(lang, tokens, index)}
+class ConditionalOperators:
+    """Tells whether a `?` is the conditional operator. From the whole file: a function does not own the tokens
+    of the functions inside it, and `a ? () => b : c` would be left as `a ? : c`. Only the ones of a function are
+    looked at: in a class of 4,000 `string? Name { get; set; }` each search goes to the end of the class."""
+
+    def __init__(self, lang: Language, tokens: list[Token]):
+        self.lang = lang
+        self.tokens = tokens
+        self.index_of = {id(token): index for index, token in enumerate(tokens)
+                         if token.text == '?' and token.kind == 'op'} if lang.ternary else {}
+
+    def __contains__(self, token: Token) -> bool:
+        index = self.index_of.get(id(token))
+        return index is not None and is_ternary(self.lang, self.tokens, index)
 
 
-def cognitive_complexity(lang: Language, items: list[tuple[Token, int]], conditionals: set[int]) -> int:
-    """`conditionals`: what conditional_operators() finds in the file."""
+def cognitive_complexity(lang: Language, items: list[tuple[Token, int]], conditionals: ConditionalOperators) -> int:
+    """`conditionals`: the ones of the file."""
     tokens = [token for token, _ in items]
     total = 0
     sequences = _BooleanSequences(lang, tokens)
@@ -279,11 +302,13 @@ def cognitive_complexity(lang: Language, items: list[tuple[Token, int]], conditi
                 total += 1
             continue
         if token.kind == 'op':
-            if id(token) in conditionals:
+            if token in conditionals:
                 sequences.cut()
                 total += 1 + level
             continue
         if token.kind != 'id' or text not in keywords or index == 0:      # first comes the name: a method `catch(`
+            continue
+        if text in _METHODS_OF_A_BLOCK.get(lang.name, ()) and not _takes_a_block(tokens, index):
             continue
         if text in lang.control or text in _NEW_CONDITION:
             sequences.cut()

@@ -1,4 +1,4 @@
-import { nodePath, normalize, numeric } from '../artefacts/readings';
+import { measured, nodePath, normalize, numeric } from '../artefacts/readings';
 import type { FunctionRecord, FunctionsSnapshot } from './analysisState';
 import { inScope, type DependencyGraph, type EvolutionFrame, type FileMetrics, frameWhen } from './analysisFiles';
 import { round } from './queryArgs';
@@ -39,7 +39,7 @@ export function summarize(records: readonly FileMetrics[]): Record<string, numbe
 }
 
 export function formatRecord(record: FileMetrics): string {
-    const parts = KEY_METRICS.map((metric) => [metric, numeric(record, metric)] as const)
+    const parts = KEY_METRICS.map((metric) => [metric, measured(record, metric)] as const)
         .filter(([, value]) => value !== null)
         .map(([metric, value]) => `${metric}=${value}`);
     return `${record.relativePath}${record.language ? ` (${record.language})` : ''}: ${parts.join(', ')}`;
@@ -200,7 +200,7 @@ export function evolutionReport(frames: readonly { frame: EvolutionFrame; record
             if (inside.length === 0) {
                 return `- ${when}: (not present)`;
             }
-            const value = combineMetric(inside, metric);
+            const value = combineMetric(inside.filter((record) => measured(record, metric) !== null), metric);
             return `- ${when}: ${metric}=${value === null ? 'not measured' : round(value)}${inside.length > 1 ? ` over ${inside.length} files` : ''}`;
         }
         const summary = summarize(records);

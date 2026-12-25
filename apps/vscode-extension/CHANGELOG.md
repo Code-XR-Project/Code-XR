@@ -499,7 +499,7 @@
   - Nesting counts `for` and `if` lines written one under the other without braces, and Python conditions with `:=` or a backslash.
   - Cognitive complexity follows mixed `&&` and `||`, `else if` and conditional operators by its written rule in every language.
 - **Code-XR shows the average complexity of a folder**, not the sum of the averages of its files, when you compare two versions or your AI agent asks for its evolution.
-- **Code-XR no longer gives a maintainability of 0** to a file without functions in its dossier, its risk and its list of metrics.
+- **Code-XR no longer gives a maintainability of 0** to a file without functions in its dossier, its risk, its evolution and its lists of metrics, also in the Agent Kit.
 - **Code-XR comparison table in the scene:** ratios and densities below 0.05 no longer read 0.
 - **A file you empty while Code-XR follows the folder** keeps its language; `.mjs`, `.h`, `.lua` and others turned into Unknown.
 - **The analyses of the XR scene, when you move on before they have loaded.** In Code-XR the title and the chart are now always of the same thing:
@@ -507,7 +507,7 @@
   - Leaving the project evolution on its way to another commit, and coming back, no longer shows one commit's chart under another's title.
   - With two tabs or two people on one movie, the title on the table follows whoever moves it.
   - The chart keeps the last data asked for when an older answer arrives later.
-  - An exported comparison is titled with the revisions it was asked for.
+  - An exported comparison is titled with the revisions it was asked for, and one that fails late no longer puts its error over the next one.
   - The classic chart comes back as the type the controller says, also when you leave it just after a save.
 - **Bars or cylinders in the drill-down** are drawn in every folder, not only in the first one you open.
 - **Generate in the project evolution** works before the list of revisions has arrived, and a movie that fails leaves the previous one on the table.
