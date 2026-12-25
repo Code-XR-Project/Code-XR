@@ -393,6 +393,12 @@ test('#1341 the same device is written down once', () => {
     assert.deepEqual([people.length, expelled.has(device)], [1, false]);
 });
 
+test('#1338 a server that runs out of files goes on, and can still be stopped', async (t) => withScene(t, async ({ port, server }) => {
+    server.nodeServer.emit('error', Object.assign(new Error('accept EMFILE'), { code: 'EMFILE' }));
+    await server.stop();
+    await assert.rejects(browser(port).ask('/'), /ECONNREFUSED/);
+}));
+
 test('#1342 a second stop waits for the first', async (t) => withScene(t, async ({ server }) => {
     await Promise.all([server.stop(), server.stop()]);
 }));

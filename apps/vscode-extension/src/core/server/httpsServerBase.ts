@@ -304,7 +304,10 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
     /** The listen 'error' handler; `describeStartError` lets a subclass add an arm. */
     private rejectStart(error: NodeJS.ErrnoException, reject: (reason: Error) => void): void {
         logger.error('HTTPS server error:', error);
-        this.isRunning = false;
+        if (this.isRunning) {
+            // As in HttpServer.start(): it goes on listening.
+            return;
+        }
 
         if (error.code === 'EADDRINUSE') {
             reject(new Error(`SERVER: Port ${this.config.port} is already in use`));

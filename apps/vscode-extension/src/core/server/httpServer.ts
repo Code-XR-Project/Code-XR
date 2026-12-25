@@ -186,7 +186,10 @@ export class HttpServer {
 
                 this.server.on('error', (error: NodeJS.ErrnoException) => {
                     logger.error('HTTP server error:', error);
-                    this.isRunning = false;
+                    if (this.isRunning) {
+                        // It goes on listening (too many open files, #1338).
+                        return;
+                    }
                     
                     if (error.code === 'EADDRINUSE') {
                         reject(new Error(`SERVER: Port ${this.config.port} is already in use`));
