@@ -347,6 +347,7 @@
       // not by reading its source.
       buildOfflineDelta: buildOfflineDelta,
       getMappedMetricDeltas: getMappedMetricDeltas,
+      formatMetricValue: formatMetricValue,
       synthesizeOfflineHistoricalReferences: synthesizeOfflineHistoricalReferences,
       showSourceSelection: showSourceSelection,
       state: state

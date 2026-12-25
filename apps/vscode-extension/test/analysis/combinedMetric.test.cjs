@@ -70,3 +70,11 @@ test('an agent reads the averages of a folder, not their sum', () => {
     assert.match(summary, /avg averageMaintainabilityIndex: 55\b/);
     assert.match(summary, /avg commentRatio: 0\.14\b/);
 });
+
+test('the comparison table keeps two digits of a small value', () => {
+    const { formatMetricValue } = loadRuntime();
+    const shown = [[0.234, '0.23'], [0.0042, '0.0042'], [-0.018, '-0.018'], [0, '0'], [4.26, '4.3'], [12, '12'], [1530, '1.5k']];
+    for (const [value, text] of shown) {
+        assert.equal(formatMetricValue(value), text);
+    }
+});
