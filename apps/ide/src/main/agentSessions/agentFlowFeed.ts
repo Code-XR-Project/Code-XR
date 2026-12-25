@@ -73,6 +73,8 @@ function rebaseEvents(events: AgentTraceEvent[], workRoot: string, root: string)
                 ...(event.locations ? { locations: event.locations.map((loc) => ({ ...loc, path: move(loc.path) })) } : {}),
                 ...(event.created ? { created: event.created.map(move) } : {}),
                 ...(event.deleted ? { deleted: event.deleted.map(move) } : {}),
+                ...(event.lines ? { lines: event.lines.map((touch) => ({ ...touch, path: move(touch.path) })) } : {}),
+                ...(event.hits ? { hits: event.hits.map(move) } : {}),
             };
         }
         if (event.type === 'metric-delta') {

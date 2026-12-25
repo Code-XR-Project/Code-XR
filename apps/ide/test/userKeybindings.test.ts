@@ -225,5 +225,10 @@ describe('KeybindingsService (#18, part 3)', () => {
         assert.deepEqual((await service.snapshot()).entries, [{ key: 'F2', command: 'file.save' }]);
         await storage.write('[{ "key": "Nope+X", "command": "file.save" }]');
         assert.equal((await service.snapshot()).errors.length, 1);
+        // A file that is not JSON shows no rules: a change from the editor would lose the ones it holds.
+        const broken = '[{ "key": "F2" "command": "file.save" }]';
+        await storage.write(broken);
+        await assert.rejects(service.update([{ key: 'F3', command: 'file.saveAll' }]), /not valid JSON/);
+        assert.equal(await storage.read(), broken);
     });
 });

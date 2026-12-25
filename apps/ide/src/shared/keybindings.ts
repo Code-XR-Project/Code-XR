@@ -168,6 +168,18 @@ export function cleanUserKeybindings(value: unknown): { readonly entries: UserKe
     return { entries, errors };
 }
 
+/** Whether the file's text can be read at all (an empty one can). */
+export function isKeybindingsJson(text: string): boolean {
+    try {
+        if (text.trim() !== '') {
+            JSON.parse(stripJsonc(text));
+        }
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 /** Reads the file's text: comments and trailing commas are accepted, as in VS Code. */
 export function parseKeybindingsFile(text: string | null): { readonly entries: UserKeybinding[]; readonly errors: string[] } {
     if (text === null || text.trim() === '') {

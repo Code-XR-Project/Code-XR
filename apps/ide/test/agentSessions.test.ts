@@ -220,6 +220,43 @@ describe('SessionStore', () => {
         assert.equal(await reopened.load('/projects/one', 'chat-c'), null);
         assert.equal(await reopened.load('/projects/one', '../escape'), null);
     });
+
+    it('lists what a chat says now: after a save, a debounced save, a change of its file by another window, and its removal', async () => {
+        const dir = path.join(base, 'store-list');
+        const store = new SessionStore(dir, { debounceMs: 60_000 });
+        const chat = emptySession({ id: 'chat-a', title: 'First', agentRef: 'acp:claude', agentName: 'Claude Code', workspaceRoot: '/projects/one', createdAt: AT, updatedAt: AT });
+        const titles = async (): Promise<string[]> => (await store.list('/projects/one')).map((session) => session.title);
+        await store.saveNow(chat);
+        assert.deepEqual(await titles(), ['First']);
+        await store.saveNow({ ...chat, title: 'Other' });
+        assert.deepEqual(await titles(), ['Other']);
+        store.save({ ...chat, title: 'Later' });
+        assert.deepEqual(await titles(), ['Later']);
+        await store.flush();
+        assert.deepEqual(await titles(), ['Later']);
+        await new SessionStore(dir).saveNow({ ...chat, title: 'From another window' });
+        assert.deepEqual(await titles(), ['From another window']);
+        await store.remove('/projects/one', 'chat-a');
+        assert.deepEqual(await titles(), []);
+    });
+
+    it('reads a chat for the list once, however often the list is shown', async () => {
+        const dir = path.join(base, 'store-list-once');
+        const store = new SessionStore(dir, { debounceMs: 5 });
+        for (const id of ['chat-a', 'chat-b']) {
+            await store.saveNow(emptySession({ id, title: id, agentRef: 'acp:claude', agentName: 'Claude Code', workspaceRoot: '/projects/one', createdAt: AT, updatedAt: AT }));
+        }
+        let reads = 0;
+        const load = store.load.bind(store);
+        store.load = (root, id) => {
+            reads++;
+            return load(root, id);
+        };
+        await store.listProjects('/projects/one');
+        assert.equal(reads, 2);
+        await store.listProjects('/projects/one');
+        assert.equal(reads, 2);
+    });
 });
 
 describe('AgentCatalog', () => {

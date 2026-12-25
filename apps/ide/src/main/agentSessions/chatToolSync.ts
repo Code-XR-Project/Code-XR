@@ -14,6 +14,7 @@ import {
     planChatSync,
     type ChatSyncToolId,
     type ListedToolSession,
+    type SyncedChatState,
 } from '@codexr/core/chat-sync/chatSync';
 import { openTargets, usableOpenTargets, type OpenTargetEnvironment } from '@codexr/core/chat-sync/openTargets';
 import type { AgentSessionServiceOptions, WindowPort } from './agentSessionPorts.ts';
@@ -166,14 +167,10 @@ export class ChatToolSync {
     /** The agent-side ids of the folder's chats with `agentRef`, so a chat is not imported twice. */
     private async linkedAgentSessions(root: string, agentRef: string): Promise<Set<string>> {
         const ids = new Set<string>();
-        const projects = await this.options.store.listProjects(root);
-        for (const summary of projects.find((project) => project.root === root)?.sessions ?? []) {
-            if (summary.agentRef !== agentRef) {
-                continue;
-            }
-            const state = this.host.liveChat(summary.id)?.state ?? (await this.options.store.load(root, summary.id));
-            if (state?.agentSessionId) {
-                ids.add(state.agentSessionId);
+        for (const { summary, agentSessionId } of await this.options.store.chats(root)) {
+            const id = this.host.liveChat(summary.id)?.state.agentSessionId ?? agentSessionId;
+            if (summary.agentRef === agentRef && id) {
+                ids.add(id);
             }
         }
         return ids;
@@ -249,8 +246,12 @@ export class ChatToolSync {
         await this.options.chatSync.set(tool, turnOn);
         const root = this.options.rootOf(window);
         if (!turnOn && root) {
-            for (const live of await this.chatsOf(root, agentRef)) {
-                if (live.state.sync) {
+            for (const { summary } of await this.options.store.chats(root)) {
+                if (summary.agentRef !== agentRef || !(this.host.liveChat(summary.id)?.state ?? summary).sync) {
+                    continue;
+                }
+                const live = await this.loadChat(root, summary.id);
+                if (live?.state.sync) {
                     this.host.emit(live, { type: 'sync', sync: null });
                     await this.options.store.saveNow(live.state);
                 }
@@ -262,25 +263,30 @@ export class ChatToolSync {
         return this.withChatSync(await this.options.catalog.view(definition));
     }
 
-    /** The folder's chats with `agentRef`, loaded (tracked) so events reach their windows. */
-    private async chatsOf(root: string, agentRef: string): Promise<Live[]> {
-        const projects = await this.options.store.listProjects(root);
-        const chats: Live[] = [];
-        for (const summary of projects.find((project) => project.root === root)?.sessions ?? []) {
-            if (summary.agentRef !== agentRef) {
-                continue;
-            }
-            let live = this.host.liveChat(summary.id);
-            if (!live) {
-                const state = await this.options.store.load(root, summary.id);
-                if (!state) {
-                    continue;
-                }
-                live = this.host.liveChat(summary.id) ?? this.host.track(state, root, null);
-            }
-            chats.push(live);
+    /** A chat of the folder, loaded (tracked) so events reach its window; null once it is gone. */
+    private async loadChat(root: string, id: string): Promise<Live | null> {
+        const known = this.host.liveChat(id);
+        if (known) {
+            return known;
         }
-        return chats;
+        const state = await this.options.store.load(root, id);
+        return state ? this.host.liveChat(id) ?? this.host.track(state, root, null) : null;
+    }
+
+    /** What a sync pass compares of the folder's chats with `agentRef`; a chat that is not open is not loaded for it. */
+    private async syncedChats(root: string, agentRef: string): Promise<(SyncedChatState & { readonly id: string })[]> {
+        return (await this.options.store.chats(root)).filter((chat) => chat.summary.agentRef === agentRef).flatMap((chat) => {
+            const live = this.host.liveChat(chat.summary.id);
+            const agentSessionId = live?.state.agentSessionId ?? chat.agentSessionId;
+            return agentSessionId ? [{
+                id: chat.summary.id,
+                agentSessionId,
+                baseline: (live ? live.state.sync : chat.summary.sync)?.baseline ?? null,
+                ownWriteUntil: live?.ownWriteUntil ?? 0,
+                turnActive: live?.turnActive ?? false,
+                connected: !!live && (live.agent !== null || live.starting !== null),
+            }] : [];
+        });
     }
 
     /**
@@ -305,17 +311,12 @@ export class ChatToolSync {
         }
         const name = CHAT_SYNC_TOOLS[tool].name;
         const listed = await this.listAgentSessions(agentRef, root);
-        const chats = (await this.chatsOf(root, agentRef)).filter((live) => !!live.state.agentSessionId);
-        const byAgentSession = new Map(chats.map((live) => [live.state.agentSessionId ?? '', live]));
-        const plan = planChatSync(root, chats.map((live) => ({
-            agentSessionId: live.state.agentSessionId ?? '',
-            baseline: live.state.sync?.baseline ?? null,
-            ownWriteUntil: live.ownWriteUntil,
-            turnActive: live.turnActive,
-            connected: live.agent !== null || live.starting !== null,
-        })), listed, { dismissed: this.dismissedSessions(root), isInside: (parent, child) => isSameOrInside(parent, child, this.platform) });
+        const chats = await this.syncedChats(root, agentRef);
+        const byAgentSession = new Map(chats.map((chat) => [chat.agentSessionId, chat.id]));
+        const chatOf = (agentSessionId: string): Promise<Live | null> => this.loadChat(root, byAgentSession.get(agentSessionId) ?? '');
+        const plan = planChatSync(root, chats, listed, { dismissed: this.dismissedSessions(root), isInside: (parent, child) => isSameOrInside(parent, child, this.platform) });
         for (const adopt of plan.adopt) {
-            const live = byAgentSession.get(adopt.agentSessionId);
+            const live = await chatOf(adopt.agentSessionId);
             if (live) {
                 this.host.emit(live, { type: 'sync', sync: { ...(live.state.sync ?? {}), tool: name, baseline: adopt.updatedAt } });
                 this.options.store.save(live.state);
@@ -323,7 +324,7 @@ export class ChatToolSync {
         }
         let updated = 0;
         for (const change of plan.updated) {
-            const live = byAgentSession.get(change.agentSessionId);
+            const live = await chatOf(change.agentSessionId);
             if (!live) {
                 continue;
             }

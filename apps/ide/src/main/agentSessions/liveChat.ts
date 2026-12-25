@@ -26,6 +26,12 @@ export interface Live {
     ownerId: number | null;
     agent: AgentRuntime | null;
     starting: Promise<AgentRuntime> | null;
+    /** The connection of the agent that is starting: closing it is what stops the start. */
+    connecting: AcpConnection | null;
+    /** Counts `stopAgent` calls, so a start knows that it was stopped meanwhile. */
+    stops: number;
+    /** Ends a turn's wait for its starting agent (the person pressed Stop). */
+    cancelStart: (() => void) | null;
     turnActive: boolean;
     cancelRequested: boolean;
     cancelTimer: ReturnType<typeof setTimeout> | null;

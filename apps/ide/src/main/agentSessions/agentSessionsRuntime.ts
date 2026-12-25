@@ -44,6 +44,7 @@ import type { FileSetMetricsRunner } from '@codexr/core/metrics/fileVersionMeasu
 import type { AnalysisService } from '../analysis/analysisService.ts';
 import type { FileMetrics } from '../agents/tools/analysisQueries.ts';
 import { errorText } from '../../shared/errorText.ts';
+import { decodeText, encodeTextLike } from '../workspace/textEncoding.ts';
 
 /**
  * AF1: builds the agent-first chat service and wires it into the desktop host: the
@@ -374,12 +375,12 @@ export function startAgentSessions(options: AgentSessionsRuntimeOptions): AgentS
         },
         // The main process holds no editor buffers (they live in the renderer's Monaco
         // models), so agents read the saved file; unsaved edits stay the person's own.
-        readText: (file) => fs.promises.readFile(file, 'utf8'),
+        readText: async (file) => decodeText(await fs.promises.readFile(file)),
         // Written straight to disk: the explorer's and the editor's file watchers
         // reload clean tabs and mark edited ones as changed on disk.
         writeText: async (file, content) => {
             await fs.promises.mkdir(path.dirname(file), { recursive: true });
-            await fs.promises.writeFile(file, content, 'utf8');
+            await fs.promises.writeFile(file, encodeTextLike(content, await fs.promises.readFile(file).catch(() => null)));
         },
         openTerminal: async (port, request) => {
             const contents = contentsOf(port);

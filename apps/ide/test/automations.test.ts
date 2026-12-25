@@ -171,6 +171,33 @@ describe('automations in the IDE (#950)', () => {
         automations.dispose();
     });
 
+    it('starts no watcher for a project whose window closed while git was asked about it', async () => {
+        const root = repo('closed');
+        const storage = path.join(base, 'storage-closed');
+        const { window } = fakeWindow(root);
+        const first = service(storage);
+        first.windowFolderChanged(window);
+        first.save(window, null, { name: 'On commit', trigger: { kind: 'commit' }, agentRef: 'acp:x', target: { kind: 'new-chat' }, prompt: 'Hi' });
+        await until(() => fs.existsSync(projectStorageFile(storage, root)) && fs.readFileSync(projectStorageFile(storage, root), 'utf8').includes('On commit'));
+        first.dispose();
+        const asked: string[] = [];
+        const automations = new AutomationService({
+            storageDir: storage,
+            git: (cwd, args, options) => {
+                asked.push(args.join(' '));
+                return runGit(cwd, args, options);
+            },
+            measure: { measureFiles: fakeMeasureFiles, dependencyGraph: async () => ({ nodes: [], edges: [] }) },
+            runsAllowed: true,
+            headIntervalMs: 20,
+        });
+        automations.windowFolderChanged(window);
+        automations.windowClosed(window);
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        assert.deepEqual(asked, ['rev-parse --is-inside-work-tree']);
+        automations.dispose();
+    });
+
     it('appends to a chosen chat and refuses bad input', async () => {
         const root = repo('append');
         const automations = service(path.join(base, 'storage-append'));

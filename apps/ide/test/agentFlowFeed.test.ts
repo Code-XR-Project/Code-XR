@@ -169,6 +169,18 @@ describe('Agent Flow feed of the IDE chats', () => {
         feed.onEvent(info, { type: 'tool', id: 't1', toolKind: 'read', status: 'completed', locations: [{ path: path.join(worktree, 'src/a.ts'), line: 4 }] });
         const step = follow(agentFlowSourceId('s3'), root).find((event) => event.type === 'step') as Extract<AgentTraceEvent, { type: 'step' }>;
         assert.deepEqual(step.locations, [{ path: path.join(root, 'src/a.ts'), line: 4 }]);
+        // The lines it wrote (the floors) and the files a search printed are of the project folder too.
+        feed.onEvent(info, {
+            type: 'tool', id: 't2', toolKind: 'edit', status: 'completed',
+            content: [{ type: 'diff', path: path.join(worktree, 'src/a.ts'), oldText: null, newText: 'const a = 2;\n' }],
+        });
+        feed.onEvent(info, {
+            type: 'tool', id: 't3', toolKind: 'search', status: 'completed', rawInput: '{"command":"grep -rn alpha ."}',
+            content: [{ type: 'text', text: `${path.join(worktree, 'src/a.ts')}:1:alpha\n` }],
+        });
+        const steps = follow(agentFlowSourceId('s3'), root).filter((event) => event.type === 'step');
+        assert.deepEqual(steps.map((event) => (event.lines ?? []).map((touch) => touch.path)), [[path.join(root, 'src/a.ts')], [path.join(root, 'src/a.ts')], []]);
+        assert.deepEqual(steps.flatMap((event) => event.hits ?? []), [path.join(root, 'src/a.ts')]);
         feed.dispose();
     });
 
