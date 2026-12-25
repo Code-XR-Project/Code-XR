@@ -87,7 +87,7 @@ test('the voice tools are served only with --launcher, hidden from the model, an
 let copies = 0;
 
 /** Loads plugin/hooks/voice.js (launcher.js registers it) and its hooks, over a stand-in `$`. */
-async function loadModule(script) {
+async function loadModule(script, over = {}) {
     // A copy of its own each time: the module keeps which turn it answers.
     const { registerVoice, startVoice } = await import(`${pathToFileURL(path.join(PLUGIN, 'hooks', 'voice.js')).href}?copy=${copies++}`);
     const hooks = {};
@@ -98,10 +98,10 @@ async function loadModule(script) {
     const submitted = [];
     let listens = 0;
     const $ = {
-        session: { id: async () => 'chat-1' },
-        clock: { sleep: async () => undefined },
+        session: { id: over.id ?? (async () => 'chat-1') },
+        clock: { sleep: () => new Promise((resolve) => setImmediate(resolve)) },
         ui: { log: () => undefined },
-        prompt: { submit: async (input) => { submitted.push(input); } },
+        prompt: { submit: async (input) => { submitted.push(input); return over.submit?.(input); } },
         mcp: {
             connect: async () => ({ isConnected: true, server: 'plugin:code-xr:code-xr' }),
             call: async (_server, tool, input, options) => {
@@ -109,7 +109,7 @@ async function loadModule(script) {
                 let answer = { ok: true };
                 if (tool === 'voice_listen') {
                     listens += 1;
-                    answer = script(listens);
+                    answer = await script(listens, input);
                     if (answer === 'wait') {
                         await new Promise(() => undefined);
                     }
@@ -206,4 +206,83 @@ test('a newer hooks module supersedes the old loop, which stops listening', asyn
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(m.calls.filter((call) => call.tool === 'voice_listen').length, 1);
     assert.deepEqual(m.submitted, []);
+});
+
+const settled = async () => { for (let left = 20; left > 0; left--) { await new Promise((resolve) => setImmediate(resolve)); } };
+const repliesOf = (m) => m.calls.filter((call) => call.tool === 'voice_reply').map((call) => [call.input.utterance, call.input.text, call.input.final]);
+
+test('#1296 after /clear the window listens under its new session id and says which one it was', async () => {
+    let id = 'chat-1';
+    let supersede;
+    const m = await loadModule((n) => {
+        if (n === 1) { return new Promise((resolve) => { supersede = () => resolve({ superseded: true }); }); }
+        return n === 2 ? { utterance: null } : 'wait';
+    }, { id: async () => id });
+    await m.hooks['session.start'](m.$, {}, async () => ({}));
+    await settled();
+    // Claude Code raises session.end for /clear, changes the id, and starts no session for it.
+    const end = m.hooks['session.end'](m.$, { reason: 'clear', sessionId: 'chat-1' }, async () => ({}));
+    supersede();
+    await end;
+    await settled();
+    assert.equal(m.calls.filter((call) => call.tool === 'voice_listen').length, 1, 'not under the id that is over');
+    id = 'chat-2';
+    await settled();
+    const listens = m.calls.filter((call) => call.tool === 'voice_listen').map((call) => call.input);
+    assert.deepEqual(listens.slice(1), [{ session: 'chat-2', wait_ms: 20000, after: 'chat-1' }, { session: 'chat-2', wait_ms: 20000 }]);
+    await m.hooks['session.end'](m.$, { reason: 'prompt_input_exit', sessionId: 'chat-2' }, async () => ({}));
+    assert.deepEqual(m.calls.at(-1), { tool: 'voice_leave', input: { session: 'chat-2' }, options: { asApp: true } });
+});
+
+test('#1297 while Claude works the chat keeps listening, and each sentence gets its own answer', async () => {
+    const idle = [];
+    const m = await loadModule((n) => (n <= 2 ? { utterance: { id: `u${n}`, text: `sentence ${n}`, lang: 'en' } } : 'wait'), { submit: () => new Promise((resolve) => idle.push(() => resolve({ text: '' }))) });
+    await m.hooks['session.start'](m.$, {}, async () => ({}));
+    await settled();
+    assert.equal(m.calls.filter((call) => call.tool === 'voice_listen').length, 3, 'a submit that waits for the running turn does not stop the listening');
+    assert.deepEqual(m.submitted.map((input) => input.text), ['sentence 1']);
+    // The turn ends: the first enters; the second is submitted before turn.start of the first is heard.
+    idle.shift()();
+    await settled();
+    assert.deepEqual(m.submitted.map((input) => input.text), ['sentence 1', 'sentence 2']);
+    for (const n of [1, 2]) {
+        await m.hooks['turn.start'](m.$, { text: `sentence ${n}`, turnId: `t${n}` }, async () => undefined);
+        await m.hooks['turn.complete'](m.$, { reason: 'answer', turnId: `t${n}` }, async () => ({ text: `answer ${n}` }));
+    }
+    assert.deepEqual(repliesOf(m), [['u1', 'answer 1', true], ['u2', 'answer 2', true]]);
+    await m.hooks['session.end'](m.$, {}, async () => ({}));
+});
+
+test('#1298 a sentence with no answer is told to the scene, which waits for one', async () => {
+    const say = (n) => (n <= 3 ? { utterance: { id: `u${n}`, text: `frase ${n}`, lang: n === 2 ? 'en' : 'es' } } : 'wait');
+    const m = await loadModule(say, { submit: (input) => (input.text === 'frase 3' ? { drop: 'a hook refused it' } : { text: input.text }) });
+    await m.hooks['session.start'](m.$, {}, async () => ({}));
+    await settled();
+    for (const [n, reason] of [[1, 'aborted'], [2, 'error']]) {
+        await m.hooks['turn.start'](m.$, { text: `frase ${n}`, turnId: `t${n}` }, async () => undefined);
+        await m.hooks['turn.complete'](m.$, { reason, turnId: `t${n}` }, async () => ({ text: '' }));
+    }
+    assert.deepEqual(repliesOf(m), [
+        ['u3', 'El chat no lo ha recibido.', true],
+        ['u1', 'La respuesta se ha detenido en el chat.', true],
+        ['u2', 'Claude could not answer.', true],
+    ]);
+    await m.hooks['session.end'](m.$, {}, async () => ({}));
+});
+
+test('#1296 the scene a window opened goes on with it after /clear', { skip }, async () => {
+    const f = project();
+    const owners = path.join(f.home, 'agent-voice', 'owners');
+    fs.mkdirSync(owners, { recursive: true });
+    fs.writeFileSync(path.join(owners, 'mine.json'), JSON.stringify({ root: f.root, id: 'chat-1', at: 1 }));
+    fs.writeFileSync(path.join(owners, 'other.json'), JSON.stringify({ root: f.root, id: 'chat-9', at: 1 }));
+    const client = startMcp({ root: f.root, env: f.env, args: ['--launcher'] });
+    try {
+        await client.request('initialize', { protocolVersion: '2025-06-18', capabilities: {} });
+        await client.call('voice_listen', { session: 'chat-2', wait_ms: 0, after: 'chat-1' });
+        const owner = (name) => JSON.parse(fs.readFileSync(path.join(owners, name), 'utf8')).id;
+        assert.deepEqual([owner('mine.json'), owner('other.json')], ['chat-2', 'chat-9']);
+    } finally {
+        await client.close();
+    }
 });

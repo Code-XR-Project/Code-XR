@@ -70,6 +70,8 @@ export const UTTERANCE_MAX_CHARS = 2_000;
 export const REPLY_MAX_CHARS = 6_000;
 /** The messages of a chat kept for the scene to catch up on. */
 export const REPLIES_KEPT = 30;
+/** How long the messages of a chat that says nothing more are kept. */
+const REPLIES_KEPT_MS = 24 * 60 * 60 * 1000;
 /** A sentence nobody took within this time is dropped: said long ago, it would surprise. */
 export const UTTERANCE_TTL_MS = 120_000;
 const POLL_MS = 400;
@@ -239,6 +241,9 @@ export class AgentVoiceMailbox {
         const since = before && now - before.updatedAt <= LISTENER_FRESH_MS ? before.since : now;
         const written: AgentVoiceListener = { id: listener.id, kind: listener.kind, label: cleanText(listener.label, 120), root: path.resolve(listener.root), pid: listener.pid ?? process.pid, updatedAt: now, since };
         await writeJson(this.listenerFile(listener.id), written);
+        if (since === now) {
+            await this.forgetOldReplies(now);
+        }
         return written;
     }
 
@@ -284,6 +289,31 @@ export class AgentVoiceMailbox {
         const raw = await readJson(this.ownerFile(sceneRoot));
         const id = raw && typeof raw === 'object' ? (raw as Record<string, unknown>)['id'] : null;
         return isListenerId(id) ? id : null;
+    }
+
+    /** The window of `from` goes on as the chat `to` (`/clear`): the scenes that `from` opened talk to `to` (#1296). */
+    async handOver(from: string, to: string, now: number = Date.now()): Promise<void> {
+        const folder = path.join(this.home, 'owners');
+        const names = await fs.promises.readdir(folder).catch(() => [] as string[]);
+        for (const name of names.filter((entry) => entry.endsWith('.json'))) {
+            const raw = await readJson(path.join(folder, name));
+            const owned = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+            if (owned['id'] === from && isListenerId(to)) {
+                await writeJson(path.join(folder, name), { ...owned, id: to, at: now });
+            }
+        }
+    }
+
+    /** The answers of chats that wrote none for a day: a scene reads only new ones. */
+    private async forgetOldReplies(now: number): Promise<void> {
+        const folder = path.join(this.home, 'replies');
+        for (const name of await fs.promises.readdir(folder).catch(() => [] as string[])) {
+            const file = path.join(folder, name);
+            const written = await fs.promises.stat(file).then((stat) => stat.mtimeMs, () => now);
+            if (now - written > REPLIES_KEPT_MS) {
+                await fs.promises.rm(file, { force: true }).catch(() => undefined);
+            }
+        }
     }
 
     /** The chats a scene of `sceneRoot` can talk to, oldest first (a stable order: a heartbeat never reshuffles it). */

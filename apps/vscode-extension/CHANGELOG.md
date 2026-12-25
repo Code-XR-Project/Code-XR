@@ -309,6 +309,9 @@
   - A closed scene leaves nothing behind: about 4 MB of files each time (#1268) and a watcher that went on working at every save (#1278).
   - A setting changed in one window is not undone by a command of another one, and Tab answers while the scene is being analysed (#1280).
   - Claude is told when the turns that Agent Flow follows are those of another chat, and no longer takes them for its own (#1281).
+  - After `/clear` or `/resume` you can go on talking to Claude from the scene ([#1296](https://github.com/Code-XR-Project/Code-XR/issues/1296)).
+  - What you say in the scene while Claude works is kept and answered in order, and the chat no longer disappears from the scene ([#1297](https://github.com/Code-XR-Project/Code-XR/issues/1297)).
+  - The scene is told when an answer was stopped or failed, instead of waiting for it ([#1298](https://github.com/Code-XR-Project/Code-XR/issues/1298)).
 - **Server Configuration command and the Configure buttons** of a missing certificate: they ask for the mode and its files, and save them. They said that the configuration was updated and changed nothing.
 - **Guests from other networks are told that the session ended** however its server stops: also when its analysis is closed or launched again.
 - **Analysis settings** (#1241):

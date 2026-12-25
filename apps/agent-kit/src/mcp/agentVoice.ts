@@ -56,7 +56,7 @@ export function agentVoiceHandlers(options: AgentVoiceOptions): McpToolHandler[]
             name: VOICE_LISTEN_TOOL,
             title: 'Code-XR voice: wait for the scene',
             description: '[Code-XR] Internal: the plugin\'s hooks call it to hear the person speak in the Code-XR scene. Never call it yourself.',
-            inputSchema: { type: 'object', properties: { session: { type: 'string' }, wait_ms: { type: 'number' } }, required: ['session'] },
+            inputSchema: { type: 'object', properties: { session: { type: 'string' }, wait_ms: { type: 'number' }, after: { type: 'string', description: 'The session this window had before /clear or /resume.' } }, required: ['session'] },
             annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: false },
             _meta: APP_ONLY,
         },
@@ -70,6 +70,9 @@ export function agentVoiceHandlers(options: AgentVoiceOptions): McpToolHandler[]
             waits.set(session, controller);
             const waitMs = typeof args['wait_ms'] === 'number' && Number.isFinite(args['wait_ms']) ? Math.min(MAX_LISTEN_MS, Math.max(0, args['wait_ms'])) : VOICE_LISTEN_MS;
             try {
+                if (isListenerId(args['after'])) {
+                    await mailbox.handOver(args['after'], session);
+                }
                 const utterance = await mailbox.wait(listenerOf(session), waitMs, controller.signal);
                 if (controller.signal.aborted && !utterance) {
                     return json({ superseded: true });
