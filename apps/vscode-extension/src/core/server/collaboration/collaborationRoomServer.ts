@@ -15,7 +15,7 @@ import {
     otherViewsOf,
     participantIdOf,
     relaySelfView,
-    relayVoiceEars,
+    relayToOwnViews,
     releaseLocalParticipant,
 } from './localDevice';
 import {
@@ -48,9 +48,11 @@ import { shareInteraction } from './sharedInteractions';
 import { isVisitor, resolveRejoin, socketsOf } from './roomRejoin';
 import {
     bindResumeToken,
+    followLastView,
     forgetResumeToken,
     hasResumable,
     markInterimHost,
+    normalizeResumeToken,
     noteParticipantLeft,
     resumableNames,
     settleHost,
@@ -127,7 +129,8 @@ const PEER_HANDLERS = new Map<string, PeerHandler>([
     ['shared-interaction', shareInteraction],
     ['microphone', setMicrophone],
     ['microphone-apart', setApart],
-    ['voice-ears', relayVoiceEars],
+    ['voice-ears', relayToOwnViews('voice-ears')],
+    ['agent-reading', relayToOwnViews('agent-reading')],
     ['presenter-started', (registry, peer) => sharedState.startPresenter(registry, peer)],
     ['presenter-stopped', sharedState.stopPresenter],
 ]);
@@ -493,6 +496,7 @@ export class CollaborationRoomServer {
             return;
         }
         this.leaveRoom(peer);
+        peer.resumeToken = normalizeResumeToken(message.payload?.resumeToken);
         attachLocalView(peer, room, localParticipant, () => this.sendSnapshot(peer, room));
     }
 
@@ -528,6 +532,7 @@ export class CollaborationRoomServer {
         };
 
         applyProfileToParticipant(room, peer, participant, this.joiningProfile(peer, resumed?.participant ?? null), this.names);
+        peer.resumeToken = resumeToken;
         bindResumeToken(room, peer.id, resumeToken);
 
         peer.joinedRoom = true;
@@ -734,6 +739,7 @@ export class CollaborationRoomServer {
 
         room.presence.delete(participantId);
         room.participants.delete(participantId);
+        followLastView(room, participantId, peer.resumeToken);
         noteParticipantLeft(room, participant);
         this.emitParticipantsChanged(room);
 

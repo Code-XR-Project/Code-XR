@@ -64,7 +64,7 @@ export class ServerLaunchOrchestrator {
             const launchResult = await this.multiServerLauncher!.launchServer(
                 htmlFilePath,
                 customName,
-                { sessionId: request.sessionId },
+                { sessionId: request.sessionId, analysisMode: session?.analysisMode },
             );
 
             if (launchResult.success && launchResult.port && launchResult.serverUrl && launchResult.serverId) {

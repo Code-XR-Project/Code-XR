@@ -898,6 +898,15 @@ test('deleting a Claude Code chat from the picker (#1139): ended Claude Code row
     assert.equal(wired.runtime.getState().status, 'Chat deleted.');
 });
 
+test('#1479 an empty list of sessions is a folder without them only when none is on the table', async () => {
+    const wired = loadWired({ mode: 'dependency-graph' });
+    wired.handlers['agent-flow-sources']({ payload: { sources: [] } });
+    assert.equal(wired.runtime.getState().status, 'No agent sessions found for this folder yet.');
+    await wired.entityRuntimes.find((entry) => entry.entityKind === 'agent-flow').applySharedState({ entityKind: 'agent-flow', entityId: 'main', status: 'ready', revision: 1, datasetUrl: '/agent-flow/agent-flow-1.json', sourceId: 'shared-session', live: true });
+    wired.handlers['agent-flow-sources']({ payload: { sources: [] } });
+    assert.equal(wired.runtime.getState().status, '');
+});
+
 test('passive entity contract: a ready entity never fetches nor changes the mode while another mode is showing', async () => {
     const wired = loadWired({ mode: 'dependency-graph' });
     const sentBefore = wired.sent.length;

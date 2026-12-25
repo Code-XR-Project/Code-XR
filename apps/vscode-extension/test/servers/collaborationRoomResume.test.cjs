@@ -57,13 +57,13 @@ async function join(url, roomId, resumeToken) {
     return { socket, joined: await joined, snapshot: await snapshot };
 }
 
-async function createServer() {
+async function createServer(options) {
     const { CollaborationRoomServer } = require(path.join(outDir, 'collaborationRoomServer.js'));
     const server = http.createServer((_req, res) => {
         res.writeHead(200);
         res.end('ok');
     });
-    const collaboration = new CollaborationRoomServer(server);
+    const collaboration = new CollaborationRoomServer(server, '/codexr-room', options);
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
     return { server, collaboration, url: `ws://127.0.0.1:${server.address().port}/codexr-room` };
 }
@@ -163,6 +163,29 @@ test('a role handed over on purpose is not taken back, and an unknown token is a
         const stranger = await join(ctx.url, ROOM, 'someone-else-cccccccccc');
         sockets.push(stranger.socket);
         assert.equal(stranger.joined.payload.participant.role, 'guest');
+    } finally {
+        await shutdown(ctx, sockets);
+    }
+});
+
+test('#1479 the last window of a person keeps who they are when it reloads, whichever was opened first', async () => {
+    const ctx = await createServer({ isLocalRequest: () => true });
+    const sockets = [];
+    try {
+        const first = await join(ctx.url, ROOM, HOST_TOKEN);
+        const second = await join(ctx.url, ROOM, GUEST_TOKEN);
+        sockets.push(first.socket, second.socket);
+        const { displayName, connectedAt } = first.joined.payload.participant;
+        assert.equal(second.joined.payload.linkedView, true, 'two windows, one person');
+        first.socket.close();
+        await waitForClose(first.socket);
+        second.socket.close();
+        await waitForClose(second.socket);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        const again = await join(ctx.url, ROOM, GUEST_TOKEN);
+        sockets.push(again.socket);
+        const { participant } = again.joined.payload;
+        assert.deepEqual([participant.displayName, participant.connectedAt, participant.role], [displayName, connectedAt, 'host']);
     } finally {
         await shutdown(ctx, sockets);
     }

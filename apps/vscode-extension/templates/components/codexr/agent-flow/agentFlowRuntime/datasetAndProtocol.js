@@ -120,6 +120,11 @@
     renderPanel();
   }
 
+  /** With a session on the table, an empty list is one that is not shown here (a guest's), not a folder without sessions (#1479). */
+  function noSessionsText() {
+    return state.dataset || state.entity?.sourceId ? '' : 'No agent sessions found for this folder yet.';
+  }
+
   function handleSources(message) {
     var payload = unwrapPayload(message);
     state.sources = Array.isArray(payload.sources) ? payload.sources.filter(function (source) { return source && source.id; }) : [];
@@ -127,7 +132,7 @@
     state.sourcesRequested = true;
     if (state.confirmDeleteId && !state.sources.some(function (source) { return source.id === state.confirmDeleteId && canDeleteSource(source); })) { state.confirmDeleteId = null; }
     // A refreshed list keeps the "Chat deleted." note; any other status is cleared.
-    if (state.status !== 'Chat deleted.' || !state.sources.length) { setStatus(state.sources.length ? '' : 'No agent sessions found for this folder yet.', false); }
+    if (state.status !== 'Chat deleted.' || !state.sources.length) { setStatus(state.sources.length ? '' : noSessionsText(), false); }
     if (!state.dataset && state.active) { showIdleHint(); }
     renderPanel();
   }
@@ -228,7 +233,8 @@
   function startAskedReplay() {
     var request = state.entity?.replay;
     // A replay file opened on this screen (#1128) is what is shown: an asked replay would play it instead.
-    if (state.localReplay) { return false; }
+    // Nor in the middle of a recording, which would have the jump in it (#1479).
+    if (state.localReplay || isRecording()) { return false; }
     if (!request || request.at === state.replayedAt) { return false; }
     if (!common()?.isHostComputerPage?.() || Date.now() - request.at > REPLAY_REQUEST_MS) {
       state.replayedAt = request.at;

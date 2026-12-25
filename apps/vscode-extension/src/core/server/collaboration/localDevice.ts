@@ -113,10 +113,16 @@ export function relaySelfView(registry: CollaborationRoomRegistry, peer: Collabo
     }
 }
 
-/** `voice-ears`: whom the person silences or turns down, for their other views alone (#1459). */
-export function relayVoiceEars(registry: CollaborationRoomRegistry, peer: CollaborationPeer, payload: Payload): void {
-    const room = ownRoom(registry, peer, payload, MAX_OWN_VIEWS_BYTES);
-    if (room) {
-        tellOwnViews(registry, peer, room, 'voice-ears', payload);
-    }
+/**
+ * What the views of the local person tell each other and nobody else:
+ * `voice-ears`, whom the person silences or turns down (#1459), and
+ * `agent-reading`, which of them reads the AI chat aloud (#1477).
+ */
+export function relayToOwnViews(type: 'voice-ears' | 'agent-reading') {
+    return (registry: CollaborationRoomRegistry, peer: CollaborationPeer, payload: Payload): void => {
+        const room = ownRoom(registry, peer, payload, MAX_OWN_VIEWS_BYTES);
+        if (room) {
+            tellOwnViews(registry, peer, room, type, payload);
+        }
+    };
 }

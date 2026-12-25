@@ -251,6 +251,20 @@ The fixes of rounds 14 to 16 again, project evolution watched together, VS Code 
 
 Found sound: 26 rounds of two people pressing the transport at once; a leader whose tab is hidden; the driver of the movie that reloads; in VS Code, names, removing a guest, inviting again, sharing off and on, and the chat permission given and withdrawn with the guest reading; LivePanel with three pages; 20 people in within 0.1 s, all voices relayed, positions in 11 ms, and the server at 23 MB after ten rounds of them.
 
+## Round 18
+
+A review meeting through every analysis with a LAN and an internet guest, the video call with the AI heard by several people, recordings, DOM visualization and LivePanel shared, and people managed from the scene and from VS Code.
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1477 | With the scene open in two windows of the host, everybody heard each answer of the AI twice, and Escape or talking in one window did not stop the other | `analysis/voiceRuntime`, `servers/voiceRelay` |
+| #1478 | Sharing a DOM visualization to the internet promised that guests do not see the code, and they receive the whole HTML of the page. The question says it now, in VS Code and in the IDE | `servers/serverActionHandlers`, `analysis/launchTransaction` |
+| #1479 | Small: the panel of a guest said that there are no agent sessions with one on the table; an unnamed host with two windows changed number; a replay asked while recording moved the film | `analysis/agentFlowRuntime`, `servers/collaborationRoomResume` |
+
+Found sound: cards, drill down, charts, fields, pins and filters with reloads in the middle; comparisons started by guests; the evolution movie with late frames; a guest that records while others move the film; two people with the same name at once; an administrator who expels somebody that is presenting while the host reloads; LivePanel and DOM shared, closed and shared again.
+
+Left: for about a second after a new comparison arrives, the chart picker is still the one of the classic city, and a press changes that city. Taking it away touches how the new charts receive their fields, which costs more than it gives.
+
 ## Checked with real browsers
 
 Host, a visitor of the local network and guests through a stand-in for Cloudflare, each with a browser of their own: shared screen with sound, and the people panel complete (codes, names, administrator, expulsion, and that whoever was expelled does not come back with the same link, a new one or by reloading).
@@ -266,6 +280,7 @@ Host, a visitor of the local network and guests through a stand-in for Cloudflar
 - A guest's session lasts 12 hours and is not renewed. Longer than that and they ask to enter again.
 - `/code-xr`: when Claude analyses again (`analyze_project`, `refresh_analysis`) the scene is a new one, and the local network stays closed until `/code-xr` or `/code-xr share`, as `headsetAccess.test.cjs` asks. A headset inside is put out. Opening it by itself would show another folder to the network without anybody asking. If the new analysis fails, the old scene is gone too.
 - On a phone, a finger that drags to look around also walks forward: about 0.9 m per swipe, and out of the room when held. It may be meant as the way to walk, and the Guide does not mention it.
+- A DOM visualization gives its guests the whole HTML of the page. The question before sharing says so (#1478); scripts and comments could also be taken out for guests.
 - Guests may start comparisons and change the analysis everybody sees, as designed in #1177.
 
 ## Not verifiable in the cloud

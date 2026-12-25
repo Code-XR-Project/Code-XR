@@ -288,7 +288,7 @@
       showRowButton(row.confirmNo, confirming);
       paintButton(row, confirming ? '#450a0a' : source.id === state.activeSourceId ? '#065f46' : '#1e293b');
     });
-    setText(refs.sourcesEmpty, page.total ? '' : (state.sourcesRequested ? 'No agent sessions found for this folder yet.' : 'Press Refresh to list agent sessions.'));
+    setText(refs.sourcesEmpty, page.total ? '' : (state.sourcesRequested ? noSessionsText() : 'Press Refresh to list agent sessions.'));
     setText(refs.pageText, page.pages > 1 ? (page.page + 1) + ' / ' + page.pages : '');
     setNodeVisible(refs.pagePrev.el, page.pages > 1);
     setNodeVisible(refs.pageNext.el, page.pages > 1);

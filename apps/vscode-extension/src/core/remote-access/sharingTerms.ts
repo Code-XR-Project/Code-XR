@@ -15,6 +15,15 @@ export function guestTerms(ai: string, chat: string): string[] {
     ];
 }
 
+/** A DOM visualization is made of the page itself, so its guests get the page (#1478). */
+export function domGuestTerms(ai: string, chat: string): string[] {
+    return [
+        'They see: the HTML page you visualize, and they receive its whole source, with its scripts, comments and hidden fields. What you change in it reaches them too.',
+        `They do not see: the other files of the project, the text of ${chat}, the commands ${ai} runs, or where the project is on this computer.`,
+        `They can move around and share their own screen. They cannot talk to ${ai}, or open or change a file.`,
+    ];
+}
+
 /** What letting the guests read the chat gives them. */
 export function guestChatTerms(ai: string, chat: string): string {
     return `They will see your prompts, the commands ${ai} runs, the titles of its steps and sub-agents, and the names of your MCP servers: those of ${chat} so far, and what comes next.`;

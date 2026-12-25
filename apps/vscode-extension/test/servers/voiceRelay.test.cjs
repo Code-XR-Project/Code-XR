@@ -168,6 +168,16 @@ test('#1459 who a person silences is told to their other views and to nobody els
     assert.deepEqual([heard(first), heard(second), heard(guest)], [[], [ears], []]);
 });
 
+test('#1477 which window reads the AI chat is told to the person\'s other windows and to nobody else', async (t) => {
+    const { enter } = await room(t, { isLocalRequest: (request) => request.headers['x-local'] === '1' });
+    const [first, second, guest] = [await enter({ 'x-local': '1' }), await enter({ 'x-local': '1' }), await enter()];
+    const told = (view) => view.messages.filter((message) => message.type === 'agent-reading').map((message) => message.payload);
+    second.say('agent-reading', { asked: 'chat-a' });
+    guest.say('agent-reading', {});
+    await settle();
+    assert.deepEqual([told(first), told(second), told(guest)], [[{ asked: 'chat-a' }], [], []]);
+});
+
 test('#367 an expelled person is not heard any more', async (t) => {
     const { enter, collaboration } = await room(t);
     const [host, guest] = [await enter(), await enter()];

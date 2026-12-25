@@ -155,7 +155,7 @@ export class ServerActionHandlers {
 
     public static async startRemoteAccess(serverId: string): Promise<void> {
         const manager = this.requireRemoteManager();
-        if (!await confirmSharing()) {
+        if (!await confirmSharing(serverId)) {
             return;
         }
         const state = await manager.startSharing(serverId);

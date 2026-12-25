@@ -451,6 +451,8 @@
 - **A guest who mutes the AI** keeps it muted when the host changes what is read aloud.
 - **A replay asked with `/code-xr replay`, with several people**, keeps its short waits whoever pauses and plays it.
 - **Project evolution on a slow connection**: the plate names the commit you see, also when its data takes long to arrive.
+- **The AI's voice with two windows open**: with the scene open in two of your windows, each answer is read once, and Escape or talking in any of them stops it.
+- **Sharing a DOM visualization**: the question before opening it to the internet says that guests receive the page's HTML, with its scripts and comments.
 - **Sound after a phone call**: on an iPhone or iPad, the voices of the room, the AI, the microphone and a shared screen sound again after a call, Siri or another app took the sound. Before, the page stayed silent until it was loaded again.
 - **Names with `$`** in files and projects are written as they are in the scene (#1241).
 - **Refresh of the BabiaXR examples** works, and a stored visualization whose server fails no longer says that it was launched (#1241).
