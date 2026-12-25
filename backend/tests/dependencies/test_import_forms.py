@@ -634,6 +634,13 @@ class OtherLanguagesTests(ImportFormsCase):
              ("hero.gd", "core/actor_base.gd", "inheritance"), ("hero.gd", "core/actor_base.gd", "call"),
              ("hero.gd", "ui/control.gd", "require"), ("foe.gd", "core/actor_base.gd", "inheritance")})
 
+    def test_two_scripts_that_a_line_of_godot_loads_are_two_arrows(self):
+        self.assertEqual(self.edges({
+            "a.gd": "", "b.gd": "", "c.gd": "", "old.gd": "",
+            "main.gd": 'var all = [preload("res://a.gd"), preload("res://b.gd")]\n'
+                       'var one = {"#fff": load("res://c.gd")}  # preload("res://old.gd")\n',
+        }), {("main.gd", f"{name}.gd", "require") for name in "abc"})
+
     def test_a_class_name_in_a_template_declares_nothing(self):
         self.assertEqual(self.edges({
             "make.gd": 'extends Node\nvar t = \"\"\"\nclass_name Talk\"\"\" + name + \"\"\"Event\n\"\"\"\n',

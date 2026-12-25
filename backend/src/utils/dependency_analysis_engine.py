@@ -48,7 +48,8 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 #    And a base type that its own file declares is no target.
 # 9: `#import` of Objective-C, `mod:f()` of Erlang, `USE` of Fortran, and what a script of Godot loads.
 # 10: `# import "x"` is only an import in Objective-C, and a commented `preload(` in Godot is none.
-CACHE_VERSION = 10
+# 11: the `//` of "res://a.gd" comments nothing in Godot.
+CACHE_VERSION = 11
 
 CAPABILITIES = {
     language: {
@@ -142,6 +143,8 @@ _IMPLEMENTS_PATTERN = INHERITANCE_PATTERNS[2][1]
 _IMPLEMENTS_LANGUAGES = {"Java", "TypeScript", "JavaScript", "Vue", "PHP", "Dart"}
 # What precedes a declaration on its line when it is only written about: "// Foo implements the Bar interface".
 _COMMENTED = re.compile(r'^\s*(?:/?\*|#(?!\[)|--|%)|//')
+# Godot: a `#` out of a string. The `//` of `[preload("res://a.gd"), preload("res://b.gd")]` is no comment.
+_GODOT_COMMENTED = re.compile(r'^(?:[^"\'#]|"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\')*#')
 # A type that the file has itself, with a body or a base: not C++'s `class A;` nor `struct A *a`.
 _DECLARED_TYPE = re.compile(
     r'\b(?:class|interface|struct|trait|protocol|mixin|enum|record|object|type)[ \t]+([A-Za-z_]\w*)'
@@ -289,7 +292,7 @@ def _iter_php_group_uses(text: str) -> Iterator[tuple[str, int]]:
             yield group.group(1) + name.group(1), group.start()
 
 
-def _comment_finder(text: str) -> Callable[[int], bool]:
+def _comment_finder(text: str, commented: re.Pattern[str] = _COMMENTED) -> Callable[[int], bool]:
     """Whether an offset of `text` comes after the start of a comment in its line. Each line is read once."""
     start, end, code_end = 0, -1, 0
 
@@ -299,7 +302,7 @@ def _comment_finder(text: str) -> Callable[[int], bool]:
             start = text.rfind("\n", 0, offset) + 1
             end = text.find("\n", offset)
             end = len(text) if end < 0 else end
-            comment = _COMMENTED.search(text[start:end])
+            comment = commented.search(text[start:end])
             code_end = start + comment.end() if comment else end + 1
         return offset >= code_end
 
@@ -339,7 +342,7 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
         for value, offset in _iter_php_group_uses(text) if language == "PHP" else ():
             yield "import", value, "exact", offset
     own_types: set[str] | None = None
-    is_commented = _comment_finder(text)
+    is_commented = _comment_finder(text, _GODOT_COMMENTED if language == "GDScript" else _COMMENTED)
     for kind, pattern in imports + INHERITANCE_PATTERNS:
         if pattern is _COLON_BASE_PATTERN and language in _NO_COLON_BASES:
             continue
