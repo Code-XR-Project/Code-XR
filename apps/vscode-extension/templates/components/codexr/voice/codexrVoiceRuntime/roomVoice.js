@@ -42,6 +42,9 @@
     var blocked = false;
     var sending = null;
     var inRoom = false;
+    /** The others hear this person from another window of theirs (#1458). */
+    var elsewhere = false;
+    var earsAsked = false;
     /** Counts the times it was turned on or off: what an earlier one still brings does not count. */
     var asked = 0;
     var sameRoom = createSameRoom({
@@ -51,18 +54,20 @@
       now: function () { return Date.now(); }
     });
 
+    function isOpen() { return state === 'on' || state === 'opening'; }
+
     function changed() { listeners.slice().forEach(function (listener) { listener(); }); }
 
     // ---- This person's voice ----------------------------------------------------
 
     var microphoneListener = { onBlock: onBlock, onLost: function () { setState('unavailable', 'local-lost'); } };
 
-    function setState(next, code) {
+    function setState(next, code, quietly) {
       if (state === next && !code) { return; }
       state = next;
       reason = code ? describeRecognitionError(code, deps.lang()) : '';
       if (next !== 'on') { level = 0; if (sending) { sending = null; sameRoom.closed(); } }
-      publish();
+      if (!quietly) { publish(); }
       deps.onMicrophone(next, reason);
       changed();
     }
@@ -75,12 +80,11 @@
 
     function setMuted(muted) {
       if (muted) {
-        asked += 1;
-        deps.microphone.leave(microphoneListener);
-        setState('off');
+        if (elsewhere) { elsewhere = false; publish(); changed(); }
+        close();
         return;
       }
-      if (state === 'on' || state === 'opening') { return; }
+      if (isOpen()) { return; }
       wake();
       if (!deps.microphone.supported) { setState('unavailable', scope.isSecureContext === false ? 'local-insecure' : 'local-unsupported'); return; }
       var turn = asked += 1;
@@ -94,6 +98,15 @@
         if (state === 'opening' && turn === asked) { setState('unavailable', microphoneFailure(error)); }
       });
     }
+
+    function close(quietly) {
+      asked += 1;
+      deps.microphone.leave(microphoneListener);
+      setState('off', '', quietly);
+    }
+
+    /** #1458: this person opened or muted it in another window: said again from here, it would close there. */
+    function closedElsewhere() { close(true); }
 
     function onBlock(samples, info) {
       if (!sending) { return; }
@@ -247,7 +260,7 @@
 
     function onRoom() {
       var room = client.getState();
-      if ((room.kicked || room.sessionEnded) && (state === 'on' || state === 'opening')) { setMuted(true); }
+      if ((room.kicked || room.sessionEnded) && isOpen()) { setMuted(true); }
       var here = new Set(room.participants.map(function (participant) { return participant.peerId; }));
       // In the room again after a dropped connection: it does not know that this microphone is open.
       var joined = room.connectionStatus === 'connected';
@@ -263,7 +276,9 @@
         people.delete(id);
       });
       if (joined) { sameRoom.present(Array.from(here)); }
-      var mine = room.participants.find(function (participant) { return participant.peerId === room.peerId; })?.apart || [];
+      var self = room.participants.find(function (participant) { return participant.peerId === room.peerId; });
+      var mine = self?.apart || [];
+      elsewhere = joined && !isOpen() && (self?.microphone || 'off') !== 'off';
       room.participants.forEach(function (participant) {
         if (participant.peerId === room.peerId) { return; }
         var person = people.get(participant.peerId);
@@ -277,8 +292,24 @@
         if (apart !== person.apart) { person.apart = apart; applyVolume(person); }
         if (ears.has(person.id)) { ears.get(person.id).name = person.name; } else { sameEar(person); }
       });
+      if (joined && !earsAsked) { earsAsked = true; client.sendMessage('voice-ears', { ask: true }); }
       changed();
     }
+
+    /** Whom this person silences counts in all their windows (#1459): the voices go to the one used last. */
+    function tellEars(ids) {
+      client?.sendMessage('voice-ears', { ears: ids.map(function (id) { return { peerId: id, silenced: ears.get(id).silenced, volume: ears.get(id).volume }; }) });
+    }
+
+    function onEars(message) {
+      var told = message?.payload || {};
+      if (told.ask) { if (ears.size) { tellEars(Array.from(ears.keys())); } return; }
+      (Array.isArray(told.ears) ? told.ears : []).forEach(function (ear) {
+        if (ear && typeof ear.peerId === 'string') { changeEar(ear.peerId, { silenced: !!ear.silenced, volume: volumeOf(ear.volume) }); }
+      });
+    }
+
+    function volumeOf(volume) { return Math.max(0, Math.min(2, Number(volume) || 0)); }
 
     function changeEar(peerId, change) {
       Object.assign(earOf(peerId), change);
@@ -290,7 +321,8 @@
     var api = {
       isAvailable: function () { return !!(scope.AudioContext || scope.webkitAudioContext); },
       microphone: function () {
-        return { muted: state !== 'on' && state !== 'opening', state: state === 'on' && deps.prompting() ? 'prompt' : state, reason: reason, level: level };
+        if (elsewhere) { return { muted: false, state: 'on', reason: '', level: 0 }; }
+        return { muted: !isOpen(), state: state === 'on' && deps.prompting() ? 'prompt' : state, reason: reason, level: level };
       },
       setMuted: setMuted,
       person: function (peerId) {
@@ -306,8 +338,8 @@
           sameRoom: !!person?.apart
         };
       },
-      setSilenced: function (peerId, silenced) { changeEar(peerId, { silenced: !!silenced }); },
-      setVolume: function (peerId, volume) { changeEar(peerId, { volume: Math.max(0, Math.min(2, Number(volume) || 0)) }); },
+      setSilenced: function (peerId, silenced) { changeEar(peerId, { silenced: !!silenced }); tellEars([peerId]); },
+      setVolume: function (peerId, volume) { changeEar(peerId, { volume: volumeOf(volume) }); tellEars([peerId]); },
       onChange: function (listener) {
         listeners.push(listener);
         return function () { listeners = listeners.filter(function (entry) { return entry !== listener; }); };
@@ -321,6 +353,8 @@
         if (client === roomClient || typeof roomClient?.onBinary !== 'function') { return; }
         client = roomClient;
         client.onBinary(onFrame);
+        client.onMessage('microphone-elsewhere', closedElsewhere);
+        client.onMessage('voice-ears', onEars);
         scope.document.addEventListener(stateEvent, onRoom);
         onRoom();
       },

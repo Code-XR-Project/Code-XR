@@ -1,6 +1,7 @@
 import { Buffer } from 'buffer';
 import { RawData, WebSocket } from 'ws';
 import { otherViewsOf, participantIdOf } from './localDevice';
+import { send } from './roomMessageCodec';
 import type { CollaborationRoomRegistry } from './roomRegistry';
 import type { CollaborationPeer, CollaborationRoomState, MicrophoneState, ParticipantState } from './roomTypes';
 
@@ -38,6 +39,13 @@ export function setMicrophone(registry: CollaborationRoomRegistry, peer: Collabo
     }
     // Only somebody on this computer can talk to its AI.
     peer.microphone = state === 'prompt' && !peer.local ? 'on' : state;
+    // One person, one microphone (#1458): what they do in this window counts for the others.
+    for (const view of otherViewsOf(registry, peer, room)) {
+        if ((view.microphone ?? 'off') !== 'off') {
+            view.microphone = 'off';
+            send(view, { type: 'microphone-elsewhere', peerId: participantIdOf(peer), roomId: room.id, payload: {} });
+        }
+    }
     publishMicrophone(registry, room, peer);
 }
 
