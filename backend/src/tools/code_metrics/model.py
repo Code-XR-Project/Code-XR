@@ -76,18 +76,30 @@ def join_tokens(tokens: list[Token]) -> str:
     return out
 
 
-def split_params(tokens: list[Token], ignore: tuple[str, ...] = ()) -> list[list[Token]]:
-    """Split the tokens inside a parameter list on top-level commas."""
+def split_params(tokens: list[Token], ignore: tuple[str, ...] = (), angles: bool = True,
+                 named_groups: bool = False) -> list[list[Token]]:
+    """Split the tokens inside a parameter list on top-level commas.
+
+    `angles`: `<...>` groups (type arguments); Go has none and its `<-` is a channel.
+    `named_groups`: Dart's `(a, {b, c})` declares three parameters.
+    """
     params: list[list[Token]] = []
     current: list[Token] = []
     depth = 0
+    grouped = False
     for token in tokens:
         text = token.text
+        if named_groups and depth == 0 and token.kind == 'op' and text in ('{', '[') and not current:
+            grouped = True
+            continue
+        if grouped and depth == 0 and token.kind == 'op' and text in ('}', ']'):
+            grouped = False
+            continue
         if text in '([{' and token.kind == 'op':
             depth += 1
         elif text in ')]}' and token.kind == 'op':
             depth = max(depth - 1, 0)
-        elif text == '<' and token.kind == 'op':
+        elif text == '<' and token.kind == 'op' and angles:
             depth += 1
         elif text == '>' and token.kind == 'op' and depth:
             depth -= 1

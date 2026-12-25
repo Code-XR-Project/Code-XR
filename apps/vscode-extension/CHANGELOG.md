@@ -406,6 +406,11 @@
 - **Code-XR LivePanel: a file name with quotes** can no longer add attributes to the page.
 - **Code-XR scene: a chart sized by a metric that is zero everywhere** (Cylinders over a folder of HTML) opens on a field that has values; it left the table empty until a reload.
 - **Code-XR exports:** a LivePanel copy no longer says "Disconnected" or "HTTP 404", and a quote in a folder name no longer leaves the local path in the data.
+- **Functions in modern code**, checked against real projects in the supported languages (some numbers change):
+  - Code-XR finds the functions it missed, drops the ones it invented and ends each one on its own last line. The largest changes are in Erlang, Zig, Ruby, C#, Dart and TypeScript.
+  - Quotes and braces inside a string, a regular expression or a here-document no longer move the functions after it.
+  - Classes, records and other types are counted whatever their modifiers, such as `private static class`, `public struct` or `final case class`.
+  - Perl documentation (`=pod`) and Lua comments after code count as comment lines.
 
 #### Removed
 

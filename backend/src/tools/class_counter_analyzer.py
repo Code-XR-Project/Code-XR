@@ -144,19 +144,19 @@ _PHP_PATTERNS: list[tuple[str, str]] = [
     (r'^\s*enum\s+(\w+)', 'enum'),
 ]
 
-# Swift classes, structs, protocols, enums
+# Swift classes, structs, protocols, enums (`class func` and `class var` are members)
 _SWIFT_PATTERNS: list[tuple[str, str]] = [
-    (r'^\s*class\s+(\w+)', 'class'),
+    (r'^\s*class\s+(?!(?:func|var|let|subscript)\b)(\w+)', 'class'),
     (r'^\s*struct\s+(\w+)', 'struct'),
     (r'^\s*protocol\s+(\w+)', 'protocol'),
     (r'^\s*enum\s+(\w+)', 'enum'),
     (r'^\s*actor\s+(\w+)', 'actor'),
     (r'^\s*extension\s+(\w+)', 'extension'),
-    (r'^\s*public\s+class\s+(\w+)', 'public_class'),
-    (r'^\s*private\s+class\s+(\w+)', 'private_class'),
-    (r'^\s*internal\s+class\s+(\w+)', 'internal_class'),
-    (r'^\s*open\s+class\s+(\w+)', 'open_class'),
-    (r'^\s*final\s+class\s+(\w+)', 'final_class'),
+    (r'^\s*public\s+class\s+(?!(?:func|var|let|subscript)\b)(\w+)', 'public_class'),
+    (r'^\s*private\s+class\s+(?!(?:func|var|let|subscript)\b)(\w+)', 'private_class'),
+    (r'^\s*internal\s+class\s+(?!(?:func|var|let|subscript)\b)(\w+)', 'internal_class'),
+    (r'^\s*open\s+class\s+(?!(?:func|var|let|subscript)\b)(\w+)', 'open_class'),
+    (r'^\s*final\s+class\s+(?!(?:func|var|let|subscript)\b)(\w+)', 'final_class'),
 ]
 
 # Go structs, interfaces, types
@@ -324,6 +324,36 @@ _CLASS_PATTERN_ARMS: list[tuple[list[str], list[tuple[str, str]], int]] = [
     (['.sh', '.bash'], _SHELL_PATTERNS, re.MULTILINE),
 ]
 
+# The same declarations with the modifiers the lists above do not name one by one
+# (`private static final class`, `public sealed record`, `internal data class`, `@Suite struct`).
+# Scanned after them, and only for a declaration none of them reported.
+_ANNOTATION = r'@[\w.]+(?:\([^()\n]*\))?'
+
+
+def _modified(modifiers: str, keywords: str) -> tuple[str, str]:
+    return rf'^\s*(?:(?:{modifiers})[ \t]+)*(?:{keywords})\s+(\w+)', 'modified_type'
+
+
+_MODIFIED_PATTERNS: dict[str, tuple[str, str]] = {
+    '.java': _modified(rf'{_ANNOTATION}|public|protected|private|static|final|abstract|sealed|non-sealed|strictfp',
+                       r'class|interface|enum|record(?=\s+\w+\s*[(<])|@interface'),
+    '.cs': _modified(r'public|protected|private|internal|static|sealed|abstract|partial|readonly|ref|unsafe|new|file',
+                     r'class|interface|struct|enum|record\s+struct|record\s+class|record(?=\s+\w+\s*[(<:{;\n])'),
+    '.swift': _modified(rf'{_ANNOTATION}|public|private|fileprivate|internal|package|open|final|indirect|nonisolated|distributed',
+                        r'class(?!\s+(?:func|var|let|subscript)\b)|struct|protocol|enum|actor|extension'),
+    '.kt': _modified(rf'{_ANNOTATION}|public|private|protected|internal|open|abstract|final|sealed|data|inner|enum|annotation|inline'
+                     r'|value|expect|actual|external', r'class|(?:fun\s+)?interface|object'),
+    '.scala': _modified(r'(?:private|protected)(?:\[\w+\])?|final|sealed|abstract|implicit|case|open|inline|transparent',
+                        r'class|object|trait|enum(?=\s+\w+\s*[(:{\[])'),
+    '.php': _modified(r'abstract|final|readonly', 'class'),
+    '.ts': (r'^\s*(?:(?:export|default|declare|abstract|const)[ \t]+)*(?:class|interface|enum|type(?=\s+\w+\s*[=<]))\s+(\w+)',
+            'modified_type'),
+}
+for _extension, _same_as in (('.kts', '.kt'), ('.sc', '.scala'), ('.js', '.ts'), ('.jsx', '.ts'), ('.tsx', '.ts'),
+                             ('.phtml', '.php'), ('.php3', '.php'), ('.php4', '.php'), ('.php5', '.php'),
+                             ('.phps', '.php')):
+    _MODIFIED_PATTERNS[_extension] = _MODIFIED_PATTERNS[_same_as]
+
 CLASS_PATTERNS_BY_EXTENSION: dict[str, tuple[list[tuple[str, str]], int]] = {
     extension: (patterns, flags)
     for extensions, patterns, flags in _CLASS_PATTERN_ARMS
@@ -349,6 +379,15 @@ def _scan(content: str, patterns: list[tuple[str, str]], flags: int) -> list[dic
     return class_details
 
 
+def _with_modifiers(content: str, class_details: list[dict[str, Any]], ext: str, flags: int) -> list[dict[str, Any]]:
+    """`class_details` plus the declarations only their modifiers kept out of it."""
+    if ext not in _MODIFIED_PATTERNS:
+        return class_details
+    seen = {(detail['line'], detail['name']) for detail in class_details}
+    return class_details + [detail for detail in _scan(content, [_MODIFIED_PATTERNS[ext]], flags)
+                            if (detail['line'], detail['name']) not in seen]
+
+
 def _python_classes(content: str) -> list[dict[str, Any]]:
     """Python classes; a @dataclass class is reported once, as 'dataclass'."""
     class_details = _scan(content, _PYTHON_DATACLASS_PATTERNS, re.MULTILINE)
@@ -365,7 +404,7 @@ def _vue_classes(content: str) -> list[dict[str, Any]]:
     script_content = script.group('body').strip() if script else ''
     if not script_content:
         return []
-    return _scan(script_content, _VUE_PATTERNS, re.MULTILINE)
+    return _with_modifiers(script_content, _scan(script_content, _VUE_PATTERNS, re.MULTILINE), '.ts', re.MULTILINE)
 
 
 def analyze_classes(file_path):
@@ -383,7 +422,7 @@ def analyze_classes(file_path):
         class_details = _vue_classes(content)
     elif ext in CLASS_PATTERNS_BY_EXTENSION:
         patterns, flags = CLASS_PATTERNS_BY_EXTENSION[ext]
-        class_details = _scan(content, patterns, flags)
+        class_details = _with_modifiers(content, _scan(content, patterns, flags), ext, flags)
     else:
         # Unsupported file type
         return {
