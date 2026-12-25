@@ -409,7 +409,10 @@
    */
   function followScroll(layout, room, readingAt) {
     let end = Math.max(0, layout.height - room);
-    let target = layout.bubbles.find(function (bubble) { return readingAt && bubble.message.at === readingAt; }) || layout.bubbles[layout.bubbles.length - 1];
+    let last = layout.bubbles.length - 1;
+    // "Is working" under what the chat just said is not the message to read.
+    if (last > 0 && layout.bubbles[last].message.status && layout.bubbles[last - 1].message.who === 'agent') { last -= 1; }
+    let target = layout.bubbles.find(function (bubble) { return readingAt && bubble.message.at === readingAt; }) || layout.bubbles[last];
     return target ? Math.min(end, target.top) : 0;
   }
 

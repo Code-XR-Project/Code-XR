@@ -202,3 +202,13 @@ test('the end of a long answer can be read: the panel stays there until somethin
     chat.render();
     assert.equal(panel.state.scroll, panel.bubble(LONG).top, 'reading another message aloud goes to it');
 });
+
+test('a long message of a chat still at work is read from its start, not from the "is working" under it', () => {
+    const panel = drawnPanel([said('person', 'Hi', 1), said('agent', LONG, 2, { final: false })]);
+    assert.equal(chat.state.view.layout.bubbles.at(-1).message.status, true);
+    assert.equal(panel.state.scroll, panel.bubble(LONG).top);
+    panel.show([said('person', 'Hi', 1), said('agent', 'On it', 2, { final: false })]);
+    assert.equal(panel.state.scroll, Math.max(0, panel.end()), 'a short one still shows the end');
+    panel.show([said('person', LONG, 3)]);
+    assert.ok(Math.abs(panel.state.scroll - panel.end()) < 1e-9, 'under what the person said, it is the news');
+});
