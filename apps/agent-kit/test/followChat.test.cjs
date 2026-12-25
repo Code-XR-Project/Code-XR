@@ -164,6 +164,9 @@ test('#1331 /clear while the scene switches to the chat, or while another window
     await new Promise((resolve) => { setTimeout(resolve, 5); });
     await kit.runtime.chatGoesOn('chat-a', 'chat-z');
     await kit.runtime.chatGoesOn('chat-z', 'chat-y2');
+    // There and back: neither waits for the other.
+    await kit.runtime.chatGoesOn('chat-y2', 'chat-z');
+    await kit.runtime.chatGoesOn('chat-z', 'chat-y2');
     unregister = show();
     await again;
     writeChat('chat-y2');

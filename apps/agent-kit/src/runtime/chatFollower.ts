@@ -32,8 +32,9 @@ export class ChatFollower {
     private followed: AgentFlowFollowInfo | null = null;
     /** Chats whose transcript has not appeared, with what to do then: the one asked for, and those that go on after `/clear`. */
     private readonly waits = new Map<string, { readonly timer: NodeJS.Timeout; readonly start: Start }>();
-    /** The chats the scene is switching to: its Agent Flow can take a while to come up. */
-    private readonly switching = new Map<string, Promise<void>>();
+    /** The scene switching to a chat (its Agent Flow can take a while to come up), and what waits for it, one after another. */
+    private switching: Promise<void> = Promise.resolve();
+    private switches = 0;
 
     public constructor(options: ChatFollowerOptions) {
         this.options = options;
@@ -52,19 +53,13 @@ export class ChatFollower {
      */
     public follow(target: string, follow: string | null, { show = true, since = Date.now() } = {}): Promise<void> {
         const switched = this.switchTo(target, follow, show, since);
-        if (follow) {
-            this.isSwitching(follow, switched);
-        }
+        this.afterSwitching(() => switched);
         return switched;
     }
 
-    private isSwitching(sessionId: string, switched: Promise<void>): void {
-        const done = switched.catch(() => undefined).then(() => {
-            if (this.switching.get(sessionId) === done) {
-                this.switching.delete(sessionId);
-            }
-        });
-        this.switching.set(sessionId, done);
+    private afterSwitching(work: () => Promise<void> | void): void {
+        this.switches += 1;
+        this.switching = this.switching.then(work).catch(() => undefined).then(() => { this.switches -= 1; });
     }
 
     private async switchTo(target: string, follow: string | null, show: boolean, since: number): Promise<void> {
@@ -114,17 +109,20 @@ export class ChatFollower {
      * whatever view it is. One that shows another chat stays with it.
      */
     public goesOn(from: string, to: string): void {
+        if (this.switches) {
+            // In the order they came: a window can change its chat twice meanwhile (#1331).
+            this.afterSwitching(() => this.goOn(from, to));
+        } else {
+            this.goOn(from, to);
+        }
+    }
+
+    private goOn(from: string, to: string): void {
         const wait = this.waits.get(from);
         if (wait) {
             // It ended before its first message, as when /clear is typed twice (#1331).
             this.stopWaitingFor(from);
             this.whenStarted(to, wait.start);
-            return;
-        }
-        const switched = this.switching.get(from);
-        if (switched) {
-            // So does a chat that ends before the scene is there.
-            this.isSwitching(to, switched.then(() => this.goesOn(from, to)));
             return;
         }
         const shows = (target: string | null): boolean => target !== null && followedAgentSessions(target).includes(`${CLAUDE_CODE}${from}`);
