@@ -15,6 +15,7 @@ from collections import defaultdict
 
 from declared_names import DeclaredNames
 from metric_language_contract import EXTENSION_LANGUAGE_MAP, get_metric_language
+from shared_names import SharedNames
 
 _FAMILIES = {"C": "C", "C++": "C", "Objective-C": "C", "Java": "JVM", "Kotlin": "JVM", "Scala": "JVM",
              "JavaScript": "script", "TypeScript": "script", "Vue": "script"}
@@ -72,6 +73,7 @@ class NamedFiles:
         self._dart_packages: dict[str, str] | None = None
         self._namespaces: dict[str, str] = {}
         self._declared: DeclaredNames | None = None
+        self._shared = SharedNames(root, sorted(node_by_path))
 
     def find_all(self, reference: str, importer: str) -> tuple[list[str], bool]:
         """(node ids, whether that is certain) of the files `reference` names; none for one from outside. The importer
@@ -80,8 +82,16 @@ class NamedFiles:
             paths, certain = self._declarations(reference.strip(), importer)
             if paths:
                 return [self._node_by_path[path] for path in paths], certain
+        shared = self.shared(reference, importer)
+        if shared:
+            return [shared], True
         node, certain = self.find(reference, importer)
         return [node] if node else [], certain
+
+    def shared(self, reference: str, importer: str) -> str | None:
+        """The node id of the file that declares the first name of `reference` for the whole project."""
+        paths = self._shared.declared_in(reference.strip().split(".", 1)[0], importer)
+        return self._node_by_path[importer if importer in paths else _nearest(paths, importer)] if paths else None
 
     def _declarations(self, reference: str, importer: str) -> tuple[list[str], bool]:
         if self._declared is None:

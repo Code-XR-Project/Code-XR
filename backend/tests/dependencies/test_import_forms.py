@@ -616,6 +616,22 @@ class OtherLanguagesTests(ImportFormsCase):
             "src/store.erl": "-module(store).\nget(X) -> X.\n", "src/old.erl": "-module(old).\n",
         }), {("src/app.erl", "src/store.erl", "call")})
 
+    def test_a_class_name_of_godot_is_known_in_every_script(self):
+        self.assertEqual(self.edges({
+            "core/actor_base.gd": "@icon(\"a.svg\") class_name Actor\nextends Control\n", "ui/control.gd": "extends Node\n",
+            "hero.gd": 'extends Actor\nconst UI = preload("res://ui/control.gd")\nfunc f():\n\tActor.make()\n',
+            "foe.gd": "class_name Foe extends Actor\n",
+        }), {("core/actor_base.gd", "Control", "inheritance"), ("ui/control.gd", "Node", "inheritance"),
+             ("hero.gd", "core/actor_base.gd", "inheritance"), ("hero.gd", "core/actor_base.gd", "call"),
+             ("hero.gd", "ui/control.gd", "require"), ("foe.gd", "core/actor_base.gd", "inheritance")})
+
+    def test_a_module_of_fortran_is_not_the_name_of_its_file(self):
+        self.assertEqual(self.graph({
+            "kinds.f90": "module my_kinds\nend module my_kinds\n",
+            "main.f90": "MODULE Shapes\n  USE MY_KINDS, ONLY: dp\nEND MODULE\nprogram p\n  use shapes\n"
+                        "  use, intrinsic :: iso_c_binding\n  use mpi ! x\nend program\n",
+        }), ({("main.f90", "kinds.f90"), ("main.f90", "iso_c_binding"), ("main.f90", "mpi")}, {"iso_c_binding", "mpi"}))
+
 
 if __name__ == "__main__":
     unittest.main()

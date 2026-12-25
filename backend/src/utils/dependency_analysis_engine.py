@@ -46,7 +46,7 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 # 7: the names that a script takes from its imports are a target of their own.
 # 8: `super` in a module written inside a file of Rust is that file.
 #    And a base type that its own file declares is no target.
-# 9: `#import` of Objective-C, `mod:f()` of Erlang.
+# 9: `#import` of Objective-C, `mod:f()` of Erlang, `USE` of Fortran, and what a script of Godot loads.
 CACHE_VERSION = 9
 
 CAPABILITIES = {
@@ -253,6 +253,12 @@ _LANGUAGE_IMPORTS = {
         ("require", re.compile(r'(?m)^[ \t]*require[ \t]*\(?[ \t]*__DIR__[ \t]*\.[ \t]*[\'"]/?([^\'"\n]+)[\'"]')),
     ],
     "Ruby": [("require", _RUBY_RELATIVE)],
+    "GDScript": [
+        ("require", re.compile(r'(?<![\w.])(?:pre)?load[ \t]*\([ \t]*[\'"]([^\'"\n]+\.gd)[\'"]')),
+        ("inheritance", re.compile(r'(?m)^[ \t]*(?:@[^\n]*?[ \t])?class_name[ \t]+\w+[ \t]+extends[ \t]+[\'"]?([^\'"\s#]+)')),
+    ],
+    "Fortran": [("import", re.compile(
+        r'(?im)^[ \t]*use\b[ \t]*(?:,[ \t]*(?:non_)?intrinsic[ \t]*)?(?:::)?[ \t]*([a-z]\w*)(?=[ \t]*(?:[,!;\r\n]|$))'))],
     "Dart": [("import", re.compile(r'(?m)^[ \t]*(?:export|part)[ \t]+[\'"]([^\'"\n]+)[\'"]'))],
 }
 _PHP_GROUP_USE = re.compile(r'(?m)^[ \t]*use[ \t]+(?:(?:function|const)[ \t]+)?\\?(\w[\w\\]*\\)[ \t]*\{([^{}]*)\}')
@@ -947,6 +953,9 @@ def _resolve_targets(
             resolved.append(imported[reference])
         elif relation != "call" and is_file_name(reference, importer):     # GDScript: extends "res://base.gd"
             resolved.append(project.files_of(reference, importer))
+        elif language == "GDScript" and (relation != "call" or project.shared_name(reference, importer)):
+            base = project.shared_name(reference, importer)     # none: `extends Control` is Godot's, not a control.gd
+            resolved.append(([base] if base else [], True))
         elif reference.endswith(":"):
             target_id = names.get(reference[:-1])
             resolved.append(([target_id] if target_id else [], True))
