@@ -338,7 +338,7 @@ test('a session-ended message shows the disconnect screen once and stops the rec
 
     // The socket close that follows must not schedule a reconnect...
     socket.onclose({ code: 4002 });
-    assert.equal(timeouts.length, 0, 'no reconnect may be scheduled after session-ended');
+    assert.equal(timeouts.filter(({ ms }) => ms < 60_000).length, 0, 'no reconnect may be scheduled after session-ended');
     assert.equal(client.getState().connectionStatus, 'ended');
 
     // ...and a duplicate message must not stack a second screen.
@@ -654,7 +654,8 @@ function createSelfViewHarness() {
         addEventListener() {},
         requestAnimationFrame(callback) { frames.push(callback); return frames.length; },
         // The presence loop runs on a timer (it must keep going in a headset).
-        setTimeout(callback) { frames.push(callback); return frames.length; },
+        // A minute never passes here: that is the watchdog of the connection (#1375).
+        setTimeout(callback, ms) { if (ms < 60_000) { frames.push(callback); } return frames.length; },
         clearTimeout() {},
         console: { log() {}, warn() {}, error() {} },
     };
