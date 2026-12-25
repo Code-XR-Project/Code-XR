@@ -70,8 +70,8 @@ class OddNameTests(unittest.TestCase):
             try:
                 with open(os.fsencode(root) + b"/caf\xe9.py", "wb") as file:
                     file.write(b"import other\n")
-            except OSError:
-                self.skipTest("this file system accepts UTF-8 names only")
+            except (OSError, UnicodeDecodeError):
+                self.skipTest("this system accepts UTF-8 names only")
             result = engine.analyze_dependencies(root, cache_path=str(Path(root, ".cache", "c.json")))
         self.assertEqual(len(result["nodes"]), 3)
         self.assertEqual(len(result["edges"]), 2)
