@@ -123,3 +123,25 @@ test('a healthy environment is verified, not built again', async () => {
         assert.equal(lines.some((line) => line.includes('-m venv')), false);
     });
 });
+
+test('the set-up runs away from the project, whose files would shadow the modules of Python', async () => {
+    const fake = createFakeVscode();
+    const context = fakeExtensionContext();
+    const cp = require('node:child_process');
+    const spawn = cp.spawn;
+    const folders = [];
+    cp.spawn = (_program, _args, options) => {
+        folders.push(options.cwd);
+        return spawn(process.execPath, ['-e', 'console.log("Python 3.12.1")'], options);
+    };
+    try {
+        await withFakeVscode(fake, async ({ requireOut }) => {
+            const { VenvManager } = requireOut('core/python-env/venvManager.js');
+            await new VenvManager(context).findSystemPython();
+        });
+        assert.deepEqual(folders, [path.join(context.globalStorageUri.fsPath, 'python-env')]);
+    } finally {
+        cp.spawn = spawn;
+        context.cleanup?.();
+    }
+});

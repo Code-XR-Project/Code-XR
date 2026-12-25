@@ -1,6 +1,7 @@
 import * as cp from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
+import * as path from 'path';
 import { PythonEnvStorage, PythonEnvMetadata } from './pythonEnvStorage';
 import { ExecutableCommand, PythonEnvUtils } from './pythonEnvUtils';
 import { PythonEnvUiStateService } from './pythonEnvUiState';
@@ -484,15 +485,19 @@ export class VenvManager {
      */
     private async executeCommand(
         command: ExecutableCommand,
-        cwd?: string,
         timeoutMs = 60000,
     ): Promise<CommandExecutionResult> {
         return new Promise((resolve, reject) => {
             const displayCommand = PythonEnvUtils.formatCommand(command);
             this.logInfo(`PYTHON_ENV: Executing command: ${displayCommand}`);
 
+            // Not the folder the editor was started from: `python -m venv` and `-c`
+            // look for modules in the current folder first, so a project's own
+            // venv.py or json.py would run in their place.
+            const cwd = path.dirname(this.storage.getVenvPath());
+            PythonEnvUtils.ensureDirectoryExists(cwd);
             const child = cp.spawn(command.executable, command.args, {
-                cwd: cwd || process.cwd(),
+                cwd,
                 windowsHide: true,
                 stdio: ['ignore', 'pipe', 'pipe'],
                 shell: false,
@@ -744,7 +749,6 @@ export class VenvManager {
             const venvPath = this.storage.getVenvPath();
             const result = await this.executeCommand(
                 PythonEnvUtils.getVenvPythonCommand(venvPath, [script]),
-                undefined,
                 PARSER_DOWNLOAD_TIMEOUT_MS,
             );
             const summary = parseParserDownload(result.stdout);
