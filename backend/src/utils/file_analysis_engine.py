@@ -17,7 +17,7 @@ TOOLS_DIR = Path(__file__).resolve().parent.parent / 'tools'
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
-from babia_path_utils import build_tree_path, normalize_output_paths
+from babia_path_utils import build_tree_paths, normalize_output_paths
 from class_counter_analyzer import analyze_classes
 from code_metrics_analyzer import analyze_file as analyze_file_functions
 from file_metric_summary import get_file_size
@@ -207,6 +207,7 @@ def build_file_payload(
     spans = [(function.get('lineStart', 0), function.get('lineEnd', 0)) for function in functions]
     recent_lines = recent_function_lines(file_path, spans) if with_heat else [0 for _ in spans]
     heats = normalize_heat(recent_lines)
+    tree_paths = build_tree_paths(file_name, (function.get('functionName') for function in functions))
 
     payload: list[dict[str, Any]] = []
     for index, function in enumerate(functions):
@@ -228,7 +229,7 @@ def build_file_payload(
                 'heat': heats[index],
                 'filePath': file_snapshot.get('filePath', file_path),
                 'fileName': file_name,
-                'treePath': build_tree_path(file_name, function.get('functionName')),
+                'treePath': tree_paths[index],
                 'language': file_snapshot.get('language', 'Unknown'),
                 'timestamp': file_snapshot.get('timestamp'),
                 'modifiedAtMs': file_snapshot.get('modifiedAtMs'),
