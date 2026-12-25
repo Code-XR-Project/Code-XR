@@ -342,6 +342,16 @@
   - Letters such as "ñ" are no longer broken now and then in a chat.
   - The review guidelines count the changed files with accents in their names.
   - Sessions are found also when `CLAUDE_CONFIG_DIR` or `CODEX_HOME` is set but empty.
+- **Large projects** (measured on 4 cores): Django takes 10 s instead of 24, the TypeScript repository 28 s instead of 51, and the dependency graph of Kubernetes 14 s instead of 41. A folder with more than 5,000 source files says how many it has and that only those are shown, and no longer skips files of a folder with more than 1,000.
+- **Metrics and heat of unusual files**
+  - Files saved as Latin-1, UTF-16 or with a byte order mark keep their classes, comments and imports.
+  - Files with accents or quotes in their name, long Windows paths and projects with submodules have their heat.
+  - A file with an impossible date, a named pipe, or a file deleted at that moment no longer stops or hangs the analysis.
+  - Swift optionals (`Int?`, `try?`) no longer count as conditions, and an R file keeps its functions while a `switch` is being written.
+- **Dependency graph**
+  - Grouped Go imports, re-exports, PHP namespaces, `require_relative` and imports that start at a source folder reach the files of the project.
+  - Words of comments and keywords are no longer drawn as packages, methods belong to their class, and no function appears twice.
+  - A chain of more than 1,000 imports, or a file name that is not UTF-8, no longer leaves the graph empty.
 - **Historical comparison and project evolution**
   - The last commit compared with a clean working copy says that nothing changed, also with Windows line endings.
   - Commits are dated by when they were committed, and those of a detached HEAD are offered.
