@@ -19,6 +19,65 @@ def only(language, source):
     return found[0]
 
 
+class CognitiveSequenceTests(unittest.TestCase):
+    """A run of like boolean operators is +1, however it is laid out and whatever its operands are."""
+
+    def check(self, language, source, expected):
+        self.assertEqual(only(language, source).cognitive_complexity, expected, source)
+
+    def test_one_operand_per_line(self):
+        self.check('Python', 'def f(a, b, c):\n    if (\n        a\n        and b\n        and c\n    ):\n        pass\n', 2)
+        self.check('Java', 'class A { boolean f() {\n return a\n   && b\n   && c;\n } }', 1)
+        self.check('Python', 'def f(a, b):\n    x = a and b\n    y = a and b\n', 2)
+
+    def test_members_calls_and_keys_as_operands(self):
+        self.check('C', 'int f(T *a) { return a->b && a->c && a->d; }', 1)
+        self.check('PHP', '<?php function f($a) { return $a->b && $a->c && $a->d; }', 1)
+        self.check('Perl', 'sub f { return $a->{x} && $a->{y} && $a->{z}; }', 1)
+        self.check('Java', 'class A { boolean f() { return a && g(1, 2) && b; } }', 1)
+        self.check('Rust', 'fn f() -> bool { a()? && b()? && c()? }', 1)
+
+    def test_brackets(self):
+        self.check('JavaScript', 'function f() { return a && (b && c); }', 1)
+        self.check('JavaScript', 'function f() { return a && (b || c) && d; }', 3)
+        self.check('JavaScript', 'function f() { return a && !(b && c); }', 2)
+        self.check('JavaScript', 'function f() { return (a || 0) - (b || 0); }', 2)
+        self.check('Python', 'def f(a, b, c):\n    if (a or b) or c:\n        pass\n', 2)
+        self.check('C', 'void f() { if (a && b) c && d; }', 3)
+
+
+class CognitiveKeywordTests(unittest.TestCase):
+    def check(self, language, source, expected):
+        self.assertEqual(only(language, source).cognitive_complexity, expected, source)
+
+    def test_a_name_is_not_a_keyword_of_another_language(self):
+        self.check('Python', 'def f(repeat):\n    loop = get_loop()\n    loop.run(repeat)\n    return trap\n', 0)
+        self.check('JavaScript', 'function f(guard, until) { const loop = guard; return until + loop; }', 0)
+        self.check('Erlang', 'f(L) -> lists:foreach(fun(X) -> g(X) end, L).', 0)
+
+    def test_a_variable_named_end_before_an_if(self):
+        self.check('Python', 'def f(end, start):\n    if start:\n        start = end\n    if end:\n        pass\n', 2)
+        self.check('Lua', 'function f(a)\n  if a then x() end\n  if a then y() end\nend', 2)
+
+    def test_else_of_a_conditional_expression_on_its_line(self):
+        self.check('Python', 'def f(x):\n    return (\n        1\n        if x\n        else 2\n    )\n', 1)
+
+    def test_an_if_inside_an_else_is_not_an_else_if(self):
+        for language, source in (
+                ('Ruby', 'def f(a)\n  if a\n    1\n  else\n    if b\n      2\n    end\n  end\nend\n'),
+                ('Lua', 'function f(a)\n  if a then\n    x()\n  else\n    if b then\n      y()\n    end\n  end\nend\n'),
+                ('Shell', 'f() {\n  if a; then\n    x\n  else\n    if b; then\n      y\n    fi\n  fi\n}\n'),
+                ('Fortran', 'subroutine f(a)\n if (a) then\n  x = 1\n else\n  if (b) then\n   x = 2\n  end if\n end if\n'
+                            'end subroutine\n')):
+            self.check(language, source, 4)          # if, else, and an if one level down
+        self.check('C', 'void f() { if (a) x(); else\n if (b) y(); }', 2)
+
+    def test_conditional_operator_between_functions(self):
+        source = 'function f(a) { return a ? () => 1 : () => 2; }'
+        outer = next(func for func in analyze_source(source, LANGUAGES['JavaScript'])[0] if func.name == 'f')
+        self.assertEqual((outer.complexity, outer.cognitive_complexity), (2, 1))
+
+
 class ConditionalOperatorTests(unittest.TestCase):
     def test_type_arguments_with_a_comma_in_a_branch(self):
         for language, source in (
