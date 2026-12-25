@@ -31,10 +31,12 @@ test('the project, its repository and the home folder, the longest first', () =>
         const repository = path.join(base, 'shop');
         fs.mkdirSync(path.join(repository, '.git'), { recursive: true });
         fs.mkdirSync(path.join(repository, 'api'));
-        assert.deepEqual(localPathsOf(path.join(repository, 'api'), 'directory', base), [
+        // Windows adds each path without its drive letter: the last test of this file.
+        const whole = (...target) => localPathsOf(...target).filter(({ anyCase }) => !anyCase);
+        assert.deepEqual(whole(path.join(repository, 'api'), 'directory', base), [
             { from: path.join(repository, 'api'), to: 'shop/api' }, { from: repository, to: 'shop' }, { from: base, to: '~' },
         ]);
-        assert.deepEqual(localPathsOf(path.join(repository, 'main.py'), 'file', base), [{ from: repository, to: 'shop' }, { from: base, to: '~' }]);
+        assert.deepEqual(whole(path.join(repository, 'main.py'), 'file', base), [{ from: repository, to: 'shop' }, { from: base, to: '~' }]);
     } finally {
         fs.rmSync(base, { recursive: true, force: true });
     }
