@@ -257,6 +257,19 @@ test('DataTable escapes untrusted values through the default renderer', () => {
     assert.doesNotMatch(table.tbody.innerHTML, /<script>alert/);
 });
 
+test('a file name with quotes stays inside the title of its cell', () => {
+    const { api } = loadDirectoryBundle();
+    const name = 'x" onmouseover="alert(1)" y=\'.js';
+    api.setFileData([{ fileName: name, filePath: `/p/${name}`, relativePath: name, cyclomaticComplexityNumber: 1 }]);
+    api.renderFileDetailsTable();
+    api.renderComplexFilesTable();
+    for (const id of ['file-details-table', 'complex-files-table']) {
+        const html = api.dataTables[id].tbody.innerHTML;
+        assert.match(html, /title="[^"]*x&quot; onmouseover=&quot;alert\(1\)&quot; y=&#39;\.js"/);
+        assert.doesNotMatch(html, /" onmouseover="/);
+    }
+});
+
 // ── Classic-analysis aggregation logic ─────────────────────────────────────
 
 test('buildSummaryFromFiles aggregates totals, ratios and weighted averages from the flat file payload', () => {
