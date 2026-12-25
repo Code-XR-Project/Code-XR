@@ -1,4 +1,5 @@
-"""The dependency graph of long files and large projects: the cost and the depth it must stand."""
+"""The dependency graph of long files, large projects and odd file names: what it must stand."""
+import os
 import sys
 import tempfile
 import unittest
@@ -47,6 +48,21 @@ class LongChainTests(unittest.TestCase):
         components = engine._tarjan("abcdefg", graph)
         self.assertEqual(sorted(sorted(component) for component in components),
                          [["a", "b", "c"], ["d", "e"], ["f"], ["g"]])
+
+
+class OddNameTests(unittest.TestCase):
+    def test_a_name_that_is_not_utf8_does_not_cost_the_graph(self):
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "ok.py").write_text("import other\n", encoding="utf-8")
+            Path(root, "other.py").write_text("x = 1\n", encoding="utf-8")
+            try:
+                with open(os.fsencode(root) + b"/caf\xe9.py", "wb") as file:
+                    file.write(b"import other\n")
+            except OSError:
+                self.skipTest("this file system accepts UTF-8 names only")
+            result = engine.analyze_dependencies(root, cache_path=str(Path(root, ".cache", "c.json")))
+        self.assertEqual(len(result["nodes"]), 3)
+        self.assertEqual(len(result["edges"]), 2)
 
 
 if __name__ == "__main__":
