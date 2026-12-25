@@ -44,7 +44,8 @@
   function startPendingDirector() {
     if (!directorPending || !state.active) { return; }
     directorPending = false;
-    if (!isImmersiveScene()) { setDirector(true, 'host'); }
+    // The camera of a guest is theirs (#1446).
+    if (!isImmersiveScene() && isLocalViewer()) { setDirector(true, 'host'); }
   }
 
   function readHostPreferences() {

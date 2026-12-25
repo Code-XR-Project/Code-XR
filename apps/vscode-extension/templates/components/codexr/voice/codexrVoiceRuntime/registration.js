@@ -111,7 +111,7 @@
 
   function setVoiceEnabled(enabled) {
     voice.disabledByHost = !enabled;
-    if (!voice.mounted) { if (enabled) { mount(); } return; }
+    if (!voice.mounted) { return; }
     if (enabled) {
       voice.link.start();
       onAgents(voice.link.agents(), voice.link.current());
@@ -119,7 +119,8 @@
     }
     voice.link.stop();
     stopReading();
-    voice.room.api.setMuted(true);
+    // The others in the scene still hear this person: the setting is about the AI chat (#1445).
+    if (voice.room.alone()) { voice.room.api.setMuted(true); }
     voice.hud.closeCommandBox();
     onHear(false);
     onAgents([], null);
@@ -659,7 +660,7 @@
       voice.spoken.cancel();
       return;
     }
-    if ((event.key === 'm' || event.key === 'M') && !event.repeat && !voice.disabledByHost && (voice.agent || !voice.room.alone())) {
+    if ((event.key === 'm' || event.key === 'M') && !event.repeat && (voice.agent || !voice.room.alone())) {
       event.preventDefault();
       toggleMicrophone();
       return;
@@ -808,8 +809,8 @@
   function mount() {
     var doc = root.document;
     if (voice.mounted || !doc?.body) { return false; }
-    // #714: voice turned off by the host: no microphone button, no typed box, no keys.
-    if (!hostPreferences().enabled) { voice.disabledByHost = true; return false; }
+    // #714: voice turned off by the host: nothing of the AI chat. The people of the room talk all the same (#1445).
+    voice.disabledByHost = !hostPreferences().enabled;
     voice.mounted = true;
     voice.lang = initialLanguage();
     voice.hud = createVoiceHud(root, {
@@ -841,7 +842,7 @@
       listening: talkingToAgent });
     voice.hud.setSupported(!!voice.listener.supported);
     voice.link = createAgentLink(root, { onAgents: onAgents, onProgress: onProgress, onReply: onReply, onHear: onHear });
-    voice.link.start();
+    if (!voice.disabledByHost) { voice.link.start(); }
     listenToRoom();
     wireSoundUnlock(doc);
     screenRuntime()?.setSoundSource?.(SCREEN_CONTROLS);

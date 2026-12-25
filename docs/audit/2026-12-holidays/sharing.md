@@ -177,6 +177,17 @@ Ten minutes with 20 people who come and go (1,163 entries, half of them cut with
 
 For the maintainer to decide: a shared LivePanel has no people panel, and its guests are not in the list of participants; and a guest of the internet sees its Cancel button, though only the host may cancel a comparison.
 
+## Round 12: settings and replays with people inside, and a host that fails
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1445 | Turning off "Talk to your AI chat" also closed the microphone of everybody in the scene, and whoever entered later had none and heard nobody | `runners/run-voice-harness` (real browser) |
+| #1446 | The Director setting of the host moved the camera of the guests | `analysis/agentFlowRuntime` |
+
+Found sound: a host asleep for 90 seconds or with the page closed for 30; the replay of Agent Flow with its leader reloaded, cut or expelled; the video call beside a shared screen; the real sharing commands of VS Code in every order; two projects shared at once; a server killed while another project takes its port.
+
+A guest of the internet sent 35 kinds of messages and requests by hand (the room, the files and the live channel): nothing leaked and nothing was obeyed.
+
 ## Checked with real browsers
 
 Host, a visitor of the local network and guests through a stand-in for Cloudflare, each with a browser of their own: shared screen with sound, and the people panel complete (codes, names, administrator, expulsion, and that whoever was expelled does not come back with the same link, a new one or by reloading).

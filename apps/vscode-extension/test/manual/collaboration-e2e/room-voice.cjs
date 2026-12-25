@@ -174,6 +174,11 @@ async function talk(ids) {
   await open('tunnel');
   await hears('and the tunnel guest', 'tunnel', 'talk', { host: true, lan: true, tunnel: false });
 
+  const aiVoice = (enabled) => Promise.all(Object.values(people).map((page) => page.evaluate((on) => window.CodeXRVoiceRuntime.__testing.onHostPreferences({ voice: { enabled: on } }), enabled)));
+  await aiVoice(false);
+  await hears('with "Talk to your AI chat" off, people still hear each other (#1445)', 'lan', 'talk', { host: true, tunnel: true });
+  await aiVoice(true);
+
   await ear('host', 'setVolume', ids.lan, 0.25);
   const low = await hears('the host turns the LAN guest down', 'lan', 'talk', { host: true, tunnel: true });
   assert.ok(low.host < full.host * 0.45, `${low.host} against ${full.host}`);

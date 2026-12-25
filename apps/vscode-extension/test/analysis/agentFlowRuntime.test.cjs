@@ -24,7 +24,7 @@ function loadPure() {
  * client that records what it is sent and the handlers it is given, and a
  * fetch spy. No DOM entity is ever created on these paths.
  */
-function loadWired({ mode = 'single', capabilities = { agentFlow: true }, preferences = null } = {}) {
+function loadWired({ mode = 'single', capabilities = { agentFlow: true }, preferences = null, hostname = 'localhost' } = {}) {
     const sent = [];
     const handlers = {};
     const entityRuntimes = [];
@@ -42,6 +42,7 @@ function loadWired({ mode = 'single', capabilities = { agentFlow: true }, prefer
     };
     const sandbox = {
         console, Date, Math, JSON,
+        location: { hostname },
         setTimeout() { return 1; },
         clearTimeout() {},
         document: {
@@ -132,6 +133,16 @@ test('Agent Flow starts as the person\'s settings say, and follows a change of t
         const { realTime, speed, toggles } = loadWired({ preferences }).runtime.getState();
         assert.deepEqual([realTime, speed, toggles.seeThrough, toggles.heat], [true, 1, true, false], String(preferences));
     }
+});
+
+test('#1446 the Director of the person\'s settings leaves the camera of a guest alone', () => {
+    const { runtime, handlers } = loadWired({ hostname: 'words.trycloudflare.com' });
+    runtime.__testing.state.active = true;
+    handlers['scene-preferences']({ payload: { agentFlow: { director: true, heat: true } } });
+    const { director, toggles } = runtime.getState();
+    assert.deepEqual([director.enabled, toggles.heat], [false, true]);
+    runtime.setDirector(true);
+    assert.equal(runtime.getState().director.enabled, true, 'theirs to turn on');
 });
 
 test('normalizeDataset rejects non-datasets and drops step file indexes that point nowhere', () => {
