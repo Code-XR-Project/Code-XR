@@ -202,6 +202,11 @@ function turnText(entry: Record<string, unknown>): string {
     ].join('\n');
 }
 
+/** The chat the turns are of, when it is not the one that asks. */
+function otherChat(dataset: AgentFlowTurnsData, chat: string | null): AgentFlowTurnsData['session'] {
+    return chat && dataset.session && dataset.session.id !== chat ? dataset.session : undefined;
+}
+
 /** The answer of get_agent_turns: the last `limit` turns (or the one `turn`, 1-based), newest last. `chat` is the session that asks, when the host knows it. */
 export function agentTurnsReport(dataset: AgentFlowTurnsData | null, limit: number, turn?: number, format: AgentDataFormat = AGENT_DATA_FORMAT, chat: string | null = null): string {
     if (!dataset || dataset.turns.length === 0) {
@@ -213,7 +218,7 @@ export function agentTurnsReport(dataset: AgentFlowTurnsData | null, limit: numb
     if (chosen.length === 0) {
         return `This chat has ${dataset.turns.length} turns in Code-XR; there is no turn ${turn}.`;
     }
-    const other = chat && dataset.session && dataset.session.id !== chat ? dataset.session : null;
+    const other = otherChat(dataset, chat);
     const note = other ? otherChatNote(other) : TURNS_NOTE;
     const entries = chosen.map((entry) => turnEntry(dataset, entry));
     if (format === 'json') {

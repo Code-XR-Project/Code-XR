@@ -103,6 +103,15 @@ export function peekTranscript(file: string, createParser: () => ClaudeCodeTrans
     return { cwd: parser.cwd, prompt };
 }
 
+/** Codex puts its instructions in the first line, before the cwd: that line is read to its end. */
+function peekToCwd(file: string, createParser: () => ClaudeCodeTranscriptParser | CodexRolloutParser): { cwd: string | null; prompt: string } {
+    let peek = peekTranscript(file, createParser);
+    for (let read = PEEK_BYTES; peek.cwd === null && read < CLAUDE_PEEK_BYTES && peeks.get(file)?.remainder; read *= 2) {
+        peek = peekTranscript(file, createParser, read);
+    }
+    return peek;
+}
+
 /**
  * The same for a listing of one project: null when the transcript is of
  * another one (`accepts` says so of its cwd). Those are read no further than
@@ -113,11 +122,7 @@ export function peekOwnTranscript(
 ): { cwd: string | null; prompt: string } | null {
     const other = elsewhere.get(file);
     if (other !== undefined && !accepts(other)) { return null; }
-    let peek = peekTranscript(file, createParser);
-    // Codex puts its instructions in the first line, before the cwd: it is read to its end.
-    for (let read = PEEK_BYTES; peek.cwd === null && read < CLAUDE_PEEK_BYTES && peeks.get(file)?.remainder; read *= 2) {
-        peek = peekTranscript(file, createParser, read);
-    }
+    const peek = peekToCwd(file, createParser);
     if (!accepts(peek.cwd)) {
         if (peek.cwd !== null) {
             peeks.delete(file);
@@ -125,6 +130,5 @@ export function peekOwnTranscript(
         }
         return null;
     }
-    if (maxBytes > PEEK_BYTES) { peek = peekTranscript(file, createParser, maxBytes); }
-    return peek;
+    return maxBytes > PEEK_BYTES ? peekTranscript(file, createParser, maxBytes) : peek;
 }

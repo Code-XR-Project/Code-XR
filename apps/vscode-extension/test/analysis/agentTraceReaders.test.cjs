@@ -70,7 +70,7 @@ test('#1266 a Codex chat whose first line is long is in the first list', (t) => 
 
 test('#1266 a long transcript is read in parts, none lost, with characters and lines cut anywhere', (t) => {
     const { home, write } = fixture(t);
-    const lines = Array.from({ length: 50 }, (_, i) => `${i} línea ñ 🏙`);
+    const lines = Array.from({ length: 50 }, (_, i) => `${i} línea ñ \u{1F3D9}`);
     const tail = new JsonlTail(write(path.join(home, 'long.jsonl'), `${lines.join('\n')}\n`), { pushLine: (text) => [text] });
     const read = [];
     let parts = 0;

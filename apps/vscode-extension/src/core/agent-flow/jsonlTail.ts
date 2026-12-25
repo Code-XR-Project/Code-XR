@@ -64,7 +64,7 @@ export class JsonlTail<T> {
                 this.remainder = lines.pop() ?? '';
                 // It starts in the middle of a line.
                 if (skipped) { lines.shift(); }
-                for (const line of lines) { append(read, this.parser.pushLine(line)); }
+                lines.forEach((line) => append(read, this.parser.pushLine(line)));
             } finally {
                 fs.closeSync(fd);
             }
