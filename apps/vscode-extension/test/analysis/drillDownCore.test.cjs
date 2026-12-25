@@ -290,6 +290,38 @@ test('a file saved while it is being analysed is analysed again, not served from
     }
 });
 
+test('a save during a jump is shown when the jump ends', async () => {
+    const project = makeProject();
+    try {
+        const analyzer = sizeAnalyzer();
+        const { analyzeFiles } = analyzer;
+        let jumping = true;
+        const setup = makeService(project, { analyzer, loadingDelayMs: 0 });
+        analyzer.analyzeFiles = async (files) => {
+            const rows = await analyzeFiles(files);
+            if (jumping) {
+                jumping = false;
+                await new Promise((resolve) => { setTimeout(resolve, 30); });
+                project.write('src/b.ts', 'export const b = 200;\n');
+                await setup.service.handleSourcesChanged();
+            }
+            return rows;
+        };
+        await setup.service.open('src', 'directory');
+        const rowsOf = () => JSON.parse(fs.readFileSync(path.join(setup.staticRoot, setup.last().datasetUrl), 'utf8'));
+        const shown = () => rowsOf().find((row) => row.fileName === 'b.ts').totalLines;
+        const deadline = Date.now() + 2000;
+        while (shown() !== 22 && Date.now() < deadline) {
+            await new Promise((resolve) => { setTimeout(resolve, 10); });
+        }
+        assert.equal(shown(), 'export const b = 200;\n'.length);
+        assert.equal(setup.last().target.relativePath, 'src');
+        assert.equal(setup.last().status, 'ready');
+    } finally {
+        project.cleanup();
+    }
+});
+
 test('a file jump uses the function cache by hash, and back, forward and home walk the history', async () => {
     const project = makeProject();
     try {
