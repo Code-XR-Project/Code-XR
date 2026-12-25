@@ -5,7 +5,8 @@
  * patch headers name the files it edits, creates and deletes. Pure: no fs.
  */
 import type { AgentTraceEvent } from './agentFlowModels';
-import { classifyShellCommand, foundNothing, parseApplyPatch, searchHitsFromOutput } from './shellCommandClassifier';
+import { parseApplyPatch } from './applyPatch';
+import { classifyShellCommand, foundNothing, searchHitsFromOutput } from './shellCommandClassifier';
 import { under } from './shellFolders';
 import { commandLineOf, simpleCommands } from './shellWords';
 import { parseCodexMcpToolName } from './mcpServers';
@@ -90,7 +91,7 @@ function patchFolder(command: string | undefined): string {
 }
 
 function patchStep(id: string, at: number, patch: string, dir: string): StepEvent {
-    const { plus, minus, ...files } = parseApplyPatch(patch);
+    const { plus, minus, moved, ...files } = parseApplyPatch(patch);
     const [updated, added, deleted] = [files.updated, files.added, files.deleted].map((paths) => paths.map((path) => under(dir, path))) as [string[], string[], string[]];
     const touched = [...updated, ...added, ...deleted];
     const names = touched.map((p) => p.replace(/^.*[/\\]/, '')).join(', ');
@@ -100,6 +101,7 @@ function patchStep(id: string, at: number, patch: string, dir: string): StepEven
         locations: touched.map((path) => ({ path })),
         created: added,
         deleted,
+        moved: moved.map(([from, to]) => [under(dir, from), under(dir, to)]),
         added: plus,
         removed: minus,
     };

@@ -80,7 +80,67 @@ What a frame costs, with 900 buildings (milliseconds of script, headless browser
 
 The length of the session hardly changes it and nothing leaks after opening and closing sessions, so nothing was rewritten. A headset has about 11 ms for each frame at 90 Hz: x8 with 900 buildings may go over it there (an estimate, not measured).
 
-A reviewer who had not written the fixes found nine more cases around them; six are fixed (renames of two files in one command, a chat of the IDE opened again, two functions of the same name when the city is built again, a carried function put back without a word, frames after a seek, paths after a flag). The ones about shell commands wait for #1369, which changes the same files.
+A reviewer who had not written the fixes found nine more cases around them; six are fixed (renames of two files in one command, a chat of the IDE opened again, two functions of the same name when the city is built again, a carried function put back without a word, frames after a seek, paths after a flag). The ones about shell commands came later, in #1412.
+
+## Round 4
+
+One auditor looked at changing analysis while something loads (17 random rounds with two pages), the video call with people who join and leave, what stays drawn when hidden, and replays of odd sessions (no turns, no files, one step, 40 agents, a removed project folder). Eight bugs, none that crashes or loses data. Two went to the analysis thread (a late comparison takes the panel of the next analysis; a commit under the title of another) and two to the sharing thread (nested lists read aloud; the call stays folded). #1402 has the other four:
+
+| What the person saw | Test |
+|---|---|
+| Back from another analysis, Agent Flow was before the first step | `run-agent-flow-harness.cjs --live` |
+| With two pages, "this file" in the chat was the one clicked on the other page | `scenePreferences.test.cjs` |
+| "Reduce motion" did not stop the hops on a slow page | `renderBudgetRuntime.test.cjs` |
+| The X of a closed turn card took clicks | `run-agent-flow-harness.cjs --live` |
+
+Suspicions of earlier rounds settled here: the panels come back after the Director, a hover card follows its building, entering VR in the middle of a camera flight is harmless, and every host sends whole preferences.
+
+## Round 5
+
+One auditor compared the replay with a simulated disk in 1,500 random sessions, looked at very long sessions, and read round 4 again (no defect in it). The bugs that do not depend on the shell classifier are in #1409:
+
+| What the person saw | Test |
+|---|---|
+| A file that the agent looked for before writing it, or whose first write was refused, stood in the city from the start | `agentFlowTimeline.test.cjs` |
+| A file moved and then edited arrived almost empty and grew; moved and removed, it had 0 lines | `agentFlowTimeline.test.cjs` |
+| A permission wait marked the building as touched | `agentFlowTimeline.test.cjs` |
+| 60 turns on one file: a tower of rings of 1.03 m over a building of 0.16 m (now 0.19 m) | `agentFlowTimeline.test.cjs` |
+| The names T1, T2... over each other from about 40 turns, and no turn to click from about 88 | `agentFlowTimeline.test.cjs` |
+| "Demolition" for a renamed file; the step on the card of an MCP server one behind the counter | `agentFlowDirector.test.cjs` |
+
+After #1369 came in, the ones that needed the shell classifier (#1412), all in `agentFlowTimeline.test.cjs`:
+
+- `rm -rf src`, `git rm -r src`, `mv src source` and `rm Makefile` changed nothing in the city. A name without a dot or a slash now counts when it is a file or a folder of the project, so `rm -rf build` is still no edit.
+- A file created in the same line, or patch, as another one that goes away was told as a move. Now a move is what the command or the patch says, or the same name in another folder.
+- What `git checkout` and `git restore` bring back stands again.
+- A build that fails with 1 before a `grep` is a failure, not a search with no results.
+
+An independent reviewer then ran 400 random command lines on real folders and compared. The first version of #1412 judged a line as a whole, and that failed when it did two things to the same folder: `rm -rf docs && mkdir docs && cat > docs/m.md` lost the file, `rm -rf lib && mv src lib` put `src` inside a folder that was gone, `mv -t lib a.ts` emptied `lib`. It was rewritten: each command is now done, one after the other, on the files that stand at that moment (`agentFlowTree.ts`), and Git remembers what it was told of each file. The new cases are three tests of `agentFlowTimeline.test.cjs`.
+
+| | Before #1412 | First version | Now |
+|---|---|---|---|
+| Random lines on real folders with a wrong result (of 400) | not measured | not measured | 5 |
+| A line of 200 KB full of the word `git` | 36 ms | 10.8 s | 0.09 s |
+| 5,000 steps `rm -rf dist`, 20,000 files | 0.29 s | 2.3 s | 0.5 s |
+| 20,000 `mv` steps | 1.5 s | 2.6 s | 2.5 s |
+
+The five that remain need what no transcript says: whether Git knew a file, whether an empty folder is there, or that a `cp` failed without a word.
+
+The same review found an older bug: a moved file counted as lines removed in the session's total (100 lines moved read −100; moved, 30 added and moved again read +60). Now a move takes its lines along. In 1,500 random sessions 37 files had a wrong count, and now none has.
+
+In the random sessions, the only sizes that still differ from the disk are those of files moved in from outside the project, whose size nobody measured.
+
+## Round 6
+
+One auditor looked at names with odd characters, projects of one file or none, the controller, toggles, pinned cards, the rhythm of the replay and the three hosts. Four bugs; #1419 has three:
+
+| What the person saw | Test |
+|---|---|
+| Files in the root folder of the project were drawn as "outside the analysis" (colour, plate and card); a project without folders, all of it | `agentFlowTimeline.test.cjs` |
+| In real time, a speed button pressed in a pause started the pause again | `agentFlowRuntime.test.cjs` |
+| "Waiting for the agent" was covered by the buildings | looked at in the browser |
+
+A replay file saved before this has no mark for the files outside, so it keeps the old colours.
 
 ## Open points of all rounds
 
@@ -92,7 +152,12 @@ A reviewer who had not written the fixes found nine more cases around them; six 
 - `touch` or `cp` over a file that exists, as the first thing done to it, marks it as created.
 - An edit made while a slow analysis runs may be counted twice in the session's change of lines (seen with made-up times only).
 - After `@`, a replay without paths hides only the usual folders of a system: `file@/data/me/x` stays, because `@/components/x` is an import.
-- `cp a.ts n.ts && rm tmp.py` in one line is read as `tmp.py` moved to `n.ts`.
+- A file from before the session that is moved, written whole and then removed leaves a few lines in the session's change of lines (37 of 1,500 random sessions).
+- The log of a group of tests (`{ npm test; npm run lint; } | tee a.log`) counts as an edit of that file.
+- `git reset --hard` and `git stash` bring back or take away files that no command names: the city does not follow them.
+- A transcript replaced by a longer, different one, or emptied, keeps what was read before; a server that restarts counts its revisions from 1.
+- The blast radius draws 160 arcs at most (six edited files with 40 dependents each need 240), and nothing says that some are missing.
+- The card of the hangar lists eight sub-agents at most, without a count of the rest.
 - An open "move function" card may go without a word when a live update moves the city.
 - A finished session whose only download fails is not asked for again until the room changes.
 
@@ -104,7 +169,6 @@ A reviewer who had not written the fixes found nine more cases around them; six 
 ### Decisions for the maintainer
 
 - Pause at the live end does not hold: when the agent does something new, the timeline goes on. A comment in the code says it is on purpose. To stay, switch Follow live off.
-- In a session with many turns (90, for example) the T1, T2... labels do not fit and are not drawn, so a turn card opens only from the controller or at the end of the turn. Nothing says why.
 - A function added later to a file that the agent created stands from the first step of that file (on purpose, see `floors.md`), but the card of the later turn does not count it as added.
 - A recording that fails half way saves nothing; what was recorded until then could be kept.
 

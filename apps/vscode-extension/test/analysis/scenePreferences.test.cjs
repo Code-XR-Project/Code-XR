@@ -11,7 +11,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
-const { readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
+const { installCommonRuntime, readAssembledRuntime } = require(path.join(projectRoot, 'test', 'helpers', 'runtimeAssembly.cjs'));
 const holder = require(path.join(projectRoot, 'out', 'core', 'charts', 'scenePreferences.js'));
 const shared = require(path.join(projectRoot, '..', '..', 'packages', 'user-preferences', 'src', 'scenePreferences.js'));
 const source = readAssembledRuntime('voice', 'codexrVoiceRuntime.js');
@@ -135,4 +135,13 @@ test('#1168 only the final answer: the messages before it are shown, not read', 
     await runtime.__testing.onReply({ text: 'Done.' });
     assert.deepEqual(seen, ['I will read the parser.', 'Done.', 'Done.']);
     assert.deepEqual(spoken, ['Done.'], 'the answer is read even when it was also its last message');
+});
+
+test('every click reaches the host, the same one again too: another page may have chosen something else since (#1402)', () => {
+    const seen = [];
+    const sandbox = { console, setTimeout: () => 0, clearTimeout() {}, document: { getElementById: () => null, querySelector: () => null }, CodeXRHostBridge: { reportSceneSelection: (target) => seen.push(target.path) } };
+    sandbox.window = sandbox;
+    installCommonRuntime(sandbox);
+    for (const path of ['a.js', 'a.js']) { sandbox.CodeXRCommonRuntime.reportSceneSelection({ path }); }
+    assert.deepEqual(seen, ['a.js', 'a.js']);
 });

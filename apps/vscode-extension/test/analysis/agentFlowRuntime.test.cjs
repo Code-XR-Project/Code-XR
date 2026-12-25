@@ -1245,3 +1245,26 @@ test('crewAt lists the sub-agents out at the playhead, in their scene colour, fo
     assert.deepEqual(crewAt(live, 9, true).filter((member) => member.actor === 1).map((member) => member.kind), ['']);
     assert.equal(crewAt(live, 9, false).some((member) => member.actor === 1), false);
 });
+
+test('a change of speed or of rhythm in a pause keeps what was already waited (#1419)', () => {
+    let at = 0;
+    let wait = null;
+    const steps = [{ at: 1000, turn: 0 }, { at: 61_000, turn: 0 }, { at: 62_000, turn: 0 }];
+    const played = [];
+    let run = null;
+    const real = api.createPlayback({
+        schedule: (next, ms) => { run = next; wait = ms; return 1; }, cancel() {}, now: () => at,
+        getCount: () => steps.length, getStepTiming: (index) => steps[index], onPosition: (index) => played.push(index),
+    });
+    real.reset(-1);
+    real.play();
+    run();
+    assert.equal(wait, 60_000);
+    at = 50_000;
+    real.setSpeed(1);
+    assert.equal(wait, 10_000, 'the same speed changes nothing');
+    real.setSpeed(2);
+    assert.equal(wait, 5000);
+    real.setRealTime(false);
+    assert.ok(Math.abs(wait - 75) < 1, 'a sixth of the fixed step is left');
+});

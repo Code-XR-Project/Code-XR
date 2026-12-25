@@ -16,7 +16,8 @@ const vm = require('node:vm');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const out = (...parts) => require(path.join(projectRoot, 'out', 'core', 'agent-flow', ...parts));
-const { classifyShellCommand, parseApplyPatch } = out('shellCommandClassifier.js');
+const { classifyShellCommand } = out('shellCommandClassifier.js');
+const { parseApplyPatch } = out('applyPatch.js');
 const { parseClaudeCodeTranscript } = out('claudeCodeTranscript.js');
 const { buildAgentFlowDataset } = out('agentFlowBuilder.js');
 const { buildLifecycle } = out('agentFlowLifecycle.js');
@@ -72,7 +73,7 @@ test('shell commands that remove, move, copy, create or write files say which', 
 
 test('an apply_patch move removes the old path and adds the new one', () => {
     const patch = ['*** Begin Patch', '*** Update File: a.ts', '*** Move to: lib/a.ts', '@@', '-x', '+y', '*** End Patch'].join('\n');
-    assert.deepEqual(parseApplyPatch(patch), { updated: [], added: ['lib/a.ts'], deleted: ['a.ts'], plus: 1, minus: 1 });
+    assert.deepEqual(parseApplyPatch(patch), { updated: [], added: ['lib/a.ts'], deleted: ['a.ts'], moved: [['a.ts', 'lib/a.ts']], plus: 1, minus: 1 });
 });
 
 test('a Claude Code Bash rm / git mv becomes a write step that deletes and creates', () => {
@@ -94,11 +95,11 @@ test('a Claude Code Bash rm / git mv becomes a write step that deletes and creat
 
 test('the lifecycle: created, deleted, moved, recreated, and what existed before the session', () => {
     const index = new Map([['a.ts', 0], ['b.ts', 1], ['c.ts', 2], ['d.ts', 3]]);
-    const step = (seq, files, createdPaths = [], deletedPaths = []) => ({ seq, files, createdPaths, deletedPaths });
+    const step = (seq, files, createdPaths = [], deletedPaths = [], movedPaths = []) => ({ seq, files, createdPaths, deletedPaths, movedPaths });
     const { steps, existed } = buildLifecycle([
         step(0, [0]), // read a: it existed
         step(1, [1], ['b.ts']), // b created
-        step(2, [0, 2], ['c.ts'], ['a.ts']), // a moved to c
+        step(2, [0, 2], ['c.ts'], ['a.ts'], [['a.ts', 'c.ts']]), // a moved to c
         step(3, [3], [], ['d.ts']), // d deleted
         step(4, [3], ['d.ts']), // d back
     ], 4, index);
@@ -113,7 +114,7 @@ test('the dataset carries the lifecycle per step and per file', () => {
     const events = [
         { type: 'turn-start', at: 0, prompt: 'Rename' },
         { type: 'step', at: 1, id: 'r', kind: 'read', locations: [{ path: 'src/a.ts' }] },
-        { type: 'step', at: 2, id: 'm', kind: 'write', locations: [{ path: 'src/a.ts' }, { path: 'src/b.ts' }], created: ['src/b.ts'], deleted: ['src/a.ts'] },
+        { type: 'step', at: 2, id: 'm', kind: 'write', locations: [{ path: 'src/a.ts' }, { path: 'src/b.ts' }], created: ['src/b.ts'], deleted: ['src/a.ts'], moved: [['src/a.ts', 'src/b.ts']] },
     ];
     const { dataset } = buildAgentFlowDataset({ root: ROOT, session, events, baseMetrics: [{ path: 'src/b.ts', loc: 10 }], revision: 1 });
     const a = dataset.files.find((file) => file.path === 'src/a.ts');
@@ -284,4 +285,187 @@ test('a deleted file keeps its real size until the delete, then has none; a recr
     assert.equal(api.stateAt(again, -1).files[0].loc, 40);
     assert.equal(api.stateAt(again, 0).files[0].deleted, true);
     assert.equal(api.stateAt(again, 1).files[0].loc, 25, 'recreated with 25 lines, not an interpolation');
+});
+
+test('a file that was only looked for, or whose creation was refused, is not there before it is written (#1409)', () => {
+    const at = (kind, i, extra) => ({ type: 'step', at: i, id: `s${i}`, kind, locations: [{ path: 'src/new.ts' }], ...extra });
+    const created = { created: ['src/new.ts'], added: 5, removed: 0 };
+    for (const first of [at('read', 1, { status: 'failed' }), at('write', 1, { ...created, status: 'failed' }), at('wait', 1, {})]) {
+        const events = [{ type: 'turn-start', at: 0, prompt: 'x' }, first, at('write', 2, { ...created, status: 'done' })];
+        const { dataset } = buildAgentFlowDataset({ root: ROOT, session, events, baseMetrics: [{ path: 'src/a.ts', loc: 9 }], revision: 1 });
+        const file = dataset.files.find((entry) => entry.path === 'src/new.ts');
+        assert.equal(file.existed, false, first.kind);
+        const api = runtime();
+        const data = api.normalizeDataset(dataset);
+        const visible = [-1, 0, 1].map((step) => api.stateAt(data, step).files[file.index].visible);
+        assert.deepEqual(visible, [false, false, true], first.kind);
+    }
+});
+
+test('a moved file arrives with its lines, keeps them through later edits and a second move (#1409)', () => {
+    const step = (i, extra) => ({ type: 'step', at: i, id: `s${i}`, kind: 'write', status: 'done', ...extra });
+    const move = (i, from, to) => step(i, { locations: [{ path: from }, { path: to }], created: [to], deleted: [from], moved: [[from, to]] });
+    const linesOf = (steps, currentMetrics, path) => {
+        const events = [{ type: 'turn-start', at: 0, prompt: 'x' }, ...steps];
+        const { dataset } = buildAgentFlowDataset({ root: ROOT, session, events, baseMetrics: [{ path: 'a.ts', loc: 400 }, { path: 'k.ts', loc: 9 }], currentMetrics, revision: 1 });
+        const api = runtime();
+        const data = api.normalizeDataset(dataset);
+        const index = data.files.findIndex((file) => file.path === path);
+        return steps.map((_, at) => api.stateAt(data, at).files[index].loc);
+    };
+    const edit = (i, path, extra) => step(i, { locations: [{ path }], ...extra });
+    const measured = (path, loc) => [{ path, loc }, { path: 'k.ts', loc: 9 }];
+    assert.deepEqual(linesOf([move(1, 'a.ts', 'b.ts'), edit(2, 'b.ts', { added: 10, removed: 0 })], measured('b.ts', 410), 'b.ts'), [400, 410]);
+    assert.deepEqual(linesOf([move(1, 'a.ts', 'b.ts'), edit(2, 'b.ts'), edit(3, 'b.ts')], measured('b.ts', 420), 'b.ts'), [400, 410, 420], 'edits of unknown size');
+    assert.deepEqual(linesOf([move(1, 'a.ts', 'b.ts'), move(2, 'b.ts', 'c.ts')], measured('c.ts', 400), 'c.ts'), [0, 400]);
+    assert.deepEqual(linesOf([move(1, 'a.ts', 'b.ts'), step(2, { locations: [{ path: 'b.ts' }], deleted: ['b.ts'] })], measured('k.ts', 9).slice(1), 'b.ts'), [400, 0]);
+    assert.deepEqual(linesOf([move(1, 'a.ts', 'b.ts'), move(2, 'b.ts', 'a.ts')], measured('a.ts', 400), 'a.ts').at(-1), 400, 'there and back');
+});
+
+test('waiting for a permission touches no building (#1409)', () => {
+    const api = runtime();
+    const data = api.normalizeDataset({
+        files: [{ index: 0, path: 'a.ts', loc: 9, x: 0, z: 0, w: 0.1, d: 0.1, h: 0.1, existed: true }],
+        steps: [{ seq: 0, kind: 'wait', files: [0] }, { seq: 1, kind: 'read', files: [0], turn: 1 }],
+    });
+    assert.equal(api.stateAt(data, 0).footprint, 0);
+    assert.deepEqual([...api.stateAt(data, 1).files[0].turns], [1]);
+});
+
+test('many turns: the rings stay on their building and the names under the strip do not run into each other (#1409)', () => {
+    const api = runtime();
+    assert.equal(api.ringSpacing(0.16, 3), 0.017, 'a few turns look as always');
+    assert.ok(api.ringSpacing(0.16, 60) * 60 <= 0.171);
+    const turns = (count) => Array.from({ length: count }, (_, i) => ({ label: `T${i + 1}`, start: i, end: i }));
+    assert.ok(api.turnsWithName(turns(20), 20).every(Boolean));
+    for (const count of [60, 300]) {
+        const named = api.turnsWithName(turns(count), count).map((has, i) => (has ? i : -1)).filter((i) => i >= 0);
+        assert.ok(named.length > 10 && named.every((at, i) => i === 0 || (at - named[i - 1]) * 4.4 / count > 0.09), `${count} turns`);
+    }
+});
+
+// ---- what a shell line only says next to the files of the project (#1412) -------
+
+/** The steps of shell lines over a small project: which files each one created, deleted and moved, by path. */
+function linesOver(base, ...commands) {
+    return linesIn(ROOT, base, ...commands);
+}
+
+/** The same with the analysed folder inside the one the commands run in. */
+function linesIn(root, base, ...commands) {
+    const line = (obj) => JSON.stringify({ sessionId: 'x', cwd: ROOT, timestamp: '2026-12-02T10:00:00.000Z', ...obj });
+    const { events } = parseClaudeCodeTranscript([
+        line({ type: 'user', message: { role: 'user', content: 'Tidy up' } }),
+        ...commands.flatMap((command, i) => [
+            line({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: `t${i}`, name: 'Bash', input: { command } }] } }),
+            line({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t${i}`, content: '' }] } }),
+        ]),
+    ].join('\n'));
+    const { dataset } = buildAgentFlowDataset({ root, session, events, baseMetrics: base.map((path) => ({ path, loc: 10 })), revision: 1 });
+    const name = (index) => dataset.files[index].path;
+    return dataset.steps.map((step) => ({
+        kind: step.kind, created: (step.created ?? []).map(name).sort(), deleted: (step.deleted ?? []).map(name).sort(),
+        moves: (step.moves ?? []).map((pair) => pair.map(name).join(' > ')).sort(),
+    }));
+}
+
+test('a folder or a file named without a dot or a slash goes away when it is of the project (#1412)', () => {
+    const base = ['src/a.ts', 'src/u/b.ts', 'Makefile', 'keep.ts'];
+    assert.deepEqual(linesOver(base, 'rm -rf src')[0], { kind: 'write', created: [], deleted: ['src/a.ts', 'src/u/b.ts'], moves: [] });
+    assert.deepEqual(linesOver(base, 'git rm Makefile')[0].deleted, ['Makefile']);
+    assert.deepEqual(linesOver(base, 'mv src source')[0], {
+        kind: 'write', created: ['source/a.ts', 'source/u/b.ts'], deleted: ['src/a.ts', 'src/u/b.ts'], moves: ['src/a.ts > source/a.ts', 'src/u/b.ts > source/u/b.ts'],
+    });
+    assert.deepEqual(linesOver(base, 'rm -rf build && npm run build')[0].kind, 'execute', 'nothing of the project');
+    assert.deepEqual(linesOver(base, 'rm -rf src && git checkout -- src')[0].deleted, [], 'gone and back in one line');
+});
+
+test('only what a line moves is a move (#1412)', () => {
+    const base = ['a.ts', 'b.ts', 'tmp.py'];
+    assert.deepEqual(linesOver(base, 'cp a.ts n.ts && rm tmp.py')[0], { kind: 'write', created: ['n.ts'], deleted: ['tmp.py'], moves: [] });
+    assert.deepEqual(linesOver(base, 'mv a.ts c.ts && mv b.ts d.ts')[0].moves, ['a.ts > c.ts', 'b.ts > d.ts']);
+    assert.deepEqual(linesOver(base, 'mv a.ts t.ts && mv t.ts c.ts')[0].moves, ['a.ts > c.ts'], 'through another name');
+    assert.deepEqual(linesOver(base, 'touch n.ts && mv n.ts m.ts && rm a.ts')[0].moves, [], 'made by the line itself');
+    const patch = parseApplyPatch('*** Begin Patch\n*** Delete File: old.ts\n*** Add File: new.ts\n+x\n*** End Patch');
+    assert.deepEqual(patch.moved, []);
+});
+
+test('git checkout and git restore bring back what the session removed (#1412)', () => {
+    const base = ['src/a.ts', 'src/b.ts', 'c.ts'];
+    assert.deepEqual(linesOver(base, 'rm src/a.ts', 'git checkout -- src/a.ts')[1], { kind: 'write', created: ['src/a.ts'], deleted: [], moves: [] });
+    assert.deepEqual(linesOver(base, 'rm -rf src', 'git restore .')[1].created, ['src/a.ts', 'src/b.ts']);
+    assert.deepEqual(linesOver(base, 'cd src && rm a.ts', 'cd src && git checkout .')[1].created, ['src/a.ts']);
+    assert.deepEqual(linesOver(base, 'git rm src/a.ts', 'git checkout -- src')[1].created, [], 'Git was told');
+    assert.deepEqual(linesOver(base, 'rm c.ts', 'git commit -am x', 'git checkout .')[2].created, []);
+    assert.deepEqual(linesOver(base, 'git checkout main')[0].kind, 'execute');
+    assert.deepEqual(linesOver(base, 'touch n.ts', 'rm n.ts', 'git checkout .')[2].created, [], 'never in Git');
+});
+
+test('a line is followed command by command on the files there are (#1412)', () => {
+    const base = ['src/a.ts', 'src/b.ts', 'lib/x.ts', 'lib/y.ts', 'docs/m.md'];
+    const of = (...commands) => linesOver(base, ...commands).at(-1);
+    assert.deepEqual(of('rm -rf docs && mkdir docs && cat > docs/m.md').deleted, [], 'written again');
+    assert.deepEqual(of('rm -rf lib && mv src lib').moves, ['src/a.ts > lib/a.ts', 'src/b.ts > lib/b.ts'], 'not into a folder that is gone');
+    assert.deepEqual(of('mv lib bak && mv src lib').moves, ['lib/x.ts > bak/x.ts', 'lib/y.ts > bak/y.ts', 'src/a.ts > lib/a.ts', 'src/b.ts > lib/b.ts']);
+    assert.deepEqual(of('mv src lib').created, ['lib/src/a.ts', 'lib/src/b.ts'], 'into the one that stands');
+    assert.deepEqual(of('git mv src src2 && git mv src2 Src').moves, ['src/a.ts > Src/a.ts', 'src/b.ts > Src/b.ts']);
+    assert.deepEqual(of('git mv lib core && touch core/z.ts').created, ['core/x.ts', 'core/y.ts', 'core/z.ts']);
+    assert.deepEqual(of('mv -t lib src/a.ts'), { kind: 'write', created: ['lib/a.ts'], deleted: ['src/a.ts'], moves: ['src/a.ts > lib/a.ts'] });
+    assert.deepEqual(of('mv lib /tmp/lib').deleted, ['lib/x.ts', 'lib/y.ts']);
+    assert.deepEqual(of('mv lib /tmp/lib', 'mv /tmp/lib lib').created, ['lib/x.ts', 'lib/y.ts'], 'away and back');
+    assert.deepEqual(of('Rename-Item src\\a.ts c.ts').moves, ['src/a.ts > src/c.ts']);
+    assert.deepEqual(of('rmdir -Recurse -Force src').deleted, ['src/a.ts', 'src/b.ts']);
+    assert.deepEqual(of('rmdir src').deleted, [], 'it refuses a folder with files');
+    assert.deepEqual(linesOver(['Makefile', 'src/a.ts'], 'mv Makefile GNUmakefile')[0].moves, ['Makefile > GNUmakefile']);
+    assert.deepEqual(linesOver(['src/old/index.ts', 'src/old/b.ts'], 'rm src/old/index.ts && mv src/old src/core')[0],
+        { kind: 'write', created: ['src/core/b.ts'], deleted: ['src/old/b.ts', 'src/old/index.ts'], moves: ['src/old/b.ts > src/core/b.ts'] });
+});
+
+test('git restores what it knows, wherever the command runs (#1412)', () => {
+    const base = ['src/a.ts', 'src/b.ts', 'lib/x.ts'];
+    const of = (...commands) => linesOver(base, ...commands).at(-1).created;
+    assert.deepEqual(of('git rm src/a.ts', 'git checkout HEAD -- .'), ['src/a.ts']);
+    assert.deepEqual(of('git rm src/a.ts', 'git restore --staged --worktree .'), ['src/a.ts']);
+    assert.deepEqual(of('rm src/a.ts', 'git restore --staged .'), [], 'only what Git was told');
+    assert.deepEqual(of('rm src/a.ts', 'git add lib/x.ts', 'git restore .'), ['src/a.ts'], 'Git was told of another file');
+    assert.deepEqual(of('rm src/a.ts', 'git add -A', 'git restore .'), []);
+    assert.deepEqual(of('touch src/n.ts', 'git add . && git commit -m x', 'rm src/n.ts', 'git checkout .'), ['src/n.ts']);
+    assert.deepEqual(linesIn(`${ROOT}/app`, ['src/a.ts'], 'rm app/src/a.ts', 'git restore .').at(-1).created, ['src/a.ts'], 'the analysis is of a subfolder');
+});
+
+test('a line of any length is read in a moment (#1412)', () => {
+    const base = Array.from({ length: 5000 }, (_, i) => `src/f${i}.ts`);
+    const started = Date.now();
+    linesOver(base, `echo ${'git x '.repeat(30000)}`, `rm -rf ${Array.from({ length: 5000 }, (_, i) => `w${i}`).join(' ')}`);
+    assert.ok(Date.now() - started < 3000, `${Date.now() - started} ms`);
+});
+
+test('an exit code 1 is "nothing found" only when the grep gave it (#1412)', () => {
+    const { foundNothing } = out('shellCommandClassifier.js');
+    for (const line of ['grep foo a.ts', 'cd src && grep foo a.ts', 'cat a.ts | grep foo', 'grep a x.ts; grep b y.ts']) { assert.equal(foundNothing(line, 1), true, line); }
+    for (const line of ['npm run build && grep foo a.log', 'grep foo a.ts | npx tsc', 'npm test']) { assert.equal(foundNothing(line, 1), false, line); }
+    assert.equal(foundNothing('grep foo a.ts', 2), false);
+});
+
+test('a file in the root folder is of the analysis, one that only the session names is not (#1419)', () => {
+    const events = [{ type: 'turn-start', at: 0, prompt: 'x' }, { type: 'step', at: 1, id: 'w', kind: 'write', status: 'done', locations: [{ path: 'new.md' }], created: ['new.md'] }];
+    const { dataset } = buildAgentFlowDataset({ root: ROOT, session, events, baseMetrics: [{ path: 'main.py', loc: 9 }, { path: 'src/a.py', loc: 9 }], revision: 1 });
+    const api = runtime();
+    const data = api.normalizeDataset(dataset);
+    assert.deepEqual(data.files.map((file) => [file.path, api.isOutsideFile(file, data.districts)]), [['main.py', false], ['src/a.py', false], ['new.md', true]]);
+});
+
+test('moving a file changes no line of the session (#1412)', () => {
+    const step = (id, more) => ({ type: 'step', id, status: 'done', ...more });
+    const move = (id, at, from, to) => step(id, { at, kind: 'write', command: `mv ${from} ${to}`, locations: [{ path: from }, { path: to }], created: [to], deleted: [from] });
+    const events = [
+        { type: 'turn-start', at: 0, prompt: 'x' }, move('a', 1, 'src/a.ts', 'src/c.ts'),
+        step('b', { at: 2, kind: 'write', locations: [{ path: 'src/c.ts' }], added: 30, removed: 0 }), move('c', 3, 'src/c.ts', 'src/d.ts'),
+    ];
+    const lines = (some, currentMetrics) => buildAgentFlowDataset({ root: ROOT, session, events: some, baseMetrics: [{ path: 'src/a.ts', loc: 100 }], currentMetrics, revision: 1 }).dataset.metrics.delta.codeLines;
+    assert.equal(lines(events.slice(0, 2)), 0);
+    assert.equal(lines(events), 30);
+    assert.equal(lines(events, [{ path: 'src/d.ts', loc: 130 }]), 30, 'measured again');
+    const gone = step('d', { at: 4, kind: 'write', command: 'rm src/d.ts', locations: [{ path: 'src/d.ts' }], deleted: ['src/d.ts'] });
+    assert.equal(lines([...events, gone]), -100, 'moved and then removed');
 });
