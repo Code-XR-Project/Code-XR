@@ -570,6 +570,8 @@ export class CollaborationRoomServer {
         // The person on this computer hands it over, or takes it back, whoever has it (#1228).
         const changed = Array.from(room.participants.values()).filter((participant) => participant.role === 'host' || participant === target);
         room.revision += 1;
+        // Given on purpose: nobody takes it back by returning (#1339).
+        markInterimHost(room, null);
         for (const participant of changed) {
             participant.role = participant === target ? 'host' : 'guest';
         }
