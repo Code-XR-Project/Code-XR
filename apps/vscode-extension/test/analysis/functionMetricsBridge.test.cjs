@@ -132,8 +132,10 @@ test('in VS Code: warnings in Problems, a lens per function, out of date while u
         await new Promise((done) => setTimeout(done, 10));
         assert.deepEqual([...diagnostics.keys()], []);
 
-        // As after changing branch and back: the file is measured again, a file nobody measured is not.
-        listeners.created?.(vscode.Uri.file(require('node:path').join(root, 'other.py')));
+        // As after changing branch and back: the file is measured again; what no analysis reads is not measured.
+        for (const other of ['notes.txt', 'node_modules/x/index.js', '.hidden/a.py']) {
+            listeners.created?.(vscode.Uri.file(require('node:path').join(root, other)));
+        }
         listeners.created?.(vscode.Uri.file(file));
         await new Promise((done) => setTimeout(done, 700));
         assert.deepEqual([...diagnostics.keys()], [file]);
@@ -157,6 +159,77 @@ test('in VS Code: warnings in Problems, a lens per function, out of date while u
         assert.deepEqual([...diagnostics.keys()], [file]);
         context.subscriptions.forEach((item) => item.dispose());
     });
+});
+
+test('in VS Code: a folder that is moved, and a new file, have their warnings and lenses too', async () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'codexr-moved-')));
+    const write = (relative) => {
+        fs.mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
+        fs.writeFileSync(path.join(root, relative), 'def f():\n    pass\n');
+    };
+    const listeners = {};
+    const on = (name) => (listener) => { listeners[name] = listener; return { dispose() {} }; };
+    const diagnostics = new Map();
+    const fake = createFakeVscode({
+        config: { 'codeXR.problems.metrics.maxComplexity': 10 },
+        overrides: {
+            Range: class {}, Diagnostic: class {}, CodeActionKind: { QuickFix: 'quickfix' },
+            RelativePattern: class {}, DiagnosticSeverity: { Warning: 1 }, OverviewRulerLane: { Left: 1 },
+            languages: {
+                createDiagnosticCollection: () => ({
+                    set: (uri, list) => diagnostics.set(uri.fsPath, list), delete: (uri) => diagnostics.delete(uri.fsPath), dispose() {},
+                }),
+                registerCodeLensProvider: () => ({ dispose() {} }), registerCodeActionsProvider: () => ({ dispose() {} }),
+            },
+            window: { createTextEditorDecorationType: () => ({ dispose() {} }), visibleTextEditors: [], onDidChangeVisibleTextEditors: on('editors') },
+            workspace: {
+                createFileSystemWatcher: () => ({ onDidChange: on('disk'), onDidDelete: on('deleted'), onDidCreate: on('created'), dispose() {} }),
+                onDidSaveTextDocument: on('save'), onDidChangeTextDocument: on('edit'),
+            },
+        },
+    });
+    const problemFiles = () => [...diagnostics.keys()].map((file) => path.relative(root, file).split(path.sep).join('/')).sort();
+    const settle = () => new Promise((done) => setTimeout(done, 800));
+    try {
+        await withFakeVscode(fake, async ({ requireOut }) => {
+            const { ExecutePython } = requireOut('core/analysis/python/executePython.js');
+            const functions = [{ functionName: 'route', lineStart: 1, lineEnd: 2, lineCount: 2, complexity: 18, parameters: 0 }];
+            ExecutePython.prototype.executeFunctionMetrics = async (target, kind) => (kind === 'file'
+                ? [{ relativePath: path.relative(root, target).split(path.sep).join('/'), functions }]
+                : [{ relativePath: 'lib/a.py', functions }]);
+            const { notifyAnalysisLaunched } = requireOut('core/analysis/analysisEvents.js');
+            const { registerMetricsInEditor } = requireOut('features/metrics-in-editor/metricsInEditor.js');
+            const context = fakeExtensionContext();
+            registerMetricsInEditor(context);
+            write('lib/a.py');
+            notifyAnalysisLaunched({ targetPath: root, targetType: 'directory', analysisMode: 'XR', isDeep: true }, assert.fail);
+            await settle();
+            assert.deepEqual(problemFiles(), ['lib/a.py']);
+
+            // `mv lib core`: some systems tell only the folder, and the new name first.
+            fs.renameSync(path.join(root, 'lib'), path.join(root, 'core'));
+            listeners.created(fake.vscode.Uri.file(path.join(root, 'core')));
+            listeners.deleted(fake.vscode.Uri.file(path.join(root, 'lib')));
+            await settle();
+            assert.deepEqual(problemFiles(), ['core/a.py']);
+
+            // A new file, as after `git pull`; not the scripts of a scene exported into the project.
+            write('new.py');
+            write('scene/main.js');
+            write('scene/assets/x.js');
+            fs.writeFileSync(path.join(root, 'scene', 'codexr-export-manifest.json'), '{}');
+            for (const created of ['new.py', 'scene', 'scene/main.js', 'scene/assets/x.js']) {
+                listeners.created(fake.vscode.Uri.file(path.join(root, created)));
+            }
+            await settle();
+            assert.deepEqual(problemFiles(), ['core/a.py', 'new.py']);
+            context.subscriptions.forEach((item) => item.dispose());
+        });
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
 });
 
 test('files that change together (a branch switch) do not start a process each', async () => {
