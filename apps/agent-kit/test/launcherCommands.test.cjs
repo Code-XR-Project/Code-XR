@@ -87,7 +87,7 @@ test('/code-xr opens what the settings say: the first view, and the browser or o
             hasOtherOwner: () => false, currentSettings: () => ({ ...DEFAULT_KIT_SETTINGS, ...settings }), keepTurns: () => {},
             openScene: async (options) => { calls.push(options); return { ...SCENE, opened: options.open }; },
             chatNow: (sessionId) => sessionId, followWhenStarted: () => calls.push('waits for the chat'),
-            openForHeadset: async () => HEADSET,
+            openForHeadset: async () => HEADSET, status: async () => ({ scene: SCENE, servedHere: true, headset: null, share: null }),
         };
         await createLauncher({ root: repository, runtime, voiceMailbox })({ args: '', sessionId: 'chat-1', confirmed: false });
         return calls;
@@ -320,4 +320,23 @@ test('the address for a headset: a real network before WSL, Docker and VPN ones'
     assert.deepEqual(lanAddresses({
         'vEthernet (WSL (Hyper-V firewall))': v4('172.20.0.1'), lo: v4('127.0.0.1', true), Ethernet: v4('169.254.3.4'), 'Wi-Fi': v4('192.168.1.20'), docker0: v4('172.17.0.1'),
     }).map((entry) => entry.address), ['192.168.1.20', '172.20.0.1', '172.17.0.1']);
+});
+
+test('#1431 a new look for a scene shared on the internet says, before and after, that its link ends', async (t) => {
+    const repository = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-look-'));
+    t.after(() => fs.rmSync(repository, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(repository, '.git'));
+    let share = { url: 'https://words.trycloudflare.com/join?invite=abc', advice: null, chat: false, guests: ['Ana'], waiting: [] };
+    let remade = false;
+    const { run } = launcher({
+        status: async () => ({ pythonReady: true, scene: SCENE, servedHere: true, viewers: 2, agentFlow: null, headset: null, share }),
+        openScene: async () => { share = remade ? null : share; return { ...SCENE, opened: true }; }, followWhenStarted: () => {},
+    }, repository);
+    const voice = { sessionId: null };
+    assert.doesNotMatch((await run('config readAloud off')).text, /link ends/, 'taken at once by the same scene');
+    assert.match((await run('config height functions')).text, /next time you type \/code-xr\.\n.+so the link ends and who is inside goes out\.$/);
+    assert.doesNotMatch((await run('', voice)).text, /has ended/, 'the same scene');
+    remade = true;
+    assert.match((await run('', voice)).text, /^Code-XR scene[^]+its link has ended and who was inside is out\. \/code-xr share internet on makes a new link\./);
+    assert.doesNotMatch((await run('config height lines')).text, /link ends/, 'not shared');
 });
