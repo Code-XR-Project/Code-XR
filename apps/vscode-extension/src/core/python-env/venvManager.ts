@@ -9,7 +9,7 @@ import { getLogger } from '../../platform/logging/sink';
 import {
     CODEXR_PYTHON_PACKAGES,
     CodeXRPythonPackage,
-    MINIMUM_PYTHON,
+    NEEDED_PYTHON,
     getPinnedPythonRequirement,
     isPythonNewEnough,
 } from './pythonPackageManifest';
@@ -647,13 +647,12 @@ export class VenvManager {
             tooOld.push(`${launcher} is ${version}`);
         }
 
-        const needed = `Python ${MINIMUM_PYTHON.join('.')} or newer`;
         if (tooOld.length > 0) {
-            throw new Error(`The Python of this computer is too old: ${tooOld.join(', ')}. Please install ${needed}.`);
+            throw new Error(`The Python of this computer is too old: ${tooOld.join(', ')}. Please install ${NEEDED_PYTHON}.`);
         }
         const triedCommands = candidates.map(candidate => PythonEnvUtils.formatCommand(candidate)).join(', ');
         throw new Error(
-            `Python not found. Please install ${needed} and ensure one of these launchers works: ${triedCommands}.`,
+            `Python not found. Please install ${NEEDED_PYTHON} and ensure one of these launchers works: ${triedCommands}.`,
         );
     }
 

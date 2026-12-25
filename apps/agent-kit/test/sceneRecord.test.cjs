@@ -11,7 +11,7 @@ const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const fs = require('node:fs');
 const path = require('node:path');
-const { createRuntime } = require('./helpers/runtimeHarness.cjs');
+const { createRuntime, core } = require('./helpers/runtimeHarness.cjs');
 const { loadTs } = require('./helpers/loadTs.cjs');
 
 const { askSceneLink, SceneLink } = loadTs('runtime/sceneLink.ts');
@@ -122,4 +122,20 @@ test('stopped, the record goes and who asks is told there is no scene; never the
     await kit.runtime.stopScene();
     assert.equal(record().pid, other.child.pid);
     assert.deepEqual(await kit.runtime.stopScene(), { stopped: true, url: other.url, servedBy: other.child.pid });
+});
+
+test('the question about the Python environment names the version the set-up accepts', async () => {
+    const { NEEDED_PYTHON } = core('python-env/pythonPackageManifest.ts');
+    const { pythonReady } = kit.runtime;
+    kit.runtime.pythonReady = () => false;
+    try {
+        await assert.rejects(kit.analyze(), (error) => {
+            assert.ok(error.message.includes(`needs ${NEEDED_PYTHON}`), error.message);
+            return true;
+        });
+    } finally {
+        kit.runtime.pythonReady = pythonReady;
+    }
+    const cli = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.ts'), 'utf8');
+    assert.doesNotMatch(cli, /Python 3\.\d/, 'the command line asks with the same constant');
 });
