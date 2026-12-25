@@ -21,7 +21,7 @@ const { agentFlowReportBaseName } = out('agentFlowReportArchive.js');
 const { guestDataset } = out('agentFlowGuestView.js');
 const { classifyShellCommand } = out('shellCommandClassifier.js');
 const { AcpSessionEventMapper } = out('acpSessionEvents.js');
-const { changedLineCounts } = out('changedLines.js');
+const { changedLineCounts } = out('stepLines.js');
 const { AgentFlowService } = out('agentFlowService.js');
 const { PushAgentTraceSource } = out('agentTraceSources.js');
 
@@ -253,4 +253,32 @@ test('two moves in a row are one, and a move there and back is none', () => {
     assert.deepEqual(summary('mv src/a.ts src/b.ts', 'mv src/b.ts src/c.ts'), [['moved', 'src/c.ts', 'src/a.ts']]);
     assert.deepEqual(summary('mv src/a.ts src/b.ts', 'mv src/b.ts src/a.ts'), []);
     assert.deepEqual(summary('mv src/a.ts src/b.ts', 'sed -i s/x/y/ src/b.ts', 'mv src/b.ts src/a.ts'), [['edited', 'src/a.ts', null]]);
+});
+
+// ---- shell tools of an ACP agent --------------------------------------------------
+
+const ran = (rawInput, exitCode, after = []) => build(chat([
+    [0, { type: 'user', text: 'Go' }],
+    [1, { type: 'tool', id: 't', toolKind: 'execute', status: 'in_progress', rawInput: JSON.stringify(rawInput), content: [{ type: 'terminal', terminalId: 'term' }] }],
+    [2, { type: 'terminal-output', terminalId: 'term', exitCode }],
+    ...after,
+]), [metric('src/a.ts'), metric('src/my file.ts')]);
+const filesOf = (dataset) => dataset.steps[0].files.map((index) => dataset.files[index].path);
+
+test('a command given as a list of words keeps its words', () => {
+    assert.deepEqual(filesOf(ran({ command: ['cat', 'src/my file.ts'] }, 0)), ['src/my file.ts']);
+    assert.deepEqual(filesOf(ran({ command: ['bash', '-lc', "cat 'src/my file.ts'"] }, 0)), ['src/my file.ts']);
+});
+
+test('the files of a command are found from the folder it runs in', () => {
+    assert.deepEqual(filesOf(ran({ command: 'cat a.ts', cwd: `${ROOT}/src` }, 0)), ['src/a.ts']);
+    assert.deepEqual(filesOf(ran({ command: ['cat', 'a.ts'], workdir: `${ROOT}/src` }, 0)), ['src/a.ts']);
+});
+
+test('a search that finds nothing did not fail, whatever its tool says afterwards', () => {
+    const failedTool = [[3, { type: 'tool', id: 't', status: 'failed' }]];
+    assert.equal(ran({ command: 'grep -rn foo src' }, 1).steps[0].status, 'done');
+    assert.equal(ran({ command: 'grep -rn foo src' }, 1, failedTool).steps[0].status, 'done');
+    assert.equal(ran({ command: 'grep -rn foo src' }, 2, failedTool).steps[0].status, 'failed');
+    assert.equal(ran({ command: 'npm test' }, 1).steps[0].status, 'failed');
 });

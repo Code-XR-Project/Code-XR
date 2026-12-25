@@ -177,6 +177,23 @@ describe('Agent Flow feed of the IDE chats', () => {
         feed.forget('s-live');
     });
 
+    it('a clock set back in the middle of a chat never puts a new step before the ones already there', () => {
+        const root = project('clock');
+        const start = Date.parse('2026-11-28T09:00:00.000Z');
+        let now = start + 10_000;
+        const feed = new AgentFlowFeed(() => now);
+        const info = { state: state('s-clock', root), root, workRoot: root };
+        feed.onEvent(info, { type: 'status', status: 'running' });
+        feed.onEvent(info, { type: 'tool', id: 't1', toolKind: 'read', status: 'completed' });
+        now = start - 60_000;
+        feed.onEvent(info, { type: 'turn-end', id: 'e1', stopReason: 'end_turn', at: new Date(now).toISOString() });
+        feed.onEvent(info, { type: 'tool', id: 't2', toolKind: 'read', status: 'completed' });
+        now = start + 12_000;
+        feed.onEvent(info, { type: 'tool', id: 't3', toolKind: 'read', status: 'completed' });
+        assert.deepEqual(follow(agentFlowSourceId('s-clock'), root).map((event) => event.at - start), [10_000, 10_000, 10_000, 12_000]);
+        feed.dispose();
+    });
+
     it('moves the paths of a chat that works in a worktree onto the project folder', () => {
         const root = project('rebased');
         const worktree = path.join(temp, 'worktrees', 'rebased-1');
@@ -201,6 +218,12 @@ describe('Agent Flow feed of the IDE chats', () => {
         const steps = follow(agentFlowSourceId('s3'), root).filter((event) => event.type === 'step');
         assert.deepEqual(steps.map((event) => (event.lines ?? []).map((touch) => touch.path)), [[path.join(root, 'src/a.ts')], [path.join(root, 'src/a.ts')], []]);
         assert.deepEqual(steps.flatMap((event) => event.hits ?? []), [path.join(root, 'src/a.ts')]);
+        // And so is the folder a command runs in.
+        for (const [id, cwd] of Object.entries({ t4: worktree, t5: path.join(worktree, 'src') })) {
+            feed.onEvent(info, { type: 'tool', id, toolKind: 'execute', status: 'completed', rawInput: JSON.stringify({ command: 'cat a.ts', cwd }) });
+        }
+        const folders = follow(agentFlowSourceId('s3'), root).flatMap((event) => (event.type === 'step' && event.cwd ? [event.cwd] : []));
+        assert.deepEqual(folders, [root, path.join(root, 'src')]);
         feed.dispose();
     });
 
