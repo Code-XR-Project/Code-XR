@@ -713,6 +713,7 @@ export class AgentSessionService {
             throw error;
         }
         const { resolved, labels } = message;
+        let taken = false;
         try {
             // #298, #953: a history still to read from the agent comes first, so the new message follows it.
             if (live.state.historyPending) {
@@ -724,6 +725,7 @@ export class AgentSessionService {
             const checkpoint = await this.hook('beforePrompt', () => this.options.beforePrompt?.(live.state.id, this.workRoot(live))).then((result) => result?.checkpointId ?? null);
             const firstMessage = !live.state.items.some((item) => item.kind === 'user');
             this.emit(live, { type: 'user', id: randomUUID(), text, at: this.now(), ...(labels.length ? { attachments: [...labels] } : {}), ...(checkpoint ? { checkpoint } : {}), ...(message.imageViews.length ? { images: message.imageViews } : {}) });
+            taken = true;
             if (firstMessage && live.state.title === 'New chat') {
                 this.emit(live, { type: 'title', title: titleFromPrompt(text) });
             }
@@ -750,6 +752,10 @@ export class AgentSessionService {
                 this.emit(live, { type: 'turn-end', id: turnId, stopReason: 'error', at: this.now() });
             }
             await this.reportPendingChanges(live, turnId);
+            if (!taken) {
+                // The history before it could not be read: the message is not in the chat, so its sender keeps it.
+                throw error;
+            }
         } finally {
             live.turnActive = false;
             live.ownWriteUntil = Date.now() + OWN_WRITE_GRACE_MS;

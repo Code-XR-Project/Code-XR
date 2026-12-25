@@ -731,12 +731,18 @@ export function createChatView(sessionId: string, deps: ChatViewDeps): ChatView 
 
     function send(text: string, attachments: PromptAttachment[]): void {
         sending = true;
-        deps.api.prompt(sessionId, text, attachments)
-            .catch((error: unknown) => deps.onStatus(errorText(error)))
-            .finally(() => {
-                sending = false;
-                if (!disposed) { drainQueue(); }
-            });
+        deps.api.prompt(sessionId, text, attachments).then(() => {
+            sending = false;
+            if (!disposed) { drainQueue(); }
+        }, (error: unknown) => {
+            sending = false;
+            deps.onStatus(errorText(error));
+            if (!disposed) {
+                // It never reached the chat: it waits first, with what follows it, for the person (or the end of a running turn).
+                queue = [newQueued(text, attachments), ...queue];
+                updateSendButton();
+            }
+        });
     }
 
     function drainQueue(): void {
