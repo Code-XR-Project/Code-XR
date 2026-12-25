@@ -368,7 +368,10 @@
         return;
       }
       if (resolved !== currentSource) {
-        chartEntity.setAttribute(componentName, 'from', resolved);
+        // It was drawn with every row. Babia finds its bars by name and takes out
+        // one of each when the rows change: with a new 'from' alone, the other
+        // functions called __init__ stayed on the table, far from the rest.
+        applyChartTypeToEntity(chartEntity, chartId, mapping);
       } else if (!getSourceIdFromSliceId(currentSource)) {
         synced = false;
       }
