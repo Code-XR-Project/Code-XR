@@ -99,8 +99,11 @@
       scheduleNext(Math.max(full / 2, full - late - (now() - shownAt)));
       changed();
     }
-    /** `maxGapMs` caps the real waits until this replay ends or the person moves the playhead. */
-    function play(maxGapMs) {
+    /**
+     * `maxGapMs` caps the real waits until this replay ends or the person moves the playhead.
+     * `waitMs`: what is left of the wait for the next step, when it plays elsewhere already (#1469); else it comes at once.
+     */
+    function play(maxGapMs, waitMs) {
       var total = count();
       if (!total) { return false; }
       if (maxGapMs > 0) { p.maxGapMs = maxGapMs; }
@@ -109,7 +112,7 @@
       p.catchingUp = false;
       // Play on the last step of a finished replay starts it over.
       if (p.index >= total - 1 && !(p.followLive && p.live)) { emit(-1, false, 'restart'); }
-      scheduleNext(Math.min(260, interval()));
+      scheduleNext(Math.min(Number.isFinite(waitMs) ? Math.max(0, waitMs) : 260, interval()));
       changed();
       return true;
     }
@@ -223,7 +226,8 @@
     function snapshot() {
       return {
         index: p.index, playing: p.playing, speed: p.speed, realTime: p.realTime, followLive: p.followLive,
-        live: p.live, hopBusy: p.hopBusy, count: count(), maxGapMs: p.maxGapMs, catchingUp: p.catchingUp
+        live: p.live, hopBusy: p.hopBusy, count: count(), maxGapMs: p.maxGapMs, catchingUp: p.catchingUp,
+        nextInMs: p.playing && p.timer !== null ? Math.max(0, Math.round(p.dueAt - now())) : null
       };
     }
     function dispose() { reset(-1); }

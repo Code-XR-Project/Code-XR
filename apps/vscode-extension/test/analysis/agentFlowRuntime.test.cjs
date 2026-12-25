@@ -439,6 +439,36 @@ test('#1150 playback: an asked replay caps the real waits until it ends or the p
     assert.equal(playback.interval(), 40_000, 'the person moved the playhead');
 });
 
+test('#1469 playback: a page the room sends to a step in the middle of a long wait goes on with that wait', () => {
+    const steps = [{ at: 1000, turn: 0 }, { at: 2000, turn: 0 }, { at: 382_000, turn: 0 }, { at: 383_000, turn: 0 }];
+    let now = 0;
+    const page = () => {
+        const clock = fakeScheduler();
+        const playback = api.createPlayback({ ...clock, now: () => now, getCount: () => steps.length, getStepTiming: (index) => steps[index] });
+        playback.reset(-1);
+        return { playback, waits: () => clock.pending().map((timer) => timer.ms), fire: clock.fire };
+    };
+    const [host, guest, late] = [page(), page(), page()];
+    for (const each of [host, guest]) {
+        each.playback.play();
+        each.fire();
+        each.fire();
+        assert.deepEqual([each.playback.getState().index, each.waits()], [1, [380_000]]);
+    }
+    now = 180_000;
+    host.playback.setSpeed(2);
+    const told = plain(host.playback.getState());
+    assert.equal(told.nextInMs, 100_000);
+    api.followPlayback(guest.playback, told, {});
+    assert.deepEqual([guest.playback.getState().index, guest.waits()], [1, [100_000]], 'the one who was there');
+    api.followPlayback(late.playback, told, {});
+    assert.deepEqual([late.playback.getState().index, late.waits()], [1, [100_000]], 'who has just entered');
+    // A page of an older version says nothing of the wait: who plays there already goes on.
+    delete told.nextInMs;
+    api.followPlayback(guest.playback, told, {});
+    assert.deepEqual(guest.waits(), [100_000]);
+});
+
 test('playback: seeking, stepping and turn jumps never animate backwards', () => {
     const clock = fakeScheduler();
     const positions = [];
