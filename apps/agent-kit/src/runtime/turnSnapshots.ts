@@ -189,7 +189,7 @@ export class TurnSnapshots {
         }
         // A file that cannot be read keeps its previous version: the rest still counts.
         const grown = await this.grown(sessionId);
-        await this.git(sessionId, ['add', '-u', '--ignore-errors', '--pathspec-from-file=-', '--pathspec-file-nul'], ['.', ...grown.map((file) => `:(exclude,top,literal)${file}`)].join('\0')).catch(() => undefined);
+        await this.git(sessionId, ['add', '-u', '--ignore-errors', '--pathspec-from-file=-', '--pathspec-file-nul'], ['.', ...grown.map((file) => `:(exclude,literal)${file}`)].join('\0')).catch(() => undefined);
         const { kept, moved, leftOut } = this.chooseUntracked(sessionId, splitZero(await this.git(sessionId, ['ls-files', '-z', '--others', '--exclude-standard'])), grown);
         if (kept.length) {
             await this.git(sessionId, ['--literal-pathspecs', 'add', '--ignore-errors', '--pathspec-from-file=-', '--pathspec-file-nul'], kept.join('\0')).catch(() => undefined);
@@ -199,8 +199,22 @@ export class TurnSnapshots {
 
     /** The files kept before that changed and are too big by now: their contents would not be measured, and each prompt would copy them whole. */
     private async grown(sessionId: string): Promise<string[]> {
-        return splitZero(await this.git(sessionId, ['diff-files', '-z', '--name-only', '--relative', '--ignore-submodules']))
-            .filter((file) => (fs.lstatSync(path.join(this.root, file), { throwIfNoEntry: false })?.size ?? 0) > MAX_UNTRACKED_BYTES);
+        // A file written again with the same contents did not change: Git compares only dates below.
+        await this.git(sessionId, ['update-index', '-q', '--ignore-submodules', '--refresh']).catch(() => undefined);
+        const fields = splitZero(await this.git(sessionId, ['diff-files', '-z', '--name-status', '--relative', '--ignore-submodules']));
+        const states = fields.flatMap((state, i) => (i % 2 ? [] : [{ state, file: fields[i + 1] ?? '' }]));
+        // One in conflict is kept whatever its size: with it unmerged there is no tree at all.
+        const unmerged = new Set(states.filter(({ state }) => state === 'U').map(({ file }) => file));
+        return states.map(({ file }) => file).filter((file) => !unmerged.has(file) && (this.statOf(file)?.size ?? 0) > MAX_UNTRACKED_BYTES);
+    }
+
+    /** Undefined when it is gone, also when one of its folders is a file by now. */
+    private statOf(file: string): fs.Stats | undefined {
+        try {
+            return fs.lstatSync(path.join(this.root, file));
+        } catch {
+            return undefined;
+        }
     }
 
     /** Files kept before the project ignored them: Git still follows them in our index, and they are nobody's change. */
@@ -222,7 +236,7 @@ export class TurnSnapshots {
         // Asking the disk about each file takes time: beyond this many, what was left out is taken as it was (those without a state are new).
         const asBefore = new Set(files.filter((file) => before.get(file)).slice(MAX_UNTRACKED_FILES));
         const states = files.filter((file) => !asBefore.has(file)).flatMap((file) => {
-            const stat = fs.lstatSync(path.join(this.root, file), { throwIfNoEntry: false });
+            const stat = this.statOf(file);
             return stat ? [{ file, size: stat.size, state: `${stat.size} ${stat.mtimeMs}`, code: isSupportedExtension(path.extname(file)) }] : [];
         });
         const kept: string[] = [];
