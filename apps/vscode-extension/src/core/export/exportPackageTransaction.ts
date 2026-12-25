@@ -91,6 +91,13 @@ export async function pruneExportPackage(
         // Agent Flow is not in an export, and its datasets quote the person's
         // chat: they must not travel in a folder made to be shared (#1148).
         removeArtifact(stagingPath, 'agent-flow'),
+        // The other modes that only the live session has. Their datasets are
+        // dead weight in the copy and say what nobody chose to share: who
+        // knows which file, the task given to the agents, and files outside
+        // the analysed folder.
+        removeArtifact(stagingPath, 'forecast'),
+        removeArtifact(stagingPath, 'futures'),
+        removeArtifact(stagingPath, 'drilldown'),
         // Always regenerated when a git-backed mode was selected. Removing it
         // first prevents a failed export from inheriting an older timeline.
         removeArtifact(stagingPath, GIT_REVISIONS_FOLDER),

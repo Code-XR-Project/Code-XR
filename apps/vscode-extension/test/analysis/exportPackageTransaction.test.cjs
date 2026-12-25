@@ -51,6 +51,10 @@ test('export transaction prunes stale unselected modes and publishes atomically'
   write(source, 'README-EXPORT.md', 'old');
   write(source, 'agent-flow/agent-flow-1.json', '{"turns":[{"prompt":"private"}]}');
 
+  write(source, 'forecast/forecast-1.json', '{"knowledge":{"authors":[{"name":"A colleague"}]}}');
+  write(source, 'futures/futures.json', '{"session":{"task":"private"}}');
+  write(source, 'drilldown/drill-1.json', '[{"filePath":"/elsewhere/in/the/workspace.py"}]');
+
   const transaction = await beginExportPackageTransaction(source, destination);
   assert.equal(fs.existsSync(destination), false, 'final destination stays invisible during preparation');
   assert.equal(fs.existsSync(transaction.stagingPath), true);
@@ -67,6 +71,9 @@ test('export transaction prunes stale unselected modes and publishes atomically'
   assert.equal(fs.existsSync(path.join(transaction.stagingPath, 'codexr-export-manifest.json')), false);
 
   assert.equal(fs.existsSync(path.join(transaction.stagingPath, 'agent-flow')), false, 'the chat never travels in an export (#1148)');
+  for (const folder of ['forecast', 'futures', 'drilldown']) {
+    assert.equal(fs.existsSync(path.join(transaction.stagingPath, folder)), false, `${folder} needs the live session, so its data stays here`);
+  }
 
   await publishExportPackage(transaction);
   assert.equal(fs.existsSync(transaction.stagingPath), false);
