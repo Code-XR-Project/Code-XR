@@ -17,7 +17,7 @@ import type { AgentFlowDataset, AgentFlowEntity, AgentFlowFileFunctions, AgentFl
 import { buildAgentFlowDataset } from './agentFlowBuilder';
 import { buildAgentFlowForecast, type AgentFlowForecastState } from './agentFlowForecast';
 import type { CityLayout } from './agentFlowLayout';
-import { type AgentTraceSource, type DiscoveryOptions, listAgentTraceSources, onLiveAgentTraceSourcesChanged, summarizeSource } from './agentTraceSources';
+import { type AgentTraceSource, agentTraceSourcesWith, type DiscoveryOptions, listAgentTraceSources, onLiveAgentTraceSourcesChanged, summarizeSource } from './agentTraceSources';
 import type { AgentChatMessage } from './chatMessages';
 import { readAnalysisRows, readArtefact, rowPath } from '../artefacts/analysisRows';
 import type { JsonRecord } from '../common/jsonRecord';
@@ -219,7 +219,7 @@ export class AgentFlowService {
 
     /** Opens a source by id (from listSources). Throws a readable Error when it is gone. */
     public open(sourceId: string): AgentFlowEntity {
-        const source = listAgentTraceSources(this.options.root, this.options.discovery).find((candidate) => candidate.id === sourceId);
+        const source = agentTraceSourcesWith(this.options.root, sourceId, this.options.discovery).find((candidate) => candidate.id === sourceId);
         if (!source) {
             throw new Error('That agent session is no longer available. Refresh the list.');
         }
@@ -228,7 +228,7 @@ export class AgentFlowService {
 
     /** Deletes an ended Claude Code chat of this folder (#1139, claudeCodeChats.ts); closes it first when open. */
     public deleteSource(sourceId: string): DeletedClaudeCodeChat {
-        const source = listAgentTraceSources(this.options.root, this.options.discovery).find((candidate) => candidate.id === sourceId);
+        const source = agentTraceSourcesWith(this.options.root, sourceId, this.options.discovery).find((candidate) => candidate.id === sourceId);
         if (source && this.entity.sourceId === sourceId && !source.isLive()) { this.close(); }
         const deleted = deleteClaudeCodeChatOrExplain(this.options.root, source, this.options.discovery);
         this.setEntity({ sourcesRevision: (this.entity.sourcesRevision ?? 0) + 1 });

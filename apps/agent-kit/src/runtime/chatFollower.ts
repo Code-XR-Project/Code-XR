@@ -1,7 +1,7 @@
 import type { AgentFlowFollowInfo } from '@codexr/core/agent-context/agentActions';
 import { describeFollow, resolveFollow, type FollowCandidate, type FollowContext, type FollowResolution } from '@codexr/core/agent-flow/agentFlowFollow';
 import { followedAgentSessions, openAgentFlowInScenes, waitForAgentFlowScene } from '@codexr/core/agent-flow/agentFlowService';
-import { listAgentTraceSources, summarizeSource } from '@codexr/core/agent-flow/agentTraceSources';
+import { agentTraceSourcesWith, summarizeSource } from '@codexr/core/agent-flow/agentTraceSources';
 import { claudeCodeTranscriptFile } from '@codexr/core/agent-flow/sessionStores';
 
 /** Which chat the open scene follows in Agent Flow (#1124). */
@@ -24,7 +24,8 @@ const CLAUDE_CODE = 'claude-code:';
 /** What to do when a chat that was waited for has a transcript. */
 type Start = (target: string, sessionId: string) => Promise<void>;
 
-const sourcesOf = (target: string): FollowCandidate[] => listAgentTraceSources(target).map(summarizeSource);
+/** `asked`: a chat by its id, or what `follow` can be told instead. */
+const sourcesOf = (target: string, asked: string | null): FollowCandidate[] => agentTraceSourcesWith(target, `${CLAUDE_CODE}${asked ?? ''}`).map(summarizeSource);
 
 export class ChatFollower {
     private readonly options: ChatFollowerOptions;
@@ -67,7 +68,7 @@ export class ChatFollower {
     }
 
     private async switchTo(target: string, follow: string | null, show: boolean, since: number): Promise<void> {
-        const resolution = resolveFollow(follow, sourcesOf(target), this.options.context());
+        const resolution = resolveFollow(follow, sourcesOf(target, follow), this.options.context());
         let summary = describeFollow(resolution);
         let sourceId = resolution.sourceId;
         if (sourceId) {
@@ -144,7 +145,7 @@ export class ChatFollower {
                 this.stopWaiting();
                 return;
             }
-            if (claudeCodeTranscriptFile(sessionId) && resolveFollow(sessionId, sourcesOf(target)).exact) {
+            if (claudeCodeTranscriptFile(sessionId) && resolveFollow(sessionId, sourcesOf(target, sessionId)).exact) {
                 this.stopWaitingFor(sessionId);
                 void start(target, sessionId).catch(() => undefined);
             }

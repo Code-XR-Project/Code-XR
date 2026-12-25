@@ -325,6 +325,7 @@
   - Files with accents in their name count their recent commits, in the heat metric and in the hotspots ([#1344](https://github.com/Code-XR-Project/Code-XR/issues/1344)).
   - A set-up of the Python environment that was cut short is asked for again, instead of analysing without its packages (#1354).
   - Two answers that reach the scene at the same moment are both there (#1355).
+  - An old chat that is resumed opens in Agent Flow at once, also when the project has more than 25 newer ones (#1366).
 - **Server Configuration command and the Configure buttons** of a missing certificate: they ask for the mode and its files, and save them. They said that the configuration was updated and changed nothing.
 - **Guests from other networks are told that the session ended** however its server stops: also when its analysis is closed or launched again.
 - **Analysis settings** (#1241):

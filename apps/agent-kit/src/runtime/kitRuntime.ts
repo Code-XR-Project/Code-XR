@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { AgentActionError, type AgentActions, type AgentFlowFollowInfo, type AnalyzeRequest, type FocusFileOptions, type OpenSceneRequest, type PointInfo, type SceneInfo, type StopInfo } from '@codexr/core/agent-context/agentActions';
 import { agentOfClient, type FollowContext } from '@codexr/core/agent-flow/agentFlowFollow';
 import { replayAgentFlowInScenes } from '@codexr/core/agent-flow/agentFlowService';
-import { listAgentTraceSources } from '@codexr/core/agent-flow/agentTraceSources';
+import { agentTraceSourcesWith } from '@codexr/core/agent-flow/agentTraceSources';
 import { readMetrics, type FileMetrics } from '@codexr/core/agent-context/analysisFiles';
 import { NO_SCENE_STATE, writeLiveState } from '@codexr/core/agent-context/analysisState';
 import { AnalysisOrchestrator } from '@codexr/core/analysis/analysisOrchestrator';
@@ -566,7 +566,7 @@ export class KitRuntime implements AgentActions {
         await this.ready;
         const scene = this.sceneOrExplain();
         const sourceId = `claude-code:${sessionId}`;
-        if (!listAgentTraceSources(scene.target).some((source) => source.id === sourceId)) {
+        if (!agentTraceSourcesWith(scene.target, sourceId).some((source) => source.id === sourceId)) {
             throw new AgentActionError('This chat has no turn to replay yet.', { expected: true });
         }
         if (replayAgentFlowInScenes(scene.target, sourceId, turns) === 0) {
