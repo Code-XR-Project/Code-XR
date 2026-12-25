@@ -1,0 +1,36 @@
+"""Lines that count as comments in Perl and Lua (holiday audit, round 2), counted by hand."""
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+for extra in ('src', 'src/utils', 'src/tools'):
+    path = str(Path(__file__).resolve().parents[2] / extra)
+    if path not in sys.path:
+        sys.path.insert(0, path)
+
+from python_comment_analyzer import analyze_comments  # noqa: E402
+
+
+class CommentLinesTest(unittest.TestCase):
+
+    def count(self, extension, source):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / f'sample{extension}'
+            target.write_text(source, encoding='utf-8')
+            return analyze_comments(str(target))['commentLines']
+
+    def test_perl_documentation(self):
+        source = 'package A;\n# one\nsub f { 1 }  # two\n\n=head1 NAME\n\nA - a thing\n\n=cut\n\n' \
+                 'my $s = "# no";\n$x =~ s#a#b#;\n1;\n__END__\n\n=head1 MORE\n\nText\n'
+        self.assertEqual(self.count('.pm', source), 2 + 3 + 2)
+
+    def test_lua_comments_after_code(self):
+        source = 'local a = 1  -- one\n-- two\nlocal s = "-- no"\n--[[ three\nfour ]]\nlocal t = [[\n-- no\n]]\n' \
+                 '--[==[ five\n ]] six\n]==]\n'
+        self.assertEqual(self.count('.lua', source), 7)
+
+
+if __name__ == '__main__':
+    unittest.main()

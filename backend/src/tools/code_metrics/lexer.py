@@ -156,13 +156,14 @@ class Lexer:
     # ------------------------------------------------------------------
     def tokenize(self, text: str) -> list[Token]:
         cfg = self.config
+        self.comment_lines: set[int] = set()
         text = text.replace('\r\n', '\n').replace('\r', '\n')
         if cfg.php_tags:
             text = _blank_outside_php(text)
         if cfg.fixed_form_comments:
             text = _blank_fixed_form_comments(text)
         if cfg.line_block_comments:
-            text = _blank_line_blocks(text, cfg.line_block_comments)
+            text = _blank_line_blocks(text, cfg.line_block_comments, self.comment_lines)
 
         if cfg.heredocs:
             text = _blank_heredocs(text)
@@ -170,7 +171,6 @@ class Lexer:
             data = re.search(cfg.data_section, text, re.MULTILINE)
             text = text[:data.start()] if data else text
         tokens: list[Token] = []
-        self.comment_lines: set[int] = set()
         n = len(text)
         i = 0
         line = 1
@@ -689,7 +689,8 @@ def _blank_fixed_form_comments(text: str) -> str:
     return '\n'.join(lines)
 
 
-def _blank_line_blocks(text: str, pairs: tuple[tuple[str, str], ...]) -> str:
+def _blank_line_blocks(text: str, pairs: tuple[tuple[str, str], ...], found: set[int]) -> str:
+    """The text without its `=pod ... =cut` blocks; `found` gets their lines that are not blank."""
     lines = text.split('\n')
     inside: str | None = None
     for index, line in enumerate(lines):
@@ -697,10 +698,13 @@ def _blank_line_blocks(text: str, pairs: tuple[tuple[str, str], ...]) -> str:
             for opener, closer in pairs:
                 if re.match(opener, line):
                     inside = closer
+                    found.add(index + 1)
                     lines[index] = ''
                     break
         else:
             if re.match(inside, line):
                 inside = None
+            if line.strip():
+                found.add(index + 1)
             lines[index] = ''
     return '\n'.join(lines)
