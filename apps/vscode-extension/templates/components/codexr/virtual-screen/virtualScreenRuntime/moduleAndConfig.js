@@ -412,6 +412,7 @@
       chromeHideTimer: null,
       signalingSocket: null,
       signalingReconnectTimer: null,
+      foldedByStop: false,
       peerConnections: new Map(),
       remoteStream: null,
       activeBroadcasterId: '',

@@ -35,10 +35,14 @@
     // Fenced blocks (``` or ~~~), whatever is inside: code, diffs, terminal output.
     source = source.replace(/(^|\n)[ \t]*(```|~~~)[^\n]*\n[\s\S]*?(\n[ \t]*\2[ \t]*(?=\n|$)|$)/g, function () { cut = true; return '\n'; });
     var kept = [];
+    // Inside a list four spaces are a point of a point, and only more than that is code (#1400).
+    var inList = false;
     source.split('\n').forEach(function (line) {
       var trimmed = line.trim();
+      if (/^ {0,3}\S/.test(line)) { inList = /^([-*+]|\d+[.)])\s/.test(trimmed); }
+      var isIndentedCode = inList ? /^( {8}|\t\t)(?!\s*([-*+]|\d+[.)])\s)\s*\S/.test(line) : /^( {4}|\t)\S/.test(line);
       // Tables, rules, indented code, prompts and diff lines are not prose.
-      if (/^\|/.test(trimmed) || /^([-*_])\1{2,}$/.test(trimmed) || /^( {4}|\t)\S/.test(line) || /^(\$|>>>|PS>|[+-]{1}\s*[{}();=]|@@)/.test(trimmed)) {
+      if (/^\|/.test(trimmed) || /^([-*_])\1{2,}$/.test(trimmed) || isIndentedCode || /^(\$|>>>|PS>|[+-]{1}\s*[{}();=]|@@)/.test(trimmed)) {
         if (trimmed) { cut = true; }
         return;
       }

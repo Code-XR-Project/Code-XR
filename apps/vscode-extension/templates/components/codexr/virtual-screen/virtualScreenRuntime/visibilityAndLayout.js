@@ -305,6 +305,10 @@
         return api;
       }
       state.idleContentActive = !!active;
+      if (active && refs.foldedByStop && isMinimized()) {
+        expand();
+        return api;
+      }
       layout();
       refreshUi();
       return api;
