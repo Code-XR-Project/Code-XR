@@ -25,6 +25,7 @@ interface TurnRecord {
 const MAX_TURNS = 20;
 const PROMPT_CHARS = 200;
 const KEEP_MS = 7 * 24 * 3600 * 1000;
+const STALE_LOCK_MS = 10_000;
 /** Untracked files over this, or beyond this many, are data or build output more often than code. */
 const MAX_UNTRACKED_BYTES = 2 * 1024 * 1024;
 const MAX_UNTRACKED_FILES = 5000;
@@ -118,7 +119,8 @@ export class TurnSnapshots {
         }
         this.pruned = true;
         for (const id of fs.readdirSync(this.dir)) {
-            const used = fs.statSync(this.recordsFile(id), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+            // The folder's own date too: another window may be keeping its chat's first prompt right now (#1264).
+            const used = Math.max(...[this.recordsFile(id), path.join(this.dir, id)].map((file) => fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0));
             if (Date.now() - used > KEEP_MS) {
                 fs.rmSync(path.join(this.dir, id), { recursive: true, force: true });
             }
@@ -138,6 +140,11 @@ export class TurnSnapshots {
         const own = path.join(this.dir, sessionId);
         if (!fs.existsSync(path.join(own, 'index'))) {
             await this.prepare(own);
+        }
+        // Ours run one at a time: an old lock is of a Git that was killed, and every next one would fail (#1264).
+        const lock = path.join(own, 'index.lock');
+        if (Date.now() - (fs.statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? Infinity) > STALE_LOCK_MS) {
+            fs.rmSync(lock, { force: true });
         }
         // A file that cannot be read keeps its previous version: the rest still counts.
         await this.git(sessionId, ['add', '-u', '--ignore-errors', '--', '.']).catch(() => undefined);

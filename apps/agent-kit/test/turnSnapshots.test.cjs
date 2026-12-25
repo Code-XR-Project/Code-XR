@@ -94,3 +94,32 @@ test('a project that is a folder of the repository only sees its own files', asy
     f.write('top.py', 'top\n');
     assert.deepEqual(named(await turns.turn('chat-1', 1)), [['a.py', 'a = 1\n', 'a = 2\n']]);
 });
+
+test('#1264: a second window that starts does not take away the chat whose first prompt is being kept; one unused for a week goes', async () => {
+    const f = repository();
+    f.turns.enable();
+    const old = new Date(Date.now() - 8 * 24 * 3600 * 1000);
+    fs.mkdirSync(path.join(f.dir, 'old', 'objects'), { recursive: true });
+    fs.writeFileSync(path.join(f.dir, 'old', 'turns.json'), '[]');
+    fs.utimesSync(path.join(f.dir, 'old', 'turns.json'), old, old);
+    fs.utimesSync(path.join(f.dir, 'old'), old, old);
+    // As the first window has it before Git ends: a folder without its turns.json.
+    fs.mkdirSync(path.join(f.dir, 'chat-1', 'objects'), { recursive: true });
+    await new TurnSnapshots(f.root, f.dir).promptSent('chat-2', 'from the second window');
+    assert.deepEqual(fs.readdirSync(f.dir).sort(), ['chat-1', 'chat-2']);
+});
+
+test('#1264: a lock left by a Git that was killed does not end the turns of the chat; a new one is somebody\'s', async () => {
+    const f = repository();
+    f.turns.enable();
+    await f.turns.promptSent('chat-1', 'one');
+    const lock = path.join(f.dir, 'chat-1', 'index.lock');
+    fs.writeFileSync(lock, '');
+    const before = new Date(Date.now() - 60_000);
+    fs.utimesSync(lock, before, before);
+    f.write('src/a.py', 'a = 2\n');
+    assert.deepEqual(named(await f.turns.turn('chat-1', 1)), [['src/a.py', 'a = 1\n', 'a = 2\n']]);
+    fs.writeFileSync(lock, '');
+    await assert.rejects(f.turns.turn('chat-1', 1), /index\.lock/);
+    assert.equal(fs.existsSync(lock), true);
+});

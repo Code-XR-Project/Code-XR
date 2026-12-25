@@ -303,6 +303,7 @@
   - A second Claude window that opens or closes no longer leaves the first one saying that no analysis is open (#1261).
   - Two windows that type `/code-xr` at the same time, or while the scene is still being analysed, share one scene (#1262).
   - A window suspended with Ctrl+Z no longer leaves `/code-xr` waiting for ever in the others: they go on after 3 seconds, and it is not closed (#1263).
+  - `/code-xr turn` no longer loses the first turn of a chat when another window opens, nor all of them after Claude Code was killed (#1264).
 - **Server Configuration command and the Configure buttons** of a missing certificate: they ask for the mode and its files, and save them. They said that the configuration was updated and changed nothing.
 - **Guests from other networks are told that the session ended** however its server stops: also when its analysis is closed or launched again.
 - **Analysis settings** (#1241):
