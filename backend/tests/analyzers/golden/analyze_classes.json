@@ -1421,7 +1421,7 @@
  },
  ".java": {
   "file": "sample.java",
-  "classCount": 86,
+  "classCount": 90,
   "classes": [
    {
     "name": "N16x",
@@ -1852,12 +1852,32 @@
     "name": "N82x",
     "type": "record",
     "line": 99
+   },
+   {
+    "name": "N40x",
+    "type": "modified_type",
+    "line": 54
+   },
+   {
+    "name": "N84x",
+    "type": "modified_type",
+    "line": 101
+   },
+   {
+    "name": "N85x",
+    "type": "modified_type",
+    "line": 102
+   },
+   {
+    "name": "N121x",
+    "type": "modified_type",
+    "line": 144
    }
   ]
  },
  ".scala": {
   "file": "sample.scala",
-  "classCount": 49,
+  "classCount": 58,
   "classes": [
    {
     "name": "N1x",
@@ -2103,12 +2123,57 @@
     "name": "N48x",
     "type": "implicit_object",
     "line": 62
+   },
+   {
+    "name": "N17x",
+    "type": "modified_type",
+    "line": 30
+   },
+   {
+    "name": "N18x",
+    "type": "modified_type",
+    "line": 31
+   },
+   {
+    "name": "N60x",
+    "type": "modified_type",
+    "line": 77
+   },
+   {
+    "name": "N61x",
+    "type": "modified_type",
+    "line": 78
+   },
+   {
+    "name": "N102x",
+    "type": "modified_type",
+    "line": 122
+   },
+   {
+    "name": "N104x",
+    "type": "modified_type",
+    "line": 124
+   },
+   {
+    "name": "N123x",
+    "type": "modified_type",
+    "line": 146
+   },
+   {
+    "name": "N129x",
+    "type": "modified_type",
+    "line": 152
+   },
+   {
+    "name": "N159x",
+    "type": "modified_type",
+    "line": 188
    }
   ]
  },
  ".sc": {
   "file": "sample.sc",
-  "classCount": 49,
+  "classCount": 58,
   "classes": [
    {
     "name": "N1x",
@@ -2354,6 +2419,51 @@
     "name": "N48x",
     "type": "implicit_object",
     "line": 62
+   },
+   {
+    "name": "N17x",
+    "type": "modified_type",
+    "line": 30
+   },
+   {
+    "name": "N18x",
+    "type": "modified_type",
+    "line": 31
+   },
+   {
+    "name": "N60x",
+    "type": "modified_type",
+    "line": 77
+   },
+   {
+    "name": "N61x",
+    "type": "modified_type",
+    "line": 78
+   },
+   {
+    "name": "N102x",
+    "type": "modified_type",
+    "line": 122
+   },
+   {
+    "name": "N104x",
+    "type": "modified_type",
+    "line": 124
+   },
+   {
+    "name": "N123x",
+    "type": "modified_type",
+    "line": 146
+   },
+   {
+    "name": "N129x",
+    "type": "modified_type",
+    "line": 152
+   },
+   {
+    "name": "N159x",
+    "type": "modified_type",
+    "line": 188
    }
   ]
  },
@@ -3639,7 +3749,7 @@
  },
  ".cs": {
   "file": "sample.cs",
-  "classCount": 93,
+  "classCount": 94,
   "classes": [
    {
     "name": "N16x",
@@ -4105,6 +4215,11 @@
     "name": "N85x",
     "type": "static_class",
     "line": 102
+   },
+   {
+    "name": "N32x",
+    "type": "modified_type",
+    "line": 45
    }
   ]
  },
@@ -5917,7 +6032,7 @@
  },
  ".swift": {
   "file": "sample.swift",
-  "classCount": 58,
+  "classCount": 68,
   "classes": [
    {
     "name": "N1x",
@@ -6208,6 +6323,56 @@
     "name": "N124x",
     "type": "final_class",
     "line": 147
+   },
+   {
+    "name": "N19x",
+    "type": "modified_type",
+    "line": 32
+   },
+   {
+    "name": "N25x",
+    "type": "modified_type",
+    "line": 38
+   },
+   {
+    "name": "N26x",
+    "type": "modified_type",
+    "line": 39
+   },
+   {
+    "name": "N34x",
+    "type": "modified_type",
+    "line": 47
+   },
+   {
+    "name": "N69x",
+    "type": "modified_type",
+    "line": 86
+   },
+   {
+    "name": "N70x",
+    "type": "modified_type",
+    "line": 87
+   },
+   {
+    "name": "N72x",
+    "type": "modified_type",
+    "line": 89
+   },
+   {
+    "name": "N74x",
+    "type": "modified_type",
+    "line": 91
+   },
+   {
+    "name": "N75x",
+    "type": "modified_type",
+    "line": 92
+   },
+   {
+    "name": "N77x",
+    "type": "modified_type",
+    "line": 94
    }
   ]
  },
@@ -6405,7 +6570,7 @@
  },
  ".kt": {
   "file": "sample.kt",
-  "classCount": 53,
+  "classCount": 74,
   "classes": [
    {
     "name": "N1x",
@@ -6671,12 +6836,117 @@
     "name": "N130x",
     "type": "value_class",
     "line": 153
+   },
+   {
+    "name": "N16x",
+    "type": "modified_type",
+    "line": 29
+   },
+   {
+    "name": "N17x",
+    "type": "modified_type",
+    "line": 30
+   },
+   {
+    "name": "N18x",
+    "type": "modified_type",
+    "line": 31
+   },
+   {
+    "name": "N21x",
+    "type": "modified_type",
+    "line": 34
+   },
+   {
+    "name": "N22x",
+    "type": "modified_type",
+    "line": 35
+   },
+   {
+    "name": "N23x",
+    "type": "modified_type",
+    "line": 36
+   },
+   {
+    "name": "N32x",
+    "type": "modified_type",
+    "line": 45
+   },
+   {
+    "name": "N34x",
+    "type": "modified_type",
+    "line": 47
+   },
+   {
+    "name": "N59x",
+    "type": "modified_type",
+    "line": 76
+   },
+   {
+    "name": "N60x",
+    "type": "modified_type",
+    "line": 77
+   },
+   {
+    "name": "N61x",
+    "type": "modified_type",
+    "line": 78
+   },
+   {
+    "name": "N62x",
+    "type": "modified_type",
+    "line": 79
+   },
+   {
+    "name": "N64x",
+    "type": "modified_type",
+    "line": 81
+   },
+   {
+    "name": "N65x",
+    "type": "modified_type",
+    "line": 82
+   },
+   {
+    "name": "N66x",
+    "type": "modified_type",
+    "line": 83
+   },
+   {
+    "name": "N67x",
+    "type": "modified_type",
+    "line": 84
+   },
+   {
+    "name": "N101x",
+    "type": "modified_type",
+    "line": 121
+   },
+   {
+    "name": "N102x",
+    "type": "modified_type",
+    "line": 122
+   },
+   {
+    "name": "N103x",
+    "type": "modified_type",
+    "line": 123
+   },
+   {
+    "name": "MetricBox",
+    "type": "modified_type",
+    "line": 271
+   },
+   {
+    "name": "JavaMetrics",
+    "type": "modified_type",
+    "line": 414
    }
   ]
  },
  ".kts": {
   "file": "sample.kts",
-  "classCount": 53,
+  "classCount": 74,
   "classes": [
    {
     "name": "N1x",
@@ -6942,6 +7212,111 @@
     "name": "N130x",
     "type": "value_class",
     "line": 153
+   },
+   {
+    "name": "N16x",
+    "type": "modified_type",
+    "line": 29
+   },
+   {
+    "name": "N17x",
+    "type": "modified_type",
+    "line": 30
+   },
+   {
+    "name": "N18x",
+    "type": "modified_type",
+    "line": 31
+   },
+   {
+    "name": "N21x",
+    "type": "modified_type",
+    "line": 34
+   },
+   {
+    "name": "N22x",
+    "type": "modified_type",
+    "line": 35
+   },
+   {
+    "name": "N23x",
+    "type": "modified_type",
+    "line": 36
+   },
+   {
+    "name": "N32x",
+    "type": "modified_type",
+    "line": 45
+   },
+   {
+    "name": "N34x",
+    "type": "modified_type",
+    "line": 47
+   },
+   {
+    "name": "N59x",
+    "type": "modified_type",
+    "line": 76
+   },
+   {
+    "name": "N60x",
+    "type": "modified_type",
+    "line": 77
+   },
+   {
+    "name": "N61x",
+    "type": "modified_type",
+    "line": 78
+   },
+   {
+    "name": "N62x",
+    "type": "modified_type",
+    "line": 79
+   },
+   {
+    "name": "N64x",
+    "type": "modified_type",
+    "line": 81
+   },
+   {
+    "name": "N65x",
+    "type": "modified_type",
+    "line": 82
+   },
+   {
+    "name": "N66x",
+    "type": "modified_type",
+    "line": 83
+   },
+   {
+    "name": "N67x",
+    "type": "modified_type",
+    "line": 84
+   },
+   {
+    "name": "N101x",
+    "type": "modified_type",
+    "line": 121
+   },
+   {
+    "name": "N102x",
+    "type": "modified_type",
+    "line": 122
+   },
+   {
+    "name": "N103x",
+    "type": "modified_type",
+    "line": 123
+   },
+   {
+    "name": "MetricBox",
+    "type": "modified_type",
+    "line": 271
+   },
+   {
+    "name": "JavaMetrics",
+    "type": "modified_type",
+    "line": 414
    }
   ]
  },
@@ -7281,7 +7656,7 @@
  },
  ".vue": {
   "file": "sample.vue",
-  "classCount": 55,
+  "classCount": 58,
   "classes": [
    {
     "name": "N1x",
@@ -7557,6 +7932,21 @@
     "name": "N155x",
     "type": "exported_enum",
     "line": 175
+   },
+   {
+    "name": "N13x",
+    "type": "modified_type",
+    "line": 17
+   },
+   {
+    "name": "N14x",
+    "type": "modified_type",
+    "line": 18
+   },
+   {
+    "name": "N15x",
+    "type": "modified_type",
+    "line": 19
    }
   ]
  },
@@ -9173,7 +9563,7 @@
  },
  ".Vue": {
   "file": "sample.Vue",
-  "classCount": 55,
+  "classCount": 58,
   "classes": [
    {
     "name": "N1x",
@@ -9449,6 +9839,21 @@
     "name": "N155x",
     "type": "exported_enum",
     "line": 175
+   },
+   {
+    "name": "N13x",
+    "type": "modified_type",
+    "line": 17
+   },
+   {
+    "name": "N14x",
+    "type": "modified_type",
+    "line": 18
+   },
+   {
+    "name": "N15x",
+    "type": "modified_type",
+    "line": 19
    }
   ]
  }

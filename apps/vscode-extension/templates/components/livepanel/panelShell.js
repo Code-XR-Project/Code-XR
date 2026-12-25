@@ -177,6 +177,11 @@ function createLivePanelLiveChannel(options) {
     options.historicalPanel.syncStatus();
   }
 
+  // An exported copy has no server: its numbers are final, not "Disconnected".
+  if (window.codexrOfflineExport) {
+    return null;
+  }
+
   trace(`${label}: Initializing the live channel...`);
   try {
     if (!window.CodeXRLiveChannel) {

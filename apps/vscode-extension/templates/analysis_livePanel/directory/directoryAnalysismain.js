@@ -618,15 +618,6 @@ function hasMaintainability(file) {
 // Update complexity distribution based on file-level average CCN
 function updateComplexityDistribution() {
   try {
-    if (!fileData || fileData.length === 0) {
-      // No files to analyze, set all counts to 0
-      document.getElementById('simple-count').textContent = '0';
-      document.getElementById('moderate-count').textContent = '0';
-      document.getElementById('complex-count').textContent = '0';
-      document.getElementById('very-complex-count').textContent = '0';
-      return;
-    }
-
     const distribution = countFilesByBand();
 
     // Update the counts

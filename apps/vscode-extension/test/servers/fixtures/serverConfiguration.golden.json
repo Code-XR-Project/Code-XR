@@ -418,8 +418,7 @@
         "kind": "warning",
         "message": "This will reset all server configuration to default values. Are you sure?",
         "items": [
-          "Reset to Default",
-          "Cancel"
+          "Reset to Default"
         ]
       }
     ],
@@ -436,8 +435,7 @@
         "kind": "warning",
         "message": "This will reset all server configuration to default values. Are you sure?",
         "items": [
-          "Reset to Default",
-          "Cancel"
+          "Reset to Default"
         ]
       },
       {

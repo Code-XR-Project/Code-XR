@@ -27,7 +27,35 @@ The ones that matter most:
 - A project with a file called `venv.py` or `json.py` had it executed by the Python set-up, which then failed.
 - An export made on Windows contained the name of the user.
 
-## Numbers
+## Round 2
+
+Three fresh auditors: real pages in Chromium, a whole working day in a real VS Code, and the metrics of the 28 languages against independent parsers. A reviewer then compared the versions over 26,000 real files.
+
+| Issue | Area | Fixes |
+|---|---|---|
+| #1404 | Functions and classes of modern code | 10 |
+| #1405 | LivePanel | 7 |
+| #1406 | Charts, exports, Open in editor | 5 |
+| #1407 | A working day in VS Code | 7 |
+
+- **The published numbers of functions and classes change**, because they were wrong in ordinary modern code. Examples from open source projects, before and after:
+
+| Language | Before | After |
+|---|---|---|
+| Erlang (13,591 functions) | 1,630 missing | 0 |
+| C# (7,400) | 601 missing, 276 invented | 0 |
+| Dart (2,186) | 295 missing | 1 |
+| TypeScript (5,344) | 212 missing, 185 invented, 106 with a wrong end | 14, 1, 1 |
+| Ruby (19,015) | 281 invented, 363 with a wrong end | 0, 2 |
+| Types of C# / Java / Swift | 268 of 934 / 808 of 2,258 / 986 of 2,914 missing | 1 / 0 / 9 |
+
+  Python, the functions of C, and Go were right or nearly. The speed is the one before the round, within about 10 %, and 50 KB of nested calls take less than a second (10 to 17 s before).
+- Comparing in the LivePanel always ended in "HTTP 404", and one changed function marked all those of its file.
+- Reloading VS Code during an analysis left Python running on several cores.
+- With two windows, a server setting changed in one brought back the old ones of the other.
+- Memory after five rounds of opening and closing 11 analyses: 53 to 58 MB of heap, no process, server or watcher left.
+
+## Numbers of round 1
 
 4 shared cores, Linux. Repositories: Django (3,037 source files), Kubernetes (18,487), TypeScript (70,138 files on disk).
 
@@ -61,6 +89,11 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 - A build that writes sources without a pause delays the update.
 - Two windows that set Python up at once: a computer that sleeps in the middle may let the second one start before the first ends.
 - A tool that rewrites a file every few tenths of a second holds back the function metrics of the others.
+- Scala 3 without braces: a body of several indented lines ends after the first one. It needs a mode of its own in the analyzer.
+- Functions inside a template literal of JavaScript are not counted (the specification makes the template one token).
+- A chart in cylinders disappears if its metric becomes zero in every file while it is open. It comes back with the values.
+- An analysis whose target was deleted shows two raw error messages.
+- With a damaged settings file the log repeats the same error until a setting is saved.
 - `activeAnalyses.*` and `activeServers.*` commands from the palette, without an item selected, only say that nothing is selected or fail.
 
 ## Decisions for the maintainer
@@ -71,10 +104,13 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 4. Saving a style sheet or a `.jsx` file brings it into a live folder analysis, and a new analysis does not include it. A test keeps it so as a decision of 1.3.0.
 5. With several folders open, Project Structure and Files by Language show only the first.
 6. A Python error blocks the whole side bar, Agent Flow included, which does not need Python.
+7. The theme chosen in the LivePanel is lost when the page is loaded again: the configured one wins.
+8. The clock of the LivePanel is the date of the newest file, without a label. It reads like the time of the analysis.
+9. Go counts `type X struct` twice, Swift and Kotlin getters are not functions, and `.jsx` is not analysed. All are definitions, not errors.
 
 ## Not verified
 
-- Windows and macOS: nothing ran there. Their fixes were tested by simulation: long command lines, renames over open files, line endings, drive letters.
+- macOS: nothing ran there. Windows: only the test suites, on GitHub. Long command lines, renames over open files and drive letters were tested by simulation.
 - A disk that is really full, Git in another language, and a slow network during the set-up.
 - Scenes with a headset.
 

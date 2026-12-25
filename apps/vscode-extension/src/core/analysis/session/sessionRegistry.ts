@@ -180,7 +180,7 @@ export class UnifiedSessionRegistry {
     ): { outputDirectory: string; outputPath: string } {
         const storageUri = params.context.storageUri;
         if (!storageUri) {
-            throw new Error('Workspace storage URI is not available');
+            throw new Error('Open a folder first: Code-XR keeps an analysis with the folder that is open in the window.');
         }
 
         const outputDirectory = `${path.parse(targetName).name}_${params.analysisMode}_${params.targetType}_${id}`;

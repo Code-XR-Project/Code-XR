@@ -144,6 +144,46 @@
     });
   }
 
+  /** Whether another chart would have no row to draw with this mapping, over the source it would read. */
+  function opensEmpty(config, chartId, mappingSnapshot) {
+    return getChartEntities(config).some(function (chartEntity) {
+      var owned = resolveEntityOwnedChartSource(chartEntity, chartId);
+      var sourceId = owned ? owned.from : getChartFromSource(chartId, readCurrentChartData(chartEntity));
+      var record = sourceId ? ensureChartDataSlice(getSourceIdFromSliceId(sourceId) || sourceId) : null;
+      return !!record?.rows?.length
+        && computeChartDataSlice(chartId, record.rows, mappingSnapshot).length === 0;
+    });
+  }
+
+  /**
+   * The mapping a chart can open with: the given one, or the same with a size
+   * that has values when it is zero in every row (a folder of HTML has lines,
+   * not functions). Null when nothing can be drawn: BabiaXR throws half-way,
+   * with the previous chart already gone.
+   */
+  function getDrawableMapping(config, chartId, mappingSnapshot) {
+    if (!opensEmpty(config, chartId, mappingSnapshot)) {
+      return mappingSnapshot;
+    }
+    var sizes = getChartDimensionDefs(config, chartId).filter(function (dimension) {
+      return dimension && dimension.valueRule === 'numeric-positive';
+    });
+    for (var i = 0; i < sizes.length; i += 1) {
+      var options = getDimensionsForChart(config, chartId).find(function (dimension) {
+        return dimension && dimension.id === sizes[i].id;
+      });
+      var fields = (options && options.fields) || [];
+      for (var j = 0; j < fields.length; j += 1) {
+        var candidate = cloneMapping(mappingSnapshot);
+        candidate[sizes[i].id] = fields[j];
+        if (!opensEmpty(config, chartId, candidate)) {
+          return candidate;
+        }
+      }
+    }
+    return null;
+  }
+
   function applyChartDataSliceRows(record) {
     if (!record || !record.el || !Array.isArray(record.rows) || !record.lastChartId) {
       return;

@@ -29,6 +29,8 @@ export interface ChatSyncWatcherOptions<T extends ChatSyncTarget> {
 
 interface KeyState {
     signature: string | null;
+    /** The store as the last pass left it, when it moved during that pass. */
+    movedTo: string | null;
     lastRun: number;
     running: boolean;
     /** The last failure, logged once until it changes. */
@@ -85,7 +87,7 @@ export class ChatSyncWatcher<T extends ChatSyncTarget> {
                     }
                     const key = `${tool}\n${target.root}`;
                     live.add(key);
-                    const state = this.keys.get(key) ?? { signature: null, lastRun: 0, running: false, lastError: null };
+                    const state = this.keys.get(key) ?? { signature: null, movedTo: null, lastRun: 0, running: false, lastError: null };
                     this.keys.set(key, state);
                     if (state.running || now - state.lastRun < (this.options.minIntervalMs ?? 8000)) {
                         continue;
@@ -97,8 +99,12 @@ export class ChatSyncWatcher<T extends ChatSyncTarget> {
                     state.running = true;
                     state.lastRun = now;
                     passes.push(this.options.sync(target, tool).then(() => {
-                        // The pass itself may have moved the store (the agent writes as it lists): look again from there.
-                        state.signature = (this.options.signature ?? ((t, r) => storeSignature(t, r)))(tool, target.root);
+                        // Moved during the pass: by the tool, after the agent had listed, or by the agent as it lists.
+                        // One more pass tells them apart: if it starts from there, only the agent is writing.
+                        const after = (this.options.signature ?? ((t, r) => storeSignature(t, r)))(tool, target.root);
+                        const again = after !== signature && signature !== state.movedTo;
+                        state.movedTo = after === signature ? null : after;
+                        state.signature = again ? signature : after;
                         state.lastError = null;
                     }, (error: unknown) => {
                         // Keep the signature: the next change of the store tries again, not every tick.

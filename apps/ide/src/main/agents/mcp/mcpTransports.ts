@@ -112,12 +112,16 @@ function parseMessage(text: string): JsonRpcMessage | null {
     }
 }
 
+/** Why a connection closed when a remote server forgot its session (it restarted): connecting again is enough. */
+export const SESSION_ENDED = 'The MCP server ended the session.';
+
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
 /** Streamable HTTP: each message is a POST; answers come back as JSON or as an SSE stream on that POST. */
 export function httpTransport(url: string, token: () => string | undefined, fetchImpl: Fetch = (input, init) => fetch(input, init)): McpTransport {
     let sessionId: string | null = null;
     let deliver: (message: JsonRpcMessage) => void = () => undefined;
+    let ended: (reason: string) => void = () => undefined;
     let closed = false;
     const controller = new AbortController();
     const headers = (): Record<string, string> => {
@@ -131,8 +135,9 @@ export function httpTransport(url: string, token: () => string | undefined, fetc
         };
     };
     return {
-        start(onMessage) {
+        start(onMessage, onClose) {
             deliver = onMessage;
+            ended = onClose;
             return Promise.resolve();
         },
         async send(message) {
@@ -147,6 +152,11 @@ export function httpTransport(url: string, token: () => string | undefined, fetc
             if (response.status === 401 || response.status === 403) {
                 throw new Error(`The MCP server refused the request (HTTP ${response.status}); check its token.`);
             }
+            if (response.status === 404 && sessionId) {
+                sessionId = null;
+                ended(SESSION_ENDED);
+                throw new Error(SESSION_ENDED);
+            }
             if (!response.ok) {
                 throw new Error(`The MCP server answered HTTP ${response.status}.`);
             }
@@ -156,7 +166,7 @@ export function httpTransport(url: string, token: () => string | undefined, fetc
             }
             if (type.includes('text/event-stream')) {
                 // Read on in the background: the answer arrives through `deliver`.
-                void readEvents(response, deliver).catch(() => undefined);
+                void answeredBy(response, message, deliver);
                 return;
             }
             const text = await response.text();
@@ -178,6 +188,18 @@ export function httpTransport(url: string, token: () => string | undefined, fetc
             controller.abort();
         },
     };
+}
+
+/** Reads the stream that answers `message`; one that ends or breaks without the answer fails it, instead of leaving it to its timeout. */
+async function answeredBy(response: Response, message: JsonRpcMessage, deliver: (message: JsonRpcMessage) => void): Promise<void> {
+    let answered = message.method === undefined || message.id === undefined;
+    await readEvents(response, (received) => {
+        answered ||= received.method === undefined && received.id === message.id;
+        deliver(received);
+    }).catch(() => undefined);
+    if (!answered) {
+        deliver({ jsonrpc: '2.0', id: message.id ?? null, error: { code: -32000, message: 'The connection to the MCP server was lost before it answered.' } });
+    }
 }
 
 /** Delivers each `data:` event of an SSE stream as a JSON-RPC message. */

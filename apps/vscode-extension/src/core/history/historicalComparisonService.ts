@@ -6,6 +6,7 @@ import { UnifiedSessionRegistry } from '../analysis/session/sessionRegistry';
 import { decorateDirectoryEntries } from './gitAnalysisShared';
 import { CachedPayload, GitAnalysisSessionContext } from './gitAnalysisSessionContext';
 import { JobRunner, JobTicket } from '../analysis/launch/jobRunner';
+import { entriesHaveMetricChanges } from './historicalEntryChanges';
 import { describeComparisonStatus } from './historicalComparisonStatus';
 import { GitRepositoryService } from './gitRepositoryService';
 import { GitAnalysisSourceCatalog } from './gitAnalysisEligibility';
@@ -305,9 +306,11 @@ export class HistoricalComparisonService {
             delta,
             generatedAt: new Date().toISOString(),
         };
+        // Only in the file: the LivePanel lists the items by status, and a large folder has thousands.
+        const modifiedKeys = this.modifiedKeys(leftPayload.payload, rightPayload.payload, session);
         await fs.promises.writeFile(
             path.join(comparisonDirectory, `revision-${revision}.json`),
-            JSON.stringify(result, null, 2),
+            JSON.stringify({ ...result, delta: { ...delta, modifiedKeys } }, null, 2),
             'utf8',
         );
         await this.pruneComparisonRevisions(comparisonDirectory, revision);
@@ -383,7 +386,7 @@ export class HistoricalComparisonService {
             const rightEntry = rightByKey.get(key);
             if (!rightEntry) {
                 removed += 1;
-            } else if (this.entriesHaveMetricChanges(leftEntry, rightEntry, session)) {
+            } else if (entriesHaveMetricChanges(leftEntry, rightEntry, session)) {
                 modified += 1;
             } else {
                 unchanged += 1;
@@ -409,55 +412,18 @@ export class HistoricalComparisonService {
         return { added, removed, modified, unchanged, metrics };
     }
 
-    private entriesHaveMetricChanges(
-        left: Record<string, unknown>,
-        right: Record<string, unknown>,
+    /** The entries of both sides whose code changed. */
+    private modifiedKeys(
+        left: Record<string, unknown>[],
+        right: Record<string, unknown>[],
         session: UnifiedAnalysisSession,
-    ): boolean {
-        const ignored = new Set([
-            'comparisonKey',
-            'filePath',
-            'treePath',
-            'timestamp',
-            'status',
-            'lineStart',
-            'lineEnd',
-            'fileName',
-            'functionName',
-            'relativePath',
-            // Facts about the copy that was read, not about its code: when the
-            // file was written, and its git heat, which a snapshot outside the
-            // repository never has. With them every file of a clean working
-            // copy counted as modified.
-            'modifiedAtMs',
-            'modifiedAtIso',
-            'heat',
-            'recentCommits',
-            'recentLines',
-        ]);
-        const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
-        for (const key of keys) {
-            if (ignored.has(key)) {
-                continue;
-            }
-            const leftValue = left[key];
-            const rightValue = right[key];
-            if (
-                (typeof leftValue === 'number' || typeof rightValue === 'number')
-                && Number(leftValue || 0) !== Number(rightValue || 0)
-            ) {
-                return true;
-            }
-            if (
-                session.targetType === 'file'
-                && typeof leftValue === 'string'
-                && typeof rightValue === 'string'
-                && leftValue !== rightValue
-            ) {
-                return true;
-            }
-        }
-        return false;
+    ): string[] {
+        const leftByKey = new Map(left.map((entry) => [String(entry.comparisonKey || ''), entry]));
+        const rightByKey = new Map(right.map((entry) => [String(entry.comparisonKey || ''), entry]));
+        return [...leftByKey].filter(([key, leftEntry]) => {
+            const rightEntry = rightByKey.get(key);
+            return rightEntry !== undefined && entriesHaveMetricChanges(leftEntry, rightEntry, session);
+        }).map(([key]) => key);
     }
 
     private sumMetric(payload: Record<string, unknown>[], metric: string): number {

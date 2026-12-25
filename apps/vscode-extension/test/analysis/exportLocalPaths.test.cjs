@@ -25,6 +25,12 @@ test('every way a file writes a path is replaced, and only whole paths', () => {
     }
 });
 
+test('a quote in a folder name does not keep the path in the JSON of an export', () => {
+    const replacements = [{ from: '/home/ana/the "new" shop', to: 'the "new" shop' }];
+    const row = JSON.stringify({ filePath: '/home/ana/the "new" shop/a.py' });
+    assert.deepEqual(JSON.parse(withoutLocalPaths(row, replacements)), { filePath: 'the "new" shop/a.py' });
+});
+
 test('the project, its repository and the home folder, the longest first', () => {
     const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-export-paths-')));
     try {
