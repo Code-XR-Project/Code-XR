@@ -37,6 +37,12 @@ class CognitiveSequenceTests(unittest.TestCase):
         self.check('Java', 'class A { boolean f() { return a && g(1, 2) && b; } }', 1)
         self.check('Rust', 'fn f() -> bool { a()? && b()? && c()? }', 1)
 
+    def test_functions_as_operands(self):
+        for callback in ('function (x) { return x; }', '(x) => { return x; }', '(x) => x'):
+            func = next(func for func in analyze_source(
+                f'function f() {{ return a && b.some({callback}) && c; }}', LANGUAGES['JavaScript'])[0] if func.name == 'f')
+            self.assertEqual(func.cognitive_complexity, 1, callback)
+
     def test_commands_of_a_subshell(self):
         self.check('Shell', 'f() {\n  (\n    a || true\n    b || true\n    [ c ] &&\n      d && e\n  )\n}', 3)
         self.check('Shell', 'f() {\n  x=$(a && b\n    c && d)\n}', 2)

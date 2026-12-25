@@ -249,6 +249,9 @@ class _BooleanSequences:
             if not self.open[-1][2]:
                 self.last = ''
         elif token.kind == 'op' and text[0] in _CLOSED_BY:
+            if self.lang.separate_closures:    # the `{` of a function inside is here, and its `}` is not
+                while len(self.open) > 1 and self.open[-1][0] == '{' and text[0] != '}':
+                    self.open.pop()
             if self.open and self.open[-1][0] == _CLOSED_BY[text[0]]:
                 _, before, groups = self.open.pop()
                 if not groups or not self._goes_on(index):
