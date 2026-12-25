@@ -229,7 +229,6 @@ export class PythonEnvCommands {
                 'This will delete the current Code-XR Python environment and intentionally force the next installation to fail. Continue?',
                 { modal: true },
                 'Force Failure',
-                'Cancel',
             );
 
             if (result !== 'Force Failure') {
