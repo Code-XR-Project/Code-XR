@@ -144,3 +144,28 @@ test('#1328: of many untracked files the small ones are kept, up to a limit; the
         assert.deepEqual(turn.unmeasured, []);
     }
 });
+
+test('#1328: source code is kept before anything else, and a file that is not kept is named when it changes', async () => {
+    const f = repository();
+    f.turns.enable();
+    for (let i = 0; i < 250; i += 1) {
+        f.write(`data-${i}.bin`, randomBytes(100 * 1024));
+    }
+    const long = 'line of code\n'.repeat(12_000);
+    f.write('src/long.js', long);
+    await f.turns.promptSent('chat-1', 'one');
+    f.write('src/long.js', `${long}more\n`);
+    f.write('data-249.bin', randomBytes(1024));
+    f.write('video.bin', randomBytes(3 * 1024 * 1024));
+    fs.rmSync(path.join(f.root, 'data-248.bin'));
+    const said = async (back) => { const { files, unmeasured } = await f.turns.turn('chat-1', back); return [files.map((file) => file.path), unmeasured.sort()]; };
+    const changed = [['src/long.js'], ['data-248.bin', 'data-249.bin', 'video.bin']];
+    // Which of the 250 are kept depends on the order Git lists them in: the changed ones are named either way.
+    const names = ([files, others]) => [...files, ...others].sort();
+    assert.deepEqual(names(await said(1)), changed.flat().sort());
+    assert.deepEqual(names(await said(1)), changed.flat().sort(), 'asking changes nothing');
+    await f.turns.promptSent('chat-1', 'two');
+    assert.deepEqual(names(await said(1)), []);
+    assert.deepEqual(names(await said(2)), changed.flat().sort());
+    assert.deepEqual((await said(2))[0], ['src/long.js']);
+});

@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { isSupportedExtension } from '@codexr/core/analysis/languages/supportedLanguages';
 import type { LastTurn } from '@codexr/core/server/analysis/lastTurn';
 
 /**
@@ -20,6 +21,17 @@ interface TurnRecord {
     readonly prompt: string;
     readonly at: number;
     readonly tree: string;
+    /** Files too big to keep that changed since the prompt before. */
+    readonly moved?: readonly string[];
+}
+
+/** The files as they are at one moment. */
+interface Snapshot {
+    readonly tree: string;
+    /** Files that are not kept and changed since the last prompt. */
+    readonly moved: readonly string[];
+    /** Every file that is not kept, and its size and date. */
+    readonly leftOut: Readonly<Record<string, string>>;
 }
 
 const MAX_TURNS = 20;
@@ -33,6 +45,8 @@ const MAX_UNTRACKED_FILES = 5000;
 const MAX_UNTRACKED_TOTAL_BYTES = 20 * 1024 * 1024;
 /** Files of one turn read for measuring; the rest are only named. */
 const MAX_FILES_READ = 300;
+/** Files that are not kept and changed in one turn: this many are named. */
+const MAX_MOVED = 300;
 const MAX_TEXT_BYTES = 1024 * 1024;
 const MAX_OUTPUT_BYTES = 256 * 1024 * 1024;
 
@@ -64,8 +78,13 @@ export class TurnSnapshots {
         }
         return this.enqueue(async () => {
             this.prune();
-            const tree = await this.snapshot(sessionId);
-            const records = [...this.records(sessionId), { prompt: prompt.replace(/\s+/g, ' ').trim().slice(0, PROMPT_CHARS), at: Date.now(), tree }];
+            const before = this.records(sessionId);
+            const { tree, moved, leftOut } = await this.snapshot(sessionId);
+            fs.writeFileSync(this.leftOutFile(sessionId), JSON.stringify(leftOut));
+            const records = [...before, {
+                prompt: prompt.replace(/\s+/g, ' ').trim().slice(0, PROMPT_CHARS), at: Date.now(), tree,
+                ...(before.length && moved.length ? { moved: moved.slice(0, MAX_MOVED) } : {}),
+            }];
             fs.writeFileSync(this.recordsFile(sessionId), JSON.stringify(records.slice(-MAX_TURNS)));
         }).catch(() => undefined);
     }
@@ -83,8 +102,9 @@ export class TurnSnapshots {
             if (!record) {
                 return null;
             }
-            const next = records[records.length - back + 1]?.tree ?? await this.snapshot(sessionId);
-            return { prompt: record.prompt, complete: true, ...await this.changes(sessionId, record.tree, next) };
+            const next = records[records.length - back + 1] ?? await this.snapshot(sessionId);
+            const { files, unmeasured } = await this.changes(sessionId, record.tree, next.tree);
+            return { prompt: record.prompt, complete: true, files, unmeasured: [...unmeasured, ...(next.moved ?? [])] };
         });
     }
 
@@ -103,6 +123,10 @@ export class TurnSnapshots {
 
     private recordsFile(sessionId: string): string {
         return path.join(this.dir, sessionId, 'turns.json');
+    }
+
+    private leftOutFile(sessionId: string): string {
+        return path.join(this.dir, sessionId, 'left-out.json');
     }
 
     private records(sessionId: string): TurnRecord[] {
@@ -137,8 +161,7 @@ export class TurnSnapshots {
         }, input);
     }
 
-    /** The files as they are now, as a tree. */
-    private async snapshot(sessionId: string): Promise<string> {
+    private async snapshot(sessionId: string): Promise<Snapshot> {
         const own = path.join(this.dir, sessionId);
         if (!fs.existsSync(path.join(own, 'index'))) {
             await this.prepare(own);
@@ -150,29 +173,44 @@ export class TurnSnapshots {
         }
         // A file that cannot be read keeps its previous version: the rest still counts.
         await this.git(sessionId, ['add', '-u', '--ignore-errors', '--', '.']).catch(() => undefined);
-        const untracked = this.chooseUntracked(own, splitZero(await this.git(sessionId, ['ls-files', '-z', '--others', '--exclude-standard'])));
-        if (untracked.length) {
-            await this.git(sessionId, ['--literal-pathspecs', 'add', '--ignore-errors', '--pathspec-from-file=-', '--pathspec-file-nul'], untracked.join('\0')).catch(() => undefined);
+        const { kept, moved, leftOut } = this.chooseUntracked(sessionId, splitZero(await this.git(sessionId, ['ls-files', '-z', '--others', '--exclude-standard'])));
+        if (kept.length) {
+            await this.git(sessionId, ['--literal-pathspecs', 'add', '--ignore-errors', '--pathspec-from-file=-', '--pathspec-file-nul'], kept.join('\0')).catch(() => undefined);
         }
-        return String(await this.git(sessionId, ['write-tree'])).trim();
+        return { tree: String(await this.git(sessionId, ['write-tree'])).trim(), moved, leftOut };
     }
 
-    /** The ones to keep, small ones first; what is left out once stays out, or the next prompt would tell it as new (#1328). */
-    private chooseUntracked(own: string, files: readonly string[]): string[] {
-        const list = path.join(own, 'left-out');
-        const leftOut = new Set(fs.existsSync(list) ? splitZero(fs.readFileSync(list)) : []);
-        const sized = files.filter((file) => !leftOut.has(file))
-            .flatMap((file) => {
-                const size = fs.statSync(path.join(this.root, file), { throwIfNoEntry: false })?.size;
-                return size === undefined ? [] : [{ file, size }];
-            })
-            .sort((a, b) => a.size - b.size);
+    /**
+     * The new files to keep: source code first, then the small ones, up to a
+     * limit (#1328). What is left out once stays out, or a later prompt would
+     * tell it as new; that it changed is told, without its contents.
+     */
+    private chooseUntracked(sessionId: string, files: readonly string[]): { kept: string[]; moved: string[]; leftOut: Record<string, string> } {
+        const before = this.leftOutBefore(sessionId);
+        const states = files.flatMap((file) => {
+            const stat = fs.statSync(path.join(this.root, file), { throwIfNoEntry: false });
+            return stat ? [{ file, size: stat.size, state: `${stat.size} ${stat.mtimeMs}`, code: isSupportedExtension(path.extname(file)) }] : [];
+        });
+        const kept: string[] = [];
         let total = 0;
-        const kept = sized.filter(({ size }, index) => index < MAX_UNTRACKED_FILES && size <= MAX_UNTRACKED_BYTES && (total += size) <= MAX_UNTRACKED_TOTAL_BYTES);
-        if (kept.length < sized.length) {
-            fs.appendFileSync(list, sized.slice(kept.length).map(({ file }) => `${file}\0`).join(''));
+        for (const { file, size } of states.filter((entry) => !before.has(entry.file)).sort((a, b) => Number(b.code) - Number(a.code) || a.size - b.size)) {
+            if (kept.length < MAX_UNTRACKED_FILES && size <= MAX_UNTRACKED_BYTES && total + size <= MAX_UNTRACKED_TOTAL_BYTES) {
+                kept.push(file);
+                total += size;
+            }
         }
-        return kept.map(({ file }) => file);
+        const keeps = new Set(kept);
+        const left = new Map(states.filter(({ file }) => !keeps.has(file)).map(({ file, state }) => [file, state]));
+        const moved = [...[...left].filter(([file, state]) => before.get(file) !== state).map(([file]) => file), ...[...before.keys()].filter((file) => !left.has(file))];
+        return { kept, moved, leftOut: Object.fromEntries(left) };
+    }
+
+    private leftOutBefore(sessionId: string): Map<string, string> {
+        try {
+            return new Map(Object.entries(JSON.parse(fs.readFileSync(this.leftOutFile(sessionId), 'utf8')) as Record<string, string>));
+        } catch {
+            return new Map();
+        }
     }
 
     /** Starts from the repository's own index and objects, so the first snapshot reads only what is not committed. */
