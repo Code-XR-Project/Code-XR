@@ -70,6 +70,7 @@
   }
 
   var LINE_RATIO = /^(comment|code|blank)Ratio$/;
+  var HISTORY_METRIC = /^(heat|recentCommits|recentLines)$/;
   var MEAN_METRIC = /^average|^cyclomaticComplexityNumber$|Density$|^maintainabilityIndex$|^halsteadDifficulty$/;
 
   // The order of the files changes the last digits of a sum: the same files must give the same value.
@@ -116,6 +117,11 @@
       var right = combineMetric(payloads?.right, metric);
       return { metric: metric, left: left, right: right, delta: right - left };
     }).filter(function (metric) {
+      // Only the working copy has it: 0 beside its value is no change (isComparable
+      // in src/core/history/historicalEntryChanges.ts).
+      if (HISTORY_METRIC.test(metric.metric) && payloads?.left?.length && payloads?.right?.length) {
+        return metric.left !== 0 && metric.right !== 0;
+      }
       return metric.left !== 0 || metric.right !== 0;
     });
   }

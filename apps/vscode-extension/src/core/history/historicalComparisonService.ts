@@ -8,7 +8,7 @@ import { CachedPayload, GitAnalysisSessionContext } from './gitAnalysisSessionCo
 import { combineMetric } from '../analysis/utils/combinedMetric';
 import { JobRunner, JobTicket } from '../analysis/launch/jobRunner';
 import { pythonWorkFolder } from '../analysis/launch/workFolders';
-import { entriesHaveMetricChanges } from './historicalEntryChanges';
+import { entriesHaveMetricChanges, isComparable } from './historicalEntryChanges';
 import { describeComparisonStatus } from './historicalComparisonStatus';
 import { GitRepositoryService } from './gitRepositoryService';
 import { GitAnalysisSourceCatalog } from './gitAnalysisEligibility';
@@ -416,7 +416,8 @@ export class HistoricalComparisonService {
                     right: rightValue,
                     delta: rightValue - leftValue,
                 };
-            });
+            })
+            .filter((metric) => left.length === 0 || right.length === 0 || isComparable(metric));
         return { added, removed, modified, unchanged, metrics };
     }
 

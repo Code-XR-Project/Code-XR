@@ -88,3 +88,14 @@ test('the comparison table keeps two digits of a small value', () => {
         assert.equal(formatMetricValue(value), text);
     }
 });
+
+test('the git heat of the working copy beside a revision, which has none, is no change', () => {
+    const { getMappedMetricDeltas } = loadRuntime();
+    const revision = FILES.map((row) => ({ ...row, heat: 0 }));
+    const table = getMappedMetricDeltas({ height: 'totalLines', glow: 'heat' }, { left: revision, right: FILES });
+    assert.deepEqual(Array.from(table, ({ metric, delta }) => [metric, delta]), [['totalLines', 0]]);
+    const { isComparable } = require(path.join(projectRoot, 'out', 'core', 'history', 'historicalEntryChanges.js'));
+    assert.equal(isComparable({ metric: 'heat', left: 0, right: 0.5 }), false);
+    assert.equal(isComparable({ metric: 'heat', left: 0.2, right: 0.5 }), true);
+    assert.equal(isComparable({ metric: 'totalLines', left: 0, right: 5 }), true);
+});

@@ -229,6 +229,11 @@ test('a comparison has no metric of a text field: the file names of a bar chart 
         );
         assert.equal(modified, 1);
         assert.deepEqual(metrics, [{ metric: 'codeLines', left: 3, right: 5, delta: 2 }]);
+        // A revision has no git heat: nothing to compare with that of the working copy.
+        const heat = HistoricalComparisonService.prototype.buildDelta.call(
+            {}, [{ ...row('A.java', 3), heat: 0 }], [{ ...row('A.java', 3), heat: 1 }], { targetType: 'directory' }, ['codeLines', 'heat'],
+        );
+        assert.deepEqual(heat.metrics.map(({ metric }) => metric), ['codeLines']);
     });
 });
 

@@ -15,6 +15,15 @@ const FILE_FACTS_OF_A_FUNCTION = new Set([
     'totalHalsteadVolume', 'totalHalsteadBugs', 'fileSizeBytes',
 ]);
 
+/**
+ * Whether a metric can be compared: a revision, read outside the repository,
+ * has no git heat, so its 0 beside the value of the working copy is no change.
+ * Mirrored in liveRefreshAndRegistration.js.
+ */
+export function isComparable({ metric, left, right }: { metric: string; left: number; right: number }): boolean {
+    return !['heat', 'recentCommits', 'recentLines'].includes(metric) || (left !== 0 && right !== 0);
+}
+
 /** Whether the code of the entry changed. In a file comparison the entry is a function. */
 export function entriesHaveMetricChanges(
     left: Record<string, unknown>,
