@@ -127,7 +127,8 @@
       ? profile.keyBy.map(function (dimensionId) { return mapping[dimensionId]; }).filter(Boolean)
       : [];
     if (keyFields.length) {
-      var seenKeys = {};
+      // Without a prototype: a function can be called `constructor`.
+      var seenKeys = Object.create(null);
       filtered = filtered.filter(function (row) {
         var key = keyFields.map(function (field) { return String(row[field]); }).join('\u0000');
         if (seenKeys[key]) {

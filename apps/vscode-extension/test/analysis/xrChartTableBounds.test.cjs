@@ -84,6 +84,17 @@ function loadSandbox() {
     Cylinders.prototype.updateChart = function () {
         this.drawn.push(this.newData[0].radius);
     };
+    // As BabiaXR 1.5.0 has it: a plain object says which labels have a place already.
+    function Bubbles() {}
+    Bubbles.prototype.updateChart = function () {
+        const places = {};
+        let next = 0;
+        this.placed = this.newData.map((row) => {
+            const label = row[this.data.x_axis];
+            if (!places[label]) { places[label] = { posX: next++ }; }
+            return { label, posX: places[label].posX };
+        });
+    };
     const sandbox = {
         console: { log() {}, warn() {}, error() {}, table() {} },
         setTimeout(callback, delay) {
@@ -103,6 +114,7 @@ function loadSandbox() {
                 'babia-queryjson': { Component: QueryJson },
                 'babia-treebuilder': { Component: TreeBuilder },
                 'babia-cyls': { Component: Cylinders },
+                'babia-bubbles': { Component: Bubbles },
             },
             registerComponent(name, definition) {
                 this.components[name] = definition;
@@ -119,6 +131,7 @@ function loadSandbox() {
         queryJsonUpdates,
         QueryJson,
         Cylinders,
+        Bubbles,
         testing: sandbox.CodeXRAnalysisTableRuntime.__testing,
     };
 }
@@ -255,6 +268,21 @@ test('a chart whose source has no row left asks to be looked at again instead of
     cylinders.newData = [{ radius: 3 }];
     cylinders.updateChart();
     assert.deepEqual(cylinders.drawn, [3]);
+});
+
+test('a function called constructor or toString has its place in the chart', () => {
+    const { Bubbles } = loadSandbox();
+    const bubbles = new Bubbles();
+    const rows = ['save', 'constructor', 'toString'].map((functionName) => ({ functionName, lineCount: 3 }));
+    bubbles.data = { x_axis: 'functionName', height: 'lineCount' };
+    bubbles.newData = rows;
+
+    bubbles.updateChart();
+
+    assert.deepEqual(bubbles.placed.map(({ posX }) => posX), [0, 1, 2]);
+    assert.deepEqual(bubbles.placed.map(({ label }) => label.trim()), ['save', 'constructor', 'toString']);
+    assert.equal(bubbles.newData, rows, 'the data of the chart stays as it was');
+    assert.equal(rows[1].functionName, 'constructor');
 });
 
 test('a chart that keeps its shape is hidden all the same when its source has no row left', () => {

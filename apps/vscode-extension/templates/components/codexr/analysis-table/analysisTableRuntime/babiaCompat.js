@@ -198,7 +198,23 @@
   // again, and it hides the chart and says that there is no data.
   var BABIA_AXIS_CHART_COMPONENT_NAMES = ['babia-bars', 'babia-barsmap', 'babia-cyls', 'babia-cylsmap', 'babia-bubbles'];
 
-  function installBabiaEmptyChartCompat(aframe) {
+  // They look each label up in a plain object, where `constructor` (every
+  // class of JavaScript) and `toString` are always found: bars and cylinders
+  // stopped at that function, and bubbles placed it nowhere. While they draw,
+  // such a label ends in a space, which nobody sees.
+  function withoutInheritedLabels(rows, fields) {
+    if (!Array.isArray(rows)) { return rows; }
+    var isInherited = function (row, field) { return typeof row?.[field] === 'string' && row[field] in Object.prototype; };
+    return rows.map(function (row) {
+      var inherited = fields.filter(function (field) { return isInherited(row, field); });
+      if (!inherited.length) { return row; }
+      var copy = Object.assign({}, row);
+      inherited.forEach(function (field) { copy[field] = row[field] + ' '; });
+      return copy;
+    });
+  }
+
+  function installBabiaAxisChartCompat(aframe) {
     BABIA_AXIS_CHART_COMPONENT_NAMES.forEach(function (name) {
       var registered = aframe && aframe.components && aframe.components[name];
       var proto = registered && registered.Component && registered.Component.prototype;
@@ -212,7 +228,13 @@
           notifyContainmentOfAxisResize(this.el);
           return undefined;
         }
-        return originalUpdateChart.apply(this, arguments);
+        var source = this.currentData ? 'currentData' : 'newData';
+        this[source] = withoutInheritedLabels(rows, [this.data?.x_axis, this.data?.z_axis]);
+        try {
+          return originalUpdateChart.apply(this, arguments);
+        } finally {
+          this[source] = rows;
+        }
       };
       patchedUpdateChart[BABIA_COMPAT_PATCH_FLAG] = true;
       proto.updateChart = patchedUpdateChart;
@@ -305,5 +327,5 @@
   installBabiaQueryJsonCompat(AFRAME);
   installBabiaLegendCompat(AFRAME);
   installBabiaTreeBuilderCompat(AFRAME);
-  installBabiaEmptyChartCompat(AFRAME);
+  installBabiaAxisChartCompat(AFRAME);
 
