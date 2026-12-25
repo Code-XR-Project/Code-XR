@@ -5,11 +5,11 @@
 
 import * as vscode from 'vscode';
 import { UnifiedSessionRegistry } from '../../../core/analysis/session/sessionRegistry';
+import { removeSessionFiles } from '../../../core/analysis/session/sessionFiles';
 import { SessionWatcherManager } from '../../../core/analysis/watchers/sessionWatcherManager';
 import { getActiveServerRegistry } from '../../../core/server/registry/activeServerRegistry';
 import { ServerControl } from '../../../core/server/serverControl';
 import { LaunchControl } from '../../../core/analysis/launch/launchControl';
-import * as fs from 'fs';
 import { getLogger } from '../../../platform/logging/sink';
 import type { ActiveServer, RegistryEvent } from '../../../core/server/registry/activeServerModel';
 import type { UnifiedAnalysisSession } from '../../../core/analysis/session/analysisSession';
@@ -83,7 +83,7 @@ export class ServerWatcherIntegration {
             // stops its watcher (teardown steps are idempotent).
             await LaunchControl.getInstance().close(sessionId);
             await this.stopFileWatcherForSession(sessionId, session.targetPath);
-            await this.cleanupAnalysisFiles(session.outputPath);
+            await removeSessionFiles(session);
             sessionRegistry.updateSessionStatus(sessionId, 'closed');
 
             void vscode.window.showInformationMessage(
@@ -109,16 +109,6 @@ export class ServerWatcherIntegration {
         }
     }
 
-    private async cleanupAnalysisFiles(outputPath: string): Promise<void> {
-        try {
-            if (outputPath && fs.existsSync(outputPath)) {
-                logger.debug(() => `Cleaning up analysis files at: ${outputPath}`);
-            }
-        } catch (error) {
-            logger.error('Error cleaning up analysis files:', error);
-        }
-    }
-
     public async triggerManualCleanup(sessionId: string): Promise<boolean> {
         try {
             const sessionRegistry = UnifiedSessionRegistry.getInstance(this.context);
@@ -135,7 +125,7 @@ export class ServerWatcherIntegration {
             await LaunchControl.getInstance().close(sessionId);
             await this.stopServerForSession(sessionId);
             await this.stopFileWatcherForSession(sessionId, session.targetPath);
-            await this.cleanupAnalysisFiles(session.outputPath);
+            await removeSessionFiles(session);
             return sessionRegistry.updateSessionStatus(sessionId, 'closed');
         } catch (error) {
             logger.error('Error in manual cleanup:', error);
