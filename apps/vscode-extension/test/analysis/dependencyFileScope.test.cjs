@@ -221,3 +221,30 @@ test('a file graph is made again after the project changed around it', async () 
         assert.equal(pythonCalls.length, 3);
     });
 });
+
+test('changes that arrive during a run are analysed after it, not lost in it', async () => {
+    await withService(directorySession, async ({ root, setResponse }) => {
+        const { DependencyGraphService } = require(path.join(projectRoot, 'out', 'core', 'dependencies', 'dependencyGraphService.js'));
+        const service = new DependencyGraphService(fakeExtensionContext(), 's1', path.join(root, 'static'));
+        service.getSession = () => directorySession(root);
+        let finish;
+        let runs = 0;
+        setResponse(() => {
+            runs += 1;
+            const answer = { nodes: [{ id: `run-${runs}` }], edges: [] };
+            return runs === 1 ? new Promise((resolve) => { finish = () => resolve(answer); }) : answer;
+        });
+        const first = service.analyze();
+        const joined = service.analyze();
+        while (!finish) {
+            await new Promise((resolve) => { setTimeout(resolve, 5); });
+        }
+        const refresh = service.analyze({ sourceRevision: 7, changedFiles: ['a.py'], addedFiles: [], removedFiles: [], forceFullScan: false });
+        finish();
+        assert.equal((await first).nodes[0].id, 'run-1');
+        assert.equal((await joined).nodes[0].id, 'run-1', 'a plain start still joins the run');
+        const refreshed = await refresh;
+        assert.equal(refreshed.nodes[0].id, 'run-2');
+        assert.equal(refreshed.sourceRevision, 7);
+    });
+});
