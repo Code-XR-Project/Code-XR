@@ -17,6 +17,8 @@ Story: #1252. Each bug has a test that failed before its fix; the commit of each
 | #1324 | JSON visualizer | 5 |
 | #1325 | Commands, settings, project tree | 9 |
 
+Two reviewers who had not seen the work read the joined diff and found six more, one of them a regression of the round (an almost blank file of 583,723 lines stopped the dependency graph of the TypeScript repository). All are fixed.
+
 The ones that matter most:
 
 - With Windows line endings, the historical comparison showed almost every file as modified (116 of 123 in `django/db`).
@@ -35,6 +37,7 @@ The ones that matter most:
 | Analysis of the TypeScript repository | 51 s | 27.7 s |
 | Dependency graph of Django | 10.7 s | 3.8 s |
 | Dependency graph of Kubernetes (5,000 files) | 40.8 s | 13.9 s |
+| Dependency graph of the TypeScript repository | 28 s | 5.3 s |
 | A 387 KB minified line | 11.6 s | 1.2 s |
 | 1.9 MB of short comments | 36.7 s | 2 s |
 | First save, Django / Kubernetes | 1.9 s / 142 s | 0.9 s / 2.2 s |
@@ -56,7 +59,8 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 - One file that crashes the export worker leaves out every revision that has it (seen by reading).
 - Heat of the files that did not change is not refreshed after a commit, and re-analysis has no time limit.
 - A build that writes sources without a pause delays the update.
-- Thousands of blank or import lines in a row are slow: up to 8 s for 4,000 lines.
+- Two windows that set Python up at once: a computer that sleeps in the middle may let the second one start before the first ends.
+- A tool that rewrites a file every few tenths of a second holds back the function metrics of the others.
 - `activeAnalyses.*` and `activeServers.*` commands from the palette, without an item selected, only say that nothing is selected or fail.
 
 ## Decisions for the maintainer
@@ -64,8 +68,9 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 1. ANA-B8 and ANA-B11, from the cleanup, are still as they were.
 2. Blank lines inside comments are subtracted twice from the lines of code (1.2 % of them in Django). Fixing it changes published numbers.
 3. `//` inside a template string counts as a comment line, and a C++ `enum class` counts as two classes. Same reason.
-4. With several folders open, Project Structure and Files by Language show only the first.
-5. A Python error blocks the whole side bar, Agent Flow included, which does not need Python.
+4. Saving a style sheet or a `.jsx` file brings it into a live folder analysis, and a new analysis does not include it. A test keeps it so as a decision of 1.3.0.
+5. With several folders open, Project Structure and Files by Language show only the first.
+6. A Python error blocks the whole side bar, Agent Flow included, which does not need Python.
 
 ## Not verified
 
