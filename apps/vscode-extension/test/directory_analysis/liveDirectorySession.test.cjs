@@ -30,6 +30,18 @@ test('a checkout that changes hundreds of files fits in the command line of Wind
     });
 });
 
+test('a save that arrives while a refresh is failing is not lost', async () => {
+    await withLiveSession({ files: { 'a.py': LINE, 'b.py': LINE } }, async ({ write, tune, settle, rows, sleep }) => {
+        tune({ fail: true, beforeReadMs: 600 });
+        write('a.py', LINE.repeat(2));
+        await sleep(350); // its backend run has started, and will fail
+        tune({});
+        write('b.py', LINE.repeat(3));
+        await settle(1200);
+        assert.deepEqual(rows(), { 'a.py': 2, 'b.py': 3 });
+    });
+});
+
 test('data.json is replaced whole when the view is recomputed', async () => {
     await withLiveSession({ files: { 'a.py': LINE } }, async ({ session, coordinator, settle }) => {
         const file = path.join(session.savedFilesPath, 'data.json');
