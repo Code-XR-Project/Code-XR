@@ -21,7 +21,7 @@ interface TurnRecord {
     readonly prompt: string;
     readonly at: number;
     readonly tree: string;
-    /** Files too big to keep that changed since the prompt before. */
+    /** Files that are not kept and changed since the prompt before. */
     readonly moved?: readonly string[];
 }
 
@@ -104,7 +104,11 @@ export class TurnSnapshots {
             }
             const next = records[records.length - back + 1] ?? await this.now(sessionId);
             const { files, unmeasured } = await this.changes(sessionId, record.tree, next.tree);
-            return { prompt: record.prompt, complete: true, files, unmeasured: [...unmeasured, ...(next.moved ?? [])] };
+            const [ignored, measured] = [await this.nowIgnored(sessionId), new Set(files.map((file) => file.path))];
+            return {
+                prompt: record.prompt, complete: true, files: files.filter((file) => !ignored.has(file.path)),
+                unmeasured: [...new Set([...unmeasured, ...(next.moved ?? [])])].filter((file) => !ignored.has(file) && !measured.has(file)),
+            };
         });
     }
 
@@ -184,23 +188,39 @@ export class TurnSnapshots {
             fs.rmSync(lock, { force: true });
         }
         // A file that cannot be read keeps its previous version: the rest still counts.
-        await this.git(sessionId, ['add', '-u', '--ignore-errors', '--', '.']).catch(() => undefined);
-        const { kept, moved, leftOut } = this.chooseUntracked(sessionId, splitZero(await this.git(sessionId, ['ls-files', '-z', '--others', '--exclude-standard'])));
+        const grown = await this.grown(sessionId);
+        await this.git(sessionId, ['add', '-u', '--ignore-errors', '--pathspec-from-file=-', '--pathspec-file-nul'], ['.', ...grown.map((file) => `:(exclude,top,literal)${file}`)].join('\0')).catch(() => undefined);
+        const { kept, moved, leftOut } = this.chooseUntracked(sessionId, splitZero(await this.git(sessionId, ['ls-files', '-z', '--others', '--exclude-standard'])), grown);
         if (kept.length) {
             await this.git(sessionId, ['--literal-pathspecs', 'add', '--ignore-errors', '--pathspec-from-file=-', '--pathspec-file-nul'], kept.join('\0')).catch(() => undefined);
         }
         return { tree: String(await this.git(sessionId, ['write-tree'])).trim(), moved, leftOut };
     }
 
+    /** The files kept before that changed and are too big by now: their contents would not be measured, and each prompt would copy them whole. */
+    private async grown(sessionId: string): Promise<string[]> {
+        return splitZero(await this.git(sessionId, ['diff-files', '-z', '--name-only', '--relative', '--ignore-submodules']))
+            .filter((file) => (fs.lstatSync(path.join(this.root, file), { throwIfNoEntry: false })?.size ?? 0) > MAX_UNTRACKED_BYTES);
+    }
+
+    /** Files kept before the project ignored them: Git still follows them in our index, and they are nobody's change. */
+    private async nowIgnored(sessionId: string): Promise<Set<string>> {
+        const args = ['ls-files', '-z', '--cached', '--ignored', '--exclude-standard'];
+        const [ours, theirs] = await Promise.all([this.git(sessionId, args), runGit(this.root, args)]);
+        const followed = new Set(splitZero(theirs));
+        return new Set(splitZero(ours).filter((file) => !followed.has(file)));
+    }
+
     /**
      * The new files to keep: source code first, then the small ones, up to a
      * limit (#1328). What is left out once stays out, or a later prompt would
-     * tell it as new; that it changed is told, without its contents.
+     * tell it as new; that it changed is told, without its contents. So are the `grown` ones.
      */
-    private chooseUntracked(sessionId: string, files: readonly string[]): { kept: string[]; moved: string[]; leftOut: Record<string, string> } {
+    private chooseUntracked(sessionId: string, untracked: readonly string[], grown: readonly string[]): { kept: string[]; moved: string[]; leftOut: Record<string, string> } {
         const before = this.leftOutBefore(sessionId);
-        // Asking the disk about each file takes time: beyond this many, what was left out is taken as it was.
-        const asBefore = new Set(files.filter((file) => before.has(file)).slice(MAX_UNTRACKED_FILES));
+        const files = [...untracked, ...grown];
+        // Asking the disk about each file takes time: beyond this many, what was left out is taken as it was (those without a state are new).
+        const asBefore = new Set(files.filter((file) => before.get(file)).slice(MAX_UNTRACKED_FILES));
         const states = files.filter((file) => !asBefore.has(file)).flatMap((file) => {
             const stat = fs.lstatSync(path.join(this.root, file), { throwIfNoEntry: false });
             return stat ? [{ file, size: stat.size, state: `${stat.size} ${stat.mtimeMs}`, code: isSupportedExtension(path.extname(file)) }] : [];
