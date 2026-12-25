@@ -11,6 +11,7 @@ if str(UTILS) not in sys.path:
     sys.path.insert(0, str(UTILS))
 
 import dependency_analysis_engine as engine  # noqa: E402
+from declared_names import DeclaredNames  # noqa: E402
 
 
 class TextNotCounted(str):
@@ -52,6 +53,23 @@ class LongFileTests(unittest.TestCase):
                 seconds(words * 500, language)
                 small = min(seconds(words * 500, language) for _ in range(3))
                 self.assertLess(seconds(words * 4000, language), max(small, 0.01) * 20)   # 8 times the words
+
+    def test_a_long_line_does_not_stop_the_reading_of_what_a_package_declares(self):
+        with tempfile.TemporaryDirectory() as root:
+            def seconds(words, name):
+                path = Path(root, name)
+                path.write_text(words, encoding="utf-8")
+                start = time.process_time()
+                names = DeclaredNames(root, [str(path)])
+                names._names_in(str(path))
+                return time.process_time() - start
+
+            for words in ("class ", "public ", "@A ", "@A(b) ", "fun a", "fun <T> a.", "import a.", "using a ", "a<b, ",
+                          "a(this ", ".a<", '"', '"a" ', "'", "/*", "// ", '@"', '"""', "[a] ", "namespace a "):
+                for name in ("A.kt", "A.java", "A.scala", "A.cs"):
+                    with self.subTest(words=words, name=name):
+                        small = min(seconds(words * 500, name) for _ in range(3))
+                        self.assertLess(seconds(words * 4000, name), max(small, 0.01) * 20)   # 8 times the words
 
     def test_the_words_of_a_long_line_still_name_their_base(self):
         def bases(text, language="JavaScript"):
