@@ -55,6 +55,8 @@ export class RemoteAccessManager implements HostDisposable {
     private static instance: RemoteAccessManager | null = null;
     private readonly binaryManager: CloudflaredBinaryManager;
     private readonly shares = new Map<string, ShareRecord>();
+    /** The shares that have no link yet, for who asks meanwhile; one that is stopped is not here any more. */
+    private readonly starting = new Map<string, Promise<RemoteAccessState>>();
     private readonly guests = new GuestSessions();
     private readonly registrySubscription: HostDisposable;
     private readonly beforeStopSubscription: HostDisposable;
@@ -103,7 +105,23 @@ export class RemoteAccessManager implements HostDisposable {
     }
 
     /** Shares one server, because the person asked or because every one is shared (`autoStartSharing`, the only reader of the setting, #1226). */
-    public async startSharing(serverId: string, { onDemand = false }: StartSharingOptions = {}): Promise<RemoteAccessState> {
+    public startSharing(serverId: string, { onDemand = false }: StartSharingOptions = {}): Promise<RemoteAccessState> {
+        const already = this.starting.get(serverId);
+        if (already) {
+            return already;
+        }
+        const wanted = (): boolean => this.starting.get(serverId) === start;
+        const start: Promise<RemoteAccessState> = this.openShare(serverId, onDemand, wanted).finally(() => {
+            if (wanted()) {
+                this.starting.delete(serverId);
+            }
+        });
+        this.starting.set(serverId, start);
+        return start;
+    }
+
+    /** `wanted`: whether nobody stopped the share, asked after each wait. */
+    private async openShare(serverId: string, onDemand: boolean, wanted: () => boolean): Promise<RemoteAccessState> {
         const settings = ServerSettingsManager.getInstance(this.context);
         await settings.ensureInitialized();
         const registry = getActiveServerRegistry();
@@ -116,6 +134,9 @@ export class RemoteAccessManager implements HostDisposable {
         }
         const remoteServer = this.asRemoteCapableServer(server);
         const binaryPath = await this.binaryManager.resolveBinary(true);
+        if (!wanted()) {
+            return this.stateOf(serverId);
+        }
         if (!binaryPath) {
             await this.declined(settings, onDemand);
             return { ...DEFAULT_REMOTE_ACCESS_STATE };
@@ -131,11 +152,11 @@ export class RemoteAccessManager implements HostDisposable {
 
         try {
             const publicUrl = await this.tunnelAddress(serverId, record, () => this.spawnTunnel(binaryPath, server.url));
-            remoteServer.setRemotePublicUrl(publicUrl);
             if (this.shares.get(serverId) !== record) {
                 // Stopped, or fallen, before anybody had the link.
                 return this.stateOf(serverId);
             }
+            remoteServer.setRemotePublicUrl(publicUrl);
             const state = this.sharedState(remoteServer, publicUrl);
             this.updateState(serverId, state);
             // The link is given at once; whether it opens is told as it is known.
@@ -143,6 +164,10 @@ export class RemoteAccessManager implements HostDisposable {
                 .catch((error: unknown) => logger.warn('The link is not followed any more:', error));
             return state;
         } catch (error) {
+            if (record.stopping) {
+                // The tunnel ended because the person stopped the share; another one may be open by now.
+                return this.stateOf(serverId);
+            }
             await this.stopSharing(serverId, false);
             const message = error instanceof Error ? error.message : String(error);
             logger.warn(`The scene was not shared: ${message}`);
@@ -349,6 +374,7 @@ export class RemoteAccessManager implements HostDisposable {
     }
 
     public async stopSharing(serverId: string, notify = true): Promise<void> {
+        this.starting.delete(serverId);
         const share = this.shares.get(serverId);
         const server = getActiveServerRegistry().getServer(serverId);
         if (share) {

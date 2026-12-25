@@ -81,3 +81,87 @@ test('stopping every server ends the shares first, without keeping the others wa
     assert.deepEqual([...logs.other], ['server stops']);
     assert.ok(logs.other.stoppedAt < logs.shared.stoppedAt);
 });
+
+/** A manager with one server, whose download answer and tunnels the test decides. */
+async function withSlowSharing(body) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-slow-share-'));
+    try {
+        await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+            const { getActiveServerRegistry } = requireOut('core/server/registry/activeServerRegistry.js');
+            const { RemoteAccessManager } = requireOut('core/remote-access/remoteAccessManager.js');
+            const manager = RemoteAccessManager.initialize(fakeExtensionContext({ root }));
+            const tunnels = [];
+            const urls = [];
+            const spawned = () => {
+                const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), open: true });
+                child.kill = () => { child.open = false; setImmediate(() => child.emit('exit', null, 'SIGTERM')); };
+                child.publish = () => child.stderr.emit('data', Buffer.from(`https://tunnel-${tunnels.indexOf(child)}.trycloudflare.com\n`));
+                tunnels.push(child);
+                return child;
+            };
+            manager.spawnTunnel = spawned;
+            manager.watchLink = async () => undefined;
+            const authority = { onPairingRequest: () => () => {}, onPairingFailed: () => () => {}, onPendingRequestsChanged: () => () => {}, getPendingRequestCount: () => 0, revokeRemote: () => {} };
+            const registry = getActiveServerRegistry();
+            const { id } = registry.registerServer({
+                port: 3000, url: 'http://localhost:3000', launchMode: 'browser', certMode: 'http', timestamp: 1,
+                serverInstance: { createInvitation: () => 'token', getRemoteSessionAuthority: () => authority, setRemotePublicUrl: (url) => urls.push(url), stop: async () => {}, forceStop: () => {} },
+            });
+            await settle();
+            await body({ manager, id, tunnels, urls, status: () => registry.getServer(id)?.remoteAccess?.status });
+            manager.dispose();
+        });
+    } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+    }
+}
+
+const settle = () => new Promise((resolve) => { setTimeout(resolve, 30); });
+
+test('#1274 sharing twice while cloudflared downloads opens one tunnel, and both get its link', async () => {
+    await withSlowSharing(async ({ manager, id, tunnels }) => {
+        let downloaded;
+        manager.binaryManager.resolveBinary = () => new Promise((resolve) => { downloaded = () => resolve('cloudflared'); });
+        const first = manager.startSharing(id);
+        const second = manager.startSharing(id, { onDemand: true });
+        await settle();
+        downloaded();
+        await settle();
+        assert.equal(tunnels.length, 1);
+        tunnels[0].publish();
+        const [one, other] = await Promise.all([first, second]);
+        assert.equal(one.status, 'shared');
+        assert.equal(other.invitationUrl, one.invitationUrl);
+    });
+});
+
+test('#1274 a share that is stopped while cloudflared downloads opens no tunnel', async () => {
+    await withSlowSharing(async ({ manager, id, tunnels, status }) => {
+        let downloaded;
+        manager.binaryManager.resolveBinary = () => new Promise((resolve) => { downloaded = () => resolve('cloudflared'); });
+        const share = manager.startSharing(id);
+        await settle();
+        await manager.stopSharing(id, false);
+        downloaded();
+        assert.equal((await share).status, 'stopped');
+        assert.equal(tunnels.length, 0);
+        assert.equal(status(), 'stopped');
+    });
+});
+
+test('#1274 stopping a share that has no link yet is no error, and does not end the next one', async () => {
+    await withSlowSharing(async ({ manager, id, tunnels, urls, status }) => {
+        manager.binaryManager.resolveBinary = async () => 'cloudflared';
+        const share = manager.startSharing(id);
+        await settle();
+        await manager.stopSharing(id, false);
+        const next = manager.startSharing(id);
+        await share;
+        await settle();
+        assert.deepEqual(tunnels.map(({ open }) => open), [false, true]);
+        tunnels[1].publish();
+        assert.equal((await next).status, 'shared');
+        assert.equal(status(), 'shared');
+        assert.equal(urls.at(-1), 'https://tunnel-1.trycloudflare.com');
+    });
+});
