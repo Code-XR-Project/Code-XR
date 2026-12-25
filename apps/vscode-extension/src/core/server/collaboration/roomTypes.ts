@@ -102,6 +102,8 @@ export interface CollaborationRoomState {
     entities: Map<string, SharedEntityState>;
     /** The room revisions at which the last two writers of an entity changed it, latest first (roomSharedState.ts). */
     entityWriters: Map<string, { writerId: string; revision: number; echoed: boolean }[]>;
+    /** By screen, the socket that shares on it: the share itself names the person, who may have more pages open. */
+    screenSharers: Map<string, string>;
     presence: Map<string, SharedPresenceState>;
     participants: Map<string, ParticipantState>;
     presenterPeerId: string | null;

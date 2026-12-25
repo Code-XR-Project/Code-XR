@@ -94,6 +94,18 @@ function keepForeignBroadcast(
     };
 }
 
+/** Notes which page of a person starts a share, so that it ends with that page. Their others publish the same share too. */
+function noteSharer(room: CollaborationRoomState, key: string, previous: SharedEntityState | null, next: SharedEntityState, peer: CollaborationPeer): void {
+    const [before, now] = [previous?.broadcast, next.broadcast] as ScreenBroadcast[];
+    const owner = normalizeId(now?.broadcasterPeerId);
+    const goesOn = before?.active === true && normalizeId(before.broadcasterPeerId) === owner;
+    if (now?.active !== true) {
+        room.screenSharers.delete(key);
+    } else if (!goesOn && idsOf(peer).has(owner)) {
+        room.screenSharers.set(key, peer.id);
+    }
+}
+
 /**
  * Puts the entity in the room and tells everyone. Its writer has it already,
  * unless they were sent another state of it after the one they knew
@@ -138,15 +150,18 @@ function byPeer(type: string, peer: CollaborationPeer, message: CollaborationMes
  */
 export function releaseScreensOf(context: RoomContext, room: CollaborationRoomState, leavingIds: Iterable<string>): void {
     const ids = new Set(Array.from(leavingIds).filter(Boolean));
-    for (const entity of Array.from(room.entities.values())) {
+    for (const [key, entity] of Array.from(room.entities)) {
         if (entity.entityKind !== 'screen') {
             continue;
         }
         const broadcast = entity.broadcast as ScreenBroadcast;
-        const shared = broadcast?.active === true && ids.has(normalizeId(broadcast.broadcasterPeerId));
+        const shared = broadcast?.active === true && (ids.has(normalizeId(broadcast.broadcasterPeerId)) || ids.has(room.screenSharers.get(key) ?? ''));
         const followed = entity.follow === true && ids.has(normalizeId(entity.followPeerId));
         if (!shared && !followed) {
             continue;
+        }
+        if (shared) {
+            room.screenSharers.delete(key);
         }
         commitEntity(context, room, {
             ...entity,
@@ -187,6 +202,7 @@ export function removeAuthoritativeEntity(
         return;
     }
     room.entityWriters.delete(getEntityKey(entityKind, entityId));
+    room.screenSharers.delete(getEntityKey(entityKind, entityId));
 
     room.revision += 1;
     context.broadcast(room, {
@@ -227,7 +243,11 @@ export function upsertEntity(
     }
     // The lock is the server's (updateEntityLock), whatever the state says of it.
     const next = { ...previous, ...entity, gestureOwnerPeerId: previous?.gestureOwnerPeerId ?? null };
-    commitEntity(context, room, keepForeignBroadcast(previous, next, peer), byPeer(eventType, peer, message));
+    const merged = keepForeignBroadcast(previous, next, peer);
+    if (merged.entityKind === 'screen') {
+        noteSharer(room, key, previous, merged, peer);
+    }
+    commitEntity(context, room, merged, byPeer(eventType, peer, message));
 }
 
 export function updateEntityTransform(context: RoomContext, peer: CollaborationPeer, message: CollaborationMessage): void {

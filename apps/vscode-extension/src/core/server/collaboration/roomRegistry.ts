@@ -38,6 +38,7 @@ export class CollaborationRoomRegistry {
             revision: 0,
             entities: new Map<string, SharedEntityState>(),
             entityWriters: new Map(),
+            screenSharers: new Map(),
             presence: new Map<string, SharedPresenceState>(),
             participants: new Map<string, ParticipantState>(),
             presenterPeerId: null,
