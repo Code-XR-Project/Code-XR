@@ -34,9 +34,10 @@
     ['seeThrough', 'heat'].forEach(function (key) {
       if (next[key] !== before[key]) { toggle(key, next[key]); }
     });
+    // The camera of a guest is theirs (#1446).
     if (next.director !== before.director) {
       directorPending = next.director;
-      if (!next.director) { setDirector(false, 'user'); }
+      if (!next.director && isLocalViewer()) { setDirector(false, 'user'); }
       startPendingDirector();
     }
   }
@@ -44,7 +45,6 @@
   function startPendingDirector() {
     if (!directorPending || !state.active) { return; }
     directorPending = false;
-    // The camera of a guest is theirs (#1446).
     if (!isImmersiveScene() && isLocalViewer()) { setDirector(true, 'host'); }
   }
 

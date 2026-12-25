@@ -143,6 +143,8 @@ test('#1446 the Director of the person\'s settings leaves the camera of a guest 
     assert.deepEqual([director.enabled, toggles.heat], [false, true]);
     runtime.setDirector(true);
     assert.equal(runtime.getState().director.enabled, true, 'theirs to turn on');
+    handlers['scene-preferences']({ payload: { agentFlow: { director: false, heat: true } } });
+    assert.equal(runtime.getState().director.enabled, true, 'and theirs to turn off (#1453)');
 });
 
 test('normalizeDataset rejects non-datasets and drops step file indexes that point nowhere', () => {
