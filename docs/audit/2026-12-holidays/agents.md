@@ -12,7 +12,7 @@ Story #1253, epic #1249. Area: `apps/agent-kit`, `core/agent-context`, the reade
 | #1263 | A suspended or hung window blocked the commands and the Tab of the others | `projectScene`, `sceneLink` |
 | #1264 | After a prompt that was cut short, `/code-xr turn` stopped working (a stale Git lock) | `turnSnapshots` |
 | #1265, #1267 | Agent Flow lost chats: sub-agents without their name, chats in a subfolder, projects with many Codex chats | `agentTraceReaders` |
-| #1266 | Very long transcripts were not followed at all; a rewritten one repeated its turns, and its prompts counted twice in experiment mode. The scene's half (`agentFlowService.ts` clearing its events when told) comes with the Agent Flow round | `agentTraceReaders` |
+| #1266 | Very long transcripts were not followed at all; a rewritten one repeated its turns, and its prompts counted twice in experiment mode. The scene's half came with the Agent Flow round (#1326) | `agentTraceReaders` |
 | #1268 | Each `/code-xr` left about 4 MB on disk for ever; the log grew without limit | `leftovers` |
 | #1278 | A closed scene went on watching the folder | `leftovers` |
 | #1280 | A window undid the settings that another one had changed; the Tab waited for the analysis | `sceneLink`, `sceneRecord`, `host` |
@@ -54,7 +54,7 @@ A fresh independent review of round 2 proved eight cases that its first version 
 | Sibling chats offered | 1 of 25 | 25 of 25 |
 | Transcript of 552 MB, 60,000 steps | not followed | followed, 2.3 s to open |
 | Transcript of 151 MB, 20,000 steps | 0.9 s to open, 268 MB of memory | 1.2 s, 534 MB (see below) |
-| Transcript of 138 MB, 20,000 steps, read in 1 MB parts (round 2) | 1.1 s to open, 496 MB of memory | 0.7 s, 466 MB |
+| Transcript of 138 MB, 20,000 steps, read in 1 MB parts (round 2) | 1.1 s to open, 496 MB of memory | 0.8 s, 371 MB (with #1326) |
 | First prompt with 400 files of 1 MB that Git does not follow | 11.8 s, 394 MB copied | 0.7 s, 20 MB |
 | A failed analysis | told after 5 minutes | at once |
 | Left on disk by each `/code-xr` | 3.7-4 MB | 0 |
@@ -64,6 +64,18 @@ Measured on Linux, 4 cores, with generated transcripts.
 Where the memory of a long chat goes: the events of the 20,000 steps hold 16 MB, and the reader alone went from a peak of 296 MB to 180 MB with parts of 1 MB. The rest is `agentFlowService` building the whole Agent Flow dataset again for each new event (about 450 ms each time in a chat of that size). That is in the Agent Flow area, which has the profile.
 
 Measured and left as they are: the prompt hook (0.1-0.25 s with 1,000 to 20,000 files; the first one with 4,000 files outside Git, 1.9 s) and the Tab in a project of 20,000 files (4-7 ms per key).
+
+## Round 3: real analyses and many of everything
+
+| Issue | What the user saw | Test |
+|---|---|---|
+| #1344 | Files with accents in their name never had recent commits: no light in the city, and `hotspots` ranked them too low | `backend/tests/heat_metric` |
+
+Tried with real runs, without a new failure:
+
+- Every command on projects with spaces, accents, `#`, `[ ]` and `&` in their path, an empty one, one without source code, a worktree, a subfolder, a linked folder, and one with broken, huge and looping files.
+- 20 idle windows on one project: ready in 1.4 s, 85 MB and 0.6 % of a core each, all closed in 41 ms.
+- `/code-xr clean-chats` with 3,000 chats: 0.5 s to count them, 1.2 s to delete them. The other 400 projects were not touched.
 
 ## Seen and not fixed
 
