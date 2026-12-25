@@ -11,6 +11,10 @@ export interface FileEffects {
     deleted: string[];
     /** Brought back from Git, files or whole folders: it matters only when the same line removed them. */
     restored: string[];
+    /** What changed place, [from, to]. */
+    moved: Array<[string, string]>;
+    /** Removed or moved words that need not be a file or a folder (`rm -rf src`): only who knows the project can say. */
+    bare: string[];
     /** Every operand of a removal, the ones that need not be a file too (`rm -rf tmp`). */
     cleared: string[];
     /** Files it cannot have worked without: they were there. */
@@ -19,7 +23,7 @@ export interface FileEffects {
     staged: boolean;
 }
 
-export const noEffects = (): FileEffects => ({ written: [], created: [], deleted: [], restored: [], cleared: [], needed: [], staged: false });
+export const noEffects = (): FileEffects => ({ written: [], created: [], deleted: [], moved: [], bare: [], restored: [], cleared: [], needed: [], staged: false });
 
 /** Folders deeper than this are not told apart. */
 const MAX_DEPTH = 64;
@@ -86,29 +90,52 @@ export class LineEffects {
     private readonly makes = new FileSet();
     private readonly removes = new FileSet();
     private readonly needs = new FileSet();
+    private readonly bareWords = new FileSet();
+    /** Where what this line moved was before it, by where it is now. */
+    private readonly origins = new Map<string, [string, string]>();
+    private readonly broughtBack = new FileSet();
     private staged = false;
 
     public get written(): string[] { return this.writes.list(); }
     public get created(): string[] { return this.makes.list(); }
     public get deleted(): string[] { return this.removes.list(); }
+    public get moved(): Array<[string, string]> { return [...this.origins.values()]; }
+    public get bare(): string[] { return this.bareWords.list(); }
+    public get restored(): string[] { return this.broughtBack.list(); }
+    public get toldGit(): boolean { return this.staged; }
 
     /** The next command. */
     public add(next: FileEffects): void {
         const old = (path: string) => !this.makes.has(path);
         const removed = next.deleted.filter(old);
         for (const path of next.needed.filter(old)) { this.needs.add(path); }
+        for (const path of next.bare.filter(old)) { this.bareWords.add(path); }
+        this.follow(next);
         for (const path of [...next.deleted, ...next.cleared]) { this.makes.remove(path); this.writes.remove(path); }
         for (const path of removed) { this.removes.add(path); }
-        for (const path of [...next.written, ...next.created]) { this.removes.removeFile(path); }
+        for (const path of [...next.written, ...next.created]) { this.removes.removeFile(path); this.bareWords.removeFile(path); }
         this.restore(next);
         for (const path of next.written) { this.writes.add(path); }
         for (const path of next.created) { (this.needs.has(path) ? this.writes : this.makes).add(path); }
+    }
+
+    /** `mv a t && mv t b` moved a to b; what the line itself made and then moved comes from nowhere. */
+    private follow({ moved, created, deleted, cleared }: FileEffects): void {
+        const pairs = moved.flatMap(([from, to]): Array<[string, string]> => {
+            const before = this.origins.get(samePath(from));
+            if (before) { return [[before[0], to]]; }
+            return this.makes.has(from) ? [] : [[from, to]];
+        });
+        for (const path of [...created, ...deleted, ...cleared, ...moved.map(([from]) => from)]) { this.origins.delete(samePath(path)); }
+        for (const pair of pairs) { this.origins.set(samePath(pair[1]), pair); }
     }
 
     private restore({ restored, staged }: FileEffects): void {
         this.staged ||= staged;
         for (const path of restored) {
             if (this.staged) { this.removes.removeFile(path); } else { this.removes.remove(path); }
+            this.bareWords.remove(path);
+            this.broughtBack.add(path);
         }
     }
 }

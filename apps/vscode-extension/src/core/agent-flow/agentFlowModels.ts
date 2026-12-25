@@ -67,6 +67,8 @@ export type AgentTraceEvent =
         created?: string[];
         /** Files removed by this step. */
         deleted?: string[];
+        /** Files that changed place, [from, to], when the source says so; a shell command says it itself. */
+        moved?: Array<[string, string]>;
         /** Lines added/removed when the source knows them (a diff). */
         added?: number;
         removed?: number;

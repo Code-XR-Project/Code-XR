@@ -16,6 +16,8 @@ export interface LifecycleStepInput {
     files: number[];
     createdPaths: string[];
     deletedPaths: string[];
+    /** What it says it moved, [from, to]. */
+    movedPaths?: ReadonlyArray<readonly [string, string]>;
 }
 
 export interface StepLifecycle {
@@ -45,11 +47,26 @@ function baseName(path: string): string {
     return path.slice(path.lastIndexOf('/') + 1);
 }
 
-/** A step that deletes `a/x.ts` and creates `b/x.ts` (or deletes one file and creates one) moved it. */
-export function pairMoves<T>(created: readonly T[], deleted: readonly T[], pathOf: (file: T) => string): Array<[T, T]> {
-    if (created.length === 1 && deleted.length === 1) { return [[deleted[0], created[0]]]; }
+/**
+ * What a step moved: what it says itself (`said`, `mv a b`), and `b/x.ts`
+ * created while `a/x.ts` is deleted. Any other file created next to one that
+ * goes away is just that (`cp a.ts b.ts && rm notes.md`).
+ */
+export function pairMoves<T>(
+    created: readonly T[],
+    deleted: readonly T[],
+    pathOf: (file: T) => string,
+    said: ReadonlyArray<readonly [string, string]> = [],
+): Array<[T, T]> {
     const moves: Array<[T, T]> = [];
-    for (const from of deleted) {
+    if (created.length === 0 || deleted.length === 0) { return moves; }
+    const createdAt = new Map(created.map((file) => [pathOf(file), file]));
+    const deletedAt = new Map(deleted.map((file) => [pathOf(file), file]));
+    for (const [from, to] of said) {
+        const [source, target] = [deletedAt.get(from), createdAt.get(to)];
+        if (source !== undefined && target !== undefined) { moves.push([source, target]); }
+    }
+    for (const from of deleted.filter((file) => !moves.some((move) => move[0] === file))) {
         const to = created.find((index) => baseName(pathOf(index)) === baseName(pathOf(from)) && !moves.some((move) => move[1] === index));
         if (to !== undefined) { moves.push([from, to]); }
     }
@@ -74,7 +91,7 @@ export function buildLifecycle(
         }
         for (const index of [...created, ...deleted, ...step.files]) { decided.add(index); }
         if (created.length + deleted.length === 0) { continue; }
-        result.steps.set(step.seq, { created, deleted, moves: pairMoves(created, deleted, (index) => pathByIndex.get(index) ?? '') });
+        result.steps.set(step.seq, { created, deleted, moves: pairMoves(created, deleted, (index) => pathByIndex.get(index) ?? '', step.movedPaths) });
     }
     return result;
 }

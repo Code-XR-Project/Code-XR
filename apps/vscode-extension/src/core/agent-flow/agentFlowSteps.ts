@@ -15,12 +15,14 @@ import {
 } from './agentFlowModels';
 import { relativeToRoot, titleRelativeToRoot } from './agentFlowPaths';
 import { mcpServerKey, mcpServerLabel } from './mcpServers';
-import { failedWithoutEffect } from './shellCommandClassifier';
+import { failedWithoutEffect, treeChanges, type TreeChanges } from './shellCommandClassifier';
 
 export interface MutableStep extends AgentFlowStep {
     paths: string[];
     createdPaths: string[];
     deletedPaths: string[];
+    /** What its command or its patch moved, and what only the builder can tell (`rm -rf src`, `git restore .`). */
+    tree: TreeChanges | null;
     /** The lines it wrote or read, paths relative to the root (feeds the floors). */
     lineTouches: AgentTraceLineTouch[];
     /** Search hits, root-relative; the builder keeps those that are files of the city. */
@@ -86,6 +88,25 @@ function resolvePaths(state: FoldState, cwd: string | undefined, locations: Read
         if (!out.includes(rel)) { out.push(rel); }
     }
     return out;
+}
+
+/** A folder may be the root itself, '' here. */
+function folderInRoot(state: FoldState, folder: string, cwd: string | undefined): string | null {
+    const inside = pathInRoot(state, `${folder}/_`, cwd);
+    return inside === null ? null : inside.slice(0, -1).replace(/\/$/, '');
+}
+
+function resolveTree(state: FoldState, event: StepEvent): TreeChanges | null {
+    const said = event.kind === 'wait' ? null : treeChanges(event.command);
+    if (!said && !event.moved?.length) { return null; }
+    const inRoot = (path: string): string[] => { const rel = pathInRoot(state, path, event.cwd); return rel === null ? [] : [rel]; };
+    const moved = [...said?.moved ?? [], ...event.moved ?? []].map((pair) => pair.flatMap(inRoot));
+    return {
+        moved: moved.filter((pair): pair is [string, string] => pair.length === 2),
+        bare: (said?.bare ?? []).flatMap(inRoot),
+        restored: (said?.restored ?? []).map((path) => folderInRoot(state, path, event.cwd)).filter((path) => path !== null),
+        staged: said?.staged ?? false,
+    };
 }
 
 /** Search hits as root-relative paths; a hit outside the root is not a miss worth a warning. */
@@ -228,6 +249,7 @@ function updateStep(state: FoldState, existing: MutableStep, event: StepEvent): 
     appendUnique(existing.paths, resolvePaths(state, event.cwd, event.locations));
     appendUnique(existing.createdPaths, resolvePaths(state, event.cwd, asLocations(event.created)));
     appendUnique(existing.deletedPaths, resolvePaths(state, event.cwd, asLocations(event.deleted)));
+    existing.tree = resolveTree(state, event) ?? existing.tree;
     appendUnique(existing.hitPaths, resolveHits(state, event.cwd, event.hits));
     // A result that states the lines (a patch, a read window) replaces what the call guessed.
     const touches = resolveLineTouches(state, event.cwd, event.lines);
@@ -285,6 +307,7 @@ function addStep(state: FoldState, event: StepEvent): void {
         paths: resolvePaths(state, event.cwd, event.locations),
         createdPaths: resolvePaths(state, event.cwd, asLocations(event.created)),
         deletedPaths: resolvePaths(state, event.cwd, asLocations(event.deleted)),
+        tree: resolveTree(state, event),
         lineTouches: resolveLineTouches(state, event.cwd, event.lines),
         hitPaths: resolveHits(state, event.cwd, event.hits),
     };

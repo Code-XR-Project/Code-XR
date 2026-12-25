@@ -192,8 +192,7 @@ const TEMP_FOLDER = /^(\/private)?\/(var\/)?tmp\/|[/\\]AppData[/\\]Local[/\\]Tem
 export function classifyShellCommand(command: string, cwd?: string): ClassifiedCommand {
     const { commands, logs } = separateTestLogs(simpleCommands(command));
     const testLogs = unique(outputFiles(logs));
-    const effects = new LineEffects();
-    for (const part of commands) { effects.add(effectsOf(part)); }
+    const effects = lineEffects(commands);
     const onProject = (path: string) => !cwd || !TEMP_FOLDER.test(path) || TEMP_FOLDER.test(`${cwd}/`);
     const written = effects.written.filter(onProject);
     const created = effects.created.filter(onProject);
@@ -218,6 +217,33 @@ export function classifyShellCommand(command: string, cwd?: string): ClassifiedC
         return { kind: 'search', paths: seen(searchedPlaces(name, args)) };
     }
     return { kind: 'execute', paths: [] };
+}
+
+function lineEffects(commands: SimpleCommand[]): LineEffects {
+    const effects = new LineEffects();
+    for (const part of commands) { effects.add(effectsOf(part)); }
+    return effects;
+}
+
+/** What only makes sense next to the files of the project and what happened to them before. */
+export interface TreeChanges {
+    /** What changed place, [from, to]. */
+    moved: Array<[string, string]>;
+    /** Removed or moved words that may be a file or a folder of the project, or not (`rm -rf build`). */
+    bare: string[];
+    /** Files and folders brought back from Git. */
+    restored: string[];
+    /** Git was told of the removals so far: it brings back none of them with their folder. */
+    staged: boolean;
+}
+
+const TREE_COMMANDS = /\b(rm|del|erase|ri|unlink|remove-item|mv|mi|move|ren|rename|checkout|restore|git\b.*\b(add|commit))\b/i;
+
+/** The changes of a line that a command alone cannot tell; null for the most, which have none. */
+export function treeChanges(command: string | undefined): TreeChanges | null {
+    if (!command || !TREE_COMMANDS.test(command)) { return null; }
+    const { moved, bare, restored, toldGit } = lineEffects(simpleCommands(command));
+    return moved.length + bare.length + restored.length > 0 || toldGit ? { moved, bare, restored, staged: toldGit } : null;
 }
 
 /** Where a search looked. Its pattern (`backend\.utils\.validation`) and the tests of a `find` are not paths. */
@@ -294,8 +320,7 @@ function operandsOf(args: string[]): string[] {
 function destinations(operands: string[]): { sources: string[]; targets: string[] } | null {
     if (operands.length < 2) { return null; }
     const target = operands[operands.length - 1];
-    const sources = operands.slice(0, -1).filter(looksLikePath);
-    if (sources.length === 0) { return null; }
+    const sources = operands.slice(0, -1);
     const targets = isFolderTarget(target, sources.length)
         ? sources.map((source) => joinPath(target, baseName(source)))
         : [target];
@@ -318,8 +343,11 @@ export function foldersMade(command: string | undefined): string[] {
 
 /** A `grep` or an `rg` that ends with 1 found nothing: that is an answer, not a failure. */
 export function foundNothing(command: string, exitCode: number): boolean {
-    const last = simpleCommands(command).pop();
-    return exitCode === 1 && last !== undefined && last.words.length > 0 && GREP_COMMANDS.has(commandName(last.words).name);
+    if (exitCode !== 1) { return false; }
+    // Alone or at the end of its pipe: in `npm run build && grep foo a.log`, the 1 may be the build's.
+    const commands = simpleCommands(command).filter(({ words }) => words.length > 0 && !NO_INTENT.has(words[0]));
+    const last = commands[commands.length - 1];
+    return last !== undefined && commands.slice(1).every((next) => next.piped) && GREP_COMMANDS.has(commandName(last.words).name);
 }
 
 const REMOVE_COMMANDS = new Set(['rm', 'git-rm', 'del', 'erase', 'remove-item', 'ri', 'unlink']);
@@ -346,9 +374,9 @@ function effectsOf(command: SimpleCommand): FileEffects {
         FILE_EFFECTS.find((entry) => entry.names.has(name))?.apply(operands, args, own);
         if (NEEDY_COMMANDS.has(name)) { own.needed.push(...withoutScript(name, operands, args).filter(looksLikePath)); }
         own.staged = ['git-rm', 'git-mv'].includes(name) || name === 'git' && ['add', 'commit'].includes(args[0]);
-        for (const list of ['written', 'created', 'deleted', 'restored', 'cleared', 'needed'] as const) {
-            own[list] = pathsFrom(command.dir, own[list].map((path) => under(dir, path)));
-        }
+        const seen = (paths: string[]) => pathsFrom(command.dir, paths.map((path) => under(dir, path)));
+        for (const list of ['written', 'created', 'deleted', 'bare', 'restored', 'cleared', 'needed'] as const) { own[list] = seen(own[list]); }
+        own.moved = own.moved.map((pair) => seen(pair)).filter((pair): pair is [string, string] => pair.length === 2);
     }
     own.written.unshift(...outputFiles(command.outputs));
     return own;
@@ -363,6 +391,7 @@ const FILE_EFFECTS: Array<{ names: Set<string>; apply: (operands: string[], args
             if (args.includes('--cached')) { return; }
             effects.deleted.push(...operands.filter(looksLikePath));
             effects.cleared.push(...operands);
+            effects.bare.push(...operands.filter((word) => !looksLikePath(word)));
             // `rm -f` says nothing of a file that is not there.
             if (!args.some((word) => /^-\w*f/i.test(word))) { effects.needed.push(...operands.filter(looksLikePath)); }
         },
@@ -371,14 +400,22 @@ const FILE_EFFECTS: Array<{ names: Set<string>; apply: (operands: string[], args
         names: MOVE_COMMANDS,
         apply: (operands, _args, effects) => {
             const moved = destinations(operands);
-            if (moved) { effects.created.push(...moved.targets); effects.deleted.push(...moved.sources); effects.needed.push(...moved.sources); }
+            moved?.sources.forEach((source, i) => {
+                effects.moved.push([source, moved.targets[i]]);
+                if (!looksLikePath(source)) { effects.bare.push(source); return; }
+                effects.created.push(moved.targets[i]);
+                effects.deleted.push(source);
+                effects.needed.push(source);
+            });
         },
     },
     {
         names: COPY_COMMANDS,
         apply: (operands, _args, effects) => {
             const copied = destinations(operands);
-            if (copied) { effects.created.push(...copied.targets); effects.needed.push(...copied.sources); }
+            copied?.sources.forEach((source, i) => {
+                if (looksLikePath(source)) { effects.created.push(copied.targets[i]); effects.needed.push(source); }
+            });
         },
     },
     { names: CREATE_COMMANDS, apply: (operands, _args, effects) => { effects.created.push(...operands.filter(looksLikePath)); } },
@@ -404,7 +441,7 @@ function sedInPlaceFiles(operands: string[], args: string[]): string[] {
  * The files an apply_patch body touches (`*** Update File: a/b.ts`, `*** Add
  * File:`, `*** Delete File:`), and the lines it adds/removes.
  */
-type ApplyPatchFiles = { updated: string[]; added: string[]; deleted: string[]; plus: number; minus: number };
+type ApplyPatchFiles = { updated: string[]; added: string[]; deleted: string[]; moved: Array<[string, string]>; plus: number; minus: number };
 
 /** A `*** Update|Add|Delete File:` or `*** Move to:` header; false when the line is not one. */
 function applyPatchHeader(line: string, result: ApplyPatchFiles): boolean {
@@ -419,13 +456,13 @@ function applyPatchHeader(line: string, result: ApplyPatchFiles): boolean {
     if (!move) { return false; }
     // The updated file is renamed: its old path goes away.
     const from = result.updated.pop();
-    if (from !== undefined) { result.deleted.push(from); }
+    if (from !== undefined) { result.deleted.push(from); result.moved.push([from, move[1].trim()]); }
     result.added.push(move[1].trim());
     return true;
 }
 
 export function parseApplyPatch(patch: string): ApplyPatchFiles {
-    const result: ApplyPatchFiles = { updated: [], added: [], deleted: [], plus: 0, minus: 0 };
+    const result: ApplyPatchFiles = { updated: [], added: [], deleted: [], moved: [], plus: 0, minus: 0 };
     for (const line of patch.split(/\r?\n/)) {
         if (applyPatchHeader(line, result)) { continue; }
         if (line.startsWith('+') && !line.startsWith('+++')) { result.plus += 1; }

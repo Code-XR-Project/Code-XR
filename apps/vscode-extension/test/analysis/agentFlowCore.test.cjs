@@ -203,7 +203,7 @@ test('a Bash grep in a Claude Code transcript and a shell rg in Codex carry thei
 
 test('apply_patch headers name the edited, added and deleted files', () => {
     const patch = ['*** Begin Patch', '*** Update File: src/a.ts', '@@', '-old', '+new', '+more', '*** Add File: src/b.ts', '+x', '*** Delete File: src/c.ts', '*** End Patch'].join('\n');
-    assert.deepEqual(parseApplyPatch(patch), { updated: ['src/a.ts'], added: ['src/b.ts'], deleted: ['src/c.ts'], plus: 3, minus: 1 });
+    assert.deepEqual(parseApplyPatch(patch), { updated: ['src/a.ts'], added: ['src/b.ts'], deleted: ['src/c.ts'], moved: [], plus: 3, minus: 1 });
 });
 
 // ---- Claude Code ------------------------------------------------------------

@@ -80,7 +80,7 @@ What a frame costs, with 900 buildings (milliseconds of script, headless browser
 
 The length of the session hardly changes it and nothing leaks after opening and closing sessions, so nothing was rewritten. A headset has about 11 ms for each frame at 90 Hz: x8 with 900 buildings may go over it there (an estimate, not measured).
 
-A reviewer who had not written the fixes found nine more cases around them; six are fixed (renames of two files in one command, a chat of the IDE opened again, two functions of the same name when the city is built again, a carried function put back without a word, frames after a seek, paths after a flag). The ones about shell commands wait for #1369, which changes the same files.
+A reviewer who had not written the fixes found nine more cases around them; six are fixed (renames of two files in one command, a chat of the IDE opened again, two functions of the same name when the city is built again, a carried function put back without a word, frames after a seek, paths after a flag). The ones about shell commands came later, in #1412.
 
 ## Round 4
 
@@ -108,6 +108,13 @@ One auditor compared the replay with a simulated disk in 1,500 random sessions, 
 | The names T1, T2... over each other from about 40 turns, and no turn to click from about 88 | `agentFlowTimeline.test.cjs` |
 | "Demolition" for a renamed file; the step on the card of an MCP server one behind the counter | `agentFlowDirector.test.cjs` |
 
+After #1369 came in, the ones that needed the shell classifier (#1412), all in `agentFlowTimeline.test.cjs`:
+
+- `rm -rf src`, `git rm -r src`, `mv src source` and `rm Makefile` changed nothing in the city. A name without a dot or a slash now counts when it is a file or a folder of the project, so `rm -rf build` is still no edit.
+- A file created in the same line, or patch, as another one that goes away was told as a move. Now a move is what the command or the patch says, or the same name in another folder.
+- What `git checkout` and `git restore` bring back stands again.
+- A build that fails with 1 before a `grep` is a failure, not a search with no results.
+
 In the random sessions, the only sizes that still differ from the disk are those of files moved in from outside the project, whose size nobody measured.
 
 ## Open points of all rounds
@@ -120,8 +127,9 @@ In the random sessions, the only sizes that still differ from the disk are those
 - `touch` or `cp` over a file that exists, as the first thing done to it, marks it as created.
 - An edit made while a slow analysis runs may be counted twice in the session's change of lines (seen with made-up times only).
 - After `@`, a replay without paths hides only the usual folders of a system: `file@/data/me/x` stays, because `@/components/x` is an import.
-- `cp a.ts n.ts && rm tmp.py` in one line is read as `tmp.py` moved to `n.ts`.
 - A file from before the session that is moved, written whole and then removed leaves a few lines in the session's change of lines (37 of 1,500 random sessions).
+- The log of a group of tests (`{ npm test; npm run lint; } | tee a.log`) counts as an edit of that file.
+- `git reset --hard` and `git stash` bring back or take away files that no command names: the city does not follow them.
 - A transcript replaced by a longer, different one, or emptied, keeps what was read before; a server that restarts counts its revisions from 1.
 - An open "move function" card may go without a word when a live update moves the city.
 - A finished session whose only download fails is not asked for again until the room changes.

@@ -65,14 +65,9 @@ function linesReplaced(step: MutableStep, written: boolean, known: KnownLines): 
     return had;
 }
 
-/** Where each file a step takes away went. Several renamed in one command (`mv a b && mv c d`) go in the order they are named. */
-function newPlaces({ createdPaths, deletedPaths }: MutableStep): Map<string, string> {
-    const places = new Map(pairMoves(createdPaths, deletedPaths, (path) => path));
-    if (createdPaths.length !== deletedPaths.length) { return places; }
-    const taken = new Set(places.values());
-    const free = createdPaths.filter((path) => !taken.has(path));
-    deletedPaths.filter((path) => !places.has(path)).forEach((path, index) => places.set(path, free[index]));
-    return places;
+/** Where each file a step takes away went. */
+function newPlaces({ createdPaths, deletedPaths, tree }: MutableStep): Map<string, string> {
+    return new Map(pairMoves(createdPaths, deletedPaths, (path) => path, tree?.moved));
 }
 
 /** Per step seq, what it did to the lines; only the steps that say or show it. */

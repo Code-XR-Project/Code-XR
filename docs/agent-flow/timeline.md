@@ -35,7 +35,8 @@ Whatever tool the agent used, a change to the tree reaches the steps as
 the IDE and the extension) turns those lists into three things:
 
 - Per step: `created` and `deleted` file indexes, and `moves` as
-  `[from, to]` pairs (a delete and a create of the same name in one step).
+  `[from, to]` pairs: what the command or the patch says it moved, or a delete and
+  a create of the same name in one step.
 - Per file: `existed`, false when a step of the session created the file
   before anything else touched it.
 - For the floors: the moves, so a file that was moved keeps its functions
@@ -70,7 +71,11 @@ event says (`cwd`).
   `noEffect`: it is shown as failed and touches no file.
 - **Folders.** Removing or moving a folder takes the files that stood in it,
   up to 300 per folder (the largest ones). `mv a b` goes inside `b` when that
-  folder is there or was just made, and renames it otherwise.
+  folder is there or was just made, and renames it otherwise. A name without a
+  dot or a slash (`rm -rf src`) counts only when it is of the project.
+- **Brought back from Git.** `git checkout` and `git restore` put back the
+  files of the project that the session removed. With a folder (`git restore .`)
+  only those that Git was not told about (`git rm`, `git add`, `git commit`).
 
 ## Functions that come and go
 
@@ -150,7 +155,7 @@ Harness section (h) checks the first three rules, and
 ## Known limits
 
 - **Commands that change files without naming them** cannot be read from the
-  command alone: formatters (`prettier --write`), `git checkout`, `git stash`
+  command alone: formatters (`prettier --write`), `git reset`, `git stash`
   and code generators. The turn summary card (#1127,
   [turn-summary.md](turn-summary.md)) reports what each turn changed from the
   steps; comparing with a real `git diff` when the turn closes remains a
@@ -160,6 +165,4 @@ Harness section (h) checks the first three rules, and
   file, which takes the floors of its new path.
 - **Shell paths after a `cd`** in the same line are resolved from the folder the
   command started in.
-- **A folder removed and brought back in one line** (`rm -rf a && git checkout a`)
-  stays removed, and so does the rest of a folder of more than 300 files: they
-  stay standing.
+- **The rest of a removed folder of more than 300 files** stays standing.

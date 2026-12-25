@@ -470,6 +470,7 @@
 - **Writing in the scene**: Enter on Cancel, or to accept a word in a Japanese or Chinese keyboard, no longer sends the text; a note on `package.json` marks only that file (#1388).
 - **Agent Flow, the files at each step** ([#1409](https://github.com/Code-XR-Project/Code-XR/issues/1409)):
   - A new file appears when it is written, and a moved one arrives with all its lines.
+  - `rm -rf src`, `mv src source` and `git restore` change the city too, and a new file next to a deleted one is not told as a move ([#1412](https://github.com/Code-XR-Project/Code-XR/issues/1412)).
   - With many turns, the rings stay on their building and every turn can be clicked, with names that do not overlap.
 - **Coming back to Agent Flow** from another analysis keeps the step you were on (#1402).
 - **Reduce motion** stops the UFO's hops also on a slow page (#1402).

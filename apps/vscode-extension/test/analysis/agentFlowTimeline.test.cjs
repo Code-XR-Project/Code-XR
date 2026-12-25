@@ -72,7 +72,7 @@ test('shell commands that remove, move, copy, create or write files say which', 
 
 test('an apply_patch move removes the old path and adds the new one', () => {
     const patch = ['*** Begin Patch', '*** Update File: a.ts', '*** Move to: lib/a.ts', '@@', '-x', '+y', '*** End Patch'].join('\n');
-    assert.deepEqual(parseApplyPatch(patch), { updated: [], added: ['lib/a.ts'], deleted: ['a.ts'], plus: 1, minus: 1 });
+    assert.deepEqual(parseApplyPatch(patch), { updated: [], added: ['lib/a.ts'], deleted: ['a.ts'], moved: [['a.ts', 'lib/a.ts']], plus: 1, minus: 1 });
 });
 
 test('a Claude Code Bash rm / git mv becomes a write step that deletes and creates', () => {
@@ -94,11 +94,11 @@ test('a Claude Code Bash rm / git mv becomes a write step that deletes and creat
 
 test('the lifecycle: created, deleted, moved, recreated, and what existed before the session', () => {
     const index = new Map([['a.ts', 0], ['b.ts', 1], ['c.ts', 2], ['d.ts', 3]]);
-    const step = (seq, files, createdPaths = [], deletedPaths = []) => ({ seq, files, createdPaths, deletedPaths });
+    const step = (seq, files, createdPaths = [], deletedPaths = [], movedPaths = []) => ({ seq, files, createdPaths, deletedPaths, movedPaths });
     const { steps, existed } = buildLifecycle([
         step(0, [0]), // read a: it existed
         step(1, [1], ['b.ts']), // b created
-        step(2, [0, 2], ['c.ts'], ['a.ts']), // a moved to c
+        step(2, [0, 2], ['c.ts'], ['a.ts'], [['a.ts', 'c.ts']]), // a moved to c
         step(3, [3], [], ['d.ts']), // d deleted
         step(4, [3], ['d.ts']), // d back
     ], 4, index);
@@ -113,7 +113,7 @@ test('the dataset carries the lifecycle per step and per file', () => {
     const events = [
         { type: 'turn-start', at: 0, prompt: 'Rename' },
         { type: 'step', at: 1, id: 'r', kind: 'read', locations: [{ path: 'src/a.ts' }] },
-        { type: 'step', at: 2, id: 'm', kind: 'write', locations: [{ path: 'src/a.ts' }, { path: 'src/b.ts' }], created: ['src/b.ts'], deleted: ['src/a.ts'] },
+        { type: 'step', at: 2, id: 'm', kind: 'write', locations: [{ path: 'src/a.ts' }, { path: 'src/b.ts' }], created: ['src/b.ts'], deleted: ['src/a.ts'], moved: [['src/a.ts', 'src/b.ts']] },
     ];
     const { dataset } = buildAgentFlowDataset({ root: ROOT, session, events, baseMetrics: [{ path: 'src/b.ts', loc: 10 }], revision: 1 });
     const a = dataset.files.find((file) => file.path === 'src/a.ts');
@@ -271,7 +271,7 @@ test('a file that was only looked for, or whose creation was refused, is not the
 
 test('a moved file arrives with its lines, keeps them through later edits and a second move (#1409)', () => {
     const step = (i, extra) => ({ type: 'step', at: i, id: `s${i}`, kind: 'write', status: 'done', ...extra });
-    const move = (i, from, to) => step(i, { locations: [{ path: from }, { path: to }], created: [to], deleted: [from] });
+    const move = (i, from, to) => step(i, { locations: [{ path: from }, { path: to }], created: [to], deleted: [from], moved: [[from, to]] });
     const linesOf = (steps, currentMetrics, path) => {
         const events = [{ type: 'turn-start', at: 0, prompt: 'x' }, ...steps];
         const { dataset } = buildAgentFlowDataset({ root: ROOT, session, events, baseMetrics: [{ path: 'a.ts', loc: 400 }, { path: 'k.ts', loc: 9 }], currentMetrics, revision: 1 });
@@ -309,4 +309,63 @@ test('many turns: the rings stay on their building and the names under the strip
         const named = api.turnsWithName(turns(count), count).map((has, i) => (has ? i : -1)).filter((i) => i >= 0);
         assert.ok(named.length > 10 && named.every((at, i) => i === 0 || (at - named[i - 1]) * 4.4 / count > 0.09), `${count} turns`);
     }
+});
+
+// ---- what a shell line only says next to the files of the project (#1412) -------
+
+/** The steps of shell lines over a small project: which files each one created, deleted and moved, by path. */
+function linesOver(base, ...commands) {
+    const line = (obj) => JSON.stringify({ sessionId: 'x', cwd: ROOT, timestamp: '2026-12-02T10:00:00.000Z', ...obj });
+    const { events } = parseClaudeCodeTranscript([
+        line({ type: 'user', message: { role: 'user', content: 'Tidy up' } }),
+        ...commands.flatMap((command, i) => [
+            line({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: `t${i}`, name: 'Bash', input: { command } }] } }),
+            line({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t${i}`, content: '' }] } }),
+        ]),
+    ].join('\n'));
+    const { dataset } = buildAgentFlowDataset({ root: ROOT, session, events, baseMetrics: base.map((path) => ({ path, loc: 10 })), revision: 1 });
+    const name = (index) => dataset.files[index].path;
+    return dataset.steps.map((step) => ({
+        kind: step.kind, created: (step.created ?? []).map(name).sort(), deleted: (step.deleted ?? []).map(name).sort(),
+        moves: (step.moves ?? []).map((pair) => pair.map(name).join(' > ')).sort(),
+    }));
+}
+
+test('a folder or a file named without a dot or a slash goes away when it is of the project (#1412)', () => {
+    const base = ['src/a.ts', 'src/u/b.ts', 'Makefile', 'keep.ts'];
+    assert.deepEqual(linesOver(base, 'rm -rf src')[0], { kind: 'write', created: [], deleted: ['src/a.ts', 'src/u/b.ts'], moves: [] });
+    assert.deepEqual(linesOver(base, 'git rm Makefile')[0].deleted, ['Makefile']);
+    assert.deepEqual(linesOver(base, 'mv src source')[0], {
+        kind: 'write', created: ['source/a.ts', 'source/u/b.ts'], deleted: ['src/a.ts', 'src/u/b.ts'], moves: ['src/a.ts > source/a.ts', 'src/u/b.ts > source/u/b.ts'],
+    });
+    assert.deepEqual(linesOver(base, 'rm -rf build && npm run build')[0].kind, 'execute', 'nothing of the project');
+    assert.deepEqual(linesOver(base, 'rm -rf src && git checkout -- src')[0].deleted, [], 'gone and back in one line');
+});
+
+test('only what a line moves is a move (#1412)', () => {
+    const base = ['a.ts', 'b.ts', 'tmp.py'];
+    assert.deepEqual(linesOver(base, 'cp a.ts n.ts && rm tmp.py')[0], { kind: 'write', created: ['n.ts'], deleted: ['tmp.py'], moves: [] });
+    assert.deepEqual(linesOver(base, 'mv a.ts c.ts && mv b.ts d.ts')[0].moves, ['a.ts > c.ts', 'b.ts > d.ts']);
+    assert.deepEqual(linesOver(base, 'mv a.ts t.ts && mv t.ts c.ts')[0].moves, ['a.ts > c.ts'], 'through another name');
+    assert.deepEqual(linesOver(base, 'touch n.ts && mv n.ts m.ts && rm a.ts')[0].moves, [], 'made by the line itself');
+    const patch = parseApplyPatch('*** Begin Patch\n*** Delete File: old.ts\n*** Add File: new.ts\n+x\n*** End Patch');
+    assert.deepEqual(patch.moved, []);
+});
+
+test('git checkout and git restore bring back what the session removed (#1412)', () => {
+    const base = ['src/a.ts', 'src/b.ts', 'c.ts'];
+    assert.deepEqual(linesOver(base, 'rm src/a.ts', 'git checkout -- src/a.ts')[1], { kind: 'write', created: ['src/a.ts'], deleted: [], moves: [] });
+    assert.deepEqual(linesOver(base, 'rm -rf src', 'git restore .')[1].created, ['src/a.ts', 'src/b.ts']);
+    assert.deepEqual(linesOver(base, 'cd src && rm a.ts', 'cd src && git checkout .')[1].created, ['src/a.ts']);
+    assert.deepEqual(linesOver(base, 'git rm src/a.ts', 'git checkout -- src')[1].created, [], 'Git was told');
+    assert.deepEqual(linesOver(base, 'rm c.ts', 'git commit -am x', 'git checkout .')[2].created, []);
+    assert.deepEqual(linesOver(base, 'git checkout main')[0].kind, 'execute');
+    assert.deepEqual(linesOver(base, 'touch n.ts', 'rm n.ts', 'git checkout .')[2].created, [], 'never in Git');
+});
+
+test('an exit code 1 is "nothing found" only when the grep gave it (#1412)', () => {
+    const { foundNothing } = out('shellCommandClassifier.js');
+    for (const line of ['grep foo a.ts', 'cd src && grep foo a.ts', 'cat a.ts | grep foo']) { assert.equal(foundNothing(line, 1), true, line); }
+    for (const line of ['npm run build && grep foo a.log', 'grep foo a.ts | npx tsc', 'npm test']) { assert.equal(foundNothing(line, 1), false, line); }
+    assert.equal(foundNothing('grep foo a.ts', 2), false);
 });
