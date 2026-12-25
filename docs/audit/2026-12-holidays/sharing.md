@@ -112,6 +112,17 @@ Load with everybody moving, three voices, a screen being dragged and one device 
 
 Left as it is: the IDE shows a visitor of the local network as one of this computer (`serverSnapshot.ts`), but it has no way to open a scene to that network yet.
 
+## Round 7: people inside while things change
+
+One correction: after #1384 a page that loaded again waited for a code that could have run out, without a way back. It has "Ask again" now.
+
+Run against the real server and found sound:
+
+- 25 rounds of three people changing the analysis at once while a fourth reconnects: all end in the same mode and state.
+- The host reloads in the middle of a comparison; two administrators act at once; one person has two tabs.
+- 300 rounds of joining, sharing and leaving: memory went from 23.2 to 23.8 MB, and no list of people, sockets or screens grew.
+- Access, with 32 requests, 4 sockets and 33 kinds of message, as a visitor of the local network, a guest, somebody without a session and somebody expelled: nobody got what is not theirs.
+
 ## Checked with real browsers
 
 Host, a visitor of the local network and guests through a stand-in for Cloudflare, each with a browser of their own: shared screen with sound, and the people panel complete (codes, names, administrator, expulsion, and that whoever was expelled does not come back with the same link, a new one or by reloading).
@@ -125,6 +136,7 @@ Host, a visitor of the local network and guests through a stand-in for Cloudflar
 ## For the maintainer to decide
 
 - A guest's session lasts 12 hours and is not renewed. Longer than that and they ask to enter again.
+- `/code-xr`: when Claude analyses again (`analyze_project`, `refresh_analysis`) the scene is a new one, and the local network stays closed until `/code-xr` or `/code-xr share`, as `headsetAccess.test.cjs` asks. A headset inside is put out. Opening it by itself would show another folder to the network without anybody asking. If the new analysis fails, the old scene is gone too.
 - Guests may start comparisons and change the analysis everybody sees, as designed in #1177.
 
 ## Not verifiable in the cloud

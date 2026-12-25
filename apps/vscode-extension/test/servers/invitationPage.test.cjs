@@ -150,8 +150,16 @@ test('each failure says what happened, and the page goes on', (t) => withShare(a
 test('#1384 a page that loads again while its owner looks for the code still waits for it', () => withShare(async ({ open, codeOf, authority }) => {
     const kept = new Map();
     await (await open(undefined, kept)).request();
-    const page = await open(undefined, kept);
+    let page = await open(undefined, kept);
     assert.equal(page.asksForCode(), true);
+    // It ran out, or the name was wrong.
+    await page.element('#again').onclick();
+    assert.equal(page.asksForCode(), false);
+    assert.equal(kept.size, 0);
+    authority.pairingRequests.clear();
+    page.useName('Ana');
+    await page.request();
+    page = await open(undefined, kept);
     assert.match(page.status(), /Enter the code/);
     await page.confirm(codeOf());
     assert.ok(page.left);
