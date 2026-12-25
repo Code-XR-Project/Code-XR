@@ -422,6 +422,8 @@
 - **The same buildings for everybody**, also when somebody changes a field right before the analysis changes.
 - **`/code-xr` with a new look** says that the internet link of the scene ends, before (`config`) and after.
 - **Saving a file** no longer takes you, and whoever is with you, out of the analysis you are in after going into a building.
+- **Turning off "Talk to your AI chat"** no longer silences the people who share the scene with you.
+- **The Director setting of Agent Flow** moves your camera only, not that of your guests.
 - **Sound after a phone call**: on an iPhone or iPad, the voices of the room, the AI, the microphone and a shared screen sound again after a call, Siri or another app took the sound. Before, the page stayed silent until it was loaded again.
 - **Names with `$`** in files and projects are written as they are in the scene (#1241).
 - **Refresh of the BabiaXR examples** works, and a stored visualization whose server fails no longer says that it was launched (#1241).
