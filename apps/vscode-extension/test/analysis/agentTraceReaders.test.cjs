@@ -54,6 +54,17 @@ test('#1265 newer chats of a sibling folder hide none of the project\'s, in Clau
     assert.equal(discoverClaudeCodeSessions(`${root}-old`, options)[0].id, 'claude-code:other-39');
 });
 
+test('a chat followed before its first prompt takes its name from it', (t) => {
+    const { root, options, line, write } = fixture(t);
+    const file = path.join(options.home, '.claude', 'projects', root.replace(/[^A-Za-z0-9]/g, '-'), 'new.jsonl');
+    const start = line({ type: 'system', subtype: 'local_command', content: '<command-name>/code-xr</command-name>', cwd: root, timestamp: '2026-12-01T10:00:00.000Z' });
+    write(file, start);
+    const [source] = discoverClaudeCodeSessions(root, options);
+    assert.equal(source.label(), 'Claude Code session');
+    write(file, start + line({ type: 'user', uuid: 'u', cwd: root, timestamp: '2026-12-01T10:00:01.000Z', message: { role: 'user', content: 'Fix the login' } }));
+    assert.equal(source.label(), 'Fix the login');
+});
+
 test('#1371 a project opened through a link has its chats, and their files are its buildings', (t) => {
     const { home, root, options, line, claude, codex } = fixture(t);
     fs.mkdirSync(root, { recursive: true });
