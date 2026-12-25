@@ -118,6 +118,23 @@ test('#367 two views of the host are one person: one of them plays, and either c
     assert.deepEqual(guest.told(first.id).slice(-1), ['off'], 'the first one closed when the second opened (#1458)');
 });
 
+test('#1464 the view with the open microphone plays the voices, as its echo guard only knows what it plays itself', async (t) => {
+    const { enter } = await room(t, { isLocalRequest: (request) => request.headers['x-local'] === '1' });
+    const [first, second, guest] = [await enter({ 'x-local': '1' }), await enter({ 'x-local': '1' }), await enter()];
+    first.say('microphone', { state: 'on' });
+    second.say('presence-update', { head: { position: { x: 0, y: 1, z: 0 } } });
+    guest.say('microphone', { state: 'on' });
+    await settle();
+    guest.socket.send(frame(1));
+    await settle();
+    assert.deepEqual([first.voices.length, second.voices.length], [1, 0]);
+    first.say('microphone', { state: 'off' });
+    await settle();
+    guest.socket.send(frame(2));
+    await settle();
+    assert.deepEqual([first.voices.length, second.voices.length], [1, 1], 'muted: the one used last again');
+});
+
 test('#1458 a person with two views has one microphone: opening one closes the other, and any of them mutes', async (t) => {
     const { enter } = await room(t, { isLocalRequest: (request) => request.headers['x-local'] === '1' });
     const [first, second, guest] = [await enter({ 'x-local': '1' }), await enter({ 'x-local': '1' }), await enter()];
