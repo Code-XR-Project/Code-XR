@@ -1,6 +1,7 @@
 import * as http from 'http';
 import * as path from 'path';
 import * as fs from 'fs';
+import { isSameOrInside } from '../../common/containment';
 import { sendErrorResponse } from './httpRespond';
 import { getLogger } from '../../../platform/logging/sink';
 
@@ -93,7 +94,7 @@ export class StaticAssetServer {
         logger.debug(() => `SERVER_DEBUG: Full file path: ${normalizedPath}`);
 
         // Security check: ensure the file is within the static root
-        if (!normalizedPath.startsWith(path.normalize(this.options.staticRoot))) {
+        if (!isSameOrInside(path.normalize(this.options.staticRoot), normalizedPath)) {
             logger.debug(`SERVER_DEBUG: Access denied - path outside static root`);
             sendErrorResponse(res, 403, 'Access denied');
             return;
