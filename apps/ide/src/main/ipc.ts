@@ -214,11 +214,7 @@ export function measureSavedFile(core: CoreServices, contents: WebContents, work
     core.metrics.fileSaved(contents, workspace.root, String(path), workspace.displayPath(path, 'absolute'));
 }
 
-/** #178: a measured file changed on disk (another program, a git checkout): its lenses are measured again. */
+/** #178: something changed on disk (another program, a git checkout, a moved folder): its lenses are measured again. */
 export function measureChangedFiles(core: CoreServices, contents: WebContents, workspace: Workspace, paths: readonly string[]): void {
-    for (const path of paths) {
-        if (core.metrics.knows(contents, workspace.root, path)) {
-            core.metrics.fileSaved(contents, workspace.root, path, workspace.displayPath(path, 'absolute'));
-        }
-    }
+    core.metrics.pathsChanged(contents, workspace.root, paths);
 }

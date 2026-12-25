@@ -1,6 +1,7 @@
 import type { WebContents } from '../host/desktop.ts';
 import { FunctionMetricsTracker } from '@codexr/core/metrics/functionMetricsTracker';
 import { parseFunctionMetrics, type FileFunctionMetrics, type FunctionMetricsSnapshot } from '@codexr/core/metrics/functionMetrics';
+import { changedSources } from '@codexr/core/analysis/watchers/changedSources';
 import type { FunctionDelta } from '@codexr/core/metrics/functionMetricsDelta';
 import { IPC_EVENTS } from '../../shared/api.ts';
 import { channelLog } from '../log.ts';
@@ -129,9 +130,17 @@ export class FunctionMetricsService {
         }
     }
 
-    /** Whether the window's metrics include this file (a change on disk then re-measures it). */
-    knows(contents: WebContents, root: string, relativePath: string): boolean {
-        return this.windows.get(contents.id)?.knows(root, relativePath) ?? false;
+    /**
+     * What the watcher (src-tauri/src/watcher.rs) saw change, by workspace path. With each
+     * entry it names the folder that lists it, which is not a new folder itself.
+     */
+    pathsChanged(contents: WebContents, root: string, paths: readonly string[]): void {
+        const listings = new Set(paths.map((path) => path.slice(0, Math.max(0, path.lastIndexOf('/')))));
+        for (const path of paths) {
+            if (path !== '' && !listings.has(path)) {
+                this.windows.get(contents.id)?.pathChanged(root, path);
+            }
+        }
     }
 
     /** A file was written: re-measure it when this window has metrics for its folder. */
@@ -170,6 +179,7 @@ export class FunctionMetricsService {
                             listener(contents, snapshot);
                         }
                     },
+                    readChanges: changedSources,
                     onLog: (level, message) => log[level](message),
                 },
             );
