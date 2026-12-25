@@ -338,6 +338,10 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
             earlyExit.delete(terminalId);
             exited(entry, exit);
         }
+        if (starting === 0) {
+            early.clear();
+            earlyExit.clear();
+        }
         return terminalId;
     }
 
@@ -361,7 +365,8 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         const entry = tabs.get(id);
         if (entry) {
             entry.view.write(data);
-        } else {
+        } else if (starting > 0) {
+            // With none starting, it is the last output of a terminal that was closed: kept, it would pile up.
             early.set(id, (early.get(id) ?? '') + data);
         }
     });
