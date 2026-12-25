@@ -410,12 +410,14 @@ test('#1276 a visitor gets no hidden file of the folder of the page: this comput
         fs.mkdirSync(path.dirname(path.join(site, file)), { recursive: true });
         fs.writeFileSync(path.join(site, file), '"content"');
     }
-    // On Windows `GIT~1` is another name for the same folder.
-    fs.symlinkSync(path.join(site, '.git'), path.join(site, 'GIT~1'), 'dir');
+    // On Windows `GIT~1` is another name for the same folder, where the disk keeps short names.
+    if (!fs.existsSync(path.join(site, 'GIT~1'))) {
+        fs.symlinkSync(path.join(site, '.git'), path.join(site, 'GIT~1'), 'junction');
+    }
     // As pnpm installs a package.
     fs.mkdirSync(path.join(site, 'node_modules/.pnpm/aframe'), { recursive: true });
     fs.writeFileSync(path.join(site, 'node_modules/.pnpm/aframe/a.js'), 'content');
-    fs.symlinkSync(path.join(site, 'node_modules/.pnpm/aframe'), path.join(site, 'node_modules/aframe'), 'dir');
+    fs.symlinkSync(path.join(site, 'node_modules/.pnpm/aframe'), path.join(site, 'node_modules/aframe'), 'junction');
     try {
         await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
             const { HttpServer } = requireOut('core/server/httpServer.js');
