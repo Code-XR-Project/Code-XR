@@ -295,6 +295,14 @@ test('DOM scene: pictures that wait for an image that never arrives do not hold 
     assert.equal(await Promise.race([next, new Promise((resolve) => setTimeout(resolve, 5000, 'nothing'))]), 'picture');
 });
 
+test('DOM scene: a save that arrives before the collapsed model is drawn keeps it collapsed', () => {
+    const { helpers, timers, writes } = loadDomTemplateScript({ xrSession: null });
+    helpers.applyBabiaHtml(0.01);
+    helpers.applyBabiaHtml(helpers.getCurrentBabiaHtmlState().distanceLevels, '<p>saved</p>'); // liveReloadDOM.js
+    timers.advance(50);
+    assert.deepEqual(writes.at(-1), ['set', 'babia-html', 0.01]);
+});
+
 test('DOM scene: a fixed header is placed in the page, not in the window of the scene', () => {
     // Without it, in Chromium, a header with position: fixed was 10.9 units above a page that starts at 0.
     const html = fs.readFileSync(path.join(templatesRoot, 'xr/html/dom-visualization-template.html'), 'utf8');

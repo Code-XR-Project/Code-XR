@@ -167,6 +167,9 @@
 
         window.__CODEXR_DOM_HTML_PAYLOAD__ = readInitialDomHtmlPayload();
 
+        // Of the model that waits for its frame: the component is off meanwhile.
+        let nextDistanceLevels = 0.7;
+
         function getCurrentBabiaHtmlState() {
             const entity = document.querySelector('#htmlDOM');
             const currentConfig = entity ? entity.getAttribute('babia-html') : null;
@@ -179,7 +182,7 @@
                         : '',
                 distanceLevels: currentConfig && typeof currentConfig.distanceLevels === 'number'
                     ? currentConfig.distanceLevels
-                    : 0.7,
+                    : nextDistanceLevels,
             };
         }
 
@@ -213,6 +216,7 @@
             }
 
             window.__CODEXR_DOM_HTML_PAYLOAD__ = nextHtml;
+            nextDistanceLevels = distanceLevels;
             entity.removeAttribute('babia-html');
             // The copies of the page BabiaXR measured for the previous model.
             document.querySelectorAll('#babiaHtmlDiv').forEach((copy) => copy.remove());
