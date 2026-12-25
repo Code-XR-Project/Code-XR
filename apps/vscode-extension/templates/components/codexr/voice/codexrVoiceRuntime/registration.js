@@ -38,6 +38,8 @@
   var voice = {
     mounted: false,
     disabledByHost: false,
+    // The AI is on another computer: this person only hears it.
+    guest: false,
     // #1168: the host's preferences as they changed since the page loaded.
     hostPayload: null,
     lang: 'en',
@@ -104,7 +106,8 @@
     var next = hostPreferences();
     if (next.language !== before.language && next.language !== 'auto') { setLang(next.language); }
     if (next.readAloud !== before.readAloud && voice.speaker) {
-      setReadAloud(next.readAloud !== 'off');
+      voice.speaker.settingChanged();
+      refreshScreenSound();
     }
     if (next.enabled !== before.enabled) { setVoiceEnabled(next.enabled); }
   }
@@ -442,6 +445,16 @@
     if (next === voice.hears) { return; }
     voice.hears = next;
     refreshScreenSound();
+  }
+
+  /** Only a page that is not on the AI's computer is told whether it hears (agentLink.js). */
+  function onHearAsGuest(hears) {
+    if (!voice.guest) {
+      voice.guest = true;
+      voice.speaker.refresh();
+      refreshScreenSound();
+    }
+    onHear(hears);
   }
 
   /** The browser gives this page no sound before a click: said once there is something to hear. */
@@ -838,10 +851,10 @@
     }, function () { return speechTransport(root); });
     voice.hud.setLang(voice.lang);
     voice.hud.setAgent(null, 0);
-    voice.speaker = createAgentSpeaker(root, { onError: onSpeechError, setting: function () { return hostPreferences().readAloud; }, others: othersInRoom, onBlocked: onBlocked,
+    voice.speaker = createAgentSpeaker(root, { onError: onSpeechError, setting: function () { return hostPreferences().readAloud; }, others: othersInRoom, guest: function () { return voice.guest; }, onBlocked: onBlocked,
       listening: talkingToAgent });
     voice.hud.setSupported(!!voice.listener.supported);
-    voice.link = createAgentLink(root, { onAgents: onAgents, onProgress: onProgress, onReply: onReply, onHear: onHear });
+    voice.link = createAgentLink(root, { onAgents: onAgents, onProgress: onProgress, onReply: onReply, onHear: onHearAsGuest });
     if (!voice.disabledByHost) { voice.link.start(); }
     listenToRoom();
     wireSoundUnlock(doc);

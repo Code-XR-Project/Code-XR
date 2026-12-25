@@ -91,10 +91,10 @@ test('voice off in the host: nothing of the AI chat, and the people of the room 
 });
 
 /** A voice runtime with stand-ins for its parts, told of changes as the room tells it. */
-function liveRuntime(initial = {}, storage = {}) {
+function liveRuntime(initial = {}, storage = {}, handlers = {}) {
     const { runtime, store } = runtimeWith(JSON.stringify({ voice: initial }), storage);
     const seen = [];
-    const speaker = runtime.__testing.createAgentSpeaker({ localStorage: { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, String(value)) } }, { setting: () => runtime.hostPreferences().readAloud });
+    const speaker = runtime.__testing.createAgentSpeaker({ localStorage: { getItem: (key) => store.get(key) ?? null, setItem: (key, value) => store.set(key, String(value)) } }, { setting: () => runtime.hostPreferences().readAloud, ...handlers });
     runtime.__testing.setSpeakerForTests(speaker);
     runtime.__testing.setHudForTests({ setLang() {}, isCommandBoxOpen: () => false, announce: (_kind, text) => seen.push(text), setAgent() {} });
     return { runtime, store, seen, speaker, change: (voice) => runtime.__testing.onHostPreferences({ voice: { ...initial, ...voice } }) };
@@ -130,6 +130,21 @@ test('#1168 what is read aloud: the setting decides, the sound button wins until
     // Changed with no scene open: what the button said under the other value is forgotten.
     assert.equal(liveRuntime({ readAloud: 'off' }, { 'codexr:voice:read-aloud': 'on' }).speaker.enabled(), false);
     assert.equal(liveRuntime({ readAloud: 'answer' }, { 'codexr:voice:read-aloud': 'off' }).speaker.enabled(), true);
+});
+
+test('#1471 a guest who muted the AI keeps it muted, whatever the host has read aloud', () => {
+    const { store, speaker, change } = liveRuntime({}, {}, { guest: () => true });
+    speaker.setEnabled(false);
+    change({ readAloud: 'answer' });
+    assert.equal(speaker.enabled(), false);
+    change({ readAloud: 'off' });
+    change({ readAloud: 'all' });
+    assert.equal(speaker.enabled(), false);
+    assert.equal(liveRuntime({ readAloud: 'answer' }, Object.fromEntries(store), { guest: () => true }).speaker.enabled(), false, 'the page loaded again');
+    speaker.setEnabled(true);
+    assert.equal(speaker.enabled(), true);
+    change({ readAloud: 'off' });
+    assert.equal(speaker.enabled(), false, 'the host has nothing read');
 });
 
 test('#1168 only the final answer: the messages before it are shown, not read', async () => {
