@@ -61,7 +61,7 @@ function chat(owner = null) {
     const calls = [];
     const runtime = {
         keepTurns: () => {}, hasOtherOwner: () => !!owner, currentSettings: () => settings,
-        made: async () => {},
+        made: async () => {}, chatNow: (sessionId) => sessionId,
         applySettings: async (given) => { settings = given; headset = given.network ? headset : null; },
         askOwner: async ({ tool, args }) => { calls.push(['askOwner', args.args ?? args.event]); return owner && owner({ tool, args }); },
         stopSharing: async () => false,

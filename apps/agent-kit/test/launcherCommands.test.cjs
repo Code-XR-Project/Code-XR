@@ -36,7 +36,7 @@ function launcher(overrides = {}, root = ROOT) {
         fileMetrics: does('fileMetrics', RECORDS),
         functionsOf: does('functionsOf', [{ name: 'pay', lineStart: 3, lineEnd: 9, lineCount: 7, complexity: 4, parameters: 1 }]),
         hasOtherOwner: () => false, currentSettings: () => settings,
-        made: async () => {},
+        made: async () => {}, chatNow: (sessionId) => sessionId,
         applySettings: async (given) => { calls.push(['applySettings', given]); settings = given; headset = given.network ? headset : null; },
         keepTurns: () => {}, promptSent: async () => {}, forgetTurns: () => {},
         turn: does('turn', { turn: { prompt: 'fix it', files: [], unmeasured: [], complete: true }, deltas: [] }),
@@ -86,7 +86,7 @@ test('/code-xr opens what the settings say: the first view, and the browser or o
         const runtime = {
             hasOtherOwner: () => false, currentSettings: () => ({ ...DEFAULT_KIT_SETTINGS, ...settings }), keepTurns: () => {},
             openScene: async (options) => { calls.push(options); return { ...SCENE, opened: options.open }; },
-            followWhenStarted: () => calls.push('waits for the chat'),
+            chatNow: (sessionId) => sessionId, followWhenStarted: () => calls.push('waits for the chat'),
             openForHeadset: async () => HEADSET,
         };
         await createLauncher({ root: repository, runtime, voiceMailbox })({ args: '', sessionId: 'chat-1', confirmed: false });
@@ -159,7 +159,7 @@ test('/code-xr opens the network too, unless it is off or there is none (#1181)'
     const repository = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-lan-'));
     t.after(() => fs.rmSync(repository, { recursive: true, force: true }));
     fs.mkdirSync(path.join(repository, '.git'));
-    const scene = { openScene: async () => ({ ...SCENE, opened: true }), followWhenStarted: () => {} };
+    const scene = { openScene: async () => ({ ...SCENE, opened: true }), chatNow: (sessionId) => sessionId, followWhenStarted: () => {} };
     const { run, calls } = launcher(scene, repository);
     const voice = { sessionId: null };
     const opened = await run('', voice);

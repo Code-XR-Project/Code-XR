@@ -163,6 +163,8 @@ export class KitRuntime implements AgentActions {
     /** Which chat the scene follows in Agent Flow. */
     private readonly chats: ChatFollower;
     private ownerSessionId: string | null = null;
+    /** The chats that ended with `/clear` or `/resume`, and the one each window went on with. */
+    private readonly wentOn = new Map<string, string>();
     private lastSession: string | null = null;
     private revision = 0;
     private pendingLaunch: ((launch: { url: string; serverId: string }) => void) | null = null;
@@ -189,7 +191,7 @@ export class KitRuntime implements AgentActions {
             onOwnChat: async (sessionId) => {
                 // The session asked for by id is the one that started this scene, unless another chat asks.
                 if (!this.project.answeringOther) {
-                    this.ownerSessionId = sessionId;
+                    this.ownerSessionId = this.chatNow(sessionId);
                     await this.publish();
                 }
             },
@@ -388,6 +390,9 @@ export class KitRuntime implements AgentActions {
 
     /** A window of the project goes on under another chat id (`/clear`, `/resume`; #1304). False when the scene is not served here. */
     public async chatGoesOn(from: string, to: string): Promise<boolean> {
+        this.wentOn.set(from, to);
+        // Back in a chat that had ended.
+        this.wentOn.delete(to);
         if (!this.scene) {
             return false;
         }
@@ -397,6 +402,15 @@ export class KitRuntime implements AgentActions {
         }
         this.chats.goesOn(from, to);
         return true;
+    }
+
+    /** The chat the window of `sessionId` has now: `/clear` may come while its command runs (#1337). */
+    public chatNow(sessionId: string): string {
+        let now = sessionId;
+        for (let next = this.wentOn.get(now); next !== undefined; next = this.wentOn.get(now)) {
+            now = next;
+        }
+        return now;
     }
 
     public async refresh(): Promise<SceneInfo> {

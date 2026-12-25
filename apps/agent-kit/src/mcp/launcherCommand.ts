@@ -100,6 +100,7 @@ export interface LauncherActions extends AgentActions {
     /** Follows a chat whose transcript does not exist yet. */
     followWhenStarted(sessionId: string): void;
     chatGoesOn(from: string, to: string): Promise<boolean>;
+    chatNow(sessionId: string): string;
     status(): Promise<RuntimeStatus>;
     refreshInPlace(): Promise<SceneInfo>;
     fileMetrics(options: { readonly fresh: boolean }): Promise<FileMetrics[]>;
@@ -236,16 +237,18 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
             }
             throw error;
         }
+        // The window may go on under another id by now (#1337).
+        const sessionId = request.sessionId && options.runtime.chatNow(request.sessionId);
         // #1164: the scene's voice talks to the chat that typed /code-xr, never to another chat of the same folder.
-        if (request.sessionId) {
+        if (sessionId) {
             const mailbox = options.voiceMailbox ?? new AgentVoiceMailbox();
-            await Promise.all([...new Set([scene.target, options.root])].map((root) => mailbox.setOwner(root, request.sessionId as string))).catch(() => undefined);
+            await Promise.all([...new Set([scene.target, options.root])].map((root) => mailbox.setOwner(root, sessionId))).catch(() => undefined);
         }
-        const waiting = inAgentFlow && request.sessionId !== null && !followsChat(scene, request.sessionId);
+        const waiting = inAgentFlow && !!sessionId && !followsChat(scene, sessionId);
         if (waiting) {
-            options.runtime.followWhenStarted(request.sessionId as string);
+            options.runtime.followWhenStarted(sessionId);
         }
-        const chat = request.sessionId ?? '';
+        const chat = sessionId ?? '';
         const note = noted.has(chat) || pointing === false ? undefined : POINTING_NOTE;
         if (note) {
             noted.add(chat);
