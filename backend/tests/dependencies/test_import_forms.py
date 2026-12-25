@@ -293,6 +293,19 @@ class ModuleNameTests(ImportFormsCase):
             "lib/okio/Okio.kt": "", "lib/okio/Sink.kt": "", "build/jvm.kt": "",
         }, "app/Main.kt"), {"okio", "kotlin", "lib/okio/Sink.kt"})
 
+    def test_a_namespace_that_the_folders_do_not_repeat(self):
+        """Composer says that `Acme\\Shop` is src/, and a Kotlin project leaves the common root out of its folders."""
+        self.assertEqual(self.edges_to({
+            "src/Shop.php": ("<?php\nnamespace Acme\\Shop;\n\nuse Acme\\Shop\\Error\\Refused;\nuse Acme\\Shop\\Tax;\n"
+                             "use Other\\Shop\\Price;\n"),
+            "src/Error/Refused.php": "<?php\nnamespace Acme\\Shop\\Error;\n", "src/Tax.php": "<?php namespace Acme\\Shop;\n",
+            "tests/Tax.php": "<?php\nnamespace Acme\\Tests;\n", "src/Price.php": "<?php\nnamespace Acme\\Shop;\n",
+        }, "src/Shop.php"), {"src/Error/Refused.php", "src/Tax.php", "Other"})
+        self.assertEqual(self.edges_to({
+            "app/Main.kt": "package com.acme\n\nimport com.acme.data.Repo\nimport com.acme.data.Repo.Companion.open\nimport java.util.List\n",
+            "app/data/Repo.kt": "package com.acme.data\n", "app/List.kt": "package com.acme\n",
+        }, "app/Main.kt"), {"app/data/Repo.kt", "com", "java"})
+
     def test_rust_paths(self):
         source = ("use std::path::Path;\npub use crate::{\n    error::Error, // why\n    glob::{Glob as G, set::Set},\n};\n"
                   "use super::walk;\nuse my_matcher::Matcher;\nfn use_it() { let used = 1; }\n")

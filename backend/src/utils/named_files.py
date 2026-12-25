@@ -18,6 +18,8 @@ from metric_language_contract import EXTENSION_LANGUAGE_MAP, get_metric_language
 _FAMILIES = {"C": "C", "C++": "C", "Objective-C": "C", "Java": "JVM", "Kotlin": "JVM", "Scala": "JVM",
              "JavaScript": "script", "TypeScript": "script", "Vue": "script"}
 _SEPARATOR = re.compile(r'[./\\]+|::')
+# `namespace Acme\Shop;` or `package com.acme.shop`: what the files of a folder are called, whatever the folder is.
+_NAMESPACE = re.compile(r'(?m)^[ \t]*(?:<\?php[ \t]+)?(?:package|namespace)[ \t]+([\w.\\]+)')
 _PUBSPEC_NAME = re.compile(r'(?m)^name:\s*["\']?(\w+)')
 _RUBY_FOLDERS = ("lib", "", "test", "spec", "app")
 # Headers of the C library: the project's own time.h is only the one beside the file or given with its folder.
@@ -66,6 +68,7 @@ class NamedFiles:
             self._by_name[name].append(path)
             self._by_stem[(language_family(path), posixpath.splitext(name)[0])].append(path)
         self._dart_packages: dict[str, str] | None = None
+        self._namespaces: dict[str, str] = {}
 
     def find(self, reference: str, importer: str) -> tuple[str | None, bool]:
         """(node id, whether that is certain) of the file `reference` names; None for one from outside."""
@@ -123,6 +126,12 @@ class NamedFiles:
         if found or len(parts) == 1:
             others = [path for path in self._by_stem.get((language_family(importer), parts[0]), ()) if path != importer]
             return found or (_nearest(others, importer) if others else None), bool(found)
+        # The folders need not repeat the namespace: Composer says that `Acme\\Shop` is src/, and Kotlin leaves out the root.
+        for length in range(len(parts), max(len(parts) - 2, 1), -1):
+            same = [path for path in self._by_stem.get((language_family(importer), parts[length - 1]), ())
+                    if self._namespace(path) == "/".join(parts[:length - 1])]
+            if same:
+                return _nearest(same, importer), True
         # `import a.b.C.member` names a member of a.b.C.
         for length in range(len(parts), max(len(parts) - 2, 1), -1):
             ending = "/" + "/".join(parts[:length])
@@ -131,6 +140,17 @@ class NamedFiles:
             if same:
                 return (same[0] if len(same) == 1 else None), False
         return None, True
+
+    def _namespace(self, path: str) -> str:
+        """The namespace that a file declares, as a path in lower case; '' when it has none."""
+        if path not in self._namespaces:
+            try:
+                with open(os.path.join(self._root, path), encoding="utf-8", errors="ignore") as file:
+                    found = _NAMESPACE.search(file.read(65_536))
+            except OSError:
+                found = None
+            self._namespaces[path] = "/".join(part for part in _SEPARATOR.split(found.group(1).lower()) if part) if found else ""
+        return self._namespaces[path]
 
     def _ruby(self, value: str, importer: str) -> tuple[str | None, bool]:
         """`require 'json'` is a gem or the library's, unless a folder of the load path has it."""
