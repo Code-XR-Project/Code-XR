@@ -67,12 +67,18 @@ test('#1306 a connection that cannot carry the video skips frames instead of kee
     page.socket.bufferedAmount = 120000;
     await page.frame(1280, 720);
     assert.equal(page.encoded.length, 2, 'one big picture on its way is not a slow connection');
+    page.audience(10);
+    await page.frame(1280, 720);
+    const sent = page.encoded.length;
+    await page.frame(1280, 720);
+    assert.equal(page.encoded.length, sent, 'for many viewers the video is lighter, and the same bytes are two seconds');
+    page.audience(1);
     page.socket.bufferedAmount = 900000;
     for (let index = 0; index < 5; index++) { await page.frame(1280, 720); }
-    assert.equal(page.encoded.length, 2);
+    assert.equal(page.encoded.length, sent);
     page.socket.bufferedAmount = 0;
     await page.frame(1280, 720);
-    assert.equal(page.encoded.length, 3, 'it goes on as soon as it is sent');
+    assert.equal(page.encoded.length, sent + 1, 'it goes on as soon as it is sent');
 });
 
 test('#1307 the page that shares lets go of the direct connections of who left', () => {
@@ -112,4 +118,30 @@ test('#1307 the server says who left: their connection goes at once', () => {
     const { handleSignalMessage } = part('signalingAndRemote', 'handleSignalMessage', { refs: {}, state: {}, win: {}, closePeerConnection: (id) => closed.push(id) });
     handleSignalMessage({ type: 'viewer-left', viewerId: 'ana' });
     assert.deepEqual(closed, ['ana']);
+});
+
+test('#1308 who chose a window after somebody else began to share does not take the screen', async () => {
+    const calls = [];
+    let stopped = 0;
+    const live = { active: true, broadcasterPeerId: 'ana' };
+    const refs = { broadcastState: { active: false }, config: { virtualScreenSupportsLocalCapture: true, labels: { screenBusy: 'is sharing' } } };
+    const { startCapture } = part('signalingAndRemote', 'startCapture', {
+        refs, state: { stream: null }, win: {}, SOURCE_MESSAGES: { screen: { pending: 'choose' } },
+        isForeignBroadcastActive: () => refs.broadcastState.active, getBroadcasterDisplayName: () => 'Ana',
+        showChrome: nothing, setMode: nothing, updateStatus: (text) => calls.push(text),
+        requestCapture: async () => { refs.broadcastState = live; return { getTracks: () => [{ stop: () => { stopped += 1; } }] }; },
+        setSharedBroadcastState: (next) => { refs.broadcastState = next; }, publishSharedScreenState: () => calls.push('published'),
+    });
+    await startCapture('screen');
+    assert.deepEqual([calls, refs.broadcastState, stopped], [['Ana is sharing'], live, 1]);
+});
+
+test('#1315 the picture keeps its proportions inside the screen', () => {
+    const refs = { videoSource: { videoWidth: 500, videoHeight: 1000 } };
+    const { fitPicture } = part('visibilityAndLayout', 'fitPicture', { refs });
+    assert.deepEqual(fitPicture(1.6, 0.9), { width: 0.45, height: 0.9 });
+    refs.videoSource = { videoWidth: 3000, videoHeight: 1000 };
+    assert.deepEqual(fitPicture(3, 2), { width: 3, height: 1 });
+    refs.videoSource = { videoWidth: 0 };
+    assert.deepEqual(fitPicture(3, 2), { width: 3, height: 2 }, 'nothing is shared yet');
 });

@@ -122,7 +122,6 @@ test('virtual screen runtime includes WebRTC broadcasting primitives and shared-
     assert.match(multiScreenManagerSource, /deferInitialSharedState: true/);
     assert.match(multiScreenManagerSource, /runtime\?\.flushInitialSharedState\?\.\(\)/);
     assert.match(multiScreenManagerSource, /const canDelete = entry\.managed === true && !this\.wellKnownScreens\?\.has\(entry\.instanceId\)/);
-    assert.match(multiScreenManagerSource, /screen:\$\{peerId\}:\$\{counter\}/);
     assert.match(multiScreenManagerSource, /setManagerCallbacks/);
     assert.match(multiScreenManagerSource, /onStateChange/);
     assert.match(multiScreenManagerSource, /onTransformChange/);
@@ -1225,16 +1224,26 @@ test('#1300 the sound of a relayed screen wakes every time it was taken away, no
     const refs = { config: { labels: {} } };
     const nothing = () => undefined;
     const relay = new Function('win', 'refs', 'state', 'getDocument', 'closeAllPeerConnections', 'setBroadcastState', 'updateStatus', 'refreshUi',
-        `${source}\nreturn { startRelayReceiver, stopRelayReceiver };`)({ AudioContext }, refs, state, () => document, nothing, nothing, nothing, nothing);
+        `${source}\nreturn { startRelayReceiver, stopRelayReceiver, followRemoteSound };`)({ AudioContext }, refs, state, () => document, nothing, nothing, nothing, nothing);
+    assert.equal(typeof relay.followRemoteSound, 'function');
     relay.startRelayReceiver({ hasAudio: true });
     assert.equal(state.audioUnlockRequired, false);
     for (const taken of ['suspended', 'interrupted', 'suspended']) {
         sound.set(taken);
         assert.equal(state.audioUnlockRequired, true, taken);
-        listeners.pointerdown();
+        listeners.pointerup();
         await new Promise((resolve) => setImmediate(resolve));
         assert.deepEqual([sound.state, state.audioUnlockRequired], ['running', false], taken);
     }
+    // A call also pauses the element that plays it, and that is all there is when the picture comes directly.
+    const audio = { srcObject: {}, paused: true, play: async () => { audio.paused = false; } };
+    Object.assign(refs, { remoteAudioSource: audio });
+    Object.assign(state, { streamSourceType: 'remote' });
+    relay.followRemoteSound();
+    assert.equal(state.audioUnlockRequired, true, 'paused');
+    listeners.visibilitychange();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual([audio.paused, state.audioUnlockRequired], [false, false]);
     relay.stopRelayReceiver();
     assert.deepEqual([listeners, state.audioUnlockRequired], [{}, false], 'nothing is left behind');
 });

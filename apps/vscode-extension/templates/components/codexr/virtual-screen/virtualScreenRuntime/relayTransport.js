@@ -27,8 +27,9 @@
     /** How far ahead of real time relayed audio may be scheduled (seconds). */
     const RELAY_AUDIO_MAX_AHEAD_S = 0.3;
     const RELAY_KEYFRAME_INTERVAL_MS = 2000;
-    /** One whole picture on its way is not a slow connection. */
-    const RELAY_MIN_BACKLOG_BYTES = 256 * 1024;
+    /** One whole picture on its way is not a slow connection; pictures sent one by one weigh more. */
+    const RELAY_MIN_BACKLOG_BYTES = 64 * 1024;
+    const RELAY_MIN_IMAGE_BACKLOG_BYTES = 256 * 1024;
     const RELAY_IMAGE_FPS = 8;
     const RELAY_IMAGE_QUALITY = 0.6;
     /**
@@ -105,8 +106,8 @@
      * More than about a second of video still waits to leave this computer: the
      * connection cannot carry it, and one more frame only makes it later (#1306).
      */
-    function isRelayBehind(sender) {
-      return (refs.signalingSocket?.bufferedAmount || 0) > Math.max(RELAY_MIN_BACKLOG_BYTES, sender.quality.bitrate / 8);
+    function isRelayBehind(sender, minimum) {
+      return (refs.signalingSocket?.bufferedAmount || 0) > Math.max(minimum || RELAY_MIN_BACKLOG_BYTES, sender.quality.bitrate / 8);
     }
 
     // ── Sender ───────────────────────────────────────────────────────────────
@@ -437,7 +438,7 @@
       const context = canvas.getContext('2d');
 
       sender.imageTimer = win.setInterval(function () {
-        if (sender.stopped || !video.videoWidth || isRelayBehind(sender)) {
+        if (sender.stopped || !video.videoWidth || isRelayBehind(sender, RELAY_MIN_IMAGE_BACKLOG_BYTES)) {
           return;
         }
         // The image path has no layers to thin, so the audience tier is the
@@ -524,8 +525,8 @@
         }
         // Asleep at the start, or taken later by a call or another app (#1300):
         // resumed by the unlock button or by the next gesture anywhere.
-        receiver.audioContext.onstatechange = followRelaySound;
-        followRelaySound();
+        receiver.audioContext.onstatechange = followRemoteSound;
+        followRemoteSound();
       }
 
       setBroadcastState('viewer', 'connecting');
@@ -537,14 +538,25 @@
       return !!context && context.state !== 'running' && context.state !== 'closed';
     }
 
-    function followRelaySound() {
+    function isRemoteAudioPaused() {
+      const audio = refs.remoteAudioSource;
+      return state.streamSourceType === 'remote' && !!audio?.srcObject && audio.paused === true;
+    }
+
+    /** Somebody else's screen has sound and this page is not playing it. */
+    function isRemoteSoundTaken() {
+      return relaySoundTaken() || isRemoteAudioPaused();
+    }
+
+    /** While the sound is taken, the unlock button shows and any gesture, or coming back to the page, wakes it. */
+    function followRemoteSound() {
       const document = getDocument();
-      const taken = relaySoundTaken();
-      ['pointerdown', 'keydown'].forEach(function (type) {
+      const taken = isRemoteSoundTaken();
+      ['pointerup', 'touchend', 'click', 'keydown', 'visibilitychange'].forEach(function (type) {
         if (taken) {
-          document?.addEventListener(type, resumeRelayAudioContext, true);
+          document?.addEventListener?.(type, wakeRemoteSound, true);
         } else {
-          document?.removeEventListener(type, resumeRelayAudioContext, true);
+          document?.removeEventListener?.(type, wakeRemoteSound, true);
         }
       });
       if (state.audioUnlockRequired !== taken) {
@@ -560,7 +572,7 @@
       }
       refs.relayReceiver = null;
       if (receiver.audioContext) {
-        followRelaySound();
+        followRemoteSound();
         receiver.audioContext.onstatechange = null;
       }
       [receiver.videoDecoder, receiver.audioDecoder].forEach(function (decoder) {
@@ -796,21 +808,17 @@
     }
 
     /**
-     * Relayed audio is played through an AudioContext created when the relay
-     * starts, outside any user gesture, so browsers start it suspended. The
-     * unlock button and the first gesture on the page resume it; nothing used
-     * to, and the button "unlocked" a silent stream (COLLAB-SCREEN-2).
+     * Wakes what the sound of the shared screen needs: the AudioContext of the
+     * relay, which browsers start suspended (COLLAB-SCREEN-2), and the element
+     * that plays it, which a call may leave paused (#1300).
      */
-    function resumeRelayAudioContext() {
-      const context = refs.relayReceiver?.audioContext;
-      if (!relaySoundTaken()) {
+    function wakeRemoteSound() {
+      if (!isRemoteSoundTaken() || getDocument()?.visibilityState === 'hidden') {
         return;
       }
-      context.resume().then(function () {
-        state.audioUnlockRequired = false;
-        refreshUi();
-      }).catch(function () {
-        state.audioUnlockRequired = true;
-        refreshUi();
-      });
+      const waking = relaySoundTaken() ? [refs.relayReceiver.audioContext.resume()] : [];
+      if (isRemoteAudioPaused()) {
+        waking.push(refs.remoteAudioSource.play());
+      }
+      void Promise.allSettled(waking).then(followRemoteSound);
     }
