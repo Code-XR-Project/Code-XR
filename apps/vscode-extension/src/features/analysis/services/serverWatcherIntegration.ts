@@ -72,10 +72,11 @@ export class ServerWatcherIntegration {
         try {
             const sessionRegistry = UnifiedSessionRegistry.getInstance(this.context);
             const session = sessionRegistry.getSession(sessionId);
-            // Only a session that was being served: a launch rolling back (or
-            // one already being closed) undoes its own resources and reports
-            // once, without a second "cleaned up" message.
-            if (!session || session.status !== 'monitoring') {
+            // Only a session that was being served: a launch rolling back
+            // undoes its own resources. Stopping a server from the list closes
+            // its session first, so 'closed' still has its watchers to stop.
+            const wasMonitoring = session?.status === 'monitoring';
+            if (!session || !(wasMonitoring || session.status === 'closed')) {
                 return;
             }
 
@@ -84,6 +85,9 @@ export class ServerWatcherIntegration {
             await LaunchControl.getInstance().close(sessionId);
             await this.stopFileWatcherForSession(sessionId, session.targetPath);
             await removeSessionFiles(session);
+            if (!wasMonitoring) {
+                return; // Who closed it reports it.
+            }
             sessionRegistry.updateSessionStatus(sessionId, 'closed');
 
             void vscode.window.showInformationMessage(

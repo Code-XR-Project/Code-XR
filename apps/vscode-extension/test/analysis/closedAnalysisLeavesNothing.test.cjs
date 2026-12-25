@@ -55,6 +55,16 @@ async function withServedAnalysis(body) {
 
 const settle = () => new Promise((done) => setTimeout(done, 50));
 
+test('stopping the server of an analysis stops its watchers', async () => {
+    await withServedAnalysis(async ({ ServerControl, open, watching }) => {
+        const first = await open(3000, true);
+        const other = await open(3001, false);
+        assert.equal(await ServerControl.stopServer(first.server.id, { silent: true }), true);
+        await settle();
+        assert.deepEqual([...watching], [other.session.id]);
+    });
+});
+
 test('a closed analysis leaves no files, and the others keep theirs', async () => {
     await withServedAnalysis(async ({ ServerControl, integration, open, filesOf }) => {
         const stopped = await open(3000, true);
