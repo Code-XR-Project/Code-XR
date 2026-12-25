@@ -1,9 +1,7 @@
-"""Which project file an import names, when its text is not a path from the analysed folder.
+"""Which project files an import or an include names.
 
-* An import of Java, Kotlin, Scala or PHP starts at a source root:
-  `import com.shop.Cart` is `src/main/java/com/shop/Cart.java`, so it is the end
-  of a path. Only an end that a single file has counts.
-* Python, JavaScript, TypeScript and Vue have their own rules: python_imports.py and script_imports.py.
+* Python, JavaScript, TypeScript, Vue and Rust have their own rules: python_imports.py, script_imports.py and
+  rust_imports.py. The other languages look for a path, the end of one or a file name: named_files.py.
 * A Go import names a folder, and only `go.mod` says which imports are of this
   project; any other is a package from outside, whatever its last word is.
 """
@@ -14,10 +12,11 @@ import os
 import posixpath
 import re
 
+from named_files import NamedFiles
 from python_imports import PythonImports
+from rust_imports import RustImports
 from script_imports import SCRIPT_SUFFIXES, ScriptImports
 
-_SEPARATOR = re.compile(r'[./\\]+|::')
 _GO_MODULE = re.compile(r'(?m)^\s*module\s+"?([^\s"]+)')
 
 
@@ -29,12 +28,13 @@ class ProjectImports:
         self.path_by_node = path_by_node
         self._go_modules: list[tuple[str, str]] | None = None
         self._go_packages: dict[str, str] = {}
-        self._endings: dict[str, str | None] | None = None
         self._python: PythonImports | None = None
         self._scripts: ScriptImports | None = None
+        self._rust: RustImports | None = None
+        self._named: NamedFiles | None = None
 
-    def by_language_rules(self, reference: str, importer: str) -> tuple[list[str], bool] | None:
-        """(files, whether that is certain) where the language says what an import names; None where it does not."""
+    def files_of(self, reference: str, importer: str) -> tuple[list[str], bool]:
+        """(files an import or include names, whether that is certain); none for one from outside."""
         if importer.endswith((".py", ".pyi", ".pyw")):
             if self._python is None:
                 self._python = PythonImports(self.root, self._node_by_path())
@@ -47,31 +47,18 @@ class ProjectImports:
         if importer.endswith(".go") and self.go_modules():
             package = self.go_package(reference)
             return [package] if package else [], True
-        return None
+        if importer.endswith(".rs"):
+            if self._rust is None:
+                self._rust = RustImports(self.root, self._node_by_path())
+            target, certain = self._rust.resolve(reference, importer)
+            return [target] if target else [], certain
+        if self._named is None:
+            self._named = NamedFiles(self.root, self._node_by_path())
+        target, certain = self._named.find(reference, importer)
+        return [target] if target else [], certain
 
     def _node_by_path(self) -> dict[str, str]:
         return {path: node for node, path in self.path_by_node.items()}
-
-    def by_ending(self, reference: str) -> str | None:
-        """The only file whose path ends as `a.b.C`; else the one of `a.b`, for `import a.b.C.member`."""
-        if self._endings is None:
-            self._endings = self._read_endings()
-        segments = [part for part in _SEPARATOR.split(reference.strip().lower()) if part and part != "*"]
-        found = self._endings.get("/".join(segments))
-        if not found and len(segments) > 2:
-            found = self._endings.get("/".join(segments[:-1]))
-        return found
-
-    def _read_endings(self) -> dict[str, str | None]:
-        """Every end of two segments or more of each path, and the whole path, without the
-        extension -> its file; None when two files share it."""
-        endings: dict[str, str | None] = {}
-        for node_id, relative in self.path_by_node.items():
-            parts = posixpath.splitext(relative.lower())[0].split("/")
-            for start in range(max(len(parts) - 1, min(len(parts), 1))):
-                ending = "/".join(parts[start:])
-                endings[ending] = node_id if endings.get(ending, node_id) == node_id else None
-        return endings
 
     def go_modules(self) -> list[tuple[str, str]]:
         """(module path, its folder relative to `root`), the longest module path first. Read once."""

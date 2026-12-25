@@ -227,6 +227,54 @@ class ModuleNameTests(ImportFormsCase):
             "packages/lib/src/money.ts", "packages/lib/src/index.ts", "packages/lib/src/tax.ts",
             "packages/web/src/lib/cart/index.tsx", "packages/web/src/late.ts", "packages/web/src/chunk.ts"})
 
+    def test_an_include_reaches_the_header_and_not_the_source_beside_it(self):
+        files = {
+            "src/server.c": '#include "sds.h"\n#include "util.h"\n#include "config.h"\n#include <string.h>\n#include <vector>\n',
+            "src/sds.c": "", "src/sds.h": "", "src/util.c": "", "deps/lib/util.h": "", "deps/lua/util.h": "",
+            "src/config.c": "", "src/util.sh": "", "deps/lib/string.h": "", "src/vector.c": "",
+        }
+        self.assertEqual(self.edges_to(files, "src/server.c"),
+                         {"src/sds.h", "deps/lib/util.h", "config", "string", "vector"})
+
+    def test_a_file_is_only_reached_from_its_own_language(self):
+        others = {"lib/shared.gd": "", "lib/shared.lua": "", "lib/helper.py": "", "lib/cart.sh": "", "lib/json.rb": ""}
+        self.assertEqual(self.edges_to({"main.lua": 'local a = require("shared")\nlocal b = require("helper")\n', **others},
+                                       "main.lua"), {"lib/shared.lua", "helper"})
+        self.assertEqual(self.edges_to({"main.sh": '. "$DIR/lib/cart.sh"\n', **others}, "main.sh"), {"lib/cart.sh"})
+
+    def test_a_dotted_import_is_not_a_file_with_its_first_or_last_word(self):
+        self.assertEqual(self.edges_to({
+            "app/Main.kt": "import okio.Buffer\nimport kotlin.jvm.JvmName\nimport okio.Sink\n",
+            "lib/okio/Okio.kt": "", "lib/okio/Sink.kt": "", "build/jvm.kt": "",
+        }, "app/Main.kt"), {"okio", "kotlin", "lib/okio/Sink.kt"})
+
+    def test_rust_paths(self):
+        source = ("use std::path::Path;\npub use crate::{\n    error::Error, // why\n    glob::{Glob as G, set::Set},\n};\n"
+                  "use super::walk;\nuse my_matcher::Matcher;\nfn use_it() { let used = 1; }\n")
+        files = {
+            "crates/app/src/lib.rs": "", "crates/app/src/path.rs": "", "crates/app/src/error.rs": "",
+            "crates/app/src/walk.rs": "", "crates/app/src/glob/mod.rs": "", "crates/app/src/glob/set.rs": "",
+            "crates/app/src/cli.rs": source, "crates/matcher/src/lib.rs": "",
+            "crates/matcher/Cargo.toml": '[package]\nversion = "1"\nname = "my-matcher"\n',
+        }
+        self.assertEqual(self.edges_to(files, "crates/app/src/cli.rs"), {
+            "std", "crates/app/src/error.rs", "crates/app/src/glob/mod.rs", "crates/app/src/glob/set.rs",
+            "crates/app/src/walk.rs", "crates/matcher/src/lib.rs"})
+
+    def test_dart_and_ruby_packages(self):
+        self.assertEqual(self.edges_to({
+            "pubspec.yaml": "name: shop\n", "lib/cart.dart": "", "lib/material.dart": "", "lib/http.cpp": "",
+            "tool/main.dart": "import 'package:shop/cart.dart';\nimport 'package:flutter/material.dart';\n",
+        }, "tool/main.dart"), {"lib/cart.dart", "flutter"})
+        self.assertEqual(self.edges_to({
+            "lib/shop.rb": "require 'json'\nrequire 'shop/cart'\n", "lib/shop/cart.rb": "", "lib/shop/json.rb": "",
+        }, "lib/shop.rb"), {"json", "lib/shop/cart.rb"})
+
+    def test_a_go_import_on_one_line_may_have_an_alias(self):
+        self.assertEqual(self.edges_to({
+            "go.mod": "module example.com/shop\n", "stock/take.go": "", "main.go": 'package main\n\nimport s "example.com/shop/stock"\n',
+        }, "main.go"), {"stock/take.go"})
+
 
 if __name__ == "__main__":
     unittest.main()

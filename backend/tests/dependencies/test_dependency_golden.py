@@ -169,7 +169,7 @@ CORPUS_FILE_TARGETS = ('python_sample.py', 'cpp_sample.cpp', 'ttcn_sample.ttcn3'
 #   * 'Match(size)': call keywords are compared in lower case, so this is the
 #     keyword 'match' and not a call.
 #   tasks.pl
-#   * 'package::util': '::' is a path separator when a reference is resolved.
+#   * 'package::util': there is a package/util.py, which Perl cannot import.
 PROJECT_FILES = {
     'worker.py': (
         'import os\n'
@@ -372,7 +372,16 @@ def record_candidate_lookups(engine, seen):
         seen.append(reference)
         return original(reference)
 
-    with mock.patch.object(engine, '_normalize_reference', recorded):
+    # An include or an import does not go through those keys: it is looked up here.
+    named_files = sys.modules['named_files'].NamedFiles
+    find = named_files.find
+
+    def recorded_find(self, reference, importer):
+        seen.append(reference)
+        return find(self, reference, importer)
+
+    with mock.patch.object(engine, '_normalize_reference', recorded), \
+            mock.patch.object(named_files, 'find', recorded_find):
         yield
 
 
@@ -395,10 +404,11 @@ def fake_structured_parser():
             raise LookupError(f'no grammar for {config.language}')
         if any(marker in text for marker in FAKE_PARSER_REJECTED_TEXTS):
             raise ValueError('the fake parser rejects this file')
-        # As JavaScript writes it, a module is a quoted name.
-        quote = "'" if config.language in ('javascript', 'typescript', 'vue') else ''
+        # As each language writes it: a module of JavaScript or Go is a quoted name; Rust has `use`.
+        quote = {'javascript': "'", 'typescript': "'", 'vue': "'", 'go': '"'}.get(config.language, '')
+        word, end = ('use', ';') if config.language == 'rust' else ('import', '')
         source = (
-            f'import {quote}structured_{config.language}{quote}\n'
+            f'{word} {quote}structured_{config.language}{quote}{end}\n'
             'class StructuredOnly extends StructuredBase {}\n'
             'structured_only_call()\n'
         )
@@ -744,9 +754,9 @@ class DependencyGoldenTests(unittest.TestCase):
         self.assertEqual([], find_leaked_paths(_build.documents, _build.roots))
 
     def test_the_lookup_recorder_is_on_the_resolution_path_of_both_modes(self):
-        # If resolution stops going through engine._normalize_reference the
-        # recorder is dead and this file no longer sees what it pins.
-        # 'shared.h' is the reference whose candidates resolve to two files.
+        # If resolution stops going through engine._normalize_reference and
+        # NamedFiles.find the recorder is dead and this file no longer sees what it pins.
+        # 'shared.h' has the first name of eight files of the corpus.
         self.assertIn('shared.h', _build.candidate_lookups['directory'])
         self.assertIn('shared.h', _build.candidate_lookups['file'])
 

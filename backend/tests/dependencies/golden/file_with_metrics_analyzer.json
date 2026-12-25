@@ -142,17 +142,16 @@
             "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
           },
           {
-            "id": "file:6641e1be5075de0d",
-            "kind": "file",
-            "label": "shared.gd",
-            "relativePath": "shared.gd",
-            "external": false,
+            "id": "external:202c2ef14470670c",
+            "kind": "external",
+            "label": "shared",
+            "external": true,
             "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
           }
         ],
         "edges": [
           {"id": "edge:78038cc568b2ece0", "source": "symbol:34d150637ec0961a", "target": "external:6cb90256e0550389", "kind": "import", "confidence": "exact", "occurrences": 2},
-          {"id": "edge:c5afdcfce6f2e818", "source": "symbol:34d150637ec0961a", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1}
+          {"id": "edge:64bf08914b9d8343", "source": "symbol:34d150637ec0961a", "target": "external:202c2ef14470670c", "kind": "import", "confidence": "exact", "occurrences": 1}
         ],
         "warnings": [],
         "capabilities": "<the capabilities block at the top of this document>",

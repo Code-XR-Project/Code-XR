@@ -31,6 +31,7 @@ from metric_language_contract import get_metric_language, get_metric_language_na
 from parallel_analysis import map_in_order
 from progress_logger import emit_file_limit
 from python_imports import python_code, python_imports
+from rust_imports import rust_imports
 from source_text import read_source_text
 from source_text import source_lines as split_lines
 from tree_sitter_parsers import grammar_for
@@ -231,6 +232,7 @@ _LANGUAGE_IMPORTS = {
 }
 # Go: `import (` ... `)` with one quoted path per line, an alias before it and a comment after it at most.
 _GO_IMPORT_BLOCK = re.compile(r'(?ms)^import[ \t]*\((.*?)^[ \t]*\)')
+_GO_ONE_IMPORT = re.compile(r'(?m)^import[ \t]+(?:[\w.]+[ \t]+)?"([^"\n]+)"')
 _GO_IMPORT_LINE = re.compile(r'(?m)^[ \t]*(?:[\w.]+[ \t]+)?"([^"\n]+)"')
 
 
@@ -245,10 +247,17 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
     if language == "Go":
         for value, offset in _iter_go_block_imports(text):
             yield "import", value, "exact", offset
-    if language == "Python":
+        for match in _GO_ONE_IMPORT.finditer(text):     # `import v1 "k8s.io/api"`
+            yield "import", match.group(1), "exact", match.start(1)
+        imports = []
+    elif language == "Python":
         for value, offset in python_imports(text):
             yield "import", value, "exact", offset
         text = python_code(text)
+        imports = []
+    elif language == "Rust":
+        for value, offset in rust_imports(text):
+            yield "import", value, "exact", offset
         imports = []
     elif language in _SCRIPT_LANGUAGES:
         imports = _JS_IMPORTS
@@ -539,6 +548,7 @@ def _ensure_external_node(
 
     The node is appended to ``nodes`` the first time its (case-folded) name is seen.
     """
+    reference = re.sub(r"^package:", "", reference)     # Dart: `package:flutter/material.dart` is flutter
     external_key = re.split(r"[/.:\\]", reference.strip())[0] or reference.strip().split(":", 1)[0]
     target_id = external_nodes.get(external_key.lower())
     if not target_id:
@@ -873,14 +883,10 @@ def _resolve_import(
     project: ProjectImports | None,
 ) -> tuple[list[str], bool]:
     """(the files one reference reaches, whether that is certain). What the language's own rules say of an
-    import is final: only the other languages and relations fall back to a file of that name."""
-    if project is not None and relation in {"import", "require"}:
-        own_rules = project.by_language_rules(reference, importer_relative)
-        if own_rules is not None:
-            return own_rules
+    import is final: only the other relations fall back to a file of that name."""
+    if project is not None and relation in {"import", "include", "require"}:
+        return project.files_of(reference, importer_relative)
     target, beside_importer = _resolve_reference(reference, importer_relative, lookup, exact_lookup)
-    if target is None and project is not None and relation in {"import", "require"} and not reference.startswith("."):
-        target, beside_importer = project.by_ending(reference), False
     return [target] if target else [], beside_importer
 
 
