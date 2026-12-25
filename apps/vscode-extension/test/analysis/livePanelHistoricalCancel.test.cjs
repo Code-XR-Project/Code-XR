@@ -360,7 +360,7 @@ function loadPanel(routes) {
     sandbox.window = sandbox;
     const context = vm.createContext(sandbox);
     vm.runInContext(`${readProjectFile('templates', 'components', 'livepanel', 'historicalPanel.js')}\nthis.panel = new CodexrHistoricalPanel();`, context);
-    return { panel: sandbox.panel, el: getElementById, requests, beacons, windowListeners };
+    return { sandbox, panel: sandbox.panel, el: getElementById, requests, beacons, windowListeners };
 }
 
 const flush = async () => {
@@ -373,6 +373,22 @@ const REFERENCES = {
     status: 200,
     body: { enabled: true, references: { sources: [{ id: 'working-copy', label: 'Working copy' }, { id: 'main', label: 'main' }] } },
 };
+
+test('an exported panel asks no server: no comparison request, no error, no "Disconnected"', async () => {
+    const env = loadPanel({});
+    env.sandbox.codexrOfflineExport = true;
+    await env.panel.initialize();
+    assert.deepEqual(env.requests, []);
+    assert.match(env.el('historical-status').textContent, /exported copy/);
+    assert.doesNotMatch(env.el('historical-status').textContent, /HTTP/);
+
+    let connections = 0;
+    const shell = vm.createContext({ console, codexrOfflineExport: true, CodeXRLiveChannel: { connect: () => { connections += 1; } } });
+    shell.window = shell;
+    vm.runInContext(readProjectFile('templates', 'components', 'livepanel', 'panelShell.js'), shell);
+    assert.equal(vm.runInContext("createLivePanelLiveChannel({ label: 'T' })", shell), null);
+    assert.equal(connections, 0);
+});
 
 test('#108 panel: Cancel shows only while comparing, posts the job id, and the live cancel releases the buttons', async () => {
     const env = loadPanel({

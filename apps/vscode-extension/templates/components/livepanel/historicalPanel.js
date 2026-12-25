@@ -54,6 +54,10 @@ class CodexrHistoricalPanel {
   }
 
   initialize() {
+    if (window.codexrOfflineExport) {
+      this.setStatus('Comparing versions needs the running analysis: it is not part of an exported copy.', false);
+      return Promise.resolve();
+    }
     return fetch('/api/historical/references')
       .then((response) => {
         if (!response.ok) {
