@@ -119,6 +119,23 @@ Every command of a real VS Code with a clean profile, three ordinary projects in
 - The numbers of click, express and gson on screen are the ones of their code, and the comparisons agree with `git diff`.
 - An upgrade from 1.2.1 keeps charts, mappings, theme, profiles and stored visualizations.
 
+## Rounds 6 to 8
+
+Every menu clicked one by one, the same analyses from the three hosts, a long session, six new projects checked number by number, the first hour of a new person, Windows by simulation, slow browsers, and every setting.
+
+| Issue | Area | Fixes |
+|---|---|---|
+| #1466 | Kotlin, C#, Java and Scala; metrics | 4 |
+| #1467 | Windows history, Git lock, drill-down, big projects | 8 |
+
+- **Windows: the comparisons, movies and exports of a revision missed most files**, because Python opens no path of 260 characters or more by default. With gson, 1 file of 193 in a comparison. Reproduced by simulation; the computers of GitHub have long paths on.
+- **Imports of a whole package or namespace** were taken for outside packages. Imports between files: ktor 296 → 9,013, Newtonsoft.Json 12 → 2,577, eShop 3 → 377, mall 869 → 1,052.
+- The complexity of Kotlin did not count what follows an arrow (`when`, `if`): 368 of 20,622 functions go up.
+- After each save, the heat held the lock of Git, and a `git checkout` could fail (4 of 120). In a partial clone it downloaded files without asking.
+- Two quick jumps in a drill-down could leave the table empty for everybody.
+- A save in Kubernetes stopped the window of VS Code for 0.3 to 0.5 s. Now nothing passes 0.06 s.
+- VS Code, the IDE and `/code-xr` give the same numbers over the same folder. After 132 analyses, 888 saves and 96 changes of branch, memory is the one of the start and nothing is left running.
+
 ## Numbers of round 1
 
 4 shared cores, Linux. Repositories: Django (3,037 source files), Kubernetes (18,487), TypeScript (70,138 files on disk).
@@ -168,6 +185,11 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 - Two functions with the same name and number of parameters: inserting another one above can mark the others as modified.
 - Bars, cylinders and pie keep one element per name (by design); the labels are huge with one or two bars, and negative heights are drawn upwards (BabiaXR).
 - Visualize Data: a field name with `;` is only drawn by Boats, and it does not read CSV.
+- A comparison calls a file unchanged if its edit leaves every metric and its size equal (20 of 295 in mall, reworded comments).
+- When Python fails while a folder is analysed again, nothing says so. The change comes in with the next one.
+- On Windows, an old commit with a file name that Windows forbids would make that revision fail (seen by reading).
+- The README describes the menus of 1.2.1, and says that nothing is downloaded without asking, while the Python set-up installs its packages.
+- `excludedFolders` ignores a path or a pattern without telling. The settings of the paused features do nothing and do not say it.
 
 ## Decisions for the maintainer
 
@@ -185,6 +207,7 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 12. A closure of Go is a function of its own, and the specification says so only for JavaScript, TypeScript and R.
 13. A Shell script shows 0 classes instead of "not supported".
 14. Visualize Data does not work in the published 1.2.1. Waiting for 1.3.0 or publishing a 1.2.2 with that fix is a choice.
+15. **Source code in folders called `log`, `cache`, `build`, `bin`, `env` or `target` is left out, and nothing says so.** Django has 17 such files (`core/cache`), Kubernetes 218. Asking Git which files are tracked would tell them from generated ones, but it is new behaviour.
 
 ## Not verified
 
@@ -194,9 +217,10 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 
 ## Manual tests that are worth it
 
-1. Windows: open a project, switch auto-analysis on, change branch with many files changed. The scene follows.
-2. Windows: historical comparison of `HEAD` with an unchanged working copy says that nothing changed.
-3. Windows: export an analysis and open it. No folder of the user appears in its files.
-4. Remove the Python environment of Code-XR and let it be set up again.
-5. Visualize Data with a JSON file of your own: the chart is drawn.
-6. Dependency graph of a project you know well: the arrows are the imports of its files.
+1. Windows: a comparison and a movie of a project with a long path have all its files.
+2. Windows: open a project, switch auto-analysis on, change branch with many files changed. The scene follows.
+3. Windows: historical comparison of `HEAD` with an unchanged working copy says that nothing changed.
+4. Windows: export an analysis and open it. No folder of the user appears in its files.
+5. Remove the Python environment of Code-XR and let it be set up again.
+6. Visualize Data with a JSON file of your own: the chart is drawn.
+7. Dependency graph of a project you know well: the arrows are the imports of its files.
