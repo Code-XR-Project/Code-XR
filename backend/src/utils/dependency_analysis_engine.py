@@ -26,6 +26,7 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 from directory_scan_utils import is_analyzable_file_path, scan_directory_files_for_analysis
+from import_resolution import ProjectImports
 from metric_language_contract import get_metric_language, get_metric_language_names
 from source_text import read_source_text
 from source_text import source_lines as split_lines
@@ -199,8 +200,22 @@ def _extract_structured_targets(language: str, text: str) -> tuple[bool, list[tu
         return False, []
 
 
+# Go: `import (` ... `)` with one quoted path per line, an alias before it and a comment after it at most.
+_GO_IMPORT_BLOCK = re.compile(r'(?ms)^import[ \t]*\((.*?)^[ \t]*\)')
+_GO_IMPORT_LINE = re.compile(r'(?m)^[ \t]*(?:[\w.]+[ \t]+)?"([^"\n]+)"')
+
+
+def _iter_go_block_imports(text: str) -> Iterator[tuple[str, int]]:
+    for block in _GO_IMPORT_BLOCK.finditer(text):
+        for line in _GO_IMPORT_LINE.finditer(text, block.start(1), block.end(1)):
+            yield line.group(1), line.start(1)
+
+
 def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str, str, int]]:
     """Yield (kind, value, confidence, match offset) in source-pattern order."""
+    if language == "Go":
+        for value, offset in _iter_go_block_imports(text):
+            yield "import", value, "exact", offset
     for kind, pattern in IMPORT_PATTERNS + INHERITANCE_PATTERNS:
         if pattern is _COLON_BASE_PATTERN and language in _NO_COLON_BASES:
             continue
@@ -622,6 +637,7 @@ def _resolve_file_edge_counts(
     importer_relative: str = "",
     exact_lookup: dict[str, str] | None = None,
     language: str = "",
+    project: ProjectImports | None = None,
 ) -> tuple[dict[tuple[str, str, str, str], int], dict[str, dict[str, object]]]:
     """Edge counts for one file, plus the project files it reaches.
 
@@ -644,8 +660,8 @@ def _resolve_file_edge_counts(
                 continue
         else:
             source_id = module_id
-            target_id, beside_importer = _resolve_reference(
-                reference, importer_relative, local_lookup, exact_lookup or {},
+            target_id, beside_importer = _resolve_import(
+                relation, reference, importer_relative, local_lookup, exact_lookup or {}, project,
             )
             if target_id and not beside_importer and confidence == "exact":
                 confidence = "probable"
@@ -708,7 +724,7 @@ def analyze_file_dependencies(
     local_lookup, local_paths, exact_lookup = _project_file_lookup(root, target)
     edge_counts, local_nodes = _resolve_file_edge_counts(
         text, module_id, function_ranges, symbol_lookup, local_lookup, local_paths, nodes,
-        relative, exact_lookup, language,
+        relative, exact_lookup, language, ProjectImports(root, {**local_paths, module_id: relative}),
     )
     nodes.extend(local_nodes.values())
     edges.extend(_build_edges(edge_counts))
@@ -810,6 +826,20 @@ def _resolve_reference(
             return target, True
         return _first_match(reference, lookup), False
     return _first_match(reference, lookup), True
+
+
+def _resolve_import(
+    relation: str,
+    reference: str,
+    importer_relative: str,
+    lookup: dict[str, str],
+    exact_lookup: dict[str, str],
+    project: ProjectImports | None,
+) -> tuple[str | None, bool]:
+    """`_resolve_reference`, with what only the whole project tells about an import."""
+    if project is not None and relation == "import" and importer_relative.endswith(".go") and project.go_modules():
+        return project.go_package(reference), True
+    return _resolve_reference(reference, importer_relative, lookup, exact_lookup)
 
 
 def _tarjan(nodes: Iterable[str], adjacency: dict[str, set[str]]) -> list[list[str]]:
@@ -1008,6 +1038,7 @@ def _resolve_edge_counts(
     nodes: list[dict[str, object]],
     exact_lookup: dict[str, str] | None = None,
     relative_by_node: dict[str, str] | None = None,
+    project: ProjectImports | None = None,
 ) -> dict[tuple[str, str, str, str], int]:
     """Resolve every target to a file node or an external node (appended to ``nodes``).
 
@@ -1023,7 +1054,9 @@ def _resolve_edge_counts(
     for source_id in parsed:
         importer = relative_by_node.get(source_id, "")
         for relation, reference, confidence in extracted_by_node[source_id]:
-            target_id, beside_importer = _resolve_reference(reference, importer, lookup, exact_lookup)
+            target_id, beside_importer = _resolve_import(
+                relation, reference, importer, lookup, exact_lookup, project,
+            )
             if target_id == source_id:
                 continue
             if not target_id:
@@ -1099,6 +1132,7 @@ def analyze_dependencies(
 
     edges = _build_edges(_resolve_edge_counts(
         parsed, extracted_by_node, lookup, nodes, exact_lookup, relative_by_node,
+        ProjectImports(root, relative_by_node),
     ))
     _add_graph_metrics(nodes, edges)
 

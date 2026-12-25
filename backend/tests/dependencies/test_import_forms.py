@@ -54,5 +54,38 @@ class NotAModuleTests(ImportFormsCase):
         self.assertEqual(self.externals("a.py", '"""It implements the protocol."""\n# class A extends B\n'), set())
 
 
+class GoImportTests(ImportFormsCase):
+    FILES = {
+        "go.mod": "module example.com/shop\n\ngo 1.22\n",
+        "main.go": ('package main\n\nimport (\n\t"errors" // from (the) library\n\tstock "example.com/shop/internal/stock"\n'
+                    '\t_ "github.com/lib/pq"\n)\n\nfunc main() { stock.Take() }\n'),
+        "internal/stock/take.go": 'package stock\n\nimport "example.com/shop/pkg/errors"\n\nfunc Take() {}\n',
+        "internal/stock/a_test.go": "package stock\n",
+        "pkg/errors/errors.go": "package errors\n",
+    }
+    EDGES = {("main.go", "internal/stock/take.go"), ("main.go", "errors"), ("main.go", "github"),
+             ("internal/stock/take.go", "pkg/errors/errors.go")}
+
+    def test_a_grouped_import_reaches_the_packages_of_the_module_and_no_others(self):
+        # `errors` is the library's, although the project has an errors.go.
+        self.assertEqual(self.graph(self.FILES), (self.EDGES, {"errors", "github"}))
+
+    def test_the_graph_of_one_file_has_the_same_imports(self):
+        edges, _externals = self.graph(self.FILES, "main.go")
+        self.assertEqual(edges, {edge for edge in self.EDGES if edge[0] == "main.go"})
+
+    def test_a_folder_inside_a_module_knows_its_module(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in self.FILES.items():
+                target = Path(folder, name)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text.replace("shop/pkg/errors", "shop/internal/audit"), encoding="utf-8")
+            Path(folder, "internal/audit").mkdir()
+            Path(folder, "internal/audit/audit.go").write_text("package audit\n", encoding="utf-8")
+            result = analyze_dependencies(str(Path(folder, "internal")), recursive=True)
+        self.assertEqual([edge["kind"] for edge in result["edges"]], ["import"])
+        self.assertFalse(any(node["external"] for node in result["nodes"]))
+
+
 if __name__ == "__main__":
     unittest.main()
