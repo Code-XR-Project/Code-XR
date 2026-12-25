@@ -46,7 +46,7 @@ import { ENTER_XR_IN_SCENE_MESSAGE, inIdeXrUnavailable, unsupportedXrMessage } f
 import { sceneTargetToWorkspacePath } from './sceneEditorTarget.ts';
 import type { SceneEditorTarget } from '../../shared/sceneBridge.ts';
 import { localSceneOrigin, sceneTitle, targetName } from './sceneUrl.ts';
-import { isQuickTunnelUrl, sameShareState, STOPPED, toSceneShareState } from './sceneShare.ts';
+import { isQuickTunnelUrl, sameShareState, shareInTurn, STOPPED, toSceneShareState } from './sceneShare.ts';
 
 const log = channelLog('core');
 
@@ -473,10 +473,9 @@ export class AnalysisService {
         if (!getActiveServerRegistry().getServer(serverId)) {
             throw new Error('This server is no longer running.');
         }
-        this.assertSharingAllowed();
         let state: SceneShareState;
         try {
-            state = toSceneShareState(await this.launches.run(() => manager.startSharing(serverId)));
+            state = toSceneShareState(await shareInTurn(this.launches, () => this.assertSharingAllowed(), () => manager.startSharing(serverId)));
         } catch (error) {
             this.publishShare(serverId);
             throw error;

@@ -83,8 +83,9 @@ test('XR: remove, update and add in one change set, in that order', async () => 
     });
     assert.equal(outcome.changed, true);
     assert.deepEqual(outcome.written, [
-        entry('c.py'),
+        // where a full analysis puts them: a saved file keeps its place
         entry('b.py', { totalLines: 99 }),
+        entry('c.py'),
         // #577: an analysed file is keyed by its path in the analysed folder, not the backend's bare file name
         entry('d.py', { fresh: true, relativePath: 'd.py' }),
     ]);
@@ -163,7 +164,7 @@ test('LivePanel: the summary is recomputed and stamped after a change', async ()
         averageComplexity: 4,
         languages: { Python: 1 },
     });
-    assert.deepEqual(outcome.written.files.map((item) => item.fileName), ['b.py', 'a.py']);
+    assert.deepEqual(outcome.written.files.map((item) => item.fileName), ['a.py', 'b.py']);
 
     const noSummary = await apply({ data: { files: [entry('a.py')] }, changeSet: { removedFiles: ['a.py'] } });
     assert.equal(noSummary.changed, true);

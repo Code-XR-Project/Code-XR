@@ -24,10 +24,17 @@ const TOOL_REPLY = 'voice_reply';
 const TOOL_LEAVE = 'voice_leave';
 const LISTEN_MS = 20000;
 const RETRY_MS = 5000;
-/** The sentence submitted, until its turn starts; then that turn, whose answer goes back to the scene. */
-let pending = null;
+const NEW_ID_MS = 200;
+const NEW_ID_TRIES = 50;
+/** Said in the scene and not submitted yet: Claude takes a prompt only between turns, one at a time. */
+let said = [];
+let submitting = false;
+/** The sentences submitted, until the turn of each starts; then that turn, whose answer goes back to the scene. */
+let pending = [];
 let answering = null;
 let ended = false;
+/** The session `/clear` or `/resume` left: Claude Code goes on under another id, and starts no session for it (#1296). */
+let left = null;
 /**
  * #1178 follow-up: the spoken conversation, after its answer. Claude may go on
  * by itself (background sub-agents report in later turns nobody typed, whose
@@ -38,7 +45,10 @@ let following = null;
 const FOLLOW_MS = 15 * 60 * 1000;
 
 /** The plugin's server, waited for while the session runs; undefined when it does not come. */
-const connectWhileOpen = async ($) => (await connect($, undefined, () => ended)).server;
+// A declaration, not a constant: Claude Code follows `$` into nothing else and would not load the plugin's hooks.
+async function connectWhileOpen($) {
+  return (await connect($, undefined, () => ended)).server;
+}
 
 async function call($, server, tool, args) {
   const result = await $.mcp.call(server, tool, args, { asApp: true });
@@ -48,26 +58,76 @@ async function call($, server, tool, args) {
   return JSON.parse(textOf(result) || '{}');
 }
 
+/** Why a sentence got no answer, for the scene to say instead of waiting. */
+const NO_ANSWER = {
+  notTaken: { en: 'The chat did not take it.', es: 'El chat no lo ha recibido.' },
+  aborted: { en: 'The answer was stopped in the chat.', es: 'La respuesta se ha detenido en el chat.' },
+  failed: { en: 'Claude could not answer.', es: 'Claude no ha podido responder.' },
+  silent: { en: 'Done, with nothing to add.', es: 'Hecho, sin nada que añadir.' },
+};
+const noAnswer = (why, lang) => NO_ANSWER[why][lang === 'es' ? 'es' : 'en'];
+
+/** Submits what was said, one sentence after another, while `listen` goes on: a submit waits for the running turn to end (#1297). */
+async function submitSaid($) {
+  if (submitting) {
+    return;
+  }
+  submitting = true;
+  try {
+    for (let next = said.shift(); next; next = said.shift()) {
+      const sentence = next;
+      pending.push(sentence);
+      let taken = false;
+      try {
+        // As if typed: it waits for Claude to be idle and never interrupts a turn.
+        taken = (await $.prompt.submit({ text: sentence.text, asUser: true }))?.drop === undefined;
+      } catch (error) {
+        $.ui.log(`Code-XR voice: ${error?.message ?? error}`, { to: 'debug' });
+      }
+      if (!taken && pending.includes(sentence)) {
+        pending = pending.filter((entry) => entry !== sentence);
+        await sendToScene($, { id: sentence.id, chain: Promise.resolve() }, noAnswer('notTaken', sentence.lang), true);
+      }
+    }
+  } finally {
+    submitting = false;
+  }
+}
+
 /** Runs for the session's life: one open voice_listen at a time; a newer loop (a reload) supersedes this one. */
 async function listen($) {
-  const session = await $.session.id();
   let server = null;
+  let before = null;
+  let tries = 0;
   while (!ended) {
+    const session = await $.session.id();
+    if (session === left && tries < NEW_ID_TRIES) {
+      tries += 1;
+      await $.clock.sleep(NEW_ID_MS);
+      continue;
+    }
+    tries = 0;
+    left = null;
     try {
       server = server ?? await connectWhileOpen($);
       if (!server) {
         await $.clock.sleep(RETRY_MS);
         continue;
       }
-      const answer = await call($, server, TOOL_LISTEN, { session, wait_ms: LISTEN_MS });
+      // `after`: the session this window had before /clear; the scene goes on with this one.
+      const answer = await call($, server, TOOL_LISTEN, { session, wait_ms: LISTEN_MS, ...(before && before !== session ? { after: before } : {}) });
       if (answer.superseded) {
+        if (left === session) {
+          before = session;
+          continue;
+        }
         return;
       }
+      before = session;
       const utterance = answer.utterance;
       if (utterance && typeof utterance.text === 'string' && utterance.text) {
-        pending = { id: utterance.id ?? null, text: utterance.text };
-        // As if typed: it waits for Claude to be idle and never interrupts a turn.
-        await $.prompt.submit({ text: utterance.text, asUser: true });
+        said.push({ id: utterance.id ?? null, text: utterance.text, lang: utterance.lang });
+        void submitSaid($);
       }
     } catch (error) {
       $.ui.log(`Code-XR voice: ${error?.message ?? error}`, { to: 'debug' });
@@ -84,6 +144,7 @@ async function listen($) {
  */
 export function startVoice($) {
   ended = false;
+  left = null;
   void listen($);
 }
 
@@ -111,12 +172,13 @@ export const registerVoice = (on) => {
   });
 
   on('turn.start', async ($, e, next) => {
-    if (e.agentId === undefined && pending && e.text === pending.text) {
-      answering = { ...pending, turnId: e.turnId, chain: Promise.resolve() };
-      pending = null;
+    const spoken = e.agentId === undefined ? pending.find((entry) => entry.text === e.text) : undefined;
+    if (spoken) {
+      answering = { ...spoken, turnId: e.turnId, chain: Promise.resolve() };
+      pending = pending.filter((entry) => entry !== spoken);
     } else if (e.agentId === undefined && !answering && following && Date.now() < following.until) {
       // A turn Claude started by itself after the spoken one (a sub-agent finished): the scene hears it too.
-      answering = { id: following.id, text: '', turnId: e.turnId, chain: following.chain };
+      answering = { id: following.id, text: '', turnId: e.turnId, chain: following.chain, byItself: true };
     }
     return next(e);
   });
@@ -142,16 +204,39 @@ export const registerVoice = (on) => {
     following = { id: spoken.id, chain: spoken.chain, until: Date.now() + FOLLOW_MS };
     if (e.reason === 'answer' && result?.text) {
       await sendToScene($, spoken, result.text, true);
+    } else if (!spoken.byItself) {
+      // The scene waits for an answer: it is told there is none.
+      const why = { answer: 'silent', aborted: 'aborted' }[e.reason] ?? 'failed';
+      await sendToScene($, spoken, noAnswer(why, spoken.lang), true);
     }
     return result;
   });
 
   on('session.end', async ($, e, next) => {
-    ended = true;
+    const session = e.sessionId ?? await $.session.id();
+    // #1296: after /clear or /resume the window goes on under another id: `listen` waits for it.
+    const goesOn = e.reason === 'clear' || e.reason === 'resume';
+    ended = !goesOn;
+    left = goesOn ? session : null;
+    const stopped = answering?.byItself ? null : answering;
+    const unanswered = [
+      ...(stopped ? [{ ...stopped, why: 'aborted' }] : []),
+      ...[...pending, ...said].map((sentence) => ({ ...sentence, why: 'notTaken' })),
+    ];
+    said = [];
+    pending = [];
+    answering = null;
+    following = null;
     try {
       const { server } = await connect($, 1);
       if (server) {
-        await call($, server, TOOL_LEAVE, { session: await $.session.id() });
+        // The scene waits for an answer to each sentence: it is told there is none (#1336).
+        await stopped?.chain;
+        for (const { id, lang, why } of unanswered) {
+          // One that cannot be told does not stop the others.
+          await call($, server, TOOL_REPLY, { session, utterance: id ?? '', text: noAnswer(why, lang), final: true }).catch(() => undefined);
+        }
+        await call($, server, TOOL_LEAVE, { session });
       }
     } catch {
       // The server is already gone: the scene drops this chat within a minute anyway.

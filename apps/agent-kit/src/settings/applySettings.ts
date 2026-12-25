@@ -8,6 +8,7 @@ import { setScenePreferences } from '@codexr/core/charts/scenePreferences';
 import type { ChartPalette, EnvironmentPreset } from '@codexr/core/charts/settings/settingsModel';
 import { VisualizationSettingsStorage } from '@codexr/core/charts/settings/settingsStorage';
 import { CollaborationProfileManager } from '@codexr/core/collaboration/collaborationProfileManager';
+import { replaceFile } from '@codexr/core/common/replaceFile';
 import type { CoreContext } from '@codexr/core/host/hostPaths';
 import { pushScenePreferences } from '@codexr/core/server/analysis/scenePreferencesPush';
 import { ServerSettingsManager } from '@codexr/core/server/serverSettingsManager';
@@ -76,6 +77,5 @@ export function readStoredSettings(storageDir: string): KitSettings | null {
 }
 
 export async function storeSettings(storageDir: string, settings: KitSettings): Promise<void> {
-    await fs.promises.mkdir(storageDir, { recursive: true });
-    await fs.promises.writeFile(settingsFile(storageDir), `${JSON.stringify(settings, null, 2)}\n`);
+    await replaceFile(settingsFile(storageDir), `${JSON.stringify(settings, null, 2)}\n`);
 }

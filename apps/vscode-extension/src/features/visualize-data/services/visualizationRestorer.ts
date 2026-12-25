@@ -122,11 +122,8 @@ export class VisualizationRestorer {
             const activeRegistry = getActiveServerRegistry();
             const activeServers = activeRegistry.getAllServers();
             
-            // Check by custom name or by path
-            const alreadyActive = activeServers.some((server: any) => 
-                server.customName === visualization.name || 
-                server.filePath === visualization.indexPath
-            );
+            // By path: several visualizations may have the same name (the suggested one, to begin with).
+            const alreadyActive = activeServers.some(server => server.htmlFile === visualization.indexPath);
 
             if (alreadyActive) {
                 logger.debug(() => `BROWSE-VISUALIZATIONS: Visualization "${visualization.name}" is already active`);

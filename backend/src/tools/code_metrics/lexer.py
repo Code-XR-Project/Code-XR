@@ -17,16 +17,24 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 
-@dataclass(frozen=True)
 class Token:
-    text: str
-    kind: str
-    line: int
-    end_line: int
-    col: int
-    original: str = ''             # source spelling when `text` was case-folded (Fortran)
+    """A plain class with slots: a big project makes tens of millions of them."""
+
+    __slots__ = ('col', 'end_line', 'kind', 'line', 'original', 'text')
+
+    def __init__(self, text: str, kind: str, line: int, end_line: int, col: int, original: str = ''):
+        self.text = text
+        self.kind = kind
+        self.line = line
+        self.end_line = end_line
+        self.col = col
+        self.original = original       # source spelling when `text` was case-folded (Fortran)
+
+    def __repr__(self) -> str:
+        return f'Token({self.text!r}, {self.kind!r}, {self.line}, {self.end_line}, {self.col})'
 
     @property
     def source(self) -> str:
@@ -88,11 +96,38 @@ _REGEX_PRECEDERS = set('(,=:[!&|?{};+-*%<>~^') | {
 }
 
 
+# Every pattern is matched at a position of the whole text, never on a slice of
+# it: `text[i:]` copies the rest of the file for each number or operator, which
+# made a data file of a few MB take minutes.
+_BLANKS = re.compile(r'[ \t\f\v]+')
+_NUMBER = re.compile(r'0[xXbBoO][0-9a-fA-F_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?[a-zA-Z]*')
+_LUA_LONG_COMMENT = re.compile(r'--\[(=*)\[')
+_FORTRAN_DOT_OPERATOR = re.compile(r'\.(and|or|not|eqv|neqv|eq|ne|lt|le|gt|ge|true|false)\.', re.IGNORECASE)
+_DASH_OPERATOR = re.compile(r'-([a-zA-Z]+)')
+_R_RAW_OPENER = re.compile(r'(-*)([(\[{])')
+
+
+@lru_cache(maxsize=None)
+def _string_stops(quote: str, escape: str, single_line: bool) -> re.Pattern:
+    """What a scan inside a string has to look at: an escape, the closing quote, the end of a one-line string."""
+    return re.compile('|'.join(re.escape(stop) for stop in (escape, quote, '\n' if single_line else '') if stop))
+
+
 class Lexer:
     def __init__(self, config: LexerConfig):
         self.config = config
-        ops = sorted(set(BASE_OPERATORS) | set(config.operators), key=len, reverse=True)
-        self._ops = ops
+        # The operators of each first character, longest first.
+        self._ops: dict[str, list[str]] = {}
+        for op in sorted(set(BASE_OPERATORS) | set(config.operators), key=len, reverse=True):
+            self._ops.setdefault(op[0], []).append(op)
+        # The rest of an identifier: what str.isalnum() accepts, plus the language's own characters.
+        extra = re.escape(config.ident_extra_part)
+        self._ident_part = re.compile(f'[\\w{extra}]*' if '_' in extra else f'(?:[^\\W_]|[{extra}])*' if extra
+                                      else r'[^\W_]*')
+        self._comment_starts = frozenset(
+            [marker[0] for marker in config.line_comments]
+            + [opener[0] for opener, _ in config.block_comments]
+            + (['-'] if config.lua_long_brackets else []))
 
     # ------------------------------------------------------------------
     def tokenize(self, text: str) -> list[Token]:
@@ -121,7 +156,7 @@ class Lexer:
                 i += 1
                 continue
             if c in ' \t\f\v':
-                i += 1
+                i = _BLANKS.match(text, i).end()
                 continue
             if c == '\\' and i + 1 < n and text[i + 1] == '\n':
                 i += 1
@@ -132,37 +167,38 @@ class Lexer:
                 continue
 
             # comments --------------------------------------------------
-            if cfg.lua_long_brackets and text.startswith('--', i):
-                m = re.match(r'--\[(=*)\[', text[i:])
-                if m:
-                    close = ']' + m.group(1) + ']'
-                    end = text.find(close, i + m.end())
-                    end = n if end < 0 else end + len(close)
-                    self.comment_lines.update(range(line, line + text.count('\n', i, end) + 1))
-                    line += text.count('\n', i, end)
-                    line_start = text.rfind('\n', 0, end) + 1 if '\n' in text[i:end] else line_start
-                    i = end
+            if c in self._comment_starts:
+                if cfg.lua_long_brackets and text.startswith('--', i):
+                    m = _LUA_LONG_COMMENT.match(text, i)
+                    if m:
+                        close = ']' + m.group(1) + ']'
+                        end = text.find(close, m.end())
+                        end = n if end < 0 else end + len(close)
+                        self.comment_lines.update(range(line, line + text.count('\n', i, end) + 1))
+                        line += text.count('\n', i, end)
+                        line_start = text.rfind('\n', 0, end) + 1 if '\n' in text[i:end] else line_start
+                        i = end
+                        continue
+                matched_block = False
+                for opener, closer in cfg.block_comments:
+                    if text.startswith(opener, i):
+                        end = self._find_block_end(text, i, opener, closer)
+                        newlines = text.count('\n', i, end)
+                        self.comment_lines.update(range(line, line + newlines + 1))
+                        if newlines:
+                            line += newlines
+                            line_start = text.rfind('\n', 0, end) + 1
+                        i = end
+                        matched_block = True
+                        break
+                if matched_block:
                     continue
-            matched_block = False
-            for opener, closer in cfg.block_comments:
-                if text.startswith(opener, i):
-                    end = self._find_block_end(text, i, opener, closer)
-                    newlines = text.count('\n', i, end)
-                    self.comment_lines.update(range(line, line + newlines + 1))
-                    if newlines:
-                        line += newlines
-                        line_start = text.rfind('\n', 0, end) + 1
-                    i = end
-                    matched_block = True
-                    break
-            if matched_block:
-                continue
-            if any(text.startswith(marker, i) for marker in cfg.line_comments) and not (
-                    cfg.hash_comment_word_start and c == '#' and i > 0 and text[i - 1] not in ' \t\n;|&()'):
-                end = text.find('\n', i)
-                i = n if end < 0 else end
-                self.comment_lines.add(line)
-                continue
+                if any(text.startswith(marker, i) for marker in cfg.line_comments) and not (
+                        cfg.hash_comment_word_start and c == '#' and i > 0 and text[i - 1] not in ' \t\n;|&()'):
+                    end = text.find('\n', i)
+                    i = n if end < 0 else end
+                    self.comment_lines.add(line)
+                    continue
 
             col = i - line_start
 
@@ -252,17 +288,13 @@ class Lexer:
 
             # identifiers -----------------------------------------------
             if c.isalpha() or c in cfg.ident_extra_start:
-                j = i + 1
-                while j < n and (text[j].isalnum() or text[j] in cfg.ident_extra_part):
-                    j += 1
+                j = self._ident_part.match(text, i + 1).end()
                 if cfg.ident_suffixes and j < n and text[j] in cfg.ident_suffixes and not (
                         j + 1 < n and text[j + 1] in '=:'):
                     j += 1
                 if cfg.dash_words and text[i] != '$':
                     while j + 1 < n and text[j] == '-' and text[j + 1].isalpha():
-                        j += 2
-                        while j < n and (text[j].isalnum() or text[j] in cfg.ident_extra_part):
-                            j += 1
+                        j = self._ident_part.match(text, j + 2).end()
                 word = text[i:j]
                 raw_end = self._raw_string_end(text, i, j, word)
                 if raw_end:
@@ -294,26 +326,26 @@ class Lexer:
                 i = j
                 continue
             if c.isdigit():
-                m = re.match(r'0[xXbBoO][0-9a-fA-F_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?[a-zA-Z]*', text[i:])
-                j = i + (m.end() if m else 1)
+                m = _NUMBER.match(text, i)
+                j = m.end() if m else i + 1
                 tokens.append(Token(text[i:j], 'num', line, line, col))
                 i = j
                 continue
             if cfg.case_insensitive and c == '.':
-                m = re.match(r'\.(and|or|not|eqv|neqv|eq|ne|lt|le|gt|ge|true|false)\.', text[i:], re.IGNORECASE)
+                m = _FORTRAN_DOT_OPERATOR.match(text, i)
                 if m:
                     tokens.append(Token(m.group(0).lower(), 'op', line, line, col))
-                    i += m.end()
+                    i = m.end()
                     continue
 
             # operators -------------------------------------------------
             if cfg.dash_operators and c == '-':
-                m = re.match(r'-([a-zA-Z]+)', text[i:])
+                m = _DASH_OPERATOR.match(text, i)
                 if m and m.group(1).lower() in cfg.dash_operators:
                     tokens.append(Token('-' + m.group(1).lower(), 'op', line, line, col))
-                    i += m.end()
+                    i = m.end()
                     continue
-            for op in self._ops:
+            for op in self._ops.get(c, ()):
                 if text.startswith(op, i):
                     if op == '?.' and i + 2 < n and text[i + 2].isdigit():
                         continue
@@ -347,19 +379,18 @@ class Lexer:
 
     @staticmethod
     def _scan_string(text: str, i: int, quote: str, escapes: bool, escape: str = '\\') -> int:
-        n = len(text)
+        # An unterminated '...' or "..." stops at the end of its line rather than eat the file.
         single_line = len(quote) == 1 and quote in '"\''
-        while i < n:
-            if escapes and text[i] == escape:
-                i += 2
-                continue
-            if text.startswith(quote, i):
-                return i + len(quote)
-            if single_line and text[i] == '\n':
-                # Unterminated on this line: stop here rather than eat the file.
-                return i
-            i += 1
-        return n
+        stops = _string_stops(quote, escape if escapes else '', single_line)
+        while True:
+            m = stops.search(text, i)
+            if m is None:
+                return len(text)
+            if m.group() == quote:
+                return m.end()
+            if m.group() == '\n':
+                return m.start()
+            i = m.start() + 2          # an escaped character
 
     def _scan_interpolated(self, text: str, i: int, quote: str) -> int:
         """A string whose `${...}` / `$(...)` hold code, possibly with quotes of their own."""
@@ -405,11 +436,11 @@ class Lexer:
             end = text.find(closer, j + 1)
             return n if end < 0 else end + len(closer)
         if cfg.r_raw_strings and word in ('r', 'R') and word_end + 1 < n and text[word_end] in '"\'':
-            m = re.match(r'(-*)([(\[{])', text[word_end + 1:])
+            m = _R_RAW_OPENER.match(text, word_end + 1)
             if not m:
                 return 0
             closer = {'(': ')', '[': ']', '{': '}'}[m.group(2)] + m.group(1) + text[word_end]
-            end = text.find(closer, word_end + 1 + m.end())
+            end = text.find(closer, m.end())
             return n if end < 0 else end + len(closer)
         return 0
 

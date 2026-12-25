@@ -8,6 +8,9 @@ import { GeneratedHttpsCertificateManager } from './generatedHttpsCertificateMan
 import { buildTlsServerOptions } from './httpsTlsOptions';
 import { PortManager } from './portManager';
 import type { CoreContext } from '../host/hostPaths';
+import { getLogger } from '../../platform/logging/sink';
+
+const logger = getLogger('SERVER');
 
 /**
  * A second door to a scene that is already served (#1151, `/code-xr share`): a
@@ -173,6 +176,8 @@ async function openNetworkListener(options: NetworkListenerOptions): Promise<Net
         const server = pair ? https.createServer(buildTlsServerOptions(pair.cert, pair.key), onRequest) : http.createServer(onRequest);
         server.on('upgrade', onUpgrade);
         server.on('connection', track);
+        // After it opened, too: with nobody listening, "too many open files" would end the process (#1338).
+        server.on('error', (error) => logger.warn(`The local network at ${address}: ${error.message}`));
         await new Promise<void>((resolve, reject) => {
             server.once('error', reject);
             server.listen(port, address, () => {

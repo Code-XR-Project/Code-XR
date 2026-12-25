@@ -189,13 +189,18 @@ test('#1050 prompts to external agents count from their transcripts after record
 
             const recorded = [];
             let deliver;
-            const source = { id: 'claude-code:s1', updatedAt: () => since + 1, follow: (on) => { deliver = on; return () => { deliver = null; }; } };
+            let reset;
+            const source = { id: 'claude-code:s1', updatedAt: () => since + 1, follow: (on, onReset) => { deliver = on; reset = onReset; return () => { deliver = null; }; } };
             const stale = { id: 'codex:old', updatedAt: () => since - 60000, follow: () => { throw new Error('a session not written since recording started is not followed'); } };
             const stop = watchExternalAgentPrompts({ roots: [fsTmp], since, record: (kind, data) => recorded.push({ kind, data }), discover: () => [source, stale], intervalMs: 10 });
             deliver([{ type: 'turn-start', at: since + 100, prompt: 'secret prompt text' }]);
             await new Promise((resolve) => setTimeout(resolve, 30));
             assert.deepEqual(recorded, [{ kind: 'agent.prompt', data: { chars: 18 } }]);
             assert.equal(JSON.stringify(recorded).includes('secret'), false);
+            // #1266: a transcript written again is read whole again.
+            reset();
+            deliver([{ type: 'turn-start', at: since + 100, prompt: 'secret prompt text' }, { type: 'turn-start', at: since + 200, prompt: 'more' }]);
+            assert.deepEqual(recorded.map(({ data }) => data.chars), [18, 4], 'nothing counts twice');
             stop();
             assert.equal(deliver, null, 'stopping stops following');
         });

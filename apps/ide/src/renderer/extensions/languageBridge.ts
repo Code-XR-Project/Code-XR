@@ -5,6 +5,7 @@ import type {
 import { selectorMatches } from '../../shared/extensionLanguageProtocol.ts';
 import type { ExtensionsApi } from '../../shared/extensions.ts';
 import { monaco } from '../editor/monaco.ts';
+import { workspacePathOf } from '../lsp/lspConvert.ts';
 import { FILE_SCHEME, type DocumentSync } from './documentSync.ts';
 import { completionKindName, diagnosticSeverity, foldingKind, fromMonacoPosition, fromMonacoRange, markerSeverity, monacoLanguages, toMonacoPosition, toMonacoRange } from './languageBridgeModel.ts';
 
@@ -56,6 +57,7 @@ export function createLanguageBridge(deps: LanguageBridgeDeps): LanguageBridge {
     /** owner -> path -> markers */
     const markers = new Map<string, Map<string, monaco.editor.IMarkerData[]>>();
     const completionOrigins = new WeakMap<monaco.languages.CompletionItem, { handle: number; path: string; cacheId: number; index: number }>();
+    let nextRequest = 1;
     const lensOrigins = new WeakMap<monaco.languages.CodeLens, { handle: number; path: string; cacheId: number; index: number }>();
 
     const toCommand = (command: CommandData | undefined): monaco.languages.Command | undefined => (command ? {
@@ -77,7 +79,7 @@ export function createLanguageBridge(deps: LanguageBridgeDeps): LanguageBridge {
                 }
                 const start = selectionOrPosition && 'startLineNumber' in selectionOrPosition ? { line: selectionOrPosition.startLineNumber, column: selectionOrPosition.startColumn }
                     : selectionOrPosition ? { line: selectionOrPosition.lineNumber, column: selectionOrPosition.column } : { line: 1, column: 1 };
-                void deps.openFile(decodeURIComponent(resource.path.replace(/^\//, '')), start.line, start.column).catch(warn);
+                void deps.openFile(workspacePathOf(resource.path), start.line, start.column).catch(warn);
                 return true;
             },
         }),
@@ -85,28 +87,36 @@ export function createLanguageBridge(deps: LanguageBridgeDeps): LanguageBridge {
 
     /* ------------------------------ asking the host ------------------------------ */
 
-    async function ask<T>(registration: ProviderRegistration, model: monaco.editor.ITextModel, kind: ProvideRequest['kind'], args: ProvideRequest['args']): Promise<T | null> {
+    /** Sends a request, and tells the extension when Monaco does not need its answer any more. */
+    async function provide<T>(request: ProvideRequest, token: monaco.CancellationToken): Promise<T | null> {
+        if (token.isCancellationRequested) {
+            return null;
+        }
+        const requestId = nextRequest++;
+        const cancelled = token.onCancellationRequested(() => void extensions.cancelProvide(requestId).catch(warn));
+        try {
+            return (await extensions.provide({ ...request, requestId })) as T | null;
+        } catch (error) {
+            if (!token.isCancellationRequested) {
+                warn(error);
+            }
+            return null;
+        } finally {
+            cancelled.dispose();
+        }
+    }
+
+    async function ask<T>(registration: ProviderRegistration, model: monaco.editor.ITextModel, kind: ProvideRequest['kind'], args: ProvideRequest['args'], token: monaco.CancellationToken): Promise<T | null> {
         const path = sync.pathOf(model);
         if (!path || !selectorMatches(registration.selector, { languageId: model.getLanguageId(), path })) {
             return null;
         }
         sync.flush();
-        try {
-            return (await extensions.provide({ handle: registration.handle, kind, path, args })) as T | null;
-        } catch (error) {
-            warn(error);
-            return null;
-        }
+        return provide<T>({ handle: registration.handle, kind, path, args }, token);
     }
 
-    async function resolve<T>(origin: { handle: number; path: string; cacheId: number; index: number }, kind: ProvideRequest['kind']): Promise<T | null> {
-        try {
-            return (await extensions.provide({ handle: origin.handle, kind, path: origin.path, args: { cacheId: origin.cacheId, index: origin.index } })) as T | null;
-        } catch (error) {
-            warn(error);
-            return null;
-        }
-    }
+    const resolve = <T>(origin: { handle: number; path: string; cacheId: number; index: number }, kind: ProvideRequest['kind'], token: monaco.CancellationToken): Promise<T | null> =>
+        provide<T>({ handle: origin.handle, kind, path: origin.path, args: { cacheId: origin.cacheId, index: origin.index } }, token);
 
     const toLocations = (locations: readonly LocationData[] | null): monaco.languages.LocationLink[] => (locations ?? []).map((location) => ({
         uri: uriOf(location.path),
@@ -188,21 +198,21 @@ export function createLanguageBridge(deps: LanguageBridgeDeps): LanguageBridge {
         switch (registration.kind) {
             case 'hover':
                 return [L.registerHoverProvider(selector, {
-                    async provideHover(model, position) {
-                        const hover = await ask<HoverData>(r, model, 'hover', { position: fromMonacoPosition(position) });
+                    async provideHover(model, position, token) {
+                        const hover = await ask<HoverData>(r, model, 'hover', { position: fromMonacoPosition(position) }, token);
                         return hover ? { contents: hover.contents.map((value) => ({ value })), ...(hover.range ? { range: range(hover.range) } : {}) } : null;
                     },
                 })];
             case 'completion':
                 return [L.registerCompletionItemProvider(selector, {
                     triggerCharacters: [...(r.triggerCharacters ?? [])],
-                    async provideCompletionItems(model, position, context) {
+                    async provideCompletionItems(model, position, context, token) {
                         const list = await ask<CompletionListData>(r, model, 'completion', {
                             position: fromMonacoPosition(position),
                             // Monaco: Invoke 0, TriggerCharacter 1, TriggerForIncompleteCompletions 2, as in VS Code.
                             triggerKind: context.triggerKind,
                             ...(context.triggerCharacter ? { triggerCharacter: context.triggerCharacter } : {}),
-                        });
+                        }, token);
                         const path = sync.pathOf(model);
                         const suggestions = (list?.items ?? []).map((item, index) => {
                             const suggestion = toSuggestion(item, model, position);
@@ -214,9 +224,9 @@ export function createLanguageBridge(deps: LanguageBridgeDeps): LanguageBridge {
                         return { suggestions, incomplete: list?.incomplete === true };
                     },
                     ...(r.resolves ? {
-                        async resolveCompletionItem(suggestion: monaco.languages.CompletionItem) {
+                        async resolveCompletionItem(suggestion: monaco.languages.CompletionItem, token: monaco.CancellationToken) {
                             const origin = completionOrigins.get(suggestion);
-                            const resolved = origin ? await resolve<CompletionItemData>(origin, 'resolveCompletion') : null;
+                            const resolved = origin ? await resolve<CompletionItemData>(origin, 'resolveCompletion', token) : null;
                             if (!resolved) {
                                 return suggestion;
                             }
@@ -232,26 +242,26 @@ export function createLanguageBridge(deps: LanguageBridgeDeps): LanguageBridge {
                     } : {}),
                 })];
             case 'definition':
-                return [L.registerDefinitionProvider(selector, { provideDefinition: async (model, position) => toLocations(await ask<LocationData[]>(r, model, 'definition', { position: fromMonacoPosition(position) })) })];
+                return [L.registerDefinitionProvider(selector, { provideDefinition: async (model, position, token) => toLocations(await ask<LocationData[]>(r, model, 'definition', { position: fromMonacoPosition(position) }, token)) })];
             case 'declaration':
-                return [L.registerDeclarationProvider(selector, { provideDeclaration: async (model, position) => toLocations(await ask<LocationData[]>(r, model, 'declaration', { position: fromMonacoPosition(position) })) })];
+                return [L.registerDeclarationProvider(selector, { provideDeclaration: async (model, position, token) => toLocations(await ask<LocationData[]>(r, model, 'declaration', { position: fromMonacoPosition(position) }, token)) })];
             case 'typeDefinition':
-                return [L.registerTypeDefinitionProvider(selector, { provideTypeDefinition: async (model, position) => toLocations(await ask<LocationData[]>(r, model, 'typeDefinition', { position: fromMonacoPosition(position) })) })];
+                return [L.registerTypeDefinitionProvider(selector, { provideTypeDefinition: async (model, position, token) => toLocations(await ask<LocationData[]>(r, model, 'typeDefinition', { position: fromMonacoPosition(position) }, token)) })];
             case 'implementation':
-                return [L.registerImplementationProvider(selector, { provideImplementation: async (model, position) => toLocations(await ask<LocationData[]>(r, model, 'implementation', { position: fromMonacoPosition(position) })) })];
+                return [L.registerImplementationProvider(selector, { provideImplementation: async (model, position, token) => toLocations(await ask<LocationData[]>(r, model, 'implementation', { position: fromMonacoPosition(position) }, token)) })];
             case 'references':
                 return [L.registerReferenceProvider(selector, {
-                    provideReferences: async (model, position, context) => toLocations(await ask<LocationData[]>(r, model, 'references', { position: fromMonacoPosition(position), includeDeclaration: context.includeDeclaration })),
+                    provideReferences: async (model, position, context, token) => toLocations(await ask<LocationData[]>(r, model, 'references', { position: fromMonacoPosition(position), includeDeclaration: context.includeDeclaration }, token)),
                 })];
             case 'documentSymbol':
                 return [L.registerDocumentSymbolProvider(selector, {
                     displayName: r.label ?? r.extensionId,
-                    provideDocumentSymbols: async (model) => toSymbols(await ask<DocumentSymbolData[]>(r, model, 'documentSymbol', {}) ?? []),
+                    provideDocumentSymbols: async (model, token) => toSymbols(await ask<DocumentSymbolData[]>(r, model, 'documentSymbol', {}, token) ?? []),
                 })];
             case 'documentHighlight':
                 return [L.registerDocumentHighlightProvider(selector, {
-                    async provideDocumentHighlights(model, position) {
-                        const highlights = await ask<{ range: RangeData; kind: number }[]>(r, model, 'documentHighlight', { position: fromMonacoPosition(position) });
+                    async provideDocumentHighlights(model, position, token) {
+                        const highlights = await ask<{ range: RangeData; kind: number }[]>(r, model, 'documentHighlight', { position: fromMonacoPosition(position) }, token);
                         return (highlights ?? []).map((highlight) => ({ range: range(highlight.range), kind: highlight.kind as monaco.languages.DocumentHighlightKind }));
                     },
                 })];
@@ -259,11 +269,11 @@ export function createLanguageBridge(deps: LanguageBridgeDeps): LanguageBridge {
                 return [L.registerSignatureHelpProvider(selector, {
                     signatureHelpTriggerCharacters: [...(r.triggerCharacters ?? [])],
                     signatureHelpRetriggerCharacters: [...(r.retriggerCharacters ?? [])],
-                    async provideSignatureHelp(model, position, _token, context) {
+                    async provideSignatureHelp(model, position, token, context) {
                         const help = await ask<SignatureHelpData>(r, model, 'signatureHelp', {
                             position: fromMonacoPosition(position), triggerKind: context.triggerKind, isRetrigger: context.isRetrigger,
                             ...(context.triggerCharacter ? { triggerCharacter: context.triggerCharacter } : {}),
-                        });
+                        }, token);
                         if (!help || help.signatures.length === 0) {
                             return null;
                         }
@@ -288,31 +298,31 @@ export function createLanguageBridge(deps: LanguageBridgeDeps): LanguageBridge {
             case 'formatting':
                 return [L.registerDocumentFormattingEditProvider(selector, {
                     displayName: r.extensionId,
-                    provideDocumentFormattingEdits: async (model, options) => toTextEdits(await ask<TextChangeData[]>(r, model, 'formatting', { options: { tabSize: options.tabSize, insertSpaces: options.insertSpaces } })),
+                    provideDocumentFormattingEdits: async (model, options, token) => toTextEdits(await ask<TextChangeData[]>(r, model, 'formatting', { options: { tabSize: options.tabSize, insertSpaces: options.insertSpaces } }, token)),
                 })];
             case 'rangeFormatting':
                 return [L.registerDocumentRangeFormattingEditProvider(selector, {
                     displayName: r.extensionId,
-                    provideDocumentRangeFormattingEdits: async (model, formatRange, options) => toTextEdits(await ask<TextChangeData[]>(r, model, 'rangeFormatting', {
+                    provideDocumentRangeFormattingEdits: async (model, formatRange, options, token) => toTextEdits(await ask<TextChangeData[]>(r, model, 'rangeFormatting', {
                         range: fromMonacoRange(formatRange), options: { tabSize: options.tabSize, insertSpaces: options.insertSpaces },
-                    })),
+                    }, token)),
                 })];
             case 'onTypeFormatting':
                 return (r.triggerCharacters ?? []).length === 0 ? [] : [L.registerOnTypeFormattingEditProvider(selector, {
                     autoFormatTriggerCharacters: [...(r.triggerCharacters ?? [])],
-                    provideOnTypeFormattingEdits: async (model, position, ch, options) => toTextEdits(await ask<TextChangeData[]>(r, model, 'onTypeFormatting', {
+                    provideOnTypeFormattingEdits: async (model, position, ch, options, token) => toTextEdits(await ask<TextChangeData[]>(r, model, 'onTypeFormatting', {
                         position: fromMonacoPosition(position), triggerCharacter: ch, options: { tabSize: options.tabSize, insertSpaces: options.insertSpaces },
-                    })),
+                    }, token)),
                 })];
             case 'codeAction':
                 return [L.registerCodeActionProvider(selector, {
-                    async provideCodeActions(model, actionRange, context) {
+                    async provideCodeActions(model, actionRange, context, token) {
                         const actions = await ask<CodeActionData[]>(r, model, 'codeAction', {
                             range: fromMonacoRange(actionRange),
                             diagnostics: context.markers.map(fromMarker),
                             triggerKind: context.trigger,
                             ...(context.only ? { only: context.only } : {}),
-                        });
+                        }, token);
                         return {
                             actions: (actions ?? []).map((action) => {
                                 const command = toCommand(action.command);
@@ -332,8 +342,8 @@ export function createLanguageBridge(deps: LanguageBridgeDeps): LanguageBridge {
                 }, { providedCodeActionKinds: [...(r.providedCodeActionKinds ?? [])].filter((kind) => kind !== '') })];
             case 'codeLens':
                 return [L.registerCodeLensProvider(selector, {
-                    async provideCodeLenses(model) {
-                        const list = await ask<CodeLensListData>(r, model, 'codeLens', {});
+                    async provideCodeLenses(model, token) {
+                        const list = await ask<CodeLensListData>(r, model, 'codeLens', {}, token);
                         const path = sync.pathOf(model);
                         const lenses = (list?.lenses ?? []).map((lens, index) => {
                             const command = toCommand(lens.command);
@@ -346,9 +356,9 @@ export function createLanguageBridge(deps: LanguageBridgeDeps): LanguageBridge {
                         return { lenses, dispose: () => undefined };
                     },
                     ...(r.resolves ? {
-                        async resolveCodeLens(_model: monaco.editor.ITextModel, lens: monaco.languages.CodeLens) {
+                        async resolveCodeLens(_model: monaco.editor.ITextModel, lens: monaco.languages.CodeLens, token: monaco.CancellationToken) {
                             const origin = lensOrigins.get(lens);
-                            const resolved = origin ? await resolve<{ range: RangeData; command?: CommandData }>(origin, 'resolveCodeLens') : null;
+                            const resolved = origin ? await resolve<{ range: RangeData; command?: CommandData }>(origin, 'resolveCodeLens', token) : null;
                             const command = toCommand(resolved?.command);
                             return command ? { ...lens, command } : lens;
                         },
@@ -356,16 +366,16 @@ export function createLanguageBridge(deps: LanguageBridgeDeps): LanguageBridge {
                 })];
             case 'rename':
                 return [L.registerRenameProvider(selector, {
-                    provideRenameEdits: async (model, position, newName) => toWorkspaceEdit(await ask<WorkspaceEditData>(r, model, 'rename', { position: fromMonacoPosition(position), newName })),
-                    async resolveRenameLocation(model, position) {
-                        const location = await ask<RenameLocationData>(r, model, 'prepareRename', { position: fromMonacoPosition(position) });
+                    provideRenameEdits: async (model, position, newName, token) => toWorkspaceEdit(await ask<WorkspaceEditData>(r, model, 'rename', { position: fromMonacoPosition(position), newName }, token)),
+                    async resolveRenameLocation(model, position, token) {
+                        const location = await ask<RenameLocationData>(r, model, 'prepareRename', { position: fromMonacoPosition(position) }, token);
                         return location ? { range: range(location.range), text: location.text } : { range: new monaco.Range(position.lineNumber, position.column, position.lineNumber, position.column), text: '', rejectReason: 'This element cannot be renamed.' };
                     },
                 })];
             case 'foldingRange':
                 return [L.registerFoldingRangeProvider(selector, {
-                    async provideFoldingRanges(model) {
-                        const ranges = await ask<FoldingRangeData[]>(r, model, 'foldingRange', {});
+                    async provideFoldingRanges(model, _context, token) {
+                        const ranges = await ask<FoldingRangeData[]>(r, model, 'foldingRange', {}, token);
                         return (ranges ?? []).map((fold) => {
                             const kind = foldingKind(fold.kind);
                             return { start: fold.start + 1, end: fold.end + 1, ...(kind ? { kind: new L.FoldingRangeKind(kind) } : {}) };
@@ -374,8 +384,8 @@ export function createLanguageBridge(deps: LanguageBridgeDeps): LanguageBridge {
                 })];
             case 'inlayHints':
                 return [L.registerInlayHintsProvider(selector, {
-                    async provideInlayHints(model, hintRange) {
-                        const hints = await ask<InlayHintData[]>(r, model, 'inlayHints', { range: fromMonacoRange(hintRange) });
+                    async provideInlayHints(model, hintRange, token) {
+                        const hints = await ask<InlayHintData[]>(r, model, 'inlayHints', { range: fromMonacoRange(hintRange) }, token);
                         return {
                             hints: (hints ?? []).map((hint) => ({
                                 position: toMonacoPosition(hint.position),
@@ -391,8 +401,8 @@ export function createLanguageBridge(deps: LanguageBridgeDeps): LanguageBridge {
                 })];
             case 'documentLink':
                 return [L.registerLinkProvider(selector, {
-                    async provideLinks(model) {
-                        const links = await ask<DocumentLinkData[]>(r, model, 'documentLink', {});
+                    async provideLinks(model, token) {
+                        const links = await ask<DocumentLinkData[]>(r, model, 'documentLink', {}, token);
                         return { links: (links ?? []).flatMap((link) => (link.url ? [{ range: range(link.range), url: link.url, ...(link.tooltip ? { tooltip: link.tooltip } : {}) }] : [])) };
                     },
                 })];
@@ -406,7 +416,7 @@ export function createLanguageBridge(deps: LanguageBridgeDeps): LanguageBridge {
         if (model.uri.scheme !== FILE_SCHEME) {
             return;
         }
-        const path = decodeURIComponent(model.uri.path.replace(/^\//, ''));
+        const path = workspacePathOf(model.uri.path);
         for (const [owner, byPath] of markers) {
             const list = byPath.get(path);
             if (list) {

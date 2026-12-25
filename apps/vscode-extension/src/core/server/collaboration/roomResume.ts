@@ -140,6 +140,14 @@ export function markInterimHost(room: CollaborationRoomState, participantId: str
     (room as ResumableRoom).interimHostId = participantId;
 }
 
+/** The role was given on purpose: nobody who was host before takes it back by returning (#1339). */
+export function settleHost(room: CollaborationRoomState): void {
+    markInterimHost(room, null);
+    for (const entry of (room as ResumableRoom).resumable?.values() ?? []) {
+        entry.wasHost = false;
+    }
+}
+
 export function interimHostOf(room: CollaborationRoomState): string | null {
     const id = (room as ResumableRoom).interimHostId ?? null;
     return id && room.participants.has(id) ? id : null;

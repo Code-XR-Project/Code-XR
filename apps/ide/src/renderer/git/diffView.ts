@@ -16,16 +16,21 @@ export interface DiffHooks {
     readFile(path: string): Promise<string | null>;
     openFile(path: string): void;
     onClose(): void;
+    /** False once another file was asked for (or the folder changed) while this one was read: only the last one opens. */
+    isWanted(): boolean;
 }
 
 let sequence = 0;
 let themed = false;
 
-export async function showDiff(editorArea: HTMLElement, change: GitChange, hooks: DiffHooks): Promise<{ dispose(): void }> {
+export async function showDiff(editorArea: HTMLElement, change: GitChange, hooks: DiffHooks): Promise<{ dispose(): void } | null> {
     const [original, modified] = await Promise.all([
         change.letter === 'A' || change.letter === 'U' ? Promise.resolve('') : hooks.headContent(change.origPath ?? change.path).then((text) => text ?? ''),
         change.letter === 'D' ? Promise.resolve('') : hooks.readFile(change.path).then((text) => text ?? ''),
     ]);
+    if (!hooks.isWanted()) {
+        return null;
+    }
     const { name, folder } = splitPath(change.path);
     const id = ++sequence;
     const originalModel = monaco.editor.createModel(original, undefined, monaco.Uri.from({ scheme: 'codexr-git-head', path: `/${id}/${change.origPath ?? change.path}` }));

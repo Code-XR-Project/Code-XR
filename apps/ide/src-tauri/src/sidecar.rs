@@ -11,7 +11,7 @@
 //! that fails or dies shows a dialog naming that file (`fatal_message`).
 
 use std::collections::{HashMap, VecDeque};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -282,7 +282,7 @@ impl Sidecar {
         {
             let tail = self.stderr_tail.clone();
             std::thread::spawn(move || {
-                for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                for line in text_lines(stderr) {
                     if line.starts_with("CODEXR_") {
                         let mut out = std::io::stdout().lock();
                         let _ = writeln!(out, "{line}");
@@ -307,7 +307,7 @@ impl Sidecar {
             let this = self.clone();
             let app = app.clone();
             std::thread::spawn(move || {
-                for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                for line in text_lines(stdout) {
                     this.heard.fetch_add(1, Ordering::SeqCst);
                     if line.trim().is_empty() {
                         continue;
@@ -537,10 +537,22 @@ fn spawn_writer(mut stdin: impl Write + Send + 'static) -> mpsc::Sender<Vec<u8>>
     sender
 }
 
+/// The lines of a stream, whatever their encoding: one that is not UTF-8 (a program's message in a
+/// Windows code page) must not end the reading, or the sidecar would block or fail on a full pipe.
+fn text_lines(stream: impl Read) -> impl Iterator<Item = String> {
+    BufReader::new(stream).split(b'\n').map_while(Result::ok).map(|line| String::from_utf8_lossy(line.strip_suffix(b"\r").unwrap_or(&line)).into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::Instant;
+
+    #[test]
+    fn a_line_that_is_not_utf8_does_not_end_the_reading() {
+        let lines: Vec<String> = text_lines(&b"one\r\nse\xf1al\n\nlast"[..]).collect();
+        assert_eq!(lines, vec!["one", "se\u{fffd}al", "", "last"]);
+    }
 
     /// A writer that keeps what it is given, or fails every write.
     #[derive(Clone)]

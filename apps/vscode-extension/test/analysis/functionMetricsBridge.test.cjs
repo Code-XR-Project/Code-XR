@@ -68,7 +68,10 @@ test('in VS Code: warnings in Problems, a lens per function, out of date while u
             },
             window: { createTextEditorDecorationType: () => ({ dispose() {} }), visibleTextEditors: [], onDidChangeVisibleTextEditors: on('editors') },
             workspace: {
-                createFileSystemWatcher: () => ({ onDidChange: on('disk'), dispose() {} }),
+                createFileSystemWatcher: (_pattern, ignoreCreate) => ({
+                    onDidChange: on('disk'), onDidDelete: on('deleted'), dispose() {},
+                    onDidCreate: (listener) => on('created')(ignoreCreate ? () => {} : listener),
+                }),
                 onDidSaveTextDocument: on('save'),
                 onDidChangeTextDocument: on('edit'),
             },
@@ -77,9 +80,11 @@ test('in VS Code: warnings in Problems, a lens per function, out of date while u
     await withFakeVscode(fake, async ({ requireOut }) => {
         const vscode = fake.vscode;
         const { ExecutePython } = requireOut('core/analysis/python/executePython.js');
-        ExecutePython.prototype.executeFunctionMetrics = async () => [
-            { relativePath: 'src/a.py', functions: [{ functionName: 'route', lineStart: 3, lineEnd: 30, lineCount: 22, complexity: 18, parameters: 7 }] },
-        ];
+        const measuredFiles = [];
+        ExecutePython.prototype.executeFunctionMetrics = async (target, kind) => {
+            if (kind === 'file') { measuredFiles.push(target); }
+            return [{ relativePath: 'src/a.py', functions: [{ functionName: 'route', lineStart: 3, lineEnd: 30, lineCount: 22, complexity: 18, parameters: 7 }] }];
+        };
         // requireOut loads a fresh copy: the event module first, so the feature binds to this one.
         const { notifyAnalysisLaunched } = requireOut('core/analysis/analysisEvents.js');
         const { registerMetricsInEditor } = requireOut('features/metrics-in-editor/metricsInEditor.js');
@@ -112,6 +117,52 @@ test('in VS Code: warnings in Problems, a lens per function, out of date while u
 
         await vscode.workspace.getConfiguration('codeXR.problems.metrics').update('showInEditor', false);
         assert.deepEqual(provider.provideCodeLenses(document), []);
+
+        // Deleting the folder of a measured file takes its warnings with it.
+        listeners.deleted(vscode.Uri.file(require('node:path').join(root, 'src')));
+        await new Promise((done) => setTimeout(done, 10));
+        assert.deepEqual([...diagnostics.keys()], []);
+
+        // As after changing branch and back: the file is measured again, a file nobody measured is not.
+        listeners.created?.(vscode.Uri.file(require('node:path').join(root, 'other.py')));
+        listeners.created?.(vscode.Uri.file(file));
+        await new Promise((done) => setTimeout(done, 700));
+        assert.deepEqual([...diagnostics.keys()], [file]);
+        assert.deepEqual(measuredFiles, [file]);
         context.subscriptions.forEach((item) => item.dispose());
     });
+});
+
+test('files that change together (a branch switch) do not start a process each', async () => {
+    const { FunctionMetricsTracker } = require('../../out/core/metrics/functionMetricsTracker.js');
+    const names = (count) => Array.from({ length: count }, (_, index) => `f${index}.py`);
+    const measured = (name) => ({ relativePath: name, functions: [{ functionName: 'run', lineStart: 1, lineEnd: 2, lineCount: 2, complexity: 1, parameters: 0 }] });
+    let running = 0;
+    let most = 0;
+    let calls = [];
+    let repaints = 0;
+    const tracker = new FunctionMetricsTracker(async (target, kind) => {
+        calls.push(kind);
+        running += 1;
+        most = Math.max(most, running);
+        await new Promise((done) => setTimeout(done, 5));
+        running -= 1;
+        return kind === 'directory' ? names(300).map(measured) : [measured(target.slice(3))];
+    }, { onChange: () => { repaints += 1; } });
+    try {
+        tracker.analyse('/p');
+        await new Promise((done) => setTimeout(done, 20));
+        for (const [changed, expected] of [[8, { file: 8 }], [300, { directory: 1 }]]) {
+            calls = [];
+            most = 0;
+            repaints = 0;
+            names(changed).forEach((name) => tracker.fileChanged('/p', name, `/p/${name}`));
+            await new Promise((done) => setTimeout(done, 700));
+            assert.deepEqual(Object.fromEntries(Object.entries(Object.groupBy(calls, (kind) => kind)).map(([kind, list]) => [kind, list.length])), expected);
+            assert.ok(most <= 3, `${most} at once`);
+            assert.equal(repaints, 1);
+        }
+    } finally {
+        tracker.dispose();
+    }
 });

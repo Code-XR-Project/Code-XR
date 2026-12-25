@@ -120,6 +120,8 @@ export interface ProvideRequest {
     readonly kind: ProviderKind | 'resolveCompletion' | 'resolveCodeLens' | 'prepareRename';
     readonly path: string;
     readonly args: ProvideArgs;
+    /** Names the request for `cancelProvide`, unique in its window. */
+    readonly requestId?: number;
 }
 
 export interface FormattingOptionsData {

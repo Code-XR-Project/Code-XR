@@ -185,8 +185,8 @@ export class TemplateHTMLProcessor {
 
         const variables = {
             // File metadata
-            TITLE: templateData.title || `DOM Visualization - ${templateData.fileName}`,
-            FILE_NAME: templateData.fileName,
+            TITLE: this.escapeHtmlForAttribute(templateData.title || `DOM Visualization - ${templateData.fileName}`),
+            FILE_NAME: this.escapeHtmlForAttribute(templateData.fileName),
             FILE_PATH: templateData.filePath,
 
             // HTML content for babia-html component
@@ -221,18 +221,11 @@ export class TemplateHTMLProcessor {
      * @private
      */
     private static replacePlaceholders(template: string, variables: Record<string, string>): string {
-        let processedTemplate = template;
-
-        // Replace each variable placeholder
-        for (const [key, value] of Object.entries(variables)) {
-            const placeholder = `\${${key}}`;
-            const regex = new RegExp(placeholder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
-            processedTemplate = processedTemplate.replace(regex, value);
-            
-            logger.debug(() => `Replaced ${placeholder} with value (${value.length} chars)`);
-        }
-
-        return processedTemplate;
+        // One pass over the template, with a function as the replacement: the
+        // page being shown may itself contain `${TITLE}`, or `$'` and `$&`,
+        // which String.replace expands when the value is given as text.
+        return template.replace(/\$\{(\w+)\}/g, (placeholder, key: string) =>
+            Object.prototype.hasOwnProperty.call(variables, key) ? variables[key] ?? placeholder : placeholder);
     }
 
     /**

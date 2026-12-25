@@ -92,6 +92,21 @@ class DirectoryScanUtilsTests(unittest.TestCase):
 
             self.assertEqual(result, [str(valid)])
 
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'named pipes need a POSIX system')
+    def test_neither_mode_lists_what_is_not_a_file(self):
+        # Reading a named pipe never ends; a broken link has nothing to measure.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            (root / 'real.py').write_text('x = 1\n', encoding='utf-8')
+            (root / 'link.py').symlink_to(root / 'real.py')
+            (root / 'broken.py').symlink_to(root / 'gone.py')
+            (root / 'loop.py').symlink_to(root / 'loop.py')
+            os.mkfifo(root / 'pipe.py')
+            for recursive in (False, True):
+                with self.subTest(recursive=recursive):
+                    result = scan_directory_files_for_analysis(temp_dir, recursive=recursive)
+                    self.assertEqual([Path(file_path).name for file_path in result], ['link.py', 'real.py'])
+
 
 if __name__ == '__main__':
     unittest.main()

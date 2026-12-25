@@ -4,6 +4,7 @@ import { emptyGitStatus, type GitChange, type GitRemoteOperation, type GitStatus
 import type { QuickInputProvider } from '../commands/quickInput.ts';
 import { showContextMenu, type ContextMenuItem } from '../contextMenu.ts';
 import { el, fileIcon, icon } from '../dom.ts';
+import { syncChildren } from '../syncChildren.ts';
 import { installTreeKeyboard } from '../treeKeyboard.ts';
 import { gitCommandEntries, type GitActions } from './gitCommands.ts';
 import {
@@ -196,13 +197,16 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
         // #705 R11: nothing to commit, so the primary button rests (Ctrl+Enter still explains why).
         commitButton.disabled = busy || (ok && changeCount(status) === 0);
         keyboard.render(() => {
-            list.replaceChildren(...(ok ? scmGroups(status).map(renderGroup) : []));
+            const drawn: typeof changeRows = new Map();
+            const groups: HTMLElement[] = ok ? scmGroups(status).map((group) => renderGroup(group, drawn)) : [];
+            changeRows = drawn;
             if (ok && changeCount(status) === 0) {
-                list.append(el('div', { className: 'ui-empty scm-clean', attrs: { role: 'none', 'data-testid': 'scm-clean' } }, [
+                groups.push(el('div', { className: 'ui-empty scm-clean', attrs: { role: 'none', 'data-testid': 'scm-clean' } }, [
                     el('span', { className: 'ui-empty-icon', attrs: { 'aria-hidden': 'true' } }, [icon(ICONS.commit)]),
                     el('p', { className: 'ui-empty-text', text: 'No changes in the working tree.' }),
                 ]));
             }
+            syncChildren(list, groups);
         });
 
         const count = ok ? changeCount(status) : 0;
@@ -228,7 +232,19 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
         syncButton.setAttribute('aria-label', syncTitle === '' ? 'Synchronize Changes' : syncTitle);
     }
 
-    function renderGroup(group: ScmGroup): HTMLElement {
+    // A checkout or a generated folder brings thousands of changes, and every status redraws: the rows of
+    // the changes that are still there are kept.
+    let changeRows = new Map<string, HTMLElement>();
+    const groupElements = new Map<string, { readonly element: HTMLElement; readonly rows: HTMLElement }>();
+
+    function rowOf(group: ScmGroup, change: GitChange, drawn: Map<string, HTMLElement>): HTMLElement {
+        const key = JSON.stringify([group.id, change.letter, change.path, change.origPath]);
+        const row = changeRows.get(key) ?? renderChange(group, change);
+        drawn.set(key, row);
+        return row;
+    }
+
+    function renderGroup(group: ScmGroup, drawn: Map<string, HTMLElement>): HTMLElement {
         const paths = group.changes.map((change) => change.path);
         const actions = group.id === 'staged'
             ? [innerIconButton('Unstage All Changes', ICONS.unstage, `scm-unstage-all`, () => void run(() => api.unstage(paths)))]
@@ -252,8 +268,18 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
                 setCollapsed(group.id, open);
             }
         });
-        const changes = el('div', { attrs: { role: 'group', ...(open ? {} : { hidden: '' }) } }, group.changes.map((change) => renderChange(group, change)));
-        return el('div', { className: 'scm-group', attrs: { role: 'none', 'data-testid': `scm-group-${group.id}` } }, [head, changes]);
+        let shown = groupElements.get(group.id);
+        if (!shown) {
+            shown = {
+                element: el('div', { className: 'scm-group', attrs: { role: 'none', 'data-testid': `scm-group-${group.id}` } }),
+                rows: el('div', { attrs: { role: 'group' } }),
+            };
+            groupElements.set(group.id, shown);
+        }
+        shown.rows.hidden = !open;
+        syncChildren(shown.rows, open ? group.changes.map((change) => rowOf(group, change, drawn)) : []);
+        syncChildren(shown.element, [head, shown.rows]);
+        return shown.element;
     }
 
     function renderChange(group: ScmGroup, change: GitChange): HTMLElement {
@@ -495,16 +521,28 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
 
     // The diff view: Monaco's diff editor over the editor area, HEAD on the left, the working tree on the right.
     let diff: { dispose(): void } | null = null;
+    let diffAsked = 0;
     async function openDiff(change: GitChange): Promise<void> {
+        const asked = ++diffAsked;
         try {
             const { showDiff } = await import('./diffView.ts');
-            diff?.dispose();
-            diff = await showDiff(hooks.editorArea, change, {
+            const shown = await showDiff(hooks.editorArea, change, {
+                isWanted: () => asked === diffAsked,
                 headContent: (path) => api.headContent(path),
                 readFile: (path) => hooks.readFile(path),
                 openFile: (path) => hooks.openFile(path),
-                onClose: () => { diff = null; },
+                onClose: () => {
+                    if (diff === shown) {
+                        diff = null;
+                    }
+                },
             });
+            if (!shown) {
+                return;
+            }
+            const previous = diff;
+            diff = shown;
+            previous?.dispose();
         } catch (error) {
             hooks.notify('error', `Could not open the changes of ${change.path}: ${errorText(error)}`);
         }
@@ -528,6 +566,7 @@ export function createScmView(container: HTMLElement, api: CodeXRApi['git'], hoo
     return {
         refresh,
         reset(): void {
+            diffAsked += 1;
             diff?.dispose();
             diff = null;
             message.value = '';

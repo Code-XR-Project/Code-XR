@@ -80,3 +80,11 @@ test('the SessionEnd hook stops only this session\'s scene, through the bundled 
     assert.equal(hook.command, 'node "${CLAUDE_PLUGIN_ROOT}/lib/codexr.js" stop --hook');
     assert.ok(hook.timeout <= 2, 'SessionEnd hooks share a 1.5 s budget');
 });
+
+test('#1283 the hooks module hands `$` only to function declarations: Claude Code refuses to load the whole module otherwise', () => {
+    const folder = path.resolve(__dirname, '..', 'plugin', 'hooks');
+    const code = fs.readdirSync(folder).filter((name) => name.endsWith('.js')).map((name) => fs.readFileSync(path.join(folder, name), 'utf8').replace(/^\s*(\/\/|\*|\/\*).*$/gm, '')).join('\n');
+    const given = new Set([...code.matchAll(/(?<![.\w$])([A-Za-z_]\w*)\(\$[,)]/g)].map((match) => match[1]));
+    assert.ok(given.has('connect') && given.has('startVoice'), [...given].join(', '));
+    assert.deepEqual([...given].filter((name) => !new RegExp(`function\\*? ${name}\\(`).test(code)), []);
+});

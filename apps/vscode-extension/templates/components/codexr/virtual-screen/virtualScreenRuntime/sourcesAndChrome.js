@@ -167,6 +167,8 @@
         video.setAttribute('playsinline', 'true');
         video.style.display = 'none';
         document.body.appendChild(video);
+        // The picture has another size: it keeps its proportions (#1315).
+        video.addEventListener?.('resize', layout);
       }
       refs.videoSource = video;
       return video;
@@ -191,6 +193,8 @@
         audio.setAttribute('playsinline', 'true');
         audio.style.display = 'none';
         document.body.appendChild(audio);
+        // A phone call may pause it, also when the picture comes directly (#1300).
+        ['pause', 'play'].forEach((type) => audio.addEventListener?.(type, followRemoteSound));
       }
       refs.remoteAudioSource = audio;
       return audio;
@@ -209,6 +213,7 @@
         // Ignore audio pause issues during cleanup.
       }
       audio.srcObject = null;
+      followRemoteSound();
       refreshUi();
     }
 
@@ -230,19 +235,12 @@
 
       audio.muted = state.soundMuted;
       audio.srcObject = stream;
-      resumeRelayAudioContext();
+      wakeRemoteSound();
       const playResult = audio.play();
       if (playResult && typeof playResult.then === 'function') {
-        playResult.then(() => {
-          state.audioUnlockRequired = false;
-          refreshUi();
-        }).catch(() => {
-          state.audioUnlockRequired = true;
-          refreshUi();
-        });
+        playResult.then(followRemoteSound, followRemoteSound);
       } else {
-        state.audioUnlockRequired = false;
-        refreshUi();
+        followRemoteSound();
       }
     }
 

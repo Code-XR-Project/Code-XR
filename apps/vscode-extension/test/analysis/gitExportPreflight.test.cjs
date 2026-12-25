@@ -67,3 +67,54 @@ test('the preflight counts the commits of the repository holding the target', as
     const failure = await inspect(outside);
     assert.match(failure.error, /^git-command-failed: /);
 });
+
+test('two exports of one analysis at once do not delete each other\'s files, and leave none behind', async () => {
+    const { repositoryPath } = buildRepository();
+    const context = fakeExtensionContext();
+    const worker = path.join(path.dirname(repositoryPath), 'worker.cjs');
+    fs.writeFileSync(worker, [
+        "const fs=require('node:fs');",
+        "const send=(value)=>process.stdout.write(JSON.stringify(value)+'\\n');",
+        "fs.writeFileSync(__filename+'.started','');",
+        "send({type:'ready',protocol:1});",
+        "require('node:readline').createInterface({input:process.stdin}).on('line',(line)=>{",
+        " const job=JSON.parse(line);",
+        " if(job.type==='shutdown'){process.exit(0);}",
+        " setTimeout(()=>{try{fs.writeFileSync(job.outputPath,JSON.stringify({totalLines:1}));send({type:'complete',id:job.id});}",
+        "  catch(error){send({type:'error',id:job.id,error:error.message});}},Number(process.env.CODEXR_TEST_DELAY||0));",
+        "});",
+    ].join('\n'), 'utf8');
+    try {
+        await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+            const { exportGitRevisionData, inspectGitRevisionExport } = requireOut('core/export/gitRevisionExporter.js');
+            const out = (name) => require(path.join(projectRoot, 'out', 'core', name));
+            out('python-env/venvManager.js').VenvManager.prototype.getPythonExecutablePath = () => process.execPath;
+            out('host/backendScriptPath.js').resolveBackendScriptPath = () => worker;
+            const session = { id: 'sess', targetPath: repositoryPath, targetType: 'directory', isDeep: true };
+            const run = (name, delay) => {
+                const destination = path.join(path.dirname(repositoryPath), name);
+                fs.mkdirSync(destination);
+                fs.writeFileSync(path.join(destination, 'data.json'), '[{"filePath":"src/a.py"}]');
+                process.env.CODEXR_TEST_DELAY = String(delay);
+                return exportGitRevisionData(context, session, destination, { scope: { kind: 'all' }, performanceProfile: 'balanced' },
+                    { progress: { report() {} }, token: { isCancellationRequested: false } });
+            };
+            const slow = run('slow', 1500);
+            while (!fs.existsSync(`${worker}.started`)) {
+                await new Promise((resolve) => { setTimeout(resolve, 10); });
+            }
+            const outcomes = await Promise.all([slow, run('fast', 0)]);
+            await inspectGitRevisionExport(context, session);
+            for (const outcome of outcomes) {
+                assert.equal(outcome.failureReason, undefined);
+                assert.equal(outcome.gitData.analyzedRevisionCount, 3);
+                assert.equal(outcome.gitData.skippedRevisions, undefined);
+            }
+        });
+        const left = fs.readdirSync(context.storagePath, { recursive: true }).filter((name) => String(name).includes('export-git'));
+        assert.deepEqual(left.filter((name) => name !== 'export-git'), []);
+    } finally {
+        delete process.env.CODEXR_TEST_DELAY;
+        context.cleanup();
+    }
+});

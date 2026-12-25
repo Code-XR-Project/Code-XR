@@ -128,7 +128,14 @@ export class CancellationTokenSource {
                 get isCancellationRequested() {
                     return source.cancelled;
                 },
-                get onCancellationRequested() {
+                get onCancellationRequested(): Event<unknown> {
+                    if (source.cancelled) {
+                        // Too late to be told by the event: told as soon as it listens, as in VS Code.
+                        return (listener, thisArgs) => {
+                            const timer = setTimeout(() => listener.call(thisArgs, undefined), 0);
+                            return new Disposable(() => clearTimeout(timer));
+                        };
+                    }
                     source.emitter ??= new EventEmitter<unknown>();
                     return source.emitter.event;
                 },

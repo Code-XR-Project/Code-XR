@@ -56,10 +56,16 @@ export async function downloadFile(fetchImpl: typeof fetch, url: string, target:
     }
     fs.mkdirSync(path.dirname(target), { recursive: true });
     const out = fs.createWriteStream(target);
+    // Heard from the start: a full disk speaks while the next piece is on its way, and nobody listening ends the process (#1302).
+    let failure: Error | null = null;
+    const closed = new Promise<void>((resolve) => {
+        out.once('error', (error) => { failure = error; });
+        out.once('close', () => resolve());
+    });
     let written = 0;
+    const reader = response.body.getReader();
     try {
-        const reader = response.body.getReader();
-        for (;;) {
+        while (!failure) {
             const { done, value } = await reader.read();
             if (done) {
                 break;
@@ -68,16 +74,17 @@ export async function downloadFile(fetchImpl: typeof fetch, url: string, target:
             hash?.update(value);
             onBytes(value.byteLength);
             if (!out.write(value)) {
-                await new Promise<void>((resolve) => out.once('drain', () => resolve()));
+                await Promise.race([closed, new Promise<void>((resolve) => out.once('drain', () => resolve()))]);
             }
         }
     } finally {
         // Wait for 'close', not just 'finish': on Windows the directory cannot be renamed while the file is still open.
-        await new Promise<void>((resolve, reject) => {
-            out.once('error', reject);
-            out.once('close', () => resolve());
-            out.end();
-        });
+        out.end();
+        await closed;
+    }
+    if (failure) {
+        void reader.cancel().catch(() => undefined);
+        throw failure;
     }
     if (written === 0) {
         throw new Error(`${url} was empty`);

@@ -11,7 +11,7 @@ import { cityPayload, cityText } from './cityPayload';
 import { AGENT_DATA_KINDS, agentDataToolsPaused, type AgentDataKind } from '@codexr/core/agent-context/agentDataTools';
 import { DEFAULT_KIT_SETTINGS, sharedPreference, type KitSettings } from '../settings/kitSettings';
 import { cleanChatsHandler } from './cleanChats';
-import { launcherHandler, pluginEventHandler } from './launcherCommand';
+import { launcherHandler, pluginEventHandler, tellChatGoesOn } from './launcherCommand';
 import { agentVoiceHandlers } from './agentVoice';
 
 /**
@@ -112,7 +112,13 @@ function showCityHandler(options: KitMcpOptions, server: () => McpToolServer | n
 export function createKitMcpServer(options: KitMcpOptions): McpToolServer {
     let server: McpToolServer | null = null;
     server = createAgentMcpServer(
-        { root: options.root, analysisDir: null, stateFile: options.stateFile },
+        {
+            root: options.root, analysisDir: null, stateFile: options.stateFile,
+            chat: () => {
+                const session = options.runtime?.chatHere() ?? options.sessionId?.() ?? null;
+                return session && `claude-code:${session}`;
+            },
+        },
         ANALYSIS_QUERIES,
         {
             ...(options.runtime ? { actions: options.runtime } : {}),
@@ -126,7 +132,9 @@ export function createKitMcpServer(options: KitMcpOptions): McpToolServer {
                 ...(options.runtime ? [cleanChatsHandler(options.root, options.sessionId ?? (() => null))] : []),
                 ...(options.runtime && options.launcher ? [launcherHandler, pluginEventHandler].map((handler) => handler({ root: options.root, runtime: options.runtime as KitRuntime })) : []),
                 // #1159: the scene's microphone talks to this Claude Code session, through the plugin's hooks.
-                ...(options.runtime && options.launcher ? agentVoiceHandlers({ root: options.root }) : []),
+                ...(options.runtime && options.launcher ? agentVoiceHandlers({
+                    root: options.root, onGoesOn: (from, to) => tellChatGoesOn(options.runtime as KitRuntime, from, to),
+                }) : []),
                 // #1120: no city (it is analysis data) while the agents' data tools are paused.
                 ...(agentDataToolsPaused() ? [] : [showCityHandler(options, () => server)]),
             ],

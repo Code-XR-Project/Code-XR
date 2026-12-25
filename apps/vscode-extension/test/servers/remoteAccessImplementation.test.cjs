@@ -270,7 +270,7 @@ test('participant removal is server-authoritative and revokes remote sessions', 
     assert.match(room, /public removeParticipant\(roomId: string, peerId: string\): ParticipantRemovalResult/);
     assert.match(room, /private disconnectRemovedPeer\(/);
     assert.match(room, /type: 'participant-kick'/);
-    assert.match(room, /socket\.close\(4001, 'Removed by room host'\)/);
+    assert.match(room, /closeSocket\(targetPeer\.socket, 4001, 'Removed by room host'\)/);
 
     // The room reports the session; the server owns revoking it.
     assertAbsent(readConcatenated(ROOM_SERVER_FILES), /revokeSession/, { canary: /private disconnectRemovedPeer\(/ });

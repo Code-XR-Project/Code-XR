@@ -806,3 +806,46 @@ test('cancelling the persistent pool terminates active work without publishing a
     await assert.rejects(running, /cancelled/);
     assert.equal(fs.existsSync(outputPath), false);
 });
+
+test('cancelling while the workers start ends the export at once', async (t) => {
+    const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-worker-start-'));
+    t.after(() => fs.rmSync(temporaryRoot, { recursive: true, force: true }));
+    const workerPath = path.join(temporaryRoot, 'starting-worker.cjs');
+    fs.writeFileSync(workerPath, 'setTimeout(() => {}, 60000);\n', 'utf8');
+    let cancel;
+    const token = {
+        isCancellationRequested: false,
+        onCancellationRequested(listener) {
+            cancel = () => { token.isCancellationRequested = true; listener(); };
+            return { dispose() {} };
+        },
+    };
+    const pool = new GitExportPythonWorkerPool(process.execPath, workerPath, 1, token);
+    const running = pool.run([{ id: 'a', inputPath: 'a', outputPath: 'a', targetType: 'directory', prepareInput: async () => {} }]);
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+    const started = Date.now();
+    cancel();
+    await assert.rejects(running, /cancelled/);
+    assert.ok(Date.now() - started < 5000, 'the 30 s wait for the first answer does not hold a cancelled export');
+});
+
+test('an export that cannot write its files fails with that reason, never as a partial one', async (t) => {
+    const { temporaryRoot, repositoryPath } = buildFixtureRepository();
+    t.after(() => fs.rmSync(temporaryRoot, { recursive: true, force: true }));
+    const destination = makeDestination();
+    const lastSha = runGit(repositoryPath, ['rev-parse', 'HEAD']);
+    // Stands in for a full disk: the last of the three payloads has nowhere to go.
+    fs.mkdirSync(path.join(destination, 'git-revisions', `${lastSha.slice(0, 12)}.json`), { recursive: true });
+    const GitRepositoryService = loadGitRepositoryService();
+    const outcome = await runGitRevisionExport(
+        {
+            gitService: new GitRepositoryService(repositoryPath, path.join(temporaryRoot, 'snapshots')),
+            prepareRevisionStore: stubRevisionStore([]),
+            readWorkingCopyPayload: async () => [{ fileName: 'module.py', totalLines: 3 }],
+        },
+        { targetPath: repositoryPath, targetType: 'directory', destinationPath: destination },
+    );
+    assert.equal(outcome.gitData, undefined);
+    assert.equal(outcome.cancelled, false);
+    assert.match(outcome.failureReason, /EISDIR|EPERM|EACCES/);
+});

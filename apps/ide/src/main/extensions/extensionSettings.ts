@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { readJsonc } from './extensionStore.ts';
+import { parse, type ParseError } from 'jsonc-parser';
 
 /**
  * The extensions' own settings (#259): what `getConfiguration().update()`
@@ -13,6 +13,8 @@ export class ExtensionSettingsStore {
     private readonly file: string;
     private data: Record<string, unknown> = {};
     private loadedMtime = -1;
+    /** Why the file cannot be written: it is there, and what it says is not known. */
+    private unreadable: string | null = null;
 
     constructor(file: string) {
         this.file = file;
@@ -25,11 +27,16 @@ export class ExtensionSettingsStore {
             if (stat.mtimeMs === this.loadedMtime) {
                 return;
             }
-            const parsed = readJsonc(this.file);
+            const errors: ParseError[] = [];
+            const parsed = parse(fs.readFileSync(this.file, 'utf8'), errors, { allowTrailingComma: true, disallowComments: false }) as unknown;
+            this.unreadable = errors.length > 0 ? 'it is not valid JSON' : null;
             this.data = typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
             this.loadedMtime = stat.mtimeMs;
-        } catch {
+        } catch (error) {
+            const missing = (error as NodeJS.ErrnoException).code === 'ENOENT';
+            this.unreadable = missing ? null : (error as Error).message;
             this.data = {};
+            this.loadedMtime = -1;
         }
     }
 
@@ -41,6 +48,9 @@ export class ExtensionSettingsStore {
 
     update(key: string, value: unknown): void {
         this.load();
+        if (this.unreadable) {
+            throw new Error(`The settings of the extensions were not saved, so as not to lose what ${this.file} holds: ${this.unreadable}.`);
+        }
         if (value === undefined) {
             delete this.data[key];
         } else {

@@ -1,6 +1,7 @@
 import type { SceneInfo } from '@codexr/core/agent-context/agentActions';
 import { createStdioTransport } from '@codexr/core/agent-context/mcpStdioTransport';
 import { PythonEnvStorage } from '@codexr/core/python-env/pythonEnvStorage';
+import { NEEDED_PYTHON } from '@codexr/core/python-env/pythonPackageManifest';
 import { parseCommandLine, USAGE, type CommandLine } from './cli/args';
 import { askYesNo, HeadlessHost, openWithSystem } from './host/headlessHost';
 import { projectPaths, resolveInstallRoot, storageDirOf } from './host/kitPaths';
@@ -8,7 +9,7 @@ import { cleanChats, describeCleanChats } from './mcp/cleanChats';
 import { createKitMcpServer } from './mcp/kitMcp';
 import { answerOtherChats } from './mcp/launcherCommand';
 import { KitRuntime } from './runtime/kitRuntime';
-import { readSceneRecord } from './runtime/projectScene';
+import { findScene } from './runtime/projectScene';
 import { defaultExportFolder } from './runtime/sceneExport';
 import { readStoredSettings } from './settings/applySettings';
 import { settingsFromEnv } from './settings/kitSettings';
@@ -82,7 +83,7 @@ async function analysisRuntime(line: CommandLine): Promise<KitRuntime | null> {
     runtime.setAnswerOthers(answerOtherChats({ root: line.root, runtime }));
     if (!runtime.pythonReady()) {
         const agreed = line.yes || (interactive && await host.notifier.confirm(
-            'Code-XR needs its Python environment. Creating it needs Python 3.9+ and downloads the analysis packages from PyPI (about 50 MB, once).',
+            `Code-XR needs its Python environment. Creating it needs ${NEEDED_PYTHON} and downloads the analysis packages from PyPI (about 50 MB, once).`,
             { actions: ['Create it'] },
         ) === 'Create it');
         if (!agreed) {
@@ -143,7 +144,7 @@ async function setup(line: CommandLine): Promise<number> {
     const runtime = new KitRuntime({ root: line.root, host, paths, verbose: line.verbose });
     try {
         const agreed = line.yes || (interactive && await host.notifier.confirm(
-            'Create the Code-XR Python environment? It needs Python 3.9+ and downloads the analysis packages from PyPI (about 50 MB).',
+            `Create the Code-XR Python environment? It needs ${NEEDED_PYTHON} and downloads the analysis packages from PyPI (about 50 MB).`,
             { actions: ['Create it'] },
         ) === 'Create it');
         if (!agreed) {
@@ -158,11 +159,11 @@ async function setup(line: CommandLine): Promise<number> {
     }
 }
 
-function status(line: CommandLine): number {
+async function status(line: CommandLine): Promise<number> {
     const storageDir = storageDirOf();
     const paths = projectPaths(storageDir, line.root);
-    const scene = readSceneRecord(paths.sceneFile);
-    const python = new PythonEnvStorage({ globalStorageUri: { fsPath: storageDir } }).isVenvValid();
+    const scene = await findScene(paths.sceneFile);
+    const python = new PythonEnvStorage({ globalStorageUri: { fsPath: storageDir } }).isSetUp();
     const { link: _link, ...shown } = scene ?? {};
     const report = { project: line.root, storage: paths.workspaceStorageDir, pythonReady: python, scene: scene && shown };
     if (line.json) {
@@ -178,7 +179,7 @@ function status(line: CommandLine): number {
 }
 
 async function open(line: CommandLine): Promise<number> {
-    const scene = readSceneRecord(projectPaths(storageDirOf(), line.root).sceneFile);
+    const scene = await findScene(projectPaths(storageDirOf(), line.root).sceneFile);
     if (!scene) {
         log('No Code-XR scene is served for this project. Run `codexr analyze` first.');
         return 1;
@@ -289,7 +290,7 @@ async function mcp(line: CommandLine): Promise<number> {
     await new Promise<void>((resolve) => {
         process.stdin.once('end', resolve);
         process.stdin.once('close', resolve);
-        process.stdout.once('error', () => resolve());
+        process.stdout.on('error', () => resolve());
         process.once('SIGTERM', resolve);
         process.once('SIGINT', resolve);
         process.once('SIGHUP', resolve);

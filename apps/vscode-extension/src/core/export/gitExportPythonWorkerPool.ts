@@ -191,6 +191,8 @@ class PersistentPythonWorker {
         }
         this.stopped = true;
         if (force) {
+            // Whoever waits for this worker to start must not wait on.
+            this.readyReject(new Error('python-export-worker-cancelled'));
             this.pending?.reject(new Error('python-export-worker-cancelled'));
             this.pending = undefined;
             this.child.kill();
@@ -255,7 +257,7 @@ class PersistentPythonWorker {
     }
 
     private async waitForClose(): Promise<void> {
-        if (this.child.exitCode !== null) {
+        if (this.child.exitCode !== null || this.child.signalCode !== null) {
             return;
         }
         await new Promise<void>((resolve) => {
