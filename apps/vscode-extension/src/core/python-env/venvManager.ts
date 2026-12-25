@@ -534,6 +534,8 @@ export class VenvManager {
             PythonEnvUtils.ensureDirectoryExists(cwd);
             const child = cp.spawn(command.executable, command.args, {
                 cwd,
+                // A pip set to `user = true` refuses to install inside an environment.
+                env: { ...process.env, PIP_USER: '0' },
                 windowsHide: true,
                 stdio: ['ignore', 'pipe', 'pipe'],
                 shell: false,

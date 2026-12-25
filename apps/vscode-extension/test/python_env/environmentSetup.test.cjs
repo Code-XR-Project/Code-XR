@@ -232,6 +232,23 @@ test('deleting the environment waits for the set-up in progress', async () => {
     });
 });
 
+test('a pip set to install for the user still installs into the environment', async () => {
+    const context = fakeExtensionContext();
+    const before = process.env.PIP_USER;
+    process.env.PIP_USER = '1';
+    try {
+        await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+            const { VenvManager } = requireOut('core/python-env/venvManager.js');
+            const manager = new VenvManager(context);
+            const { stdout } = await manager.executeCommand({ executable: process.execPath, args: ['-p', 'process.env.PIP_USER'] });
+            assert.equal(stdout, '0', 'pip refuses a user install inside an environment');
+        });
+    } finally {
+        if (before === undefined) { delete process.env.PIP_USER; } else { process.env.PIP_USER = before; }
+        context.cleanup?.();
+    }
+});
+
 test('building and installing are given minutes, not the time of a version check', async () => {
     const answer = (line) => (/python3 --version|py -3 --version/.test(line) ? ok('Python 3.12.1') : undefined);
     await withManager(answer, async ({ manager }) => {
