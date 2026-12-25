@@ -31,6 +31,12 @@ def language_family(file_path: str) -> str:
     return _FAMILIES.get(language, language)
 
 
+def is_file_name(reference: str, importer: str) -> bool:
+    """Whether `reference` ends as the source files of the importer's language do: `lib/sds.h`, but not Java's `a.R`."""
+    extension = posixpath.splitext(reference)[1].lower()
+    return extension in EXTENSION_LANGUAGE_MAP and language_family(reference) == language_family(importer)
+
+
 def _nearest(paths: list[str], importer: str) -> str:
     """The one with most folders in common with the importer, then the least deep, then by name."""
     own = importer.split("/")[:-1]
@@ -66,7 +72,7 @@ class NamedFiles:
         value = reference.strip().replace("\\", "/")
         if value.startswith("package:"):
             path, certain = self._dart_package(value[len("package:"):]), True
-        elif posixpath.splitext(value)[1].lower() in EXTENSION_LANGUAGE_MAP and "::" not in value:
+        elif is_file_name(value, importer):
             path, certain = self._file(value, importer)
         elif language_family(importer) == "C":
             path, certain = None, True     # `#include <vector>`

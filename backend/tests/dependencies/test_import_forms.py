@@ -276,5 +276,44 @@ class ModuleNameTests(ImportFormsCase):
         }, "main.go"), {"stock/take.go"})
 
 
+class NameTests(ImportFormsCase):
+    """A call or a base type is only a name: it reaches a file the source can use, not any file called so."""
+
+    def named(self, files):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in files.items():
+                target = Path(folder, name)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text, encoding="utf-8")
+            result = analyze_dependencies(folder, recursive=True)
+        names = {node["id"]: node.get("relativePath") or node["label"] for node in result["nodes"]}
+        return {(names[edge["source"]], names[edge["target"]], edge["kind"]) for edge in result["edges"]
+                if edge["kind"] in ("call", "inheritance")}
+
+    def test_a_call_only_reaches_an_imported_file(self):
+        self.assertEqual(self.named({
+            "admin/models.py": "", "generic/list.py": "", "run.sh": "", "shop/__init__.py": "", "shop/models.py": "",
+            "shop/db/__init__.py": "",
+            "shop/views.py": "from . import models, db\nmodels.Cart()\ndb.connect()\nlist(run())\n",
+        }), {("shop/views.py", "shop/models.py", "call"), ("shop/views.py", "shop/db/__init__.py", "call")})
+        self.assertEqual(self.named({
+            "lib/error.ts": "", "lib/base.ts": "", "lib/path.ts": "",
+            "app.ts": "import { Base } from './lib/base';\nimport path from 'path';\nclass A extends Base {}\n"
+                      "class B extends Error {}\npath.join('a');\n",
+        }), {("app.ts", "lib/base.ts", "inheritance"), ("app.ts", "Error", "inheritance")})
+
+    def test_a_language_without_imports_between_neighbours_still_uses_names(self):
+        self.assertEqual(self.named({"Cart.java": "class Cart {}\n", "cart.sh": "", "A.java": "class A { void f() { Cart.total(); } }\n"}),
+                         {("A.java", "Cart.java", "call")})
+        self.assertEqual(self.named({"js/slug.js": "function slug(s) {}\n", "js/form.js": "slug('a');\n"}),
+                         {("js/form.js", "js/slug.js", "call")})
+        self.assertEqual(self.named({"base/actor.gd": "extends Node\n", "hero.gd": 'extends "res://base/actor.gd"\n'}),
+                         {("hero.gd", "base/actor.gd", "inheritance"), ("base/actor.gd", "Node", "inheritance")})
+
+    def test_a_class_named_like_an_extension_is_not_a_file_name(self):
+        self.assertEqual(self.graph({"app/shop/R.java": "", "Main.java": "import app.shop.R;\nimport app.shop.C;\n",
+                                     "app/shop.c": ""})[0], {("Main.java", "app/shop/R.java"), ("Main.java", "app")})
+
+
 if __name__ == "__main__":
     unittest.main()
