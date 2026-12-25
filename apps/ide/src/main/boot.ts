@@ -114,7 +114,7 @@ export async function startServices(options: BootOptions): Promise<BootedService
     output.install();
     const terminalHost = options.createTerminalHost();
     terminals = terminalHost;
-    const core = startCore({ isSmoke });
+    const core = startCore({ isSmoke, isBench });
     setAboutDependencies({
         async describe() {
             const [python, parsers, cloudflared] = await Promise.all([core.python.status(), core.python.parsersStatus(), core.cloudflared.status()]);

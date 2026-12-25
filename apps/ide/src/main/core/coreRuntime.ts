@@ -17,6 +17,8 @@ import { FunctionMetricsService } from '../problems/functionMetricsService.ts';
 import { installRoot as extensionInstallRoot } from '../appIcon.ts';
 import { CloudflaredService } from '../dependencies/cloudflaredService.ts';
 import { setFolderChangeListener } from '../workspace/workspaceWindows.ts';
+import { sweepWorkspaceStorage, WORKSPACES_FOLDER } from './workspaceStorage.ts';
+import { log } from '../log.ts';
 import type { HostDisposable } from '@codexr/core/host/codeXRHost';
 
 /**
@@ -42,13 +44,18 @@ export interface CoreServices {
 /** Disposed when the app quits: what the core registered (collaboration profiles...). */
 const subscriptions: HostDisposable[] = [];
 
-export function startCore(options: { readonly isSmoke: boolean }): CoreServices {
+export function startCore(options: { readonly isSmoke: boolean; readonly isBench: boolean }): CoreServices {
     // The smoke run must leave no trace in the person's profile (nor in the temp folder).
     const storageDir = options.isSmoke
         ? fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-ide-smoke-core-'))
         : path.join(app.getPath('userData'), 'core');
     if (options.isSmoke) {
         process.once('exit', () => fs.rmSync(storageDir, { recursive: true, force: true }));
+    }
+    if (!options.isSmoke && !options.isBench) {
+        // One IDE runs at a time (single_instance in main.rs); a benchmark may run beside it.
+        void sweepWorkspaceStorage(path.join(storageDir, WORKSPACES_FOLDER), Date.now())
+            .catch((error: unknown) => log.warn(`Could not clean the files of closed analyses: ${String(error)}`));
     }
     const installRoot = extensionInstallRoot();
 

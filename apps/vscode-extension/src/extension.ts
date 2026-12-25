@@ -22,7 +22,7 @@ import { ServerControl } from './core/server/serverControl';
 import { liveChannelHub } from './core/server/live/liveChannelHub';
 import { fileToServerMap } from './core/server/fileToServerMap';
 import { ServerWatcherIntegration } from './features/analysis/services/serverWatcherIntegration';
-import { CleanAnalysisCommands } from './features/analysis/commands/cleanAnalysisCommands';
+import { sweepStaleSessionFiles } from './core/analysis/session/sessionFiles';
 import { AnalysisConfigurationStorage } from './core/analysis/configuration/analysisConfigurationStorage';
 import { handleError, ErrorDomain, ErrorSeverity } from './platform/ui/errorHandler';
 import { initializeHost } from './core/host/hostRegistry';
@@ -147,7 +147,9 @@ export async function activate(context: vscode.ExtensionContext) {
         startupCoordinator.schedule({
             id: 'cleanup-stale-analysis-artifacts',
             run: async () => {
-                await CleanAnalysisCommands.executeStartupCleanup(context, activationStartedAt);
+                if (context.storageUri) {
+                    await sweepStaleSessionFiles(context.storageUri.fsPath, activationStartedAt);
+                }
             },
         });
 
