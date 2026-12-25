@@ -5,7 +5,7 @@ import { UnifiedAnalysisSession } from '../session/analysisSession';
 import { VenvManager } from '../../python-env/venvManager';
 import { getBackendScriptCandidates, resolveBackendScriptPath } from '../../host/backendScriptPath';
 import { hostPathsFromContext, type ExtensionContextPaths } from '../../host/hostPaths';
-import { classifyStderrLine } from './pythonStderrStream';
+import { StderrLines } from './pythonStderrStream';
 import { EXCLUDED_FOLDERS_VARIABLE, excludedFoldersValue } from '../watchers/excludedFolders';
 import { currentLaunchSignal } from '../launch/launchControl';
 import { getLogger } from '../../../platform/logging/sink';
@@ -438,6 +438,12 @@ export class ExecutePython {
 
             let stdout = '';
             let stderr = '';
+            const stderrLines = new StderrLines((classified) => {
+                classified.logLines.forEach((logLine) => logger.debug(logLine));
+                if (classified.report) {
+                    progress?.report(classified.report);
+                }
+            });
 
             childProcess.stdout.on('data', (data) => {
                 stdout += String(data);
@@ -447,22 +453,11 @@ export class ExecutePython {
             childProcess.stderr.on('data', (data) => {
                 const stderrChunk = String(data);
                 stderr += stderrChunk;
-
-                for (const line of stderrChunk.split('\n')) {
-                    const classified = classifyStderrLine(line);
-                    if (!classified) {
-                        continue;
-                    }
-                    for (const logLine of classified.logLines) {
-                        logger.debug(logLine);
-                    }
-                    if (classified.report && progress) {
-                        progress.report(classified.report);
-                    }
-                }
+                stderrLines.push(stderrChunk);
             });
 
             childProcess.on('close', (code) => {
+                stderrLines.end();
                 resolve({ kind: 'closed', code, stdout, stderr });
             });
         });
