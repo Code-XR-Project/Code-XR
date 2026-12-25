@@ -486,6 +486,10 @@
   - `rm -rf src`, `mv src source` and `git restore` change the city too, and a new file next to a deleted one is not told as a move ([#1412](https://github.com/Code-XR-Project/Code-XR/issues/1412)).
   - Moving a file no longer counts its lines as removed in the session's total (#1412).
   - With many turns, the rings stay on their building and every turn can be clicked, with names that do not overlap.
+- **Agent Flow, results and times** ([#1434](https://github.com/Code-XR-Project/Code-XR/issues/1434)):
+  - Tests left in the background no longer count as passed before they end.
+  - A turn cut short (usage limit, closed terminal) ends there, and not at the next prompt.
+  - "Export metrics" is refused while a replay file is open: it exported the shared session.
 - **Agent Flow, small projects**: files in the root folder are no longer shown as outside the analysis ([#1419](https://github.com/Code-XR-Project/Code-XR/issues/1419)).
 - **Agent Flow, speed**: a speed button pressed during a long pause shortens it, and no longer starts it again (#1419).
 - **Coming back to Agent Flow** from another analysis keeps the step you were on (#1402).

@@ -142,6 +142,21 @@ One auditor looked at names with odd characters, projects of one file or none, t
 
 A replay file saved before this has no mark for the files outside, so it keeps the old colours.
 
+## Round 7
+
+A second reviewer looked at the rewrite of #1412, and an auditor at the metrics export, replay files, long and odd sessions, leaks, long names and a fake headset. The auditor found four bugs, all in #1434:
+
+| What the person saw | Test |
+|---|---|
+| Tests left in the background counted as passed at once, also when they failed later (Claude Code, Codex, ACP) | `agentFlowUnfinished.test.cjs` |
+| A turn cut short by a usage limit or a closed terminal lasted until the next prompt: 4 seconds read as 5 hours, in the exported metrics too | `agentFlowUnfinished.test.cjs` |
+| With a replay file open, "Export metrics" in the controller exported the shared session | `agentFlowRuntime.test.cjs` |
+| In Codex, a `!command` of the person opened a turn | `agentFlowUnfinished.test.cjs` |
+
+The notices of Claude Code were checked with a real transcript. Those of the terminals of Codex come from its source, not from a real session. Metrics exported before this may have such results and times: export those sessions again before using them.
+
+Measured with nothing to report: 50 times out of and into the mode and 64 changes of session keep geometries, textures and objects flat; ten starts and ends of a headset session (a simulated device) leave the camera and the playback as they were.
+
 ## Open points of all rounds
 
 ### Suspicions, not reproduced
@@ -152,8 +167,8 @@ A replay file saved before this has no mark for the files outside, so it keeps t
 - `touch` or `cp` over a file that exists, as the first thing done to it, marks it as created.
 - An edit made while a slow analysis runs may be counted twice in the session's change of lines (seen with made-up times only).
 - After `@`, a replay without paths hides only the usual folders of a system: `file@/data/me/x` stays, because `@/components/x` is an import.
-- A file from before the session that is moved, written whole and then removed leaves a few lines in the session's change of lines (37 of 1,500 random sessions).
 - The log of a group of tests (`{ npm test; npm run lint; } | tee a.log`) counts as an edit of that file.
+- A test that a sub-agent leaves in the background may stay without a result: its end is told to the main chat.
 - `git reset --hard` and `git stash` bring back or take away files that no command names: the city does not follow them.
 - A transcript replaced by a longer, different one, or emptied, keeps what was read before; a server that restarts counts its revisions from 1.
 - The blast radius draws 160 arcs at most (six edited files with 40 dependents each need 240), and nothing says that some are missing.

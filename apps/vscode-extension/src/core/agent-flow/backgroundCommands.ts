@@ -1,0 +1,44 @@
+/**
+ * Commands that go on after their call was answered: Claude Code's background
+ * tasks and Codex's open terminals. A test left running has no result until
+ * the agent hears of its end; anything else (a server, a watcher) was started
+ * and that is all there was to do. Pure.
+ */
+import type { AgentStepStatus } from './agentFlowModels';
+import { isTestCommand } from './testCommands';
+
+export interface CommandEnd {
+    /** The call that started it. */
+    id: string;
+    status: AgentStepStatus;
+    exitCode?: number;
+}
+
+/** What to show of a command whose call was answered while it goes on. */
+export function statusInBackground(command: string | undefined): AgentStepStatus {
+    return isTestCommand(command) ? 'running' : 'done';
+}
+
+const NOTIFICATION = /<task-notification>([\s\S]*?)<\/task-notification>/g;
+const ENDS: Record<string, AgentStepStatus> = { completed: 'done', failed: 'failed' };
+
+const tagged = (text: string, tag: string): string => new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(text)?.[1].trim() ?? '';
+
+/** The commands a Claude Code notice says are over. One that was stopped gave no result. */
+export function endedCommands(notice: string): CommandEnd[] {
+    const ends: CommandEnd[] = [];
+    for (const [, body] of notice.matchAll(NOTIFICATION)) {
+        const id = tagged(body, 'tool-use-id');
+        const status = ENDS[tagged(body, 'status')];
+        // The command itself is in the summary: the code is what comes last.
+        const code = /exit code (-?\d+)\)?\s*<\/summary>/.exec(body)?.[1];
+        if (id && status) { ends.push({ id, status, ...(code === undefined ? {} : { exitCode: Number(code) }) }); }
+    }
+    return ends;
+}
+
+/** Codex: the terminal a command was left running in. */
+export function openTerminal(output: unknown): string | undefined {
+    const head = typeof output === 'string' ? output.slice(0, 1000).split(/^Output:/m)[0] : '';
+    return /^Process running with session ID (\S+)/m.exec(head)?.[1];
+}

@@ -9,7 +9,8 @@
  * first characters of each prompt (the turn label). Pure: no fs.
  */
 import { MAIN_ACTOR_ID, type AgentStepKind, type AgentTraceEvent, type AgentTraceLocation } from './agentFlowModels';
-import { applyToolResult, neverRan, type StepEvent, type ToolUse } from './claudeToolResults';
+import { endedCommands } from './backgroundCommands';
+import { applyToolResult, isInBackground, neverRan, type StepEvent, type ToolUse } from './claudeToolResults';
 import { classifyShellCommand } from './shellCommandClassifier';
 import { lineCount } from './lineTouches';
 import { mcpServersOfToolNames, parseMcpToolName } from './mcpServers';
@@ -198,6 +199,10 @@ export class ClaudeCodeTranscriptParser {
     private readonly tools = new Map<string, ToolUse>();
     private turnOpen = false;
     private lastAt = 0;
+    /** When the agent last did something: a turn that nobody closed ended there, not at the next prompt. */
+    private activeAt = 0;
+    /** Calls whose command goes on in the background. */
+    private readonly background = new Map<string, ToolUse>();
     private readonly actor: string | undefined;
     private readonly actorLabel: string | undefined;
     /** Sub-agent ids (`agentId`) -> the Agent/Task call that spawned them, from the call's result. */
@@ -243,13 +248,8 @@ export class ClaudeCodeTranscriptParser {
         this.lastAt = at;
         this.sessionId ??= str(entry.sessionId) ?? null;
         this.cwd ??= str(entry.cwd) ?? null;
-        if (entry.type === 'attachment') {
-            return this.attachmentEntry(asRecord(entry.attachment), at);
-        }
         const message = asRecord(entry.message);
-        if (!message) {
-            return [];
-        }
+        if (!message) { return this.noticeEntry(entry, at); }
         const subagent = entry.isSidechain === true || this.actor !== undefined;
         const events = this.entryEvents(entry, message, at, subagent);
         const actor = this.actorOf(entry);
@@ -259,9 +259,20 @@ export class ClaudeCodeTranscriptParser {
         return events;
     }
 
+    /** An entry that is no message of anybody. */
+    private noticeEntry(entry: Json, at: number): AgentTraceEvent[] {
+        if (entry.type === 'queue-operation') { return this.commandEnds(entry.content, at); }
+        return entry.type === 'attachment' ? this.attachmentEntry(asRecord(entry.attachment), at) : [];
+    }
+
     private entryEvents(entry: Json, message: Json, at: number, subagent: boolean): AgentTraceEvent[] {
         if (entry.type === 'user') { return this.userEntry(entry, message, at, subagent); }
-        if (entry.type === 'assistant') { return this.assistantEntry(message, at, subagent, str(entry.cwd)); }
+        if (entry.type === 'assistant') {
+            this.activeAt = at;
+            // No more tries: a usage limit, or a service that does not answer. It writes no end of turn.
+            if (entry.isApiErrorMessage === true && !subagent) { return this.closeTurn(at, 'error'); }
+            return this.assistantEntry(message, at, subagent, str(entry.cwd));
+        }
         return [];
     }
 
@@ -272,6 +283,7 @@ export class ClaudeCodeTranscriptParser {
      * A sub-agent inherits its parent's servers: only the session's own count.
      */
     private attachmentEntry(attachment: Json | null, at: number): AgentTraceEvent[] {
+        if (attachment?.type === 'queued_command') { return this.commandEnds(attachment.prompt, at); }
         if (!attachment || this.actor) { return []; }
         const servers: string[] = [];
         const add = (name: unknown): void => { if (typeof name === 'string' && name && !servers.includes(name) && !this.mcpServers.has(name)) { servers.push(name); } };
@@ -283,6 +295,17 @@ export class ClaudeCodeTranscriptParser {
         if (servers.length === 0) { return []; }
         servers.forEach((server) => this.mcpServers.add(server));
         return [{ type: 'mcp-servers', at, servers }];
+    }
+
+    /** The notice that a background command ended completes its step. It comes up to three times: only the first counts. */
+    private commandEnds(notice: unknown, at: number): AgentTraceEvent[] {
+        if (this.background.size === 0 || typeof notice !== 'string') { return []; }
+        return endedCommands(notice).flatMap(({ id, status, exitCode }): StepEvent[] => {
+            const tool = this.background.get(id);
+            if (!tool) { return []; }
+            this.background.delete(id);
+            return [{ type: 'step', at, id, kind: tool.kind, tool: tool.name, status, ...(tool.cwd ? { cwd: tool.cwd } : {}), ...(exitCode === undefined ? {} : { exitCode }) }];
+        });
     }
 
     private assignActor(events: AgentTraceEvent[], actor: string): void {
@@ -300,6 +323,7 @@ export class ClaudeCodeTranscriptParser {
             return this.promptEntry(entry, text, at, subagent);
         }
         const result = asRecord(entry.toolUseResult);
+        this.activeAt = at;
         const events: AgentTraceEvent[] = [];
         for (const block of blocksOf(message, 'tool_result')) {
             const update = this.toolResult(block, result, at, subagent);
@@ -319,14 +343,13 @@ export class ClaudeCodeTranscriptParser {
             // The command's turn opens when the agent answers (a local command such as /exit gets no answer).
             this.pendingCommand = command.slice(0, PROMPT_LABEL_MAX);
             this.firstCommand ??= this.pendingCommand;
-            return this.closeTurn(at);
+            return this.closeTurn(this.activeAt);
         }
         const typed = text.replace(WRAPPED_CONTEXT, ' ').replace(/\s+/g, ' ').trim();
         if (typed.startsWith(INTERRUPTED)) { return this.closeTurn(at, 'cancelled'); }
-        if (!typed || isSyntheticPrompt(typed)) {
-            return [];
-        }
-        const events = this.closeTurn(at);
+        if (!typed || isSyntheticPrompt(typed)) { return this.commandEnds(text, at); }
+        const events = this.closeTurn(this.activeAt);
+        this.activeAt = at;
         this.turnOpen = true;
         this.pendingCommand = null;
         const prompt = typed.slice(0, PROMPT_LABEL_MAX);
@@ -359,6 +382,7 @@ export class ClaudeCodeTranscriptParser {
             applyToolResult(update, tool, result);
             this.rememberAgent(id, tool, result);
         }
+        if (isInBackground(tool, result)) { this.background.set(id, tool); }
         this.tools.delete(id);
         return update;
     }

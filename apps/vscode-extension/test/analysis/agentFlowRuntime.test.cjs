@@ -1190,6 +1190,9 @@ test('Export metrics (#1129): asks the server once a session is open, then saves
     assert.equal(runtime.exportMetrics(), false, 'nothing open: no request');
     assert.match(runtime.getState().status, /Open an agent session first/);
     runtime.__testing.state.dataset = dataset;
+    runtime.__testing.state.localReplay = { name: 'old.json' };
+    assert.equal(runtime.exportMetrics(), false, 'the server would export the session that is shared, not the file (#1434)');
+    runtime.__testing.state.localReplay = null;
     assert.equal(runtime.exportMetrics(), true);
     assert.deepEqual(wired.sent.at(-1), { type: 'agent-flow-metrics-request', payload: {} });
     assert.equal(typeof wired.handlers['agent-flow-metrics'], 'function', 'the answer is listened for');

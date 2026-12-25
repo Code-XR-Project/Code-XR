@@ -8,6 +8,7 @@
  * The input types are structural on purpose: core cannot import the IDE.
  */
 import type { AgentStepKind, AgentStepStatus, AgentTraceEvent, AgentTraceLineTouch, AgentTraceLocation } from './agentFlowModels';
+import { statusInBackground } from './backgroundCommands';
 import { changedLineCounts } from './stepLines';
 import { touchFromCreatedContent } from './lineTouches';
 import { classifyShellCommand, foundNothing, searchHitsFromOutput, searchHitsFromText } from './shellCommandClassifier';
@@ -266,6 +267,8 @@ export class AcpSessionEventMapper {
     /** How each terminal ended, and the command each tool ran in one: a stored chat says it in the tool, a live one apart (sometimes first). */
     private readonly terminalExits = new Map<string, number>();
     private readonly exits = new Map<string, number>();
+    /** Tools that answered while their command goes on. */
+    private readonly inBackground = new Set<string>();
     /** The tool each open permission request is for, and the tools the person rejected. */
     private readonly askedFor = new Map<string, string>();
     private readonly rejected = new Set<string>();
@@ -359,6 +362,8 @@ export class AcpSessionEventMapper {
                 this.terminals.set(content.terminalId, event.id);
                 const exit = content.exitCode ?? this.terminalExits.get(content.terminalId);
                 if (exit !== undefined) { this.exits.set(event.id, exit); }
+            } else if (content.type === 'text' && /^\W*Command running in background with ID/.test(content.text)) {
+                this.inBackground.add(event.id);
             }
         }
         return summary;
@@ -398,8 +403,14 @@ export class AcpSessionEventMapper {
         const cwd = this.commands.get(step.id)?.cwd;
         if (cwd) { step.cwd = cwd; }
         if (this.rejected.has(step.id)) { step.notRun = true; }
-        if (step.status === 'failed' && this.foundNone(step.id)) { step.status = 'done'; }
+        step.status = this.realStatus(step);
         return step;
+    }
+
+    /** A search with no matches did not fail, and a command left in the background is not over. */
+    private realStatus({ id, status }: StepEvent): AgentStepStatus | undefined {
+        if (status === 'failed' && this.foundNone(id)) { return 'done'; }
+        return status === 'done' && this.inBackground.has(id) ? statusInBackground(this.commands.get(id)?.line) : status;
     }
 
     private toolBody(event: AcpEventOf<'tool'>, at: number, stepTool: string | undefined): StepEvent {
