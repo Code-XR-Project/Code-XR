@@ -305,6 +305,14 @@
   - Installing may take ten minutes, not one, for slow networks and antivirus programs.
   - Two windows that open at once no longer set it up at the same time.
   - Recreate can be cancelled at its second question, and an environment whose set-up stopped halfway can be deleted.
+- **A whole working day with Code-XR**:
+  - Reloading or closing VS Code in the middle of an analysis ends it. Python went on to the end of the project, once per reload.
+  - A closed analysis deletes its files. They stayed until the next start of VS Code, and the caches of its dependency graph and its Git timeline for good.
+  - Stop Server and Stop All Servers also stop watching the folders of the analysis.
+  - With two windows open, changing a server setting in one no longer brings back what the other had changed, such as servers closed to the local network.
+  - Analyze File (XR) says when a file has no functions to draw, instead of reporting a configuration error.
+  - An analysis started with no folder open says to open one.
+  - The confirmations have one Cancel button, not two.
 - **Visualize Data**:
   - A `null` in a record no longer hides the fields after it.
   - Texts that start with digits, such as addresses and dates, are no longer offered as numbers.

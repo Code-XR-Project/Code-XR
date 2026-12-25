@@ -10,6 +10,7 @@ import {
 import { GitTimelineBlobAnalyzer } from './gitTimelineBlobAnalyzer';
 import { withRepositorySizes } from '../history/workingCopySizes';
 import { isRecord } from '../common/jsonRecord';
+import { GIT_EXPORT_STORAGE_FOLDER } from '../analysis/launch/storageFolders';
 import { VenvManager } from '../python-env/venvManager';
 import { resolveBackendScriptPath } from '../host/backendScriptPath';
 import { hostPathsFromContext, privateStorageRoot, type CoreContext } from '../host/hostPaths';
@@ -44,7 +45,7 @@ export async function inspectGitRevisionExport(
     session: ExportableSession,
 ): Promise<GitExportPreflight> {
     const storageRoot = privateStorageRoot(hostPathsFromContext(context));
-    const sessionRoot = path.join(storageRoot, 'export-git', session.id);
+    const sessionRoot = path.join(storageRoot, GIT_EXPORT_STORAGE_FOLDER, session.id);
     const inspectionRoot = path.join(sessionRoot, `preflight-${randomUUID()}`);
     const gitService = new GitRepositoryService(session.targetPath, inspectionRoot);
     try {
@@ -70,7 +71,7 @@ export async function exportGitRevisionData(
     ui: { progress: HostProgress; token: HostCancellation },
 ): Promise<GitExportOutcome> {
     const storageRoot = privateStorageRoot(hostPathsFromContext(context));
-    const sessionRoot = path.join(storageRoot, 'export-git', session.id);
+    const sessionRoot = path.join(storageRoot, GIT_EXPORT_STORAGE_FOLDER, session.id);
     // Its own folder: two exports of one analysis can run at once.
     const snapshotRoot = path.join(sessionRoot, `snapshots-${randomUUID()}`);
     const gitService = new GitRepositoryService(session.targetPath, snapshotRoot);

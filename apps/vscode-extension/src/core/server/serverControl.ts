@@ -4,6 +4,7 @@ import { getActiveServerRegistry } from './registry/activeServerRegistry';
 import { closeServerPanels } from './serverPanels';
 import { fileToServerMap } from './fileToServerMap';
 import { liveChannelHub } from './live/liveChannelHub';
+import { removeSessionFiles } from '../analysis/session/sessionFiles';
 import { UnifiedSessionRegistry } from '../analysis/session/sessionRegistry';
 import { getLogger } from '../../platform/logging/sink';
 import type { HostDisposable } from '../host/codeXRHost';
@@ -86,6 +87,7 @@ export class ServerControl {
 
         await this.runBeforeStop(serverId);
 
+        let closedSession: UnifiedAnalysisSession | undefined;
         try {
             // Close associated lateral panel if it exists
             if (server.launchMode === 'lateralPanel' && closeServerPanels([serverId]) > 0) {
@@ -96,7 +98,7 @@ export class ServerControl {
 
             // Close associated analysis session if it exists
             logger.debug(`DEBUG - Attempting to close associated analysis session`);
-            await this.closeAssociatedAnalysisSession(serverId, server);
+            closedSession = this.closeAssociatedAnalysisSession(serverId, server);
 
             // Update status to indicate stopping
             logger.debug(`DEBUG - Updating server status to 'stopped'`);
@@ -126,6 +128,9 @@ export class ServerControl {
             // down must never leave a zombie entry behind.
             logger.debug(`DEBUG - Removing server from registry`);
             registry.unregisterServer(serverId);
+            if (closedSession) {
+                await removeSessionFiles(closedSession);
+            }
         }
     }
 
@@ -224,10 +229,8 @@ export class ServerControl {
         return { requested: runningServers.length, stopped };
     }
 
-    /**
-     * Close analysis session associated with a server
-     */
-    private static async closeAssociatedAnalysisSession(serverId: string, server: ActiveServer): Promise<void> {
+    /** Closes the analysis session a server belongs to, and returns it. */
+    private static closeAssociatedAnalysisSession(serverId: string, server: ActiveServer): UnifiedAnalysisSession | undefined {
         try {
             logger.debug(() => `DEBUG - Looking for analysis session associated with server ${serverId}`);
             logger.debug(`DEBUG - Server details:`, {
@@ -251,7 +254,7 @@ export class ServerControl {
             });
             
             // Find session that matches this server
-            let associatedSession = null;
+            let associatedSession: UnifiedAnalysisSession | undefined;
             
             // Try to find by sessionId in server metadata (when implemented)
             if (server.metadata?.sessionId) {
@@ -283,9 +286,10 @@ export class ServerControl {
             } else {
                 logger.debug(() => `No associated analysis session found for server ${serverId}`);
             }
-            
+            return associatedSession;
         } catch (error) {
             logger.warn(`ACTIVE_SERVERS: Closing associated analysis session for server ${serverId}`, error);
+            return undefined;
         }
     }
 }
