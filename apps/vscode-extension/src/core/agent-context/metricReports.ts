@@ -2,6 +2,7 @@ import { nodePath, normalize, numeric } from '../artefacts/readings';
 import type { FunctionRecord, FunctionsSnapshot } from './analysisState';
 import { inScope, type DependencyGraph, type EvolutionFrame, type FileMetrics, frameWhen } from './analysisFiles';
 import { round } from './queryArgs';
+import { combineMetric } from '../analysis/utils/combinedMetric';
 
 /**
  * The measurement reports of the agent queries (#632), ported from the IDE's
@@ -28,7 +29,7 @@ export function summarize(records: readonly FileMetrics[]): Record<string, numbe
         }
         const sum = values.reduce((a, b) => a + b, 0);
         if (/Ratio|average|cyclomaticComplexityNumber/.test(metric)) {
-            summary[`avg ${metric}`] = round(sum / values.length);
+            summary[`avg ${metric}`] = round(combineMetric(records, metric) ?? 0);
         } else {
             summary[`total ${metric}`] = round(sum);
             summary[`max ${metric}`] = Math.max(...values);
@@ -199,8 +200,8 @@ export function evolutionReport(frames: readonly { frame: EvolutionFrame; record
             if (inside.length === 0) {
                 return `- ${when}: (not present)`;
             }
-            const total = inside.map((record) => numeric(record, metric)).filter((value): value is number => value !== null).reduce((a, b) => a + b, 0);
-            return `- ${when}: ${metric}=${round(total)}${inside.length > 1 ? ` over ${inside.length} files` : ''}`;
+            const value = combineMetric(inside, metric);
+            return `- ${when}: ${metric}=${value === null ? 'not measured' : round(value)}${inside.length > 1 ? ` over ${inside.length} files` : ''}`;
         }
         const summary = summarize(records);
         return `- ${when}: files=${summary['files']}, codeLines=${summary['total codeLines'] ?? '?'}, avg complexity=${summary['avg cyclomaticComplexityNumber'] ?? '?'}, max complexity=${summary['max maxComplexity'] ?? '?'}`;
