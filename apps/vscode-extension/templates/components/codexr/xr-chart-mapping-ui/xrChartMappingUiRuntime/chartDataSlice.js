@@ -81,7 +81,8 @@
         if (!field || !dimension.valueRule) {
           continue;
         }
-        var value = Number(row[field]);
+        // Nothing (null, an empty text) is no value, and not a zero.
+        var value = row[field] === null || row[field] === '' ? NaN : Number(row[field]);
         if (dimension.valueRule === 'numeric-positive' && !(isFinite(value) && value > 0)) {
           return false;
         }
@@ -137,7 +138,16 @@
       });
     }
 
-    return filtered.slice(0, budget);
+    // A number written as a text ("12", as a sheet exports it) is one for
+    // BabiaXR too: it adds the sizes of a pie, and texts are put one after another.
+    var numberFields = dimensionDefs
+      .map(function (dimension) { return dimension && dimension.valueRule && mapping[dimension.id]; })
+      .filter(Boolean);
+    return filtered.slice(0, budget).map(function (row) {
+      var copy = Object.assign({}, row);
+      numberFields.forEach(function (field) { copy[field] = Number(row[field]); });
+      return copy;
+    });
   }
 
   /** Whether the chart on the table would be empty with this mapping. */

@@ -945,6 +945,16 @@ test('a metric that is zero in every row leaves no rows: a save or one revision 
     assert.equal(compute('bars', [{ city: 'Oslo', degrees: -3 }], { x_axis: 'city', height: 'degrees' }).length, 1);
 });
 
+test('a number written as a text is a number for the chart, and nothing is no number', () => {
+    const compute = loadRuntime().__testing.computeChartDataSlice;
+    const rows = [{ city: 'Oslo', people: '12', code: '007' }, { city: 'Bern', people: '9.50' }, { city: 'Rome', people: null }, { city: 'Kyiv', people: '' }];
+    for (const [chartId, mapping] of [['pie', { key: 'city', size: 'people' }], ['bars', { x_axis: 'city', height: 'people' }]]) {
+        assert.deepEqual(compute(chartId, rows, mapping).map(({ city, people }) => [city, people]), [['Oslo', 12], ['Bern', 9.5]], chartId);
+    }
+    assert.equal(compute('bars', rows, { x_axis: 'code', height: 'people' })[0].code, '007', 'a label stays as it is written');
+    assert.equal(rows[0].people, '12', 'the rows of the source are not changed');
+});
+
 test('chart data slice de-duplicates composite keys without merging neighbouring labels', () => {
     const runtime = loadRuntime();
     const compute = runtime.__testing.computeChartDataSlice;
