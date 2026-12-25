@@ -72,6 +72,11 @@
   var LINE_RATIO = /^(comment|code|blank)Ratio$/;
   var MEAN_METRIC = /^average|^cyclomaticComplexityNumber$|Density$|^maintainabilityIndex$|^halsteadDifficulty$/;
 
+  // The order of the files changes the last digits of a sum: the same files must give the same value.
+  function settled(value) {
+    return Number(value.toFixed(9));
+  }
+
   // One value for a metric over all the rows of a side: counts add up, but an
   // average, a ratio or a maximum does not. The browser twin of combineMetric
   // in src/core/analysis/utils/combinedMetric.ts; a test runs both on the same rows.
@@ -96,10 +101,10 @@
     if (isHeat || LINE_RATIO.test(metric) || MEAN_METRIC.test(metric)) {
       var total = measured.reduce(function (sum, row) { return sum + row.weight; }, 0);
       return total > 0
-        ? measured.reduce(function (sum, row) { return sum + row.value * row.weight; }, 0) / total
+        ? settled(measured.reduce(function (sum, row) { return sum + row.value * row.weight; }, 0) / total)
         : 0;
     }
-    return found.reduce(function (sum, row) { return sum + row.value; }, 0);
+    return settled(found.reduce(function (sum, row) { return sum + row.value; }, 0));
   }
 
   function getMappedMetricDeltas(mapping, payloads) {

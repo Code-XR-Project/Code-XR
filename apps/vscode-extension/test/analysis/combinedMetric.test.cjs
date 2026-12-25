@@ -60,6 +60,16 @@ test('the comparison table of the scene shows the same values as the extension',
     }
 });
 
+test('the same files in another order are no change', () => {
+    const { getMappedMetricDeltas } = loadRuntime();
+    const rows = [[0.1, 3], [0.2, 7], [0.3, 9]].map(([value, weight]) => ({ commentRatio: value, totalLines: weight, totalHalsteadBugs: value }));
+    const renamed = [...rows].reverse();
+    for (const metric of ['commentRatio', 'totalHalsteadBugs']) {
+        assert.equal(combineMetric(rows, metric), combineMetric(renamed, metric), metric);
+        assert.equal(getMappedMetricDeltas({ x: metric }, { left: rows, right: renamed })[0].delta, 0, metric);
+    }
+});
+
 test('an agent reads the averages of a folder, not their sum', () => {
     const frames = [{ frame: { date: '2026-01-01', label: 'v1' }, records: FILES }];
     assert.match(evolutionReport(frames, 'src', 'cyclomaticComplexityNumber'), /cyclomaticComplexityNumber=5 over 3 files/);

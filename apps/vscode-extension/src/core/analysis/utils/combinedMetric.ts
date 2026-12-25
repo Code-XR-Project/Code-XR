@@ -20,6 +20,9 @@ function weightOf(row: Row, metric: string): number {
     return typeof weight === 'number' && Number.isFinite(weight) ? weight : 1;
 }
 
+/** The order of the files changes the last digits of a sum: the same files must give the same value. */
+const settled = (value: number): number => Number(value.toFixed(9));
+
 /** The metric over `rows`, or null when no row has it. */
 export function combineMetric(rows: readonly Row[], metric: string): number | null {
     const found = rows
@@ -38,7 +41,7 @@ export function combineMetric(rows: readonly Row[], metric: string): number | nu
     }
     if (metric === 'heat' || LINE_RATIO.test(metric) || MEAN.test(metric)) {
         const total = measured.reduce((sum, { weight }) => sum + weight, 0);
-        return total > 0 ? measured.reduce((sum, { value, weight }) => sum + value * weight, 0) / total : 0;
+        return total > 0 ? settled(measured.reduce((sum, { value, weight }) => sum + value * weight, 0) / total) : 0;
     }
-    return found.reduce((sum, { value }) => sum + value, 0);
+    return settled(found.reduce((sum, { value }) => sum + value, 0));
 }
