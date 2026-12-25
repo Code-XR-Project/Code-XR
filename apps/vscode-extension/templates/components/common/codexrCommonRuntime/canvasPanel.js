@@ -119,8 +119,10 @@
    * pixels the browser gives it, and its part of one for the many small steps of a trackpad.
    */
   function wheelTurns(event) {
+    // Asked first: Firefox answers in lines only to a page that reads the mode before the number.
+    const inLines = event.deltaMode > 0;
     const delta = event.deltaY || 0;
-    return event.deltaMode || Math.abs(delta) >= 50 ? Math.sign(delta) : delta / 100;
+    return inLines || Math.abs(delta) >= 50 ? Math.sign(delta) : delta / 100;
   }
 
   /** For what moves row by row: a function that takes turns and answers the whole ones they add up to. */

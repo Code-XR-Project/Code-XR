@@ -180,6 +180,28 @@ async function runLiveScene(page, shot) {
     });
     assert.deepEqual(missing, [], 'sub-agents without a UFO');
 
+    // Also after going back to a step where others worked, with all of them launched at the start.
+    const early = [MAIN];
+    for (let i = 1; i <= 16; i++) { early.push(subAgent(i, i - 1)); }
+    const works = (from) => Array.from({ length: 16 }, (_, i) => ({ actor: from + (i % 8), files: [i % 6] }));
+    await open({
+        id: 'waves', actors: early,
+        steps: [...early.slice(1).map((actor) => ({ kind: 'delegate', tool: 'Agent', spawns: actor.index })), ...works(1), ...works(9)],
+    });
+    const absent = await page.evaluate(async () => {
+        const { R, T, wait, ufo } = window.LiveProbe;
+        const result = [];
+        for (const step of [23, 40, 23]) {
+            R.seek(step);
+            await wait(200);
+            const timeline = T.getView().timeline;
+            const present = T.workersAt(timeline, step).filter((info) => info.present).map((info) => info.actor);
+            result.push(present.filter((actor) => !ufo(actor)?.visible));
+        }
+        return result;
+    });
+    assert.deepEqual(absent, [[], [], []], 'sub-agents at work without a UFO after going back');
+
     // (g) Two sub-agents out at once need two bays, also when the second one starts while it is watched.
     const pair = [MAIN, subAgent(1, 0), subAgent(2, 1)];
     const first = [{ kind: 'delegate', tool: 'Agent', spawns: 1 }, { kind: 'delegate', tool: 'Agent', spawns: 2 }, { actor: 1, files: [0] }];

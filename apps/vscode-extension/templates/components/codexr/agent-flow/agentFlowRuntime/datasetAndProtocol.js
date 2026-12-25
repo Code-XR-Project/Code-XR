@@ -343,7 +343,7 @@
     renderAt(plan.index, { animate: false });
     if (plan.animateFrom !== null) {
       playback.datasetGrew(plan.animateFrom, !dataset.session.live);
-    } else if (before.catchingUp && playback.datasetGrew(plan.index + 1)) {
+    } else if (before.catchingUp && playback.datasetGrew(plan.index + 1, !dataset.session.live)) {
       // On its way to the present when a new file moved the city: it keeps the hurry.
     } else if (before.playing && plan.index < dataset.steps.length - 1) {
       // The city was rebuilt (a file came or went) in the middle of a replay: it goes on (#1150).

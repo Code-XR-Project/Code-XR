@@ -278,3 +278,16 @@ test('Arabic and Hebrew go from right to left also when a line changes style, an
     const { texts } = drawnPanel([said('person', one, 1), said('agent', 'Hello', 2)]);
     assert.deepEqual([one, 'Hello'].map((text) => texts.find((drawn) => drawn.text === text).direction), ['rtl', 'ltr']);
 });
+
+test('commands, sums and names with a number keep their order inside Arabic or Hebrew', () => {
+    const one = '\u05e9\u05dc\u05d5\u05dd';
+    const read = (marks) => marks.filter(({ kind }) => kind === 'text').sort((a, b) => a.y - b.y || a.x - b.x).map(({ text }) => text).join('').replace(/ +/g, ' ').trim();
+    const seen = (markdown) => read(chat.layoutMarkdown(markdown, 8, measure).marks);
+    assert.equal(seen(`${one} \`npm run build && npm test\` ${one}`), `${one} npm run build && npm test ${one}`);
+    assert.equal(seen(`${one} \`x = 1 + 2\` ${one}`), `${one} x = 1 + 2 ${one}`);
+    assert.equal(seen(`${one} React 19 + Vite 8 ${one}`), `${one}React 19 + Vite 8${one} `.trim());
+    // Each line of what a person typed has its own direction.
+    const { marks } = chat.layoutMessages([{ who: 'person', text: `${one}\ngit log -5 | head -3`, name: 'x', note: '' }], 8, measure).bubbles[0];
+    const typed = marks.filter(({ text }) => text && text.includes('git'));
+    assert.deepEqual(plain(typed.map(({ text, style }) => [text, Boolean(style.rtl)])), [['git log -5 | head -3', false]]);
+});

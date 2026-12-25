@@ -296,14 +296,17 @@
     };
   }
 
-  function ensureWorker(v, actorIndex) {
+  function ensureWorker(v, actorIndex, working) {
     v.workers = v.workers || [];
     if (v.workers[actorIndex]) { return v.workers[actorIndex]; }
     var lane = v.timeline.actors[actorIndex];
     if (!lane) { return null; }
     if (v.workers.filter(Boolean).length >= WORKER_CAP && lane.kind !== 'main') {
       // A sub-agent back in the hangar gives its place to the one called now.
-      var parked = v.workers.findIndex(function (worker) { return worker && worker.lane.kind !== 'main' && !worker.group.visible; });
+      var free = function (worker) { return worker && worker.lane.kind !== 'main' && !worker.group.visible; };
+      var parked = v.workers.findIndex(free);
+      // One that has work goes before one that waits in its bay.
+      if (parked < 0 && working) { parked = v.workers.findIndex(function (worker) { return worker?.docked && worker.lane.kind !== 'main'; }); }
       if (parked < 0) { return null; }
       destroyWorker(v, v.workers[parked]);
       v.workers[parked] = undefined;
@@ -498,12 +501,25 @@
     worker.group.position.set(point.x, point.y + WORKER_HOVER, point.z);
   }
 
+  /** There are places for WORKER_CAP: those that work take theirs before those that wait in their bays. */
+  function workingFirst(workers) {
+    return workers.filter(function (info) { return info.present; }).concat(workers.filter(function (info) { return !info.present; }));
+  }
+
   /** Seek: every worker straight to where the playhead puts it; trail rebuilt. */
   function placeWorkersAt(v, index, workers) {
     var memo = {};
     var spots = crowdSpots(v, workers, memo);
+    // Those that are nowhere at this step leave their place first.
     workers.forEach(function (info) {
-      var worker = info.present || info.docked ? ensureWorker(v, info.actor) : v.workers?.[info.actor];
+      var worker = v.workers?.[info.actor];
+      if (!worker || info.present) { return; }
+      worker.present = false;
+      worker.docked = !!info.docked;
+      if (!info.docked) { worker.group.visible = false; }
+    });
+    workingFirst(workers).forEach(function (info) {
+      var worker = info.present || info.docked ? ensureWorker(v, info.actor, info.present) : v.workers?.[info.actor];
       if (!worker) { return; }
       worker.hop = null;
       worker.route = null;
@@ -557,8 +573,8 @@
     var memo = {};
     var waited = false;
     var spots = crowdSpots(v, workers, memo);
-    workers.forEach(function (info) {
-      var worker = info.present || info.docked ? ensureWorker(v, info.actor) : v.workers?.[info.actor];
+    workingFirst(workers).forEach(function (info) {
+      var worker = info.present || info.docked ? ensureWorker(v, info.actor, info.present) : v.workers?.[info.actor];
       if (!worker) { return; }
       var spot = spots[info.actor] || workerSpot(v, info, memo);
       var stepping = step && info.actor === step.actor;
@@ -611,9 +627,8 @@
       }
       if (!spot) { return; }
       var color = actionColor(v, info.step) || worker.color;
-      if (!state.motion || samePoint(worker.rest, spot)) {
+      if (!state.motion || (samePoint(worker.rest, spot) && !worker.hop)) {
         if (worker.rest && !samePoint(worker.rest, spot) && stepping) { pushTrailHop(v, lift(worker.rest), lift(spot), color); }
-        // It may still be on its way somewhere else.
         endFlight(worker);
         worker.rest = spot;
         setWorkerPosition(worker, spot);

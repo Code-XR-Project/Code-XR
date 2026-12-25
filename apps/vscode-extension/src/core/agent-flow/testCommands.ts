@@ -62,12 +62,18 @@ function environmentRunsTests(words: string[]): boolean {
     return run > 0 && words.some((_, i) => i > run && segmentRunsTests(words.slice(i)));
 }
 
+/** A command that runs another one: what matters is the other one. */
+function innerRunsTests(name: string, words: string[]): boolean {
+    return COMMAND_WRAPPERS.has(name) ? wrappedRunsTests(words) : environmentRunsTests(words);
+}
+
 /** True when one simple command (its words) runs tests. */
 function segmentRunsTests(words: string[]): boolean {
-    const name = (words[0] ?? '').replace(/^.*[/\\]/, '').toLowerCase().replace(/\.(exe|cmd|bat)$/, '');
-    const args = words.slice(1).filter((word) => !word.startsWith('-'));
-    if (runnerRunsTests(name, args) || (COMMAND_WRAPPERS.has(name) && wrappedRunsTests(words))) { return true; }
-    if (ENVIRONMENT_TOOLS.has(name)) { return environmentRunsTests(words); }
+    const [first = '', ...rest] = words;
+    const name = first.replace(/^.*[/\\]/, '').toLowerCase().replace(/\.(exe|cmd|bat)$/, '');
+    const args = rest.filter((word) => !word.startsWith('-'));
+    if (runnerRunsTests(name, args)) { return true; }
+    if (COMMAND_WRAPPERS.has(name) || ENVIRONMENT_TOOLS.has(name)) { return innerRunsTests(name, words); }
     if (TASK_TOOLS.has(name)) { return args.some(taskRunsTests); }
     if (/^(node|py(thon[\d.]*)?|coverage)$/.test(name)) { return interpreterRunsTests(words); }
     if (PACKAGE_MANAGERS.has(name)) { return packageScriptRunsTests(args); }

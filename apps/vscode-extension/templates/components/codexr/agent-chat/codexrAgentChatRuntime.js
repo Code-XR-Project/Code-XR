@@ -203,14 +203,22 @@
   }
 
   /**
-   * Marks each piece of a line of a right to left text (`rtl`). Words in Latin, and
-   * what is between two of them, keep their own order: the canvas knows only the
-   * piece it draws, not its neighbours.
+   * Marks each piece of a line of a right to left text (`rtl`). Words in Latin keep their
+   * own order, and so do the numbers after them, the signs between them and any code:
+   * the canvas knows only the piece it draws, not its neighbours.
    */
   function markDirections(pieces) {
-    let latin = function (piece) { return !!piece && startsRtl(piece.text) === false; };
+    let latin = false;
+    let ways = pieces.map(function (piece) {
+      let rtl = startsRtl(piece.text);
+      if (piece.run.code && startsRtl(piece.run.text) !== true) { rtl = false; }
+      if (rtl !== null) { latin = !rtl; return rtl; }
+      return latin && /\d/.test(piece.text) ? false : null;
+    });
     pieces.forEach(function (piece, index) {
-      piece.rtl = !latin(piece) && !(startsRtl(piece.text) === null && latin(pieces[index - 1]) && latin(pieces[index + 1]));
+      let before = ways.slice(0, index).findLast(function (way) { return way !== null; });
+      let after = ways.slice(index).find(function (way) { return way !== null; });
+      piece.rtl = ways[index] === null ? before !== false || after !== false : ways[index];
     });
   }
 
@@ -236,6 +244,9 @@
     };
     let lines = [[]];
     let used = 0;
+    // Each line of the text has its own direction, as in a browser.
+    let ways = runs.map(function (run) { return run.text; }).join('').split('\n').map(function (text) { return startsRtl(text) === true; });
+    let wayOf = new Map();
     let widthOfPiece = function (piece) { return measure(piece.text, styleOf(piece.run)); };
     let add = function (piece, wide) { lines[lines.length - 1].push(piece); used += wide; };
     let breakWord = function (piece) {
@@ -249,7 +260,7 @@
       }
     };
     wordsOf(runs).forEach(function (word) {
-      if (word === '\n') { lines.push([]); used = 0; return; }
+      if (word === '\n') { wayOf.set(lines.length, ways[wayOf.size + 1]); lines.push([]); used = 0; return; }
       let wide = word.reduce(function (sum, piece) { return sum + widthOfPiece(piece); }, 0);
       let line = lines[lines.length - 1];
       if (line.length) {
@@ -261,9 +272,10 @@
       }
       if (used + wide <= width) { word.forEach(function (piece) { add(piece, widthOfPiece(piece)); }); } else { word.forEach(breakWord); }
     });
-    let rtl = startsRtl(runs.map(function (run) { return run.text; }).join('')) === true;
-    return lines.map(function (pieces) {
+    let rtl = ways[0];
+    return lines.map(function (pieces, index) {
       let parts = [];
+      if (wayOf.has(index)) { rtl = wayOf.get(index); }
       if (rtl) { markDirections(pieces); }
       pieces.forEach(function (piece) {
         let last = parts[parts.length - 1];
