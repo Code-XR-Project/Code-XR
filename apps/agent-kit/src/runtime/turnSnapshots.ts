@@ -102,10 +102,22 @@ export class TurnSnapshots {
             if (!record) {
                 return null;
             }
-            const next = records[records.length - back + 1] ?? await this.snapshot(sessionId);
+            const next = records[records.length - back + 1] ?? await this.now(sessionId);
             const { files, unmeasured } = await this.changes(sessionId, record.tree, next.tree);
             return { prompt: record.prompt, complete: true, files, unmeasured: [...unmeasured, ...(next.moved ?? [])] };
         });
+    }
+
+    /** The files between two prompts. What it leaves out stays out too, or each `turn` would keep another part of it. */
+    private async now(sessionId: string): Promise<Snapshot> {
+        const snapshot = await this.snapshot(sessionId);
+        const before = this.leftOutBefore(sessionId);
+        const more = Object.keys(snapshot.leftOut).filter((file) => !before.has(file));
+        if (more.length) {
+            // Without a date: they changed since the last prompt.
+            fs.writeFileSync(this.leftOutFile(sessionId), JSON.stringify({ ...Object.fromEntries(before), ...Object.fromEntries(more.map((file) => [file, ''])) }));
+        }
+        return snapshot;
     }
 
     /** The chats were deleted (clean-chats): so is what was kept of them. */
@@ -187,8 +199,10 @@ export class TurnSnapshots {
      */
     private chooseUntracked(sessionId: string, files: readonly string[]): { kept: string[]; moved: string[]; leftOut: Record<string, string> } {
         const before = this.leftOutBefore(sessionId);
-        const states = files.flatMap((file) => {
-            const stat = fs.statSync(path.join(this.root, file), { throwIfNoEntry: false });
+        // Asking the disk about each file takes time: beyond this many, what was left out is taken as it was.
+        const asBefore = new Set(files.filter((file) => before.has(file)).slice(MAX_UNTRACKED_FILES));
+        const states = files.filter((file) => !asBefore.has(file)).flatMap((file) => {
+            const stat = fs.lstatSync(path.join(this.root, file), { throwIfNoEntry: false });
             return stat ? [{ file, size: stat.size, state: `${stat.size} ${stat.mtimeMs}`, code: isSupportedExtension(path.extname(file)) }] : [];
         });
         const kept: string[] = [];
@@ -200,8 +214,8 @@ export class TurnSnapshots {
             }
         }
         const keeps = new Set(kept);
-        const left = new Map(states.filter(({ file }) => !keeps.has(file)).map(({ file, state }) => [file, state]));
-        const moved = [...[...left].filter(([file, state]) => before.get(file) !== state).map(([file]) => file), ...[...before.keys()].filter((file) => !left.has(file))];
+        const left = new Map([...states.filter(({ file }) => !keeps.has(file)).map(({ file, state }) => [file, state] as const), ...[...asBefore].map((file) => [file, before.get(file) ?? ''] as const)]);
+        const moved = [...[...left].filter(([file, state]) => before.get(file) !== state).map(([file]) => file), ...[...before.keys()].filter((file) => !left.has(file) && !fs.existsSync(path.join(this.root, file)))];
         return { kept, moved, leftOut: Object.fromEntries(left) };
     }
 

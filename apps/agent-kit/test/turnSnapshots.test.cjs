@@ -169,3 +169,25 @@ test('#1328: source code is kept before anything else, and a file that is not ke
     assert.deepEqual(names(await said(2)), changed.flat().sort());
     assert.deepEqual((await said(2))[0], ['src/long.js']);
 });
+
+test('#1328: ignoring the files that were left out does not change them, and asking twice keeps no more of them', async () => {
+    const f = repository();
+    f.turns.enable();
+    fs.mkdirSync(path.join(f.root, 'data'));
+    const files = (from, to) => { for (let i = from; i < to; i += 1) { f.write(`data/${i}.bin`, randomBytes(1024 * 1024)); } };
+    const size = () => fs.readdirSync(path.join(f.dir, 'chat-1'), { recursive: true }).reduce((sum, file) => sum + fs.statSync(path.join(f.dir, 'chat-1', file)).size, 0);
+    files(0, 25);
+    if (process.platform !== 'win32') { fs.symlinkSync('itself', path.join(f.root, 'itself')); }
+    await f.turns.promptSent('chat-1', 'one');
+    files(25, 70);
+    const first = await f.turns.turn('chat-1', 1);
+    const kept = size();
+    const second = await f.turns.turn('chat-1', 1);
+    assert.equal(size(), kept);
+    const names = (turn) => [...turn.files.map((file) => file.path), ...turn.unmeasured].sort();
+    assert.equal(names(first).length, 45);
+    assert.deepEqual(names(second), names(first));
+    await f.turns.promptSent('chat-1', 'two');
+    f.write('.gitignore', 'out/\ndata/\n');
+    assert.deepEqual(names(await f.turns.turn('chat-1', 1)), ['.gitignore']);
+});
