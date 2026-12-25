@@ -452,6 +452,7 @@ export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
             input: (id: number, data: string) => terminalInput(id, data),
             resize: (id: number, cols: number, rows: number) => ipc.invoke(IPC_CHANNELS.terminalResize, id, cols, rows),
             kill: (id: number) => ipc.invoke(IPC_CHANNELS.terminalKill, id),
+            drawn: (id: number, length: number) => ipc.invoke(IPC_CHANNELS.terminalDrawn, id, length),
             onData: (listener: (event: TerminalDataEvent) => void) => ipc.on(IPC_EVENTS.terminalData, listener),
             onExit: (listener: (event: TerminalExitEvent) => void) => ipc.on(IPC_EVENTS.terminalExit, listener),
         }),

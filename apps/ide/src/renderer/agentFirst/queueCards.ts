@@ -1,6 +1,7 @@
 import { queuedPreview, type QueuedMessage } from '@codexr/core/agent-prompts/messageQueue';
 import { t } from '../../shared/i18n/i18n.ts';
 import { el, icon } from '../dom.ts';
+import { syncChildren } from '../syncChildren.ts';
 
 /**
  * #943 (M2): the messages queued while the agent works, as cards above the
@@ -32,6 +33,8 @@ const ICONS = {
 export function createQueueCards<P>(deps: QueueCardsDeps<P>): QueueCards<P> {
     const element = el('ol', { className: 'af-queue', attrs: { hidden: '', 'aria-label': t('queue.label'), 'data-testid': 'af-queue' } });
     let editing: string | null = null;
+    /** The card of the message being edited: it stays while the others change, with what was typed in it. */
+    let editor: HTMLElement | null = null;
     let drawnKey = '';
     let last: { queue: readonly QueuedMessage<P>[]; steering: boolean } = { queue: [], steering: false };
 
@@ -39,6 +42,9 @@ export function createQueueCards<P>(deps: QueueCardsDeps<P>): QueueCards<P> {
         const waits = el('span', { className: 'af-queued-state muted', attrs: { 'data-testid': 'af-queued-state' }, text: message.now ? t('queue.waitsStop') : t('queue.waitsTurn') });
         const head = el('div', { className: 'af-queued-head' }, [el('span', { className: 'ui-dot is-busy', attrs: { 'aria-hidden': 'true' } }), waits]);
         if (editing === message.id) {
+            if (editor) {
+                return editor;
+            }
             const field = el('textarea', { className: 'af-queued-field', attrs: { rows: '2', 'aria-label': t('queue.editLabel'), 'data-testid': 'af-queued-field' } });
             field.value = message.text;
             const save = el('button', { className: 'ui-button is-primary is-sm', text: t('queue.save'), attrs: { type: 'button', 'data-testid': 'af-queued-save' } });
@@ -68,7 +74,8 @@ export function createQueueCards<P>(deps: QueueCardsDeps<P>): QueueCards<P> {
                 field.focus();
                 field.setSelectionRange(field.value.length, field.value.length);
             });
-            return el('li', { className: 'af-queued is-editing', attrs: { 'data-testid': 'af-queued', 'data-id': message.id } }, [head, field, el('div', { className: 'af-queued-actions' }, [save, cancel])]);
+            editor = el('li', { className: 'af-queued is-editing', attrs: { 'data-testid': 'af-queued', 'data-id': message.id } }, [head, field, el('div', { className: 'af-queued-actions' }, [save, cancel])]);
+            return editor;
         }
         const sendNow = el('button', { className: 'ui-button is-sm', attrs: { type: 'button', title: steering ? t('queue.sendNowSteerTitle') : t('queue.sendNowTitle'), 'data-testid': 'af-queued-send-now' } }, [icon(ICONS.now), el('span', { text: t('queue.sendNow') })]);
         sendNow.disabled = message.now === true;
@@ -77,6 +84,7 @@ export function createQueueCards<P>(deps: QueueCardsDeps<P>): QueueCards<P> {
         sendNow.addEventListener('click', () => deps.sendNow(message));
         edit.addEventListener('click', () => {
             editing = message.id;
+            editor = null;
             update(last.queue, last.steering);
         });
         remove.addEventListener('click', () => {
@@ -101,7 +109,7 @@ export function createQueueCards<P>(deps: QueueCardsDeps<P>): QueueCards<P> {
         }
         drawnKey = key;
         element.hidden = queue.length === 0;
-        element.replaceChildren(...queue.map((message) => card(message, steering)));
+        syncChildren(element, queue.map((message) => card(message, steering)));
     }
 
     return { element, update };

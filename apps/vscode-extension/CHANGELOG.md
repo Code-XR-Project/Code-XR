@@ -330,6 +330,14 @@
   - A setting that cannot be saved says so.
 - **Errors that say what happened** (#1241): when an analysis fails, the message is the analyzer's own, not "exit code 1". A wrong XR configuration is reported once, not twice.
 - **Two XR launches of a folder at the same time** no longer delete each other's files (#1241).
+- **A strange address no longer ends the session** (#1255): a request for `//` ended the process of the scene. Anybody with the public address could send it.
+- **Everybody in the same room** (#1257): a tab that came back after its server started again, or that could not ask for its room once, was alone in another one.
+- **Entering with an invitation** (#1258): a good link was called not valid after opening it four times, with four people at the same address, or five minutes after opening it. Now it works, and each failure says what happened.
+- **The people panel says why** it could not make a new code, expel or change the administrator (#1259). It did nothing and said nothing.
+- **Many people in one scene** (#1269): with 60 people moving, the server needs a quarter of the processor time. Who has a slow connection skips old positions, so the voices do not wait behind them.
+- **A guest who watches a shared screen and then shares their own** no longer gets their own video back (#1270).
+- **Sharing a scene twice at once, or stopping while the link opens** (#1274): one tunnel, and none after stopping. The second one could not be stopped, and a stop could be shown as a failure or end the next share.
+- **`/code-xr share off` while the internet link opens** closes it (#1279). It said that it was already off, and the link opened later.
 - **Names with `$`** in files and projects are written as they are in the scene (#1241).
 - **Refresh of the BabiaXR examples** works, and a stored visualization whose server fails no longer says that it was launched (#1241).
 - **Installed Python packages**: a warning from pip is no longer listed as a package (#1241).
@@ -399,6 +407,11 @@
 #### Security
 
 - Collaboration sockets accept only the scene's own pages: a web page on another site, open in the host's browser, can no longer join the room as the host.
+- Another site open in the same browser can no longer read a scene, its data or the chat in Agent Flow, nor start or cancel a comparison (#1256).
+- A public name made to point at your computer (DNS rebinding) no longer counts as you: on the port of a scene without HTTPS, only localhost, an address or a name of your network opens it (#1256).
+- Closing the local network closes every link given before (#1275). Opening it twice at once, or closing it while it opened, left an address open until the scene stopped.
+- Start Local Server: visitors no longer get the hidden files (`.env`, `.git`) of the folder of your page (#1276).
+- A guest can no longer ask for files of a folder next to the scene's whose name starts the same way (#1256).
 - Only a direct connection on this machine counts as the host's own; a connection through any other local proxy does not.
 - Guests can no longer change what the server owns (analysis mode, Agent Flow source, drill-down), take over someone else's share, or send oversized messages.
 - Deleting the project evolution movie and cancelling a comparison or a movie are for the host only.

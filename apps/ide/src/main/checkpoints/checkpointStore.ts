@@ -39,7 +39,9 @@ import { decodeText, encodeTextLike } from '../workspace/textEncoding.ts';
  *
  * Restores write through `fs` (a temporary file then a rename), never through
  * `git checkout`, so only the named paths are touched and an ignored file is
- * never deleted. Every operation on one project is serialized by an in-process
+ * never deleted. Each checkpoint also notes which files were there but not
+ * saved: one that becomes eligible later (a `.gitignore` edited, a big file
+ * trimmed) would look added since then, and undoing it would delete it. Every operation on one project is serialized by an in-process
  * lock keyed on the shadow repository. Pure Node, no host, so the VS Code
  * extension can reuse it.
  */
@@ -108,6 +110,8 @@ const MAX_OUTPUT_BYTES = 512 * 1024 * 1024;
 const BATCH_BYTES = 64 * 1024 * 1024;
 const STAT_CONCURRENCY = 128;
 const COMMIT_ID = /^[0-9a-f]{4,64}$/i;
+/** The line of a checkpoint's message that lists, as JSON, what was on disk but not saved. */
+const NOT_SAVED = 'codexr-not-saved: ';
 /** What `diff-tree --stdin` writes before the differences of each pair of trees. */
 const PAIR_HEADER = /^([0-9a-f]{40,64}) [0-9a-f]{40,64}\n/;
 
@@ -150,6 +154,8 @@ interface TreeEntry {
 interface StagedTree {
     readonly tree: string;
     readonly fileCount: number;
+    /** On disk but not in the tree as they are: files, and folders with a trailing slash. */
+    readonly notSaved: readonly string[];
 }
 
 /** One queue per shadow repository: every operation on a project runs alone. */
@@ -193,6 +199,34 @@ export function normalizeProjectPath(relativePath: string): string {
 function splitNul(output: Buffer | string): string[] {
     const text = typeof output === 'string' ? output : output.toString('utf8');
     return text.split('\0').filter((record) => record !== '');
+}
+
+/** A checkpoint's message: its label, and what it did not save. */
+function checkpointMessage(label: string, notSaved: readonly string[]): string {
+    return notSaved.length === 0 ? label : `${label}\n\n${NOT_SAVED}${JSON.stringify(notSaved)}`;
+}
+
+/** What was on disk but not saved, from the raw commit of a checkpoint. */
+function notSavedIn(commit: Buffer | undefined): string[] {
+    const text = commit?.toString('utf8') ?? '';
+    const start = text.lastIndexOf(`\n${NOT_SAVED}`);
+    return start < 0 ? [] : JSON.parse(text.slice(start + 1 + NOT_SAVED.length)) as string[];
+}
+
+/** Tells whether a path is one of `entries` or inside one of its folders. */
+function matcherOf(entries: readonly string[]): (filePath: string) => boolean {
+    const files = new Set(entries);
+    return (filePath) => {
+        if (files.has(filePath)) {
+            return true;
+        }
+        for (let slash = filePath.indexOf('/'); slash >= 0; slash = filePath.indexOf('/', slash + 1)) {
+            if (files.has(filePath.slice(0, slash + 1))) {
+                return true;
+            }
+        }
+        return false;
+    };
 }
 
 function isNotFound(error: unknown): boolean {
@@ -308,7 +342,7 @@ export class CheckpointStore {
             const parent = await this.currentHead();
             const args = ['commit-tree', staged.tree, ...(parent ? ['-p', parent] : []), '-F', '-'];
             const message = label.trim() === '' ? 'Checkpoint' : label;
-            const id = (await this.run(args, { input: message })).stdout.toString('utf8').trim();
+            const id = (await this.run(args, { input: checkpointMessage(message, staged.notSaved) })).stdout.toString('utf8').trim();
             await this.run(['update-ref', CHECKPOINT_REF, id]);
             return { id, label: message, createdAt: Date.now(), fileCount: staged.fileCount };
         });
@@ -322,10 +356,15 @@ export class CheckpointStore {
     /** `changes` for several checkpoints, with one snapshot of the working tree for all of them. */
     changesPerBase(baseIds: readonly string[]): Promise<Map<string, ChangedFile[]>> {
         return this.locked(async () => {
-            const trees = await this.treesOf([...new Set(baseIds)]);
+            const ids = [...new Set(baseIds)];
+            const trees = await this.treesOf(ids);
+            const commits = await this.readBlobs(ids);
             const { tree } = await this.stageOrThrow();
             const changes = await this.diffTrees([...new Set(trees.values())], tree);
-            return new Map([...trees].map(([id, base]) => [id, changes.get(base) ?? []]));
+            return new Map([...trees].map(([id, base]) => {
+                const notSaved = matcherOf(notSavedIn(commits.get(id)));
+                return [id, (changes.get(base) ?? []).filter((file) => !notSaved(file.path))];
+            }));
         });
     }
 
@@ -357,6 +396,10 @@ export class CheckpointStore {
         return this.locked(async () => {
             const commit = await this.resolveCommit(commitId);
             const relative = [...new Set(paths.map(normalizeProjectPath))];
+            const missing = relative.find(matcherOf(await this.notSavedAt(commit)));
+            if (missing !== undefined) {
+                throw new Error(`${missing} was not saved in that checkpoint, so it cannot be put back.`);
+            }
             await this.writeFromCommit(commit, relative);
         });
     }
@@ -383,8 +426,9 @@ export class CheckpointStore {
                     await this.run(['update-index', '--add', '--cacheinfo', `${mode},${blob},${relative}`], { indexFile });
                 }
                 const tree = (await this.run(['write-tree'], { indexFile })).stdout.toString('utf8').trim();
+                const notSaved = (await this.notSavedAt(commit)).filter((entry) => entry !== relative);
                 const parent = await this.currentHead();
-                const id = (await this.run(['commit-tree', tree, ...(parent ? ['-p', parent] : []), '-F', '-'], { input: label })).stdout.toString('utf8').trim();
+                const id = (await this.run(['commit-tree', tree, ...(parent ? ['-p', parent] : []), '-F', '-'], { input: checkpointMessage(label, notSaved) })).stdout.toString('utf8').trim();
                 await this.run(['update-ref', CHECKPOINT_REF, id]);
                 return id;
             } finally {
@@ -536,6 +580,20 @@ export class CheckpointStore {
         this.initialized = true;
     }
 
+    /**
+     * When the IDE is killed in the middle of a snapshot, git leaves its lock
+     * behind and every later snapshot would fail on it. One older than any
+     * call of ours may take is of a git that is gone.
+     */
+    private async removeOldLocks(): Promise<void> {
+        for (const file of [this.indexFile, path.join(this.gitDir, ...CHECKPOINT_REF.split('/'))]) {
+            const stat = await fs.stat(`${file}.lock`).catch(() => null);
+            if (stat && Date.now() - stat.mtimeMs > this.timeoutMs) {
+                await fs.rm(`${file}.lock`, { force: true });
+            }
+        }
+    }
+
     /** Rewrites `info/exclude`: the defaults, the project's own exclude file, and the shadow repo if it sits inside the project. */
     private async writeExcludes(): Promise<void> {
         const lines = ['# Written by Code-XR checkpoints; rewritten before every snapshot.', ...DEFAULT_EXCLUDES];
@@ -559,8 +617,13 @@ export class CheckpointStore {
      */
     private async stageWorkingTree(): Promise<StagedTree> {
         try {
+            await this.removeOldLocks();
             await this.writeExcludes();
-            const listed = splitNul((await this.run(['ls-files', '-z', '--cached', '--others', '--exclude-standard'])).stdout);
+            const [listing, ignored] = await Promise.all([
+                this.run(['ls-files', '-z', '--cached', '--others', '--exclude-standard']),
+                this.run(['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory']),
+            ]);
+            const listed = splitNul(listing.stdout);
             // Untracked nested repositories are listed as their folder, with a trailing slash.
             const nested = listed.filter((entry) => entry.endsWith('/'));
             const files = listed.filter((entry) => !entry.endsWith('/'));
@@ -569,10 +632,13 @@ export class CheckpointStore {
             }
             const large = await this.largeFiles(files);
             const pathspecs = ['.', ...[...nested, ...large].map((entry) => `:(exclude,literal)${entry}`)];
-            await this.run(['add', '--all', '--pathspec-from-file=-', '--pathspec-file-nul'], { input: `${pathspecs.join('\0')}\0` });
+            // A file that cannot be read (another program holds it, another person owns it) is left out: git says 1, and the rest still counts.
+            const added = await this.run(['add', '--all', '--ignore-errors', '--pathspec-from-file=-', '--pathspec-file-nul'], { input: `${pathspecs.join('\0')}\0`, okExitCodes: [1] });
+            const unreadable = added.exitCode === 0 ? [] : splitNul((await this.run(['ls-files', '-z', '--modified', '--others', '--exclude-standard'])).stdout);
             const tree = (await this.run(['write-tree'])).stdout.toString('utf8').trim();
             const fileCount = splitNul((await this.run(['ls-files', '-z'])).stdout).length;
-            return { tree, fileCount };
+            const notSaved = [...new Set([...splitNul(ignored.stdout), ...nested, ...large, ...unreadable])];
+            return { tree, fileCount, notSaved };
         } catch (error) {
             if (error instanceof CheckpointTimeoutError) {
                 // A killed git can leave its lock behind; nothing else of ours runs now (project lock).
@@ -680,7 +746,13 @@ export class CheckpointStore {
         const commit = await this.resolveCommit(commitId);
         const { tree } = await this.stageOrThrow();
         const output = await this.run(['diff-tree', '-r', '-z', '--no-renames', '--name-only', commit, tree]);
-        return splitNul(output.stdout).sort();
+        const notSaved = matcherOf(await this.notSavedAt(commit));
+        return splitNul(output.stdout).filter((file) => !notSaved(file)).sort();
+    }
+
+    /** What was on disk but not saved at a checkpoint (full sha). */
+    private async notSavedAt(commit: string): Promise<string[]> {
+        return notSavedIn((await this.readBlobs([commit])).get(commit));
     }
 
     /** One file's blob at a commit, or null when the path is not a file there. */
@@ -707,7 +779,7 @@ export class CheckpointStore {
         return entries;
     }
 
-    /** Reads blobs through `cat-file --batch`, as raw bytes. */
+    /** Reads objects (blobs, commits) through `cat-file --batch`, as raw bytes. */
     private async readBlobs(shas: readonly string[]): Promise<Map<string, Buffer>> {
         const blobs = new Map<string, Buffer>();
         if (shas.length === 0) {

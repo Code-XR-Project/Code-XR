@@ -1,4 +1,5 @@
 import * as http from 'http';
+import { isOwnOrigin } from '../remote/remoteAccessPolicy';
 
 /**
  * Stateless HTTP response and request-parsing helpers shared by the server
@@ -23,11 +24,17 @@ export function sendErrorResponse(res: http.ServerResponse, statusCode: number, 
     sendJsonResponse(res, statusCode, errorData);
 }
 
-/** Add the CORS headers the server has always sent. */
-export function addCorsHeaders(res: http.ServerResponse, allowedOrigins?: string[]): void {
-    const origins = allowedOrigins?.join(', ') || '*';
-
-    res.setHeader('Access-Control-Allow-Origin', origins);
+/**
+ * Lets the scene's own pages and VS Code's read the answer. Any other site
+ * open in the same browser may not: it is the person's project, and their
+ * chat with the AI (#1256).
+ */
+export function addCorsHeaders(req: http.IncomingMessage, res: http.ServerResponse): void {
+    res.setHeader('Vary', 'Origin');
+    if (!req.headers.origin || !isOwnOrigin(req)) {
+        return;
+    }
+    res.setHeader('Access-Control-Allow-Origin', req.headers.origin);
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     res.setHeader('Access-Control-Max-Age', '86400'); // 24 hours

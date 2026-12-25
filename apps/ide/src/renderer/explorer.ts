@@ -1,6 +1,7 @@
 import { t } from '../shared/i18n/i18n.ts';
 import type { CodeXRApi, DirEntry, WorkspaceInfo } from '../shared/api.ts';
 import { el, fileIcon, icon } from './dom.ts';
+import { syncChildren } from './syncChildren.ts';
 import type { ExplorerGitDecoration } from '../shared/gitGutter.ts';
 import { treeKeyAction } from './treeKeyModel.ts';
 import { footprintKeeps, footprintMark, foldersToReveal, type ChatFootprint } from './chatFootprint.ts';
@@ -79,6 +80,8 @@ interface TreeNode {
     readonly row: HTMLElement;
     readonly item: HTMLLIElement;
     group: HTMLUListElement | null;
+    /** Its first listing, while it is read. */
+    loading: Promise<HTMLUListElement> | null;
     expanded: boolean;
 }
 
@@ -202,7 +205,8 @@ export function createExplorer(
         for (const gone of existing.values()) {
             forget(gone.item);
         }
-        group.replaceChildren(...items);
+        // The box of a new entry's name has no row of its own: it stays.
+        syncChildren(group, items, (child) => child instanceof HTMLLIElement && child.querySelector(':scope > [role="treeitem"]') === null);
     }
 
     // #175: rows follow the last Git status; a row rendered later picks its state up in renderItem.
@@ -332,7 +336,7 @@ export function createExplorer(
         ]);
         row.style.paddingLeft = `${4 + (level - 1) * 12}px`;
         const item = el('li', { attrs: { role: 'none' } }, [row]);
-        nodes.set(row, { entry, row, item, group: null, expanded: false });
+        nodes.set(row, { entry, row, item, group: null, loading: null, expanded: false });
         decorate(row, entry.path);
         item.hidden = chatFilterOn && !footprintKeeps(footprint, entry.path, entry.kind);
         row.classList.toggle('is-cut', clipboard?.mode === 'cut' && clipboard.path === entry.path);
@@ -347,11 +351,17 @@ export function createExplorer(
         node.row.setAttribute('aria-expanded', String(expand));
         node.row.querySelector(':scope > .file-icon')?.replaceWith(fileIcon(node.entry.name, 'directory', expand));
         if (expand && !node.group) {
-            node.group = await loadChildren(node.entry.path, Number(node.row.getAttribute('aria-level')) + 1);
-            node.item.append(node.group);
+            // Closed and opened again while it is read: the same reading serves both.
+            node.loading ??= loadChildren(node.entry.path, Number(node.row.getAttribute('aria-level')) + 1);
+            const group = await node.loading;
+            node.loading = null;
+            if (!node.group) {
+                node.group = group;
+                node.item.append(group);
+            }
         }
         if (node.group) {
-            node.group.hidden = !expand;
+            node.group.hidden = !node.expanded;
         }
         callbacks.onExpandedChange?.();
     }

@@ -103,7 +103,11 @@ export class PeopleAdmin {
         const id = String(payload?.id ?? '');
         switch (type) {
             case 'people-new-code':
-                this.deps.authority.regeneratePairingCode(id);
+                try {
+                    this.deps.authority.regeneratePairingCode(id);
+                } catch {
+                    throw new Error('Their request ran out. They have to ask to enter again.');
+                }
                 return true;
             case 'people-let-back':
                 this.deps.expelled.letBackIn(id);

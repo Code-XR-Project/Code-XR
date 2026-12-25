@@ -300,7 +300,7 @@ test('disabling cross-network connections uninstalls the managed cloudflared dow
 test('declining the cloudflared download turns cross-network off instead of leaving it silently broken', () => {
     const remoteManager = readProjectFile('src', 'core', 'remote-access', 'remoteAccessManager.ts');
 
-    const resolveIndex = remoteManager.indexOf('const binaryPath = await this.binaryManager.resolveBinary(true);');
+    const resolveIndex = remoteManager.indexOf('const binaryPath = await this.binaryManager.resolveBinary(true)');
     const disableIndex = remoteManager.indexOf(
         'remoteAccess: { ...settings.getServerSettings().remoteAccess, enabled: false }',
     );
