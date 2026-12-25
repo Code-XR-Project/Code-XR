@@ -8,6 +8,7 @@ import { DependencyGraphDataset, DependencyRefreshRequest } from './dependencyGr
 import { computeArchitectureSmells } from './architectureSmells';
 import { JobRunner } from '../analysis/launch/jobRunner';
 import { runWithLaunchSignal } from '../analysis/launch/launchControl';
+import { DEPENDENCY_GRAPH_STORAGE_FOLDER } from '../analysis/launch/storageFolders';
 import { hostPathsFromContext, privateStorageRoot, type ExtensionContextPaths } from '../host/hostPaths';
 import { getHost } from '../host/hostRegistry';
 
@@ -39,7 +40,7 @@ export class DependencyGraphService {
         const storageRoot = privateStorageRoot(hostPathsFromContext(context));
         this.extractionCachePath = path.join(
             storageRoot,
-            'dependency-graphs',
+            DEPENDENCY_GRAPH_STORAGE_FOLDER,
             sessionId,
             'extraction-cache.json',
         );
