@@ -636,9 +636,16 @@ export class CollaborationRoomServer {
     public disconnectDevices(isOut: (device: Device) => boolean): void {
         for (const peer of this.registry.peers.values()) {
             const room = this.registry.getRoomForPeer(peer);
-            if (room && !peer.local && isOut(peer.device)) {
+            if (peer.local || !isOut(peer.device)) {
+                continue;
+            }
+            if (room) {
                 forgetResumeToken(room, participantIdOf(peer));
                 this.disconnectRemovedPeer(room, peer);
+            } else {
+                // Open and not in the room yet: it could still ask to join.
+                closeSocket(peer.socket, 4001, 'Removed by room host');
+                this.handleDisconnect(peer);
             }
         }
     }

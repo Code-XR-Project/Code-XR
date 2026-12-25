@@ -371,6 +371,17 @@ test('#1341 who is removed leaves the list at once, though their device does not
     assert.equal((await headset.ask('/')).status, 200);
 }));
 
+test('#1341 who is removed cannot come back by a connection they had open before', async (t) => withScene(t, async ({ port, server }) => {
+    const host = await browser(port).enter();
+    const eves = fromNetwork(port);
+    await eves.ask('/');
+    const spare = await eves.open('codexr-room');
+    const eve = await eves.enter();
+    host.send('participant-kick', { peerId: eve.id });
+    await until(() => spare.closed, 'the other one closes too');
+    assert.deepEqual([spare.closed, server.getConnectedParticipants().length], [4001, 1]);
+}));
+
 test('#1341 the same device is written down once', () => {
     const { ExpelledPeople } = require('../../out/core/server/collaboration/expelledPeople.js');
     const expelled = new ExpelledPeople();
