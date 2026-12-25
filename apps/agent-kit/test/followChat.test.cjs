@@ -128,6 +128,23 @@ test('#1304 after /clear the scene goes on with the window under its new id, in 
     assert.deepEqual(asked, [{ tool: 'plugin_event', args: { event: 'goes-on', session: 'b', after: 'a' } }]);
 });
 
+test('#1331 /clear twice, or before the first message, still ends in the last chat of the window', async () => {
+    await follow('chat-a');
+    opened.length = 0;
+    await kit.runtime.chatGoesOn('chat-a', 'chat-f');
+    await kit.runtime.chatGoesOn('chat-f', 'chat-g');
+    writeChat('chat-g');
+    await until(() => opened.length > 0);
+    assert.deepEqual(opened, ['claude-code:chat-g'], 'the view is not changed');
+    // /code-xr was the first thing typed, and /clear the second.
+    opened.length = 0;
+    kit.runtime.followWhenStarted('chat-h');
+    await kit.runtime.chatGoesOn('chat-h', 'chat-i');
+    writeChat('chat-i');
+    await until(() => recordedOwner() === 'chat-i');
+    assert.deepEqual(opened, ['claude-code:chat-i', 'shown']);
+});
+
 test('answering another chat follows it, but the scene stays with the chat that opened it', async () => {
     const owner = recordedOwner();
     kit.runtime.setAnswerOthers(async () => JSON.stringify(await follow('chat-a')));

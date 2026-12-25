@@ -21,13 +21,16 @@ export interface ChatFollowerOptions {
 
 const CLAUDE_CODE = 'claude-code:';
 
+/** What to do when a chat that was waited for has a transcript. */
+type Start = (target: string, sessionId: string) => Promise<void>;
+
 const sourcesOf = (target: string): FollowCandidate[] => listAgentTraceSources(target).map(summarizeSource);
 
 export class ChatFollower {
     private readonly options: ChatFollowerOptions;
     private followed: AgentFlowFollowInfo | null = null;
     /** Waiting for a chat's transcript to appear (followWhenStarted). */
-    private wait: NodeJS.Timeout | null = null;
+    private wait: { readonly timer: NodeJS.Timeout; readonly sessionId: string; readonly start: Start } | null = null;
 
     public constructor(options: ChatFollowerOptions) {
         this.options = options;
@@ -77,7 +80,7 @@ export class ChatFollower {
      * until it is there, the scene stops, or another chat is asked for.
      */
     public followWhenStarted(sessionId: string): void {
-        this.whenStarted(sessionId, (target) => this.follow(target, sessionId));
+        this.whenStarted(sessionId, (target, id) => this.follow(target, id));
     }
 
     /**
@@ -86,19 +89,24 @@ export class ChatFollower {
      * whatever view it is. One that shows another chat stays with it.
      */
     public goesOn(from: string, to: string): void {
+        if (this.wait?.sessionId === from) {
+            // It ended before its first message, as when /clear is typed twice (#1331).
+            this.whenStarted(to, this.wait.start);
+            return;
+        }
         const shows = (target: string | null): boolean => target !== null && followedAgentSessions(target).includes(`${CLAUDE_CODE}${from}`);
         if (shows(this.options.target())) {
-            this.whenStarted(to, async (target) => {
+            this.whenStarted(to, async (target, id) => {
                 if (shows(target)) {
-                    await this.follow(target, to, false);
+                    await this.follow(target, id, false);
                 }
             });
         }
     }
 
-    private whenStarted(sessionId: string, start: (target: string) => Promise<void>): void {
+    private whenStarted(sessionId: string, start: Start): void {
         this.stopWaiting();
-        this.wait = setInterval(() => {
+        const timer = setInterval(() => {
             const target = this.options.target();
             if (target === null) {
                 this.stopWaiting();
@@ -106,10 +114,11 @@ export class ChatFollower {
             }
             if (claudeCodeTranscriptFile(sessionId) && resolveFollow(sessionId, sourcesOf(target)).exact) {
                 this.stopWaiting();
-                void start(target).catch(() => undefined);
+                void start(target, sessionId).catch(() => undefined);
             }
         }, this.options.pollMs ?? 1500);
-        this.wait.unref();
+        timer.unref();
+        this.wait = { timer, sessionId, start };
     }
 
     /** The scene is closed: it follows nobody, and no chat is waited for. */
@@ -120,7 +129,7 @@ export class ChatFollower {
 
     private stopWaiting(): void {
         if (this.wait) {
-            clearInterval(this.wait);
+            clearInterval(this.wait.timer);
             this.wait = null;
         }
     }

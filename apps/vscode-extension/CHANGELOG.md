@@ -312,7 +312,7 @@
   - After `/clear` or `/resume` you can go on talking to Claude from the scene ([#1296](https://github.com/Code-XR-Project/Code-XR/issues/1296)).
   - What you say in the scene while Claude works is kept and answered in order, and the chat no longer disappears from the scene ([#1297](https://github.com/Code-XR-Project/Code-XR/issues/1297)).
   - The scene is told when an answer was stopped or failed, instead of waiting for it ([#1298](https://github.com/Code-XR-Project/Code-XR/issues/1298)).
-  - After `/clear` or `/resume`, Agent Flow goes on with the new chat of that window ([#1304](https://github.com/Code-XR-Project/Code-XR/issues/1304)).
+  - After `/clear` or `/resume`, Agent Flow goes on with the new chat of that window ([#1304](https://github.com/Code-XR-Project/Code-XR/issues/1304)), also when it is typed twice ([#1331](https://github.com/Code-XR-Project/Code-XR/issues/1331)).
   - Agent Flow finds the Claude Code chats of a project whose path is very long, or whose drive letter Claude Code wrote in another case ([#1310](https://github.com/Code-XR-Project/Code-XR/issues/1310)).
   - When `/code-xr` cannot analyse the project it says why at once, instead of waiting five minutes, and an analysis longer than that opens its scene ([#1314](https://github.com/Code-XR-Project/Code-XR/issues/1314)).
   - In a repository with many files that Git does not follow, prompts go at once after `/code-xr` and at most 20 MB are copied for `/code-xr turn`, which no longer tells old files as new ([#1328](https://github.com/Code-XR-Project/Code-XR/issues/1328)).
