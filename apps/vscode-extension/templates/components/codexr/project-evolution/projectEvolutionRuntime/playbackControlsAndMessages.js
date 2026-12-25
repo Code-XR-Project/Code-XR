@@ -234,7 +234,7 @@
     }
     var request = {
       mode: state.timelineMode,
-      maxFrames: Number(state.references.maxFrames || 24)
+      maxFrames: Number(state.references?.maxFrames || 24)
     };
     if (state.timelineMode === 'range') {
       request.startSourceId = state.startSourceId;

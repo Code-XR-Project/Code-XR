@@ -824,3 +824,11 @@ test('a movie left on its way to another frame does not come back with that fram
     assert.equal(await lifecycle.activate({}), true);
     assert.equal(asked.length, before);
 });
+
+test('Generate works before the list of revisions has arrived', () => {
+    const { runtime, sent } = runtimeInARoom();
+    assert.equal(runtime.inner.references, null);
+    runtime.start();
+    assert.equal(sent.at(-1).type, 'project-evolution-start');
+    assert.equal(sent.at(-1).payload.maxFrames, 24);
+});
