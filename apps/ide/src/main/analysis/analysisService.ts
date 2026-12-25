@@ -32,6 +32,7 @@ import { AUTO_START_MODES, IPC_EVENTS, type AnalysisStartResult, type AutoStartM
 import type { SceneHighlightResult } from '../../shared/sceneHighlight.ts';
 import { CODEXR_IPC_EVENTS, type SceneClosedEvent, type SceneModeEvent, type SceneModeResult, type SceneModes, type StopAllResult } from '../../shared/codexr.ts';
 import { channelLog } from '../log.ts';
+import { currentWorkspaceInfo } from '../workspace/workspaceWindows.ts';
 import type { PythonEnvironmentService } from '../python/pythonEnvironment.ts';
 import { resolveAnalysisTarget } from './analysisTarget.ts';
 import { readAnalysedFileCount, watchAnalysedFileCount } from './analysedFiles.ts';
@@ -39,6 +40,7 @@ import { readMetrics, type FileMetrics } from '../agents/tools/analysisQueries.t
 import type { AnalysisSceneState } from '../agents/tools/analysisState.ts';
 import { computeMetricDelta, freshnessOfSettle, type MetricDeltaReport } from './metricDelta.ts';
 import { followRefreshStatus, waitUntilSettled, type RefreshPort, type RefreshStatus, type SettleResult } from './sceneRefresh.ts';
+import { windowForScene } from './sceneOwner.ts';
 import { closeScene, enterSceneXr, sceneSupportsImmersiveXr, showScene } from './sceneView.ts';
 import { ENTER_XR_IN_SCENE_MESSAGE, inIdeXrUnavailable, unsupportedXrMessage } from './sceneXrPolicy.ts';
 import { sceneTargetToWorkspacePath } from './sceneEditorTarget.ts';
@@ -834,10 +836,15 @@ export class AnalysisService {
     }
 
     private async open(serverUrl: string, serverId: string): Promise<void> {
-        const win = this.owner && !this.owner.isDestroyed()
-            ? this.owner
-            : BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+        const win = windowForScene(this.owner && { window: this.owner, folder: this.ownerFolder }, {
+            isDestroyed: (window) => window.isDestroyed(),
+            folderOf: (window) => currentWorkspaceInfo(window.webContents)?.root ?? null,
+            fallback: () => BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0] ?? null,
+        });
         if (!win) {
+            // Its window closed or opened another folder while it was analysed: nobody is left to look at it.
+            log.info(`The analysis of ${this.ownerTarget} finished after its window left the folder; its server stops.`);
+            void this.stopServer(serverId).catch((error: unknown) => log.warn(`Could not stop the analysis server ${serverId}: ${String(error)}`));
             return;
         }
         const previous = this.scenes.get(win.webContents.id);
