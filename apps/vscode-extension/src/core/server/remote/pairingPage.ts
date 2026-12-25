@@ -193,19 +193,27 @@ const status=document.querySelector('#status'),code=document.querySelector('#cod
 function selectedMode(){return document.querySelector('input[name="identity"]:checked').value}
 function updateIdentityMode(){const custom=selectedMode()==='custom';nameInput.disabled=!custom;nameInput.value=custom?'':anonymousAlias;document.querySelector('#identity-hint').textContent=custom?'Use between 2 and 32 characters.':'The others will see you with this name.'}
 document.querySelectorAll('input[name="identity"]').forEach(input=>input.onchange=updateIdentityMode);
-async function prepareIdentity(){requestButton.disabled=true;status.textContent='Preparing identity...';try{const response=await fetch('/api/remote/identity',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({invitationToken})});if(!response.ok)throw new Error();const data=await response.json();identityToken=data.identityToken;anonymousAlias=data.anonymousAlias;nameInput.value=anonymousAlias;requestButton.disabled=false;status.textContent='';}catch{status.className='error';status.textContent='This invitation is not valid or is no longer available.'}}
-document.querySelector('#request').onclick=async()=>{status.textContent='Requesting access...';try{
-const mode=selectedMode(),customName=mode==='custom'?nameInput.value:'';
-const response=await fetch('/api/remote/pair/request',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({invitationToken,clientKind:'browser',identityToken,identityMode:mode,customName})});
-if(!response.ok)throw new Error();const data=await response.json();requestId=data.requestId;code.disabled=false;confirmButton.disabled=false;status.textContent='Request sent.';
-}catch{status.className='error';status.textContent='Check the name or ask for a new invitation.'}};
-const submitIdentity=requestButton.onclick;requestButton.onclick=async()=>{await submitIdentity();if(requestId){document.querySelector('#identity-step').style.display='none';requestButton.style.display='none';code.style.display='block';confirmButton.style.display='block';status.className='';status.textContent='Request sent. Enter the code the host gives you.';code.focus();}else{status.className='error';status.textContent='Check the name or ask for a new invitation.'}};
-confirmButton.onclick=async()=>{status.className='';status.textContent='Verifying...';try{
-const response=await fetch('/api/remote/pair/confirm',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({requestId,code:code.value})});
-const data=await response.json().catch(()=>({}));
-if(!response.ok)throw new Error(data.message||'The code is not valid.');
-location.replace(data.browserUrl);
-}catch(error){status.className='error';status.textContent=error.message||'The code is not valid.';code.value='';code.focus();}};
+function say(text,error){status.className=error?'error':'';status.textContent=text}
+const NO_ANSWER='The session did not answer. Check your connection and try again.';
+const REFUSALS={400:'Use a name between 2 and 32 characters.',403:'The host removed you from this session.',404:'This invitation is not valid or is no longer available.',429:'Too many people are asking to enter. Wait a few minutes and try again.'};
+/** The answer, with status 0 when there was none. */
+async function post(path,body){try{const response=await fetch(path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});return{ok:response.ok,status:response.status,data:await response.json().catch(()=>({}))}}catch{return{ok:false,status:0,data:{}}}}
+function show(step){const asking=step==='identity';document.querySelector('#identity-step').style.display=requestButton.style.display=asking?'':'none';code.style.display=confirmButton.style.display=asking?'none':'block';code.disabled=confirmButton.disabled=asking}
+async function prepareIdentity(){requestButton.disabled=true;say('Preparing identity...');const answer=await post('/api/remote/identity',{invitationToken});requestButton.disabled=answer.status===404;if(!answer.ok){say(REFUSALS[answer.status]||NO_ANSWER,true);return false}identityToken=answer.data.identityToken;anonymousAlias=answer.data.anonymousAlias;if(selectedMode()!=='custom')nameInput.value=anonymousAlias;say('');return true}
+const requestAccess=()=>{const mode=selectedMode();return post('/api/remote/pair/request',{invitationToken,clientKind:'browser',identityToken,identityMode:mode,customName:mode==='custom'?nameInput.value:''})};
+requestButton.onclick=async()=>{
+if(!identityToken&&!await prepareIdentity())return;
+requestButton.disabled=true;say('Requesting access...');let answer=await requestAccess();
+/* The identity ran out while the page was open. */
+if(answer.status===401){identityToken='';if(!await prepareIdentity())return;requestButton.disabled=true;say('Requesting access...');answer=await requestAccess()}
+requestButton.disabled=false;
+if(!answer.ok){say(REFUSALS[answer.status]||NO_ANSWER,true);return}
+identityToken='';requestId=answer.data.requestId;show('code');say('Request sent. Enter the code the host gives you.');code.value='';code.focus()};
+const OVER={409:'Your network changed since you asked. Ask to enter again.',410:'The request ran out. Ask to enter again.',429:'Too many wrong codes. Ask to enter again.'};
+confirmButton.onclick=async()=>{confirmButton.disabled=true;say('Verifying...');const answer=await post('/api/remote/pair/confirm',{requestId,code:code.value});confirmButton.disabled=false;
+if(answer.ok){location.replace(answer.data.browserUrl);return}
+if(OVER[answer.status]){requestId='';show('identity');say(OVER[answer.status],true);return}
+say(answer.status?answer.data.message||'The code is not valid.':NO_ANSWER,true);if(answer.status)code.value='';code.focus()};
 prepareIdentity();
 `;
 
