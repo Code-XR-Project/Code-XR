@@ -316,6 +316,9 @@
 - **A guest who watches a shared screen and then shares their own** no longer gets their own video back (#1270).
 - **Sharing a scene twice at once, or stopping while the link opens** (#1274): one tunnel, and none after stopping. The second one could not be stopped, and a stop could be shown as a failure or end the next share.
 - **`/code-xr share off` while the internet link opens** closes it (#1279). It said that it was already off, and the link opened later.
+- **Sharing two scenes at once the first time**: they wait for one download of `cloudflared`. Before, each spoilt the other's and neither got its link. A download that stops arriving ends after 30 seconds with a message.
+- **A full disk while a voice downloads** ends the download with its reason. Before, it could close the IDE's service or `/code-xr`.
+- **Settings of the servers**: changed twice in a row, the file could be left broken and everything went back to the defaults.
 - **Sound after a phone call**: on an iPhone or iPad, the voices of the room, the AI, the microphone and a shared screen sound again after a call, Siri or another app took the sound. Before, the page stayed silent until it was loaded again.
 - **Names with `$`** in files and projects are written as they are in the scene (#1241).
 - **Refresh of the BabiaXR examples** works, and a stored visualization whose server fails no longer says that it was launched (#1241).

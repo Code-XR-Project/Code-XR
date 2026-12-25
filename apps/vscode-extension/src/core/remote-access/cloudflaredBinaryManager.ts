@@ -45,6 +45,12 @@ export interface CloudflaredDownload {
     readonly size: string;
 }
 
+/** A network that sends nothing for this long is not going to (#1301). */
+const STALLED_MS = 30_000;
+
+/** The download under way for each file, for every scene that needs it (#1301). */
+const downloads = new Map<string, Promise<string | null>>();
+
 export class CloudflaredBinaryManager {
     private readonly binaryDirectory: string;
 
@@ -72,6 +78,15 @@ export class CloudflaredBinaryManager {
             return null;
         }
 
+        let download = downloads.get(managedPath);
+        if (!download) {
+            download = this.askAndDownload(asset, managedPath).finally(() => downloads.delete(managedPath));
+            downloads.set(managedPath, download);
+        }
+        return download;
+    }
+
+    private async askAndDownload(asset: CloudflaredAsset, managedPath: string): Promise<string | null> {
         // The consent modal appears once per installation: accepting it is
         // remembered, so later downloads (a missing binary, a version bump)
         // proceed directly with just the progress notification. Declining
@@ -224,10 +239,17 @@ export class CloudflaredBinaryManager {
                 });
                 response.pipe(output);
                 output.once('finish', () => output.close(() => resolve()));
+                // The file is closed before the caller removes it: Windows refuses an open one.
+                const fail = (error: Error) => {
+                    response.destroy();
+                    output.once('close', () => reject(error)).destroy();
+                };
                 output.once('error', reject);
-                response.once('error', reject);
+                response.once('error', fail);
+                request.setTimeout(STALLED_MS, () => fail(new Error('The download of cloudflared stopped: nothing arrived for 30 seconds. Check the connection and try again.')));
             });
-            request.once('error', reject);
+            request.setTimeout(STALLED_MS, () => request.destroy(new Error('The download of cloudflared did not start: no answer for 30 seconds.')));
+            request.on('error', reject);
         });
     }
 
