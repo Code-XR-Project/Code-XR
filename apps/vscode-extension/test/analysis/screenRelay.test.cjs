@@ -180,3 +180,20 @@ test('#1362 removed, or with the session ended, the page stops capturing the scr
     assert.deepEqual(closes({ code: 1006 }, { sessionEnded: true }), [['released', true]]);
     assert.deepEqual(closes({ code: 1006 }, {}), [['again']], 'a connection that fell comes back');
 });
+
+test('#1378 a screen that this page moved goes on following after its connection fell, and only then', () => {
+    const published = [];
+    let me = 'before';
+    const state = { follow: true, followPeerId: 'before', followTransform: { position: 1 }, streamSourceType: 'none' };
+    const { applySharedScreenState } = part('sharedState', 'applySharedScreenState', {
+        refs: { config: { labels: {} }, broadcastState: {}, managerCallbacks: { onStateChange: (shared) => published.push(shared) } }, state,
+        normalizeBroadcastState: (broadcast) => ({ ...broadcast }), ensureFaceCameraLoop: nothing, layout: nothing, refreshUi: nothing,
+        isFixedContent: () => true, getOwnPeerId: () => me, getOwnerPeerId: nothing, getScreenId: () => 'main', getDisplayName: () => 'main', cloneVector: nothing, updateStatus: nothing,
+    });
+    me = 'after';
+    applySharedScreenState({ follow: false, followPeerId: '' });
+    assert.deepEqual([state.follow, state.followPeerId, state.followTransform], [true, 'after', { position: 1 }]);
+    assert.deepEqual(published.map(({ follow, followPeerId }) => [follow, followPeerId]), [[true, 'after']], 'and the room knows');
+    applySharedScreenState({ follow: false, followPeerId: '' });
+    assert.deepEqual([state.follow, state.followTransform, published.length], [false, null, 1], 'somebody let it go');
+});
