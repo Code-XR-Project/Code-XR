@@ -387,6 +387,19 @@ export class KitRuntime implements AgentActions {
         this.chats.followWhenStarted(sessionId);
     }
 
+    /** A window of the project goes on under another chat id (`/clear`, `/resume`; #1304). False when the scene is not served here. */
+    public async chatGoesOn(from: string, to: string): Promise<boolean> {
+        if (!this.scene) {
+            return false;
+        }
+        if (this.ownerSessionId === from) {
+            this.ownerSessionId = to;
+            await this.publish();
+        }
+        this.chats.goesOn(from, to);
+        return true;
+    }
+
     public async refresh(): Promise<SceneInfo> {
         const previous = this.scene;
         if (!previous) {

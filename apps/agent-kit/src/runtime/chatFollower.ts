@@ -1,6 +1,6 @@
 import type { AgentFlowFollowInfo } from '@codexr/core/agent-context/agentActions';
 import { describeFollow, resolveFollow, type FollowCandidate, type FollowContext, type FollowResolution } from '@codexr/core/agent-flow/agentFlowFollow';
-import { openAgentFlowInScenes, waitForAgentFlowScene } from '@codexr/core/agent-flow/agentFlowService';
+import { followedAgentSessions, openAgentFlowInScenes, waitForAgentFlowScene } from '@codexr/core/agent-flow/agentFlowService';
 import { listAgentTraceSources, summarizeSource } from '@codexr/core/agent-flow/agentTraceSources';
 import { claudeCodeTranscriptFile } from '@codexr/core/agent-flow/sessionStores';
 
@@ -18,6 +18,8 @@ export interface ChatFollowerOptions {
     /** How often `followWhenStarted` looks for the chat (ms). */
     readonly pollMs?: number;
 }
+
+const CLAUDE_CODE = 'claude-code:';
 
 const sourcesOf = (target: string): FollowCandidate[] => listAgentTraceSources(target).map(summarizeSource);
 
@@ -42,13 +44,13 @@ export class ChatFollower {
      * scene's room: a page that connects later gets both in the room snapshot
      * it joins with, so it lands in Agent Flow too.
      */
-    public async follow(target: string, follow: string | null): Promise<void> {
+    public async follow(target: string, follow: string | null, show = true): Promise<void> {
         const resolution = resolveFollow(follow, sourcesOf(target), this.options.context());
         let summary = describeFollow(resolution);
         let sourceId = resolution.sourceId;
         if (sourceId) {
             const ready = await waitForAgentFlowScene(target, this.options.sceneTimeoutMs ?? 15_000);
-            const reached = ready ? openAgentFlowInScenes(target, sourceId) : 0;
+            const reached = ready ? openAgentFlowInScenes(target, sourceId, show) : 0;
             if (reached === 0) {
                 sourceId = null;
                 summary = 'Agent Flow could not be opened in this scene; it shows its default view. Pick the session in the scene\'s Analyses menu.';
@@ -75,6 +77,26 @@ export class ChatFollower {
      * until it is there, the scene stops, or another chat is asked for.
      */
     public followWhenStarted(sessionId: string): void {
+        this.whenStarted(sessionId, (target) => this.follow(target, sessionId));
+    }
+
+    /**
+     * The window of the chat `from` goes on as `to` (`/clear`, `/resume`;
+     * #1304): a scene that shows `from` shows `to` from its first message, in
+     * whatever view it is. One that shows another chat stays with it.
+     */
+    public goesOn(from: string, to: string): void {
+        const shows = (target: string | null): boolean => target !== null && followedAgentSessions(target).includes(`${CLAUDE_CODE}${from}`);
+        if (shows(this.options.target())) {
+            this.whenStarted(to, async (target) => {
+                if (shows(target)) {
+                    await this.follow(target, to, false);
+                }
+            });
+        }
+    }
+
+    private whenStarted(sessionId: string, start: (target: string) => Promise<void>): void {
         this.stopWaiting();
         this.wait = setInterval(() => {
             const target = this.options.target();
@@ -84,7 +106,7 @@ export class ChatFollower {
             }
             if (claudeCodeTranscriptFile(sessionId) && resolveFollow(sessionId, sourcesOf(target)).exact) {
                 this.stopWaiting();
-                void this.follow(target, sessionId).catch(() => undefined);
+                void start(target).catch(() => undefined);
             }
         }, this.options.pollMs ?? 1500);
         this.wait.unref();

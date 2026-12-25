@@ -27,6 +27,8 @@ const MAX_LISTEN_MS = 25_000;
 export interface AgentVoiceOptions {
     readonly root: string;
     readonly mailbox?: AgentVoiceMailbox;
+    /** The window of one chat goes on as another one (`/clear`). */
+    readonly onGoesOn?: (from: string, to: string) => Promise<void>;
 }
 
 /** What the scene shows for this chat. */
@@ -72,6 +74,7 @@ export function agentVoiceHandlers(options: AgentVoiceOptions): McpToolHandler[]
             try {
                 if (isListenerId(args['after'])) {
                     await mailbox.handOver(args['after'], session);
+                    await options.onGoesOn?.(args['after'], session).catch(() => undefined);
                 }
                 const utterance = await mailbox.wait(listenerOf(session), waitMs, controller.signal);
                 if (controller.signal.aborted && !utterance) {

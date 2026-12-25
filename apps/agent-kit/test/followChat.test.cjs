@@ -11,6 +11,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { core, createRuntime } = require('./helpers/runtimeHarness.cjs');
+const { loadTs } = require('./helpers/loadTs.cjs');
 
 const { registerAgentFlowController } = core('agent-flow/agentFlowService.ts');
 
@@ -103,6 +104,28 @@ test('another chat asked for replaces the one waited for; a new scene waits for 
     writeChat('chat-d');
     await new Promise((resolve) => { setTimeout(resolve, 40); });
     assert.deepEqual(opened, []);
+});
+
+test('#1304 after /clear the scene goes on with the window under its new id, in the view it has; another chat it shows stays', async () => {
+    await kit.analyze();
+    let shown = null;
+    unregister();
+    unregister = registerAgentFlowController({ service: { root: kit.root, open: (id) => { shown = id; opened.push(id); }, getEntity: () => ({ sourceId: shown }) }, activate: () => opened.push('shown') });
+    await follow('chat-a');
+    opened.length = 0;
+    assert.equal(await kit.runtime.chatGoesOn('chat-x', 'chat-y'), true);
+    writeChat('chat-y');
+    assert.equal(await kit.runtime.chatGoesOn('chat-a', 'chat-e'), true);
+    assert.equal(recordedOwner(), 'chat-e', 'the hook that closes the scene with its chat knows it');
+    await new Promise((resolve) => { setTimeout(resolve, 40); });
+    assert.deepEqual(opened, []);
+    writeChat('chat-e');
+    await until(() => opened.length > 0);
+    assert.deepEqual(opened, ['claude-code:chat-e'], 'the view is not changed');
+    // Without a scene here, the window that serves it is told.
+    const asked = [];
+    await loadTs('mcp/launcherCommand.ts').tellChatGoesOn({ chatGoesOn: async () => false, askOwner: async (request) => { asked.push(request); return '{}'; } }, 'a', 'b');
+    assert.deepEqual(asked, [{ tool: 'plugin_event', args: { event: 'goes-on', session: 'b', after: 'a' } }]);
 });
 
 test('answering another chat follows it, but the scene stays with the chat that opened it', async () => {

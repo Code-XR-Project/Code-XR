@@ -99,6 +99,7 @@ type PageAnswer = Awaited<ReturnType<KitRuntime['showFile']>>;
 export interface LauncherActions extends AgentActions {
     /** Follows a chat whose transcript does not exist yet. */
     followWhenStarted(sessionId: string): void;
+    chatGoesOn(from: string, to: string): Promise<boolean>;
     status(): Promise<RuntimeStatus>;
     refreshInPlace(): Promise<SceneInfo>;
     fileMetrics(options: { readonly fresh: boolean }): Promise<FileMetrics[]>;
@@ -505,6 +506,13 @@ async function askOwnerWithNews(runtime: LauncherActions, tool: string, args: Re
     return answer;
 }
 
+/** This window goes on under another chat id (`/clear`): told to the scene, also when another window serves it (#1304). */
+export async function tellChatGoesOn(runtime: LauncherActions, from: string, to: string): Promise<void> {
+    if (!await runtime.chatGoesOn(from, to)) {
+        await runtime.askOwner({ tool: EVENT_TOOL, args: { event: 'goes-on', session: to, after: from } });
+    }
+}
+
 /** What the plugin tells its server without anybody typing /code-xr: it can never open a scene (#1162). */
 export function pluginEventHandler(options: LauncherOptions, asksOwner = true): McpToolHandler {
     return {
@@ -515,7 +523,8 @@ export function pluginEventHandler(options: LauncherOptions, asksOwner = true): 
             inputSchema: {
                 type: 'object',
                 properties: {
-                    event: { type: 'string', enum: ['prompt', 'settings', 'complete', 'share'] },
+                    event: { type: 'string', enum: ['prompt', 'settings', 'complete', 'share', 'goes-on'] },
+                    after: { type: 'string' },
                     wait_ms: { type: 'number' },
                     since: { type: 'number' },
                     session: { type: 'string' },
@@ -531,6 +540,9 @@ export function pluginEventHandler(options: LauncherOptions, asksOwner = true): 
         async call(args): Promise<McpToolResult> {
             if (args['event'] === 'prompt') {
                 await options.runtime.promptSent(sessionOf(args), typeof args['prompt'] === 'string' ? args['prompt'] : '');
+            }
+            if (args['event'] === 'goes-on') {
+                await options.runtime.chatGoesOn(String(args['after'] ?? ''), sessionOf(args));
             }
             const { settings: _settings, changed: _changed, ...asked } = args;
             if (args['event'] !== 'prompt') {
