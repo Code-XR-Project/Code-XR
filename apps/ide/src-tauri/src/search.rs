@@ -251,7 +251,7 @@ fn read_searchable(path: &Path) -> Option<String> {
     if bytes[..bytes.len().min(BINARY_SNIFF_BYTES)].contains(&0) {
         return None;
     }
-    Some(String::from_utf8_lossy(&bytes).into_owned())
+    Some(crate::text_encoding::decode_text(bytes))
 }
 
 pub struct Stats {

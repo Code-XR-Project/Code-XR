@@ -25,6 +25,10 @@ import { deleteClaudeCodeChatOrExplain, type DeletedClaudeCodeChat } from './cla
 
 export const AGENT_FLOW_FOLDER = 'agent-flow';
 const REBUILD_THROTTLE_MS = 600;
+/** A long session takes longer to rebuild: the wait grows with it, so that it never takes more than a fifth of the time. */
+const REBUILD_REST = 4;
+/** How often an open session is asked whether its agent is still running. */
+const LIVE_CHECK_MS = 5_000;
 /** Dataset files kept on disk; older revisions are removed (a viewer mid-fetch still finds the previous one). */
 const KEEP_REVISIONS = 3;
 
@@ -58,6 +62,7 @@ export interface AgentFlowServiceOptions {
     staticRoot: string;
     discovery?: DiscoveryOptions;
     throttleMs?: number;
+    liveCheckMs?: number;
     now?: () => number;
     /** Without it the buildings have no floors. */
     functions?: AgentFlowFunctionProvider;
@@ -134,6 +139,8 @@ export class AgentFlowService {
     private layout: CityLayout | undefined;
     private revision = 0;
     private timer: NodeJS.Timeout | null = null;
+    private liveTimer: NodeJS.Timeout | null = null;
+    private rebuildMs = 0;
     private entity: AgentFlowEntity = { entityKind: 'agent-flow', entityId: 'main', status: 'idle', revision: 0, datasetUrl: null, sourceId: null, live: false };
     private readonly listeners = new Set<(entity: AgentFlowEntity) => void>();
     private readonly chatListeners = new Set<ChatMessagesListener>();
@@ -246,14 +253,31 @@ export class AgentFlowService {
         // Only this machine opens a session (agentFlowBridge.ts): a guest never starts a git run.
         this.forecastSource?.ensure();
         this.setEntity({ status: 'loading', sourceId: source.id, live: source.isLive(), datasetUrl: null, message: undefined });
-        this.stopFollow = source.follow((events) => {
-            this.events.push(...events);
-            this.schedule();
-        });
+        try {
+            this.stopFollow = source.follow((events) => {
+                // One by one: a long session has more events than a call takes arguments.
+                for (const event of events) { this.events.push(event); }
+                this.schedule();
+            }, () => { this.events = []; });
+        } catch (error) {
+            // Closed: a later rebuild would put an empty city where the reason is.
+            this.close(false);
+            this.setEntity({ status: 'error', live: false, message: `The agent session could not be read: ${error instanceof Error ? error.message : String(error)}` });
+            return this.entity;
+        }
         this.followMessages(source);
+        this.watchLiveness(source);
         // A session with no events yet still gets its (empty) city at once.
         this.schedule(0);
         return this.entity;
+    }
+
+    /** An agent that stops writes nothing: without asking, the scene would say LIVE for ever. */
+    private watchLiveness(source: AgentTraceSource): void {
+        this.liveTimer = setInterval(() => {
+            if (this.entity.status === 'ready' && source.isLive() !== this.entity.live) { this.schedule(0); }
+        }, this.options.liveCheckMs ?? LIVE_CHECK_MS);
+        this.liveTimer.unref?.();
     }
 
     /** #1148: asks the pages showing this scene to play the last `turns` turns of the open session again. */
@@ -269,7 +293,9 @@ export class AgentFlowService {
         this.source = null;
         this.events = [];
         this.lastDataset = null;
+        this.rebuildMs = 0;
         if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+        if (this.liveTimer) { clearInterval(this.liveTimer); this.liveTimer = null; }
         if (publish) {
             this.setEntity({ status: 'idle', sourceId: null, live: false, datasetUrl: null, message: undefined });
         }
@@ -316,12 +342,13 @@ export class AgentFlowService {
             // Only what the provider answered for is replaced: a file it could not
             // read (or left past its cap) keeps its previous floors (#465).
             if (paths === null) { this.functions = new Map(); }
+            const spelled = new Map([...this.functions.keys()].map((key) => [key.toLowerCase(), key]));
             for (const entry of entries) {
                 const key = entry.path.replace(/\\/g, '/');
                 // One entry per file whatever the spelling: a stale [] under another case would win the lookup.
-                for (const known of [...this.functions.keys()]) {
-                    if (known !== key && known.toLowerCase() === key.toLowerCase()) { this.functions.delete(known); }
-                }
+                const known = spelled.get(key.toLowerCase());
+                if (known !== undefined && known !== key) { this.functions.delete(known); }
+                spelled.set(key.toLowerCase(), key);
                 this.functions.set(key, entry);
             }
             this.schedule();
@@ -346,8 +373,9 @@ export class AgentFlowService {
         return this.rebuild();
     }
 
-    private schedule(delay = this.options.throttleMs ?? REBUILD_THROTTLE_MS): void {
-        if (this.timer || this.disposed) { return; }
+    private schedule(delay = Math.max(this.options.throttleMs ?? REBUILD_THROTTLE_MS, this.rebuildMs * REBUILD_REST)): void {
+        if (this.disposed || (this.timer && delay > 0)) { return; }
+        if (this.timer) { clearTimeout(this.timer); }
         this.timer = setTimeout(() => {
             this.timer = null;
             this.rebuild();
@@ -358,6 +386,7 @@ export class AgentFlowService {
     private rebuild(): AgentFlowDataset | null {
         const source = this.source;
         if (!source || this.disposed) { return null; }
+        const started = performance.now();
         try {
             const now = this.options.now?.() ?? Date.now();
             this.revision += 1;
@@ -389,8 +418,9 @@ export class AgentFlowService {
             const folder = path.join(this.options.staticRoot, AGENT_FLOW_FOLDER);
             fs.mkdirSync(folder, { recursive: true });
             const name = `agent-flow-${this.revision}.json`;
-            fs.writeFileSync(path.join(folder, name), JSON.stringify(dataset));
-            fs.writeFileSync(path.join(folder, 'agent-flow.json'), JSON.stringify(dataset));
+            const json = JSON.stringify(dataset);
+            fs.writeFileSync(path.join(folder, name), json);
+            fs.writeFileSync(path.join(folder, 'agent-flow.json'), json);
             this.pruneRevisions(folder);
             this.lastDataset = dataset;
             this.setEntity({ status: 'ready', revision: this.revision, datasetUrl: `/${AGENT_FLOW_FOLDER}/${name}`, live: dataset.session.live, message: undefined });
@@ -398,6 +428,8 @@ export class AgentFlowService {
         } catch (error) {
             this.setEntity({ status: 'error', message: `Agent flow could not be built: ${error instanceof Error ? error.message : String(error)}` });
             return null;
+        } finally {
+            this.rebuildMs = performance.now() - started;
         }
     }
 

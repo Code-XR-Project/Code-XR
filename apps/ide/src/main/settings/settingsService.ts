@@ -1,12 +1,13 @@
 import fs from 'node:fs/promises';
 import { replaceFile } from '@codexr/core/common/replaceFile';
-import { SerialQueue } from '@codexr/core/common/serialTasks';
+import { KeyedSerialQueue, SerialQueue } from '@codexr/core/common/serialTasks';
 import { stripJsonc } from '@codexr/mcp-config/jsonc.js';
 import {
     cleanSettings, formatSettingsFile, parseSettingsFile, resolveSettings, settingDefinition, validSettingValue,
     type SettingScope, type SettingValues,
 } from '../../shared/settings.ts';
 import type { SettingsReport } from '../../shared/api.ts';
+import { errorText } from '../../shared/errorText.ts';
 import type { Workspace } from '../workspace/workspace.ts';
 
 /**
@@ -24,6 +25,7 @@ export const FOLDER_SETTINGS_DIR = '.codexr';
 export const FOLDER_SETTINGS_PATH = `${FOLDER_SETTINGS_DIR}/settings.json`;
 
 export interface SettingsStorage {
+    /** Null when there is no file; rejects when there is one that cannot be read. */
     read(): Promise<string | null>;
     write(text: string): Promise<void>;
 }
@@ -32,11 +34,19 @@ export interface SettingsStorage {
 export function fileStorage(file: string): SettingsStorage {
     const writes = new SerialQueue();
     return {
-        read: () => fs.readFile(file, 'utf8').catch(() => null),
+        read: () => fs.readFile(file, 'utf8').catch(missingIsNull),
         write(text) {
             return writes.run(() => replaceFile(file, text));
         },
     };
+}
+
+/** Any other failure (a file held by another program) is not an empty file: writing over it would lose what it holds. */
+function missingIsNull(error: unknown): null {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return null;
+    }
+    throw error;
 }
 
 export function memoryStorage(initial: string | null = null): SettingsStorage {
@@ -76,6 +86,8 @@ export class SettingsService {
     private userRaw: Record<string, unknown> = {};
     private userError: string | null = null;
     private userWrites: Promise<void> = Promise.resolve();
+    /** Changes to one folder's file run one at a time, so each sees the one before. */
+    private readonly folderWrites = new KeyedSerialQueue<string>();
     private readonly loaded: Promise<void>;
     private readonly storage: SettingsStorage;
 
@@ -85,7 +97,14 @@ export class SettingsService {
     }
 
     async reloadUser(): Promise<void> {
-        const text = await this.storage.read();
+        let text: string | null;
+        try {
+            text = await this.storage.read();
+        } catch (error) {
+            // What was read before stays in force.
+            this.userError = `Your settings file could not be read: ${errorText(error)}`;
+            return;
+        }
         const parsed = parseSettingsFile(text ?? '');
         this.userError = parsed.error === null ? null : `Your settings file could not be read: ${parsed.error}`;
         this.userRaw = rawObject(text);
@@ -100,8 +119,10 @@ export class SettingsService {
         const errors = this.userError ? [this.userError] : [];
         let folder: SettingValues | null = null;
         if (workspace) {
-            const text = await readFolderFile(workspace);
-            const parsed = parseSettingsFile(text ?? '');
+            const parsed = await readFolderFile(workspace).then(
+                (text) => parseSettingsFile(text ?? ''),
+                (error: unknown) => ({ values: {}, error: errorText(error) }),
+            );
             folder = parsed.values;
             if (parsed.error) {
                 errors.push(`${FOLDER_SETTINGS_PATH} could not be read: ${parsed.error}`);
@@ -125,11 +146,13 @@ export class SettingsService {
             if (!workspace) {
                 throw new Error('Open a folder to change its settings.');
             }
-            const text = await readFolderFile(workspace);
-            if (text !== null && parseSettingsFile(text).error) {
-                throw new Error(`${FOLDER_SETTINGS_PATH} could not be read; fix it in the editor first.`);
-            }
-            await writeFolderFile(workspace, formatSettingsFile(applyChange(rawObject(text), key, value)));
+            await this.folderWrites.run(workspace.root, async () => {
+                const text = await readFolderFile(workspace);
+                if (text !== null && parseSettingsFile(text).error) {
+                    throw new Error(`${FOLDER_SETTINGS_PATH} could not be read; fix it in the editor first.`);
+                }
+                await writeFolderFile(workspace, formatSettingsFile(applyChange(rawObject(text), key, value)));
+            });
         } else {
             throw new Error('Unknown settings scope.');
         }
@@ -165,13 +188,13 @@ export class SettingsService {
     }
 }
 
+/** The folder's settings as text, null when it has none; rejects when there is a file that cannot be read. */
 async function readFolderFile(workspace: Workspace): Promise<string | null> {
-    try {
-        const content = await workspace.readFile(FOLDER_SETTINGS_PATH);
-        return content.kind === 'text' ? content.text : null;
-    } catch {
-        return null;
+    const content = await workspace.readFile(FOLDER_SETTINGS_PATH).catch(missingIsNull);
+    if (content && content.kind !== 'text') {
+        throw new Error('it is not a text file');
     }
+    return content?.text ?? null;
 }
 
 async function writeFolderFile(workspace: Workspace, text: string): Promise<void> {

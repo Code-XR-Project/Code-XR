@@ -8,20 +8,14 @@
  * the line numbers an edit or a read covered (the function floors) and the
  * first characters of each prompt (the turn label). Pure: no fs.
  */
-import { MAIN_ACTOR_ID, type AgentStepKind, type AgentTraceEvent, type AgentTraceLineTouch, type AgentTraceLocation } from './agentFlowModels';
-import { classifyShellCommand, grepLinePaths, searchHitsFromOutput } from './shellCommandClassifier';
-import { touchFromCreatedContent, touchFromPatch, touchFromReadWindow } from './lineTouches';
+import { MAIN_ACTOR_ID, type AgentStepKind, type AgentTraceEvent, type AgentTraceLocation } from './agentFlowModels';
+import { applyToolResult, neverRan, type StepEvent, type ToolUse } from './claudeToolResults';
+import { classifyShellCommand } from './shellCommandClassifier';
+import { lineCount } from './lineTouches';
 import { mcpServersOfToolNames, parseMcpToolName } from './mcpServers';
 import { asRecord, parseRecord, type JsonRecord as Json } from '../common/jsonRecord';
 
 const PROMPT_LABEL_MAX = 160;
-
-interface ToolUse {
-    name: string;
-    kind: AgentStepKind;
-    /** The shell command, for a Bash call (its output names a search's hits). */
-    command?: string;
-}
 
 function str(value: unknown): string | undefined {
     return typeof value === 'string' && value.length > 0 ? value : undefined;
@@ -83,20 +77,20 @@ export function slashCommandLabel(text: string): string | null {
     return args ? `${typed} ${args}` : typed;
 }
 
+/** What Claude Code records as the person's when they press Escape. */
+const INTERRUPTED = '[Request interrupted';
+
 export function isSyntheticPrompt(text: string): boolean {
     const trimmed = text.trimStart();
     return trimmed.startsWith('<local-command')
         || trimmed.startsWith('<command-')
         || trimmed.startsWith('<system-reminder>')
         || trimmed.startsWith('Caveat: The messages below')
-        || trimmed.startsWith('[Request interrupted');
+        // A background task that finished, and a `!command` the person ran in the terminal.
+        || trimmed.startsWith('<task-notification')
+        || trimmed.startsWith('<bash-')
+        || trimmed.startsWith(INTERRUPTED);
 }
-
-function linesOf(value: unknown): number {
-    return typeof value === 'string' && value.length > 0 ? value.split(/\r?\n/).length : 0;
-}
-
-type StepEvent = Extract<AgentTraceEvent, { type: 'step' }>;
 
 /** The content blocks of a message that have the given type. */
 function blocksOf(message: Json, type: string): Json[] {
@@ -108,72 +102,22 @@ function blocksOf(message: Json, type: string): Json[] {
     return blocks;
 }
 
-/** A search's hits, as the result lists them (at most 200). */
-function searchHits(result: Json): AgentTraceLocation[] {
-    let hits = Array.isArray(result.filenames) ? result.filenames.filter((f): f is string => typeof f === 'string') : [];
-    // Grep in content mode lists no filenames: its lines name them.
-    if (hits.length === 0 && result.mode === 'content' && typeof result.content === 'string') { hits = grepLinePaths(result.content); }
-    return hits.slice(0, 200).map((path) => ({ path }));
-}
-
-/** An execute step's exit status: a non-zero code or an interruption fails it. */
-function applyExecuteResult(update: StepEvent, result: Json): void {
-    const code = result.exitCode ?? result.returnCode;
-    if (typeof code === 'number') {
-        update.exitCode = code;
-        if (code !== 0) { update.status = 'failed'; }
-    } else if (result.interrupted === true) {
-        update.status = 'failed';
-    }
-}
-
-/** What a tool_result adds to its step, from the entry's `toolUseResult`. */
-function applyToolResult(update: StepEvent, tool: ToolUse, result: Json): void {
-    if (tool.kind === 'search') {
-        // Grep/Glob list their hits; a `grep -rn` or `rg` run through Bash prints them.
-        const hits = tool.command
-            ? searchHitsFromOutput(tool.command, String(result.stdout ?? '')).slice(0, 200).map((path) => ({ path }))
-            : searchHits(result);
-        if (hits.length > 0) { update.locations = hits; }
-    }
-    if (tool.name === 'Write' && result.type === 'create' && str(result.filePath)) {
-        update.created = [String(result.filePath)];
-    }
-    if (tool.kind === 'execute') { applyExecuteResult(update, result); }
-    const touch = lineTouchOf(tool, result);
-    if (touch) { update.lines = [touch]; }
-}
-
-/** The lines a Read, Edit, MultiEdit or Write result states (feeds the function floors). */
-function lineTouchOf(tool: ToolUse, result: Json): AgentTraceLineTouch | null {
-    if (tool.kind === 'read') {
-        const file = asRecord(result.file);
-        const filePath = file ? str(file.filePath) : undefined;
-        return filePath ? touchFromReadWindow(filePath, file?.startLine, file?.numLines) : null;
-    }
-    if (tool.kind !== 'write') { return null; }
-    const filePath = str(result.filePath);
-    if (!filePath) { return null; }
-    if (tool.name === 'Write' && result.type === 'create') { return touchFromCreatedContent(filePath, result.content); }
-    return touchFromPatch(filePath, result.structuredPatch);
-}
-
 /** Lines an Edit, MultiEdit or Write adds and removes, when the input says. */
 function editLineCounts(name: string, input: Json): { added?: number; removed?: number } {
     if (name === 'Edit') {
-        return { added: linesOf(input.new_string), removed: linesOf(input.old_string) };
+        return { added: lineCount(input.new_string), removed: lineCount(input.old_string) };
     }
     if (name === 'MultiEdit' && Array.isArray(input.edits)) {
         let added = 0;
         let removed = 0;
         for (const edit of input.edits) {
-            added += linesOf(asRecord(edit)?.new_string);
-            removed += linesOf(asRecord(edit)?.old_string);
+            added += lineCount(asRecord(edit)?.new_string);
+            removed += lineCount(asRecord(edit)?.old_string);
         }
         return { added, removed };
     }
     if (name === 'Write') {
-        return { added: linesOf(input.content) };
+        return { added: lineCount(input.content) };
     }
     return {};
 }
@@ -270,6 +214,8 @@ export class ClaudeCodeTranscriptParser {
     public firstCommand: string | null = null;
     /** A slash command whose turn has not opened yet: it names that turn. */
     private pendingCommand: string | null = null;
+    /** The message that ended the last turn: Claude Code writes one line per block of it. */
+    private lastMessage: string | null = null;
 
     constructor(options: ClaudeCodeParserOptions = {}) {
         this.actor = options.actor;
@@ -294,7 +240,8 @@ export class ClaudeCodeTranscriptParser {
     }
 
     public pushEntry(entry: Json): AgentTraceEvent[] {
-        const at = timeOf(entry, this.lastAt);
+        // The file's order is the real one: a clock set back must not reorder the session.
+        const at = Math.max(this.lastAt, timeOf(entry, this.lastAt));
         this.lastAt = at;
         this.sessionId ??= str(entry.sessionId) ?? null;
         this.cwd ??= str(entry.cwd) ?? null;
@@ -316,7 +263,7 @@ export class ClaudeCodeTranscriptParser {
 
     private entryEvents(entry: Json, message: Json, at: number, subagent: boolean): AgentTraceEvent[] {
         if (entry.type === 'user') { return this.userEntry(entry, message, at, subagent); }
-        if (entry.type === 'assistant') { return this.assistantEntry(message, at, subagent); }
+        if (entry.type === 'assistant') { return this.assistantEntry(message, at, subagent, str(entry.cwd)); }
         return [];
     }
 
@@ -365,7 +312,8 @@ export class ClaudeCodeTranscriptParser {
 
     /** A prompt the person typed opens a turn (closing the open one); anything else is skipped. */
     private promptEntry(entry: Json, text: string, at: number, subagent: boolean): AgentTraceEvent[] {
-        if (entry.isMeta === true || subagent) {
+        // A compact summary is the agent's own, in the middle of its work.
+        if (entry.isMeta === true || entry.isCompactSummary === true || subagent) {
             return [];
         }
         const command = slashCommandLabel(text);
@@ -373,24 +321,27 @@ export class ClaudeCodeTranscriptParser {
             // The command's turn opens when the agent answers (a local command such as /exit gets no answer).
             this.pendingCommand = command.slice(0, PROMPT_LABEL_MAX);
             this.firstCommand ??= this.pendingCommand;
-            if (!this.turnOpen) { return []; }
-            this.turnOpen = false;
-            return [{ type: 'turn-end', at }];
+            return this.closeTurn(at);
         }
         const typed = text.replace(WRAPPED_CONTEXT, ' ').replace(/\s+/g, ' ').trim();
+        if (typed.startsWith(INTERRUPTED)) { return this.closeTurn(at, 'cancelled'); }
         if (!typed || isSyntheticPrompt(typed)) {
             return [];
         }
-        const events: AgentTraceEvent[] = [];
-        if (this.turnOpen) {
-            events.push({ type: 'turn-end', at });
-        }
+        const events = this.closeTurn(at);
         this.turnOpen = true;
         this.pendingCommand = null;
         const prompt = typed.slice(0, PROMPT_LABEL_MAX);
         this.firstPrompt ??= prompt;
         events.push({ type: 'turn-start', at, prompt });
         return events;
+    }
+
+    /** The end of the open turn; nothing when none is open. */
+    private closeTurn(at: number, stopReason?: string): AgentTraceEvent[] {
+        if (!this.turnOpen) { return []; }
+        this.turnOpen = false;
+        return [stopReason ? { type: 'turn-end', at, stopReason } : { type: 'turn-end', at }];
     }
 
     /** A tool_result completes the open call it belongs to; null when none is open. */
@@ -404,33 +355,51 @@ export class ClaudeCodeTranscriptParser {
         const update: StepEvent = {
             type: 'step', at, id, kind: tool.kind, tool: tool.name, status: failed ? 'failed' : 'done', subagent,
         };
+        if (tool.cwd) { update.cwd = tool.cwd; }
+        if (failed && neverRan(tool, promptText(block.content))) { update.notRun = true; }
         if (result) {
-            if (tool.kind === 'delegate' && str(result.agentId)) {
-                this.agentCalls.set(String(result.agentId), id);
-            }
             applyToolResult(update, tool, result);
+            this.rememberAgent(id, tool, result);
         }
         this.tools.delete(id);
         return update;
     }
 
-    private assistantEntry(message: Json, at: number, subagent: boolean): AgentTraceEvent[] {
+    /** The result of an Agent call says the id its sub-agent writes under. */
+    private rememberAgent(call: string, tool: ToolUse, result: Json): void {
+        const agentId = tool.kind === 'delegate' ? str(result.agentId) : undefined;
+        if (agentId) { this.agentCalls.set(agentId, call); }
+    }
+
+    private assistantEntry(message: Json, at: number, subagent: boolean, cwd: string | undefined): AgentTraceEvent[] {
         const events: AgentTraceEvent[] = [];
-        if (!this.turnOpen && !subagent) { events.push(this.openAnsweredTurn(at)); }
+        if (!this.turnOpen && !subagent && !this.isLastMessage(message)) { events.push(this.openAnsweredTurn(at)); }
         for (const block of blocksOf(message, 'tool_use')) {
-            const id = str(block.id);
-            const name = str(block.name) ?? 'tool';
-            if (!id) {
-                continue;
-            }
-            const input = asRecord(block.input) ?? {};
-            events.push(this.toolStep(id, name, input, at, subagent));
+            const step = this.toolCall(block, at, subagent, cwd);
+            if (step) { events.push(step); }
         }
-        if (message.stop_reason === 'end_turn' && !subagent && this.turnOpen) {
-            this.turnOpen = false;
-            events.push({ type: 'turn-end', at, stopReason: 'end_turn' });
+        if (message.stop_reason === 'end_turn' && !subagent) {
+            const end = this.closeTurn(at, 'end_turn');
+            if (end.length > 0) { this.lastMessage = str(message.id) ?? null; }
+            events.push(...end);
         }
         return events;
+    }
+
+    /** Another block of the message that ended the last turn. */
+    private isLastMessage(message: Json): boolean {
+        return this.lastMessage !== null && message.id === this.lastMessage;
+    }
+
+    /** A call opens a step, remembered until its result comes. */
+    private toolCall(block: Json, at: number, subagent: boolean, cwd: string | undefined): StepEvent | null {
+        const id = str(block.id);
+        if (!id) { return null; }
+        const name = str(block.name) ?? 'tool';
+        const step = this.toolStep(id, name, asRecord(block.input) ?? {}, at, subagent);
+        this.tools.set(id, { name, kind: step.kind, command: step.command, cwd });
+        if (cwd) { step.cwd = cwd; }
+        return step;
     }
 
     /** The answer to a slash command opens its turn; a transcript picked up mid-session (or resumed) opens an unnamed one. */
@@ -441,10 +410,9 @@ export class ClaudeCodeTranscriptParser {
         return { type: 'turn-start', at, prompt };
     }
 
-    private toolStep(id: string, name: string, input: Json, at: number, subagent: boolean): AgentTraceEvent {
+    private toolStep(id: string, name: string, input: Json, at: number, subagent: boolean): StepEvent {
         const { kind, locations, title, command, created, deleted } = toolCallShape(name, input);
         const { added, removed } = editLineCounts(name, input);
-        this.tools.set(id, { name, kind, command });
         const step: StepEvent = {
             type: 'step', at, id, kind, tool: name, title, status: 'running', subagent,
         };

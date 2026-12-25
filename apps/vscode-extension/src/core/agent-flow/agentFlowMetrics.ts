@@ -57,7 +57,10 @@ function stepFileIndexes(step: MutableStep, indexByPath: Map<string, number>): n
 function countStepKind(state: TouchState, turn: AgentFlowTurn, step: MutableStep): void {
     switch (step.kind) {
         case 'read': turn.reads += 1; break;
-        case 'write': turn.writes += 1; state.writeSeqs.push(step.seq); state.lastWriteSeq = step.seq; break;
+        case 'write':
+            turn.writes += 1;
+            if (!step.noEffect) { state.writeSeqs.push(step.seq); state.lastWriteSeq = step.seq; }
+            break;
         case 'search': turn.searches += 1; break;
         case 'execute': turn.executes += 1; state.lastExecuteSeq = step.seq; break;
         default: break;
@@ -141,7 +144,7 @@ export function foldTouches(
         step.files = stepFileIndexes(step, indexByPath);
         if (step.status === 'failed') { state.failures += 1; }
         countStepKind(state, turns[step.turn], step);
-        if (TOUCHING_KINDS.has(step.kind)) { foldStepTouches(state, step, indexByPath); }
+        if (TOUCHING_KINDS.has(step.kind) && !step.noEffect) { foldStepTouches(state, step, indexByPath); }
     }
     for (const turn of turns) {
         turn.filesTouched = state.turnFiles.get(turn.index)?.size ?? 0;

@@ -3,10 +3,9 @@
  * analysis table: which files it reads, searches, edits and runs, in which
  * order, turn by turn, with the metric deltas its edits cause.
  *
- * This module is the contract shared by every producer and consumer:
- * - the normalized trace event every agent source is mapped to (ACP chats in
- *   the Code-XR IDE, Claude Code transcripts, Codex rollouts);
- * - the dataset the browser runtime draws (`agent-flow/agent-flow-<rev>.json`).
+ * The contract of every producer and consumer: the normalized trace event each
+ * agent source is mapped to (ACP chats of the IDE, Claude Code transcripts, Codex
+ * rollouts) and the dataset the browser draws (`agent-flow/agent-flow-<rev>.json`).
  *
  * Pure types and constants, no runtime imports: the IDE reads it through
  * `@codexr/core/agent-flow/agentFlowModels` and the tests from `out/`.
@@ -61,20 +60,15 @@ export interface AgentTraceHunk {
 }
 
 /**
- * Which lines of a file a step wrote (`hunks`) or looked at (`start`..`end`,
- * a Read with an offset). Function floors are lit from these; a step without
- * them lights its whole building.
+ * Which lines of a file a step wrote (`hunks`) or looked at (`start`..`end`, a Read
+ * with an offset): they light the floors. Without them the whole building is lit.
  */
 export interface AgentTraceLineTouch {
     path: string;
     hunks?: AgentTraceHunk[];
     start?: number;
     end?: number;
-    /**
-     * Identifiers on the lines the edit removed (capped): a function whose
-     * signature line was added is new unless its name was among them (then
-     * it was rewritten, not created).
-     */
+    /** Identifiers on the removed lines (capped): a function whose signature was added is new unless named here (then it was rewritten). */
     removedIdentifiers?: string[];
 }
 
@@ -97,6 +91,8 @@ export type AgentTraceEvent =
         title?: string;
         status?: AgentStepStatus;
         locations?: AgentTraceLocation[];
+        /** The folder the relative paths of the event start from, when it is not the analysed root. */
+        cwd?: string;
         /** Files created by this step (a Write to a new path, an "Add File" patch). */
         created?: string[];
         /** Files removed by this step. */
@@ -107,6 +103,8 @@ export type AgentTraceEvent =
         /** The command of an execute step. */
         command?: string;
         exitCode?: number | null;
+        /** A failed call that never ran: the person rejected it, or the agent's own checks did. */
+        notRun?: boolean;
         /** True for a step a sub-agent ran. */
         subagent?: boolean;
         /** Who ran the step: `main` (default) or a sub-agent's id (the id of its delegate step when known). */
@@ -265,6 +263,8 @@ export interface AgentFlowStep {
     line?: number;
     command?: string;
     exitCode?: number | null;
+    /** A failed call that changed nothing (a rejected edit, a `rm` that found no file): it touches no file. */
+    noEffect?: boolean;
     subagent?: boolean;
     added?: number;
     removed?: number;

@@ -22,7 +22,7 @@ import type {
     AgentFlowTurnSummary,
     AgentFlowTurnTestRun,
 } from './agentFlowTurnSummaryTypes';
-import { isTestCommand } from './shellCommandClassifier';
+import { isTestCommand } from './testCommands';
 
 /** Most test runs a summary lists (the latest are kept); the count stays exact. */
 export const TURN_SUMMARY_MAX_TESTS = 12;
@@ -77,7 +77,7 @@ function foldFileChanges(steps: AgentFlowStep[]): FileChanges {
     const changes: FileChanges = {
         created: new Set(), deleted: new Set(), transient: new Set(), recreated: new Set(), moves: [], written: new Set(),
     };
-    for (const step of steps.filter((candidate) => candidate.kind === 'write')) {
+    for (const step of steps.filter((candidate) => candidate.kind === 'write' && !candidate.noEffect)) {
         (step.deleted ?? []).forEach((index) => noteDeleted(changes, index));
         (step.created ?? []).forEach((index) => noteCreated(changes, index));
         (step.moves ?? []).forEach(([from, to]) => changes.moves.push([from, to]));
@@ -199,10 +199,14 @@ function fileRow(context: RowContext, file: number, change: AgentFlowTurnFileCha
 }
 
 /** The summary of turn `turnIndex` of `dataset`, or null when there is no such turn. */
-export function summarizeTurn(dataset: AgentFlowDataset, turnIndex: number): AgentFlowTurnSummary | null {
+export function summarizeTurn(
+    dataset: AgentFlowDataset,
+    turnIndex: number,
+    ownSteps: AgentFlowStep[] = dataset.steps.filter((step) => step.turn === turnIndex),
+): AgentFlowTurnSummary | null {
     const turn = dataset.turns.find((candidate) => candidate.index === turnIndex);
     if (!turn) { return null; }
-    const steps = dataset.steps.filter((step) => step.turn === turnIndex).sort((a, b) => a.seq - b.seq);
+    const steps = ownSteps.sort((a, b) => a.seq - b.seq);
     const seqs = new Set(steps.map((step) => step.seq));
     const changes = foldFileChanges(steps);
     const moved = netMoves(changes);
@@ -229,7 +233,7 @@ export function summarizeTurn(dataset: AgentFlowDataset, turnIndex: number): Age
 
     const diffSteps = steps.filter((step) => step.kind === 'write' && (step.added !== undefined || step.removed !== undefined));
     const tests = testRuns(steps);
-    const lastAt = steps.length ? Math.max(...steps.map((step) => step.at)) : turn.startedAt;
+    const lastAt = steps.reduce((latest, step) => Math.max(latest, step.at), steps[0]?.at ?? turn.startedAt);
     const endAt = turn.endedAt ?? lastAt;
     return {
         closed: turn.endedAt !== null || dataset.turns.some((other) => other.index > turnIndex),
@@ -252,8 +256,13 @@ export function summarizeTurn(dataset: AgentFlowDataset, turnIndex: number): Age
 
 /** Sets `summary` on every turn of the dataset (in place) and returns it. */
 export function attachTurnSummaries(dataset: AgentFlowDataset): AgentFlowDataset {
+    const byTurn = new Map<number, AgentFlowStep[]>();
+    for (const step of dataset.steps) {
+        const steps = byTurn.get(step.turn);
+        if (steps) { steps.push(step); } else { byTurn.set(step.turn, [step]); }
+    }
     for (const turn of dataset.turns) {
-        const summary = summarizeTurn(dataset, turn.index);
+        const summary = summarizeTurn(dataset, turn.index, byTurn.get(turn.index) ?? []);
         if (summary) { turn.summary = summary; }
     }
     return dataset;

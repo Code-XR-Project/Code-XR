@@ -50,6 +50,9 @@
       var target = Math.max(0, Number(height) || 0);
       if (Math.abs(target - c.heights[index]) < 1e-5 && !c.heightAnims[index]) { return false; }
       if (animate && state.motion) {
+        // Coming down already: the demolition ends it, with its rubble.
+        if (target === 0 && c.heightAnims[index]?.demolish) { return false; }
+        delete c.demolitions[index];
         c.heightAnims[index] = { from: c.heights[index], to: target, t: 0, dur: Math.max(120, durationMs || 600), ease: easeOutCubic };
         return false;
       }
@@ -133,6 +136,7 @@
       if (!c.files[index]) { return; }
       cityApi.setFoundation(c, index, true);
       if (!state.motion) { cityApi.setBuildingHeight(c, index, height, false); return; }
+      delete c.demolitions[index];
       c.heights[index] = Math.min(c.heights[index], 0.001);
       writeBuildingMatrix(c, index);
       c.heightAnims[index] = { from: c.heights[index], to: Math.max(0, height), t: 0, dur: Math.max(300, durationMs || 900), ease: easeOutBack };

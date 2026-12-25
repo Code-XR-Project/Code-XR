@@ -37,7 +37,7 @@ export interface AgentTraceSource {
      * Starts delivering events: everything so far, then appended ones.
      * Returns the stop function.
      */
-    follow(onEvents: (events: AgentTraceEvent[]) => void): () => void;
+    follow(onEvents: (events: AgentTraceEvent[]) => void, onReset?: () => void): () => void;
     /** The same for the conversation (#1224): its newest messages, then each new one. Absent where the host shows the chat itself. */
     followMessages?(onMessages: (messages: AgentChatMessage[]) => void): () => void;
     /**

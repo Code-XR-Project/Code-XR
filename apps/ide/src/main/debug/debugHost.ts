@@ -224,6 +224,10 @@ async function start(
             contents.send(DEBUG_IPC_EVENTS.debugEvent, event);
         }
     };
+    // The window closed or opened another folder while this was being prepared: nothing would show or stop the program.
+    const left = (): DebugStartResult | null => contents.isDestroyed() || workspaceOrNull(contents) !== workspace
+        ? { ok: false, missing: null, message: 'The folder changed before the program started.' }
+        : null;
     let adapter: DebugAdapter;
     let launchArguments: Record<string, unknown>;
     if (configuration.type === 'python') {
@@ -236,6 +240,10 @@ async function start(
         }
         if (command === 'missing-debugpy') {
             return { ok: false, missing: 'debugpy', message: 'Debugging Python needs debugpy, which is not in the IDE\'s Python environment yet.' };
+        }
+        const gone = left();
+        if (gone) {
+            return gone;
         }
         adapter = spawnAdapter(command.executable, command.args, 'python');
         launchArguments = {
@@ -255,6 +263,10 @@ async function start(
             python: [runtime],
         };
     } else {
+        const gone = left();
+        if (gone) {
+            return gone;
+        }
         adapter = startNodeAdapter({ runtime, log: (message) => log.info(message) });
         launchArguments = { name: configuration.name, type: 'node', request: 'launch', program, args, cwd, env, stopOnEntry: configuration.stopOnEntry };
     }

@@ -43,7 +43,8 @@
       spec.apply(dataset, raw);
       return true;
     } catch (error) {
-      if (signal?.aborted) { return false; }
+      // Overtaken: its failure is not one of what is shown now.
+      if (signal?.aborted || generation !== state.loadGeneration) { return false; }
       spec.fail(error && typeof error.message === 'string' ? error.message : String(error));
       if (options?.rethrow) { throw error; }
       return false;

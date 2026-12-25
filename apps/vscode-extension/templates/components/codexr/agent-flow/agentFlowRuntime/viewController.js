@@ -91,11 +91,18 @@
     view = null;
   }
 
+  /** The bays of a hangar, and who has which: a second sub-agent out at once needs another. */
+  function sameHangar(a, b) {
+    return a?.bays === b?.bays && Object.keys(a?.slots || {}).every(function (actor) {
+      return a.slots[actor].bay === b.slots[actor]?.bay && a.slots[actor].row === b.slots[actor]?.row;
+    });
+  }
+
   /** True when two timelines have the same crew (same lanes, same looks): their workers carry over. */
   function sameCrew(before, after) {
     var a = before?.actors || [];
     var b = after?.actors || [];
-    if (a.length !== b.length) { return false; }
+    if (a.length !== b.length || !sameHangar(before.hangar, after.hangar)) { return false; }
     return a.every(function (lane, i) {
       return lane.kind === b[i].kind && lane.color === b[i].color && lane.label === b[i].label && lane.parentActor === b[i].parentActor;
     });
@@ -115,6 +122,8 @@
     view.outside = dataset.files.map(function (file) { return isOutsideFile(file, dataset.districts); });
     // Same layout, maybe new functions: the floors are swapped in, what stood keeps standing.
     view.city.rebuildFloors(dataset.files);
+    refreshFileMarks(view);
+    refreshTurnRings(view);
     renderRefactorMarkers(view);
     var kept = sameCrew(previousTimeline, view.timeline);
     if (kept) {

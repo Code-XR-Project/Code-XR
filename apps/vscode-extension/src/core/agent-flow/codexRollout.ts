@@ -5,7 +5,8 @@
  * patch headers name the files it edits, creates and deletes. Pure: no fs.
  */
 import type { AgentTraceEvent } from './agentFlowModels';
-import { classifyShellCommand, parseApplyPatch, searchHitsFromOutput, unwrapShell } from './shellCommandClassifier';
+import { classifyShellCommand, foundNothing, parseApplyPatch, searchHitsFromOutput } from './shellCommandClassifier';
+import { commandLineOf } from './shellWords';
 import { parseCodexMcpToolName } from './mcpServers';
 import { asRecord, parseRecord, type JsonRecord as Json } from '../common/jsonRecord';
 
@@ -19,7 +20,7 @@ function parseJson(value: unknown): Json | null {
 
 function commandText(command: unknown): string | undefined {
     if (Array.isArray(command)) {
-        return unwrapShell(command.map(String));
+        return commandLineOf(command.map(String));
     }
     return str(command);
 }
@@ -52,6 +53,21 @@ function outputExitCode(output: Json | null): number | undefined {
     const metadata = asRecord(output?.metadata);
     const code = metadata?.exit_code ?? output?.exit_code;
     return typeof code === 'number' ? code : undefined;
+}
+
+/** The exit code current versions write above the output, as text (`Exit code: 1`, `Process exited with code 1`). */
+function textExitCode(output: unknown): number | undefined {
+    if (typeof output !== 'string') { return undefined; }
+    const head = output.slice(0, 1000).split(/^Output:/m)[0];
+    const match = /^(?:Exit code:|Process exited with code) (-?\d+)/m.exec(head);
+    return match ? Number(match[1]) : undefined;
+}
+
+/** How a call ended: by its exit code, or by what its text says. */
+function outputStatus(parsed: Json | null, raw: unknown): Pick<StepEvent, 'status' | 'exitCode'> {
+    const exitCode = outputExitCode(parsed) ?? textExitCode(parsed ? parsed.output : raw);
+    if (exitCode !== undefined) { return { status: exitCode === 0 ? 'done' : 'failed', exitCode }; }
+    return { status: /^(error|failed)/i.test(String(raw ?? '')) ? 'failed' : 'done' };
 }
 
 function shortTitle(command: string): string {
@@ -106,6 +122,9 @@ export class CodexRolloutParser {
     private readonly searchCommands = new Map<string, string>();
     /** MCP servers already announced. */
     private readonly mcpServers = new Set<string>();
+    /** The folder the agent works in now, and the one each open call ran in. */
+    private folder: string | undefined;
+    private readonly folders = new Map<string, string>();
     private turnOpen = false;
     private lastAt = 0;
     public sessionId: string | null = null;
@@ -122,7 +141,8 @@ export class CodexRolloutParser {
 
     public pushEntry(entry: Json): AgentTraceEvent[] {
         const parsed = Date.parse(String(entry.timestamp ?? ''));
-        const at = Number.isFinite(parsed) ? parsed : this.lastAt;
+        // The file's order is the real one: a clock set back must not reorder the session.
+        const at = Number.isFinite(parsed) ? Math.max(this.lastAt, parsed) : this.lastAt;
         this.lastAt = at;
         // Current rollouts wrap each item as {timestamp, type, payload}; early ones wrote items bare.
         const type = str(entry.type);
@@ -136,11 +156,8 @@ export class CodexRolloutParser {
 
     /** Session metadata, turn context and event messages: only a turn's end yields an event. */
     private envelopeEvents(type: string, payload: Json, at: number): AgentTraceEvent[] {
-        if (type === 'session_meta') {
-            this.sessionId ??= str(payload.id) ?? null;
-        }
         if (type !== 'event_msg') {
-            this.cwd ??= str(payload.cwd) ?? null;
+            this.readContext(type, payload);
             return [];
         }
         const kind = str(payload.type);
@@ -152,6 +169,13 @@ export class CodexRolloutParser {
             return [{ type: 'turn-end', at, stopReason: kind === 'turn_aborted' ? 'cancelled' : 'end_turn' }];
         }
         return [];
+    }
+
+    /** The session's id, and the folder it works in from here on. */
+    private readContext(type: string, payload: Json): void {
+        if (type === 'session_meta') { this.sessionId ??= str(payload.id) ?? null; }
+        this.folder = str(payload.cwd) ?? this.folder;
+        this.cwd ??= this.folder ?? null;
     }
 
     /**
@@ -219,8 +243,19 @@ export class CodexRolloutParser {
         const events: AgentTraceEvent[] = [];
         this.openTurnIfNeeded(at, events);
         const name = str(item.name) ?? (kind === 'local_shell_call' ? 'shell' : 'tool');
-        events.push(this.callStep(id, name, callArguments(kind, item), at));
+        const args = callArguments(kind, item);
+        const folder = this.folderOf(args);
+        const step = this.callStep(id, name, args, at);
+        if (folder) { this.folders.set(id, folder); step.cwd = folder; }
+        events.push(step);
         return events;
+    }
+
+    /** The folder a call runs in: its own, absolute or from the session's. */
+    private folderOf(args: Json): string | undefined {
+        const own = str(args.workdir) ?? str(args.working_directory) ?? str(args.cwd);
+        if (!own || !this.folder || /^([A-Za-z]:|[\\/])/.test(own)) { return own ?? this.folder; }
+        return `${this.folder}/${own}`;
     }
 
     private callOutput(item: Json, at: number): AgentTraceEvent[] {
@@ -231,12 +266,10 @@ export class CodexRolloutParser {
         }
         this.calls.delete(id);
         const parsedOutput = parseJson(item.output);
-        const exitCode = outputExitCode(parsedOutput);
-        const failed = exitCode !== undefined ? exitCode !== 0 : /^(error|failed)/i.test(String(item.output ?? ''));
-        const step: StepEvent = {
-            type: 'step', at, id, kind: stepKind, status: failed ? 'failed' : 'done',
-        };
-        if (exitCode !== undefined) { step.exitCode = exitCode; }
+        const step: StepEvent = { type: 'step', at, id, kind: stepKind, ...outputStatus(parsedOutput, item.output) };
+        if (foundNothing(this.searchCommands.get(id) ?? '', step.exitCode ?? 0)) { step.status = 'done'; }
+        const folder = this.folders.get(id);
+        if (folder) { step.cwd = folder; this.folders.delete(id); }
         this.addSearchHits(step, id, parsedOutput, item.output);
         return [step];
     }
@@ -250,7 +283,7 @@ export class CodexRolloutParser {
         if (hits.length > 0) { step.locations = hits.map((path) => ({ path })); }
     }
 
-    private callStep(id: string, name: string, args: Json, at: number): AgentTraceEvent {
+    private callStep(id: string, name: string, args: Json, at: number): StepEvent {
         const command = commandText(args.command) ?? commandText(args.cmd);
         const patch = patchOf(name, args, command);
         if (patch) {

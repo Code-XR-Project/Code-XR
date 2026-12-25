@@ -24,14 +24,19 @@ after(() => fs.rmSync(base, { recursive: true, force: true }));
 
 interface ToolSession { sessionId: string; cwd: string; title: string; updatedAt: string; messages: string[] }
 
-function toolAgent(store: ToolSession[], log: { loads: string[]; lists: number }) {
+function toolAgent(store: ToolSession[], log: { loads: string[]; lists: number; refuse?: boolean }) {
     let client: AgentContext | null = null;
     const update = (sessionId: string, value: unknown): Promise<void> => (client as AgentContext).notify(methods.client.session.update, { sessionId, update: value as never });
     return agent({ name: 'tool' })
         .onConnect((connection) => {
             client = connection.client;
         })
-        .onRequest(methods.agent.initialize, () => ({ protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } as never }))
+        .onRequest(methods.agent.initialize, () => {
+            if (log.refuse) {
+                throw new Error('The agent is out of order.');
+            }
+            return { protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } as never };
+        })
         .onRequest(methods.agent.session.new, ({ params }) => {
             const sessionId = `ide-${store.length + 1}`;
             store.push({ sessionId, cwd: params.cwd, title: 'From the IDE', updatedAt: new Date().toISOString(), messages: [] });
@@ -70,7 +75,7 @@ async function setup(name: string, enabled = true) {
     fs.writeFileSync(path.join(pkg, 'index.js'), '');
     const catalog = new AgentCatalog({ packagesDir: path.join(base, name, 'packages'), store: new JsonKeyValueStore(path.join(base, name, 'agents.json')), env: { PATH: '' }, platform: process.platform, execPath: process.execPath, builtinProfiles: () => Promise.resolve([]) });
     const tool: ToolSession[] = [];
-    const log = { loads: [] as string[], lists: 0 };
+    const log = { loads: [] as string[], lists: 0, refuse: false };
     const messages: AgentSessionMessage[] = [];
     const window: WindowPort = { id: 1, send: (message) => messages.push(message), isDestroyed: () => false };
     const settings = { claude: enabled, codex: false, gemini: false };
@@ -216,6 +221,43 @@ describe('chat sync with the agent\'s own tool (#953)', () => {
         assert.equal((await service.listProjects(window)).find((project) => project.current)?.sessions.length, 0);
         // The confirmation says so.
         assert.match(t('chats.sync.deleteNote', { tool: 'Claude Code' }), /stays in Claude Code/);
+    });
+
+    it('a pass where nothing moved loads no chat, however many there are', async () => {
+        const { service, window, tool, root, store } = await setup('many');
+        for (let i = 0; i < 20; i++) {
+            tool.push({ sessionId: `term-${i}`, cwd: root, title: `Chat ${i}`, updatedAt: ago(60_000), messages: ['> hi'] });
+        }
+        assert.deepEqual(await service.syncChats(window, REF), { added: 20, updated: 0 });
+        await store.flush();
+        await store.chats(root); // read once for the list, not kept
+        const load = store.load.bind(store);
+        const loaded: string[] = [];
+        store.load = (folder, id) => {
+            loaded.push(id);
+            return load(folder, id);
+        };
+        // As after a restart: the chats are on disk and none is open.
+        const chats = (service as unknown as { live: Map<string, unknown> }).live;
+        chats.clear();
+        assert.deepEqual(await service.syncChats(window, REF), { added: 0, updated: 0 });
+        assert.deepEqual(loaded, []);
+        // One moved in the tool: only that one is loaded.
+        tool[3] = { ...tool[3]!, updatedAt: ago(0) };
+        assert.deepEqual(await service.syncChats(window, REF), { added: 0, updated: 1 });
+        assert.equal(loaded.length, 1);
+    });
+
+    it('refuses a message sent before the history could be read, so its sender keeps it', async () => {
+        const { service, window, tool, root, log } = await setup('unread');
+        tool.push({ sessionId: 'term-1', cwd: root, title: 'Gone', updatedAt: ago(1000), messages: ['> hi'] });
+        await service.syncChats(window, REF);
+        const id = (await service.listProjects(window)).find((project) => project.current)?.sessions[0]?.id;
+        log.refuse = true;
+        await assert.rejects(service.prompt(window, id, 'my message', []));
+        const state = await service.get(window, id);
+        assert.deepEqual(state.items.filter((item) => item.kind === 'user'), []);
+        assert.equal(state.status, 'error');
     });
 
     it('turning sync off keeps the chats, without the marks', async () => {

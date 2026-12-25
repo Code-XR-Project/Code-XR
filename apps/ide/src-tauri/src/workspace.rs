@@ -351,7 +351,7 @@ impl Workspace {
         if bytes[..bytes.len().min(BINARY_SNIFF_BYTES)].contains(&0) {
             return Ok(json!({ "kind": "binary", "path": entry_path, "size": metadata.len() }));
         }
-        Ok(json!({ "kind": "text", "path": entry_path, "text": String::from_utf8_lossy(&bytes), "mtimeMs": mtime_ms(&metadata) }))
+        Ok(json!({ "kind": "text", "path": entry_path, "text": crate::text_encoding::decode_text(bytes), "mtimeMs": mtime_ms(&metadata) }))
     }
 
     /// #179: an image of the folder as a data: URL; null for another kind of file or one too large.
@@ -405,7 +405,9 @@ impl Workspace {
             }
         }
         // #507: a temporary file renamed over it, so a full disk or a crash never leaves it truncated.
-        crate::atomic_file::write_file(&absolute, text.as_bytes()).map_err(|error| io_error(error, "open", &absolute))?;
+        let existing = fs::read(&absolute).map_err(|error| io_error(error, "open", &absolute))?;
+        crate::atomic_file::write_file(&absolute, &crate::text_encoding::encode_text_like(text, &existing))
+            .map_err(|error| io_error(error, "open", &absolute))?;
         let after = fs::metadata(&absolute).map_err(|error| io_error(error, "stat", &absolute))?;
         Ok(json!({ "mtimeMs": mtime_ms(&after) }))
     }
@@ -1132,6 +1134,16 @@ pub mod tests {
         assert_eq!(base.read("project/docs/src/readme-link.md"), "docs");
         assert_eq!(names(&secret), vec!["key.txt"]);
         assert_eq!(base.read("project/src/main.ts"), "main");
+    }
+
+    #[test]
+    fn saves_a_latin_1_file_without_destroying_its_accents() {
+        let (_base, ws) = project("ws-latin-1");
+        let file = ws.root.join("old.c");
+        std::fs::write(&file, b"// a\xF1o\n").unwrap();
+        assert_eq!(ws.read_file(&s("old.c")).unwrap()["text"], "// a\u{F1}o\n");
+        ws.write_file(&s("old.c"), &s("// a\u{F1}os\n"), &Value::Null).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"// a\xF1os\n");
     }
 
     #[test]

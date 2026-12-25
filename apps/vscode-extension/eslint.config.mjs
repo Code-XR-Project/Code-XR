@@ -214,7 +214,7 @@ export default [{
 }, {
     // The browser harnesses ship callbacks to Playwright's page.evaluate, which
     // run in the page: there, and only there, window and document exist.
-    files: ["test/runners/run-*-harness.cjs"],
+    files: ["test/runners/run-*-harness.cjs", "test/helpers/*Scenario.cjs"],
     languageOptions: {
         globals: { window: "readonly", document: "readonly" },
     },

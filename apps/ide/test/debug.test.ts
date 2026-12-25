@@ -323,3 +323,49 @@ describe('Debug sessions, end to end (#180)', () => {
         }
     });
 });
+
+describe('Debug session start-up', () => {
+    it('sends a breakpoint set while the program is starting', async () => {
+        const { client, adapter } = pipe();
+        const sent: { path: string; lines: unknown }[] = [];
+        let launch: Record<string, unknown> | null = null;
+        const breakpoints = new Map([['a.js', [1]], ['b.js', [2]]]);
+        adapter.onMessage = (message) => {
+            const answer = (request: Record<string, unknown>, body: unknown): void =>
+                adapter.send({ seq: 1, type: 'response', request_seq: request['seq'], command: request['command'], success: true, body });
+            switch (message['command']) {
+                case 'initialize':
+                    answer(message, { supportsConfigurationDoneRequest: true });
+                    break;
+                case 'launch':
+                    launch = message;
+                    adapter.send({ seq: 2, type: 'event', event: 'initialized' });
+                    break;
+                case 'setBreakpoints': {
+                    const args = message['arguments'] as { source: { path: string }; lines: unknown };
+                    sent.push({ path: args.source.path, lines: args.lines });
+                    if (args.source.path === 'b.js') {
+                        // The person clicks the margin of the file that was sent first.
+                        breakpoints.set('a.js', [1, 3]);
+                        void session.setBreakpoints('a.js', [1, 3]);
+                    }
+                    answer(message, { breakpoints: [] });
+                    break;
+                }
+                case 'configurationDone':
+                    answer(message, {});
+                    answer(launch ?? {}, {});
+                    break;
+                default:
+                    answer(message, {});
+            }
+        };
+        const session = new DebugSession({
+            id: 1, name: 'test', type: 'node', adapter: { adapterId: 'test', transport: client, kill: () => undefined }, launchArguments: {},
+            breakpoints, toAbsolute: (file) => file, toWorkspace: (file) => file, emit: () => undefined, log: () => undefined,
+        });
+        await session.start();
+        assert.deepEqual(sent.filter((request) => request.path === 'a.js').at(-1), { path: 'a.js', lines: [1, 3] });
+        await session.stop();
+    });
+});
