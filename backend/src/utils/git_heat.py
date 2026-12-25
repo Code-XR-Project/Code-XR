@@ -41,6 +41,9 @@ def _git(args: Sequence[str], cwd: str) -> str | None:
             # Literal: `:name.py` or `[id].tsx` is a file name here, not a pattern.
             ['git', '--literal-pathspecs', *args],
             cwd=cwd,
+            # This runs after every save: with its optional lock, `git status`
+            # made a checkout or a commit of the person fail at that moment.
+            env={**os.environ, 'GIT_OPTIONAL_LOCKS': '0'},
             capture_output=True,
             text=True,
             encoding='utf-8',
