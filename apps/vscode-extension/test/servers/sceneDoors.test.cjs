@@ -99,6 +99,17 @@ test('a public name that points at this computer opens nothing (DNS rebinding)',
     assert.equal(await upgrade(port, '/codexr-room', { host: `localhost:${port}`, origin: `http://localhost:${port}` }), 'open');
 }));
 
+test('a folder whose name starts like the scene\'s is not part of the scene', () => withScene(async ({ port }) => {
+    const host = `localhost:${port}`;
+    for (const url of ['/..%2fshop-private/keys.txt', '/%2e%2e%2fshop-private%2fkeys.txt', '/..%5cshop-private%5ckeys.txt']) {
+        const answer = await request(port, url, { host });
+        assert.doesNotMatch(answer.text, /^private$/, url);
+        assert.ok([403, 404].includes(answer.status), `${url}: ${answer.status}`);
+    }
+    assert.equal((await request(port, '/data.json', { host })).status, 200);
+    assert.equal((await request(port, '/%', { host })).status, 400, 'an address that is not one is the asker\'s mistake');
+}));
+
 test('an address no browser would write is refused, and the server goes on', () => withScene(async ({ port }) => {
     const host = `localhost:${port}`;
     const thrown = [];
