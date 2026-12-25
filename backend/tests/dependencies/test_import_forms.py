@@ -400,6 +400,15 @@ class NameTests(ImportFormsCase):
             "lib/main.dart": "import 'package:shop/shop.dart';\nclass A extends Base {}\n",
         }), {("lib/main.dart", "lib/src/base.dart", "inheritance")})
 
+    def test_a_piece_of_a_dart_library_uses_its_names(self):
+        """What json_serializable and freezed write: `class _User implements User` is not of a package called User."""
+        files = {"lib/user.dart": "part 'user.g.dart';\nclass User {}\n",
+                 "lib/user.g.dart": "part of 'user.dart';\n\nclass _User implements User {}\nclass _Other extends User {}\n"}
+        self.assertEqual(self.named(files), {("lib/user.g.dart", "lib/user.dart", "inheritance")})
+        edges, externals = self.graph(files)
+        self.assertEqual(edges, {("lib/user.dart", "lib/user.g.dart"), ("lib/user.g.dart", "lib/user.dart")})
+        self.assertEqual(externals, set())
+
     def test_the_files_of_a_go_package_and_what_nuxt_imports(self):
         self.assertEqual(self.named({
             "go.mod": "module example.com/shop\n", "main.go": 'package main\n\nimport "errors"\n\nfunc main() {\n'

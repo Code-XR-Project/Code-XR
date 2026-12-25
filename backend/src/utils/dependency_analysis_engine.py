@@ -221,6 +221,8 @@ _JS_IMPORTS = [
     _REQUIRE_PATTERN,
 ]
 _SCRIPT_LANGUAGES = {"JavaScript", "TypeScript", "Vue"}
+# The file is a piece of that one and uses its names. It is no import: that one already names this file.
+_DART_PART_OF = re.compile(r'(?m)^[ \t]*part[ \t]+of[ \t]+[\'"]([^\'"\n]+)[\'"]')
 _RUBY_RELATIVE = re.compile(r'(?m)^[ \t]*require_relative[ \t(]+[\'"]([^\'"\n]+)[\'"]')
 _LANGUAGE_IMPORTS = {
     "PHP": [
@@ -268,6 +270,8 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
             yield _TAKEN_NAMES, f"{reference}\t{' '.join(taken)}", "exact", 0
     else:
         imports = _LANGUAGE_IMPORTS.get(language, []) + IMPORT_PATTERNS
+        for match in _DART_PART_OF.finditer(text) if language == "Dart" else ():
+            yield _TAKEN_NAMES, f"{match.group(1)}\t", "exact", match.start(1)
     for kind, pattern in imports + INHERITANCE_PATTERNS:
         if pattern is _COLON_BASE_PATTERN and language in _NO_COLON_BASES:
             continue
@@ -803,7 +807,7 @@ def _normalize_reference(reference: str) -> list[str]:
 _IMPORT_RELATIONS = {"import", "include", "require"}
 # Languages where a file only calls or extends what it imports by name.
 _IMPORTS_WHAT_IT_USES = {"Python", "JavaScript", "TypeScript", "Vue", "Go", "Rust", "Dart"}
-# Not a relation: the names that a script takes from its imports.
+# Not a relation: the names that a script takes from its imports, and the library that a piece of Dart is of.
 _TAKEN_NAMES = "names"
 
 
@@ -854,7 +858,11 @@ def _resolve_targets(
     language = get_metric_language(importer)
     # A script without a single import shares its names with the page's other scripts.
     if language in _IMPORTS_WHAT_IT_USES and (imported or language != "JavaScript"):
-        reached = dict.fromkeys(node_id for files, _certain in imported.values() for node_id in files)
+        used = [files for files, _certain in imported.values()]
+        if language == "Dart":
+            used += [project.files_of(value.partition("\t")[0], importer)[0]
+                     for relation, value, *_rest in targets if relation == _TAKEN_NAMES]
+        reached = dict.fromkeys(node_id for files in used for node_id in files)
         reached.pop(source_id, None)
         names = _names_of_files(reached, project.path_by_node)
         automatic = project.used_without_import(importer, language)
