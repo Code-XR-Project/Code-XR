@@ -1,0 +1,33 @@
+"""Counts that went wrong in ordinary code, found by comparing the metrics of real projects with the syntax tree
+of each language (Python's ast, the TypeScript compiler, gocyclo and gocognit). Counted by hand here.
+"""
+
+import sys
+import unittest
+from pathlib import Path
+
+TOOLS = Path(__file__).resolve().parents[2] / 'src' / 'tools'
+if str(TOOLS) not in sys.path:
+    sys.path.insert(0, str(TOOLS))
+
+from code_metrics import LANGUAGES, analyze_source  # noqa: E402
+
+
+def only(language, source):
+    found = analyze_source(source, LANGUAGES[language])[0]
+    assert len(found) == 1, [func.name for func in found]
+    return found[0]
+
+
+class ArmTests(unittest.TestCase):
+    def test_arms_whose_pattern_ends_in_a_brace(self):
+        for language, source in (
+                ('Rust', 'fn f(e: E) -> i32 { match e { E::A { .. } => 1, E::B { x } => x, _ => 3 } }'),
+                ('C#', 'class A { int F(string s) => s switch { { Length: > 3 } => 1, null => 2, _ => 3 }; }'),
+                ('Kotlin', 'fun f(a: List<Int>) = when {\n a.any { it > 1 } -> 1\n a.isEmpty() -> 2\n else -> 3\n}'),
+                ('PowerShell', 'function f($a) { switch ($a) {\n { $_ -gt 3 } { 1 }\n { $_ -gt 2 } { 2 }\n default { 4 } } }')):
+            self.assertEqual(only(language, source).complexity, 3, language)
+
+
+if __name__ == '__main__':
+    unittest.main()

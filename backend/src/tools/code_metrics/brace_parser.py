@@ -216,8 +216,7 @@ class BraceParser:
                 func.own(token, self.context_cdepth())
                 if is_decision(self.lang, tokens, index):
                     func.complexity += 1
-                if (text in self.block.arm_separators and self.level == 0
-                        and self.text(index - 1) not in ('else', 'default', '_', '}')):
+                if text in self.block.arm_separators and self.level == 0 and self._opens_arm(index):
                     func.complexity += 1
 
             if token.kind == 'op':
@@ -269,6 +268,14 @@ class BraceParser:
             if closed.func is not None:
                 self._finish_function(closed.func)
         return sorted(self.functions, key=lambda f: (f.start_line, f.name))
+
+    def _opens_arm(self, index: int) -> bool:
+        """An arm of a switch or a match that is not the default one."""
+        before = self.text(index - 1)
+        if self.t[index].text == '{' and before in ('{', '}'):
+            # PowerShell's `{ $_ -gt 5 } { ... }`: the condition is a block too, and does not count
+            return before == '}' and self.t[index - 1].end_line == self.t[index].line
+        return before not in ('else', 'default', '_')
 
     def _ends_expression(self, text: str) -> bool:
         """The token closes what is around an expression-bodied function, so it is not part of it."""
