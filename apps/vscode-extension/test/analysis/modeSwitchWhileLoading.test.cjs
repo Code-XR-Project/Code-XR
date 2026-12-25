@@ -110,3 +110,43 @@ test('leaving the comparison in its first frame does not take the table from the
     await Promise.race([drawing, settle()]);
     assert.deepEqual(told, [], 'the classic chart is neither hidden nor taken from the controller');
 });
+
+test('an exported comparison is titled with the revisions it was asked for', async () => {
+    const answers = {};
+    const gitData = {
+        references: { sources: ['one', 'two', 'three'].map((id) => ({ id, kind: 'gitRef', label: id, itemCount: 1, payloadUrl: `./${id}.json` })) },
+        workingCopyPayloadUrl: './working-copy.json',
+    };
+    const shown = [];
+    const { runtime, sandbox } = comparisonScene({
+        CodeXRCollaborationRuntime: { getClient: () => ({ isOfflineExport: () => true, getOfflineExportManifest: () => ({ gitData }) }) },
+        fetch: (url) => (answers[url] ||= deferred()).promise,
+    });
+    sandbox.CodeXRAnalysisModeRuntime.getState = () => ({ mode: 'single' });
+    const answer = (id) => answers[`./${id}.json`].resolve({ ok: true, json: async () => [{ comparisonKey: id, totalLines: 1 }] });
+    const pick = (left, right) => {
+        Object.assign(runtime.__testing.state.selected, { left, right });
+        runtime.__testing.startComparison();
+    };
+    const titles = () => { const { result } = runtime.getState(); return result && [result.left, result.right].map((side) => `${side.source.id} ${side.url}`); };
+
+    pick('one', 'two');
+    runtime.__testing.state.selected.left = 'three';
+    answer('one'); answer('two');
+    await settle();
+    shown.push(...titles());
+    assert.deepEqual(shown, ['one ./one.json', 'two ./two.json'], 'a revision picked while it loads is not the title of this one');
+
+    // Asked twice, the first answer last: the last question stays.
+    delete answers['./one.json']; delete answers['./two.json'];
+    pick('one', 'two');
+    const slow = { ...answers };
+    delete answers['./two.json'];
+    pick('three', 'two');
+    answer('three'); answer('two');
+    await settle();
+    slow['./one.json'].resolve({ ok: true, json: async () => [{ comparisonKey: 'one' }] });
+    slow['./two.json'].resolve({ ok: true, json: async () => [{ comparisonKey: 'two' }] });
+    await settle();
+    assert.deepEqual(titles(), ['three ./three.json', 'two ./two.json']);
+});

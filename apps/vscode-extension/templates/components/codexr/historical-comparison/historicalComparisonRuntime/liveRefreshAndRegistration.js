@@ -324,6 +324,7 @@
       buildOfflineDelta: buildOfflineDelta,
       synthesizeOfflineHistoricalReferences: synthesizeOfflineHistoricalReferences,
       showSourceSelection: showSourceSelection,
+      startComparison: startComparison,
       state: state
     }
   };
