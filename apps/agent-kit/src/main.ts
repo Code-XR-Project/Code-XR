@@ -162,7 +162,7 @@ async function status(line: CommandLine): Promise<number> {
     const storageDir = storageDirOf();
     const paths = projectPaths(storageDir, line.root);
     const scene = await findScene(paths.sceneFile);
-    const python = new PythonEnvStorage({ globalStorageUri: { fsPath: storageDir } }).isVenvValid();
+    const python = new PythonEnvStorage({ globalStorageUri: { fsPath: storageDir } }).isSetUp();
     const { link: _link, ...shown } = scene ?? {};
     const report = { project: line.root, storage: paths.workspaceStorageDir, pythonReady: python, scene: scene && shown };
     if (line.json) {

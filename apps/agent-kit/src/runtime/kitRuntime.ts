@@ -283,9 +283,9 @@ export class KitRuntime implements AgentActions {
         });
     }
 
-    /** Whether the Code-XR Python environment exists. */
+    /** Whether the Code-XR Python environment is there, whole: one that was cut short has no record. */
     public pythonReady(): boolean {
-        return new PythonEnvStorage(this.context).isVenvValid();
+        return new PythonEnvStorage(this.context).isSetUp();
     }
 
     /** Creates (or repairs) the Python environment. Only call after the person agreed: it downloads packages. */

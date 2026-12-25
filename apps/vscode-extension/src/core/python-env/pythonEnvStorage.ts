@@ -100,6 +100,11 @@ export class PythonEnvStorage {
         return isValid;
     }
 
+    /** Set up to the end: the record is written last, so a set-up that was cut short has none (its packages are missing). */
+    public isSetUp(): boolean {
+        return this.isVenvValid() && fs.existsSync(this.stateFilePath);
+    }
+
     /**
      * Delete the virtual environment and metadata
      */
