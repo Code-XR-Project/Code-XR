@@ -189,7 +189,9 @@ export function renderPairingPage(invitationToken: string): string {
 <p class="footnote">Temporary link · the host can revoke it at any time</p>`;
 
     const script = `
-const invitationToken=${tokenLiteral};let requestId='',identityToken='',anonymousAlias='';
+const invitationToken=${tokenLiteral},KEPT='codexr:asked:'+invitationToken;let requestId='',identityToken='',anonymousAlias='';
+/* A phone may drop the page while its owner reads the code in another app (#1384). */
+function keep(id){requestId=id;try{if(id)sessionStorage.setItem(KEPT,id);else sessionStorage.removeItem(KEPT)}catch{}}
 const status=document.querySelector('#status'),code=document.querySelector('#code'),confirmButton=document.querySelector('#confirm'),nameInput=document.querySelector('#name'),requestButton=document.querySelector('#request');
 function selectedMode(){return document.querySelector('input[name="identity"]:checked').value}
 function updateIdentityMode(){const custom=selectedMode()==='custom';nameInput.disabled=!custom;nameInput.value=custom?'':anonymousAlias;document.querySelector('#identity-hint').textContent=custom?'Use between 2 and 32 characters.':'The others will see you with this name.'}
@@ -209,13 +211,14 @@ requestButton.disabled=true;say('Requesting access...');let answer=await request
 if(answer.status===401){identityToken='';if(!await prepareIdentity())return;requestButton.disabled=true;say('Requesting access...');answer=await requestAccess()}
 requestButton.disabled=false;
 if(!answer.ok){say(REFUSALS[answer.status]||NO_ANSWER,true);return}
-identityToken='';requestId=answer.data.requestId;show('code');say('Request sent. Enter the code the host gives you.');code.value='';code.focus()};
+identityToken='';keep(answer.data.requestId);show('code');say('Request sent. Enter the code the host gives you.');code.value='';code.focus()};
 const OVER={409:'Your network changed since you asked. Ask to enter again.',410:'The request ran out. Ask to enter again.',429:'Too many wrong codes. Ask to enter again.'};
 confirmButton.onclick=async()=>{confirmButton.disabled=true;say('Verifying...');const answer=await post('/api/remote/pair/confirm',{requestId,code:code.value});confirmButton.disabled=false;
-if(answer.ok){location.replace(answer.data.browserUrl);return}
-if(OVER[answer.status]){requestId='';show('identity');say(OVER[answer.status],true);return}
+if(answer.ok){keep('');location.replace(answer.data.browserUrl);return}
+if(OVER[answer.status]){keep('');show('identity');say(OVER[answer.status],true);return}
 say(answer.status?answer.data.message||'The code is not valid.':NO_ANSWER,true);if(answer.status)code.value='';code.focus()};
-prepareIdentity();
+try{requestId=sessionStorage.getItem(KEPT)||''}catch{}
+if(requestId){show('code');say('Enter the code the host gives you.')}else prepareIdentity();
 `;
 
     return shell('Join Code-XR', body, script);
