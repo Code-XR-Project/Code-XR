@@ -15,6 +15,7 @@ import {
 } from './agentFlowModels';
 import { relativeToRoot, titleRelativeToRoot } from './agentFlowPaths';
 import { mcpServerKey, mcpServerLabel } from './mcpServers';
+import { failedWithoutEffect } from './shellCommandClassifier';
 
 export interface MutableStep extends AgentFlowStep {
     paths: string[];
@@ -26,6 +27,8 @@ export interface MutableStep extends AgentFlowStep {
     hitPaths: string[];
     /** An MCP step's server and tool, as the event named them. */
     mcpRef?: { server: string; tool: string };
+    /** It failed before running (see the event's `notRun`). */
+    notRun?: boolean;
 }
 
 type StepEvent = Extract<AgentTraceEvent, { type: 'step' }>;
@@ -57,15 +60,16 @@ function openTurn(state: FoldState, at: number, prompt: string): AgentFlowTurn {
     return turn;
 }
 
-function currentTurn(state: FoldState, at: number): AgentFlowTurn {
+function currentTurn(state: FoldState, at: number, background: boolean): AgentFlowTurn {
     const last = state.turns[state.turns.length - 1];
-    return last && last.endedAt === null ? last : openTurn(state, at, '');
+    // A sub-agent left working in the background goes on after the turn ended: it is not a new turn.
+    return last && (last.endedAt === null || background) ? last : openTurn(state, at, '');
 }
 
-function resolvePaths(state: FoldState, locations: ReadonlyArray<{ path: string }> | undefined): string[] {
+function resolvePaths(state: FoldState, cwd: string | undefined, locations: ReadonlyArray<{ path: string }> | undefined): string[] {
     const out: string[] = [];
     for (const location of locations ?? []) {
-        const rel = relativeToRoot(state.root, location.path);
+        const rel = relativeToRoot(state.root, location.path, cwd);
         if (rel === null) { state.outside += 1; continue; }
         if (!out.includes(rel)) { out.push(rel); }
     }
@@ -73,20 +77,20 @@ function resolvePaths(state: FoldState, locations: ReadonlyArray<{ path: string 
 }
 
 /** Search hits as root-relative paths; a hit outside the root is not a miss worth a warning. */
-function resolveHits(state: FoldState, hits: readonly string[] | undefined): string[] {
+function resolveHits(state: FoldState, cwd: string | undefined, hits: readonly string[] | undefined): string[] {
     const out: string[] = [];
     for (const hit of hits ?? []) {
-        const rel = relativeToRoot(state.root, hit);
+        const rel = relativeToRoot(state.root, hit, cwd);
         if (rel !== null && !out.includes(rel)) { out.push(rel); }
     }
     return out;
 }
 
 /** Line touches with root-relative paths; those outside the root are dropped. */
-function resolveLineTouches(state: FoldState, touches: ReadonlyArray<AgentTraceLineTouch> | undefined): AgentTraceLineTouch[] {
+function resolveLineTouches(state: FoldState, cwd: string | undefined, touches: ReadonlyArray<AgentTraceLineTouch> | undefined): AgentTraceLineTouch[] {
     const out: AgentTraceLineTouch[] = [];
     for (const touch of touches ?? []) {
-        const rel = relativeToRoot(state.root, touch.path);
+        const rel = relativeToRoot(state.root, touch.path, cwd);
         if (rel !== null) { out.push({ ...touch, path: rel }); }
     }
     return out;
@@ -189,20 +193,24 @@ function appendUnique(target: string[], values: string[]): void {
     }
 }
 
+/** An update can be the first to say what the call does: a card opened as `other` that turns out to be an edit. */
+function applyStepKind(step: MutableStep, event: StepEvent): void {
+    const vague = step.kind === 'other' || step.kind === 'execute';
+    if ((vague && event.kind !== 'other' && event.kind !== 'execute') || event.kind === 'delegate') { step.kind = event.kind; }
+}
+
 /** A second event with the same id updates the step instead of adding one. */
 function updateStep(state: FoldState, existing: MutableStep, event: StepEvent): void {
-    if (event.status) { existing.status = event.status; }
+    applyStepKind(existing, event);
     if (event.title) { existing.title = titleRelativeToRoot(state.root, event.title); }
-    if (event.exitCode !== undefined) { existing.exitCode = event.exitCode; }
-    if (event.command) { existing.command = event.command; }
-    if (event.added !== undefined) { existing.added = event.added; }
-    if (event.removed !== undefined) { existing.removed = event.removed; }
+    applyOutcome(existing, event);
     // An update that only now names its files (search hits, a diff) adds them.
-    appendUnique(existing.paths, resolvePaths(state, event.locations));
-    appendUnique(existing.createdPaths, resolvePaths(state, asLocations(event.created)));
-    appendUnique(existing.hitPaths, resolveHits(state, event.hits));
+    appendUnique(existing.paths, resolvePaths(state, event.cwd, event.locations));
+    appendUnique(existing.createdPaths, resolvePaths(state, event.cwd, asLocations(event.created)));
+    appendUnique(existing.deletedPaths, resolvePaths(state, event.cwd, asLocations(event.deleted)));
+    appendUnique(existing.hitPaths, resolveHits(state, event.cwd, event.hits));
     // A result that states the lines (a patch, a read window) replaces what the call guessed.
-    const touches = resolveLineTouches(state, event.lines);
+    const touches = resolveLineTouches(state, event.cwd, event.lines);
     if (touches.length > 0) {
         const named = new Set(touches.map((touch) => touch.path));
         existing.lineTouches = [...existing.lineTouches.filter((touch) => !named.has(touch.path)), ...touches];
@@ -214,18 +222,29 @@ function updateStep(state: FoldState, existing: MutableStep, event: StepEvent): 
     }
 }
 
+/** How the call is going: what an update says of it wins. */
+function applyOutcome(existing: MutableStep, event: StepEvent): void {
+    if (event.status) { existing.status = event.status; }
+    if (event.exitCode !== undefined) { existing.exitCode = event.exitCode; }
+    if (event.command) { existing.command = event.command; }
+    if (event.notRun) { existing.notRun = true; }
+    if (event.added !== undefined) { existing.added = event.added; }
+    if (event.removed !== undefined) { existing.removed = event.removed; }
+}
+
 /** The optional fields of a new step, copied only when the event carries them. */
 function applyStepExtras(step: MutableStep, event: StepEvent, actor: AgentFlowActor): void {
     const line = event.locations?.find((loc) => loc.line !== undefined)?.line;
     if (line !== undefined) { step.line = line; }
     if (event.command) { step.command = event.command; }
     if (event.exitCode !== undefined) { step.exitCode = event.exitCode; }
+    if (event.notRun) { step.notRun = true; }
     if (event.subagent || actor.index > 0) { step.subagent = true; }
 }
 
 function addStep(state: FoldState, event: StepEvent): void {
-    const turn = currentTurn(state, event.at);
     const actor = actorFor(state, event.actor, event.actorLabel);
+    const turn = currentTurn(state, event.at, actor.index > 0);
     const step: MutableStep = {
         actor: actor.index,
         seq: state.steps.length,
@@ -236,11 +255,11 @@ function addStep(state: FoldState, event: StepEvent): void {
         title: event.title ? titleRelativeToRoot(state.root, event.title) : (event.tool ?? event.kind),
         status: event.status ?? 'running',
         files: [],
-        paths: resolvePaths(state, event.locations),
-        createdPaths: resolvePaths(state, asLocations(event.created)),
-        deletedPaths: resolvePaths(state, asLocations(event.deleted)),
-        lineTouches: resolveLineTouches(state, event.lines),
-        hitPaths: resolveHits(state, event.hits),
+        paths: resolvePaths(state, event.cwd, event.locations),
+        createdPaths: resolvePaths(state, event.cwd, asLocations(event.created)),
+        deletedPaths: resolvePaths(state, event.cwd, asLocations(event.deleted)),
+        lineTouches: resolveLineTouches(state, event.cwd, event.lines),
+        hitPaths: resolveHits(state, event.cwd, event.hits),
     };
     applyStepExtras(step, event, actor);
     if (event.spawns) { step.spawns = linkSpawn(state, event.spawns, actor.index, step.seq); }
@@ -272,6 +291,25 @@ function foldEvent(state: FoldState, event: AgentTraceEvent): void {
     }
 }
 
+/**
+ * A step says what it will do when it starts; once it failed without doing it
+ * (a rejected edit, a file that is not there), what it said is taken back: no
+ * file created, deleted, written or read. A shell line that got part of its
+ * work done keeps it.
+ */
+function dropEffectsOfFailures(steps: MutableStep[]): void {
+    for (const step of steps) {
+        if (step.status !== 'failed' || !['read', 'write', 'search', 'execute'].includes(step.kind)) { continue; }
+        if (step.command && !step.notRun && !failedWithoutEffect(step.command)) { continue; }
+        step.noEffect = true;
+        step.createdPaths = [];
+        step.deletedPaths = [];
+        step.lineTouches = [];
+        delete step.added;
+        delete step.removed;
+    }
+}
+
 export function foldTraceEvents(root: string, agentLabel: string, events: ReadonlyArray<AgentTraceEvent>): FoldedTrace {
     const main: AgentFlowActor = {
         index: 0, id: MAIN_ACTOR_ID, label: agentLabel || 'Agent', kind: 'main',
@@ -296,5 +334,6 @@ export function foldTraceEvents(root: string, agentLabel: string, events: Readon
         .sort((a, b) => a.event.at - b.event.at || a.order - b.order)
         .map((entry) => entry.event);
     for (const event of ordered) { foldEvent(state, event); }
+    dropEffectsOfFailures(state.steps);
     return state;
 }

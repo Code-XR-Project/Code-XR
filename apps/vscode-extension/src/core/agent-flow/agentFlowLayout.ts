@@ -29,6 +29,8 @@ export interface CityLayout {
     districts: Array<LayoutRect & { path: string; depth: number }>;
     /** The strip reserved for files outside the base layout, when any were placed. */
     extraStrip: LayoutRect | null;
+    /** The files of the city itself (not of the strip), in their order: a rebuild keeps this choice. */
+    basePaths: string[];
 }
 
 interface DirNode {
@@ -42,6 +44,8 @@ interface DirNode {
 const DISTRICT_PADDING = 0.035;
 const FILE_GAP = 0.012;
 const EXTRA_STRIP_RATIO = 0.16;
+/** Files the strip has room for before its cells shrink; then it doubles, so arrivals move it only at 24, 48, 96... */
+const STRIP_FIRST_CAPACITY = 24;
 /** The rise of each folder level's plate (babia's zone elevation), metres. */
 export const PLATE_HEIGHT = 0.014;
 /** How far the city may be stretched on one axis to fill the table (babia fits x and z separately). */
@@ -300,9 +304,12 @@ function layoutExtraStrip(
     box: { width: number; depth: number },
     files: CityLayout['files'],
 ): LayoutRect {
-    // A plain grid, in arrival order: a new file must never move an old one.
+    // A plain grid, in arrival order, with cells sized for a capacity and not
+    // for the count: a new file does not move the old ones while there is room.
     const inner = inset(stripRect, DISTRICT_PADDING);
-    const cell = Math.min(0.22, Math.sqrt((inner.w * inner.d) / Math.max(1, extra.length)) * 0.88);
+    let capacity = STRIP_FIRST_CAPACITY;
+    while (capacity < extra.length) { capacity *= 2; }
+    const cell = Math.min(0.22, Math.sqrt((inner.w * inner.d) / capacity) * 0.88);
     const perColumn = Math.max(1, Math.floor(inner.d / cell));
     extra.forEach((file, index) => {
         const column = Math.floor(index / perColumn);
@@ -331,5 +338,5 @@ export function layoutCity(base: LayoutInput[], extra: LayoutInput[] = [], box =
     if (hasExtra && (extra.length > 0 || base.length > 0)) {
         extraStrip = layoutExtraStrip(extra, stripArea(base.length > 0, cityW, box), box, files);
     }
-    return { files, districts, extraStrip };
+    return { files, districts, extraStrip, basePaths: base.map((file) => file.path) };
 }

@@ -394,12 +394,17 @@
     placer.setHome(record.labelId, home);
   }
 
-  /** Steps the placer once per frame (every card's face-viewer tick calls it). */
-  var lastPlacerTick = null;
-  function tickCardPlacer(time, delta) {
-    if (!refs.placer || time === lastPlacerTick) { return; }
-    lastPlacerTick = time;
-    refs.placer.tick(time, delta);
+  /** Once per frame, whichever card's face-viewer tick comes first: steps the placer and looks for new data. */
+  var lastCardsTick = null;
+  var CARD_REFRESH_MS = 250;
+  function tickCards(time, delta) {
+    if (time === lastCardsTick) { return; }
+    lastCardsTick = time;
+    refs.placer?.tick(time, delta);
+    // Not from inside a tick: it takes entities out of the scene. Nor on every frame, for a chart that takes long to come back.
+    if (!state.refreshTimer && cardsBehind()) {
+      state.refreshTimer = root.setTimeout?.(function () { state.refreshTimer = null; refreshCards(); }, CARD_REFRESH_MS) || null;
+    }
   }
 
   /** The pointer ray behind a cursor event (mouse, gaze or controller), or null. */
@@ -502,6 +507,7 @@
       scene.appendChild(record.leader);
     }
     record.el = card;
+    record.drawnFrom = { element: element, raw: raw, figure: element.babiaFigure };
     record.at = position ? { x: position.x, y: position.y, z: position.z } : null;
     record.height = layout.height;
     registerCard(record, card, record.at);
@@ -534,6 +540,53 @@
     return record;
   }
 
+  // ── Following the data ────────────────────────────────────────────
+  // A chart that reads its data again keeps its boxes and changes what hangs
+  // on them (`babiaRawData`, `babiaFigure`), while they grow or shrink into
+  // place. A card is a picture of one moment, so it is drawn again then, over
+  // the building's new top; one whose file or folder is gone closes.
+
+  function openRecords() { return (refs.pinned || []).concat(refs.preview ? [refs.preview] : []); }
+
+  function chartOnTable() { return doc()?.getElementById?.(currentMode() === MODE ? CHART_ID : 'chart') || null; }
+
+  /** Does a card show what its building was, now that the chart is at rest? */
+  function cardsBehind() {
+    if (chartOnTable()?.components?.['babia-boats']?.animation) { return false; }
+    return openRecords().some(isBehind);
+  }
+
+  function isBehind(record) {
+    var from = record.drawnFrom;
+    return from.element.isConnected === false || from.element.babiaRawData !== from.raw || from.element.babiaFigure !== from.figure;
+  }
+
+  function refreshCards() {
+    var picks = null;
+    openRecords().filter(isBehind).forEach(function (record) {
+      var element = record.drawnFrom.element;
+      var pick = null;
+      if (element.isConnected !== false && element.babiaRawData) {
+        var target = targetFromRaw(element.babiaRawData, viewContext());
+        pick = target && { element: element, raw: element.babiaRawData, chart: pickableChartOf(element), target: target };
+      } else {
+        picks = picks || picksByKey();
+        // An empty chart is one being built again: its boxes come later.
+        if (!Object.keys(picks).length) { return; }
+        var found = picks[sharedCardOf(record.target).key];
+        pick = found && { element: found.element, raw: found.picked.raw, chart: found.chart, target: found.target };
+      }
+      if (!pick) { closeRecord(record); return; }
+      removeRecordEntity(record);
+      // Its own old place must not push it aside.
+      record.at = null;
+      record.key = cardKeyOf(pick.target);
+      record.target = pick.target;
+      if (!record.pinned) { record.element = pick.element; }
+      buildCard(record, pick.element, pick.chart, pick.raw);
+    });
+  }
+
   /** Is `node` part of a card (preview or pinned)? Their buttons are not the chart's. */
   function insideAnyCard(node) {
     var records = (refs.pinned || []).concat(refs.preview ? [refs.preview] : []);
@@ -558,7 +611,7 @@
         this.here = three ? new three.Vector3() : null;
       },
       tick: function (time, delta) {
-        tickCardPlacer(time, delta);
+        tickCards(time, delta);
         drawCardOverScene(this.el);
         var camera = this.el.sceneEl?.camera;
         var object = this.el.object3D;

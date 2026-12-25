@@ -238,3 +238,24 @@ for (const mode of Object.keys(MODES)) {
         for (const name of Object.keys(golden)) { assert.deepEqual(now[name], golden[name], name); }
     });
 }
+
+test('a load that fails after a newer one was asked for says nothing: what is shown is the newer one', async () => {
+    const asked = [];
+    const sandbox = { console, fetch: () => new Promise((resolve, reject) => asked.push({ resolve, reject })) };
+    sandbox.window = sandbox;
+    const { loadModeDataset } = installCommonRuntime(sandbox);
+    const state = { loadGeneration: 0 };
+    const seen = [];
+    const spec = { httpError: 'http', invalid: 'invalid', normalize: (raw) => raw, apply: ({ revision }) => seen.push(revision), fail: (message) => seen.push(message) };
+    const load = (revision) => loadModeDataset(state, { datasetUrl: '/data.json', revision }, { rethrow: true }, spec);
+    const [first, second] = [load(1), load(2)];
+    asked[1].resolve({ ok: true, json: async () => ({ revision: 2 }) });
+    assert.equal(await second, true);
+    asked[0].reject(new Error('Failed to fetch'));
+    assert.equal(await first, false);
+    assert.deepEqual(seen, [2]);
+    const third = load(3);
+    asked[2].reject(new Error('Failed to fetch'));
+    await assert.rejects(third);
+    assert.deepEqual(seen, [2, 'Failed to fetch'], 'the newest one still says so');
+});

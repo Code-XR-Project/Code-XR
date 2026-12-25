@@ -166,15 +166,19 @@
       changed();
       return p.realTime;
     }
+    /** Playing on the last step with nothing pending: only a live session followed waits there. */
+    function waitsAtEnd() { return p.playing && p.index >= count() - 1 && p.timer === null && !p.hopBusy; }
     function setFollowLive(enabled) {
+      var turnedOn = !!enabled && !p.followLive;
       p.followLive = !!enabled;
+      if (!p.followLive && waitsAtEnd()) { p.playing = false; }
+      // The agent went on meanwhile: from here to the present, then with it.
+      if (turnedOn && p.live && !p.playing && p.index < count() - 1 && datasetGrew(p.index + 1)) { return; }
       changed();
     }
     function setLive(live) {
       p.live = !!live;
-      if (!p.live && p.playing && p.index >= count() - 1 && p.timer === null && !p.hopBusy) {
-        p.playing = false;
-      }
+      if (!p.live && waitsAtEnd()) { p.playing = false; }
     }
     function hopStarted() { p.hopBusy = true; }
     function hopFinished() {
@@ -184,10 +188,10 @@
         advance();
       }
     }
-    /** A live dataset grew: animate the new steps from the current playhead. */
-    function datasetGrew(animateFrom) {
+    /** A live dataset grew: animate the new steps from the current playhead. `ended`: they are the session's last. */
+    function datasetGrew(animateFrom, ended) {
       if (animateFrom === null || animateFrom === undefined) { return false; }
-      if (!(p.followLive && p.live)) { return false; }
+      if (!(p.followLive && (p.live || ended))) { return false; }
       p.index = clampIndex(animateFrom - 1);
       p.playing = true;
       p.generation += 1;
@@ -207,10 +211,12 @@
       clearTimer();
       p.index = clampIndex(index === undefined ? -1 : index);
     }
+    /** The same step has another number now (older steps arrived late): the playhead stays on it. */
+    function renumber(index) { p.index = clampIndex(index); }
     function snapshot() {
       return {
         index: p.index, playing: p.playing, speed: p.speed, realTime: p.realTime, followLive: p.followLive,
-        live: p.live, hopBusy: p.hopBusy, count: count(), maxGapMs: p.maxGapMs
+        live: p.live, hopBusy: p.hopBusy, count: count(), maxGapMs: p.maxGapMs, catchingUp: p.catchingUp
       };
     }
     function dispose() { reset(-1); }
@@ -221,7 +227,7 @@
       nextTurn: nextTurn, previousTurn: previousTurn,
       setSpeed: setSpeed, setRealTime: setRealTime, interval: interval, hopMs: hopMs, setFollowLive: setFollowLive, setLive: setLive,
       hopStarted: hopStarted, hopFinished: hopFinished,
-      datasetGrew: datasetGrew, reset: reset, dispose: dispose,
+      datasetGrew: datasetGrew, renumber: renumber, reset: reset, dispose: dispose,
       getState: snapshot
     };
   }
