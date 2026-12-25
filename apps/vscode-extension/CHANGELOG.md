@@ -339,6 +339,11 @@
   - LIVE goes when the agent ends, and a session that cannot be read says why (#1290).
   - The timeline stays on its step, plays the last steps of a session and keeps its pace when a new file appears (#1291).
   - The texts, the heat view, the tower and the UFOs show the same as when the session is opened again (#1292).
+  - On a slow link the scene follows the agent instead of waiting until it stops, and a session closed while it opens stays closed (#1349).
+  - An edit lights the floor of the function that changed (#1348).
+- **Agent Flow, numbers**: waits, tests, lines, moves and sub-agents are counted right in the metrics export and in the turn card (#1346).
+- **Agent Flow, privacy**: a guest reads no piece of a command in a permission, and a replay without paths has none after `>` or a flag either (#1347).
+- **Agent Flow with several people**: a hidden tab or a page that records no longer moves the replay of the others (#1350).
 - **Chat panel of the call**:
   - It scrolls to the end of a long answer and keeps following the chat. A trackpad moves it as far as the fingers do (#1293).
   - Names, tables, code with emoji or Chinese letters, indentation, Arabic and Hebrew are written right (#1294).

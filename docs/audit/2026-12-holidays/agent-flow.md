@@ -39,11 +39,32 @@ After a slow update the next one waits four times what the last one took, so a v
 
 Measured and left alone: memory of the page (28 to 36 MB, flat over 50 updates), a seek (15 ms) and a frame while it plays (11 ms, 95th percentile) with 10,000 steps.
 
+## Round 2
+
+Two auditors who had not seen round 1 looked at the exports, the guest and replay privacy, the function floors, the card of a turn, sessions with one, two and many pages, the recorder and the video call: 32 bugs reproduced, 31 fixed; the other one is a question below.
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1346 | Wrong numbers in the metrics export and in the card of a turn: waits, tests, lines, moves, times of an IDE chat opened again | `agentFlowNumbers.test.cjs`, `agentFlowFeed.test.ts` (IDE) |
+| #1347 | A guest read a piece of a command in a permission; a replay "without paths" kept those after `>`, `&`, `-I` | `agentFlowNumbers.test.cjs`, `agentFlowReplay.test.cjs` |
+| #1348 | The wrong function floor after a patch that inserts lines: 439 of 8,859 lines in random patches, now 0 | `agentFlowFloors.test.cjs` |
+| #1349 | On a slow link a live session did not refresh until the agent stopped; a closed one came back; stale marks and messages; no video call after one failed download | `agentFlowSceneState.test.cjs`, `agentCallRuntime.test.cjs` |
+| #1350 | A hidden tab or a page being recorded moved the replay of the others | `sharedInteractions.test.cjs`, `agentFlowSceneState.test.cjs`, `agentFlowReplay.test.cjs` |
+
+The static server also gave files of a folder beside the served one when its name starts the same; the sharing area fixed it in its own round, and `staticAssets.test.cjs` stays as a second check.
+
+The live update costs the same as after round 1 (317 ms and 313 ms with 5,000 files and 20,000 steps).
+
+## Open points of all rounds
+
 ### Suspicions, not reproduced
 
 - The panels of the main virtual screen are never released; nothing in the product destroys that screen.
 - A mouse wheel that sends very small steps (some on macOS) moves the chat and people panels less for each notch.
 - A process id that another program takes over keeps LIVE on.
+- `touch` or `cp` over a file that exists, as the first thing done to it, marks it as created.
+- An open "move function" card may go without a word when a live update moves the city.
+- A finished session whose only download fails is not asked for again until the room changes.
 
 ### Not verified in the cloud
 
@@ -53,6 +74,8 @@ Measured and left alone: memory of the page (28 to 36 MB, flat over 50 updates),
 ### Decisions for the maintainer
 
 - Pause at the live end does not hold: when the agent does something new, the timeline goes on. A comment in the code says it is on purpose. To stay, switch Follow live off.
+- In a session with many turns (90, for example) the T1, T2... labels do not fit and are not drawn, so a turn card opens only from the controller or at the end of the turn. Nothing says why.
+- A function added later to a file that the agent created stands from the first step of that file (on purpose, see `floors.md`), but the card of the later turn does not count it as added.
 - A recording that fails half way saves nothing; what was recorded until then could be kept.
 
 ### Manual tests worth doing
