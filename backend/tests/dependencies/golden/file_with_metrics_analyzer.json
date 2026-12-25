@@ -150,7 +150,7 @@
           }
         ],
         "edges": [
-          {"id": "edge:78038cc568b2ece0", "source": "symbol:34d150637ec0961a", "target": "external:6cb90256e0550389", "kind": "import", "confidence": "exact", "occurrences": 2},
+          {"id": "edge:78038cc568b2ece0", "source": "symbol:34d150637ec0961a", "target": "external:6cb90256e0550389", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:64bf08914b9d8343", "source": "symbol:34d150637ec0961a", "target": "external:202c2ef14470670c", "kind": "import", "confidence": "exact", "occurrences": 1}
         ],
         "warnings": [],

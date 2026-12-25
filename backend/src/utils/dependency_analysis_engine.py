@@ -339,7 +339,8 @@ def _extract_targets_with_lines(text: str, language: str = "") -> list[tuple[str
     newlines = [match.start() for match in re.finditer("\n", text)]
     return [
         (kind, value, confidence, bisect_left(newlines, offset) + 1)
-        for kind, value, confidence, offset in _iter_raw_targets(text, language)
+        # Two patterns may read the same import.
+        for kind, value, confidence, offset in dict.fromkeys(_iter_raw_targets(text, language))
     ]
 
 

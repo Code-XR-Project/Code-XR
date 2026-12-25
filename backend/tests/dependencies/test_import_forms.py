@@ -492,6 +492,15 @@ class NameTests(ImportFormsCase):
         self.assertEqual(self.named({"base/actor.gd": "extends Node\n", "hero.gd": 'extends "res://base/actor.gd"\n'}),
                          {("hero.gd", "base/actor.gd", "inheritance"), ("base/actor.gd", "Node", "inheritance")})
 
+    def test_one_import_is_counted_once_in_the_graph_of_a_file(self):
+        """Two of the patterns read `import a.b.C`: each import of Kotlin, Java or Swift counted as two."""
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "Main.kt").write_text("import shop.Cart\nimport kotlin.math.abs\nimport kotlin.math.max\n", encoding="utf-8")
+            Path(folder, "Cart.kt").write_text("package shop\n", encoding="utf-8")
+            result = analyze_file_dependencies(str(Path(folder, "Main.kt")), project_root=folder)
+        names = {node["id"]: node["label"] for node in result["nodes"]}
+        self.assertEqual({(names[edge["target"]], edge["occurrences"]) for edge in result["edges"]}, {("Cart.kt", 1), ("kotlin", 2)})
+
     def test_a_base_type_of_the_same_file_is_not_outside(self):
         cases = {
             "a.ts": "/* The class Far (which see) */\nclass Base<T> {}\ntype Shape = {};\nclass A extends Base<number> implements Shape {}\n"
