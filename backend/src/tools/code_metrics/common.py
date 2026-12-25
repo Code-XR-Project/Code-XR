@@ -87,6 +87,8 @@ def is_decision(lang: Language, tokens: list[Token], index: int) -> bool:
                 if nxt.text != '_' or after in ('=>', ':', '->'):
                     return False
             return True
+        if text == 'for' and lang.name == 'Rust' and index + 1 < len(tokens) and tokens[index + 1].text == '<':
+            return False                   # `dyn for<'a> Fn(&'a T)`: a type
         if text in lang.decisions:
             return True
         if text in lang.bool_ops:

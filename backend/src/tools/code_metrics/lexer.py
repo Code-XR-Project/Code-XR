@@ -69,6 +69,7 @@ class LexerConfig:
     string_prefixes: str = ''          # letters that may glue to a quote: f"..", b"..", @"..", L".."
     ruby_symbols: bool = False         # :name is one literal token
     preprocessor: bool = False         # C family: `#...` lines are one opaque token
+    directives: frozenset = frozenset()    # Swift: only these are such lines (`#available` is an expression)
     # Epic #219 languages ----------------------------------------------
     rust_strings: bool = False         # r"..", r#".."#, br#".."#; `'a` lifetimes and loop labels
     interpolation: tuple[str, ...] = ()    # openers of code inside double-quoted strings: '${', '$('
@@ -239,7 +240,8 @@ class Lexer:
 
             col = i - line_start
 
-            if cfg.preprocessor and c == '#' and text[line_start:i].strip() == '':
+            if cfg.preprocessor and c == '#' and text[line_start:i].strip() == '' and (
+                    not cfg.directives or self._ident_part.match(text, i + 1).group() in cfg.directives):
                 end = i
                 while True:
                     nl = text.find('\n', end)
@@ -361,6 +363,9 @@ class Lexer:
                 if cfg.dash_words and text[i] != '$':
                     while j + 1 < n and text[j] == '-' and text[j + 1].isalpha():
                         j = self._ident_part.match(text, j + 2).end()
+                if cfg.rust_strings and text[i:j] == 'r' and text.startswith('#', j) and (
+                        text[j + 1:j + 2].isalpha() or text[j + 1:j + 2] == '_'):
+                    j = self._ident_part.match(text, j + 1).end()      # `r#type`: a keyword as a name
                 word = text[i:j]
                 raw_end = self._raw_string_end(text, i, j, word)
                 if raw_end:
