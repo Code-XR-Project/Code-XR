@@ -158,6 +158,7 @@ export class CollaborationRoomServer {
             authorize: (req) => !this.options.authorizeUpgrade || this.options.authorizeUpgrade(req),
             onConnection: (socket, request) => this.handleConnection(socket, request),
             maxPayloadBytes: ROOM_MAX_MESSAGE_BYTES,
+            heartbeatMessage: JSON.stringify({ type: 'heartbeat' }),
         });
     }
 
