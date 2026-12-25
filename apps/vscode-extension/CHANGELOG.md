@@ -453,6 +453,8 @@
 - **Project evolution on a slow connection**: the plate names the commit you see, also when its data takes long to arrive.
 - **The AI's voice with two windows open**: with the scene open in two of your windows, each answer is read once, and Escape or talking in any of them stops it.
 - **Sharing a DOM visualization**: the question before opening it to the internet says that guests receive the page's HTML, with its scripts and comments.
+- **Sharing a local server**: the question before opening a server of your own page or data to the internet says that guests can get any file of its folder, except hidden ones.
+- **Mute with two windows open**: muting the AI's voice in one window of the scene mutes it in the others of the same browser.
 - **Sound after a phone call**: on an iPhone or iPad, the voices of the room, the AI, the microphone and a shared screen sound again after a call, Siri or another app took the sound. Before, the page stayed silent until it was loaded again.
 - **Names with `$`** in files and projects are written as they are in the scene (#1241).
 - **Refresh of the BabiaXR examples** works, and a stored visualization whose server fails no longer says that it was launched (#1241).

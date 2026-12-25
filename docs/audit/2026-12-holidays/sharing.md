@@ -265,6 +265,19 @@ Found sound: cards, drill down, charts, fields, pins and filters with reloads in
 
 Left: for about a second after a new comparison arrives, the chart picker is still the one of the classic city, and a press changes that city. Taking it away touches how the new charts receive their fields, which costs more than it gives.
 
+## Round 19
+
+Every sentence that the product says about sharing, against what happens; one person with several windows; and the fixes of round 18 again.
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1485 | Sharing a server that is not an analysis (Start Local Server, a chart of the person's own data) promised that guests do not see the code, and they could get every file of its folder but the hidden ones. The question says it now, and so does the one for sharing everything | `servers/serverActionHandlers` |
+| #1486 | Small: closing the window that asked the AI left the answer unread for everybody, since #1477; and Mute sound in one window did not reach the other one that was reading | `analysis/voiceRuntime` |
+
+The README said that a removed guest comes back with a new invitation and a new code. They stay out until the host lets them in again, as the dialog says, and the README now says the same.
+
+Found sound: a guest from the internet gets no code of an analysed folder in the classic city, dependencies, evolution, comparison and Agent Flow (looked for with markers in comments, strings and default values); the names that the join page promises; five wrong codes in a row; the answers of `/code-xr share` against the state of the server.
+
 ## Checked with real browsers
 
 Host, a visitor of the local network and guests through a stand-in for Cloudflare, each with a browser of their own: shared screen with sound, and the people panel complete (codes, names, administrator, expulsion, and that whoever was expelled does not come back with the same link, a new one or by reloading).
@@ -281,6 +294,7 @@ Host, a visitor of the local network and guests through a stand-in for Cloudflar
 - `/code-xr`: when Claude analyses again (`analyze_project`, `refresh_analysis`) the scene is a new one, and the local network stays closed until `/code-xr` or `/code-xr share`, as `headsetAccess.test.cjs` asks. A headset inside is put out. Opening it by itself would show another folder to the network without anybody asking. If the new analysis fails, the old scene is gone too.
 - On a phone, a finger that drags to look around also walks forward: about 0.9 m per swipe, and out of the room when held. It may be meant as the way to walk, and the Guide does not mention it.
 - A DOM visualization gives its guests the whole HTML of the page. The question before sharing says so (#1478); scripts and comments could also be taken out for guests.
+- With the scene in two different browsers of one computer, both sound the AI's answer, and each is muted on its own. People's voices sound in one window only.
 - Guests may start comparisons and change the analysis everybody sees, as designed in #1177.
 
 ## Not verifiable in the cloud
