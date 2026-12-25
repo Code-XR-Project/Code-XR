@@ -574,6 +574,9 @@
 - Two quick jumps between folders and files of a Code-XR scene no longer leave the table empty for everyone in it, also after a reload.
 - The list of active analyses in the Code-XR sidebar stays open when an analysis starts or is closed.
 - A git checkout, commit or rebase of yours no longer fails with "index.lock: File exists" when Code-XR measures the heat of a saved file at that moment.
+- On Windows, comparisons, project evolution movies and exports of Code-XR no longer lose most files of a revision because their paths passed 260 characters.
+- In a very big project a save no longer stops the VS Code window for a moment: Code-XR sends only the warnings that changed, and lists the folder with less work.
+- On a Debian or Ubuntu without `python3-venv`, Code-XR says which package to install.
 
 #### Removed
 
