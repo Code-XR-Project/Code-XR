@@ -266,7 +266,7 @@ def _ruby(text, i, previous):
             return i + 2
         return 0
     m = _RUBY_PERCENT.match(text, i)
-    if not m:
+    if not m or (previous is not None and previous.text in ('def', '.')):
         return 0
     if _is_operand(previous) and not (previous.kind == 'id' and spaced and (m.group(1) or m.group(2) in '([{')):
         return 0                              # `a % (b)`, `"%s" %[x]`: the operator

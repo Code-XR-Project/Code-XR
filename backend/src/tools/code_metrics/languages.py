@@ -81,8 +81,18 @@ PS_DASH_OPERATORS = frozenset({
     'imatch', 'creplace', 'csplit',
 })
 
-JS_LEXER = dict(quotes=('"', "'"), template_literals=True, regex_literals=True, ident_extra_start='_$',
-                ident_extra_part='_$')
+# Keywords these languages also take as names: a hash key, a property, a named argument.
+RUBY_LABELS = frozenset({'if', 'elsif', 'unless', 'while', 'until', 'for', 'when', 'rescue', 'case', 'begin', 'do',
+                         'def', 'class', 'module', 'end', 'and', 'or'})
+JS_LABELS = frozenset({'if', 'else', 'for', 'while', 'do', 'switch', 'case', 'try', 'catch', 'finally', 'class',
+                       'function'})
+PHP_LABELS = frozenset({'if', 'for', 'foreach', 'while', 'switch', 'case', 'catch', 'match', 'class', 'function',
+                        'and', 'or'})
+SWIFT_LABELS = frozenset({'if', 'else', 'for', 'while', 'repeat', 'switch', 'guard', 'do', 'catch', 'case', 'func',
+                          'class', 'struct', 'enum', 'protocol', 'extension', 'subscript', 'init'})
+
+JS_LEXER = dict(label_words=JS_LABELS, quotes=('"', "'"), template_literals=True, regex_literals=True,
+                ident_extra_start='_$', ident_extra_part='_$')
 
 LANGUAGES: dict[str, Language] = {
     'C': _brace('C', lexer=_c_lexer(), declaration_functions=True, scope_keywords=C_SCOPES),
@@ -124,7 +134,7 @@ LANGUAGES: dict[str, Language] = {
                     function_keywords=frozenset({'def'}), expression_body_ops=frozenset({'='}),
                     scope_keywords=frozenset({'class', 'object', 'trait'})),
     'Swift': _brace('Swift', lexer=LexerConfig(triple_quotes=True, nested_block_comments=True, special_strings='swift',
-                                             backtick_names=True),
+                                             backtick_names=True, label_words=SWIFT_LABELS),
                     brace_required=True, glued_optionals=True,
                     decisions=frozenset({'if', 'for', 'while', 'guard', 'case', 'catch'}),
                     control=frozenset({'if', 'else', 'for', 'while', 'repeat', 'switch', 'guard', 'do', 'catch'}),
@@ -137,7 +147,7 @@ LANGUAGES: dict[str, Language] = {
                        function_keywords=frozenset({'function', 'modifier', 'constructor', 'fallback', 'receive'}),
                        scope_keywords=frozenset({'contract', 'library', 'interface', 'struct', 'enum'})),
     'PHP': _brace('PHP', lexer=LexerConfig(php_tags=True, special_strings='php', multiline_quotes='"\'', interpolation=('{$',),
-                                         plain_quotes="'",
+                                         plain_quotes="'", label_words=PHP_LABELS,
                                           line_comments=('//', '#'), ident_extra_start='_$',
                                           ident_extra_part='_', operators=('?->', '?:', '<=>')),
                   decisions=C_DECISIONS | {'foreach', 'elseif'}, control=C_CONTROL | {'foreach', 'elseif', 'match'},
@@ -214,6 +224,7 @@ LANGUAGES: dict[str, Language] = {
                          bool_ops=frozenset(C_OPS + WORD_BOOL), case_keywords=frozenset(),
                          match_arm_keyword='*'),
     'Ruby': Language('Ruby', 'ruby', LexerConfig(line_comments=('#',), block_comments=(), regex_literals=True,
+                                                 label_words=RUBY_LABELS, keep_continuations=True,
                                                  special_strings='ruby', heredoc_strings='ruby',
                                                  interpolation=('#{',), plain_quotes="'", multiline_quotes="'",
                                                  data_section=r'^__END__$',

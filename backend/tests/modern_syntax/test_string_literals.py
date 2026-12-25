@@ -10,19 +10,9 @@ import sys
 import unittest
 from pathlib import Path
 
-BACKEND_ROOT = Path(__file__).resolve().parents[2]
-for extra in ('src', 'src/utils', 'src/tools'):
-    path = str(BACKEND_ROOT / extra)
-    if path not in sys.path:
-        sys.path.insert(0, path)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from code_metrics import analyze_source, language_for_extension  # noqa: E402
-
-
-def spans(extension, source):
-    """[(name, first line, last line)] of the functions of `source`."""
-    functions, _ = analyze_source(source, language_for_extension(extension))
-    return [(f.name.split('::')[-1], f.start_line, f.end_line) for f in functions]
+from measure import measure, spans  # noqa: E402
 
 
 # extension -> samples. In each one `a` is lines 1-6 and `b` lines 7-9.
@@ -98,8 +88,7 @@ class StringLiteralTest(unittest.TestCase):
                     self.assertEqual(spans(extension, source), [('a', 1, 6), ('b', 7, 9)])
 
     def test_a_multi_line_string_is_code_on_each_of_its_lines(self):
-        functions, _ = analyze_source("def a\n  x(<<~SQL)\n    one\n    two\n  SQL\nend\n",
-                                      language_for_extension('.rb'))
+        functions = measure('.rb', "def a\n  x(<<~SQL)\n    one\n    two\n  SQL\nend\n")
         self.assertEqual(len(functions[0].lines), 6)
 
     def test_a_name_between_backticks_is_a_function_name(self):

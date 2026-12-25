@@ -84,6 +84,9 @@ class LexerConfig:
     special_strings: str = ''          # the rules of `special_strings.py` this language uses
     heredoc_strings: str = ''          # 'ruby', 'perl': `<<~SQL` opens a string made of the next lines
     multiline_quotes: str = ''         # quotes whose strings may run over several lines
+    keep_continuations: bool = False   # Ruby: a backslash at the end of a line reaches the parser as a token
+    # Keywords that `word:` turns into a name: Ruby `if: :active?`, JavaScript `{ for: id }`, Swift `f(for: x)`
+    label_words: frozenset = frozenset()
     backtick_names: bool = False       # Kotlin, Swift, Scala: `a name` is one identifier
     digit_separator: str = ''          # C++ 14, C23: 1'000'000
     data_section: str = ''             # Perl, Ruby: what follows `__END__` is not code
@@ -111,6 +114,7 @@ _REGEX_PRECEDERS = set('(,=:[!&|?{};+-*%<>~^') | {
 _BLANKS = re.compile(r'[ \t\f\v]+')
 _NUMBER = re.compile(r'0[xXbBoO][0-9a-fA-F_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?[a-zA-Z]*')
 _SEPARATED_DIGITS = re.compile(r"(?:'[0-9a-fA-F]+)*[a-zA-Z]*")
+_PARAMETER_LABEL = re.compile(r'[ \t]+\w+[ \t]*:')
 _LUA_LONG_COMMENT = re.compile(r'--\[(=*)\[')
 _FORTRAN_DOT_OPERATOR = re.compile(r'\.(and|or|not|eqv|neqv|eq|ne|lt|le|gt|ge|true|false)\.', re.IGNORECASE)
 _DASH_OPERATOR = re.compile(r'-([a-zA-Z]+)')
@@ -145,7 +149,7 @@ class Lexer:
             + (['-'] if config.lua_long_brackets else []))
         self._not_interpolated = config.raw_quotes + config.plain_quotes
         self._interpolated_stops = re.compile('|'.join(
-            re.escape(stop) for stop in (*config.interpolation, config.escape_char, *config.quotes)))
+            re.escape(stop) for stop in (*config.interpolation, config.escape_char, '`', *config.quotes)))
         self._special_starts = STARTERS[config.special_strings] if config.special_strings else frozenset()
 
     # ------------------------------------------------------------------
@@ -189,6 +193,8 @@ class Lexer:
                 i = _BLANKS.match(text, i).end()
                 continue
             if c == '\\' and i + 1 < n and text[i + 1] == '\n':
+                if cfg.keep_continuations:
+                    tokens.append(Token('\\', 'op', line, line, i - line_start))
                 i += 1
                 continue
             if cfg.shell_escapes and c == '\\' and i + 1 < n:
@@ -381,6 +387,10 @@ class Lexer:
                         line_start = text.rfind('\n', 0, end) + 1
                     i = end
                     continue
+                if word in cfg.label_words and self._is_label(text, i, j, tokens):
+                    tokens.append(Token(word, 'str', line, line, col))
+                    i = j
+                    continue
                 if cfg.case_insensitive and word.lower() != word:
                     tokens.append(Token(word.lower(), 'id', line, line, col, word))
                 else:
@@ -482,6 +492,15 @@ class Lexer:
                 continue
             i += 1
         return n
+
+    @staticmethod
+    def _is_label(text: str, start: int, end: int, tokens: list[Token]) -> bool:
+        if tokens and tokens[-1].text in ('.', '?.', '&.'):
+            return False                      # already a member name
+        if text.startswith(':', end) and not text.startswith('::', end):
+            return True
+        # Swift: `func title(for state: State)`, a label before the name of the parameter
+        return bool(tokens and tokens[-1].text in ('(', ',') and _PARAMETER_LABEL.match(text, end))
 
     def _raw_string_end(self, text: str, start: int, word_end: int, word: str) -> int:
         """End of a Rust or R raw string starting at `start`, or 0."""
