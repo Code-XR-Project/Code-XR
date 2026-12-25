@@ -782,6 +782,7 @@ def _resolve_reference(
 
 
 def _tarjan(nodes: Iterable[str], adjacency: dict[str, set[str]]) -> list[list[str]]:
+    """Strongly connected components. Iterative: a chain of imports can be longer than Python's call depth."""
     index = 0
     stack: list[str] = []
     indices: dict[str, int] = {}
@@ -789,32 +790,43 @@ def _tarjan(nodes: Iterable[str], adjacency: dict[str, set[str]]) -> list[list[s
     on_stack: set[str] = set()
     components: list[list[str]] = []
 
-    def visit(node: str) -> None:
-        nonlocal index
-        indices[node] = index
-        lowlink[node] = index
+    for root in nodes:
+        if root in indices:
+            continue
+        indices[root] = lowlink[root] = index
         index += 1
-        stack.append(node)
-        on_stack.add(node)
-        for target in adjacency.get(node, set()):
-            if target not in indices:
-                visit(target)
-                lowlink[node] = min(lowlink[node], lowlink[target])
-            elif target in on_stack:
-                lowlink[node] = min(lowlink[node], indices[target])
-        if lowlink[node] == indices[node]:
-            component = []
-            while stack:
-                current = stack.pop()
-                on_stack.remove(current)
-                component.append(current)
-                if current == node:
+        stack.append(root)
+        on_stack.add(root)
+        path = [(root, iter(adjacency.get(root, ())))]
+        while path:
+            node, targets = path[-1]
+            descended = False
+            for target in targets:
+                if target not in indices:
+                    indices[target] = lowlink[target] = index
+                    index += 1
+                    stack.append(target)
+                    on_stack.add(target)
+                    path.append((target, iter(adjacency.get(target, ()))))
+                    descended = True
                     break
-            components.append(component)
-
-    for node in nodes:
-        if node not in indices:
-            visit(node)
+                if target in on_stack:
+                    lowlink[node] = min(lowlink[node], indices[target])
+            if descended:
+                continue
+            path.pop()
+            if path:
+                parent = path[-1][0]
+                lowlink[parent] = min(lowlink[parent], lowlink[node])
+            if lowlink[node] == indices[node]:
+                component = []
+                while stack:
+                    current = stack.pop()
+                    on_stack.remove(current)
+                    component.append(current)
+                    if current == node:
+                        break
+                components.append(component)
     return components
 
 
