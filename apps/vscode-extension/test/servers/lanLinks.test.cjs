@@ -153,6 +153,14 @@ test('#1361 two scenes of one computer stay open in one browser, each with its o
     }
 }));
 
+test('#1364 a scene whose file is gone does not say where it was', async (t) => withTwoServers(t, async (lan, [{ id, port }]) => {
+    const link = await lan.openToLan(id, { addresses: LAN });
+    const [cookie] = String((await get(link.url)).headers['set-cookie']).split(';');
+    const page = await get(`http://${ownAddress}:${port}/`, { cookie });
+    assert.match(page.text, /gone\.html/);
+    assert.ok(!page.text.includes(os.tmpdir()) && !page.text.includes(templatesRoot()));
+}));
+
 test('SRV-11: a custom server that fell back to the certificate Code-XR makes says so in its link', async (t) => {
     if (!ownAddress) {
         t.skip('no network here');
