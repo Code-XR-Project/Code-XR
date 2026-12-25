@@ -60,19 +60,28 @@
   }
 
   /**
-   * A hidden tab draws no frame, so its workers never arrive and its replay
-   * stands still; a recording films a replay of its own. Neither leads.
+   * A hidden tab draws no frame, so no worker arrives and its replay falls
+   * behind; a recording films a replay of its own. Neither leads.
    */
   function mayLeadPlayback() {
     return !isRecording() && !(doc()?.hidden && !isImmersiveScene());
   }
 
-  /** The recording ended: back to where the room stands, unless nobody else is playing there. */
+  function aloneInRoom() {
+    return client()?.getState?.().participants?.length === 1;
+  }
+
+  /**
+   * The recording ended. Alone, the room is where this page is now. With
+   * others, back to where they are; a replay that goes on there without a
+   * word yet comes with its next beat (they lead before this page does).
+   */
   function rejoinSharedPlayback() {
     var there = shared.playback?.current?.()?.value;
     var moved = share.roomMoved;
     share.roomMoved = false;
-    if (there && (moved || !there.playing)) { shared.playback.reapply(); }
+    if (!there) { return; }
+    if (aloneInRoom()) { shared.playback.acted(); } else if (moved || !there.playing) { shared.playback.reapply(); }
   }
 
   function moveSharedPlayback(there, meta) {
@@ -170,7 +179,9 @@
 
   // -- Turn card ---------------------------------------------------------------
 
-  function shareTurnCard() { shared.playback?.acted({ did: 'card' }); }
+  function shareTurnCard() {
+    if (!isRecording()) { shared.playback?.acted({ did: 'card' }); }
+  }
 
   function toggleTurnSummaryByPerson(v, turnIndex) {
     var model = toggleTurnSummary(v, turnIndex);

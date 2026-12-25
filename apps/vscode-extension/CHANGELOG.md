@@ -461,6 +461,9 @@
 - **Agent Flow, numbers**: waits, tests, lines, moves and sub-agents are counted right in the metrics export and in the turn card (#1346).
 - **Agent Flow, privacy**: a guest reads no piece of a command in a permission, and a replay without paths has none after `>` or a flag either (#1347).
 - **Agent Flow with several people**: a hidden tab or a page that records no longer moves the replay of the others (#1350).
+- **Agent Flow, functions in your hands**: a live update no longer changes the function you hold or pinned, and an open building takes it between the floors you see (#1387).
+- **Agent Flow, other agents**: commands with spaces or run in another folder show the right files, and a search with no results is not a failure (#1389).
+- **Writing in the scene**: Enter on Cancel, or to accept a word in a Japanese or Chinese keyboard, no longer sends the text; a note on `package.json` marks only that file (#1388).
 - **Chat panel of the call**:
   - It scrolls to the end of a long answer and keeps following the chat. A trackpad moves it as far as the fingers do (#1293).
   - Names, tables, code with emoji or Chinese letters, indentation, Arabic and Hebrew are written right (#1294).

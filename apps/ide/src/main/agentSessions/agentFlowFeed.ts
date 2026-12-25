@@ -39,6 +39,8 @@ interface ChatFeed {
     readonly mapper: AcpSessionEventMapper;
     readonly unregister: () => void;
     root: string;
+    /** When its last event happened: a clock set back never puts a new one before it. */
+    lastAt: number;
 }
 
 /** Events that carry nothing Agent Flow draws: they never reach the mapper. */
@@ -58,7 +60,7 @@ export function rebasePath(candidate: string, workRoot: string, root: string): s
         return candidate;
     }
     const relative = relativeInside(workRoot, candidate);
-    return relative ? path.join(root, relative) : candidate;
+    return relative === null ? candidate : path.join(root, relative);
 }
 
 function rebaseEvents(events: AgentTraceEvent[], workRoot: string, root: string): AgentTraceEvent[] {
@@ -71,6 +73,7 @@ function rebaseEvents(events: AgentTraceEvent[], workRoot: string, root: string)
             return {
                 ...event,
                 ...(event.locations ? { locations: event.locations.map((loc) => ({ ...loc, path: move(loc.path) })) } : {}),
+                ...(event.cwd ? { cwd: move(event.cwd) } : {}),
                 ...(event.created ? { created: event.created.map(move) } : {}),
                 ...(event.deleted ? { deleted: event.deleted.map(move) } : {}),
                 ...(event.lines ? { lines: event.lines.map((touch) => ({ ...touch, path: move(touch.path) })) } : {}),
@@ -191,12 +194,12 @@ export class AgentFlowFeed {
             chat.source.setLive(event.status !== 'error');
             return;
         }
-        const at = event.type === 'user' || event.type === 'turn-end' ? parseTime(event.at, this.now()) : this.now();
+        chat.lastAt = Math.max(chat.lastAt, event.type === 'user' || event.type === 'turn-end' ? parseTime(event.at, this.now()) : this.now());
         // A permission answer names the option the person picked: the scene needs to know whether it allowed.
         const mapped: AcpSessionEventLike = event.type === 'permission-resolved'
             ? { type: 'permission-resolved', id: event.id, outcome: permissionOutcome(permissionOptions(info.state.items, event.id), event.outcome) }
             : event;
-        chat.source.push(rebaseEvents(chat.mapper.map(mapped, at), info.workRoot, info.root));
+        chat.source.push(rebaseEvents(chat.mapper.map(mapped, chat.lastAt), info.workRoot, info.root));
     }
 
     /** Opens the chat on the table of every XR scene of its project; how many scenes it reached. */
@@ -265,7 +268,7 @@ export class AgentFlowFeed {
         source.push(rebaseEvents(seed, info.workRoot, info.root));
         source.setLive(info.state.status !== 'error');
         source.setAgentSessionId(info.state.agentSessionId);
-        const chat: ChatFeed = { source, mapper, unregister: registerLiveAgentTraceSource(info.root, source), root: info.root };
+        const chat: ChatFeed = { source, mapper, unregister: registerLiveAgentTraceSource(info.root, source), root: info.root, lastAt: clock };
         this.chats.set(info.state.id, chat);
         return chat;
     }

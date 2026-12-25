@@ -264,6 +264,8 @@
       return Promise.resolve(false);
     }
     if (shared.status === 'loading' || !shared.datasetUrl) {
+      // A session is being opened. A guest cannot tell it from the one before: both have the same id there.
+      state.loadGeneration += 1;
       setStatus(shared.message || 'Reading the agent session...', false);
       if (!view) { showHint('Reading the agent session...', shared.message, false); }
       renderPanel();
@@ -276,6 +278,9 @@
     return loadDataset(shared, options);
   }
 
+  // A download that takes longer hangs: the next revision does not wait for it.
+  var DOWNLOAD_LIMIT_MS = 120000;
+
   /**
    * One download per session at a time: a live session can publish faster
    * than a slow link downloads, and dropping each download for the next one
@@ -284,13 +289,14 @@
    */
   function loadDataset(shared, options) {
     var running = state.download;
-    if (running && !options?.signal && running.sourceId === shared.sourceId && running.generation === state.loadGeneration) {
+    if (running && !options?.signal && running.sourceId === shared.sourceId && running.generation === state.loadGeneration
+      && Date.now() - running.since < DOWNLOAD_LIMIT_MS) {
       running.next = running.next || running.done.then(function () {
         return state.active && running.generation === state.loadGeneration ? syncEntity() : false;
       });
       return running.next;
     }
-    var download = { sourceId: shared.sourceId, next: null };
+    var download = { sourceId: shared.sourceId, since: Date.now(), next: null };
     download.done = fetchDataset(shared, options);
     download.generation = state.loadGeneration;
     // An activation that is given up takes its download with it.

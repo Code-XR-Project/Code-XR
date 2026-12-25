@@ -126,13 +126,17 @@
     ensureNoteWatch();
   }
 
-  /** Whether a chart row's path (relative or absolute) is the noted file `wanted`. */
+  /**
+   * Whether a chart row's path is the noted file `wanted` (relative to the
+   * project). Only an absolute path may have a folder before it: the note on
+   * `package.json` is not one on `apps/web/package.json`.
+   */
   function notePathMatches(candidate, wanted) {
     var value = String(candidate == null ? '' : candidate).replace(/\\/g, '/').toLowerCase();
     var target = wanted.toLowerCase();
     if (!value) { return false; }
     if (value === target || value.replace(/^\/+/, '') === target) { return true; }
-    return value.slice(-(target.length + 1)) === '/' + target;
+    return /^(\/|[a-z]:)/.test(value) && value.slice(-(target.length + 1)) === '/' + target;
   }
 
   /** The buildings of the noted files on the classic or the drilled chart, with their tops. */
@@ -148,7 +152,8 @@
         var raw = elements[index].babiaRawData;
         if (!raw || typeof raw !== 'object' || Array.isArray(raw.children) || raw.functionName !== undefined) { continue; }
         var picked = targetFromRaw(raw, context);
-        var candidates = [picked?.relativePath, raw.relativePath, raw.filePath];
+        // The path in the project says it all; the others are for a chart that does not know its project.
+        var candidates = picked?.relativePath ? [picked.relativePath] : [raw.relativePath, raw.filePath];
         var noted = noteState.paths.some(function (path) {
           return candidates.some(function (candidate) { return notePathMatches(candidate, path); });
         });

@@ -16,10 +16,12 @@ export interface SimpleCommand {
     outputs: string[];
     /** The folder it runs in, seen from where the line starts ('' there); null when nobody can know it (`cd $DIR`). */
     dir: string | null;
+    /** It reads what the command before it printed (`npm test | tee a.log`). */
+    piped?: boolean;
 }
 
 /** A command as it is written, and the `(...)` and `... &` it is in: a `cd` there changes nothing outside. */
-interface WrittenCommand { words: string[]; outputs: string[]; groups: readonly number[] }
+interface WrittenCommand { words: string[]; outputs: string[]; groups: readonly number[]; piped?: boolean }
 
 /** `bash -c "sh -c '...'"`: how deep a wrapper inside a wrapper is read. */
 const MAX_WRAPPER_DEPTH = 4;
@@ -157,9 +159,9 @@ class ShellReader {
 
     /** What ends a command: `;`, `|`, `||`, `&&`, `&` and the parentheses of a subshell. */
     private control(ch: string): void {
-        this.endCommand();
         // `|&` pipes the errors too.
         const operator = /^(\|\||&&|\|&)/.exec(this.text.slice(this.i, this.i + 2))?.[0] ?? ch;
+        this.endCommand(operator === '|' || operator === '|&');
         if (operator === '&') { this.toBackground(); }
         if (operator === '(') { this.openGroup(); }
         if (operator === ')') { this.closeGroup(); }
@@ -206,11 +208,14 @@ class ShellReader {
         this.hasBrace = false;
     }
 
-    private endCommand(): void {
+    private endCommand(pipes = false): void {
         this.endWord();
         this.redirect = null;
-        if (this.command.words.length + this.command.outputs.length > 0) { this.commands.push({ ...this.command, groups: this.groups }); }
-        this.command = { words: [], outputs: [], groups: this.groups };
+        const empty = this.command.words.length + this.command.outputs.length === 0;
+        if (!empty) { this.commands.push({ ...this.command, groups: this.groups }); }
+        // `a |` and the rest on the next line, or in parentheses: the pipe still waits for its command.
+        const piped = pipes || (empty && this.command.piped);
+        this.command = { words: [], outputs: [], groups: this.groups, ...(piped ? { piped } : {}) };
     }
 
     private newline(): void {
@@ -378,7 +383,7 @@ export function simpleCommands(line: string, depth = 0, start: string | null = '
 }
 
 /** The command that was written, or those of the shell it starts (`bash -c "..."`). */
-function commandsOf({ words, outputs: written, groups }: WrittenCommand, { folders, variables }: ShellState, depth: number): SimpleCommand[] {
+function commandsOf({ words, outputs: written, groups, ...rest }: WrittenCommand, { folders, variables }: ShellState, depth: number): SimpleCommand[] {
     const plain = withoutPrefixes(words);
     const dir = folders.of(groups).at;
     const command = plain.map((word) => variables.expand(word, dir));
@@ -386,8 +391,8 @@ function commandsOf({ words, outputs: written, groups }: WrittenCommand, { folde
     variables.learn(words, plain, dir);
     folders.enter(groups, words, command);
     const inner = depth < MAX_WRAPPER_DEPTH ? wrappedCommand(command) : null;
-    if (inner === null) { return command.length + outputs.length > 0 ? [{ words: command, outputs, dir }] : []; }
-    return [...simpleCommands(inner, depth + 1, dir), ...(outputs.length > 0 ? [{ words: [], outputs, dir }] : [])];
+    if (inner === null) { return command.length + outputs.length > 0 ? [{ words: command, outputs, dir, ...rest }] : []; }
+    return [...simpleCommands(inner, depth + 1, dir), ...(outputs.length > 0 ? [{ words: [], outputs, dir, ...rest }] : [])];
 }
 
 /** A command given as a list of words, as the line a person would type. */

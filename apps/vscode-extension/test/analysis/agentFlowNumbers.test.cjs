@@ -21,6 +21,7 @@ const { agentFlowReportBaseName } = out('agentFlowReportArchive.js');
 const { guestDataset } = out('agentFlowGuestView.js');
 const { classifyShellCommand } = out('shellCommandClassifier.js');
 const { AcpSessionEventMapper } = out('acpSessionEvents.js');
+const { changedLineCounts } = out('stepLines.js');
 const { AgentFlowService } = out('agentFlowService.js');
 const { PushAgentTraceSource } = out('agentTraceSources.js');
 
@@ -92,6 +93,19 @@ test('a test run whose output goes to a file is a test run, not an edit', () => 
     assert.deepEqual(classifyShellCommand('npm test 2>&1 | tee test.log'), { kind: 'execute', paths: ['test.log'] }, 'the log is still a file of the step');
 });
 
+test('only what is piped from a test run is its log: a command after it writes files of its own', () => {
+    const edits = ['npm test && cat > src/a.ts <<EOF\nx\nEOF', 'npm test; grep -v foo src/b.ts > src/a.ts', 'npm test\ncat b.md > src/a.ts', 'npm test || echo x | tee src/a.ts'];
+    for (const command of edits) { assert.deepEqual([classifyShellCommand(command).kind, classifyShellCommand(command).paths.includes('src/a.ts')], ['write', true], command); }
+    for (const command of ['npm test 2>&1 |\n tee out.log | tail -5', 'npm test |& sed s/a/b/ > out.log', 'npm test | (node fmt.js > out.log)']) {
+        assert.deepEqual(classifyShellCommand(command), { kind: 'execute', paths: ['out.log'] }, command);
+    }
+});
+
+test('a test run counts also in a line that starts by reading', () => {
+    const { session } = report([starts(0), shell(1, 'cat src/a.ts && npm test'), shell(2, 'grep -n x src/a.ts; npm test'), shell(3, 'grep "npm test" src/a.ts'), ends(5)]);
+    assert.equal(session.testRuns, 2);
+});
+
 test('a line that edits and runs the tests is both', () => {
     const dataset = build([starts(0), shell(1, 'rm src/a.ts && npm test', { exitCode: 0 }), ends(3)]);
     const { session } = buildAgentFlowReport(dataset);
@@ -117,6 +131,12 @@ test('a temporary file leaves no lines behind, in its turn or in a later one', (
     const later = build([starts(0), wrote, ends(2), starts(3), shell(4, 'mv tmp.py old.py'), shell(5, 'rm old.py'), ends(6)]);
     assert.deepEqual(later.turns.map((turn) => turn.delta.codeLines), [100, -100]);
     assert.equal(later.metrics.delta.codeLines, 0);
+});
+
+test('a temporary file written whole twice takes only its last lines with it', () => {
+    const write = (s, added) => step(s, 'write', ['tmp.py'], { created: ['tmp.py'], added });
+    const { metrics } = build([starts(0), write(1, 100), write(2, 120), shell(3, 'rm tmp.py'), ends(4)]);
+    assert.equal(metrics.delta?.codeLines ?? 0, 0);
 });
 
 test('a session opened after its edits still says what they changed', (t) => {
@@ -147,6 +167,39 @@ test('an IDE edit counts the lines that changed, not the text its diff carries',
         content: [{ type: 'diff', path: `${ROOT}/src/a.ts`, oldText: before, newText: before.replace('line 20\n', 'changed\n').replace('line 400\n', '') }],
     }]]);
     assert.deepEqual([events[1].added, events[1].removed], [1, 2]);
+});
+
+test('the lines of a diff are counted as a diff tool counts them, in a file of any size', () => {
+    let seed = 7;
+    const random = (n) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+    /** By the longest common subsequence: slow and sure. */
+    const sure = (a, b) => {
+        const row = new Array(b.length + 1).fill(0);
+        for (const line of a) { let corner = 0; b.forEach((other, j) => { const up = row[j + 1]; row[j + 1] = line === other ? corner + 1 : Math.max(up, row[j]); corner = up; }); }
+        return { added: b.length - row[b.length], removed: a.length - row[b.length] };
+    };
+    for (let i = 0; i < 400; i += 1) {
+        const [a, b] = [0, 0].map(() => Array.from({ length: 1 + random(14) }, () => `l${random(5)}`));
+        assert.deepEqual(changedLineCounts(a.join('\n'), b.join('\n')), sure(a, b), `${a} / ${b}`);
+    }
+    const long = Array.from({ length: 10000 }, (_, i) => `line ${i}`);
+    assert.deepEqual(changedLineCounts(long.join('\n'), long.map((line, i) => (i === 5 || i === 9990 ? 'new' : line)).join('\n')), { added: 2, removed: 2 });
+    assert.deepEqual(changedLineCounts('', 'a\nb\n'), { added: 2, removed: 0 });
+    const other = long.map((line) => `other ${line}`);
+    assert.deepEqual(changedLineCounts(long.join('\n'), other.join('\n')), { added: 10000, removed: 10000 }, 'rewritten whole');
+});
+
+test('an edit the person rejected counts nothing, also when the tool never says that it failed', () => {
+    const { metrics, turns, files } = build(chat([
+        [0, { type: 'user', text: 'Go' }],
+        [1, { type: 'tool', id: 'e', title: 'Edit', toolKind: 'edit', status: 'pending', locations: [{ path: `${ROOT}/src/a.ts` }], content: [{ type: 'diff', path: `${ROOT}/src/a.ts`, oldText: 'a', newText: 'a\nb\nc' }] }],
+        [2, { type: 'permission', id: 'p', toolCallId: 'e', title: 'Edit' }],
+        [3, { type: 'permission-resolved', id: 'p', outcome: 'reject_once' }],
+        [4, { type: 'turn-end' }],
+    ]));
+    assert.equal(files[0].touches.writes, 0);
+    assert.deepEqual(turns[0].summary.files, []);
+    assert.ok(!metrics.delta?.codeLines);
 });
 
 test('a measure that arrives once the next turn is open belongs to the turn that ended', () => {
@@ -200,4 +253,32 @@ test('two moves in a row are one, and a move there and back is none', () => {
     assert.deepEqual(summary('mv src/a.ts src/b.ts', 'mv src/b.ts src/c.ts'), [['moved', 'src/c.ts', 'src/a.ts']]);
     assert.deepEqual(summary('mv src/a.ts src/b.ts', 'mv src/b.ts src/a.ts'), []);
     assert.deepEqual(summary('mv src/a.ts src/b.ts', 'sed -i s/x/y/ src/b.ts', 'mv src/b.ts src/a.ts'), [['edited', 'src/a.ts', null]]);
+});
+
+// ---- shell tools of an ACP agent --------------------------------------------------
+
+const ran = (rawInput, exitCode, after = []) => build(chat([
+    [0, { type: 'user', text: 'Go' }],
+    [1, { type: 'tool', id: 't', toolKind: 'execute', status: 'in_progress', rawInput: JSON.stringify(rawInput), content: [{ type: 'terminal', terminalId: 'term' }] }],
+    [2, { type: 'terminal-output', terminalId: 'term', exitCode }],
+    ...after,
+]), [metric('src/a.ts'), metric('src/my file.ts')]);
+const filesOf = (dataset) => dataset.steps[0].files.map((index) => dataset.files[index].path);
+
+test('a command given as a list of words keeps its words', () => {
+    assert.deepEqual(filesOf(ran({ command: ['cat', 'src/my file.ts'] }, 0)), ['src/my file.ts']);
+    assert.deepEqual(filesOf(ran({ command: ['bash', '-lc', "cat 'src/my file.ts'"] }, 0)), ['src/my file.ts']);
+});
+
+test('the files of a command are found from the folder it runs in', () => {
+    assert.deepEqual(filesOf(ran({ command: 'cat a.ts', cwd: `${ROOT}/src` }, 0)), ['src/a.ts']);
+    assert.deepEqual(filesOf(ran({ command: ['cat', 'a.ts'], workdir: `${ROOT}/src` }, 0)), ['src/a.ts']);
+});
+
+test('a search that finds nothing did not fail, whatever its tool says afterwards', () => {
+    const failedTool = [[3, { type: 'tool', id: 't', status: 'failed' }]];
+    assert.equal(ran({ command: 'grep -rn foo src' }, 1).steps[0].status, 'done');
+    assert.equal(ran({ command: 'grep -rn foo src' }, 1, failedTool).steps[0].status, 'done');
+    assert.equal(ran({ command: 'grep -rn foo src' }, 2, failedTool).steps[0].status, 'failed');
+    assert.equal(ran({ command: 'npm test' }, 1).steps[0].status, 'failed');
 });

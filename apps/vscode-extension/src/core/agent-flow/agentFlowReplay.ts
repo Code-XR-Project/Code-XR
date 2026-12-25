@@ -73,10 +73,12 @@ export function replayRejectionText(reason: ReplayRejection): string {
 
 // A path that starts at a root: `/home/me/x`, `C:\Users\me`, `~/x`,
 // `file:///x`, `\\server\share`. It must start a word (so `src/a.ts` and the
-// `//host` of a URL never match) or follow a redirection, an operator, a quote
-// or a one-letter flag (`2>/home/me/x`, `-I/home/me/x`), and is only taken out when it has two
-// segments or more.
-const ABSOLUTE_PATH = /(^|[\s"'`“”‘«(\[{<>=,;:&|@!]|(?<=^|\s)-[A-Za-z])((?:file:\/\/)?(?:\\\\(?=[^\\/\s])|(?:~|[A-Za-z]:)?[\\/](?![\\/\s]))[^\s"'`“”«»<>|]*)/g;
+// `//host` of a URL never match) or follow a redirection, an operator or a
+// quote (`2>/home/me/x`). After any other sign or a flag (`@/home/me/x`,
+// `-I/home/me/x`) only a folder that systems have at their root counts:
+// `@/components/x` is an import. It is only taken out when it has two segments
+// or more.
+const ABSOLUTE_PATH = /(^|[\s"'`“”‘«(\[{<>=,;:&|]|(?<!#)[^\w\s./\\#*$%)}\]~-](?=(?:file:\/\/)?(?:\\\\|~[\\/]|[A-Za-z]:[\\/]|\/(?:home|Users|root|tmp|var|private|opt|usr|etc|mnt|media|srv|Volumes|workspaces?)\/))|(?<=^|[\s"'`(\[{=,])-[A-Za-z]+(?=(?:file:\/\/)?(?:\\\\|~[\\/]|[A-Za-z]:[\\/]|\/(?:home|Users|root|tmp|var|private|opt|usr|etc|mnt|media|srv|Volumes|workspaces?)\/)))((?:file:\/\/)?(?:\\\\(?=[^\\/\s])|(?:~|[A-Za-z]:)?[\\/](?![\\/\s]))[^\s"'`“”«»<>|]*)/g;
 // A folder name with a space in it (`C:\Users\Ana Lopez\Desktop`): the word
 // after the space carries on the path when a separator follows it.
 const PATH_CONTINUATION = /^ [^\s"'`<>|\\/]+[\\/][^\s"'`<>|]*/;

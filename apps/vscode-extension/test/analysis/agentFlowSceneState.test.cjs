@@ -72,6 +72,18 @@ test('another session does not wait for the download of the one before', async (
     assert.equal(downloads.length, 2, 'nothing more is asked for');
 });
 
+test('a guest, for whom every session has one id, does not wait for the session before either', async () => {
+    const { runtime, state, downloads, entity } = table();
+    entity('guest-view', 1);
+    runtime.applySharedState({ status: 'loading', sourceId: 'guest-view' });
+    entity('guest-view', 2);
+    assert.equal(downloads.length, 2);
+    await downloads[0].finish('a', 1);
+    assert.equal(state.dataset, null, 'the session before is not drawn');
+    await downloads[1].finish('b', 2);
+    assert.equal(state.dataset.session.id, 'b');
+});
+
 test('a session closed while it downloads stays closed, and the panel says so', async () => {
     const { runtime, state, downloads, entity, close } = table();
     entity('a', 1);
