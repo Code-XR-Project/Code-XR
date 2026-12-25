@@ -62,7 +62,8 @@ def repository_root(path: str) -> str | None:
     if not os.path.isdir(folder):
         return None
     output = _git(['rev-parse', '--show-toplevel'], folder)
-    root = output.strip() if output else ''
+    # Only git's own line end: a folder may end in a space.
+    root = output.rstrip('\r\n') if output else ''
     return root or None
 
 

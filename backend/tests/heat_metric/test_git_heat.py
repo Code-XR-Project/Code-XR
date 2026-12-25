@@ -129,6 +129,12 @@ class GitHeatTests(unittest.TestCase):
         self.assertEqual({entry['relativePath'].replace(os.sep, '/'): entry['recentCommits'] for entry in entries},
                          {'a.py': 1, 'a_vendor/v.py': 2, 'b.py': 2, 'c.py': 0})
 
+    @unittest.skipIf(os.name == 'nt', 'Windows folders do not end in a space')
+    def test_a_repository_whose_folder_ends_in_a_space_has_heat(self):
+        spaced = self.path('copy ')
+        _git(self.repo, 'clone', '-q', self.repo, spaced)
+        self.assertEqual(git_heat.recent_commit_counts([os.path.join(spaced, 'b.py')]), {os.path.join(spaced, 'b.py'): 2})
+
     @unittest.skipIf(os.name == 'nt', 'symbolic links need a permission on Windows')
     def test_a_link_to_a_file_outside_does_not_cost_the_others_their_heat(self):
         with tempfile.TemporaryDirectory() as outside:
