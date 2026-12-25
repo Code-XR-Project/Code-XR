@@ -59,7 +59,7 @@ export class ScreenBroadcastSignalingServer {
 
         for (const client of this.clients.values()) {
             try {
-                client.socket.close();
+                closeSocket(client.socket);
             } catch {
                 // Best-effort cleanup.
             }

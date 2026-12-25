@@ -1,3 +1,4 @@
+import { closeSocket } from '../ws/webSocketEndpoint';
 import { send } from './roomMessageCodec';
 import { CollaborationRoomRegistry } from './roomRegistry';
 import { participantIdOf } from './localDevice';
@@ -28,7 +29,7 @@ function endSessions(registry: CollaborationRoomRegistry, isGuest: (peer: Collab
     const guests = Array.from(registry.peers.values()).filter(isGuest);
     for (const peer of guests) {
         send(peer, { type: 'session-ended', roomId: peer.roomId || undefined, payload: { reason: 'host-closed' } });
-        peer.socket.close(4002, 'Session closed by host');
+        closeSocket(peer.socket, 4002, 'Session closed by host');
     }
     return guests.length;
 }
