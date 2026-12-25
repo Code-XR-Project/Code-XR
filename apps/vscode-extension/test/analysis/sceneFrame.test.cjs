@@ -258,3 +258,45 @@ test('DOM scene: the model never stays removed, even with no frame at all', () =
     timers.advance(50);
     assert.deepEqual(writes.at(-1), ['set', 'babia-html', 0.7]);
 });
+
+test('DOM scene: the pictures of a page are drawn a few at a time, without the scene in each', async () => {
+    const html = fs.readFileSync(path.join(templatesRoot, 'xr/html/dom-visualization-template.html'), 'utf8');
+    const script = [...html.matchAll(/<script>\r?\n([\s\S]*?)<\/script>/g)]
+        .map((match) => match[1])
+        .find((body) => body.includes('previousOldData'));
+    const body = {};
+    const inBody = (localName, holds = []) => ({ localName, parentElement: body, contains: (node) => holds.includes(node) });
+    const leaves = Array.from({ length: 60 }, (_, index) => ({ localName: 'p', isConnected: true, index }));
+    leaves[7].isConnected = false; // the page was saved again meanwhile
+    leaves[8].ownerSVGElement = {};
+    let running = 0;
+    let most = 0;
+    const ignored = [];
+    const context = {
+        AFRAME: { components: { 'babia-html': { Component: class {} } } },
+        document: { body },
+        setTimeout,
+        html2canvas: async (element, options) => {
+            running += 1;
+            most = Math.max(most, running);
+            ignored.push([inBody('a-scene'), inBody('style'), inBody('div', leaves)].map((node) => Boolean(options?.ignoreElements(node))));
+            await new Promise((resolve) => setTimeout(resolve));
+            running -= 1;
+            if (element.index === 9) { throw new Error('Unable to find element in cloned iframe'); }
+            return `picture ${element.index}`;
+        },
+    };
+    context.window = context;
+    vm.runInNewContext(script, context, { filename: 'dom-visualization-template.html' });
+
+    const drawn = [];
+    let failed = 0;
+    for (const leaf of leaves) {
+        context.html2canvas(leaf).then((picture) => drawn.push(picture), () => { failed += 1; });
+    }
+    for (let wait = 0; wait < 200 && drawn.length < 57; wait += 1) { await new Promise((resolve) => setTimeout(resolve, 10)); }
+    assert.equal(drawn.length, 57, 'every leaf but the gone one, the part of a drawing and the failed one');
+    assert.equal(failed, 1);
+    assert.ok(most <= 4, `${most} copies of the document at once`);
+    assert.ok(ignored.every((flags) => flags.join() === 'true,false,false'), 'the scene stays out of the copy, the page and its styles stay in');
+});

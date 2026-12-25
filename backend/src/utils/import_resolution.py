@@ -92,9 +92,16 @@ class ProjectImports:
                 self._rust = RustImports(self.root, self._node_by_path())
             target, certain = self._rust.resolve(reference, importer)
             return [target] if target else [], certain
+        return self._named_files().find_all(reference, importer)
+
+    def shared_name(self, reference: str, importer: str) -> str | None:
+        """The file that declares the first name of `reference` for the whole project, as Godot's `class_name` does."""
+        return self._named_files().shared(reference, importer)
+
+    def _named_files(self) -> NamedFiles:
         if self._named is None:
             self._named = NamedFiles(self.root, self._node_by_path())
-        return self._named.find_all(reference, importer)
+        return self._named
 
     def used_without_import(self, importer: str, language: str) -> dict[str, str]:
         """Name -> file of those that `importer` uses although it imports none: its Go package, what Nuxt adds."""

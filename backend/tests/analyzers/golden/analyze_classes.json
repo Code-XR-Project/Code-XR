@@ -8074,7 +8074,7 @@
  },
  ".f": {
   "file": "sample.f",
-  "classCount": 22,
+  "classCount": 13,
   "classes": [
    {
     "name": "N167x",
@@ -8082,49 +8082,9 @@
     "line": 198
    },
    {
-    "name": "N9x",
-    "type": "type",
-    "line": 21
-   },
-   {
-    "name": "N46x",
-    "type": "type",
-    "line": 60
-   },
-   {
-    "name": "N106x",
-    "type": "type",
-    "line": 127
-   },
-   {
-    "name": "N107x",
-    "type": "type",
-    "line": 128
-   },
-   {
-    "name": "N108x",
-    "type": "type",
-    "line": 129
-   },
-   {
-    "name": "N114x",
-    "type": "type",
-    "line": 136
-   },
-   {
-    "name": "N152x",
-    "type": "type",
-    "line": 180
-   },
-   {
     "name": "N168x",
     "type": "type",
     "line": 199
-   },
-   {
-    "name": "MetricBox",
-    "type": "type",
-    "line": 386
    },
    {
     "name": "N87x",
@@ -8140,11 +8100,6 @@
     "name": "metrics_mod",
     "type": "module",
     "line": 333
-   },
-   {
-    "name": "ttcn_metrics",
-    "type": "module",
-    "line": 784
    },
    {
     "name": "N7x",
@@ -8190,7 +8145,7 @@
  },
  ".f90": {
   "file": "sample.f90",
-  "classCount": 22,
+  "classCount": 13,
   "classes": [
    {
     "name": "N167x",
@@ -8198,49 +8153,9 @@
     "line": 198
    },
    {
-    "name": "N9x",
-    "type": "type",
-    "line": 21
-   },
-   {
-    "name": "N46x",
-    "type": "type",
-    "line": 60
-   },
-   {
-    "name": "N106x",
-    "type": "type",
-    "line": 127
-   },
-   {
-    "name": "N107x",
-    "type": "type",
-    "line": 128
-   },
-   {
-    "name": "N108x",
-    "type": "type",
-    "line": 129
-   },
-   {
-    "name": "N114x",
-    "type": "type",
-    "line": 136
-   },
-   {
-    "name": "N152x",
-    "type": "type",
-    "line": 180
-   },
-   {
     "name": "N168x",
     "type": "type",
     "line": 199
-   },
-   {
-    "name": "MetricBox",
-    "type": "type",
-    "line": 386
    },
    {
     "name": "N87x",
@@ -8256,11 +8171,6 @@
     "name": "metrics_mod",
     "type": "module",
     "line": 333
-   },
-   {
-    "name": "ttcn_metrics",
-    "type": "module",
-    "line": 784
    },
    {
     "name": "N7x",
@@ -8306,7 +8216,7 @@
  },
  ".f95": {
   "file": "sample.f95",
-  "classCount": 22,
+  "classCount": 13,
   "classes": [
    {
     "name": "N167x",
@@ -8314,49 +8224,9 @@
     "line": 198
    },
    {
-    "name": "N9x",
-    "type": "type",
-    "line": 21
-   },
-   {
-    "name": "N46x",
-    "type": "type",
-    "line": 60
-   },
-   {
-    "name": "N106x",
-    "type": "type",
-    "line": 127
-   },
-   {
-    "name": "N107x",
-    "type": "type",
-    "line": 128
-   },
-   {
-    "name": "N108x",
-    "type": "type",
-    "line": 129
-   },
-   {
-    "name": "N114x",
-    "type": "type",
-    "line": 136
-   },
-   {
-    "name": "N152x",
-    "type": "type",
-    "line": 180
-   },
-   {
     "name": "N168x",
     "type": "type",
     "line": 199
-   },
-   {
-    "name": "MetricBox",
-    "type": "type",
-    "line": 386
    },
    {
     "name": "N87x",
@@ -8372,11 +8242,6 @@
     "name": "metrics_mod",
     "type": "module",
     "line": 333
-   },
-   {
-    "name": "ttcn_metrics",
-    "type": "module",
-    "line": 784
    },
    {
     "name": "N7x",
@@ -8422,7 +8287,7 @@
  },
  ".f03": {
   "file": "sample.f03",
-  "classCount": 22,
+  "classCount": 13,
   "classes": [
    {
     "name": "N167x",
@@ -8430,49 +8295,9 @@
     "line": 198
    },
    {
-    "name": "N9x",
-    "type": "type",
-    "line": 21
-   },
-   {
-    "name": "N46x",
-    "type": "type",
-    "line": 60
-   },
-   {
-    "name": "N106x",
-    "type": "type",
-    "line": 127
-   },
-   {
-    "name": "N107x",
-    "type": "type",
-    "line": 128
-   },
-   {
-    "name": "N108x",
-    "type": "type",
-    "line": 129
-   },
-   {
-    "name": "N114x",
-    "type": "type",
-    "line": 136
-   },
-   {
-    "name": "N152x",
-    "type": "type",
-    "line": 180
-   },
-   {
     "name": "N168x",
     "type": "type",
     "line": 199
-   },
-   {
-    "name": "MetricBox",
-    "type": "type",
-    "line": 386
    },
    {
     "name": "N87x",
@@ -8488,11 +8313,6 @@
     "name": "metrics_mod",
     "type": "module",
     "line": 333
-   },
-   {
-    "name": "ttcn_metrics",
-    "type": "module",
-    "line": 784
    },
    {
     "name": "N7x",
@@ -8538,7 +8358,7 @@
  },
  ".f08": {
   "file": "sample.f08",
-  "classCount": 22,
+  "classCount": 13,
   "classes": [
    {
     "name": "N167x",
@@ -8546,49 +8366,9 @@
     "line": 198
    },
    {
-    "name": "N9x",
-    "type": "type",
-    "line": 21
-   },
-   {
-    "name": "N46x",
-    "type": "type",
-    "line": 60
-   },
-   {
-    "name": "N106x",
-    "type": "type",
-    "line": 127
-   },
-   {
-    "name": "N107x",
-    "type": "type",
-    "line": 128
-   },
-   {
-    "name": "N108x",
-    "type": "type",
-    "line": 129
-   },
-   {
-    "name": "N114x",
-    "type": "type",
-    "line": 136
-   },
-   {
-    "name": "N152x",
-    "type": "type",
-    "line": 180
-   },
-   {
     "name": "N168x",
     "type": "type",
     "line": 199
-   },
-   {
-    "name": "MetricBox",
-    "type": "type",
-    "line": 386
    },
    {
     "name": "N87x",
@@ -8604,11 +8384,6 @@
     "name": "metrics_mod",
     "type": "module",
     "line": 333
-   },
-   {
-    "name": "ttcn_metrics",
-    "type": "module",
-    "line": 784
    },
    {
     "name": "N7x",

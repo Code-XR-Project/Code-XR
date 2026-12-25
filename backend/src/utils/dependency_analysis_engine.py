@@ -46,7 +46,8 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 # 7: the names that a script takes from its imports are a target of their own.
 # 8: `super` in a module written inside a file of Rust is that file.
 #    And a base type that its own file declares is no target.
-CACHE_VERSION = 8
+# 9: `#import` of Objective-C, `mod:f()` of Erlang, `USE` of Fortran, and what a script of Godot loads.
+CACHE_VERSION = 9
 
 CAPABILITIES = {
     language: {
@@ -68,6 +69,7 @@ _NOT_JS_IMPORT = r'(?!type\b|typeof\b)(?![^\n]*\bfrom\s*[\'"])'
 # is read again from each of them and stops the analysis of the whole project.
 IMPORT_PATTERNS = [
     ("include", re.compile(r'(?m)^[^\S\n]*#\s*include\s*[<"]([^>"]+)[>"]')),
+    ("import", re.compile(r'(?m)^[^\S\n]*#\s*import\s*[<"]([^>"\n]+)[>"]')),     # Objective-C
     ("import", re.compile(r'(?m)^[^\S\n]*(?:from\s+([\w.]+)\s+import|import\s+' + _NOT_JS_IMPORT + r'(?:static\s+)?([\w.]+))')),
     ("import", re.compile(
         r'(?m)^[^\S\n]*import(?:\s+|\s(?:[\w.*{},]|[^\S\n]|' + NOT_THE_NEXT_IMPORT + r')+\sfrom\s+)[\'"]([^\'"]+)[\'"]')),
@@ -158,6 +160,11 @@ CALL_KEYWORDS = {
     "instanceof", "void", "delete", "throw", "raise", "foreach", "until", "unless",
     "library", "source", "requireNamespace",
 }
+# `address(token)` of Solidity is a conversion and not the Address.sol that many projects have, and `require(` of Lua
+# is no require.lua.
+_NO_CALLS = {"Solidity": {"address", "bytes", "string", "payable"}, "Lua": {"require"}}
+# `cowboy_req:reply(`: the module is the file of that name.
+_ERLANG_REMOTE_CALL = re.compile(r"(?<![\w:?#@'])([a-z][\w@]*:)[a-z][\w@]*[ \t]*\(")
 # `def f(`, `function f(`, `fn f(`... are definitions, not calls.
 DEFINITION_PREFIX = re.compile(r'\b(?:def|function|func|fn|fun|sub|proc|method)\s+$')
 
@@ -225,7 +232,7 @@ def _extract_structured_targets(language: str, text: str) -> tuple[bool, list[tu
         return False, []
 
 
-_REQUIRE_PATTERN = IMPORT_PATTERNS[3]
+_REQUIRE_PATTERN = IMPORT_PATTERNS[4]
 # Forms that only mean an import in their own language.
 _JS_IMPORTS = [
     ("import", re.compile(
@@ -249,6 +256,12 @@ _LANGUAGE_IMPORTS = {
         ("require", re.compile(r'(?m)^[ \t]*require[ \t]*\(?[ \t]*__DIR__[ \t]*\.[ \t]*[\'"]/?([^\'"\n]+)[\'"]')),
     ],
     "Ruby": [("require", _RUBY_RELATIVE)],
+    "GDScript": [
+        ("require", re.compile(r'(?<![\w.])(?:pre)?load[ \t]*\([ \t]*[\'"]([^\'"\n]+\.gd)[\'"]')),
+        ("inheritance", re.compile(r'(?m)^[ \t]*(?:@[^\n]*?[ \t])?class_name[ \t]+\w+[ \t]+extends[ \t]+[\'"]?([^\'"\s#]+)')),
+    ],
+    "Fortran": [("import", re.compile(
+        r'(?im)^[ \t]*use\b[ \t]*(?:,[ \t]*(?:non_)?intrinsic[ \t]*)?(?:::)?[ \t]*([a-z]\w*)(?=[ \t]*(?:[,!;\r\n]|$))'))],
     "Dart": [("import", re.compile(r'(?m)^[ \t]*(?:export|part)[ \t]+[\'"]([^\'"\n]+)[\'"]'))],
 }
 _PHP_GROUP_USE = re.compile(r'(?m)^[ \t]*use[ \t]+(?:(?:function|const)[ \t]+)?\\?(\w[\w\\]*\\)[ \t]*\{([^{}]*)\}')
@@ -341,14 +354,17 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
             if pattern is _RUBY_RELATIVE and not value.startswith((".", "/")):
                 value = f"./{value}"     # the file beside this one, and not one of the load path
             for part in re.split(r"\s*,\s*", value):
-                normalized = part.strip().strip("\"'").split("<", 1)[0]
+                normalized = re.split(r"[<({\[]" if is_base else "<", part.strip().strip("\"'"), maxsplit=1)[0]
                 if normalized and not (language == "PHP" and normalized.endswith("\\")):     # of `use A\{B, C}`
                     confidence = "exact" if kind in {"import", "include", "require"} else "probable"
                     yield kind, normalized, confidence, match.start()
+    for match in _ERLANG_REMOTE_CALL.finditer(text) if language == "Erlang" else ():
+        if not is_commented(match.start()):
+            yield "call", match.group(1), "ambiguous", match.start()
     for match in CALL_PATTERN.finditer(text):
         value = match.group(1)
         head, leaf = value.split(".", 1)[0], value.rsplit(".", 1)[-1]
-        if leaf.lower() in CALL_KEYWORDS or (head != value and head.lower() in {"this", "self", "super"}):
+        if leaf.lower() in CALL_KEYWORDS or value in _NO_CALLS.get(language, ()) or (head != value and head.lower() in {"this", "self", "super"}):
             continue
         start = match.start(1)
         if DEFINITION_PREFIX.search(text, max(0, start - 16), start):
@@ -940,6 +956,12 @@ def _resolve_targets(
             resolved.append(imported[reference])
         elif relation != "call" and is_file_name(reference, importer):     # GDScript: extends "res://base.gd"
             resolved.append(project.files_of(reference, importer))
+        elif language == "GDScript" and (relation != "call" or project.shared_name(reference, importer)):
+            base = project.shared_name(reference, importer)     # none: `extends Control` is Godot's, not a control.gd
+            resolved.append(([base] if base else [], True))
+        elif reference.endswith(":"):
+            target_id = names.get(reference[:-1])
+            resolved.append(([target_id] if target_id else [], True))
         else:
             target_id = _first_match(reference, names)
             name = reference.split(".", 1)[0]

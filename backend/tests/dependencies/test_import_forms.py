@@ -559,6 +559,28 @@ class WholePackageTests(ImportFormsCase):
             "All.scala": "package shop.dto\n\ncase class Order()\nclass Line\n", "Tool.scala": "package shop.tools\nobject Tool\n",
         }, "Main.scala"), {"All.scala", "Tool.scala"})
 
+    def test_a_string_with_the_start_of_a_comment_hides_nothing(self):
+        self.assertEqual(self.reached({
+            "Main.kt": "package app\n\nimport ui.*\n\nfun main() {\n    launch(\"image/*\")\n    CartScreen()\n    val q = '\"'; Item()\n}\n",
+            "Screens.kt": "package ui\n\nval kinds = \"\"\"\n  */*\n\"\"\"\n// don't \"\nfun CartScreen() {}\n",
+            "Item.kt": "package ui\n\nval all = \"/api/**\"\nclass Item\n",
+        }, "Main.kt"), {"Screens.kt", "Item.kt"})
+        self.assertEqual(self.reached({
+            "Main.cs": "using Shop;\nclass Main { string a = @\"C:\\\", b = \"~/js/*\"; Cart c; string d = \"Unused\"; }\n",
+            "Cart.cs": "namespace Shop;\nclass Cart { }\n", "Unused.cs": "namespace Shop;\nclass Unused { }\n",
+        }, "Main.cs"), {"Cart.cs"})
+
+    def test_a_type_in_several_files_is_the_one_with_its_name(self):
+        self.assertEqual(self.reached({
+            "Main.cs": "using Shop;\nclass Main { Cart c; }\n",
+            "ui/Cart.Async.cs": "namespace Shop;\npartial class Cart { }\n", "ui/Cart.cs": "namespace Shop;\npartial class Cart { }\n",
+        }, "Main.cs"), {"ui/Cart.cs"})
+        self.assertEqual(self.reached({
+            "app/Main.kt": "import io.Channel\n\nval c: Channel = Channel(1)\n",
+            "io/Builders.kt": "package io\n\nfun Channel(size: Int): Channel = Real(size)\n",
+            "io/Channel.kt": "package io\n\ninterface Channel\n",
+        }, "app/Main.kt"), {"io/Channel.kt"})
+
     def test_a_using_of_csharp_is_a_namespace(self):
         self.assertEqual(self.reached({
             "App/Program.cs": "using Shop.Models;\nusing Shop.Setup;\nusing Shop.Empty;\nusing Shop.Web;\nnamespace Shop.App;\n"
@@ -568,6 +590,60 @@ class WholePackageTests(ImportFormsCase):
                                    "    public static IServices AddShop(this IServices s) => s;\n}\n",
             "Empty/None.cs": "namespace Shop.Empty;\nclass None { }\n",
         }, "App/Program.cs"), {"Models/All.cs", "Setup/Extensions.cs", "Shop"})      # Shop.Web is not in the folder
+
+
+class OtherLanguagesTests(ImportFormsCase):
+    """How Objective-C, Erlang, Godot, Fortran, Scala and Solidity name other files."""
+
+    def edges(self, files):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in files.items():
+                target = Path(folder, name)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text, encoding="utf-8")
+            result = analyze_dependencies(folder, recursive=True)
+        names = {node["id"]: node.get("relativePath") or node["label"] for node in result["nodes"]}
+        return {(names[edge["source"]], names[edge["target"]], edge["kind"]) for edge in result["edges"]}
+
+    def test_an_import_of_objective_c(self):
+        self.assertEqual(self.graph({"Cart.h": "#import <Foundation/Foundation.h>\n", "Kit/Item.h": "", "Old.h": "",
+                                     "Cart.m": '#import "Cart.h"\n# import <Kit/Item.h>\n// #import "Old.h"\n'}),
+                         ({("Cart.h", "Foundation"), ("Cart.m", "Cart.h"), ("Cart.m", "Kit/Item.h")}, {"Foundation"}))
+
+    def test_a_call_of_erlang_names_its_module(self):
+        self.assertEqual(self.edges({
+            "src/app.erl": "-module(app).\nstart(X) -> store:get(X), lists:map(X), app:stop(), ?MODULE:stop().\n%% old:get()\n",
+            "src/store.erl": "-module(store).\nget(X) -> X.\n", "src/old.erl": "-module(old).\n",
+        }), {("src/app.erl", "src/store.erl", "call")})
+
+    def test_a_class_name_of_godot_is_known_in_every_script(self):
+        self.assertEqual(self.edges({
+            "core/actor_base.gd": "@icon(\"a.svg\") class_name Actor\nextends Control\n", "ui/control.gd": "extends Node\n",
+            "hero.gd": 'extends Actor\nconst UI = preload("res://ui/control.gd")\nfunc f():\n\tActor.make()\n',
+            "foe.gd": "class_name Foe extends Actor\n",
+        }), {("core/actor_base.gd", "Control", "inheritance"), ("ui/control.gd", "Node", "inheritance"),
+             ("hero.gd", "core/actor_base.gd", "inheritance"), ("hero.gd", "core/actor_base.gd", "call"),
+             ("hero.gd", "ui/control.gd", "require"), ("foe.gd", "core/actor_base.gd", "inheritance")})
+
+    def test_a_module_of_fortran_is_not_the_name_of_its_file(self):
+        self.assertEqual(self.graph({
+            "kinds.f90": "module my_kinds\nend module my_kinds\n",
+            "main.f90": "MODULE Shapes\n  USE MY_KINDS, ONLY: dp\nEND MODULE\nprogram p\n  use shapes\n"
+                        "  use, intrinsic :: iso_c_binding\n  use mpi ! x\nend program\n",
+        }), ({("main.f90", "kinds.f90"), ("main.f90", "iso_c_binding"), ("main.f90", "mpi")}, {"iso_c_binding", "mpi"}))
+
+    def test_a_base_type_ends_where_its_arguments_start(self):
+        self.assertEqual(self.graph({"Variant.scala": "abstract class Variant(a: Int)\n",
+                                     "Chess.scala": "case object Chess\n    extends Variant(1)\n"})[0],
+                         {("Chess.scala", "Variant.scala")})
+
+    def test_a_conversion_of_solidity_calls_no_file(self):
+        self.assertEqual(self.edges({
+            "Address.sol": "library Address {}\n", "Price.sol": "library Price {}\n",
+            "Token.sol": "contract Token { function f() public { g(address(this)); price(1); } }\n",
+        }), {("Token.sol", "Price.sol", "call")})
+        self.assertEqual(self.edges({"require.lua": "", "main.lua": 'local a = require("socket")\n'}),
+                         {("main.lua", "socket", "require")})
 
 
 if __name__ == "__main__":

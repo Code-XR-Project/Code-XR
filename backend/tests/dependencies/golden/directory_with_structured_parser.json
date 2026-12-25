@@ -675,7 +675,7 @@
         "generatedAt": ""
       },
       "cache": {
-        "version": 8,
+        "version": 9,
         "root": "<root>",
         "files": {
           "c_sample.c": {
@@ -759,7 +759,7 @@
             "hash": "471867e442e3ad356474b5e5156d7416594ecec5a0f157f1fce888552e16adb5",
             "language": "Lua",
             "parserAvailable": true,
-            "targets": [["call", "require", "ambiguous"], ["import", "structured_lua", "exact"], ["require", "shared", "exact"]],
+            "targets": [["import", "structured_lua", "exact"], ["require", "shared", "exact"]],
             "totalLines": 1
           },
           "objective_c_sample.m": {

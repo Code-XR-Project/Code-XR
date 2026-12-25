@@ -586,6 +586,10 @@
 - On Windows, comparisons, project evolution movies and exports of Code-XR no longer lose most files of a revision because their paths passed 260 characters.
 - In a very big project a save no longer stops the VS Code window for a moment: Code-XR sends only the warnings that changed, and lists the folder with less work.
 - On a Debian or Ubuntu without `python3-venv`, Code-XR says which package to install.
+- **Code-XR dependency graph:** projects in Objective-C, Erlang, Godot and Fortran have their arrows (AFNetworking had none); a C# or Kotlin type split over several files is one target, the file with its name; and a text with `/*` in Java, Kotlin, Scala or C# no longer hides the rest of its file.
+- **Code-XR measures Scala 3 without braces**: a function reaches to the end of its body and the ones after it are no longer missing. A one-line `if` in Kotlin, Scala or Dart no longer deepens the functions that follow.
+- Code-XR no longer counts `select type` cases and module procedures of Fortran as classes.
+- **DOM visualization in Code-XR:** a page of a few hundred elements no longer freezes the browser; its pictures arrive a few at a time.
 
 #### Removed
 

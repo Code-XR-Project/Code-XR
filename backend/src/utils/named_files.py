@@ -15,6 +15,7 @@ from collections import defaultdict
 
 from declared_names import DeclaredNames
 from metric_language_contract import EXTENSION_LANGUAGE_MAP, get_metric_language
+from shared_names import SharedNames
 
 _FAMILIES = {"C": "C", "C++": "C", "Objective-C": "C", "Java": "JVM", "Kotlin": "JVM", "Scala": "JVM",
              "JavaScript": "script", "TypeScript": "script", "Vue": "script"}
@@ -40,17 +41,18 @@ def is_file_name(reference: str, importer: str) -> bool:
     return extension in EXTENSION_LANGUAGE_MAP and language_family(reference) == language_family(importer)
 
 
-def _nearest(paths: list[str], importer: str) -> str:
-    """The one with most folders in common with the importer, then the least deep, then by name."""
+def _nearest(paths: list[str], importer: str, name: str = "") -> str:
+    """The one with most folders in common with the importer, then the one called `name`, the least deep, and by name:
+    of a C# class in several files, Cart.cs and not Cart.Async.cs nor Cart.Designer.cs."""
     own = importer.split("/")[:-1]
 
-    def distance(path: str) -> tuple[int, int, str]:
+    def distance(path: str) -> tuple[int, bool, int, str]:
         shared = 0
         for mine, other in zip(own, path.split("/")[:-1]):
             if mine != other:
                 break
             shared += 1
-        return -shared, path.count("/"), path
+        return -shared, posixpath.splitext(posixpath.basename(path))[0] != name, path.count("/"), path
 
     return min(paths, key=distance)
 
@@ -71,6 +73,7 @@ class NamedFiles:
         self._dart_packages: dict[str, str] | None = None
         self._namespaces: dict[str, str] = {}
         self._declared: DeclaredNames | None = None
+        self._shared = SharedNames(root, sorted(node_by_path))
 
     def find_all(self, reference: str, importer: str) -> tuple[list[str], bool]:
         """(node ids, whether that is certain) of the files `reference` names; none for one from outside. The importer
@@ -79,8 +82,16 @@ class NamedFiles:
             paths, certain = self._declarations(reference.strip(), importer)
             if paths:
                 return [self._node_by_path[path] for path in paths], certain
+        shared = self.shared(reference, importer)
+        if shared:
+            return [shared], True
         node, certain = self.find(reference, importer)
         return [node] if node else [], certain
+
+    def shared(self, reference: str, importer: str) -> str | None:
+        """The node id of the file that declares the first name of `reference` for the whole project."""
+        paths = self._shared.declared_in(reference.strip().split(".", 1)[0], importer)
+        return self._node_by_path[importer if importer in paths else _nearest(paths, importer)] if paths else None
 
     def _declarations(self, reference: str, importer: str) -> tuple[list[str], bool]:
         if self._declared is None:
@@ -89,11 +100,11 @@ class NamedFiles:
         if package != reference or DeclaredNames.family(importer) == "C#":
             used = self._declared.used_of_package(package, importer)
             if used is not None:
-                return sorted({_nearest(paths, importer) for paths in used.values()}) or [importer], False
+                return sorted({_nearest(paths, importer, name) for name, paths in used.items()}) or [importer], False
         if package != reference:
             return [], True
         named = self._declared.named(reference, importer)
-        return ([_nearest(named, importer)] if named else []), True
+        return ([_nearest(named, importer, reference.rpartition(".")[2])] if named else []), True
 
     def find(self, reference: str, importer: str) -> tuple[str | None, bool]:
         """(node id, whether that is certain) of the file `reference` names; None for one from outside."""

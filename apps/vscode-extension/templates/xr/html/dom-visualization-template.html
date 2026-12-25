@@ -18,6 +18,39 @@
         // over the first and the page forgot its own configuration (#1177).
         // Empty, every update draws the model again from nothing.
         window.AFRAME.components['babia-html'].Component.prototype.previousOldData = {};
+
+        // babia-html asks for the picture of every leaf element at once, and
+        // html2canvas clones the whole document for each: the scene and all its
+        // boxes too, so 200 elements froze the browser for half a minute. A few
+        // pictures at a time, of a document that holds only the page of the element.
+        const drawElement = window.html2canvas;
+        const waitingPictures = [];
+        let picturesInHand = 0;
+        async function drawWaitingPictures() {
+            if (picturesInHand >= 4) { return; }
+            picturesInHand += 1;
+            while (waitingPictures.length > 0) {
+                const { element, resolve, reject } = waitingPictures.shift();
+                // Gone when the model was drawn again meanwhile, or a part of a
+                // drawing or a script, which html2canvas never finds in its clone.
+                if (element.isConnected && !element.ownerSVGElement && element.localName !== 'script') {
+                    await drawElement(element, {
+                        logging: false,
+                        ignoreElements: (node) => node.parentElement === document.body
+                            && !node.contains(element) && node.localName !== 'style',
+                    }).then(resolve, reject);
+                    // Lets the scene draw a frame between two pictures.
+                    await new Promise((next) => setTimeout(next));
+                }
+            }
+            picturesInHand -= 1;
+        }
+        if (drawElement) {
+            window.html2canvas = (element) => new Promise((resolve, reject) => {
+                waitingPictures.push({ element, resolve, reject });
+                setTimeout(drawWaitingPictures);
+            });
+        }
     </script>
 </head>
 
