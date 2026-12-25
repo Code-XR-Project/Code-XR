@@ -5,7 +5,7 @@
  * most of what they look at. Pure.
  */
 import type { AgentStepKind } from './agentFlowModels';
-import { simpleCommands, type SimpleCommand } from './shellWords';
+import { pathsFrom, simpleCommands, type SimpleCommand, under } from './shellWords';
 
 export interface ClassifiedCommand {
     kind: AgentStepKind;
@@ -95,18 +95,17 @@ export function grepLinePaths(output: string): string[] {
     return outputPaths(output, (line) => hitPathOf(line, false));
 }
 
+/** Commands that say nothing about what a line is for. */
+const NO_INTENT = new Set(['cd', 'export', 'set']);
+
 /** The search of a command line and the folder it ran in (`cd x && grep ...`); null when a pipe reshapes its output. */
-function searchSegment(command: string): { words: string[]; dir: string } | null {
-    const segments = simpleCommands(command).map((part) => part.words).filter((words) => words.length > 0);
-    let dir = '';
-    const index = segments.findIndex((segment) => {
-        if (segment[0] === 'cd' && segment[1]) { dir = segment[1]; return false; }
-        return segment[0] !== 'export' && segment[0] !== 'set';
-    });
+function searchSegment(command: string): SimpleCommand | null {
+    const segments = simpleCommands(command).filter(({ words }) => words.length > 0);
+    const index = segments.findIndex(({ words }) => !NO_INTENT.has(words[0]));
     if (index < 0) { return null; }
     // Piped into a count or anything else, the output names no paths.
-    const reshaped = segments.slice(index + 1).some((next) => !['head', 'tail', 'sort', 'uniq'].includes(commandName(next).name));
-    return reshaped ? null : { words: segments[index], dir };
+    const reshaped = segments.slice(index + 1).some((next) => !['head', 'tail', 'sort', 'uniq'].includes(commandName(next.words).name));
+    return reshaped ? null : segments[index];
 }
 
 /** A grep's hits: one file searched prints only the lines, otherwise each line names its file. */
@@ -133,15 +132,13 @@ export function searchHitsFromOutput(command: string, output: string): string[] 
     let paths: string[] = [];
     if (GREP_COMMANDS.has(name)) { paths = grepHits(args, output); }
     if (LISTING_COMMANDS.has(name)) { paths = outputPaths(output, (line) => (looksLikePath(line.trim()) ? line.trim() : null)); }
-    const from = under(search.dir, dir || '.');
-    return paths.map((path) => under(from, path.replace(/^\.[\\/]/, '')));
+    return pathsFrom(search.dir, paths.map((path) => under(dir, path.replace(/^\.[\\/]/, ''))));
 }
 
 /** The first command that says what the line is for (`cd x && cat y | head` -> `cat y`). */
-function primaryCommand(commands: SimpleCommand[]): string[] {
-    const named = commands.map((command) => command.words).filter((words) => words.length > 0);
-    // `cd dir && cat file`: skip the cd, it says nothing about intent.
-    return named.find((words) => !['cd', 'export', 'set'].includes(words[0])) ?? named[0] ?? [];
+function primaryCommand(commands: SimpleCommand[]): SimpleCommand | undefined {
+    const named = commands.filter(({ words }) => words.length > 0);
+    return named.find(({ words }) => !NO_INTENT.has(words[0])) ?? named[0];
 }
 
 function looksLikePath(word: string): boolean {
@@ -191,19 +188,20 @@ export function classifyShellCommand(command: string): ClassifiedCommand {
     if (effects.written.length + effects.created.length + effects.deleted.length > 0) {
         return fileChange(effects);
     }
-    const words = primaryCommand(commands);
-    if (words.length === 0) {
+    const primary = primaryCommand(commands);
+    if (!primary) {
         return { kind: 'execute', paths: [] };
     }
-    const { name, args, dir } = commandName(words);
+    const { name, args, dir } = commandName(primary.words);
+    const seen = (words: string[]) => pathsFrom(primary.dir, pathsUnder(dir, words));
     if (name === 'sed' && !args.some((a) => a === '-n' || /^\d+(,\d+)?p$/.test(a))) {
         return { kind: 'execute', paths: [] };
     }
     if (READ_COMMANDS.has(name)) {
-        return { kind: 'read', paths: pathsUnder(dir, withoutScript(name, operandsOf(args), args)) };
+        return { kind: 'read', paths: seen(withoutScript(name, operandsOf(args), args)) };
     }
     if (SEARCH_COMMANDS.has(name)) {
-        return { kind: 'search', paths: pathsUnder(dir, searchedPlaces(name, args)) };
+        return { kind: 'search', paths: seen(searchedPlaces(name, args)) };
     }
     return { kind: 'execute', paths: [] };
 }
@@ -267,12 +265,6 @@ function joinPath(dir: string, name: string): string {
     return trimmed === '.' ? name : `${trimmed}/${name}`;
 }
 
-/** `path` as seen from `dir` (absolute ones and an empty `dir` leave it as it is). */
-function under(dir: string, path: string): string {
-    if (!dir || /^([A-Za-z]:)?[\\/]/.test(path)) { return path; }
-    return path === '.' ? dir : joinPath(dir, path);
-}
-
 function pathsUnder(dir: string, words: string[]): string[] {
     return words.filter(looksLikePath).map((path) => under(dir, path));
 }
@@ -308,7 +300,7 @@ export function foldersMade(command: string | undefined): string[] {
     if (!command || !/\b(mkdir|md)\b/i.test(command)) { return []; }
     return simpleCommands(command)
         .filter(({ words }) => words.length > 0 && ['mkdir', 'md'].includes(commandName(words).name))
-        .flatMap(({ words }) => operandsOf(words.slice(1)))
+        .flatMap(({ words, dir }) => pathsFrom(dir, operandsOf(words.slice(1))))
         .map((folder) => folder.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, ''));
 }
 
@@ -335,11 +327,12 @@ function collectFileEffects(command: SimpleCommand, effects: FileEffects): void 
     const { name, args, dir } = commandName(command.words);
     const effect = FILE_EFFECTS.find((entry) => entry.names.has(name));
     if (!effect) { return; }
+    const seen = (paths: string[]) => pathsFrom(command.dir, paths.map((path) => under(dir, path)));
     const own: FileEffects = { written: [], created: [], deleted: [] };
     effect.apply(operandsOf(args), args, own);
-    effects.written.push(...own.written.map((path) => under(dir, path)));
-    effects.created.push(...own.created.map((path) => under(dir, path)));
-    effects.deleted.push(...own.deleted.map((path) => under(dir, path)));
+    effects.written.push(...seen(own.written));
+    effects.created.push(...seen(own.created));
+    effects.deleted.push(...seen(own.deleted));
 }
 
 /** Each command family and what it does to its operands. */

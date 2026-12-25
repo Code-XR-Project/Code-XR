@@ -1,7 +1,8 @@
 /**
  * Reads a shell command line the way a shell does, as far as Agent Flow needs
  * it: which simple commands it runs (`cd x && cat y | head` is three), their
- * words without quotes, and the files their output is redirected to. Words
+ * words without quotes, the folder each one runs in, and the files their
+ * output is redirected to. Words
  * inside a quote, a here-document or a `$(...)` are text, not commands:
  * `git commit -m "remove; rm old.ts"` removes nothing. Bash and PowerShell
  * lines alike; Windows paths keep their backslashes. Pure, no imports.
@@ -10,8 +11,28 @@
 export interface SimpleCommand {
     /** The command and its arguments, unquoted and without redirections. */
     words: string[];
-    /** Files its standard output is written to (`> a.log`, `>> a.log`, `&> a.log`). */
+    /** Files its standard output is written to (`> a.log`, `>> a.log`, `&> a.log`), seen from where the line starts. */
     outputs: string[];
+    /** The folder it runs in, seen from where the line starts ('' there); null when nobody can know it (`cd $DIR`). */
+    dir: string | null;
+}
+
+/** A command as it is written, and the `(...)` and `... &` it is in: a `cd` there changes nothing outside. */
+interface WrittenCommand { words: string[]; outputs: string[]; groups: readonly number[] }
+
+/** `path` as seen from `dir`; an absolute one, or an empty `dir`, leaves it as it is. */
+export function under(dir: string, path: string): string {
+    if (!dir || /^([A-Za-z]:)?[\\/]|^~/.test(path)) { return path; }
+    if (path === '.') { return dir; }
+    const trimmed = dir.replace(/(?<=.)[/\\]+$/, '');
+    if (trimmed === '.') { return path; }
+    return trimmed === '/' ? `/${path}` : `${trimmed}/${path}`;
+}
+
+/** `paths` as seen from `dir`; the relative ones are left out when the folder is not known. */
+export function pathsFrom(dir: string | null, paths: readonly string[]): string[] {
+    const known = '\0';
+    return paths.map((path) => under(dir ?? known, path)).filter((path) => !path.startsWith(known));
 }
 
 /** `bash -c "sh -c '...'"`: how deep a wrapper inside a wrapper is read. */
@@ -81,9 +102,29 @@ function skipHereDocuments(text: string, newline: number, pending: readonly Here
     return at;
 }
 
+/** `src/{a,b}.ts` is two words. One with a variable, or with more than a person types, stays as it is. */
+function expandBraces(word: string): string[] {
+    let words = [word];
+    for (let round = 0; round < 4 && !word.includes('$'); round += 1) {
+        const next = words.flatMap((one) => {
+            const list = /^(.*?)\{([^{}]*,[^{}]*)\}(.*)$/s.exec(one);
+            return list ? list[2].split(',').map((part) => list[1] + part + list[3]) : [one];
+        });
+        if (next.length > 200) { return [word]; }
+        words = next;
+    }
+    return words;
+}
+
 class ShellReader {
-    private readonly commands: SimpleCommand[] = [];
-    private command: SimpleCommand = { words: [], outputs: [] };
+    private readonly commands: WrittenCommand[] = [];
+    private command: WrittenCommand = { words: [], outputs: [], groups: [] };
+    private groups: readonly number[] = [];
+    private groupCount = 0;
+    /** The first command of the list being read: a `&` at its end sends it all to the background. */
+    private listStart = 0;
+    /** The word has a `{` that no quote covers. */
+    private hasBrace = false;
     private word = '';
     /** A quoted empty string ('') is still a word. */
     private hasWord = false;
@@ -94,7 +135,7 @@ class ShellReader {
 
     constructor(private readonly text: string) {}
 
-    public read(): SimpleCommand[] {
+    public read(): WrittenCommand[] {
         while (this.i < this.text.length) { this.step(); }
         this.endCommand();
         return this.commands;
@@ -118,8 +159,29 @@ class ShellReader {
         if (ch === '#' && !this.hasWord) { this.i = lineEnd(this.text, this.i); return; }
         if (/\s/.test(ch)) { this.endWord(); this.i += 1; return; }
         if (this.text.startsWith('&>', this.i)) { this.redirection(); return; }
-        if (';|&()'.includes(ch)) { this.endCommand(); this.i += 1; return; }
+        if (';|&()'.includes(ch)) { this.control(ch); return; }
+        if (ch === '{') { this.hasBrace = true; }
         this.add(ch, 1);
+    }
+
+    /** What ends a command: `;`, `|`, `||`, `&&`, `&` and the parentheses of a subshell. */
+    private control(ch: string): void {
+        this.endCommand();
+        const doubled = '|&'.includes(ch) && this.text[this.i + 1] === ch;
+        if (ch === '&' && !doubled && this.text[this.i - 1] !== '|') { this.toBackground(); }
+        if (ch === '(') { this.groups = [...this.groups, this.groupCount += 1]; }
+        if (ch === ')') { this.groups = this.groups.slice(0, -1); }
+        if (!'|&'.includes(ch) || (ch === '&' && !doubled)) { this.listStart = this.commands.length; }
+        this.i += doubled ? 2 : 1;
+    }
+
+    /** `cd server && npm start &`: a shell of its own runs the list. */
+    private toBackground(): void {
+        const depth = this.groups.length;
+        const group = this.groupCount += 1;
+        for (const command of this.commands.slice(this.listStart)) {
+            command.groups = [...command.groups.slice(0, depth), group, ...command.groups.slice(depth)];
+        }
     }
 
     /** Adds `text` to the current word and moves past `length` characters. */
@@ -132,24 +194,26 @@ class ShellReader {
     private endWord(): void {
         if (!this.hasWord) { return; }
         if (!this.redirect) {
-            this.command.words.push(this.word);
+            this.command.words.push(...(this.hasBrace ? expandBraces(this.word) : [this.word]));
         } else if (this.redirect.keep) {
             this.command.outputs.push(this.word);
         }
         this.redirect = null;
         this.word = '';
         this.hasWord = false;
+        this.hasBrace = false;
     }
 
     private endCommand(): void {
         this.endWord();
         this.redirect = null;
-        if (this.command.words.length + this.command.outputs.length > 0) { this.commands.push(this.command); }
-        this.command = { words: [], outputs: [] };
+        if (this.command.words.length + this.command.outputs.length > 0) { this.commands.push({ ...this.command, groups: this.groups }); }
+        this.command = { words: [], outputs: [], groups: this.groups };
     }
 
     private newline(): void {
         this.endCommand();
+        this.listStart = this.commands.length;
         this.i = skipHereDocuments(this.text, this.i, this.hereDocuments) + 1;
         this.hereDocuments = [];
     }
@@ -299,18 +363,63 @@ function wrappedCommand(words: string[]): string | null {
 
 const WINDOWS_SHELL_COMMAND = new Map([['pwsh', /^-c(ommand)?$/i], ['powershell', /^-c(ommand)?$/i], ['cmd', /^\/{1,2}[ck]$/i]]);
 
+/** `$(git rev-parse --show-toplevel)`, `$CLAUDE_PROJECT_DIR`: the project itself, where a line starts nearly always. */
+const PROJECT_FOLDER = /^(\$+[({`]?git rev-parse --show-toplevel[)`]|\$\{?CLAUDE_PROJECT_DIR\}?)/;
+const ENTER_COMMANDS = new Set(['cd', 'chdir', 'pushd', 'set-location', 'sl', 'push-location']);
+const RETURN_COMMANDS = new Set(['popd', 'pop-location']);
+
+/** Where a shell is, and where it was before (`cd -`, `popd`). */
+interface Folder { at: string | null; before: string | null }
+
+/** Where `words` leave a shell that is in `folder`; the same one when they are no `cd`. */
+function folderAfter(words: string[], folder: Folder): Folder {
+    const name = (words[0] ?? '').toLowerCase();
+    if (RETURN_COMMANDS.has(name)) { return { at: folder.before, before: folder.at }; }
+    if (!ENTER_COMMANDS.has(name)) { return folder; }
+    const target = words.slice(1).find((word) => !/^(-[A-Za-z-]+|--|\/d)$/i.test(word)) ?? '~';
+    if (target === '-') { return { at: folder.before, before: folder.at }; }
+    const project = PROJECT_FOLDER.exec(target)?.[0];
+    const path = project ? target.slice(project.length).replace(/^[\\/]+/, '') : target;
+    if (/[$*]/.test(path)) { return { at: null, before: folder.at }; }
+    return { at: project ? path : pathsFrom(folder.at, [path])[0] ?? null, before: folder.at };
+}
+
+/** The folder of every shell a line starts: the line's own, and one for each `(...)` and `... &`. */
+class ShellFolders {
+    private readonly folders = new Map<number, Folder>();
+
+    constructor(start: string | null) { this.folders.set(0, { at: start, before: null }); }
+
+    /** The folder of the innermost group, which starts where the one around it is. */
+    public of(groups: readonly number[]): Folder {
+        const known = [...groups].reverse().find((group) => this.folders.has(group)) ?? 0;
+        return this.folders.get(known) as Folder;
+    }
+
+    public enter(groups: readonly number[], words: string[]): void {
+        // Also the groups in between: a later `cd` outside them is not theirs.
+        const folder = this.of(groups);
+        for (const group of groups) { if (!this.folders.has(group)) { this.folders.set(group, folder); } }
+        this.folders.set(groups[groups.length - 1] ?? 0, folderAfter(words, folder));
+    }
+}
+
 /** Every simple command a line runs, in order, those of a shell inside the shell included. */
-export function simpleCommands(line: string, depth = 0): SimpleCommand[] {
+export function simpleCommands(line: string, depth = 0, start: string | null = ''): SimpleCommand[] {
     const out: SimpleCommand[] = [];
-    for (const { words, outputs } of new ShellReader(line).read()) {
+    const folders = new ShellFolders(start);
+    for (const { words, outputs: written, groups } of new ShellReader(line).read()) {
         const command = withoutPrefixes(words);
+        const dir = folders.of(groups).at;
+        const outputs = pathsFrom(dir, written);
         const inner = depth < MAX_WRAPPER_DEPTH ? wrappedCommand(command) : null;
-        if (inner !== null) { out.push(...simpleCommands(inner, depth + 1)); }
+        if (inner !== null) { out.push(...simpleCommands(inner, depth + 1, dir)); }
         if (command.length > 0 && inner === null) {
-            out.push({ words: command, outputs });
+            out.push({ words: command, outputs, dir });
         } else if (outputs.length > 0) {
-            out.push({ words: [], outputs });
+            out.push({ words: [], outputs, dir });
         }
+        folders.enter(groups, command);
     }
     return out;
 }

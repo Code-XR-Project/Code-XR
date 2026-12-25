@@ -15,7 +15,7 @@ const path = require('path');
 const projectRoot = path.resolve(__dirname, '..', '..');
 const out = (...parts) => require(path.join(projectRoot, 'out', 'core', 'agent-flow', ...parts));
 
-const { classifyShellCommand, parseApplyPatch, searchHitsFromOutput, searchHitsFromText } = out('shellCommandClassifier.js');
+const { classifyShellCommand, foldersMade, parseApplyPatch, searchHitsFromOutput, searchHitsFromText } = out('shellCommandClassifier.js');
 const { simpleCommands } = out('shellWords.js');
 const { parseClaudeCodeTranscript, encodeClaudeProjectDir, claudeToolKind } = out('claudeCodeTranscript.js');
 const { parseCodexRollout } = out('codexRollout.js');
@@ -40,10 +40,35 @@ test('shell commands are read as the step they really are', () => {
     assert.deepEqual(classifyShellCommand("sed -n '1,80p' src/b.ts"), { kind: 'read', paths: ['src/b.ts'] });
     assert.deepEqual(classifyShellCommand("sed -i 's/a/b/' src/b.ts"), { kind: 'write', paths: ['src/b.ts'] }, 'an in-place sed edits, it is not a read');
     assert.deepEqual(classifyShellCommand('rg -n "fanIn" src'), { kind: 'search', paths: [] });
-    assert.deepEqual(classifyShellCommand('cd apps/x && cat README.md | head -20'), { kind: 'read', paths: ['README.md'] });
+    assert.deepEqual(classifyShellCommand('cd apps/x && cat README.md | head -20'), { kind: 'read', paths: ['apps/x/README.md'] });
     assert.equal(classifyShellCommand('npm test').kind, 'execute');
     assert.equal(classifyShellCommand('git grep foo').kind, 'search');
     assert.deepEqual(simpleCommands(`echo "a b" 'c'`)[0].words, ['echo', 'a b', 'c']);
+});
+
+test('the files of a shell line are those of the folder each command runs in', () => {
+    const cases = [
+        ['cd apps/x && rm src/a.ts', ['apps/x/src/a.ts']],
+        ['cd /tmp/s; cat > p1.cjs <<EOF\nx\nEOF', ['/tmp/s/p1.cjs']],
+        ['cd apps/x && npm run build > log.txt', ['apps/x/log.txt']],
+        ['cd apps/x && cd .. && touch b.ts', ['apps/x/../b.ts']],
+        ['(cd apps/x && touch a.ts); touch b.ts', ['apps/x/a.ts', 'b.ts']],
+        ['cd server && npm start > out.log & touch b.ts', ['server/out.log', 'b.ts']],
+        ['pushd apps/x && touch a.ts; popd; touch b.ts', ['apps/x/a.ts', 'b.ts']],
+        ['cd apps/x && touch a.ts && cd - && touch b.ts', ['apps/x/a.ts', 'b.ts']],
+        ['bash -lc "cd apps/x && rm a.ts" && rm b.ts', ['apps/x/a.ts', 'b.ts']],
+        ['cd apps/x && git -C lib rm a.ts', ['apps/x/lib/a.ts']],
+        ['cd "$(git rev-parse --show-toplevel)/apps" && touch a.ts', ['apps/a.ts']],
+        ['cd "$CLAUDE_PROJECT_DIR" && touch a.ts', ['a.ts']],
+        ['cd $S && touch a.ts /work/b.ts', ['/work/b.ts'], 'nobody knows the folder: only the absolute path is sure'],
+        ['Set-Location -Path C:\\w\\x; Set-Content a.ts "x"', ['C:\\w\\x/a.ts']],
+        ['cd /d C:\\w && del a.ts', ['C:\\w/a.ts']],
+        ['touch src/{a,b}.ts "{c,d}.ts"', ['src/a.ts', 'src/b.ts', '{c,d}.ts']],
+    ];
+    for (const [line, paths, why] of cases) { assert.deepEqual(classifyShellCommand(line).paths, paths, why ?? line); }
+    assert.deepEqual(classifyShellCommand('cd $S && cat a.ts'), { kind: 'read', paths: [] });
+    assert.deepEqual(searchHitsFromOutput('cd $S && grep -rn x .', './a.ts:1:x'), []);
+    assert.deepEqual(foldersMade('cd apps && mkdir -p x/{a,b}'), ['apps/x/a', 'apps/x/b']);
 });
 
 test('a shell search: the pattern is not a path, and its output names the hits (#323)', () => {
