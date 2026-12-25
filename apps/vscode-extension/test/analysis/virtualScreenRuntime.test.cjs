@@ -1224,7 +1224,7 @@ test('#1300 the sound of a relayed screen wakes every time it was taken away, no
     const refs = { config: { labels: {} } };
     const nothing = () => undefined;
     const relay = new Function('win', 'refs', 'state', 'getDocument', 'closeAllPeerConnections', 'setBroadcastState', 'updateStatus', 'refreshUi',
-        `${source}\nreturn { startRelayReceiver, stopRelayReceiver, followRemoteSound };`)({ AudioContext }, refs, state, () => document, nothing, nothing, nothing, nothing);
+        `${source}\nreturn { startRelayReceiver, stopRelayReceiver, followRemoteSound };`)({ AudioContext, clearTimeout }, refs, state, () => document, nothing, nothing, nothing, nothing);
     assert.equal(typeof relay.followRemoteSound, 'function');
     relay.startRelayReceiver({ hasAudio: true });
     assert.equal(state.audioUnlockRequired, false);
@@ -1311,4 +1311,22 @@ test('#1401 the screen that folded because a share stopped opens again when its 
     screen.minimize();
     screen.setIdleContentActive(true);
     assert.equal(folded(), true, 'somebody folded it on purpose');
+});
+
+test('#1424 a shared screen that is removed says nothing more to the room, which would bring it back', async (t) => {
+    let screen;
+    const said = [];
+    const client = { connect() {}, sendEntityState: (entity) => said.push(entity.broadcast?.active) };
+    t.after(() => { delete globalThis.CodeXRCollaborationRuntime; });
+    screenChromeTranscript({ screenId: 'second' }, [['call', (runtime) => { screen = runtime; }]], (win) => {
+        win.navigator = { mediaDevices: { getDisplayMedia: async () => ({ getTracks: () => [], getVideoTracks: () => [], getAudioTracks: () => [] }) } };
+        win.CustomEvent = class {};
+        win.document.dispatchEvent = () => true;
+        globalThis.CodeXRCollaborationRuntime = { getClient: () => client };
+    });
+    await screen.startCapture('screen');
+    assert.ok(said.length > 0, 'while it is there, the room follows it');
+    said.length = 0;
+    screen.destroy();
+    assert.deepEqual(said, []);
 });

@@ -26,11 +26,10 @@ export function showAvatarPickerPanel(manager: CollaborationProfileManager, onCh
         if (!isAvatarPickMessage(message)) {
             return;
         }
-        const current = manager.getConfiguration().profile;
-        if (current.avatarId === message.avatarId) {
+        if (manager.getConfiguration().profile.avatarId === message.avatarId) {
             return;
         }
-        await manager.updateProfile({ ...current, avatarId: message.avatarId });
+        await manager.updateProfile({ avatarId: message.avatarId });
         onChanged();
         const card = AVATAR_GALLERY.find((each) => each.id === message.avatarId);
         void panel.webview.postMessage({ type: 'selected', avatarId: message.avatarId });
