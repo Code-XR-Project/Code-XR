@@ -81,10 +81,11 @@ export function hotspotsText(records: readonly FileMetrics[]): string {
     const head = changing
         ? 'Hotspots: files with complex functions (max CCN) that change often (recent commits).'
         : 'Files with the most complex functions (max CCN). None has recent commits, so change does not count here.';
-    // Its name when that is enough to find it.
+    // Its name when that finds it, and not another file.
     const first = ranked[0]?.relativePath ?? '';
     const name = path.posix.basename(first);
-    const example = 'record' in matchFile(records, name, '') ? name : first;
+    const found = matchFile(records, name, '');
+    const example = 'record' in found && found.record === ranked[0] ? name : first;
     return `${head}\n${table(rows, ['right', 'right', 'right', 'right', 'left'])}\nSee one with /code-xr focus ${example}`;
 }
 
@@ -139,7 +140,7 @@ export function turnText({ prompt, unmeasured, complete }: Pick<LastTurn, 'promp
             ...(functions.length > shown.length ? [`  and ${functions.length - shown.length} more.`] : [])].join('\n'));
     }
     if (others.length) {
-        parts.push(`Not measured (${complete ? 'not source code' : 'not source code, or changed by a shell command'}): ${others.slice(0, 8).join(', ')}${others.length > 8 ? ` and ${others.length - 8} more` : ''}.`);
+        parts.push(`Not measured (${complete ? 'not source code, or too big' : 'not source code, or changed by a shell command'}): ${others.slice(0, 8).join(', ')}${others.length > 8 ? ` and ${others.length - 8} more` : ''}.`);
     }
     return `${parts.join('\n')}${partial}`;
 }

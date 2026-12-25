@@ -222,6 +222,8 @@ test('hotspots: complexity times recent commits; the complexity alone when nothi
     const twins = ['src/a/index.ts', 'src/b/index.ts'].map((relativePath) => ({ ...RECORDS[0], relativePath }));
     const typed = /focus (.+)$/.exec(hotspotsText(twins))[1];
     assert.equal(matchFile(twins, typed, '/p').record, twins[0]);
+    const other = [{ ...RECORDS[0], relativePath: 'src/index.ts' }, { ...RECORDS[0], relativePath: 'index.ts', maxComplexity: 1 }];
+    assert.match(hotspotsText(other), /focus src\/index\.ts$/, 'its name alone is another file');
 });
 
 test('a file is found by its path, absolute or not, or by the end of it', () => {
@@ -306,7 +308,7 @@ test('what a turn did, in words', () => {
     assert.match(text, /4 -> 7 \(\+3\) {2}10 -> 14 \(\+4\) {2}1 -> 2 \(\+1\) {2}src\/a\.py/);
     assert.match(text, /pay\(\) in a\.py: CCN 4 -> 6 \(\+2\)/);
     assert.match(text, /Not measured .+shell command\): README\.md, src\/shell\.py\.\nThis turn is older than the first \/code-xr here/);
-    assert.match(turnText({ ...turn, complete: true }, deltas, 2), /^The turn before last \("fix it"\).+Not measured \(not source code\): README\.md, src\/shell\.py\.$/s);
+    assert.match(turnText({ ...turn, complete: true }, deltas, 2), /^The turn before last \("fix it"\).+Not measured \(not source code, or too big\): README\.md, src\/shell\.py\.$/s);
     assert.equal(turnText({ prompt: '', unmeasured: [], complete: true }, []), 'Last turn: no file changed.');
 });
 
