@@ -104,6 +104,19 @@ test('a file replaced by an edited copy of itself is not a new one (#1372)', () 
     assert.deepEqual(classifyShellCommand('ls src/x; touch src/x/b.ts').created, ['src/x/b.ts']);
 });
 
+test('a line of thousands of commands is read at once, and an odd one never throws (#1372)', () => {
+    const many = (text, times) => { const started = Date.now(); const result = classifyShellCommand(text.repeat(times)); return [Date.now() - started, result]; };
+    for (const [text, times] of [['rm a.ts; touch b.ts; ', 5000], ['cd x && touch a.ts & ', 5000], ['cd x; ', 5000], ['(cd x; rm a.ts); ', 5000], ['(', 50000], ['R=/a/$R; rm $R/a.ts; ', 3000]]) {
+        const [took] = many(text, times);
+        assert.ok(took < 2000, `${text} took ${took} ms`);
+    }
+    const distinct = Array.from({ length: 5000 }, (_, i) => `touch src/a${i}.ts && rm src/b${i}.ts`).join('; ');
+    const [took, { created, deleted }] = many(distinct, 1);
+    assert.deepEqual([created.length, deleted.length, took < 2000], [5000, 5000, true], `${took} ms`);
+    assert.deepEqual(classifyShellCommand(`R=/a/b; ${'R=$R$R; '.repeat(60)}rm a.ts $R/c.ts`).deleted, ['a.ts']);
+    assert.ok(many(`echo {${'a,'.repeat(20000)}`, 1)[0] < 1000, 'a brace that never closes');
+});
+
 test('PowerShell lists and the `&` of cmd (#1372)', () => {
     assert.deepEqual(classifyShellCommand('Remove-Item src\\a.ts, src\\b.ts').deleted, ['src\\a.ts', 'src\\b.ts']);
     assert.deepEqual(classifyShellCommand('Set-Content a.ts -Value "x,y.z"').paths, ['a.ts']);
