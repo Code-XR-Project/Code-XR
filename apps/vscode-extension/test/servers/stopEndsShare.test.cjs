@@ -88,6 +88,7 @@ async function withSlowSharing(body) {
     try {
         await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
             const { getActiveServerRegistry } = requireOut('core/server/registry/activeServerRegistry.js');
+            const { ServerSettingsManager } = requireOut('core/server/serverSettingsManager.js');
             const { RemoteAccessManager } = requireOut('core/remote-access/remoteAccessManager.js');
             const manager = RemoteAccessManager.initialize(fakeExtensionContext({ root }));
             const tunnels = [];
@@ -103,12 +104,10 @@ async function withSlowSharing(body) {
             manager.watchLink = async () => undefined;
             const authority = { onPairingRequest: () => () => {}, onPairingFailed: () => () => {}, onPendingRequestsChanged: () => () => {}, getPendingRequestCount: () => 0, revokeRemote: () => {} };
             const registry = getActiveServerRegistry();
-            const { id } = registry.registerServer({
-                port: 3000, url: 'http://localhost:3000', launchMode: 'browser', certMode: 'http', timestamp: 1,
-                serverInstance: { createInvitation: () => 'token', getRemoteSessionAuthority: () => authority, setRemotePublicUrl: (url) => urls.push(url), stop: async () => {}, forceStop: () => {} },
-            });
+            const server = { createInvitation: () => 'token', getRemoteSessionAuthority: () => authority, setRemotePublicUrl: (url) => urls.push(url), stop: async () => {}, forceStop: () => {} };
+            const { id } = registry.registerServer({ port: 3000, url: 'http://localhost:3000', launchMode: 'browser', certMode: 'http', timestamp: 1, serverInstance: server });
             await settle();
-            await body({ manager, id, tunnels, urls, status: () => registry.getServer(id)?.remoteAccess?.status });
+            await body({ manager, id, tunnels, urls, server, ServerSettingsManager, status: () => registry.getServer(id)?.remoteAccess?.status });
             manager.dispose();
         });
     } finally {
@@ -163,5 +162,57 @@ test('#1274 stopping a share that has no link yet is no error, and does not end 
         assert.equal((await next).status, 'shared');
         assert.equal(status(), 'shared');
         assert.equal(urls.at(-1), 'https://tunnel-1.trycloudflare.com');
+    });
+});
+
+test('#1274 turning sharing off ends the shares that still download, and an interrupted one does not stop the automatic ones', async () => {
+    await withSlowSharing(async ({ manager, id, tunnels, ServerSettingsManager }) => {
+        const downloads = [];
+        manager.binaryManager.resolveBinary = () => new Promise((resolve, reject) => { downloads.push({ resolve, reject }); });
+        const share = manager.startSharing(id);
+        await settle();
+        await manager.stopAll();
+        downloads[0].resolve('cloudflared');
+        assert.equal((await share).status, 'stopped');
+        assert.equal(tunnels.length, 0);
+
+        // Uninstalling cloudflared meanwhile is not a failure of a share nobody wants.
+        const second = manager.startSharing(id);
+        await settle();
+        await manager.stopAll();
+        downloads[1].reject(new Error('ENOENT'));
+        assert.equal((await second).status, 'stopped');
+
+        const settings = ServerSettingsManager.getInstance(manager.context);
+        await settings.ensureInitialized();
+        await settings.updateServerSettings({ remoteAccess: { ...settings.getServerSettings().remoteAccess, enabled: true } });
+        const automatic = manager.autoStartSharing(id);
+        await settle();
+        await manager.stopSharing(id, false);
+        downloads[2].resolve('cloudflared');
+        await automatic;
+        const later = manager.autoStartSharing(id);
+        await settle();
+        assert.equal(downloads.length, 4, 'the next one is shared by itself');
+        await manager.stopAll();
+        downloads[3].resolve(null);
+        await later;
+    });
+});
+
+test('#1274 shared again while the guests are told, it stays as starting', async () => {
+    await withSlowSharing(async ({ manager, id, tunnels, status, server }) => {
+        manager.binaryManager.resolveBinary = async () => 'cloudflared';
+        const first = manager.startSharing(id);
+        await settle();
+        tunnels[0].publish();
+        await first;
+        server.endRemoteSessions = () => 1;
+        const stopping = manager.stopSharing(id, false);
+        const next = manager.startSharing(id);
+        await stopping;
+        assert.equal(status(), 'starting');
+        tunnels[1].publish();
+        assert.equal((await next).status, 'shared');
     });
 });

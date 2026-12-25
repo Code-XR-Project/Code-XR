@@ -133,7 +133,12 @@ export class RemoteAccessManager implements HostDisposable {
             return this.stateOf(serverId);
         }
         const remoteServer = this.asRemoteCapableServer(server);
-        const binaryPath = await this.binaryManager.resolveBinary(true);
+        const binaryPath = await this.binaryManager.resolveBinary(true).catch((error: unknown) => {
+            if (wanted()) {
+                throw error;
+            }
+            return null;
+        });
         if (!wanted()) {
             return this.stateOf(serverId);
         }
@@ -272,6 +277,8 @@ export class RemoteAccessManager implements HostDisposable {
         if (onDemand || !settings.getServerSettings().remoteAccess.enabled) {
             return;
         }
+        // A manual "Start remote connection" offers the download again.
+        this.autoStartSuppressed = true;
         await settings.updateServerSettings({
             remoteAccess: { ...settings.getServerSettings().remoteAccess, enabled: false },
         });
@@ -348,12 +355,6 @@ export class RemoteAccessManager implements HostDisposable {
         }
         try {
             const state = await this.startSharing(serverId);
-            if (state.status === 'stopped') {
-                // The cloudflared consent modal was declined; a manual
-                // "Start remote connection" re-offers the download.
-                this.autoStartSuppressed = true;
-                return;
-            }
             if (state.status === 'shared' && state.invitationUrl) {
                 const server = getActiveServerRegistry().getServer(serverId);
                 const label = server?.customName?.trim() || `localhost:${server?.port ?? '?'}`;
@@ -375,18 +376,17 @@ export class RemoteAccessManager implements HostDisposable {
 
     public async stopSharing(serverId: string, notify = true): Promise<void> {
         this.starting.delete(serverId);
-        const share = this.shares.get(serverId);
-        const server = getActiveServerRegistry().getServer(serverId);
+        const share = this.forgetShare(serverId);
         if (share) {
             share.stopping = true;
-            share.disposePairingListener();
-            share.disposePendingListener();
-            share.disposeFailureListener();
-            this.shares.delete(serverId);
         }
+        const server = getActiveServerRegistry().getServer(serverId);
         await this.closeToGuests(server);
         share?.process.kill();
-        this.updateState(serverId, { ...DEFAULT_REMOTE_ACCESS_STATE });
+        // Shared again while the guests were told: that is its state now.
+        if (!this.shares.has(serverId) && !this.starting.has(serverId)) {
+            this.updateState(serverId, { ...DEFAULT_REMOTE_ACCESS_STATE });
+        }
         if (notify && (share || server?.remoteAccess?.status === 'shared')) {
             void getHost().notifier.notify('info', 'The remote connection was stopped and its sessions revoked.');
         }
@@ -404,7 +404,7 @@ export class RemoteAccessManager implements HostDisposable {
     }
 
     public async stopAll(): Promise<void> {
-        await Promise.all(Array.from(this.shares.keys()).map((serverId) => this.stopSharing(serverId, false)));
+        await Promise.all([...new Set([...this.shares.keys(), ...this.starting.keys()])].map((serverId) => this.stopSharing(serverId, false)));
     }
 
     /** Lets the guests of a shared server read the words of the AI chat, or not any more (#1219). The person agreed before. */
@@ -522,12 +522,19 @@ export class RemoteAccessManager implements HostDisposable {
         });
     }
 
-    private failShare(serverId: string, message: string): void {
+    private forgetShare(serverId: string): ShareRecord | undefined {
         const share = this.shares.get(serverId);
-        share?.disposePairingListener();
-        share?.disposePendingListener();
-        share?.disposeFailureListener();
-        this.shares.delete(serverId);
+        if (share) {
+            share.disposePairingListener();
+            share.disposePendingListener();
+            share.disposeFailureListener();
+            this.shares.delete(serverId);
+        }
+        return share;
+    }
+
+    private failShare(serverId: string, message: string): void {
+        this.forgetShare(serverId);
         const server = getActiveServerRegistry().getServer(serverId);
         this.getRemoteServer(server)?.setRemotePublicUrl(null);
         this.getAuthority(server)?.revokeRemote();
