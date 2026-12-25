@@ -39,6 +39,14 @@ class LongFileTests(unittest.TestCase):
         small = min(seconds(1500) for _ in range(3))
         self.assertLess(seconds(12000), max(small, 0.02) * 20)      # 8 times the lines; it took 64 times as long
 
+    def test_an_import_that_is_still_being_written_does_not_hang(self):
+        """Saved without its `from`, each name with a comment took the analysis twenty times as long."""
+        text = "import {\n" + "  a, // the thing that it is\n" * 5 + "}\nlet x = 1\nimport { b, // it's b\n } from './b';\n"
+        start = time.process_time()
+        found = engine._extract_targets(text, "TypeScript")
+        self.assertLess(time.process_time() - start, 1)
+        self.assertIn(("import", "./b", "exact"), found)
+
 
 class LongChainTests(unittest.TestCase):
     """A chain of imports longer than Python's own call depth (1000)."""

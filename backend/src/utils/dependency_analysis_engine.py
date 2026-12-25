@@ -213,7 +213,7 @@ _REQUIRE_PATTERN = IMPORT_PATTERNS[3]
 # Forms that only mean an import in their own language.
 _JS_IMPORTS = [
     ("import", re.compile(
-        r'(?m)^[ \t]*import\s*(?:(?:type\s+)?[\w$*{](?:[^\'"`;()=/]|/\*[^*]*\*/|//[^\n]*)*?\bfrom\s*)?[\'"]([^\'"\n]+)[\'"]')),
+        r'(?m)^[ \t]*import\s*(?:(?:type\s+)?[\w$*{](?:[^\'"`;()=/]|/\*[^*]*\*/|//[^\n]*$)*?\bfrom\s*)?[\'"]([^\'"\n]+)[\'"]')),
     ("import", SCRIPT_REEXPORT),
     # `import('./page')`.
     ("import", re.compile(r'(?<![\w$.])import\s*\(\s*(?:/\*[^*]*\*/\s*)*[\'"]([^\'"\n]+)[\'"]\s*\)')),
