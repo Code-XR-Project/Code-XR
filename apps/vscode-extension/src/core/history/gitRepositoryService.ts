@@ -115,6 +115,8 @@ export class GitRepositoryService {
             '--branches',
             '--tags',
             '--remotes',
+            // Commits made on a detached HEAD are on no branch yet.
+            ...(detachedSha ? ['HEAD'] : []),
             `--max-count=${PICKER_COMMIT_COUNT}`,
             '--date=short',
             '--format=%H%x00%cd%x00%ct%x00%P%x00%s',

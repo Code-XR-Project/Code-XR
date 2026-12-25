@@ -67,3 +67,14 @@ test('a commit is dated by its commit time, as the branch on it and the order of
     const timeline = await service().listTimelineSources(null);
     assert.deepEqual(timeline.map((source) => source.description), ['2024-06-01 a = 1', '2024-07-01 a = 2']);
 }));
+
+test('the commits of a detached HEAD are offered, and an empty repository offers none', () => withRepository(async ({ repo, service }) => {
+    assert.deepEqual((await service().listReferences()).sources.map((source) => source.kind), ['workingCopy']);
+    fs.writeFileSync(path.join(repo, 'a.py'), 'a = 1\n');
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '--quiet', '-m', 'on main');
+    git(repo, 'checkout', '--quiet', '--detach');
+    git(repo, 'commit', '--quiet', '--allow-empty', '-m', 'on no branch');
+    const commits = (await service().listReferences()).sources.filter((source) => source.refType === 'commit');
+    assert.deepEqual(commits.map((source) => source.commitSha).sort(), git(repo, 'rev-list', 'HEAD').split('\n').sort());
+}));
