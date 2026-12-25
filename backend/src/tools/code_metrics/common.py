@@ -6,8 +6,15 @@ from code_metrics.languages import Language
 from code_metrics.lexer import Token
 
 _MEMBER_ACCESS = {'.', '->', '::', '?.', '?->'}
+# `a->if` is a member in these. In Kotlin and Java the arrow starts an expression: `{ x -> if (x) ... }`, `1 -> when (y)`
+_ARROW_IS_ACCESS = {'C', 'C++', 'Objective-C', 'PHP', 'Perl'}
 _TERNARY_NOT_AFTER = {':', '(', '<', ',', '=', '|', '&'}
 _TERNARY_NOT_BEFORE = {':', '.', ')', ',', ']', '>', ';', '=', '}', '?'}
+
+
+def is_member_access(lang: Language, text: str) -> bool:
+    """What follows this operator is the name of a member, even when it is spelled like a keyword."""
+    return text in _MEMBER_ACCESS and (text != '->' or lang.name in _ARROW_IS_ACCESS)
 
 
 def is_optional_mark(lang: Language, tokens: list[Token], index: int) -> bool:
@@ -83,6 +90,10 @@ def _extends_a_function_type(tokens: list[Token], arrow: int) -> bool:
     return False
 
 
+def _apart(token: Token, nxt: Token) -> bool:
+    return nxt.line != token.end_line or nxt.col > token.col + len(token.source)
+
+
 def is_ternary(lang: Language, tokens: list[Token], index: int) -> bool:
     """`?` at index is a conditional operator: a matching `:` follows in the same expression."""
     if is_optional_mark(lang, tokens, index):
@@ -90,8 +101,8 @@ def is_ternary(lang: Language, tokens: list[Token], index: int) -> bool:
     if index and tokens[index - 1].kind == 'op' and tokens[index - 1].text in _TERNARY_NOT_AFTER:
         return False                       # no operand before it: PHP's `(?int $a): ?string`, Java's `List<? extends T>`
     nxt = tokens[index + 1] if index + 1 < len(tokens) else None
-    if nxt is None or nxt.text in _TERNARY_NOT_BEFORE:
-        return False
+    if nxt is None or nxt.text in _TERNARY_NOT_BEFORE and not (nxt.text == '.' and _apart(tokens[index], nxt)):
+        return False                       # apart: `isOn ? .red : .blue` of Swift; together: `a?.b`
     if lang.name == 'TypeScript' and _is_conditional_type(tokens, index):
         return False
     balance = 1
@@ -148,7 +159,7 @@ def is_decision(lang: Language, tokens: list[Token], index: int) -> bool:
     text = token.text
     prev = tokens[index - 1].text if index > 0 else ''
     if token.kind == 'id':
-        if prev in _MEMBER_ACCESS:
+        if is_member_access(lang, prev):
             return False
         if text in lang.case_keywords:
             if lang.family == 'indent' and index > 0 and tokens[index - 1].end_line == token.line:

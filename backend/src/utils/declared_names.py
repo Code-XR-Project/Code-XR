@@ -1,0 +1,155 @@
+"""What the files of a package declare, for Java, Kotlin, Scala and C#.
+
+There an import does not name a file. `import shop.ui.CartScreen` can be a function of Screens.kt, and
+`import shop.dto.*` or C#'s `using Shop.Dto;` is the whole package: the files it reaches are those whose
+types or functions the importer uses.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from collections import defaultdict
+from typing import NamedTuple
+
+from metric_language_contract import get_metric_language
+
+_FAMILY = {"Java": "JVM", "Kotlin": "JVM", "Scala": "JVM", "C#": "C#"}
+_PACKAGE = re.compile(r"(?m)^[ \t]*(?:package|namespace)[ \t]+([\w.`]+)")
+_COMMENT = re.compile(r"/\*.*?(?:\*/|\Z)|//[^\n]*", re.S)
+_STRING = re.compile(r'"(?:[^"\\\n]|\\.)*"')
+_IMPORT_LINE = re.compile(r"(?m)^[ \t]*(?:import|package|namespace|(?:global[ \t]+)?using)[ \t]+(?![\w.<>?]+[ \t]+\w+[ \t]*=)[^\n(]*$")
+_ONE_NAME = re.compile(r"(?m)^[ \t]*import[ \t]+(?:static[ \t]+)?[\w.`]+\.`?(\w+)`?[ \t]*;?[ \t]*(?:as\b.*)?$")
+_MODIFIERS = r"(?:@[\w.:]+(?:\([^()\n]*\))?[ \t]+|[a-z]+(?:\[[\w.]*\])?[ \t]+)*"
+_KOTLIN = re.compile(rf"(?m)^({_MODIFIERS})(class|interface|object|typealias|fun|val|var)\b[ \t]*([^\n]{{1,300}})")
+# `fun <T> List<T>.first2(`, `val Cart.total:`: what is before the last dot is the receiver.
+_KOTLIN_MEMBER = re.compile(r"((?:[\w<>?, *.]|\[\])+?\.)?`?(\w+)`?[ \t]*(?:[(:=]|by\b|get\b|$)")
+_SCALA = re.compile(rf"(?m)^{_MODIFIERS}(?:class|object|trait|enum|type)[ \t]+(\w+)")
+_CSHARP = re.compile(r"(?m)^[ \t]*(?:\[[^\]\n]*\][ \t]*)*(?:[a-z]+[ \t]+)*(?:class|interface|struct|enum|record)[ \t]+(\w+)")
+_CSHARP_EXTENSION = re.compile(r"\b(\w+)(?:<[^()\n]{0,200}>)?\(\s*this\s")     # `static void AddCart(this IServices s)`
+_WORD = re.compile(r"\w+")
+_CALL = re.compile(r"(?<![\w.])(\w+)[ \t]*(?:<[^<>()\n]*>)?[ \t]*[({]")
+_METHOD_CALL = re.compile(r"\.\s*(\w+)(?:<[^()\n]{0,200}>)?\(")
+
+
+class _File(NamedTuple):
+    package: str
+    types: frozenset[str]
+    functions: frozenset[str]       # called by their name alone
+    extensions: frozenset[str]      # called after a dot
+
+
+def _after_generics(text: str) -> str:
+    """`<T : Any> f(x)` -> `f(x)`."""
+    depth = 0
+    for index, character in enumerate(text):
+        depth += {"<": 1, ">": -1}.get(character, 0)
+        if depth <= 0:
+            return text[index + 1:].lstrip() if index else text
+    return text
+
+
+def _declarations(path: str, text: str) -> _File:
+    language = get_metric_language(path)
+    packages = _PACKAGE.findall(text) if language == "Scala" else _PACKAGE.findall(text)[:1]
+    package = ".".join(packages).replace("`", "")
+    types, functions, extensions = {os.path.splitext(os.path.basename(path))[0]}, set(), set()
+    if language == "Kotlin":
+        types = set()
+        for modifiers, kind, rest in _KOTLIN.findall(text):
+            if "private" in modifiers.split():
+                continue
+            if kind in ("fun", "val", "var"):
+                member = _KOTLIN_MEMBER.match(_after_generics(rest))
+                if member:
+                    (extensions if member.group(1) else functions).add(member.group(2))
+            else:
+                types.update(_WORD.findall(rest)[:1])
+    elif language == "Scala":
+        types.update(_SCALA.findall(text))
+    elif language == "C#":
+        types = set(_CSHARP.findall(text))
+        extensions.update(_CSHARP_EXTENSION.findall(text))
+    return _File(package, frozenset(types), frozenset(functions), frozenset(extensions))
+
+
+class DeclaredNames:
+    def __init__(self, root: str, paths: list[str]):
+        self._root = root
+        self._files: dict[str, _File] = {}
+        self._using: tuple[str, set[str], set[str], set[str], set[str]] | None = None
+        # family -> package -> name -> the files that declare it
+        self._packages: dict[str, dict[str, dict[str, list[str]]]] = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
+        # family -> name of a function -> how many packages have it
+        self._shared: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+        for path in sorted(paths):
+            family = self.family(path)
+            if not family:
+                continue
+            declared = self._files[path] = _declarations(path, self._read(path))
+            for name in declared.types | declared.functions | declared.extensions:
+                self._packages[family][declared.package][name].append(path)
+            for name in declared.functions:
+                self._shared[family][name].add(declared.package)
+
+    @staticmethod
+    def family(path: str) -> str:
+        return _FAMILY.get(get_metric_language(path), "")
+
+    def _read(self, path: str) -> str:
+        try:
+            with open(os.path.join(self._root, path), encoding="utf-8-sig", errors="ignore") as file:
+                return _COMMENT.sub(" ", file.read())
+        except OSError:
+            return ""
+
+    def named(self, reference: str, importer: str) -> list[str]:
+        """The files that declare `a.b.name`, or the type of `a.b.Type.Companion.member`."""
+        packages = self._packages[self.family(importer)]
+        parts = reference.split(".")
+        for length in range(len(parts), 1, -1):
+            package = ".".join(parts[:length - 1])
+            found = packages[package].get(parts[length - 1], []) if package in packages else []
+            if length < len(parts):
+                found = [path for path in found if parts[length - 1] in self._files[path].types]
+            if found:
+                return [path for path in found if path != importer] or [importer]
+        return []
+
+    def used_of_package(self, package: str, importer: str) -> dict[str, list[str]] | None:
+        """Name -> the files of `package` that declare it, for the names `importer` uses; None when the project
+        has no such package."""
+        names = self._packages[self.family(importer)]
+        if package not in names:
+            return None
+        if self._using is None or self._using[0] != importer:     # one file has many imports, one after another
+            self._using = (importer, *self._names_in(importer))
+        _importer, imported, words, calls, methods = self._using
+        own = self._files.get(importer)
+        nearer = names[own.package] if own and own.package in names and own.package != package else {}
+        found: dict[str, list[str]] = {}
+        for name, paths in names[package].items():
+            if name not in words or name in nearer or name in imported or importer in paths:
+                continue
+            declared = [path for path in paths if self._uses(name, path, calls, methods)]
+            if declared:
+                found[name] = declared
+        return found
+
+    def _names_in(self, importer: str) -> tuple[set[str], set[str], set[str], set[str]]:
+        """(names it imports one by one, words, functions called, methods called)"""
+        text = self._read(importer)
+        imported = set(_ONE_NAME.findall(text))
+        text = _STRING.sub('""', _IMPORT_LINE.sub("", text))
+        return imported, set(_WORD.findall(text)), set(_CALL.findall(text)), set(_METHOD_CALL.findall(text))
+
+    def _uses(self, name: str, path: str, calls: set[str], methods: set[str]) -> bool:
+        """A type by its name. A function only if no other package has one so called, as nothing says which it is;
+        an extension of Kotlin never, as the library has many with the same names."""
+        file = self._files[path]
+        if name in file.types:
+            return True
+        family = self.family(path)
+        if name in file.functions:
+            return name in calls and len(self._shared[family][name]) == 1
+        return family == "C#" and name in methods

@@ -6,6 +6,7 @@ import { decorateDirectoryEntries } from './gitAnalysisShared';
 import { CachedPayload, GitAnalysisSessionContext } from './gitAnalysisSessionContext';
 import { JobRunner, JobTicket } from '../analysis/launch/jobRunner';
 import { PROJECT_EVOLUTION_STORAGE_FOLDER } from '../analysis/launch/storageFolders';
+import { pythonWorkFolder } from '../analysis/launch/workFolders';
 import { GitRepositoryService } from './gitRepositoryService';
 import {
     GitAnalysisSourceCatalog,
@@ -75,7 +76,7 @@ export class ProjectEvolutionService {
         const storageRoot = privateStorageRoot(hostPathsFromContext(context));
         this.gitService = new GitRepositoryService(
             session.targetPath,
-            path.join(storageRoot, PROJECT_EVOLUTION_STORAGE_FOLDER, sessionId, 'snapshots'),
+            pythonWorkFolder(storageRoot, [PROJECT_EVOLUTION_STORAGE_FOLDER, sessionId, 'snapshots']),
         );
         this.analysis = new GitAnalysisSessionContext(session, this.gitService, staticRoot, sourceCatalog, context, {
             cacheVersion: ANALYZER_CACHE_VERSION,

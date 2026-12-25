@@ -83,9 +83,9 @@
     }
   },
   "informational": {
-    "src.files": 606,
-    "src.lines": 104217,
-    "src.functions": 9487,
+    "src.files": 607,
+    "src.lines": 104376,
+    "src.functions": 9506,
     "src.unreachableLines": 2803,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -253,7 +253,7 @@
     "size.largest10": [
       {
         "file": "src/core/python-env/venvManager.ts",
-        "lines": 951
+        "lines": 963
       },
       {
         "file": "src/core/server/httpServer.ts",
@@ -261,7 +261,7 @@
       },
       {
         "file": "src/core/server/collaboration/collaborationRoomServer.ts",
-        "lines": 839
+        "lines": 841
       },
       {
         "file": "src/core/export/exportManifest.ts",

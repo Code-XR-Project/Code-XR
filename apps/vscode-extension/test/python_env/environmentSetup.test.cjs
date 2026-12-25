@@ -82,6 +82,24 @@ test('with nothing but an old Python the set-up says which one it found and whic
     });
 });
 
+test('on a Debian or Ubuntu without python3-venv the first line says what to install', async () => {
+    const debian = 'Command failed (exit code 1): python3 -m venv /x/venv\nThe virtual environment was not created successfully because ensurepip is not\n'
+        + 'available.  On Debian/Ubuntu systems, you need to install the python3-venv\npackage using the following command.\n\n    apt install python3.12-venv\n';
+    for (const [output, name] of [[debian, 'python3.12-venv'], ['Command failed (exit code 1): python3 -m venv /x\n/usr/bin/python3: No module named venv', 'python3-venv']]) {
+        const answer = (line) => {
+            if (/ --version$/.test(line)) { return ok('Python 3.12.1'); }
+            return line.includes('-m venv') ? new Error(output) : undefined;
+        };
+        await withManager(answer, async ({ manager }) => {
+            await assert.rejects(manager.createEnvironment(), (error) => {
+                assert.ok(error.message.split('\n')[0].includes(`sudo apt install ${name})`), error.message);
+                assert.ok(error.message.includes(output), 'Show Details keeps what Python said');
+                return true;
+            });
+        });
+    }
+});
+
 test('an environment whose pip no longer runs is built again, not repaired for ever', async () => {
     // What a distribution upgrade leaves: bin/python is now 3.12 and every package sits under lib/python3.10.
     let rebuilt = false;

@@ -8,6 +8,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { getLogger } from '../../../platform/logging/sink';
 import { GIT_EXPORT_STORAGE_FOLDER, getSweptStorageFolders } from '../launch/storageFolders';
+import { sweepPythonWorkFolders } from '../launch/workFolders';
 
 const logger = getLogger('SESSION_FILES');
 
@@ -55,4 +56,5 @@ export async function sweepStaleSessionFiles(storage: string, startedAt: number)
             logger.warn(`Could not clean ${root}; the next start tries again.`, error);
         }
     }
+    await sweepPythonWorkFolders();
 }

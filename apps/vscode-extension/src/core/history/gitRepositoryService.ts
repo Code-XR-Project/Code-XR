@@ -712,7 +712,7 @@ export class GitRepositoryService {
         if (!this.isCommitSha(commitSha)) {
             throw new Error('invalid-comparison-commit');
         }
-        return commitSha;
+        return commitSha.slice(0, 12); // see workFolders.ts: the length of the path counts
     }
 
     private isCommitSha(value: string): boolean {

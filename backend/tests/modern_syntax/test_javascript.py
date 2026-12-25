@@ -89,6 +89,15 @@ class ClassTest(unittest.TestCase):
                                       '  over(a: string): void\n  run(a: number): { ok: boolean } { return { ok: true } }\n}\n'),
                          [('handler', 4, 6, 1), ('run', 8, 8, 1)])
 
+    def test_methods_whose_return_type_has_parentheses(self):
+        self.assertEqual(found('.ts', 'class K {\n  subscribe(listener: L): () => void {\n    this.all.add(listener)\n'
+                                      '    return () => this.all.delete(listener)\n  }\n'
+                                      '  all(a: A, b: B): (C | D)[] { return [a, b] }\n'
+                                      '  static of(): ((n: N) => void) | null { return null }\n  abstract cut(): (A | B)\n}\n'
+                                      'const o = { on(e: E): (x: X) => void { return e } }\nconst p = { a: c ? f(x) : d, off(y) { return y } }\n'),
+                         [('subscribe', 2, 5, 1), ('(anonymous)', 4, 4, 0), ('all', 6, 6, 2), ('of', 7, 7, 0),
+                          ('on', 10, 10, 1), ('off', 11, 11, 1)])
+
 
 if __name__ == '__main__':
     unittest.main()

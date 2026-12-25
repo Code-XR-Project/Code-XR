@@ -69,6 +69,39 @@ class GitHeatTests(unittest.TestCase):
         counts = git_heat.recent_commit_counts([self.path('a.py'), self.path('b.py'), self.path('c.py')])
         self.assertEqual(counts, {self.path('a.py'): 1, self.path('b.py'): 2, self.path('c.py'): 0})
 
+    def test_a_partial_clone_is_not_completed_from_the_network(self):
+        _git(self.repo, 'config', 'uploadpack.allowFilter', 'true')
+        for clone_filter in ('blob:none', 'tree:0'):
+            with self.subTest(filter=clone_filter):
+                folder = tempfile.mkdtemp(prefix='codexr-heat-partial-')
+                self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+                clone = os.path.join(folder, 'clone')
+                _git(folder, 'clone', '-q', f'--filter={clone_filter}', Path(self.repo).as_uri(), clone)
+
+                def missing():
+                    output = subprocess.run(['git', 'rev-list', '--objects', '--all', '--missing=print'], cwd=clone,
+                                            capture_output=True, text=True, check=True).stdout
+                    return sorted(line for line in output.splitlines() if line.startswith('?'))
+
+                before = missing()
+                self.assertTrue(before, 'the clone lacks old objects')
+                file = os.path.join(clone, 'a.py')
+                # Git only fetches objects from a remote on this disk when it is told so.
+                with mock.patch.dict(os.environ, GIT_ALLOW_PROTOCOL='file'):
+                    git_heat.recent_commit_counts([file])
+                    git_heat.recent_function_lines(file, [(1, 2), (5, 7)])
+                self.assertEqual(missing(), before)
+
+    def test_asking_never_takes_the_index_a_checkout_of_the_person_needs(self):
+        # A date newer than the index makes a plain `git status` lock and rewrite it.
+        for name in ('a.py', 'b.py', 'c.py'):
+            os.utime(self.path(name), (NOW, NOW))
+        index = Path(self.repo, '.git', 'index')
+        before = index.read_bytes()
+        counts = git_heat.recent_commit_counts([self.path('a.py'), self.path('b.py'), self.path('c.py')])
+        self.assertEqual(counts[self.path('b.py')], 2)
+        self.assertEqual(index.read_bytes(), before)
+
     def test_names_that_git_would_quote_count_too(self):  # #1344
         names = ['src/ñandú.py', 'a "quoted" one.py'] if os.name != 'nt' else ['src/ñandú.py']
         _commit(self.repo, {name: 'x = 1\n' for name in names}, NOW - 5 * DAY)

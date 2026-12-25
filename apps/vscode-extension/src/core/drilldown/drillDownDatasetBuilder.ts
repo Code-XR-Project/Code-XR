@@ -60,6 +60,8 @@ export class DrillDatasetBuilder {
     private readonly functionRows: DrillFileCache<unknown[]>;
     private seeded = false;
     private datasetRevision = 0;
+    /** The datasets a page may be reading, the one on the table last. */
+    private readonly served: string[] = [];
 
     constructor(options: DrillDatasetBuilderOptions) {
         this.options = options;
@@ -84,16 +86,25 @@ export class DrillDatasetBuilder {
             : this.computeFolder(absolutePath, signal);
     }
 
-    /** Writes a dataset under the static root and returns its URL. */
-    public async write(rows: unknown[]): Promise<string> {
-        const revision = ++this.datasetRevision;
+    /**
+     * Writes a dataset under the static root and returns its URL, or null when
+     * nobody waits for it any more once it is on disk (`isWanted`).
+     */
+    public async write(rows: unknown[], isWanted: () => boolean = () => true): Promise<string | null> {
         const folder = path.join(this.options.staticRoot, DATASET_FOLDER);
+        const remove = (name: string): Promise<void> => fs.promises.rm(path.join(folder, name), { force: true }).catch(() => undefined);
+        const name = `drill-${++this.datasetRevision}.json`;
         await fs.promises.mkdir(folder, { recursive: true });
-        const name = `drill-${revision}.json`;
         await fs.promises.writeFile(path.join(folder, name), JSON.stringify(rows), 'utf8');
+        if (!isWanted()) {
+            await remove(name);
+            return null;
+        }
         // Keep the previous dataset: a peer may still be fetching it.
-        const stale = path.join(folder, `drill-${revision - 2}.json`);
-        await fs.promises.rm(stale, { force: true }).catch(() => undefined);
+        this.served.push(name);
+        if (this.served.length > 2) {
+            void remove(this.served.shift() as string);
+        }
         return `/${DATASET_FOLDER}/${name}`;
     }
 

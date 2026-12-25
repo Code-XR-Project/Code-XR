@@ -52,6 +52,18 @@ class PythonCommandExecutionError extends Error {
     }
 }
 
+/**
+ * Debian and Ubuntu ship Python without what creates environments, in a package
+ * of its own. Its name comes first: the notification shows the first line only.
+ */
+function missingVenvPackage(details: string): Error | null {
+    if (!/ensurepip is not\s+available|No module named '?(?:venv|ensurepip)/.test(details)) {
+        return null;
+    }
+    const name = /\binstall (python3[\w.]*-venv)\b/.exec(details)?.[1] ?? 'python3-venv';
+    return new Error(`The Python of this computer lacks the package that creates environments. Install it (Debian, Ubuntu: sudo apt install ${name}) and retry.\n\n${details}`);
+}
+
 /** For what downloads or writes thousands of files: a slow network or an antivirus takes minutes. */
 const INSTALL_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -228,7 +240,7 @@ export class VenvManager {
         } catch (firstError) {
             const errorDetails = this.getErrorDetails(firstError);
             if (!this.isPermissionError(errorDetails)) {
-                throw firstError;
+                throw missingVenvPackage(errorDetails) ?? firstError;
             }
 
             this.logWarn('PYTHON_ENV: Permission denied on venv creation (attempt 1), trying manual cleanup...');

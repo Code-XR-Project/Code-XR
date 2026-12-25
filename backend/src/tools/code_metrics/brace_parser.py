@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from code_metrics.common import is_decision
+from code_metrics.common import is_decision, is_member_access
 from code_metrics.languages import Language
 from code_metrics.lexer import Token
 from code_metrics.model import Function, join_tokens, split_params
@@ -314,7 +314,7 @@ class BraceParser:
     def _control_keyword(self, index: int) -> None:
         lang = self.lang
         text = self.text(index)
-        if self.text(index - 1) in ('.', '->', '::', '?.', '$'):
+        if self.text(index - 1) == '$' or is_member_access(lang, self.text(index - 1)):
             return
         if self.text(index - 1) in lang.function_keywords or (
                 lang.method_shorthand and self.level == 0 and self.text(index + 1) == '('
@@ -1239,13 +1239,17 @@ class BraceParser:
 
     def _method_shorthand(self, items: list):
         """`name(params) [: ReturnType] {` in a JS/TS class or object literal."""
-        group_pos = None
-        for pos in range(len(items) - 1, -1, -1):
-            if isinstance(items[pos], Group) and self.text(items[pos]) == '()':
-                group_pos = pos
-                break
-        if not group_pos:
-            return None
+        groups = [pos for pos in range(len(items) - 1, 0, -1)
+                  if isinstance(items[pos], Group) and self.text(items[pos]) == '()']
+        for nth, pos in enumerate(groups):
+            # The last parentheses can be of the type: `on(f: F): () => void {`, `all(): (A | B)[] {`
+            typed = pos + 1 < len(items) and not isinstance(items[pos + 1], Group) and self.text(items[pos + 1]) == ':'
+            result = self._method_with_parameters(items, pos) if typed or nth == 0 else None
+            if result is not None:
+                return result
+        return None
+
+    def _method_with_parameters(self, items: list, group_pos: int):
         trailer = items[group_pos + 1:]
         if trailer and (isinstance(trailer[0], Group) or self.text(trailer[0]) != ':'):
             return None
