@@ -1,4 +1,4 @@
-"""Names that every file of a project sees, whatever file declares them: Godot's `class_name` and Fortran's modules."""
+"""Names that every file of a project sees, whatever file declares them: Godot's `class_name`, the modules of Fortran and Erlang."""
 
 from __future__ import annotations
 
@@ -10,8 +10,11 @@ from metric_language_contract import get_metric_language
 from source_text import read_source_text     # in tools/, which the engine puts on the path
 
 _DECLARES = {
-    "GDScript": re.compile(r'(?m)^[ \t]*(?:@\w+(?:\([^()\n]*\))?[ \t]+)*class_name[ \t]+(\w+)'),
+    # What follows tells it from a template in a string: `class_name Dialogic"""+name` of the add-on Dialogic.
+    "GDScript": re.compile(r'(?m)^[ \t]*(?:@\w+(?:\([^()\n]*\))?[ \t]+)*class_name[ \t]+(\w+)(?=[ \t]*(?:[,;#\r]|$)|[ \t]+extends\b)'),
     "Fortran": re.compile(r'(?im)^[ \t]*module[ \t]+(\w+)[ \t]*(?:!.*)?\r?$'),
+    # Not the name of the file: the include/store.hrl of store.erl has the same.
+    "Erlang": re.compile(r"(?m)^[ \t]*-[ \t]*module[ \t]*\([ \t]*'?([\w@]+)"),
 }
 
 

@@ -47,7 +47,8 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 # 8: `super` in a module written inside a file of Rust is that file.
 #    And a base type that its own file declares is no target.
 # 9: `#import` of Objective-C, `mod:f()` of Erlang, `USE` of Fortran, and what a script of Godot loads.
-CACHE_VERSION = 9
+# 10: `# import "x"` is only an import in Objective-C, and a commented `preload(` in Godot is none.
+CACHE_VERSION = 10
 
 CAPABILITIES = {
     language: {
@@ -69,7 +70,6 @@ _NOT_JS_IMPORT = r'(?!type\b|typeof\b)(?![^\n]*\bfrom\s*[\'"])'
 # is read again from each of them and stops the analysis of the whole project.
 IMPORT_PATTERNS = [
     ("include", re.compile(r'(?m)^[^\S\n]*#\s*include\s*[<"]([^>"]+)[>"]')),
-    ("import", re.compile(r'(?m)^[^\S\n]*#\s*import\s*[<"]([^>"\n]+)[>"]')),     # Objective-C
     ("import", re.compile(r'(?m)^[^\S\n]*(?:from\s+([\w.]+)\s+import|import\s+' + _NOT_JS_IMPORT + r'(?:static\s+)?([\w.]+))')),
     ("import", re.compile(
         r'(?m)^[^\S\n]*import(?:\s+|\s(?:[\w.*{},]|[^\S\n]|' + NOT_THE_NEXT_IMPORT + r')+\sfrom\s+)[\'"]([^\'"]+)[\'"]')),
@@ -232,7 +232,7 @@ def _extract_structured_targets(language: str, text: str) -> tuple[bool, list[tu
         return False, []
 
 
-_REQUIRE_PATTERN = IMPORT_PATTERNS[4]
+_REQUIRE_PATTERN = IMPORT_PATTERNS[3]
 # Forms that only mean an import in their own language.
 _JS_IMPORTS = [
     ("import", re.compile(
@@ -247,7 +247,10 @@ _SCRIPT_LANGUAGES = {"JavaScript", "TypeScript", "Vue"}
 # The file is a piece of that one and uses its names. It is no import: that one already names this file.
 _DART_PART_OF = re.compile(r'(?m)^[ \t]*part[ \t]+of[ \t]+[\'"]([^\'"\n]+)[\'"]')
 _RUBY_RELATIVE = re.compile(r'(?m)^[ \t]*require_relative[ \t(]+[\'"]([^\'"\n]+)[\'"]')
+# `#import "Cart.h"`: a comment in Ruby, PHP, Shell, R...
+_OBJECTIVE_C_IMPORT = ("import", re.compile(r'(?m)^[^\S\n]*#\s*import\s*[<"]([^>"\n]+)[>"]'))
 _LANGUAGE_IMPORTS = {
+    **dict.fromkeys(("Objective-C", "C", "C++"), [_OBJECTIVE_C_IMPORT]),
     "PHP": [
         # `require_once 'a.php'`, `include __DIR__ . '/a.php'`; a bare `require 'a.php'` is read for every language.
         ("require", re.compile(
@@ -261,7 +264,7 @@ _LANGUAGE_IMPORTS = {
         ("inheritance", re.compile(r'(?m)^[ \t]*(?:@[^\n]*?[ \t])?class_name[ \t]+\w+[ \t]+extends[ \t]+[\'"]?([^\'"\s#]+)')),
     ],
     "Fortran": [("import", re.compile(
-        r'(?im)^[ \t]*use\b[ \t]*(?:,[ \t]*(?:non_)?intrinsic[ \t]*)?(?:::)?[ \t]*([a-z]\w*)(?=[ \t]*(?:[,!;\r\n]|$))'))],
+        r'(?im)^[ \t]*use\b[ \t]*(?:,[ \t]*(?:non_)?intrinsic[ \t]*)?(?:::[ \t]*)?([a-z]\w*)(?=[ \t]*(?:[,!;\r\n]|$))'))],
     "Dart": [("import", re.compile(r'(?m)^[ \t]*(?:export|part)[ \t]+[\'"]([^\'"\n]+)[\'"]'))],
 }
 _PHP_GROUP_USE = re.compile(r'(?m)^[ \t]*use[ \t]+(?:(?:function|const)[ \t]+)?\\?(\w[\w\\]*\\)[ \t]*\{([^{}]*)\}')
@@ -344,7 +347,7 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
             continue
         is_base = kind in {"inheritance", "implementation"}
         for match in pattern.finditer(text):
-            if (is_base or imports is _JS_IMPORTS) and is_commented(match.start()):
+            if (is_base or imports is _JS_IMPORTS or language == "GDScript") and is_commented(match.start()):
                 continue
             if is_base:
                 own_types = _declared_types(text) if own_types is None else own_types
@@ -959,9 +962,9 @@ def _resolve_targets(
         elif language == "GDScript" and (relation != "call" or project.shared_name(reference, importer)):
             base = project.shared_name(reference, importer)     # none: `extends Control` is Godot's, not a control.gd
             resolved.append(([base] if base else [], True))
-        elif reference.endswith(":"):
-            target_id = names.get(reference[:-1])
-            resolved.append(([target_id] if target_id else [], True))
+        elif language == "Erlang" and reference.endswith(":"):
+            module = project.shared_name(reference[:-1], importer)
+            resolved.append(([module] if module else [], True))
         else:
             target_id = _first_match(reference, names)
             name = reference.split(".", 1)[0]

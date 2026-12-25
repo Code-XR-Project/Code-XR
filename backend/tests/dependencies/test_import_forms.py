@@ -609,21 +609,36 @@ class OtherLanguagesTests(ImportFormsCase):
         self.assertEqual(self.graph({"Cart.h": "#import <Foundation/Foundation.h>\n", "Kit/Item.h": "", "Old.h": "",
                                      "Cart.m": '#import "Cart.h"\n# import <Kit/Item.h>\n// #import "Old.h"\n'}),
                          ({("Cart.h", "Foundation"), ("Cart.m", "Cart.h"), ("Cart.m", "Kit/Item.h")}, {"Foundation"}))
+        # Where `#` starts a comment, it is one.
+        for extension, start in ((".rb", ""), (".php", "<?php\n"), (".sh", ""), (".R", ""), (".pl", ""), (".ps1", ""), (".gd", "")):
+            with self.subTest(extension):
+                self.assertEqual(self.graph({f"a{extension}": f'{start}# import "b{extension}"\n', f"b{extension}": ""}), (set(), set()))
 
     def test_a_call_of_erlang_names_its_module(self):
         self.assertEqual(self.edges({
             "src/app.erl": "-module(app).\nstart(X) -> store:get(X), lists:map(X), app:stop(), ?MODULE:stop().\n%% old:get()\n",
             "src/store.erl": "-module(store).\nget(X) -> X.\n", "src/old.erl": "-module(old).\n",
         }), {("src/app.erl", "src/store.erl", "call")})
+        # The records of a module are in a header of the same name.
+        self.assertEqual(self.edges({
+            "src/app.erl": '-module(app).\n-include("store.hrl").\nstart(X) -> store:get(X).\n',
+            "src/store.erl": "-module(store).\nget(X) -> X.\n", "include/store.hrl": "-record(item, {id}).\n",
+        }), {("src/app.erl", "src/store.erl", "call"), ("src/app.erl", "include/store.hrl", "import")})
 
     def test_a_class_name_of_godot_is_known_in_every_script(self):
         self.assertEqual(self.edges({
             "core/actor_base.gd": "@icon(\"a.svg\") class_name Actor\nextends Control\n", "ui/control.gd": "extends Node\n",
             "hero.gd": 'extends Actor\nconst UI = preload("res://ui/control.gd")\nfunc f():\n\tActor.make()\n',
-            "foe.gd": "class_name Foe extends Actor\n",
+            "foe.gd": "class_name Foe extends Actor\n#var old = preload(\"res://hero.gd\")\n\t# load('res://hero.gd')\n",
         }), {("core/actor_base.gd", "Control", "inheritance"), ("ui/control.gd", "Node", "inheritance"),
              ("hero.gd", "core/actor_base.gd", "inheritance"), ("hero.gd", "core/actor_base.gd", "call"),
              ("hero.gd", "ui/control.gd", "require"), ("foe.gd", "core/actor_base.gd", "inheritance")})
+
+    def test_a_class_name_in_a_template_declares_nothing(self):
+        self.assertEqual(self.edges({
+            "make.gd": 'extends Node\nvar t = \"\"\"\nclass_name Talk\"\"\" + name + \"\"\"Event\n\"\"\"\n',
+            "use.gd": "func f():\n\tTalk.start()\n\tIcon.go()\n", "icon_file.gd": 'class_name Icon, "res://a.svg"\n',
+        }), {("make.gd", "Node", "inheritance"), ("use.gd", "icon_file.gd", "call")})
 
     def test_a_module_of_fortran_is_not_the_name_of_its_file(self):
         self.assertEqual(self.graph({

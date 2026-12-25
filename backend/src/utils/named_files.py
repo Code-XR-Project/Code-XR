@@ -89,8 +89,9 @@ class NamedFiles:
         return [node] if node else [], certain
 
     def shared(self, reference: str, importer: str) -> str | None:
-        """The node id of the file that declares the first name of `reference` for the whole project."""
-        paths = self._shared.declared_in(reference.strip().split(".", 1)[0], importer)
+        """The node id of the file that declares `reference` for the whole project; in Godot, its first name."""
+        name = reference.strip()
+        paths = self._shared.declared_in(name.split(".", 1)[0] if get_metric_language(importer) == "GDScript" else name, importer)
         return self._node_by_path[importer if importer in paths else _nearest(paths, importer)] if paths else None
 
     def _declarations(self, reference: str, importer: str) -> tuple[list[str], bool]:

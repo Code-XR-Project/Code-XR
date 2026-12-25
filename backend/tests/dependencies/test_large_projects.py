@@ -40,6 +40,12 @@ class LongFileTests(unittest.TestCase):
         small = min(seconds(1500) for _ in range(3))
         self.assertLess(seconds(12000), max(small, 0.02) * 20)      # 8 times the lines; it took 64 times as long
 
+    def test_the_blanks_of_a_line_of_fortran_do_not_stop_the_project(self):
+        start = time.process_time()
+        self.assertEqual(engine._extract_targets_with_lines("use" + " " * 60_000 + "1\n  use :: a\n", "Fortran"),
+                         [("import", "a", "exact", 2)])
+        self.assertLess(time.process_time() - start, 5)     # 18 s
+
     def test_a_long_line_of_the_same_words_does_not_stop_the_project(self):
         """Generated code or data in one line: each `class` of it read the rest of the line again."""
         def seconds(text, language):

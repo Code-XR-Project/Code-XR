@@ -108,6 +108,7 @@ _JS_UNFINISHED = frozenset({'export', 'default', 'declare', 'abstract', 'async',
 _BEFORE_ARROW = frozenset({'async', 'return', 'yield', 'await', 'in', 'of', 'typeof', 'default', 'case', 'else'})
 _JS_MODIFIERS = frozenset({'static', 'public', 'private', 'protected', 'readonly', 'override', 'accessor', 'get', 'set',
                            'async', 'abstract', 'declare'})
+_COMMA_IN_BRACES = frozenset({'Dart', 'Zig'})    # between the items of `{if (a) 'x': 1, 'y': 2}` and `.{ .a = if (b) c else d, .e = f }`
 _SCALA_TYPED = frozenset({'def', 'val', 'var'})
 _AT_ANNOTATIONS = frozenset({'Java', 'Kotlin', 'Scala', 'Dart', 'Swift', 'TypeScript', 'JavaScript'})
 _CSHARP_MODIFIERS = frozenset({'public', 'private', 'protected', 'internal', 'static', 'async', 'virtual', 'override',
@@ -256,7 +257,7 @@ class BraceParser:
                     self._close_expression_function()
                     self.header.append(index)
                     continue
-                if text == ',' and self.level and self.virtuals:
+                if text == ',' and self.virtuals and (self.level or (lang.name in _COMMA_IN_BRACES and self.pending is None)):
                     self._drop_virtuals(len(self.blocks) - 1, self.level)
                 if text == ':' and self.level == 0 and self.text(index - 1) in ACCESS_LABELS \
                         and self.lang.declaration_functions:

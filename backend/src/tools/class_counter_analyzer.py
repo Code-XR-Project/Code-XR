@@ -270,7 +270,8 @@ _SOLIDITY_PATTERNS: list[tuple[str, str]] = [
 _FORTRAN_PATTERNS: list[tuple[str, str]] = [
     # `type, extends(shape), public :: circle`, `type :: point`, `type point`; not the `type is (integer)` of a
     # `select type`, nor `module procedure add` and `module subroutine s(a)`, which name a procedure.
-    (r'^\s*type[ \t]*(?:,(?:[^:\n&]|&[ \t]*\n?)*)?::[ \t]*(\w+)', 'type'),
+    # An `&` goes on in the next line; each blank has one way to be read, and the length a limit, or a file of `&` hangs.
+    (r'^\s*type[ \t]*(?:,(?:[^:\n&]|&(?:[ \t]*(?:![^\n]*)?\n)?){0,2000})?::[ \t]*(\w+)', 'type'),
     (r'^\s*type[ \t]+(\w+)[ \t]*(?=[!;\n]|$)', 'type'),
     (r'^\s*module[ \t]+(\w+)[ \t]*(?=[!;\n]|$)', 'module'),
     (r'^\s*interface[ \t]+(\w+)', 'interface'),
