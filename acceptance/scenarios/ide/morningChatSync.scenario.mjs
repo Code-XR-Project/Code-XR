@@ -207,6 +207,8 @@ export default {
                 const button = document.querySelector('[data-testid="af-chat-open-in"]');
                 return button && !button.hidden ? true : null;
             }, { timeout: 10000, what: 'Open in' });
+            // As a person does: once the answer ended (the button is Stop until then).
+            await ide.waitFor(() => (document.querySelector('[data-testid="af-send"]')?.dataset.action === 'stop' ? null : true), { timeout: 10000, what: 'the end of the answer' });
             await clickEl(ide, '[data-testid="af-chat-open-in"]', 'Open in');
             const continueLabel = await ide.waitFor(() => document.querySelector('[data-testid="af-open-in-claude-cli"]')?.innerText ?? null, { timeout: 5000, what: 'the Claude Code (terminal) entry' });
             await clickEl(ide, '[data-testid="af-open-in-claude-cli"]', 'Open in > Claude Code (terminal)');

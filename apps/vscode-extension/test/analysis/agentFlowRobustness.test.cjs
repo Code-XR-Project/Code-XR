@@ -75,9 +75,9 @@ test('text inside quotes, here-documents and substitutions is not a command', ()
 });
 
 test('a line break, `&` and a subshell separate commands', () => {
-    assert.deepEqual(did('cd app\nrm src/a.ts'), { kind: 'write', paths: ['src/a.ts'], deleted: ['src/a.ts'] });
+    assert.deepEqual(did('cd app\nrm src/a.ts'), { kind: 'write', paths: ['app/src/a.ts'], deleted: ['app/src/a.ts'] });
     assert.deepEqual(did('npm run dev & rm src/a.ts'), { kind: 'write', paths: ['src/a.ts'], deleted: ['src/a.ts'] });
-    assert.deepEqual(did('(cd app && rm src/a.ts)'), { kind: 'write', paths: ['src/a.ts'], deleted: ['src/a.ts'] });
+    assert.deepEqual(did('(cd app && rm src/a.ts)'), { kind: 'write', paths: ['app/src/a.ts'], deleted: ['app/src/a.ts'] });
     assert.deepEqual(did('rm src/a.ts \\\n  src/b.ts'), { kind: 'write', paths: ['src/a.ts', 'src/b.ts'], deleted: ['src/a.ts', 'src/b.ts'] });
     assert.deepEqual(did('cat src/a.ts\nnpm test'), { kind: 'read', paths: ['src/a.ts'] });
 });
@@ -95,7 +95,7 @@ test('redirections are not files the command works on', () => {
 test('wrappers and prefixes do not hide the command', () => {
     const removed = { kind: 'write', paths: ['src/a.ts'], deleted: ['src/a.ts'] };
     for (const line of [
-        `bash -lc "rm src/a.ts"`, `bash -c 'cd x && rm src/a.ts'`, 'sudo -u me rm src/a.ts', 'FORCE=1 rm src/a.ts', 'env A=1 rm src/a.ts',
+        `bash -lc "rm src/a.ts"`, `bash -c 'cd src && rm a.ts'`, 'sudo -u me rm src/a.ts', 'FORCE=1 rm src/a.ts', 'env A=1 rm src/a.ts',
         'time rm src/a.ts', 'timeout 60 rm src/a.ts', 'for f in 1 2; do rm src/a.ts; done', 'if true; then rm src/a.ts; fi',
         'powershell -NoProfile -Command "Remove-Item src/a.ts"', 'git -c core.x=1 rm src/a.ts', 'git -C src rm a.ts',
     ]) { assert.deepEqual(did(line), removed, line); }
@@ -122,7 +122,7 @@ test('a Windows folder that ends in a backslash, or whose name is in brackets, i
     assert.deepEqual(did('Get-Content app\\[id]\\page.tsx'), { kind: 'read', paths: ['app\\[id]\\page.tsx'] });
     assert.deepEqual(did('rm src\\(group)\\page.tsx').deleted, ['src\\(group)\\page.tsx']);
     assert.deepEqual(did('Remove-Item src\\old\\ -Recurse').deleted, ['src\\old\\']);
-    assert.deepEqual(did('cd "C:\\w\\p\\"; Remove-Item src\\old\\x.ts').deleted, ['src\\old\\x.ts']);
+    assert.deepEqual(did('cd "C:\\w\\p\\"; Remove-Item src\\old\\x.ts').deleted, ['C:\\w\\p/src\\old\\x.ts']);
     // A shell's own escapes stay escapes.
     assert.deepEqual(did('cat app/\\[id\\]/page.tsx'), { kind: 'read', paths: ['app/[id]/page.tsx'] });
     assert.deepEqual(did('cat \\[id\\]/page.tsx'), { kind: 'read', paths: ['[id]/page.tsx'] });
@@ -222,6 +222,9 @@ test('what Claude Code writes as the person is not a prompt', () => {
     // A background task that ends wakes the agent: a turn nobody typed.
     assert.deepEqual(turnsOf([said('Go'), answer('Started', 'm1'), said('<task-notification>\n<task-id>x</task-id>'), called('t1', 'Read', { file_path: 'a.ts' })]),
         [['Go', -1, 'end_turn'], ['', 0, null]]);
+    // One that only says so to the person changes nothing: no turn.
+    assert.deepEqual(turnsOf([said('Go'), answer('Started', 'm1'), said('<task-notification>\n<task-id>x</task-id>'), answer('It ended', 'm2'), said('Next')]),
+        [['Go', -1, 'end_turn'], ['Next', -1, null]]);
 });
 
 test('Escape ends the turn', () => {

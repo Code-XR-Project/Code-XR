@@ -45,10 +45,15 @@
     cancel.type = send.type = 'button';
     cancel.addEventListener('click', close);
     send.addEventListener('click', submit);
+    // Enter sends from the field only: on a button it is that button's, and while an input method composes (Japanese, Chinese) it is its own.
+    const sends = function (event) {
+      return event.key === 'Enter' && event.target === field && !event.isComposing && event.keyCode !== 229
+        && (!options.lines || event.ctrlKey || event.metaKey);
+    };
     box.addEventListener('keydown', function (event) {
       event.stopPropagation();
-      if (event.key === 'Escape') { event.preventDefault(); close(); }
-      if (event.key === 'Enter' && (!options.lines || event.ctrlKey || event.metaKey)) { event.preventDefault(); submit(); }
+      if (event.key === 'Escape' && !event.isComposing) { event.preventDefault(); close(); }
+      if (sends(event)) { event.preventDefault(); submit(); }
     });
     row.append(textBoxPart('span', 'color:#94a3b8;font-size:12px;margin-right:auto', options.hint), cancel, send);
     box.append(textBoxPart('div', 'font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap', options.title),

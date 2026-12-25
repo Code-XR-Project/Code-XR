@@ -5,6 +5,8 @@
  * most of what they look at. Pure.
  */
 import type { AgentStepKind } from './agentFlowModels';
+import { type FileEffects, LineEffects, noEffects } from './shellFileEffects';
+import { pathsFrom, under } from './shellFolders';
 import { simpleCommands, type SimpleCommand } from './shellWords';
 import { separateTestLogs } from './testCommands';
 
@@ -96,18 +98,17 @@ export function grepLinePaths(output: string): string[] {
     return outputPaths(output, (line) => hitPathOf(line, false));
 }
 
+/** Commands that say nothing about what a line is for. */
+const NO_INTENT = new Set(['cd', 'export', 'set']);
+
 /** The search of a command line and the folder it ran in (`cd x && grep ...`); null when a pipe reshapes its output. */
-function searchSegment(command: string): { words: string[]; dir: string } | null {
-    const segments = simpleCommands(command).map((part) => part.words).filter((words) => words.length > 0);
-    let dir = '';
-    const index = segments.findIndex((segment) => {
-        if (segment[0] === 'cd' && segment[1]) { dir = segment[1]; return false; }
-        return segment[0] !== 'export' && segment[0] !== 'set';
-    });
+function searchSegment(command: string): SimpleCommand | null {
+    const segments = simpleCommands(command).filter(({ words }) => words.length > 0);
+    const index = segments.findIndex(({ words }) => !NO_INTENT.has(words[0]));
     if (index < 0) { return null; }
     // Piped into a count or anything else, the output names no paths.
-    const reshaped = segments.slice(index + 1).some((next) => !['head', 'tail', 'sort', 'uniq'].includes(commandName(next).name));
-    return reshaped ? null : { words: segments[index], dir };
+    const reshaped = segments.slice(index + 1).some((next) => !['head', 'tail', 'sort', 'uniq'].includes(commandName(next.words).name));
+    return reshaped ? null : segments[index];
 }
 
 /** A grep's hits: one file searched prints only the lines, otherwise each line names its file. */
@@ -134,15 +135,13 @@ export function searchHitsFromOutput(command: string, output: string): string[] 
     let paths: string[] = [];
     if (GREP_COMMANDS.has(name)) { paths = grepHits(args, output); }
     if (LISTING_COMMANDS.has(name)) { paths = outputPaths(output, (line) => (looksLikePath(line.trim()) ? line.trim() : null)); }
-    const from = under(search.dir, dir || '.');
-    return paths.map((path) => under(from, path.replace(/^\.[\\/]/, '')));
+    return pathsFrom(search.dir, paths.map((path) => under(dir, path.replace(/^\.[\\/]/, ''))));
 }
 
 /** The first command that says what the line is for (`cd x && cat y | head` -> `cat y`). */
-function primaryCommand(commands: SimpleCommand[]): string[] {
-    const named = commands.map((command) => command.words).filter((words) => words.length > 0);
-    // `cd dir && cat file`: skip the cd, it says nothing about intent.
-    return named.find((words) => !['cd', 'export', 'set'].includes(words[0])) ?? named[0] ?? [];
+function primaryCommand(commands: SimpleCommand[]): SimpleCommand | undefined {
+    const named = commands.filter(({ words }) => words.length > 0);
+    return named.find(({ words }) => !NO_INTENT.has(words[0])) ?? named[0];
 }
 
 function looksLikePath(word: string): boolean {
@@ -163,51 +162,60 @@ interface NamedCommand {
     dir: string;
 }
 
+/** PowerShell lists (`Remove-Item a.ts, b.ts`), as operands of their own; a value (`-Value "x,y.z"`) is text. */
+function withoutCommas(args: string[]): string[] {
+    return args.flatMap((word, i) => (i > 0 && VALUE_PARAMETERS.test(args[i - 1]) ? [word] : word.split(',').filter(Boolean)));
+}
+
 /** The command name, with `git rm` / `git mv` / `git grep` folded into one word. */
 function commandName(words: string[]): NamedCommand {
     const name = words[0].replace(/^.*[/\\]/, '').toLowerCase().replace(/\.exe$/, '');
-    const args = words.slice(1);
-    if (name !== 'git') { return { name, args, dir: '' }; }
+    if (name === 'git') { return gitCommand(words.slice(1)); }
+    return { name, args: /^[a-z]+-[a-z]+$/.test(name) ? withoutCommas(words.slice(1)) : words.slice(1), dir: '' };
+}
+
+function gitCommand(args: string[]): NamedCommand {
     let dir = '';
     let i = 0;
     while (i < args.length && args[i].startsWith('-')) {
         if (args[i] === '-C') { dir = under(dir, args[i + 1] ?? '.'); }
         i += args[i] === '-C' || GIT_VALUE_OPTIONS.has(args[i]) ? 2 : 1;
     }
-    const folded = ['grep', 'rm', 'mv'].includes(args[i]);
-    return { name: folded ? `git-${args[i]}` : name, args: folded ? args.slice(i + 1) : args.slice(i), dir };
+    const folded = ['grep', 'rm', 'mv', 'checkout', 'restore'].includes(args[i]);
+    return { name: folded ? `git-${args[i]}` : 'git', args: folded ? args.slice(i + 1) : args.slice(i), dir };
 }
 
-/** What one command did to the files: wrote to them, created them, removed them. */
-interface FileEffects {
-    written: string[];
-    created: string[];
-    deleted: string[];
-}
+/** The system's folder for scratch files. */
+const TEMP_FOLDER = /^(\/private)?\/(var\/)?tmp\/|[/\\]AppData[/\\]Local[/\\]Temp[/\\]/i;
 
-export function classifyShellCommand(command: string): ClassifiedCommand {
+/** `cwd` is where the line ran, when it is known: what it leaves in the temporary folder is then no work on the project. */
+export function classifyShellCommand(command: string, cwd?: string): ClassifiedCommand {
     const { commands, logs } = separateTestLogs(simpleCommands(command));
     const testLogs = unique(outputFiles(logs));
-    const effects: FileEffects = { written: [], created: [], deleted: [] };
-    for (const part of commands) { collectFileEffects(part, effects); }
-    if (effects.written.length + effects.created.length + effects.deleted.length > 0) {
-        effects.written.push(...testLogs);
-        return fileChange(effects);
+    const effects = new LineEffects();
+    for (const part of commands) { effects.add(effectsOf(part)); }
+    const onProject = (path: string) => !cwd || !TEMP_FOLDER.test(path) || TEMP_FOLDER.test(`${cwd}/`);
+    const written = effects.written.filter(onProject);
+    const created = effects.created.filter(onProject);
+    const deleted = effects.deleted.filter(onProject);
+    if (written.length + created.length + deleted.length > 0) {
+        return fileChange([...written, ...testLogs], created, deleted);
     }
     if (testLogs.length > 0) { return { kind: 'execute', paths: testLogs }; }
-    const words = primaryCommand(commands);
-    if (words.length === 0) {
+    const primary = primaryCommand(commands);
+    if (!primary) {
         return { kind: 'execute', paths: [] };
     }
-    const { name, args, dir } = commandName(words);
+    const { name, args, dir } = commandName(primary.words);
+    const seen = (words: string[]) => pathsFrom(primary.dir, pathsUnder(dir, words));
     if (name === 'sed' && !args.some((a) => a === '-n' || /^\d+(,\d+)?p$/.test(a))) {
         return { kind: 'execute', paths: [] };
     }
     if (READ_COMMANDS.has(name)) {
-        return { kind: 'read', paths: pathsUnder(dir, withoutScript(name, operandsOf(args), args)) };
+        return { kind: 'read', paths: seen(withoutScript(name, operandsOf(args), args)) };
     }
     if (SEARCH_COMMANDS.has(name)) {
-        return { kind: 'search', paths: pathsUnder(dir, searchedPlaces(name, args)) };
+        return { kind: 'search', paths: seen(searchedPlaces(name, args)) };
     }
     return { kind: 'execute', paths: [] };
 }
@@ -248,10 +256,8 @@ export function failedWithoutEffect(command: string): boolean {
 function unique(list: string[]): string[] { return [...new Set(list)]; }
 
 /** A command that changed files is a write: the files it names are its locations. */
-function fileChange(effects: FileEffects): ClassifiedCommand {
-    const created = unique(effects.created);
-    const deleted = unique(effects.deleted).filter((path) => !created.includes(path));
-    const result: ClassifiedCommand = { kind: 'write', paths: unique([...effects.written, ...deleted, ...created]) };
+function fileChange(written: string[], created: string[], deleted: string[]): ClassifiedCommand {
+    const result: ClassifiedCommand = { kind: 'write', paths: unique([...written, ...deleted, ...created]) };
     if (created.length > 0) { result.created = created; }
     if (deleted.length > 0) { result.deleted = deleted; }
     return result;
@@ -269,12 +275,6 @@ function isFolderTarget(target: string, sources: number): boolean {
 function joinPath(dir: string, name: string): string {
     const trimmed = dir.replace(/[/\\]+$/, '');
     return trimmed === '.' ? name : `${trimmed}/${name}`;
-}
-
-/** `path` as seen from `dir` (absolute ones and an empty `dir` leave it as it is). */
-function under(dir: string, path: string): string {
-    if (!dir || /^([A-Za-z]:)?[\\/]/.test(path)) { return path; }
-    return path === '.' ? dir : joinPath(dir, path);
 }
 
 function pathsUnder(dir: string, words: string[]): string[] {
@@ -304,7 +304,7 @@ function destinations(operands: string[]): { sources: string[]; targets: string[
 
 /** The files a command's output goes to (`/dev/null` and `nul` are no files). */
 function outputFiles(outputs: string[]): string[] {
-    return outputs.filter((target) => looksLikePath(target) && !/^\/dev\//.test(target) && target.toLowerCase() !== 'nul');
+    return outputs.filter((target) => looksLikePath(target) && !/^\/dev\//.test(target) && baseName(target).toLowerCase() !== 'nul');
 }
 
 /** The folders a command line makes (`mkdir -p a/b`), as it writes them: what is moved there later goes inside. */
@@ -312,7 +312,7 @@ export function foldersMade(command: string | undefined): string[] {
     if (!command || !/\b(mkdir|md)\b/i.test(command)) { return []; }
     return simpleCommands(command)
         .filter(({ words }) => words.length > 0 && ['mkdir', 'md'].includes(commandName(words).name))
-        .flatMap(({ words }) => operandsOf(words.slice(1)))
+        .flatMap(({ words, dir }) => pathsFrom(dir, operandsOf(words.slice(1))))
         .map((folder) => folder.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, ''));
 }
 
@@ -326,24 +326,32 @@ const REMOVE_COMMANDS = new Set(['rm', 'git-rm', 'del', 'erase', 'remove-item', 
 const MOVE_COMMANDS = new Set(['mv', 'git-mv', 'move', 'move-item', 'mi', 'rename-item', 'ren', 'rename']);
 const COPY_COMMANDS = new Set(['cp', 'copy', 'copy-item', 'cpi', 'xcopy', 'robocopy']);
 const CREATE_COMMANDS = new Set(['touch', 'new-item', 'ni']);
-const WRITE_COMMANDS = new Set(['tee', 'set-content', 'add-content', 'out-file', 'sc', 'ac', 'truncate']);
+const WRITE_COMMANDS = new Set(['tee', 'truncate']);
+/** Their second operand is the text. */
+const POWERSHELL_WRITE_COMMANDS = new Set(['set-content', 'add-content', 'out-file', 'sc', 'ac']);
+
+/** Commands that fail without their input. `ls`, `cat` or `git log` may only ask whether a file is there. */
+const NEEDY_COMMANDS = new Set(['sed', 'awk', 'jq', 'yq', 'sort', 'perl']);
 
 /**
- * Collects what one simple command did to files. Every command that changes
- * the tree must be listed here (see docs/agent-flow/timeline.md): a change the
+ * What one simple command did to files. Every command that changes the tree
+ * must be listed here (see docs/agent-flow/timeline.md): a change the
  * classifier misses is a change the timeline cannot replay.
  */
-function collectFileEffects(command: SimpleCommand, effects: FileEffects): void {
-    effects.written.push(...outputFiles(command.outputs));
-    if (command.words.length === 0) { return; }
-    const { name, args, dir } = commandName(command.words);
-    const effect = FILE_EFFECTS.find((entry) => entry.names.has(name));
-    if (!effect) { return; }
-    const own: FileEffects = { written: [], created: [], deleted: [] };
-    effect.apply(operandsOf(args), args, own);
-    effects.written.push(...own.written.map((path) => under(dir, path)));
-    effects.created.push(...own.created.map((path) => under(dir, path)));
-    effects.deleted.push(...own.deleted.map((path) => under(dir, path)));
+function effectsOf(command: SimpleCommand): FileEffects {
+    const own = noEffects();
+    if (command.words.length > 0) {
+        const { name, args, dir } = commandName(command.words);
+        const operands = operandsOf(args);
+        FILE_EFFECTS.find((entry) => entry.names.has(name))?.apply(operands, args, own);
+        if (NEEDY_COMMANDS.has(name)) { own.needed.push(...withoutScript(name, operands, args).filter(looksLikePath)); }
+        own.staged = ['git-rm', 'git-mv'].includes(name) || name === 'git' && ['add', 'commit'].includes(args[0]);
+        for (const list of ['written', 'created', 'deleted', 'restored', 'cleared', 'needed'] as const) {
+            own[list] = pathsFrom(command.dir, own[list].map((path) => under(dir, path)));
+        }
+    }
+    own.written.unshift(...outputFiles(command.outputs));
+    return own;
 }
 
 /** Each command family and what it does to its operands. */
@@ -351,20 +359,40 @@ const FILE_EFFECTS: Array<{ names: Set<string>; apply: (operands: string[], args
     {
         names: REMOVE_COMMANDS,
         // `git rm --cached` only untracks: the file stays on disk.
-        apply: (operands, args, effects) => { if (!args.includes('--cached')) { effects.deleted.push(...operands.filter(looksLikePath)); } },
+        apply: (operands, args, effects) => {
+            if (args.includes('--cached')) { return; }
+            effects.deleted.push(...operands.filter(looksLikePath));
+            effects.cleared.push(...operands);
+            // `rm -f` says nothing of a file that is not there.
+            if (!args.some((word) => /^-\w*f/i.test(word))) { effects.needed.push(...operands.filter(looksLikePath)); }
+        },
     },
     {
         names: MOVE_COMMANDS,
         apply: (operands, _args, effects) => {
             const moved = destinations(operands);
-            if (moved) { effects.created.push(...moved.targets); effects.deleted.push(...moved.sources); }
+            if (moved) { effects.created.push(...moved.targets); effects.deleted.push(...moved.sources); effects.needed.push(...moved.sources); }
         },
     },
-    { names: COPY_COMMANDS, apply: (operands, _args, effects) => { effects.created.push(...(destinations(operands)?.targets ?? [])); } },
+    {
+        names: COPY_COMMANDS,
+        apply: (operands, _args, effects) => {
+            const copied = destinations(operands);
+            if (copied) { effects.created.push(...copied.targets); effects.needed.push(...copied.sources); }
+        },
+    },
     { names: CREATE_COMMANDS, apply: (operands, _args, effects) => { effects.created.push(...operands.filter(looksLikePath)); } },
     { names: WRITE_COMMANDS, apply: (operands, _args, effects) => { effects.written.push(...operands.filter(looksLikePath)); } },
+    { names: POWERSHELL_WRITE_COMMANDS, apply: (operands, _args, effects) => { effects.written.push(...operands.slice(0, 1).filter(looksLikePath)); } },
+    { names: new Set(['git-checkout', 'git-restore']), apply: (operands, args, effects) => { if (restoresFiles(args)) { effects.restored.push(...operands); } } },
     { names: new Set(['sed']), apply: (operands, args, effects) => { effects.written.push(...sedInPlaceFiles(operands, args)); } },
 ];
+
+/** `git checkout -b name` makes a branch, and `git restore --staged` leaves the files as they are. */
+function restoresFiles(args: string[]): boolean {
+    const staged = args.some((word) => word === '--staged' || word === '-S');
+    return !args.some((word) => /^(-b|-B|--orphan)$/.test(word)) && (!staged || args.some((word) => word === '--worktree' || word === '-W'));
+}
 
 /** `sed -i 's/a/b/' file...` */
 function sedInPlaceFiles(operands: string[], args: string[]): string[] {

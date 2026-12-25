@@ -118,7 +118,9 @@ descriptor (`appName`, `appVersion`); null when unknown.
   `file://` URLs are recognised, also right after `>`, `&`, `|`, `@`, `!`, a
   curly quote or a flag (`-I/home/...`), and when a folder name has spaces
   (`C:\Users\Ana Lopez\Desktop\app\main.ts` becomes `<path>/main.ts`).
-  Relative paths, URLs and one-segment paths such as `/tmp` stay.
+  After those signs and flags only the known roots of a system count, so
+  `@/components/Button` and `#!/usr/bin/env` stay. So do relative paths, URLs
+  and one-segment paths such as `/tmp`.
 
 One limit: a path whose **last** folder name has a space and nothing after
 it (`cd /Users/Ana Lopez`) keeps that last word (`<path> Lopez`), because it

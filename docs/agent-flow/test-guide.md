@@ -321,7 +321,7 @@ plugin first (`apps/agent-kit/README.md`).
    Answer yes (and allow the tool): the old chats disappear from the scene's
    session picker; `claude --resume` no longer lists them. `codexr
    clean-chats` in a terminal asks y/N the same way (#1139).
-5. Codex CLI (`/prompts:code-xr`): the scene follows the newest live Codex
+5. Codex CLI (`$code-xr`): the scene follows the newest live Codex
    session of the project. Gemini CLI (`/code-xr`): the scene opens in its
    default view and the answer says Agent Flow does not support Gemini yet.
 

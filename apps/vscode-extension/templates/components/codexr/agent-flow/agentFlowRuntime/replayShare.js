@@ -60,6 +60,8 @@
     noticeTimer: null,
     // The room's playback moved while this screen was being filmed.
     roomMoved: false,
+    // The tab is hidden while it records: { play, maxGapMs }, the replay to go on with.
+    held: null,
     placedTop: SHARE_GAP_PX,
     unbind: []
   };
@@ -119,6 +121,7 @@
     // Without steps there is no last one to stop after.
     var empty = !before?.count;
     share.roomMoved = false;
+    share.held = null;
     share.take = {
       directorOn: !directorWasOn && !!director.enabled,
       session: filmedSession(),
@@ -130,7 +133,7 @@
     if (share.options.fromStart) {
       share.leadIn = root.setTimeout(function () {
         share.leadIn = null;
-        if (isRecording()) { state.playback?.play(); }
+        if (share.held) { share.held.play = true; } else if (isRecording()) { state.playback?.play(); }
       }, REPLAY.leadInMs);
     }
     share.ticker = root.setInterval(shareTick, REPLAY.tickMs);
@@ -147,11 +150,30 @@
   function endTake(reason) {
     var take = share.take;
     share.take = null;
+    releaseReplay();
     clearShareTimers();
     if (!take) { return; }
     // What the others did while this screen was being filmed (#1177).
     rejoinSharedPlayback();
     if (take.directorOn && director.enabled && reason !== 'immersive' && reason !== 'closed') { setDirector(false, 'user'); }
+  }
+
+  /**
+   * A hidden tab draws nothing: its video waits instead of filming a still
+   * picture, and so does the replay, or the steps in between would be missing.
+   */
+  function holdRecording(hidden) {
+    if (!share.recorder?.hold(hidden)) { return; }
+    if (!hidden) { releaseReplay(); return; }
+    var playback = state.playback?.getState();
+    share.held = { play: !!playback?.playing, maxGapMs: playback?.maxGapMs };
+    if (share.held.play) { state.playback.pause(); }
+  }
+
+  function releaseReplay() {
+    var held = share.held;
+    share.held = null;
+    if (held?.play && state.active) { state.playback?.play(held.maxGapMs || undefined); }
   }
 
   /** While recording: the REC time, and the stop at the end of a replay that played. */
@@ -161,6 +183,7 @@
     if (isImmersiveScene()) { stopRecording('immersive'); return; }
     // Another session (or a replay file) took the table: the video ends with the old one.
     if (share.take && filmedSession() !== share.take.session) { stopRecording('session'); return; }
+    if (share.held) { return; }
     var playback = state.playback?.getState();
     if (playback?.playing) { share.sawPlaying = true; }
     var resting = !!playback && (!playback.playing || (playback.live && playback.followLive));

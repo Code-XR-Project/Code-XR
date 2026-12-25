@@ -60,19 +60,28 @@
   }
 
   /**
-   * A hidden tab draws no frame, so its workers never arrive and its replay
-   * stands still; a recording films a replay of its own. Neither leads.
+   * A hidden tab draws no frame, so no worker arrives and its replay falls
+   * behind; a recording films a replay of its own. Neither leads.
    */
   function mayLeadPlayback() {
     return !isRecording() && !(doc()?.hidden && !isImmersiveScene());
   }
 
-  /** The recording ended: back to where the room stands, unless nobody else is playing there. */
+  function aloneInRoom() {
+    return client()?.getState?.().participants?.length === 1;
+  }
+
+  /**
+   * The recording ended. Alone, the room is where this page is now. With
+   * others, back to where they are; a replay that goes on there without a
+   * word yet comes with its next beat (they lead before this page does).
+   */
   function rejoinSharedPlayback() {
     var there = shared.playback?.current?.()?.value;
     var moved = share.roomMoved;
     share.roomMoved = false;
-    if (there && (moved || !there.playing)) { shared.playback.reapply(); }
+    if (!there) { return; }
+    if (aloneInRoom()) { shared.playback.acted(); } else if (moved || !there.playing) { shared.playback.reapply(); }
   }
 
   function moveSharedPlayback(there, meta) {
@@ -122,7 +131,13 @@
     if (!pin) { return null; }
     if (pin.station) { return { station: pin.station }; }
     var file = v.files[pin.file];
-    return file ? { path: file.path, floor: pin.floor, name: file.floors?.[pin.floor]?.name || '' } : null;
+    return file ? sharedFloorOf(file, pin.floor) : null;
+  }
+
+  /** A floor by the name of its function and its place among those of that name: its number changes as functions come and go. */
+  function sharedFloorOf(file, floor) {
+    var name = file.floors?.[floor]?.name || '';
+    return { path: file.path, floor: floor, name: name, rank: name ? floorRank(file, floor) : 0 };
   }
 
   /** The same floor in this page's dataset, or null when its file is not there. */
@@ -131,8 +146,9 @@
     if (file < 0) { return null; }
     var floors = view.files[file].floors || [];
     var floor = Number.isInteger(wanted.floor) ? wanted.floor : -1;
-    if (floor >= 0 && floors[floor]?.name !== wanted.name) {
-      floor = floors.findIndex(function (candidate) { return candidate?.name === wanted.name; });
+    // A page of an older version says no rank: its number, when the name is right there.
+    if (floor >= 0 && (Number.isInteger(wanted.rank) || floors[floor]?.name !== wanted.name)) {
+      floor = floorOfRank(view.files[file], wanted.name, wanted.rank || 0);
     }
     return { file: file, floor: floor };
   }
@@ -170,7 +186,9 @@
 
   // -- Turn card ---------------------------------------------------------------
 
-  function shareTurnCard() { shared.playback?.acted({ did: 'card' }); }
+  function shareTurnCard() {
+    if (!isRecording()) { shared.playback?.acted({ did: 'card' }); }
+  }
 
   function toggleTurnSummaryByPerson(v, turnIndex) {
     var model = toggleTurnSummary(v, turnIndex);
@@ -204,11 +222,10 @@
   function readCarry(v) {
     var carry = v.refactor.carry;
     var file = v.files[carry.file];
-    return {
-      path: file.path, floor: carry.floor, name: file.floors[carry.floor].name,
+    return Object.assign(sharedFloorOf(file, carry.floor), {
       over: v.files[carry.target]?.path || null,
       at: carry.at ? [carry.at.x, carry.at.y, carry.at.z].map(function (n) { return Math.round(n * 1000) / 1000; }) : null
-    };
+    });
   }
 
   function shareCarry(v) { shared.carry?.share(readCarry(v)); }

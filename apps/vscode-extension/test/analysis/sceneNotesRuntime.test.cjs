@@ -149,6 +149,7 @@ test('the host\'s marker list replaces the page\'s own, and each noted building 
     const t = runtime.__testing;
     assert.equal(t.notePathMatches(`${ROOT}/src/a.ts`, 'src/a.ts'), true);
     assert.equal(t.notePathMatches(`${ROOT}/src/xa.ts`, 'a.ts'), false, 'only at a folder boundary');
+    assert.equal(t.notePathMatches('apps/web/package.json', 'package.json'), false, 'another file of that name in the project');
     t.setNoteMarkers(['src/a.ts', '../escape.ts', 'src/a.ts']);
     assert.deepEqual(plain(t.noteState.paths), ['src/a.ts'], 'cleaned and deduplicated');
     assert.deepEqual(plain(t.noteMarkerTargets()), [{ x: 1, y: 3, z: 2 }], 'one marker, over a.ts only');

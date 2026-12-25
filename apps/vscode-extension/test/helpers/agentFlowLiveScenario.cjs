@@ -248,4 +248,78 @@ async function runLiveScene(page, shot) {
     assert.equal(await status(), '', 'the message goes with the next good data');
 }
 
-module.exports = { runLiveScene };
+/**
+ * A function that is pinned or carried is still that function after a live
+ * update that puts another one above it, and is let go when it is gone; and a
+ * drop on a building that the accordion opened lands between the floors as
+ * they stand (#1251).
+ */
+async function runFunctionsKeptScene(page, shot) {
+    await installProbes(page);
+    await page.evaluate(() => { window.CodeXRHostBridge = { ...window.CodeXRHostBridge, proposeRefactor() {} }; });
+    const functions = (names) => names.map((name, i) => ({ name, lineStart: 1 + i * 10, lineEnd: 9 + i * 10, bornStep: -1 }));
+    const open = async (revision, own, files = 6) => {
+        await page.evaluate((data) => window.LiveProbe.R.applyDataset(data), syntheticSession({
+            id: 'functions', live: true, revision, files,
+            file: (i) => ({ h: 0.4, floors: i === 0 ? functions(own) : i === 3 ? functions(['x', 'y', 'z', 'w']) : [] }),
+            steps: [{ files: [1] }, { files: [3], floors: [{ file: 3, floors: [0] }] }, { files: [2] }],
+        }));
+        await page.evaluate(() => window.LiveProbe.wait(300));
+    };
+    const seek = (step) => page.evaluate(async (at) => { window.LiveProbe.R.pause(); window.LiveProbe.R.seek(at); await window.LiveProbe.wait(1500); }, step);
+    const pin = () => page.evaluate(() => window.LiveProbe.T.getView().pin);
+    const held = () => page.evaluate(() => { const c = window.LiveProbe.T.refactorSnapshot(); return { gesture: c.gesture, ...c.carrying }; });
+    /** The right hand does `type` at the middle of a floor as it stands now (or at the roof). */
+    const hand = async (type, file, floor) => {
+        await page.evaluate(([event, f, k]) => {
+            const { city, buildingsEl } = window.LiveProbe.T.getView();
+            const base = city.getBuildingBase(f);
+            const y = k < 0 ? city.getBuildingTop(f).y : city.getFloorMidY(f, k);
+            const position = buildingsEl.object3D.localToWorld(new window.THREE.Vector3(base.x, y, base.z));
+            document.getElementById('rightHand').emit(event, { position }, false);
+        }, [type, file, floor]);
+        await page.evaluate(() => window.LiveProbe.wait(150));
+    };
+
+    await open(1, ['a', 'b', 'c']);
+    await seek(2);
+    await page.evaluate(() => window.LiveProbe.T.togglePinByPerson(window.LiveProbe.T.getView(), 0, 1));
+    await hand('pinchstarted', 0, 1);
+    assert.equal((await held()).floor, 1, 'b() is in the hand');
+    await open(2, ['a', 'new', 'b', 'c']);
+    assert.deepEqual(await pin(), { file: 0, floor: 2 }, 'the pinned card is still of b()');
+    assert.equal((await held()).floor, 2, 'the hand still holds b()');
+    await open(3, ['a', 'new', 'c']);
+    assert.deepEqual(await pin(), { file: 0, floor: -1 }, 'b() is gone: the card is of its building');
+    assert.equal((await held()).gesture, 'idle', 'and the hand is empty');
+    await hand('pinchended', 0, -1);
+
+    // Two functions of the same name, and a new file that has the city built again: still the second one.
+    await open(4, ['r', 'r', 'c']);
+    await page.evaluate(() => window.LiveProbe.T.togglePinByPerson(window.LiveProbe.T.getView(), 0, -1));
+    await page.evaluate(() => window.LiveProbe.T.togglePinByPerson(window.LiveProbe.T.getView(), 0, 1));
+    assert.deepEqual(await page.evaluate(() => window.LiveProbe.T.sharedPinOf(window.LiveProbe.T.getView())), { path: 'src/f0.js', floor: 1, name: 'r', rank: 1 });
+    await open(5, ['new', 'r', 'r', 'c']);
+    await hand('pinchstarted', 0, 3);
+    await open(6, ['new', 'r', 'r', 'c'], 7);
+    assert.equal((await held()).gesture, 'idle');
+    assert.match(await page.evaluate(() => window.LiveProbe.R.getState().status), /^c\(\) was put back/);
+    await hand('pinchended', 0, -1);
+
+    await seek(1);
+    assert.equal(await page.evaluate(() => window.LiveProbe.R.getState().accordion?.file), 3, 'the building being read is open');
+    await hand('pinchstarted', 0, 0);
+    for (const [floor, after, before] of [[1, 1, 2], [3, 3, -1]]) {
+        await hand('pinchmoved', 3, floor);
+        const { target, slot } = await held();
+        assert.deepEqual({ target, after: slot?.after, before: slot?.before }, { target: 3, after, before }, `over floor ${floor} of the open building`);
+    }
+    await shot(page, '90-carried-over-open-building');
+    await hand('pinchmoved', 1, -1);
+    await page.keyboard.press('Escape');
+    await hand('pinchstarted', 3, 3);
+    assert.deepEqual([(await held()).file, (await held()).floor], [3, 3], 'the top floor is grabbed where it stands');
+    await page.keyboard.press('Escape');
+}
+
+module.exports = { runLiveScene, runFunctionsKeptScene };

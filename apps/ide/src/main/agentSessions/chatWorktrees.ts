@@ -133,6 +133,7 @@ export class ChatWorktrees {
             if (worktree.owner === 'futures') {
                 throw new Error(FUTURES_OWNED_WORKTREE);
             }
+            await live.ending;
             if (live.turnActive) {
                 throw new Error('The agent is still working. Stop it or wait for it to finish, then try again.');
             }

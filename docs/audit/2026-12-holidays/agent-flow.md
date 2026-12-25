@@ -53,7 +53,34 @@ Two auditors who had not seen round 1 looked at the exports, the guest and repla
 
 The static server also gave files of a folder beside the served one when its name starts the same; the sharing area fixed it in its own round, and `staticAssets.test.cjs` stays as a second check.
 
+A reviewer who had not written the fixes reproduced 16 more cases, new or old, in the same places. 14 are fixed; the other two are the limits below (an edit made while an analysis runs, and a copy next to a removal in one line).
+
 The live update costs the same as after round 1 (317 ms and 313 ms with 5,000 files and 20,000 steps).
+
+## Round 3
+
+Three auditors looked at the common scene, the hands, the voice, the sessions of other agents and the cost of each frame: 17 bugs reproduced. Nine are fixed here. Two of the agents area, one of the analysis area and four of the sharing area went to their threads, and the agents area had already fixed the other one.
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1387 | A live update turned the carried or pinned function into another one; with the accordion open, a drop landed in the wrong gap | `run-agent-flow-harness.cjs --live`, `sceneHighlight.test.cjs` |
+| #1388 | Enter on Cancel sent the text, and so did the Enter of a Japanese keyboard; a note marked every file with the same ending | `textBox.test.cjs`, `sceneNotesRuntime.test.cjs` |
+| #1389 | Shell steps of agents over ACP: wrong files with a space or another folder, a search with no results as a failure, steps out of order after a clock change | `agentFlowNumbers.test.cjs`, `agentFlowFeed.test.ts` (IDE) |
+
+What a frame costs, with 900 buildings (milliseconds of script, headless browser; median, short session of 300 steps / long one of 20,000 steps and 40 agents):
+
+| | 300 steps | 20,000 steps |
+|---|---|---|
+| Still | 2.9 | 3.3 |
+| Accordion open | 3.1 | 3.8 |
+| Playing at x1 | 5.5 | 7.7 |
+| Playing at x8 | 8.5 to 10.7 | 10.1 to 10.3 |
+| One live update | 27 to 70 | 87 to 174 |
+| Memory | 18 to 20 MB | 32 to 42 MB |
+
+The length of the session hardly changes it and nothing leaks after opening and closing sessions, so nothing was rewritten. A headset has about 11 ms for each frame at 90 Hz: x8 with 900 buildings may go over it there (an estimate, not measured).
+
+A reviewer who had not written the fixes found nine more cases around them; six are fixed (renames of two files in one command, a chat of the IDE opened again, two functions of the same name when the city is built again, a carried function put back without a word, frames after a seek, paths after a flag). The ones about shell commands wait for #1369, which changes the same files.
 
 ## Open points of all rounds
 
@@ -63,6 +90,9 @@ The live update costs the same as after round 1 (317 ms and 313 ms with 5,000 fi
 - A mouse wheel that sends very small steps (some on macOS) moves the chat and people panels less for each notch.
 - A process id that another program takes over keeps LIVE on.
 - `touch` or `cp` over a file that exists, as the first thing done to it, marks it as created.
+- An edit made while a slow analysis runs may be counted twice in the session's change of lines (seen with made-up times only).
+- After `@`, a replay without paths hides only the usual folders of a system: `file@/data/me/x` stays, because `@/components/x` is an import.
+- `cp a.ts n.ts && rm tmp.py` in one line is read as `tmp.py` moved to `n.ts`.
 - An open "move function" card may go without a word when a live update moves the city.
 - A finished session whose only download fails is not asked for again until the room changes.
 

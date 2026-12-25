@@ -83,10 +83,10 @@
     }
   },
   "informational": {
-    "src.files": 594,
-    "src.lines": 102194,
-    "src.functions": 9130,
-    "src.unreachableLines": 2758,
+    "src.files": 596,
+    "src.lines": 102809,
+    "src.functions": 9231,
+    "src.unreachableLines": 2780,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -253,7 +253,7 @@
     "size.largest10": [
       {
         "file": "src/core/python-env/venvManager.ts",
-        "lines": 945
+        "lines": 946
       },
       {
         "file": "src/core/server/httpServer.ts",
@@ -265,7 +265,7 @@
       },
       {
         "file": "src/core/export/exportManifest.ts",
-        "lines": 751
+        "lines": 752
       },
       {
         "file": "src/core/history/gitRepositoryService.ts",

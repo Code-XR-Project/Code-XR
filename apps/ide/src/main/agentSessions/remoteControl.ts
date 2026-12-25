@@ -87,6 +87,7 @@ export class RemoteControl {
                 return settled;
             }
         }
+        await live.ending;
         for (let attempt = 0; ; attempt += 1) {
             if (live.turnActive) {
                 throw new Error('The agent is still answering; wait for it or stop it first.');
