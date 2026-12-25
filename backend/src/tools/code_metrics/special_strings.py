@@ -9,6 +9,7 @@ where every function after it starts and ends.
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 
 _CLOSERS = {'(': ')', '[': ']', '{': '}', '<': '>'}
 
@@ -20,8 +21,8 @@ STARTERS = {
     'zig': frozenset('\\'),
     'php': frozenset('<'),
     'lua': frozenset('['),
-    'perl': frozenset('qmsty$'),
-    'ruby': frozenset('%?'),
+    'perl': frozenset('qmsty$`'),
+    'ruby': frozenset('%?$`'),
 }
 
 _CPP_RAW = re.compile(r'(?:u8|[uUL])?R"([^()\\\s"]{0,16})\(')
@@ -29,8 +30,8 @@ _CSHARP_OPENER = re.compile(r'([$@]*)("+)')
 _SWIFT_RAW = re.compile(r'(#+)("""|")')
 _PHP_HEREDOC = re.compile(r'<<<[ \t]*(["\']?)([A-Za-z_]\w*)\1[ \t]*\n')
 _LUA_LONG = re.compile(r'\[(=*)\[')
-_PERL_QUOTE_LIKE = re.compile(r'(qq|qw|qr|qx|q|m|s|tr|y)(?![\w])(\s*)([^\w\s,;)=]|=(?![>=\s~]))')
-_RUBY_PERCENT = re.compile(r'%([wWiIqQrxs]?)([(\[{<|!/^+\-])')
+_PERL_QUOTE_LIKE = re.compile(r'(qq|qw|qr|qx|q|m|s|tr|y)(?![\w])(\s*)([^\w\s;)=]|=(?![>=\s~]))')
+_RUBY_PERCENT = re.compile(r'%(?:([wWiIqQrxs])([(\[{<|!/^+\-%\'"~@#,:;*$&])|()([(\[{<|!]))')
 _FLAGS = re.compile(r'[a-zA-Z]*')
 
 HEREDOC_OPENERS = {
@@ -39,12 +40,28 @@ HEREDOC_OPENERS = {
 }
 
 
-def special_string_end(language: str, text: str, i: int, previous) -> int:
-    """End of the literal that starts at `i`, or 0. `previous` is the token before it, or None."""
-    return _SCANNERS[language](text, i, previous)
+# A literal that nothing closes is looked for until the end of the file: only so many times, or a file full of
+# them takes minutes. After that, only in the next characters.
+_MISSES = 50
+_NEAR = 200
 
 
-def heredoc_opener(language: str, text: str, i: int, previous) -> tuple[int, str, bool] | None:
+def special_string_end(language: str, text: str, i: int, previous, missed: list) -> int:
+    """End of the literal that starts at `i`, or 0. `previous` is the token before it, or None.
+
+    `missed` is one list per file, where the literals that nothing closes are noted.
+    """
+    return _SCANNERS[language](text, i, previous, missed)
+
+
+def _find(text: str, closer: str, start: int, missed: list) -> int:
+    end = text.find(closer, start) if len(missed) < _MISSES else text.find(closer, start, start + _NEAR)
+    if end < 0:
+        missed.append(start)
+    return end
+
+
+def heredoc_opener(language: str, text: str, i: int, previous, absent: set) -> tuple[int, str, bool] | None:
     """`<<~SQL` at `i`: (end of the opener, terminator, whether the terminator may be indented)."""
     m = HEREDOC_OPENERS[language].match(text, i)
     if not m:
@@ -59,7 +76,10 @@ def heredoc_opener(language: str, text: str, i: int, previous) -> tuple[int, str
         indented, name = m.group(1) != '', m.group(3) if m.group(2) else m.group(4)
         if previous is not None and previous.kind == 'num':
             return None
+    if (name, indented) in absent:
+        return None
     if not heredoc_end(text, text.find('\n', i), name, indented):
+        absent.add((name, indented))          # nor after this line
         return None                           # nothing closes it: an operator after all
     return m.end(), name, indented
 
@@ -79,7 +99,7 @@ def _is_operand(token) -> bool:
     return token.kind in ('num', 'str', 'id') or token.text in (')', ']', '}')
 
 
-def _c(text, i, previous):
+def _c(text, i, previous, missed):
     m = _CPP_RAW.match(text, i)
     if not m:
         return 0
@@ -88,7 +108,11 @@ def _c(text, i, previous):
     return len(text) if end < 0 else end + len(closer)
 
 
-def _csharp(text, i, previous):
+_NESTED_STRINGS = 20       # `$"{$"{...` that nothing closes: no real string holds so many inside each other,
+_HOLE_LENGTH = 1000        # nor so much code between two braces
+
+
+def _csharp(text, i, previous, missed, depth=0):
     m = _CSHARP_OPENER.match(text, i)
     if not m:
         return 0
@@ -102,10 +126,13 @@ def _csharp(text, i, previous):
         return end + quotes
     if not prefix:
         return 0
-    return _csharp_body(text, i + len(prefix) + 1, '@' in prefix, '$' in prefix)
+    end = _csharp_body(text, i + len(prefix) + 1, '@' in prefix, '$' in prefix, depth)
+    if depth == 0 and '@' not in prefix and text[end - 1] != '"' and '\n' in text[i:end]:
+        return text.find('\n', i)                    # `$"{a"`: being written, it ends with its line
+    return end
 
 
-def _csharp_body(text, i, verbatim, interpolated):
+def _csharp_body(text, i, verbatim, interpolated, depth=0):
     n = len(text)
     while i < n:
         c = text[i]
@@ -123,21 +150,21 @@ def _csharp_body(text, i, verbatim, interpolated):
             if text.startswith('{{', i):
                 i += 2
                 continue
-            i = _csharp_hole(text, i + 1)
+            i = _csharp_hole(text, i + 1, depth + 1)
             continue
         i += 1
     return n
 
 
-def _csharp_hole(text, i):
+def _csharp_hole(text, i, level):
     """`{ ... }` of an interpolated string: code, with strings of its own."""
-    n, depth = len(text), 1
+    n, depth = min(len(text), i + _HOLE_LENGTH), 1
     while i < n and depth:
         c = text[i]
         if c in '"$@':
             m = _CSHARP_OPENER.match(text, i)
-            if m:
-                i = _csharp(text, i, None) or _csharp_body(text, i + 1, False, False)
+            if m and level < _NESTED_STRINGS:
+                i = _csharp(text, i, None, (), level) or _csharp_body(text, i + 1, False, False)
                 continue
         elif c == "'":
             end = i + 3 if text[i + 1:i + 2] == '\\' else i + 2
@@ -152,11 +179,11 @@ def _csharp_hole(text, i):
     return i
 
 
-def _swift(text, i, previous):
+def _swift(text, i, previous, missed):
     m = _SWIFT_RAW.match(text, i)
     if m:
         closer = m.group(2) + m.group(1)
-        end = text.find(closer, m.end())
+        end = _find(text, closer, m.end(), missed)
         return 0 if end < 0 else end + len(closer)
     if text[i] != '"' or text.startswith('"""', i):
         return 0
@@ -187,77 +214,98 @@ def _swift_body(text, i):
     return n
 
 
-def _zig(text, i, previous):
+def _zig(text, i, previous, missed):
     if not text.startswith('\\\\', i):
         return 0
     end = text.find('\n', i)
     return len(text) if end < 0 else end
 
 
-def _php(text, i, previous):
+def _php(text, i, previous, missed):
     m = _PHP_HEREDOC.match(text, i)
-    if not m:
+    if not m or len(missed) >= _MISSES:
         return 0
     end = re.compile(r'^[ \t]*' + m.group(2) + r'\b', re.MULTILINE).search(text, m.end())
+    if not end:
+        missed.append(i)
     return end.end() if end else 0
 
 
-def _lua(text, i, previous):
+def _lua(text, i, previous, missed):
     m = _LUA_LONG.match(text, i)
     if not m:
         return 0
     closer = ']' + m.group(1) + ']'
-    end = text.find(closer, m.end())
+    end = _find(text, closer, m.end(), missed)
     return 0 if end < 0 else end + len(closer)
 
 
-def _delimited(text, i):
+@lru_cache(maxsize=None)
+def _delimiters(opener: str, closer: str) -> re.Pattern:
+    return re.compile('[' + re.escape(opener + closer + '\\') + ']')
+
+
+def _delimited(text, i, missed):
     """End of `(...)`, `{...}`, `/.../`: from the opening delimiter at `i`. Brackets nest."""
     opener = text[i]
     closer = _CLOSERS.get(opener, opener)
-    n, depth = len(text), 1
+    n, depth = len(text) if len(missed) < _MISSES else min(len(text), i + _NEAR), 1
+    search = _delimiters(opener, closer).search
     i += 1
-    while i < n:
-        c = text[i]
-        if c == '\\' and closer != '\\':
-            i += 2
-            continue
+    while True:
+        m = search(text, i, n)
+        if m is None:
+            missed.append(i)
+            return 0
+        c, i = m.group(), m.end()
         if c == closer:
             depth -= 1
             if depth == 0:
-                return i + 1
+                return i
         elif c == opener:
             depth += 1
-        i += 1
-    return 0
+        else:
+            i += 1                                # an escaped character
 
 
-def _perl(text, i, previous):
+def _backquoted(text, i, missed):
+    end = _delimited(text, i, missed)
+    # A lone one ends at the next `word` of a comment, whose first quote closes nothing.
+    return 0 if '\n' in text[i:end] and (text[end:end + 1].isalnum() or text[end:end + 1] in ('_', '$', '@', '#')) else end
+
+
+def _perl(text, i, previous, missed):
     if text[i] == '$':
         return i + 2 if text[i + 1:i + 2] in ('"', "'", '`', ';') and text[i - 1:i] not in ('$', '\\') else 0
+    if text[i] == '`':
+        return _backquoted(text, i, missed)
     m = _PERL_QUOTE_LIKE.match(text, i)
     if not m or (m.group(3) == '#' and m.group(2)):
         return 0
-    if previous is not None and (previous.text in ('->', 'sub', '&', '::') or (
+    if previous is not None and (previous.text in ('->', 'sub', '&', '::', '\\') or (
             previous.text == '-' and text[i - 1] == '-')):
         return 0                              # a method, a sub or the file test `-s`
     if previous is not None and previous.text == '{' and re.compile(r'\s*\}').match(text, m.end(1)):
         return 0                              # `$h{s}`
-    end = _delimited(text, m.start(3))
-    if not end:
-        return 0
+    end = _delimited(text, m.start(3), missed)
+    if not end or (m.group(3) == ',' and (m.group(2) or '\n' in text[i:end])):
+        return 0                              # `(x, y, z)`: only a glued `s,a,b,` is one
     if m.group(1) in ('s', 'tr', 'y'):
         if m.group(3) in _CLOSERS:
             gap = re.compile(r'\s*').match(text, end).end()
-            end = _delimited(text, gap) if gap < len(text) else 0
+            end = _delimited(text, gap, missed) if gap < len(text) else 0
         else:
-            end = _delimited(text, end - 1)
+            end = _delimited(text, end - 1, missed)
         if not end:
             return 0
     return _FLAGS.match(text, end).end() if m.group(1) in ('m', 'qr', 's', 'tr', 'y') else end
 
 
-def _ruby(text, i, previous):
+def _ruby(text, i, previous, missed):
+    if text[i] == '$':                        # `$'`, `$"`, `$;`: what a match left, the loaded files...
+        return i + 2 if text[i + 1:i + 2] in ('"', "'", '`', ';', '/', ',') else 0
+    if text[i] == '`':
+        return 0 if previous is not None and previous.text in ('def', '.', ':') else _backquoted(text, i, missed)
     spaced = i == 0 or text[i - 1] in ' \t\n'
     if text[i] == '?':
         # `?"`: a character. Only the ones that would open something else.
@@ -268,12 +316,11 @@ def _ruby(text, i, previous):
     m = _RUBY_PERCENT.match(text, i)
     if not m or (previous is not None and previous.text in ('def', '.')):
         return 0
-    if _is_operand(previous) and not (previous.kind == 'id' and spaced and (m.group(1) or m.group(2) in '([{')):
+    kind, opener = m.group(1), m.start(2) if m.group(1) else m.start(4)
+    if _is_operand(previous) and not (previous.kind == 'id' and spaced and (kind or text[opener] in '([{')):
         return 0                              # `a % (b)`, `"%s" %[x]`: the operator
-    if not m.group(1) and m.group(2) not in '([{<|!':
-        return 0
-    end = _delimited(text, m.start(2))
-    return _FLAGS.match(text, end).end() if end and m.group(1) == 'r' else end
+    end = _delimited(text, opener, missed)
+    return _FLAGS.match(text, end).end() if end and kind == 'r' else end
 
 
 _SCANNERS = {'c': _c, 'csharp': _csharp, 'swift': _swift, 'zig': _zig, 'php': _php, 'lua': _lua,

@@ -60,15 +60,21 @@ SAMPLES = {
         "def a\n  x = foo(<<~SQL, 1)\n    if it's def {\n  SQL\n\nend\ndef b\n  1\nend\n",
         "def a\n  x = %w[if def isn't]\n  y = %{it's \" }\n  z = %q(a (b) ')\n\nend\ndef b\n  1\nend\n",
         "def a\n  x = 'one\n  if def\n '\n\nend\ndef b\n  1\nend\n",
+        "def a\n  x = $' || $\"\n  y = \"#{$'} {\"\n  z = f($`, :$\")\n\nend\ndef b\n  1\nend\n",
+        "def a\n  x = /\n    \"? if it's (\n  /x\n  y = `ls 'def`\nend\ndef b\n  1\nend\n",
+        "def a\n  x.scan(%r%\\s*;'%xm)\n\n\n\nend\ndef b\n  1\nend\n",
         "def a\n  x = y % (z)\n  w = '%s' % [1]\n  x << y\n\nend\ndef b\n  1\nend\n",
     ],
     '.pl': [
         "sub a {\n  my $x = qq{can't {open} \"$f\"};\n  $x =~ s!'!{!g;\n  $x =~ s{a}{'}x;\n  my @w = qw(a ' {);\n}\nsub b {\n 1;\n}\n",
         "sub a {\n  my $x = <<'EOT', 1;\nit's { \"\nEOT\n\n}\nsub b {\n 1;\n}\n",
         "sub a {\n  for my $i (0 .. $#$x) { f($#{$x}) }\n  local $\" = ',';\n  my %h = (s => 1, y => 2);\n  $h{s} = -s $f;\n}\nsub b {\n 1;\n}\n__END__\nsub c { it's\n",
+        "sub a {\n  $x =~ / ^ {1} ' /x;\n  $x =~ /=(a|b)\\s+\\S'/;\n  $x = / a\n    ( '\\# .* )?  $ /x;\n}\nsub b {\n 1;\n}\n",
+        "sub a {\n  s,/,::',g;\n  f(m,/', ? 1 : 2);\n  $x = `echo '\n  {`;\n}\nsub b {\n 1;\n}\n",
         "sub a {\n  my $x = 'one\n  { two\n  ';\n\n}\nsub b {\n 1;\n}\n",
     ],
     '.sh': [
+        "a() {\n  x=\"${x#[\\\"\\']}\"\n  y='it'\n\n\n}\nb() {\n x\n}\n",
         "a() {\n  awk '{ if (x) {\n    print \"it\"\n  }\n  ' f\n}\nb() {\n x\n}\n",
     ],
     '.ps1': [
