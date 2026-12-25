@@ -522,5 +522,53 @@ class NameTests(ImportFormsCase):
                                      "app/shop.c": ""})[0], {("Main.java", "app/shop/R.java"), ("Main.java", "app")})
 
 
+class WholePackageTests(ImportFormsCase):
+    """Imports of Java, Kotlin, Scala and C# that name no file: a function, or all of a package."""
+
+    def reached(self, files, name):
+        folder, one_file = (self.graph(files, chosen) for chosen in (None, name))
+        found = {target for source, target in folder[0] if source == name}
+        self.assertEqual({target for source, target in one_file[0] if source == name}, found)
+        return found
+
+    def test_a_kotlin_import_of_a_function_or_a_type_of_another_file(self):
+        self.assertEqual(self.reached({
+            "app/Main.kt": "package shop.app\n\nimport shop.ui.CartScreen\nimport shop.ui.total as sum\nimport shop.ui.Item.Companion.of\n"
+                           "import shop.R\n\nfun main() = CartScreen()\n",
+            "ui/Screens.kt": "package shop.ui\n\n@Composable\nfun CartScreen() {}\nprivate fun total() = 1\n",
+            "ui/Extensions.kt": "package shop.ui\n\ninternal val <T : Any> List<T>.total: Int get() = size\n",
+            "ui/Models.kt": "package shop.ui\n\n/* class Item */\ndata class Item(val a: Int)\n",
+            "ui/Others.kt": "package shop.other\n\nfun CartScreen() {}\nfun a() {\n    class Item\n}\n",
+        }, "app/Main.kt"), {"ui/Screens.kt", "ui/Extensions.kt", "ui/Models.kt", "shop"})
+
+    def test_a_whole_package_reaches_the_files_whose_names_are_used(self):
+        dto = {f"dto/{name}.java": f"package shop.dto;\npublic class {name} {{}}\n" for name in ("Order", "Line", "Unused", "Date")}
+        self.assertEqual(self.reached({
+            **dto, "app/Date.java": "package shop.app;\nclass Date {}\n",
+            "app/Main.java": "package shop.app;\nimport shop.dto.*;\nimport java.util.*;\n"
+                             "// Unused\nclass Main { Order o; Date d; String s = \"Unused\"; List<Line> l; }\n",
+        }, "app/Main.java"), {"dto/Order.java", "dto/Line.java", "java"})
+        self.assertEqual(self.reached({
+            "Main.kt": "import http.*\nimport nothing.*\n\nfun main() { serve(8080) { reply() }; x.send(); twice() }\n",
+            "Server.kt": "package http\n\nfun serve(port: Int, run: () -> Unit) {}\n",
+            "Reply.kt": "package http\n\nfun String.send() {}\nfun twice() {}\n",
+            "Twice.kt": "package other\n\nfun twice() {}\n",
+        }, "Main.kt"), {"Server.kt", "nothing"})
+        self.assertEqual(self.reached({
+            "Main.scala": "import shop.dto.{Order, Line => L}\nimport shop.tools._\nclass Main { val o: Order = new L; Tool() }\n",
+            "All.scala": "package shop.dto\n\ncase class Order()\nclass Line\n", "Tool.scala": "package shop.tools\nobject Tool\n",
+        }, "Main.scala"), {"All.scala", "Tool.scala"})
+
+    def test_a_using_of_csharp_is_a_namespace(self):
+        self.assertEqual(self.reached({
+            "App/Program.cs": "using Shop.Models;\nusing Shop.Setup;\nusing Shop.Empty;\nusing Shop.Web;\nnamespace Shop.App;\n"
+                              "class Program { void Main() { var c = new Cart(); services.AddShop(); } }\n",
+            "Models/All.cs": "namespace Shop.Models\n{\n    public class Item { }\n    public sealed record Cart(int A);\n}\n",
+            "Setup/Extensions.cs": "namespace Shop.Setup;\npublic static class Extensions {\n"
+                                   "    public static IServices AddShop(this IServices s) => s;\n}\n",
+            "Empty/None.cs": "namespace Shop.Empty;\nclass None { }\n",
+        }, "App/Program.cs"), {"Models/All.cs", "Setup/Extensions.cs", "Shop"})      # Shop.Web is not in the folder
+
+
 if __name__ == "__main__":
     unittest.main()

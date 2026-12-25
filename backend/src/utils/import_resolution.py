@@ -94,8 +94,7 @@ class ProjectImports:
             return [target] if target else [], certain
         if self._named is None:
             self._named = NamedFiles(self.root, self._node_by_path())
-        target, certain = self._named.find(reference, importer)
-        return [target] if target else [], certain
+        return self._named.find_all(reference, importer)
 
     def used_without_import(self, importer: str, language: str) -> dict[str, str]:
         """Name -> file of those that `importer` uses although it imports none: its Go package, what Nuxt adds."""

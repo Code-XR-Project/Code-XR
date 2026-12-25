@@ -13,6 +13,7 @@ import posixpath
 import re
 from collections import defaultdict
 
+from declared_names import DeclaredNames
 from metric_language_contract import EXTENSION_LANGUAGE_MAP, get_metric_language
 
 _FAMILIES = {"C": "C", "C++": "C", "Objective-C": "C", "Java": "JVM", "Kotlin": "JVM", "Scala": "JVM",
@@ -69,6 +70,30 @@ class NamedFiles:
             self._by_stem[(language_family(path), posixpath.basename(self._module_path(path)))].append(path)
         self._dart_packages: dict[str, str] | None = None
         self._namespaces: dict[str, str] = {}
+        self._declared: DeclaredNames | None = None
+
+    def find_all(self, reference: str, importer: str) -> tuple[list[str], bool]:
+        """(node ids, whether that is certain) of the files `reference` names; none for one from outside. The importer
+        itself stands for a package of the project of which nothing is seen in use: it is not from outside."""
+        if DeclaredNames.family(importer):
+            paths, certain = self._declarations(reference.strip(), importer)
+            if paths:
+                return [self._node_by_path[path] for path in paths], certain
+        node, certain = self.find(reference, importer)
+        return [node] if node else [], certain
+
+    def _declarations(self, reference: str, importer: str) -> tuple[list[str], bool]:
+        if self._declared is None:
+            self._declared = DeclaredNames(self._root, list(self._node_by_path))
+        package = re.sub(r"\._?$", "", reference)
+        if package != reference or DeclaredNames.family(importer) == "C#":
+            used = self._declared.used_of_package(package, importer)
+            if used is not None:
+                return sorted({_nearest(paths, importer) for paths in used.values()}) or [importer], False
+        if package != reference:
+            return [], True
+        named = self._declared.named(reference, importer)
+        return ([_nearest(named, importer)] if named else []), True
 
     def find(self, reference: str, importer: str) -> tuple[str | None, bool]:
         """(node id, whether that is certain) of the file `reference` names; None for one from outside."""
