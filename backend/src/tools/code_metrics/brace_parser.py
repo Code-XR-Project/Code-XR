@@ -428,8 +428,8 @@ class BraceParser:
             return
         if self._continues(prev, nxt) and not (nxt.kind == 'id' and nxt.text == 'else'):
             return
-        if self.pending is not None and not self.pending.ready and self._pending_here():
-            return
+        if self._pending_here():
+            return                         # `for (...)` and its body on the next line: the statement goes on
         self._close_virtuals()
 
     def _starts_statement(self, index: int) -> bool:

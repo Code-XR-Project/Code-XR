@@ -19,6 +19,15 @@ def only(language, source):
     return found[0]
 
 
+class BracelessBodyTests(unittest.TestCase):
+    def test_nesting_of_statements_one_per_line(self):
+        for language in ('C', 'JavaScript', 'Java'):
+            source = 'void f() {\n  if (a)\n    for (;;)\n      if (b)\n        c();\n  d();\n}'
+            source = {'JavaScript': source.replace('void', 'function'), 'Java': f'class A {{ {source} }}'}.get(language, source)
+            func = only(language, source)
+            self.assertEqual((func.max_nesting, func.cognitive_complexity), (3, 6), language)
+
+
 class ArmTests(unittest.TestCase):
     def test_arms_whose_pattern_ends_in_a_brace(self):
         for language, source in (
