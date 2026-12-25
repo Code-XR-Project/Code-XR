@@ -489,6 +489,8 @@ export function createEditorGroup(
         }));
     }
     const isDirty = (doc: Doc): boolean => doc.model.getAlternativeVersionId() !== doc.savedVersion;
+    /** What is lost if the window or the folder closes now: files, and custom tabs that hold text of their own. */
+    const unsavedDocs = (): Doc[] => [...docs.values()].filter((doc) => isDirty(doc) || doc.customDirty);
     // #178: a tab with unsaved changes no longer matches the measured file on disk.
     const metricLens = installMetricLens(FILE_SCHEME, {
         isStale: (model) => [...docs.values()].some((doc) => doc.model === model && isDirty(doc)),
@@ -580,7 +582,7 @@ export function createEditorGroup(
 
     let reportedUnsaved = 0;
     function reportUnsaved(force = false): void {
-        const count = [...docs.values()].filter(isDirty).length;
+        const count = unsavedDocs().length;
         if (force || count !== reportedUnsaved) {
             reportedUnsaved = count;
             callbacks.onUnsavedChange?.(count);
@@ -2141,7 +2143,13 @@ export function createEditorGroup(
             }
         },
         async saveAll(): Promise<void> {
-            const results = await Promise.all([...docs.values()].filter(isDirty).map((doc) => saveFile(doc)));
+            const results = await Promise.all(unsavedDocs().map(async (doc) => {
+                if (!doc.custom) {
+                    return saveFile(doc);
+                }
+                await tabsOf(doc)[0]?.view?.save?.();
+                return !doc.customDirty;
+            }));
             const failed = results.filter((ok) => !ok).length;
             if (failed === 0) {
                 callbacks.onStatus('All files saved');
@@ -2259,7 +2267,7 @@ export function createEditorGroup(
             reportUnsaved();
             callbacks.onOpenFilesChange?.();
         },
-        dirtyPaths: () => [...docs.values()].filter(isDirty).map((doc) => doc.path),
+        dirtyPaths: () => unsavedDocs().map((doc) => doc.custom?.title ?? doc.path),
         openPaths: () => [...new Set([...docs.values()].flatMap(watchedPaths))],
         async entryMoved(from: string, to: string | null): Promise<void> {
             const affected = [...docs.values()].filter((doc) => doc.path === from || doc.path.startsWith(`${from}/`));

@@ -170,7 +170,7 @@ The changes of rounds 1 to 4 were read again as if somebody else had written the
 
 Nothing to correct in the language servers, the local preview, or the sign-in and installation of agents.
 
-## Round 7: explorer, MCP servers, local models, shortcuts and settings, sync of chats, tabs
+## Round 7: explorer, MCP servers, local models, shortcuts and settings, sync of chats, tabs, notifications
 
 | Issue | What the person saw | Test |
 |---|---|---|
@@ -182,5 +182,8 @@ Nothing to correct in the language servers, the local preview, or the sign-in an
 | #1414 | A message written in Claude Code while the IDE was reading its chats was not seen until the next one | `chatSync.test.ts` |
 | #1416 | Renaming a file or folder moved its tabs to the end, back to line 1, and could change the active tab | a real browser, before and after |
 | #1416 | The mark of where a tab is dropped stayed after moving it to the other group | a real browser, before and after |
+| #1418 | Unsaved text of `keybindings.json` was lost without a question when the window closed or the folder changed, and Save All skipped it | a real browser, before and after |
+| #1418 | The notification of a running task came back a moment after closing it | a real browser, before and after |
+| #1418 | With more than 12 notifications, an extension waited for ever for the answer to one that had made room | a real browser, before and after |
 
-Nothing to correct in the Settings and Keyboard Shortcuts editors, the catalog of agents, the store of keys or the translation of the agent protocol.
+Nothing to correct in the Settings and Keyboard Shortcuts editors, the Connectors page, the board of chats, the command palette, the terminal profiles, the catalog of agents, the store of keys or the translation of the agent protocol.

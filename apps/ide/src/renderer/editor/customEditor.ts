@@ -17,7 +17,7 @@ export interface CustomEditorContext {
     readonly id: string;
     /** Renames the tab (a chat that got its title). */
     setTitle(title: string): void;
-    /** Shows the tab's dot. It is only a mark: Save does not reach a custom tab, so `canClose` must ask on its own. */
+    /** Shows the tab's dot and counts it as unsaved when the window or the folder closes; the view must have `save`. */
     setDirty(dirty: boolean): void;
     /** Closes this tab (after `canClose`). */
     close(): void;
@@ -35,6 +35,8 @@ export interface CustomEditorView {
     onHide?(): void;
     /** Takes the keyboard focus when the tab is activated by the person. */
     focus?(): void;
+    /** Writes the unsaved text (Save All, and Save in the question of a closing window). */
+    save?(): Promise<void>;
     /** False keeps the tab open; asked once per close, never for a close the workspace forces. */
     canClose?(): boolean;
     /** A file viewer's file changed on disk, or is gone. */
