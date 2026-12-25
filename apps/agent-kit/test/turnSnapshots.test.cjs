@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
+const { randomBytes } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -93,4 +94,100 @@ test('a project that is a folder of the repository only sees its own files', asy
     f.write('src/a.py', 'a = 2\n');
     f.write('top.py', 'top\n');
     assert.deepEqual(named(await turns.turn('chat-1', 1)), [['a.py', 'a = 1\n', 'a = 2\n']]);
+});
+
+test('#1264: a second window that starts does not take away the chat whose first prompt is being kept; one unused for a week goes', async () => {
+    const f = repository();
+    f.turns.enable();
+    const old = new Date(Date.now() - 8 * 24 * 3600 * 1000);
+    fs.mkdirSync(path.join(f.dir, 'old', 'objects'), { recursive: true });
+    fs.writeFileSync(path.join(f.dir, 'old', 'turns.json'), '[]');
+    fs.utimesSync(path.join(f.dir, 'old', 'turns.json'), old, old);
+    fs.utimesSync(path.join(f.dir, 'old'), old, old);
+    // As the first window has it before Git ends: a folder without its turns.json.
+    fs.mkdirSync(path.join(f.dir, 'chat-1', 'objects'), { recursive: true });
+    await new TurnSnapshots(f.root, f.dir).promptSent('chat-2', 'from the second window');
+    assert.deepEqual(fs.readdirSync(f.dir).sort(), ['chat-1', 'chat-2']);
+});
+
+test('#1264: a lock left by a Git that was killed does not end the turns of the chat; a new one is somebody\'s', async () => {
+    const f = repository();
+    f.turns.enable();
+    await f.turns.promptSent('chat-1', 'one');
+    const lock = path.join(f.dir, 'chat-1', 'index.lock');
+    fs.writeFileSync(lock, '');
+    const before = new Date(Date.now() - 60_000);
+    fs.utimesSync(lock, before, before);
+    f.write('src/a.py', 'a = 2\n');
+    assert.deepEqual(named(await f.turns.turn('chat-1', 1)), [['src/a.py', 'a = 1\n', 'a = 2\n']]);
+    fs.writeFileSync(lock, '');
+    await assert.rejects(f.turns.turn('chat-1', 1), /index\.lock/);
+    assert.equal(fs.existsSync(lock), true);
+});
+
+test('#1328: of many untracked files the small ones are kept, up to a limit; the others are never told as new', async () => {
+    const f = repository();
+    f.turns.enable();
+    for (let i = 0; i < 40; i += 1) {
+        f.write(`data-${i}.bin`, randomBytes(1024 * 1024));
+    }
+    f.write('src/mine.py', 'mine\n');
+    await f.turns.promptSent('chat-1', 'one');
+    const kept = fs.readdirSync(path.join(f.dir, 'chat-1'), { recursive: true }).reduce((sum, file) => sum + fs.statSync(path.join(f.dir, 'chat-1', file)).size, 0);
+    assert.ok(kept < 25 * 1024 * 1024, `${kept} bytes`);
+    f.write('src/mine.py', 'changed\n');
+    f.write('src/new.py', 'new\n');
+    for (let i = 0; i < 2; i += 1) {
+        // The chat resumed in another process knows what was left out.
+        const turn = await new TurnSnapshots(f.root, f.dir).turn('chat-1', 1);
+        assert.deepEqual(named(turn), [['src/mine.py', 'mine\n', 'changed\n'], ['src/new.py', null, 'new\n']]);
+        assert.deepEqual(turn.unmeasured, []);
+    }
+});
+
+test('#1328: source code is kept before anything else, and a file that is not kept is named when it changes', async () => {
+    const f = repository();
+    f.turns.enable();
+    for (let i = 0; i < 250; i += 1) {
+        f.write(`data-${i}.bin`, randomBytes(100 * 1024));
+    }
+    const long = 'line of code\n'.repeat(12_000);
+    f.write('src/long.js', long);
+    await f.turns.promptSent('chat-1', 'one');
+    f.write('src/long.js', `${long}more\n`);
+    f.write('data-249.bin', randomBytes(1024));
+    f.write('video.bin', randomBytes(3 * 1024 * 1024));
+    fs.rmSync(path.join(f.root, 'data-248.bin'));
+    const said = async (back) => { const { files, unmeasured } = await f.turns.turn('chat-1', back); return [files.map((file) => file.path), unmeasured.sort()]; };
+    const changed = [['src/long.js'], ['data-248.bin', 'data-249.bin', 'video.bin']];
+    // Which of the 250 are kept depends on the order Git lists them in: the changed ones are named either way.
+    const names = ([files, others]) => [...files, ...others].sort();
+    assert.deepEqual(names(await said(1)), changed.flat().sort());
+    assert.deepEqual(names(await said(1)), changed.flat().sort(), 'asking changes nothing');
+    await f.turns.promptSent('chat-1', 'two');
+    assert.deepEqual(names(await said(1)), []);
+    assert.deepEqual(names(await said(2)), changed.flat().sort());
+    assert.deepEqual((await said(2))[0], ['src/long.js']);
+});
+
+test('#1328: ignoring the files that were left out does not change them, and asking twice keeps no more of them', async () => {
+    const f = repository();
+    f.turns.enable();
+    fs.mkdirSync(path.join(f.root, 'data'));
+    const files = (from, to) => { for (let i = from; i < to; i += 1) { f.write(`data/${i}.bin`, randomBytes(1024 * 1024)); } };
+    const size = () => fs.readdirSync(path.join(f.dir, 'chat-1'), { recursive: true }).reduce((sum, file) => sum + fs.statSync(path.join(f.dir, 'chat-1', file)).size, 0);
+    files(0, 25);
+    if (process.platform !== 'win32') { fs.symlinkSync('itself', path.join(f.root, 'itself')); }
+    await f.turns.promptSent('chat-1', 'one');
+    files(25, 70);
+    const first = await f.turns.turn('chat-1', 1);
+    const kept = size();
+    const second = await f.turns.turn('chat-1', 1);
+    assert.equal(size(), kept);
+    const names = (turn) => [...turn.files.map((file) => file.path), ...turn.unmeasured].sort();
+    assert.equal(names(first).length, 45);
+    assert.deepEqual(names(second), names(first));
+    await f.turns.promptSent('chat-1', 'two');
+    f.write('.gitignore', 'out/\ndata/\n');
+    assert.deepEqual(names(await f.turns.turn('chat-1', 1)), ['.gitignore']);
 });

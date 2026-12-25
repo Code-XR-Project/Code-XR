@@ -1,0 +1,163 @@
+'use strict';
+
+/** Reading the agents' chats when they are many, very long, cut or half written (#1265, #1266, #1267). */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const core = (...parts) => require(path.resolve(__dirname, '..', '..', 'out', 'core', ...parts));
+const { JsonlFileAgentTraceSource, PushAgentTraceSource, claudeSubagentTranscripts, discoverClaudeCodeSessions, discoverCodexSessions } = core('agent-flow', 'agentTraceSources.js');
+const { ClaudeCodeTranscriptParser } = core('agent-flow', 'claudeCodeTranscript.js');
+const { JsonlTail } = core('agent-flow', 'jsonlTail.js');
+
+function fixture(t) {
+    const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-readers-')));
+    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    const line = (entry) => `${JSON.stringify(entry)}\n`;
+    let clock = Date.now() / 1000 - 10_000;
+    /** Each file is newer than the one before. */
+    const write = (file, text) => {
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, text);
+        clock += 1;
+        fs.utimesSync(file, clock, clock);
+        return file;
+    };
+    const claude = (cwd, name, text = 'Fix it') => write(path.join(home, '.claude', 'projects', cwd.replace(/[^A-Za-z0-9]/g, '-'), `${name}.jsonl`), line({ type: 'user', uuid: 'u', cwd, timestamp: '2026-12-01T10:00:00.000Z', message: { role: 'user', content: text } }));
+    const codex = (cwd, name, instructions = '') => write(path.join(home, '.codex', 'sessions', '2026', '12', '01', `rollout-${name}.jsonl`), line({ timestamp: '2026-12-01T10:00:00.000Z', type: 'session_meta', payload: { id: name, instructions, cwd } }));
+    return { home, line, write, claude, codex, options: { home, codexHome: path.join(home, '.codex') }, root: path.join(home, 'work', 'shop') };
+}
+
+const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+/** Bytes that `fn` reads from files. */
+function bytesRead(fn) {
+    const { readSync } = fs;
+    let bytes = 0;
+    fs.readSync = (...args) => { const read = readSync(...args); bytes += read; return read; };
+    try { fn(); } finally { fs.readSync = readSync; }
+    return bytes;
+}
+
+test('#1265 newer chats of a sibling folder hide none of the project\'s, in Claude Code or in Codex', (t) => {
+    const { root, options, claude, codex } = fixture(t);
+    claude(root, 'mine', 'Mine');
+    codex(root, 'mine');
+    for (let i = 0; i < 40; i += 1) { claude(`${root}-old`, `other-${i}`); }
+    for (let i = 0; i < 240; i += 1) { codex(`${root}-old`, `other-${i}`); }
+    assert.deepEqual(discoverClaudeCodeSessions(root, options).map((source) => source.label()), ['Mine']);
+    assert.deepEqual(discoverCodexSessions(root, options).map((source) => source.id), ['codex:rollout-mine']);
+    assert.equal(discoverClaudeCodeSessions(`${root}-old`, options).length, 25, 'the sibling still has its own, newest ones');
+    assert.equal(discoverClaudeCodeSessions(`${root}-old`, options)[0].id, 'claude-code:other-39');
+});
+
+test('#1267 listing again reads nothing, however many chats there are', (t) => {
+    const { root, options, claude, codex } = fixture(t);
+    for (let i = 0; i < 25; i += 1) { claude(root, `mine-${i}`); }
+    for (let i = 0; i < 300; i += 1) { codex(path.join(root, '..', `p${i}`), String(i)); }
+    const list = () => { discoverClaudeCodeSessions(root, options); discoverCodexSessions(root, options); };
+    assert.ok(bytesRead(list) > 0);
+    assert.equal(bytesRead(list), 0);
+});
+
+test('#1266 a Codex chat whose first line is long is in the first list', (t) => {
+    const { root, options, codex } = fixture(t);
+    codex(root, 'long', 'x'.repeat(200 * 1024));
+    assert.equal(discoverCodexSessions(root, options).length, 1);
+});
+
+test('#1266 a long transcript is read in parts, none lost, with characters and lines cut anywhere', (t) => {
+    const { home, write } = fixture(t);
+    const lines = Array.from({ length: 50 }, (_, i) => `${i} línea ñ \u{1F3D9}`);
+    const tail = new JsonlTail(write(path.join(home, 'long.jsonl'), `${lines.join('\n')}\n`), { pushLine: (text) => [text] });
+    const read = [];
+    let parts = 0;
+    do { read.push(...tail.read(7)); parts += 1; } while (tail.hasMore);
+    assert.deepEqual(read, lines);
+    assert.ok(parts > 50);
+    assert.deepEqual([tail.read(7), tail.hasMore], [[], false]);
+});
+
+test('#1266 the chat panel gets the end of a long chat at once; a line longer than a part is read whole, or skipped when cut', (t) => {
+    const { home, line, write } = fixture(t);
+    const file = write(path.join(home, 'chat.jsonl'), Array.from({ length: 3000 }, (_, i) => line({ i, text: 'x'.repeat(700) })).join(''));
+    const got = [];
+    const source = new JsonlFileAgentTraceSource({ id: 'x', kind: 'claude-code', agent: 'Claude Code', file, title: '', createParser: () => null, createChatReader: () => ({ pushLine: (text) => (text ? [JSON.parse(text).i] : []) }) });
+    source.followMessages((messages) => got.push(messages))();
+    assert.deepEqual([got.length, got[0].at(-1)], [1, 2999]);
+    const parts = (text, last) => {
+        const tail = new JsonlTail(write(path.join(home, 'one.jsonl'), text), { pushLine: (one) => [one] }, last);
+        const read = [];
+        do { read.push(...tail.read(5)); } while (tail.hasMore);
+        return read;
+    };
+    assert.deepEqual(parts(`${'y'.repeat(40)}\nshort\n`), ['y'.repeat(40), 'short']);
+    assert.deepEqual(parts(`${'y'.repeat(40)}\nshort\n`, 20), ['short']);
+    assert.deepEqual(parts('first\nsecond\n', 7), ['second'], 'a cut between two lines loses none');
+    const later = write(path.join(home, 'new.jsonl'), 'old\n');
+    const only = new JsonlTail(later, { pushLine: (one) => [one] }, 0);
+    only.read();
+    fs.appendFileSync(later, 'new\n');
+    assert.deepEqual(only.read(), ['new'], 'only what comes from now on');
+});
+
+test('#1266 a chat with more steps than a call takes arguments is followed', () => {
+    const many = Array.from({ length: 200_000 }, () => ({ type: 'turn-start' }));
+    const source = new PushAgentTraceSource('live', 'ide', 'IDE', 'Long');
+    source.push(many);
+    let got = 0;
+    source.follow((events) => { got += events.length; })();
+    assert.equal(got, many.length);
+});
+
+test('#1266 a transcript written again starts again: told first, and read with nothing of the old one', async (t) => {
+    const { home, line, write } = fixture(t);
+    const file = path.join(home, 'chat.jsonl');
+    const typed = (...prompts) => prompts.map((content, i) => line({ type: 'user', uuid: `${content}${i}`, timestamp: '2026-12-01T10:00:00.000Z', message: { role: 'user', content } })).join('');
+    write(file, typed('one', 'two', 'three'));
+    let prompts = [];
+    let resets = 0;
+    const source = new JsonlFileAgentTraceSource({ id: 'x', kind: 'claude-code', agent: 'Claude Code', file, title: '', createParser: () => new ClaudeCodeTranscriptParser(), pollMs: 20 });
+    const stop = source.follow((events) => { prompts.push(...events.filter((event) => event.type === 'turn-start').map((event) => event.prompt)); }, () => { resets += 1; prompts = []; });
+    t.after(stop);
+    assert.deepEqual(prompts, ['one', 'two', 'three']);
+    write(file, typed('one', 'other'));
+    await wait(200);
+    assert.deepEqual([prompts, resets], [['one', 'other'], 1]);
+});
+
+test('#1266 a sub-agent whose meta file comes after its transcript belongs to its call; one without it is followed all the same', async (t) => {
+    const { home, line } = fixture(t);
+    const file = path.join(home, 'chat.jsonl');
+    const dir = path.join(home, 'chat', 'subagents');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(file, '');
+    const step = (agentId) => line({ type: 'assistant', uuid: agentId, agentId, isSidechain: true, timestamp: '2026-12-01T10:00:00.000Z', message: { role: 'assistant', content: [{ type: 'tool_use', id: `t-${agentId}`, name: 'Read', input: { file_path: '/a.py' } }] } });
+    // One of a version that writes no meta file, from before.
+    fs.writeFileSync(path.join(dir, 'agent-old.jsonl'), step('old'));
+    const before = new Date(Date.now() - 60_000);
+    fs.utimesSync(path.join(dir, 'agent-old.jsonl'), before, before);
+    fs.writeFileSync(path.join(dir, 'agent-new.jsonl'), step('new'));
+    const actors = new Set();
+    const source = new JsonlFileAgentTraceSource({ id: 'x', kind: 'claude-code', agent: 'Claude Code', file, title: '', createParser: () => new ClaudeCodeTranscriptParser(), companions: () => claudeSubagentTranscripts(file), pollMs: 20 });
+    t.after(source.follow((events) => events.forEach((event) => { if (event.actor) { actors.add(event.actor); } })));
+    assert.deepEqual([...actors], ['agent:old']);
+    await wait(100);
+    fs.writeFileSync(path.join(dir, 'agent-new.meta.json'), JSON.stringify({ toolUseId: 'toolu_1', description: 'Look' }));
+    await wait(200);
+    assert.deepEqual([...actors].sort(), ['agent:old', 'toolu_1']);
+});
+
+test('#1310 a chat is found when Claude Code cut the name of its folder, or wrote it in another case', (t) => {
+    const { home, root, line, options, write } = fixture(t);
+    const chat = (cwd, folder) => write(path.join(home, '.claude', 'projects', folder, 'mine.jsonl'), line({ type: 'user', uuid: 'u', cwd, message: { role: 'user', content: 'Fix it' } }));
+    const encode = (cwd) => cwd.replace(/[^A-Za-z0-9]/g, '-');
+    const long = path.join(root, 'a'.repeat(120), 'b'.repeat(120));
+    chat(long, `${encode(long).slice(0, 200)}-sxi91j`);
+    assert.equal(discoverClaudeCodeSessions(long, options).length, 1);
+    assert.equal(discoverClaudeCodeSessions(path.join(path.dirname(long), 'c'.repeat(120)), options).length, 0);
+    chat(`${root}2`, encode(`${root}2`).toUpperCase());
+    assert.equal(discoverClaudeCodeSessions(`${root}2`, options).length, 1);
+});

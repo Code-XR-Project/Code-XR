@@ -204,7 +204,8 @@ export class McpToolServer {
     public async connect(transport: McpTransport): Promise<void> {
         this.transport = transport;
         transport.onMessage((message) => {
-            void this.handle(message).then((reply) => (reply ? transport.send(reply) : undefined));
+            // The client may be gone by the time there is an answer: the host closes, and that has to finish (#1332).
+            void this.handle(message).then((reply) => (reply ? transport.send(reply) : undefined)).catch(() => undefined);
         });
     }
 

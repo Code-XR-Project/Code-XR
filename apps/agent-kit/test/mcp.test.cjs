@@ -88,6 +88,19 @@ test('analyze_project asks for consent before creating the Python environment', 
     });
 });
 
+test('#1354 a set-up of the Python environment that was cut short is asked for again', { skip }, async () => {
+    const home = freshHome();
+    const venv = path.join(home, 'python-env', 'venv');
+    const windows = process.platform === 'win32';
+    fs.mkdirSync(path.join(venv, windows ? 'Scripts' : 'bin'), { recursive: true });
+    for (const file of ['pyvenv.cfg', ...(windows ? ['Scripts/python.exe', 'Scripts/pip.exe'] : ['bin/python', 'bin/pip'])]) {
+        fs.writeFileSync(path.join(venv, file), '');
+    }
+    await withServer({ home }, async (client) => {
+        assert.match(textOf(await client.call('analyze_project', { open: false })), /Ask the person whether to create it/);
+    });
+});
+
 test('before any analysis open_scene says to analyse, and bad arguments are refused', { skip }, async () => {
     await withServer({}, async (client) => {
         const open = await client.call('open_scene', {});

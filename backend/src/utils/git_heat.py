@@ -101,10 +101,11 @@ def recent_commit_counts(files: Iterable[str]) -> dict[str, int]:
     keyed = {_same_path_key(path): path for path in paths}
     found: Counter[str] = Counter()
 
-    log = _git(['log', f'--since=@{since}', '--format=', '--name-only', '--no-renames', '--', *pathspec], real_root)
-    for line in (log or '').splitlines():
-        if line.strip():
-            found[_same_path_key(os.path.join(real_root, line.strip()))] += 1
+    log = _git(['log', f'--since=@{since}', '--format=', '--name-only', '-z', '--no-renames', '--', *pathspec], real_root)
+    # NUL-separated: otherwise Git quotes the names with accents (#1344).
+    for name in (log or '').split('\0'):
+        if name:
+            found[_same_path_key(os.path.join(real_root, name))] += 1
 
     status = _git(['status', '--porcelain=v1', '-z', '--untracked-files=no', '--no-renames', '--', *pathspec], real_root)
     for record in (status or '').split('\0'):

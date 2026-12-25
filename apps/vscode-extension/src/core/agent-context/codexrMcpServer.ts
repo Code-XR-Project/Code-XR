@@ -36,6 +36,8 @@ export interface CodexrMcpOptions {
     readonly analysisDir: string | null;
     /** The host's live state file (absolute); when it reads, it wins over `analysisDir`. */
     readonly stateFile?: string | null;
+    /** The chat that asks, as Agent Flow names it (`claude-code:<session>`), when the host knows. */
+    readonly chat?: () => string | null;
 }
 
 /** The descriptions external agents see: the query's, saying where it comes from. */
@@ -166,7 +168,7 @@ async function answer(query: AnalysisQuery, options: CodexrMcpOptions, rawArgs: 
     const relative = typeof rawArgs['path'] === 'string' && rawArgs['path'] ? toAnalysisPath(rawArgs['path'], options.root, target) : '';
     const args = relative ? { ...rawArgs, path: relative } : rawArgs;
     const functionsFile = options.stateFile ? functionsFileOf(options.stateFile) : null;
-    const text = await query.run(args, dir, { functions: () => (functionsFile ? readFunctionsSnapshot(functionsFile) : Promise.resolve(null)) });
+    const text = await query.run(args, dir, { functions: () => (functionsFile ? readFunctionsSnapshot(functionsFile) : Promise.resolve(null)), ...(options.chat ? { chat: options.chat } : {}) });
     if (query.bare) {
         return text;
     }

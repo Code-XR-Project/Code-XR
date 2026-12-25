@@ -50,10 +50,14 @@ export function watchExternalAgentPrompts(options: ExternalPromptWatchOptions): 
             try { sources = discover(root); } catch { sources = []; }
             for (const source of sources) {
                 if (followed.has(source.id) || source.updatedAt() < options.since) { continue; }
+                let counted = options.since;
+                let since = options.since;
                 followed.set(source.id, source.follow((events) => {
                     if (stopped) { return; }
-                    for (const { kind, data } of promptEvents(events, options.since)) { options.record(kind, data); }
-                }));
+                    for (const { kind, data } of promptEvents(events, since)) { options.record(kind, data); }
+                    counted = events.reduce((last, event) => Math.max(last, event.at + 1), counted);
+                    // Written again, it comes whole: only what is newer was not counted yet.
+                }, () => { since = counted; }));
             }
         }
     };
