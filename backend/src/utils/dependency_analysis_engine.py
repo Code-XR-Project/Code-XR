@@ -30,6 +30,7 @@ from import_resolution import ProjectImports
 from metric_language_contract import get_metric_language, get_metric_language_names
 from parallel_analysis import map_in_order
 from progress_logger import emit_file_limit
+from python_imports import python_code, python_imports
 from source_text import read_source_text
 from source_text import source_lines as split_lines
 from tree_sitter_parsers import grammar_for
@@ -39,7 +40,8 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 # 4: inheritance targets no longer carry generic constraints, Python `class X: pass`
 # bodies or C++ access specifiers (#110), so a version-3 cache holds stale targets.
 # 5: keywords (`import static`, `using namespace`) and words of comments are no modules.
-CACHE_VERSION = 5
+# 6: a Python import carries the names it takes (`shop:cart`), and strings and comments import nothing.
+CACHE_VERSION = 6
 
 CAPABILITIES = {
     language: {
@@ -196,7 +198,7 @@ def _extract_structured_targets(language: str, text: str) -> tuple[bool, list[tu
             source = str(getattr(import_info, "source", "") or "")
             structured.extend(
                 target
-                for target in _extract_targets(source)
+                for target in _extract_targets(source, language)
                 if target[0] in {"import", "include", "require"}
             )
         return True, structured
@@ -204,17 +206,19 @@ def _extract_structured_targets(language: str, text: str) -> tuple[bool, list[tu
         return False, []
 
 
+_REQUIRE_PATTERN = IMPORT_PATTERNS[3]
 # Forms that only mean an import in their own language.
 _JS_IMPORTS = [
+    ("import", re.compile(
+        r'(?m)^[ \t]*import\s*(?:(?:type\s+)?[\w$*{](?:[^\'"`;()=/]|/\*[^*]*\*/|//[^\n]*)*?\bfrom\s*)?[\'"]([^\'"\n]+)[\'"]')),
     # Re-exports (`export * from './cart'`, every index.ts) and `import('./page')`.
     ("import", re.compile(
         r'(?m)^[ \t]*export\s+(?:type\s+)?(?:\*(?:\s+as\s+[\w$]+)?|\{[^{}]*\})\s*from\s*[\'"]([^\'"\n]+)[\'"]')),
-    ("import", re.compile(r'(?<![\w$.])import\s*\(\s*[\'"]([^\'"\n]+)[\'"]\s*\)')),
+    ("import", re.compile(r'(?<![\w$.])import\s*\(\s*(?:/\*[^*]*\*/\s*)*[\'"]([^\'"\n]+)[\'"]\s*\)')),
+    _REQUIRE_PATTERN,
 ]
+_SCRIPT_LANGUAGES = {"JavaScript", "TypeScript", "Vue"}
 _LANGUAGE_IMPORTS = {
-    "JavaScript": _JS_IMPORTS,
-    "TypeScript": _JS_IMPORTS,
-    "Vue": _JS_IMPORTS,
     "PHP": [
         # `require_once 'a.php'`, `include __DIR__ . '/a.php'`; a bare `require 'a.php'` is read for every language.
         ("require", re.compile(
@@ -225,9 +229,6 @@ _LANGUAGE_IMPORTS = {
     "Ruby": [("require", re.compile(r'(?m)^[ \t]*require_relative[ \t(]+[\'"]([^\'"\n]+)[\'"]'))],
     "Dart": [("import", re.compile(r'(?m)^[ \t]*(?:export|part)[ \t]+[\'"]([^\'"\n]+)[\'"]'))],
 }
-# Python: what follows the first name of `import os, sys`.
-_PYTHON_MORE_IMPORTS = re.compile(r'(?m)^[ \t]*import[ \t]+[\w.]+(?:[ \t]+as[ \t]+\w+)?[ \t]*,([\w., \t]+)')
-
 # Go: `import (` ... `)` with one quoted path per line, an alias before it and a comment after it at most.
 _GO_IMPORT_BLOCK = re.compile(r'(?ms)^import[ \t]*\((.*?)^[ \t]*\)')
 _GO_IMPORT_LINE = re.compile(r'(?m)^[ \t]*(?:[\w.]+[ \t]+)?"([^"\n]+)"')
@@ -245,18 +246,22 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
         for value, offset in _iter_go_block_imports(text):
             yield "import", value, "exact", offset
     if language == "Python":
-        for match in _PYTHON_MORE_IMPORTS.finditer(text):
-            for name in match.group(1).split(","):
-                if name.strip():
-                    yield "import", name.split()[0], "exact", match.start(1)
-    for kind, pattern in _LANGUAGE_IMPORTS.get(language, []) + IMPORT_PATTERNS + INHERITANCE_PATTERNS:
+        for value, offset in python_imports(text):
+            yield "import", value, "exact", offset
+        text = python_code(text)
+        imports = []
+    elif language in _SCRIPT_LANGUAGES:
+        imports = _JS_IMPORTS
+    else:
+        imports = _LANGUAGE_IMPORTS.get(language, []) + IMPORT_PATTERNS
+    for kind, pattern in imports + INHERITANCE_PATTERNS:
         if pattern is _COLON_BASE_PATTERN and language in _NO_COLON_BASES:
             continue
         if pattern is _IMPLEMENTS_PATTERN and language not in _IMPLEMENTS_LANGUAGES:
             continue
-        declares_type = kind in {"inheritance", "implementation"}
+        skips_comments = kind in {"inheritance", "implementation"} or imports is _JS_IMPORTS
         for match in pattern.finditer(text):
-            if declares_type and _COMMENTED.search(text[text.rfind("\n", 0, match.start()) + 1:match.start()]):
+            if skips_comments and _COMMENTED.search(text[text.rfind("\n", 0, match.start()) + 1:match.start()]):
                 continue
             value = next((group for group in match.groups() if group), "")
             for part in re.split(r"\s*,\s*", value):
@@ -534,7 +539,7 @@ def _ensure_external_node(
 
     The node is appended to ``nodes`` the first time its (case-folded) name is seen.
     """
-    external_key = re.split(r"[/.:\\]", reference.strip())[0] or reference.strip()
+    external_key = re.split(r"[/.:\\]", reference.strip())[0] or reference.strip().split(":", 1)[0]
     target_id = external_nodes.get(external_key.lower())
     if not target_id:
         target_id = _node_id("external", external_key.lower())
@@ -689,18 +694,16 @@ def _resolve_file_edge_counts(
         if relation == "call":
             source_id = enclosing.get(line, module_id)
             target_id = _first_match(reference, symbol_lookup)
-            if not target_id:
-                continue
-        else:
-            source_id = module_id
-            target_id, beside_importer = _resolve_import(
-                relation, reference, importer_relative, local_lookup, exact_lookup or {}, project,
-            )
-            if target_id and not beside_importer and confidence == "exact":
-                confidence = "probable"
-            if not target_id:
-                target_id = _ensure_external_node(reference, external_nodes, nodes)
-            elif target_id not in local_nodes:
+            if target_id and source_id != target_id:
+                edge_counts[(source_id, target_id, relation, confidence)] += 1
+            continue
+        targets, beside_importer = _resolve_import(
+            relation, reference, importer_relative, local_lookup, exact_lookup or {}, project,
+        )
+        if targets and not beside_importer and confidence == "exact":
+            confidence = "probable"
+        for target_id in targets or [_ensure_external_node(reference, external_nodes, nodes)]:
+            if targets and target_id != module_id and target_id not in local_nodes:
                 local_relative = local_paths.get(target_id, reference)
                 local_nodes[target_id] = {
                     "id": target_id, "kind": "file",
@@ -708,8 +711,8 @@ def _resolve_file_edge_counts(
                     "relativePath": local_relative,
                     "external": False, "metrics": _empty_metrics(),
                 }
-        if source_id != target_id:
-            edge_counts[(source_id, target_id, relation, confidence)] += 1
+            if target_id != module_id:
+                edge_counts[(module_id, target_id, relation, confidence)] += 1
     return edge_counts, local_nodes
 
 
@@ -868,14 +871,17 @@ def _resolve_import(
     lookup: dict[str, str],
     exact_lookup: dict[str, str],
     project: ProjectImports | None,
-) -> tuple[str | None, bool]:
-    """`_resolve_reference`, with what only the whole project tells about an import."""
-    if project is not None and relation == "import" and importer_relative.endswith(".go") and project.go_modules():
-        return project.go_package(reference), True
+) -> tuple[list[str], bool]:
+    """(the files one reference reaches, whether that is certain). What the language's own rules say of an
+    import is final: only the other languages and relations fall back to a file of that name."""
+    if project is not None and relation in {"import", "require"}:
+        own_rules = project.by_language_rules(reference, importer_relative)
+        if own_rules is not None:
+            return own_rules
     target, beside_importer = _resolve_reference(reference, importer_relative, lookup, exact_lookup)
     if target is None and project is not None and relation in {"import", "require"} and not reference.startswith("."):
-        return project.by_ending(reference), False
-    return target, beside_importer
+        target, beside_importer = project.by_ending(reference), False
+    return [target] if target else [], beside_importer
 
 
 def _tarjan(nodes: Iterable[str], adjacency: dict[str, set[str]]) -> list[list[str]]:
@@ -1087,18 +1093,16 @@ def _resolve_edge_counts(
     for source_id in parsed:
         importer = relative_by_node.get(source_id, "")
         for relation, reference, confidence in extracted_by_node[source_id]:
-            target_id, beside_importer = _resolve_import(
+            targets, beside_importer = _resolve_import(
                 relation, reference, importer, lookup, exact_lookup, project,
             )
-            if target_id == source_id:
-                continue
-            if not target_id:
-                if relation == "call":
-                    continue
-                target_id = _ensure_external_node(reference, external_nodes, nodes)
+            if not targets and relation != "call":
+                targets = [_ensure_external_node(reference, external_nodes, nodes)]
             elif not beside_importer and confidence == "exact":
                 confidence = "probable"
-            edge_counts[(source_id, target_id, relation, confidence)] += 1
+            for target_id in targets:
+                if target_id != source_id:
+                    edge_counts[(source_id, target_id, relation, confidence)] += 1
     return edge_counts
 
 

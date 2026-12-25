@@ -52,15 +52,15 @@
             "metrics": {"totalLines": 3, "fanIn": 0, "fanOut": 1, "degree": 1, "dependentCount": 0, "cycleSize": 0, "relationCount": 1}
           },
           {
-            "id": "file:6641e1be5075de0d",
+            "id": "file:a33ca3bfc7b8117f",
             "kind": "file",
-            "label": "shared.gd",
-            "relativePath": "shared.gd",
+            "label": "shared.py",
+            "relativePath": "shared.py",
             "external": false,
             "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
           }
         ],
-        "edges": [{"id": "edge:bc415585c7c62219", "source": "symbol:042eb1dc1382b440", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1}],
+        "edges": [{"id": "edge:bb611b0fe8c8fefd", "source": "symbol:042eb1dc1382b440", "target": "file:a33ca3bfc7b8117f", "kind": "import", "confidence": "exact", "occurrences": 1}],
         "warnings": ["python_sample.py: Metrics analyzer unavailable (No module named 'code_metrics_analyzer'); lexical symbol fallback used"],
         "capabilities": "<the capabilities block at the top of this document>",
         "generatedAt": ""
@@ -332,13 +332,6 @@
             "metrics": {"totalLines": 2, "fanIn": 2, "fanOut": 1, "degree": 3, "dependentCount": 2, "cycleSize": 0, "relationCount": 3, "complexity": 0.0, "parameters": 0, "nestingDepth": 0}
           },
           {
-            "id": "external:a32020618c7ef238",
-            "kind": "external",
-            "label": "os",
-            "external": true,
-            "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
-          },
-          {
             "id": "external:1a3585c6138675e6",
             "kind": "external",
             "label": "vendor_lib",
@@ -353,11 +346,10 @@
             "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
           },
           {
-            "id": "file:3919fe86bc3efab4",
-            "kind": "file",
-            "label": "helpers.py",
-            "relativePath": "helpers.py",
-            "external": false,
+            "id": "external:a32020618c7ef238",
+            "kind": "external",
+            "label": "os",
+            "external": true,
             "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
           },
           {
@@ -365,6 +357,14 @@
             "kind": "file",
             "label": "util.py",
             "relativePath": "package/util.py",
+            "external": false,
+            "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
+          },
+          {
+            "id": "file:3919fe86bc3efab4",
+            "kind": "file",
+            "label": "helpers.py",
+            "relativePath": "helpers.py",
             "external": false,
             "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
           }
@@ -382,11 +382,11 @@
           {"id": "edge:dcc9841ad99c25c1", "source": "symbol:3c5e96565a8b81d1", "target": "symbol:3652530f5723cd16", "kind": "contains", "confidence": "exact", "occurrences": 1},
           {"id": "edge:be219dd9d8101eb5", "source": "symbol:20220c8ab2d2efcf", "target": "symbol:02d72c1a9c9f022d", "kind": "contains", "confidence": "exact", "occurrences": 1},
           {"id": "edge:028745d56c8bc0e4", "source": "symbol:33000705f4bdfa9d", "target": "symbol:85cade72dadeebd7", "kind": "contains", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:7b4d140519dc1901", "source": "symbol:3c5e96565a8b81d1", "target": "external:a32020618c7ef238", "kind": "import", "confidence": "exact", "occurrences": 2},
-          {"id": "edge:b72f475e58f92138", "source": "symbol:3c5e96565a8b81d1", "target": "file:3919fe86bc3efab4", "kind": "import", "confidence": "exact", "occurrences": 2},
-          {"id": "edge:e32333e5fcf7a0cf", "source": "symbol:3c5e96565a8b81d1", "target": "external:1a3585c6138675e6", "kind": "import", "confidence": "exact", "occurrences": 3},
           {"id": "edge:56e1c7a111247d65", "source": "symbol:3c5e96565a8b81d1", "target": "file:ed848e06e30b8c6d", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:e32333e5fcf7a0cf", "source": "symbol:3c5e96565a8b81d1", "target": "external:1a3585c6138675e6", "kind": "import", "confidence": "exact", "occurrences": 2},
           {"id": "edge:bd3dfcb4a2870d6d", "source": "symbol:3c5e96565a8b81d1", "target": "external:94413dbe7f7b17e4", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:7b4d140519dc1901", "source": "symbol:3c5e96565a8b81d1", "target": "external:a32020618c7ef238", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:b72f475e58f92138", "source": "symbol:3c5e96565a8b81d1", "target": "file:3919fe86bc3efab4", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:07919f065047f123", "source": "symbol:06511fb2fbd1e30b", "target": "symbol:39570242f4db87cb", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
           {"id": "edge:9cd472977870e490", "source": "symbol:3c5e96565a8b81d1", "target": "symbol:f73d3edf66ee8f7d", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
           {"id": "edge:2ecf67c03ea30809", "source": "symbol:e806f5725dab4f6f", "target": "symbol:39570242f4db87cb", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
@@ -568,7 +568,7 @@
         ],
         "edges": [
           {"id": "edge:ccbb42390f5caeff", "source": "symbol:93c06f5456831637", "target": "symbol:105e4fcb904d494d", "kind": "contains", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:08928194463f4996", "source": "symbol:93c06f5456831637", "target": "file:3919fe86bc3efab4", "kind": "import", "confidence": "exact", "occurrences": 2}
+          {"id": "edge:08928194463f4996", "source": "symbol:93c06f5456831637", "target": "file:3919fe86bc3efab4", "kind": "import", "confidence": "exact", "occurrences": 1}
         ],
         "warnings": ["package/util.py: Metrics analyzer unavailable (No module named 'code_metrics_analyzer'); lexical symbol fallback used"],
         "capabilities": "<the capabilities block at the top of this document>",

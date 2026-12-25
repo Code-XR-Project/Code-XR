@@ -127,7 +127,7 @@
             "relativePath": "javascript_sample.js",
             "language": "JavaScript",
             "external": false,
-            "metrics": {"totalLines": 3, "fanIn": 0, "fanOut": 2, "degree": 2, "dependentCount": 0, "cycleSize": 0, "relationCount": 3}
+            "metrics": {"totalLines": 3, "fanIn": 0, "fanOut": 3, "degree": 3, "dependentCount": 0, "cycleSize": 0, "relationCount": 3}
           },
           {
             "id": "file:73e668d876479067",
@@ -190,7 +190,7 @@
             "relativePath": "python_sample.py",
             "language": "Python",
             "external": false,
-            "metrics": {"totalLines": 3, "fanIn": 0, "fanOut": 2, "degree": 2, "dependentCount": 0, "cycleSize": 0, "relationCount": 3}
+            "metrics": {"totalLines": 3, "fanIn": 0, "fanOut": 3, "degree": 3, "dependentCount": 0, "cycleSize": 0, "relationCount": 3}
           },
           {
             "id": "file:64b729668c39780f",
@@ -235,7 +235,7 @@
             "relativePath": "shared.gd",
             "language": "GDScript",
             "external": false,
-            "metrics": {"totalLines": 1, "fanIn": 19, "fanOut": 2, "degree": 21, "dependentCount": 19, "cycleSize": 0, "relationCount": 24}
+            "metrics": {"totalLines": 1, "fanIn": 18, "fanOut": 2, "degree": 20, "dependentCount": 18, "cycleSize": 0, "relationCount": 20}
           },
           {
             "id": "file:1de33a684cee256c",
@@ -271,7 +271,7 @@
             "relativePath": "shared.py",
             "language": "Python",
             "external": false,
-            "metrics": {"totalLines": 2, "fanIn": 0, "fanOut": 1, "degree": 1, "dependentCount": 0, "cycleSize": 0, "relationCount": 1}
+            "metrics": {"totalLines": 2, "fanIn": 1, "fanOut": 1, "degree": 2, "dependentCount": 1, "cycleSize": 0, "relationCount": 2}
           },
           {
             "id": "file:c96b75abba40e5af",
@@ -343,7 +343,7 @@
             "relativePath": "typescript_sample.ts",
             "language": "TypeScript",
             "external": false,
-            "metrics": {"totalLines": 3, "fanIn": 0, "fanOut": 2, "degree": 2, "dependentCount": 0, "cycleSize": 0, "relationCount": 3}
+            "metrics": {"totalLines": 3, "fanIn": 0, "fanOut": 3, "degree": 3, "dependentCount": 0, "cycleSize": 0, "relationCount": 3}
           },
           {
             "id": "file:54c1b7fa92a4c3f3",
@@ -425,6 +425,13 @@
             "label": "structured_java",
             "external": true,
             "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
+          },
+          {
+            "id": "external:cf1030f0a03e9c09",
+            "kind": "external",
+            "label": "./shared",
+            "external": true,
+            "metrics": {"totalLines": 0, "fanIn": 3, "fanOut": 0, "degree": 3, "dependentCount": 3, "cycleSize": 0, "relationCount": 3}
           },
           {
             "id": "external:2cbcbcf4f9b60dec",
@@ -608,7 +615,7 @@
           {"id": "edge:defb7f61e88e4de2", "source": "file:369ea4f3af27e2f1", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:a47d461bd31d6fc8", "source": "file:369ea4f3af27e2f1", "target": "external:1931a6af0d7a8940", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:90c402781a656d82", "source": "file:9e742978a5153513", "target": "file:6641e1be5075de0d", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
-          {"id": "edge:12e1cb318063010b", "source": "file:9e742978a5153513", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:2121f1cb93f298c2", "source": "file:9e742978a5153513", "target": "external:cf1030f0a03e9c09", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:14ba561d0bbcfe2a", "source": "file:9e742978a5153513", "target": "external:2cbcbcf4f9b60dec", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:da250c8e89899f80", "source": "file:73e668d876479067", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:84b283a7494835cb", "source": "file:73e668d876479067", "target": "external:4a8d5a5ab68a58c6", "kind": "import", "confidence": "exact", "occurrences": 1},
@@ -624,7 +631,7 @@
           {"id": "edge:796f259cb88a2c91", "source": "file:e6cea8978911195a", "target": "external:0b81443dc5a786e4", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:fe035350c5d73fd2", "source": "file:e6cea8978911195a", "target": "file:6641e1be5075de0d", "kind": "include", "confidence": "exact", "occurrences": 1},
           {"id": "edge:97f09ee5eb207436", "source": "file:4fda496611e737b0", "target": "file:6641e1be5075de0d", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
-          {"id": "edge:b112d3f6d57730ec", "source": "file:4fda496611e737b0", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:a26e7e5805a9589f", "source": "file:4fda496611e737b0", "target": "file:a33ca3bfc7b8117f", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:81482a6535376a3e", "source": "file:4fda496611e737b0", "target": "external:8079ffe6ae90de51", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:d8b2508179ce34d0", "source": "file:64b729668c39780f", "target": "external:05faa36c3758cd52", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:4866bd793ed7d009", "source": "file:64b729668c39780f", "target": "external:0c36643d7b95d1b7", "kind": "import", "confidence": "exact", "occurrences": 1},
@@ -651,9 +658,9 @@
           {"id": "edge:9877cddc0c80664e", "source": "file:fabe4c388afa493a", "target": "external:6cb90256e0550389", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:3938c4e5cd27fc91", "source": "file:fabe4c388afa493a", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:f47bbcb6fc85e7db", "source": "file:a7690be986feb0a9", "target": "file:6641e1be5075de0d", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
-          {"id": "edge:9bded66912b2aab2", "source": "file:a7690be986feb0a9", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:509cf217dba1c0b8", "source": "file:a7690be986feb0a9", "target": "external:cf1030f0a03e9c09", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:e88c205d979f16b1", "source": "file:a7690be986feb0a9", "target": "external:4fba6cb17d635f86", "kind": "import", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:726f88119e15df66", "source": "file:54c1b7fa92a4c3f3", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:8419cfc850afe109", "source": "file:54c1b7fa92a4c3f3", "target": "external:cf1030f0a03e9c09", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:e70a27296be7f833", "source": "file:54c1b7fa92a4c3f3", "target": "external:980a0d78914742ee", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:05b5c4a8f4703690", "source": "file:eb57b8669c84c88e", "target": "file:619612819f515a06", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:9b1a8c2ecdf14491", "source": "file:eb57b8669c84c88e", "target": "external:136e22ee7a510a2b", "kind": "import", "confidence": "exact", "occurrences": 1}
@@ -663,7 +670,7 @@
         "generatedAt": ""
       },
       "cache": {
-        "version": 5,
+        "version": 6,
         "root": "<root>",
         "files": {
           "c_sample.c": {
@@ -782,7 +789,7 @@
             "hash": "8016e8bfea3eb7ffac05ac62d35f98b4d256026a6183f90c5925cd34d5bc1ea0",
             "language": "Python",
             "parserAvailable": true,
-            "targets": [["call", "shared", "ambiguous"], ["import", "shared", "exact"], ["import", "structured_python", "exact"]],
+            "targets": [["call", "shared", "ambiguous"], ["import", "shared:shared", "exact"], ["import", "structured_python", "exact"]],
             "totalLines": 3
           },
           "r_sample.r": {

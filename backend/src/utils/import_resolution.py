@@ -1,9 +1,9 @@
 """Which project file an import names, when its text is not a path from the analysed folder.
 
-* An import of Python, Java, Kotlin, Scala or PHP starts at a source root:
+* An import of Java, Kotlin, Scala or PHP starts at a source root:
   `import com.shop.Cart` is `src/main/java/com/shop/Cart.java`, so it is the end
-  of a path. Only an end that a single file has counts. A Python package is its
-  `__init__.py`.
+  of a path. Only an end that a single file has counts.
+* Python, JavaScript, TypeScript and Vue have their own rules: python_imports.py and script_imports.py.
 * A Go import names a folder, and only `go.mod` says which imports are of this
   project; any other is a package from outside, whatever its last word is.
 """
@@ -13,6 +13,9 @@ from __future__ import annotations
 import os
 import posixpath
 import re
+
+from python_imports import PythonImports
+from script_imports import SCRIPT_SUFFIXES, ScriptImports
 
 _SEPARATOR = re.compile(r'[./\\]+|::')
 _GO_MODULE = re.compile(r'(?m)^\s*module\s+"?([^\s"]+)')
@@ -27,6 +30,27 @@ class ProjectImports:
         self._go_modules: list[tuple[str, str]] | None = None
         self._go_packages: dict[str, str] = {}
         self._endings: dict[str, str | None] | None = None
+        self._python: PythonImports | None = None
+        self._scripts: ScriptImports | None = None
+
+    def by_language_rules(self, reference: str, importer: str) -> tuple[list[str], bool] | None:
+        """(files, whether that is certain) where the language says what an import names; None where it does not."""
+        if importer.endswith((".py", ".pyi", ".pyw")):
+            if self._python is None:
+                self._python = PythonImports(self.root, self._node_by_path())
+            return self._python.resolve(reference, importer)
+        if importer.endswith(SCRIPT_SUFFIXES):
+            if self._scripts is None:
+                self._scripts = ScriptImports(self.root, self._node_by_path())
+            target, certain = self._scripts.resolve(reference, importer)
+            return [target] if target else [], certain
+        if importer.endswith(".go") and self.go_modules():
+            package = self.go_package(reference)
+            return [package] if package else [], True
+        return None
+
+    def _node_by_path(self) -> dict[str, str]:
+        return {path: node for node, path in self.path_by_node.items()}
 
     def by_ending(self, reference: str) -> str | None:
         """The only file whose path ends as `a.b.C`; else the one of `a.b`, for `import a.b.C.member`."""
@@ -44,8 +68,6 @@ class ProjectImports:
         endings: dict[str, str | None] = {}
         for node_id, relative in self.path_by_node.items():
             parts = posixpath.splitext(relative.lower())[0].split("/")
-            if parts[-1] == "__init__":
-                parts.pop()
             for start in range(max(len(parts) - 1, min(len(parts), 1))):
                 ending = "/".join(parts[start:])
                 endings[ending] = node_id if endings.get(ending, node_id) == node_id else None

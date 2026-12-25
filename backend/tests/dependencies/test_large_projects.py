@@ -22,7 +22,7 @@ class TextNotCounted(str):
 
 class LongFileTests(unittest.TestCase):
     def test_lines_of_references_are_found_without_reading_the_file_again(self):
-        text = TextNotCounted("import a\n\n\nb(1)\nc(2); d(3)\n")
+        text = TextNotCounted("import 'a'\n\n\nb(1)\nc(2); d(3)\n")
         found = engine._extract_targets_with_lines(text, "JavaScript")
         self.assertEqual([(value, line) for kind, value, _confidence, line in found if kind == "call"],
                          [("b", 4), ("c", 5), ("d", 5)])

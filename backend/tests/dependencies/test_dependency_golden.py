@@ -145,9 +145,8 @@ CORPUS_FILE_TARGETS = ('python_sample.py', 'cpp_sample.cpp', 'ttcn_sample.ttcn3'
 # mutation of that decision was checked to leave the goldens green without it.
 # They sit exactly where the planned helpers will be cut out.
 #   worker.py
-#   * 'from worker.plugins ...': a reference whose stem is the analyzed file
-#     itself. File mode keeps the target out of its own lookup (it becomes the
-#     external 'worker'); directory mode drops the self edge.
+#   * 'from worker.plugins ...': a reference whose first name is the analyzed
+#     file itself, which is no package: it is the external 'worker'.
 #   * the two comments in column 0: neither the owner walk nor the
 #     end-of-function walk may treat a comment as a dedent.
 #   * inner(): indented, but below a line that closed both class scopes.
@@ -157,7 +156,7 @@ CORPUS_FILE_TARGETS = ('python_sample.py', 'cpp_sample.cpp', 'ttcn_sample.ttcn3'
 #   * rebase(): the owner-by-name rule is a substring test, and 'base' is in
 #     'rebase', so today this function is a method of Base.
 #   helpers.py
-#   * 'import util': reaches package/util.py through its bare stem only.
+#   * 'import util': reaches package/util.py from any source root only (probable).
 #   package/util.py
 #   * analyzed in file mode too: the only target whose relative path has a
 #     folder, so the project root really is the root that was passed in.
@@ -396,8 +395,10 @@ def fake_structured_parser():
             raise LookupError(f'no grammar for {config.language}')
         if any(marker in text for marker in FAKE_PARSER_REJECTED_TEXTS):
             raise ValueError('the fake parser rejects this file')
+        # As JavaScript writes it, a module is a quoted name.
+        quote = "'" if config.language in ('javascript', 'typescript', 'vue') else ''
         source = (
-            f'import structured_{config.language}\n'
+            f'import {quote}structured_{config.language}{quote}\n'
             'class StructuredOnly extends StructuredBase {}\n'
             'structured_only_call()\n'
         )

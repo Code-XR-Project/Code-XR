@@ -127,7 +127,7 @@
             "relativePath": "javascript_sample.js",
             "language": "JavaScript",
             "external": false,
-            "metrics": {"totalLines": 3, "fanIn": 0, "fanOut": 1, "degree": 1, "dependentCount": 0, "cycleSize": 0, "relationCount": 2}
+            "metrics": {"totalLines": 3, "fanIn": 0, "fanOut": 2, "degree": 2, "dependentCount": 0, "cycleSize": 0, "relationCount": 2}
           },
           {
             "id": "file:73e668d876479067",
@@ -190,7 +190,7 @@
             "relativePath": "python_sample.py",
             "language": "Python",
             "external": false,
-            "metrics": {"totalLines": 3, "fanIn": 0, "fanOut": 1, "degree": 1, "dependentCount": 0, "cycleSize": 0, "relationCount": 2}
+            "metrics": {"totalLines": 3, "fanIn": 0, "fanOut": 2, "degree": 2, "dependentCount": 0, "cycleSize": 0, "relationCount": 2}
           },
           {
             "id": "file:64b729668c39780f",
@@ -235,7 +235,7 @@
             "relativePath": "shared.gd",
             "language": "GDScript",
             "external": false,
-            "metrics": {"totalLines": 1, "fanIn": 19, "fanOut": 1, "degree": 20, "dependentCount": 19, "cycleSize": 0, "relationCount": 23}
+            "metrics": {"totalLines": 1, "fanIn": 18, "fanOut": 1, "degree": 19, "dependentCount": 18, "cycleSize": 0, "relationCount": 19}
           },
           {
             "id": "file:1de33a684cee256c",
@@ -271,7 +271,7 @@
             "relativePath": "shared.py",
             "language": "Python",
             "external": false,
-            "metrics": {"totalLines": 2, "fanIn": 0, "fanOut": 0, "degree": 0, "dependentCount": 0, "cycleSize": 0, "relationCount": 0}
+            "metrics": {"totalLines": 2, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
           },
           {
             "id": "file:c96b75abba40e5af",
@@ -343,7 +343,7 @@
             "relativePath": "typescript_sample.ts",
             "language": "TypeScript",
             "external": false,
-            "metrics": {"totalLines": 3, "fanIn": 0, "fanOut": 1, "degree": 1, "dependentCount": 0, "cycleSize": 0, "relationCount": 2}
+            "metrics": {"totalLines": 3, "fanIn": 0, "fanOut": 2, "degree": 2, "dependentCount": 0, "cycleSize": 0, "relationCount": 2}
           },
           {
             "id": "file:54c1b7fa92a4c3f3",
@@ -362,6 +362,13 @@
             "language": "Zig",
             "external": false,
             "metrics": {"totalLines": 1, "fanIn": 0, "fanOut": 1, "degree": 1, "dependentCount": 0, "cycleSize": 0, "relationCount": 1}
+          },
+          {
+            "id": "external:cf1030f0a03e9c09",
+            "kind": "external",
+            "label": "./shared",
+            "external": true,
+            "metrics": {"totalLines": 0, "fanIn": 3, "fanOut": 0, "degree": 3, "dependentCount": 3, "cycleSize": 0, "relationCount": 3}
           },
           {
             "id": "external:36dfaac4bbccb950",
@@ -410,7 +417,7 @@
           {"id": "edge:ea0150dcff03226f", "source": "file:60c155e8ca7d3967", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:defb7f61e88e4de2", "source": "file:369ea4f3af27e2f1", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:90c402781a656d82", "source": "file:9e742978a5153513", "target": "file:6641e1be5075de0d", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
-          {"id": "edge:12e1cb318063010b", "source": "file:9e742978a5153513", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:2121f1cb93f298c2", "source": "file:9e742978a5153513", "target": "external:cf1030f0a03e9c09", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:da250c8e89899f80", "source": "file:73e668d876479067", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:2ebd89b99b4f73f1", "source": "file:ac323b2df0056ab4", "target": "file:6641e1be5075de0d", "kind": "require", "confidence": "exact", "occurrences": 1},
           {"id": "edge:923959e7d5a0baef", "source": "file:a08d9a6f4d296d73", "target": "file:1de33a684cee256c", "kind": "include", "confidence": "exact", "occurrences": 1},
@@ -419,7 +426,7 @@
           {"id": "edge:3dc077e2f1dab417", "source": "file:e6cea8978911195a", "target": "external:36dfaac4bbccb950", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:fe035350c5d73fd2", "source": "file:e6cea8978911195a", "target": "file:6641e1be5075de0d", "kind": "include", "confidence": "exact", "occurrences": 1},
           {"id": "edge:97f09ee5eb207436", "source": "file:4fda496611e737b0", "target": "file:6641e1be5075de0d", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
-          {"id": "edge:b112d3f6d57730ec", "source": "file:4fda496611e737b0", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:a26e7e5805a9589f", "source": "file:4fda496611e737b0", "target": "file:a33ca3bfc7b8117f", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:d8b2508179ce34d0", "source": "file:64b729668c39780f", "target": "external:05faa36c3758cd52", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:105768d73bce24f0", "source": "file:64b729668c39780f", "target": "file:6641e1be5075de0d", "kind": "include", "confidence": "exact", "occurrences": 1},
           {"id": "edge:b8a8aeb17e862d3c", "source": "file:40fa3a7258ec61f0", "target": "file:6641e1be5075de0d", "kind": "require", "confidence": "exact", "occurrences": 1},
@@ -432,8 +439,8 @@
           {"id": "edge:9877cddc0c80664e", "source": "file:fabe4c388afa493a", "target": "external:6cb90256e0550389", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:3938c4e5cd27fc91", "source": "file:fabe4c388afa493a", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:f47bbcb6fc85e7db", "source": "file:a7690be986feb0a9", "target": "file:6641e1be5075de0d", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
-          {"id": "edge:9bded66912b2aab2", "source": "file:a7690be986feb0a9", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:726f88119e15df66", "source": "file:54c1b7fa92a4c3f3", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:509cf217dba1c0b8", "source": "file:a7690be986feb0a9", "target": "external:cf1030f0a03e9c09", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:8419cfc850afe109", "source": "file:54c1b7fa92a4c3f3", "target": "external:cf1030f0a03e9c09", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:05b5c4a8f4703690", "source": "file:eb57b8669c84c88e", "target": "file:619612819f515a06", "kind": "import", "confidence": "exact", "occurrences": 1}
         ],
         "warnings": [
@@ -470,7 +477,7 @@
         "generatedAt": ""
       },
       "cache": {
-        "version": 5,
+        "version": 6,
         "root": "<root>",
         "files": {
           "c_sample.c": {
@@ -529,7 +536,7 @@
             "hash": "8016e8bfea3eb7ffac05ac62d35f98b4d256026a6183f90c5925cd34d5bc1ea0",
             "language": "Python",
             "parserAvailable": false,
-            "targets": [["call", "shared", "ambiguous"], ["import", "shared", "exact"]],
+            "targets": [["call", "shared", "ambiguous"], ["import", "shared:shared", "exact"]],
             "totalLines": 3
           },
           "r_sample.r": {
@@ -659,7 +666,7 @@
             "relativePath": "worker.py",
             "language": "Python",
             "external": false,
-            "metrics": {"totalLines": 47, "fanIn": 1, "fanOut": 4, "degree": 4, "dependentCount": 1, "cycleSize": 3, "relationCount": 6}
+            "metrics": {"totalLines": 47, "fanIn": 1, "fanOut": 5, "degree": 5, "dependentCount": 1, "cycleSize": 3, "relationCount": 7}
           },
           {
             "id": "external:a32020618c7ef238",
@@ -709,11 +716,18 @@
             "label": "vendor_lib",
             "external": true,
             "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
+          },
+          {
+            "id": "external:94413dbe7f7b17e4",
+            "kind": "external",
+            "label": "worker",
+            "external": true,
+            "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
           }
         ],
         "edges": [
           {"id": "edge:2e7cd60007b452be", "source": "file:3919fe86bc3efab4", "target": "file:cf032932e433cf26", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
-          {"id": "edge:a871fc09318d281e", "source": "file:3919fe86bc3efab4", "target": "file:ed848e06e30b8c6d", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:a871fc09318d281e", "source": "file:3919fe86bc3efab4", "target": "file:ed848e06e30b8c6d", "kind": "import", "confidence": "probable", "occurrences": 1},
           {"id": "edge:164a4607c8632eff", "source": "file:3919fe86bc3efab4", "target": "file:cf032932e433cf26", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:6f8722819d1bb613", "source": "file:de0258e0698f3349", "target": "external:a32020618c7ef238", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:0861f0d8aa7f70d3", "source": "file:ed848e06e30b8c6d", "target": "file:3919fe86bc3efab4", "kind": "import", "confidence": "exact", "occurrences": 1},
@@ -727,7 +741,8 @@
           {"id": "edge:6beb675d13646dfb", "source": "file:cf032932e433cf26", "target": "file:3919fe86bc3efab4", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:7cd64917c90cf500", "source": "file:cf032932e433cf26", "target": "external:a32020618c7ef238", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:48aa92bf2f6cd2ba", "source": "file:cf032932e433cf26", "target": "file:ed848e06e30b8c6d", "kind": "import", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:05a3192617045227", "source": "file:cf032932e433cf26", "target": "external:1a3585c6138675e6", "kind": "import", "confidence": "exact", "occurrences": 2}
+          {"id": "edge:05a3192617045227", "source": "file:cf032932e433cf26", "target": "external:1a3585c6138675e6", "kind": "import", "confidence": "exact", "occurrences": 2},
+          {"id": "edge:2bc2a80f2b75941c", "source": "file:cf032932e433cf26", "target": "external:94413dbe7f7b17e4", "kind": "import", "confidence": "exact", "occurrences": 1}
         ],
         "warnings": [
           "Perl: structured parser unavailable; lexical adapter used",
@@ -739,7 +754,7 @@
         "generatedAt": ""
       },
       "cache": {
-        "version": 5,
+        "version": 6,
         "root": "<root>",
         "files": {
           "geometry.ts": {"hash": "50a2e5c5928bf1c51b78511c0301639cc2cf682691c2a15d5d536ac61dcff343", "language": "TypeScript", "parserAvailable": false, "targets": [], "totalLines": 3},
@@ -789,10 +804,10 @@
               ["call", "tool", "ambiguous"],
               ["import", "helpers", "exact"],
               ["import", "os", "exact"],
-              ["import", "package.util", "exact"],
-              ["import", "vendor_lib.core", "exact"],
+              ["import", "package.util:tool", "exact"],
+              ["import", "vendor_lib.core:thing", "exact"],
               ["import", "vendor_lib.extras", "exact"],
-              ["import", "worker.plugins", "exact"]
+              ["import", "worker.plugins:late_bound", "exact"]
             ],
             "totalLines": 47
           }
@@ -859,7 +874,7 @@
             "relativePath": "worker.py",
             "language": "Python",
             "external": false,
-            "metrics": {"totalLines": 47, "fanIn": 1, "fanOut": 4, "degree": 4, "dependentCount": 1, "cycleSize": 2, "relationCount": 6}
+            "metrics": {"totalLines": 47, "fanIn": 1, "fanOut": 5, "degree": 5, "dependentCount": 1, "cycleSize": 2, "relationCount": 7}
           },
           {
             "id": "external:d4d8551ae6681698",
@@ -923,6 +938,13 @@
             "label": "vendor_lib",
             "external": true,
             "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
+          },
+          {
+            "id": "external:94413dbe7f7b17e4",
+            "kind": "external",
+            "label": "worker",
+            "external": true,
+            "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
           }
         ],
         "edges": [
@@ -940,7 +962,8 @@
           {"id": "edge:6beb675d13646dfb", "source": "file:cf032932e433cf26", "target": "file:3919fe86bc3efab4", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:7cd64917c90cf500", "source": "file:cf032932e433cf26", "target": "external:a32020618c7ef238", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:e9e22556ae82d889", "source": "file:cf032932e433cf26", "target": "external:f57366b5043ff59c", "kind": "import", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:05a3192617045227", "source": "file:cf032932e433cf26", "target": "external:1a3585c6138675e6", "kind": "import", "confidence": "exact", "occurrences": 2}
+          {"id": "edge:05a3192617045227", "source": "file:cf032932e433cf26", "target": "external:1a3585c6138675e6", "kind": "import", "confidence": "exact", "occurrences": 2},
+          {"id": "edge:2bc2a80f2b75941c", "source": "file:cf032932e433cf26", "target": "external:94413dbe7f7b17e4", "kind": "import", "confidence": "exact", "occurrences": 1}
         ],
         "warnings": [
           "Perl: structured parser unavailable; lexical adapter used",
@@ -952,7 +975,7 @@
         "generatedAt": ""
       },
       "cache": {
-        "version": 5,
+        "version": 6,
         "root": "<root>",
         "files": {
           "geometry.ts": {"hash": "50a2e5c5928bf1c51b78511c0301639cc2cf682691c2a15d5d536ac61dcff343", "language": "TypeScript", "parserAvailable": false, "targets": [], "totalLines": 3},
@@ -1001,10 +1024,10 @@
               ["call", "tool", "ambiguous"],
               ["import", "helpers", "exact"],
               ["import", "os", "exact"],
-              ["import", "package.util", "exact"],
-              ["import", "vendor_lib.core", "exact"],
+              ["import", "package.util:tool", "exact"],
+              ["import", "vendor_lib.core:thing", "exact"],
               ["import", "vendor_lib.extras", "exact"],
-              ["import", "worker.plugins", "exact"]
+              ["import", "worker.plugins:late_bound", "exact"]
             ],
             "totalLines": 47
           }
