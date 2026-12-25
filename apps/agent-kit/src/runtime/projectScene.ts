@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import * as fs from 'node:fs';
 import type { AnalysisDepth } from '@codexr/core/agent-context/agentActions';
 import { SceneLink, askSceneLink, type SceneLinkAddress, type SceneLinkAnswer, type SceneLinkRequest } from './sceneLink';
@@ -44,12 +45,35 @@ export async function findScene(sceneFile: string): Promise<SceneRecord | null> 
     return record && await sceneAnswers(record) ? record : null;
 }
 
+/** What a record says while its scene is still being made (#1262): no address yet, but already who to ask. */
+type StartingRecord = Pick<SceneRecord, 'pid' | 'startedAt' | 'owner' | 'link'> & { readonly url?: undefined };
+
+/** The project's record, of a scene or of one being made, when its process is alive. */
+function readRecord(sceneFile: string): SceneRecord | StartingRecord | null {
+    try {
+        const record = JSON.parse(fs.readFileSync(sceneFile, 'utf8')) as SceneRecord | StartingRecord;
+        return isProcessAlive(record.pid) ? record : null;
+    } catch {
+        return null;
+    }
+}
+
+const pause = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+/** Two windows that take the place at the same moment both see, after this, the record of the last one. */
+const SETTLE_MS = 100;
+
+/** What another chat asks that does not need the scene that is being made: its own window answers. */
+const waitsForScene = ({ tool, args }: SceneLinkRequest): boolean => tool === 'run_command' && !/^\s*(status|config)\b/i.test(String(args['args'] ?? ''));
+
 export class ProjectScene {
     private readonly sceneFile: string;
     private readonly servedHere: () => boolean;
     private answer: ((request: SceneLinkRequest) => Promise<string>) | null = null;
     private link: SceneLink | null = null;
-    private answering = false;
+    /** This process is making the project's scene. */
+    private making: { readonly done: Promise<void>; readonly end: () => void } | null = null;
+    private readonly asked = new AsyncLocalStorage<true>();
 
     /** `servedHere`: whether this process serves the project's scene now. */
     public constructor(sceneFile: string, servedHere: () => boolean) {
@@ -64,13 +88,7 @@ export class ProjectScene {
 
     /** Whether what runs now was asked by another chat. */
     public get answeringOther(): boolean {
-        return this.answering;
-    }
-
-    /** From now on the other chats can ask here, when there is who answers them. */
-    public async openLink(): Promise<void> {
-        // Without it another chat starts a scene of its own, as before.
-        this.link ??= this.answer && await SceneLink.open((asked) => this.answerOther(asked)).catch(() => null);
+        return this.asked.getStore() === true;
     }
 
     public closeLink(): void {
@@ -78,64 +96,123 @@ export class ProjectScene {
     }
 
     private async answerOther(request: SceneLinkRequest): Promise<SceneLinkAnswer> {
+        if (this.making && waitsForScene(request)) {
+            await this.making.done;
+        }
         if (!this.servedHere() || !this.answer) {
             return null;
         }
         // The scene stays with the chat that opened it: when the other one ends, it does not.
-        this.answering = true;
-        try {
-            return await this.answer(request);
-        } finally {
-            this.answering = false;
-        }
+        return this.asked.run(true, this.answer, request);
     }
 
-    /** Asks the process that serves the project's scene; null when this one does, nobody does, or it does not answer. */
+    /** Asks the process that serves the project's scene, or is making it; null when this one does, nobody does, or it does not answer. */
     public async askOwner(request: SceneLinkRequest): Promise<SceneLinkAnswer> {
         const record = this.recordOfOther();
         return record?.link ? askSceneLink(record.link, request) : null;
     }
 
+    /** Whether another process serves the project's scene now, or is making it. */
+    public async servedByOther(): Promise<boolean> {
+        const record = this.recordOfOther(true);
+        return !!record && sceneAnswers(record);
+    }
+
     /**
-     * Before this process starts the project's scene: the one of a process
+     * This process is going to make the project's scene: the others wait for
+     * it from now on. Unless another one has the place, which stays with it.
+     */
+    public async begin(): Promise<void> {
+        if (!this.making) {
+            const taken = await this.servedByOther();
+            this.markMaking();
+            if (!taken) {
+                await this.writeStarting();
+            }
+        }
+    }
+
+    /** Whether the scene that began here is not there yet. */
+    public get isMaking(): boolean {
+        return this.making !== null;
+    }
+
+    /**
+     * Before `/code-xr` makes the project's scene here: the one of a process
      * that did not answer goes first, so there are never two and the port is
      * free. It is closing with its chat, or a version from before the link.
+     * False when another window took the place meanwhile: it is the one to ask.
      */
-    public async replaceOther(): Promise<void> {
+    public async takePlace(): Promise<boolean> {
         const record = this.recordOfOther();
-        if (!record) {
-            return;
+        if (record?.url) {
+            await this.replace(record);
+        } else if (record && await sceneAnswers(record)) {
+            return false;
         }
+        this.markMaking();
+        await this.writeStarting();
+        await pause(SETTLE_MS);
+        if (this.recordOfOther(true)) {
+            this.endMaking();
+            return false;
+        }
+        return true;
+    }
+
+    private async replace(record: SceneRecord): Promise<void> {
         // Serving nothing, it is another program with the number of a process that is gone.
         const serves = async (): Promise<boolean> => isProcessAlive(record.pid) && await servesPage(record.url);
         // One from before the link is not closing on its own.
         for (let waited = 0; record.link && waited < OTHER_CLOSING_MS && await serves(); waited += 100) {
-            await new Promise((resolve) => { setTimeout(resolve, 100); });
+            await pause(100);
         }
         if (await serves()) {
             await stopSceneProcess(this.sceneFile, { selfPid: process.pid });
         }
     }
 
-    /** Whether another process serves the project's scene now. */
-    public async servedByOther(): Promise<boolean> {
-        const record = this.recordOfOther();
-        return !!record && sceneAnswers(record);
-    }
-
-    private recordOfOther(): SceneRecord | null {
-        const record = this.servedHere() ? null : readSceneRecord(this.sceneFile);
+    /** The record of another process; none when the scene is this one's, unless `whateverIsHere`. */
+    private recordOfOther(whateverIsHere = false): SceneRecord | StartingRecord | null {
+        const record = !whateverIsHere && (this.making || this.servedHere()) ? null : readRecord(this.sceneFile);
         return record?.pid === process.pid ? null : record;
     }
 
-    /** Writes the scene this process serves, opened by `sessionId`'s chat, or takes its record away. */
+    private markMaking(): void {
+        if (!this.making) {
+            let end = (): void => undefined;
+            const done = new Promise<void>((resolve) => { end = resolve; });
+            this.making = { done, end };
+        }
+    }
+
+    private endMaking(): void {
+        this.making?.end();
+        this.making = null;
+    }
+
+    private async writeStarting(): Promise<void> {
+        await this.writeRecord({ pid: process.pid, startedAt: new Date().toISOString() }, null);
+    }
+
+    private async writeRecord(record: SceneRecord | StartingRecord, sessionId: string | null): Promise<void> {
+        // Without a link another chat starts a scene of its own, as before.
+        this.link ??= this.answer && await SceneLink.open((asked) => this.answerOther(asked)).catch(() => null);
+        const owner: SceneOwner = { sessionId, ancestors: processAncestors(process.pid, 3) };
+        await writeSceneRecord(this.sceneFile, { ...record, owner, ...(this.link ? { link: this.link.address } : {}) });
+    }
+
+    /** Writes the scene this process serves, opened by `sessionId`'s chat, or takes its record away. Who waited for it is answered. */
     public async write(scene: SceneRecord | null, sessionId: string | null): Promise<void> {
-        if (scene) {
-            const owner: SceneOwner = { sessionId, ancestors: processAncestors(process.pid, 3) };
-            await writeSceneRecord(this.sceneFile, { ...scene, owner, ...(this.link ? { link: this.link.address } : {}) });
-        } else if ((readSceneRecord(this.sceneFile)?.pid ?? process.pid) === process.pid) {
-            // Never another process' one.
-            await fs.promises.rm(this.sceneFile, { force: true });
+        try {
+            if (scene) {
+                await this.writeRecord(scene, sessionId);
+            } else if (!this.recordOfOther(true)) {
+                // Never another process' one.
+                await fs.promises.rm(this.sceneFile, { force: true });
+            }
+        } finally {
+            this.endMaking();
         }
     }
 }

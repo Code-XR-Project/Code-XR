@@ -82,8 +82,8 @@ export async function servesPage(url: string): Promise<boolean> {
  * number to another program (#1260). The link's address was only ever that
  * process'; a record from before the link has the scene's port.
  */
-export function sceneAnswers(record: SceneProcessRecord): Promise<boolean> {
-    return record.link ? connects({ path: record.link.path }) : servesPage(record.url);
+export async function sceneAnswers(record: Pick<SceneProcessRecord, 'link'> & { readonly url?: string }): Promise<boolean> {
+    return record.link ? connects({ path: record.link.path }) : !!record.url && servesPage(record.url);
 }
 
 export const SYSTEM_PROCESS_OPS: ProcessOps = {
@@ -123,7 +123,7 @@ export function readRawSceneRecord(sceneFile: string): SceneProcessRecord | null
 }
 
 /** Writes the scene record, only for this user to read: it says how to talk to the scene. The project's other chats never find it half written. */
-export async function writeSceneRecord(sceneFile: string, record: SceneProcessRecord): Promise<void> {
+export async function writeSceneRecord(sceneFile: string, record: Partial<SceneProcessRecord>): Promise<void> {
     await replaceFile(sceneFile, JSON.stringify(record, null, 2), { mode: 0o600 });
 }
 

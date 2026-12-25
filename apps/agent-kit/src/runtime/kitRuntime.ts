@@ -289,6 +289,19 @@ export class KitRuntime implements AgentActions {
 
     private async runAnalysis(request: AnalyzeRequest): Promise<SceneInfo> {
         await this.ready;
+        try {
+            // The project's other chats wait for this one instead of starting theirs (#1262).
+            await this.project.begin();
+            return await this.makeScene(request);
+        } finally {
+            if (this.project.isMaking) {
+                // It failed: who waits for it is told.
+                await this.publish();
+            }
+        }
+    }
+
+    private async makeScene(request: AnalyzeRequest): Promise<SceneInfo> {
         const target = resolveTarget(this.options.root, request.path, 'directory');
         if (!this.pythonReady()) {
             if (!request.setupPython) {
@@ -296,7 +309,7 @@ export class KitRuntime implements AgentActions {
             }
             await this.setupPython();
         }
-        await this.closeScene();
+        await this.closeScene({ another: true });
         const launched = new Promise<{ url: string; serverId: string }>((resolve, reject) => {
             const timer = setTimeout(() => {
                 this.pendingLaunch = null;
@@ -333,7 +346,6 @@ export class KitRuntime implements AgentActions {
             sessionId: session?.id ?? null,
             madeWith: launchFingerprint(this.settings),
         };
-        await this.project.openLink();
         await this.publish();
         // The view is set before a browser opens, so the page lands in it.
         if (request.view === 'agent-flow') {
@@ -605,8 +617,8 @@ export class KitRuntime implements AgentActions {
         return other.stopped ? { stopped: true, url: other.url, servedBy: other.pid } : { stopped: false, url: null, servedBy: null };
     }
 
-    /** Stops the running scene, if any, and tells the read tools that no analysis is open. */
-    private async closeScene(): Promise<void> {
+    /** Stops the running scene, if any, and tells the read tools that no analysis is open; `another`: one takes its place now. */
+    private async closeScene({ another = false } = {}): Promise<void> {
         const scene = this.scene;
         this.chats.stop();
         this.scene = null;
@@ -614,7 +626,12 @@ export class KitRuntime implements AgentActions {
         if (scene) {
             await ServerControl.stopServer(scene.serverId, { silent: true }).catch(() => false);
         }
-        await this.publish();
+        if (another) {
+            this.revision++;
+            await this.writeNoScene();
+        } else {
+            await this.publish();
+        }
     }
 
     /** How this process answers the project's other chats while it serves the scene (#1188). */
@@ -627,9 +644,9 @@ export class KitRuntime implements AgentActions {
         return this.project.askOwner(request);
     }
 
-    /** Before this process starts the project's scene: the one of a process that did not answer goes first. */
-    public replaceOther(): Promise<void> {
-        return this.project.replaceOther();
+    /** Before `/code-xr` makes the project's scene here; false when another window is making it now (projectScene.ts). */
+    public takePlace(): Promise<boolean> {
+        return this.project.takePlace();
     }
 
     public async dispose(): Promise<void> {

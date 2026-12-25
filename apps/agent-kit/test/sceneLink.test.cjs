@@ -39,7 +39,7 @@ function chat(owner = null) {
         applySettings: async (given) => { settings = given; headset = given.network ? headset : null; },
         askOwner: async ({ tool, args }) => { calls.push(['askOwner', args.args ?? args.event]); return owner && owner({ tool, args }); },
         stopSharing: async () => false,
-        replaceOther: async () => { calls.push(['replaceOther']); },
+        takePlace: async () => { calls.push(['takePlace']); return true; },
         status: async () => ({ pythonReady: true, scene: headset && {}, servedHere: !!headset, headset }),
         openForHeadset: async () => {
             const scheme = settings.certificate === 'none' ? 'http' : 'https';

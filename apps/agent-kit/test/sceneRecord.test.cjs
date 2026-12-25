@@ -70,7 +70,7 @@ test('before a new scene, the one of a process that serves and does not answer i
     const other = await otherProcess();
     writeRecordOf(other);
     const gone = once(other.child, 'exit');
-    await kit.runtime.replaceOther();
+    await kit.runtime.takePlace();
     // Windows has no signals: the process is ended, with code 1.
     assert.deepEqual(await gone, process.platform === 'win32' ? [1, null] : [null, 'SIGTERM']);
 });
@@ -79,11 +79,11 @@ test('one that is closing gets its time, and a program that serves nothing is no
     const closing = await otherProcess({ ms: 400 });
     writeRecordOf(closing, { link: { path: '/nowhere', token: 'x' } });
     const gone = once(closing.child, 'exit');
-    await kit.runtime.replaceOther();
+    await kit.runtime.takePlace();
     assert.deepEqual(await gone, [0, null], 'it ended by itself');
     const stranger = await otherProcess({ serves: false });
     writeRecordOf(stranger);
-    await kit.runtime.replaceOther();
+    await kit.runtime.takePlace();
     assert.equal(stranger.child.exitCode ?? stranger.child.signalCode, null);
     fs.rmSync(kit.paths.sceneFile);
 });

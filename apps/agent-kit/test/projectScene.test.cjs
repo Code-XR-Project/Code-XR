@@ -1,0 +1,80 @@
+'use strict';
+
+/**
+ * One scene per project with several windows at the same time (#1262,
+ * #1263): two that ask for it at once, one that waits for the scene another
+ * is making, and what happens when that one fails, is killed or is suspended.
+ */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { once } = require('node:events');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { startWindow } = require('./helpers/sceneWindow.cjs');
+
+/** Two windows of a project; `making` says the first one is already making the scene. */
+async function twoWindows(t, { making = true } = {}) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-windows-'));
+    const sceneFile = path.join(dir, 'scene.json');
+    const windows = await Promise.all(['A', 'B'].map((name) => startWindow(sceneFile, name)));
+    t.after(async () => {
+        await Promise.all(windows.map(({ child }) => {
+            const gone = child.exitCode ?? child.signalCode ?? once(child, 'exit');
+            child.kill('SIGKILL');
+            return gone;
+        }));
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+    if (making) {
+        assert.equal(await windows[0].run('takePlace'), true);
+    }
+    return [...windows, sceneFile];
+}
+
+const settled = (promise, ms) => Promise.race([promise.then(() => true), new Promise((resolve) => { setTimeout(resolve, ms, false); })]);
+
+test('two windows that ask for the scene at once: one makes it, the other one uses it', async (t) => {
+    const [a, b] = await twoWindows(t, { making: false });
+    const places = await Promise.all([a.run('takePlace'), b.run('takePlace')]);
+    assert.deepEqual([...places].sort(), [false, true]);
+    const [first, second] = places[0] ? [a, b] : [b, a];
+    const asked = second.ask('');
+    assert.equal(await settled(asked, 300), false, 'it waits for the scene');
+    await first.serve();
+    assert.equal(await asked, first === a ? 'A: ' : 'B: ');
+});
+
+test('while a scene is made, what does not need it is not kept waiting', async (t) => {
+    const [a, b] = await twoWindows(t);
+    for (const [typed, tool] of [['status'], ['config palette'], [undefined, 'plugin_event']]) {
+        assert.equal(await settled(b.ask(typed, tool), 2000), true, typed ?? tool);
+    }
+    const stop = b.ask('stop');
+    assert.equal(await settled(stop, 300), false, 'stop does: it stops that scene');
+    await a.serve();
+    assert.equal(await stop, 'A: stop');
+});
+
+test('a scene that is not made in the end leaves its place to who waited', async (t) => {
+    const [a, b, sceneFile] = await twoWindows(t);
+    assert.equal(await b.run('takePlace'), false);
+    const asked = b.ask('');
+    assert.equal(await settled(asked, 200), false);
+    await a.run('write', null, null);
+    assert.equal(await asked, null);
+    assert.equal(fs.existsSync(sceneFile), false);
+    assert.equal(await b.run('takePlace'), true);
+    // And a window that closes takes nobody else's record away.
+    await a.run('write', null, null);
+    assert.equal(JSON.parse(fs.readFileSync(sceneFile, 'utf8')).pid, b.pid);
+});
+
+test('a window killed while it makes the scene leaves its place too', async (t) => {
+    const [a, b] = await twoWindows(t);
+    const asked = b.ask('');
+    assert.equal(await settled(asked, 200), false);
+    a.child.kill('SIGKILL');
+    assert.equal(await asked, null);
+    assert.equal(await b.run('takePlace'), true);
+});

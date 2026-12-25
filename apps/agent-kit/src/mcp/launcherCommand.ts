@@ -118,7 +118,7 @@ export interface LauncherActions extends AgentActions {
     stopSharing(): Promise<boolean>;
     shareNews(waitMs: number, chat: string, since: number): Promise<ShareNews>;
     askOwner: KitRuntime['askOwner'];
-    replaceOther(): Promise<void>;
+    takePlace(): Promise<boolean>;
     currentSettings(): KitSettings;
     applySettings(settings: KitSettings): Promise<void>;
 }
@@ -209,13 +209,21 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
         const view = { ...(inAgentFlow ? { view: 'agent-flow' as const, follow: request.sessionId ?? 'current' } : {}), open: openBrowser !== false };
         let scene: SceneInfo;
         try {
-            scene = await options.runtime.openScene(view).catch(async (error: unknown) => {
+            const open = await options.runtime.openScene(view).catch((error: unknown) => {
                 if (error instanceof AgentActionError && error.expected) {
-                    await options.runtime.replaceOther();
-                    return options.runtime.analyze({ ...view, path: null, depth: 'deep', setupPython });
+                    return null;
                 }
                 throw error;
             });
+            if (!open && !await options.runtime.takePlace()) {
+                // Another window typed it at the same moment (#1262): its scene is this one's too.
+                const args = { args: request.args, session: request.sessionId ?? undefined, confirmed: request.confirmed, reply: 'answer' };
+                const theirs = await options.runtime.askOwner({ tool: LAUNCHER_TOOL, args });
+                if (theirs !== null) {
+                    return JSON.parse(theirs) as LauncherAnswer;
+                }
+            }
+            scene = open ?? await options.runtime.analyze({ ...view, path: null, depth: 'deep', setupPython });
         } catch (error) {
             if (error instanceof AgentActionError && error.needsPythonSetup) {
                 return {
