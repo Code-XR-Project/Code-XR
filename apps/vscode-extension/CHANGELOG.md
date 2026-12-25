@@ -308,6 +308,7 @@
   - `import pydantic` is no longer the `examples/pydantic` of the project, and the main package of a Go module is the file with its name.
   - In the graph of one file, an import of Java, Kotlin or Swift counts once and not twice.
   - Lua modules with an `init.lua`, and Ruby libraries that have the name of a file of the project.
+  - An import of a Kotlin function, or of a whole package (`import shop.dto.*` in Java, Kotlin and Scala, `using Shop.Models;` in C#), reaches the files it uses instead of an outside package with the name of the project. In ktor, 296 imports between files are now 9,013.
 - **The project evolution of a file or folder younger than its project** shows its own history: it had few frames, or none.
 - The Python environment of Code-XR is made also when pip is set to install for the user, and deleting it waits for a set-up in progress.
 - A Python process ended by the system in the middle of a movie, a comparison or an export is replaced at once, instead of after two minutes.
@@ -574,6 +575,9 @@
 - Two quick jumps between folders and files of a Code-XR scene no longer leave the table empty for everyone in it, also after a reload.
 - The list of active analyses in the Code-XR sidebar stays open when an analysis starts or is closed.
 - A git checkout, commit or rebase of yours no longer fails with "index.lock: File exists" when Code-XR measures the heat of a saved file at that moment.
+- Code-XR counts the complexity of Kotlin after an arrow (`{ call -> when (call.method) { ... } }`): the method handler of a Flutter plugin had 2 instead of 16.
+- A TypeScript method that returns a function or a list in parentheses (`subscribe(listener): () => void {`) appears among the functions, and `isOn ? .red : .blue` counts for the complexity of Swift and Dart.
+- The heat of a function no longer makes git download old objects in a partial clone: Code-XR uses only what is on the computer.
 
 #### Removed
 
