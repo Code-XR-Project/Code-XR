@@ -442,6 +442,8 @@
   /** The last thing said is the person's, or the chat's before its answer. */
   function isWorking() {
     let last = state.entries[state.entries.length - 1];
+    // Closed in the middle of its turn. Only the host's computer knows: a guest never sees the chat itself.
+    if (!state.agent && common().isHostComputerPage() && !root.CodeXRAgentFlowRuntime?.representedChat?.()?.working) { return false; }
     // An old conversation shown for the first time (#1224) is not one that is going on.
     return !!last && (last.who === 'person' || !last.final) && Date.now() - state.receivedAt < WORKING_MS && state.receivedAt - last.at < WORKING_MS;
   }

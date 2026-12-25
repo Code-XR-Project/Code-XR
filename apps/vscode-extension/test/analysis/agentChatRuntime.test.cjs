@@ -217,3 +217,25 @@ test('the name over a person\'s message ends at its right edge instead of runnin
     const { texts } = drawnPanel([said('person', 'Hi', 1, { name: 'Maximiliano' }), said('agent', 'Hello', 2, { name: 'Claude' })]);
     assert.deepEqual(texts.filter(({ text }) => ['Maximiliano', 'Claude'].includes(text)).map(({ align }) => align), ['right', 'left']);
 });
+
+test('"is working" goes when the chat closes in the middle of its turn; a guest, who never sees the chat itself, keeps it', () => {
+    const working = () => chat.state.view.layout.bubbles.some(({ message: { status } }) => status);
+    const entries = [said('person', 'Hi', 1)];
+    try {
+        sandbox.location = { hostname: 'localhost' };
+        drawnPanel(entries);
+        assert.equal(working(), true);
+        drawnPanel(entries, { agent: null });
+        assert.equal(working(), false, 'closed');
+        sandbox.CodeXRAgentFlowRuntime = { representedChat: () => ({ working: true }) };
+        drawnPanel(entries, { agent: null });
+        assert.equal(working(), true, 'a chat on the table that takes no words may be working all the same');
+        delete sandbox.CodeXRAgentFlowRuntime;
+        sandbox.location = { hostname: '192.168.1.20' };
+        drawnPanel(entries, { agent: null });
+        assert.equal(working(), true, 'a guest');
+    } finally {
+        delete sandbox.location;
+        delete sandbox.CodeXRAgentFlowRuntime;
+    }
+});
