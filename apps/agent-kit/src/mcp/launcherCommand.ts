@@ -621,6 +621,11 @@ export function launcherHandler(options: LauncherOptions, asksOwner = true): Mcp
                 sessionId: sessionOf(args) || null,
                 confirmed: args['confirmed'] === true,
             });
+            if (owner === null && answer.set && options.runtime.hasOtherOwner()) {
+                // Another window is making the scene: told with the next thing it is asked (#1335).
+                const news = newsOf(options.runtime);
+                news.untold = { ...news.untold, ...answer.set };
+            }
             // JSON as text both ways: how a client hands structured content to a hook has varied between versions.
             return { content: [{ type: 'text', text: args['reply'] === 'hook' ? hookReply(answer) : JSON.stringify(answer) }] };
         },

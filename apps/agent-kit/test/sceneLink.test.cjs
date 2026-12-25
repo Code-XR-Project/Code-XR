@@ -131,6 +131,21 @@ test('#1280: the window with the scene does not put back what another one change
     assert.deepEqual([first.settings().palette, first.settings().name, first.settings().chart], ['blues', 'Ada', 'cyls']);
 });
 
+test('#1335: a setting typed while another window makes the scene reaches it afterwards', async () => {
+    const first = chat();
+    const answer = answerOtherChats(first.options);
+    let making = true;
+    const second = chat(async (request) => (making ? null : answer(request)));
+    await second.run('config palette sunset');
+    making = false;
+    await second.run('status');
+    assert.equal(first.settings().palette, 'sunset');
+    // Known now: it is not told again over a later change.
+    await first.run('config palette blues');
+    await second.run('status');
+    assert.equal(first.settings().palette, 'blues');
+});
+
 test('with nobody to ask, the command runs in its own chat', async () => {
     const alone = chat();
     assert.match((await alone.run('share')).text, /No Code-XR scene is open from this chat/);

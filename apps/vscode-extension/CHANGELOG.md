@@ -318,6 +318,10 @@
   - In a repository with many files that Git does not follow, prompts go at once after `/code-xr` and at most 20 MB are copied for `/code-xr turn`, which no longer tells old files as new ([#1328](https://github.com/Code-XR-Project/Code-XR/issues/1328)).
   - The `focus` command that `/code-xr hotspots` suggests always finds its file ([#1330](https://github.com/Code-XR-Project/Code-XR/issues/1330)).
   - Closing Claude Code with a scene open always closes the scene, its files and its internet link ([#1332](https://github.com/Code-XR-Project/Code-XR/issues/1332)).
+  - After a scene file that could not be written once (an antivirus on Windows), `/code-xr` works again and makes no second scene ([#1334](https://github.com/Code-XR-Project/Code-XR/issues/1334)).
+  - A setting typed while another window makes the scene reaches it ([#1335](https://github.com/Code-XR-Project/Code-XR/issues/1335)).
+  - Talking to Claude from the scene: a sentence that `/clear` leaves without an answer is told to the scene ([#1336](https://github.com/Code-XR-Project/Code-XR/issues/1336)).
+  - `/clear` typed during the analysis takes the scene's voice and Agent Flow to the new chat ([#1337](https://github.com/Code-XR-Project/Code-XR/issues/1337)).
 - **Server Configuration command and the Configure buttons** of a missing certificate: they ask for the mode and its files, and save them. They said that the configuration was updated and changed nothing.
 - **Guests from other networks are told that the session ended** however its server stops: also when its analysis is closed or launched again.
 - **Analysis settings** (#1241):
