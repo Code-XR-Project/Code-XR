@@ -312,6 +312,7 @@
 - **Everybody in the same room** (#1257): a tab that came back after its server started again, or that could not ask for its room once, was alone in another one.
 - **Entering with an invitation** (#1258): a good link was called not valid after opening it four times, with four people at the same address, or five minutes after opening it. Now it works, and each failure says what happened.
 - **The people panel says why** it could not make a new code, expel or change the administrator (#1259). It did nothing and said nothing.
+- **Many people in one scene** (#1269): with 60 people moving, the server needs a quarter of the processor time. Who has a slow connection skips old positions, so the voices do not wait behind them.
 - **Names with `$`** in files and projects are written as they are in the scene (#1241).
 - **Refresh of the BabiaXR examples** works, and a stored visualization whose server fails no longer says that it was launched (#1241).
 - **Installed Python packages**: a warning from pip is no longer listed as a package (#1241).

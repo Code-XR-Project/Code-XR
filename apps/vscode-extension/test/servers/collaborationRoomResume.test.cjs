@@ -80,6 +80,30 @@ const HOST_TOKEN = 'host-token-aaaaaaaaaaaa';
 const GUEST_TOKEN = 'guest-token-bbbbbbbbbbb';
 const ROOM = 'codexr-session:resume';
 
+test('a message for many is written once for all who get the same, and who is behind misses only positions (#1269)', () => {
+    const { CollaborationRoomRegistry } = require(path.join(outDir, 'roomRegistry.js'));
+    const registry = new CollaborationRoomRegistry();
+    const room = registry.ensureRoom(ROOM);
+    let written = 0;
+    const guestView = { message: (payload) => { written += 1; return JSON.stringify({ ...payload, seen: 'guest' }); }, received: (text) => text };
+    const got = {};
+    const join = (id, view, bufferedAmount = 0) => registry.peers.set(id, {
+        id, joinedRoom: true, roomId: ROOM, guestView: view,
+        socket: { readyState: WebSocket.OPEN, bufferedAmount, send: (data, options) => { assert.notEqual(options?.binary, true, 'text for the page'); (got[id] ??= []).push(JSON.parse(String(data))); } },
+    });
+    join('host');
+    for (let index = 0; index < 30; index += 1) { join(`guest-${index}`, guestView); }
+    join('slow', guestView, 1024 * 1024);
+    registry.broadcast(room, { type: 'presence-updated', peerId: 'host' }, 'host');
+    assert.equal(written, 1);
+    assert.equal(got.host, undefined);
+    assert.equal(got['guest-29'][0].seen, 'guest');
+    assert.equal(got.slow, undefined, 'an old position is worth nothing to who is behind');
+    registry.broadcast(room, { type: 'participant-updated', peerId: 'host' });
+    assert.equal(got.slow[0].type, 'participant-updated');
+    assert.equal(got.host[0].seen, undefined, 'this computer gets it as it is');
+});
+
 test('a host who drops comes back with the same name and takes the host role back from the interim guest', async () => {
     const ctx = await createServer();
     const sockets = [];

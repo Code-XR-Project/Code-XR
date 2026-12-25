@@ -1,5 +1,5 @@
 import { ConnectedParticipantSummary } from '../../collaboration/connectedParticipant';
-import { resolveRoomId, send } from './roomMessageCodec';
+import { messageText, resolveRoomId, sendText } from './roomMessageCodec';
 import {
     CollaborationPeer,
     CollaborationRoomState,
@@ -7,6 +7,9 @@ import {
     SharedEntityState,
     SharedPresenceState,
 } from './roomTypes';
+
+/** Whoever has this much waiting is behind: they miss where people are now, which each page says again soon, and nothing else. */
+const MAX_WAITING_BYTES = 64 * 1024;
 
 /**
  * Who is connected and which rooms exist: the peer and room maps of one
@@ -47,11 +50,20 @@ export class CollaborationRoomRegistry {
     }
 
     public broadcast(room: CollaborationRoomState, payload: Record<string, unknown>, excludedPeerId?: string): void {
+        const texts = new Map<CollaborationPeer['guestView'] | null, Buffer>();
+        const passing = payload['type'] === 'presence-updated';
         for (const peer of this.peers.values()) {
             if (!peer.joinedRoom || peer.roomId !== room.id || peer.id === excludedPeerId) {
                 continue;
             }
-            send(peer, payload);
+            if (passing && peer.socket.bufferedAmount > MAX_WAITING_BYTES) {
+                continue;
+            }
+            // One text for everybody who sees the same: with 60 people, writing it for each took a whole core (#1269).
+            const view = peer.guestView ?? null;
+            const text = texts.get(view) ?? Buffer.from(messageText(peer, payload), 'utf8');
+            texts.set(view, text);
+            sendText(peer, text);
         }
     }
 

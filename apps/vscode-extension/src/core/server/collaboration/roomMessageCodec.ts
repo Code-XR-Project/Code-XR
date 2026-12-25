@@ -26,7 +26,19 @@ export function parseMessage(raw: RawData, peer?: CollaborationPeer): Collaborat
 
 export function send(peer: CollaborationPeer, payload: Record<string, unknown>): void {
     if (peer.socket.readyState === WebSocket.OPEN) {
-        peer.socket.send(peer.guestView ? peer.guestView.message(payload) : JSON.stringify(payload));
+        peer.socket.send(messageText(peer, payload));
+    }
+}
+
+/** A message as `peer` gets it. */
+export function messageText(peer: CollaborationPeer, payload: Record<string, unknown>): string {
+    return peer.guestView ? peer.guestView.message(payload) : JSON.stringify(payload);
+}
+
+/** A message written already, for one of several peers. */
+export function sendText(peer: CollaborationPeer, text: Buffer): void {
+    if (peer.socket.readyState === WebSocket.OPEN) {
+        peer.socket.send(text, { binary: false });
     }
 }
 
