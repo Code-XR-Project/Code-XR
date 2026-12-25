@@ -143,12 +143,19 @@ function parseInvitationUrl(value: string): URL {
 }
 
 async function postJson(url: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-    });
-    const payload = await response.json() as Record<string, unknown>;
+    let response: Response;
+    let payload: Record<string, unknown>;
+    try {
+        response = await fetch(url, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+        });
+        payload = await response.json() as Record<string, unknown>;
+    } catch {
+        // No such name, or a page of Cloudflare in place of the scene: the tunnel ended (#1377).
+        throw new Error('The link does not answer. The host may have stopped sharing: ask them for a new one.');
+    }
     if (!response.ok) {
         throw new Error(String(payload.message || `The remote connection responded with HTTP ${response.status}.`));
     }

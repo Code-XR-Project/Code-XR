@@ -404,7 +404,9 @@ export class RemoteAccessManager implements HostDisposable {
     }
 
     public async stopAll(): Promise<void> {
-        await Promise.all([...new Set([...this.shares.keys(), ...this.starting.keys()])].map((serverId) => this.stopSharing(serverId, false)));
+        // One whose tunnel fell is not shared any more, but its failure would keep it from being shared again (#1377).
+        const failed = getActiveServerRegistry().getAllServers().filter((server) => server.remoteAccess?.status === 'error').map(({ id }) => id);
+        await Promise.all([...new Set([...this.shares.keys(), ...this.starting.keys(), ...failed])].map((serverId) => this.stopSharing(serverId, false)));
     }
 
     /** Lets the guests of a shared server read the words of the AI chat, or not any more (#1219). The person agreed before. */
