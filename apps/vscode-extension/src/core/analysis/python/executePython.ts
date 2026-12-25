@@ -43,6 +43,14 @@ function tellFileLimit({ kept, found }: FileLimit): void {
     void getHost().notifier.notify('warning', `This folder has ${count(found)} source files and one analysis takes ${count(kept)}: the others are not shown. Analyze a subfolder to see them.`);
 }
 
+/** An analysis of a folder without code opens an empty scene: this says why. A silent run does not say it. */
+function tellNoSourceFiles(session: UnifiedAnalysisSession): void {
+    const folder = path.basename(session.targetPath);
+    void getHost().notifier.notify('warning', session.isDeep
+        ? `There are no source files that Code-XR can analyze in "${folder}".`
+        : `There are no source files directly in "${folder}", and its subfolders were not analyzed. Use the Deep analysis to include them.`);
+}
+
 /** How a spawned backend process ended, before its output is interpreted. */
 type SpawnOutcome =
     | { kind: 'spawn-error'; error: Error }
@@ -238,10 +246,14 @@ export class ExecutePython {
             return await runAnalysis({ report: () => {} });
         }
 
-        return await getHost().withProgress(
+        const payload = await getHost().withProgress(
             { title: 'Code-XR Analysis', cancellable: false },
             (progress) => runAnalysis({ report: (value) => progress.report(value), fileLimit: tellFileLimit }),
         );
+        if (session.targetType === 'directory' && Array.isArray(payload) && payload.length === 0) {
+            tellNoSourceFiles(session);
+        }
+        return payload;
     }
 
     /** The metrics of a file or a directory, for a LivePanel or an XR scene. */
