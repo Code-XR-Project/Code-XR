@@ -1,6 +1,7 @@
 import * as http from 'http';
 import { WebSocket, RawData } from 'ws';
-import { attachWebSocketEndpoint, DEFAULT_ROOM_ID, WebSocketEndpoint } from '../ws/webSocketEndpoint';
+import { attachWebSocketEndpoint, closeSocket, DEFAULT_ROOM_ID, WebSocketEndpoint } from '../ws/webSocketEndpoint';
+import { readWireMessage } from '../ws/wireMessage';
 import {
     BroadcastClient,
     BroadcastClientScope,
@@ -519,8 +520,7 @@ export class ScreenBroadcastSignalingServer {
                 : raw instanceof Buffer
                     ? raw.toString('utf8')
                     : Buffer.from(raw as ArrayBufferLike).toString('utf8');
-            const parsed = JSON.parse(text);
-            return parsed && typeof parsed === 'object' ? parsed as BroadcastMessage : null;
+            return readWireMessage<BroadcastMessage>(text);
         } catch {
             return null;
         }

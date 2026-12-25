@@ -405,7 +405,7 @@ export class CollaborationRoomServer {
                 return;
             default:
                 logger.debug(() => `[Code-XR Fix][Room] application message received: ${message.type} (peer: ${peer.id})`);
-                void this.handleApplicationMessage(peer, message);
+                this.handleApplicationMessage(peer, message).catch((error: unknown) => logger.error(`Room message ${message.type} failed:`, error));
         }
     }
 
