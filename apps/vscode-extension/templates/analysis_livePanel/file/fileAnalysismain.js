@@ -412,6 +412,8 @@ function renderDensityVisualization() {
     if (densityFill) {
       densityFill.style.width = '0%';
     }
+    renderDensitySummary([]);
+    renderDensityDistribution([]);
     return;
   }
 
@@ -436,6 +438,12 @@ function renderDensityVisualization() {
 
 function renderDensitySummary(functionDensities) {
   if (functionDensities.length === 0) {
+    ['highest', 'lowest'].forEach((end) => {
+      updateElementText(`${end}-density-function`, '-');
+      updateElementText(`${end}-density-value`, '-');
+    });
+    updateElementText('high-density-count', '0');
+    updateElementText('high-density-warning', 'No functions to analyze');
     return;
   }
 

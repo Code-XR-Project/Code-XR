@@ -67,6 +67,16 @@ test('directory LivePanel: a file goes to the same band in the counts, the donut
 
     run('fileData = []; updateComplexityDistribution();');
     assert.deepEqual(text('simple-count', 'moderate-count', 'complex-count', 'very-complex-count'), ['0', '0', '0', '0']);
+    assert.deepEqual(charts()['complexity-distribution-chart'].map((segment) => segment.split(' | ')[1]), ['0', '0', '0', '0'], 'the donut empties with the counts');
+});
+
+test('file LivePanel: the density section empties when the file loses its functions', () => {
+    const { run, text } = loadPanel('file/fileAnalysismain.js');
+    const ids = ['highest-density-function', 'highest-density-value', 'lowest-density-function', 'lowest-density-value', 'high-density-count', 'high-density-warning', 'density-simple-count', 'density-moderate-count', 'density-high-count', 'density-very-high-count'];
+    run(`analysisData = { functions: [{ name: 'hot', complexity: 9, lineCount: 3 }] }; renderDensityVisualization();`);
+    assert.deepEqual(text(...ids), ['hot', '3.000', 'hot', '3.000', '1', '1 function needs attention', '0', '0', '0', '1']);
+    run('analysisData = { functions: [] }; renderDensityVisualization();');
+    assert.deepEqual(text(...ids), ['-', '-', '-', '-', '0', 'No functions to analyze', '0', '0', '0', '0']);
 });
 
 test('file LivePanel: a function goes to the same band in its bar, its row and its CCN cell', () => {
