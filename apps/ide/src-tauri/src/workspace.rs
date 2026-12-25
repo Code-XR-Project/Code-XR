@@ -406,7 +406,8 @@ impl Workspace {
         }
         // #507: a temporary file renamed over it, so a full disk or a crash never leaves it truncated.
         let existing = fs::read(&absolute).map_err(|error| io_error(error, "open", &absolute))?;
-        crate::atomic_file::write_file(&absolute, &crate::text_encoding::encode_text_like(text, &existing)).map_err(|error| io_error(error, "open", &absolute))?;
+        crate::atomic_file::write_file(&absolute, &crate::text_encoding::encode_text_like(text, &existing))
+            .map_err(|error| io_error(error, "open", &absolute))?;
         let after = fs::metadata(&absolute).map_err(|error| io_error(error, "stat", &absolute))?;
         Ok(json!({ "mtimeMs": mtime_ms(&after) }))
     }
