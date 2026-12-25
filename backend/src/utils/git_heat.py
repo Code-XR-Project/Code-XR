@@ -35,7 +35,8 @@ _MAX_PATHSPEC_FILES = 200
 def _git(args: Sequence[str], cwd: str) -> str | None:
     try:
         completed = subprocess.run(
-            ['git', *args],
+            # Literal: `:name.py` or `[id].tsx` is a file name here, not a pattern.
+            ['git', '--literal-pathspecs', *args],
             cwd=cwd,
             capture_output=True,
             text=True,
@@ -101,10 +102,11 @@ def recent_commit_counts(files: Iterable[str]) -> dict[str, int]:
     keyed = {_same_path_key(path): path for path in paths}
     found: Counter[str] = Counter()
 
-    log = _git(['log', f'--since=@{since}', '--format=', '--name-only', '--no-renames', '--', *pathspec], real_root)
-    for line in (log or '').splitlines():
-        if line.strip():
-            found[_same_path_key(os.path.join(real_root, line.strip()))] += 1
+    # `-z`: without it git quotes a name with an accent or a quote (core.quotePath).
+    log = _git(['log', '-z', f'--since=@{since}', '--format=', '--name-only', '--no-renames', '--', *pathspec], real_root)
+    for name in (log or '').split('\0'):
+        if name.strip():
+            found[_same_path_key(os.path.join(real_root, name.lstrip('\n')))] += 1
 
     status = _git(['status', '--porcelain=v1', '-z', '--untracked-files=no', '--no-renames', '--', *pathspec], real_root)
     for record in (status or '').split('\0'):

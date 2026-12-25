@@ -108,6 +108,16 @@ class GitHeatTests(unittest.TestCase):
         rows = build_file_payload(self.path('a.py'))
         self.assertTrue(all(row['heat'] == 0 and row['recentLines'] == 0 for row in rows))
 
+    def test_names_git_would_quote_are_measured(self):
+        names = ['señal.py', 'con espacio.py', 'dir/[id].py', ':raro.py', "it's.py"]
+        if os.name != 'nt':
+            names += ['with "quotes".py', 'tab\there.py']
+        else:
+            names.remove(':raro.py')
+        _commit(self.repo, {name: 'def f():\n    return 1\n' for name in names}, NOW - 5 * DAY)
+        paths = [self.path(name) for name in names]
+        self.assertEqual(git_heat.recent_commit_counts(paths), {path: 1 for path in paths})
+
 
 class GitHeatWithoutGitTests(unittest.TestCase):
     def test_outside_a_repository_everything_is_zero(self):
