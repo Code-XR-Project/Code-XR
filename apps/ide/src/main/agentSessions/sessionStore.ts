@@ -28,6 +28,12 @@ interface ProjectEntry {
     readonly lastUsed: string;
 }
 
+/** A chat of the list, with the session its agent keeps of it. */
+export interface StoredChat {
+    readonly summary: SessionSummary;
+    readonly agentSessionId: string | null;
+}
+
 export function projectKey(root: string): string {
     return createHash('sha256').update(root).digest('hex').slice(0, 24);
 }
@@ -129,7 +135,7 @@ export class SessionStore {
     private writing: Promise<void> = Promise.resolve();
     private projectsCache: ProjectEntry[] | null = null;
     /** What the chat list shows of each stored chat, by file: a chat is read again only when its file changed. */
-    private readonly summaries = new Map<string, { readonly mtimeMs: number; readonly size: number; readonly summary: SessionSummary }>();
+    private readonly summaries = new Map<string, { readonly mtimeMs: number; readonly size: number; readonly chat: StoredChat }>();
 
     constructor(dir: string, options: { readonly debounceMs?: number } = {}) {
         this.dir = dir;
@@ -259,26 +265,31 @@ export class SessionStore {
 
     /** The chats of one project, newest first. */
     async list(root: string): Promise<SessionSummary[]> {
-        const summaries = await Promise.all([...await this.idsOf(root)].map((id) => this.summaryOf(root, id)));
-        return summaries
-            .filter((summary): summary is SessionSummary => summary !== null)
+        return (await this.chats(root))
+            .map((chat) => chat.summary)
             .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     }
 
-    private async summaryOf(root: string, id: string): Promise<SessionSummary | null> {
+    /** The chats of one project, in no particular order, without keeping their transcripts in memory. */
+    async chats(root: string): Promise<StoredChat[]> {
+        const chats = await Promise.all([...await this.idsOf(root)].map((id) => this.chatOf(root, id)));
+        return chats.filter((chat): chat is StoredChat => chat !== null);
+    }
+
+    private async chatOf(root: string, id: string): Promise<StoredChat | null> {
         const file = this.fileOf(root, id);
         const stat = this.pending.has(id) ? null : await fs.promises.stat(file).catch(() => null);
         const known = this.summaries.get(file);
         if (stat && known && known.mtimeMs === stat.mtimeMs && known.size === stat.size) {
-            return known.summary;
+            return known.chat;
         }
         const state = await this.load(root, id);
-        const summary = state ? summarize(state) : null;
+        const chat = state ? { summary: summarize(state), agentSessionId: state.agentSessionId } : null;
         // A chat saved while it was being read is not kept: the next list reads what was written.
-        if (stat && summary && !this.pending.has(id)) {
-            this.summaries.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, summary });
+        if (stat && chat && !this.pending.has(id)) {
+            this.summaries.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, chat });
         }
-        return summary;
+        return chat;
     }
 
     /** The projects `listProjects` shows: `currentRoot` first, then the others by last use, at most `MAX_PROJECTS`. */
