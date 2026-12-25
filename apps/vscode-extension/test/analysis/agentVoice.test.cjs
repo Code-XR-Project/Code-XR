@@ -118,6 +118,9 @@ test('the chat\'s answer keeps its lines for the scene, and only an answer after
     assert.equal(reply.text, 'Done.\n\n```\nnpm test\n```');
     assert.equal(reply.utteranceId, 'u1');
     assert.equal(await mailbox.reply('session-1', null, '   '), null);
+    // Two at once, as when a sentence is refused while the answer of the one before is sent.
+    await Promise.all(['a', 'b', 'c'].map((id) => mailbox.reply('session-1', id, id, 6_000)));
+    assert.deepEqual((await mailbox.replies('session-1', 5_999)).map(({ text }) => text), ['a', 'b', 'c']);
 });
 
 test('the room: only a peer on this computer sees chats and sends to them', async (t) => {

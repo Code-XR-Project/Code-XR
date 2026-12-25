@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { isSameOrInside } from '../common/containment';
 import { replaceFile } from '../common/replaceFile';
+import { KeyedSerialQueue } from '../common/serialTasks';
 
 /**
  * Talking to the agent from the scene (#1159): the scene's microphone sends
@@ -215,6 +216,8 @@ function parseReply(raw: unknown, listenerId: string): AgentVoiceReply | null {
 export class AgentVoiceMailbox {
     // A plain field, not a parameter property: the IDE's tests load core with Node's type stripping.
     private readonly home: string;
+    /** The answers of one chat share a file. */
+    private readonly writing = new KeyedSerialQueue<string>();
 
     constructor(home: string = agentVoiceHome()) {
         this.home = home;
@@ -416,10 +419,14 @@ export class AgentVoiceMailbox {
         if (!isListenerId(listenerId) || !clean) {
             return null;
         }
+        return this.writing.run(listenerId, () => this.addReply(listenerId, utteranceId, clean, now, final));
+    }
+
+    private async addReply(listenerId: string, utteranceId: string | null, text: string, now: number, final: boolean): Promise<AgentVoiceReply> {
         const kept = await this.readReplies(listenerId);
         // Strictly increasing, so a scene asking "after the last one I saw" never misses one written in the same millisecond.
         const at = Math.max(now, (kept.at(-1)?.at ?? 0) + 1);
-        const written: AgentVoiceReply = { id: `${at.toString(36)}-${crypto.randomBytes(3).toString('hex')}`, listenerId, utteranceId: utteranceId ? utteranceId.slice(0, 64) : null, text: clean, at, final };
+        const written: AgentVoiceReply = { id: `${at.toString(36)}-${crypto.randomBytes(3).toString('hex')}`, listenerId, utteranceId: utteranceId ? utteranceId.slice(0, 64) : null, text, at, final };
         await writeJson(this.replyFile(listenerId), { items: [...kept, written].slice(-REPLIES_KEPT) });
         return written;
     }
