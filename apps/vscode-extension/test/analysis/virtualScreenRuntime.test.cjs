@@ -638,7 +638,7 @@ test('the relay picks WebCodecs when available and whole images when not', () =>
     assert.match(runtimeSource, /function startImagePump\(/);
     assert.match(runtimeSource, /'image\/jpeg', RELAY_IMAGE_QUALITY/);
     // Latency over fluidity: frames are skipped rather than queued.
-    assert.match(runtimeSource, /if \(encoder\.encodeQueueSize > 2\) \{/);
+    assert.match(runtimeSource, /if \(encoder\.encodeQueueSize > 2 \|\| isRelayBehind\(sender\)\) \{/);
     // The decoded picture reaches the existing texture through a canvas stream,
     // so nothing downstream needs to know the media was relayed.
     assert.match(runtimeSource, /canvas\.captureStream\(30\)/);
@@ -686,8 +686,7 @@ test('one encoder serves the whole audience, reconfigured instead of duplicated'
     assert.match(runtimeSource, /running\.videoTrack === videoTrack && videoTrack\.readyState === 'live'\) \{[\s\S]*?requestRelayKeyframe\(\);\s*\n\s*return;/);
     // Audience changes retune that same encoder and resync viewers.
     assert.match(runtimeSource, /function updateRelayAudience\(message\)/);
-    assert.match(runtimeSource, /sender\.appliedQuality !== sender\.quality/);
-    assert.match(runtimeSource, /encoder\.configure\(buildVideoEncoderConfig\(sender, rawFrame, sender\.temporalLayers\)\);/);
+    // That it is reconfigured, not duplicated: screenRelay.test.cjs.
     assert.match(runtimeSource, /sender\.keyframeRequested = true;/);
     // Exactly one VideoEncoder is ever constructed.
     assert.equal((runtimeSource.match(/new win\.VideoEncoder\(/g) || []).length, 1);

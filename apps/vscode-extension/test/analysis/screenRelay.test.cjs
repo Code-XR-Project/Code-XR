@@ -1,0 +1,87 @@
+/** The page that shares a screen: what it encodes for the viewers of other networks, and the direct connections it keeps. */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const PARTS = path.join(__dirname, '../../templates/components/codexr/virtual-screen/virtualScreenRuntime');
+const nothing = () => undefined;
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+/** One part of the runtime with stand-ins for what it takes from the others. */
+function part(name, returned, scope) {
+    const source = fs.readFileSync(path.join(PARTS, `${name}.js`), 'utf8');
+    return new Function(...Object.keys(scope), `${source}\nreturn { ${returned} };`)(...Object.values(scope));
+}
+
+/** A page that shares a source whose frames the test gives, one by one. */
+function sharingPage() {
+    const page = { encoders: 0, configured: [], encoded: [], now: 100000, socket: { readyState: 1, bufferedAmount: 0, send: nothing } };
+    let give = null;
+    class VideoEncoder {
+        constructor() { page.encoders += 1; this.state = 'unconfigured'; this.encodeQueueSize = 0; }
+        configure(config) { this.state = 'configured'; page.configured.push([config.width, config.height]); }
+        encode(frame, { keyFrame }) { page.encoded.push([frame.displayWidth, frame.displayHeight, keyFrame]); }
+        close() { this.state = 'closed'; }
+        static async isConfigSupported() { return { supported: true }; }
+    }
+    const win = {
+        VideoEncoder, VideoDecoder: class {}, WebSocket: { OPEN: 1 }, Date: { now: () => page.now },
+        MediaStreamTrackProcessor: class { constructor() { this.readable = { getReader: () => ({ read: () => new Promise((resolve) => { give = resolve; }), cancel: nothing }) }; } },
+    };
+    const state = { streamSourceType: 'local', stream: { getVideoTracks: () => [{ readyState: 'live' }], getAudioTracks: () => [] } };
+    const refs = { signalingSocket: page.socket, config: { labels: { broadcasting: '' } } };
+    const relay = part('relayTransport', 'startRelaySender, updateRelayAudience', { win, refs, state, updateStatus: nothing });
+    relay.startRelaySender({ relayViewerCount: 1 });
+    page.audience = (relayViewerCount) => relay.updateRelayAudience({ relayViewerCount });
+    page.frame = async (displayWidth, displayHeight) => {
+        page.now += 40;
+        give({ value: { displayWidth, displayHeight, timestamp: page.now * 1000, close: nothing }, done: false });
+        await settled();
+    };
+    return page;
+}
+
+test('#1305 a shared window that changes size keeps its shape', async () => {
+    const page = sharingPage();
+    await page.frame(1200, 600);
+    await page.frame(1200, 600);
+    await page.frame(500, 800);
+    await page.frame(500, 800);
+    assert.deepEqual(page.configured, [[1200, 600], [500, 800]]);
+    assert.deepEqual(page.encoded.map(([,, whole]) => whole), [true, false, true, false], 'whoever watches starts again from a whole picture');
+});
+
+test('more viewers change the quality of the one encoder there is', async () => {
+    const page = sharingPage();
+    await page.frame(1920, 1080);
+    page.audience(5);
+    await page.frame(1920, 1080);
+    await page.frame(1920, 1080);
+    assert.deepEqual([page.configured, page.encoders], [[[1280, 720], [960, 540]], 1]);
+});
+
+test('#1306 a connection that cannot carry the video skips frames instead of keeping them', async () => {
+    const page = sharingPage();
+    await page.frame(1280, 720);
+    page.socket.bufferedAmount = 120000;
+    await page.frame(1280, 720);
+    assert.equal(page.encoded.length, 2, 'one big picture on its way is not a slow connection');
+    page.socket.bufferedAmount = 900000;
+    for (let index = 0; index < 5; index++) { await page.frame(1280, 720); }
+    assert.equal(page.encoded.length, 2);
+    page.socket.bufferedAmount = 0;
+    await page.frame(1280, 720);
+    assert.equal(page.encoded.length, 3, 'it goes on as soon as it is sent');
+});
+
+test('#1307 the page that shares lets go of the direct connections of who left', () => {
+    const made = [];
+    const win = { RTCPeerConnection: class { constructor() { made.push(this); this.connectionState = 'connecting'; } close() { this.closed = true; } } };
+    const refs = { config: {}, peerConnections: new Map() };
+    const { createPeerConnection } = part('webrtcPeers', 'createPeerConnection', { win, refs, state: { streamSourceType: 'local' } });
+    for (const viewer of ['stays', 'drops', 'leaves']) { createPeerConnection(viewer, 'sender'); }
+    [['connected', 0], ['disconnected', 1], ['failed', 2]].forEach(([state, at]) => { made[at].connectionState = state; made[at].onconnectionstatechange?.(); });
+    assert.deepEqual([...refs.peerConnections.keys()], ['stays', 'drops']);
+    assert.equal(made[2].closed, true);
+});

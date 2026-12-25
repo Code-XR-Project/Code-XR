@@ -27,6 +27,8 @@
     /** How far ahead of real time relayed audio may be scheduled (seconds). */
     const RELAY_AUDIO_MAX_AHEAD_S = 0.3;
     const RELAY_KEYFRAME_INTERVAL_MS = 2000;
+    /** One whole picture on its way is not a slow connection. */
+    const RELAY_MIN_BACKLOG_BYTES = 256 * 1024;
     const RELAY_IMAGE_FPS = 8;
     const RELAY_IMAGE_QUALITY = 0.6;
     /**
@@ -97,6 +99,14 @@
       }
       socket.send(buildRelayFrame(kind, timestamp, payload, temporalLayer));
       return true;
+    }
+
+    /**
+     * More than about a second of video still waits to leave this computer: the
+     * connection cannot carry it, and one more frame only makes it later (#1306).
+     */
+    function isRelayBehind(sender) {
+      return (refs.signalingSocket?.bufferedAmount || 0) > Math.max(RELAY_MIN_BACKLOG_BYTES, sender.quality.bitrate / 8);
     }
 
     // ── Sender ───────────────────────────────────────────────────────────────
@@ -319,18 +329,25 @@
           }
           try {
             if (encoder.state !== 'configured') {
-              encoder.configure(await resolveVideoEncoderConfig(sender, rawFrame));
-              sender.appliedQuality = sender.quality;
-            } else if (sender.appliedQuality !== sender.quality) {
-              // The audience changed: reconfigure this same encoder instead of
-              // starting another one, and resync viewers with a keyframe.
-              encoder.configure(buildVideoEncoderConfig(sender, rawFrame, sender.temporalLayers));
-              sender.appliedQuality = sender.quality;
-              sender.keyframeRequested = true;
+              const config = await resolveVideoEncoderConfig(sender, rawFrame);
+              encoder.configure(config);
+              sender.applied = config;
+            } else {
+              // The audience changed, or the shared window its size (an encoder
+              // stretches what does not fit, #1305): reconfigure this same
+              // encoder instead of starting another one, and resync viewers
+              // with a keyframe.
+              const config = buildVideoEncoderConfig(sender, rawFrame, sender.temporalLayers);
+              if (['width', 'height', 'bitrate'].some(function (field) { return config[field] !== sender.applied[field]; })) {
+                encoder.configure(config);
+                sender.applied = config;
+                sender.keyframeRequested = true;
+              }
             }
-            // Encoding is the slow part: skip frames instead of queueing them,
-            // so a busy machine falls behind in fluidity, never in latency.
-            if (encoder.encodeQueueSize > 2) {
+            // Encoding and sending are the slow parts: skip frames instead of
+            // queueing them, so a busy machine or connection falls behind in
+            // fluidity, never in latency.
+            if (encoder.encodeQueueSize > 2 || isRelayBehind(sender)) {
               continue;
             }
             const now = win.Date.now();
@@ -420,7 +437,7 @@
       const context = canvas.getContext('2d');
 
       sender.imageTimer = win.setInterval(function () {
-        if (sender.stopped || !video.videoWidth) {
+        if (sender.stopped || !video.videoWidth || isRelayBehind(sender)) {
           return;
         }
         // The image path has no layers to thin, so the audience tier is the
