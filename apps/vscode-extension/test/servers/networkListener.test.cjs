@@ -397,3 +397,42 @@ test('#1275 opening twice at once gives one address and one link, and closing wh
         fs.rmSync(storage, { recursive: true, force: true });
     }
 });
+
+test('#1276 a visitor gets no hidden file of the folder of the page: this computer does', async (t) => {
+    if (!ownAddress) {
+        t.skip('no network here');
+        return;
+    }
+    const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-network-'));
+    const site = path.join(storage, 'site');
+    const files = ['.env', '.git/config', 'docs/.private/a.txt'];
+    for (const file of [...files, 'index.html', 'data.json']) {
+        fs.mkdirSync(path.dirname(path.join(site, file)), { recursive: true });
+        fs.writeFileSync(path.join(site, file), '"content"');
+    }
+    // As `GIT~1` on Windows: another name for the same folder.
+    fs.symlinkSync(path.join(site, '.git'), path.join(site, 'other'), 'dir');
+    try {
+        await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+            const { HttpServer } = requireOut('core/server/httpServer.js');
+            const port = await freePort();
+            const server = new HttpServer({ port, host: '127.0.0.1', staticRoot: site, mainFile: 'index.html', extensionContext: fakeExtensionContext({ root: storage }) });
+            await server.start();
+            try {
+                const { port: network } = await server.openToNetwork(KEY, [ownAddress], GENERATED);
+                const visitor = async (file) => (await get(`https://${ownAddress}:${network}/${file}`, { cookie: COOKIE })).status;
+                for (const file of [...files, '%2egit/config', '.git%2fconfig', 'docs/%2e%2e/.env', 'other/config']) {
+                    assert.equal(await visitor(file), 404, file);
+                }
+                assert.equal(await visitor('data.json'), 200);
+                for (const file of files) {
+                    assert.equal((await get(`http://127.0.0.1:${port}/${file}`)).status, 200, file);
+                }
+            } finally {
+                await server.stop();
+            }
+        });
+    } finally {
+        fs.rmSync(storage, { recursive: true, force: true });
+    }
+});

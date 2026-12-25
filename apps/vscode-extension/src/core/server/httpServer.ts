@@ -660,6 +660,10 @@ export class HttpServer {
         }
 
         // Static files
+        if (this.viewOf(req) && await this.staticAssets.isHiddenFile(url)) {
+            sendErrorResponse(res, 404, 'File not found');
+            return;
+        }
         await this.staticAssets.serveStaticFile(req, res, url, rewriteHtml);
     }
 

@@ -1,11 +1,13 @@
 import * as http from 'http';
 import * as path from 'path';
 import * as fs from 'fs';
+import { promisify } from 'util';
 import { isSameOrInside } from '../../common/containment';
 import { sendErrorResponse } from './httpRespond';
 import { getLogger } from '../../../platform/logging/sink';
 
 const logger = getLogger('SERVER');
+const realpath = promisify(fs.realpath.native);
 
 /** The slice of the server configuration static serving depends on. */
 export interface StaticAssetOptions {
@@ -21,6 +23,26 @@ export interface StaticAssetOptions {
  */
 export class StaticAssetServer {
     constructor(private readonly options: StaticAssetOptions) {}
+
+    /**
+     * Whether `url` is a file whose name, or a folder's in its path, starts
+     * with a dot (`.env`, `.git/config`). A page the person chose is served
+     * with its folder, so a visitor must not get those (#1276).
+     */
+    public async isHiddenFile(url: string): Promise<boolean> {
+        const asked = path.join(this.options.staticRoot, decodeURIComponent(new URL(url, 'http://codexr.local').pathname));
+        const hidden = (root: string, file: string): boolean =>
+            path.relative(root, file).split(/[\\/]/).some((name) => name.startsWith('.') && name !== '..');
+        if (hidden(this.options.staticRoot, asked)) {
+            return true;
+        }
+        try {
+            // Windows also opens `.git` as `GIT~1`.
+            return hidden(await realpath(this.options.staticRoot), await realpath(asked));
+        } catch {
+            return false;
+        }
+    }
 
     /**
      * Serve the main CodeXR page

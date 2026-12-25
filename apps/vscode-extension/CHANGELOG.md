@@ -339,6 +339,7 @@
 - Another site open in the same browser can no longer read a scene, its data or the chat in Agent Flow, nor start or cancel a comparison (#1256).
 - A public name made to point at your computer (DNS rebinding) no longer counts as you: on the port of a scene without HTTPS, only localhost, an address or a name of your network opens it (#1256).
 - Closing the local network closes every link given before (#1275). Opening it twice at once, or closing it while it opened, left an address open until the scene stopped.
+- Start Local Server: visitors no longer get the hidden files (`.env`, `.git`) of the folder of your page (#1276).
 - A guest can no longer ask for files of a folder next to the scene's whose name starts the same way (#1256).
 - Only a direct connection on this machine counts as the host's own; a connection through any other local proxy does not.
 - Guests can no longer change what the server owns (analysis mode, Agent Flow source, drill-down), take over someone else's share, or send oversized messages.
