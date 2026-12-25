@@ -136,6 +136,24 @@ Every menu clicked one by one, the same analyses from the three hosts, a long se
 - A save in Kubernetes stopped the window of VS Code for 0.3 to 0.5 s. Now nothing passes 0.06 s.
 - VS Code, the IDE and `/code-xr` give the same numbers over the same folder. After 132 analyses, 888 saves and 96 changes of branch, memory is the one of the start and nothing is left running.
 
+## Rounds 9 to 12
+
+Real projects of the languages that had less attention, twelve real web pages, 25 stories of use from start to end in VS Code and Chromium, and two reviews of the fixes since round 8.
+
+| Issue | Area | Fixes |
+|---|---|---|
+| #1480 | Scala 3, Objective-C, Erlang, Godot, Fortran, Dart | 16 |
+| #1481 | DOM visualization | 6 |
+| #1482 | Files, messages and texts | 11 |
+
+- **The DOM visualization froze the browser**: a page of 200 elements blocked it for 34 s, and one of 400 gave no answer. The longest pause is now about 1 s. The header, the main part and the footer were drawn on top of each other.
+- Dependency graph: AFNetworking 0 → 130 imports, SDWebImage 1 → 684, cowboy 6 → 264, base classes of godot-open-rpg 17 → 193.
+- Scala 3 without braces (scalachess): functions with a wrong end 304 → 6, missing 111 → 1. Classes of Fortran stdlib: 316 → 130.
+- Analyze Project (XR) without Deep, on a project with its code in `src/`, opened an empty room. It now says why.
+- A folder that is moved keeps its warnings, in VS Code and in the IDE, and a checkout of thousands of files stays cheap (Kubernetes: 0.8 s of processor).
+- The stories: 25 of 25 end well. The four errors they found are fixed.
+- Reading what each file declares (Java, Kotlin, Scala, C#) costs time: the graph of ktor (2,840 files) goes from 4.0 to 5.3 s. Kubernetes, in Go, does not change.
+
 ## Numbers of round 1
 
 4 shared cores, Linux. Repositories: Django (3,037 source files), Kubernetes (18,487), TypeScript (70,138 files on disk).
@@ -170,7 +188,6 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 - A build that writes sources without a pause delays the update.
 - Two windows that set Python up at once: a computer that sleeps in the middle may let the second one start before the first ends.
 - A tool that rewrites a file every few tenths of a second holds back the function metrics of the others.
-- Scala 3 without braces: a body of several indented lines ends after the first one. It needs a mode of its own in the analyzer.
 - Functions inside a template literal of JavaScript are not counted (the specification makes the template one token).
 - A chart in cylinders disappears if its metric becomes zero in every file while it is open. It comes back with the values.
 - An analysis whose target was deleted shows two raw error messages.
@@ -180,16 +197,19 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 - Small: the `else` of a Swift `guard`, a `do` without braces, a Python function that ends in a nested one, and a regular expression with `&&`.
 - Whoever moves the movie sees the title change only when the chart stops moving. After a frame that fails, the panel can name that frame until the next move.
 - A drill-down whose data file fails to load leaves the table empty until the next jump.
-- Dependency graph: Rust `mod x;` and Objective-C `#import` give no edge, browser scripts without imports no longer reach each other by name, and `./Button` does not find `Button.ios.tsx`. In Vue and Excalidraw some calls are still not the ones the compiler sees.
+- Dependency graph: Rust `mod x;` gives no edge, browser scripts without imports no longer reach each other by name, and `./Button` does not find `Button.ios.tsx`. In Vue and Excalidraw some calls are still not the ones the compiler sees.
 - On Linux, a file with a backslash in its name is missing from the working copy of a comparison.
 - Two functions with the same name and number of parameters: inserting another one above can mark the others as modified.
 - Bars, cylinders and pie keep one element per name (by design); the labels are huge with one or two bars, and negative heights are drawn upwards (BabiaXR).
 - Visualize Data: a field name with `;` is only drawn by Boats, and it does not read CSV.
 - A comparison calls a file unchanged if its edit leaves every metric and its size equal (20 of 295 in mall, reworded comments).
-- When Python fails while a folder is analysed again, nothing says so. The change comes in with the next one.
 - On Windows, an old commit with a file name that Windows forbids would make that revision fail (seen by reading).
-- The README describes the menus of 1.2.1, and says that nothing is downloaded without asking, while the Python set-up installs its packages.
+- The README describes the menus of 1.2.1.
 - `excludedFolders` ignores a path or a pattern without telling. The settings of the paused features do nothing and do not say it.
+- DOM visualization: linked style sheets and images are not loaded, and a page of more than about 670 px goes under the floor.
+- An export opened with a double click, without a server, stays at "still rebuilding its geometry". Its README says that it needs a server.
+- Scala: a second list of parameters on its own line hides the function, and macros confuse the reader. C#: `global using` gives no edges.
+- Closing an analysis in the middle of a comparison can leave some megabytes until the next start.
 
 ## Decisions for the maintainer
 
@@ -208,6 +228,8 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 13. A Shell script shows 0 classes instead of "not supported".
 14. Visualize Data does not work in the published 1.2.1. Waiting for 1.3.0 or publishing a 1.2.2 with that fix is a choice.
 15. **Source code in folders called `log`, `cache`, `build`, `bin`, `env` or `target` is left out, and nothing says so.** Django has 17 such files (`core/cache`), Kubernetes 218. Asking Git which files are tracked would tell them from generated ones, but it is new behaviour.
+16. The model of a page hangs from 2 m, so long pages go under the floor. Raising it, or making it smaller, changes how it looks.
+17. `class_name` with `extends` of Godot counts as two classes, and the structs and enums of Solidity as none.
 
 ## Not verified
 
@@ -224,3 +246,4 @@ To repeat a measurement: `python backend/src/main.py --mode xr --type directory 
 5. Remove the Python environment of Code-XR and let it be set up again.
 6. Visualize Data with a JSON file of your own: the chart is drawn.
 7. Dependency graph of a project you know well: the arrows are the imports of its files.
+8. DOM visualization of a page of yours: it opens without a freeze, with its parts one below another.
