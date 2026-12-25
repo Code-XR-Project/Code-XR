@@ -126,3 +126,15 @@ test('#1266 a sub-agent whose meta file comes after its transcript belongs to it
     await wait(200);
     assert.deepEqual([...actors].sort(), ['agent:old', 'toolu_1']);
 });
+
+test('#1310 a chat is found when Claude Code cut the name of its folder, or wrote it in another case', (t) => {
+    const { home, root, line, options, write } = fixture(t);
+    const chat = (cwd, folder) => write(path.join(home, '.claude', 'projects', folder, 'mine.jsonl'), line({ type: 'user', uuid: 'u', cwd, message: { role: 'user', content: 'Fix it' } }));
+    const encode = (cwd) => cwd.replace(/[^A-Za-z0-9]/g, '-');
+    const long = path.join(root, 'a'.repeat(120), 'b'.repeat(120));
+    chat(long, `${encode(long).slice(0, 200)}-sxi91j`);
+    assert.equal(discoverClaudeCodeSessions(long, options).length, 1);
+    assert.equal(discoverClaudeCodeSessions(path.join(path.dirname(long), 'c'.repeat(120)), options).length, 0);
+    chat(`${root}2`, encode(`${root}2`).toUpperCase());
+    assert.equal(discoverClaudeCodeSessions(`${root}2`, options).length, 1);
+});
