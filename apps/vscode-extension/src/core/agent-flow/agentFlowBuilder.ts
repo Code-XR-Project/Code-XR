@@ -116,17 +116,34 @@ function applySearchHits(steps: MutableStep[], baseByPath: Map<string, AgentFlow
     }
 }
 
+function budgetWarning(shown: number, total: number): string {
+    return `The city shows ${shown} of ${total} files: the largest ones and every file the agent touched.`;
+}
+
+/**
+ * The files of the city, chosen once per session: with more files than the
+ * budget, a file touched later goes to the strip beside the city. Choosing
+ * again would push another file out and move every building.
+ */
 function applyFileBudget(
     baseByPath: Map<string, AgentFlowFileMetrics>,
     touchedPaths: Set<string>,
+    previous: CityLayout | undefined,
     warnings: string[],
 ): AgentFlowFileMetrics[] {
     const baseList = [...baseByPath.values()];
     if (baseList.length <= AGENT_FLOW_FILE_BUDGET) { return baseList; }
+    if (previous) {
+        const kept = previous.basePaths.map((path) => baseByPath.get(path)).filter((file) => file !== undefined);
+        const inCity = new Set(previous.basePaths);
+        const beside = [...touchedPaths].filter((path) => baseByPath.has(path) && !inCity.has(path)).length;
+        warnings.push(budgetWarning(kept.length + beside, baseByPath.size));
+        return kept;
+    }
     const keep = baseList.filter((file) => touchedPaths.has(file.path));
     const rest = baseList.filter((file) => !touchedPaths.has(file.path)).sort((a, b) => b.loc - a.loc);
     const kept = [...keep, ...rest.slice(0, Math.max(0, AGENT_FLOW_FILE_BUDGET - keep.length))];
-    warnings.push(`The city shows ${kept.length} of ${baseByPath.size} files: the largest ones and every file the agent touched.`);
+    warnings.push(budgetWarning(kept.length, baseByPath.size));
     return kept;
 }
 
@@ -140,12 +157,13 @@ function resolveLayout(
         ? [...inBase, ...extraPaths].some((path) => !previous.files.has(path))
         : true;
     if (previous && !missingFromLayout) { return previous; }
-    // Keep the previous order of the extra strip so earlier arrivals stay put.
-    const previousExtra = previous ? extraPaths.filter((p) => previous.files.has(p)) : [];
-    const newExtra = extraPaths.filter((p) => !previousExtra.includes(p));
+    // Every file keeps its place in the strip, whatever order the steps name
+    // them in now (a sub-agent's older steps can land late): new ones go last.
+    const strip = new Set(previous ? [...previous.files.keys()].filter((path) => !inBase.has(path)) : []);
+    for (const path of extraPaths) { strip.add(path); }
     return layoutCity(
         baseList.map((file) => ({ path: file.path, weight: Math.max(1, file.loc) })),
-        [...previousExtra, ...newExtra].map((path) => ({ path, weight: 1 })),
+        [...strip].map((path) => ({ path, weight: 1 })),
         AGENT_FLOW_TABLE,
         true,
     );
@@ -191,13 +209,17 @@ function buildCityFiles(
     warnings: string[],
 ): CityFiles {
     const touchedPaths = collectTouchedPaths(steps, baseByPath);
-    const baseList = applyFileBudget(baseByPath, touchedPaths, warnings);
+    const baseList = applyFileBudget(baseByPath, touchedPaths, input.layout, warnings);
     const inBase = new Set(baseList.map((file) => file.path));
     const extraPaths = [...touchedPaths].filter((path) => !inBase.has(path));
     const layout = resolveLayout(input.layout, baseList, inBase, extraPaths);
 
-    const allPaths = [...baseList.map((file) => file.path), ...extraPaths];
-    const maxLoc = Math.max(1, ...baseList.map((file) => file.loc), ...[...currentByPath.values()].map((file) => file.loc));
+    // The strip in its layout's order, so that a file keeps its index too.
+    const drawnBeside = new Set(extraPaths);
+    const allPaths = [...baseList.map((file) => file.path), ...[...layout.files.keys()].filter((path) => drawnBeside.has(path))];
+    // A loop, not a spread: a huge project would overflow the call stack.
+    let maxLoc = 1;
+    for (const file of [...baseList, ...currentByPath.values()]) { maxLoc = Math.max(maxLoc, file.loc); }
     const files: AgentFlowFile[] = [];
     const indexByPath = new Map<string, number>();
     for (const path of allPaths) {
