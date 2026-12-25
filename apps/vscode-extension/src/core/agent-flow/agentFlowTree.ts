@@ -205,7 +205,7 @@ class StepReplay {
     private transfer({ op, path, to, into, sure }: Extract<TreeOp, { op: 'move' | 'copy' }>): void {
         const files = this.files.inside(path);
         if (path === '' || files.length === 0 && !this.isFile(path, sure)) { return; }
-        const target = files.length > 0 ? this.folderTarget(path, to, into) : this.targetOf(path, to, into, false);
+        const target = this.landing(path, to, into, files.length > 0);
         // Only its letters' case changed: the building is the same.
         if (target === path) { this.known = true; this.touched.add(path); return; }
         if (target.startsWith(`${path}/`)) { this.known = true; return; }
@@ -214,8 +214,9 @@ class StepReplay {
         this.carryFolder(path, target, files.length > 0, op === 'copy');
     }
 
-    private folderTarget(path: string, to: string, into: Into): string {
-        return into !== 'folder' && this.files.endedAs(path, to) ? to : this.targetOf(path, to, into, true);
+    /** Where it lands: what the analysis found later, or else what the command says. */
+    private landing(path: string, to: string, into: Into, isFolder: boolean): string {
+        return into !== 'folder' && this.files.endedAs(path, to) ? to : this.targetOf(path, to, into, isFolder);
     }
 
     /** `mv a.ts lib`, with no file of lib in sight, goes into it all the same; `mv Makefile GNUmakefile` is a new name. */
@@ -300,13 +301,19 @@ function leaveStanding(step: MutableStep, files: StandingFiles, git: GitFiles): 
     for (const path of step.deletedPaths) { files.delete(path); git.removed(path); }
 }
 
+/** The files a step takes away one by one, by their name (`git rm a.ts`, `mv a.ts b.ts`, a patch). */
+const takenByName = (step: MutableStep): string[] =>
+    step.tree === null ? step.deletedPaths : step.tree.flatMap((op) => (op.op === 'remove' || op.op === 'move' ? [op.path] : []));
+
 /**
  * The analysis came after the first steps, so its files are there: what those
- * steps had removed was made again by something that no command names
- * (`rm -rf src/gen && npm run gen`). They are left as never removed.
+ * steps had removed with its folder was made again by something that no
+ * command names (`rm -rf src/gen && npm run gen`). They are left as never
+ * removed. A file that a step took away by its name was meant to go.
  */
 function keepMeasured(steps: readonly MutableStep[], files: StandingFiles, git: GitFiles, base: ReadonlyMap<string, unknown>): void {
-    const back = new Set([...base.keys()].filter((path) => !files.has(path)));
+    const byName = new Set(steps.flatMap(takenByName));
+    const back = new Set([...base.keys()].filter((path) => !files.has(path) && !byName.has(path)));
     if (steps.length === 0 || back.size === 0) { return; }
     for (const path of back) { files.add(path); git.stands(path); }
     for (const step of steps) {

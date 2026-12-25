@@ -116,3 +116,14 @@ test('a folder renamed before the analysis is one folder, not one inside the oth
     assert.deepEqual(names(['core/x.ts']), ['core/x.ts', 'lib/x.ts']);
     assert.deepEqual(names(['core/y.ts', 'core/lib/x.ts']), ['core/lib/x.ts', 'core/y.ts', 'lib/x.ts'], 'there was a core: it went into it');
 });
+
+test('a file taken away by its name is gone, also when the analysis still has it', () => {
+    const patch = { type: 'step', at: T0 + 2000, id: 'p', kind: 'write', tool: 'apply_patch', status: 'done', locations: [{ path: 'b.ts' }], deleted: ['b.ts'] };
+    const shell = (s, id, command) => ({ type: 'step', at: T0 + s * 1000, id, kind: 'write', status: 'done', command });
+    const dataset = build([{ type: 'turn-start', at: T0, prompt: 'x' }, shell(1, 'r', 'git rm a.ts'), patch, shell(3, 'm', 'git mv c.ts d.ts'), shell(4, 'g', 'rm -rf gen && npm run gen')], {
+        base: ['a.ts', 'b.ts', 'c.ts', 'gen/e.ts'], baseMeasuredAt: T0 + 60_000,
+    });
+    const names = (list) => (list ?? []).map((index) => dataset.files[index].path);
+    assert.deepEqual(dataset.steps.map((step) => names(step.deleted)), [['a.ts'], ['b.ts'], ['c.ts'], []]);
+    assert.deepEqual(dataset.steps[2].moves.map(names), [['c.ts', 'd.ts']]);
+});
