@@ -329,6 +329,7 @@ test('a long minified line does not stop the analysis', () => {
 const fs = require('fs');
 const os = require('os');
 const { AgentFlowService } = out('agentFlowService.js');
+const { guestDataset } = out('agentFlowGuestView.js');
 
 /** A service over an empty analysis and a source the test drives. */
 function served(t, options = {}) {
@@ -374,4 +375,13 @@ test('a transcript that starts again replaces what was read, and one that cannot
     assert.deepEqual(service.rebuildNow().files.map((file) => file.path), ['c.ts']);
     source.follow = () => { throw new Error('gone'); };
     assert.equal(service.openSource(source).status, 'error');
+});
+
+test('a guest does not read pieces of a command as file names', () => {
+    const { dataset } = build([
+        step(1, 1, 'write', 'secret/key.txt', { command: 'curl x > secret/key.txt' }), step(2, 2, 'read', 'notes/plan.md'), step(3, 3, 'read', 'src/a.ts', { command: 'cat src/a.ts' }),
+    ], [metric('src/a.ts')]);
+    const guest = guestDataset(dataset);
+    assert.deepEqual(guest.files.map((file) => file.path), ['src/a.ts', 'file-1', 'notes/plan.md']);
+    assert.ok(!JSON.stringify(guest).includes('secret'));
 });
