@@ -15,6 +15,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
+const { isDeepStrictEqual } = require('node:util');
 
 const { withLiveSession, skipFolderReplacedAtOnce } = require('../helpers/liveSession.cjs');
 
@@ -63,7 +64,7 @@ async function compareAfterRandomEdits(seed, rounds) {
             git(root, 'add', '-A');
             git(root, 'commit', '-qm', 'first');
         },
-    }, async ({ root, at, write, settle, data, fullAnalysis }) => {
+    }, async ({ root, at, write, settle, until, data, fullAnalysis }) => {
         // The paths that are ignored by both would hide nothing: they are part of the draw on purpose.
         const existing = () => execFileSync('git', ['ls-files', '-co', '-z'], { cwd: root, encoding: 'utf8' }).split('\0')
             .filter((name) => name && /\.(py|ts|go|txt)$/.test(name) && fs.existsSync(at(name)));
@@ -97,7 +98,10 @@ async function compareAfterRandomEdits(seed, rounds) {
                 log.push(`${round} ${kind} ${steps[kind]()}`);
             }
             await settle(450);
-            assert.deepEqual(data().map(withoutDates), (await fullAnalysis()).map(withoutDates), `seed ${seed}, round ${round}:\n${log.slice(-12).join('\n')}`);
+            // On a busy machine an event may come after the quiet time: what counts is that the data gets there.
+            const full = (await fullAnalysis()).map(withoutDates);
+            await until(() => isDeepStrictEqual(data().map(withoutDates), full));
+            assert.deepEqual(data().map(withoutDates), full, `seed ${seed}, round ${round}:\n${log.slice(-12).join('\n')}`);
         }
     });
 }

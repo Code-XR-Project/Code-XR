@@ -379,7 +379,10 @@ export function createLocalAgent(config: LocalAgentConfig, deps: LocalAgentDeps)
                             terminal.waitForExit().then((exit) => ({ exit })),
                             new Promise<{ exit: null; why: string }>((resolve) => {
                                 timer = setTimeout(() => resolve({ exit: null, why: `timed out after ${seconds}s` }), seconds * 1000);
-                                signal.addEventListener('abort', () => resolve({ exit: null, why: 'stopped by the user' }), { once: true });
+                                const stopped = (): void => resolve({ exit: null, why: 'stopped by the user' });
+                                signal.addEventListener('abort', stopped, { once: true });
+                                // Stop was pressed while the terminal was being opened: that event has already passed.
+                                if (signal.aborted) { stopped(); }
                             }),
                         ]);
                         clearTimeout(timer);

@@ -310,6 +310,38 @@ describe('the sync watcher (#953)', () => {
         assert.equal(runs.length, 3);
     });
 
+    it('looks once more when the store moved during a pass, and not for ever when the agent moves it itself', async () => {
+        let store = 0;
+        let runs = 0;
+        let duringPass = (): void => undefined;
+        const watcher = new ChatSyncWatcher({
+            targets: () => [{ root: '/p' }],
+            enabled: (tool) => Promise.resolve(tool === 'claude'),
+            sync: () => {
+                runs += 1;
+                duringPass();
+                return Promise.resolve();
+            },
+            signature: () => String(store),
+            minIntervalMs: 0,
+            now: () => 1,
+        });
+        duringPass = () => { store += 1; duringPass = () => undefined; };
+        await watcher.tick();
+        assert.equal(runs, 1);
+        await watcher.tick();
+        assert.equal(runs, 2, 'the last message of the tool came after the agent had listed');
+        await watcher.tick();
+        assert.equal(runs, 2);
+
+        store += 1;
+        duringPass = () => { store += 1; };
+        for (let look = 0; look < 6; look++) {
+            await watcher.tick();
+        }
+        assert.equal(runs, 4, 'an agent that writes as it lists is asked once more, not at every look');
+    });
+
     it('logs a failing pass once and tries again only when the store moves', async () => {
         let signature = 'a';
         let now = 0;

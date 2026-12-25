@@ -338,6 +338,21 @@
       return false;
     }
 
+    if (applyToEntities) {
+      var wanted = nextSnapshot.lastKnownGoodMapping || nextSnapshot.selectedByDimension;
+      var drawable = getDrawableMapping(config, chartId, wanted);
+      if (!drawable) {
+        setStatusMessage('Nothing here has a value above zero to size "' + (chart.name || chartId) + '": the chart would be empty.', 'info', 4800);
+        return false;
+      }
+      if (drawable !== wanted) {
+        nextSnapshot = Object.assign({}, nextSnapshot, {
+          selectedByDimension: drawable,
+          lastKnownGoodMapping: cloneMapping(drawable)
+        });
+      }
+    }
+
     if (applyToEntities && !applyChartTypeToEntities(config, chartId, nextSnapshot.lastKnownGoodMapping || nextSnapshot.selectedByDimension)) {
       config.dimensions = previousDimensions;
       state.activeChartId = previousChartId;

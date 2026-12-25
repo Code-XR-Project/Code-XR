@@ -208,7 +208,8 @@ for (const { cleanup, removed, expected } of CLOSE_OUTCOMES) {
         const [confirmation, outcome, ...rest] = fake.messages;
         assert.equal(confirmation.kind, 'warning');
         assert.equal(confirmation.message, 'Close analysis for "app"?');
-        assert.deepEqual(confirmation.items, ['Close Analysis', 'Cancel']);
+        // VS Code adds its own Cancel to a modal: one of ours was a second button with the same name.
+        assert.deepEqual(confirmation.items, ['Close Analysis']);
         assert.equal(`${outcome.kind}: ${outcome.message}`, expected);
         assert.deepEqual(rest, []);
         // Cleanup runs before removal, on the resolved id, then the tree refreshes.

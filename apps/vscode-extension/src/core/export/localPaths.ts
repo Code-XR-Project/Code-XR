@@ -34,6 +34,9 @@ function characterPattern(character: string): string {
     if (!/[\w.\-~]/.test(character)) {
         forms.push(escapeRegExp(encodeURIComponent(character)));
     }
+    if (character === '"') {
+        forms.unshift('\\\\"');
+    }
     if (character > '\u007e') {
         forms.push([...character].flatMap((point) => Array.from({ length: point.length }, (_, index) => `\\\\u${point.charCodeAt(index).toString(16).padStart(4, '0')}`)).join(''));
     }

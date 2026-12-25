@@ -133,6 +133,7 @@ export function keybindingsJsonInput(options: KeybindingsJsonTabOptions): Custom
                 element,
                 focus: () => editor.focus(),
                 onShow: () => editor.layout(),
+                save: write,
                 canClose: () => {
                     if (!dirty() || askedToDiscard) {
                         return true;

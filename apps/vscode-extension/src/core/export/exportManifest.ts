@@ -235,6 +235,23 @@ function relativizeField(record: Record<string, unknown>, key: string): boolean 
     return true;
 }
 
+/** Tells an exported LivePanel page that no server answers it: no live channel, no Git comparison. */
+async function markOfflineLivePanel(destinationPath: string): Promise<boolean> {
+    for (const page of ['directoryAnalysis.html', 'fileAnalysis.html']) {
+        const pagePath = path.join(destinationPath, page);
+        if (!fs.existsSync(pagePath)) {
+            continue;
+        }
+        const original = await fs.promises.readFile(pagePath, 'utf8');
+        const updated = original.replace('window.initialTheme = ', 'window.codexrOfflineExport = true;\n    window.initialTheme = ');
+        if (updated !== original) {
+            await fs.promises.writeFile(pagePath, updated, 'utf8');
+            return true;
+        }
+    }
+    return false;
+}
+
 /**
  * Stamp export-only runtime configuration into the copied HTML. Collaboration
  * remains enabled long enough to load the offline manifest, but live screen
@@ -244,7 +261,7 @@ function relativizeField(record: Record<string, unknown>, key: string): boolean 
 export async function configureOfflineExportHtml(destinationPath: string): Promise<boolean> {
     const indexPath = path.join(destinationPath, 'index.html');
     if (!fs.existsSync(indexPath)) {
-        return false;
+        return markOfflineLivePanel(destinationPath);
     }
     const original = await fs.promises.readFile(indexPath, 'utf8');
     const updateConfig = (

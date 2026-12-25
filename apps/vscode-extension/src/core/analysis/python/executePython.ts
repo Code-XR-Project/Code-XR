@@ -94,6 +94,30 @@ function fileListArguments(files: readonly string[]): { args: string[]; input?: 
         : { args: [...files] };
 }
 
+/** The runs in progress: the window, or the whole host, can close before they end. */
+const running = new Set<cp.ChildProcess>();
+
+function stopRunning(): void {
+    for (const child of running) {
+        child.kill();
+    }
+}
+
+/** Python does not notice that whoever asked is gone: it went on to the end of the project with every core. */
+function endWithHost(child: cp.ChildProcess): void {
+    if (running.size === 0) {
+        process.on('exit', stopRunning);
+    }
+    running.add(child);
+    const forget = () => {
+        if (running.delete(child) && running.size === 0) {
+            process.off('exit', stopRunning);
+        }
+    };
+    child.once('close', forget);
+    child.once('error', forget);
+}
+
 /**
  * Runs the Python backend for a session and returns the JSON it prints.
  */
@@ -439,6 +463,7 @@ export class ExecutePython {
             });
 
             logger.debug(() => `Process spawned with PID: ${childProcess.pid}`);
+            endWithHost(childProcess);
 
             // A launch that is closed or times out kills its analysis instead
             // of leaving Python running for a page nobody will open (LAUNCHER-10).

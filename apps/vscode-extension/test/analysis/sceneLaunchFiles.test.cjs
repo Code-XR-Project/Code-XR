@@ -146,10 +146,10 @@ test('DOM: the served folder holds the page and the runtimes the DOM scene uses'
     });
 });
 
-test('XR of a file with no data stops with a message; a directory with no data opens an empty scene', async () => {
-    const message = 'Python analysis returned no data. Cannot generate XR visualization.';
+test('XR of a file with no functions says so and blames no configuration; a directory with no data opens an empty scene', async () => {
     const file = await launch('XR', 'file', { payload: [] });
-    assert.deepEqual([file.error, file.messages.at(-1)], [message, ['error', `XR Analysis Configuration Error: ${message}`]]);
+    assert.match(file.error, /^\S+ has no functions, and the XR scene of a file draws its functions\. LivePanel can open it\.$/);
+    assert.deepEqual(file.messages, []);
     const directory = await launch('XR', 'directory', { payload: [] });
     assert.deepEqual([directory.error, directory.files['data.json'], directory.messages], [undefined, '[]', []]);
 });

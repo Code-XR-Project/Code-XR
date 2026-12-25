@@ -302,6 +302,39 @@ describe('a chat with a local model through the IDE\'s ACP host (#312)', () => {
         await service.stopAll();
     });
 
+    it('stops a command when Stop is pressed while its terminal is being opened', async () => {
+        const client: ModelClient = {
+            async *stream() {
+                yield { type: 'tool-call', call: { id: 'c1', name: 'run_command', arguments: '{"command":"sleep 60"}' } };
+                yield { type: 'done', stopReason: 'tool-calls' };
+            },
+        };
+        let killed = false;
+        let ended: (() => void) | undefined;
+        const exit = new Promise<void>((resolve) => { ended = resolve; });
+        const connection: AcpConnection = AcpConnection.inProcess(createLocalAgent({ name: 'Local', baseUrl: 'http://127.0.0.1:1/v1', model: 'm' }, { client, listModels: async () => ['m'] }), {
+            onUpdate: () => undefined,
+            requestPermission: () => Promise.resolve({ outcome: { outcome: 'selected', optionId: 'allow' } }),
+            readTextFile: () => Promise.reject(new Error('not used')),
+            writeTextFile: () => Promise.reject(new Error('not used')),
+            async createTerminal() {
+                await connection.cancel(sessionId);
+                await new Promise((resolve) => setTimeout(resolve, 30));
+                return { terminalId: 't1' };
+            },
+            terminalOutput: () => ({ output: '', truncated: false }),
+            waitForTerminalExit: () => exit.then(() => ({ exitCode: null, signal: 'SIGKILL' })),
+            killTerminal() { killed = true; ended?.(); },
+            releaseTerminal: () => undefined,
+        });
+        await connection.initialize();
+        const { sessionId } = await connection.newSession(base, []);
+        const turn = connection.prompt(sessionId, [{ type: 'text', text: 'run it' }]);
+        const late = new Promise<never>((_resolve, reject) => { setTimeout(() => { ended?.(); reject(new Error('the command went on')); }, 3000).unref(); });
+        await Promise.race([turn, late]);
+        assert.equal(killed, true);
+    });
+
     it('shows why a local model failed, not "Internal error" (#573)', async () => {
         const root = path.join(base, 'chat-error', 'project');
         fs.mkdirSync(root, { recursive: true });

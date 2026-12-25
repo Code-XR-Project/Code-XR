@@ -1,6 +1,8 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { JsonKeyValueStore } from '../src/main/core/jsonStore.ts';
@@ -312,6 +314,77 @@ describe('MCP registry: secrets, tool switches, test and log (#710)', () => {
         assert.ok(allOn.tools.every((tool) => tool.enabled));
         await assert.rejects(registry.setToolEnabled(saved.id, 'echo', 'yes'), /Invalid tool switch/);
         await assert.rejects(registry.setToolEnabled('nope', 'echo', true), /Unknown MCP server/);
+        await registry.closeAll();
+    });
+
+    it('goes on after a remote server restarts, and fails a call whose answer is cut', async () => {
+        let session = 'one';
+        const calls: string[] = [];
+        const server = http.createServer((request, response) => {
+            let body = '';
+            request.on('data', (chunk: Buffer) => { body += chunk.toString('utf8'); });
+            request.on('end', () => {
+                const message = (body ? JSON.parse(body) : {}) as { id?: number; method?: string; params?: { name?: string } };
+                if (message.method !== 'initialize' && request.headers['mcp-session-id'] !== session) {
+                    response.writeHead(404).end();
+                    return;
+                }
+                const answer = (result: unknown): void => { response.writeHead(200, { 'Content-Type': 'application/json', 'Mcp-Session-Id': session }).end(JSON.stringify({ jsonrpc: '2.0', id: message.id, result })); };
+                if (message.method === 'initialize') {
+                    answer({ serverInfo: { name: 'remote' } });
+                } else if (message.method === 'tools/list') {
+                    answer({ tools: [{ name: 'say' }, { name: 'cut' }] });
+                } else if (message.params?.name === 'cut') {
+                    response.writeHead(200, { 'Content-Type': 'text/event-stream' }).end(': nothing\n\n');
+                } else if (message.method === 'tools/call') {
+                    calls.push(session);
+                    answer({ content: [{ type: 'text', text: `said in ${session}` }] });
+                } else {
+                    response.writeHead(202).end();
+                }
+            });
+        });
+        await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
+        try {
+            const { registry } = make('restarted');
+            const saved = await registry.save({ name: 'Remote', transport: 'http', url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`, enabled: true });
+            assert.equal(saved.status, 'ready');
+            const [say, cut] = registry.tools();
+            assert.equal(await say?.run({}, context()), 'said in one');
+            session = 'two'; // the server restarted: it does not know the first session
+            assert.equal(await say?.run({}, context()), 'said in two');
+            assert.deepEqual(calls, ['one', 'two']);
+            await assert.rejects(cut?.run({}, context(AbortSignal.timeout(3000))) ?? Promise.resolve(), /lost before it answered/);
+            await registry.closeAll();
+        } finally {
+            server.closeAllConnections();
+            server.close();
+        }
+    });
+
+    it('keeps what another server saved while a command was waiting for approval', async () => {
+        const waiting: { approve?: (yes: boolean) => void } = {};
+        const registry = new McpRegistry({
+            store: new JsonKeyValueStore(path.join(base, 'approval.json')),
+            vault: new KeyVault(path.join(base, 'approval-keys.json'), cipher),
+            cwd: base,
+            env: { PATH: process.env['PATH'] ?? '' },
+            confirmCommands: () => new Promise((resolve) => { waiting.approve = resolve; }),
+        });
+        const remote = { transport: 'http' as const, enabled: false };
+        const first = await registry.save({ ...remote, name: 'First', url: 'https://one.example.invalid/mcp' });
+        const adding = registry.save({ ...fake, enabled: false });
+        await registry.save({ ...remote, name: 'Second', url: 'https://two.example.invalid/mcp' });
+        await registry.remove(first.id);
+        waiting.approve?.(true);
+        await adding;
+        assert.deepEqual(registry.list().map((server) => server.name), ['Second', 'Fake']);
+
+        const importing = registry.importServers(JSON.stringify({ mcpServers: { imported: { command: 'fake-mcp-that-does-not-exist' } } }), ['imported']);
+        await registry.save({ ...remote, name: 'Third', url: 'https://three.example.invalid/mcp' });
+        waiting.approve?.(true);
+        await importing;
+        assert.deepEqual(registry.list().map((server) => server.name), ['Second', 'Fake', 'Third', 'imported']);
         await registry.closeAll();
     });
 

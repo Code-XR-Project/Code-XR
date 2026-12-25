@@ -382,7 +382,16 @@ test('resolveLauncher dispatches every supported kind and refuses the rest by na
 test('cleanup sweeps every folder the launchers write, plus the legacy root', async () => {
     await withOut(async ({ requireOut }) => {
         const { ANALYSIS_STORAGE_FOLDERS, getSweptStorageFolders } = requireOut('core/analysis/launch/storageFolders.js');
-        assert.deepEqual(getSweptStorageFolders(), ['fileAnalysis', 'directoryAnalysis', 'visualizeDOMAnalysis', 'analysis', 'historical-comparisons']);
+        assert.deepEqual(getSweptStorageFolders(), [
+            'fileAnalysis', 'directoryAnalysis', 'visualizeDOMAnalysis', 'analysis',
+            'historical-comparisons', 'dependency-graphs', 'project-evolution', 'export-git',
+        ]);
+
+        // The caches of the other modes write where the table says.
+        for (const file of ['dependencies/dependencyGraphService.ts', 'history/projectEvolutionService.ts', 'export/gitRevisionExporter.ts']) {
+            const source = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'core', ...file.split('/')), 'utf8');
+            assert.match(source, /join\(\s*storageRoot,\s*[A-Z_]+_STORAGE_FOLDER/, file);
+        }
 
         // Every folder name a launcher passes to the pipeline is swept.
         const launcherSources = ['launcherXRAnalysis.ts', 'launcherLivePanel.ts', 'launcherVisualizeDOM.ts']

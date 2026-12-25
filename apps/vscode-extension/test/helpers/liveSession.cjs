@@ -49,7 +49,7 @@ if (args.includes('--target') && args[args.indexOf('--type') + 1] === 'directory
     result = files.sort().slice(0, control.limit || Infinity).map((file) => entry(file, path.relative(root, file)));
     wait(control.fullMs);
 } else if (args.includes('--target')) {
-    result = [entry(args[args.indexOf('--target') + 1], 'x')];
+    result = control.noFunctions ? [] : [entry(args[args.indexOf('--target') + 1], 'x')];
     wait(control.fullMs);
 } else {
     const files = args[0] === '--files-from-stdin' ? JSON.parse(fs.readFileSync(0, 'utf8')) : args;

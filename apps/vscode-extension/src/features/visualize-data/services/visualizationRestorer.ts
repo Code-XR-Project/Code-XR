@@ -179,7 +179,6 @@ export class VisualizationRestorer {
                 `Delete all ${folders.length} stored visualizations? This action cannot be undone.`,
                 { modal: true },
                 'Delete All',
-                'Cancel'
             );
 
             if (confirmResult !== 'Delete All') {

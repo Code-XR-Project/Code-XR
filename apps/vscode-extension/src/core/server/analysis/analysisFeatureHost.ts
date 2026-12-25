@@ -550,7 +550,8 @@ export class AnalysisFeatureHost {
         }
         liveChannelHub.publish(channel, 'historical-updated', {
             sessionId: this.config.analysisSessionId,
-            revision,
+            // Not `revision`: that is the count of the channel, and the envelope wins.
+            comparisonRevision: revision,
         });
     }
 

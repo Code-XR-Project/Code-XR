@@ -5,11 +5,11 @@
 
 import * as vscode from 'vscode';
 import { UnifiedSessionRegistry } from '../../../core/analysis/session/sessionRegistry';
+import { removeSessionFiles } from '../../../core/analysis/session/sessionFiles';
 import { SessionWatcherManager } from '../../../core/analysis/watchers/sessionWatcherManager';
 import { getActiveServerRegistry } from '../../../core/server/registry/activeServerRegistry';
 import { ServerControl } from '../../../core/server/serverControl';
 import { LaunchControl } from '../../../core/analysis/launch/launchControl';
-import * as fs from 'fs';
 import { getLogger } from '../../../platform/logging/sink';
 import type { ActiveServer, RegistryEvent } from '../../../core/server/registry/activeServerModel';
 import type { UnifiedAnalysisSession } from '../../../core/analysis/session/analysisSession';
@@ -72,10 +72,11 @@ export class ServerWatcherIntegration {
         try {
             const sessionRegistry = UnifiedSessionRegistry.getInstance(this.context);
             const session = sessionRegistry.getSession(sessionId);
-            // Only a session that was being served: a launch rolling back (or
-            // one already being closed) undoes its own resources and reports
-            // once, without a second "cleaned up" message.
-            if (!session || session.status !== 'monitoring') {
+            // Only a session that was being served: a launch rolling back
+            // undoes its own resources. Stopping a server from the list closes
+            // its session first, so 'closed' still has its watchers to stop.
+            const wasMonitoring = session?.status === 'monitoring';
+            if (!session || !(wasMonitoring || session.status === 'closed')) {
                 return;
             }
 
@@ -83,7 +84,10 @@ export class ServerWatcherIntegration {
             // stops its watcher (teardown steps are idempotent).
             await LaunchControl.getInstance().close(sessionId);
             await this.stopFileWatcherForSession(sessionId, session.targetPath);
-            await this.cleanupAnalysisFiles(session.outputPath);
+            await removeSessionFiles(session);
+            if (!wasMonitoring) {
+                return; // Who closed it reports it.
+            }
             sessionRegistry.updateSessionStatus(sessionId, 'closed');
 
             void vscode.window.showInformationMessage(
@@ -109,16 +113,6 @@ export class ServerWatcherIntegration {
         }
     }
 
-    private async cleanupAnalysisFiles(outputPath: string): Promise<void> {
-        try {
-            if (outputPath && fs.existsSync(outputPath)) {
-                logger.debug(() => `Cleaning up analysis files at: ${outputPath}`);
-            }
-        } catch (error) {
-            logger.error('Error cleaning up analysis files:', error);
-        }
-    }
-
     public async triggerManualCleanup(sessionId: string): Promise<boolean> {
         try {
             const sessionRegistry = UnifiedSessionRegistry.getInstance(this.context);
@@ -135,7 +129,7 @@ export class ServerWatcherIntegration {
             await LaunchControl.getInstance().close(sessionId);
             await this.stopServerForSession(sessionId);
             await this.stopFileWatcherForSession(sessionId, session.targetPath);
-            await this.cleanupAnalysisFiles(session.outputPath);
+            await removeSessionFiles(session);
             return sessionRegistry.updateSessionStatus(sessionId, 'closed');
         } catch (error) {
             logger.error('Error in manual cleanup:', error);
