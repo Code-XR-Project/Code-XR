@@ -333,7 +333,10 @@ export class DrillDownService {
             reused: dataset.reused,
             message: dataset.rows.length ? '' : empty,
         }));
-        await this.options.activate('drill-down');
+        // A refresh changes the data only: the room may be on another analysis (#1440).
+        if (!quiet) {
+            await this.options.activate('drill-down');
+        }
     }
 
     /** The table keeps what it showed; only the bar reports the failure. A user move also rejects. */
