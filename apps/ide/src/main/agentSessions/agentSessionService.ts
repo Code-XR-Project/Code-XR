@@ -158,6 +158,14 @@ const TERMINAL_FLUSH_MS = 50;
 /** #537: how often the other windows hear which chats' agents moved on (one batched message). */
 const ACTIVITY_BROADCAST_MS = 500;
 
+/** The chat was deleted, left or closed while its agent was starting. */
+class AgentStoppedError extends Error {
+    constructor() {
+        super('The agent was stopped while it was starting.');
+        this.name = 'AgentStoppedError';
+    }
+}
+
 async function isDirectory(dir: string): Promise<boolean> {
     return (await fs.promises.stat(dir).catch(() => null))?.isDirectory() === true;
 }
@@ -720,7 +728,7 @@ export class AgentSessionService {
                 this.emit(live, { type: 'title', title: titleFromPrompt(text) });
             }
             this.sessionsChanged();
-            const agent = await this.ensureAgent(live, window);
+            const agent = await this.agentForTurn(live, window);
             const embedded = agent.init.agentCapabilities?.promptCapabilities?.embeddedContext === true;
             if (message.images.length && agent.init.agentCapabilities?.promptCapabilities?.image !== true) {
                 throw new Error(`${live.state.agentName} does not accept images; the message was not sent.`);
@@ -752,7 +760,9 @@ export class AgentSessionService {
                 live.cancelTimer = null;
             }
             this.refreshForkSupport(live);
-            await this.options.store.saveNow(live.state).catch((error: unknown) => this.options.log?.(`Could not save chat ${live.state.id}: ${errorMessage(error)}`));
+            if (this.isOpen(live)) {
+                await this.options.store.saveNow(live.state).catch((error: unknown) => this.options.log?.(`Could not save chat ${live.state.id}: ${errorMessage(error)}`));
+            }
             this.sessionsChanged();
         }
     }
@@ -768,6 +778,7 @@ export class AgentSessionService {
         live.sendNowCancel ||= !!cancelOptions && typeof cancelOptions === 'object' && (cancelOptions as { sendNow?: unknown }).sendNow === true;
         // ACP: after session/cancel the client answers every pending permission with `cancelled`.
         this.cancelPermissions(live);
+        live.cancelStart?.();
         const agent = live.agent;
         if (!agent) {
             return;
@@ -1342,6 +1353,9 @@ export class AgentSessionService {
             ownerId,
             agent: null,
             starting: null,
+            connecting: null,
+            stops: 0,
+            cancelStart: null,
             turnActive: false,
             cancelRequested: false,
             cancelTimer: null,
@@ -1420,7 +1434,15 @@ export class AgentSessionService {
         }
     }
 
+    /** False once the chat was deleted: a turn that ends later must not write it again. */
+    private isOpen(live: Live): boolean {
+        return this.live.get(live.state.id) === live;
+    }
+
     private emit(live: Live, event: SessionEvent): void {
+        if (!this.isOpen(live)) {
+            return;
+        }
         const updatedAt = this.now();
         if (event.type === 'usage' && event.cost) {
             this.recordCost(live.state, event.cost);
@@ -1528,14 +1550,40 @@ export class AgentSessionService {
         if (live.agent && !live.agent.connection.isClosed) {
             return Promise.resolve(live.agent);
         }
-        live.starting ??= this.startAgent(live, window).finally(() => {
-            live.starting = null;
-        });
+        if (!live.starting) {
+            const starting = this.startAgent(live, window).finally(() => {
+                if (live.starting === starting) {
+                    live.starting = null;
+                }
+            });
+            live.starting = starting;
+        }
         return live.starting;
+    }
+
+    /** The agent a turn talks to. Stop ends the wait at once; the agent goes on starting, for the next message. */
+    private async agentForTurn(live: Live, window: WindowPort): Promise<AgentRuntime> {
+        const cancelled = new Promise<never>((_resolve, reject) => {
+            live.cancelStart = () => reject(new Error('The turn was stopped.'));
+        });
+        if (live.cancelRequested) {
+            live.cancelStart?.();
+        }
+        try {
+            return await Promise.race([cancelled, this.ensureAgent(live, window)]);
+        } finally {
+            live.cancelStart = null;
+        }
     }
 
     private async startAgent(live: Live, window: WindowPort): Promise<AgentRuntime> {
         const { catalog } = this.options;
+        const stops = live.stops;
+        const assertWanted = (): void => {
+            if (live.stops !== stops) {
+                throw new AgentStoppedError();
+            }
+        };
         if (!this.options.spawnAllowed) {
             throw new Error('Agents cannot start in this mode.');
         }
@@ -1574,7 +1622,9 @@ export class AgentSessionService {
         live.agentUserIds.clear();
         live.replayUserIds = [];
         this.resetSubagents(live);
+        assertWanted();
         const connection = this.connectAgent(resolution.launch, workRoot, this.handlersFor(live, terminals));
+        live.connecting = connection;
         connection.onClose((error) => {
             void terminals.disposeAll();
             // #953: the agent may still write the session as it exits (Claude Code records its costs).
@@ -1618,6 +1668,7 @@ export class AgentSessionService {
                     if (isAuthRequiredError(error)) {
                         throw error;
                     }
+                    assertWanted();
                     this.emit(live, { type: 'notice', id: randomUUID(), level: 'info', text: `${definition.name} could not reopen its earlier session (${errorMessage(error)}); it starts a new one and does not remember the earlier messages.` });
                     if (importing) {
                         this.emit(live, { type: 'history', pending: false });
@@ -1642,6 +1693,7 @@ export class AgentSessionService {
             if (previousState !== 'ready') {
                 this.broadcast({ kind: 'agents-changed' });
             }
+            assertWanted();
             const runtime: AgentRuntime = { connection, sessionId, init, terminals };
             live.agent = runtime;
             live.remoteAtStartup = startShared;
@@ -1653,7 +1705,12 @@ export class AgentSessionService {
             return runtime;
         } catch (error) {
             connection.close();
+            assertWanted();
             throw error;
+        } finally {
+            if (live.connecting === connection) {
+                live.connecting = null;
+            }
         }
     }
 
@@ -1931,6 +1988,9 @@ export class AgentSessionService {
     }
 
     private async reportPendingChanges(live: Live, turnId: string): Promise<void> {
+        if (!this.isOpen(live)) {
+            return;
+        }
         const count = await this.hook('afterTurn', () => this.options.afterTurn?.(live.state.id, this.workRoot(live), turnId));
         this.setPendingCount(live, count);
     }
@@ -1952,7 +2012,7 @@ export class AgentSessionService {
 
     /** A chat's agent could not start in the background (no turn was running). */
     private reportStartFailure(live: Live, error: unknown): void {
-        if (!this.live.has(live.state.id)) {
+        if (error instanceof AgentStoppedError) {
             return;
         }
         this.reportFailure(live, error);
@@ -1970,6 +2030,10 @@ export class AgentSessionService {
     /** Stops the chat's agent; resolves once the commands it ran are gone. */
     private stopAgent(live: Live): Promise<void> {
         this.cancelPermissions(live);
+        live.stops++;
+        live.starting = null;
+        live.connecting?.close();
+        live.connecting = null;
         const agent = live.agent;
         live.agent = null;
         live.remoteUser = null;
