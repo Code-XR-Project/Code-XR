@@ -67,16 +67,20 @@ async function openNow(serverId: string, { addresses = lanAddresses(), key: give
         throw new Error(NO_NETWORK);
     }
     const key = given ?? server.lan?.key ?? createNetworkKey();
-    const { port, certificate, problem, names } = await server.serverInstance.openToNetwork(key, addresses.map(({ address }) => address), asked);
+    const opening = await server.serverInstance.openToNetwork(key, addresses.map(({ address }) => address), asked);
     if (closed()) {
         server.serverInstance.closeToNetwork?.();
         throw new Error('The network was closed while the scene was being opened to it.');
     }
-    const at = (host: string): string => `${certificate === 'none' ? 'http' : 'https'}://${host}:${port}/${key}`;
-    const [url, ...others] = addresses.map((entry) => ({ ...entry, url: at(entry.address) }));
-    const link: LanLink = { url: url!.url, key, certificate, named: names.map(at), others, ...(problem ? { problem } : {}) };
+    const link = linkOf(opening, key, addresses);
     registry.updateLanLink(serverId, link);
     return link;
+}
+
+function linkOf({ port, certificate, problem, names }: NetworkOpening, key: string, addresses: readonly LanAddress[]): LanLink {
+    const at = (host: string): string => `${certificate === 'none' ? 'http' : 'https'}://${host}:${port}/${key}`;
+    const [url, ...others] = addresses.map((entry) => ({ ...entry, url: at(entry.address) }));
+    return { url: url!.url, key, certificate, named: names.map(at), others, ...(problem ? { problem } : {}) };
 }
 
 /** The link of a server as it is now; null when it is closed to the network, or this computer is on none. */

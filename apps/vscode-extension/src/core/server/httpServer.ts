@@ -47,6 +47,10 @@ const logger = getLogger('SERVER');
 
 const ROOM_PATH = '/codexr-room';
 const BROADCAST_PATH = '/codexr-broadcast';
+/** What only reads. */
+const READING_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
+/** A page of another site, open in the same browser, may not act here. */
+const isForeignWrite = (req: http.IncomingMessage): boolean => !READING_METHODS.has(req.method ?? 'GET') && !isOwnOrigin(req);
 const SOCKET_PATHS: ReadonlySet<string> = new Set([ROOM_PATH, BROADCAST_PATH, LIVE_CHANNEL_PATH]);
 
 /** What the host learns after removing a participant from the session. */
@@ -562,28 +566,7 @@ export class HttpServer {
         
         logger.debug(() => `${method} ${safeRequestUrl} - Processing request`);
 
-        if (!this.policy.isRemoteRequest(req) && isReboundName(req)) {
-            sendErrorResponse(res, 403, 'Open this scene at localhost, or with the link its host shares.');
-            return;
-        }
-
-        if (!this.isLocal(req) && this.expelled.refuse(req, res)) {
-            return;
-        }
-
-        if (!this.policy.isRequestAuthorized(req, requestUrl)) {
-            sendErrorResponse(res, 404, 'Resource not found');
-            return;
-        }
-
-        const visitor = this.viewOf(req);
-        if (visitor && !visitor.guard(req, res)) {
-            return;
-        }
-
-        // A page of another site, open in the same browser, may not act here.
-        if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS' && !isOwnOrigin(req)) {
-            sendErrorResponse(res, 403, 'Another site may not do this.');
+        if (this.refuse(req, res, requestUrl)) {
             return;
         }
 
@@ -609,6 +592,30 @@ export class HttpServer {
                 logger.error(`${method} ${safeRequestUrl} - Error:`, error);
                 sendErrorResponse(res, 500, 'Internal Server Error');
             });
+    }
+
+    /** Whether who asks may not have this; answered here then. */
+    private refuse(req: http.IncomingMessage, res: http.ServerResponse, requestUrl: string): boolean {
+        if (!this.policy.isRemoteRequest(req) && isReboundName(req)) {
+            sendErrorResponse(res, 403, 'Open this scene at localhost, or with the link its host shares.');
+            return true;
+        }
+        if (!this.isLocal(req) && this.expelled.refuse(req, res)) {
+            return true;
+        }
+        if (!this.policy.isRequestAuthorized(req, requestUrl)) {
+            sendErrorResponse(res, 404, 'Resource not found');
+            return true;
+        }
+        const visitor = this.viewOf(req);
+        if (visitor && !visitor.guard(req, res)) {
+            return true;
+        }
+        if (isForeignWrite(req)) {
+            sendErrorResponse(res, 403, 'Another site may not do this.');
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -660,11 +667,16 @@ export class HttpServer {
         }
 
         // Static files
-        if (this.viewOf(req) && await this.staticAssets.isHiddenFile(url)) {
+        if (await this.isHiddenFrom(req, url)) {
             sendErrorResponse(res, 404, 'File not found');
             return;
         }
         await this.staticAssets.serveStaticFile(req, res, url, rewriteHtml);
+    }
+
+    /** Whether `url` is a hidden file, for a visitor (#1276). */
+    private async isHiddenFrom(req: http.IncomingMessage, url: string): Promise<boolean> {
+        return this.viewOf(req) !== undefined && this.staticAssets.isHiddenFile(url);
     }
 
     /** Somebody on another device of the network (#1203): not this computer, nor a guest of the tunnel, nor a page this computer's person opened as themselves. */

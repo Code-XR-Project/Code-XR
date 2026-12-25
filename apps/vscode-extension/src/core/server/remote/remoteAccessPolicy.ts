@@ -73,13 +73,11 @@ export function isReboundName(req: http.IncomingMessage): boolean {
     if ('encrypted' in req.socket || !isLoopbackAddress(req.socket.remoteAddress)) {
         return false;
     }
-    const match = /^([^:[\]]+)(?::(\d+))?$/.exec(String(req.headers.host || '').toLowerCase().trim());
-    const name = match?.[1].replace(/\.$/, '') ?? '';
-    if (!name.includes('.') || net.isIP(name) || PRIVATE_NAME.test(name)) {
-        return false;
-    }
-    return Number(match?.[2] ?? 80) === req.socket.localPort || !FORWARDING_HEADERS.some((header) => req.headers[header] !== undefined);
+    const [, name = '', port = '80'] = /^([^:[\]]+?)\.?(?::(\d+))?$/.exec(String(req.headers.host).toLowerCase().trim()) ?? [];
+    return isPublicName(name) && (Number(port) === req.socket.localPort || !FORWARDING_HEADERS.some((header) => req.headers[header] !== undefined));
 }
+
+const isPublicName = (name: string): boolean => name.includes('.') && !net.isIP(name) && !PRIVATE_NAME.test(name);
 
 /**
  * Authorization policy for requests arriving through the public tunnel.
