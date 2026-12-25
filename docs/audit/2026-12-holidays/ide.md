@@ -114,3 +114,31 @@ Settings and keyboard shortcuts, connectors and model providers, the chats colum
 
 - The box of the commit message is emptied after a commit, also if something was typed while it ran.
 - Two automations that commit can start each other. The person sets them up, so it is noted and not changed.
+
+## Round 4: VS Code extensions in the IDE
+
+| Issue | Problem | Test |
+|---|---|---|
+| #1367 | Each file watcher of an extension read the whole project again, `node_modules` included; the first save of a file arrived as "created" | `folderWatch.test.ts` |
+| #1367 | The programs an extension brings lost their execute permission on Linux and macOS | `extensions.test.ts` |
+| #1367 | On Windows, removing or updating an extension in use failed half way | `extensions.test.ts`, with a deletion that fails |
+| #1367 | A mistake in the extensions' settings file made the next change write over all of it; with two windows, an extension lost what it stored in the other | `extensionHost.test.ts` |
+| #1367 | A command chosen while its extension was starting "did not exist", or never answered if the host ended | `extensionHost.test.ts`, `extensionHostRestart.test.ts` |
+| #1368 | An answer that the editor did not need any more was never cancelled in the extension | `extensionLanguages.test.ts` |
+| #1368 | Problems and "Go to definition" broke in files with `%` in their names | none: read in the code |
+| #1368 | An extension's tree lost the keyboard focus on each refresh, and a slow old answer replaced a newer one | a real browser, before and after |
+| #1368 | Output of the Node process that is not UTF-8 ended the reading of its log | a Rust test |
+
+### Numbers
+
+| What | Data | Before | After |
+|---|---|---|---|
+| Five file watchers of extensions (#1367) | 40,000 files | 1,650 ms blocked, 354 MB | 4 ms, 76 MB |
+| A context key with a tree open (#1368) | 2,000 rows, 600 commands | 104 ms | 7 ms |
+
+The watchers are ready about 0.4 s later in the background, with no pause over 11 ms.
+
+### Left as it is
+
+- `workspaceContains` looks through at most 20,000 entries at once when the folder opens.
+- An unreadable file of an extension's secrets counts as empty.

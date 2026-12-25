@@ -237,6 +237,8 @@ export const HOST_METHODS = {
     documents: 'documents',
     /** #260 (ProvideRequest) -> the provider's answer as plain data (extensionLanguageProtocol.ts). */
     provide: 'provide',
+    /** The request with this id is not needed any more: its provider's token is cancelled. */
+    cancelProvide: 'cancelProvide',
     /** #261 (ViewRequest) -> answer (extensionViewsProtocol.ts); tree resources are absolute paths. */
     view: 'view',
     /** #261 (WebviewWorkbenchEvent) -> answer (extensionWebviewProtocol.ts). */

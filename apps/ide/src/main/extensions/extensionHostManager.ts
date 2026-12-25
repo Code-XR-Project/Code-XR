@@ -625,10 +625,20 @@ export class ExtensionHostManager implements ActivationSource {
             if (!paths || !connection || !kindOk || typeof request.handle !== 'number' || typeof request.args !== 'object' || request.args === null) {
                 return null;
             }
-            const inward: ProvideRequest = { handle: request.handle, kind: request.kind, path: paths.toAbsolute(request.path), args: paths.inward(request.args) as ProvideRequest['args'] };
+            const inward: ProvideRequest = {
+                handle: request.handle, kind: request.kind, path: paths.toAbsolute(request.path), args: paths.inward(request.args) as ProvideRequest['args'],
+                ...(typeof request.requestId === 'number' ? { requestId: request.requestId } : {}),
+            };
             await connection.ready;
             const result = await connection.rpc.request(HOST_METHODS.provide, inward);
             return paths.outward(result);
+        });
+        handle(EXTENSION_IPC_CHANNELS.extensionsCancelProvide, async (event, requestId) => {
+            const connection = this.hosts.get(event.sender.id);
+            if (connection && typeof requestId === 'number') {
+                await connection.ready;
+                connection.rpc.notify(HOST_METHODS.cancelProvide, requestId);
+            }
         });
         handle(EXTENSION_IPC_CHANNELS.extensionsView, async (event, raw) => {
             const request = parseViewRequest(raw);
