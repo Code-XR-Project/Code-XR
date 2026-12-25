@@ -84,8 +84,8 @@
   },
   "informational": {
     "src.files": 587,
-    "src.lines": 100608,
-    "src.functions": 8906,
+    "src.lines": 100828,
+    "src.functions": 8945,
     "src.unreachableLines": 2713,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -262,7 +262,7 @@
       },
       {
         "file": "src/core/server/collaboration/collaborationRoomServer.ts",
-        "lines": 838
+        "lines": 839
       },
       {
         "file": "src/core/export/exportManifest.ts",
@@ -290,7 +290,7 @@
       },
       {
         "file": "src/core/remote-access/remoteAccessManager.ts",
-        "lines": 554
+        "lines": 556
       }
     ]
   },
