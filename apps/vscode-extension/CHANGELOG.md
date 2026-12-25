@@ -375,6 +375,11 @@
   - New files no longer stay at zero when an update fails.
   - Closing an analysis during an update shows no error and leaves nothing running.
   - The progress message no longer shows pieces of internal data.
+- **Functions in modern code**, checked against real projects in the supported languages (some numbers change):
+  - Code-XR finds the functions it missed, drops the ones it invented and ends each one on its own last line. The largest changes are in Erlang, Zig, Ruby, C#, Dart and TypeScript.
+  - Quotes and braces inside a string, a regular expression or a here-document no longer move the functions after it.
+  - Classes, records and other types are counted whatever their modifiers, such as `private static class`, `public struct` or `final case class`.
+  - Perl documentation (`=pod`) and Lua comments after code count as comment lines.
 
 #### Removed
 
