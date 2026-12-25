@@ -30,11 +30,12 @@ export function send(peer: CollaborationPeer, payload: Record<string, unknown>):
     }
 }
 
-export function sendError(peer: CollaborationPeer, code: string, message: string): void {
+/** `messageType`: the message refused, for the panel that sent it (`onRefused` of the page's client). */
+export function sendError(peer: CollaborationPeer, code: string, message: string, messageType?: string): void {
     send(peer, {
         type: 'error',
         roomId: peer.roomId || undefined,
-        payload: { code, message },
+        payload: { code, message, ...(messageType ? { messageType } : {}) },
     });
 }
 

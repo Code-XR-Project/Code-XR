@@ -462,6 +462,7 @@ export class CollaborationRoomServer {
                 peer,
                 'application-message-failed',
                 error instanceof Error ? error.message : String(error),
+                message.type,
             );
         }
     }
@@ -555,14 +556,14 @@ export class CollaborationRoomServer {
         const room = this.registry.getRoomForPeer(peer);
         const actor = room?.participants.get(participantIdOf(peer));
         if (!room || !actor || !audience.isAdministrator({ local: peer.local, role: actor.role })) {
-            sendError(peer, 'forbidden', 'Only the host can transfer the host role.');
+            sendError(peer, 'forbidden', 'Only the host can transfer the host role.', 'host-transfer');
             return;
         }
 
         const targetPeerId = normalizeId(payload.peerId || payload.targetPeerId);
         const target = room.participants.get(targetPeerId);
         if (!target || target.role === 'host') {
-            sendError(peer, 'invalid-participant', 'Select a connected guest to transfer the host role.');
+            sendError(peer, 'invalid-participant', 'Select a connected guest to transfer the host role.', 'host-transfer');
             return;
         }
 
@@ -579,7 +580,7 @@ export class CollaborationRoomServer {
         const room = this.registry.getRoomForPeer(peer);
         const actor = room?.participants.get(participantIdOf(peer));
         if (!room || !actor || !audience.isAdministrator({ local: peer.local, role: actor.role })) {
-            sendError(peer, 'forbidden', 'Only the host can remove a participant.');
+            sendError(peer, 'forbidden', 'Only the host can remove a participant.', 'participant-kick');
             return;
         }
 
@@ -587,7 +588,7 @@ export class CollaborationRoomServer {
         const targetParticipant = room.participants.get(targetPeerId);
         // Nor may anybody put out the person whose computer this is.
         if (!targetParticipant || targetPeerId === actor.peerId || targetPeerId === localParticipantOf(room)) {
-            sendError(peer, 'invalid-participant', 'The selected participant cannot be removed.');
+            sendError(peer, 'invalid-participant', 'The selected participant cannot be removed.', 'participant-kick');
             return;
         }
 
