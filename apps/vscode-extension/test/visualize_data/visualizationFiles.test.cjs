@@ -15,6 +15,12 @@ const { createFakeVscode, withFakeVscode, fakeExtensionContext } = require('../h
 
 const extensionPath = path.resolve(__dirname, '..', '..');
 
+/** The charts and fields that the controller of the scene offers. */
+function controllerOf(folder) {
+    const html = fs.readFileSync(path.join(folder, 'index.html'), 'utf8');
+    return JSON.parse(/<script id="codexr-tooling-config-xr-mapping-ui"[^>]*>(.*?)<\/script>/s.exec(html)[1]);
+}
+
 /** What a launch of bars over `city` and `people` leaves in the folder of the visualization. */
 async function launchBars(data, inspect) {
     const context = { ...fakeExtensionContext(), extensionPath };
@@ -39,7 +45,7 @@ async function launchBars(data, inspect) {
             assert.deepEqual(result, { success: true });
         });
 
-        inspect(target);
+        await inspect(target);
     } finally {
         context.cleanup();
         fs.rmSync(folder, { recursive: true, force: true });
@@ -53,10 +59,31 @@ test('the page of a visualization finds every script it loads, and the fields of
         assert.ok(wanted.includes('xrChartMappingUiRuntime.js'), 'the runtime that feeds the chart is loaded');
         assert.deepEqual(wanted.filter((name) => !fs.existsSync(path.join(target, name))), []);
 
-        const config = JSON.parse(/<script id="codexr-tooling-config-xr-mapping-ui"[^>]*>(.*?)<\/script>/s.exec(html)[1]);
+        const config = controllerOf(target);
         assert.deepEqual(config.dimensions.map(({ id, currentField }) => [id, currentField]), [['x_axis', 'city'], ['height', 'people']]);
         assert.deepEqual(config.dimensions[1].fields, ['people']);
     });
+});
+
+test('a visualization stored without its scripts gets them when it is opened again', async () => {
+    const context = { ...fakeExtensionContext(), extensionPath };
+    await launchBars([{ city: 'Madrid', people: 3 }], async (target) => {
+        // What 1.2.1 left: the page and the data only, and a page that knows no fields.
+        const html = fs.readFileSync(path.join(target, 'index.html'), 'utf8')
+            .replace(/<script id="codexr-tooling-config-xr-mapping-ui".*?<\/script>/s, '');
+        fs.rmSync(target, { recursive: true });
+        fs.mkdirSync(target);
+        fs.writeFileSync(path.join(target, 'index.html'), html);
+        fs.writeFileSync(path.join(target, 'data.json'), '[{"city":"Madrid","people":3}]');
+        await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+            requireOut('core/server/launchServerWithFile.js').launchServerWithFile = async () => ({ success: true });
+            const { VisualizationRestorer } = requireOut('features/visualize-data/services/visualizationRestorer.js');
+            await new VisualizationRestorer(context).launchVisualization({ name: 'cities', folderPath: target, indexPath: path.join(target, 'index.html'), isValid: true });
+        });
+        assert.ok(fs.existsSync(path.join(target, 'xrChartMappingUiRuntime.js')));
+        assert.deepEqual(controllerOf(target).dimensions.map(({ id, currentField }) => [id, currentField]), [['x_axis', 'city'], ['height', 'people']]);
+        assert.equal(JSON.parse(fs.readFileSync(path.join(target, 'data.json'), 'utf8'))[0].treePath, 'Madrid');
+    }).finally(() => context.cleanup());
 });
 
 test('every row of the data has its own place in the tree the boats are built from', async () => {
