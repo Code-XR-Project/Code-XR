@@ -501,9 +501,7 @@
     if (bubble.label) {
       kit().setFont(ctx, SMALL_EM, 600);
       ctx.fillStyle = message.draft ? kit().COLORS.accent : kit().COLORS.muted;
-      ctx.textAlign = person ? 'right' : 'left';
-      kit().write(ctx, bubble.label, person ? bubble.x + bubble.width : bubble.x, bubble.top + 0.08);
-      ctx.textAlign = 'left';
+      kit().write(ctx, bubble.label, person ? bubble.x + bubble.width : bubble.x, bubble.top + 0.08, person ? 'right' : 'left');
     }
     if (!message.status) {
       ctx.fillStyle = message.draft ? COLORS.draft : person ? COLORS.person : COLORS.agent;

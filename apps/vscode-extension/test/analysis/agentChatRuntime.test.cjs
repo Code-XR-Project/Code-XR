@@ -212,3 +212,8 @@ test('a long message of a chat still at work is read from its start, not from th
     panel.show([said('person', LONG, 3)]);
     assert.ok(Math.abs(panel.state.scroll - panel.end()) < 1e-9, 'under what the person said, it is the news');
 });
+
+test('the name over a person\'s message ends at its right edge instead of running out of the panel', () => {
+    const { texts } = drawnPanel([said('person', 'Hi', 1, { name: 'Maximiliano' }), said('agent', 'Hello', 2, { name: 'Claude' })]);
+    assert.deepEqual(texts.filter(({ text }) => ['Maximiliano', 'Claude'].includes(text)).map(({ align }) => align), ['right', 'left']);
+});
