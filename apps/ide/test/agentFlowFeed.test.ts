@@ -191,6 +191,14 @@ describe('Agent Flow feed of the IDE chats', () => {
         now = start + 12_000;
         feed.onEvent(info, { type: 'tool', id: 't3', toolKind: 'read', status: 'completed' });
         assert.deepEqual(follow(agentFlowSourceId('s-clock'), root).map((event) => event.at - start), [10_000, 10_000, 10_000, 12_000]);
+        // The same when the chat is read from what was stored.
+        const at = (offset: number) => new Date(start + offset).toISOString();
+        const stored = state('s-clock-2', root, [
+            { kind: 'user', id: 'u1', text: 'one', at: at(10_000) }, { kind: 'user', id: 'u2', text: 'two', at: at(-60_000) },
+        ]);
+        feed.onEvent({ state: stored, root, workRoot: root }, { type: 'status', status: 'idle' });
+        const times = follow(agentFlowSourceId('s-clock-2'), root).map((event) => event.at);
+        assert.deepEqual(times, [...times].sort((a, b) => a - b));
         feed.dispose();
     });
 

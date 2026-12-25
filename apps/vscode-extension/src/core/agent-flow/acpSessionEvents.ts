@@ -263,8 +263,9 @@ export class AcpSessionEventMapper {
     private readonly owners = new Map<string, string>();
     /** The command line of each shell tool, kept for the update that brings its output. */
     private readonly commands = new Map<string, RawCommand>();
-    /** The searches whose terminal ended with "nothing found": an answer, whatever the tool's status says. */
-    private readonly foundNone = new Set<string>();
+    /** How each terminal ended, and the command each tool ran in one: a stored chat says it in the tool, a live one apart (sometimes first). */
+    private readonly terminalExits = new Map<string, number>();
+    private readonly exits = new Map<string, number>();
     /** The tool each open permission request is for, and the tools the person rejected. */
     private readonly askedFor = new Map<string, string>();
     private readonly rejected = new Set<string>();
@@ -295,13 +296,20 @@ export class AcpSessionEventMapper {
     }
 
     private terminalOutput(output: AcpEventOf<'terminal-output'>, at: number): AgentTraceEvent[] {
+        if (output.exitCode === undefined || output.exitCode === null) { return []; }
+        this.terminalExits.set(output.terminalId, output.exitCode);
         const toolId = this.terminals.get(output.terminalId);
-        if (!toolId || output.exitCode === undefined || output.exitCode === null) { return []; }
-        if (foundNothing(this.commands.get(toolId)?.line ?? '', output.exitCode)) { this.foundNone.add(toolId); }
+        if (!toolId) { return []; }
+        this.exits.set(toolId, output.exitCode);
         return [{
             type: 'step', at, id: toolId, kind: 'execute', exitCode: output.exitCode,
-            status: output.exitCode === 0 || this.foundNone.has(toolId) ? 'done' : 'failed',
+            status: output.exitCode === 0 || this.foundNone(toolId) ? 'done' : 'failed',
         }];
+    }
+
+    /** A search that ended with "nothing found": an answer, whatever its tool's status says. */
+    private foundNone(toolId: string): boolean {
+        return foundNothing(this.commands.get(toolId)?.line ?? '', this.exits.get(toolId) ?? 0);
     }
 
     private permission(ask: AcpEventOf<'permission'>, at: number): AgentTraceEvent {
@@ -349,6 +357,8 @@ export class AcpSessionEventMapper {
                 readDiff(content, summary);
             } else if (content.type === 'terminal') {
                 this.terminals.set(content.terminalId, event.id);
+                const exit = content.exitCode ?? this.terminalExits.get(content.terminalId);
+                if (exit !== undefined) { this.exits.set(event.id, exit); }
             }
         }
         return summary;
@@ -383,10 +393,12 @@ export class AcpSessionEventMapper {
     private withKnown(step: StepEvent): StepEvent {
         const owner = this.owners.get(step.id);
         if (owner) { step.actor = owner; step.subagent = true; }
+        const exitCode = this.exits.get(step.id);
+        if (exitCode !== undefined) { step.exitCode = exitCode; }
         const cwd = this.commands.get(step.id)?.cwd;
         if (cwd) { step.cwd = cwd; }
         if (this.rejected.has(step.id)) { step.notRun = true; }
-        if (step.status === 'failed' && this.foundNone.has(step.id)) { step.status = 'done'; }
+        if (step.status === 'failed' && this.foundNone(step.id)) { step.status = 'done'; }
         return step;
     }
 

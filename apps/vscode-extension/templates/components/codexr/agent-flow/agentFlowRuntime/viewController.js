@@ -203,6 +203,8 @@
     var workers = workersAt(v.timeline, cityState.stepIndex);
     v.workerInfo = workers;
     syncAccordion(v, cityState, animate);
+    // A seek opens or folds a building at once: the proposals' frames go with its floors.
+    if (refactorState.markers.length) { renderRefactorMarkers(v); }
     if (animate) {
       var hopMs = hopDuration(cityState.stepIndex);
       state.playback?.hopStarted();

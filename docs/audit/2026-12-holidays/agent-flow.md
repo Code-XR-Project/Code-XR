@@ -80,6 +80,8 @@ What a frame costs, with 900 buildings (milliseconds of script, headless browser
 
 The length of the session hardly changes it and nothing leaks after opening and closing sessions, so nothing was rewritten. A headset has about 11 ms for each frame at 90 Hz: x8 with 900 buildings may go over it there (an estimate, not measured).
 
+A reviewer who had not written the fixes found nine more cases around them; six are fixed (renames of two files in one command, a chat of the IDE opened again, two functions of the same name when the city is built again, a carried function put back without a word, frames after a seek, paths after a flag). The ones about shell commands wait for #1369, which changes the same files.
+
 ## Open points of all rounds
 
 ### Suspicions, not reproduced
@@ -89,6 +91,7 @@ The length of the session hardly changes it and nothing leaks after opening and 
 - A process id that another program takes over keeps LIVE on.
 - `touch` or `cp` over a file that exists, as the first thing done to it, marks it as created.
 - An edit made while a slow analysis runs may be counted twice in the session's change of lines (seen with made-up times only).
+- After `@`, a replay without paths hides only the usual folders of a system: `file@/data/me/x` stays, because `@/components/x` is an import.
 - `cp a.ts n.ts && rm tmp.py` in one line is read as `tmp.py` moved to `n.ts`.
 - An open "move function" card may go without a word when a live update moves the city.
 - A finished session whose only download fails is not asked for again until the room changes.

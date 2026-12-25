@@ -74,14 +74,15 @@ export function replayRejectionText(reason: ReplayRejection): string {
 // A path that starts at a root: `/home/me/x`, `C:\Users\me`, `~/x`,
 // `file:///x`, `\\server\share`. It must start a word (so `src/a.ts` and the
 // `//host` of a URL never match) or follow a redirection, an operator or a
-// quote (`2>/home/me/x`). After any other sign or a flag (`@/home/me/x`,
-// `-I/home/me/x`) only a folder that systems have at their root counts:
+// quote or a flag (`2>/home/me/x`, `-I/data/inc`). After any other sign
+// (`@/home/me/x`) only a folder that systems have at their root counts:
 // `@/components/x` is an import. It is only taken out when it has two segments
 // or more.
-const ABSOLUTE_PATH = /(^|[\s"'`“”‘«(\[{<>=,;:&|]|(?<!#)[^\w\s./\\#*$%)}\]~-](?=(?:file:\/\/)?(?:\\\\|~[\\/]|[A-Za-z]:[\\/]|\/(?:home|Users|root|tmp|var|private|opt|usr|etc|mnt|media|srv|Volumes|workspaces?)\/))|(?<=^|[\s"'`(\[{=,])-[A-Za-z]+(?=(?:file:\/\/)?(?:\\\\|~[\\/]|[A-Za-z]:[\\/]|\/(?:home|Users|root|tmp|var|private|opt|usr|etc|mnt|media|srv|Volumes|workspaces?)\/)))((?:file:\/\/)?(?:\\\\(?=[^\\/\s])|(?:~|[A-Za-z]:)?[\\/](?![\\/\s]))[^\s"'`“”«»<>|]*)/g;
+const ABSOLUTE_PATH = /(^|[\s"'`“”‘«(\[{<>=,;:&|]|(?<!#)[^\w\s./\\#*$%)}\]~-](?=(?:file:\/\/)?(?:\\\\|~[\\/]|[A-Za-z]:[\\/]|\/(?:home|Users|root|tmp|var|private|opt|usr|etc|mnt|media|srv|Volumes|workspaces?)\/))|(?<=^|[\s"'`(\[{=,])-[A-Za-z]+(?=(?:file:\/\/)?(?:\\\\|~[\\/]|[A-Za-z]:[\\/]|\/)))((?:file:\/\/)?(?:\\\\(?=[^\\/\s])|(?:~|[A-Za-z]:)?[\\/](?![\\/\s]))[^\s"'`“”«»<>|]*)/g;
 // A folder name with a space in it (`C:\Users\Ana Lopez\Desktop`): the word
-// after the space carries on the path when a separator follows it.
-const PATH_CONTINUATION = /^ [^\s"'`<>|\\/]+[\\/][^\s"'`<>|]*/;
+// after the space carries on the path when a separator follows it, unless it
+// is a flag with its own path (`-L/data/lib`).
+const PATH_CONTINUATION = /^ (?!-[A-Za-z]+[\\/])[^\s"'`<>|\\/]+[\\/][^\s"'`<>|]*/;
 const TRAILING_PUNCTUATION = /[.,;:)\]}]+$/;
 const FILE_NAME = /^[^.\s][^\s]*\.[A-Za-z0-9]{1,8}$/;
 

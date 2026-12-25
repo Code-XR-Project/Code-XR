@@ -84,9 +84,9 @@
   },
   "informational": {
     "src.files": 596,
-    "src.lines": 102667,
-    "src.functions": 9208,
-    "src.unreachableLines": 2767,
+    "src.lines": 102735,
+    "src.functions": 9224,
+    "src.unreachableLines": 2780,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -265,7 +265,7 @@
       },
       {
         "file": "src/core/export/exportManifest.ts",
-        "lines": 751
+        "lines": 752
       },
       {
         "file": "src/core/history/gitRepositoryService.ts",
