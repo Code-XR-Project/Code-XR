@@ -28,6 +28,7 @@ if str(TOOLS_DIR) not in sys.path:
 from directory_scan_utils import is_analyzable_file_path, scan_directory_files_for_analysis
 from metric_language_contract import get_metric_language, get_metric_language_names
 from source_text import read_source_text
+from source_text import source_lines as split_lines
 from tree_sitter_parsers import grammar_for
 from tree_sitter_parsers import is_available as parser_available
 
@@ -364,7 +365,7 @@ def _build_file_dependency_snapshot(file_path: str, text: str) -> tuple[dict[str
         from file_analysis_engine import build_file_snapshot
         snapshot = build_file_snapshot(file_path)
         language = str(snapshot.get("language") or get_metric_language(file_path))
-        source_lines = text.splitlines()
+        source_lines = split_lines(text)
         existing = {
             (str(item.get("functionName") or ""), int(item.get("lineStart", 0) or 0))
             for item in snapshot.get("functions", [])
@@ -389,7 +390,7 @@ def _build_file_dependency_snapshot(file_path: str, text: str) -> tuple[dict[str
         language = get_metric_language(file_path)
         functions = []
         classes = []
-        source_lines = text.splitlines()
+        source_lines = split_lines(text)
         for line_number, line in enumerate(source_lines, start=1):
             class_match = re.search(
                 r'\b(?:class|interface|trait|struct|record|enum)[ \t]+([A-Za-z_]\w*)',
@@ -657,7 +658,7 @@ def analyze_file_dependencies(
     text, warning = _read_text(target)
     snapshot, snapshot_warning = _build_file_dependency_snapshot(target, text)
     language = str(snapshot.get("language") or get_metric_language(target))
-    source_lines = text.splitlines()
+    source_lines = split_lines(text)
     module_id = _node_id("symbol", f"{relative.lower()}\0module")
     nodes: list[dict[str, object]] = [{
         "id": module_id,
@@ -960,7 +961,7 @@ def _extract_file_targets(
         target
         for target in [*structured_targets, *_extract_targets(text, language)]
     })
-    total_lines = len(text.splitlines())
+    total_lines = len(split_lines(text))
     return targets, parser_available, content_hash, total_lines
 
 
