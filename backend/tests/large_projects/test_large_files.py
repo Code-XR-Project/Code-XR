@@ -54,6 +54,10 @@ class LargeFileTests(unittest.TestCase):
     def test_many_blank_lines(self):
         self.assert_linear('blank.go', lambda k: 'package a\n' + '\n' * (k * 6000) + 'type A struct {}\n')
 
+    def test_continued_lines_of_fortran(self):
+        self.assert_linear('blanks.f90', lambda k: 'type, ' + '&  ' * (k * 2) + '\n')
+        self.assert_linear('lines.f90', lambda k: 'type, &\n' * (k * 1500))
+
 
 class MatchedLinesTests(unittest.TestCase):
     def test_comment_and_class_lines_are_the_right_ones(self):
