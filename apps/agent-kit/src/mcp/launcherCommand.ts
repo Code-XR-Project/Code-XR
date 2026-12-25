@@ -11,11 +11,11 @@ import type { KitRuntime, MeasuredTurn, RuntimeStatus } from '../runtime/kitRunt
 import { defaultExportFolder } from '../runtime/sceneExport';
 import type { SceneLinkRequest } from '../runtime/sceneLink';
 import type { ShareNews, ShareStatus } from '../runtime/sceneShare';
-import { normalizeSettings, type KitSettings, type SettingValue } from '../settings/kitSettings';
+import { launchFingerprint, normalizeSettings, type KitSettings, type SettingValue } from '../settings/kitSettings';
 import { chatsOf, failedClause, keptClause } from '@codexr/core/agent-flow/claudeCodeChats';
 import { cleanChats } from './cleanChats';
 import { runConfig, showValue } from './launcherConfig';
-import { describeHeadset, describeSharing, runShare, SHARE_USAGE, shareLine } from './launcherShare';
+import { describeHeadset, describeSharing, runShare, SHARE_ENDED, SHARE_USAGE, SHARE_WILL_END, shareLine } from './launcherShare';
 import { completionTable } from './launcherCompletion';
 import { helpText, hotspotsText, isCommand, matchFile, metricsText, turnText } from './launcherReports';
 import { sessionOf, unquote } from '../cli/typedText';
@@ -214,6 +214,7 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
         const { openBrowser, firstView, pointing } = options.runtime.currentSettings();
         const inAgentFlow = firstView !== 'city';
         const view = { ...(inAgentFlow ? { view: 'agent-flow' as const, follow: request.sessionId ?? 'current' } : {}), open: openBrowser !== false };
+        const before = (await options.runtime.status()).share;
         let scene: SceneInfo;
         try {
             const open = await options.runtime.openScene(view).catch((error: unknown) => {
@@ -258,7 +259,8 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
         }
         const opened = describeOpened(scene, waiting);
         const sharing = await describeSharing(options.runtime);
-        return { text: `${opened}\n\n${sharing}`, ...(note ? { note } : {}) };
+        const ended = before && !(await options.runtime.status()).share ? `\n${SHARE_ENDED}` : '';
+        return { text: `${opened}${ended}\n\n${sharing}`, ...(note ? { note } : {}) };
     };
 
     const clean = (request: LauncherRequest, agreed: boolean): LauncherAnswer => {
@@ -343,9 +345,9 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
         }
         const after = { ...before, ...answer.set };
         await options.runtime.applySettings(after);
-        const { headset } = await options.runtime.status();
+        const { headset, share } = await options.runtime.status();
         if (!headset || !changesNetwork(before, after)) {
-            return answer;
+            return share && launchFingerprint(before) !== launchFingerprint(after) ? { ...answer, text: `${answer.text}\n${SHARE_WILL_END}` } : answer;
         }
         // At once, on the same port: two links that differ in the certificate only confuse.
         const access = await options.runtime.openForHeadset();
