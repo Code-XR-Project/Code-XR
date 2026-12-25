@@ -6,6 +6,7 @@ import { UnifiedSessionRegistry } from '../analysis/session/sessionRegistry';
 import { decorateDirectoryEntries } from './gitAnalysisShared';
 import { CachedPayload, GitAnalysisSessionContext } from './gitAnalysisSessionContext';
 import { JobRunner, JobTicket } from '../analysis/launch/jobRunner';
+import { entriesHaveMetricChanges } from './historicalEntryChanges';
 import { describeComparisonStatus } from './historicalComparisonStatus';
 import { GitRepositoryService } from './gitRepositoryService';
 import { GitAnalysisSourceCatalog } from './gitAnalysisEligibility';
@@ -65,21 +66,6 @@ export function describeHistoricalComparisonError(error: unknown): string {
     const raw = error instanceof Error ? error.message : String(error);
     return `The analysis failed (${raw}).`;
 }
-
-/**
- * What the row of a function says of its file (build_file_payload in
- * file_analysis_engine.py): one changed function changes them in every row.
- * Mirrored in offlineGitData.js.
- */
-const FILE_FACTS_OF_A_FUNCTION = new Set([
-    'totalLines', 'codeLines', 'commentLines', 'blankLines', 'commentRatio', 'codeRatio', 'blankRatio',
-    'classCount', 'functionCount', 'maxComplexity', 'cyclomaticComplexityNumber',
-    'cyclomaticComplexityDensity', 'highComplexityFunctions', 'criticalComplexityFunctions',
-    'averageFunctionParameters', 'maxFunctionParameters', 'averageFunctionLines', 'maxFunctionLines',
-    'averageFunctionNestingDepth', 'maxFunctionNestingDepth', 'averageCognitiveComplexity',
-    'maxCognitiveComplexity', 'averageMaintainabilityIndex', 'minMaintainabilityIndex',
-    'totalHalsteadVolume', 'totalHalsteadBugs', 'fileSizeBytes',
-]);
 
 export class HistoricalComparisonService {
     private readonly gitService: GitRepositoryService;
@@ -400,7 +386,7 @@ export class HistoricalComparisonService {
             const rightEntry = rightByKey.get(key);
             if (!rightEntry) {
                 removed += 1;
-            } else if (this.entriesHaveMetricChanges(leftEntry, rightEntry, session)) {
+            } else if (entriesHaveMetricChanges(leftEntry, rightEntry, session)) {
                 modified += 1;
             } else {
                 unchanged += 1;
@@ -436,60 +422,8 @@ export class HistoricalComparisonService {
         const rightByKey = new Map(right.map((entry) => [String(entry.comparisonKey || ''), entry]));
         return [...leftByKey].filter(([key, leftEntry]) => {
             const rightEntry = rightByKey.get(key);
-            return rightEntry !== undefined && this.entriesHaveMetricChanges(leftEntry, rightEntry, session);
+            return rightEntry !== undefined && entriesHaveMetricChanges(leftEntry, rightEntry, session);
         }).map(([key]) => key);
-    }
-
-    /** Whether the code of the entry changed. In a file comparison the entry is a function. */
-    private entriesHaveMetricChanges(
-        left: Record<string, unknown>,
-        right: Record<string, unknown>,
-        session: UnifiedAnalysisSession,
-    ): boolean {
-        const ignored = new Set([
-            'comparisonKey',
-            'filePath',
-            'treePath',
-            'timestamp',
-            'status',
-            'lineStart',
-            'lineEnd',
-            'fileName',
-            'functionName',
-            'relativePath',
-            // Facts about the copy that was read, not about its code: when the
-            // file was written, and its git heat, which a snapshot outside the
-            // repository never has. With them every file of a clean working
-            // copy counted as modified.
-            'modifiedAtMs',
-            'modifiedAtIso',
-            'heat',
-            'recentCommits',
-            'recentLines',
-        ]);
-        const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
-        for (const key of keys) {
-            if (ignored.has(key) || (session.targetType === 'file' && FILE_FACTS_OF_A_FUNCTION.has(key))) {
-                continue;
-            }
-            const leftValue = left[key];
-            const rightValue = right[key];
-            if (
-                (typeof leftValue === 'number' || typeof rightValue === 'number')
-                && Number(leftValue || 0) !== Number(rightValue || 0)
-            ) {
-                return true;
-            }
-            if (
-                session.targetType === 'file'
-                && typeof leftValue === 'string'
-                && typeof rightValue === 'string'
-                && leftValue !== rightValue
-            ) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private sumMetric(payload: Record<string, unknown>[], metric: string): number {

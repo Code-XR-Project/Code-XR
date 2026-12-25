@@ -38,7 +38,7 @@ const { readSource } = require(path.join(projectRoot, 'test', 'helpers', 'source
 // A refactor that moves either side retargets THIS block and nothing below it.
 
 const EXTENSION_MODULE = 'core/history/historicalComparisonService.js';
-const EXTENSION_SOURCE = 'src/core/history/historicalComparisonService.ts';
+const EXTENSION_SOURCE = 'src/core/history/historicalEntryChanges.ts';
 const runtimeSource = readAssembledRuntime('historical-comparison', 'historicalComparisonRuntime.js');
 
 function loadExtensionDelta(requireOut) {
