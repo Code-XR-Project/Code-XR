@@ -90,6 +90,8 @@ export interface LauncherRequest {
     readonly sessionId: string | null;
     /** The person answered yes to `confirm`. */
     readonly confirmed: boolean;
+    /** When it was typed; now, unless another window asks. */
+    readonly at?: number;
 }
 
 /** Whether a page shows what a command did: one opened now, or the ones already open; `elsewhere` when another device has it too. */
@@ -100,7 +102,7 @@ export interface LauncherActions extends AgentActions {
     /** Follows a chat whose transcript does not exist yet. */
     followWhenStarted(sessionId: string): void;
     chatGoesOn(from: string, to: string): Promise<boolean>;
-    chatNow(sessionId: string): string;
+    chatNow(sessionId: string, since: number): string;
     status(): Promise<RuntimeStatus>;
     refreshInPlace(): Promise<SceneInfo>;
     fileMetrics(options: { readonly fresh: boolean }): Promise<FileMetrics[]>;
@@ -205,6 +207,7 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
     const noted = new Set<string>();
 
     const open = async (request: LauncherRequest, setupPython: boolean): Promise<LauncherAnswer> => {
+        const typedAt = request.at ?? Date.now();
         if (!insideGitRepository(options.root)) {
             return { text: '/code-xr needs a chat working in a Git repository.' };
         }
@@ -221,7 +224,7 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
             });
             if (!open && !await options.runtime.takePlace()) {
                 // Another window typed it at the same moment (#1262): its scene is this one's too.
-                const args = { args: request.args, session: request.sessionId ?? undefined, confirmed: request.confirmed, reply: 'answer' };
+                const args = { args: request.args, session: request.sessionId ?? undefined, confirmed: request.confirmed, reply: 'answer', at: typedAt };
                 const theirs = await options.runtime.askOwner({ tool: LAUNCHER_TOOL, args });
                 if (theirs !== null) {
                     return JSON.parse(theirs) as LauncherAnswer;
@@ -238,7 +241,7 @@ export function createLauncher(options: LauncherOptions): (request: LauncherRequ
             throw error;
         }
         // The window may go on under another id by now (#1337).
-        const sessionId = request.sessionId && options.runtime.chatNow(request.sessionId);
+        const sessionId = request.sessionId && options.runtime.chatNow(request.sessionId, typedAt);
         // #1164: the scene's voice talks to the chat that typed /code-xr, never to another chat of the same folder.
         if (sessionId) {
             const mailbox = options.voiceMailbox ?? new AgentVoiceMailbox();
@@ -456,6 +459,8 @@ const wordOf = (typed: string): string => typed.trim().split(/\s/, 1)[0].toLower
 
 /** What this window knows of its settings, one per server. */
 interface SettingsNews {
+    /** When each one was last changed, here or by another window: an older change does not undo it (#1335). */
+    readonly changedAt: Record<string, number>;
     /** The last ones its hooks brought: Claude Code's as they were when the hooks loaded. */
     brought: KitSettings | null;
     /** Changed here, and the window that has the scene does not know yet. */
@@ -464,7 +469,7 @@ interface SettingsNews {
 const settingsNews = new WeakMap<LauncherActions, SettingsNews>();
 
 function newsOf(runtime: LauncherActions): SettingsNews {
-    const news = settingsNews.get(runtime) ?? { brought: null, untold: {} };
+    const news = settingsNews.get(runtime) ?? { changedAt: {}, brought: null, untold: {} };
     settingsNews.set(runtime, news);
     return news;
 }
@@ -483,13 +488,17 @@ const asSettings = (value: unknown): object | null => (value && typeof value ===
 async function takeSettings(runtime: LauncherActions, args: Record<string, unknown>): Promise<void> {
     const before = runtime.currentSettings();
     const all = asSettings(args['settings']);
-    const some = asSettings(args['changed']);
-    if (!all && !some) {
+    const news = newsOf(runtime);
+    const times = (asSettings(args['changed_at']) ?? {}) as Record<string, number>;
+    const some = Object.entries(asSettings(args['changed']) ?? {}).filter(([key]) => (times[key] ?? Date.now()) >= (news.changedAt[key] ?? 0));
+    if (!all && !some.length) {
         return;
     }
-    const given = normalizeSettings(all ?? { ...before, ...some });
-    const news = newsOf(runtime);
+    const given = normalizeSettings(all ?? { ...before, ...Object.fromEntries(some) });
     const after = { ...before, ...differing(given, (all && news.brought) ?? before) };
+    for (const key of Object.keys(differing(after, before))) {
+        news.changedAt[key] = times[key] ?? Date.now();
+    }
     if (all) {
         news.brought = given;
         news.untold = { ...news.untold, ...differing(after, before) };
@@ -501,7 +510,7 @@ async function takeSettings(runtime: LauncherActions, args: Record<string, unkno
 async function askOwnerWithNews(runtime: LauncherActions, tool: string, args: Record<string, unknown>): Promise<string | null> {
     const news = newsOf(runtime);
     const told = news.untold;
-    const answer = await runtime.askOwner({ tool, args: { ...args, ...(Object.keys(told).length ? { changed: told } : {}) } });
+    const answer = await runtime.askOwner({ tool, args: { ...args, ...(Object.keys(told).length ? { changed: told, changed_at: news.changedAt } : {}) } });
     if (answer !== null || !runtime.hasOtherOwner()) {
         // Nobody else has the scene, or it knows now.
         news.untold = Object.fromEntries(Object.entries(news.untold).filter(([key, value]) => value !== told[key]));
@@ -534,6 +543,7 @@ export function pluginEventHandler(options: LauncherOptions, asksOwner = true): 
                     prompt: { type: 'string' },
                     settings: { type: 'object' },
                     changed: { type: 'object' },
+                    changed_at: { type: 'object' },
                 },
                 required: ['event'],
             },
@@ -547,7 +557,7 @@ export function pluginEventHandler(options: LauncherOptions, asksOwner = true): 
             if (args['event'] === 'goes-on') {
                 await options.runtime.chatGoesOn(String(args['after'] ?? ''), sessionOf(args));
             }
-            const { settings: _settings, changed: _changed, ...asked } = args;
+            const { settings: _settings, changed: _changed, changed_at: _changedAt, ...asked } = args;
             if (args['event'] !== 'prompt') {
                 await takeSettings(options.runtime, args);
             }
@@ -596,9 +606,11 @@ export function launcherHandler(options: LauncherOptions, asksOwner = true): Mcp
                     args: { type: 'string' },
                     session: { type: 'string' },
                     confirmed: { type: 'boolean' },
+                    at: { type: 'number' },
                     reply: { type: 'string', enum: ['answer', 'hook'] },
                     settings: { type: 'object' },
                     changed: { type: 'object' },
+                    changed_at: { type: 'object' },
                 },
             },
             annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
@@ -610,9 +622,10 @@ export function launcherHandler(options: LauncherOptions, asksOwner = true): Mcp
                 // Only what the person typed runs, a bare /code-xr included: that one says args: "" (#1162).
                 return { content: [{ type: 'text', text: 'Nothing was run: run_command needs args, what was typed after /code-xr.' }], isError: true };
             }
+            const at = Number(args['at']) || Date.now();
             await takeSettings(options.runtime, args);
             const word = wordOf(typed);
-            const owner = asksOwner && !OF_THE_CHAT.has(word) ? await askOwnerWithNews(options.runtime, LAUNCHER_TOOL, { args: typed, session: args['session'], confirmed: args['confirmed'], reply: 'answer' }) : null;
+            const owner = asksOwner && !OF_THE_CHAT.has(word) ? await askOwnerWithNews(options.runtime, LAUNCHER_TOOL, { args: typed, session: args['session'], confirmed: args['confirmed'], reply: 'answer', at }) : null;
             if (owner === null && !WITHOUT_SCENE.has(word)) {
                 await options.runtime.made();
             }
@@ -620,11 +633,17 @@ export function launcherHandler(options: LauncherOptions, asksOwner = true): Mcp
                 args: typed,
                 sessionId: sessionOf(args) || null,
                 confirmed: args['confirmed'] === true,
+                at,
             });
-            if (owner === null && answer.set && options.runtime.hasOtherOwner()) {
-                // Another window is making the scene: told with the next thing it is asked (#1335).
+            if (answer.set) {
                 const news = newsOf(options.runtime);
-                news.untold = { ...news.untold, ...answer.set };
+                for (const key of Object.keys(answer.set)) {
+                    news.changedAt[key] = at;
+                }
+                if (owner === null && options.runtime.hasOtherOwner()) {
+                    // Another window is making the scene: told with the next thing it is asked (#1335).
+                    news.untold = { ...news.untold, ...answer.set };
+                }
             }
             // JSON as text both ways: how a client hands structured content to a hook has varied between versions.
             return { content: [{ type: 'text', text: args['reply'] === 'hook' ? hookReply(answer) : JSON.stringify(answer) }] };

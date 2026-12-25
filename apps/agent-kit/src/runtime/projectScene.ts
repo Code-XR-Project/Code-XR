@@ -112,7 +112,9 @@ export class ProjectScene {
         if (this.making && waitsForScene(request)) {
             await this.making.done;
         }
-        if (!this.servedHere() || !this.answer) {
+        // Who waits for the scene may go on under another id meanwhile (#1337).
+        const heard = this.servedHere() || (this.making && request.args['event'] === 'goes-on');
+        if (!heard || !this.answer) {
             return null;
         }
         // The scene stays with the chat that opened it: when the other one ends, it does not.

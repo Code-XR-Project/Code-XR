@@ -144,6 +144,14 @@ test('#1335: a setting typed while another window makes the scene reaches it aft
     await first.run('config palette blues');
     await second.run('status');
     assert.equal(first.settings().palette, 'blues');
+    // Nor when it could not be told until after that change.
+    making = true;
+    await second.run('config palette sunset');
+    making = false;
+    await new Promise((resolve) => { setTimeout(resolve, 2); });
+    await first.run('config palette foxy');
+    await second.run('status');
+    assert.equal(first.settings().palette, 'foxy');
 });
 
 test('with nobody to ask, the command runs in its own chat', async () => {
