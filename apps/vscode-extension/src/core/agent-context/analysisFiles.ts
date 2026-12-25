@@ -24,7 +24,7 @@ export interface FileMetrics {
 
 const MAX_JSON_BYTES = 64 * 1024 * 1024;
 
-export const NO_ANALYSIS = 'No Code-XR analysis is open for this project. Ask the person to run a Code-XR XR analysis of the project folder first (in VS Code: the Code-XR view, "Analyze Project"); agents cannot start one.';
+export const NO_ANALYSIS = 'No Code-XR analysis is open for this project. Ask the person to open one first: /code-xr in Claude Code, $code-xr in Codex, "Analyze Project" in the Code-XR view of VS Code.';
 export const NO_GRAPH = 'The dependency graph is not ready yet: Code-XR computes it in the background once the analysis opens (opening the Dependency graph mode in the XR scene also does). Try again in a moment.';
 export const NO_EVOLUTION = 'The project-evolution movie is not ready yet: Code-XR makes one in the background shortly after the analysis opens, in a Git repository (running Project evolution in the XR scene also does). Try again later.';
 export const NO_FORECAST = 'No Code Forecast yet: it learns from the Git history when the person opens the Forecast mode in the XR scene (it is not computed in the background). Ask them to open it once.';

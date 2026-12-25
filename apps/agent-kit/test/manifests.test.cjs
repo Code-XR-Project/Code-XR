@@ -103,7 +103,7 @@ test('Claude Code plugin: plugin.json, .mcp.json, hooks.json and the marketplace
     bundleIsComplete(CLAUDE);
 });
 
-test('Codex: config.toml is valid TOML naming the staged server, and the /prompts:code-xr prompt only names served tools', { skip }, async () => {
+test('Codex: config.toml is valid TOML naming the staged server, and the $code-xr skill only names served tools', { skip }, async () => {
     const file = path.join(CODEX, 'config.toml');
     const config = parseToml(fs.readFileSync(file, 'utf8'));
     strictToml(file);
@@ -112,10 +112,13 @@ test('Codex: config.toml is valid TOML naming the staged server, and the /prompt
     assert.deepEqual(server.args, [path.join(CODEX, 'lib', 'codexr.js'), 'mcp']);
     assert.ok(fs.existsSync(server.args[0]));
     assert.ok(server.tool_timeout_sec >= 120, 'a deep analysis outlasts the 60 s default');
-    assert.deepEqual(fs.readdirSync(path.join(CODEX, 'prompts')), ['code-xr.md'], 'one command, as for Claude Code (#1110)');
-    const prompt = fs.readFileSync(path.join(CODEX, 'prompts', 'code-xr.md'), 'utf8').replace(/\r\n/g, '\n');
-    assert.match(prompt, /^---\ndescription: .+\nargument-hint: "\[stop\]"\n---\n/);
-    assert.match(prompt, /\$1/);
+    assert.ok(server.env_vars.includes('CODEX_HOME'), 'Codex passes it on only when asked: its chats are there');
+    assert.deepEqual(fs.readdirSync(path.join(CODEX, 'skills')), ['code-xr'], 'one command, as for Claude Code (#1110)');
+    const skill = path.join(CODEX, 'skills', 'code-xr');
+    const prompt = fs.readFileSync(path.join(skill, 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+    assert.match(prompt, /^---\nname: code-xr\ndescription: .+\n---\n/);
+    assert.match(prompt, /after `\$code-xr`/);
+    assert.match(fs.readFileSync(path.join(skill, 'agents', 'openai.yaml'), 'utf8'), /^ {2}allow_implicit_invocation: false$/m, 'only the person starts it');
     assert.match(prompt, /`follow: "codex"`/);
     assert.match(prompt, /ask me whether to create it[\s\S]*Only if I agree[\s\S]*setup_python: true/);
     bundleIsComplete(CODEX);

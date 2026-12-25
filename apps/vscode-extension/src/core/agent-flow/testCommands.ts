@@ -3,6 +3,7 @@
  * of the session report. Pure.
  */
 import type { AgentFlowStep } from './agentFlowModels';
+import { pathsFrom } from './shellFolders';
 import { type SimpleCommand, simpleCommands } from './shellWords';
 
 /** Test runners that are a test run on their own (`pytest -k x`, `jest src`). */
@@ -117,7 +118,7 @@ export function separateTestLogs(commands: SimpleCommand[]): { commands: SimpleC
         const runsTests = segmentRunsTests(command.words);
         if (!runsTests && !(afterTests && OUTPUT_FILTERS.has(name))) { return [command]; }
         afterTests = true;
-        logs.push(...command.outputs, ...(name === 'tee' ? args.filter((word) => !word.startsWith('-')) : []));
+        logs.push(...command.outputs, ...(name === 'tee' ? pathsFrom(command.dir, args.filter((word) => !word.startsWith('-'))) : []));
         return name === 'tee' ? [] : [{ ...command, outputs: [] }];
     });
     return { commands: rest, logs };

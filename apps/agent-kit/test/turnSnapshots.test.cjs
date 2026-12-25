@@ -218,3 +218,42 @@ test('#1328: a kept file that the project ignores later is nobody\'s change, and
     const back = await f.turns.turn('chat-1', 1);
     assert.deepEqual([back.files.map(({ path: file }) => file).sort(), back.unmeasured], [['app.log', 'src/a.py'], []]);
 });
+
+test('#1328: big files in a conflict, written again unchanged, in a subfolder or where a folder was', async () => {
+    const big = () => randomBytes(3 * 1024 * 1024);
+    const f = repository();
+    fs.mkdirSync(path.join(f.root, 'app/lib'), { recursive: true });
+    f.write('app/lock.json', '{}\n');
+    f.write('app/same.json', randomBytes(3 * 1024 * 1024));
+    f.write('app/lib/a.js', 'a\n');
+    f.git('add', '.');
+    f.git('commit', '-qm', 'one');
+    f.git('checkout', '-qb', 'other');
+    f.write('app/lock.json', big());
+    f.git('commit', '-qam', 'theirs');
+    f.git('checkout', '-q', '-');
+    f.write('app/lock.json', big());
+    f.git('commit', '-qam', 'ours');
+    assert.throws(() => f.git('merge', '-q', 'other'));
+
+    const dir = path.join(f.dir, 'app');
+    const app = new TurnSnapshots(path.join(f.root, 'app'), dir);
+    app.enable();
+    await app.promptSent('chat-1', 'one');
+    assert.equal(app.count('chat-1'), 1, 'kept in the middle of a merge');
+    const sizeOf = () => fs.readdirSync(dir, { recursive: true }).reduce((sum, file) => sum + fs.statSync(path.join(dir, file)).size, 0);
+    const before = sizeOf();
+    const same = path.join(f.root, 'app/same.json');
+    const content = fs.readFileSync(same);
+    fs.rmSync(same);
+    fs.writeFileSync(same, content);
+    fs.utimesSync(same, 1, 1);
+    f.write('app/lock.json', big());
+    fs.rmSync(path.join(f.root, 'app/lib'), { recursive: true });
+    f.write('app/lib', 'a file\n');
+    await app.promptSent('chat-1', 'two');
+    assert.equal(app.count('chat-1'), 2);
+    assert.ok(sizeOf() - before < 1024 * 1024, 'the big one is not copied');
+    const turn = await app.turn('chat-1', 2);
+    assert.deepEqual([turn.files.map(({ path: file }) => file).sort(), turn.unmeasured], [['lib', 'lib/a.js'], ['lock.json']]);
+});

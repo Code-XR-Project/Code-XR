@@ -326,6 +326,16 @@
   - A set-up of the Python environment that was cut short is asked for again, instead of analysing without its packages (#1354).
   - Two answers that reach the scene at the same moment are both there (#1355).
   - An old chat that is resumed opens in Agent Flow at once, also when the project has more than 25 newer ones (#1366).
+  - Agent Flow follows `cd` in a shell line: the files of `cd apps/x && rm a.ts` are those of `apps/x`, and what is written outside the project makes no building (#1370).
+  - Agent Flow finds the chats of a project opened through a link, and draws their files (#1371).
+  - Agent Flow counts the commands of a line in their order: `mv Foo.ts tmp.ts && mv tmp.ts foo.ts` leaves one building (#1372).
+  - The Codex command of Code-XR works again: it is `$code-xr` now, because Codex took its custom prompts out (#1379).
+  - Agent Flow reads the chats of the current Codex as they are: one turn for each prompt, a planet for each MCP server, and no sub-agent among the chats (#1380).
+  - Without a scene open, Claude and Codex are told to ask for `/code-xr`, not only for VS Code (#1382).
+  - Agent Flow knows the folder of a command written with `~`, `$HOME`, `$(pwd)`, a variable of the same line or a loop (#1370).
+  - In Agent Flow, a file replaced by its edited copy is no new building, and a scratch file made and removed in one command leaves none (#1372).
+  - Agent Flow makes no empty turn when Claude only says that a background task ended (#1391).
+  - A chat where `/code-xr` was the first thing typed takes its name from its first prompt (#1392).
 - **Python set-up**:
   - It says which Python it needs (3.10 or later) and skips one that is too old; before it failed with pip's own text.
   - An environment that a system upgrade left without pip is rebuilt instead of failing at every start.

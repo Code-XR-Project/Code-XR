@@ -15,7 +15,7 @@ const path = require('path');
 const projectRoot = path.resolve(__dirname, '..', '..');
 const out = (...parts) => require(path.join(projectRoot, 'out', 'core', 'agent-flow', ...parts));
 
-const { classifyShellCommand, parseApplyPatch, searchHitsFromOutput, searchHitsFromText } = out('shellCommandClassifier.js');
+const { classifyShellCommand, foldersMade, parseApplyPatch, searchHitsFromOutput, searchHitsFromText } = out('shellCommandClassifier.js');
 const { simpleCommands } = out('shellWords.js');
 const { parseClaudeCodeTranscript, encodeClaudeProjectDir, claudeToolKind } = out('claudeCodeTranscript.js');
 const { parseCodexRollout } = out('codexRollout.js');
@@ -40,10 +40,90 @@ test('shell commands are read as the step they really are', () => {
     assert.deepEqual(classifyShellCommand("sed -n '1,80p' src/b.ts"), { kind: 'read', paths: ['src/b.ts'] });
     assert.deepEqual(classifyShellCommand("sed -i 's/a/b/' src/b.ts"), { kind: 'write', paths: ['src/b.ts'] }, 'an in-place sed edits, it is not a read');
     assert.deepEqual(classifyShellCommand('rg -n "fanIn" src'), { kind: 'search', paths: [] });
-    assert.deepEqual(classifyShellCommand('cd apps/x && cat README.md | head -20'), { kind: 'read', paths: ['README.md'] });
+    assert.deepEqual(classifyShellCommand('cd apps/x && cat README.md | head -20'), { kind: 'read', paths: ['apps/x/README.md'] });
     assert.equal(classifyShellCommand('npm test').kind, 'execute');
     assert.equal(classifyShellCommand('git grep foo').kind, 'search');
     assert.deepEqual(simpleCommands(`echo "a b" 'c'`)[0].words, ['echo', 'a b', 'c']);
+});
+
+test('the files of a shell line are those of the folder each command runs in', () => {
+    const cases = [
+        ['cd apps/x && rm src/a.ts', ['apps/x/src/a.ts']],
+        ['cd /tmp/s; cat > p1.cjs <<EOF\nx\nEOF', ['/tmp/s/p1.cjs']],
+        ['cd apps/x && npm run build > log.txt', ['apps/x/log.txt']],
+        ['cd apps/x && cd .. && touch b.ts', ['apps/x/../b.ts']],
+        ['(cd apps/x && touch a.ts); touch b.ts', ['apps/x/a.ts', 'b.ts']],
+        ['cd server && npm start > out.log & touch b.ts', ['server/out.log', 'b.ts']],
+        ['pushd apps/x && touch a.ts; popd; touch b.ts', ['apps/x/a.ts', 'b.ts']],
+        ['cd apps/x && touch a.ts && cd - && touch b.ts', ['apps/x/a.ts', 'b.ts']],
+        ['bash -lc "cd apps/x && rm a.ts" && rm b.ts', ['apps/x/a.ts', 'b.ts']],
+        ['cd apps/x && git -C lib rm a.ts', ['apps/x/lib/a.ts']],
+        ['cd "$(git rev-parse --show-toplevel)/apps" && touch a.ts', ['apps/a.ts']],
+        ['cd "$CLAUDE_PROJECT_DIR" && touch a.ts', ['a.ts']],
+        ['cd app && npm run build > nul; touch b.ts', ['app/b.ts']],
+        ['cd $S && touch a.ts /work/b.ts', ['/work/b.ts'], 'nobody knows the folder: only the absolute path is sure'],
+        ['Set-Location -Path C:\\w\\x; Set-Content a.ts "x"', ['C:\\w\\x/a.ts']],
+        ['cd /d C:\\w && del a.ts', ['C:\\w/a.ts']],
+        ['touch src/{a,b}.ts "{c,d}.ts"', ['src/a.ts', 'src/b.ts', '{c,d}.ts']],
+    ];
+    for (const [line, paths, why] of cases) { assert.deepEqual(classifyShellCommand(line).paths, paths, why ?? line); }
+    assert.deepEqual(classifyShellCommand('cd $S && cat a.ts'), { kind: 'read', paths: [] });
+    assert.deepEqual(searchHitsFromOutput('cd $S && grep -rn x .', './a.ts:1:x'), []);
+    assert.deepEqual(foldersMade('cd apps && mkdir -p x/{a,b}'), ['apps/x/a', 'apps/x/b']);
+});
+
+test('the commands of a line count in their order', () => {
+    const { kind, ...renamed } = classifyShellCommand('mv Foo.ts tmp.ts && mv tmp.ts foo.ts');
+    assert.deepEqual([kind, renamed], ['write', { paths: ['Foo.ts', 'foo.ts'], created: ['foo.ts'], deleted: ['Foo.ts'] }]);
+    assert.deepEqual(classifyShellCommand('touch x.ts && rm x.ts'), { kind: 'execute', paths: [] });
+    assert.deepEqual(classifyShellCommand('rm a.ts && git checkout a.ts'), { kind: 'execute', paths: [] });
+    assert.deepEqual(classifyShellCommand('rm a.ts b.ts; git restore -- a.ts').deleted, ['b.ts']);
+    assert.deepEqual(classifyShellCommand('rm a.ts && cat > a.ts <<E\nx\nE'), { kind: 'write', paths: ['a.ts'] });
+    // A file written, run and removed in one line was never there, unless the line used it before.
+    assert.deepEqual(classifyShellCommand("cat > t.cjs <<'E'\nx\nE\nnode t.cjs; rm t.cjs").deleted, undefined);
+    assert.deepEqual(classifyShellCommand('cat a.ts; echo x > a.ts; rm a.ts'), { kind: 'write', paths: ['a.ts'], deleted: ['a.ts'] });
+    assert.deepEqual(classifyShellCommand('git checkout feature/x.y'), { kind: 'execute', paths: [] });
+});
+
+test('a line that names one file in several ways talks of one file (#1372)', () => {
+    const nothing = (line) => { const { created, deleted, kind } = classifyShellCommand(line); assert.deepEqual([created, deleted, kind === 'write'], [undefined, undefined, false], line); };
+    nothing('cd apps/x && touch t.ts && node t.ts; cd ../.. && rm apps/x/t.ts');
+    nothing('touch ./x.ts && rm x.ts');
+    nothing('mkdir -p tmp && touch tmp/a.ts && node tmp/a.ts; rm -rf tmp');
+    nothing('rm src/a.ts && git checkout -- .');
+    nothing('rm src/a.ts src/b.ts; git restore src/');
+    assert.deepEqual(classifyShellCommand('rm src/a.ts lib/b.ts; git checkout -- src').deleted, ['lib/b.ts']);
+    assert.deepEqual(classifyShellCommand('rm srcs/a.ts; git checkout -- src').deleted, ['srcs/a.ts'], 'a name that only starts alike');
+});
+
+test('a file replaced by an edited copy of itself is not a new one (#1372)', () => {
+    for (const line of ["sed 's/a/b/' a.ts > a.ts.tmp && mv a.ts.tmp a.ts", 'mv a.ts a.ts.bak; npm test; mv a.ts.bak a.ts', "jq '.v=1' a.ts > t.json && mv t.json a.ts"]) {
+        assert.deepEqual(classifyShellCommand(line), { kind: 'write', paths: ['a.ts'] }, line);
+    }
+    assert.deepEqual(classifyShellCommand('[ -f b.ts ] || cp a.ts b.ts').created, ['b.ts'], 'to ask for it is not to use it');
+    assert.deepEqual(classifyShellCommand('ls src/x; touch src/x/b.ts').created, ['src/x/b.ts']);
+});
+
+test('PowerShell lists and the `&` of cmd (#1372)', () => {
+    assert.deepEqual(classifyShellCommand('Remove-Item src\\a.ts, src\\b.ts').deleted, ['src\\a.ts', 'src\\b.ts']);
+    assert.deepEqual(classifyShellCommand('Set-Content a.ts -Value "x,y.z"').paths, ['a.ts']);
+    assert.deepEqual(classifyShellCommand('cmd /c "cd /d apps\\x & del a.ts"').deleted, ['apps\\x/a.ts']);
+});
+
+test('a folder reached by a variable, by ~ or in a loop is known (#1370)', () => {
+    const removes = (line, ...paths) => assert.deepEqual(classifyShellCommand(line).deleted ?? [], paths, line);
+    removes('R=/work/app; cd $R && rm src/a.ts', '/work/app/src/a.ts');
+    removes('ROOT=$(pwd); cd apps/x && npm test; cd "$ROOT" && rm src/a.ts', 'src/a.ts');
+    removes('cd apps/x; HERE=$PWD; cd /tmp; rm ${HERE}/a.ts', 'apps/x/a.ts');
+    removes('$root = "C:\\work"; Set-Location $root; Remove-Item a.ts', 'C:\\work/a.ts');
+    removes('cd $HOME/app && rm a.ts', '~/app/a.ts');
+    removes('cd %USERPROFILE%\\app && del a.ts', '~\\app/a.ts');
+    removes('for d in x y; do cd $d && npm test && cd ..; done; rm src/a.ts', 'src/a.ts');
+    removes('d=x; for d in y z; do rm $d/a.ts; done');
+    removes('R=x; read R; rm $R/a.ts');
+    removes('R=x node run.js; rm $R/a.ts');
+    removes('cd $DIR && rm a.ts');
+    removes('pushd apps; pushd x; popd; popd; rm a.ts', 'a.ts');
 });
 
 test('a shell search: the pattern is not a path, and its output names the hits (#323)', () => {
@@ -337,6 +417,9 @@ test('the city fits the table box, never overlaps, and keeps files outside the a
 
 test('relativeToRoot keeps paths inside the root only, on both separator styles', () => {
     assert.equal(relativeToRoot('/a/b', '/a/b/src/x.ts'), 'src/x.ts');
+    const home = require('node:os').homedir();
+    assert.equal(relativeToRoot(`${home}/work`, '~/work/src/x.ts'), 'src/x.ts', 'the home folder');
+    assert.equal(relativeToRoot(`${home}/work`, '~/other/x.ts'), null, 'never a building called ~');
     assert.equal(relativeToRoot('/a/b', 'src/./y/../x.ts'), 'src/x.ts');
     assert.equal(relativeToRoot('/a/b', '/a/bc/x.ts'), null);
     assert.equal(relativeToRoot('/a/b', '../x.ts'), null);

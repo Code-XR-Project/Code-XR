@@ -22,6 +22,7 @@ import type { AgentChatMessage } from './chatMessages';
 import { analysisMeasuredAt, readAnalysisRows, readArtefact, rowPath } from '../artefacts/analysisRows';
 import type { JsonRecord } from '../common/jsonRecord';
 import { deleteClaudeCodeChatOrExplain, type DeletedClaudeCodeChat } from './claudeCodeChats';
+import { namesOfRoot } from './sessionStores';
 
 export const AGENT_FLOW_FOLDER = 'agent-flow';
 const REBUILD_THROTTLE_MS = 600;
@@ -169,6 +170,8 @@ export class AgentFlowService {
     }
 
     public get root(): string { return this.options.root; }
+
+    private get realRoot(): string { return namesOfRoot(this.options.root).at(-1) ?? this.options.root; }
 
     public getEntity(): AgentFlowEntity { return this.entity; }
 
@@ -394,6 +397,7 @@ export class AgentFlowService {
             this.revision += 1;
             const { dataset, layout } = buildAgentFlowDataset({
                 root: this.options.root,
+                realRoot: this.realRoot,
                 session: {
                     id: source.id,
                     source: source.kind,

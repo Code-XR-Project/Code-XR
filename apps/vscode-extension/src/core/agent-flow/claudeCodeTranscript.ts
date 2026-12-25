@@ -371,7 +371,7 @@ export class ClaudeCodeTranscriptParser {
 
     private assistantEntry(message: Json, at: number, subagent: boolean, cwd: string | undefined): AgentTraceEvent[] {
         const events: AgentTraceEvent[] = [];
-        if (!this.turnOpen && !subagent && !this.isLastMessage(message)) { events.push(this.openAnsweredTurn(at)); }
+        if (!this.turnOpen && !subagent && this.opensTurn(message)) { events.push(this.openAnsweredTurn(at)); }
         for (const block of blocksOf(message, 'tool_use')) {
             const step = this.toolCall(block, at, subagent, cwd);
             if (step) { events.push(step); }
@@ -382,6 +382,15 @@ export class ClaudeCodeTranscriptParser {
             events.push(...end);
         }
         return events;
+    }
+
+    /**
+     * With no prompt, an answer opens a turn when it answers a command or does
+     * something. Only words (to the notice that a background task ended) are
+     * no turn of anybody.
+     */
+    private opensTurn(message: Json): boolean {
+        return !this.isLastMessage(message) && (this.pendingCommand !== null || blocksOf(message, 'tool_use').length > 0);
     }
 
     /** Another block of the message that ended the last turn. */

@@ -112,8 +112,7 @@
       "shared"
     ],
     "core/chat-sync": [
-      "core/agent-flow",
-      "core/common"
+      "core/agent-flow"
     ],
     "core/claude-sessions": [],
     "core/collaboration": [
