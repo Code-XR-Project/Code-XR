@@ -1,7 +1,11 @@
 """Which project file an import names, when its text is not a path from the analysed folder.
 
-A Go import names a folder, and only `go.mod` says which imports are of this
-project; any other is a package from outside, whatever its last word is.
+* An import of Python, Java, Kotlin, Scala or PHP starts at a source root:
+  `import com.shop.Cart` is `src/main/java/com/shop/Cart.java`, so it is the end
+  of a path. Only an end that a single file has counts. A Python package is its
+  `__init__.py`.
+* A Go import names a folder, and only `go.mod` says which imports are of this
+  project; any other is a package from outside, whatever its last word is.
 """
 
 from __future__ import annotations
@@ -10,6 +14,7 @@ import os
 import posixpath
 import re
 
+_SEPARATOR = re.compile(r'[./\\]+|::')
 _GO_MODULE = re.compile(r'(?m)^\s*module\s+"?([^\s"]+)')
 
 
@@ -21,6 +26,30 @@ class ProjectImports:
         self.path_by_node = path_by_node
         self._go_modules: list[tuple[str, str]] | None = None
         self._go_packages: dict[str, str] = {}
+        self._endings: dict[str, str | None] | None = None
+
+    def by_ending(self, reference: str) -> str | None:
+        """The only file whose path ends as `a.b.C`; else the one of `a.b`, for `import a.b.C.member`."""
+        if self._endings is None:
+            self._endings = self._read_endings()
+        segments = [part for part in _SEPARATOR.split(reference.strip().lower()) if part and part != "*"]
+        found = self._endings.get("/".join(segments))
+        if not found and len(segments) > 2:
+            found = self._endings.get("/".join(segments[:-1]))
+        return found
+
+    def _read_endings(self) -> dict[str, str | None]:
+        """Every end of two segments or more of each path, and the whole path, without the
+        extension -> its file; None when two files share it."""
+        endings: dict[str, str | None] = {}
+        for node_id, relative in self.path_by_node.items():
+            parts = posixpath.splitext(relative.lower())[0].split("/")
+            if parts[-1] == "__init__":
+                parts.pop()
+            for start in range(max(len(parts) - 1, min(len(parts), 1))):
+                ending = "/".join(parts[start:])
+                endings[ending] = node_id if endings.get(ending, node_id) == node_id else None
+        return endings
 
     def go_modules(self) -> list[tuple[str, str]]:
         """(module path, its folder relative to `root`), the longest module path first. Read once."""

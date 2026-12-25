@@ -87,5 +87,37 @@ class GoImportTests(ImportFormsCase):
         self.assertFalse(any(node["external"] for node in result["nodes"]))
 
 
+class SourceRootTests(ImportFormsCase):
+    """Imports that start at a source root and not at the analysed folder."""
+
+    def test_a_java_import_reaches_its_class(self):
+        root = "app/src/main/java/com/shop"
+        edges, externals = self.graph({
+            f"{root}/Main.java": ("import com.shop.cart.Cart;\nimport static com.shop.cart.Prices.total;\n"
+                                  "import java.util.List;\nimport com.other.Cart;\nclass Main {}\n"),
+            f"{root}/cart/Cart.java": "class Cart {}\n",
+            f"{root}/cart/Prices.java": "class Prices {}\n",
+        })
+        self.assertEqual(edges, {(f"{root}/Main.java", f"{root}/cart/Cart.java"),
+                                 (f"{root}/Main.java", f"{root}/cart/Prices.java"),
+                                 (f"{root}/Main.java", "java"), (f"{root}/Main.java", "com")})
+        self.assertEqual(externals, {"java", "com"})
+
+    def test_a_python_package_is_its_init_file(self):
+        edges, externals = self.graph({
+            "src/shop/__init__.py": "",
+            "src/shop/db/__init__.py": "",
+            "src/shop/db/models.py": "import os.path\n",
+            "src/shop/views.py": "from shop.db import connection\nfrom shop.db.models import Model\n",
+        })
+        self.assertEqual(edges, {("src/shop/views.py", "src/shop/db/__init__.py"),
+                                 ("src/shop/views.py", "src/shop/db/models.py"), ("src/shop/db/models.py", "os")})
+        self.assertEqual(externals, {"os"})
+
+    def test_an_end_that_two_files_share_is_not_guessed(self):
+        edges, _externals = self.graph({"a/lib/tool.py": "", "b/lib/tool.py": "", "main.py": "import x.lib\n"})
+        self.assertEqual(edges, {("main.py", "x")})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -839,7 +839,10 @@ def _resolve_import(
     """`_resolve_reference`, with what only the whole project tells about an import."""
     if project is not None and relation == "import" and importer_relative.endswith(".go") and project.go_modules():
         return project.go_package(reference), True
-    return _resolve_reference(reference, importer_relative, lookup, exact_lookup)
+    target, beside_importer = _resolve_reference(reference, importer_relative, lookup, exact_lookup)
+    if target is None and project is not None and relation in {"import", "require"} and not reference.startswith("."):
+        return project.by_ending(reference), False
+    return target, beside_importer
 
 
 def _tarjan(nodes: Iterable[str], adjacency: dict[str, set[str]]) -> list[list[str]]:
