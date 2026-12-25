@@ -166,6 +166,7 @@
     ],
     "core/remote-access": [
       "core/collaboration",
+      "core/common",
       "core/host",
       "core/server",
       "platform"
