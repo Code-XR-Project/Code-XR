@@ -19,6 +19,17 @@
         // Empty, every update draws the model again from nothing.
         window.AFRAME.components['babia-html'].Component.prototype.previousOldData = {};
 
+        // babia-html measured each element of the body from its own corner, so
+        // the header, the main part and the footer of a page were drawn one over
+        // another. They are measured from the corner of the page they are in.
+        const modelOfPage = window.AFRAME.components['babia-html'].Component.prototype;
+        const drawPart = modelOfPage.processNodeNoOffset;
+        modelOfPage.processNodeNoOffset = function (node, offset, level) {
+            const { width, height } = node.getBoundingClientRect();
+            const page = !offset && (width > 0 || height > 0) ? node.parentElement?.getBoundingClientRect() : null;
+            return drawPart.call(this, node, page ? { x: page.left * 0.01, y: page.top * 0.01 } : offset, level);
+        };
+
         // babia-html asks for the picture of every leaf element at once, and
         // html2canvas clones the whole document for each: the scene and all its
         // boxes too, so 200 elements froze the browser for half a minute. A few
