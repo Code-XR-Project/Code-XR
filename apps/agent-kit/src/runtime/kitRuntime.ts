@@ -336,28 +336,27 @@ export class KitRuntime implements AgentActions {
             await this.setupPython();
         }
         await this.closeScene({ another: true });
-        const launched = new Promise<{ url: string; serverId: string }>((resolve, reject) => {
-            const timer = setTimeout(() => {
-                this.pendingLaunch = null;
-                reject(new AgentActionError('The analysis did not finish in time. See codexr.log in the project storage.'));
-            }, this.options.launchTimeoutMs ?? 300_000);
-            timer.unref();
-            this.pendingLaunch = (launch) => {
-                clearTimeout(timer);
-                resolve(launch);
-            };
-        });
         const deep = request.depth === 'deep';
+        const started = Date.now();
+        let launched: { url: string; serverId: string } | undefined;
+        this.pendingLaunch = (launch) => { launched = launch; };
         try {
+            // It tells of the page before it ends, and stops by itself when it takes too long (launchControl.ts).
             await AnalysisOrchestrator.orchestrateAnalysis(target, 'XR', 'directory', this.context, deep);
         } catch (error) {
-            this.pendingLaunch = null;
             throw new AgentActionError(`The analysis failed: ${error instanceof Error ? error.message : String(error)}`);
+        } finally {
+            this.pendingLaunch = null;
         }
-        const { url, serverId } = await launched;
         const session = UnifiedSessionRegistry.getInstance(this.context).getAllSessions()
-            .filter((candidate) => candidate.serverId === serverId || (path.resolve(candidate.targetPath) === target && candidate.analysisMode === 'XR'))
+            .filter((candidate) => (launched && candidate.serverId === launched.serverId) || (path.resolve(candidate.targetPath) === target && candidate.analysisMode === 'XR'))
             .sort((a, b) => b.startTime.getTime() - a.startTime.getTime())[0];
+        // What goes wrong inside is kept in the session, not thrown (#1314).
+        const failure = session && session.startTime.getTime() >= started && session.status === 'error' ? session.error ?? 'see codexr.log in the project storage' : null;
+        if (failure !== null || !launched) {
+            throw new AgentActionError(`The analysis failed: ${failure ?? 'it opened no page. See codexr.log in the project storage'}`);
+        }
+        const { url, serverId } = launched as { url: string; serverId: string };
         const analysisDir = session?.outputPath ?? null;
         this.scene = {
             url: url.replace('//localhost:', '//127.0.0.1:'),
