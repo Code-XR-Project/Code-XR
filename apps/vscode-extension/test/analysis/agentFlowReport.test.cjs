@@ -74,7 +74,7 @@ test('the sample session: session, turn and step metrics', () => {
     assert.equal(s.timeToFirstWriteMs, 91000, 'the first Edit comes 91 s after the first prompt');
     assert.equal(s.activeMs, 42000 + 67000 + 37000 + 28000);
     assert.equal(s.betweenTurnsMs, 40000 + 55000 + 30000);
-    assert.deepEqual([s.permissionWaits, s.permissionWaitMs], [1, 14000], 'the wait lasts until the test run that follows it');
+    assert.deepEqual([s.permissionWaits, s.permissionWaitMs], [1, 6000], 'the wait lasts until the person answers, not until the next step');
     assert.deepEqual([s.testRuns, s.testsPassed, s.testsFailed], [3, 2, 1], 'npm run lint is no test run');
     assert.deepEqual([s.idleMs, s.idleGaps, s.idleThresholdMs], [0, 0, 30000]);
     assert.equal(s.mcpCalls, 0);

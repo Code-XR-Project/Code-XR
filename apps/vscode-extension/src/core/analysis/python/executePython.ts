@@ -5,7 +5,7 @@ import { UnifiedAnalysisSession } from '../session/analysisSession';
 import { VenvManager } from '../../python-env/venvManager';
 import { getBackendScriptCandidates, resolveBackendScriptPath } from '../../host/backendScriptPath';
 import { hostPathsFromContext, type ExtensionContextPaths } from '../../host/hostPaths';
-import { classifyStderrLine } from './pythonStderrStream';
+import { StderrLines, type ClassifiedStderrLine, type FileLimit } from './pythonStderrStream';
 import { EXCLUDED_FOLDERS_VARIABLE, excludedFoldersValue } from '../watchers/excludedFolders';
 import { currentLaunchSignal } from '../launch/launchControl';
 import { getLogger } from '../../../platform/logging/sink';
@@ -33,6 +33,16 @@ function domFailureOf(result: unknown): { error?: string } | undefined {
     return (result as { error?: string }).error ? result as { error?: string } : undefined;
 }
 
+/** What a run reports while it goes: its progress and, for a folder that is too big, the part it analyses. */
+interface RunReporter extends HostProgress {
+    fileLimit?(limit: FileLimit): void;
+}
+
+function tellFileLimit({ kept, found }: FileLimit): void {
+    const count = (value: number): string => value.toLocaleString('en-US');
+    void getHost().notifier.notify('warning', `This folder has ${count(found)} source files and one analysis takes ${count(kept)}: the others are not shown. Analyze a subfolder to see them.`);
+}
+
 /** How a spawned backend process ended, before its output is interpreted. */
 type SpawnOutcome =
     | { kind: 'spawn-error'; error: Error }
@@ -57,6 +67,31 @@ function scriptFailureOf(result: unknown): Partial<PythonScriptFailure> | undefi
         return {};
     }
     return (result as { success?: unknown }).success === false ? result as PythonScriptFailure : undefined;
+}
+
+/** Logs one line of the backend's stderr and passes on what it tells about the run. */
+function tellRunLine(line: ClassifiedStderrLine, reporter?: RunReporter): void {
+    line.logLines.forEach((logLine) => logger.debug(logLine));
+    if (line.report) {
+        reporter?.report(line.report);
+    }
+    if (line.fileLimit) {
+        reporter?.fileLimit?.(line.fileLimit);
+    }
+}
+
+/** Windows refuses a command line of 32 767 characters or more; the rest of ours is far below the difference. */
+const MAX_FILE_ARGUMENTS_LENGTH = 24_000;
+
+/**
+ * The files of a run: as arguments, or on stdin (a JSON array) when they do
+ * not fit in a command line, as after a checkout that changes hundreds.
+ */
+function fileListArguments(files: readonly string[]): { args: string[]; input?: string } {
+    const length = files.reduce((total, file) => total + file.length + 3, 0);
+    return length > MAX_FILE_ARGUMENTS_LENGTH
+        ? { args: ['--files-from-stdin'], input: JSON.stringify(files) }
+        : { args: [...files] };
 }
 
 /**
@@ -154,7 +189,7 @@ export class ExecutePython {
         logger.debug(() => `Target type: ${session.targetType}`);
         logger.debug(() => `Target path: ${session.targetPath}`);
 
-        const runAnalysis = async (progress: HostProgress): Promise<PythonPayload> => {
+        const runAnalysis = async (progress: RunReporter): Promise<PythonPayload> => {
             progress.report({
                 increment: 0,
                 message: `Starting ${session.analysisMode} analysis...`,
@@ -181,12 +216,12 @@ export class ExecutePython {
 
         return await getHost().withProgress(
             { title: 'Code-XR Analysis', cancellable: false },
-            runAnalysis,
+            (progress) => runAnalysis({ report: (value) => progress.report(value), fileLimit: tellFileLimit }),
         );
     }
 
     /** The metrics of a file or a directory, for a LivePanel or an XR scene. */
-    private async executeCodeAnalysis(session: UnifiedAnalysisSession, progress: HostProgress): Promise<PythonPayload> {
+    private async executeCodeAnalysis(session: UnifiedAnalysisSession, progress: RunReporter): Promise<PythonPayload> {
         const xr = session.analysisMode === 'XR';
         const directory = session.targetType === 'directory';
         const args = ['--mode', xr ? 'xr' : 'livePanel', '--type', session.targetType, '--target', session.targetPath];
@@ -280,12 +315,8 @@ export class ExecutePython {
         logger.debug(() => `Starting file re-analysis for ${filePaths.length} files`);
 
         try {
-            const args = [
-                ...filePaths,
-            ];
-
-            logger.debug(() => `Executing file re-analysis with args: ${args.join(' ')}`);
-            const result = await this.executePythonScript('summaryFiles/file_reanalysis_coordinator.py', args);
+            const { args, input } = fileListArguments(filePaths);
+            const result = await this.executePythonScript('summaryFiles/file_reanalysis_coordinator.py', args, undefined, input);
 
             if (result && Array.isArray(result)) {
                 logger.debug(() => `File re-analysis completed successfully for ${result.length} files`);
@@ -306,7 +337,8 @@ export class ExecutePython {
     private async executePythonScript(
         scriptName: string,
         args: string[],
-        progress?: HostProgress,
+        progress?: RunReporter,
+        input?: string,
     ): Promise<PythonPayload> {
         logger.debug(() => `Executing Python script: ${scriptName}`);
         logger.debug(() => `Script arguments: ${args.join(' ')}`);
@@ -317,7 +349,7 @@ export class ExecutePython {
         try {
             const pythonExecutable = this.resolvePythonExecutable();
             const scriptPath = this.resolveScriptPath(scriptName);
-            const outcome = await this.spawnAndCollect(pythonExecutable, [scriptPath, ...args], path.dirname(scriptPath), progress);
+            const outcome = await this.spawnAndCollect(pythonExecutable, [scriptPath, ...args], path.dirname(scriptPath), progress, input);
             return this.toScriptResult(outcome, scriptName);
         } catch (error) {
             logger.error('Error executing Python script:', error);
@@ -390,7 +422,8 @@ export class ExecutePython {
         executable: string,
         fullArgs: string[],
         cwd: string,
-        progress?: HostProgress,
+        progress?: RunReporter,
+        input?: string,
     ): Promise<SpawnOutcome> {
         logger.debug(() => `Full command: ${executable} ${fullArgs.join(' ')}`);
         logger.debug(() => `Working directory: ${cwd}`);
@@ -436,8 +469,13 @@ export class ExecutePython {
                 resolve({ kind: 'spawn-error', error });
             });
 
+            // A process that ended before reading its input is reported by its exit code.
+            childProcess.stdin.on('error', (error) => logger.debug('stdin closed early:', error));
+            childProcess.stdin.end(input);
+
             let stdout = '';
             let stderr = '';
+            const stderrLines = new StderrLines((line) => tellRunLine(line, progress));
 
             childProcess.stdout.on('data', (data) => {
                 stdout += String(data);
@@ -445,24 +483,12 @@ export class ExecutePython {
             });
 
             childProcess.stderr.on('data', (data) => {
-                const stderrChunk = String(data);
-                stderr += stderrChunk;
-
-                for (const line of stderrChunk.split('\n')) {
-                    const classified = classifyStderrLine(line);
-                    if (!classified) {
-                        continue;
-                    }
-                    for (const logLine of classified.logLines) {
-                        logger.debug(logLine);
-                    }
-                    if (classified.report && progress) {
-                        progress.report(classified.report);
-                    }
-                }
+                stderr += String(data);
+                stderrLines.push(String(data));
             });
 
             childProcess.on('close', (code) => {
+                stderrLines.end();
                 resolve({ kind: 'closed', code, stdout, stderr });
             });
         });

@@ -7,6 +7,8 @@ export interface FileStatSnapshot {
     filePath: string;
     size: number;
     mtimeMs: number;
+    /** When its content, name or folder last changed: unlike mtime, no tool sets it back. */
+    ctimeMs?: number;
 }
 
 export interface DirectoryScopeSnapshot {
@@ -25,10 +27,22 @@ export async function getFileStatSnapshot(filePath: string): Promise<FileStatSna
             filePath,
             size: stats.size,
             mtimeMs: stats.mtimeMs,
+            ctimeMs: stats.ctimeMs,
         };
     } catch {
         return null;
     }
+}
+
+/** How often a watcher looks for a target that was deleted. */
+export const MISSING_TARGET_RETRY_MS = 2000;
+
+/** The clock of a file system may lag a few milliseconds behind Date.now(). */
+const CLOCK_MARGIN_MS = 20;
+
+/** Whether a file changed, appeared or was moved in at or after `time`; false when either is unknown. */
+export function changedSince(file: FileStatSnapshot, time: number | undefined): boolean {
+    return time !== undefined && file.ctimeMs !== undefined && file.ctimeMs >= time - CLOCK_MARGIN_MS;
 }
 
 export async function buildTrackedFileSnapshot(filePath: string, hash: string): Promise<FileHash | null> {
@@ -71,7 +85,8 @@ export async function scanDirectoryScope(rootPath: string, isDeep: boolean): Pro
                 continue;
             }
 
-            if (!entry.isFile() || !isDirectoryAnalysisFile(fullPath)) {
+            // A link to a file is a file for the full analysis too; getFileStatSnapshot follows it.
+            if ((!entry.isFile() && !entry.isSymbolicLink()) || !isDirectoryAnalysisFile(fullPath)) {
                 continue;
             }
 

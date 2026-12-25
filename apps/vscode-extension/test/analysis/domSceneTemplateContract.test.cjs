@@ -143,7 +143,7 @@ function generateDomScene() {
     return generatedDomScene;
 }
 
-async function runDomPipeline() {
+async function runDomPipeline(page = {}) {
     const fake = createFakeVscode();
     const context = fakeExtensionContext();
     // The parser narrates every step on the console; keep that out of the shared
@@ -161,6 +161,7 @@ async function runDomPipeline() {
                 htmlContent: '<!DOCTYPE html><html><body><p>contract probe</p></body></html>',
                 fileName: 'probe.html',
                 filePath: path.join(context.storagePath, 'probe.html'),
+                ...page,
             });
         });
         return new Map([...files].map(([name, content]) => [name, normalizeEol(content)]));
@@ -297,4 +298,14 @@ test('the self-containment guard trips on a reference in code, whatever its styl
 
     // The canary is what keeps the guard honest once a runtime moves or empties out.
     assert.throws(() => guard(''), (error) => error instanceof assert.AssertionError && error.operator === 'match' && /canary not found/.test(error.message));
+});
+
+test('the page being visualised reaches the scene as written, whatever `$` it contains', async () => {
+    const htmlContent = "<p>${TITLE} ${nonce}</p><script>const price = '$' + 5 + \"$&\" + '$$' + '$`';</script>";
+    const files = await runDomPipeline({ htmlContent, fileName: 'a & "b" <c>.html', title: 'DOM Visualization - a & "b" <c>.html' });
+    const html = files.get('index.html');
+    const payload = /<script id="codexr-dom-html-payload" type="application\/json">([\s\S]*?)<\/script>/.exec(html);
+    assert.equal(JSON.parse(payload[1]), htmlContent);
+    assert.match(html, /<title>DOM Visualization - a &amp; &quot;b&quot; &lt;c&gt;\.html<\/title>/);
+    assert.match(html, /content="HTML DOM Analysis - a &amp; &quot;b&quot; &lt;c&gt;\.html"/);
 });

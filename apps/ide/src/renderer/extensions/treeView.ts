@@ -35,6 +35,8 @@ interface Node {
     data: TreeItemData;
     readonly item: HTMLLIElement;
     row: HTMLElement;
+    /** The buttons the row was drawn with, to tell whether a context key changed them. */
+    buttons: string;
     group: HTMLUListElement | null;
     expanded: boolean;
     loaded: boolean;
@@ -51,7 +53,7 @@ export interface ExtensionTreeView {
     refresh(handles: readonly string[] | null): Promise<void>;
     reveal(path: readonly string[], select: boolean, focus: boolean, expand: number): Promise<void>;
     collapseAll(): void;
-    /** Draws the rows again (the context keys changed: their inline buttons may too). */
+    /** Draws the rows again whose inline buttons changed with the context keys. */
     rerender(): void;
     isEmpty(): boolean;
     focus(): void;
@@ -67,6 +69,9 @@ export function createTreeView(deps: TreeViewDeps): ExtensionTreeView {
     let empty = true;
     let disposed = false;
     let rootsLoaded = false;
+    let requests = 0;
+    /** The newest request whose answer a node's children (null: the roots) show. */
+    const shown = new Map<Node | null, number>();
 
     const setEmpty = (value: boolean): void => {
         if (value !== empty) {
@@ -96,11 +101,26 @@ export function createTreeView(deps: TreeViewDeps): ExtensionTreeView {
         return span;
     }
 
+    const inlineActions = (data: TreeItemData): MenuAction[] => deps.itemMenu(data).filter((group) => group.group === 'inline').flatMap((group) => group.actions);
+
+    /** Draws the row again, keeping the keyboard focus on it. */
+    function redraw(node: Node): void {
+        const row = renderRow(node);
+        const hadFocus = node.row.contains(document.activeElement);
+        row.tabIndex = focused === node ? 0 : -1;
+        node.row.replaceWith(row);
+        node.row = row;
+        if (hadFocus) {
+            row.focus({ preventScroll: true });
+        }
+    }
+
     function renderRow(node: Node): HTMLElement {
         const { data } = node;
         const collapsible = data.collapsible !== 0;
         const iconElement = extensionIcon(data.icon && data.icon.kind !== 'iconFile' ? data.icon : null, { ...(data.resourceName ? { resourceName: data.resourceName } : {}), expanded: node.expanded });
-        const inline = deps.itemMenu(data).filter((group) => group.group === 'inline').flatMap((group) => group.actions);
+        const inline = inlineActions(data);
+        node.buttons = JSON.stringify(inline);
         const actions = el('span', { className: 'ext-tree-actions' }, inline.map((action) => {
             const button = el('button', { className: 'ext-action', attrs: { type: 'button', title: action.title, 'aria-label': action.title, tabindex: '-1' } });
             const glyph = extensionIcon(action.icon, { monochrome: true });
@@ -224,7 +244,7 @@ export function createTreeView(deps: TreeViewDeps): ExtensionTreeView {
 
     function makeNode(data: TreeItemData, parent: Node | null): Node {
         const item = el('li', { attrs: { role: 'none' } });
-        const node: Node = { data, item, row: el('div'), group: null, expanded: data.collapsible === 2, loaded: false, parent, depth: parent ? parent.depth + 1 : 0, children: [] };
+        const node: Node = { data, item, row: el('div'), buttons: '', group: null, expanded: data.collapsible === 2, loaded: false, parent, depth: parent ? parent.depth + 1 : 0, children: [] };
         node.row = renderRow(node);
         item.append(node.row);
         return node;
@@ -240,15 +260,20 @@ export function createTreeView(deps: TreeViewDeps): ExtensionTreeView {
         if (focused === node) {
             focused = null;
         }
+        shown.delete(node);
         selected = selected.filter((entry) => entry !== node);
     }
 
     /** Fetches the children of `parent` (null: the roots) and reconciles them with what is shown. */
     async function loadChildren(parent: Node | null): Promise<void> {
+        const turn = ++requests;
         const answer = await request({ kind: 'treeChildren', viewId: deps.viewId, handle: parent ? parent.data.handle : null }) as { items?: TreeItemData[] } | null;
-        if (disposed || (parent && nodes.get(parent.data.handle) !== parent)) {
+        if (disposed || (parent && nodes.get(parent.data.handle) !== parent) || turn < (shown.get(parent) ?? 0)) {
+            // Gone meanwhile, or an older answer that a slow provider gave after a newer one.
             return;
         }
+        shown.set(parent, turn);
+        const hadFocus = root.contains(document.activeElement);
         const items = Array.isArray(answer?.items) ? answer.items : [];
         const previous = parent ? parent.children : roots;
         const byHandle = new Map(previous.map((node) => [node.data.handle, node]));
@@ -262,12 +287,7 @@ export function createTreeView(deps: TreeViewDeps): ExtensionTreeView {
                 if (data.collapsible === 0) {
                     old.expanded = false;
                 }
-                const row = renderRow(old);
-                old.row.replaceWith(row);
-                if (focused === old) {
-                    row.tabIndex = 0;
-                }
-                old.row = row;
+                redraw(old);
                 node = old;
             } else {
                 node = makeNode(data, parent);
@@ -296,6 +316,10 @@ export function createTreeView(deps: TreeViewDeps): ExtensionTreeView {
                 setFocus(next[0], false);
             }
         }
+        if (hadFocus && !root.contains(document.activeElement)) {
+            // Putting the rows back in the page takes the focus off them.
+            (focused ?? parent ?? roots[0])?.row.focus({ preventScroll: true });
+        }
         // Items that are open (they start expanded, or were before the refresh) show their children too.
         await Promise.all(next.filter((node) => node.expanded && node.data.collapsible !== 0).map((node) => loadChildren(node)));
     }
@@ -314,10 +338,7 @@ export function createTreeView(deps: TreeViewDeps): ExtensionTreeView {
         }
         // A folder icon follows the state.
         if (node.data.icon?.kind === 'folder') {
-            const row = renderRow(node);
-            node.row.replaceWith(row);
-            row.tabIndex = focused === node ? 0 : -1;
-            node.row = row;
+            redraw(node);
         }
     }
 
@@ -445,10 +466,9 @@ export function createTreeView(deps: TreeViewDeps): ExtensionTreeView {
         },
         rerender() {
             for (const node of nodes.values()) {
-                const row = renderRow(node);
-                row.tabIndex = focused === node ? 0 : -1;
-                node.row.replaceWith(row);
-                node.row = row;
+                if (JSON.stringify(inlineActions(node.data)) !== node.buttons) {
+                    redraw(node);
+                }
             }
         },
         isEmpty: () => empty,

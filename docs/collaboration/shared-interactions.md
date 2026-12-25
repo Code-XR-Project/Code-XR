@@ -54,7 +54,7 @@ One entity per **facet** (one kind of interaction, `<analysis>:<what>`) in the r
 
 **A lost connection.** The page remembers what the room has not confirmed. When it is back, that is sent, except what somebody else changed meanwhile: there the room's table counts (each entry by itself; a playback as a whole). If the room went to another table meanwhile, it is dropped and leaves this page too. If the server started again and knows nothing, the pages tell it.
 
-**Playback.** Every page runs the Agent Flow replay by itself. The page whose person acted last leads and says every two seconds where it is, so the others correct a drift of more than three steps. Project evolution frames come from the server, so there only the leading page runs the timer. When the leader disappears, another page takes over in 8 to 18 seconds.
+**Playback.** Every page runs the Agent Flow replay by itself. The page whose person acted last leads and says every two seconds where it is, so the others correct a drift of more than three steps. Project evolution frames come from the server, so there only the leading page runs the timer. When the leader disappears, another page takes over in 8 to 18 seconds. A page whose tab is hidden (it draws nothing, so its replay stands still) or that is recording a video gives up the lead (`mayLead`); what is done while recording stays on that page, and when it ends the page goes back to where the room is.
 
 ### Files
 

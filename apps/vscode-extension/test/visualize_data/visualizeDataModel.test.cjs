@@ -602,12 +602,9 @@ test('a file that cannot be analysed is reported as a failed analysis, never thr
     }
 });
 
-test('a null value ends the scan of its record, so the fields after it are not counted for that record', async () => {
+test('a null value is skipped, not the fields after it', async () => {
     const workbench = createWorkbench();
     try {
-        // Known defect, pinned as it behaves today so that fixing it is a recorded
-        // decision and not a side effect of a refactor: the loop over a record's
-        // keys returns at the first null instead of skipping it.
         const onlyRecord = workbench.writeData('null-first.json', [{ id: 1, note: null, value: 2 }]);
         const twoRecords = workbench.writeData('null-then-value.json', [{ id: 1, note: null, value: 2 }, { id: 2, note: 'x', value: 3 }]);
 
@@ -615,13 +612,14 @@ test('a null value ends the scan of its record, so the fields after it are not c
             assert.deepEqual(describeFields((await JsonFieldAnalyzer.analyzeJsonFile(onlyRecord)).fields), [
                 ['id', 'number', true, 1],
                 ['note', 'unknown', false, 0],
-            ], "'value' is never offered");
+                ['value', 'number', true, 1],
+            ]);
 
             assert.deepEqual(describeFields((await JsonFieldAnalyzer.analyzeJsonFile(twoRecords)).fields), [
                 ['id', 'number', true, 2],
                 ['note', 'string', false, 1],
-                ['value', 'number', true, 1],
-            ], "'value' is counted once, for the record without a null before it");
+                ['value', 'number', true, 2],
+            ]);
         });
     } finally {
         workbench.cleanup();

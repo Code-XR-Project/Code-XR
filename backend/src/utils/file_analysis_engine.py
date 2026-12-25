@@ -9,7 +9,7 @@ import json
 import os
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -52,7 +52,7 @@ def _get_file_timestamp(file_path: str) -> str:
     try:
         modified_at = os.path.getmtime(file_path)
         return time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(modified_at))
-    except OSError:
+    except (OSError, OverflowError, ValueError):
         return time.strftime('%Y-%m-%d %H:%M:%S')
 
 
@@ -64,8 +64,22 @@ def _get_file_modified_metadata(file_path: str) -> dict[str, Any]:
 
     return {
         'modifiedAtMs': int(round(modified_at * 1000)),
-        'modifiedAtIso': datetime.fromtimestamp(modified_at).astimezone().isoformat(timespec='seconds'),
+        'modifiedAtIso': _iso_time(modified_at),
     }
+
+
+def _iso_time(moment: float) -> str:
+    """Local time, or UTC for a date the platform cannot convert: Windows refuses those
+    around 1970, which archives without dates give their files."""
+    try:
+        return datetime.fromtimestamp(moment).astimezone().isoformat(timespec='seconds')
+    except (OSError, OverflowError, ValueError):
+        pass
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    try:
+        return (epoch + timedelta(seconds=moment)).isoformat(timespec='seconds')
+    except OverflowError:
+        return epoch.isoformat(timespec='seconds')
 
 
 def normalize_function_metrics(raw_functions: list[dict[str, Any]]) -> list[dict[str, Any]]:

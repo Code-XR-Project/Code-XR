@@ -194,6 +194,8 @@
 
   function clearTimelineGraphics(v) {
     var lectern = v.lectern;
+    // The chip under the pointer goes: so does its hand cursor.
+    setTurnChipHover(v, -1);
     // The playhead is rebuilt with the rest: left behind, every refresh stacked one more (#465).
     lectern.meshes.concat(lectern.playhead ? [lectern.playhead] : []).forEach(function (mesh) {
       lectern.group.remove(mesh);
@@ -206,7 +208,6 @@
     lectern.chips = [];
     lectern.chipFill = null;
     lectern.chipEdge = null;
-    lectern.hoverTurn = -1;
   }
 
   /** The turn a step belongs to on the timeline (its segment), or null. */

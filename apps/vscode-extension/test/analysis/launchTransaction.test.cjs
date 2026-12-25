@@ -449,3 +449,23 @@ test('the host tables derived from the analysis types are unchanged', async () =
         assert.equal(dep.isAvailable(null), false);
     });
 });
+
+test('closing while the watcher starts stops that watcher once it has started', async () => {
+    await withPipeline(async ({ executeLaunchPipeline, control, session, context, config, events, markServerLive }) => {
+        let started;
+        const launch = executeLaunchPipeline(session, context, config({
+            startWatcher: () => new Promise((resolve) => { // a big folder: listing it takes a while
+                markServerLive();
+                started = () => { events.push('watcher:start'); resolve('watcher-1'); };
+            }),
+        }), { control, timeoutMs: 0 });
+        while (!started) {
+            await tick();
+        }
+        await control.close(session.id);
+        await launch;
+        started();
+        await tick();
+        assert.deepEqual(events.slice(-2), ['watcher:start', 'watcher:stop']);
+    });
+});

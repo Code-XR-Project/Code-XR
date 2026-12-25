@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import os
 import re
+from bisect import bisect_left
 from typing import Any
 
+from source_text import read_source_text
 from vue_script import find_vue_script
 
 
@@ -331,14 +333,18 @@ CLASS_PATTERNS_BY_EXTENSION: dict[str, tuple[list[tuple[str, str]], int]] = {
 
 def _scan(content: str, patterns: list[tuple[str, str]], flags: int) -> list[dict[str, Any]]:
     """Every match of every pattern, pattern by pattern, with its 1-based line."""
+    newlines = [match.start() for match in re.finditer('\n', content)]
     class_details = []
     for pattern, class_type in patterns:
+        # Only the blanks of its own line: with `\s*`, thousands of blank lines are read again from each of them.
+        pattern = pattern.replace(r'^\s*', r'^[^\S\n]*', 1)
         for match in re.finditer(pattern, content, flags):
             class_name = match.group(1) if match.groups() else 'Unknown'
+            start = match.end() - len(match.group().lstrip())
             class_details.append({
                 'name': class_name,
                 'type': class_type,
-                'line': content[:match.start()].count('\n') + 1
+                'line': bisect_left(newlines, start) + 1
             })
     return class_details
 
@@ -365,8 +371,7 @@ def _vue_classes(content: str) -> list[dict[str, Any]]:
 def analyze_classes(file_path):
     """Analyze a file to count class declarations."""
     try:
-        with open(file_path, encoding='utf-8') as file:
-            content = file.read()
+        content = read_source_text(file_path)
     except Exception as e:
         return {"error": f"Error reading file: {e!s}"}
 

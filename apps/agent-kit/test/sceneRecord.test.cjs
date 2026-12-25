@@ -169,3 +169,19 @@ test('#1263: a window that lost the place while it was suspended does not take i
     fs.rmSync(kit.paths.sceneFile);
     await kit.runtime.stopScene();
 });
+
+test('the question about the Python environment names the version the set-up accepts', async () => {
+    const { NEEDED_PYTHON } = core('python-env/pythonPackageManifest.ts');
+    const { pythonReady } = kit.runtime;
+    kit.runtime.pythonReady = () => false;
+    try {
+        await assert.rejects(kit.analyze(), (error) => {
+            assert.ok(error.message.includes(`needs ${NEEDED_PYTHON}`), error.message);
+            return true;
+        });
+    } finally {
+        kit.runtime.pythonReady = pythonReady;
+    }
+    const cli = fs.readFileSync(path.join(__dirname, '..', 'src', 'main.ts'), 'utf8');
+    assert.doesNotMatch(cli, /Python 3\.\d/, 'the command line asks with the same constant');
+});

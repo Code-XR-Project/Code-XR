@@ -31,10 +31,12 @@ test('the project, its repository and the home folder, the longest first', () =>
         const repository = path.join(base, 'shop');
         fs.mkdirSync(path.join(repository, '.git'), { recursive: true });
         fs.mkdirSync(path.join(repository, 'api'));
-        assert.deepEqual(localPathsOf(path.join(repository, 'api'), 'directory', base), [
+        // Windows adds each path without its drive letter: the last test of this file.
+        const whole = (...target) => localPathsOf(...target).filter(({ anyCase }) => !anyCase);
+        assert.deepEqual(whole(path.join(repository, 'api'), 'directory', base), [
             { from: path.join(repository, 'api'), to: 'shop/api' }, { from: repository, to: 'shop' }, { from: base, to: '~' },
         ]);
-        assert.deepEqual(localPathsOf(path.join(repository, 'main.py'), 'file', base), [{ from: repository, to: 'shop' }, { from: base, to: '~' }]);
+        assert.deepEqual(whole(path.join(repository, 'main.py'), 'file', base), [{ from: repository, to: 'shop' }, { from: base, to: '~' }]);
     } finally {
         fs.rmSync(base, { recursive: true, force: true });
     }
@@ -58,4 +60,18 @@ test('every dataset of the package changes the same way, so the scene still join
     } finally {
         fs.rmSync(base, { recursive: true, force: true });
     }
+});
+
+test('on Windows the paths of the datasets, which have no drive letter, are replaced too', () => {
+    const replacements = localPathsOf('C:\\Users\\José María\\shop\\api', 'directory', 'C:\\Users\\José María', path.win32);
+    const clean = (text) => withoutLocalPaths(text, replacements);
+    // What normalize_path_for_babia and buildBabiaStyleFilePath write.
+    assert.equal(clean('{"filePath":"/Users/José María/shop/api/src/a.py"}'), '{"filePath":"api/src/a.py"}');
+    assert.equal(clean('{"filePath":"/users/josé maría/other/a.py"}'), '{"filePath":"~/other/a.py"}');
+    assert.equal(clean('{"root":"C:\\\\Users\\\\José María\\\\shop\\\\api"}'), '{"root":"api"}');
+    // A share loses one of its two slashes in the same step.
+    const share = localPathsOf('\\\\server\\ana\\shop', 'directory', 'C:\\Users\\Ana', path.win32);
+    assert.equal(withoutLocalPaths('"/server/ana/shop/a.py"', share), '"shop/a.py"');
+    // A folder at the root of a drive says nothing about the person, and `/assets` is also an address of the page.
+    assert.equal(withoutLocalPaths('src="/assets/a.js"', localPathsOf('D:\\assets', 'directory', 'C:\\Users\\Ana', path.win32)), 'src="/assets/a.js"');
 });

@@ -18,6 +18,7 @@ import { DiagnosticSeverity, Position, Range, Selection, SnippetString, Uri, Wor
 import { fromWire, toWire } from '../src/extensionHost/wire.ts';
 import { formatMessage } from '../src/extensionHost/api.ts';
 import { ExtensionSettingsStore } from '../src/main/extensions/extensionSettings.ts';
+import { FileMemento } from '../src/extensionHost/memento.ts';
 import { builtinCommandFor, statusText } from '../src/renderer/extensions/hostBridgeModel.ts';
 import { createCommandRegistry } from '../src/renderer/commands/commandRegistry.ts';
 
@@ -246,6 +247,33 @@ describe('extension configuration (#259)', () => {
         fs.utimesSync(file, new Date(), new Date(Date.now() + 5000));
         assert.deepEqual(new ExtensionSettingsStore(file).values(), { 'acme.list': [3] });
     });
+
+    it('does not write over settings with a mistake in them', () => {
+        const file = path.join(tmp, 'ext-settings-broken', 'settings.json');
+        const store = new ExtensionSettingsStore(file);
+        store.update('acme.flag', true);
+        const text = '{\n  "acme.list": [3]\n  "acme.flag": tru\n}\n';
+        fs.writeFileSync(file, text);
+        fs.utimesSync(file, new Date(), new Date(Date.now() + 5000));
+        assert.throws(() => store.update('acme.flag', false), /not valid JSON/);
+        assert.equal(fs.readFileSync(file, 'utf8'), text);
+        fs.writeFileSync(file, text.replace('[3]', '[3],').replace('tru', 'true'));
+        fs.utimesSync(file, new Date(), new Date(Date.now() + 9000));
+        store.update('acme.flag', false);
+        assert.deepEqual(store.values(), { 'acme.list': [3], 'acme.flag': false });
+    });
+
+    it('keeps what the extension stored in another window', async () => {
+        const file = path.join(tmp, 'memento', 'state.json');
+        const [one, two] = [new FileMemento(file), new FileMemento(file)];
+        await one.update('first', 1);
+        one.flush();
+        await two.update('second', 2);
+        two.flush();
+        await one.update('first', undefined);
+        one.flush();
+        assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { second: 2 });
+    });
 });
 
 describe('text documents (#259)', () => {
@@ -337,6 +365,14 @@ exports.activate = function () {
 };
 `;
 
+const SLOW_JS = String.raw`
+const vscode = require('vscode');
+exports.activate = async function () {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    vscode.commands.registerCommand('slow.go', () => 'gone');
+};
+`;
+
 const BROKEN_JS = 'exports.activate = () => { throw new Error("broken on purpose"); };';
 
 function writeExtension(id: string, packageJSON: Record<string, unknown>, files: Record<string, string>): string {
@@ -383,6 +419,9 @@ describe('the extension host process (#259)', () => {
         const brokenJson = { publisher: 'acme', name: 'broken', version: '1.0.0', main: 'index.js', engines: { vscode: '^1.80.0' }, activationEvents: ['onLanguage:markdown'] };
         const broken = writeExtension('acme.broken-1.0.0', brokenJson, { 'index.js': BROKEN_JS });
 
+        const slowJson = { publisher: 'acme', name: 'slow', version: '1.0.0', main: 'index.js', engines: { vscode: '^1.80.0' }, activationEvents: ['onLanguage:slow', 'onCommand:slow.go'] };
+        const slow = writeExtension('acme.slow-1.0.0', slowJson, { 'index.js': SLOW_JS });
+
         child = fork(HOST_ENTRY, [], {
             execArgv: ['--experimental-strip-types', '--no-warnings'],
             stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
@@ -411,6 +450,7 @@ describe('the extension host process (#259)', () => {
             extensions: [
                 { id: 'acme.demo', location: demo, main: demoJson.main, packageJSON: demoJson, activationEvents: activationEventsOf(demoJson.activationEvents, demoJson.contributes), extensionDependencies: [] },
                 { id: 'acme.dep', location: dep, main: depJson.main, packageJSON: depJson, activationEvents: depJson.activationEvents, extensionDependencies: ['acme.demo'] },
+                { id: 'acme.slow', location: slow, main: slowJson.main, packageJSON: slowJson, activationEvents: slowJson.activationEvents, extensionDependencies: [] },
                 { id: 'acme.broken', location: broken, main: brokenJson.main, packageJSON: brokenJson, activationEvents: brokenJson.activationEvents, extensionDependencies: [] },
             ],
             passive: [],
@@ -498,6 +538,12 @@ describe('the extension host process (#259)', () => {
         assert.ok(failed);
         assert.match(failed.error ?? '', /broken on purpose/);
         await assert.rejects(main.request(HOST_METHODS.executeCommand, 'nobody.has.this', []), /not found/);
+    });
+
+    it('waits for an extension that is still starting before it says that its command does not exist', async () => {
+        const starting = main.request(HOST_METHODS.activateByEvent, 'onLanguage:slow');
+        assert.equal(await main.request(HOST_METHODS.executeCommand, 'slow.go', []), 'gone');
+        await starting;
     });
 
     it('deactivates the extensions on shutdown and exits', async () => {

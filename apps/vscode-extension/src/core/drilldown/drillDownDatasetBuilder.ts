@@ -103,11 +103,12 @@ export class DrillDatasetBuilder {
         if (cached) {
             return { rows: cached, source: 'cache', analyzed: 0, reused: 1 };
         }
+        const marks = await this.functionRows.mark([absolutePath]);
         const rows = await this.options.analyzer.analyzeFunctions(absolutePath, signal);
         if (!Array.isArray(rows)) {
             throw new Error('The analysis returned no rows.');
         }
-        await this.functionRows.store([{ filePath: absolutePath, value: rows }]);
+        await this.functionRows.store([{ filePath: absolutePath, value: rows }], marks);
         return { rows, source: 'analysis', analyzed: 1, reused: 0 };
     }
 
@@ -132,6 +133,7 @@ export class DrillDatasetBuilder {
                 throw new Error('Superseded by a newer request.');
             }
             const batch = stale.slice(index, index + batchSize);
+            const marks = await this.fileRows.mark(batch);
             const rows = await this.options.analyzer.analyzeFiles(batch, signal);
             const byKey = new Map<string, unknown>();
             for (const row of Array.isArray(rows) ? rows : []) {
@@ -148,7 +150,7 @@ export class DrillDatasetBuilder {
                     results.push({ filePath: file, value: row });
                 }
             }
-            await this.fileRows.store(results);
+            await this.fileRows.store(results, marks);
         }
         return fresh;
     }

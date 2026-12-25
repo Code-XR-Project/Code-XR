@@ -28,6 +28,8 @@ export class DependencyGraphService {
     private generated = false;
     private readonly extractionCachePath: string;
     private readonly fileScopeCache = new Map<string, DependencyGraphDataset>();
+    /** Project analyses started: a file graph made across one may describe the files before it. */
+    private projectRuns = 0;
 
     public constructor(
         private readonly context: ExtensionContextPaths,
@@ -67,10 +69,16 @@ export class DependencyGraphService {
         request?: DependencyRefreshRequest,
         onProgress?: (message: string) => void,
     ): Promise<DependencyGraphDataset> {
-        // A start while one runs joins it rather than being refused.
+        // A start while one runs joins it rather than being refused. Changed
+        // files wait for it instead: that run may have read them already.
         const running = this.jobs.current();
         if (running) {
-            return running;
+            return hasChanges(request)
+                ? running.then(() => undefined, () => undefined).then(() => this.analyze(request, onProgress))
+                : running;
+        }
+        if (this.disposal.signal.aborted) {
+            return Promise.reject(new Error('dependency-graph-cancelled'));
         }
         const ticket = this.jobs.tryReserve({});
         if (!ticket) {
@@ -111,6 +119,7 @@ export class DependencyGraphService {
             return dataset;
         }
         onProgress?.('Analyzing symbols and calls in the selected file...');
+        const { projectRuns } = this;
         const result = await runWithLaunchSignal(this.disposal.signal, () => new ExecutePython(this.context).executeDependencyAnalysis(
             targetPath,
             'file',
@@ -132,7 +141,9 @@ export class DependencyGraphService {
             generatedAt: new Date().toISOString(),
         };
         this.evictFileScopeEntries(targetPath);
-        this.fileScopeCache.set(cacheKey, dataset);
+        if (projectRuns === this.projectRuns) {
+            this.fileScopeCache.set(cacheKey, dataset);
+        }
         await this.writeFileScopeDataset(dataset);
         return dataset;
     }
@@ -193,6 +204,9 @@ export class DependencyGraphService {
             removedFiles: [],
             forceFullScan: true,
         };
+        // A file's graph also says which project files its imports reach.
+        this.projectRuns += 1;
+        this.fileScopeCache.clear();
         const requestDirectory = path.dirname(this.extractionCachePath);
         await fs.promises.mkdir(requestDirectory, { recursive: true });
         const requestPath = path.join(requestDirectory, 'refresh-request.json');
@@ -270,6 +284,10 @@ export class DependencyGraphService {
             current = parent;
         }
     }
+}
+
+function hasChanges(request: DependencyRefreshRequest | undefined): boolean {
+    return !!request && request.changedFiles.length + request.addedFiles.length + request.removedFiles.length > 0;
 }
 
 /**

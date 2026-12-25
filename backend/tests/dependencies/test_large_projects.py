@@ -1,0 +1,81 @@
+"""The dependency graph of long files, large projects and odd file names: what it must stand."""
+import os
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+UTILS = Path(__file__).resolve().parents[3] / "backend" / "src" / "utils"
+if str(UTILS) not in sys.path:
+    sys.path.insert(0, str(UTILS))
+
+import dependency_analysis_engine as engine  # noqa: E402
+
+
+class TextNotCounted(str):
+    """A source whose line breaks must not be counted again from the start for every reference."""
+
+    def count(self, *_args):
+        raise AssertionError("the whole text before one reference was read again")
+
+
+class LongFileTests(unittest.TestCase):
+    def test_lines_of_references_are_found_without_reading_the_file_again(self):
+        text = TextNotCounted("import a\n\n\nb(1)\nc(2); d(3)\n")
+        found = engine._extract_targets_with_lines(text, "JavaScript")
+        self.assertEqual([(value, line) for kind, value, _confidence, line in found if kind == "call"],
+                         [("b", 4), ("c", 5), ("d", 5)])
+        self.assertIn(("import", "a", "exact", 1), found)
+
+    def test_a_file_of_blank_lines_does_not_stop_the_project(self):
+        def seconds(lines):
+            start = time.process_time()         # not the clock on the wall: the machine may be busy
+            found = engine._extract_targets_with_lines("\n" * lines + "  import a\n", "Python")
+            self.assertEqual({value for _kind, value, _confidence, _line in found}, {"a"})
+            return time.process_time() - start
+
+        seconds(1500)                           # compiled patterns
+        small = min(seconds(1500) for _ in range(3))
+        self.assertLess(seconds(12000), max(small, 0.02) * 20)      # 8 times the lines; it took 64 times as long
+
+
+class LongChainTests(unittest.TestCase):
+    """A chain of imports longer than Python's own call depth (1000)."""
+
+    def test_a_long_chain_of_files_still_gives_a_graph(self):
+        with tempfile.TemporaryDirectory() as root:
+            for index in range(1200):
+                folder = Path(root, f"p{index // 400}")
+                folder.mkdir(exist_ok=True)
+                following = (index + 1) % 1200          # the last file closes the cycle
+                (folder / f"m{index}.js").write_text(
+                    f"import x from '../p{following // 400}/m{following}';\n", encoding="utf-8")
+            result = engine.analyze_dependencies(root, recursive=True)
+        self.assertEqual(len(result["edges"]), 1200)
+        self.assertEqual({node["metrics"]["cycleSize"] for node in result["nodes"]}, {1200})
+
+    def test_the_components_are_the_strongly_connected_ones(self):
+        graph = {"a": {"b"}, "b": {"c", "d"}, "c": {"a"}, "d": {"e"}, "e": {"d", "f"}, "f": set()}
+        components = engine._tarjan("abcdefg", graph)
+        self.assertEqual(sorted(sorted(component) for component in components),
+                         [["a", "b", "c"], ["d", "e"], ["f"], ["g"]])
+
+
+class OddNameTests(unittest.TestCase):
+    def test_a_name_that_is_not_utf8_does_not_cost_the_graph(self):
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "ok.py").write_text("import other\n", encoding="utf-8")
+            Path(root, "other.py").write_text("x = 1\n", encoding="utf-8")
+            try:
+                with open(os.fsencode(root) + b"/caf\xe9.py", "wb") as file:
+                    file.write(b"import other\n")
+            except (OSError, UnicodeDecodeError):
+                self.skipTest("this system accepts UTF-8 names only")
+            result = engine.analyze_dependencies(root, cache_path=str(Path(root, ".cache", "c.json")))
+        self.assertEqual(len(result["nodes"]), 3)
+        self.assertEqual(len(result["edges"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

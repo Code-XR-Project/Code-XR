@@ -4,23 +4,26 @@ import {
 } from '../languages/supportedLanguages';
 import { isExcludedFolder } from './excludedFolders';
 
+/** The folders a full analysis skips: EXCLUDED_DIRECTORIES in the backend's directory_scan_utils.py, and every hidden one. */
 const DIRECTORY_IGNORES = new Set([
     '.git',
     '.svn',
     '.hg',
     '.bzr',
     'node_modules',
+    'bower_components',
+    'jspm_packages',
     'dist',
     'build',
     'out',
     'target',
     'bin',
     'obj',
+    '_site',
     '.vscode',
     '.idea',
     '__pycache__',
     'site-packages',
-    '__pypackages__',
     '.pytest_cache',
     '.mypy_cache',
     '.ruff_cache',
@@ -36,6 +39,8 @@ const DIRECTORY_IGNORES = new Set([
     '.tmp',
     'temp',
     'logs',
+    'log',
+    'cache',
 ]);
 
 const FILE_SKIP_PATTERNS: RegExp[] = [
@@ -80,7 +85,7 @@ const METRIC_ANALYSIS_EXTENSIONS = new Set(
 );
 
 export function shouldIgnoreDirectoryName(name: string): boolean {
-    return DIRECTORY_IGNORES.has(name) || isExcludedFolder(name) || FILE_SKIP_PATTERNS.some((pattern) => pattern.test(name));
+    return name.startsWith('.') || DIRECTORY_IGNORES.has(name) || isExcludedFolder(name);
 }
 
 export function shouldIgnoreFileName(name: string): boolean {

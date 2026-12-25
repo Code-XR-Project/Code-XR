@@ -9,9 +9,11 @@
   function createReplayRecorder(options) {
     var o = options || {};
     var clock = o.now || now;
-    var r = { status: 'idle', recorder: null, stream: null, chunks: [], startedAt: 0, stoppedAt: 0, reason: '', format: null, generation: 0, error: '' };
+    var r = { status: 'idle', recorder: null, stream: null, chunks: [], startedAt: 0, stoppedAt: 0, heldAt: null, reason: '', format: null, generation: 0, error: '' };
 
     function changed() { o.onChange?.(snapshot()); }
+    /** The length of the video so far: the time it was held is not in it. */
+    function filmedMs(until) { return Math.max(0, (r.heldAt === null ? until : r.heldAt) - r.startedAt); }
     function stopTracks(stream) {
       try { (stream?.getTracks?.() || []).forEach(function (track) { track.stop?.(); }); } catch { /* already gone */ }
     }
@@ -28,7 +30,7 @@
       var extension = /mp4/i.test(mimeType) ? 'mp4' : 'webm';
       stopTracks(r.stream);
       r.stoppedAt = clock();
-      var durationMs = Math.max(0, r.stoppedAt - r.startedAt);
+      var durationMs = filmedMs(r.stoppedAt);
       r.status = 'idle';
       r.recorder = null;
       r.stream = null;
@@ -99,7 +101,15 @@
       }
       r.status = 'recording';
       r.startedAt = clock();
+      r.heldAt = null;
       changed();
+      return true;
+    }
+    /** Pauses the video (`on`) or takes it up again; true when that changed something. */
+    function hold(on) {
+      if (r.status !== 'recording' || !!on === (r.heldAt !== null)) { return false; }
+      try { if (on) { r.recorder.pause(); } else { r.recorder.resume(); } } catch { return false; }
+      if (on) { r.heldAt = clock(); } else { r.startedAt += clock() - r.heldAt; r.heldAt = null; }
       return true;
     }
     function stop(reason) {
@@ -119,12 +129,12 @@
       return {
         status: r.status,
         mimeType: r.format ? r.format.mimeType : '',
-        elapsedMs: r.status === 'idle' ? 0 : Math.max(0, clock() - r.startedAt),
+        elapsedMs: r.status === 'idle' ? 0 : filmedMs(clock()),
         reason: r.reason,
         error: r.error
       };
     }
-    return { supported: supported, start: start, stop: stop, getState: snapshot };
+    return { supported: supported, start: start, hold: hold, stop: stop, getState: snapshot };
   }
 
   /** `m:ss` (or `h:mm:ss`) for the REC badge. */

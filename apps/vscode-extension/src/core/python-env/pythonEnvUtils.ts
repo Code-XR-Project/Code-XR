@@ -37,6 +37,19 @@ export class PythonEnvUtils {
     }
 
     /**
+     * Names a newer Python has beside `python3`, for a computer whose `python3`
+     * is an old one (macOS, long-term Linux releases). `py -3` already starts
+     * the newest one on Windows.
+     */
+    public static getVersionedPythonCandidates(
+        platform: NodeJS.Platform = os.platform(),
+    ): ExecutableCommand[] {
+        return platform === 'win32'
+            ? []
+            : ['3.14', '3.13', '3.12', '3.11', '3.10'].map(version => ({ executable: `python${version}`, args: [] }));
+    }
+
+    /**
      * Get the Python executable path within a virtual environment.
      */
     public static getVenvPythonPath(

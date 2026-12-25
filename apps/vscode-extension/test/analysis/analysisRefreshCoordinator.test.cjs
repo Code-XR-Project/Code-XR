@@ -314,3 +314,56 @@ test('an uncached mode reports loading until its first dataset succeeds', async 
   assert.equal(ready.status, 'ready');
   assert.equal(ready.hasUsableSnapshot, true);
 });
+
+const only = (changes) => ({ changedFiles: [], addedFiles: [], removedFiles: [], ...changes });
+
+test('a change that arrives while a background mode runs is refreshed too', async () => {
+  const coordinator = new AnalysisRefreshCoordinator();
+  const seen = [];
+  let finish;
+  coordinator.registerHandler('bg-late', 'dependency-graph', (batch) => {
+    seen.push(batch.changedFiles);
+    return new Promise((resolve) => { finish = resolve; });
+  });
+  coordinator.setBackgroundRefresh('bg-late', 'dependency-graph', true);
+  coordinator.publishChanges('bg-late', only({ changedFiles: ['a.ts'] }));
+  await flush();
+  coordinator.publishChanges('bg-late', only({ changedFiles: ['b.ts'] }));
+  finish();
+  await flush();
+  assert.deepEqual(seen, [['a.ts'], ['b.ts']]);
+  finish();
+});
+
+test('changes that arrive during a run that fails get their own run; the failed one is not repeated by itself', async () => {
+  const coordinator = new AnalysisRefreshCoordinator();
+  const seen = [];
+  const outcomes = [];
+  coordinator.registerHandler('late', 'single', (batch) => {
+    seen.push(batch.changedFiles);
+    return new Promise((resolve, reject) => outcomes.push({ resolve, reject }));
+  });
+  coordinator.publishChanges('late', only({ changedFiles: ['a.ts'] }));
+  coordinator.publishChanges('late', only({ changedFiles: ['b.ts'] }));
+  outcomes[0].reject(new Error('half saved'));
+  await flush();
+  assert.deepEqual(seen, [['a.ts'], ['b.ts', 'a.ts'].sort()]);
+  outcomes[1].reject(new Error('again'));
+  await flush();
+  assert.equal(seen.length, 2);
+});
+
+test('after a failed run, a file deleted before it and written again during it is still refreshed', async () => {
+  const coordinator = new AnalysisRefreshCoordinator();
+  const batches = [];
+  let fail;
+  coordinator.registerHandler('order', 'single', (batch) => {
+    batches.push(batch);
+    return batches.length === 1 ? new Promise((_, reject) => { fail = reject; }) : Promise.resolve();
+  });
+  coordinator.publishChanges('order', only({ removedFiles: ['a.ts'] }));
+  coordinator.publishChanges('order', only({ addedFiles: ['a.ts'] }));
+  fail(new Error('backend'));
+  await flush();
+  assert.deepEqual(batches[1].changedFiles, ['a.ts']);
+});

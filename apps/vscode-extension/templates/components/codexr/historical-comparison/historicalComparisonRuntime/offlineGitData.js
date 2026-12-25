@@ -53,7 +53,9 @@
   var OFFLINE_DELTA_IGNORED_FIELDS = {
     comparisonKey: true, evolutionKey: true, filePath: true, treePath: true,
     timestamp: true, status: true, lineStart: true, lineEnd: true,
-    fileName: true, functionName: true, relativePath: true
+    fileName: true, functionName: true, relativePath: true,
+    // Facts about the copy that was read, not about its code.
+    modifiedAtMs: true, modifiedAtIso: true, heat: true, recentCommits: true, recentLines: true
   };
 
   function offlineEntriesDiffer(left, right, targetType) {

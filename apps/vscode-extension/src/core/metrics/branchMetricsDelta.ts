@@ -150,7 +150,7 @@ export function parseNumstat(output: string): Map<string, { readonly additions: 
 
 /** `git ls-files -z --others --exclude-standard`: the untracked files, which a branch's work includes until committed. */
 export function parseUntracked(output: string): string[] {
-    return output.split('\0').map((entry) => slashes(entry.trim())).filter(Boolean);
+    return output.split('\0').map((entry) => slashes(entry)).filter(Boolean);
 }
 
 /** The changed files of the comparison, sorted by path: tracked changes with their counts, then untracked files as added. */

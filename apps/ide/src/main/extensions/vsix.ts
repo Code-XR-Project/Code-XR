@@ -189,7 +189,9 @@ export async function extractVsix(file: string, target: string): Promise<void> {
                 continue;
             }
             await fs.promises.mkdir(path.dirname(destination), { recursive: true });
-            await fs.promises.writeFile(destination, await readEntry(zip, entry.raw), { flag: 'wx' });
+            // A program the extension brings (a language server) must stay runnable.
+            const mode = (entry.raw.externalFileAttributes >>> 16) & 0o111 ? 0o755 : 0o644;
+            await fs.promises.writeFile(destination, await readEntry(zip, entry.raw), { flag: 'wx', mode });
         }
         await fs.promises.rename(temp, target);
     } catch (error) {

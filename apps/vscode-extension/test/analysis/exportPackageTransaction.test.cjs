@@ -51,6 +51,10 @@ test('export transaction prunes stale unselected modes and publishes atomically'
   write(source, 'README-EXPORT.md', 'old');
   write(source, 'agent-flow/agent-flow-1.json', '{"turns":[{"prompt":"private"}]}');
 
+  write(source, 'forecast/forecast-1.json', '{"knowledge":{"authors":[{"name":"A colleague"}]}}');
+  write(source, 'futures/futures.json', '{"session":{"task":"private"}}');
+  write(source, 'drilldown/drill-1.json', '[{"filePath":"/elsewhere/in/the/workspace.py"}]');
+
   const transaction = await beginExportPackageTransaction(source, destination);
   assert.equal(fs.existsSync(destination), false, 'final destination stays invisible during preparation');
   assert.equal(fs.existsSync(transaction.stagingPath), true);
@@ -67,6 +71,9 @@ test('export transaction prunes stale unselected modes and publishes atomically'
   assert.equal(fs.existsSync(path.join(transaction.stagingPath, 'codexr-export-manifest.json')), false);
 
   assert.equal(fs.existsSync(path.join(transaction.stagingPath, 'agent-flow')), false, 'the chat never travels in an export (#1148)');
+  for (const folder of ['forecast', 'futures', 'drilldown']) {
+    assert.equal(fs.existsSync(path.join(transaction.stagingPath, folder)), false, `${folder} needs the live session, so its data stays here`);
+  }
 
   await publishExportPackage(transaction);
   assert.equal(fs.existsSync(transaction.stagingPath), false);
@@ -84,6 +91,32 @@ test('cancelled transaction removes staging and never creates the destination', 
 
   assert.equal(fs.existsSync(transaction.stagingPath), false);
   assert.equal(fs.existsSync(destination), false);
+});
+
+test('on Windows, a folder another program is still reading is published once it is free', async () => {
+  const parent = makeRoot();
+  const source = path.join(parent, 'live');
+  write(source, 'index.html', '<!doctype html>');
+  const { rename } = fs.promises;
+  let refused = 0;
+  fs.promises.rename = async (...args) => {
+    // An antivirus that needs a second for the files just written.
+    if (refused < 8) {
+      refused += 1;
+      throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+    }
+    return rename(...args);
+  };
+  try {
+    const destination = path.join(parent, 'published');
+    await publishExportPackage(await beginExportPackageTransaction(source, destination), 'win32');
+    assert.equal(fs.existsSync(path.join(destination, 'index.html')), true);
+    refused = 0;
+    await assert.rejects(publishExportPackage(await beginExportPackageTransaction(source, `${destination}-2`), 'linux'), /EPERM/);
+    assert.equal(refused, 1, 'elsewhere a refusal is final');
+  } finally {
+    fs.promises.rename = rename;
+  }
 });
 
 test('package validation follows every manifest payload before publication', async () => {

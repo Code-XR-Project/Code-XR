@@ -11,15 +11,15 @@ import json
 import os
 import re
 import tokenize
-from io import BytesIO
+from io import StringIO
 
+from source_text import read_source_text
 from vue_script import find_vue_script
 
 
 def analyze_comments(file_path):
     try:
-        with open(file_path, encoding='utf-8') as file:
-            content = file.read()
+        content = read_source_text(file_path)
     except Exception as e:
         print(json.dumps({"debug": f"Error reading file: {e!s}"}), file=sys.stderr)
         return {
@@ -32,7 +32,7 @@ def analyze_comments(file_path):
     comment_lines = set()
 
     if ext == '.py':
-        comment_lines = analyze_python_comments(file_path, content)
+        comment_lines = analyze_python_comments(content)
     elif ext in ['.rb', '.rbw']:
         comment_lines = analyze_ruby_comments(content)
     elif ext in LEXER_COMMENT_EXTENSIONS:
@@ -76,14 +76,12 @@ def analyze_lexer_comments(content, ext):
     return set(lexer.comment_lines)
 
 
-def analyze_python_comments(file_path, content):
+def analyze_python_comments(content):
     comment_lines = set()
 
     try:
-        with open(file_path, 'rb') as file:
-            content_bytes = file.read()
-
-        all_tokens = list(tokenize.tokenize(BytesIO(content_bytes).readline))
+        # The text, not the bytes: a file in another encoding has comments too.
+        all_tokens = list(tokenize.generate_tokens(StringIO(content).readline))
 
         for tok in all_tokens:
             if tok.type == tokenize.COMMENT:
@@ -99,6 +97,19 @@ def analyze_python_comments(file_path, content):
     return comment_lines
 
 
+def lines_of_matches(pattern, content):
+    """The 1-based lines every match of `pattern` covers. The newlines are counted from the previous
+    match, not from the start of the file: that took minutes on a file of 2 MB full of short comments."""
+    lines = set()
+    line = 1
+    counted_to = 0
+    for match in pattern.finditer(content):
+        line += content.count('\n', counted_to, match.start())
+        counted_to = match.start()
+        lines.update(range(line, line + match.group(0).count('\n') + 1))
+    return lines
+
+
 def analyze_c_style_comments(content):
     comment_lines = set()
     string_pattern = re.compile(r'("(\\.|[^"\\])*"|\'(\\.|[^\'\\])*\')')
@@ -108,11 +119,7 @@ def analyze_c_style_comments(content):
     content_wo_strings = '\n'.join(content_wo_strings)
 
     multiline_pattern = re.compile(r'/\*.*?\*/', re.DOTALL)
-    for match in multiline_pattern.finditer(content_wo_strings):
-        start = content_wo_strings[:match.start()].count('\n') + 1
-        lines = match.group(0).split('\n')
-        for offset in range(len(lines)):
-            comment_lines.add(start + offset)
+    comment_lines.update(lines_of_matches(multiline_pattern, content_wo_strings))
 
     content_no_multiline = multiline_pattern.sub(lambda m: '\n' * m.group(0).count('\n'), content_wo_strings)
 
@@ -181,11 +188,7 @@ def analyze_vue_comments(content):
     content_wo_strings = '\n'.join(content_wo_strings)
 
     html_comment_pattern = re.compile(r'<!--.*?-->', re.DOTALL)
-    for match in html_comment_pattern.finditer(content_wo_strings):
-        start = content_wo_strings[:match.start()].count('\n') + 1
-        lines = match.group(0).split('\n')
-        for offset in range(len(lines)):
-            comment_lines.add(start + offset)
+    comment_lines.update(lines_of_matches(html_comment_pattern, content_wo_strings))
 
     script_match = find_vue_script(content)
     if script_match:

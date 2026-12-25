@@ -19,7 +19,7 @@ The Python backend is a frequent source of confusion:
 - `--type {file, directory}` (the unused `project` alias and the unread `--output` flag were removed in 1.2.1; `--target`, `--files`, `--deep`, `--cache`, `--dependency-refresh`, `--project-root` remain)
 - Three more scripts are spawned directly by TypeScript: `html/html_dom_parser.py` (DOM mode), `summaryFiles/file_reanalysis_coordinator.py` (watcher re-analysis; the folder was misspelled `sumaryFiles/` until 1.2.1) and `export/git_export_analysis_worker.py` (Git export worker pool).
 
-The TS bridge is `src/core/analysis/python/executePython.ts`, which spawns the venv's interpreter against `main.py` and parses the JSON. Progress is streamed on stderr as JSON lines (`{"progress": {...}}`, `{"debug": ...}`, `{"warning": ...}`, `{"error": ...}`) by `backend/src/utils/progress_logger.py`; `src/core/analysis/python/pythonStderrStream.ts` classifies them and `executePython.ts` reports the progress.
+The TS bridge is `src/core/analysis/python/executePython.ts`, which spawns the venv's interpreter against `main.py` and parses the JSON. Progress is streamed on stderr as JSON lines (`{"progress": {...}}`, `{"debug": ...}`, `{"warning": ...}`, `{"error": ...}`, `{"fileLimit": {"kept", "found"}}` when a folder is cut at `MAX_ANALYZED_FILES`) by `backend/src/utils/progress_logger.py`; `src/core/analysis/python/pythonStderrStream.ts` classifies them and `executePython.ts` reports the progress. From 150 files on, `utils/parallel_analysis.py` shares the files among up to 6 processes (one core stays free) and returns them in order, so the output is the same; its workers leave when the main process is killed. Re-analysis of many files gets its list as JSON on stdin (`--files-from-stdin`).
 
 ## Layout
 
@@ -29,12 +29,14 @@ backend/src/
 ├── tools/                  analyzer wrappers
 │   ├── code_metrics_analyzer.py per-function metrics (CCN, NLOC, params, nesting, cognitive, Halstead, MI), same JSON as the old Lizard wrapper plus the epic #219 fields
 │   ├── code_metrics/            the analyzer itself: lexer + one parser per language family (spec: docs/lizard-replacement/SPEC.md)
+│   ├── source_text.py           how every analyzer reads a file: encoding, line ends, line numbers
 │   ├── class_counter_analyzer.py
 │   └── python_comment_analyzer.py
 ├── export/                 git_export_analysis_worker.py (Git export worker)
 ├── utils/                  engines and shared helpers
 │   ├── file_analysis_engine.py / directory_analysis_engine.py
 │   ├── dependency_analysis_engine.py      (dependency graph; tree-sitter-language-pack)
+│   ├── import_resolution.py               (which project file a Go, Java, Kotlin, PHP or Python import names)
 │   ├── metric_language_contract.py        per-language metric capabilities
 │   ├── xr_field_schema.py                 ★ the field schema (see contract below)
 │   ├── file_metric_summary.py, line_metric_utils.py, directory_scan_utils.py

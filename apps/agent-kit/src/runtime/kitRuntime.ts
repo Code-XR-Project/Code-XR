@@ -21,6 +21,7 @@ import { measureFileVersions } from '@codexr/core/metrics/fileVersionMeasure';
 import type { FileVersionDelta } from '@codexr/core/metrics/fileVersionMetrics';
 import { parseFunctionMetrics, type FunctionMetric } from '@codexr/core/metrics/functionMetrics';
 import { PythonEnvStorage } from '@codexr/core/python-env/pythonEnvStorage';
+import { NEEDED_PYTHON } from '@codexr/core/python-env/pythonPackageManifest';
 import { VenvManager } from '@codexr/core/python-env/venvManager';
 import { PAGE_JOIN_RETRIES_MS, measureAgain, refreshInPlace, showInPages } from '@codexr/core/server/analysis/openScene';
 import { revealInScene, scenePathOf, sceneViewerCount } from '@codexr/core/server/analysis/sceneReveal';
@@ -336,7 +337,7 @@ export class KitRuntime implements AgentActions {
         const target = resolveTarget(this.options.root, request.path, 'directory');
         if (!this.pythonReady()) {
             if (!request.setupPython) {
-                throw new AgentActionError('The Code-XR Python environment does not exist yet. Creating it needs Python 3.9+ on this computer and downloads the analysis packages from PyPI (about 50 MB, once).', { needsPythonSetup: true });
+                throw new AgentActionError(`The Code-XR Python environment does not exist yet. Creating it needs ${NEEDED_PYTHON} on this computer and downloads the analysis packages from PyPI (about 50 MB, once).`, { needsPythonSetup: true });
             }
             await this.setupPython();
         }

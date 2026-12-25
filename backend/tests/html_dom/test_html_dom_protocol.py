@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -135,6 +136,20 @@ class HTMLDomProtocolTests(unittest.TestCase):
         self.assertIn('Analytics Hub', generated_index)
         self.assertIn('Generated for CodeXR DOM tests.', generated_index)
         self.assertIn('window.shouldDisappear = true;', generated_index)
+
+    def test_the_encoding_of_the_file_does_not_change_the_document(self):
+        text = '<!DOCTYPE html>\n<html><head><title>Año</title></head><body>é</body></html>'
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder, 'page.html')
+            for name, data in {
+                'UTF-8': text.encode('utf-8'),
+                'Latin-1': text.encode('latin-1'),
+                'UTF-8 with a byte order mark': b'\xef\xbb\xbf' + text.encode('utf-8'),
+                'UTF-16': b'\xff\xfe' + text.encode('utf-16-le'),
+            }.items():
+                with self.subTest(encoding=name):
+                    target.write_bytes(data)
+                    self.assertEqual(extract_html_content(str(target)).get('htmlContent'), text)
 
 
 if __name__ == '__main__':

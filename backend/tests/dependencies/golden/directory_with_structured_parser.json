@@ -663,7 +663,7 @@
         "generatedAt": ""
       },
       "cache": {
-        "version": 4,
+        "version": 5,
         "root": "<root>",
         "files": {
           "c_sample.c": {

@@ -14,19 +14,32 @@ import json
 import os
 import posixpath
 import re
+import sys
+from bisect import bisect_left
 from collections import defaultdict
+from itertools import accumulate
 from pathlib import Path
 from typing import Iterable, Iterator, Tuple
 
-from directory_scan_utils import is_analyzable_file_path, scan_directory_files_for_analysis
+TOOLS_DIR = Path(__file__).resolve().parent.parent / "tools"
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+
+from directory_scan_utils import MAX_ANALYZED_FILES, is_analyzable_file_path, scan_directory_files_for_analysis
+from import_resolution import ProjectImports
 from metric_language_contract import get_metric_language, get_metric_language_names
+from parallel_analysis import map_in_order
+from progress_logger import emit_file_limit
+from source_text import read_source_text
+from source_text import source_lines as split_lines
 from tree_sitter_parsers import grammar_for
 from tree_sitter_parsers import is_available as parser_available
 
 RELATIONS = ("import", "include", "require", "inheritance", "implementation", "call", "contains")
 # 4: inheritance targets no longer carry generic constraints, Python `class X: pass`
 # bodies or C++ access specifiers (#110), so a version-3 cache holds stale targets.
-CACHE_VERSION = 4
+# 5: keywords (`import static`, `using namespace`) and words of comments are no modules.
+CACHE_VERSION = 5
 
 CAPABILITIES = {
     language: {
@@ -44,21 +57,28 @@ CAPABILITIES = {
 # quoted specifier is read by the pattern below instead (DEPGRAPH-3).
 _NOT_JS_IMPORT = r'(?!type\b|typeof\b)(?![^\n]*\bfrom\s*[\'"])'
 
+# They start with the blanks of one line, `[^\S\n]*`: with `\s*`, a file with thousands of blank lines
+# is read again from each of them and stops the analysis of the whole project.
 IMPORT_PATTERNS = [
-    ("include", re.compile(r'(?m)^\s*#\s*include\s*[<"]([^>"]+)[>"]')),
-    ("import", re.compile(r'(?m)^\s*(?:from\s+([\w.]+)\s+import|import\s+' + _NOT_JS_IMPORT + r'([\w.]+))')),
-    ("import", re.compile(r'(?m)^\s*import\s+(?:[\w.*{},\s]+\s+from\s+)?[\'"]([^\'"]+)[\'"]')),
+    ("include", re.compile(r'(?m)^[^\S\n]*#\s*include\s*[<"]([^>"]+)[>"]')),
+    ("import", re.compile(r'(?m)^[^\S\n]*(?:from\s+([\w.]+)\s+import|import\s+' + _NOT_JS_IMPORT + r'(?:static\s+)?([\w.]+))')),
+    ("import", re.compile(r'(?m)^[^\S\n]*import\s+(?:[\w.*{},\s]+\s+from\s+)?[\'"]([^\'"]+)[\'"]')),
     # Not the string 'require' (`'import' | 'require'`), and the specifier starts
     # with a non-blank: the gap between two quoted strings is no module (#110).
     ("require", re.compile(r'(?m)(?<![\w\'"`$.])require\s*\(?\s*[\'"]([^\'"\s][^\'"]*)[\'"]')),
-    ("import", re.compile(r'(?m)^\s*(?:use|using)\s+([A-Za-z_][\w.:/]*)')),
-    ("import", re.compile(r'(?m)^\s*import\s+' + _NOT_JS_IMPORT + r'([A-Za-z_][\w.:/]*)')),
-    ("import", re.compile(r'(?m)^\s*import\s+from\s+([A-Za-z_][\w.:/]*)')),
+    ("import", re.compile(r'(?m)^[^\S\n]*use\s+(?:(?:function|const)\s+)?\\?([A-Za-z_][\w.:/\\]*)')),
+    # `using System;`, `using static A.B;`, `using namespace std;`, `using X = A.B;`. Not the C# declaration
+    # `using var file = ...` nor the C++ alias `using T = int;`, which name no module.
+    ("import", re.compile(
+        r'(?m)^[^\S\n]*(?:global\s+)?using\s+(?:(?:static|namespace)\s+)?([A-Za-z_][\w.:/]*)[ \t]*(?:;|$|//)')),
+    ("import", re.compile(r'(?m)^[^\S\n]*(?:global\s+)?using\s+\w+\s*=\s*([A-Za-z_]\w*(?:\.\w+)+)\s*;')),
+    ("import", re.compile(r'(?m)^[^\S\n]*import\s+' + _NOT_JS_IMPORT + r'(?:static\s+)?([A-Za-z_][\w.:/]*)')),
+    ("import", re.compile(r'(?m)^[^\S\n]*import\s+from\s+([A-Za-z_][\w.:/]*)')),
     # Ada's `with Pkg;` / `with A, B;`, not Python's `with open(...)`.
-    ("import", re.compile(r'(?m)^\s*with\s+([A-Za-z_][\w.]*)(?=\s*[;,])')),
-    ("import", re.compile(r'(?m)^\s*-include(?:_lib)?\s*\(\s*"([^"]+)"\s*\)')),
-    ("import", re.compile(r'(?m)^\s*uses\s+([A-Za-z_][\w.]*)')),
-    ("import", re.compile(r'(?m)^\s*friend\s+module\s+([A-Za-z_][\w.]*)')),
+    ("import", re.compile(r'(?m)^[^\S\n]*with\s+([A-Za-z_][\w.]*)(?=\s*[;,])')),
+    ("import", re.compile(r'(?m)^[^\S\n]*-include(?:_lib)?\s*\(\s*"([^"]+)"\s*\)')),
+    ("import", re.compile(r'(?m)^[^\S\n]*uses\s+([A-Za-z_][\w.]*)')),
+    ("import", re.compile(r'(?m)^[^\S\n]*friend\s+module\s+([A-Za-z_][\w.]*)')),
     ("import", re.compile(r'@import\s*\(\s*"([^"]+)"\s*\)')),
     # Shell and PowerShell dot-sourcing (`source ./lib.sh`, `. ./lib.ps1`), PowerShell modules,
     # R packages and scripts (epic #219).
@@ -99,9 +119,13 @@ INHERITANCE_PATTERNS = [
     ("implementation", re.compile(
         _DECLARATION_START + r'(?:class|object|trait|enum|mixin)\b[^\n{;]*?\bwith[ \t]+' + _TYPE_NAME
     )),
-    ("inheritance", re.compile(r'(?m)^\s*extends\s+[\'"]?([^\'"\s]+)')),
+    ("inheritance", re.compile(r'(?m)^[^\S\n]*extends\s+[\'"]?([^\'"\s]+)')),
 ]
 _COLON_BASE_PATTERN = INHERITANCE_PATTERNS[1][1]
+_IMPLEMENTS_PATTERN = INHERITANCE_PATTERNS[2][1]
+_IMPLEMENTS_LANGUAGES = {"Java", "TypeScript", "JavaScript", "Vue", "PHP", "Dart"}
+# What precedes a declaration on its line when it is only written about: "// Foo implements the Bar interface".
+_COMMENTED = re.compile(r'^\s*(?:/?\*|#(?!\[)|--|%)|//')
 # Languages whose `class X:` line ends the header: no base follows the colon.
 _NO_COLON_BASES = {"Python", "GDScript"}
 
@@ -129,16 +153,17 @@ def _portable_relative(root: str, file_path: str) -> str:
 
 
 def _node_id(kind: str, value: str) -> str:
-    digest = hashlib.sha256(f"{kind}\0{value}".encode()).hexdigest()[:16]
+    # A file name that is not UTF-8 (an old archive unpacked on Linux) holds lone surrogates.
+    digest = hashlib.sha256(f"{kind}\0{value}".encode("utf-8", "surrogatepass")).hexdigest()[:16]
     return f"{kind}:{digest}"
 
 
 def _read_text(file_path: str) -> tuple[str, str | None]:
     try:
-        return Path(file_path).read_text(encoding="utf-8"), None
+        return read_source_text(file_path, "strict"), None
     except UnicodeDecodeError:
         try:
-            return Path(file_path).read_text(encoding="utf-8", errors="replace"), "invalid UTF-8 replaced"
+            return read_source_text(file_path, "replace"), "invalid UTF-8 replaced"
         except OSError as error:
             return "", str(error)
     except OSError as error:
@@ -179,12 +204,60 @@ def _extract_structured_targets(language: str, text: str) -> tuple[bool, list[tu
         return False, []
 
 
+# Forms that only mean an import in their own language.
+_JS_IMPORTS = [
+    # Re-exports (`export * from './cart'`, every index.ts) and `import('./page')`.
+    ("import", re.compile(
+        r'(?m)^[ \t]*export\s+(?:type\s+)?(?:\*(?:\s+as\s+[\w$]+)?|\{[^{}]*\})\s*from\s*[\'"]([^\'"\n]+)[\'"]')),
+    ("import", re.compile(r'(?<![\w$.])import\s*\(\s*[\'"]([^\'"\n]+)[\'"]\s*\)')),
+]
+_LANGUAGE_IMPORTS = {
+    "JavaScript": _JS_IMPORTS,
+    "TypeScript": _JS_IMPORTS,
+    "Vue": _JS_IMPORTS,
+    "PHP": [
+        # `require_once 'a.php'`, `include __DIR__ . '/a.php'`; a bare `require 'a.php'` is read for every language.
+        ("require", re.compile(
+            r'(?m)^[ \t]*(?:(?:require|include)_once|include)\b[ \t]*\(?[ \t]*(?:__DIR__[ \t]*\.[ \t]*)?'
+            r'[\'"]/?([^\'"\n]+)[\'"]')),
+        ("require", re.compile(r'(?m)^[ \t]*require[ \t]*\(?[ \t]*__DIR__[ \t]*\.[ \t]*[\'"]/?([^\'"\n]+)[\'"]')),
+    ],
+    "Ruby": [("require", re.compile(r'(?m)^[ \t]*require_relative[ \t(]+[\'"]([^\'"\n]+)[\'"]'))],
+    "Dart": [("import", re.compile(r'(?m)^[ \t]*(?:export|part)[ \t]+[\'"]([^\'"\n]+)[\'"]'))],
+}
+# Python: what follows the first name of `import os, sys`.
+_PYTHON_MORE_IMPORTS = re.compile(r'(?m)^[ \t]*import[ \t]+[\w.]+(?:[ \t]+as[ \t]+\w+)?[ \t]*,([\w., \t]+)')
+
+# Go: `import (` ... `)` with one quoted path per line, an alias before it and a comment after it at most.
+_GO_IMPORT_BLOCK = re.compile(r'(?ms)^import[ \t]*\((.*?)^[ \t]*\)')
+_GO_IMPORT_LINE = re.compile(r'(?m)^[ \t]*(?:[\w.]+[ \t]+)?"([^"\n]+)"')
+
+
+def _iter_go_block_imports(text: str) -> Iterator[tuple[str, int]]:
+    for block in _GO_IMPORT_BLOCK.finditer(text):
+        for line in _GO_IMPORT_LINE.finditer(text, block.start(1), block.end(1)):
+            yield line.group(1), line.start(1)
+
+
 def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str, str, int]]:
     """Yield (kind, value, confidence, match offset) in source-pattern order."""
-    for kind, pattern in IMPORT_PATTERNS + INHERITANCE_PATTERNS:
+    if language == "Go":
+        for value, offset in _iter_go_block_imports(text):
+            yield "import", value, "exact", offset
+    if language == "Python":
+        for match in _PYTHON_MORE_IMPORTS.finditer(text):
+            for name in match.group(1).split(","):
+                if name.strip():
+                    yield "import", name.split()[0], "exact", match.start(1)
+    for kind, pattern in _LANGUAGE_IMPORTS.get(language, []) + IMPORT_PATTERNS + INHERITANCE_PATTERNS:
         if pattern is _COLON_BASE_PATTERN and language in _NO_COLON_BASES:
             continue
+        if pattern is _IMPLEMENTS_PATTERN and language not in _IMPLEMENTS_LANGUAGES:
+            continue
+        declares_type = kind in {"inheritance", "implementation"}
         for match in pattern.finditer(text):
+            if declares_type and _COMMENTED.search(text[text.rfind("\n", 0, match.start()) + 1:match.start()]):
+                continue
             value = next((group for group in match.groups() if group), "")
             for part in re.split(r"\s*,\s*", value):
                 normalized = part.strip().strip("\"'").split("<", 1)[0]
@@ -206,8 +279,9 @@ def _extract_targets(text: str, language: str = "") -> list[tuple[str, str, str]
 
 
 def _extract_targets_with_lines(text: str, language: str = "") -> list[tuple[str, str, str, int]]:
+    newlines = [match.start() for match in re.finditer("\n", text)]
     return [
-        (kind, value, confidence, text.count("\n", 0, offset) + 1)
+        (kind, value, confidence, bisect_left(newlines, offset) + 1)
         for kind, value, confidence, offset in _iter_raw_targets(text, language)
     ]
 
@@ -255,15 +329,19 @@ def _indented_body_open(source_lines: list[str], class_line: int, line_start: in
     return True
 
 
-def _braced_body_open(source_lines: list[str], class_line: int, line_start: int) -> bool:
+def _brace_balance(source_lines: list[str]) -> list[int]:
+    """Open minus closed braces after each line; item 0 is the start of the file."""
+    return [0, *accumulate(line.count("{") - line.count("}") for line in source_lines)]
+
+
+def _braced_body_open(balance: list[int], class_line: int, line_start: int) -> bool:
     """Brace languages: more "{" than "}" from the class line THROUGH the function line.
 
     Counting the function line itself makes a top-level function whose brace opens on
     its declaration line a method of the class above it (known quirk, pinned by
     test_class_owner_inference).
     """
-    body = "\n".join(source_lines[class_line - 1:line_start])
-    return body.count("{") > body.count("}")
+    return balance[min(line_start, len(balance) - 1)] > balance[class_line - 1]
 
 
 def _infer_class_owner(
@@ -273,11 +351,14 @@ def _infer_class_owner(
     line_start: int,
     qualified_name: str,
     language: str,
+    balance: list[int] | None = None,
 ) -> str | None:
     owner = _owner_by_qualified_name(class_ids, qualified_name)
     if owner is not None:
         return owner
-    body_open = _indented_body_open if language in {"Python", "GDScript"} else _braced_body_open
+    indented = language in {"Python", "GDScript"}
+    if not indented and balance is None:
+        balance = _brace_balance(source_lines)
     candidates = [
         item for item in classes
         if int(item.get("line", 0) or 0) < line_start
@@ -287,7 +368,9 @@ def _infer_class_owner(
         class_line = int(class_info.get("line", 0) or 0)
         if class_line <= 0 or class_line > len(source_lines):
             continue
-        if body_open(source_lines, class_line, line_start):
+        body_open = (_indented_body_open(source_lines, class_line, line_start) if indented
+                     else _braced_body_open(balance, class_line, line_start))
+        if body_open:
             return class_ids.get(str(class_info.get("name") or "").lower())
     return None
 
@@ -341,22 +424,25 @@ def _lexical_function_entry(name: str, line_start: int, line_end: int) -> dict[s
     }
 
 
+# A function declared without a body, which the analyzer does not measure: `declare function f(a): T;`, an
+# interface or trait method. In code only: "the function is called (twice)" in a comment declares nothing.
+_BODILESS_FUNCTION = re.compile(
+    r'^(?![ \t]*(?://|/?\*|#|--|%|!|;|end\b))[^"\'`/#]*?\b(?:def|function|func|fn|sub)[ \t]+([A-Za-z_]\w*)[ \t]*[(<\[]'
+)
+
+
 def _build_file_dependency_snapshot(file_path: str, text: str) -> tuple[dict[str, object], str | None]:
     try:
         from file_analysis_engine import build_file_snapshot
         snapshot = build_file_snapshot(file_path)
         language = str(snapshot.get("language") or get_metric_language(file_path))
-        source_lines = text.splitlines()
-        existing = {
-            (str(item.get("functionName") or ""), int(item.get("lineStart", 0) or 0))
-            for item in snapshot.get("functions", [])
-        }
-        for line_number, line in enumerate(source_lines, start=1):
-            function_match = re.search(
-                r'\b(?:def|function|func|fn|sub)[ \t]+([A-Za-z_]\w*)',
-                line,
-            )
-            if not function_match or (function_match.group(1), line_number) in existing:
+        source_lines = split_lines(text)
+        measured_lines = {int(item.get("lineStart", 0) or 0) for item in snapshot.get("functions", [])}
+        # The analyzer finds every Python function; what is left is an example in a docstring.
+        undeclared = [] if language == "Python" else source_lines
+        for line_number, line in enumerate(undeclared, start=1):
+            function_match = _BODILESS_FUNCTION.search(line)
+            if not function_match or line_number in measured_lines:
                 continue
             line_end = _find_block_end(source_lines, line_number, line, language)
             snapshot.setdefault("functions", []).append(
@@ -371,7 +457,7 @@ def _build_file_dependency_snapshot(file_path: str, text: str) -> tuple[dict[str
         language = get_metric_language(file_path)
         functions = []
         classes = []
-        source_lines = text.splitlines()
+        source_lines = split_lines(text)
         for line_number, line in enumerate(source_lines, start=1):
             class_match = re.search(
                 r'\b(?:class|interface|trait|struct|record|enum)[ \t]+([A-Za-z_]\w*)',
@@ -448,7 +534,7 @@ def _ensure_external_node(
 
     The node is appended to ``nodes`` the first time its (case-folded) name is seen.
     """
-    external_key = re.split(r"[/.:]", reference.strip())[0] or reference.strip()
+    external_key = re.split(r"[/.:\\]", reference.strip())[0] or reference.strip()
     target_id = external_nodes.get(external_key.lower())
     if not target_id:
         target_id = _node_id("external", external_key.lower())
@@ -510,13 +596,15 @@ def _add_function_symbols(
 ) -> list[tuple[int, int, str]]:
     """One function/method node and its contains edge per function; returns the line ranges."""
     function_ranges: list[tuple[int, int, str]] = []
+    balance = _brace_balance(source_lines)
+    leaves: list[tuple[str, str]] = []
     for ordinal, function in enumerate(functions):
         name = str(function.get("functionName") or "unknown")
         qualified = str(function.get("qualifiedName") or name)
         line_start = int(function.get("lineStart", 0) or 0)
         line_end = int(function.get("lineEnd", line_start) or line_start)
         owner_id = _infer_class_owner(
-            classes, class_ids, source_lines, line_start, qualified, language
+            classes, class_ids, source_lines, line_start, qualified, language, balance,
         ) or module_id
         symbol_kind = "method" if owner_id != module_id else "function"
         symbol_id = _node_id(
@@ -539,6 +627,10 @@ def _add_function_symbols(
         symbol_lookup.setdefault(name.lower(), symbol_id)
         symbol_lookup.setdefault(qualified.lower(), symbol_id)
         function_ranges.append((line_start, line_end, symbol_id))
+        leaves.append((re.split(r"::|\.", name)[-1].lower(), symbol_id))
+    # `add(` in the source calls `Cart::add`; a function of exactly that name goes first.
+    for leaf, symbol_id in leaves:
+        symbol_lookup.setdefault(leaf, symbol_id)
     return function_ranges
 
 
@@ -550,7 +642,7 @@ def _project_file_lookup(root: str, target: str) -> tuple[dict[str, str], dict[s
     local_paths: dict[str, str] = {}
     try:
         project_files = scan_directory_files_for_analysis(
-            root, recursive=True, max_entries_per_directory=1000, max_total_files=5000,
+            root, recursive=True, max_total_files=MAX_ANALYZED_FILES,
         )
     except Exception:
         project_files = []
@@ -578,6 +670,7 @@ def _resolve_file_edge_counts(
     importer_relative: str = "",
     exact_lookup: dict[str, str] | None = None,
     language: str = "",
+    project: ProjectImports | None = None,
 ) -> tuple[dict[tuple[str, str, str, str], int], dict[str, dict[str, object]]]:
     """Edge counts for one file, plus the project files it reaches.
 
@@ -588,19 +681,20 @@ def _resolve_file_edge_counts(
     external_nodes: dict[str, str] = {}
     local_nodes: dict[str, dict[str, object]] = {}
     edge_counts: dict[tuple[str, str, str, str], int] = defaultdict(int)
+    enclosing: dict[int, str] = {}     # line -> the first function that holds it
+    for start, end, symbol_id in function_ranges:
+        for line in range(start, end + 1):
+            enclosing.setdefault(line, symbol_id)
     for relation, reference, confidence, line in _extract_targets_with_lines(text, language):
         if relation == "call":
-            source_id = next((
-                symbol_id for start, end, symbol_id in function_ranges
-                if start <= line <= end
-            ), module_id)
+            source_id = enclosing.get(line, module_id)
             target_id = _first_match(reference, symbol_lookup)
             if not target_id:
                 continue
         else:
             source_id = module_id
-            target_id, beside_importer = _resolve_reference(
-                reference, importer_relative, local_lookup, exact_lookup or {},
+            target_id, beside_importer = _resolve_import(
+                relation, reference, importer_relative, local_lookup, exact_lookup or {}, project,
             )
             if target_id and not beside_importer and confidence == "exact":
                 confidence = "probable"
@@ -637,7 +731,7 @@ def analyze_file_dependencies(
     text, warning = _read_text(target)
     snapshot, snapshot_warning = _build_file_dependency_snapshot(target, text)
     language = str(snapshot.get("language") or get_metric_language(target))
-    source_lines = text.splitlines()
+    source_lines = split_lines(text)
     module_id = _node_id("symbol", f"{relative.lower()}\0module")
     nodes: list[dict[str, object]] = [{
         "id": module_id,
@@ -663,7 +757,7 @@ def analyze_file_dependencies(
     local_lookup, local_paths, exact_lookup = _project_file_lookup(root, target)
     edge_counts, local_nodes = _resolve_file_edge_counts(
         text, module_id, function_ranges, symbol_lookup, local_lookup, local_paths, nodes,
-        relative, exact_lookup, language,
+        relative, exact_lookup, language, ProjectImports(root, {**local_paths, module_id: relative}),
     )
     nodes.extend(local_nodes.values())
     edges.extend(_build_edges(edge_counts))
@@ -767,7 +861,25 @@ def _resolve_reference(
     return _first_match(reference, lookup), True
 
 
+def _resolve_import(
+    relation: str,
+    reference: str,
+    importer_relative: str,
+    lookup: dict[str, str],
+    exact_lookup: dict[str, str],
+    project: ProjectImports | None,
+) -> tuple[str | None, bool]:
+    """`_resolve_reference`, with what only the whole project tells about an import."""
+    if project is not None and relation == "import" and importer_relative.endswith(".go") and project.go_modules():
+        return project.go_package(reference), True
+    target, beside_importer = _resolve_reference(reference, importer_relative, lookup, exact_lookup)
+    if target is None and project is not None and relation in {"import", "require"} and not reference.startswith("."):
+        return project.by_ending(reference), False
+    return target, beside_importer
+
+
 def _tarjan(nodes: Iterable[str], adjacency: dict[str, set[str]]) -> list[list[str]]:
+    """Strongly connected components. Iterative: a chain of imports can be longer than Python's call depth."""
     index = 0
     stack: list[str] = []
     indices: dict[str, int] = {}
@@ -775,32 +887,43 @@ def _tarjan(nodes: Iterable[str], adjacency: dict[str, set[str]]) -> list[list[s
     on_stack: set[str] = set()
     components: list[list[str]] = []
 
-    def visit(node: str) -> None:
-        nonlocal index
-        indices[node] = index
-        lowlink[node] = index
+    for root in nodes:
+        if root in indices:
+            continue
+        indices[root] = lowlink[root] = index
         index += 1
-        stack.append(node)
-        on_stack.add(node)
-        for target in adjacency.get(node, set()):
-            if target not in indices:
-                visit(target)
-                lowlink[node] = min(lowlink[node], lowlink[target])
-            elif target in on_stack:
-                lowlink[node] = min(lowlink[node], indices[target])
-        if lowlink[node] == indices[node]:
-            component = []
-            while stack:
-                current = stack.pop()
-                on_stack.remove(current)
-                component.append(current)
-                if current == node:
+        stack.append(root)
+        on_stack.add(root)
+        path = [(root, iter(adjacency.get(root, ())))]
+        while path:
+            node, targets = path[-1]
+            descended = False
+            for target in targets:
+                if target not in indices:
+                    indices[target] = lowlink[target] = index
+                    index += 1
+                    stack.append(target)
+                    on_stack.add(target)
+                    path.append((target, iter(adjacency.get(target, ()))))
+                    descended = True
                     break
-            components.append(component)
-
-    for node in nodes:
-        if node not in indices:
-            visit(node)
+                if target in on_stack:
+                    lowlink[node] = min(lowlink[node], indices[target])
+            if descended:
+                continue
+            path.pop()
+            if path:
+                parent = path[-1][0]
+                lowlink[parent] = min(lowlink[parent], lowlink[node])
+            if lowlink[node] == indices[node]:
+                component = []
+                while stack:
+                    current = stack.pop()
+                    on_stack.remove(current)
+                    component.append(current)
+                    if current == node:
+                        break
+                components.append(component)
     return components
 
 
@@ -871,8 +994,8 @@ def _resolve_scan_set(
         files = scan_directory_files_for_analysis(
             root,
             recursive=recursive,
-            max_entries_per_directory=1000,
-            max_total_files=5000,
+            max_total_files=MAX_ANALYZED_FILES,
+            on_limit=emit_file_limit,
         )
         files_by_relative = {_portable_relative(root, file_path): file_path for file_path in files}
         refresh_relative = set(files_by_relative)
@@ -912,24 +1035,21 @@ def _cached_targets(cached_entry: object, language: str) -> tuple[list[TargetTup
     return targets, parser_available, content_hash, total_lines
 
 
-def _extract_file_targets(
-    relative: str,
-    file_path: str,
-    language: str,
-    warnings: list[str],
-) -> tuple[list[TargetTuple], bool, str, int]:
-    """Read one file and extract its (sorted, de-duplicated) dependency targets."""
+def _extract_file_targets(source: tuple[str, str]) -> tuple[list[TargetTuple], bool, str, int, str | None]:
+    """Read one file (path, language) and extract its (sorted, de-duplicated) dependency targets.
+
+    The last value says what was wrong with its text, if anything.
+    """
+    file_path, language = source
     text, warning = _read_text(file_path)
-    if warning:
-        warnings.append(f"{relative}: {warning}")
     content_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
     parser_available, structured_targets = _extract_structured_targets(language, text)
     targets = sorted({
         target
         for target in [*structured_targets, *_extract_targets(text, language)]
     })
-    total_lines = len(text.splitlines())
-    return targets, parser_available, content_hash, total_lines
+    total_lines = len(split_lines(text))
+    return targets, parser_available, content_hash, total_lines, warning
 
 
 def _file_node(node_id: str, relative: str, language: str, total_lines: int) -> dict[str, object]:
@@ -951,6 +1071,7 @@ def _resolve_edge_counts(
     nodes: list[dict[str, object]],
     exact_lookup: dict[str, str] | None = None,
     relative_by_node: dict[str, str] | None = None,
+    project: ProjectImports | None = None,
 ) -> dict[tuple[str, str, str, str], int]:
     """Resolve every target to a file node or an external node (appended to ``nodes``).
 
@@ -966,7 +1087,9 @@ def _resolve_edge_counts(
     for source_id in parsed:
         importer = relative_by_node.get(source_id, "")
         for relation, reference, confidence in extracted_by_node[source_id]:
-            target_id, beside_importer = _resolve_reference(reference, importer, lookup, exact_lookup)
+            target_id, beside_importer = _resolve_import(
+                relation, reference, importer, lookup, exact_lookup, project,
+            )
             if target_id == source_id:
                 continue
             if not target_id:
@@ -979,10 +1102,20 @@ def _resolve_edge_counts(
     return edge_counts
 
 
+_CONFIDENCE_ORDER = ("exact", "probable", "ambiguous")
+
+
 def _build_edges(edge_counts: dict[tuple[str, str, str, str], int]) -> list[dict[str, object]]:
-    edges = []
+    """One edge per source, target and kind, which make its id: found with two confidences, the better one stays."""
+    edges: list[dict[str, object]] = []
+    by_id: dict[str, dict[str, object]] = {}
     for (source, target, kind, confidence), occurrences in edge_counts.items():
         edge_id = _node_id("edge", f"{source}\0{target}\0{kind}")
+        known = by_id.get(edge_id)
+        if known:
+            known["occurrences"] += occurrences
+            known["confidence"] = min(known["confidence"], confidence, key=_CONFIDENCE_ORDER.index)
+            continue
         edges.append({
             "id": edge_id,
             "source": source,
@@ -991,6 +1124,7 @@ def _build_edges(edge_counts: dict[tuple[str, str, str, str], int]) -> list[dict
             "confidence": confidence,
             "occurrences": occurrences,
         })
+        by_id[edge_id] = edges[-1]
     return edges
 
 
@@ -1015,13 +1149,26 @@ def analyze_dependencies(
     relative_by_node: dict[str, str] = {}
     files_by_relative, refresh_relative = _resolve_scan_set(root, recursive, refresh, cached_files)
 
-    for relative, file_path in sorted(files_by_relative.items()):
-        language = get_metric_language(file_path)
+    files = [
+        (relative, file_path, get_metric_language(file_path))
+        for relative, file_path in sorted(files_by_relative.items())
+    ]
+    cached_by_file = {
+        relative: None if relative in refresh_relative else _cached_targets(cached_files.get(relative), language)
+        for relative, _file_path, language in files
+    }
+    read_now = map_in_order(_extract_file_targets, [
+        (file_path, language) for relative, file_path, language in files if cached_by_file[relative] is None
+    ])
+
+    for relative, _file_path, language in files:
         # The exact path: `Util.ts` and `util.ts` are two files (DEPGRAPH-10).
         node_id = _node_id("file", relative)
-        cached = None if relative in refresh_relative else _cached_targets(cached_files.get(relative), language)
+        cached = cached_by_file[relative]
         if cached is None:
-            cached = _extract_file_targets(relative, file_path, language, warnings)
+            *cached, warning = next(read_now)
+            if warning:
+                warnings.append(f"{relative}: {warning}")
         targets, parser_available, content_hash, total_lines = cached
         parser_availability.setdefault(language, parser_available)
         extracted_by_node[node_id] = targets
@@ -1042,6 +1189,7 @@ def analyze_dependencies(
 
     edges = _build_edges(_resolve_edge_counts(
         parsed, extracted_by_node, lookup, nodes, exact_lookup, relative_by_node,
+        ProjectImports(root, relative_by_node),
     ))
     _add_graph_metrics(nodes, edges)
 
