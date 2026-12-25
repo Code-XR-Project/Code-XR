@@ -202,7 +202,7 @@ async function prompts(ids, mailbox) {
   await sleep(4000);
   assert.equal(await mailbox.take(CHAT.id), null, 'which is not for the AI');
 
-  const said = people.host.evaluate(async ([call, more]) => { await window.__mic.say(call); await new Promise((r) => { window.setTimeout(r, 900); }); await window.__mic.say(more); }, [lines.call, lines.more]);
+  const said = say('host', 'breath');
   await until('"Code XR": the sign is lit', async () => (await signLight('host')) > 0.5, 15000);
   assert.equal(await micState('host'), 'prompt');
   await until('the guests are told, with no sign of their own', async () => (await seenBy('lan', ids.host)).prompting && (await signLight('lan')) === 0, 3000);
@@ -212,7 +212,8 @@ async function prompts(ids, mailbox) {
   const heard = await until('two seconds of silence send it', () => mailbox.take(CHAT.id), 20000);
   console.log('    ' + heard.text);
   assert.match(heard.text, /test/i);
-  assert.match(heard.text, /lento/i, 'what was said after a breath is in it');
+  // The model writes the last words in many ways, "dime" in one.
+  assert.match(heard.text, /dime/i, 'what was said after a breath is in it');
   assert.doesNotMatch(heard.text, /\bXR\b|equis/i);
   await until('and the sign goes out', async () => (await signLight('host')) === 0 && (await micState('host')) === 'on', 5000);
   await mailbox.reply(CHAT.id, heard.id, 'Hecho.');
@@ -280,7 +281,14 @@ async function leaving(ids) {
   fs.mkdirSync(shots, { recursive: true });
   const { mailbox, close } = await openChat({ work, demo, home, chat: CHAT });
   const voice = voiceModule('localVoice.js').localVoiceFor({ installRoot: path.resolve(__dirname, '..', '..', '..'), globalStorageDir: home });
-  for (const [name, text] of Object.entries(LINES)) { lines[name] = wav(await voice.synthesize(text, 'es')); }
+  const spoken = {};
+  for (const [name, text] of Object.entries(LINES)) { lines[name] = wav(spoken[name] = await voice.synthesize(text, 'es')); }
+  // The breath is part of the sound: a timer in a busy page made it longer than the two seconds that end a prompt.
+  const { sampleRate } = spoken.call;
+  const breath = new Float32Array(spoken.call.audio.length + Math.round(sampleRate * 0.9) + spoken.more.audio.length);
+  breath.set(spoken.call.audio);
+  breath.set(spoken.more.audio, breath.length - spoken.more.audio.length);
+  lines.breath = wav({ audio: breath, sampleRate });
   let failed = null;
   const browsers = [];
   try {
