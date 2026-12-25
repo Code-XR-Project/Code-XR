@@ -193,3 +193,15 @@ test('a changed file with one version that cannot be read is not measured, never
     assert.deepEqual(report.totals.delta, { complexity: -1, codeLines: -2, functions: 0 });
 });
 
+test('many long paths are measured in several runs, each short enough for a Windows command line', async () => {
+    const calls = [];
+    const folder = Array.from({ length: 6 }, (_, index) => `folder-${index}-${'n'.repeat(20)}`).join('/');
+    const versions = Array.from({ length: 80 }, (_, index) => ({ path: `${folder}/file-${index}.js`, before: 'function a() {}\n', after: 'function a() {\n  if (b) return;\n}\n' }));
+    const deltas = await measureFileVersions(versions, fakeRun(calls));
+    for (const call of calls) {
+        assert.ok(call.files.reduce((sum, file) => sum + file.length + 3, 0) < 30000);
+    }
+    assert.equal(calls.flatMap((call) => call.files).length, 160);
+    assert.equal(deltas.length, 80);
+    assert.ok(deltas.every((entry) => entry.measured && entry.delta.complexity === 1));
+});
