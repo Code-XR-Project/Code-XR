@@ -853,6 +853,15 @@ test('the panel says that a chart draws only its largest rows', () => {
     assert.equal(noteOf(20), '');
 });
 
+test('a constructor or a toString is a row of the list like any other function', () => {
+    const compute = loadRuntime().__testing.computeChartDataSlice;
+    const rows = ['constructor', 'save', 'toString'].map((functionName, i) => ({ functionName, lineCount: 9 - i }));
+
+    const slice = compute('bars', rows, { x_axis: 'functionName', height: 'lineCount' });
+
+    assert.deepEqual(Array.from(slice, (row) => row.functionName), ['constructor', 'save', 'toString']);
+});
+
 test('a flat chart keeps the producer it reads instead of falling back to the main dataset (CHARTS-17)', () => {
     const runtime = loadRuntime();
     const mapping = { x_axis: 'fileName', height: 'totalLines' };

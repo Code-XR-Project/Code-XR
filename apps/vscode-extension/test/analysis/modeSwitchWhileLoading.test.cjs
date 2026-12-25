@@ -166,7 +166,7 @@ test('an exported comparison that could not be loaded says nothing about the one
 });
 
 /** The mapping runtime over a page whose data entities come and go, and the timers it set. */
-function slicedScene() {
+function slicedScene(config = null) {
     const byId = {};
     const timers = [];
     const scene = fakeElement('a-scene');
@@ -175,6 +175,7 @@ function slicedScene() {
         console,
         setTimeout: (callback) => timers.push(callback),
         clearTimeout() {},
+        __CODEXR_XR_MAPPING_UI__: config,
     };
     sandbox.window = sandbox;
     vm.runInNewContext(readAssembledRuntime('xr-chart-mapping-ui', 'xrChartMappingUiRuntime.js'), sandbox, { filename: 'xrChartMappingUiRuntime.js' });
@@ -221,4 +222,33 @@ test('the thirtieth folder opened as bars still gets its list of the biggest row
         assert.equal(timers.length, 1, `folder ${folder} waits for its rows`);
         timers.pop()();
     }
+});
+
+test('a chart that started on every row is built again for its list of the biggest ones', () => {
+    const mapping = { height: 'lineCount', x_axis: 'functionName' };
+    const { runtime, mount, timers } = slicedScene({ chartId: 'bars', defaultMappingsByChart: { bars: mapping } });
+    const rows = Array.from({ length: 40 }, (_, index) => ({ functionName: index % 4 ? `f${index}` : '__init__', lineCount: 1 + index }));
+    const source = mount('folder');
+    source.initialise(rows);
+    const chart = fakeElement('a-entity');
+    const steps = [];
+    const { setAttribute, removeAttribute } = chart;
+    chart.setAttribute = (name, ...value) => { if (name === 'babia-bars') { steps.push('set'); } return setAttribute(name, ...value); };
+    chart.removeAttribute = (name) => { if (name === 'babia-bars') { steps.push('removed'); } return removeAttribute?.(name); };
+    chart.setAttribute('babia-bars', { from: 'folder', x_axis: 'functionName', height: 'lineCount' });
+    chart.id = 'chart';
+    source.data.parentNode.appendChild(chart);
+    runtime.setChartEntityIds(['chart'], { renormalize: false });
+
+    // The list is asked for in the same moment as the chart, and is live a moment later.
+    assert.equal(runtime.__testing.resolveChartDataSourceId('bars', 'folder', mapping), 'folder');
+    const list = source.data.parentNode.children.find((child) => /^codexrChartDataSlice__/.test(child.id));
+    list.components = { 'babia-queryjson': { notiBuffer: {} } };
+    timers.shift()();
+
+    // BabiaXR takes out one bar of each name when the rows change: 'from' alone
+    // would leave the other bars called __init__ on the table.
+    assert.ok(steps.includes('removed'), steps.join());
+    assert.equal(steps.at(-1), 'set');
+    assert.match(JSON.stringify(chart.getAttribute('babia-bars')), /codexrChartDataSlice__folder/);
 });

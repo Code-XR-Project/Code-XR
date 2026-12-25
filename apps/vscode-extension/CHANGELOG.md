@@ -614,6 +614,8 @@
 - Bars, cylinders and pies of Code-XR say when they draw only the largest files.
 - A comparison in Code-XR no longer shows a change of heat against a revision, which has none, and that of a single file says that it counts functions.
 - Code-XR tells you when a folder could not be analyzed again after a save, as it does for a file.
+- In Code-XR, bars and cylinders of a file or a comparison show only the biggest ones, as their list says. Picked right after the city, they kept all the others and squeezed the chart.
+- Bars, cylinders and bubbles of a JavaScript or TypeScript file with a class draw all its functions in Code-XR. Before, they stopped at the `constructor`, or left the table empty.
 
 #### Removed
 
