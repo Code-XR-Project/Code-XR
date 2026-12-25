@@ -12,7 +12,7 @@ export function append<T>(all: T[], more: readonly T[]): void {
 }
 
 /** How much one call reads: more would keep the process busy, and over 512 MB is not even a text for Node (#1266). */
-const READ_BYTES = 8 * 1024 * 1024;
+const READ_BYTES = 1024 * 1024;
 
 /**
  * Reads a JSONL file whole (or only its last `lastBytes`), then only what is
