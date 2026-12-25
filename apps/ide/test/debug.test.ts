@@ -196,6 +196,9 @@ describe('Node.js adapter helpers (#180)', () => {
         assert.ok(windows.test('c:\\work\\APP.js'));
         assert.ok(windows.test('file:///C:/Work/app.js'));
         assert.ok(!windows.test('C:\\Work\\app.jsx'));
+        const spaced = new RegExp(breakpointUrlRegex('C:\\Users\\Ana L\u00f3pez\\app.mjs', 'win32'));
+        assert.ok(spaced.test('C:\\Users\\Ana L\u00f3pez\\app.mjs'));
+        assert.ok(spaced.test('file:///c:/Users/Ana%20L%C3%B3pez/app.mjs'));
     });
 
     it('reads script URLs and formats values', () => {
