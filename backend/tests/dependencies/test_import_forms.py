@@ -609,6 +609,10 @@ class OtherLanguagesTests(ImportFormsCase):
         self.assertEqual(self.graph({"Cart.h": "#import <Foundation/Foundation.h>\n", "Kit/Item.h": "", "Old.h": "",
                                      "Cart.m": '#import "Cart.h"\n# import <Kit/Item.h>\n// #import "Old.h"\n'}),
                          ({("Cart.h", "Foundation"), ("Cart.m", "Cart.h"), ("Cart.m", "Kit/Item.h")}, {"Foundation"}))
+        # Where `#` starts a comment, it is one.
+        for extension, start in ((".rb", ""), (".php", "<?php\n"), (".sh", ""), (".R", ""), (".pl", ""), (".ps1", ""), (".gd", "")):
+            with self.subTest(extension):
+                self.assertEqual(self.graph({f"a{extension}": f'{start}# import "b{extension}"\n', f"b{extension}": ""}), (set(), set()))
 
     def test_a_call_of_erlang_names_its_module(self):
         self.assertEqual(self.edges({
