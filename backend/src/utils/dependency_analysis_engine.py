@@ -14,14 +14,20 @@ import json
 import os
 import posixpath
 import re
+import sys
 from bisect import bisect_left
 from collections import defaultdict
 from itertools import accumulate
 from pathlib import Path
 from typing import Iterable, Iterator, Tuple
 
+TOOLS_DIR = Path(__file__).resolve().parent.parent / "tools"
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+
 from directory_scan_utils import is_analyzable_file_path, scan_directory_files_for_analysis
 from metric_language_contract import get_metric_language, get_metric_language_names
+from source_text import read_source_text
 from tree_sitter_parsers import grammar_for
 from tree_sitter_parsers import is_available as parser_available
 
@@ -137,10 +143,10 @@ def _node_id(kind: str, value: str) -> str:
 
 def _read_text(file_path: str) -> tuple[str, str | None]:
     try:
-        return Path(file_path).read_text(encoding="utf-8"), None
+        return read_source_text(file_path, "strict"), None
     except UnicodeDecodeError:
         try:
-            return Path(file_path).read_text(encoding="utf-8", errors="replace"), "invalid UTF-8 replaced"
+            return read_source_text(file_path, "replace"), "invalid UTF-8 replaced"
         except OSError as error:
             return "", str(error)
     except OSError as error:

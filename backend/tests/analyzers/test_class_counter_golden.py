@@ -4,7 +4,7 @@ Characterization for the table-driven rewrite of the 21-arm dispatch (W5-45,
 audit python-backend/DUP-01). The audit's skeptic asked for a golden driven by
 EXTENSIONS, not by a corpus of real projects: every alias of every arm, an
 extension no arm lists, an upper-case spelling, a missing path and a file that
-is not UTF-8.
+is not UTF-8 (counted like any other since the 2026-12 audit).
 
 Every extension reads the SAME text, ``fixtures/class_counter_corpus.txt``:
 the per-language manual_test fixtures plus one generated line per dispatch
@@ -138,16 +138,19 @@ class ClassCounterGoldenTests(unittest.TestCase):
                     self.assertNotIn('warning', self.answers[extension])
                     self.assertEqual(self.golden[extension], self.answers[extension])
 
-    def test_unreadable_paths_return_only_an_error(self):
+    def test_a_missing_path_returns_only_an_error(self):
         with tempfile.TemporaryDirectory() as scratch:
-            missing = Path(scratch) / 'missing.py'
+            result = self.analyzer.analyze_classes(str(Path(scratch) / 'missing.py'))
+            self.assertEqual(['error'], list(result))
+            self.assertTrue(result['error'].startswith('Error reading file: '))
+
+    def test_a_file_that_is_not_utf8_has_its_classes_counted(self):
+        # Pinned as an error until the 2026-12 audit: one Latin-1 byte cost the file all its classes.
+        with tempfile.TemporaryDirectory() as scratch:
             not_utf8 = Path(scratch) / 'latin1.py'
-            not_utf8.write_bytes(b'class Caf\xe9:\n    pass\n')
-            for target in (missing, not_utf8):
-                with self.subTest(target=target.name):
-                    result = self.analyzer.analyze_classes(str(target))
-                    self.assertEqual(['error'], list(result))
-                    self.assertTrue(result['error'].startswith('Error reading file: '))
+            not_utf8.write_bytes(b'# caf\xe9\nclass Coffee:\n    pass\n')
+            result = self.analyzer.analyze_classes(str(not_utf8))
+            self.assertEqual([('Coffee', 2)], [(item['name'], item['line']) for item in result['classes']])
 
 
 if __name__ == '__main__':

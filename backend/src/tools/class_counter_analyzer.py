@@ -13,6 +13,7 @@ import os
 import re
 from typing import Any
 
+from source_text import read_source_text
 from vue_script import find_vue_script
 
 
@@ -365,8 +366,7 @@ def _vue_classes(content: str) -> list[dict[str, Any]]:
 def analyze_classes(file_path):
     """Analyze a file to count class declarations."""
     try:
-        with open(file_path, encoding='utf-8') as file:
-            content = file.read()
+        content = read_source_text(file_path)
     except Exception as e:
         return {"error": f"Error reading file: {e!s}"}
 
