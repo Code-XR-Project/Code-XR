@@ -45,7 +45,7 @@ function summaryIn(output: string): 'pass' | 'fail' | undefined {
 
 /** For the event of a command that ended: what its output says of its tests, when its exit code does not. */
 export function printedResult(command: string | undefined, output: string): { printed?: 'pass' | 'fail' } {
-    if (!command || !output || !isTestCommand(command) || exitCodeSaysTests(command, 0)) { return {}; }
+    if (!command || !output || !isTestCommand(command) || exitCodeSaysTests(command, 0) && exitCodeSaysTests(command, 1)) { return {}; }
     const printed = summaryIn(output);
     return printed ? { printed } : {};
 }

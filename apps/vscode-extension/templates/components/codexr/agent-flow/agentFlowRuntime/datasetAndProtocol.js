@@ -344,9 +344,11 @@
     playback.setLive(!!dataset.session.live);
     if (!state.active || !ensureRoot()) { return true; }
     var crewKept = false;
+    var reading = -1;
     if (plan.rebuild || !view) {
       var carried = view?.refactor?.carry;
       var putBack = carried ? view.files[carried.file].floors[carried.floor].name : '';
+      reading = turnBeingRead(view);
       disposeCurrentView();
       view = createView(refs.root, dataset);
     } else {
@@ -383,6 +385,7 @@
     }
     playback.reset(plan.index);
     renderAt(plan.index, { animate: false });
+    if (reading >= 0 && plan.index === before.index) { showTurnSummary(view, reading, 'manual'); }
     if (plan.animateFrom !== null) {
       playback.datasetGrew(plan.animateFrom, !dataset.session.live);
     } else if (before.catchingUp && playback.datasetGrew(plan.index + 1, !dataset.session.live)) {

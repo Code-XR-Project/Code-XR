@@ -47,6 +47,7 @@ interface SessionRefreshState {
     running: Partial<Record<AnalysisRefreshMode, Promise<void>>>;
     rerunRequested: Set<AnalysisRefreshMode>;
     stateListeners: Set<(state: AnalysisViewState) => void>;
+    exportWaiters: Set<() => void>;
     refreshEnabled: Record<AnalysisRefreshMode, boolean>;
     // Modes that refresh on every source change even while another mode is active
     // (e.g. LivePanel keeps its dependency graph in lockstep with the classic view).
@@ -256,7 +257,7 @@ export class AnalysisRefreshCoordinator {
                 }
                 settled = true;
                 clearTimeout(timeout);
-                state.stateListeners.delete(check);
+                state.exportWaiters.delete(check);
                 if (error) {
                     reject(error);
                 } else {
@@ -281,7 +282,7 @@ export class AnalysisRefreshCoordinator {
             timeout = setTimeout(() => {
                 finish(new Error(`Timed out waiting for ${mode} export data.`));
             }, Math.max(1, timeoutMs));
-            state.stateListeners.add(check);
+            state.exportWaiters.add(check);
             check();
         });
     }
@@ -296,7 +297,13 @@ export class AnalysisRefreshCoordinator {
         if (available) {
             delete state.errors[mode];
         }
-        this.emitState(sessionId, state);
+        // The view of another mode did not change. Telling it again just before
+        // its own mode opens sends the scene back to it for a moment (#1448).
+        if (state.activeMode === mode) {
+            this.emitState(sessionId, state);
+        } else {
+            state.exportWaiters.forEach((check) => check());
+        }
     }
 
     public setRefreshEnabled(
@@ -400,6 +407,7 @@ export class AnalysisRefreshCoordinator {
                 running: {},
                 rerunRequested: new Set(),
                 stateListeners: new Set(),
+                exportWaiters: new Set(),
                 refreshEnabled: {
                     single: true,
                     'historical-compare': true,
@@ -422,6 +430,7 @@ export class AnalysisRefreshCoordinator {
         for (const listener of state.stateListeners) {
             listener(snapshot);
         }
+        state.exportWaiters.forEach((check) => check());
     }
 
     private mergeChanges(

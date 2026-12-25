@@ -420,12 +420,18 @@
     ts.stepIndex = stepIndex;
   }
 
+  /** The turn whose card the person opened, to open it again on a city built again; -1 without one. */
+  function turnBeingRead(v) {
+    return v?.turnSummary?.turn >= 0 && v.turnSummary.how === 'manual' ? v.turnSummary.turn : -1;
+  }
+
   /** A refresh (live): the turn under the playhead may just have closed. */
   function syncTurnSummaryClosed(v, previousTimeline) {
     if (!v?.cityState) { return; }
     var index = v.cityState.stepIndex;
     var turn = turnSummaryTrigger(v.timeline, index, index, 'closed', previousTimeline);
-    if (turn >= 0 && v.turnSummary?.turn !== turn) { showTurnSummary(v, turn, 'auto'); }
+    // A card that the person opened stays until the next step or its X.
+    if (turn >= 0 && turnBeingRead(v) < 0 && v.turnSummary?.turn !== turn) { showTurnSummary(v, turn, 'auto'); }
   }
 
   /** Every frame while shown: face the viewer, and an auto card goes after its time. */
