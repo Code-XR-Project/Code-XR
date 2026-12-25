@@ -1281,7 +1281,7 @@ test('Export metrics (#1129): asks the server once a session is open, then saves
     const saved = [];
     // The IDE's scene pane: CodeXRHostBridge.saveFile gets the file.
     const handle = wired.handlers['agent-flow-metrics'];
-    const zip = { fileName: 'agent-flow-metrics-2026-12-21-1a2b3c4d.zip', base64: 'UEsFBg#1474AAAAAAAAAAAAAAAAAAAAA==', steps: 33, turns: 4 };
+    const zip = { fileName: 'agent-flow-metrics-2026-12-21-1a2b3c4d.zip', base64: 'UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==', steps: 33, turns: 4 };
     wired.sandbox.CodeXRHostBridge = { saveFile: (file) => saved.push(file) };
     assert.equal(handle({ type: 'agent-flow-metrics', payload: zip }), true);
     assert.deepEqual(plain(saved), [{ name: zip.fileName, data: zip.base64 }]);
