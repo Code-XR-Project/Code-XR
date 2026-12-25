@@ -294,6 +294,34 @@ test('the recorder goes idle -> recording -> stopping -> idle and hands over one
     assert.equal(files.length, 1);
 });
 
+test('a recording held while the tab is hidden leaves that time out of the video', () => {
+    const { FakeRecorder, instances } = mockMediaRecorder();
+    FakeRecorder.prototype.pause = function () { this.state = 'paused'; };
+    FakeRecorder.prototype.resume = function () { this.state = 'recording'; };
+    let clock = 1000;
+    const files = [];
+    const recorder = share.createReplayRecorder({ MediaRecorder: FakeRecorder, Blob: FakeBlob, now: () => clock, onFile: (file) => files.push(file) });
+    assert.equal(recorder.hold(true), false, 'nothing to hold');
+    recorder.start(fakeCanvas());
+    clock = 3000;
+    assert.equal(recorder.hold(true), true);
+    assert.equal(recorder.hold(true), false);
+    assert.equal(instances[0].state, 'paused');
+    clock = 9000;
+    assert.equal(recorder.getState().elapsedMs, 2000);
+    recorder.hold(false);
+    assert.equal(instances[0].state, 'recording');
+    clock = 10000;
+    assert.equal(recorder.getState().elapsedMs, 3000);
+    recorder.hold(true);
+    clock = 20000;
+    recorder.stop();
+    assert.equal(files[0].durationMs, 3000, 'stopped while held');
+    recorder.start(fakeCanvas());
+    clock = 21000;
+    assert.equal(recorder.getState().elapsedMs, 1000, 'the next one starts afresh');
+});
+
 test('the recorder reports what it cannot do instead of failing silently', () => {
     const errors = [];
     const none = share.createReplayRecorder({ MediaRecorder: undefined, onError: (m) => errors.push(m) });

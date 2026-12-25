@@ -190,6 +190,9 @@
       if (share.menuOpen && share.root && !share.root.contains(event.target)) { setShareMenu(false); }
     };
     var onResize = function () { placeShareGroup(); };
+    // A hidden tab draws nothing: its video waits instead of filming a still picture.
+    var onVisibility = function () { share.recorder?.hold(!!page.hidden && !isImmersiveScene()); };
+    page.addEventListener?.('visibilitychange', onVisibility);
     page.addEventListener?.('keydown', onKey, true);
     page.addEventListener?.('pointerdown', onPointer, true);
     root.addEventListener?.('resize', onResize);
@@ -197,6 +200,7 @@
       page.removeEventListener?.('keydown', onKey, true);
       page.removeEventListener?.('pointerdown', onPointer, true);
       root.removeEventListener?.('resize', onResize);
+      page.removeEventListener?.('visibilitychange', onVisibility);
     }];
   }
 

@@ -106,6 +106,8 @@
     return !!state.localReplay || (isLocalViewer() && (!!state.entity?.sourceId || !!state.dataset));
   }
 
+  var CLOSING_TEXT = 'Closing the session...';
+
   function closeSession() {
     state.playback?.pause();
     // #1128: Close on a replay file opened here goes back to the shared session.
@@ -113,7 +115,7 @@
     var connection = client();
     if (connection?.sendMessage && !connection.isOfflineExport?.()) {
       connection.sendMessage('agent-flow-close', {});
-      setStatus('Closing the session...', false);
+      setStatus(CLOSING_TEXT, false);
     }
     renderPanel();
   }
@@ -133,7 +135,10 @@
   function handleError(message) {
     state.confirmDeleteId = null;
     var failure = unwrapPayload(message).message || 'The agent session could not be opened.';
+    // A session that was refused is not the one on the table.
+    state.activeSourceId = state.entity?.sourceId || null;
     setStatus(failure, true);
+    failMetricsWait(failure);
     if (!state.dataset && state.active) { showHint('Agent flow', failure, true); }
     renderPanel();
   }
@@ -169,6 +174,10 @@
 
   function showIdle() {
     disposeCurrentView();
+    // A download on its way is of the session that was just closed.
+    state.loadGeneration += 1;
+    state.activeSourceId = null;
+    if (state.status === CLOSING_TEXT) { setStatus('', false); }
     state.dataset = null;
     state.loadedUrl = null;
     state.playback?.reset(-1);
@@ -267,7 +276,31 @@
     return loadDataset(shared, options);
   }
 
+  /**
+   * One download per session at a time: a live session can publish faster
+   * than a slow link downloads, and dropping each download for the next one
+   * showed nothing until the agent stopped. The one on its way is drawn, and
+   * then the newest revision is asked for.
+   */
   function loadDataset(shared, options) {
+    var running = state.download;
+    if (running && !options?.signal && running.sourceId === shared.sourceId && running.generation === state.loadGeneration) {
+      running.next = running.next || running.done.then(function () {
+        return state.active && running.generation === state.loadGeneration ? syncEntity() : false;
+      });
+      return running.next;
+    }
+    var download = { sourceId: shared.sourceId, next: null };
+    download.done = fetchDataset(shared, options);
+    download.generation = state.loadGeneration;
+    // An activation that is given up takes its download with it.
+    state.download = options?.signal ? null : download;
+    var over = function () { if (state.download === download) { state.download = null; } };
+    download.done.then(over, over);
+    return download.done;
+  }
+
+  function fetchDataset(shared, options) {
     return common().loadModeDataset(state, shared, options, {
       normalize: normalizeDataset,
       wanted: function () { return state.active; },

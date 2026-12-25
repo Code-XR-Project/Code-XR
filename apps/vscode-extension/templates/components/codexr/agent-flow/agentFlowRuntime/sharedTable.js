@@ -42,7 +42,8 @@
 
   function applySharedPlayback(entry, meta) {
     // A recording films this screen: the room waits until it ends.
-    if (!sharedReady() || isRecording()) { return false; }
+    if (isRecording()) { share.roomMoved = true; return false; }
+    if (!sharedReady()) { return false; }
     var there = entry.value || {};
     moveSharedPlayback(there, meta);
     // While it plays, every page opens the cards of the turns that end by itself.
@@ -56,6 +57,22 @@
     var here = readSharedPlayback();
     if (!here || isRecording() || there.playing || here.playing || (there.followLive && state.playback.getState().live)) { return false; }
     return Math.min(state.playback.getState().count - 1, there.index) !== here.index;
+  }
+
+  /**
+   * A hidden tab draws no frame, so its workers never arrive and its replay
+   * stands still; a recording films a replay of its own. Neither leads.
+   */
+  function mayLeadPlayback() {
+    return !isRecording() && !(doc()?.hidden && !isImmersiveScene());
+  }
+
+  /** The recording ended: back to where the room stands, unless nobody else is playing there. */
+  function rejoinSharedPlayback() {
+    var there = shared.playback?.current?.()?.value;
+    var moved = share.roomMoved;
+    share.roomMoved = false;
+    if (there && (moved || !there.playing)) { shared.playback.reapply(); }
   }
 
   function moveSharedPlayback(there, meta) {
@@ -93,7 +110,7 @@
     var playback = state.playback;
     if (!playback) { return undefined; }
     var result = playback[action](value);
-    shared.playback?.acted();
+    if (!isRecording()) { shared.playback?.acted(); }
     return result;
   }
 
@@ -263,6 +280,7 @@
       read: readSharedPlayback,
       apply: applySharedPlayback,
       strayed: sharedPlaybackStrayed,
+      mayLead: mayLeadPlayback,
       describe: describePlayback
     });
     shared.pin = connection.createSharedInteraction({

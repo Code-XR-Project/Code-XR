@@ -344,6 +344,8 @@
       handleMetricsExport: handleMetricsExport,
       // #1177: the shared table.
       shared: shared,
+      mayLeadPlayback: mayLeadPlayback,
+      planetAway: planetAway,
       playbackByPerson: playbackByPerson,
       togglePinByPerson: togglePinByPerson,
       setToggleByPerson: setToggleByPerson,

@@ -96,6 +96,8 @@
     dataset: null,
     timeline: null,
     loadGeneration: 0,
+    // The download on its way: { sourceId, generation, done, next } (datasetAndProtocol.js).
+    download: null,
     viewGeneration: 0,
     loadError: null,
     sources: [],

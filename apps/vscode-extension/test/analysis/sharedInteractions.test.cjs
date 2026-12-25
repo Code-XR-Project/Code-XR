@@ -378,6 +378,7 @@ function replay(client, at = {}) {
     const film = { state: { playing: false, index: 0, ...at } };
     film.shared = client.createSharedPlayback({
         facet: 'test:playback', context: () => 'film', everyMs: 40, silenceMs: 200,
+        mayLead: () => !film.hidden,
         read: () => ({ ...film.state }),
         apply(state) { film.state = { ...state.value }; return true; },
         strayed: (room) => !room.value.playing && !film.state.playing && room.value.index !== film.state.index,
@@ -398,6 +399,22 @@ test('the replay follows whoever touched it last, and its ticks correct the othe
     await until(() => !ana.state.playing && ana.state.index === 5, 'the pause of the other person');
     assert.equal(ana.shared.leads(), false);
     assert.equal(ben.shared.leads(), true);
+});
+
+test('a page that stands still (its tab is hidden, it is being filmed) gives up the lead', async (t) => {
+    const { page } = await room(t);
+    const [ana, ben] = [replay(await page()), replay(await page())];
+    ana.person({ playing: true, index: 3 });
+    await until(() => ben.state.playing && ben.state.index === 3, 'the play');
+    ana.hidden = true;
+    await settle();
+    ben.state.index = 8;
+    await settle();
+    assert.equal(ben.state.index, 8, 'the hidden page does not pull the room back');
+    await until(() => ben.shared.leads(), 'the other page to lead');
+    ben.state.index = 9;
+    await until(() => ana.state.index === 9, 'the hidden page to follow');
+    assert.equal(ana.shared.leads(), false);
 });
 
 test('paused, where it really stopped is told once it is there, also to who joins later', async (t) => {

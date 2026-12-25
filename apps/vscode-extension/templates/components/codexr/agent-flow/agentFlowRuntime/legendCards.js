@@ -268,7 +268,7 @@
 
   /** A legend on a building or on a station of the airfield ('hangar', 'tower'). */
   function legendShown(legend) {
-    return !!legend && (legend.file >= 0 || !!legend.station);
+    return !!legend && !legend.away && (legend.file >= 0 || !!legend.station);
   }
 
   function legendCards(v, legend, pinned) {
@@ -283,6 +283,7 @@
     var legend = ensureLegend(v, role);
     if (!legend) { return; }
     legend.station = station || null;
+    legend.away = false;
     if (!legend.station && (fileIndex < 0 || !v.files[fileIndex])) {
       legend.file = -1;
       legend.floorIndex = -1;
