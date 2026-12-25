@@ -183,6 +183,19 @@ describe('Webview permissions on Tauri (#487)', () => {
     });
 });
 
+describe('A page that loads again', () => {
+    it('is heard when it starts, also at the same address: the language servers of the old page stop', () => {
+        const contents = new tauriHost.WebContentsView().webContents;
+        const heard: string[] = [];
+        contents.on('did-start-loading', () => heard.push('starts'));
+        contents.on('did-finish-load', () => heard.push('done'));
+        for (const event of ['loading', 'loaded', 'loading', 'loaded']) {
+            tauriHost.handleWindowEvent({ window: contents.label, event, url: 'codexr://app/index.html' });
+        }
+        assert.deepEqual(heard, ['starts', 'done', 'starts', 'done']);
+    });
+});
+
 describe('The renderer on WebKit and WebView2 (#487)', () => {
     const ide = path.join(import.meta.dirname, '..');
 
