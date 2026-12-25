@@ -231,3 +231,20 @@ test('a comparison has no metric of a text field: the file names of a bar chart 
         assert.deepEqual(metrics, [{ metric: 'codeLines', left: 3, right: 5, delta: 2 }]);
     });
 });
+
+test('two functions whose names differ in their capitals are two functions in a comparison, live and exported', async () => {
+    await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+        const { HistoricalComparisonService } = requireOut('core/history/historicalComparisonService.js');
+        const { decorateRevisionPayload } = requireOut('core/export/gitRevisionExportCore.js');
+        const session = { targetType: 'file', targetPath: '/p/client.go' };
+        const row = (functionName, complexity) => ({ functionName, parameters: 1, complexity });
+        const live = (rows) => HistoricalComparisonService.prototype.decoratePayload.call({}, rows, session, session.targetPath);
+        const { added, removed, modified, unchanged } = HistoricalComparisonService.prototype.buildDelta.call(
+            {}, live([row('Get', 4), row('get', 1)]), live([row('Get', 9), row('get', 1)]), session, ['complexity'],
+        );
+        assert.deepEqual({ added, removed, modified, unchanged }, { added: 0, removed: 0, modified: 1, unchanged: 1 });
+        const exported = decorateRevisionPayload([row('Get', 4), row('get', 1)], 'file', session.targetPath, session.targetPath);
+        assert.deepEqual(exported.map((entry) => entry.comparisonKey), live([row('Get', 4), row('get', 1)]).map((entry) => entry.comparisonKey));
+        assert.equal(new Set(exported.map((entry) => entry.comparisonKey)).size, 2);
+    });
+});

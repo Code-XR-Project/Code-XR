@@ -360,8 +360,8 @@ export class HistoricalComparisonService {
             const functionName = String(entry.functionName || 'unknown').trim() || 'unknown';
             const parameters = Number(entry.parameters || 0);
             const signature = `${functionName}#${parameters}`;
-            const ordinal = (occurrences.get(signature) || 0) + 1;
-            occurrences.set(signature, ordinal);
+            const ordinal = (occurrences.get(signature.toLocaleLowerCase()) || 0) + 1;
+            occurrences.set(signature.toLocaleLowerCase(), ordinal);
             return {
                 ...entry,
                 filePath: targetKey,
