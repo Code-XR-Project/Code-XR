@@ -254,6 +254,8 @@ class BraceParser:
                     self._close_expression_function()
                     self.header.append(index)
                     continue
+                if text == ',' and self.level and self.virtuals:
+                    self._drop_virtuals(len(self.blocks) - 1, self.level)
                 if text == ':' and self.level == 0 and self.text(index - 1) in ACCESS_LABELS \
                         and self.lang.declaration_functions:
                     self.header.clear()
@@ -401,6 +403,11 @@ class BraceParser:
         while self.virtuals and self.virtuals[-1].block_index == top and self.virtuals[-1].level >= self.level:
             self.virtuals.pop()
 
+    def _drop_virtuals(self, block_index: int, level: int) -> None:
+        """The braceless bodies in what has just closed: `fun f() = if (a) b else c`, `[if (a) b, c]`."""
+        while self.virtuals and (self.virtuals[-1].block_index, self.virtuals[-1].level) >= (block_index, level):
+            self.virtuals.pop()
+
     def _continues(self, prev: Token, nxt: Token) -> bool:
         """Does the statement on prev's line continue on nxt's line?"""
         if nxt.kind == 'id' and nxt.text in _CONTINUES_DECLARATION.get(self.lang.name, ()):
@@ -474,6 +481,7 @@ class BraceParser:
             return
         self.block.headers.pop()
         open_index = self.block.opens.pop()
+        self._drop_virtuals(len(self.blocks) - 1, self.level + 1)
         self.header.append(Group(open_index, index))
         if (self.lang.braceless_functions and self.text(open_index) == '('
                 and self.text(open_index - 1) in self.lang.function_keywords and self.text(index + 1) != '{'):
@@ -719,6 +727,7 @@ class BraceParser:
 
     def _close_expression_function(self) -> None:
         closed = self.blocks.pop()
+        self._drop_virtuals(len(self.blocks), 0)
         if closed.func is not None:
             self._finish_function(closed.func)
 
