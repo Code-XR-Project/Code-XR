@@ -329,6 +329,7 @@
 - **Stopping a server twice** no longer says that it did not stop cleanly.
 - **Secure address of the local network**: opening two scenes at once for the first time could leave a certificate that never worked. A broken one is now replaced by itself.
 - **Turning the local network off** right after turning it on, or `/code-xr share off` while the scene is busy, is the last word: no scene opens to the network afterwards.
+- **Two shared scenes of the same computer** can be open at once in a headset or a phone. Before, opening the second put its visitor out of the first.
 - **Sound after a phone call**: on an iPhone or iPad, the voices of the room, the AI, the microphone and a shared screen sound again after a call, Siri or another app took the sound. Before, the page stayed silent until it was loaded again.
 - **Names with `$`** in files and projects are written as they are in the scene (#1241).
 - **Refresh of the BabiaXR examples** works, and a stored visualization whose server fails no longer says that it was launched (#1241).

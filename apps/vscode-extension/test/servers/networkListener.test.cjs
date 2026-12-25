@@ -30,7 +30,7 @@ const freePort = () => new Promise((resolve, reject) => {
 });
 
 const KEY = 'k7m2qxab';
-const COOKIE = `codexr_network=${KEY}`;
+const cookieAt = (port, key = KEY) => `codexr_network_${port}=${key}`;
 
 const GENERATED = { kind: 'generated' };
 
@@ -49,10 +49,10 @@ const fetchInsecure = (url, options, body) => new Promise((resolve, reject) => {
     request.on('error', reject);
     request.end(body);
 });
-const health = async (port) => (await get(`https://${ownAddress}:${port}/health`, { cookie: COOKIE })).status;
+const health = async (port) => (await get(`https://${ownAddress}:${port}/health`, { cookie: cookieAt(port) })).status;
 
 /** A page's room socket, with what it receives. */
-async function openRoom(url, cookie = COOKIE) {
+async function openRoom(url, cookie = cookieAt(new URL(url).port)) {
     const socket = new WebSocket(url, { rejectUnauthorized: false, headers: { cookie } });
     const received = [];
     socket.on('message', (data) => received.push(JSON.parse(String(data))));
@@ -139,8 +139,8 @@ test('#1181 the network gets in with the link only, sees no folder of this compu
                 assert.equal(answer.status, 403, url);
                 assert.match(answer.text, /only with its whole link/);
             }
-            assert.equal((await get(`${base}/`, { cookie: 'codexr_network=k7m2qxac' })).status, 403);
-            for (const cookie of ['', 'codexr_network=k7m2qxac']) {
+            assert.equal((await get(`${base}/`, { cookie: cookieAt(network, 'k7m2qxac') })).status, 403);
+            for (const cookie of ['', cookieAt(network, 'k7m2qxac')]) {
                 await assert.rejects(openRoom(room, cookie));
             }
             // A headset's keyboard may write the first letter as a capital.
@@ -216,19 +216,20 @@ test('#1203 another device of the network is asked its name once per scene; this
             };
             let server = await start();
             const base = `https://${ownAddress}:${port}`;
-            const titleOf = async (url, cookie = COOKIE) => /<title>(.*?)<\/title>/.exec((await get(url, { cookie })).text)[1];
+            const link = cookieAt(port);
+            const titleOf = async (url, cookie = link) => /<title>(.*?)<\/title>/.exec((await get(url, { cookie })).text)[1];
             assert.equal(await titleOf(`${base}/`), 'Join Code-XR');
             assert.equal(await titleOf(`${base}/scene.html`), 'Join Code-XR', 'nor by its other address');
             assert.equal(await titleOf(`${base}/panel.html`), 'Panel', 'a page with no room asks nothing');
             assert.equal(await titleOf(`http://127.0.0.1:${port}/`, ''), 'Scene');
 
             for (const name of ['A', 'x'.repeat(33), 7]) {
-                assert.equal((await post(`${base}/api/collaboration/name`, name, COOKIE)).status, 400, String(name));
+                assert.equal((await post(`${base}/api/collaboration/name`, name, link)).status, 400, String(name));
             }
             const enter = async (name) => {
-                const answer = await post(`${base}/api/collaboration/name`, name, COOKIE);
+                const answer = await post(`${base}/api/collaboration/name`, name, link);
                 assert.equal(answer.status, 204);
-                return `${COOKIE}; ${String(answer.headers['set-cookie']).split(';')[0]}`;
+                return `${link}; ${String(answer.headers['set-cookie']).split(';')[0]}`;
             };
             const nameIn = async (url, cookie) => {
                 const page = await openRoom(url, cookie);
@@ -427,7 +428,7 @@ test('#1276 a visitor gets no hidden file of the folder of the page: this comput
             await server.start();
             try {
                 const { port: network } = await server.openToNetwork(KEY, [ownAddress], GENERATED);
-                const visitor = async (file) => (await get(`https://${ownAddress}:${network}/${file}`, { cookie: COOKIE })).status;
+                const visitor = async (file) => (await get(`https://${ownAddress}:${network}/${file}`, { cookie: cookieAt(port) })).status;
                 for (const file of [...files, '%2egit/config', '.git%2fconfig', 'docs/%2e%2e/.env', 'GIT~1/config']) {
                     assert.equal(await visitor(file), 404, file);
                 }

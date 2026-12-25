@@ -141,6 +141,18 @@ test('#1360 off is the last word: a server that waited to be opened stays closed
     }
 }));
 
+test('#1361 two scenes of one computer stay open in one browser, each with its own link', async (t) => withTwoServers(t, async (lan, servers) => {
+    const jar = new Map();
+    for (const { id } of servers) {
+        const [cookie] = String((await get((await lan.openToLan(id, { addresses: LAN })).url)).headers['set-cookie']).split(';');
+        jar.set(...cookie.split('='));
+    }
+    const cookie = [...jar].map((entry) => entry.join('=')).join('; ');
+    for (const { port } of servers) {
+        assert.equal((await get(`http://${ownAddress}:${port}/health`, { cookie })).status, 200);
+    }
+}));
+
 test('SRV-11: a custom server that fell back to the certificate Code-XR makes says so in its link', async (t) => {
     if (!ownAddress) {
         t.skip('no network here');
