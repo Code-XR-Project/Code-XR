@@ -59,7 +59,7 @@ export function createStaticSectionHeader({
     description,
     contextValue,
 }: SectionHeaderOptions): ModularTreeItem {
-    return new ModularTreeItem(
+    const header = new ModularTreeItem(
         label,
         collapsibleState,
         sectionType,
@@ -70,6 +70,10 @@ export function createStaticSectionHeader({
         description,
         contextValue,
     );
+    // VS Code knows an item without an id by its label: a count in it closed
+    // everything the person had open below, each time the count changed.
+    header.id = `codexr.section.${sectionType}`;
+    return header;
 }
 
 /** The nine root sections, in sidebar order. */

@@ -342,6 +342,11 @@ export class ModularTreeDataProvider implements vscode.TreeDataProvider<ModularT
             child.contextValue,
         );
 
+        if (child.id && modularItem.collapsibleState !== vscode.TreeItemCollapsibleState.None) {
+            // A group whose label counts something stays open when the count changes.
+            modularItem.id = `codexr.${sectionName}.${child.id}`;
+        }
+
         // Every discriminator the child carries is copied with its payload, so
         // the item can be rebuilt by convertToSectionItem when it is expanded
         // or handed to a context-menu command.
