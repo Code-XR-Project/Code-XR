@@ -27,6 +27,8 @@
     /** How far ahead of real time relayed audio may be scheduled (seconds). */
     const RELAY_AUDIO_MAX_AHEAD_S = 0.3;
     const RELAY_KEYFRAME_INTERVAL_MS = 2000;
+    // Without a new picture for this long, what is shared is not moving.
+    const RELAY_STILL_MS = 1000;
     /** One whole picture on its way is not a slow connection; pictures sent one by one weigh more. */
     const RELAY_MIN_BACKLOG_BYTES = 64 * 1024;
     const RELAY_MIN_IMAGE_BACKLOG_BYTES = 256 * 1024;
@@ -144,6 +146,10 @@
         scaleCanvas: null,
         lastKeyframeAt: 0,
         keyframeRequested: true,
+        lastFrame: null,
+        lastFrameAt: 0,
+        stillTimer: null,
+        sendAgainSoon: null,
         audience: Math.max(1, message?.relayViewerCount || 1),
         quality: null,
         temporalLayers: false,
@@ -175,6 +181,9 @@
       }
       refs.relaySender = null;
       sender.stopped = true;
+      win.clearTimeout(sender.stillTimer);
+      sender.lastFrame?.close();
+      sender.lastFrame = null;
       if (sender.imageTimer) {
         win.clearInterval(sender.imageTimer);
       }
@@ -199,6 +208,7 @@
     function requestRelayKeyframe() {
       if (refs.relaySender) {
         refs.relaySender.keyframeRequested = true;
+        refs.relaySender.sendAgainSoon?.();
         resendRelayAudioConfig(refs.relaySender);
       }
     }
@@ -322,52 +332,83 @@
       const reader = processor.readable.getReader();
       sender.readers.push(reader);
 
+      /** Whether it went: a busy machine or connection skips frames instead of queueing them, to fall behind in fluidity, never in latency. */
+      async function encode(frame) {
+        if (encoder.state !== 'configured') {
+          const config = await resolveVideoEncoderConfig(sender, frame);
+          encoder.configure(config);
+          sender.applied = config;
+        } else {
+          // The audience changed, or the shared window its size (an encoder
+          // stretches what does not fit, #1305): reconfigure this same
+          // encoder instead of starting another one, and resync viewers
+          // with a keyframe.
+          const config = buildVideoEncoderConfig(sender, frame, sender.temporalLayers);
+          if (['width', 'height', 'bitrate'].some(function (field) { return config[field] !== sender.applied[field]; })) {
+            encoder.configure(config);
+            sender.applied = config;
+            sender.keyframeRequested = true;
+          }
+        }
+        if (encoder.encodeQueueSize > 2 || isRelayBehind(sender)) {
+          return false;
+        }
+        const now = win.Date.now();
+        const keyFrame = sender.keyframeRequested
+          || (now - sender.lastKeyframeAt) >= RELAY_KEYFRAME_INTERVAL_MS;
+        if (keyFrame) {
+          sender.keyframeRequested = false;
+          sender.lastKeyframeAt = now;
+        }
+        const scaled = scaleFrameIfNeeded(sender, frame);
+        encoder.encode(scaled.frame, { keyFrame });
+        if (scaled.scaled) {
+          scaled.frame.close();
+        }
+        return true;
+      }
+
+      // A tab where nothing moves gives one frame and no more: that one is sent
+      // again to who comes later, or when it could not go (#1399).
+      sender.sendAgainSoon = function () {
+        win.clearTimeout(sender.stillTimer);
+        sender.stillTimer = win.setTimeout(async function () {
+          if (sender.stopped || !sender.lastFrame) {
+            return;
+          }
+          // Later than the last one, and earlier than any that comes.
+          const waited = win.Date.now() - sender.lastFrameAt;
+          const frame = new win.VideoFrame(sender.lastFrame, { timestamp: sender.lastFrame.timestamp + waited * 500 });
+          const sent = await encode(frame).catch(function () { return true; });
+          frame.close();
+          if (!sent) {
+            sender.sendAgainSoon();
+          }
+        }, RELAY_STILL_MS);
+      };
+
       void (async function pump() {
         while (!sender.stopped) {
           const { value: rawFrame, done } = await reader.read();
           if (done || !rawFrame) {
             break;
           }
+          win.clearTimeout(sender.stillTimer);
           try {
-            if (encoder.state !== 'configured') {
-              const config = await resolveVideoEncoderConfig(sender, rawFrame);
-              encoder.configure(config);
-              sender.applied = config;
-            } else {
-              // The audience changed, or the shared window its size (an encoder
-              // stretches what does not fit, #1305): reconfigure this same
-              // encoder instead of starting another one, and resync viewers
-              // with a keyframe.
-              const config = buildVideoEncoderConfig(sender, rawFrame, sender.temporalLayers);
-              if (['width', 'height', 'bitrate'].some(function (field) { return config[field] !== sender.applied[field]; })) {
-                encoder.configure(config);
-                sender.applied = config;
-                sender.keyframeRequested = true;
-              }
-            }
-            // Encoding and sending are the slow parts: skip frames instead of
-            // queueing them, so a busy machine or connection falls behind in
-            // fluidity, never in latency.
-            if (encoder.encodeQueueSize > 2 || isRelayBehind(sender)) {
-              continue;
-            }
-            const now = win.Date.now();
-            const keyFrame = sender.keyframeRequested
-              || (now - sender.lastKeyframeAt) >= RELAY_KEYFRAME_INTERVAL_MS;
-            if (keyFrame) {
-              sender.keyframeRequested = false;
-              sender.lastKeyframeAt = now;
-            }
-            const scaled = scaleFrameIfNeeded(sender, rawFrame);
-            encoder.encode(scaled.frame, { keyFrame });
-            if (scaled.scaled) {
-              scaled.frame.close();
+            sender.lastFrame?.close();
+            sender.lastFrame = rawFrame.clone();
+            sender.lastFrameAt = win.Date.now();
+            if (!await encode(rawFrame) || sender.keyframeRequested) {
+              sender.sendAgainSoon();
             }
           } catch (_error) {
             // A frame that cannot be encoded is dropped, not fatal.
           } finally {
             rawFrame.close();
           }
+        }
+        if (sender.stopped) {
+          sender.lastFrame?.close();
         }
       })();
     }
