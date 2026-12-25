@@ -27,3 +27,9 @@ test('a null value does not hide the fields after it', async () => {
     const result = await analyze([{ name: 'a', owner: null, size: 3 }, { name: 'b', owner: null, size: 4 }]);
     assert.deepEqual(result.fields.map(({ name, valueCount }) => [name, valueCount]), [['name', 2], ['owner', 0], ['size', 2]]);
 });
+
+test('a text that starts with digits is a text', async () => {
+    const result = await analyze([{ address: '12 Main St', date: '2024-01-01', zip: '28933', price: '9.5', size: 3 }]);
+    assert.deepEqual(namesFor(result, 'numeric'), ['zip', 'price', 'size']);
+    assert.deepEqual(namesFor(result, 'text'), ['address', 'date']);
+});

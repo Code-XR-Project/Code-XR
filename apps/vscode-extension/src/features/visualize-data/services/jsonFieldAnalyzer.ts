@@ -183,8 +183,8 @@ export class JsonFieldAnalyzer {
             return !isNaN(value) && isFinite(value);
         }
         if (typeof value === 'string') {
-            const num = parseFloat(value);
-            return !isNaN(num) && isFinite(num) && value.trim() !== '';
+            // The whole text: "12 Main St" and "2024-01-01" are no numbers.
+            return value.trim() !== '' && isFinite(Number(value));
         }
         return false;
     }
