@@ -1,3 +1,4 @@
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { emptyGitStatus, type GitBranchList, type GitStash, type GitStatus } from '../../shared/git.ts';
 import { parseBlamePorcelain, type BlameLine } from './blameParser.ts';
@@ -5,9 +6,28 @@ import { resolveGitPath, resolveGitPaths, validateBranchName, validateCommitMess
 import { GitCommandError, GitNotFoundError, REMOTE_GIT_ENV, runGit, type GitRunner, type GitRunOptions } from './gitRunner.ts';
 import { remoteErrorMessage } from './remoteErrors.ts';
 import { groupChanges, parsePorcelainV2 } from './statusParser.ts';
+import { decodeText, encodeTextLike } from '../workspace/textEncoding.ts';
 
 /** #284: stash takes no pathspec from the IDE, and `-u` needs its own `:/` read as a pathspec (see `literalPathspecs`). */
 const STASH_OPTIONS: GitRunOptions = { literalPathspecs: false };
+
+/** Characters of paths one git call takes: Windows refuses a command line of more than 32,767. */
+const MAX_PATHS_LENGTH = 20_000;
+
+/** `paths` in groups short enough for a command line each. */
+function pathBatches(paths: readonly string[]): string[][] {
+    const batches: string[][] = [];
+    let length = Infinity;
+    for (const file of paths) {
+        length += file.length + 3;
+        if (length > MAX_PATHS_LENGTH) {
+            batches.push([]);
+            length = file.length + 3;
+        }
+        batches.at(-1)?.push(file);
+    }
+    return batches;
+}
 
 /** Where the open folder sits in its repository. */
 export interface GitRepoInfo {
@@ -138,7 +158,9 @@ export class GitService {
     /** Stages files (new, modified or deleted). */
     async stage(paths: unknown): Promise<void> {
         const files = await resolveGitPaths(this.root, this.realRoot, paths);
-        await this.run(this.root, ['add', '--all', '--', ...files]);
+        for (const batch of pathBatches(files)) {
+            await this.run(this.root, ['add', '--all', '--', ...batch]);
+        }
     }
 
     /** Stages every change inside the folder. */
@@ -151,11 +173,10 @@ export class GitService {
     async unstage(paths: unknown, origPaths: readonly string[] = []): Promise<void> {
         const files = await resolveGitPaths(this.root, this.realRoot, paths);
         const all = [...new Set([...files, ...origPaths])];
-        if (await this.hasHead()) {
-            await this.run(this.root, ['restore', '--staged', '--', ...all]);
-        } else {
-            // Before the first commit there is no HEAD to restore from: remove from the index only.
-            await this.run(this.root, ['rm', '--cached', '--quiet', '-r', '--', ...all]);
+        // Before the first commit there is no HEAD to restore from: remove from the index only.
+        const command = await this.hasHead() ? ['restore', '--staged'] : ['rm', '--cached', '--quiet', '-r'];
+        for (const batch of pathBatches(all)) {
+            await this.run(this.root, [...command, '--', ...batch]);
         }
     }
 
@@ -228,10 +249,10 @@ export class GitService {
         const relative = await resolveGitPath(this.root, this.realRoot, file);
         await this.requireRepository();
         if (await this.hasHead() && await this.isTracked(relative)) {
-            const { stdout } = await this.run(this.root, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', 'HEAD', '--', relative]);
+            const { stdout } = await this.run(this.root, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', 'HEAD', '--', relative], { decode: decodeText });
             return stdout;
         }
-        const { stdout } = await this.run(this.root, ['diff', '--no-index', '--no-ext-diff', '--no-textconv', '--no-color', '--', '/dev/null', relative], { okExitCodes: [1] });
+        const { stdout } = await this.run(this.root, ['diff', '--no-index', '--no-ext-diff', '--no-textconv', '--no-color', '--', '/dev/null', relative], { okExitCodes: [1], decode: decodeText });
         return stdout;
     }
 
@@ -247,7 +268,7 @@ export class GitService {
         const args = contents === undefined
             ? ['blame', '--porcelain', '--no-textconv', '--', relative]
             : ['blame', '--porcelain', '--no-textconv', '--contents', '-', '--', relative];
-        const { stdout } = await this.run(this.root, args, { timeoutMs: 60_000, input: contents });
+        const { stdout } = await this.run(this.root, args, { timeoutMs: 60_000, input: contents === undefined ? undefined : await this.asOnDisk(relative, contents) });
         return parseBlamePorcelain(stdout);
     }
 
@@ -260,7 +281,7 @@ export class GitService {
         }
         try {
             // `./` makes the path relative to the folder git runs in, not to the top of the work tree.
-            const { stdout } = await this.run(this.root, ['show', '--no-textconv', `HEAD:./${relative}`]);
+            const { stdout } = await this.run(this.root, ['show', '--no-textconv', `HEAD:./${relative}`], { decode: decodeText });
             return stdout;
         } catch (error) {
             if (error instanceof GitCommandError) {
@@ -268,6 +289,13 @@ export class GitService {
             }
             throw error;
         }
+    }
+
+    /** The editor's text as the bytes a save would write: in the file's encoding, with its byte order mark. */
+    private async asOnDisk(relative: string, text: string): Promise<Uint8Array> {
+        const existing = await fs.readFile(path.join(this.root, ...relative.split('/'))).catch(() => null);
+        const mark = existing?.toString('utf8', 0, 3) === '\uFEFF' && !text.startsWith('\uFEFF') ? '\uFEFF' : '';
+        return encodeTextLike(mark + text, existing);
     }
 
     /** #284: the configured remotes, by name. */

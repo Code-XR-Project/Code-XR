@@ -159,3 +159,13 @@ The changes of rounds 1 to 4 were read again as if somebody else had written the
 |---|---|---|---|
 | Debug Console (#1396) | 10,000 lines | 32.0 s, frozen | 0.14 s |
 | | 30,000 lines | 354 s, frozen | 0.37 s |
+
+## Round 6: Git, language servers, sign-in and installation of agents
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1411 | In a file that is not UTF-8, every line with an accent looked changed, and Revert wrote `�` over the accents | `scm.test.ts`, with a real git |
+| #1411 | Blame called "uncommitted" the lines with accents of those files, and the first line of a file with a byte order mark | `scm.test.ts` |
+| #1411 | On Windows, "Stage All" and "Unstage All" failed with some 500 files or more | `scm.test.ts`, 700 files |
+
+Nothing to correct in the language servers, the local preview, or the sign-in and installation of agents.

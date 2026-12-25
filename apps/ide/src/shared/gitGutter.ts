@@ -23,12 +23,12 @@ export interface LineChange {
 /** Above this size (characters, either side) the gutter shows nothing rather than diffing. */
 export const MAX_GUTTER_TEXT = 2_000_000;
 
-/** Both texts with `\n` line ends, as `diffLines` compares them. */
+/** Both texts with `\n` line ends, as `diffLines` compares them. The editor's text comes without the file's byte order mark. */
 export function lineChanges(head: string, buffer: string): LineChange[] {
     if (head.length > MAX_GUTTER_TEXT || buffer.length > MAX_GUTTER_TEXT) {
         return [];
     }
-    const original = head.replace(/\r\n?/g, '\n');
+    const original = head.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
     const current = buffer.replace(/\r\n?/g, '\n');
     if (original === current) {
         return [];
