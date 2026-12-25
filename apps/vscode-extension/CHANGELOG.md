@@ -590,6 +590,10 @@
 - **Code-XR measures Scala 3 without braces**: a function reaches to the end of its body and the ones after it are no longer missing. A one-line `if` in Kotlin, Scala or Dart no longer deepens the functions that follow.
 - Code-XR no longer counts `select type` cases and module procedures of Fortran as classes.
 - **DOM visualization in Code-XR:** a page of a few hundred elements no longer freezes the browser; its pictures arrive a few at a time.
+- **DOM visualization in Code-XR:** the header, the main part and the footer of a page stand one below another, as in the browser. Before, they were drawn on top of each other.
+- A Code-XR analysis of a folder without code of its own says so, and that the Deep analysis includes the subfolders. Before, it opened an empty room without a word.
+- A folder that you move or rename, and a new file, keep their Code-XR warnings and complexity lenses.
+- A project evolution movie of Code-XR no longer asks you to open the Code Forecast, which is paused.
 
 #### Removed
 
