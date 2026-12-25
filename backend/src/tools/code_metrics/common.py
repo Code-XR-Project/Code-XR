@@ -107,6 +107,7 @@ def is_ternary(lang: Language, tokens: list[Token], index: int) -> bool:
     return False
 
 
+_NOT_A_PATTERN = frozenset({'=', '.', ',', ')', ':', '+=', '-=', '*=', '==', '!='})
 _NOT_OPERANDS = frozenset({'move', 'return', 'in', 'else', 'break', 'yield', 'mut', 'match', 'if', 'while'})
 
 
@@ -134,6 +135,8 @@ def is_decision(lang: Language, tokens: list[Token], index: int) -> bool:
             if lang.family == 'indent' and index > 0 and tokens[index - 1].end_line == token.line:
                 return False           # Python's soft keyword: only `case` opening a line is an arm
             nxt = tokens[index + 1] if index + 1 < len(tokens) else None
+            if lang.family == 'indent' and (nxt is None or nxt.line != token.line or nxt.text in _NOT_A_PATTERN):
+                return False           # `case = 1`, `case.name`: a variable of that name
             if nxt is not None and nxt.text in lang.default_markers:
                 after = tokens[index + 2].text if index + 2 < len(tokens) else ''
                 # `case _ =>`, `case _:`, `case else`, `case default`: the default arm.

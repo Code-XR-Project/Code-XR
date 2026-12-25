@@ -78,6 +78,24 @@ class CognitiveKeywordTests(unittest.TestCase):
         self.assertEqual((outer.complexity, outer.cognitive_complexity), (2, 1))
 
 
+class PythonStatementTests(unittest.TestCase):
+    def test_the_block_of_a_condition_with_a_walrus_or_a_backslash(self):
+        for condition in ('found := g()', 'a and \\\n            b'):
+            func = only('Python', f'def f(a, b):\n    if {condition}:\n        for x in a:\n            pass\n')
+            self.assertEqual(func.max_nesting, 2, condition)
+            self.assertEqual(func.cognitive_complexity, 4 if 'and' in condition else 3, condition)
+
+    def test_variables_named_case_and_match(self):
+        func = only('Python', 'def f(x):\n    case = x\n    match: str = case\n    case.strip()\n    return match\n')
+        self.assertEqual((func.complexity, func.cognitive_complexity, func.max_nesting), (1, 0, 0))
+        func = only('Python', 'def match(self):\n    return 1\n')
+        self.assertEqual(func.cognitive_complexity, 0)
+
+    def test_a_function_with_only_a_docstring_ends_with_it(self):
+        func = only('Python', 'def f():\n    """One.\n\n    Two.\n    """\n')
+        self.assertEqual((func.start_line, func.end_line, len(func.lines)), (1, 5, 1))
+
+
 class ConditionalOperatorTests(unittest.TestCase):
     def test_type_arguments_with_a_comma_in_a_branch(self):
         for language, source in (
