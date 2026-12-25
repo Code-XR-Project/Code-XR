@@ -108,6 +108,19 @@ function sortedHunks(hunks: ReadonlyArray<AgentTraceHunk>): AgentTraceHunk[] {
         .sort((a, b) => a.oldStart - b.oldStart);
 }
 
+/** A line of a hunk after it: exact for one the edit left alone, the matching line of the new text for a rewritten one. */
+function lineInHunk(line: number, hunk: AgentTraceHunk): number {
+    let old = hunk.oldStart;
+    let now = hunk.newStart;
+    for (const [keptOld, keptNew, count] of hunk.kept ?? []) {
+        if (line < keptOld) { return now + Math.min(line - old, Math.max(0, keptNew - now - 1)); }
+        if (line < keptOld + count) { return keptNew + line - keptOld; }
+        old = keptOld + count;
+        now = keptNew + count;
+    }
+    return Math.max(1, now + Math.min(line - old, Math.max(0, hunk.newStart + hunk.newLines - now - 1)));
+}
+
 /**
  * Where line `line` (numbering before an edit) ends up after it. A line the
  * edit rewrote lands on the matching line of the hunk's new text (clamped);
@@ -126,7 +139,7 @@ export function mapLineThrough(line: number, hunks: ReadonlyArray<AgentTraceHunk
         }
         if (line < hunk.oldStart) { return line + delta; }
         if (line <= hunk.oldStart + oldLines - 1) {
-            return hunk.newStart + Math.min(line - hunk.oldStart, Math.max(0, newLines - 1));
+            return lineInHunk(line, hunk);
         }
         delta += newLines - oldLines;
     }

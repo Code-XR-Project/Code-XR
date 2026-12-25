@@ -11,6 +11,9 @@
  * `@codexr/core/agent-flow/agentFlowModels` and the tests from `out/`.
  */
 import type { AgentFlowTurnSummary } from './agentFlowTurnSummaryTypes';
+import type { AgentTraceLineTouch } from './traceLines';
+
+export type { AgentTraceHunk, AgentTraceLineTouch } from './traceLines';
 
 /**
  * What an agent step did to the code, the visual verb of the scene.
@@ -37,39 +40,6 @@ export type AgentStepStatus = 'pending' | 'running' | 'done' | 'failed';
 export interface AgentTraceLocation {
     path: string;
     line?: number;
-}
-
-/**
- * One hunk of an edit, in the file's line numbers before (`old*`) and after
- * (`new*`) the step, 1-based, as a unified diff states it (context included).
- * `added` lists the runs of lines it introduced and `removedAt` where it took
- * lines out (both in the new numbering); without them the whole new range
- * counts as written.
- */
-export interface AgentTraceHunk {
-    oldStart: number;
-    oldLines: number;
-    newStart: number;
-    newLines: number;
-    added?: Array<[number, number]>;
-    removedAt?: number[];
-    /** Functions the added lines define, as [name, line] (new numbering): best effort, any language. */
-    addedDefs?: Array<[string, number]>;
-    /** Functions the removed lines defined, as [name, removal point] (new numbering). */
-    removedDefs?: Array<[string, number]>;
-}
-
-/**
- * Which lines of a file a step wrote (`hunks`) or looked at (`start`..`end`, a Read
- * with an offset): they light the floors. Without them the whole building is lit.
- */
-export interface AgentTraceLineTouch {
-    path: string;
-    hunks?: AgentTraceHunk[];
-    start?: number;
-    end?: number;
-    /** Identifiers on the removed lines (capped): a function whose signature was added is new unless named here (then it was rewritten). */
-    removedIdentifiers?: string[];
 }
 
 /**
@@ -133,6 +103,8 @@ export type AgentTraceEvent =
     | {
         type: 'metric-delta';
         at: number;
+        /** When the measured turn ended, if the source knows: the measure can arrive once the next turn is open. */
+        turnEndedAt?: number;
         /** Per-file deltas of the turn that just ended, paths as the source names them. */
         files: Array<{ path: string; codeLines?: number; complexity?: number }>;
     };
@@ -265,6 +237,10 @@ export interface AgentFlowStep {
     exitCode?: number | null;
     /** A failed call that changed nothing (a rejected edit, a `rm` that found no file): it touches no file. */
     noEffect?: boolean;
+    /** A failed call that never ran at all (the person rejected it): it is no test run and checks no edit. */
+    notRun?: boolean;
+    /** A `wait` step the person answered: how long the answer took, in milliseconds. */
+    waitMs?: number;
     subagent?: boolean;
     added?: number;
     removed?: number;
