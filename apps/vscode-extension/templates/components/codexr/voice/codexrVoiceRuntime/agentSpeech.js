@@ -83,12 +83,14 @@
   /**
    * #1168: `setting` is the host's `voice.readAloud` ('all' | 'answer' | 'off').
    * The sound button's choice (`on` / `off`, with the setting it was made
-   * under unless that was 'all') wins until the setting changes.
+   * under unless that was 'all') wins until the setting changes. A guest chose
+   * no setting: theirs always counts (#1471).
    */
-  function readAloudOn(scope, setting) {
+  function readAloudOn(scope, setting, guest) {
     var stored = '';
     try { stored = String(scope.localStorage?.getItem(READ_ALOUD_KEY) || ''); } catch (error) { /* private mode */ }
     var choice = stored.split(':');
+    if (guest) { return setting !== 'off' && choice[0] !== 'off'; }
     if ((choice[1] || 'all') === setting && (choice[0] === 'on' || choice[0] === 'off')) { return choice[0] === 'on'; }
     return setting !== 'off';
   }
@@ -279,7 +281,7 @@
 
     /** Others are here and the host lets the chat be read: a sentence is said for them even when this person muted it. */
     function shares() { return setting() !== 'off' && !!handlers?.others?.(); }
-    function hearsIt() { return readAloudOn(scope, setting()); }
+    function hearsIt() { return readAloudOn(scope, setting(), !!handlers?.guest?.()); }
     function reads() { return hearsIt() || shares(); }
 
     function applyVolume() {
@@ -451,6 +453,11 @@
         // Alone, there is nobody left to read to.
         if (!on && !shares() && state.unfinished) { this.stop(); }
       },
+      /** The host's setting is another one: just chosen, it is what sounds on the host's own page. */
+      settingChanged: function () {
+        if (handlers?.guest?.()) { applyVolume(); } else { this.setEnabled(setting() !== 'off'); }
+      },
+      refresh: applyVolume,
       status: status,
       /** The last status the server gave for Code-XR's voice (null before the first). */
       voice: function () { return state.voice; },

@@ -31,7 +31,7 @@ function launcher({ share = null, download = null, scene = { url: 'http://127.0.
     const runtime = {
         keepTurns: () => {},
         status: async () => ({ pythonReady: true, scene, servedHere, viewers: 1, agentFlow: null, headset: state.settings.network && servedHere ? LOCAL : null, share: state.share }),
-        currentSettings: () => state.settings,
+        takeStoredSettings: () => [], currentSettings: () => state.settings,
         made: async () => {},
         applySettings: async (given) => { calls.push(`network ${given.network}`); state.settings = given; },
         openForHeadset: async () => LOCAL,

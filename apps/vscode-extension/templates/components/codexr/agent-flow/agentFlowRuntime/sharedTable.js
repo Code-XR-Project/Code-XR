@@ -30,7 +30,7 @@
     var p = sharedReady() ? state.playback?.getState() : null;
     return p ? {
       index: p.index, playing: p.playing, speed: p.speed, realTime: p.realTime, followLive: p.followLive,
-      maxGapMs: p.maxGapMs, catchingUp: p.catchingUp, asked: state.replayedAt || 0, card: readTurnCard(view)
+      maxGapMs: p.maxGapMs, catchingUp: p.catchingUp, nextInMs: p.nextInMs, asked: state.replayedAt || 0, card: readTurnCard(view)
     } : null;
   }
 
@@ -85,13 +85,17 @@
   }
 
   function moveSharedPlayback(there, meta) {
-    var playback = state.playback;
+    // A replay asked from the chat, already started by another page: not again here.
+    if (there.asked > state.replayedAt) { state.replayedAt = there.asked; }
+    followPlayback(state.playback, there, meta);
+  }
+
+  /** This page's transport goes where the room says it is. */
+  function followPlayback(playback, there, meta) {
     var here = playback.getState();
     if (there.speed !== here.speed) { playback.setSpeed(there.speed); }
     if (there.realTime !== here.realTime) { playback.setRealTime(there.realTime); }
     if (there.followLive !== here.followLive) { playback.setFollowLive(there.followLive); }
-    // A replay asked from the chat, already started by another page: not again here.
-    if (there.asked > state.replayedAt) { state.replayedAt = there.asked; }
     var index = Math.max(-1, Math.min(here.count - 1, Math.floor(Number(there.index))));
     if (!Number.isFinite(index)) { return; }
     var apart = Math.abs(index - here.index);
@@ -105,7 +109,11 @@
     // Somebody is on the way to the present: at the same pace here.
     if (there.catchingUp && index < here.count - 1 && playback.datasetGrew(index + 1)) { return; }
     // Playing at the last step of a finished session is having finished.
-    if (index < here.count - 1 || (here.live && there.followLive)) { playback.play(there.maxGapMs || undefined); }
+    if (index >= here.count - 1 && !(here.live && there.followLive)) { return; }
+    var wait = Number.isFinite(there.nextInMs) ? there.nextInMs : undefined;
+    // Playing there already, with nothing to say of the wait: Play would take the next step at once (#1469).
+    if (wait === undefined && here.playing && !apart) { return; }
+    playback.play(there.maxGapMs || undefined, wait);
   }
 
   function applySharedTurnCard(card) {

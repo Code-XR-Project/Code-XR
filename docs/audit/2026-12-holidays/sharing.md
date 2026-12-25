@@ -224,6 +224,22 @@ Found sound: closing or reloading the window that leads the playback, shares a s
 
 Left as it is: the IDE has no way to let the guests of the internet read the chat, as VS Code and `/code-xr` have. It is a new feature.
 
+## Round 16
+
+By whole stories instead of features: a class with people entering, reloading and leaving while the host changes of analysis, `/code-xr` from start to end with two chats, a guest on a phone screen, networks that freeze from 20 seconds to over two minutes, and the settings of the host changed with guests inside.
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1469 | In Agent Flow, with a long wait in the replay, a change of speed or a page that entered made other pages run ahead three steps and jump back, in a loop | `analysis/agentFlowRuntime` |
+| #1470 | `/code-xr share off` in one chat was forgotten by another open chat, whose next scene opened to the local network | `apps/agent-kit` `settingsElsewhere` |
+| #1471 | A guest who had muted the AI heard it again when the host changed what is read aloud | `analysis/scenePreferences` |
+
+Open: #1472, the city is up to 20 cm wider at its edge for who enters after a chart change. The fitting of the table stops anywhere inside a band, so that it does not resize while people move. Pins and cards travel by file and are right; a pointing ray of VR could fall on the next building, which nobody has seen. Changing the fitting without a headset to look at it is a worse risk than the difference.
+
+Left as it is: with a name in the settings of `/code-xr` and another chosen later in the scene, typing the same name of the settings again answers that it is already that one. Choosing it in the scene works.
+
+Found sound: up to four guests through every change of analysis, all equal at the end; a guest who leads the playback, talks and shares a screen, and the host, frozen and back; codes, expulsion, stop and a failed internet link of `/code-xr`; entering, name, microphone and rotation on a phone screen.
+
 ## Checked with real browsers
 
 Host, a visitor of the local network and guests through a stand-in for Cloudflare, each with a browser of their own: shared screen with sound, and the people panel complete (codes, names, administrator, expulsion, and that whoever was expelled does not come back with the same link, a new one or by reloading).
@@ -238,6 +254,7 @@ Host, a visitor of the local network and guests through a stand-in for Cloudflar
 
 - A guest's session lasts 12 hours and is not renewed. Longer than that and they ask to enter again.
 - `/code-xr`: when Claude analyses again (`analyze_project`, `refresh_analysis`) the scene is a new one, and the local network stays closed until `/code-xr` or `/code-xr share`, as `headsetAccess.test.cjs` asks. A headset inside is put out. Opening it by itself would show another folder to the network without anybody asking. If the new analysis fails, the old scene is gone too.
+- On a phone, a finger that drags to look around also walks forward: about 0.9 m per swipe, and out of the room when held. It may be meant as the way to walk, and the Guide does not mention it.
 - Guests may start comparisons and change the analysis everybody sees, as designed in #1177.
 
 ## Not verifiable in the cloud

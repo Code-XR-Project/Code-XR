@@ -446,6 +446,9 @@
 - **The top right corner of a shared screen** can be grabbed anywhere: the button that ends the share no longer covers half of it.
 - **The name you choose in a scene of `/code-xr`** stays when you change another setting or open another chat. Before, your guests saw you turn back into "User1".
 - **The voices of the room, with the scene open in two windows**, sound in the one where your microphone is open, so they are not sent back as an echo.
+- **A long wait in the replay of Agent Flow, with several people**: everybody waits the same. Before, changing the speed or entering made other pages run ahead and jump back again and again.
+- **A setting changed in one chat of `/code-xr`**, such as `share off`, counts for your other open chats too.
+- **A guest who mutes the AI** keeps it muted when the host changes what is read aloud.
 - **Sound after a phone call**: on an iPhone or iPad, the voices of the room, the AI, the microphone and a shared screen sound again after a call, Siri or another app took the sound. Before, the page stayed silent until it was loaded again.
 - **Names with `$`** in files and projects are written as they are in the scene (#1241).
 - **Refresh of the BabiaXR examples** works, and a stored visualization whose server fails no longer says that it was launched (#1241).

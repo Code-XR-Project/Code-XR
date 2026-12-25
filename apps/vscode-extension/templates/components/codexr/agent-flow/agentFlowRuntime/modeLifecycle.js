@@ -433,6 +433,7 @@
       sourcesPage: sourcesPage,
       formatSigned: formatSigned,
       createPlayback: createPlayback,
+      followPlayback: followPlayback,
       DIRECTOR: DIRECTOR,
       createDirectorPlanner: createDirectorPlanner,
       directorShotForStep: directorShotForStep,

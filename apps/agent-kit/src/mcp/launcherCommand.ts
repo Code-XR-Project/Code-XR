@@ -11,7 +11,7 @@ import type { KitRuntime, MeasuredTurn, RuntimeStatus } from '../runtime/kitRunt
 import { defaultExportFolder } from '../runtime/sceneExport';
 import type { SceneLinkRequest } from '../runtime/sceneLink';
 import type { ShareNews, ShareStatus } from '../runtime/sceneShare';
-import { launchFingerprint, normalizeSettings, type KitSettings, type SettingValue } from '../settings/kitSettings';
+import { differing, launchFingerprint, normalizeSettings, type KitSettings, type SettingValue } from '../settings/kitSettings';
 import { chatsOf, failedClause, keptClause } from '@codexr/core/agent-flow/claudeCodeChats';
 import { cleanChats } from './cleanChats';
 import { runConfig, showValue } from './launcherConfig';
@@ -125,6 +125,7 @@ export interface LauncherActions extends AgentActions {
     hasOtherOwner(): boolean;
     takePlace(): Promise<boolean>;
     currentSettings(): KitSettings;
+    takeStoredSettings: KitRuntime['takeStoredSettings'];
     applySettings(settings: KitSettings): Promise<void>;
     made(): Promise<void>;
 }
@@ -476,9 +477,6 @@ function newsOf(runtime: LauncherActions): SettingsNews {
     return news;
 }
 
-const differing = (settings: KitSettings, from: KitSettings): Record<string, KitSettings[string]> =>
-    Object.fromEntries(Object.entries(settings).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(from[key])));
-
 const asSettings = (value: unknown): object | null => (value && typeof value === 'object' ? value : null);
 
 /**
@@ -488,16 +486,22 @@ const asSettings = (value: unknown): object | null => (value && typeof value ===
  * another window, or this one, changed something (#1280).
  */
 async function takeSettings(runtime: LauncherActions, args: Record<string, unknown>): Promise<void> {
-    const before = runtime.currentSettings();
+    const known = runtime.currentSettings();
     const all = asSettings(args['settings']);
     const news = newsOf(runtime);
+    // First what another chat stored (#1470): what this call brings is on top.
+    for (const key of runtime.takeStoredSettings()) {
+        news.changedAt[key] = Date.now();
+        news.untold = Object.fromEntries(Object.entries(news.untold).filter(([untold]) => untold !== key));
+    }
+    const before = runtime.currentSettings();
     const times = (asSettings(args['changed_at']) ?? {}) as Record<string, number>;
     const some = Object.entries(asSettings(args['changed']) ?? {}).filter(([key]) => (times[key] ?? Date.now()) >= (news.changedAt[key] ?? 0));
     if (!all && !some.length) {
         return;
     }
     const given = normalizeSettings(all ?? { ...before, ...Object.fromEntries(some) });
-    const after = { ...before, ...differing(given, (all && news.brought) ?? before) };
+    const after = { ...before, ...differing(given, all ? news.brought ?? known : before) };
     for (const key of Object.keys(differing(after, before))) {
         news.changedAt[key] = times[key] ?? Date.now();
     }

@@ -392,7 +392,7 @@
       // On its way to the present when a new file moved the city: it keeps the hurry.
     } else if (before.playing && plan.index < dataset.steps.length - 1) {
       // The city was rebuilt (a file came or went) in the middle of a replay: it goes on (#1150).
-      playback.play(before.maxGapMs);
+      playback.play(before.maxGapMs, before.nextInMs ?? undefined);
     }
     renderPanel();
     if (plan.rebuild || !previous) { reopenSharedCards(); }
