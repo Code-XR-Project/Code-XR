@@ -14,7 +14,9 @@ import json
 import os
 import posixpath
 import re
+from bisect import bisect_left
 from collections import defaultdict
+from itertools import accumulate
 from pathlib import Path
 from typing import Iterable, Iterator, Tuple
 
@@ -206,8 +208,9 @@ def _extract_targets(text: str, language: str = "") -> list[tuple[str, str, str]
 
 
 def _extract_targets_with_lines(text: str, language: str = "") -> list[tuple[str, str, str, int]]:
+    newlines = [match.start() for match in re.finditer("\n", text)]
     return [
-        (kind, value, confidence, text.count("\n", 0, offset) + 1)
+        (kind, value, confidence, bisect_left(newlines, offset) + 1)
         for kind, value, confidence, offset in _iter_raw_targets(text, language)
     ]
 
@@ -255,15 +258,19 @@ def _indented_body_open(source_lines: list[str], class_line: int, line_start: in
     return True
 
 
-def _braced_body_open(source_lines: list[str], class_line: int, line_start: int) -> bool:
+def _brace_balance(source_lines: list[str]) -> list[int]:
+    """Open minus closed braces after each line; item 0 is the start of the file."""
+    return [0, *accumulate(line.count("{") - line.count("}") for line in source_lines)]
+
+
+def _braced_body_open(balance: list[int], class_line: int, line_start: int) -> bool:
     """Brace languages: more "{" than "}" from the class line THROUGH the function line.
 
     Counting the function line itself makes a top-level function whose brace opens on
     its declaration line a method of the class above it (known quirk, pinned by
     test_class_owner_inference).
     """
-    body = "\n".join(source_lines[class_line - 1:line_start])
-    return body.count("{") > body.count("}")
+    return balance[min(line_start, len(balance) - 1)] > balance[class_line - 1]
 
 
 def _infer_class_owner(
@@ -273,11 +280,14 @@ def _infer_class_owner(
     line_start: int,
     qualified_name: str,
     language: str,
+    balance: list[int] | None = None,
 ) -> str | None:
     owner = _owner_by_qualified_name(class_ids, qualified_name)
     if owner is not None:
         return owner
-    body_open = _indented_body_open if language in {"Python", "GDScript"} else _braced_body_open
+    indented = language in {"Python", "GDScript"}
+    if not indented and balance is None:
+        balance = _brace_balance(source_lines)
     candidates = [
         item for item in classes
         if int(item.get("line", 0) or 0) < line_start
@@ -287,7 +297,9 @@ def _infer_class_owner(
         class_line = int(class_info.get("line", 0) or 0)
         if class_line <= 0 or class_line > len(source_lines):
             continue
-        if body_open(source_lines, class_line, line_start):
+        body_open = (_indented_body_open(source_lines, class_line, line_start) if indented
+                     else _braced_body_open(balance, class_line, line_start))
+        if body_open:
             return class_ids.get(str(class_info.get("name") or "").lower())
     return None
 
@@ -510,13 +522,14 @@ def _add_function_symbols(
 ) -> list[tuple[int, int, str]]:
     """One function/method node and its contains edge per function; returns the line ranges."""
     function_ranges: list[tuple[int, int, str]] = []
+    balance = _brace_balance(source_lines)
     for ordinal, function in enumerate(functions):
         name = str(function.get("functionName") or "unknown")
         qualified = str(function.get("qualifiedName") or name)
         line_start = int(function.get("lineStart", 0) or 0)
         line_end = int(function.get("lineEnd", line_start) or line_start)
         owner_id = _infer_class_owner(
-            classes, class_ids, source_lines, line_start, qualified, language
+            classes, class_ids, source_lines, line_start, qualified, language, balance,
         ) or module_id
         symbol_kind = "method" if owner_id != module_id else "function"
         symbol_id = _node_id(
@@ -588,12 +601,13 @@ def _resolve_file_edge_counts(
     external_nodes: dict[str, str] = {}
     local_nodes: dict[str, dict[str, object]] = {}
     edge_counts: dict[tuple[str, str, str, str], int] = defaultdict(int)
+    enclosing: dict[int, str] = {}     # line -> the first function that holds it
+    for start, end, symbol_id in function_ranges:
+        for line in range(start, end + 1):
+            enclosing.setdefault(line, symbol_id)
     for relation, reference, confidence, line in _extract_targets_with_lines(text, language):
         if relation == "call":
-            source_id = next((
-                symbol_id for start, end, symbol_id in function_ranges
-                if start <= line <= end
-            ), module_id)
+            source_id = enclosing.get(line, module_id)
             target_id = _first_match(reference, symbol_lookup)
             if not target_id:
                 continue
