@@ -711,7 +711,7 @@ test('pausing or leaving the movie clears the playback countdown from the status
 });
 
 /** The runtime with a room and no chart, and what it sent. */
-function runtimeInARoom() {
+function runtimeInARoom({ framesLand = false, ...extra } = {}) {
     const handlers = {};
     const sent = [];
     const sandbox = {
@@ -728,8 +728,10 @@ function runtimeInARoom() {
             }),
         },
     };
+    Object.assign(sandbox, extra);
     sandbox.window = sandbox;
     vm.runInNewContext(runtimeSource
+        .replace('async function applyBridgeFrameToChart(frame, appliedBridgeUrl) {', (line) => (framesLand ? `${line} return true;` : line))
         .replace('autoInit: autoInit,', 'autoInit: autoInit, connect: registerCollaboration, inner: state,')
         .replaceAll('var pipeline = await ensureDeclarativeEvolutionPipeline(', 'var pipeline = await noChart('), sandbox, { filename: 'projectEvolutionRuntime.js' });
     const runtime = sandbox.CodeXRProjectEvolutionRuntime;
@@ -850,4 +852,24 @@ test('Generate works before the list of revisions has arrived', () => {
     runtime.start();
     assert.equal(sent.at(-1).type, 'project-evolution-start');
     assert.equal(sent.at(-1).payload.maxFrames, 24);
+});
+
+test('a frame somebody else asked for is titled with its own commit', async () => {
+    const plates = [];
+    const node = () => ({ setAttribute() {}, appendChild() {} });
+    const { runtime, handlers } = runtimeInARoom({
+        framesLand: true,
+        document: { readyState: 'loading', addEventListener() {}, getElementById: () => null, querySelector: node, body: node() },
+        CodeXRCommonRuntime: { createEntity: node, createText: node, setNodeVisible() {}, compactText: String },
+        CodeXRGitRefPickerRuntime: {
+            createSourceNameplate(source) { plates.push(source.index); return node(); },
+            setSourceNameplate(_plate, source) { plates.push(source.index); },
+        },
+    });
+    for (const frameIndex of [4, 1]) {
+        handlers['project-evolution-frame-applied']({ payload: { revision: 1, frameIndex, requestId: 'somebody-else' } });
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.equal(runtime.getState().frameIndex, frameIndex);
+    }
+    assert.deepEqual(plates, [4, 1]);
 });
