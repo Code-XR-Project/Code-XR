@@ -150,8 +150,17 @@ export class ModularTreeDataProvider implements vscode.TreeDataProvider<ModularT
         for (const definition of sectionDefinitions) {
             this.registerSection(definition);
         }
-        this.pythonEnvUiStateSubscription = this.pythonEnvUiState.onDidChangeState(() => {
-            this.refreshSection('pythonEnv');
+        let shown = this.pythonEnvUiState.getState();
+        this.pythonEnvUiStateSubscription = this.pythonEnvUiState.onDidChangeState((state) => {
+            // #1225: every section shows itself disabled while Python is being set up, so all of
+            // them are drawn again when that ends; the progress in between only moves its own row.
+            const lockChanged = state.isUiRestricted !== shown.isUiRestricted || state.status !== shown.status;
+            shown = state;
+            if (lockChanged) {
+                this.refresh();
+            } else {
+                this.refreshSection('pythonEnv');
+            }
         });
     }
 

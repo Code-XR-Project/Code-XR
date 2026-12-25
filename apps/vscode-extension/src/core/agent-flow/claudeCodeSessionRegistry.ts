@@ -62,6 +62,36 @@ function readRegistry(configDir: string, isAlive: (pid: number) => boolean): Reg
     return { readAt: Date.now(), present: true, running };
 }
 
+/** A running `claude`, as its own record says. */
+export interface ClaudeCodeProcess {
+    readonly pid: number;
+    readonly sessionId: string;
+    readonly cwd: string;
+    /** `idle` waits for a prompt, `busy` is in a turn, `waiting` has a question open; null in a Claude Code that does not say. */
+    readonly status: string | null;
+}
+
+/** The sessions a person drives by hand (not `claude -p`), read now: what one is doing changes from one second to the next. */
+export function interactiveClaudeCodeProcesses(configDir: string, isAlive: (pid: number) => boolean = isProcessAlive): ClaudeCodeProcess[] {
+    const dir = path.join(configDir, 'sessions');
+    let names: string[];
+    try {
+        names = fs.readdirSync(dir).filter((name) => /^\d+\.json$/.test(name));
+    } catch {
+        return [];
+    }
+    return names.flatMap((name) => {
+        try {
+            const { pid, sessionId, cwd, status, kind } = JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8')) as Record<string, unknown>;
+            return kind === 'interactive' && typeof pid === 'number' && typeof sessionId === 'string' && typeof cwd === 'string' && isAlive(pid)
+                ? [{ pid, sessionId, cwd, status: typeof status === 'string' ? status : null }] : [];
+        } catch {
+            // Half-written: the next read sees it whole.
+            return [];
+        }
+    });
+}
+
 export interface RegistryOptions {
     /** Tests replace the pid check. */
     isAlive?: (pid: number) => boolean;

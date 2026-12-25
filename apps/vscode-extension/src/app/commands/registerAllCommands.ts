@@ -16,6 +16,8 @@ import { getAgentInstructionsCommandRegistrations } from '../../features/ai-agen
 import { getUnsavedImpactCommandRegistrations } from '../../features/metrics-in-editor/unsavedImpactCommand';
 import { getRiskLensCommandRegistrations } from '../../features/ai-agents/commands/riskLensCommands';
 import { getAskFileCommandRegistrations } from '../../features/ai-agents/commands/askFileCommands';
+import { getCleanChatsCommandRegistrations } from '../../features/ai-agents/commands/cleanChatsCommand';
+import { getSceneCommandRegistrations } from '../../features/ai-agents/commands/sceneCommands';
 import { getBriefingCommandRegistrations } from '../../features/ai-agents/commands/briefingCommands';
 import { getConnectorsCommandRegistrations } from '../../features/ai-agents/commands/connectorsCommands';
 import { getDictatePromptCommandRegistrations } from '../../features/ai-agents/commands/dictatePromptCommand';
@@ -70,6 +72,8 @@ export function registerAllCommands(
         ...getCollaborationCommandRegistrations(context, treeDataProvider),
         ...getLearnMoreCommandRegistrations(context),
         ...getAgentFlowCommandRegistrations(context),
+        ...getSceneCommandRegistrations(context),
+        ...getCleanChatsCommandRegistrations(() => treeDataProvider?.refresh()),
         ...getClaudeSessionCommandRegistrations(),
         ...getAgentChatsCommandRegistrations(),
         // #536: "Ask agent" and the prompt library read the metric checks' measured functions.

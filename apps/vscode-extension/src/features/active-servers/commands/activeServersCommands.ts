@@ -14,30 +14,36 @@ interface ServerIdCommand {
 }
 
 type ServerIdAction =
+    | 'openWhereLaunched'
     | 'openInBrowser'
     | 'openInPanel'
     | 'copyUrl'
     | 'copyLanUrl'
+    | 'toggleLan'
     | 'showHeadsetQr'
     | 'startRemoteAccess'
     | 'copyRemoteInvitation'
     | 'stopRemoteAccess'
     | 'showRemoteStatus'
+    | 'toggleGuestChat'
     | 'stopServer'
     | 'showServerDetails'
     | 'regeneratePairingCode';
 
 /** In registration order, between showActions and showParticipantDetails. */
 const SERVER_ID_COMMANDS: readonly ServerIdCommand[] = [
+    { id: 'codeXR.activeServers.open', description: 'Open an active server where it was launched to be seen: browser or panel', action: 'openWhereLaunched', errorMessage: 'Failed to open active server' },
     { id: 'codeXR.activeServers.openInBrowser', description: 'Open active server in browser', action: 'openInBrowser', errorMessage: 'Failed to open active server in browser' },
     { id: 'codeXR.activeServers.openInPanel', description: 'Open active server in panel', action: 'openInPanel', errorMessage: 'Failed to open active server in panel' },
     { id: 'codeXR.activeServers.copyUrl', description: 'Copy active server URL', action: 'copyUrl', errorMessage: 'Failed to copy active server URL' },
     { id: 'codeXR.activeServers.copyLanUrl', description: 'Copy active server LAN URL', action: 'copyLanUrl', errorMessage: 'Failed to copy active server LAN URL' },
+    { id: 'codeXR.activeServers.toggleLan', description: 'Open an active server to the local network, or close it', action: 'toggleLan', errorMessage: 'Failed to change the local network of the server' },
     { id: 'codeXR.activeServers.showHeadsetQr', description: 'Show the headset address and QR code', action: 'showHeadsetQr', errorMessage: 'Failed to show the headset address' },
     { id: 'codeXR.activeServers.startRemoteAccess', description: 'Start remote access', action: 'startRemoteAccess', errorMessage: 'Failed to start remote access' },
     { id: 'codeXR.activeServers.copyRemoteInvitation', description: 'Copy remote invitation', action: 'copyRemoteInvitation', errorMessage: 'Failed to copy remote invitation' },
     { id: 'codeXR.activeServers.stopRemoteAccess', description: 'Stop remote access', action: 'stopRemoteAccess', errorMessage: 'Failed to stop remote access' },
     { id: 'codeXR.activeServers.showRemoteStatus', description: 'Show remote access status', action: 'showRemoteStatus', errorMessage: 'Failed to show remote access status' },
+    { id: 'codeXR.activeServers.toggleGuestChat', description: 'Let the guests from other networks read the AI chat, or not any more', action: 'toggleGuestChat', errorMessage: 'Failed to change what guests read' },
     { id: 'codeXR.activeServers.stopServer', description: 'Stop active server', action: 'stopServer', errorMessage: 'Failed to stop active server' },
     { id: 'codeXR.activeServers.showDetails', description: 'Show active server details', action: 'showServerDetails', errorMessage: 'Failed to show active server details' },
     { id: 'codeXR.activeServers.regeneratePairingCode', description: 'Generate a new pairing code', action: 'regeneratePairingCode', errorMessage: 'Failed to generate a new pairing code' },

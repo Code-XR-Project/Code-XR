@@ -1,8 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
+const { createFakeVscode, fakeExtensionContext, withFakeVscode } = require('../helpers/fakeVscode.cjs');
 const { assertAbsent, readConcatenated } = require('../helpers/sourceText.cjs');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
@@ -22,20 +24,62 @@ function readProjectFile(...parts) {
     return fs.readFileSync(path.join(projectRoot, ...parts), 'utf8');
 }
 
-test('remote access defaults to enabled, with a one-shot migration for older settings files', () => {
-    const settings = readProjectFile('src', 'core', 'server', 'serverSettingsManager.ts');
-    const model = readProjectFile('src', 'core', 'remote-access', 'remoteAccessModel.ts');
-    const items = readProjectFile('src', 'features', 'servers', 'views', 'serverItems.ts');
-    assert.match(settings, /remoteAccess: \{ \.\.\.DEFAULT_REMOTE_ACCESS_SETTINGS \}/);
-    assert.match(settings, /version: '1\.2\.0'/);
-    // The default is ON; persisted files predating it carry enabled: false and
-    // saved values win over defaults on merge, so the normalizer flips them
-    // ONCE and seals the marker (a later manual disable then always wins).
-    assert.match(model, /enabled: true,\s*provider: 'cloudflare-quick',\s*enabledByDefaultApplied: true/);
-    assert.match(settings, /savedSettings\.remoteAccess\?\.enabledByDefaultApplied/);
-    assert.match(settings, /remoteAccess\.enabled = true;\s*remoteAccess\.enabledByDefaultApplied = true;/);
-    assert.match(items, /Cross-network connections/);
-    assert.match(items, /codexr\.server\.config\.remoteAccess/);
+/** The settings of a computer whose file holds `saved` (none: a new installation), and its share manager. */
+async function sharingWith(saved, body) {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-sharing-'));
+    try {
+        const vscode = createFakeVscode();
+        await withFakeVscode(vscode, async ({ requireOut }) => {
+            const { getActiveServerRegistry } = requireOut('core/server/registry/activeServerRegistry.js');
+            const { ServerSettingsManager } = requireOut('core/server/serverSettingsManager.js');
+            const { RemoteAccessManager } = requireOut('core/remote-access/remoteAccessManager.js');
+            const context = fakeExtensionContext({ root: folder });
+            const file = path.join(context.globalStorageUri.fsPath, 'server-settings.json');
+            if (saved) {
+                fs.mkdirSync(path.dirname(file), { recursive: true });
+                fs.writeFileSync(file, JSON.stringify({ remoteAccess: saved }));
+            }
+            const settings = ServerSettingsManager.getInstance(context);
+            await settings.ensureInitialized();
+            const manager = RemoteAccessManager.initialize(context);
+            const asked = [];
+            // The person says no to the download: nothing leaves this computer.
+            manager.binaryManager.resolveBinary = async (mayAsk) => { asked.push(mayAsk); return null; };
+            const server = { createInvitation() {}, getRemoteSessionAuthority() {}, setRemotePublicUrl() {} };
+            const id = getActiveServerRegistry().registerServer({ port: 3000, url: 'http://localhost:3000', launchMode: 'browser', certMode: 'http', timestamp: 1, serverInstance: server }).id;
+            for (let i = 0; i < 20; i += 1) {
+                await new Promise((resolve) => { setImmediate(resolve); });
+            }
+            await body({ settings, manager, asked, id, vscode });
+        });
+    } finally {
+        fs.rmSync(folder, { recursive: true, force: true });
+    }
+}
+
+test('a new installation opens no internet link and asks for no download until the person shares (#1226)', async () => {
+    await sharingWith(null, async ({ settings, manager, asked, id }) => {
+        assert.equal(settings.getServerSettings().remoteAccess.enabled, false);
+        assert.deepEqual(asked, [], 'a server that starts');
+        assert.equal((await manager.startSharing(id)).status, 'stopped');
+        assert.deepEqual(asked, [true], 'asked for: with the setting off too');
+        assert.equal(settings.getServerSettings().remoteAccess.enabled, false);
+    });
+});
+
+test('a saved "every analysis" setting is kept, on or off, with or without the old marker (#1226)', async () => {
+    for (const saved of [{ enabled: true, enabledByDefaultApplied: true }, { enabled: true }]) {
+        await sharingWith(saved, async ({ settings, asked }) => {
+            assert.deepEqual(asked, [true], 'shared by itself');
+            assert.equal(settings.getServerSettings().remoteAccess.enabled, false, 'declining the download turns it off');
+        });
+    }
+    for (const saved of [{ enabled: false, enabledByDefaultApplied: true }, { enabled: false }]) {
+        await sharingWith(saved, async ({ settings, asked }) => {
+            assert.deepEqual(asked, []);
+            assert.equal(settings.getServerSettings().remoteAccess.enabled, false);
+        });
+    }
 });
 
 test('invitation links carry no TTL and the download consent is asked once', () => {
@@ -105,7 +149,7 @@ test('cloudflared is pinned, checksum-verified, and launched without a shell', (
     assert.match(remoteManager, /shell: false/);
     assert.match(remoteManager, /windowsHide: true/);
     assert.match(readProjectFile('src', 'core', 'remote-access', 'quickTunnelAddress.ts'), /trycloudflare\\\.com/);
-    assert.match(remoteManager, /revokeAll\(\)/);
+    assert.match(remoteManager, /revokeRemote\(\)/);
 });
 
 test('active servers exposes expandable information, participants, and conditional invitations', () => {
@@ -261,7 +305,7 @@ test('declining the cloudflared download turns cross-network off instead of leav
     const disableIndex = remoteManager.indexOf(
         'remoteAccess: { ...settings.getServerSettings().remoteAccess, enabled: false }',
     );
-    const messageIndex = remoteManager.indexOf('Cross-network connections were turned off');
+    const messageIndex = remoteManager.indexOf('was turned off: cloudflared was not installed');
     assert.ok(resolveIndex > -1 && disableIndex > -1 && messageIndex > -1
         && resolveIndex < disableIndex && disableIndex < messageIndex,
         'a declined download must persist enabled: false and inform the user, in that order');

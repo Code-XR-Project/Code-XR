@@ -18,7 +18,9 @@ import * as path from 'path';
 import type { AgentTraceEvent, AgentTraceSourceKind, AgentTraceSourceSummary } from './agentFlowModels';
 import { ClaudeCodeTranscriptParser, encodeClaudeProjectDir } from './claudeCodeTranscript';
 import { claudeCodeSessionRunning } from './claudeCodeSessionRegistry';
+import { ClaudeChatReader, CodexChatReader, type AgentChatMessage } from './chatMessages';
 import { CodexRolloutParser } from './codexRollout';
+import { JsonlTail, type LineReader } from './jsonlTail';
 import { CLAUDE_PEEK_BYTES, peekTranscript } from './transcriptPeek';
 
 /** A session that can be opened and followed. */
@@ -35,6 +37,8 @@ export interface AgentTraceSource {
      * Returns the stop function.
      */
     follow(onEvents: (events: AgentTraceEvent[]) => void): () => void;
+    /** The same for the conversation (#1224): its newest messages, then each new one. Absent where the host shows the chat itself. */
+    followMessages?(onMessages: (messages: AgentChatMessage[]) => void): () => void;
     /**
      * The agent's own id for this session, when it is known (an IDE chat
      * running Claude Code over ACP has the id of the transcript Claude Code
@@ -53,6 +57,8 @@ export interface AgentTraceSource {
 export const LIVE_WINDOW_MS = 3 * 60 * 1000;
 const POLL_MS = 900;
 const MAX_LIST = 25;
+/** How much of a transcript's end is read for the chat panel, which keeps only the newest messages. */
+const CHAT_TAIL_BYTES = 2 * 1024 * 1024;
 
 // ---- Live sources registered by a host ------------------------------------
 
@@ -155,9 +161,7 @@ export class PushAgentTraceSource implements AgentTraceSource {
 
 // ---- Transcript files -------------------------------------------------------
 
-export interface LineParser {
-    pushLine(line: string): AgentTraceEvent[];
-}
+export type LineParser = LineReader<AgentTraceEvent>;
 
 /** Another transcript of the same session (a sub-agent's), followed with its own parser. */
 export interface Companion {
@@ -201,6 +205,8 @@ export interface JsonlFileSourceOptions {
     file: string;
     title: string;
     createParser: () => LineParser;
+    /** Reads the conversation of the same file. */
+    createChatReader?: () => LineReader<AgentChatMessage>;
     pollMs?: number;
     /** Other transcripts of the session to follow too (Claude Code's sub-agents). */
     companions?: () => Companion[];
@@ -216,6 +222,7 @@ export class JsonlFileAgentTraceSource implements AgentTraceSource {
     private readonly file: string;
     private readonly title: string;
     private readonly createParser: () => LineParser;
+    private readonly createChatReader: (() => LineReader<AgentChatMessage>) | undefined;
     private readonly pollMs: number;
     private readonly companions: (() => Companion[]) | undefined;
     private readonly liveness: (() => boolean | null) | undefined;
@@ -227,6 +234,7 @@ export class JsonlFileAgentTraceSource implements AgentTraceSource {
         this.file = options.file;
         this.title = options.title;
         this.createParser = options.createParser;
+        this.createChatReader = options.createChatReader;
         this.pollMs = options.pollMs ?? POLL_MS;
         this.companions = options.companions;
         this.liveness = options.liveness;
@@ -245,7 +253,7 @@ export class JsonlFileAgentTraceSource implements AgentTraceSource {
     }
 
     public follow(onEvents: (events: AgentTraceEvent[]) => void): () => void {
-        const tails = new Map<string, JsonlTail>([[this.file, new JsonlTail(this.file, this.createParser())]]);
+        const tails = new Map<string, JsonlTail<AgentTraceEvent>>([[this.file, new JsonlTail(this.file, this.createParser())]]);
         let stopped = false;
         let reading = false;
         const readMore = () => {
@@ -268,44 +276,21 @@ export class JsonlFileAgentTraceSource implements AgentTraceSource {
         timer.unref?.();
         return () => { stopped = true; clearInterval(timer); };
     }
-}
 
-/** Reads a JSONL file whole, then only what is appended. */
-class JsonlTail {
-    private offset = 0;
-    private remainder = '';
-    private readonly file: string;
-    private readonly parser: LineParser;
-
-    constructor(file: string, parser: LineParser) {
-        this.file = file;
-        this.parser = parser;
-    }
-
-    public read(): AgentTraceEvent[] {
-        const events: AgentTraceEvent[] = [];
-        try {
-            const size = fs.statSync(this.file).size;
-            if (size < this.offset) { this.offset = 0; this.remainder = ''; } // truncated / rewritten
-            if (size === this.offset) { return events; }
-            const fd = fs.openSync(this.file, 'r');
-            try {
-                const buffer = Buffer.alloc(size - this.offset);
-                fs.readSync(fd, buffer, 0, buffer.length, this.offset);
-                this.offset = size;
-                const lines = (this.remainder + buffer.toString('utf8')).split('\n');
-                this.remainder = lines.pop() ?? '';
-                for (const line of lines) { events.push(...this.parser.pushLine(line)); }
-            } finally {
-                fs.closeSync(fd);
-            }
-        } catch {
-            // The file vanished or is locked for a moment: try again on the next tick.
-        }
-        return events;
+    public followMessages(onMessages: (messages: AgentChatMessage[]) => void): () => void {
+        const reader = this.createChatReader?.();
+        if (!reader) { return () => undefined; }
+        const tail = new JsonlTail(this.file, reader, CHAT_TAIL_BYTES);
+        const readMore = () => {
+            const messages = tail.read();
+            if (messages.length > 0) { onMessages(messages); }
+        };
+        readMore();
+        const timer = setInterval(readMore, this.pollMs);
+        timer.unref?.();
+        return () => clearInterval(timer);
     }
 }
-
 
 function titleFrom(prompt: string, fallback: string): string {
     if (!prompt) { return fallback; }
@@ -390,7 +375,7 @@ export function discoverClaudeCodeSessions(root: string, options: DiscoveryOptio
     const configDir = claudeConfigDir(options);
     return claudeCodeTranscriptFiles(root, options).map(({ file, sessionId, prompt }) => new JsonlFileAgentTraceSource({
         id: `claude-code:${sessionId}`, kind: 'claude-code', agent: 'Claude Code', file, title: titleFrom(prompt, 'Claude Code session'),
-        createParser: () => new ClaudeCodeTranscriptParser(), companions: () => claudeSubagentTranscripts(file),
+        createParser: () => new ClaudeCodeTranscriptParser(), createChatReader: () => new ClaudeChatReader(), companions: () => claudeSubagentTranscripts(file),
         liveness: () => claudeCodeSessionRunning(configDir, sessionId),
     }));
 }
@@ -429,6 +414,7 @@ export function discoverCodexSessions(root: string, options: DiscoveryOptions = 
         const id = `codex:${path.basename(file, '.jsonl')}`;
         sources.push(new JsonlFileAgentTraceSource({
             id, kind: 'codex', agent: 'Codex', file, title: titleFrom(prompt, 'Codex session'), createParser: () => new CodexRolloutParser(),
+            createChatReader: () => new CodexChatReader(),
         }));
     }
     return sources;

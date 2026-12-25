@@ -6,7 +6,7 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import { UnifiedAnalysisSession } from '../../../../core/analysis/session/analysisSession';
-import { UnifiedSessionRegistry } from '../../../../core/analysis/session/sessionRegistry';
+import { isFailedSession, UnifiedSessionRegistry } from '../../../../core/analysis/session/sessionRegistry';
 import type { CodeAnalysisTreeItem } from '../../views/analysisItems';
 import { getLogger } from '../../../../platform/logging/sink';
 
@@ -453,7 +453,10 @@ export class ActiveAnalysesDataService {
      */
     public getSubsectionItem(): CodeAnalysisTreeItem {
         try {
-            const activeCount = this.getAllActiveAnalyses().length;
+            const analyses = this.getAllActiveAnalyses();
+            const failedCount = analyses.filter(isFailedSession).length;
+            const activeCount = analyses.length - failedCount;
+            const parts = [...(activeCount > 0 ? [`${activeCount} running`] : []), ...(failedCount > 0 ? [`${failedCount} failed`] : [])];
             return {
                 label: `Active Analyses (${activeCount})`,
                 collapsibleState: 1, // Expanded
@@ -464,7 +467,7 @@ export class ActiveAnalysesDataService {
                     activeCount > 0 ? new vscode.ThemeColor('charts.green') : new vscode.ThemeColor('charts.gray')
                 ),
                 tooltip: `${activeCount} active analysis sessions`,
-                description: activeCount > 0 ? `${activeCount} running` : 'No active sessions'
+                description: parts.join(', ') || 'No active sessions'
             };
         } catch (error) {
             logger.error('Error creating subsection item:', error);

@@ -218,6 +218,28 @@ for (const { cleanup, removed, expected } of CLOSE_OUTCOMES) {
     });
 }
 
+test('#1231 a failed analysis offers its reason, trying again and leaving the list, which needs no confirmation', async () => {
+    const fake = createFakeVscode();
+    const registry = createRegistry({
+        sess: { id: 'sess', targetPath: '/repo/app', targetName: 'app', targetType: 'directory', analysisMode: 'XR', status: 'error', error: 'No chart.\nMore.', assignedPort: 3000, serverUrl: 'http://localhost:3000', outputPath: __dirname },
+    });
+    const watcher = createWatcher();
+    fake.queueAnswer(undefined);
+    await withCommands(fake, registry, watcher, async (run) => {
+        await run('showActions', 'sess');
+        assert.deepEqual(fake.dialogs[0].options.items.map((item) => item.label), ['View Details', 'Try Again', 'Remove']);
+        assert.equal(fake.dialogs[0].options.items[0].description, 'No chart.');
+        for (const nothingToShow of ['viewInBrowser', 'exportFolder']) {
+            fake.queueAnswer(undefined);
+            await run(nothingToShow, 'sess');
+            assert.equal(fake.dialogs.at(-1).options.options.title, fake.dialogs[0].options.options.title);
+        }
+        await run('close', 'sess');
+    });
+    assert.deepEqual(fake.messages, []);
+    assert.deepEqual(registry.calls.at(-1), ['removeSession', 'sess']);
+});
+
 test('closeOutcome: declining the confirmation closes nothing', async () => {
     const fake = createFakeVscode();
     const registry = createRegistry({ sess: { id: 'sess', targetPath: '/repo/app' } });

@@ -41,6 +41,11 @@
         "items": []
       },
       {
+        "kind": "warning",
+        "message": "This server cannot be opened to the network.",
+        "items": []
+      },
+      {
         "kind": "info",
         "message": "This participant is no longer connected.",
         "items": []
@@ -97,6 +102,10 @@
         "missing-id"
       ],
       [
+        "toggleLan",
+        "missing-id"
+      ],
+      [
         "startRemoteAccess",
         "missing-id"
       ],
@@ -114,6 +123,14 @@
       ],
       [
         "stopRemoteAccess",
+        "missing-id"
+      ],
+      [
+        "threw",
+        "<Error: The remote access manager is not initialized.>"
+      ],
+      [
+        "toggleGuestChat",
         "missing-id"
       ],
       [
@@ -153,9 +170,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -186,9 +205,19 @@
             "action": "openInBrowser"
           },
           {
+            "label": "Start remote connection",
+            "description": "Publish temporarily through a Cloudflare Quick Tunnel",
+            "action": "startRemoteAccess"
+          },
+          {
             "label": "Open in Panel",
             "description": "Open server in VS Code lateral panel",
             "action": "openInPanel"
+          },
+          {
+            "label": "Close to the local network",
+            "description": "The link you gave stops working",
+            "action": "toggleLan"
           },
           {
             "label": "Copy URL",
@@ -216,7 +245,7 @@
         "message": "Server Information — Scene A",
         "options": {
           "modal": true,
-          "detail": "Status     Running · up 1h 2m\nAddress    http://localhost:3000\nNetwork    http://192.0.2.10:3000\nPort       3000\nSecurity   HTTP\nMode       Browser\n\nServing    index.html\nFolder     …/demo/scene\nType       http\nDetails    Classic analysis of demo"
+          "detail": "Status     Running · up 1h 2m\nAddress    http://localhost:3000\nNetwork    the link before this network\nPort       3000\nSecurity   HTTP\nMode       Browser\n\nServing    index.html\nFolder     …/demo/scene\nType       http\nDetails    Classic analysis of demo"
         },
         "items": []
       }
@@ -233,9 +262,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -254,7 +285,7 @@
       "log: ACTIVE_SERVER: Showing actions for server server-3000-1768474677000",
       "log: ACTIVE_SERVER: Executing action 'copyUrl' on server server-3000-1768474677000",
       "log: ACTIVE_SERVER: Copying URL for server server-3000-1768474677000",
-      "log: ACTIVE_SERVER: Copied http://192.0.2.10:3000 to clipboard"
+      "log: ACTIVE_SERVER: Copied the URL to the clipboard"
     ],
     "ui": [
       {
@@ -266,9 +297,19 @@
             "action": "openInBrowser"
           },
           {
+            "label": "Start remote connection",
+            "description": "Publish temporarily through a Cloudflare Quick Tunnel",
+            "action": "startRemoteAccess"
+          },
+          {
             "label": "Open in Panel",
             "description": "Open server in VS Code lateral panel",
             "action": "openInPanel"
+          },
+          {
+            "label": "Close to the local network",
+            "description": "The link you gave stops working",
+            "action": "toggleLan"
           },
           {
             "label": "Copy URL",
@@ -301,8 +342,8 @@
           },
           {
             "label": "Network URL",
-            "description": "http://192.0.2.10:3000",
-            "detail": "For access from other devices on the network"
+            "description": "http://192.0.2.10:3000/k7m2qxab",
+            "detail": "For other devices on the network: only who has this link gets in"
           }
         ],
         "options": {
@@ -327,9 +368,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -340,7 +383,7 @@
       "refreshServers"
     ],
     "executedCommands": [],
-    "clipboard": "http://192.0.2.10:3000",
+    "clipboard": "http://192.0.2.10:3000/k7m2qxab",
     "unusedAnswers": 0
   },
   "quick pick on an HTTP server: Open in Panel": {
@@ -361,9 +404,19 @@
             "action": "openInBrowser"
           },
           {
+            "label": "Start remote connection",
+            "description": "Publish temporarily through a Cloudflare Quick Tunnel",
+            "action": "startRemoteAccess"
+          },
+          {
             "label": "Open in Panel",
             "description": "Open server in VS Code lateral panel",
             "action": "openInPanel"
+          },
+          {
+            "label": "Close to the local network",
+            "description": "The link you gave stops working",
+            "action": "toggleLan"
           },
           {
             "label": "Copy URL",
@@ -411,9 +464,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -441,9 +496,19 @@
             "action": "openInBrowser"
           },
           {
+            "label": "Start remote connection",
+            "description": "Publish temporarily through a Cloudflare Quick Tunnel",
+            "action": "startRemoteAccess"
+          },
+          {
             "label": "Open in Panel",
             "description": "Open server in VS Code lateral panel",
             "action": "openInPanel"
+          },
+          {
+            "label": "Close to the local network",
+            "description": "The link you gave stops working",
+            "action": "toggleLan"
           },
           {
             "label": "Copy URL",
@@ -479,9 +544,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -520,9 +587,19 @@
             "action": "remoteStatus"
           },
           {
+            "label": "Let guests read the AI chat",
+            "description": "Now they only see which files it touches",
+            "action": "toggleGuestChat"
+          },
+          {
             "label": "Stop remote connection",
             "description": "Close the tunnel and revoke the remote sessions",
             "action": "stopRemoteAccess"
+          },
+          {
+            "label": "Close to the local network",
+            "description": "The link you gave stops working",
+            "action": "toggleLan"
           },
           {
             "label": "Copy URL",
@@ -567,9 +644,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -610,9 +689,19 @@
             "action": "remoteStatus"
           },
           {
+            "label": "Let guests read the AI chat",
+            "description": "Now they only see which files it touches",
+            "action": "toggleGuestChat"
+          },
+          {
             "label": "Stop remote connection",
             "description": "Close the tunnel and revoke the remote sessions",
             "action": "stopRemoteAccess"
+          },
+          {
+            "label": "Close to the local network",
+            "description": "The link you gave stops working",
+            "action": "toggleLan"
           },
           {
             "label": "Copy URL",
@@ -654,9 +743,19 @@
             "action": "remoteStatus"
           },
           {
+            "label": "Let guests read the AI chat",
+            "description": "Now they only see which files it touches",
+            "action": "toggleGuestChat"
+          },
+          {
             "label": "Stop remote connection",
             "description": "Close the tunnel and revoke the remote sessions",
             "action": "stopRemoteAccess"
+          },
+          {
+            "label": "Close to the local network",
+            "description": "The link you gave stops working",
+            "action": "toggleLan"
           },
           {
             "label": "Copy URL",
@@ -704,9 +803,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -748,6 +849,11 @@
             "label": "Open in Panel",
             "description": "Open server in VS Code lateral panel",
             "action": "openInPanel"
+          },
+          {
+            "label": "Close to the local network",
+            "description": "The link you gave stops working",
+            "action": "toggleLan"
           },
           {
             "label": "Copy URL",
@@ -792,9 +898,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -833,6 +941,11 @@
             "action": "openInPanel"
           },
           {
+            "label": "Close to the local network",
+            "description": "The link you gave stops working",
+            "action": "toggleLan"
+          },
+          {
             "label": "Copy URL",
             "description": "Copy server URL to clipboard",
             "action": "copyUrl"
@@ -852,6 +965,17 @@
           "placeHolder": "Actions for http://localhost:3000",
           "title": "Server Actions - localhost:3000"
         }
+      },
+      {
+        "kind": "warning",
+        "message": "Open this scene to the internet?",
+        "options": {
+          "modal": true,
+          "detail": "Cloudflare gives it a temporary public link. To enter, each person needs the link and a code that only you see.\n\nThey see: this project's name, its files and functions with their paths and measurements, its dependencies, its Git history (commit messages and authors), which files your AI agent reads and changes, and any screen you share in the scene.\n\nThey do not see: the code, the text of its chat, the commands your AI agent runs, or where the project is on this computer.\n\nThey can move around, change which analysis everybody sees and start comparisons, and share their own screen. They cannot talk to your AI agent, or open or change a file.\n\nThey hear what Code-XR's voice reads of your AI agent. Each can mute it."
+        },
+        "items": [
+          "Share it"
+        ]
       },
       {
         "kind": "info",
@@ -875,9 +999,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -923,6 +1049,11 @@
             "action": "stopRemoteAccess"
           },
           {
+            "label": "Close to the local network",
+            "description": "The link you gave stops working",
+            "action": "toggleLan"
+          },
+          {
             "label": "Copy URL",
             "description": "Copy server URL to clipboard",
             "action": "copyUrl"
@@ -948,7 +1079,7 @@
         "message": "Server Information — localhost:3444",
         "options": {
           "modal": true,
-          "detail": "Status          Running · up 5s\nAddress         https://localhost:3444\nNetwork         https://192.0.2.10:3444\nPort            3444\nSecurity        HTTPS (custom certificate)\nMode            Panel\n\nCross-network   Starting..."
+          "detail": "Status          Running · up 5s\nAddress         https://localhost:3444\nNetwork         the link before this network\nPort            3444\nSecurity        HTTPS (custom certificate)\nMode            Panel\n\nCross-network   Starting..."
         },
         "items": []
       }
@@ -965,9 +1096,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -1030,9 +1163,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -1102,9 +1237,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -1167,9 +1304,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -1186,7 +1325,7 @@
   "copy URL: Local, cancelled, and on localhost": {
     "console": [
       "log: ACTIVE_SERVER: Copying URL for server server-3443-1768478358000",
-      "log: ACTIVE_SERVER: Copied https://localhost:3443 to clipboard",
+      "log: ACTIVE_SERVER: Copied the URL to the clipboard",
       "log: ACTIVE_SERVER: Copying URL for server server-3443-1768478358000",
       "log: ACTIVE_SERVER: Copying URL for server server-3443-1768478358000",
       "log: ACTIVE_SERVER: Copied https://localhost:3443 to clipboard"
@@ -1202,8 +1341,8 @@
           },
           {
             "label": "Network URL",
-            "description": "https://192.0.2.10:3443",
-            "detail": "For access from other devices on the network"
+            "description": "https://192.0.2.10:3443/k7m2qxab",
+            "detail": "For other devices on the network: only who has this link gets in"
           }
         ],
         "options": {
@@ -1225,8 +1364,8 @@
           },
           {
             "label": "Network URL",
-            "description": "https://192.0.2.10:3443",
-            "detail": "For access from other devices on the network"
+            "description": "https://192.0.2.10:3443/k7m2qxab",
+            "detail": "For other devices on the network: only who has this link gets in"
           }
         ],
         "options": {
@@ -1259,9 +1398,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -1280,12 +1421,12 @@
     "ui": [
       {
         "kind": "info",
-        "message": "Network address copied: http://192.0.2.10:3000",
+        "message": "Network address copied: http://192.0.2.10:3000/k7m2qxab",
         "items": []
       },
       {
         "kind": "info",
-        "message": "Network address copied: https://192.0.2.10:3443",
+        "message": "Network address copied: https://192.0.2.10:3443/k7m2qxab",
         "items": []
       }
     ],
@@ -1305,9 +1446,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -1318,12 +1461,104 @@
       "refreshServers"
     ],
     "executedCommands": [],
-    "clipboard": "https://192.0.2.10:3443",
+    "clipboard": "https://192.0.2.10:3443/k7m2qxab",
+    "unusedAnswers": 0
+  },
+  "the local network of one server: closed, opened with another link, and on no network": {
+    "console": [],
+    "ui": [
+      {
+        "kind": "info",
+        "message": "Only this computer opens this server now. The link you gave does not work any more.",
+        "items": []
+      },
+      {
+        "kind": "warning",
+        "message": "This server is closed to the local network.",
+        "items": []
+      },
+      {
+        "kind": "info",
+        "message": "Your local network opens this server with this link, copied: https://192.0.2.10:3443/newkey22",
+        "items": []
+      },
+      {
+        "kind": "info",
+        "message": "Only this computer opens this server now. The link you gave does not work any more.",
+        "items": []
+      },
+      {
+        "kind": "warning",
+        "message": "This computer is not on any network, so no other device can reach the scene.",
+        "items": []
+      }
+    ],
+    "calls": [
+      [
+        "toggleLan",
+        "server-3443-1768478358000"
+      ],
+      [
+        "closeToNetwork"
+      ],
+      [
+        "copyLanUrl",
+        "server-3443-1768478358000"
+      ],
+      [
+        "toggleLan",
+        "server-3443-1768478358000"
+      ],
+      [
+        "toggleLan",
+        "server-3443-1768478358000"
+      ],
+      [
+        "closeToNetwork"
+      ],
+      [
+        "toggleLan",
+        "server-3443-1768478358000"
+      ]
+    ],
+    "publicStatics": [
+      "showServerActions",
+      "openInBrowser",
+      "openInPanel",
+      "copyUrl",
+      "copyLanUrl",
+      "toggleLan",
+      "startRemoteAccess",
+      "copyRemoteInvitation",
+      "stopRemoteAccess",
+      "toggleGuestChat",
+      "showParticipantDetails",
+      "removeParticipant",
+      "regeneratePairingCode",
+      "showRemoteStatus",
+      "stopServer",
+      "showServerDetails",
+      "stopAllServers",
+      "refreshServers"
+    ],
+    "executedCommands": [],
+    "clipboard": "https://192.0.2.10:3443/newkey22",
     "unusedAnswers": 0
   },
   "remote access through the manager": {
     "console": [],
     "ui": [
+      {
+        "kind": "warning",
+        "message": "Open this scene to the internet?",
+        "options": {
+          "modal": true,
+          "detail": "Cloudflare gives it a temporary public link. To enter, each person needs the link and a code that only you see.\n\nThey see: this project's name, its files and functions with their paths and measurements, its dependencies, its Git history (commit messages and authors), which files your AI agent reads and changes, and any screen you share in the scene.\n\nThey do not see: the code, the text of its chat, the commands your AI agent runs, or where the project is on this computer.\n\nThey can move around, change which analysis everybody sees and start comparisons, and share their own screen. They cannot talk to your AI agent, or open or change a file.\n\nThey hear what Code-XR's voice reads of your AI agent. Each can mute it."
+        },
+        "items": [
+          "Share it"
+        ]
+      },
       {
         "kind": "info",
         "message": "Server shared through Cloudflare. The invitation link has been copied to the clipboard.",
@@ -1362,9 +1597,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -1380,7 +1617,19 @@
   },
   "remote access started but not shared: no clipboard": {
     "console": [],
-    "ui": [],
+    "ui": [
+      {
+        "kind": "warning",
+        "message": "Open this scene to the internet?",
+        "options": {
+          "modal": true,
+          "detail": "Cloudflare gives it a temporary public link. To enter, each person needs the link and a code that only you see.\n\nThey see: this project's name, its files and functions with their paths and measurements, its dependencies, its Git history (commit messages and authors), which files your AI agent reads and changes, and any screen you share in the scene.\n\nThey do not see: the code, the text of its chat, the commands your AI agent runs, or where the project is on this computer.\n\nThey can move around, change which analysis everybody sees and start comparisons, and share their own screen. They cannot talk to your AI agent, or open or change a file.\n\nThey hear what Code-XR's voice reads of your AI agent. Each can mute it."
+        },
+        "items": [
+          "Share it"
+        ]
+      }
+    ],
     "calls": [
       [
         "startRemoteAccess",
@@ -1397,9 +1646,140 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
+      "showParticipantDetails",
+      "removeParticipant",
+      "regeneratePairingCode",
+      "showRemoteStatus",
+      "stopServer",
+      "showServerDetails",
+      "stopAllServers",
+      "refreshServers"
+    ],
+    "executedCommands": [],
+    "clipboard": "",
+    "unusedAnswers": 0
+  },
+  "sharing not agreed to: nothing starts": {
+    "console": [],
+    "ui": [
+      {
+        "kind": "warning",
+        "message": "Open this scene to the internet?",
+        "options": {
+          "modal": true,
+          "detail": "Cloudflare gives it a temporary public link. To enter, each person needs the link and a code that only you see.\n\nThey see: this project's name, its files and functions with their paths and measurements, its dependencies, its Git history (commit messages and authors), which files your AI agent reads and changes, and any screen you share in the scene.\n\nThey do not see: the code, the text of its chat, the commands your AI agent runs, or where the project is on this computer.\n\nThey can move around, change which analysis everybody sees and start comparisons, and share their own screen. They cannot talk to your AI agent, or open or change a file.\n\nThey hear what Code-XR's voice reads of your AI agent. Each can mute it."
+        },
+        "items": [
+          "Share it"
+        ]
+      }
+    ],
+    "calls": [
+      [
+        "startRemoteAccess",
+        "server-3000-1768474677000"
+      ]
+    ],
+    "publicStatics": [
+      "showServerActions",
+      "openInBrowser",
+      "openInPanel",
+      "copyUrl",
+      "copyLanUrl",
+      "toggleLan",
+      "startRemoteAccess",
+      "copyRemoteInvitation",
+      "stopRemoteAccess",
+      "toggleGuestChat",
+      "showParticipantDetails",
+      "removeParticipant",
+      "regeneratePairingCode",
+      "showRemoteStatus",
+      "stopServer",
+      "showServerDetails",
+      "stopAllServers",
+      "refreshServers"
+    ],
+    "executedCommands": [],
+    "clipboard": "",
+    "unusedAnswers": 0
+  },
+  "the AI chat for guests: not agreed, agreed, and taken back without asking": {
+    "console": [],
+    "ui": [
+      {
+        "kind": "warning",
+        "message": "Let the guests read your AI chat in Agent Flow?",
+        "options": {
+          "modal": true,
+          "detail": "They will see your prompts, the commands your AI agent runs, the titles of its steps and sub-agents, and the names of your MCP servers: those of its chat so far, and what comes next.\n\nThey still cannot write or talk to your AI agent. You can take it back: what they have read by then, they have read."
+        },
+        "items": [
+          "Let them read it"
+        ]
+      },
+      {
+        "kind": "warning",
+        "message": "Let the guests read your AI chat in Agent Flow?",
+        "options": {
+          "modal": true,
+          "detail": "They will see your prompts, the commands your AI agent runs, the titles of its steps and sub-agents, and the names of your MCP servers: those of its chat so far, and what comes next.\n\nThey still cannot write or talk to your AI agent. You can take it back: what they have read by then, they have read."
+        },
+        "items": [
+          "Let them read it"
+        ]
+      },
+      {
+        "kind": "info",
+        "message": "Guests can read the AI chat now: in Agent Flow, from its next step on or as soon as they reload the page.",
+        "items": []
+      },
+      {
+        "kind": "info",
+        "message": "Guests cannot read the AI chat any more. What they already read stays on their page until they reload it.",
+        "items": []
+      }
+    ],
+    "calls": [
+      [
+        "toggleGuestChat",
+        "server-3000-1768474677000"
+      ],
+      [
+        "toggleGuestChat",
+        "server-3000-1768474677000"
+      ],
+      [
+        "setGuestsReadChat",
+        "server-3000-1768474677000",
+        true
+      ],
+      [
+        "toggleGuestChat",
+        "server-3443-1768478358000"
+      ],
+      [
+        "setGuestsReadChat",
+        "server-3443-1768478358000",
+        false
+      ]
+    ],
+    "publicStatics": [
+      "showServerActions",
+      "openInBrowser",
+      "openInPanel",
+      "copyUrl",
+      "copyLanUrl",
+      "toggleLan",
+      "startRemoteAccess",
+      "copyRemoteInvitation",
+      "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -1461,9 +1841,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -1529,9 +1911,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -1558,7 +1942,7 @@
         "message": "Remove Linus from the session?",
         "options": {
           "modal": true,
-          "detail": "They are on the local network, so they can open the server address again unless you stop the server.\n\nThey will see a message explaining they were removed."
+          "detail": "They are on the local network, so they can open its link again unless you close the server to the local network.\n\nThey will see a message explaining they were removed."
         },
         "items": [
           "Remove"
@@ -1569,7 +1953,7 @@
         "message": "Remove Linus from the session?",
         "options": {
           "modal": true,
-          "detail": "They are on the local network, so they can open the server address again unless you stop the server.\n\nThey will see a message explaining they were removed."
+          "detail": "They are on the local network, so they can open its link again unless you close the server to the local network.\n\nThey will see a message explaining they were removed."
         },
         "items": [
           "Remove"
@@ -1618,9 +2002,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -1692,9 +2078,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -1746,9 +2134,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -1828,9 +2218,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -1908,9 +2300,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -1939,7 +2333,7 @@
         "message": "Server Information — Scene A",
         "options": {
           "modal": true,
-          "detail": "Status     Running · up 1h 2m\nAddress    http://localhost:3000\nNetwork    http://192.0.2.10:3000\nPort       3000\nSecurity   HTTP\nMode       Browser\n\nServing    index.html\nFolder     …/demo/scene\nType       http\nDetails    Classic analysis of demo"
+          "detail": "Status     Running · up 1h 2m\nAddress    http://localhost:3000\nNetwork    the link before this network\nPort       3000\nSecurity   HTTP\nMode       Browser\n\nServing    index.html\nFolder     …/demo/scene\nType       http\nDetails    Classic analysis of demo"
         },
         "items": []
       },
@@ -1948,7 +2342,7 @@
         "message": "Server Information — localhost:3444",
         "options": {
           "modal": true,
-          "detail": "Status     Running · up 5s\nAddress    https://localhost:3444\nNetwork    https://192.0.2.10:3444\nPort       3444\nSecurity   HTTPS (custom certificate)\nMode       Panel"
+          "detail": "Status     Running · up 5s\nAddress    https://localhost:3444\nNetwork    the link before this network\nPort       3444\nSecurity   HTTPS (custom certificate)\nMode       Panel"
         },
         "items": []
       },
@@ -1957,7 +2351,7 @@
         "message": "Server Information — localhost:3443",
         "options": {
           "modal": true,
-          "detail": "Status          Running · up 42s\nAddress         https://localhost:3443\nNetwork         https://192.0.2.10:3443\nPort            3443\nSecurity        HTTPS (self-signed)\nMode            Browser\n\nFolder          short/root\n\nCross-network   Shared · 1 request waiting\nInvitation      https://example.trycloudflare.com/invite#t"
+          "detail": "Status          Running · up 42s\nAddress         https://localhost:3443\nNetwork         the link before this network\nPort            3443\nSecurity        HTTPS (self-signed)\nMode            Browser\n\nFolder          short/root\n\nCross-network   Shared · 1 request waiting\nInvitation      https://example.trycloudflare.com/invite#t"
         },
         "items": []
       }
@@ -1982,9 +2376,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -2112,9 +2508,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -2155,9 +2553,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -2272,9 +2672,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -2332,9 +2734,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",
@@ -2369,9 +2773,11 @@
       "openInPanel",
       "copyUrl",
       "copyLanUrl",
+      "toggleLan",
       "startRemoteAccess",
       "copyRemoteInvitation",
       "stopRemoteAccess",
+      "toggleGuestChat",
       "showParticipantDetails",
       "removeParticipant",
       "regeneratePairingCode",

@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import { NetworkUtils } from './networkUtils';
+import type { NetworkCertificate } from './networkListener';
 import { HttpServer } from './httpServer';
 import { HttpsServerBase, HttpsServerBaseConfig } from './httpsServerBase';
 import { isCertificateRejectedByClient } from './httpsTlsOptions';
@@ -48,7 +49,6 @@ export class HttpsCustomServer extends HttpsServerBase<HttpsCustomServerConfig> 
         return this.listenWithTls(loadSslOptions, (server, resolve) => {
             server.on('listening', () => {
                 const port = this.config.port;
-                const primaryExternalUrl = NetworkUtils.getPrimaryExternalUrl(port, 'https');
 
                 logger.debug(() => `HTTPS server listening on port ${port}`);
                 if (this.usingFallbackCerts) {
@@ -64,9 +64,6 @@ export class HttpsCustomServer extends HttpsServerBase<HttpsCustomServerConfig> 
                 } else {
                     logger.debug('Using custom certificates');
                 }
-
-                NetworkUtils.displayNetworkInfo(port, 'https');
-                logger.debug(() => `Primary external URL: ${primaryExternalUrl}`);
 
                 this.isRunning = true;
                 resolve(NetworkUtils.getLocalhostUrl(port, 'https'));
@@ -86,6 +83,10 @@ export class HttpsCustomServer extends HttpsServerBase<HttpsCustomServerConfig> 
 
             server.listen(this.config.port, this.config.host);
         });
+    }
+
+    protected override networkCertificate(): NetworkCertificate {
+        return { kind: 'own', certPath: this.config.certPath, keyPath: this.config.keyPath };
     }
 
     public getConfig(): HttpsCustomServerConfig {

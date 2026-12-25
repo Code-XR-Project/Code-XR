@@ -100,18 +100,8 @@ function captureConsole() {
 
 /** Stubs NetworkUtils and PortManager (shared by every server module in this load). */
 function installNetworkStubs(requireOut, freePort) {
-    const { NetworkUtils } = requireOut('core/server/networkUtils.js');
     const { PortManager } = requireOut('core/server/portManager.js');
     const calls = [];
-    NetworkUtils.getPrimaryExternalUrl = (port, protocol) => `${protocol}://192.0.2.10:${port}`;
-    NetworkUtils.generateServerUrls = (port, protocol) => ({
-        localhost: `${protocol}://localhost:${port}`,
-        localIP: `${protocol}://192.0.2.10:${port}`,
-        allInterfaces: [],
-    });
-    NetworkUtils.displayNetworkInfo = (port, protocol) => {
-        calls.push(['displayNetworkInfo', port === freePort ? '<port>' : port, protocol]);
-    };
     // The requested port (4000) always reads as busy, so the servers take the
     // search path below whether or not 4000 happens to be free on this machine.
     PortManager.isPortAvailable = async (port) => port === freePort;
@@ -330,7 +320,7 @@ test('HTTPS constructors keep their guard order and messages', async () => {
     });
 });
 
-test('HttpsDefaultServer: generated pair, TLS surface, VR toast and dispose-before-close stop', async () => {
+test('HttpsDefaultServer: generated pair, TLS surface, no toast and dispose-before-close stop', async () => {
     const fake = createFakeVscode();
     const port = await getFreePort();
     const context = sharedContext();
@@ -351,7 +341,6 @@ test('HttpsDefaultServer: generated pair, TLS surface, VR toast and dispose-befo
 
             assert.deepEqual(calls, [
                 ['findAvailablePort', 4000, 100, '127.0.0.1'],
-                ['displayNetworkInfo', '<port>', 'https'],
             ]);
             const config = server.getConfig();
             assert.equal(config.port, port, 'the port search result is written back into the config');
@@ -362,11 +351,8 @@ test('HttpsDefaultServer: generated pair, TLS surface, VR toast and dispose-befo
             assert.deepEqual(config.allowedOrigins, ['*']);
             assert.equal(path.basename(config.staticRoot), 'templates');
 
-            assert.deepEqual(fake.messages, [{
-                kind: 'info',
-                message: 'HTTPS server ready. VR/Mobile: https://192.0.2.10:<port>'.replace('<port>', String(port)),
-                items: ['Copy VR URL', 'Copy Local URL', 'Show Instructions'],
-            }]);
+            // The key of the network is not made yet: the launch gives the link (#1220).
+            assert.deepEqual(fake.messages, []);
         });
     } finally {
         consoleCapture.restore();
@@ -388,14 +374,6 @@ test('HttpsDefaultServer: generated pair, TLS surface, VR toast and dispose-befo
         'log: SERVER: Config port: <port>',
         `log: SERVER: Generated local certificates loaded from <certs>${path.sep}codexr-default-cert.pem`,
         'log: SERVER: NOTE: Using self-signed certificate - browsers may show security warnings',
-        'log: SERVER: VR certificate instructions:',
-        'log: SERVER: =====================================',
-        'log: SERVER: VR/Mobile URL: https://192.0.2.10:<port>',
-        'log: SERVER: Local URL: https://localhost:<port>',
-        'log: SERVER: 1. Navigate to the VR/Mobile URL from your device',
-        'log: SERVER: 2. Accept certificate warning in browser',
-        'log: SERVER: 3. Then use VR headset to access the same URL',
-        'log: SERVER: =====================================',
         'log: SERVER: Listen callback executed successfully',
         'log: SERVER: GET /health - Processing request',
         'log: SERVER: GET /health - Completed in <n>ms',
@@ -436,7 +414,6 @@ test('HttpsCustomServer: valid pair, redacted config, no toast; invalid pair fal
             assert.deepEqual(record, EXPECTED_TLS_RECORD);
             assert.deepEqual(calls, [
                 ['findAvailablePort', 4000, 100, '127.0.0.1'],
-                ['displayNetworkInfo', '<port>', 'https'],
             ]);
             const config = server.getConfig();
             assert.equal(config.certPath, '***REDACTED***');
@@ -493,7 +470,6 @@ test('HttpsCustomServer: valid pair, redacted config, no toast; invalid pair fal
         'log: SERVER: Custom SSL certificates loaded successfully',
         'log: SERVER: HTTPS server listening on port <port>',
         'log: SERVER: Using custom certificates',
-        'log: SERVER: Primary external URL: https://192.0.2.10:<port>',
         'log: SERVER: GET /health - Processing request',
         'log: SERVER: GET /health - Completed in <n>ms',
         'log: SERVER: GET /api/does-not-exist - Processing request',
@@ -513,7 +489,6 @@ test('HttpsCustomServer: valid pair, redacted config, no toast; invalid pair fal
         'log: SERVER: Custom SSL certificates loaded successfully',
         'log: SERVER: HTTPS server listening on port <port>',
         'warn: SERVER: Using generated local certificates instead of custom certificates',
-        'log: SERVER: Primary external URL: https://192.0.2.10:<port>',
         'log: SERVER: GET /health - Processing request',
         'log: SERVER: GET /health - Completed in <n>ms',
         'log: SERVER: HTTPS server closed',
@@ -528,7 +503,6 @@ test('HttpsCustomServer: valid pair, redacted config, no toast; invalid pair fal
         'log: SERVER: Custom SSL certificates loaded successfully',
         'log: SERVER: HTTPS server listening on port <port>',
         'warn: SERVER: Using generated local certificates instead of custom certificates',
-        'log: SERVER: Primary external URL: https://192.0.2.10:<port>',
         'log: SERVER: HTTPS server closed',
     ]);
 });
@@ -669,5 +643,14 @@ test('PortManager #111: the get-port fallback scan probes the same three address
         } finally {
             await new Promise((resolve) => holder.close(resolve));
         }
+    });
+});
+
+test('opening the browser never shows the address with its one-time token', async () => {
+    const fake = createFakeVscode();
+    await withFakeVscode(fake, async ({ requireOut }) => {
+        const { PreviewRenderer } = requireOut('features/active-servers/services/previewRenderer.js');
+        await PreviewRenderer.openPreview('https://localhost:3000/api/remote/browser?token=secret', '', 'browser');
+        assert.deepEqual(fake.messages, []);
     });
 });

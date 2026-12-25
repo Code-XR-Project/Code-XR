@@ -163,11 +163,8 @@ export class DependencyGraphBridge {
             );
             return;
         }
-        if (this.dependencyGraphService.isBusy()) {
-            sendErrorResponse(res, 409, 'A dependency analysis is already running.');
-            return;
-        }
         try {
+            // One that is already running is joined: every server makes the graph as it opens.
             const dataset = await this.dependencyGraphService.analyze();
             sendJsonResponse(res, 200, dataset);
         } catch (error) {
@@ -322,7 +319,9 @@ export class DependencyGraphBridge {
 
     /**
      * The service when a dependency-graph-start may run; otherwise the
-     * requester gets the reason (no service, unavailable, busy) and null.
+     * requester gets the reason (no service, unavailable) and null. One while
+     * the graph is being made (every server makes it as it opens, #610) is a
+     * start like any other: it waits for that run, which publishes "ready".
      */
     private acceptDependencyGraphStart(
         messageContext: CollaborationApplicationMessageContext,
@@ -342,13 +341,6 @@ export class DependencyGraphBridge {
             messageContext.send({
                 type: 'dependency-graph-error',
                 payload: { message: availability.reason },
-            });
-            return null;
-        }
-        if (this.dependencyGraphService.isBusy()) {
-            messageContext.send({
-                type: 'dependency-graph-error',
-                payload: { message: 'A dependency analysis is already running.' },
             });
             return null;
         }

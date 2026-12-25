@@ -12,21 +12,22 @@ const { headsetTarget, headsetPageHtml } = require('../../out/features/active-se
 const { qrDrawing, qrSvgMarkup, qrTerminalText } = require('../../out/core/xr/headsetQr.js');
 
 const INVITE = 'https://calm-river-42.trycloudflare.com/?invite=abc';
-const LAN = 'https://192.168.1.20:3000';
+const LAN = 'https://192.168.1.20:3000/k7m2qxab';
 
 test('a shared server sends the headset to its invitation link', () => {
-    const server = { certMode: 'http', remoteAccess: { status: 'shared', invitationUrl: INVITE, pendingRequests: 0 } };
-    assert.deepEqual(headsetTarget(server, 'http://192.168.1.20:3000'), { kind: 'invitation', url: INVITE });
+    const server = { lan: { url: LAN }, remoteAccess: { status: 'shared', invitationUrl: INVITE, pendingRequests: 0 } };
+    assert.deepEqual(headsetTarget(server), { kind: 'invitation', url: INVITE });
 });
 
-test('an HTTPS server not shared sends it to the local network address', () => {
-    assert.deepEqual(headsetTarget({ certMode: 'https-default' }, LAN), { kind: 'lan', url: LAN });
-    assert.deepEqual(headsetTarget({ certMode: 'https-default', remoteAccess: { status: 'starting', pendingRequests: 0 } }, LAN), { kind: 'lan', url: LAN });
+test('an HTTPS server not shared sends it to the local network link, key included', () => {
+    assert.deepEqual(headsetTarget({ lan: { url: LAN } }), { kind: 'lan', url: LAN });
+    assert.deepEqual(headsetTarget({ lan: { url: LAN }, remoteAccess: { status: 'starting', pendingRequests: 0 } }), { kind: 'lan', url: LAN });
 });
 
-test('a plain HTTP server not shared has no address a headset can use', () => {
-    assert.deepEqual(headsetTarget({ certMode: 'http' }, 'http://192.168.1.20:3000'), { kind: 'none' });
-    assert.deepEqual(headsetTarget({ certMode: 'http', remoteAccess: { status: 'shared', invitationUrl: 'http://evil', pendingRequests: 0 } }, 'http://x'), { kind: 'none' });
+test('a plain HTTP server, or one closed to the network, has no address a headset can use', () => {
+    assert.deepEqual(headsetTarget({ lan: { url: 'http://192.168.1.20:3000/k7m2qxab' } }), { kind: 'none', closed: false });
+    assert.deepEqual(headsetTarget({ remoteAccess: { status: 'shared', invitationUrl: 'http://evil', pendingRequests: 0 } }), { kind: 'none', closed: true });
+    assert.match(headsetPageHtml({ kind: 'none', closed: true }, 'Demo', 'x:'), /Local network: closed/);
 });
 
 test('the page has no script, escapes the address and carries the QR code', () => {
@@ -36,7 +37,7 @@ test('the page has no script, escapes the address and carries the QR code', () =
     assert.match(page, /a=1&#38;b=&#60;x&#62;/);
     assert.match(page, /Demo &#34;server&#34;/);
     assert.match(page, /<svg [^>]*role="img"/);
-    assert.match(headsetPageHtml({ kind: 'none' }, 'Demo', 'vscode-resource:'), /Start Remote Access/);
+    assert.match(headsetPageHtml({ kind: 'none', closed: false }, 'Demo', 'vscode-resource:'), /Start Remote Access/);
 });
 
 test('the QR code keeps a 4-module quiet zone and the three finder patterns', () => {

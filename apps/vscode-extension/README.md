@@ -138,7 +138,7 @@ Put a scene on a Quest (or any standalone headset) by scanning a QR code.
 WebXR needs a secure (HTTPS) address, so the panel picks one for you:
 
 - **Shared server** (*Start Remote Access*): the Cloudflare invitation link, which works from any network.
-- **HTTPS server**: its local network address. The headset must be on the same Wi-Fi and accept the certificate.
+- **HTTPS server**: its local network link, with the key that lets in. The headset must be on the same Wi-Fi and accept the certificate.
 - **Plain HTTP server, not shared**: the panel asks you to start remote access first.
 
 ## What's New in v1.2.0: "Threads, Timelines & Global Networks"
@@ -202,7 +202,7 @@ Where the comparison shows two photographs, Project Evolution plays the movie: t
 ### And the rest of 1.2.0
 
 - **Collaboration 2.0**: persistent identities, host/guest roles with automatic promotion, and a bundled animated avatar (CC0, works offline) with a per-participant colour and a name tag that always faces you.
-- **Cross-network sessions, ready out of the box**: every server you start opens an outbound Cloudflare tunnel automatically, so sharing with someone outside your network is one link away: no router changes, no published IP, a six-digit pairing code that burns itself on a wrong attempt, and full revocation the moment you stop sharing. The invitation link stays valid for as long as you keep sharing, and the whole capability can be turned off in Server Configuration.
+- **Cross-network sessions, when you ask for one**: share a server from Active Servers and it opens an outbound Cloudflare tunnel, so someone outside your network is one link away: no router changes, no published IP, a six-digit pairing code that burns itself on a wrong attempt, and full revocation the moment you stop sharing. The invitation link stays valid for as long as you keep sharing. If you share every time, Server Configuration can open the link with every analysis.
 - **Screen sharing that survives the trip**: guests arriving through the tunnel are served by your own Code-XR server; one encode for the whole audience, quality that follows the audience size.
 - **An in-room user guide**: six colour-coded tabs plus a 24-term metric glossary generated from the real analysis contracts, also served as `guide.html` for reading outside XR.
 - **LivePanel grows two sections**: *Dependency Summary* (counters, top fan-in/fan-out, cycles) and *Historical Comparison* in 2D with a searchable delta table.
@@ -215,7 +215,7 @@ The complete list, including a long round of chart, containment and collaboratio
 
 ## Tutorial: sharing a session across networks
 
-A VR session over your own network needs none of this: a headset on the same Wi-Fi opens the scene directly. Cross-network access exists for the other case, someone who is **not** on your network. It is enabled by default (turn it off in Server Configuration if you prefer): `cloudflared` opens an **outbound** tunnel, so your router never has to accept an incoming connection and your IP is never published, and nobody enters without the code you read out.
+A VR session over your own network needs none of this: a headset on the same Wi-Fi opens the scene directly. Cross-network access exists for the other case, someone who is **not** on your network. Nothing opens until you ask for it: then `cloudflared` opens an **outbound** tunnel, so your router never has to accept an incoming connection and your IP is never published, and nobody enters without the code you read out.
 
 The whole point of the flow below is that a link alone is never enough to get in. Whoever opens it still has to receive a code from you, through a channel you already trust.
 
@@ -223,7 +223,7 @@ Two people are involved, and each step below says which one acts: the **host** r
 
 ### 1. Host: start the server, the tunnel follows
 
-Cross-network connections are enabled by default, so when your analysis server starts, Code-XR opens the tunnel with it (the first time it will offer to download `cloudflared`, once). The sidebar shows the **Cross-network address**, the `trycloudflare.com` invitation link, which also lands on your clipboard; the link stays valid for as long as you keep sharing. If you stopped the connection, **Start remote access** on the server row brings it back. Send the link to your guest however you normally talk to them.
+Choose **Start remote connection** on the running server in Active Servers. Code-XR says what your guests will see and opens the tunnel (the first time it will offer to download `cloudflared`, once). The sidebar shows the **Cross-network address**, the `trycloudflare.com` invitation link, which also lands on your clipboard; the link stays valid for as long as you keep sharing. Your guests see the city and which files your AI agent touches, not what you and the agent write, until you allow it there too. Send the link to your guest however you normally talk to them.
 
 ![The Code-XR sidebar with the cross-network address on a trycloudflare.com link, plus View remote status and Stop remote connection](https://raw.githubusercontent.com/Code-XR-Project/Code-XR/v1.2.0/media/v1.2.0/collaboration/host_user/control_panel.png)
 
@@ -267,7 +267,7 @@ A wrong code is burnt immediately on the server, so it can never be retried. The
 
 Click any of them to open their card: display name, role, avatar, when they connected, whether they arrived through the tunnel or from your local network, and the IP address they connected from. Guests carry a **Remove from Session** action; the host cannot be removed.
 
-Removing a remote guest also revokes their session, so the link they have stops working and they need both a new invitation and a new code to come back. Someone on your local network can still reopen the server address, since nothing is gating that beyond the server itself, so stop the server if that is what you want. Either way the person sees a message telling them they were removed rather than the session dying on them.
+Removing a remote guest also revokes their session, so the link they have stops working and they need both a new invitation and a new code to come back. Someone on your local network still has the link, so use **Close to the local network** on the server if that is what you want: opened again, the link is another one. Either way the person sees a message telling them they were removed rather than the session dying on them.
 
 **Stop remote connection** ends everything at once: invitations, sessions and credentials are revoked, and the random `trycloudflare.com` address simply stops existing.
 
@@ -571,7 +571,7 @@ Access settings directly from the tree view or VS Code preferences:
 - **Debounce Timing**: Adjust how quickly analysis responds to code changes
 - **Auto-analysis**: Enable/disable automatic re-analysis on file save
 - **File Filtering**: Configure which file types to include/exclude from analysis
-- **Cross-network Connections**: Enable or disable remote access on your servers (on by default; disabling stops every tunnel and removes the `cloudflared` copy Code-XR downloaded). Declining the one-time `cloudflared` download turns this off too, so you are asked again only once you re-enable it.
+- **Internet link with every analysis**: open a Cloudflare link with every server you start (off by default; you can share a single server from Active Servers either way). Turning it off stops every tunnel and removes the `cloudflared` copy Code-XR downloaded. Declining the one-time `cloudflared` download turns it off too.
 
 ### XR Environment Settings
 Customize your scene:

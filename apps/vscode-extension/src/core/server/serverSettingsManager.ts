@@ -26,6 +26,8 @@ export interface ServerSettings {
         autoOpen: boolean;
         openMode: 'browser' | 'lateralPanel';
     };
+    /** Whether a server that starts opens to the local network, for who has its link (lanLinks.ts, #1220). */
+    localNetwork: boolean;
     remoteAccess: RemoteAccessSettings;
     configNonce: string;
     version: string;
@@ -46,6 +48,7 @@ export const DEFAULT_SERVER_SETTINGS: ServerSettings = {
         autoOpen: true,
         openMode: 'browser',
     },
+    localNetwork: true,
     remoteAccess: { ...DEFAULT_REMOTE_ACCESS_SETTINGS },
     configNonce: generateNonce(),
     version: '1.2.0',
@@ -226,6 +229,7 @@ export class ServerSettingsManager {
         port: number;
         autoOpen: boolean;
         openMode: string;
+        localNetwork: boolean;
         remoteAccessEnabled: boolean;
     } {
         let httpModeDisplay: string;
@@ -246,6 +250,7 @@ export class ServerSettingsManager {
             port: this.settings.defaultPort,
             autoOpen: this.settings.launch.autoOpen,
             openMode: this.settings.launch.openMode === 'browser' ? 'Browser' : 'Lateral Panel',
+            localNetwork: this.settings.localNetwork,
             remoteAccessEnabled: this.settings.remoteAccess.enabled,
         };
     }
@@ -311,19 +316,8 @@ export class ServerSettingsManager {
 
     private normalizePersistedSettings(savedSettings: Partial<ServerSettings>): ServerSettings {
         const mergedSettings = this.deepMerge(DEFAULT_SERVER_SETTINGS, savedSettings);
-        // One-shot migration: cross-network is now enabled by default, but
-        // saved values win over defaults on merge and every pre-existing
-        // install persisted `enabled: false`. A file without the marker
-        // predates the new default: flip it once and seal the marker, so a
-        // user who disables it afterwards keeps their choice forever.
-        const remoteAccess = { ...mergedSettings.remoteAccess };
-        if (!savedSettings.remoteAccess?.enabledByDefaultApplied) {
-            remoteAccess.enabled = true;
-            remoteAccess.enabledByDefaultApplied = true;
-        }
         return {
             ...mergedSettings,
-            remoteAccess,
             configNonce: mergedSettings.configNonce || DEFAULT_SERVER_SETTINGS.configNonce,
         };
     }

@@ -756,7 +756,7 @@
       "log: SERVER: Determined server type: [\"http\"]",
       "log: SERVER: Checking availability of port 3000...",
       "log: SERVER: Port 3000 is available",
-      "log: SERVER: DEBUG - Configuring server to listen on 0.0.0.0:3000 for network access",
+      "log: SERVER: DEBUG - Configuring server to listen on 127.0.0.1:3000 for network access",
       "log: SERVER: Using static root: <fixture>/scene",
       "log: SERVER: Main file configured: index.html",
       "log: SERVER: Creating HTTP server...",
@@ -780,15 +780,14 @@
       "log: SERVER: Successfully registered server server_<time>_<random> (active ID: server-3000-<time>) via registrar service",
       "log: SERVER: Currently managing 1 server(s)",
       "log: SERVER: Auto-open configuration: enabled=false, mode=browser",
-      "log: SERVER: Auto-open is disabled, showing success notification only",
-      "log: SERVER: Network access URL: http://192.0.2.10:3000"
+      "log: SERVER: Auto-open is disabled, showing success notification only"
     ],
     "constructed": [
       {
         "kind": "http",
         "config": {
           "port": 3000,
-          "host": "0.0.0.0",
+          "host": "127.0.0.1",
           "staticRoot": "<fixture>/scene",
           "enableCors": true,
           "allowedOrigins": [
@@ -827,7 +826,7 @@
     "messages": [
       {
         "kind": "info",
-        "message": "Server launched successfully! Network: http://192.0.2.10:3000 Local: http://localhost:3000",
+        "message": "Server launched successfully! Network: http://192.0.2.10:3000/k7m2qxab Local: http://localhost:3000",
         "items": [
           "Open Now",
           "Copy Network URL"
@@ -840,7 +839,114 @@
       }
     ],
     "executedCommands": [],
-    "clipboard": "http://192.0.2.10:3000"
+    "clipboard": "http://192.0.2.10:3000/k7m2qxab"
+  },
+  "https open to the network, answered \"Copy Network URL\"": {
+    "console": [
+      "log: SERVER: Multi-server launcher initialized",
+      "log: SERVER: Starting multi-server launch process...",
+      "log: SERVER: launchServer called with parameters: [{\"htmlFile\":\"<fixture>/scene/index.html\",\"customName\":\"<undefined>\"}]",
+      "log: SERVER: Loaded settings: [{\"mode\":\"HTTPS\",\"https\":{\"certSource\":\"default\",\"certPath\":\"<undefined>\",\"keyPath\":\"<undefined>\"},\"defaultPort\":3000,\"launch\":{\"autoOpen\":true,\"openMode\":\"browser\"}}]",
+      "log: SERVER: Determined server type: [\"https-default\"]",
+      "log: SERVER: Checking availability of port 3000...",
+      "log: SERVER: Port 3000 is available",
+      "log: SERVER: DEBUG - Configuring server to listen on 127.0.0.1:3000 for network access",
+      "log: SERVER: Using static root: <fixture>/scene",
+      "log: SERVER: Main file configured: index.html",
+      "log: SERVER: Creating HTTPS server with generated local certificates...",
+      "log: SERVER: Starting https-default server...",
+      "log: SERVER: Using requested port 3000",
+      "log: SERVER: Successfully launched https-default server on port 3000",
+      "log: SERVER: DEBUG - About to register server with the following details:",
+      "log: SERVER: DEBUG - customName: [\"<undefined>\"]",
+      "log: SERVER: DEBUG - port: [3000]",
+      "log: SERVER: DEBUG - url: [\"https://localhost:3000\"]",
+      "log: SERVER_REGISTRAR: Service initialized",
+      "log: SERVER_REGISTRAR: Registering server with config: [{\"port\":3000,\"customName\":\"<undefined>\",\"url\":\"https://localhost:3000\",\"launchMode\":\"browser\",\"certMode\":\"https-default\"}]",
+      "log: ACTIVE_SERVERS: Registry initialized",
+      "log: SERVER: registerServer called with config: [{\"port\":3000,\"htmlFile\":\"<fixture>/scene/index.html\",\"customName\":\"<undefined>\",\"url\":\"https://localhost:3000\"}]",
+      "log: ACTIVE_SERVERS: Registered server server-3000-<time> at https://localhost:3000 (https-default/browser)",
+      "log: ACTIVE_SERVERS: No custom name provided. Using default name: localhost:3000",
+      "log: SERVER_REGISTRAR: Successfully registered server server-3000-<time>",
+      "log: SERVER: Successfully registered server with registry:",
+      "log: SERVER: Registered server ID: [\"server-3000-<time>\"]",
+      "log: SERVER: Registered server customName: [\"<undefined>\"]",
+      "log: SERVER: Successfully registered server server_<time>_<random> (active ID: server-3000-<time>) via registrar service",
+      "log: SERVER: Currently managing 1 server(s)",
+      "log: SERVER: Auto-open configuration: enabled=true, mode=browser",
+      "log: SERVER: Auto-opening server in browser mode",
+      "log: SERVER: Opening server server-3000-<time> in browser via shared handler",
+      "log: ACTIVE_SERVER: Opening server server-3000-<time> in browser",
+      "log: ACTIVE_SERVER: Opened https://localhost:3000 in browser"
+    ],
+    "constructed": [
+      {
+        "kind": "https-default",
+        "config": {
+          "port": 3000,
+          "host": "127.0.0.1",
+          "staticRoot": "<fixture>/scene",
+          "enableCors": true,
+          "allowedOrigins": [
+            "*"
+          ],
+          "mainFile": "index.html",
+          "extensionContext": "<extensionContext>",
+          "analysisSessionId": "<undefined>"
+        }
+      }
+    ],
+    "started": [
+      "https-default"
+    ],
+    "portCalls": [
+      [
+        "isPortAvailable",
+        3000
+      ]
+    ],
+    "previews": [
+      [
+        "https://localhost:3000/?codexr_token=fixture",
+        "<fixture>/scene/index.html",
+        "browser"
+      ]
+    ],
+    "results": [
+      {
+        "success": true,
+        "serverUrl": "https://localhost:3000",
+        "serverType": "https-default",
+        "serverId": "server_<time>_<random>",
+        "activeServerId": "server-3000-<time>",
+        "port": 3000,
+        "httpsOverridden": false,
+        "portChanged": false,
+        "originalPort": 3000
+      }
+    ],
+    "runningCount": 1,
+    "messages": [
+      {
+        "kind": "info",
+        "message": "Opened https://localhost:3000 in browser",
+        "items": []
+      },
+      {
+        "kind": "info",
+        "message": "HTTPS server ready. Headset or phone: https://192.0.2.10:3000/k7m2qxab. On the headset or phone, accept the certificate warning the first time (Advanced, then continue).",
+        "items": [
+          "Copy Network URL"
+        ]
+      },
+      {
+        "kind": "info",
+        "message": "Network URL copied to clipboard",
+        "items": []
+      }
+    ],
+    "executedCommands": [],
+    "clipboard": "https://192.0.2.10:3000/k7m2qxab"
   },
   "no auto-open, answered \"Open Now\" in browser mode": {
     "console": [
@@ -876,7 +982,6 @@
       "log: SERVER: Currently managing 1 server(s)",
       "log: SERVER: Auto-open configuration: enabled=false, mode=browser",
       "log: SERVER: Auto-open is disabled, showing success notification only",
-      "log: SERVER: Network access URL: http://192.0.2.10:3000",
       "log: SERVER: Opening server server-3000-<time> in browser via shared handler",
       "log: ACTIVE_SERVER: Opening server server-3000-<time> in browser",
       "log: ACTIVE_SERVER: Opened http://localhost:3000 in browser"
@@ -931,10 +1036,9 @@
     "messages": [
       {
         "kind": "info",
-        "message": "Server launched successfully! Network: http://192.0.2.10:3000 Local: http://localhost:3000",
+        "message": "Server launched successfully on http://localhost:3000",
         "items": [
-          "Open Now",
-          "Copy Network URL"
+          "Open Now"
         ]
       },
       {
@@ -980,7 +1084,6 @@
       "log: SERVER: Currently managing 1 server(s)",
       "log: SERVER: Auto-open configuration: enabled=false, mode=lateralPanel",
       "log: SERVER: Auto-open is disabled, showing success notification only",
-      "log: SERVER: Network access URL: http://192.0.2.10:3000",
       "log: SERVER: Opening server server-3000-<time> in lateral panel via shared handler",
       "log: ACTIVE_SERVER: Opening server server-3000-<time> in lateral panel",
       "log: ACTIVE_SERVER: Opening HTTP server server-3000-<time> (http://localhost:3000) in lateral panel",
@@ -1037,10 +1140,9 @@
     "messages": [
       {
         "kind": "info",
-        "message": "Server launched successfully! Network: http://192.0.2.10:3000 Local: http://localhost:3000",
+        "message": "Server launched successfully on http://localhost:3000",
         "items": [
-          "Open Now",
-          "Copy Network URL"
+          "Open Now"
         ]
       },
       {
@@ -1061,7 +1163,7 @@
       "log: SERVER: Determined server type: [\"https-default\"]",
       "log: SERVER: Checking availability of port 3000...",
       "log: SERVER: Port 3000 is available",
-      "log: SERVER: DEBUG - Configuring server to listen on 0.0.0.0:3000 for network access",
+      "log: SERVER: DEBUG - Configuring server to listen on 127.0.0.1:3000 for network access",
       "log: SERVER: Using static root: <fixture>/scene",
       "log: SERVER: Main file configured: index.html",
       "log: SERVER: Creating HTTPS server with generated local certificates...",
@@ -1084,6 +1186,7 @@
       "log: SERVER: Registered server customName: [\"<undefined>\"]",
       "log: SERVER: Successfully registered server server_<time>_<random> (active ID: server-3000-<time>) via registrar service",
       "log: SERVER: Currently managing 1 server(s)",
+      "warn: SERVER: The server is not open to the network: [\"<Error: This computer is not on any network, so no other device can reach the scene.>\"]",
       "log: SERVER: Auto-open configuration: enabled=false, mode=browser",
       "log: SERVER: Auto-open is disabled, showing success notification only"
     ],
@@ -1092,7 +1195,7 @@
         "kind": "https-default",
         "config": {
           "port": 3000,
-          "host": "0.0.0.0",
+          "host": "127.0.0.1",
           "staticRoot": "<fixture>/scene",
           "enableCors": true,
           "allowedOrigins": [
@@ -1133,8 +1236,7 @@
         "kind": "info",
         "message": "Server launched successfully on https://localhost:3000",
         "items": [
-          "Open Now",
-          "Copy Network URL"
+          "Open Now"
         ]
       }
     ],

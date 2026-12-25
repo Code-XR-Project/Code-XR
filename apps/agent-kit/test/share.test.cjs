@@ -210,8 +210,7 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
     const inScene = [];
     server.notifyLocalViews = (message) => inScene.push(message);
     const share = new SceneShare();
-    await assert.rejects(manager.startSharing(id), /Enable "Cross-network/, 'on its own it shares nothing');
-    assert.equal((await share.news(0)).active, false);
+    assert.equal((await share.news(0)).active, false, 'on its own it shares nothing');
     assert.equal(await share.missingDownload(), null, 'the one on PATH is used');
     const { url, advice } = await share.start(id);
     // The link comes at once, not to be opened yet; the person is told when it works, and when it stops.

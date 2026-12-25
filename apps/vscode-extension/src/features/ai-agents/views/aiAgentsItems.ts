@@ -10,9 +10,9 @@ import { CHAT_SYNC_TOOLS, type ChatSyncToolId, type ToolChat } from '../../../co
  * (epic #189, stories #214-#216). No row makes a network call: the sessions
  * are read from the local agents' own history files.
  */
-export type AiAgentsItemType = 'coming-soon' | 'agent-flow-watch' | 'agent-flow-next' | 'agent-flow-session' | 'agent-flow-empty' | 'claude-import' | 'claude-auto-remote' | 'ask-top-hotspot' | 'prompt-library'
+export type AiAgentsItemType = 'coming-soon' | 'agent-flow-open' | 'scene-commands' | 'agent-flow-watch' | 'agent-flow-next' | 'agent-flow-session' | 'agent-flow-empty' | 'claude-import' | 'claude-auto-remote' | 'ask-top-hotspot' | 'prompt-library'
     | 'connectors-group' | 'connector-agent' | 'connector-mcp' | 'connectors-refresh'
-    | 'agent-chats-group' | 'agent-chats-sync' | 'agent-chat' | 'agent-chats-empty' | 'agent-chats-ide' | 'suggest-next-prompts';
+    | 'agent-chats-group' | 'agent-chats-sync' | 'agent-chats-clean' | 'agent-chat' | 'agent-chats-empty' | 'agent-chats-ide' | 'suggest-next-prompts';
 
 /** The positional arguments ModularTreeDataProvider's section adapter passes. */
 type AiAgentsItemArgs = [
@@ -44,7 +44,35 @@ export const AI_AGENTS_TOOLTIP = 'Watch your AI coding agents (Claude Code, Code
 
 const CHAT_COMING_SOON_TOOLTIP = 'Chat with AI agents about your code and its Code-XR analyses, with your own provider keys. Coming soon.';
 
-/** "Watch an agent in XR": the Agent Flow entry point. */
+/** #1218: the project in Agent Flow in one click, as `/code-xr` does. */
+export function createOpenProjectItem(): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        'Open project in Agent Flow',
+        vscode.TreeItemCollapsibleState.None,
+        'agent-flow-open',
+        { command: 'codeXR.agentFlow.openProject', title: 'Open Project in Agent Flow' },
+        new vscode.ThemeIcon('rocket'),
+        'Analyse the whole project in XR and follow your newest live Claude Code or Codex chat in Agent Flow. When the scene is already running, open it again.',
+        'Agent Flow',
+        'codeXR.aiAgents.agentFlow.openProject',
+    );
+}
+
+/** #1221: what can be done on the open scene. */
+export function createSceneCommandsItem(): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        'On the open scene...',
+        vscode.TreeItemCollapsibleState.None,
+        'scene-commands',
+        { command: 'codeXR.scene.commands', title: 'On the Open Scene' },
+        new vscode.ThemeIcon('list-selection'),
+        'Go to a file, replay the last turns, measure again, hotspots, the metrics of a file, and what your last prompt changed.',
+        undefined,
+        'codeXR.aiAgents.scene.commands',
+    );
+}
+
+/** "Watch an agent in XR": pick which session. */
 export function createWatchAgentFlowItem(): AiAgentsTreeItem {
     return new AiAgentsTreeItem(
         'Watch an agent in XR',
@@ -72,17 +100,40 @@ export function createNextAgentSessionItem(count: number): AiAgentsTreeItem {
     );
 }
 
-/** One recent agent session of the workspace; `unread`: it finished since the person last looked at it (#942). */
-export function createAgentSessionItem(session: { id: string; label: string; agent: string; live: boolean }, age: string, unread = false): AiAgentsTreeItem {
-    const state = session.live ? ' (running)' : unread ? ' (finished, not seen yet)' : '';
+/** #1222: the old Claude Code chats of the project, all at once. */
+export function createCleanChatsItem(): AiAgentsTreeItem {
+    return new AiAgentsTreeItem(
+        'Delete old Claude Code chats...',
+        vscode.TreeItemCollapsibleState.None,
+        'agent-chats-clean',
+        { command: 'codeXR.agentSessions.cleanChats', title: 'Delete Old Claude Code Chats of This Project' },
+        new vscode.ThemeIcon('trash'),
+        'Says how many there are in this project and asks before deleting them. A chat that is running is always kept.',
+        undefined,
+        'codeXR.aiAgents.agentChats.clean',
+    );
+}
+
+interface AgentSessionRow {
+    /** It finished since the person last looked at it (#942). */
+    readonly unread?: boolean;
+    /** It is the one on the table of the open scene (#1221). */
+    readonly shown?: boolean;
+}
+
+/** One recent agent session of the workspace. */
+export function createAgentSessionItem(session: { id: string; label: string; agent: string; live: boolean }, age: string, row: AgentSessionRow = {}): AiAgentsTreeItem {
+    const state = session.live ? { icon: 'debug-start', note: ' (running)', when: 'live' }
+        : row.unread ? { icon: 'circle-filled', note: ' (finished, not seen yet)', when: `${age} - new` }
+            : { icon: 'history', note: '', when: age };
     return new AiAgentsTreeItem(
         session.label,
         vscode.TreeItemCollapsibleState.None,
         'agent-flow-session',
         { command: 'codeXR.agentFlow.watch', title: 'Watch in XR', arguments: [session.id] },
-        new vscode.ThemeIcon(session.live ? 'debug-start' : unread ? 'circle-filled' : 'history'),
-        `${session.agent} session, ${age}${state}. Click to watch it in XR.`,
-        session.live ? `${session.agent} - live` : `${session.agent} - ${age}${unread ? ' - new' : ''}`,
+        new vscode.ThemeIcon(row.shown ? 'eye' : state.icon),
+        `${session.agent} session, ${age}${state.note}. ${row.shown ? 'Agent Flow shows it in the open scene.' : 'Click to watch it in XR.'}`,
+        `${session.agent} - ${state.when}${row.shown ? ' - in the scene' : ''}`,
         // #431: Claude Code rows also offer "Continue on claude.ai" and "Continue in terminal".
         session.id.startsWith('claude-code:') ? 'codeXR.aiAgents.agentFlow.session.claude' : 'codeXR.aiAgents.agentFlow.session',
     );

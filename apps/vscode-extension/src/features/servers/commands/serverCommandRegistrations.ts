@@ -7,6 +7,7 @@ import {
     toggleAutoOpen,
     configureOpenMode,
     configureRemoteAccess,
+    toggleLocalNetwork,
     resetToDefault,
     setExtensionContext
 } from './serverCommands';
@@ -62,6 +63,13 @@ export function getServerCommandRegistrations(
             description: 'Configure open mode',
             handler: configureOpenMode,
             errorMessage: 'Failed to configure open mode'
+        },
+        {
+            id: 'codexr.server.config.localNetwork',
+            module: 'SERVER',
+            description: 'Open servers to the local network, or keep them on this computer',
+            handler: toggleLocalNetwork,
+            errorMessage: 'Failed to change the local network'
         },
         {
             id: 'codexr.server.config.remoteAccess',

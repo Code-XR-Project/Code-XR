@@ -22,7 +22,10 @@
  */
 const INTERNAL_COMMAND_IDS = [
     // ---- ACTIVE SERVERS tree -------------------------------------------------
+    { id: 'codeXR.activeServers.open', kind: 'programmatic', reason: 'opens a running scene again: a repeated analysis, Open Project in Agent Flow' },
     { id: 'codeXR.activeServers.copyLanUrl', kind: 'tree-item', reason: 'LAN URL row of a running server' },
+    { id: 'codeXR.activeServers.toggleLan', kind: 'tree-item', reason: 'opens a running server to the local network, or closes it' },
+    { id: 'codeXR.activeServers.toggleGuestChat', kind: 'tree-item', reason: 'what the guests of a shared server read' },
     { id: 'codeXR.activeServers.regeneratePairingCode', kind: 'tree-item', reason: 'remote-access pairing row' },
     { id: 'codeXR.activeServers.showParticipantDetails', kind: 'tree-item', reason: 'collaboration participant row' },
     { id: 'codeXR.activeServers.showRemoteStatus', kind: 'tree-item', reason: 'remote-access status row' },

@@ -22,7 +22,32 @@ const controllers = new Set<AgentFlowController>();
 export function registerAgentFlowController(controller: AgentFlowController): () => void {
     controllers.add(controller);
     controllerListeners.forEach((listener) => listener());
-    return () => { controllers.delete(controller); };
+    let followed: string | null = null;
+    const stop = controller.service.onEntity?.((entity) => {
+        if (entity.sourceId !== followed) {
+            followed = entity.sourceId;
+            followedListeners.forEach((listener) => listener());
+        }
+    });
+    return () => {
+        stop?.();
+        controllers.delete(controller);
+        followedListeners.forEach((listener) => listener());
+    };
+}
+
+const followedListeners = new Set<() => void>();
+
+/** #1221: the ids of the sessions the open scenes of `root` show, newest scene last. */
+export function followedAgentSessions(root: string): string[] {
+    return [...controllers].filter(({ service }) => rootsMatch(service.root, root))
+        .map(({ service }) => service.getEntity().sourceId).filter((id): id is string => id !== null);
+}
+
+/** Tells when a scene shows another session, or none; returns the unregister function. */
+export function onFollowedAgentChanged(listener: () => void): () => void {
+    followedListeners.add(listener);
+    return () => { followedListeners.delete(listener); };
 }
 
 const controllerListeners = new Set<() => void>();
@@ -68,6 +93,13 @@ function rootsMatch(a: string, b: string): boolean {
         return process.platform === 'win32' || process.platform === 'darwin' ? resolved.toLowerCase() : resolved;
     };
     return norm(a) === norm(b);
+}
+
+/** #1222: chats of `root` were deleted outside its scenes: they stop showing and listing them. */
+export function forgetAgentSessionsInScenes(root: string, sourceIds: readonly string[]): void {
+    for (const { service } of controllers) {
+        if (rootsMatch(service.root, root)) { service.forgetSources(sourceIds); }
+    }
 }
 
 /**

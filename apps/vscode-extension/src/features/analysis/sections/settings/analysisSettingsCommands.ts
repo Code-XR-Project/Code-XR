@@ -17,6 +17,7 @@ import { FilesByLanguageSortingSetting } from './files-by-language-sorting/files
 import { ProfileConfigurationSetting } from './profile-configuration/profileConfiguration';
 import { AnalysisFileModeCommands, CommandRegistration } from './analysis-file-mode/analysisFileModeCommands';
 import { AnalysisDirectoryModeCommands } from './analysis-directory-mode/analysisDirectoryModeCommands';
+import { getFirstViewCommandRegistrations } from './first-view/firstViewCommands';
 import { ViewThemeCommands } from './view-theme/viewThemeCommands';
 import { AutoAnalysisDelayCommands } from './auto-analysis-delay/autoAnalysisDelayCommands';
 import { AutoAnalysisEnabledCommands } from './auto-analysis-enabled/autoAnalysisEnabledCommands';
@@ -72,6 +73,8 @@ export class AnalysisSettingsCommands {
             refreshCallback
         );
         commandRegistrations.push(...directoryModeCommands);
+
+        commandRegistrations.push(...getFirstViewCommandRegistrations(refreshCallback));
 
         // Collect view theme command registrations
         const viewThemeCommands = ViewThemeCommands.getCommandRegistrations(
