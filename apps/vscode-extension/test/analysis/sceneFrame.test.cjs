@@ -275,6 +275,26 @@ test('DOM scene: of two updates before the same frame, only the page of the last
     assert.deepEqual(copies.map((copy) => copy.html), ['<p>second</p>']);
 });
 
+/** The page's html2canvas, with `draw` in place of the library's. */
+function loadPictureQueue(draw) {
+    const html = fs.readFileSync(path.join(templatesRoot, 'xr/html/dom-visualization-template.html'), 'utf8');
+    const script = [...html.matchAll(/<script>\r?\n([\s\S]*?)<\/script>/g)].map((match) => match[1]).find((body) => body.includes('previousOldData'));
+    const context = { AFRAME: { components: { 'babia-html': { Component: class {} } } }, document: { body: {} }, setTimeout, html2canvas: draw };
+    context.window = context;
+    vm.runInNewContext(script, context, { filename: 'dom-visualization-template.html' });
+    return context.html2canvas;
+}
+
+test('DOM scene: pictures that wait for an image that never arrives do not hold those of the next save', async () => {
+    const draw = loadPictureQueue((element) => (element.stuck ? new Promise(() => {}) : Promise.resolve('picture')));
+    const page = Array.from({ length: 20 }, () => ({ localName: 'p', isConnected: true, stuck: true }));
+    page.forEach((leaf) => { void draw(leaf); });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    page.forEach((leaf) => { leaf.isConnected = false; }); // saved without the image
+    const next = draw({ localName: 'p', isConnected: true });
+    assert.equal(await Promise.race([next, new Promise((resolve) => setTimeout(resolve, 5000, 'nothing'))]), 'picture');
+});
+
 test('DOM scene: the pictures of a page are drawn a few at a time, without the scene in each', async () => {
     const html = fs.readFileSync(path.join(templatesRoot, 'xr/html/dom-visualization-template.html'), 'utf8');
     const script = [...html.matchAll(/<script>\r?\n([\s\S]*?)<\/script>/g)]
