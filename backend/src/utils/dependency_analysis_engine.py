@@ -264,7 +264,7 @@ _LANGUAGE_IMPORTS = {
         ("inheritance", re.compile(r'(?m)^[ \t]*(?:@[^\n]*?[ \t])?class_name[ \t]+\w+[ \t]+extends[ \t]+[\'"]?([^\'"\s#]+)')),
     ],
     "Fortran": [("import", re.compile(
-        r'(?im)^[ \t]*use\b[ \t]*(?:,[ \t]*(?:non_)?intrinsic[ \t]*)?(?:::)?[ \t]*([a-z]\w*)(?=[ \t]*(?:[,!;\r\n]|$))'))],
+        r'(?im)^[ \t]*use\b[ \t]*(?:,[ \t]*(?:non_)?intrinsic[ \t]*)?(?:::[ \t]*)?([a-z]\w*)(?=[ \t]*(?:[,!;\r\n]|$))'))],
     "Dart": [("import", re.compile(r'(?m)^[ \t]*(?:export|part)[ \t]+[\'"]([^\'"\n]+)[\'"]'))],
 }
 _PHP_GROUP_USE = re.compile(r'(?m)^[ \t]*use[ \t]+(?:(?:function|const)[ \t]+)?\\?(\w[\w\\]*\\)[ \t]*\{([^{}]*)\}')
