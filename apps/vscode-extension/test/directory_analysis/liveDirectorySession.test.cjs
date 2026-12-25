@@ -16,6 +16,32 @@ const { withLiveSession } = require('../helpers/liveSession.cjs');
 const LINE = 'x = 1\n';
 const skipLinks = process.platform === 'win32' && 'links to files need a special right on Windows';
 
+test('saving a file changes that file only: nothing the analysis left out comes in, and nothing moves', async () => {
+    const files = { 'a.py': LINE, 'b.ts': LINE, 'style.css': 'a {}\n', 'view.jsx': LINE, 'lib/z.py': LINE };
+    await withLiveSession({ files }, async ({ write, settle, rows }) => {
+        assert.deepEqual(Object.keys(rows()), ['a.py', 'b.ts', 'lib/z.py']);
+        write('a.py', LINE.repeat(3));
+        await settle();
+        assert.equal(JSON.stringify(rows()), JSON.stringify({ 'a.py': 3, 'b.ts': 1, 'lib/z.py': 1 }));
+
+        // A file left out joins when the person works on it, as before.
+        write('view.jsx', LINE.repeat(2));
+        await settle();
+        assert.equal(rows()['view.jsx'], 2);
+        assert.equal(rows()['style.css'], undefined);
+    });
+});
+
+test('over the file limit of the analysis, a save does not bring in the rest of the project', async () => {
+    const files = Object.fromEntries(Array.from({ length: 30 }, (_, index) => [`f${String(index).padStart(2, '0')}.py`, LINE]));
+    await withLiveSession({ files, control: { limit: 10 } }, async ({ write, settle, rows, runs }) => {
+        write('f03.py', LINE.repeat(2));
+        await settle();
+        assert.equal(Object.keys(rows()).length, 10);
+        assert.equal(runs().at(-1).length, 1, 'only the saved file is analysed again');
+    });
+});
+
 test('files in links and in folders with a name like a file stay in the analysis after a save', { skip: skipLinks }, async () => {
     await withLiveSession({
         files: { 'a.py': LINE, 'Company.lib/m.py': LINE, 'old.log/n.py': LINE },

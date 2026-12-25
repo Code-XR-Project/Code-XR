@@ -3,6 +3,7 @@
  * Maintains the live directory snapshot used by incremental re-analysis.
  */
 
+import * as path from 'path';
 import { FileHash } from '../utils/fileHashCalculator';
 import { SHA256Generator } from '../utils/sha256Generator';
 import { buildTrackedFileSnapshot, FileStatSnapshot } from './directorySnapshot';
@@ -14,8 +15,12 @@ export interface SnapshotDiff {
     suspectedChanged: string[];
 }
 
+const leftOutKey = (file: FileStatSnapshot): string => `${path.basename(file.filePath)}|${file.size}|${file.mtimeMs}`;
+
 export class FileHashTracker {
     private trackedFiles: Map<string, FileHash> = new Map();
+    /** Files of the folder the analysis did not include, as they were then: by name, size and date, so that moving one does not bring it in. */
+    private leftOut: Set<string> = new Set();
 
     constructor(filesToHash?: FileHash[]) {
         if (!filesToHash) {
@@ -35,6 +40,16 @@ export class FileHashTracker {
         return new Set(this.trackedFiles.keys());
     }
 
+    /**
+     * The full analysis left these out (over its file limit, or an extension
+     * it does not measure): they are not news until they change.
+     */
+    leaveOut(files: Iterable<FileStatSnapshot>): void {
+        for (const file of files) {
+            this.leftOut.add(leftOutKey(file));
+        }
+    }
+
     shouldSkipEvent(filename: string): boolean {
         return shouldIgnoreFileName(filename);
     }
@@ -47,7 +62,9 @@ export class FileHashTracker {
         for (const [filePath, currentEntry] of currentByPath) {
             const previousEntry = this.trackedFiles.get(filePath);
             if (!previousEntry) {
-                added.push(filePath);
+                if (!this.leftOut.has(leftOutKey(currentEntry))) {
+                    added.push(filePath);
+                }
                 continue;
             }
 

@@ -101,6 +101,7 @@ export class AnalysisBootstrap {
 
     /** Runs the backend, and gives the session what its watcher compares with later. */
     private async runAnalysis(session: UnifiedAnalysisSession): Promise<any[]> {
+        session.readingStartedAt = Date.now();
         const analysisResult = await this.executePython.executeAnalysis(session);
         const payload = Array.isArray(analysisResult) ? analysisResult : [];
         if (session.targetType === 'file') {

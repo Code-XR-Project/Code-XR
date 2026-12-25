@@ -14,7 +14,7 @@ import { FileHashTracker } from './fileHashTracker';
 import { DirectoryReAnalyzer } from './directoryReAnalyzer';
 import { ReAnalysisManager } from './reAnalysisManager';
 import { isRelevantDirectoryEvent, shouldIgnoreDirectoryName } from './analysisFilePolicy';
-import { scanDirectoryScope } from './directorySnapshot';
+import { changedSince, FileStatSnapshot, scanDirectoryScope } from './directorySnapshot';
 import { AnalysisSourceChangeBatch, analysisRefreshCoordinator } from '../refresh/analysisRefreshCoordinator';
 import { getLogger } from '../../../platform/logging/sink';
 import type { CoreContext } from '../../host/hostPaths';
@@ -65,6 +65,7 @@ export class DirectoryWatcherOrchestrator {
             this.watcherId = `directory_watcher_${this.session.id}_${Date.now()}`;
 
             const snapshot = await scanDirectoryScope(this.session.targetPath, this.session.isDeep);
+            this.leaveOutUnanalysedFiles(snapshot.files);
             await this.syncDirectoryWatchers(snapshot.watchedDirectories);
 
             this.isWatching = this.watchers.size > 0;
@@ -75,6 +76,22 @@ export class DirectoryWatcherOrchestrator {
             this.cleanup();
             return null;
         }
+    }
+
+    /**
+     * A file older than the analysis that is not in its results was left out
+     * by the backend, not created since. Counting it as new filled the scene
+     * with style sheets, or with every file over the limit, on the first save.
+     */
+    private leaveOutUnanalysedFiles(files: FileStatSnapshot[]): void {
+        const { readingStartedAt } = this.session;
+        if (readingStartedAt === undefined) {
+            return;
+        }
+        const tracked = this.sourceHashTracker.getTrackedPaths();
+        this.sourceHashTracker.leaveOut(
+            files.filter((file) => !tracked.has(file.filePath) && !changedSince(file, readingStartedAt)),
+        );
     }
 
     public async stopWatching(): Promise<void> {
