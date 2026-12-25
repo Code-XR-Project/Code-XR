@@ -341,6 +341,16 @@ class ModuleNameTests(ImportFormsCase):
             "lua/shop/main.lua": "local a = require('shop')\nlocal b = require 'shop.cart'\n",
         }, "lua/shop/main.lua"), {"lua/shop/init.lua", "lua/shop/cart/init.lua"})
 
+    def test_a_header_out_of_the_analysed_folder_is_not_another_with_its_name(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in {"config.h": "", "src/main.c": '#include "../config.h"\n#include "../sub/util.h"\n',
+                               "src/lib/config.h": "", "src/lib/sub/util.h": ""}.items():
+                Path(folder, name).parent.mkdir(parents=True, exist_ok=True)
+                Path(folder, name).write_text(text, encoding="utf-8")
+            result = analyze_dependencies(str(Path(folder, "src")), recursive=True)
+        names = {node["id"]: node.get("relativePath") or node["label"] for node in result["nodes"]}
+        self.assertEqual({names[edge["target"]] for edge in result["edges"]}, {"../config.h", "lib/sub/util.h"})
+
     def test_a_go_import_on_one_line_may_have_an_alias(self):
         self.assertEqual(self.edges_to({
             "go.mod": "module example.com/shop\n", "stock/take.go": "", "main.go": 'package main\n\nimport s "example.com/shop/stock"\n',

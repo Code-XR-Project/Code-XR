@@ -113,6 +113,9 @@ class NamedFiles:
         """A name with its extension: beside the importer, from the analysed folder, or the end of a path."""
         value = re.sub(r"^\w+:/+", "", value)     # Godot's res://
         value = "/".join(part for part in value.split("/") if not part.startswith("$"))     # `$DIR/lib.sh`
+        outside = posixpath.join(posixpath.dirname(importer), value)
+        if posixpath.normpath(outside).startswith("../") and os.path.isfile(os.path.join(self._root, outside)):
+            return None, True     # it is there, out of the analysed folder
         found = self._beside(value, importer) or self._at(value, importer)
         if found or value.lower() in _C_LIBRARY:
             return found, True
