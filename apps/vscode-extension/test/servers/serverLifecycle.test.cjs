@@ -263,7 +263,7 @@ const EXPECTED_TLS_RECORD = {
     tls12: { ok: true, protocol: 'TLSv1.2', cipherAllowed: true },
     tls12OutsideList: { ok: false },
     tls13: true,
-    roomJoined: 'codexr-session:default',
+    roomJoined: 'codexr-session:port-4000',
     broadcastRegistered: 'screen-1',
     stopUnderTwoSeconds: true,
     stopOrder: ['disposeRuntimeFeatures', 'server.close'],

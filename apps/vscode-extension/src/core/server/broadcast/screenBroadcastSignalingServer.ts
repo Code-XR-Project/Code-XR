@@ -34,6 +34,8 @@ export class ScreenBroadcastSignalingServer {
         path = '/codexr-broadcast',
         private readonly authorizeUpgrade: (request: http.IncomingMessage) => boolean = () => true,
         private readonly resolveScope: (request: http.IncomingMessage) => BroadcastClientScope = () => 'local',
+        /** The one room of this server (#1257); without it, the page names it. */
+        private readonly roomId?: () => string,
     ) {
         this.endpoint = attachWebSocketEndpoint(server, path, {
             authorize: (req) => this.authorizeUpgrade(req),
@@ -107,6 +109,9 @@ export class ScreenBroadcastSignalingServer {
             return;
         }
 
+        if (this.roomId) {
+            message.roomId = this.roomId();
+        }
         switch (message.type) {
             case 'register':
                 this.registerClient(client, message);

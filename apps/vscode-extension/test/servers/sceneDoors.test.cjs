@@ -110,6 +110,34 @@ test('a folder whose name starts like the scene\'s is not part of the scene', ()
     assert.equal((await request(port, '/%', { host })).status, 400, 'an address that is not one is the asker\'s mistake');
 }));
 
+test('whatever room a page asks for, it is in the room of its server', () => withScene(async ({ port }) => {
+    const join = (roomId) => new Promise((resolve, reject) => {
+        const socket = new WebSocket(`ws://127.0.0.1:${port}/codexr-room`, { headers: { host: `localhost:${port}` } });
+        socket.once('error', reject);
+        socket.once('open', () => socket.send(JSON.stringify({ type: 'room-join', roomId, payload: {} })));
+        socket.on('message', (data) => {
+            const message = JSON.parse(String(data));
+            if (message.type === 'room-joined') { resolve({ socket, roomId: message.roomId }); }
+        });
+    });
+    // What a tab keeps from before the server started again, and what it falls back to when it could not ask.
+    const pages = [await join('codexr-session:server-3000-1700000000'), await join('codexr-session:local'), await join(`codexr-session:port-${port}`)];
+    assert.deepEqual(pages.map((page) => page.roomId), Array(3).fill(`codexr-session:port-${port}`));
+    pages.forEach((page) => page.socket.terminate());
+
+    // The shared screen, too: who shares it and who watches it meet there.
+    const screen = (roomId) => new Promise((resolve, reject) => {
+        const socket = new WebSocket(`ws://127.0.0.1:${port}/codexr-broadcast`, { headers: { host: `localhost:${port}` } });
+        socket.once('error', reject);
+        socket.once('open', () => socket.send(JSON.stringify({ type: 'register', roomId, screenId: 'main' })));
+        socket.on('message', (data) => {
+            const message = JSON.parse(String(data));
+            if (message.type === 'registered') { socket.terminate(); resolve(message.roomId); }
+        });
+    });
+    assert.deepEqual([await screen('codexr-session:local'), await screen('')], Array(2).fill(`codexr-session:port-${port}`));
+}));
+
 test('an address no browser would write is refused, and the server goes on', () => withScene(async ({ port }) => {
     const host = `localhost:${port}`;
     const thrown = [];

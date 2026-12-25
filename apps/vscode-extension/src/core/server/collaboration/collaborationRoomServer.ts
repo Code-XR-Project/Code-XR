@@ -74,6 +74,12 @@ import { getLogger } from '../../../platform/logging/sink';
 const logger = getLogger('COLLABORATION_ROOM_SERVER');
 
 export interface CollaborationRoomServerOptions {
+    /**
+     * The one room of this server, whatever name a page sends (#1257): a tab
+     * from before the server started again asks for the old one. Without it,
+     * the page decides.
+     */
+    roomId?: () => string;
     authorizeUpgrade?: (request: http.IncomingMessage) => boolean;
     resolveSession?: (request: http.IncomingMessage) => AuthenticatedCollaborationSession | null;
     /** Who a connection with no session is: the person on this machine, or what a visitor said (visitorName.ts). */
@@ -468,9 +474,13 @@ export class CollaborationRoomServer {
         sharedState.upsertAuthoritativeEntity(this.registry, room, entity, peerId);
     }
 
+    private roomIdFor(peer: CollaborationPeer, message: CollaborationMessage): string {
+        return this.options.roomId?.() ?? resolveRoomId(message.roomId, peer.roomId);
+    }
+
     /** A further view of the person on this machine joins as that person (#352). */
     private enterRoom(peer: CollaborationPeer, message: CollaborationMessage): void {
-        const roomId = resolveRoomId(message.roomId, peer.roomId);
+        const roomId = this.roomIdFor(peer, message);
         const room = this.registry.rooms.get(roomId);
         const localParticipant = peer.local && room ? localParticipantOf(room) : null;
         if (!room || !localParticipant || participantIdOf(peer) === localParticipant) {
@@ -482,7 +492,7 @@ export class CollaborationRoomServer {
     }
 
     private joinRoom(peer: CollaborationPeer, message: CollaborationMessage): void {
-        const nextRoomId = resolveRoomId(message.roomId, peer.roomId);
+        const nextRoomId = this.roomIdFor(peer, message);
         if (peer.joinedRoom && peer.roomId && peer.roomId !== nextRoomId) {
             this.leaveRoom(peer);
         }

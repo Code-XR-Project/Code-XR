@@ -309,6 +309,7 @@
 - **Errors that say what happened** (#1241): when an analysis fails, the message is the analyzer's own, not "exit code 1". A wrong XR configuration is reported once, not twice.
 - **Two XR launches of a folder at the same time** no longer delete each other's files (#1241).
 - **A strange address no longer ends the session** (#1255): a request for `//` ended the process of the scene. Anybody with the public address could send it.
+- **Everybody in the same room** (#1257): a tab that came back after its server started again, or that could not ask for its room once, was alone in another one.
 - **Names with `$`** in files and projects are written as they are in the scene (#1241).
 - **Refresh of the BabiaXR examples** works, and a stored visualization whose server fails no longer says that it was launched (#1241).
 - **Installed Python packages**: a warning from pip is no longer listed as a package (#1241).

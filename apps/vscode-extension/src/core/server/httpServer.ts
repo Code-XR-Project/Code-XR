@@ -791,7 +791,9 @@ export class HttpServer {
             authorize: (request) => this.letIn(request),
             resolveChannel: () => fileToServerMap.findFileByPort(this.config.port) ?? null,
         });
+        const roomId = (): string => this.sessionApi.getCollaborationRoomId();
         this.collaborationRoomServer = new CollaborationRoomServer(server, ROOM_PATH, {
+            roomId,
             authorizeUpgrade: (request) => this.letIn(request),
             resolveSession: (request) => this.remoteSessionAuthority.resolveCookie(request.headers.cookie),
             resolveProfile: (request) => this.visitorNames.profileOf(request),
@@ -826,6 +828,7 @@ export class HttpServer {
             // Guests arriving through the tunnel cannot be reached peer-to-peer,
             // so their media is relayed by this server instead.
             (request) => (this.policy.isRemoteRequest(request) ? 'remote' : 'local'),
+            roomId,
         );
     }
 
