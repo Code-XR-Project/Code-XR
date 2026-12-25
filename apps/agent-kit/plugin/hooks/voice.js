@@ -233,7 +233,8 @@ export const registerVoice = (on) => {
         // The scene waits for an answer to each sentence: it is told there is none (#1336).
         await stopped?.chain;
         for (const { id, lang, why } of unanswered) {
-          await call($, server, TOOL_REPLY, { session, utterance: id ?? '', text: noAnswer(why, lang), final: true });
+          // One that cannot be told does not stop the others.
+          await call($, server, TOOL_REPLY, { session, utterance: id ?? '', text: noAnswer(why, lang), final: true }).catch(() => undefined);
         }
         await call($, server, TOOL_LEAVE, { session });
       }

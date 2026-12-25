@@ -290,6 +290,21 @@ test('#1336 sentences that /clear leaves with no answer are told to the scene, u
     await m.hooks['session.end'](m.$, {}, async () => ({}));
 });
 
+test('#1336 a sentence that cannot be told does not stop the others, nor the goodbye', async () => {
+    const m = await loadModule((n) => (n <= 2 ? { utterance: { id: `u${n}`, text: `sentence ${n}`, lang: 'en' } } : 'wait'), { submit: () => new Promise(() => undefined) });
+    await m.hooks['session.start'](m.$, {}, async () => ({}));
+    await settled();
+    const call = m.$.mcp.call;
+    m.$.mcp.call = async (server, tool, input, ...rest) => {
+        if (tool === 'voice_reply' && input.utterance === 'u1') { throw new Error('EPERM'); }
+        return call(server, tool, input, ...rest);
+    };
+    await m.hooks['session.end'](m.$, { reason: 'clear' }, async () => ({}));
+    assert.deepEqual(repliesOf(m).map(([id]) => id), ['u2']);
+    assert.ok(m.calls.some(({ tool }) => tool === 'voice_leave'));
+    await m.hooks['session.end'](m.$, {}, async () => ({}));
+});
+
 test('#1296 the scene a window opened goes on with it after /clear', { skip }, async () => {
     const f = project();
     const owners = path.join(f.home, 'agent-voice', 'owners');
