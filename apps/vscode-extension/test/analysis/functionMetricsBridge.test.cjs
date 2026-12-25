@@ -68,7 +68,10 @@ test('in VS Code: warnings in Problems, a lens per function, out of date while u
             },
             window: { createTextEditorDecorationType: () => ({ dispose() {} }), visibleTextEditors: [], onDidChangeVisibleTextEditors: on('editors') },
             workspace: {
-                createFileSystemWatcher: () => ({ onDidChange: on('disk'), onDidDelete: on('deleted'), dispose() {} }),
+                createFileSystemWatcher: (_pattern, ignoreCreate) => ({
+                    onDidChange: on('disk'), onDidDelete: on('deleted'), dispose() {},
+                    onDidCreate: (listener) => on('created')(ignoreCreate ? () => {} : listener),
+                }),
                 onDidSaveTextDocument: on('save'),
                 onDidChangeTextDocument: on('edit'),
             },
@@ -77,9 +80,11 @@ test('in VS Code: warnings in Problems, a lens per function, out of date while u
     await withFakeVscode(fake, async ({ requireOut }) => {
         const vscode = fake.vscode;
         const { ExecutePython } = requireOut('core/analysis/python/executePython.js');
-        ExecutePython.prototype.executeFunctionMetrics = async () => [
-            { relativePath: 'src/a.py', functions: [{ functionName: 'route', lineStart: 3, lineEnd: 30, lineCount: 22, complexity: 18, parameters: 7 }] },
-        ];
+        const measuredFiles = [];
+        ExecutePython.prototype.executeFunctionMetrics = async (target, kind) => {
+            if (kind === 'file') { measuredFiles.push(target); }
+            return [{ relativePath: 'src/a.py', functions: [{ functionName: 'route', lineStart: 3, lineEnd: 30, lineCount: 22, complexity: 18, parameters: 7 }] }];
+        };
         // requireOut loads a fresh copy: the event module first, so the feature binds to this one.
         const { notifyAnalysisLaunched } = requireOut('core/analysis/analysisEvents.js');
         const { registerMetricsInEditor } = requireOut('features/metrics-in-editor/metricsInEditor.js');
@@ -117,6 +122,13 @@ test('in VS Code: warnings in Problems, a lens per function, out of date while u
         listeners.deleted(vscode.Uri.file(require('node:path').join(root, 'src')));
         await new Promise((done) => setTimeout(done, 10));
         assert.deepEqual([...diagnostics.keys()], []);
+
+        // As after changing branch and back: the file is measured again, a file nobody measured is not.
+        listeners.created?.(vscode.Uri.file(require('node:path').join(root, 'other.py')));
+        listeners.created?.(vscode.Uri.file(file));
+        await new Promise((done) => setTimeout(done, 700));
+        assert.deepEqual([...diagnostics.keys()], [file]);
+        assert.deepEqual(measuredFiles, [file]);
         context.subscriptions.forEach((item) => item.dispose());
     });
 });

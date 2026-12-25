@@ -69,6 +69,8 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
     private readonly tracker: FunctionMetricsTracker;
     private snapshot: FunctionMetricsSnapshot | null = null;
     private watcher: vscode.FileSystemWatcher | undefined;
+    /** Measured files that were deleted (a branch without them), measured again if they come back. */
+    private readonly gone = new Set<string>();
 
     readonly onDidChangeCodeLenses = this.lensChanged.event;
 
@@ -156,8 +158,10 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
         }
         if (this.snapshot?.root !== event.targetPath) {
             this.watcher?.dispose();
-            this.watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(event.targetPath, '**/*'), true);
+            this.gone.clear();
+            this.watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(event.targetPath, '**/*'));
             this.watcher.onDidChange((uri) => this.fileChanged(uri, true));
+            this.watcher.onDidCreate((uri) => this.created(uri));
             this.watcher.onDidDelete((uri) => this.deleted(uri));
         }
         this.tracker.analyse(event.targetPath);
@@ -201,7 +205,15 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
         const { root, files } = this.snapshot ?? {};
         const measured = files?.filter(({ path: file }) => file === gone || file.startsWith(`${gone}/`)) ?? [];
         if (root !== undefined && gone && measured.length > 0) {
+            measured.forEach((file) => this.gone.add(file.path));
             void this.tracker.remeasure(root, measured.map((file) => ({ relativePath: file.path, absolutePath: uri.fsPath, deleted: true })));
+        }
+    }
+
+    private created(uri: vscode.Uri): void {
+        const relative = this.relativePath(uri);
+        if (relative !== undefined && this.gone.delete(relative)) {
+            this.fileChanged(uri, false);
         }
     }
 
