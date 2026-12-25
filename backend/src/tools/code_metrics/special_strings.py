@@ -26,7 +26,7 @@ STARTERS = {
 }
 
 _CPP_RAW = re.compile(r'(?:u8|[uUL])?R"([^()\\\s"]{0,16})\(')
-_CSHARP_OPENER = re.compile(r'([$@]*)("+)')
+_CSHARP_OPENER = re.compile(r'([$@]{0,20})("+)')
 _SWIFT_RAW = re.compile(r'(#+)("""|")')
 _PHP_HEREDOC = re.compile(r'<<<[ \t]*(["\']?)([A-Za-z_]\w*)\1[ \t]*\n')
 _LUA_LONG = re.compile(r'\[(=*)\[')

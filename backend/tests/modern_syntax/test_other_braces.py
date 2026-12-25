@@ -49,6 +49,11 @@ class GoRustPhpTest(unittest.TestCase):
                                       'var fs = []func(int) error{one, two}\nfunc Map[T, U any](xs []T, f func(T) U) []U { return nil }\n'),
                          [('iface', 2, 4, 3), ('st', 5, 7, 0), ('Map', 9, 9, 2)])
 
+    def test_go_type_parameters(self):
+        self.assertEqual(found('.go', 'package a\nfunc (l List[E]) apply[P any](f func(E) P) List[P] {\n\treturn nil\n}\n'
+                                      'func Map[T, U any](s []T, f func(T) U) []U {\n\treturn nil\n}\n'),
+                         [('apply', 2, 4, 1), ('Map', 5, 7, 2)])
+
     def test_go_parameters_after_a_receive_only_channel(self):
         self.assertEqual(found('.go', 'package a\nfunc w(in <-chan int, out chan<- int, n int) {\n}\n'), [('w', 2, 3, 3)])
 

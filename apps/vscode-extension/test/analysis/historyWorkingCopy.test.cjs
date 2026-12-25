@@ -87,7 +87,7 @@ async function filesOfHead(repo, base, target = repo) {
     const sha = git(repo, 'rev-parse', 'HEAD');
     const source = { id: 'head', kind: 'gitRef', refType: 'commit', refName: sha, commitSha: sha, label: 'HEAD' };
     const service = new GitRepositoryService(target, path.join(base, 'snapshots-head'));
-    const relative = path.relative(repo, target) || '.';
+    const relative = path.relative(repo, target).split(path.sep).join('/') || '.';
     const index = new GitTimelineBlobIndex(repo, relative, 'directory', true);
     try {
         const { targetPath, warnings } = await service.materialize(source);

@@ -974,7 +974,7 @@ class BraceParser:
                     return self._make(self._qualified(word), item, group, item)
             if lang.name == 'Go' and rest and isinstance(rest[0], Group):
                 if len(rest) > 2 and not isinstance(rest[1], Group) and self.t[rest[1]].kind == 'id' \
-                        and isinstance(rest[2], Group) and self.text(rest[2]) == '()':
+                        and self._first_group(rest[2:4]) == '()':
                     rest = rest[1:]                # method receiver `func (r *T) Name(`
                 else:                              # a function literal, separate like Lizard does
                     name = self._assigned_name(items[:pos]) or '(anonymous)'
@@ -1040,6 +1040,11 @@ class BraceParser:
                 trailer = [self.t[i] for i in self._flat(after)] or None
             return self._make(self._qualified(name), name_index, group, start, trailer)
         return None
+
+    def _first_group(self, items: list) -> str:
+        """`()` for `(a int)` and for `[P any](a P)`, whose type parameters come before."""
+        kinds = [self.text(i) if isinstance(i, Group) else '' for i in items]
+        return kinds[1] if kinds[0] == '[]' and len(kinds) > 1 else kinds[0]
 
     def _symbol_name(self, items: list) -> tuple | None:
         """A function named by an operator: (its text, index of its first token, its parameters)."""
