@@ -75,6 +75,10 @@ function loadSandbox() {
     QueryJson.prototype.update = function () {
         queryJsonUpdates.push(Object.assign({}, this.data));
     };
+    // As BabiaXR 1.5.0 has it: whatever answers is set.
+    QueryJson.prototype.getJSON = async function (url) {
+        this.notiBuffer.set(await this.answers[url]);
+    };
     const sandbox = {
         console: { log() {}, warn() {}, error() {}, table() {} },
         setTimeout(callback, delay) {
@@ -154,6 +158,28 @@ test('installing the Babia compatibility twice does not wrap twice', () => {
     assert.equal(testing.installBabiaAxisLineCompat(sandbox.AFRAME).length, 0);
     assert.equal(sandbox.AFRAME.components['babia-axis-x'].Component.prototype.init, initBefore);
     assert.equal(testing.installBabiaQueryJsonCompat(sandbox.AFRAME), false);
+});
+
+test('a data file that arrives after a newer one was asked for is dropped', async () => {
+    const { sandbox } = loadSandbox();
+    const { Component } = sandbox.AFRAME.components['babia-queryjson'];
+    const producer = (answers) => Object.assign(new Component(), {
+        notiBuffer: { set(rows) { this.data = rows; } },
+        answers,
+    });
+    const slow = {};
+    slow.promise = new Promise((resolve) => { slow.answer = resolve; });
+    const frames = producer({ 'five.json': slow.promise, 'one.json': Promise.resolve(['commit 1']) });
+    const five = frames.getJSON('five.json');
+    await frames.getJSON('one.json');
+    assert.deepEqual(frames.notiBuffer.data, ['commit 1']);
+    slow.answer(['commit 5']);
+    await five;
+    assert.deepEqual(frames.notiBuffer.data, ['commit 1'], 'the chart keeps the last one asked for');
+    // Each producer has its own turn.
+    const other = producer({ 'x.json': Promise.resolve(['x']) });
+    await other.getJSON('x.json');
+    assert.deepEqual(other.notiBuffer.data, ['x']);
 });
 
 test('a resized axis asks its chart containment for one re-fit after the burst', () => {

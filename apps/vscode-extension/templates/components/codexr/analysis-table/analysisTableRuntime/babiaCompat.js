@@ -92,6 +92,27 @@
     return patched;
   }
 
+  // Babia sets whatever file answers, in the order they answer: a movie frame,
+  // a drilled folder or a re-analysis asked for first and answered last stayed
+  // on the table under the title of the newer one. Only the last request of
+  // each producer reaches its charts.
+  function installBabiaLastRequestWins(proto) {
+    if (typeof proto.getJSON !== 'function') { return; }
+    var originalGetJSON = proto.getJSON;
+    proto.getJSON = function (url) {
+      var component = this;
+      var request = component.__codexrRequest = (component.__codexrRequest || 0) + 1;
+      // The original, with a NotiBuffer that asks first.
+      var reader = Object.create(component);
+      reader.notiBuffer = {
+        set: function (rows) {
+          if (request === component.__codexrRequest) { component.notiBuffer.set(rows); }
+        }
+      };
+      return originalGetJSON.call(reader, url);
+    };
+  }
+
   // `babia-queryjson` with neither `data` nor `url` fetches the empty URL,
   // i.e. the scene page itself, and fails parsing it as JSON. Generated
   // scenes declare the row slice that way on purpose: an EMPTY producer, so
@@ -113,6 +134,7 @@
     };
     patchedUpdate[BABIA_COMPAT_PATCH_FLAG] = true;
     proto.update = patchedUpdate;
+    installBabiaLastRequestWins(proto);
     return true;
   }
 
