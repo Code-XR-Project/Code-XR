@@ -106,6 +106,7 @@
   }
 
   function disposeComparisonGeometry(clearResult) {
+    state.drawGeneration += 1;
     // Babia leaves a removed chart component subscribed to its data producer,
     // so a discarded comparison chart repaints itself on the next push. Release
     // both before dropping the root.
@@ -140,6 +141,7 @@
 
   function releaseComparisonOnLeave() {
     state.loadGeneration += 1;
+    state.drawGeneration += 1;
     if (state.result && refs.comparisonRoot?.isConnected) {
       parkComparisonGeometry();
       return;
@@ -218,8 +220,8 @@
               state.result,
               state.payloads.left,
               state.payloads.right
-            ).then(function () {
-              closePanel();
+            ).then(function (drawn) {
+              if (drawn) { closePanel(); }
             });
           }
           return applySharedState({

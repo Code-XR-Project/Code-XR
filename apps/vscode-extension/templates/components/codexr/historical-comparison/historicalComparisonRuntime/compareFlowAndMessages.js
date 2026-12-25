@@ -226,11 +226,20 @@
       } else {
         await renderComparison(result, datasets[0], datasets[1]);
       }
+      // Drawing takes seconds: the person may be in another analysis by now,
+      // and the panel is that one's.
+      if (
+        loadGeneration !== state.loadGeneration
+        || !isHistoricalModeActiveOrActivating()
+      ) {
+        return;
+      }
       // The datasets are on screen: the loading text must not stay (HIST-10).
       setStatus('', 'info');
       closePanel();
     } catch (error) {
-      if (signal?.aborted) { return; }
+      // An older load that fails says nothing about the comparison asked for since.
+      if (signal?.aborted || loadGeneration !== state.loadGeneration) { return; }
       setStatus(error && typeof error.message === 'string' ? error.message : String(error), 'error');
       if (options?.rethrow) { throw error; }
     }
