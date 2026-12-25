@@ -254,6 +254,24 @@ class ModuleNameTests(ImportFormsCase):
             "tsconfig.node.json": "{}", "src/main.ts": "import '#ui/button';\n", "src/ui/button.ts": "",
         }, "src/main.ts"), {"src/ui/button.ts"})
 
+    def test_aliases_that_only_the_bundler_knows(self):
+        """Vite, webpack, Nuxt and SvelteKit, without a tsconfig.json; each application of a repository has its own."""
+        source = ("import App from '@/App.vue';\nimport '@/router';\nimport '~/store';\nimport { get } from '$lib/api.js';\n"
+                  "import H from '@components/Header';\nimport { x } from '@mui/material';\n")
+        app = {"main.js": source, "views/router.js": "", "App.vue": "", "router/index.js": "", "store.js": "", "lib/api.js": "",
+               "components/Header.vue": "", "material.js": ""}
+        files = {f"apps/{name}/src/{file}": text for name in "ab" for file, text in app.items()}
+        for name in "ab":
+            self.assertEqual(self.edges_to(files, f"apps/{name}/src/main.js"), {"@mui", *(
+                f"apps/{name}/src/{file}" for file in (
+                    "App.vue", "router/index.js", "store.js", "lib/api.js", "components/Header.vue"))})
+
+    def test_the_imports_of_a_package_json(self):
+        self.assertEqual(self.edges_to({
+            "package.json": '{"name": "shop", "imports": {"#lib/*": "./src/lib/*.js", "#db": {"node": "./src/db.js"}}}',
+            "src/main.js": "import '#lib/tax';\nimport '#db';\nimport '#other';\n", "src/lib/tax.js": "", "src/db.js": "",
+        }, "src/main.js"), {"src/lib/tax.js", "src/db.js", "#other"})
+
     def test_an_include_reaches_the_header_and_not_the_source_beside_it(self):
         files = {
             "src/server.c": '#include "sds.h"\n#include "util.h"\n#include "config.h"\n#include <string.h>\n#include <vector>\n',
