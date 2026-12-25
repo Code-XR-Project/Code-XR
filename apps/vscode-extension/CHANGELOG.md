@@ -427,6 +427,8 @@
 - **Deleted screens**: a screen that is deleted while somebody shares on it no longer comes back empty for the others.
 - **The last slide**: guests of the internet link always end on the slide that is being shown, also after two quick changes.
 - **Your name and avatar** stay as you left them when you change one in a window and the other in another.
+- **The same buildings for everybody**, also when somebody changes a field right before the analysis changes.
+- **`/code-xr` with a new look** says that the internet link of the scene ends, before (`config`) and after.
 - **Sound after a phone call**: on an iPhone or iPad, the voices of the room, the AI, the microphone and a shared screen sound again after a call, Siri or another app took the sound. Before, the page stayed silent until it was loaded again.
 - **Names with `$`** in files and projects are written as they are in the scene (#1241).
 - **Refresh of the BabiaXR examples** works, and a stored visualization whose server fails no longer says that it was launched (#1241).

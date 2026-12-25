@@ -61,6 +61,9 @@ function describeInternet(share: ShareStatus): string {
     ].join('\n');
 }
 
+/** A setting of the look needs another scene, and a link leads to one scene only (#1431). */
+export const SHARE_WILL_END = 'The scene is shared on the internet: that /code-xr makes a new one, so the link ends and who is inside goes out.';
+export const SHARE_ENDED = 'It is a new scene, with your last settings. The one before was shared on the internet: its link has ended and who was inside is out. /code-xr share internet on makes a new link.';
 const NOT_ON_INTERNET = 'The scene is not shared on the internet.';
 
 /** What the person has to know about the certificate. */

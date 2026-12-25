@@ -112,6 +112,7 @@
       apply: function (entry) { return applySharedMapping(contextId, entry); },
       describe: function () { return 'changed the chart or its axes'; }
     });
-    // Not while the analysis is still being put on the table.
-    setTimeout(sharedMappings[contextId].retry, 0);
+    // Not while the analysis is still being put on the table. All of it, also what this page took
+    // before: a pick it was still checking when the analysis changed is not in its profile (#1430).
+    setTimeout(sharedMappings[contextId].reapply, 0);
   }
