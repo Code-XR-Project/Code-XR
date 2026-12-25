@@ -265,17 +265,24 @@ class _BooleanSequences:
         return begins
 
 
-def conditional_operators(lang: Language, tokens: list[Token]) -> set[int]:
-    """The `?` tokens of a file that are the conditional operator (by id). From the whole file: a function
-    does not own the tokens of the functions inside it, and `a ? () => b : c` would be left as `a ? : c`."""
-    if not lang.ternary:
-        return set()
-    return {id(token) for index, token in enumerate(tokens)
-            if token.text == '?' and token.kind == 'op' and is_ternary(lang, tokens, index)}
+class ConditionalOperators:
+    """Tells whether a `?` is the conditional operator. From the whole file: a function does not own the tokens
+    of the functions inside it, and `a ? () => b : c` would be left as `a ? : c`. Only the ones of a function are
+    looked at: in a class of 4,000 `string? Name { get; set; }` each search goes to the end of the class."""
+
+    def __init__(self, lang: Language, tokens: list[Token]):
+        self.lang = lang
+        self.tokens = tokens
+        self.index_of = {id(token): index for index, token in enumerate(tokens)
+                         if token.text == '?' and token.kind == 'op'} if lang.ternary else {}
+
+    def __contains__(self, token: Token) -> bool:
+        index = self.index_of.get(id(token))
+        return index is not None and is_ternary(self.lang, self.tokens, index)
 
 
-def cognitive_complexity(lang: Language, items: list[tuple[Token, int]], conditionals: set[int]) -> int:
-    """`conditionals`: what conditional_operators() finds in the file."""
+def cognitive_complexity(lang: Language, items: list[tuple[Token, int]], conditionals: ConditionalOperators) -> int:
+    """`conditionals`: the ones of the file."""
     tokens = [token for token, _ in items]
     total = 0
     sequences = _BooleanSequences(lang, tokens)
@@ -295,7 +302,7 @@ def cognitive_complexity(lang: Language, items: list[tuple[Token, int]], conditi
                 total += 1
             continue
         if token.kind == 'op':
-            if id(token) in conditionals:
+            if token in conditionals:
                 sequences.cut()
                 total += 1 + level
             continue
