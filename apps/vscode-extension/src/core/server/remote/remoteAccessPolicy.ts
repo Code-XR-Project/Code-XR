@@ -1,4 +1,6 @@
 import * as http from 'http';
+import * as net from 'net';
+import { isLoopbackAddress } from '../analysis/editorNavigation';
 import { RemoteSessionAuthority } from '../../remote-access/remoteSessionAuthority';
 
 /**
@@ -57,6 +59,28 @@ export function isOwnOrigin(req: http.IncomingMessage): boolean {
     return !!host && hostKey(parsed.host) === hostKey(host);
 }
 
+/** Endings that only name something on this computer or its network. */
+const PRIVATE_NAME = /\.(localhost|local|internal|lan|home|arpa|test)$/;
+
+/**
+ * A page behind a public name made to point at this computer (DNS
+ * rebinding): for the browser the scene is then that site's own, so no
+ * `Origin` tells it apart, and only the name it asked for does (#1256).
+ * A proxy the person runs has a public name too, but not this server's port.
+ * Over HTTPS the browser already refuses a name the certificate is not for.
+ */
+export function isReboundName(req: http.IncomingMessage): boolean {
+    if ('encrypted' in req.socket || !isLoopbackAddress(req.socket.remoteAddress)) {
+        return false;
+    }
+    const match = /^([^:[\]]+)(?::(\d+))?$/.exec(String(req.headers.host || '').toLowerCase().trim());
+    const name = match?.[1].replace(/\.$/, '') ?? '';
+    if (!name.includes('.') || net.isIP(name) || PRIVATE_NAME.test(name)) {
+        return false;
+    }
+    return Number(match?.[2] ?? 80) === req.socket.localPort || !FORWARDING_HEADERS.some((header) => req.headers[header] !== undefined);
+}
+
 /**
  * Authorization policy for requests arriving through the public tunnel.
  * Local requests are always allowed; remote ones need a server-issued session.
@@ -89,8 +113,7 @@ export class RemoteAccessPolicy {
         if (!isOwnOrigin(req)) {
             return false;
         }
-        return !this.isRemoteRequest(req)
-            || !!this.authority.resolveCookie(req.headers.cookie);
+        return !this.isRemoteRequest(req) ? !isReboundName(req) : !!this.authority.resolveCookie(req.headers.cookie);
     }
 
     /**

@@ -25,7 +25,7 @@ import { GuestView } from './remote/guestView';
 import { withCurrentScenePreferences } from '../charts/scenePreferences';
 import { SCENE_PREFERENCES_MESSAGE } from './analysis/scenePreferencesPush';
 import { contentTypeOf, localLibraryFileOf, localSceneLibrariesEnabled, readLocalLibrary, rewriteSceneLibraryUrls } from './http/localSceneLibraries';
-import { isOwnOrigin, RemoteAccessPolicy } from './remote/remoteAccessPolicy';
+import { isOwnOrigin, isReboundName, RemoteAccessPolicy } from './remote/remoteAccessPolicy';
 import { RemotePairingApi } from './remote/remotePairingApi';
 import { CollaborationSessionApi } from './collaboration/collaborationSessionApi';
 import { VisitorNames } from './collaboration/visitorName';
@@ -561,6 +561,11 @@ export class HttpServer {
         }
         
         logger.debug(() => `${method} ${safeRequestUrl} - Processing request`);
+
+        if (!this.policy.isRemoteRequest(req) && isReboundName(req)) {
+            sendErrorResponse(res, 403, 'Open this scene at localhost, or with the link its host shares.');
+            return;
+        }
 
         if (!this.isLocal(req) && this.expelled.refuse(req, res)) {
             return;

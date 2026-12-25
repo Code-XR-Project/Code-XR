@@ -84,6 +84,21 @@ test('another site open in this browser cannot read the scene nor act on it', ()
     }
 }));
 
+test('a public name that points at this computer opens nothing (DNS rebinding)', () => withScene(async ({ port }) => {
+    const rebound = `evil.example:${port}`;
+    assert.equal((await request(port, '/data.json', { host: rebound })).status, 403);
+    // The page behind that name may add any header but Host to what it asks.
+    assert.equal((await request(port, '/data.json', { host: rebound, 'x-forwarded-for': '203.0.113.9' })).status, 403);
+    for (const socket of ['/codexr-room', '/codexr-broadcast', '/codexr-live']) {
+        assert.notEqual(await upgrade(port, socket, { host: rebound, origin: `http://${rebound}` }), 'open', socket);
+    }
+    // The names of this computer, and a proxy the person runs, which says so.
+    for (const headers of [{ host: `localhost:${port}` }, { host: `127.0.0.1:${port}` }, { host: `[::1]:${port}` }, { host: `my-pc:${port}` }, { host: `my-pc.local:${port}` }, { host: `shop.localhost:${port}` }, { host: 'words.ngrok.app', 'x-forwarded-for': '203.0.113.9' }]) {
+        assert.equal((await request(port, '/data.json', headers)).status, 200, headers.host);
+    }
+    assert.equal(await upgrade(port, '/codexr-room', { host: `localhost:${port}`, origin: `http://localhost:${port}` }), 'open');
+}));
+
 test('an address no browser would write is refused, and the server goes on', () => withScene(async ({ port }) => {
     const host = `localhost:${port}`;
     const thrown = [];
