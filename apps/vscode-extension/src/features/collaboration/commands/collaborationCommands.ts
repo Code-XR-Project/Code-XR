@@ -56,7 +56,7 @@ export function getCollaborationCommandRegistrations(
                     await vscode.commands.executeCommand('codeXR.collaboration.setName');
                     return;
                 }
-                await manager.updateProfile({ ...current, identityMode: selection.mode });
+                await manager.updateProfile({ identityMode: selection.mode });
                 refresh();
             },
         },
@@ -78,7 +78,6 @@ export function getCollaborationCommandRegistrations(
                     return;
                 }
                 await manager.updateProfile({
-                    ...current,
                     identityMode: 'custom',
                     customName: sanitizeCollaborationName(value),
                 });
