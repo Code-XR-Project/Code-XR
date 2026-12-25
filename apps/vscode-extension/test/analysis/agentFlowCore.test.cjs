@@ -78,6 +78,7 @@ test('the commands of a line count in their order', () => {
     assert.deepEqual(classifyShellCommand('touch x.ts && rm x.ts'), { kind: 'execute', paths: [] });
     assert.deepEqual(classifyShellCommand('rm a.ts && git checkout a.ts'), { kind: 'execute', paths: [] });
     assert.deepEqual(classifyShellCommand('rm a.ts b.ts; git restore -- a.ts').deleted, ['b.ts']);
+    assert.deepEqual(classifyShellCommand('git rm old/a.ts && git checkout HEAD -- old'), { kind: 'execute', paths: [] });
     assert.deepEqual(classifyShellCommand('rm a.ts && cat > a.ts <<E\nx\nE'), { kind: 'write', paths: ['a.ts'] });
     // An earlier line may have made it: the removal counts.
     assert.deepEqual(classifyShellCommand("cat > t.cjs <<'E'\nx\nE\nnode t.cjs; rm t.cjs").deleted, ['t.cjs']);
@@ -108,6 +109,14 @@ test('a file replaced by an edited copy of itself is not a new one (#1372)', () 
         assert.deepEqual(classifyShellCommand(line).created, ['b.ts'], line);
     }
     assert.deepEqual(classifyShellCommand('ls src/x; touch src/x/b.ts').created, ['src/x/b.ts']);
+});
+
+test('PowerShell writes to its file, not to its text, and a folder may end in a backslash (#1372)', () => {
+    const paths = (line) => classifyShellCommand(line).paths;
+    assert.deepEqual(paths(`Set-Content $p "import x from './y.ts'"`), []);
+    assert.deepEqual(paths('Out-File -Width 500 out/p.txt'), ['out/p.txt']);
+    assert.deepEqual(paths(`Set-Content -Value 'x.y' -Path a.ts`), ['a.ts']);
+    assert.deepEqual(classifyShellCommand('Move-Item src\\a.ts lib\\ -Force').created, ['lib/a.ts']);
 });
 
 test('a line of thousands of commands is read at once, and an odd one never throws (#1372)', () => {
@@ -151,6 +160,10 @@ test('a folder reached by a variable, by ~ or in a loop is known (#1370)', () =>
     removes('$f = "src/a.ts"; foreach ($f in $files) { Remove-Item $f }');
     removes('d=x; for d in y z; do rm $d/a.ts; done');
     removes('R=x; read R; rm $R/a.ts');
+    removes('F=a.ts; rm $F; F=b.ts; rm $F', 'a.ts', 'b.ts');
+    removes('D=a; [ -d b ] && D=b; rm $D/x.ts; D=c; rm $D/y.ts', 'c/y.ts');
+    removes('D=a; (D=b; npm test); rm $D/x.ts');
+    removes('D=src; rm ${D}/{a,b}.ts', 'src/a.ts', 'src/b.ts');
     removes('R=x node run.js; rm $R/a.ts');
     removes('cd $DIR && rm a.ts');
     removes('pushd apps; pushd x; popd; popd; rm a.ts', 'a.ts');

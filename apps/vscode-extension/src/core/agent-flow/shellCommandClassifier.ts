@@ -220,6 +220,13 @@ export function classifyShellCommand(command: string, cwd?: string): ClassifiedC
     return { kind: 'execute', paths: [] };
 }
 
+/** The names of the files a line wrote and then removed: they may have been there before it, or not. */
+export function scratchNames(command: string): Set<string> {
+    const effects = new LineEffects();
+    for (const part of simpleCommands(command)) { effects.add(effectsOf(part)); }
+    return new Set(effects.maybeOwn.map(baseName));
+}
+
 /** Where a search looked. Its pattern (`backend\.utils\.validation`) and the tests of a `find` are not paths. */
 function searchedPlaces(name: string, args: string[]): string[] {
     if (GREP_COMMANDS.has(name)) { return grepOperands(args).paths; }
@@ -282,7 +289,14 @@ function pathsUnder(dir: string, words: string[]): string[] {
 }
 
 /** PowerShell parameters whose value is not a file (`Set-Content a.ts -Value "x.y"`). */
-const VALUE_PARAMETERS = /^-(value|encoding|itemtype|type|filter|include|exclude|erroraction|pattern|totalcount|head|tail)$/i;
+const VALUE_PARAMETERS = /^-(value|encoding|itemtype|type|filter|include|exclude|erroraction|pattern|width|totalcount|head|tail)$/i;
+
+/** What a `Set-Content` writes to: its `-Path`, or what it is given first; the next one is the text. */
+function powershellTarget(args: string[]): string[] {
+    const named = args.findIndex((word) => /^-(path|literalpath|filepath)$/i.test(word));
+    if (named >= 0) { return args.slice(named + 1, named + 2); }
+    return args.filter((word, i) => word && !word.startsWith('-') && !VALUE_PARAMETERS.test(args[i - 1] ?? '')).slice(0, 1);
+}
 
 /** Plain operands: no flags, no variables, no globs (a glob names no file we can know). */
 function operandsOf(args: string[]): string[] {
@@ -332,6 +346,8 @@ const POWERSHELL_WRITE_COMMANDS = new Set(['set-content', 'add-content', 'out-fi
 
 /** Commands that fail without their input. `ls`, `cat` or `git log` may only ask whether a file is there. */
 const NEEDY_COMMANDS = new Set(['sed', 'awk', 'jq', 'yq', 'sort', 'perl']);
+/** What they are given is text, and not what they read into their output (`grep -v x a.ts > b.ts`). */
+const TALKING_COMMANDS = new Set(['echo', 'printf', 'write-output', 'write-host']);
 
 /**
  * What one simple command did to files. Every command that changes the tree
@@ -344,8 +360,9 @@ function effectsOf(command: SimpleCommand): FileEffects {
         const { name, args, dir } = commandName(command.words);
         const operands = operandsOf(args);
         FILE_EFFECTS.find((entry) => entry.names.has(name))?.apply(operands, args, own);
-        if (NEEDY_COMMANDS.has(name)) { own.needed.push(...withoutScript(name, operands, args).filter(looksLikePath)); }
+        if (NEEDY_COMMANDS.has(name) || command.outputs.length > 0 && !TALKING_COMMANDS.has(name)) { own.needed.push(...withoutScript(name, operands, args).filter(looksLikePath)); }
         own.staged = ['git-rm', 'git-mv'].includes(name) || name === 'git' && ['add', 'commit'].includes(args[0]);
+        own.fromCommit = ['git-checkout', 'git-restore'].includes(name) && namesCommit(args);
         for (const list of ['written', 'created', 'deleted', 'restored', 'cleared', 'needed'] as const) {
             own[list] = pathsFrom(command.dir, own[list].map((path) => under(dir, path)));
         }
@@ -383,7 +400,7 @@ const FILE_EFFECTS: Array<{ names: Set<string>; apply: (operands: string[], args
     },
     { names: CREATE_COMMANDS, apply: (operands, _args, effects) => { effects.created.push(...operands.filter(looksLikePath)); } },
     { names: WRITE_COMMANDS, apply: (operands, _args, effects) => { effects.written.push(...operands.filter(looksLikePath)); } },
-    { names: POWERSHELL_WRITE_COMMANDS, apply: (operands, _args, effects) => { effects.written.push(...operands.slice(0, 1).filter(looksLikePath)); } },
+    { names: POWERSHELL_WRITE_COMMANDS, apply: (_operands, args, effects) => { effects.written.push(...powershellTarget(args).filter(looksLikePath)); } },
     { names: new Set(['git-checkout', 'git-restore']), apply: (operands, args, effects) => { if (restoresFiles(args)) { effects.restored.push(...operands); } } },
     { names: new Set(['sed']), apply: (operands, args, effects) => { effects.written.push(...sedInPlaceFiles(operands, args)); } },
 ];
@@ -392,6 +409,12 @@ const FILE_EFFECTS: Array<{ names: Set<string>; apply: (operands: string[], args
 function restoresFiles(args: string[]): boolean {
     const staged = args.some((word) => word === '--staged' || word === '-S');
     return !args.some((word) => /^(-b|-B|--orphan)$/.test(word)) && (!staged || args.some((word) => word === '--worktree' || word === '-W'));
+}
+
+/** `git checkout HEAD -- src`: from a commit, what was staged as removed comes back too. */
+function namesCommit(args: string[]): boolean {
+    const [first = ''] = args.filter((word) => word !== '-f' && word !== '-q');
+    return args.indexOf('--') > 0 && !first.startsWith('-') || args.some((word) => /^(-s|--source)/.test(word));
 }
 
 /** `sed -i 's/a/b/' file...` */

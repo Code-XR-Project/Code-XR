@@ -128,6 +128,30 @@ test('the dataset carries the lifecycle per step and per file', () => {
 
 // ---- floors for functions the session removed ---------------------------------
 
+test('what a shell line wrote and removed is told against the files that were there (#1372)', () => {
+    const replay = (commands, base = ['src/a.ts', 'src/b.ts'], baseMeasuredAt = 1000) => {
+        const lines = [{ type: 'user', message: { role: 'user', content: 'do it' } }];
+        commands.forEach((command, i) => lines.push(
+            { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: `t${i}`, name: 'Bash', input: { command } }] } },
+            { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t${i}`, content: '' }] } },
+        ));
+        const text = lines.map((line, i) => JSON.stringify({ cwd: ROOT, sessionId: 's', timestamp: new Date(2000 + i * 1000).toISOString(), ...line })).join('\n');
+        const { events } = parseClaudeCodeTranscript(text);
+        const { dataset } = buildAgentFlowDataset({ root: ROOT, session, events, baseMetrics: base.map((file) => ({ path: file, loc: 10 })), baseMeasuredAt, revision: 1 });
+        return dataset.files.map((file) => `${file.path}${file.existed ? '' : ' new'}${file.deleted ? ' deleted' : ''}`).sort();
+    };
+    const scratch = "cat > t.mjs <<'E'\nx\nE\nnode t.mjs; rm t.mjs";
+    assert.deepEqual(replay([scratch, scratch]), ['src/a.ts', 'src/b.ts'], 'a file of the line alone');
+    assert.deepEqual(replay([scratch], ['t.mjs']), ['t.mjs deleted'], 'one that was there');
+    assert.deepEqual(replay(["cat > t.mjs <<'E'\nx\nE", 'echo 1 >> t.mjs; rm t.mjs']).filter((file) => file.startsWith('t.')), ['t.mjs deleted'], 'one of an earlier step');
+    for (const copy of ['sed s/x/y/ src/a.ts > src/t.ts && mv src/t.ts src/a.ts', 'python gen.py > new.ts && mv new.ts src/a.ts',
+        '{ echo x; cat src/a.ts; } > t.ts && mv t.ts src/a.ts', 'rm -f src/a.ts && cp src/b.ts src/a.ts']) {
+        assert.deepEqual(replay([copy]), ['src/a.ts', 'src/b.ts'], copy);
+    }
+    assert.deepEqual(replay(['mv src/b.ts src/a.ts']), ['src/a.ts', 'src/b.ts deleted']);
+    assert.deepEqual(replay(['cp src/b.ts src/c.ts'], undefined, 9e6), ['src/a.ts', 'src/b.ts', 'src/c.ts new']);
+});
+
 test('functions are recognised on the lines that define them, in any language', () => {
     for (const [line, name] of [
         ['function render(a) {', 'render'], ['export async function load() {', 'load'], ['def parse(self, text):', 'parse'],
