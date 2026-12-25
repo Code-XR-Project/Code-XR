@@ -234,6 +234,18 @@ test('#1164 without Code-XR\'s voice downloaded the answer is only shown, and th
     assert.equal((await speaker.speak('Hola, ya está.', 'es')).spoken, true);
 });
 
+test('#1373 the whole answer is read: a sentence without an end is cut at its commas, and a file name is not', () => {
+    const { speechChunks } = runtime.__testing;
+    const list = Array.from({ length: 30 }, (_, index) => `the file number ${index} of the list, that was changed today`).join(', ');
+    for (const text of [list, 'a'.repeat(450), `${'word '.repeat(90)}end`, list.replaceAll(',', '')]) {
+        const chunks = speechChunks(text);
+        assert.ok(chunks.length > 1 && chunks.every((chunk) => chunk.length <= 200), 'what the voice takes');
+        assert.equal(chunks.join('').replace(/\s/g, ''), text.replace(/\s/g, ''));
+    }
+    assert.ok(speechChunks(list).slice(0, -1).every((chunk) => chunk.endsWith(',')));
+    assert.deepEqual(plain(speechChunks('I read sessionStores.ts. Version 1.3.0 is "ready." Done!', 30)), ['I read sessionStores.ts.', 'Version 1.3.0 is "ready."', 'Done!']);
+});
+
 test('#1164 the answer is read in the language it is written in, sentence by sentence and in order', async () => {
     assert.equal(runtime.__testing.answerLanguage('He cambiado el archivo y ya están las pruebas.', 'en'), 'es');
     assert.equal(runtime.__testing.answerLanguage('I changed the file and the tests pass.', 'es'), 'en');

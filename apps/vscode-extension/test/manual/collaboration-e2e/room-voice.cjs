@@ -239,7 +239,9 @@ async function inHeadset(mailbox) {
   await people.host.screenshot({ path: path.join(shots, 'room-voice-prompt-headset.png') });
   await said;
   await until('the prompt is sent from the headset', () => mailbox.take(CHAT.id), 20000);
+  // It draws again when it leaves, which takes the sound of this check its time.
   await exitHeadset(people.host);
+  await draw(false);
 }
 
 /** The LAN guest beside the host's computer, whose loudspeakers their microphone hears louder than they sound. */

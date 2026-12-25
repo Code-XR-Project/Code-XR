@@ -85,7 +85,7 @@ async function withScene(t, run) {
         const server = new HttpServer({ port, host: '127.0.0.1', staticRoot: templatesRoot(), extensionContext: context });
         await server.start();
         try {
-            await run({ port, server, profiles, nameOf: (id) => server.getConnectedParticipants().find((person) => person.peerId === id)?.displayName });
+            await run({ port, server, profiles, requireOut, nameOf: (id) => server.getConnectedParticipants().find((person) => person.peerId === id)?.displayName });
         } finally {
             await server.stop();
             profiles.dispose();
@@ -391,6 +391,31 @@ test('#1341 the same device is written down once', () => {
     const people = expelled.list();
     expelled.letBackIn(people[0].id);
     assert.deepEqual([people.length, expelled.has(device)], [1, false]);
+});
+
+test('#1376 a guest who was given the role can be removed from the lists of the host; the page of this computer cannot', async (t) => withScene(t, async ({ port, server, requireOut }) => {
+    const { isRemovable } = requireOut('core/collaboration/connectedParticipant.js');
+    const me = await browser(port).enter();
+    const evas = fromNetwork(port);
+    await evas.ask('/');
+    const eva = await evas.enter();
+    const removable = () => server.getConnectedParticipants().filter(isRemovable).map((person) => person.peerId);
+    assert.deepEqual(removable(), [eva.id]);
+    me.send('host-transfer', { peerId: eva.id });
+    await until(() => server.getConnectedParticipants().find((person) => person.peerId === eva.id).role === 'host', 'she has it');
+    assert.ok(removable().includes(eva.id));
+    assert.deepEqual(server.removeParticipant(eva.id), { removed: true, keptOut: true });
+    await until(() => server.getConnectedParticipants().every((person) => person.role === 'host'), 'the role comes back to this computer');
+    assert.deepEqual(removable(), []);
+}));
+
+test('#1375 the room says something now and then, so that a page knows it is alive', async (t) => {
+    t.mock.timers.enable({ apis: ['setInterval'] });
+    await withScene(t, async ({ port }) => {
+        const me = await browser(port).enter();
+        t.mock.timers.tick(25_000);
+        await until(() => me.of('heartbeat').length === 1, 'a heartbeat');
+    });
 });
 
 test('#1338 a server that runs out of files goes on, and can still be stopped', async (t) => withScene(t, async ({ port, server }) => {

@@ -360,6 +360,47 @@
       return shared.socketAttempt;
     }
 
+    // Two heartbeats of the server and a margin (webSocketEndpoint.ts).
+    const ROOM_SILENCE_MS = 60_000;
+
+    /**
+     * What to do with one connection. Without the watchdog a page went on
+     * "connected" to a computer that slept or a Wi-Fi out of reach (#1375); a
+     * dead connection may take minutes to say that it closed, so it is not waited for.
+     */
+    function followSocket(socket) {
+      let over = false;
+      let watchdog = null;
+      function closed(code) {
+        win.clearTimeout(watchdog);
+        if (over) {
+          return;
+        }
+        over = true;
+        win.console?.warn?.('[Code-XR Fix][Collab] socket closed (code', code, ')');
+        // #1164: counted for the voice, which says when its answer was lost to a dropped connection.
+        shared.closes = (shared.closes || 0) + 1;
+        shared.lastCloseCode = typeof code === 'number' ? code : null;
+        shared.joinedRoom = false;
+        if (shared.socket === socket) {
+          shared.socket = null;
+        }
+        setConnectionStatus(shared.kicked ? 'removed' : shared.sessionEnded ? 'ended' : 'disconnected');
+        scheduleReconnect();
+      }
+      return {
+        closed: closed,
+        isOver: function () { return over; },
+        heard: function () {
+          win.clearTimeout(watchdog);
+          watchdog = win.setTimeout(function () {
+            socket.close();
+            closed();
+          }, ROOM_SILENCE_MS);
+        },
+      };
+    }
+
     async function openSocket() {
       if (
         shared.destroyed
@@ -392,7 +433,9 @@
       const socket = new win.WebSocket(url);
       shared.socket = socket;
       socket.binaryType = 'arraybuffer';
+      const connection = followSocket(socket);
       socket.onopen = function () {
+        connection.heard();
         shared.reconnectAttempts = 0;
         shared.joinedRoom = false;
         shared.snapshotReady = false;
@@ -404,6 +447,10 @@
         });
       };
       socket.onmessage = function (event) {
+        if (connection.isOver()) {
+          return;
+        }
+        connection.heard();
         // #367: the only binary messages are somebody's voice.
         if (typeof event.data !== 'string') {
           shared.binaryListener?.(event.data);
@@ -426,18 +473,12 @@
         }
       };
       socket.onclose = function (event) {
-        win.console?.warn?.('[Code-XR Fix][Collab] socket closed (code', event?.code, ')');
-        // #1164: counted for the voice, which says when its answer was lost to a dropped connection.
-        shared.closes = (shared.closes || 0) + 1;
-        shared.lastCloseCode = typeof event?.code === 'number' ? event.code : null;
-        shared.joinedRoom = false;
-        if (shared.socket === socket) {
-          shared.socket = null;
-        }
-        setConnectionStatus(shared.kicked ? 'removed' : shared.sessionEnded ? 'ended' : 'disconnected');
-        scheduleReconnect();
+        connection.closed(event?.code);
       };
       socket.onerror = function () {
+        if (connection.isOver()) {
+          return;
+        }
         if (shared.socket === socket) {
           shared.socket = null;
         }

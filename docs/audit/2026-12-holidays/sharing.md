@@ -74,6 +74,31 @@ Checked with nothing found: 34 addresses with 6 methods as this computer, a visi
 
 Known and left: an admitted guest who wanted to could fill the memory with things of their own making. The administrator can expel them.
 
+## Round 4: the page, the voice, and what "off" leaves open
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1360 | The local network opened again after it was turned off (VS Code with several servers, `/code-xr share off` while busy) | `servers/lanLinks`, `agent-kit/headsetAccess` |
+| #1361 | Opening a second scene of the same computer put a headset out of the first | `servers/lanLinks` |
+| #1362 | The microphone recorded while the panel said that it could not be opened; it and the shared screen stayed open after being removed | `analysis/roomVoice`, `analysis/screenRelay` |
+| #1363 | Two devices in one real room could howl again after a reconnection | `collaboration/clientRoom` |
+| #1364 | The page of a missing scene showed the folders of the computer to visitors | `servers/lanLinks` |
+| #1373 | The end of a long answer without full stops was never read aloud | `analysis/voiceRuntime` |
+| #1374 | A sound that repeats could silence somebody elsewhere for good | `analysis/roomVoice` |
+
+## Round 5: dead connections and the lists of the host
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1375 | After a cut that nobody announces, a frozen scene that said it was connected | `collaboration/clientRoom`, `servers/peoplePanel` |
+| #1376 | A guest who was made administrator could not be removed from VS Code or the IDE | `servers/peoplePanel`, `ide/codexrServers` |
+| #1377 | An old link said `Unexpected token '<'`; after a tunnel fell, off and on did not share again | `servers/joinInvitation`, `servers/stopEndsShare` |
+| #1378 | A screen that followed somebody stopped after a short cut | `analysis/screenRelay` |
+
+A page that lost its network without a word: before, back 103 seconds after a cut of two minutes, and never when the path loses everything. Now it gives the connection up after 60 seconds of silence (the server speaks every 25) and tries again at once, then every 15 seconds at most. 600 people who come and go and 10 reconnections leave no avatar, ray or cursor in the page.
+
+Seen and not reproduced: a page of this computer without focus sends no position, so after a reconnection its avatar may be missing for the others until somebody clicks the scene.
+
 ## Checked with real browsers
 
 Host, a visitor of the local network and guests through a stand-in for Cloudflare, each with a browser of their own: shared screen with sound, and the people panel complete (codes, names, administrator, expulsion, and that whoever was expelled does not come back with the same link, a new one or by reloading).

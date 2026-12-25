@@ -1,6 +1,7 @@
 import { clipboard } from '../host/desktop.ts';
 import { UnifiedSessionRegistry } from '@codexr/core/analysis/session/sessionRegistry';
 import { COLLABORATION_AVATARS } from '@codexr/core/collaboration/collaborationProfile';
+import { isRemovable } from '@codexr/core/collaboration/connectedParticipant';
 import type { HostDisposable } from '@codexr/core/host/codeXRHost';
 import { getActiveServerRegistry } from '@codexr/core/server/registry/activeServerRegistry';
 import { followRooms } from '@codexr/core/server/registry/roomFollower';
@@ -123,7 +124,7 @@ export class ServersService {
         if (!host || !participant) {
             return { removed: false, reason: 'gone' };
         }
-        if (participant.role === 'host') {
+        if (!isRemovable(participant)) {
             return { removed: false, reason: 'host' };
         }
         if (typeof host.removeParticipant !== 'function') {

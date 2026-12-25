@@ -584,7 +584,14 @@ export class KitRuntime implements AgentActions {
 
     /** `/code-xr` and `/code-xr share` (#1148, #1151, #1181): opens the running scene to the local network too, for who has its link. */
     public openForHeadset(): Promise<LanLink> {
-        return this.enqueue(async () => this.headset.open(this.sceneOrExplain().serverId, this.settings));
+        return this.enqueue(async () => {
+            const { serverId } = this.sceneOrExplain();
+            if (this.settings['network'] === false) {
+                // Asked before `share off`, and its turn came after (#1360).
+                throw new AgentActionError('It was closed to the local network. /code-xr share on opens it.', { expected: true });
+            }
+            return this.headset.open(serverId, this.settings);
+        });
     }
 
     private visitorsOf(scene: RunningScene): boolean {

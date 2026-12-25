@@ -152,6 +152,8 @@
   var APART_SETTLE = 1.2 * RETURN_RATE;
   /** With this much said and nothing back, there is no loudspeaker near. */
   var APART_VOICE = 2.5 * RETURN_RATE;
+  /** The least said to believe that a voice stopped coming back: in silence nothing does. */
+  var APART_SOME = 0.5 * RETURN_RATE;
   var APART_WAIT = 8 * RETURN_RATE;
   /** It was not a device of the session (music that repeats itself): not looked for again in this time. */
   var APART_CALM = 60 * RETURN_RATE;
@@ -203,6 +205,7 @@
     /** Nobody of the session sounds here: `returned`, it was something else. */
     function judgeNobody(returned, silent) {
       if (returned) { calm = APART_CALM; end(); return; }
+      if (trial.voiced < APART_SOME) { end(); return; }
       if (trial.suspects.length === 1) { keep(trial.suspects[0]); end(); return; }
       if (silent) { end(); return; }
       step(0);

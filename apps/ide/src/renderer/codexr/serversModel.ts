@@ -72,9 +72,9 @@ export function participantDetail(participant: ParticipantInfo): string {
     return [participant.role, participant.scope, participant.remoteAddress].filter((part) => part !== '').join(' · ');
 }
 
-/** Only guests can be removed: the host is the person running the server. */
+/** Not the page of this computer while it is the host: the role can be given to a guest (as the core's isRemovable, #1376). */
 export function canRemove(participant: ParticipantInfo): boolean {
-    return participant.role === 'guest';
+    return participant.role !== 'host' || participant.scope !== 'local';
 }
 
 /** The question asked before removing someone, with what it does to them (as in the extension). */
