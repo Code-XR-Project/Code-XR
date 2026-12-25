@@ -163,8 +163,8 @@ export class KitRuntime implements AgentActions {
     /** Which chat the scene follows in Agent Flow. */
     private readonly chats: ChatFollower;
     private ownerSessionId: string | null = null;
-    /** The chats that ended with `/clear` or `/resume`, and the one each window went on with. */
-    private readonly wentOn = new Map<string, string>();
+    /** The chats that ended with `/clear` or `/resume`, when, and the one each window went on with. */
+    private readonly wentOn = new Map<string, { readonly to: string; readonly at: number }>();
     private lastSession: string | null = null;
     private revision = 0;
     private pendingLaunch: ((launch: { url: string; serverId: string }) => void) | null = null;
@@ -188,10 +188,10 @@ export class KitRuntime implements AgentActions {
         this.chats = new ChatFollower({
             target: () => this.scene?.target ?? null,
             context: () => options.followContext?.() ?? {},
-            onOwnChat: async (sessionId) => {
+            onOwnChat: async (sessionId, since) => {
                 // The session asked for by id is the one that started this scene, unless another chat asks.
                 if (!this.project.answeringOther) {
-                    this.ownerSessionId = this.chatNow(sessionId);
+                    this.ownerSessionId = this.chatNow(sessionId, since);
                     await this.publish();
                 }
             },
@@ -390,7 +390,7 @@ export class KitRuntime implements AgentActions {
 
     /** A window of the project goes on under another chat id (`/clear`, `/resume`; #1304). False when the scene is not served here. */
     public async chatGoesOn(from: string, to: string): Promise<boolean> {
-        this.wentOn.set(from, to);
+        this.wentOn.set(from, { to, at: Date.now() });
         // Back in a chat that had ended.
         this.wentOn.delete(to);
         if (!this.scene) {
@@ -404,11 +404,15 @@ export class KitRuntime implements AgentActions {
         return true;
     }
 
-    /** The chat the window of `sessionId` has now: `/clear` may come while its command runs (#1337). */
-    public chatNow(sessionId: string): string {
+    /**
+     * The chat that the window of `sessionId` has now, when it had that one at
+     * `since`: `/clear` may come while its command runs (#1337). What it did
+     * before does not count: a chat that ended can be open again elsewhere.
+     */
+    public chatNow(sessionId: string, since: number): string {
         let now = sessionId;
-        for (let next = this.wentOn.get(now); next !== undefined; next = this.wentOn.get(now)) {
-            now = next;
+        for (let next = this.wentOn.get(now); next && next.at >= since; next = this.wentOn.get(now)) {
+            now = next.to;
         }
         return now;
     }

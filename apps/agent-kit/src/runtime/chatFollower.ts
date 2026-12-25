@@ -11,8 +11,8 @@ export interface ChatFollowerOptions {
     readonly target: () => string | null;
     /** Who is asking, for "the current session". */
     readonly context: () => FollowContext;
-    /** The scene shows the Claude Code session that was asked for by its id. */
-    readonly onOwnChat: (sessionId: string) => Promise<void>;
+    /** The scene shows the Claude Code session that was asked for by its id, at `since`. */
+    readonly onOwnChat: (sessionId: string, since: number) => Promise<void>;
     /** How long to wait for the scene's Agent Flow to come up (ms). */
     readonly sceneTimeoutMs?: number;
     /** How often `followWhenStarted` looks for the chat (ms). */
@@ -29,8 +29,10 @@ const sourcesOf = (target: string): FollowCandidate[] => listAgentTraceSources(t
 export class ChatFollower {
     private readonly options: ChatFollowerOptions;
     private followed: AgentFlowFollowInfo | null = null;
-    /** Waiting for a chat's transcript to appear (followWhenStarted). */
-    private wait: { readonly timer: NodeJS.Timeout; readonly sessionId: string; readonly start: Start } | null = null;
+    /** Chats whose transcript has not appeared, with what to do then: the one asked for, and those that go on after `/clear`. */
+    private readonly waits = new Map<string, { readonly timer: NodeJS.Timeout; readonly start: Start }>();
+    /** The chats the scene is switching to: its Agent Flow can take a while to come up. */
+    private readonly switching = new Map<string, Promise<void>>();
 
     public constructor(options: ChatFollowerOptions) {
         this.options = options;
@@ -47,7 +49,20 @@ export class ChatFollower {
      * scene's room: a page that connects later gets both in the room snapshot
      * it joins with, so it lands in Agent Flow too.
      */
-    public async follow(target: string, follow: string | null, show = true): Promise<void> {
+    public follow(target: string, follow: string | null, show = true): Promise<void> {
+        const switched = this.switchTo(target, follow, show, Date.now());
+        if (follow) {
+            const done = switched.catch(() => undefined).then(() => {
+                if (this.switching.get(follow) === done) {
+                    this.switching.delete(follow);
+                }
+            });
+            this.switching.set(follow, done);
+        }
+        return switched;
+    }
+
+    private async switchTo(target: string, follow: string | null, show: boolean, since: number): Promise<void> {
         const resolution = resolveFollow(follow, sourcesOf(target), this.options.context());
         let summary = describeFollow(resolution);
         let sourceId = resolution.sourceId;
@@ -69,7 +84,7 @@ export class ChatFollower {
         };
         const own = sourceId ? askedById(resolution, follow) : null;
         if (own) {
-            await this.options.onOwnChat(own);
+            await this.options.onOwnChat(own, since);
         }
     }
 
@@ -80,7 +95,12 @@ export class ChatFollower {
      * until it is there, the scene stops, or another chat is asked for.
      */
     public followWhenStarted(sessionId: string): void {
-        this.whenStarted(sessionId, (target, id) => this.follow(target, id));
+        this.stopWaiting();
+        this.whenStarted(sessionId, (target, id) => {
+            // The person asked for this one: whoever went on meanwhile does not take the scene from it.
+            this.stopWaiting();
+            return this.follow(target, id);
+        });
     }
 
     /**
@@ -89,9 +109,16 @@ export class ChatFollower {
      * whatever view it is. One that shows another chat stays with it.
      */
     public goesOn(from: string, to: string): void {
-        if (this.wait?.sessionId === from) {
+        const wait = this.waits.get(from);
+        if (wait) {
             // It ended before its first message, as when /clear is typed twice (#1331).
-            this.whenStarted(to, this.wait.start);
+            this.stopWaitingFor(from);
+            this.whenStarted(to, wait.start);
+            return;
+        }
+        const switched = this.switching.get(from);
+        if (switched) {
+            void switched.then(() => this.goesOn(from, to));
             return;
         }
         const shows = (target: string | null): boolean => target !== null && followedAgentSessions(target).includes(`${CLAUDE_CODE}${from}`);
@@ -105,7 +132,7 @@ export class ChatFollower {
     }
 
     private whenStarted(sessionId: string, start: Start): void {
-        this.stopWaiting();
+        this.stopWaitingFor(sessionId);
         const timer = setInterval(() => {
             const target = this.options.target();
             if (target === null) {
@@ -113,12 +140,12 @@ export class ChatFollower {
                 return;
             }
             if (claudeCodeTranscriptFile(sessionId) && resolveFollow(sessionId, sourcesOf(target)).exact) {
-                this.stopWaiting();
+                this.stopWaitingFor(sessionId);
                 void start(target, sessionId).catch(() => undefined);
             }
         }, this.options.pollMs ?? 1500);
         timer.unref();
-        this.wait = { timer, sessionId, start };
+        this.waits.set(sessionId, { timer, start });
     }
 
     /** The scene is closed: it follows nobody, and no chat is waited for. */
@@ -127,10 +154,14 @@ export class ChatFollower {
         this.followed = null;
     }
 
+    private stopWaitingFor(sessionId: string): void {
+        clearInterval(this.waits.get(sessionId)?.timer);
+        this.waits.delete(sessionId);
+    }
+
     private stopWaiting(): void {
-        if (this.wait) {
-            clearInterval(this.wait.timer);
-            this.wait = null;
+        for (const sessionId of [...this.waits.keys()]) {
+            this.stopWaitingFor(sessionId);
         }
     }
 }

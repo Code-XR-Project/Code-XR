@@ -145,6 +145,29 @@ test('#1331 /clear twice, or before the first message, still ends in the last ch
     assert.deepEqual(opened, ['claude-code:chat-i', 'shown']);
 });
 
+test('#1331 /clear while the scene switches to the chat, or while another window waits for its own', async () => {
+    let shown = null;
+    const show = () => registerAgentFlowController({ service: { root: kit.root, open: (id) => { shown = id; }, getEntity: () => ({ sourceId: shown }) }, activate: () => {} });
+    unregister();
+    // Agent Flow takes a moment to come up in the page.
+    const switched = follow('chat-a');
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+    const wentOn = kit.runtime.chatGoesOn('chat-a', 'chat-j');
+    unregister = show();
+    await wentOn;
+    await switched;
+    writeChat('chat-j');
+    await until(() => shown === 'claude-code:chat-j');
+    // Another window typed /code-xr as its first thing; then this one types /clear.
+    kit.runtime.followWhenStarted('chat-k');
+    await kit.runtime.chatGoesOn('chat-j', 'chat-l');
+    writeChat('chat-k');
+    await until(() => shown === 'claude-code:chat-k');
+    writeChat('chat-l');
+    await new Promise((resolve) => { setTimeout(resolve, 40); });
+    assert.equal(shown, 'claude-code:chat-k', 'the one asked for last');
+});
+
 test('answering another chat follows it, but the scene stays with the chat that opened it', async () => {
     const owner = recordedOwner();
     kit.runtime.setAnswerOthers(async () => JSON.stringify(await follow('chat-a')));
