@@ -134,13 +134,28 @@
     return filtered.slice(0, budget);
   }
 
-  /** Whether a chart would have no row left with this mapping: BabiaXR fails to draw it. */
+  /**
+   * Whether BabiaXR has nothing to draw with these rows: none is left, or the
+   * tallest one is zero (it divides by it, and bars without a size draw bare
+   * axes and an error per frame: the classes of a project that has none).
+   */
+  function drawsNothing(chartId, rows, mappingSnapshot) {
+    var slice = computeChartDataSlice(chartId, rows, mappingSnapshot);
+    if (slice.length === 0) {
+      return true;
+    }
+    var profile = getChartPresentation(chartId);
+    var tallestField = Number(profile.rowBudget) > 0 && profile.orderBy ? (mappingSnapshot || {})[profile.orderBy] : null;
+    return !!tallestField && !(Number(slice[0][tallestField]) > 0);
+  }
+
+  /** Whether the chart on the table would be empty with this mapping. */
   function leavesChartEmpty(config, mappingSnapshot) {
     var componentName = getChartComponentName(config);
     return getChartEntities(config).some(function (chartEntity) {
       var record = chartDataSlices[getSourceIdFromSliceId(chartEntity.getAttribute?.(componentName)?.from)];
       return !!record?.rows?.length
-        && computeChartDataSlice(record.lastChartId, record.rows, mappingSnapshot).length === 0;
+        && drawsNothing(record.lastChartId, record.rows, mappingSnapshot);
     });
   }
 
@@ -151,7 +166,7 @@
       var sourceId = owned ? owned.from : getChartFromSource(chartId, readCurrentChartData(chartEntity));
       var record = sourceId ? ensureChartDataSlice(getSourceIdFromSliceId(sourceId) || sourceId) : null;
       return !!record?.rows?.length
-        && computeChartDataSlice(chartId, record.rows, mappingSnapshot).length === 0;
+        && drawsNothing(chartId, record.rows, mappingSnapshot);
     });
   }
 
@@ -165,17 +180,21 @@
     if (!opensEmpty(config, chartId, mappingSnapshot)) {
       return mappingSnapshot;
     }
+    var tallest = getChartPresentation(chartId).orderBy;
     var sizes = getChartDimensionDefs(config, chartId).filter(function (dimension) {
-      return dimension && dimension.valueRule === 'numeric-positive';
-    });
-    for (var i = 0; i < sizes.length; i += 1) {
+      return dimension && (dimension.valueRule === 'numeric-positive' || dimension.id === tallest);
+    }).map(function (dimension) { return dimension.id; });
+    // One size at a time first; both with one field when neither has values.
+    var changes = sizes.map(function (id) { return [id]; }).concat(sizes.length > 1 ? [sizes] : []);
+    for (var i = 0; i < changes.length; i += 1) {
+      var firstId = changes[i][0];
       var options = getDimensionsForChart(config, chartId).find(function (dimension) {
-        return dimension && dimension.id === sizes[i].id;
+        return dimension && dimension.id === firstId;
       });
       var fields = (options && options.fields) || [];
       for (var j = 0; j < fields.length; j += 1) {
         var candidate = cloneMapping(mappingSnapshot);
-        candidate[sizes[i].id] = fields[j];
+        changes[i].forEach(function (id) { candidate[id] = fields[j]; });
         if (!opensEmpty(config, chartId, candidate)) {
           return candidate;
         }
