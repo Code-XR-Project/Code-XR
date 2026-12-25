@@ -34,11 +34,12 @@ export async function buildXRSceneFiles(session: UnifiedAnalysisSession, context
     if (session.targetType === 'directory') {
         return assembleScene(session, context, payload, configuration);
     }
+    if (payload.length === 0) {
+        // Constants, types or an empty `__init__.py`: nothing failed, so the configuration is not to blame (the launch reports it).
+        throw new Error(`${session.targetName} has no functions, and the XR scene of a file draws its functions. LivePanel can open it.`);
+    }
     try {
         await tellConfiguration(context, configuration);
-        if (payload.length === 0) {
-            throw new Error('Python analysis returned no data. Cannot generate XR visualization.');
-        }
         return await assembleScene(session, context, payload, configuration);
     } catch (error) {
         void getHost().notifier.notify('error',
