@@ -403,9 +403,13 @@ test('HIST-8: startup cleanup sweeps stale historical-comparisons sessions', asy
             const past = new Date(Date.now() - 60_000);
             fs.utimesSync(path.join(root, 'old-session'), past, past);
 
-            const { CleanAnalysisCommands } = requireOut('features/analysis/commands/cleanAnalysisCommands.js');
-            await CleanAnalysisCommands.executeStartupCleanup(context, Date.now() - 1_000);
-            assert.equal(fs.existsSync(path.join(root, 'old-session')), false);
+            const running = path.join(context.storageUri.fsPath, 'directoryAnalysis', 'app_new-session');
+            fs.mkdirSync(running, { recursive: true });
+
+            const { sweepStaleSessionFiles } = requireOut('core/analysis/session/sessionFiles.js');
+            await sweepStaleSessionFiles(context.storageUri.fsPath, Date.now() - 1_000);
+            assert.equal(fs.existsSync(root), false);
+            assert.ok(fs.existsSync(running), 'what this run writes stays');
         });
     } finally {
         context.cleanup();
