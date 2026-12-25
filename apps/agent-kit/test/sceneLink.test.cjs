@@ -6,9 +6,14 @@
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { once } = require('node:events');
+const fs = require('node:fs');
+const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
 const { loadTs } = require('./helpers/loadTs.cjs');
 
-const { SceneLink, askSceneLink } = loadTs('runtime/sceneLink.ts');
+const { SceneLink, SilentLinkError, askSceneLink } = loadTs('runtime/sceneLink.ts');
 const { answerOtherChats, launcherHandler, pluginEventHandler } = loadTs('mcp/launcherCommand.ts');
 const { DEFAULT_KIT_SETTINGS } = loadTs('settings/kitSettings.ts');
 
@@ -27,6 +32,26 @@ test('the link answers who has its token, and nobody once it is closed', async (
     assert.equal(await askSceneLink(link.address, request), null, 'no scene there any more');
     link.close();
     assert.equal(await askSceneLink(link.address, request), null);
+});
+
+test('#1263: old and new versions talk to each other, and a link that nobody attends is told apart from one that is gone', async () => {
+    const link = await SceneLink.open(async () => 'done');
+    const old = { path: link.address.path, token: link.address.token };
+    assert.equal(await askSceneLink(old, { tool: 'run_command', args: {} }), 'done', 'who does not know of the first line gets only the answer');
+    link.close();
+    const name = `codexr-test-${process.pid}`;
+    const address = { path: process.platform === 'win32' ? `\\\\.\\pipe\\${name}` : path.join(os.tmpdir(), `${name}.sock`), token: 'x' };
+    const sockets = [];
+    const mute = net.createServer((socket) => { sockets.push(socket); }).listen(address.path);
+    await once(mute, 'listening');
+    await assert.rejects(askSceneLink({ ...address, acks: true }, { tool: 'run_command', args: {} }, 100), SilentLinkError);
+    // One from before it said so may only be slow.
+    const waiting = askSceneLink(address, { tool: 'run_command', args: {} }, 100);
+    assert.equal(await Promise.race([waiting, new Promise((resolve) => { setTimeout(resolve, 400, 'still waiting'); })]), 'still waiting');
+    mute.close();
+    sockets.forEach((socket) => socket.destroy());
+    assert.equal(await waiting, null);
+    await fs.promises.rm(address.path, { force: true }).catch(() => undefined);
 });
 
 /** A chat whose runtime asks `owner`, another chat's answers. */

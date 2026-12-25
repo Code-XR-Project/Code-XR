@@ -78,3 +78,26 @@ test('a window killed while it makes the scene leaves its place too', async (t) 
     assert.equal(await asked, null);
     assert.equal(await b.run('takePlace'), true);
 });
+
+test('#1263: a suspended window is asked for a moment only, loses the place and is not closed', { skip: process.platform === 'win32' && 'no Ctrl+Z on Windows' }, async (t) => {
+    const [a, b, sceneFile] = await twoWindows(t);
+    await a.serve();
+    a.child.kill('SIGSTOP');
+    assert.equal(await settled(b.ask(''), 5000), true, 'it does not wait for ever');
+    assert.equal(await settled(b.ask('', 'plugin_event'), 1000), true, 'nor does the next Tab');
+    const place = b.run('takePlace');
+    assert.equal(await settled(place, 2000), true);
+    assert.equal(await place, true);
+    assert.equal(JSON.parse(fs.readFileSync(sceneFile, 'utf8')).pid, b.pid);
+    await b.serve();
+    a.child.kill('SIGCONT');
+    // Awake again it has its own scene, and does not take the place back when it closes it.
+    await a.run('write', null, null);
+    assert.equal(await a.ask('status'), 'B: status');
+});
+
+test('#1263: an answer that takes long is waited for', async (t) => {
+    const [a, b] = await twoWindows(t);
+    await a.serve();
+    assert.equal(await b.ask('slow'), 'A: slow');
+});

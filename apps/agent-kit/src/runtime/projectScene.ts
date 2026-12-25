@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import * as fs from 'node:fs';
 import type { AnalysisDepth } from '@codexr/core/agent-context/agentActions';
-import { SceneLink, askSceneLink, type SceneLinkAddress, type SceneLinkAnswer, type SceneLinkRequest } from './sceneLink';
+import { SceneLink, SilentLinkError, askSceneLink, type SceneLinkAddress, type SceneLinkAnswer, type SceneLinkRequest } from './sceneLink';
 import { isProcessAlive, processAncestors, sceneAnswers, servesPage, stopSceneProcess, writeSceneRecord, type SceneOwner } from './sceneStop';
 
 /**
@@ -58,6 +58,9 @@ function readRecord(sceneFile: string): SceneRecord | StartingRecord | null {
     }
 }
 
+/** How long a process that did not attend is left alone: the plugin asks on every Tab. */
+const SILENCE_MS = 30_000;
+
 const pause = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 /** Two windows that take the place at the same moment both see, after this, the record of the last one. */
@@ -74,6 +77,8 @@ export class ProjectScene {
     /** This process is making the project's scene. */
     private making: { readonly done: Promise<void>; readonly end: () => void } | null = null;
     private readonly asked = new AsyncLocalStorage<true>();
+    /** The process that did not attend, and until when nobody asks it again. */
+    private silent = { pid: 0, until: 0 };
 
     /** `servedHere`: whether this process serves the project's scene now. */
     public constructor(sceneFile: string, servedHere: () => boolean) {
@@ -109,7 +114,21 @@ export class ProjectScene {
     /** Asks the process that serves the project's scene, or is making it; null when this one does, nobody does, or it does not answer. */
     public async askOwner(request: SceneLinkRequest): Promise<SceneLinkAnswer> {
         const record = this.recordOfOther();
-        return record?.link ? askSceneLink(record.link, request) : null;
+        if (!record?.link || this.isSilent(record.pid)) {
+            return null;
+        }
+        try {
+            return await askSceneLink(record.link, request);
+        } catch (error) {
+            if (error instanceof SilentLinkError) {
+                this.silent = { pid: record.pid, until: Date.now() + SILENCE_MS };
+            }
+            return null;
+        }
+    }
+
+    private isSilent(pid: number): boolean {
+        return this.silent.pid === pid && Date.now() < this.silent.until;
     }
 
     /** Whether another process serves the project's scene now, or is making it. */
@@ -141,11 +160,15 @@ export class ProjectScene {
      * Before `/code-xr` makes the project's scene here: the one of a process
      * that did not answer goes first, so there are never two and the port is
      * free. It is closing with its chat, or a version from before the link.
+     * One that is suspended (Ctrl+Z) or hangs keeps its scene and loses only
+     * the place: the person may go back to that window (#1263).
      * False when another window took the place meanwhile: it is the one to ask.
      */
     public async takePlace(): Promise<boolean> {
         const record = this.recordOfOther();
-        if (record?.url) {
+        if (record && this.isSilent(record.pid)) {
+            // Nothing to wait for.
+        } else if (record?.url) {
             await this.replace(record);
         } else if (record && await sceneAnswers(record)) {
             return false;
