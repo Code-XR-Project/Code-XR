@@ -945,7 +945,7 @@ test('mapping panel supports per-context companion child sections', () => {
     // panel view is active (playback locks refresh every frame) must not paint
     // over that view's own status. updateStatusText is the single visibility
     // owner (view gate + attr + object3D), and showPanelView delegates to it.
-    assert.match(mappingRuntime, /var visible = state\.activePanelView === 'mapping' && !!state\.statusMessage/);
+    assert.match(mappingRuntime, /var visible = state\.activePanelView === 'mapping' && !!\(state\.statusMessage \|\| note\)/);
     assert.match(mappingRuntime, /refs\.statusText\.object3D\.visible = visible/);
     assert.doesNotMatch(mappingRuntime, /refs\.statusText\.setAttribute\('visible', !!state\.statusMessage\)/);
     assert.doesNotMatch(mappingRuntime, /refs\.statusText\.setAttribute\('visible', nextViewId === 'mapping'/);

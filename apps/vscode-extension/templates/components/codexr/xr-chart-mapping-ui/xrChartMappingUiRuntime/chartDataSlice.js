@@ -209,11 +209,27 @@
       return;
     }
     var sliceRows = computeChartDataSlice(record.lastChartId, record.rows, record.lastMapping);
+    record.drawn = sliceRows.length;
     try {
       record.el.setAttribute('babia-queryjson', 'data', JSON.stringify(sliceRows));
     } catch (error) {
       console.warn('CODEXR_MAPPING_UI: could not update chart data slice', error);
     }
+    updateStatusText();
+  }
+
+  /** What the chart on the table leaves out: bars of the 20 largest files look like the whole project. */
+  function getRowBudgetNote() {
+    var config = getConfig();
+    var componentName = getChartComponentName(config);
+    var records = componentName ? getChartEntities(config).map(function (chartEntity) {
+      return chartDataSlices[getSourceIdFromSliceId(chartEntity.getAttribute?.(componentName)?.from)];
+    }) : [];
+    var cut = records.find(function (record) {
+      return !!record && record.rows?.length > record.drawn
+        && record.drawn === Number(getChartPresentation(record.lastChartId).rowBudget);
+    });
+    return cut ? 'Only the ' + cut.drawn + ' largest of ' + cut.rows.length + ' are drawn.' : '';
   }
 
   function ensureChartDataSlice(sourceId) {

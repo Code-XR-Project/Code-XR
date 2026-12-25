@@ -9,13 +9,14 @@
     if (!refs.statusText) {
       return;
     }
-    refs.statusText.setAttribute('value', state.statusMessage || '');
-    refs.statusText.setAttribute('color', state.statusLevel === 'error' ? '#fca5a5' : '#fde68a');
+    var note = state.statusMessage ? '' : getRowBudgetNote();
+    refs.statusText.setAttribute('value', state.statusMessage || note);
+    refs.statusText.setAttribute('color', note ? '#cbd5e1' : state.statusLevel === 'error' ? '#fca5a5' : '#fde68a');
     // This text belongs to the mapping view: other panel views (e.g. project
     // evolution) place their own status in the same spot, and a message set
     // while another view is active (playback locks refresh every frame) must
     // not paint over it. showPanelView re-evaluates this on view switches.
-    var visible = state.activePanelView === 'mapping' && !!state.statusMessage;
+    var visible = state.activePanelView === 'mapping' && !!(state.statusMessage || note);
     refs.statusText.setAttribute('visible', visible);
     if (refs.statusText.object3D) {
       refs.statusText.object3D.visible = visible;

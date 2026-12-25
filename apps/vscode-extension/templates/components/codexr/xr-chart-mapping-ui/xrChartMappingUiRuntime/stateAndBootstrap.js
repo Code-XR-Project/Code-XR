@@ -258,6 +258,7 @@
       getDimensionsForChart: getDimensionsForChart,
       sweepOrphanChartChildren: sweepOrphanChartChildren,
       computeChartDataSlice: computeChartDataSlice,
+      getRowBudgetNote: getRowBudgetNote,
       resolveChartDataSourceId: resolveChartDataSourceId,
       getSliceEntityId: getSliceEntityId,
       syncActiveChartDataSlice: syncActiveChartDataSlice,

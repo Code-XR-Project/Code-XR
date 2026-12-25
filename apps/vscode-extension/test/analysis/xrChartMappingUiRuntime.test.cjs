@@ -823,6 +823,36 @@ test('chart data slice ranks, filters and de-duplicates rows for budgeted charts
     assert.equal(compute('boats', rows, mapping).length, rows.length);
 });
 
+test('the panel says that a chart draws only its largest rows', () => {
+    const height = { id: 'height', fields: ['totalLines'], currentField: 'totalLines', valueRule: 'numeric-finite' };
+    const bars = [{ id: 'x_axis', fields: ['fileName'], currentField: 'fileName' }, height];
+    const boats = [{ id: 'area', fields: ['totalLines'], currentField: 'totalLines' }];
+    const noteOf = (count) => {
+        const chart = createChartEntityForSwitchTest({ id: 'chart', 'babia-boats': 'from: tree; area: totalLines' });
+        const { runtime, document } = loadRuntimeWithFakeDom({
+            availableCharts: [{ id: 'boats', dimensions: boats }, { id: 'bars', dimensions: bars }],
+            dimensionsByChart: { boats, bars }, dimensions: boats,
+        });
+        const data = document.createElement('a-entity');
+        data.setAttribute('id', 'data');
+        data.sceneEl = document.createElement('a-scene');
+        const rows = Array.from({ length: count }, (_, index) => ({ fileName: `f${index}.py`, totalLines: index + 1 }));
+        data.components = { 'babia-queryjson': { notiBuffer: { register(callback) { callback(rows); return 1; } } } };
+        const slices = {};
+        const find = document.getElementById;
+        document.getElementById = (id) => ({ chart, data })[id] || slices[id] || find(id);
+        // The slice the chart reads is live, as in a scene.
+        const slice = document.createElement('a-entity');
+        slice.components = { 'babia-queryjson': { notiBuffer: {} } };
+        slices[runtime.__testing.getSliceEntityId('data')] = slice;
+        assert.equal(runtime.__testing.getRowBudgetNote(), '', 'the boats draw every row');
+        assert.equal(runtime.selectChart('bars'), true);
+        return runtime.__testing.getRowBudgetNote();
+    };
+    assert.equal(noteOf(35), 'Only the 20 largest of 35 are drawn.');
+    assert.equal(noteOf(20), '');
+});
+
 test('a flat chart keeps the producer it reads instead of falling back to the main dataset (CHARTS-17)', () => {
     const runtime = loadRuntime();
     const mapping = { x_axis: 'fileName', height: 'totalLines' };
