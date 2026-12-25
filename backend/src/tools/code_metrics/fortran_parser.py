@@ -114,6 +114,8 @@ def parse_fortran(lang, tokens: list[Token]) -> list[Function]:
             kind = {'subroutine': 'function', 'program': 'function', 'submodule': 'module'}.get(kind, kind)
             if kind == 'interface':
                 in_interface = max(in_interface - 1, 0)
+            elif in_interface:
+                continue            # the end of a declaration, not of the unit around the interface
             if not kind:
                 # bare END closes the innermost program unit
                 for pos in range(len(stack) - 1, -1, -1):

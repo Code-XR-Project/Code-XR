@@ -248,8 +248,8 @@ LANGUAGES: dict[str, Language] = {
                                                     ident_extra_start='_', ident_extra_part='_-',
                                                     operators=(';;', ';&', ';;&', '[[', ']]', '$(', '${')),
                       decisions=frozenset({'if', 'elif', 'while', 'until', 'for', 'select'}), case_keywords=frozenset()),
-    'Erlang': Language('Erlang', 'erlang', LexerConfig(line_comments=('%',), block_comments=(), quotes=('"',),
-                                                       erlang_chars=True, operators=('=:=', '=/=', '<-', '||')),
+    'Erlang': Language('Erlang', 'erlang', LexerConfig(line_comments=('%',), block_comments=(), quotes=('"', "'"),
+                                                       multiline_quotes='"', erlang_chars=True, operators=('=:=', '=/=', '<-', '||')),
                        decisions=frozenset(), bool_ops=frozenset({'and', 'or', 'andalso', 'orelse'})),
 }
 

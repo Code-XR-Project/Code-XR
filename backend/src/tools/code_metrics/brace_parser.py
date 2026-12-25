@@ -522,6 +522,10 @@ class BraceParser:
             return 'type'
         prev = self.text(index - 1)
         header = self.header
+        if name == 'Zig':
+            # `fn f() error{OutOfMemory}!void {`, `fn f() struct { a: u8 } {`
+            return 'type' if prev in ('error', 'struct') and any(isinstance(i, Group) for i in header) and any(
+                not isinstance(i, Group) and self.text(i) == 'fn' for i in header) else ''
         if name == 'Go':
             # `func f() struct{} {`, `chan interface{}`
             result = len(header) > 2 and isinstance(header[-2], Group) and self.text(self._first(header[0])) == 'func'
@@ -974,11 +978,13 @@ class BraceParser:
                 if t in ('?', '?.') and lang.name == 'Kotlin':
                     name_parts = []            # `fun String?.orEmpty(`: a nullable receiver
                     continue
-                if self.t[later].kind == 'id' or t in ('.', '::') or (lang.name == 'Perl' and t == "'"):
+                if t == '@' and lang.name == 'Zig' and self.kind(later + 1) == 'str':
+                    continue                   # `fn @"textDocument/hover"(`
+                if self.t[later].kind == 'id' or (lang.name == 'Zig' and t[:1] == '"') or t in ('.', '::') or (lang.name == 'Perl' and t == "'"):
                     name_parts.append(later)
                     continue
                 break
-            idents = [i for i in name_parts if self.t[i].kind == 'id']
+            idents = [i for i in name_parts if self.t[i].kind in ('id', 'str')]
             if lang.name in ('Kotlin', 'Swift', 'Scala', 'Zig', 'Go', 'Solidity', 'TTCN-3', 'PHP', 'Rust',
                              'PowerShell') and idents:
                 name = self.source(idents[-1])
