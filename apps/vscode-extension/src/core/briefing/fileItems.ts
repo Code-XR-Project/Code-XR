@@ -3,7 +3,7 @@ import type { ForecastDataset, ForecastFile, ForecastKnowledge } from '../foreca
 import type { EvolutionAnomaly } from '../history/evolutionAnomalies';
 import type { BriefingGraph, BriefingInputs, BriefingMovie, BriefingReason, BriefingRecord, BriefingSource } from './briefingModels';
 import type { BriefingReasonKey, BriefingStrings } from './briefingLocale';
-import { anomalyFiles, backtestQuality, normalize, numeric, percent } from '../artefacts/readings';
+import { anomalyFiles, backtestQuality, maintainabilityOf, normalize, numeric, percent } from '../artefacts/readings';
 import {
     anomalyKindText, authorName, CYCLE_WEIGHT, fileNodePath, frameWhenText, isRecentFrame, round1, singleOwnerIsNews, sourcesOf, SOURCE_ORDER, type Draft,
 } from './briefingShared';
@@ -155,12 +155,11 @@ function metricReasons(record: BriefingRecord | undefined, t: BriefingStrings): 
     if (!record) {
         return [];
     }
-    const maintainability = numeric(record, 'averageMaintainabilityIndex') ?? 100;
+    const maintainability = maintainabilityOf(record) ?? 100;
     const lines = numeric(record, 'totalLines') ?? 0;
     const reasons = [
         complexityReason(record, t),
-        // A file with no function (types, constants) reads a meaningless maintainability index.
-        maintainability < 50 && (numeric(record, 'functionCount') ?? 1) > 0 ? makeReason(t, 'metrics', 'hard to maintain', 1, t.hardToMaintain(maintainability)) : null,
+        maintainability < 50 ? makeReason(t, 'metrics', 'hard to maintain', 1, t.hardToMaintain(maintainability)) : null,
         lines > 600 ? makeReason(t, 'metrics', 'large', 1, t.large(lines)) : null,
     ].filter((reason): reason is BriefingReason => reason !== null);
     let budget = 2;

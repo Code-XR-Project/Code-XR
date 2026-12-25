@@ -1,4 +1,4 @@
-import { anomalyFiles, type BacktestQuality, backtestQuality, loopText, nodePath, normalize, numeric, percent } from '../artefacts/readings';
+import { anomalyFiles, type BacktestQuality, backtestQuality, loopText, maintainabilityOf, nodePath, normalize, numeric, percent } from '../artefacts/readings';
 import { isFeaturePaused } from '../analysis/launch/pausedFeatures';
 import type { ArchitectureSmell, ArchitectureSmellKind } from '../dependencies/architectureSmells';
 import type { ForecastBacktest, ForecastDataset, ForecastFile, ForecastReason, ForecastTarget } from '../forecast/forecastModels';
@@ -201,7 +201,7 @@ function metricFindings(record: FileMetrics | undefined): Finding[] {
     if (!record) {
         return [];
     }
-    const maintainability = numeric(record, 'averageMaintainabilityIndex') ?? 100;
+    const maintainability = maintainabilityOf(record) ?? 100;
     const lines = numeric(record, 'totalLines') ?? 0;
     return [
         complexityFinding(record),
