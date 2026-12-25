@@ -11,6 +11,7 @@
   //
   // Hooks for other parts (the accordion, the see-through neighbours):
   //   city.getFloorRects(i) -> [{ floor, y0, y1 }]   visible floors, no offsets
+  //   city.getStandingFloorRects(i)                 the same where they stand now, offsets included
   //   city.getFloorMidY(i, floor) -> y | null         one floor's middle, offset included
   //   city.setFloorOffsets(i, offsets|null)          extra Y per floor index
   //   city.floorInstances(i) -> [instance ids]       a building's floor slots
@@ -47,6 +48,18 @@
    * (#465).
    */
   function floorKey(file, floor, rank) { return file.path + '#' + floor.name + '#' + (rank || 0); }
+
+  /** Where floor `index` of `before` is in `after` (the same file, fresher data), by that key; -1 when it is gone. */
+  function sameFloorIn(before, after, index) {
+    var name = before?.floors?.[index]?.name;
+    if (name === undefined) { return -1; }
+    var rank = before.floors.slice(0, index).filter(function (floor) { return floor.name === name; }).length;
+    return (after?.floors || []).findIndex(function (floor) {
+      if (floor.name !== name) { return false; }
+      rank -= 1;
+      return rank < 0;
+    });
+  }
 
   function buildFloors(c, previous) {
     var T = three();
@@ -289,6 +302,13 @@
   var floorApi = {
     hasFloors: hasFloors,
     getFloorRects: function (c, index) { return (c.floorRects[index] || []).map(function (rect) { return { floor: rect.floor, y0: rect.y0, y1: rect.y1 }; }); },
+    getStandingFloorRects: function (c, index) {
+      var offsets = c.floorOffsets[index];
+      return (c.floorRects[index] || []).map(function (rect) {
+        var lift = Number(offsets?.[rect.floor]) || 0;
+        return { floor: rect.floor, y0: rect.y0 + lift, y1: rect.y1 + lift };
+      });
+    },
     /**
      * The middle of one floor as it stands now, its accordion offset included
      * (getFloorRects gives the folded rects), or null when it is not standing.
