@@ -11,6 +11,7 @@ import {
     type FunctionMetric,
     type FunctionMetricsSnapshot,
     type MetricThresholds,
+    type Problem,
 } from '../../core/metrics/functionMetrics';
 import { FunctionMetricsTracker } from '../../core/metrics/functionMetricsTracker';
 import { getLogger } from '../../platform/logging/sink';
@@ -50,6 +51,14 @@ function bandDecoration(color: string): vscode.TextEditorDecorationType {
     });
 }
 
+function diagnosticOf(problem: Problem): vscode.Diagnostic {
+    const line = Math.max(0, problem.startLine - 1);
+    const diagnostic = new vscode.Diagnostic(new vscode.Range(line, 0, line, Number.MAX_SAFE_INTEGER), problem.message, vscode.DiagnosticSeverity.Warning);
+    diagnostic.source = problem.source;
+    diagnostic.code = problem.code;
+    return diagnostic;
+}
+
 /**
  * The Code-XR IDE's metric checks and editor lenses (#173, #178), in VS Code.
  * After a folder or project analysis the backend measures every function
@@ -71,6 +80,8 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
     private watcher: vscode.FileSystemWatcher | undefined;
     /** Measured files that were deleted (a branch without them), measured again if they come back. */
     private readonly gone = new Set<string>();
+    /** The warnings in the Problems view, by file, as text to compare with. */
+    private readonly shown = new Map<string, string>();
 
     readonly onDidChangeCodeLenses = this.lensChanged.event;
 
@@ -223,25 +234,34 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
     }
 
     private refresh(): void {
-        this.diagnostics.clear();
+        this.showProblems();
         // #536: the editor menu offers "Ask agent about this function" once something was measured.
         void vscode.commands.executeCommand('setContext', 'codeXR.metrics.measured', this.snapshot !== null);
-        if (this.snapshot) {
-            const root = this.snapshot.root;
-            const byFile = new Map<string, vscode.Diagnostic[]>();
-            for (const problem of metricProblems(this.snapshot.files, readSettings().thresholds)) {
-                const line = Math.max(0, problem.startLine - 1);
-                const diagnostic = new vscode.Diagnostic(new vscode.Range(line, 0, line, Number.MAX_SAFE_INTEGER), problem.message, vscode.DiagnosticSeverity.Warning);
-                diagnostic.source = problem.source;
-                diagnostic.code = problem.code;
-                byFile.set(problem.path, [...(byFile.get(problem.path) ?? []), diagnostic]);
-            }
-            for (const [relativePath, list] of byFile) {
-                this.diagnostics.set(vscode.Uri.file(path.join(root, ...relativePath.split('/'))), list);
-            }
-        }
         vscode.window.visibleTextEditors.forEach((editor) => this.decorate(editor));
         this.lensChanged.fire();
+    }
+
+    /** Sends the files whose warnings changed: all of them after each save stopped the window of a big project. */
+    private showProblems(): void {
+        const byFile = new Map<string, Problem[]>();
+        for (const problem of this.snapshot ? metricProblems(this.snapshot.files, readSettings().thresholds) : []) {
+            const file = path.join(this.snapshot?.root ?? '', ...problem.path.split('/'));
+            const list = byFile.get(file);
+            if (list) { list.push(problem); } else { byFile.set(file, [problem]); }
+        }
+        for (const file of this.shown.keys()) {
+            if (!byFile.has(file)) {
+                this.shown.delete(file);
+                this.diagnostics.delete(vscode.Uri.file(file));
+            }
+        }
+        for (const [file, problems] of byFile) {
+            const text = JSON.stringify(problems);
+            if (this.shown.get(file) !== text) {
+                this.shown.set(file, text);
+                this.diagnostics.set(vscode.Uri.file(file), problems.map(diagnosticOf));
+            }
+        }
     }
 
     private decorate(editor: vscode.TextEditor): void {
