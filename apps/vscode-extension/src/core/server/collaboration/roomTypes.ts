@@ -88,6 +88,8 @@ export interface CollaborationPeer {
      * local view of the person on this machine, which shares theirs (#352).
      */
     participantId?: string;
+    /** What this page comes back with after a reload (roomResume.ts). */
+    resumeToken?: string | null;
     /** The microphone of this page (voiceRelay.ts). */
     microphone?: MicrophoneState;
     /** How many frames of voice it may send now. */

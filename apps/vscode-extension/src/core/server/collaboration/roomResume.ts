@@ -60,6 +60,13 @@ export function bindResumeToken(room: CollaborationRoomState, participantId: str
     state.resumeTokens.set(participantId, token);
 }
 
+/** The last window of a person with several is the one that may come back (#1479). Removed people have no token, and get none. */
+export function followLastView(room: CollaborationRoomState, participantId: string, token: string | null | undefined): void {
+    if (token && (room as ResumableRoom).resumeTokens?.has(participantId)) {
+        bindResumeToken(room, participantId, token);
+    }
+}
+
 /** The participant currently joined under this token, if any (a ghost of a dropped socket). */
 export function participantHoldingToken(room: CollaborationRoomState, token: string | null): string | null {
     if (!token) {

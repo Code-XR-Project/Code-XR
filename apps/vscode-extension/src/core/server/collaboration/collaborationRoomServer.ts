@@ -48,9 +48,11 @@ import { shareInteraction } from './sharedInteractions';
 import { isVisitor, resolveRejoin, socketsOf } from './roomRejoin';
 import {
     bindResumeToken,
+    followLastView,
     forgetResumeToken,
     hasResumable,
     markInterimHost,
+    normalizeResumeToken,
     noteParticipantLeft,
     resumableNames,
     settleHost,
@@ -494,6 +496,7 @@ export class CollaborationRoomServer {
             return;
         }
         this.leaveRoom(peer);
+        peer.resumeToken = normalizeResumeToken(message.payload?.resumeToken);
         attachLocalView(peer, room, localParticipant, () => this.sendSnapshot(peer, room));
     }
 
@@ -529,6 +532,7 @@ export class CollaborationRoomServer {
         };
 
         applyProfileToParticipant(room, peer, participant, this.joiningProfile(peer, resumed?.participant ?? null), this.names);
+        peer.resumeToken = resumeToken;
         bindResumeToken(room, peer.id, resumeToken);
 
         peer.joinedRoom = true;
@@ -735,6 +739,7 @@ export class CollaborationRoomServer {
 
         room.presence.delete(participantId);
         room.participants.delete(participantId);
+        followLastView(room, participantId, peer.resumeToken);
         noteParticipantLeft(room, participant);
         this.emitParticipantsChanged(room);
 
