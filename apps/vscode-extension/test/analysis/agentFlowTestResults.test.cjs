@@ -42,6 +42,15 @@ test('tests run through a pipe have the result they printed, or none that is kno
     assert.deepEqual(resultOf('npm test', 'Exit code 1\nx', true), ['fail', 'fail']);
 });
 
+test('a line that fails does not say that its tests did', () => {
+    assert.deepEqual(resultOf('npm test && npm run lint', 'Exit code 1\nℹ pass 1\nℹ fail 0\n2 problems', true), ['pass', 'pass']);
+    assert.deepEqual(resultOf('npm run build && npm test', 'Exit code 2\nerror TS2322', true), ['unknown', 'unknown']);
+    assert.deepEqual(resultOf('npm run build && npm test', 'Exit code 1\nℹ fail 2', true), ['fail', 'fail']);
+    for (const command of ['cd a && npm test', 'npm test && echo ok', 'npm test && npm run test:e2e', 'source .venv/bin/activate && pytest', 'mkdir -p out && npm test', 'npm run build; npm test']) {
+        assert.equal(exitCodeSaysTests(command, 1), true, command);
+    }
+});
+
 test('the summary of each runner is read', () => {
     const says = (text) => resultOf('npm test | tail -20', text)[0];
     const failed = ['# pass 3\n# fail 1', 'ℹ pass 1\nℹ fail 0\nℹ cancelled 1', 'ok  \tx/b\t0.1s\nok  \tx/c\t0.1s\nFAIL', 'test result: ok. 3 passed;\nerror: 1 target failed:', '      Tests  4 passed (4)\n     Errors  1 error', 'Tests:       1 failed, 3 passed, 4 total', 'Test Suites: 1 failed, 2 total\nTests:       3 passed, 3 total', ' Test Files  1 failed (1)\n      Tests  1 failed | 3 passed (4)',

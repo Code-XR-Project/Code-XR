@@ -322,6 +322,28 @@ async function runFunctionsKeptScene(page, shot) {
     await page.keyboard.press('Escape');
 }
 
+/** A turn card opened by hand stays while the live session goes on: when its turn ends, and when a new file builds the city again. */
+async function runReadingCardScene(page) {
+    const session = (revision, { closed, files }) => {
+        const dataset = syntheticSession({ id: 'reading', live: true, revision, files, steps: [0, 0, 1, 1].map((turn, i) => ({ turn, files: [i] })) });
+        const summary = { closed: true, files: [], created: [], edited: [], moved: [], deleted: [], tests: [], testRuns: 0, testResult: 'none', failures: 0, durationMs: 1000, linesAdded: null, linesRemoved: null, floors: null };
+        const [turn] = dataset.turns;
+        dataset.turns = [0, 1].map((index) => ({ ...turn, index, prompt: `p${index}`, endedAt: index === 0 || closed ? turn.startedAt + 4000 : null, stepStart: index * 2, stepEnd: index * 2 + 1, summary }));
+        return dataset;
+    };
+    const after = (dataset) => page.evaluate(async (data) => {
+        window.LiveProbe.R.applyDataset(data);
+        await window.LiveProbe.wait(500);
+        const card = window.LiveProbe.T.turnSummarySnapshot();
+        return card && [card.turn, card.how];
+    }, dataset);
+    await after(session(1, { closed: false, files: 6 }));
+    await page.evaluate(() => window.LiveProbe.T.toggleTurnSummary(0));
+    assert.deepEqual(await after(session(2, { closed: false, files: 8 })), [0, 'manual'], 'the city was built again with new files');
+    assert.deepEqual(await after(session(3, { closed: true, files: 8 })), [0, 'manual'], 'the turn that ends does not take its place');
+    await page.evaluate(() => window.LiveProbe.T.toggleTurnSummary(0));
+}
+
 /** Leaving for another analysis and coming back keeps the step; a closed turn card takes no clicks (#1251). */
 async function runComingBackScene(page) {
     await page.evaluate(() => window.CodeXRAgentFlowHarness.openSample());
@@ -344,4 +366,4 @@ async function runComingBackScene(page) {
     assert.equal(await closeButton() || '', '', 'nothing to click where the card was');
 }
 
-module.exports = { runComingBackScene, runLiveScene, runFunctionsKeptScene };
+module.exports = { runComingBackScene, runReadingCardScene, runLiveScene, runFunctionsKeptScene };
