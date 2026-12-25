@@ -248,3 +248,23 @@ test('changes that arrive during a run are analysed after it, not lost in it', a
         assert.equal(refreshed.sourceRevision, 7);
     });
 });
+
+test('a file graph that was being made while the project changed is not kept', async () => {
+    await withService(directorySession, async ({ root, setResponse }) => {
+        const { DependencyGraphService } = require(path.join(projectRoot, 'out', 'core', 'dependencies', 'dependencyGraphService.js'));
+        const service = new DependencyGraphService(fakeExtensionContext(), 's1', path.join(root, 'static'));
+        service.getSession = () => directorySession(root);
+        let finish;
+        setResponse(() => new Promise((resolve) => { finish = () => resolve({ nodes: [{ id: 'external:b' }], edges: [] }); }));
+        const early = service.analyzeFileScope('a.py');
+        while (!finish) {
+            await new Promise((resolve) => { setTimeout(resolve, 5); });
+        }
+        // b.py is created while Python is still reading a.py.
+        setResponse(() => ({ nodes: [{ id: 'file:b.py' }], edges: [] }));
+        await service.analyze({ sourceRevision: 1, changedFiles: [], addedFiles: ['b.py'], removedFiles: [], forceFullScan: false });
+        finish();
+        assert.equal((await early).nodes[0].id, 'external:b');
+        assert.equal((await service.analyzeFileScope('a.py')).nodes[0].id, 'file:b.py');
+    });
+});
