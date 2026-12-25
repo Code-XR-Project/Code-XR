@@ -47,6 +47,7 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
     protected server: https.Server | null = null;
     protected config: TConfig;
     protected isRunning = false;
+    private stopping: Promise<void> | null = null;
     protected httpHandler: HttpServer;
     protected readonly certificateManager: GeneratedHttpsCertificateManager;
 
@@ -75,7 +76,13 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
 
     public abstract getConfig(): TConfig;
 
-    public async stop(): Promise<void> {
+    public stop(): Promise<void> {
+        // As in HttpServer.stop() (#1342).
+        this.stopping ??= this.stopNow().finally(() => { this.stopping = null; });
+        return this.stopping;
+    }
+
+    private async stopNow(): Promise<void> {
         if (!this.server || !this.isRunning) {
             logger.debug('HTTPS server is not running');
             return;
@@ -297,7 +304,10 @@ export abstract class HttpsServerBase<TConfig extends HttpsServerBaseConfig> {
     /** The listen 'error' handler; `describeStartError` lets a subclass add an arm. */
     private rejectStart(error: NodeJS.ErrnoException, reject: (reason: Error) => void): void {
         logger.error('HTTPS server error:', error);
-        this.isRunning = false;
+        if (this.isRunning) {
+            // As in HttpServer.start(): it goes on listening.
+            return;
+        }
 
         if (error.code === 'EADDRINUSE') {
             reject(new Error(`SERVER: Port ${this.config.port} is already in use`));

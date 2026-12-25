@@ -6,6 +6,8 @@ import {
     DEFAULT_REMOTE_ACCESS_SETTINGS,
     RemoteAccessSettings,
 } from '../remote-access/remoteAccessModel';
+import { replaceFile } from '../common/replaceFile';
+import { SerialQueue } from '../common/serialTasks';
 import { getHost } from '../host/hostRegistry';
 import type { CoreContext } from '../host/hostPaths';
 
@@ -65,6 +67,7 @@ export class ServerSettingsManager {
     private settingsFilePath: string;
     private initializationPromise: Promise<void> | null = null;
     private initialized = false;
+    private readonly writes = new SerialQueue();
 
     private constructor(context: CoreContext) {
         this.settings = { ...DEFAULT_SERVER_SETTINGS, configNonce: generateNonce() };
@@ -163,12 +166,9 @@ export class ServerSettingsManager {
     /**
      * Persist settings to file system.
      */
-    private async persistSettings(): Promise<void> {
-        this.ensureStorageDirectory();
-
-        const persistedSettings = this.toPersistedSettings(this.settings);
-        const settingsJson = JSON.stringify(persistedSettings, null, 2);
-        await fs.promises.writeFile(this.settingsFilePath, settingsJson, 'utf8');
+    private persistSettings(): Promise<void> {
+        // One write at a time, each with what the settings are by then: two at once left a file that is not JSON (#1303).
+        return this.writes.run(() => replaceFile(this.settingsFilePath, JSON.stringify(this.toPersistedSettings(this.settings), null, 2)));
     }
 
     /**

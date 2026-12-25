@@ -1225,6 +1225,8 @@ input[type='checkbox'], input[type='radio'] { accent-color: var(--button-bg); }
   white-space: nowrap;
   min-width: 0;
 }
+/* Only the rows in sight are laid out and painted. */
+.problems-row { content-visibility: auto; contain-intrinsic-height: 22px; }
 .problems-file:hover, .problems-row:hover { background: var(--hover); }
 .problems-file:focus, .problems-row:focus { outline: 1px solid var(--accent); outline-offset: -1px; }
 .problems-chevron { width: 14px; height: 14px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.8; transform: rotate(90deg); color: var(--muted); }

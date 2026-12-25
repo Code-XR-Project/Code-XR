@@ -27,6 +27,9 @@
     /** How far ahead of real time relayed audio may be scheduled (seconds). */
     const RELAY_AUDIO_MAX_AHEAD_S = 0.3;
     const RELAY_KEYFRAME_INTERVAL_MS = 2000;
+    /** One whole picture on its way is not a slow connection; pictures sent one by one weigh more. */
+    const RELAY_MIN_BACKLOG_BYTES = 64 * 1024;
+    const RELAY_MIN_IMAGE_BACKLOG_BYTES = 256 * 1024;
     const RELAY_IMAGE_FPS = 8;
     const RELAY_IMAGE_QUALITY = 0.6;
     /**
@@ -97,6 +100,14 @@
       }
       socket.send(buildRelayFrame(kind, timestamp, payload, temporalLayer));
       return true;
+    }
+
+    /**
+     * More than about a second of video still waits to leave this computer: the
+     * connection cannot carry it, and one more frame only makes it later (#1306).
+     */
+    function isRelayBehind(sender, minimum) {
+      return (refs.signalingSocket?.bufferedAmount || 0) > Math.max(minimum || RELAY_MIN_BACKLOG_BYTES, sender.quality.bitrate / 8);
     }
 
     // ── Sender ───────────────────────────────────────────────────────────────
@@ -319,18 +330,25 @@
           }
           try {
             if (encoder.state !== 'configured') {
-              encoder.configure(await resolveVideoEncoderConfig(sender, rawFrame));
-              sender.appliedQuality = sender.quality;
-            } else if (sender.appliedQuality !== sender.quality) {
-              // The audience changed: reconfigure this same encoder instead of
-              // starting another one, and resync viewers with a keyframe.
-              encoder.configure(buildVideoEncoderConfig(sender, rawFrame, sender.temporalLayers));
-              sender.appliedQuality = sender.quality;
-              sender.keyframeRequested = true;
+              const config = await resolveVideoEncoderConfig(sender, rawFrame);
+              encoder.configure(config);
+              sender.applied = config;
+            } else {
+              // The audience changed, or the shared window its size (an encoder
+              // stretches what does not fit, #1305): reconfigure this same
+              // encoder instead of starting another one, and resync viewers
+              // with a keyframe.
+              const config = buildVideoEncoderConfig(sender, rawFrame, sender.temporalLayers);
+              if (['width', 'height', 'bitrate'].some(function (field) { return config[field] !== sender.applied[field]; })) {
+                encoder.configure(config);
+                sender.applied = config;
+                sender.keyframeRequested = true;
+              }
             }
-            // Encoding is the slow part: skip frames instead of queueing them,
-            // so a busy machine falls behind in fluidity, never in latency.
-            if (encoder.encodeQueueSize > 2) {
+            // Encoding and sending are the slow parts: skip frames instead of
+            // queueing them, so a busy machine or connection falls behind in
+            // fluidity, never in latency.
+            if (encoder.encodeQueueSize > 2 || isRelayBehind(sender)) {
               continue;
             }
             const now = win.Date.now();
@@ -420,7 +438,7 @@
       const context = canvas.getContext('2d');
 
       sender.imageTimer = win.setInterval(function () {
-        if (sender.stopped || !video.videoWidth) {
+        if (sender.stopped || !video.videoWidth || isRelayBehind(sender, RELAY_MIN_IMAGE_BACKLOG_BYTES)) {
           return;
         }
         // The image path has no layers to thin, so the audience tier is the
@@ -505,19 +523,46 @@
         if (audioTrack) {
           stream.addTrack(audioTrack);
         }
-        if (receiver.audioContext.state === 'suspended') {
-          // Resumed by the unlock button or by the first gesture anywhere.
-          state.audioUnlockRequired = true;
-          const resumeOnGesture = function () {
-            resumeRelayAudioContext();
-          };
-          document.addEventListener('pointerdown', resumeOnGesture, { once: true, capture: true });
-          document.addEventListener('keydown', resumeOnGesture, { once: true, capture: true });
-        }
+        // Asleep at the start, or taken later by a call or another app (#1300):
+        // resumed by the unlock button or by the next gesture anywhere.
+        receiver.audioContext.onstatechange = followRemoteSound;
+        followRemoteSound();
       }
 
       setBroadcastState('viewer', 'connecting');
       updateStatus(refs.config.labels.connecting);
+    }
+
+    function relaySoundTaken() {
+      const context = refs.relayReceiver?.audioContext;
+      return !!context && context.state !== 'running' && context.state !== 'closed';
+    }
+
+    function isRemoteAudioPaused() {
+      const audio = refs.remoteAudioSource;
+      return state.streamSourceType === 'remote' && !!audio?.srcObject && audio.paused === true;
+    }
+
+    /** Somebody else's screen has sound and this page is not playing it. */
+    function isRemoteSoundTaken() {
+      return relaySoundTaken() || isRemoteAudioPaused();
+    }
+
+    /** While the sound is taken, the unlock button shows and any gesture, or coming back to the page, wakes it. */
+    function followRemoteSound() {
+      const document = getDocument();
+      const taken = isRemoteSoundTaken();
+      ['pointerup', 'touchend', 'click', 'keydown', 'visibilitychange'].forEach(function (type) {
+        if (taken) {
+          document?.addEventListener?.(type, wakeRemoteSound, true);
+        } else {
+          document?.removeEventListener?.(type, wakeRemoteSound, true);
+        }
+      });
+      if (state.audioUnlockRequired !== taken) {
+        state.audioUnlockRequired = taken;
+        refreshUi();
+      }
     }
 
     function stopRelayReceiver() {
@@ -526,6 +571,10 @@
         return;
       }
       refs.relayReceiver = null;
+      if (receiver.audioContext) {
+        followRemoteSound();
+        receiver.audioContext.onstatechange = null;
+      }
       [receiver.videoDecoder, receiver.audioDecoder].forEach(function (decoder) {
         try {
           if (decoder && decoder.state !== 'closed') {
@@ -759,21 +808,17 @@
     }
 
     /**
-     * Relayed audio is played through an AudioContext created when the relay
-     * starts, outside any user gesture, so browsers start it suspended. The
-     * unlock button and the first gesture on the page resume it; nothing used
-     * to, and the button "unlocked" a silent stream (COLLAB-SCREEN-2).
+     * Wakes what the sound of the shared screen needs: the AudioContext of the
+     * relay, which browsers start suspended (COLLAB-SCREEN-2), and the element
+     * that plays it, which a call may leave paused (#1300).
      */
-    function resumeRelayAudioContext() {
-      const context = refs.relayReceiver?.audioContext;
-      if (!context || context.state !== 'suspended' || typeof context.resume !== 'function') {
+    function wakeRemoteSound() {
+      if (!isRemoteSoundTaken() || getDocument()?.visibilityState === 'hidden') {
         return;
       }
-      context.resume().then(function () {
-        state.audioUnlockRequired = false;
-        refreshUi();
-      }).catch(function () {
-        state.audioUnlockRequired = true;
-        refreshUi();
-      });
+      const waking = relaySoundTaken() ? [refs.relayReceiver.audioContext.resume()] : [];
+      if (isRemoteAudioPaused()) {
+        waking.push(refs.remoteAudioSource.play());
+      }
+      void Promise.allSettled(waking).then(followRemoteSound);
     }

@@ -586,6 +586,19 @@ test('#1191 a browser that wants a click first says so, and sounds after it', as
     assert.equal(room.played.length, 1);
 });
 
+test('#1300 the AI sounds again after a call took the sound of the page', async () => {
+    const room = roomVoice();
+    await room.speaker.speak('Leo el parser.', 'es');
+    room.context.current.state = 'interrupted';
+    assert.equal(room.speaker.canSound(), false);
+    assert.equal(room.speaker.waiting(), true);
+    room.context.allowed = true;
+    room.speaker.prime();
+    await settle();
+    assert.equal(room.context.current.state, 'running');
+    assert.equal(room.speaker.canSound(), true);
+});
+
 test('#1200 a greeting sounds in one tab of the browser, and never while the microphone is open', async () => {
     const pcm = Buffer.from([0, 0, 255, 127]).toString('base64');
     const settle = () => new Promise((resolve) => setImmediate(resolve));

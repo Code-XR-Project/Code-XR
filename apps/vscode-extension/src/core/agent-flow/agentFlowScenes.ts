@@ -125,15 +125,16 @@ export function replayAgentFlowInScenes(root: string, sourceId: string, turns: n
 
 /**
  * Opens a source in every open XR scene of `root` and switches those scenes
- * to Agent Flow ("Watch in XR" from a chat). Returns how many scenes it reached.
+ * to Agent Flow ("Watch in XR" from a chat), unless `show` is false. Returns
+ * how many scenes it reached.
  */
-export function openAgentFlowInScenes(root: string, sourceId: string): number {
+export function openAgentFlowInScenes(root: string, sourceId: string, show = true): number {
     let reached = 0;
     for (const controller of controllers) {
         if (!rootsMatch(controller.service.root, root)) { continue; }
         try {
             controller.service.open(sourceId);
-            controller.activate();
+            if (show) { controller.activate(); }
             reached += 1;
         } catch {
             // That scene could not open it (source gone): the others still try.

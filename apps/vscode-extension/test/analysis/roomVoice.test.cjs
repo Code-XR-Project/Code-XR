@@ -214,10 +214,12 @@ function roomPage(others = []) {
     const param = (value) => ({ value, setTargetAtTime(next) { this.value = next; } });
     const node = (extra) => ({ connect(to) { this.to = to; }, disconnect() {}, ...extra });
     const sound = { currentTime: 10 };
+    const contexts = [];
     const microphoneScope = fakeMicrophone(log);
     class Context extends microphoneScope.AudioContext {
-        constructor(options) { super(); this.sampleRate = options?.sampleRate || this.sampleRate; this.destination = node(); }
+        constructor(options) { super(); contexts.push(this); this.sampleRate = options?.sampleRate || this.sampleRate; this.destination = node(); }
         get currentTime() { return sound.currentTime; }
+        async resume() { this.state = 'running'; }
         createGain() { return node({ gain: param(1) }); }
         createDynamicsCompressor() { return node(); }
         createAnalyser() { return node({ getFloatTimeDomainData() {} }); }
@@ -237,7 +239,7 @@ function roomPage(others = []) {
         sendBinary: (bytes) => { sent.push(bytes); return true; },
         onBinary: (listener) => { binary = listener; },
     };
-    const page = { room, sent, played, log, sound, prompting: false, blocked: [], states: [], sameRoom: [] };
+    const page = { room, sent, played, log, sound, contexts, prompting: false, blocked: [], states: [], sameRoom: [] };
     const microphone = runtime.createMicrophone(runtime.sandbox, () => 0);
     const voice = runtime.createRoomVoice(runtime.sandbox, { microphone, prompting: () => page.prompting, lang: () => 'es', onMicrophone: (state, reason) => page.states.push([state, reason]), onBlocked: (blocked) => page.blocked.push(blocked), onSameRoom: (name) => page.sameRoom.push(name) });
     voice.connect(client, 'room-changed');
@@ -420,4 +422,35 @@ test('#1248 people in one real room do not sound in each other, whichever of the
     page.room.participants[0].apart = [];
     page.changed();
     assert.deepEqual([speak(), page.api.person('ana').sameRoom], [1, false]);
+});
+
+test('#1300 a call on the phone takes the sound of the page: the voices and the microphone come back with it', async () => {
+    const page = roomPage([{ peerId: 'ana', displayName: 'Ana' }]);
+    const encode = page.runtime.createVoiceEncoder();
+    const speaks = () => page.arrives('ana', encode(new Float32Array(960).fill(0.2), false));
+    page.changed();
+    page.api.setMuted(false);
+    await settled();
+    speaks();
+    assert.equal(page.played.length, 1);
+    page.contexts.forEach((context) => { context.state = 'interrupted'; });
+    speaks();
+    assert.deepEqual([page.played.length, page.blocked], [1, [true]], 'nothing is kept for later, and the page says so');
+    page.voice.back();
+    await settled();
+    assert.deepEqual(page.contexts.map((context) => context.state), ['running', 'running'], 'the microphone and the voices');
+    speaks();
+    assert.deepEqual([page.played.length, page.blocked], [2, [true, false]]);
+    // The browser gives it back by itself: the hint goes away too.
+    page.contexts.forEach((context) => { context.state = 'interrupted'; });
+    speaks();
+    page.contexts.forEach((context) => { context.state = 'running'; });
+    speaks();
+    assert.deepEqual(page.blocked, [true, false, true, false]);
+});
+
+test('#1300 a page that has played nothing opens no sound by being shown', () => {
+    const page = roomPage([{ peerId: 'ana', displayName: 'Ana' }]);
+    page.voice.back();
+    assert.equal(page.contexts.length, 0);
 });

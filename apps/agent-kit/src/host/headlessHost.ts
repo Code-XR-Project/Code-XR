@@ -52,15 +52,15 @@ export class JsonFileStore implements HostKeyValueStore {
 
     public constructor(file: string) {
         this.file = file;
-        this.values = JsonFileStore.load(file);
+        this.values = JsonFileStore.load(file) ?? {};
     }
 
-    private static load(file: string): Record<string, unknown> {
+    private static load(file: string): Record<string, unknown> | null {
         try {
             const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
-            return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+            return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
         } catch {
-            return {};
+            return null;
         }
     }
 
@@ -76,8 +76,12 @@ export class JsonFileStore implements HostKeyValueStore {
         } else {
             this.values[key] = value;
         }
-        const text = JSON.stringify(this.values, null, 2);
-        return this.writes.run(() => replaceFile(this.file, text));
+        return this.writes.run(() => {
+            // Another process may have saved something since (#1280): only this key is ours.
+            const { [key]: _replaced, ...saved } = JsonFileStore.load(this.file) ?? this.values;
+            const all = value === undefined ? saved : { ...saved, [key]: value };
+            return replaceFile(this.file, JSON.stringify(all, null, 2));
+        });
     }
 }
 

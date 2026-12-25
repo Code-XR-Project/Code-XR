@@ -433,6 +433,16 @@
       return state.statusMessage || refs.config.labels.idle;
     }
 
+    /** The largest picture with the proportions of what is shared that fits in the screen (#1315). */
+    function fitPicture(width, height) {
+      const video = refs.videoSource;
+      if (!video?.videoWidth || !video.videoHeight) {
+        return { width, height };
+      }
+      const scale = Math.min(width / video.videoWidth, height / video.videoHeight);
+      return { width: video.videoWidth * scale, height: video.videoHeight * scale };
+    }
+
     function layout() {
       if (!refs.root) {
         return;
@@ -461,8 +471,9 @@
       refs.frame.setAttribute('width', String(frameWidth));
       refs.frame.setAttribute('height', String(frameHeight));
       if (refs.display) {
-        refs.display.setAttribute('width', String(width));
-        refs.display.setAttribute('height', String(height));
+        const picture = fitPicture(width, height);
+        refs.display.setAttribute('width', String(picture.width));
+        refs.display.setAttribute('height', String(picture.height));
       }
       if (refs.contentRoot) {
         // Fixed content designs at contentDesignWidth; scale it with the screen

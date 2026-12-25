@@ -159,15 +159,20 @@ class RepositoryAutomations implements vscode.Disposable {
         const copy = 'Copy prompt';
         const open = 'Open in Claude Code chat';
         const actions = command ? [copy, open] : [copy];
-        const choice = await vscode.window.showWarningMessage(`Code-XR automation "${request.automation.name}": ${request.reason.replace(/^Commit /, 'commit ')}.`, ...actions);
-        if (choice === copy || choice === open) {
-            await vscode.env.clipboard.writeText(request.prompt);
-        }
-        if (choice === open && command) {
-            await vscode.commands.executeCommand(command);
-            void vscode.window.showInformationMessage('The prompt is on the clipboard: paste it in the Claude Code chat.');
-        }
-        return { outcome: choice ? 'done' : 'cancelled' };
+        const answered = async (choice: string | undefined): Promise<void> => {
+            if (choice === copy || choice === open) {
+                await vscode.env.clipboard.writeText(request.prompt);
+            }
+            if (choice === open && command) {
+                await vscode.commands.executeCommand(command);
+                void vscode.window.showInformationMessage('The prompt is on the clipboard: paste it in the Claude Code chat.');
+            }
+        };
+        // Not awaited: one left unanswered would keep the run going, and the next commits would say nothing.
+        vscode.window.showWarningMessage(`Code-XR automation "${request.automation.name}": ${request.reason.replace(/^Commit /, 'commit ')}.`, ...actions)
+            .then(answered)
+            .then(undefined, (error: unknown) => logger.warn(`Automations: ${String(error)}`));
+        return { outcome: 'done' };
     }
 
     dispose(): void {

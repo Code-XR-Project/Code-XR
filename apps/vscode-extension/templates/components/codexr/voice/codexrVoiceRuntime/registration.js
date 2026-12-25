@@ -464,10 +464,13 @@
   function unlockSound() {
     if (voice.hears || voice.speaker.waiting()) { voice.speaker.prime(); }
     if (!voice.room.alone()) { voice.room.wake(); }
+    voice.microphone.wake();
   }
 
   function wireSoundUnlock(doc) {
     ['pointerup', 'click', 'keydown', 'touchend'].forEach(function (type) { doc.addEventListener(type, unlockSound, true); });
+    // #1300: back from a call or another app. Some browsers give the sound back here, the rest with the next touch.
+    doc.addEventListener('visibilitychange', function () { if (!doc.hidden) { voice.room.back(); voice.speaker.back(); } });
   }
 
   function onRoomBlocked(blocked) {

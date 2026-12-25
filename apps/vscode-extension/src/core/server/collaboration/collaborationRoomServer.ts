@@ -7,7 +7,7 @@ import { ConnectedParticipantSummary } from '../../collaboration/connectedPartic
 import {
     AuthenticatedCollaborationSession,
 } from '../../remote-access/remoteAccessModel';
-import { attachWebSocketEndpoint, WebSocketEndpoint } from '../ws/webSocketEndpoint';
+import { attachWebSocketEndpoint, closeSocket, WebSocketEndpoint } from '../ws/webSocketEndpoint';
 import {
     attachLocalView,
     claimLocalParticipant,
@@ -52,6 +52,7 @@ import {
     markInterimHost,
     noteParticipantLeft,
     resumableNames,
+    settleHost,
 } from './roomResume';
 import {
     applyProfileToParticipant,
@@ -177,7 +178,7 @@ export class CollaborationRoomServer {
                     roomId: peer.roomId || undefined,
                     payload: { reason: 'host-closed' },
                 });
-                peer.socket.close(4002, 'Session closed by host');
+                closeSocket(peer.socket, 4002, 'Session closed by host');
             } catch {
                 // Best-effort cleanup.
             }
@@ -405,7 +406,7 @@ export class CollaborationRoomServer {
                 return;
             default:
                 logger.debug(() => `[Code-XR Fix][Room] application message received: ${message.type} (peer: ${peer.id})`);
-                void this.handleApplicationMessage(peer, message);
+                this.handleApplicationMessage(peer, message).catch((error: unknown) => logger.error(`Room message ${message.type} failed:`, error));
         }
     }
 
@@ -570,6 +571,8 @@ export class CollaborationRoomServer {
         // The person on this computer hands it over, or takes it back, whoever has it (#1228).
         const changed = Array.from(room.participants.values()).filter((participant) => participant.role === 'host' || participant === target);
         room.revision += 1;
+        // Given on purpose: nobody takes it back by returning (#1339).
+        settleHost(room);
         for (const participant of changed) {
             participant.role = participant === target ? 'host' : 'guest';
         }
@@ -633,17 +636,24 @@ export class CollaborationRoomServer {
     public disconnectDevices(isOut: (device: Device) => boolean): void {
         for (const peer of this.registry.peers.values()) {
             const room = this.registry.getRoomForPeer(peer);
-            if (room && !peer.local && isOut(peer.device)) {
+            if (peer.local || !isOut(peer.device)) {
+                continue;
+            }
+            if (room) {
                 forgetResumeToken(room, participantIdOf(peer));
                 this.disconnectRemovedPeer(room, peer);
+            } else {
+                // Open and not in the room yet: it could still ask to join.
+                closeSocket(peer.socket, 4001, 'Removed by room host');
+                this.handleDisconnect(peer);
             }
         }
     }
 
     /**
      * The single wire format for "you were removed": the browser shows its
-     * removal screen and stops reconnecting, and the socket close (4001)
-     * runs the normal leave path, which republishes the participant list.
+     * removal screen and stops reconnecting. The normal leave path
+     * republishes the participant list.
      */
     private disconnectRemovedPeer(
         room: CollaborationRoomState,
@@ -656,7 +666,9 @@ export class CollaborationRoomServer {
             roomId: room.id,
             payload: { peerId: targetPeer.id },
         });
-        targetPeer.socket.close(4001, 'Removed by room host');
+        closeSocket(targetPeer.socket, 4001, 'Removed by room host');
+        // Out now, not when their device answers, which one that is asleep does not (#1341).
+        this.handleDisconnect(targetPeer);
     }
 
     private removeAuthoritativeEntity(

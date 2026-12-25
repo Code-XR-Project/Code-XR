@@ -271,9 +271,9 @@
     function unlocked() {
       var context = audioContext();
       if (!context) { return Promise.resolve(false); }
-      if (context.state !== 'suspended' || typeof context.resume !== 'function') { return Promise.resolve(true); }
+      if (!soundTaken(context)) { return Promise.resolve(true); }
       return new Promise(function (resolve) {
-        var timer = scope.setTimeout(function () { resolve(context.state !== 'suspended'); }, UNLOCK_MS);
+        var timer = scope.setTimeout(function () { resolve(!soundTaken(context)); }, UNLOCK_MS);
         // Some browsers settle this only once there is a click.
         context.resume().then(function () { scope.clearTimeout(timer); setBlocked(false); resolve(true); }, function () { /* the timer answers */ });
       });
@@ -321,7 +321,7 @@
     function canSound() {
       if (!hearsIt() || (state.voice && state.voice.state !== 'ready' && state.voice.state !== 'no-connection')) { return true; }
       var context = audioContext();
-      if (!context || context.state !== 'suspended') { return true; }
+      if (!soundTaken(context)) { return true; }
       if (!state.asked) { state.asked = true; unlocked(); }
       return false;
     }
@@ -380,7 +380,7 @@
     function play(samples, sampleRate, stream) {
       var context = audioContext();
       if (!context || !samples.length) { return false; }
-      if (context.state === 'suspended' && typeof context.resume === 'function') { context.resume().catch(function () { /* no gesture yet */ }); }
+      if (soundTaken(context)) { context.resume().catch(function () { /* no gesture yet */ }); }
       var buffer = context.createBuffer(1, samples.length, sampleRate);
       buffer.getChannelData(0).set(samples);
       var source = context.createBufferSource();
@@ -441,10 +441,12 @@
         if (!transport) { return Promise.resolve({ state: 'no-connection' }); }
         return transport.download(onStatus).then(function (result) { state.voice = result || { state: 'failed' }; return state.voice; });
       },
+      /** The page is shown again after something else took its sound; one that never sounded opens nothing. */
+      back: function () { if (state.context) { this.prime(); } },
       /** Called from a click or a key press: lets the page play sound later (browsers start audio suspended). */
       prime: function () {
         var context = audioContext();
-        if (context && context.state === 'suspended' && typeof context.resume === 'function') { context.resume().then(function () { setBlocked(false); }, function () { /* still no gesture */ }); }
+        if (soundTaken(context)) { context.resume().then(function () { setBlocked(false); }, function () { /* still no gesture */ }); }
       },
       speak: function (text, lang, options) {
         var language = answerLanguage(text, lang);

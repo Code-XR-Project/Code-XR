@@ -28,16 +28,22 @@ export function codexHomeDir(options: StoreLocationOptions = {}): string {
     return (options.env ?? process.env)['CODEX_HOME'] || path.join(options.home ?? os.homedir(), '.codex');
 }
 
+/** Claude Code cuts the encoded name of a very long folder here, and adds a `-` and a hash of its own. */
+const ENCODED_MAX = 200;
+
 /**
  * The project folders of `root` and of the folders inside it. The encoded name
  * is lossy (`a-b` and `a/b` collide): who reads a chat confirms its cwd.
+ * Letter case does not count: on Windows an editor's terminal starts in `c:\`
+ * and another one in `C:\`, and whichever came first named the folder.
  */
 export function claudeProjectFolders(configDir: string, root: string): string[] {
     const projects = path.join(configDir, 'projects');
-    const encoded = encodeClaudeProjectDir(path.resolve(root));
+    const encoded = encodeClaudeProjectDir(path.resolve(root)).toLowerCase();
+    const cut = `${encoded.slice(0, ENCODED_MAX)}-`;
     try {
         return fs.readdirSync(projects)
-            .filter((name) => name === encoded || name.startsWith(`${encoded}-`))
+            .filter((name) => name.toLowerCase() === encoded || name.toLowerCase().startsWith(cut))
             .map((name) => path.join(projects, name));
     } catch {
         return [];

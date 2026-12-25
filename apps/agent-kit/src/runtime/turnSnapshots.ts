@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { isSupportedExtension } from '@codexr/core/analysis/languages/supportedLanguages';
 import type { LastTurn } from '@codexr/core/server/analysis/lastTurn';
 
 /**
@@ -20,16 +21,32 @@ interface TurnRecord {
     readonly prompt: string;
     readonly at: number;
     readonly tree: string;
+    /** Files too big to keep that changed since the prompt before. */
+    readonly moved?: readonly string[];
+}
+
+/** The files as they are at one moment. */
+interface Snapshot {
+    readonly tree: string;
+    /** Files that are not kept and changed since the last prompt. */
+    readonly moved: readonly string[];
+    /** Every file that is not kept, and its size and date. */
+    readonly leftOut: Readonly<Record<string, string>>;
 }
 
 const MAX_TURNS = 20;
 const PROMPT_CHARS = 200;
 const KEEP_MS = 7 * 24 * 3600 * 1000;
+const STALE_LOCK_MS = 10_000;
 /** Untracked files over this, or beyond this many, are data or build output more often than code. */
 const MAX_UNTRACKED_BYTES = 2 * 1024 * 1024;
 const MAX_UNTRACKED_FILES = 5000;
+/** All the untracked files one prompt can add: they are copied before Claude starts, for each chat (#1328). */
+const MAX_UNTRACKED_TOTAL_BYTES = 20 * 1024 * 1024;
 /** Files of one turn read for measuring; the rest are only named. */
 const MAX_FILES_READ = 300;
+/** Files that are not kept and changed in one turn: this many are named. */
+const MAX_MOVED = 300;
 const MAX_TEXT_BYTES = 1024 * 1024;
 const MAX_OUTPUT_BYTES = 256 * 1024 * 1024;
 
@@ -61,8 +78,13 @@ export class TurnSnapshots {
         }
         return this.enqueue(async () => {
             this.prune();
-            const tree = await this.snapshot(sessionId);
-            const records = [...this.records(sessionId), { prompt: prompt.replace(/\s+/g, ' ').trim().slice(0, PROMPT_CHARS), at: Date.now(), tree }];
+            const before = this.records(sessionId);
+            const { tree, moved, leftOut } = await this.snapshot(sessionId);
+            fs.writeFileSync(this.leftOutFile(sessionId), JSON.stringify(leftOut));
+            const records = [...before, {
+                prompt: prompt.replace(/\s+/g, ' ').trim().slice(0, PROMPT_CHARS), at: Date.now(), tree,
+                ...(before.length && moved.length ? { moved: moved.slice(0, MAX_MOVED) } : {}),
+            }];
             fs.writeFileSync(this.recordsFile(sessionId), JSON.stringify(records.slice(-MAX_TURNS)));
         }).catch(() => undefined);
     }
@@ -80,9 +102,22 @@ export class TurnSnapshots {
             if (!record) {
                 return null;
             }
-            const next = records[records.length - back + 1]?.tree ?? await this.snapshot(sessionId);
-            return { prompt: record.prompt, complete: true, ...await this.changes(sessionId, record.tree, next) };
+            const next = records[records.length - back + 1] ?? await this.now(sessionId);
+            const { files, unmeasured } = await this.changes(sessionId, record.tree, next.tree);
+            return { prompt: record.prompt, complete: true, files, unmeasured: [...unmeasured, ...(next.moved ?? [])] };
         });
+    }
+
+    /** The files between two prompts. What it leaves out stays out too, or each `turn` would keep another part of it. */
+    private async now(sessionId: string): Promise<Snapshot> {
+        const snapshot = await this.snapshot(sessionId);
+        const before = this.leftOutBefore(sessionId);
+        const more = Object.keys(snapshot.leftOut).filter((file) => !before.has(file));
+        if (more.length) {
+            // Without a date: they changed since the last prompt.
+            fs.writeFileSync(this.leftOutFile(sessionId), JSON.stringify({ ...Object.fromEntries(before), ...Object.fromEntries(more.map((file) => [file, ''])) }));
+        }
+        return snapshot;
     }
 
     /** The chats were deleted (clean-chats): so is what was kept of them. */
@@ -102,6 +137,10 @@ export class TurnSnapshots {
         return path.join(this.dir, sessionId, 'turns.json');
     }
 
+    private leftOutFile(sessionId: string): string {
+        return path.join(this.dir, sessionId, 'left-out.json');
+    }
+
     private records(sessionId: string): TurnRecord[] {
         try {
             const records: unknown = JSON.parse(fs.readFileSync(this.recordsFile(sessionId), 'utf8'));
@@ -118,7 +157,8 @@ export class TurnSnapshots {
         }
         this.pruned = true;
         for (const id of fs.readdirSync(this.dir)) {
-            const used = fs.statSync(this.recordsFile(id), { throwIfNoEntry: false })?.mtimeMs ?? 0;
+            // The folder's own date too: another window may be keeping its chat's first prompt right now (#1264).
+            const used = Math.max(...[this.recordsFile(id), path.join(this.dir, id)].map((file) => fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0));
             if (Date.now() - used > KEEP_MS) {
                 fs.rmSync(path.join(this.dir, id), { recursive: true, force: true });
             }
@@ -133,21 +173,58 @@ export class TurnSnapshots {
         }, input);
     }
 
-    /** The files as they are now, as a tree. */
-    private async snapshot(sessionId: string): Promise<string> {
+    private async snapshot(sessionId: string): Promise<Snapshot> {
         const own = path.join(this.dir, sessionId);
         if (!fs.existsSync(path.join(own, 'index'))) {
             await this.prepare(own);
         }
+        // Ours run one at a time: an old lock is of a Git that was killed, and every next one would fail (#1264).
+        const lock = path.join(own, 'index.lock');
+        if (Date.now() - (fs.statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? Infinity) > STALE_LOCK_MS) {
+            fs.rmSync(lock, { force: true });
+        }
         // A file that cannot be read keeps its previous version: the rest still counts.
         await this.git(sessionId, ['add', '-u', '--ignore-errors', '--', '.']).catch(() => undefined);
-        const untracked = splitZero(await this.git(sessionId, ['ls-files', '-z', '--others', '--exclude-standard']))
-            .filter((file) => (fs.statSync(path.join(this.root, file), { throwIfNoEntry: false })?.size ?? Infinity) <= MAX_UNTRACKED_BYTES)
-            .slice(0, MAX_UNTRACKED_FILES);
-        if (untracked.length) {
-            await this.git(sessionId, ['--literal-pathspecs', 'add', '--ignore-errors', '--pathspec-from-file=-', '--pathspec-file-nul'], untracked.join('\0')).catch(() => undefined);
+        const { kept, moved, leftOut } = this.chooseUntracked(sessionId, splitZero(await this.git(sessionId, ['ls-files', '-z', '--others', '--exclude-standard'])));
+        if (kept.length) {
+            await this.git(sessionId, ['--literal-pathspecs', 'add', '--ignore-errors', '--pathspec-from-file=-', '--pathspec-file-nul'], kept.join('\0')).catch(() => undefined);
         }
-        return String(await this.git(sessionId, ['write-tree'])).trim();
+        return { tree: String(await this.git(sessionId, ['write-tree'])).trim(), moved, leftOut };
+    }
+
+    /**
+     * The new files to keep: source code first, then the small ones, up to a
+     * limit (#1328). What is left out once stays out, or a later prompt would
+     * tell it as new; that it changed is told, without its contents.
+     */
+    private chooseUntracked(sessionId: string, files: readonly string[]): { kept: string[]; moved: string[]; leftOut: Record<string, string> } {
+        const before = this.leftOutBefore(sessionId);
+        // Asking the disk about each file takes time: beyond this many, what was left out is taken as it was.
+        const asBefore = new Set(files.filter((file) => before.has(file)).slice(MAX_UNTRACKED_FILES));
+        const states = files.filter((file) => !asBefore.has(file)).flatMap((file) => {
+            const stat = fs.lstatSync(path.join(this.root, file), { throwIfNoEntry: false });
+            return stat ? [{ file, size: stat.size, state: `${stat.size} ${stat.mtimeMs}`, code: isSupportedExtension(path.extname(file)) }] : [];
+        });
+        const kept: string[] = [];
+        let total = 0;
+        for (const { file, size } of states.filter((entry) => !before.has(entry.file)).sort((a, b) => Number(b.code) - Number(a.code) || a.size - b.size)) {
+            if (kept.length < MAX_UNTRACKED_FILES && size <= MAX_UNTRACKED_BYTES && total + size <= MAX_UNTRACKED_TOTAL_BYTES) {
+                kept.push(file);
+                total += size;
+            }
+        }
+        const keeps = new Set(kept);
+        const left = new Map([...states.filter(({ file }) => !keeps.has(file)).map(({ file, state }) => [file, state] as const), ...[...asBefore].map((file) => [file, before.get(file) ?? ''] as const)]);
+        const moved = [...[...left].filter(([file, state]) => before.get(file) !== state).map(([file]) => file), ...[...before.keys()].filter((file) => !left.has(file) && !fs.existsSync(path.join(this.root, file)))];
+        return { kept, moved, leftOut: Object.fromEntries(left) };
+    }
+
+    private leftOutBefore(sessionId: string): Map<string, string> {
+        try {
+            return new Map(Object.entries(JSON.parse(fs.readFileSync(this.leftOutFile(sessionId), 'utf8')) as Record<string, string>));
+        } catch {
+            return new Map();
+        }
     }
 
     /** Starts from the repository's own index and objects, so the first snapshot reads only what is not committed. */

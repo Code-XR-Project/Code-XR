@@ -69,6 +69,13 @@ class GitHeatTests(unittest.TestCase):
         counts = git_heat.recent_commit_counts([self.path('a.py'), self.path('b.py'), self.path('c.py')])
         self.assertEqual(counts, {self.path('a.py'): 1, self.path('b.py'): 2, self.path('c.py'): 0})
 
+    def test_names_that_git_would_quote_count_too(self):  # #1344
+        names = ['src/ñandú.py', 'a "quoted" one.py'] if os.name != 'nt' else ['src/ñandú.py']
+        _commit(self.repo, {name: 'x = 1\n' for name in names}, NOW - 5 * DAY)
+        _commit(self.repo, {names[0]: 'x = 2\n'}, NOW - 4 * DAY)
+        paths = [self.path(name) for name in names]
+        self.assertEqual(list(git_heat.recent_commit_counts(paths).values()), [2, 1][:len(names)])
+
     def test_a_saved_file_is_measured_with_its_recent_commits(self):
         # #1233: the re-analysis of a save gives what the full analysis gives.
         names = ['a.py', 'b.py', 'c.py']

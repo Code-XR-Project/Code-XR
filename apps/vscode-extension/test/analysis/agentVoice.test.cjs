@@ -118,6 +118,9 @@ test('the chat\'s answer keeps its lines for the scene, and only an answer after
     assert.equal(reply.text, 'Done.\n\n```\nnpm test\n```');
     assert.equal(reply.utteranceId, 'u1');
     assert.equal(await mailbox.reply('session-1', null, '   '), null);
+    // Two at once, as when a sentence is refused while the answer of the one before is sent.
+    await Promise.all(['a', 'b', 'c'].map((id) => mailbox.reply('session-1', id, id, 6_000)));
+    assert.deepEqual((await mailbox.replies('session-1', 5_999)).map(({ text }) => text), ['a', 'b', 'c']);
 });
 
 test('the room: only a peer on this computer sees chats and sends to them', async (t) => {
@@ -158,4 +161,14 @@ test('the room: the scene lists the chats, sends a sentence and polls for the an
     await mailbox.withdraw('session-1');
     await bridge.handleAgentVoiceSendMessage(local, { requestId: 'r6', text: 'hello', lang: 'en' }, repo, mailbox);
     assert.equal(local.sent[5].payload.reason, 'no-agent');
+});
+
+test('#1298 the answers of a chat silent for a day are deleted when another chat opens', async (t) => {
+    const { home, mailbox } = freshMailbox(t);
+    await mailbox.reply('old-chat', 'u1', 'Said long ago.');
+    await mailbox.reply('new-chat', 'u1', 'Said now.');
+    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    fs.utimesSync(path.join(home, 'replies', 'old-chat.json'), twoDaysAgo, twoDaysAgo);
+    await mailbox.announce(claude);
+    assert.deepEqual(fs.readdirSync(path.join(home, 'replies')), ['new-chat.json']);
 });

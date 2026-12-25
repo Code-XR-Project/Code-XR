@@ -83,9 +83,9 @@
     }
   },
   "informational": {
-    "src.files": 591,
-    "src.lines": 101497,
-    "src.functions": 9012,
+    "src.files": 592,
+    "src.lines": 101825,
+    "src.functions": 9081,
     "src.unreachableLines": 2713,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -257,11 +257,11 @@
       },
       {
         "file": "src/core/server/httpServer.ts",
-        "lines": 852
+        "lines": 863
       },
       {
         "file": "src/core/server/collaboration/collaborationRoomServer.ts",
-        "lines": 826
+        "lines": 838
       },
       {
         "file": "src/core/export/exportManifest.ts",
@@ -276,12 +276,12 @@
         "lines": 647
       },
       {
-        "file": "src/features/active-servers/views/handleServerActions.ts",
-        "lines": 617
+        "file": "src/core/server/broadcast/screenBroadcastSignalingServer.ts",
+        "lines": 629
       },
       {
-        "file": "src/core/server/broadcast/screenBroadcastSignalingServer.ts",
-        "lines": 616
+        "file": "src/features/active-servers/views/handleServerActions.ts",
+        "lines": 617
       },
       {
         "file": "src/core/server/analysis/analysisFeatureHost.ts",
