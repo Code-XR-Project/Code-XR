@@ -82,6 +82,19 @@ The length of the session hardly changes it and nothing leaks after opening and 
 
 A reviewer who had not written the fixes found nine more cases around them; six are fixed (renames of two files in one command, a chat of the IDE opened again, two functions of the same name when the city is built again, a carried function put back without a word, frames after a seek, paths after a flag). The ones about shell commands wait for #1369, which changes the same files.
 
+## Round 4
+
+One auditor looked at changing analysis while something loads (17 random rounds with two pages), the video call with people who join and leave, what stays drawn when hidden, and replays of odd sessions (no turns, no files, one step, 40 agents, a removed project folder). Eight bugs, none that crashes or loses data. Two went to the analysis thread (a late comparison takes the panel of the next analysis; a commit under the title of another) and two to the sharing thread (nested lists read aloud; the call stays folded). #1402 has the other four:
+
+| What the person saw | Test |
+|---|---|
+| Back from another analysis, Agent Flow was before the first step | `run-agent-flow-harness.cjs --live` |
+| With two pages, "this file" in the chat was the one clicked on the other page | `scenePreferences.test.cjs` |
+| "Reduce motion" did not stop the hops on a slow page | `renderBudgetRuntime.test.cjs` |
+| The X of a closed turn card took clicks | `run-agent-flow-harness.cjs --live` |
+
+Suspicions of earlier rounds settled here: the panels come back after the Director, a hover card follows its building, entering VR in the middle of a camera flight is harmless, and every host sends whole preferences.
+
 ## Open points of all rounds
 
 ### Suspicions, not reproduced

@@ -442,6 +442,8 @@
 - **Agent Flow, functions in your hands**: a live update no longer changes the function you hold or pinned, and an open building takes it between the floors you see (#1387).
 - **Agent Flow, other agents**: commands with spaces or run in another folder show the right files, and a search with no results is not a failure (#1389).
 - **Writing in the scene**: Enter on Cancel, or to accept a word in a Japanese or Chinese keyboard, no longer sends the text; a note on `package.json` marks only that file (#1388).
+- **Coming back to Agent Flow** from another analysis keeps the step you were on (#1402).
+- **Reduce motion** stops the UFO's hops also on a slow page (#1402).
 - **Chat panel of the call**:
   - It scrolls to the end of a long answer and keeps following the chat. A trackpad moves it as far as the fingers do (#1293).
   - Names, tables, code with emoji or Chinese letters, indentation, Arabic and Hebrew are written right (#1294).

@@ -162,7 +162,8 @@
 
   function createRuntimePlayback() {
     return createPlayback({
-      getCount: function () { return view ? view.timeline.count : 0; },
+      // Coming back from another analysis, the playhead is put where it was before the city is built.
+      getCount: function () { return view ? view.timeline.count : state.dataset?.steps?.length || 0; },
       getTurnStarts: function () { return view ? view.timeline.turnStarts : []; },
       getStepTiming: function (index) { return view ? view.timeline.steps[index] || null : null; },
       onPosition: function (index, info) { renderAt(index, info); },
