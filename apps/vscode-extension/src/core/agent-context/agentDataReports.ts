@@ -99,6 +99,8 @@ export function sceneSelectionReport(selection: SceneSelection | null, now = Dat
  * declared here: agent-context reads the file Agent Flow writes and does not import Agent Flow.
  */
 export interface AgentFlowTurnsData {
+    /** The chat Agent Flow follows: `claude-code:<session>`, `codex:<rollout>`... */
+    readonly session?: { readonly id: string; readonly agent: string; readonly label: string };
     readonly files: readonly { readonly path: string }[];
     readonly turns: readonly AgentFlowTurnRecord[];
 }
@@ -145,6 +147,9 @@ export const NO_AGENT_TURNS = 'Code-XR has no Agent Flow record of this chat yet
 
 /** Read before the turns: what they are and what they are not. */
 export const TURNS_NOTE = 'Starting point, not a review: these are the files your own turns wrote through tools, as Agent Flow recorded them. Files not listed were not changed by you in those turns (edits by hand or by other tools are not here). Read the changed code before you conclude anything about it.';
+
+/** The same when they are of another chat (#1281): an agent that takes them for its own answers wrong. */
+export const otherChatNote = (session: { readonly agent: string; readonly label: string }): string => `These are NOT your turns: Agent Flow follows another chat of this project, "${session.label}" (${session.agent}), and what this chat changed is not recorded. Say so if you use them. Files not listed were not changed by that chat in those turns. Read the changed code before you conclude anything about it.`;
 
 const MAX_PROMPT = 160;
 const MAX_FUNCTIONS = 8;
@@ -197,8 +202,8 @@ function turnText(entry: Record<string, unknown>): string {
     ].join('\n');
 }
 
-/** The answer of get_agent_turns: the last `limit` turns (or the one `turn`, 1-based), newest last. */
-export function agentTurnsReport(dataset: AgentFlowTurnsData | null, limit: number, turn?: number, format: AgentDataFormat = AGENT_DATA_FORMAT): string {
+/** The answer of get_agent_turns: the last `limit` turns (or the one `turn`, 1-based), newest last. `chat` is the session that asks, when the host knows it. */
+export function agentTurnsReport(dataset: AgentFlowTurnsData | null, limit: number, turn?: number, format: AgentDataFormat = AGENT_DATA_FORMAT, chat: string | null = null): string {
     if (!dataset || dataset.turns.length === 0) {
         return NO_AGENT_TURNS;
     }
@@ -208,9 +213,11 @@ export function agentTurnsReport(dataset: AgentFlowTurnsData | null, limit: numb
     if (chosen.length === 0) {
         return `This chat has ${dataset.turns.length} turns in Code-XR; there is no turn ${turn}.`;
     }
+    const other = chat && dataset.session && dataset.session.id !== chat ? dataset.session : null;
+    const note = other ? otherChatNote(other) : TURNS_NOTE;
     const entries = chosen.map((entry) => turnEntry(dataset, entry));
     if (format === 'json') {
-        return `${TURNS_NOTE}\n${JSON.stringify({ totalTurns: dataset.turns.length, turns: entries })}`;
+        return `${note}\n${JSON.stringify({ totalTurns: dataset.turns.length, turns: entries })}`;
     }
-    return [`${TURNS_NOTE}`, `This chat has ${dataset.turns.length} turns; ${entries.length === 1 ? 'this is one' : 'these are the last'}:`, ...entries.map(turnText)].join('\n');
+    return [note, `${other ? 'That' : 'This'} chat has ${dataset.turns.length} turns; ${entries.length === 1 ? 'this is one' : 'these are the last'}:`, ...entries.map(turnText)].join('\n');
 }

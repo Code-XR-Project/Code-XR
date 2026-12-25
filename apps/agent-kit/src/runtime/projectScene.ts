@@ -67,7 +67,7 @@ const pause = (ms: number): Promise<void> => new Promise((resolve) => { setTimeo
 const SETTLE_MS = 100;
 
 /** What another chat asks that does not need the scene that is being made: its own window answers. */
-const waitsForScene = ({ tool, args }: SceneLinkRequest): boolean => tool === 'run_command' && !/^\s*(status|config)\b/i.test(String(args['args'] ?? ''));
+const waitsForScene = ({ tool, args }: SceneLinkRequest): boolean => (tool === 'run_command' ? !/^\s*(status|config)\b/i.test(String(args['args'] ?? '')) : args['event'] === 'settings');
 
 export class ProjectScene {
     private readonly sceneFile: string;

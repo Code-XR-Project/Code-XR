@@ -112,7 +112,13 @@ function showCityHandler(options: KitMcpOptions, server: () => McpToolServer | n
 export function createKitMcpServer(options: KitMcpOptions): McpToolServer {
     let server: McpToolServer | null = null;
     server = createAgentMcpServer(
-        { root: options.root, analysisDir: null, stateFile: options.stateFile },
+        {
+            root: options.root, analysisDir: null, stateFile: options.stateFile,
+            chat: () => {
+                const session = options.runtime?.chatHere() ?? options.sessionId?.() ?? null;
+                return session && `claude-code:${session}`;
+            },
+        },
         ANALYSIS_QUERIES,
         {
             ...(options.runtime ? { actions: options.runtime } : {}),

@@ -36,7 +36,7 @@ import { attachLogTarget, setVerboseLogging } from '@codexr/platform/logging/sin
 import type { HeadlessHost } from '../host/headlessHost';
 import type { ProjectPaths } from '../host/kitPaths';
 import { applyToCore, storeSettings } from '../settings/applySettings';
-import { DEFAULT_KIT_SETTINGS, launchFingerprint, type KitSettings } from '../settings/kitSettings';
+import { DEFAULT_KIT_SETTINGS, launchFingerprint, sameSettings, type KitSettings } from '../settings/kitSettings';
 import { readLastTurn, type LastTurn } from '@codexr/core/server/analysis/lastTurn';
 import { exportSession } from './sceneExport';
 import { SceneShare, type ShareNews, type ShareStatus } from './sceneShare';
@@ -163,12 +163,15 @@ export class KitRuntime implements AgentActions {
     /** Which chat the scene follows in Agent Flow. */
     private readonly chats: ChatFollower;
     private ownerSessionId: string | null = null;
+    private lastSession: string | null = null;
     private revision = 0;
     private pendingLaunch: ((launch: { url: string; serverId: string }) => void) | null = null;
     private readonly turns: TurnSnapshots;
     private readonly leftovers: Leftovers;
     private readonly sharing = new SceneShare();
     private settings: KitSettings;
+    /** The last ones asked for: they may wait for an analysis to be applied. */
+    private wantedSettings: KitSettings;
     private readonly headset = new HeadsetAccess();
     /** The project's scene as its other chats see it (#1188). */
     private readonly project: ProjectScene;
@@ -178,6 +181,7 @@ export class KitRuntime implements AgentActions {
     public constructor(options: KitRuntimeOptions) {
         this.options = options;
         this.settings = options.settings ?? DEFAULT_KIT_SETTINGS;
+        this.wantedSettings = this.settings;
         this.project = new ProjectScene(options.paths.sceneFile, () => this.scene !== null);
         this.chats = new ChatFollower({
             target: () => this.scene?.target ?? null,
@@ -196,6 +200,8 @@ export class KitRuntime implements AgentActions {
         this.turns = new TurnSnapshots(options.root, options.paths.turnsDir);
         this.context = { ...contextFromHost(options.host), subscriptions: [] };
         this.ready = this.initialize();
+        // Who waits for it is told why; without this, a full disk would end the process at once.
+        this.ready.catch(() => undefined);
     }
 
     private async initialize(): Promise<void> {
@@ -253,9 +259,14 @@ export class KitRuntime implements AgentActions {
 
     /** The person changed settings in Claude Code (#1154): the core has them when this is done, and so do the open pages for what they can take. */
     public applySettings(settings: KitSettings): Promise<void> {
+        // Every command and every Tab brings them: with nothing new, they do not wait for the analysis in progress (#1280).
+        if (sameSettings(settings, this.wantedSettings)) {
+            return Promise.resolve();
+        }
+        this.wantedSettings = settings;
         return this.enqueue(async () => {
             await this.ready;
-            if (JSON.stringify(settings) === JSON.stringify(this.settings)) {
+            if (sameSettings(settings, this.settings)) {
                 return;
             }
             if (settings['network'] === false) {
@@ -284,6 +295,13 @@ export class KitRuntime implements AgentActions {
 
     public analyze(request: AnalyzeRequest): Promise<SceneInfo> {
         return this.enqueue(() => this.runAnalysis(request));
+    }
+
+    /** Done when no scene is being made: what is typed about the scene waits for it. */
+    public async made(): Promise<void> {
+        if (this.project.isMaking) {
+            await this.queue;
+        }
     }
 
     private enqueue<T>(work: () => Promise<T>): Promise<T> {
@@ -462,6 +480,11 @@ export class KitRuntime implements AgentActions {
         return parseFunctionMetrics(payload)[0]?.functions ?? [];
     }
 
+    /** The Claude Code session of this window, as its last prompt named it: /clear starts another one. */
+    public chatHere(): string | null {
+        return this.lastSession;
+    }
+
     /** The person used /code-xr here: from now on the files are kept as each prompt finds them (#1152). */
     public keepTurns(): void {
         this.turns.enable();
@@ -469,6 +492,7 @@ export class KitRuntime implements AgentActions {
 
     /** The person sent a prompt to Claude; done when the files are kept as they were (#1152). */
     public promptSent(sessionId: string, prompt: string): Promise<void> {
+        this.lastSession = sessionId || this.lastSession;
         return this.turns.promptSent(sessionId, prompt);
     }
 

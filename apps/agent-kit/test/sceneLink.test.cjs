@@ -61,6 +61,7 @@ function chat(owner = null) {
     const calls = [];
     const runtime = {
         keepTurns: () => {}, currentSettings: () => settings,
+        made: async () => {},
         applySettings: async (given) => { settings = given; headset = given.network ? headset : null; },
         askOwner: async ({ tool, args }) => { calls.push(['askOwner', args.args ?? args.event]); return owner && owner({ tool, args }); },
         stopSharing: async () => false,
@@ -93,6 +94,20 @@ test('a command typed in another chat runs in the one that has the scene, and it
     const table = textOf(await pluginEventHandler(second.options).call({ event: 'complete' }));
     assert.match(table, /src\/cart\.py/);
     assert.deepEqual(second.calls, [['askOwner', 'complete']]);
+});
+
+test('#1280: a window brings the scene of another one what changed in it, and none of its older settings', async () => {
+    const first = chat();
+    const second = chat(answerOtherChats(first.options));
+    const typed = (args, settings) => launcherHandler(second.options).call({ args, session: 'b', reply: 'answer', settings });
+    await first.run('config palette sunset');
+    const old = { ...DEFAULT_KIT_SETTINGS };
+    await typed('status', old);
+    assert.equal(first.settings().palette, 'sunset', 'the second window started before that change');
+    await typed('status', { ...old, chart: 'cyls' });
+    assert.deepEqual([first.settings().palette, first.settings().chart], ['sunset', 'cyls'], 'changed in /config of the second one');
+    await pluginEventHandler(second.options).call({ event: 'settings', settings: { ...old, chart: 'cyls', name: 'Ada' } });
+    assert.deepEqual([first.settings().palette, first.settings().name], ['sunset', 'Ada'], 'told at once, with no command');
 });
 
 test('with nobody to ask, the command runs in its own chat', async () => {

@@ -48,6 +48,16 @@ test('storage: CODEXR_HOME, else ~/.codexr; one stable folder per project', () =
     assert.equal(path.basename(paths.sceneFile), 'scene.json');
 });
 
+test('#1280 two processes that save different keys keep both', async () => {
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-store-')), 'state.json');
+    const [a, b] = [new JsonFileStore(file), new JsonFileStore(file)];
+    await a.update('agreed', true);
+    await b.update('port', 3001);
+    await a.update('look', 'dark');
+    await b.update('port', undefined);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { agreed: true, look: 'dark' });
+});
+
 test('JsonFileStore persists values and survives a corrupt file', async () => {
     const dir = tmp();
     const file = path.join(dir, 'nested', 'state.json');

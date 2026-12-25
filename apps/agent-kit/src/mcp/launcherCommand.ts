@@ -121,6 +121,7 @@ export interface LauncherActions extends AgentActions {
     takePlace(): Promise<boolean>;
     currentSettings(): KitSettings;
     applySettings(settings: KitSettings): Promise<void>;
+    made(): Promise<void>;
 }
 
 export interface LauncherOptions {
@@ -443,6 +444,28 @@ export function answerOtherChats(options: LauncherOptions): (request: SceneLinkR
 
 /** These are about the chat they are typed in, not about the scene. */
 const OF_THE_CHAT = new Set(['help', 'turn', 'clean-chats']);
+/** Neither do these wait for a scene that is being made. */
+const WITHOUT_SCENE = new Set([...OF_THE_CHAT, 'status', 'config']);
+
+const wordOf = (typed: string): string => typed.trim().split(/\s/, 1)[0].toLowerCase();
+
+/**
+ * Takes the settings a call brings: all of them from this window's hooks,
+ * which start from Claude Code's, or the "changed" ones from another window.
+ * Answers what to tell the window that has the scene: only what changed here,
+ * because the rest may be from before that window changed it (#1280).
+ */
+async function takeSettings(runtime: LauncherActions, args: Record<string, unknown>): Promise<{ changed?: KitSettings }> {
+    const before = runtime.currentSettings();
+    const given = [args['settings'], args['changed']].map((value) => (value && typeof value === 'object' ? value : null));
+    if (!given[0] && !given[1]) {
+        return {};
+    }
+    const settings = normalizeSettings(given[0] ?? { ...before, ...given[1] });
+    await runtime.applySettings(settings);
+    const changed = Object.entries(settings).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key]));
+    return changed.length ? { changed: Object.fromEntries(changed) as KitSettings } : {};
+}
 
 /** What the plugin tells its server without anybody typing /code-xr: it can never open a scene (#1162). */
 export function pluginEventHandler(options: LauncherOptions, asksOwner = true): McpToolHandler {
@@ -460,6 +483,7 @@ export function pluginEventHandler(options: LauncherOptions, asksOwner = true): 
                     session: { type: 'string' },
                     prompt: { type: 'string' },
                     settings: { type: 'object' },
+                    changed: { type: 'object' },
                 },
                 required: ['event'],
             },
@@ -469,11 +493,12 @@ export function pluginEventHandler(options: LauncherOptions, asksOwner = true): 
         async call(args): Promise<McpToolResult> {
             if (args['event'] === 'prompt') {
                 await options.runtime.promptSent(sessionOf(args), typeof args['prompt'] === 'string' ? args['prompt'] : '');
-            } else if (args['settings'] && typeof args['settings'] === 'object') {
-                await options.runtime.applySettings(normalizeSettings(args['settings']));
             }
-            // The scene, and who is in it, may be another chat's.
-            const owner = asksOwner && ['share', 'complete'].includes(String(args['event'])) ? await options.runtime.askOwner({ tool: EVENT_TOOL, args }) : null;
+            const { settings: _settings, ...asked } = args;
+            const changed = args['event'] === 'prompt' ? {} : await takeSettings(options.runtime, args);
+            // The scene, and who is in it, may be another chat's: it has to know what changes here.
+            const forOwner = ['share', 'complete'].includes(String(args['event'])) || !!changed.changed;
+            const owner = asksOwner && forOwner ? await options.runtime.askOwner({ tool: EVENT_TOOL, args: { ...asked, ...changed } }) : null;
             if (owner !== null) {
                 return { content: [{ type: 'text', text: owner }] };
             }
@@ -518,6 +543,7 @@ export function launcherHandler(options: LauncherOptions, asksOwner = true): Mcp
                     confirmed: { type: 'boolean' },
                     reply: { type: 'string', enum: ['answer', 'hook'] },
                     settings: { type: 'object' },
+                    changed: { type: 'object' },
                 },
             },
             annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
@@ -529,11 +555,12 @@ export function launcherHandler(options: LauncherOptions, asksOwner = true): Mcp
                 // Only what the person typed runs, a bare /code-xr included: that one says args: "" (#1162).
                 return { content: [{ type: 'text', text: 'Nothing was run: run_command needs args, what was typed after /code-xr.' }], isError: true };
             }
-            if (args['settings'] && typeof args['settings'] === 'object') {
-                await options.runtime.applySettings(normalizeSettings(args['settings']));
+            const changed = await takeSettings(options.runtime, args);
+            const word = wordOf(typed);
+            const owner = asksOwner && !OF_THE_CHAT.has(word) ? await options.runtime.askOwner({ tool: LAUNCHER_TOOL, args: { args: typed, session: args['session'], confirmed: args['confirmed'], ...changed, reply: 'answer' } }) : null;
+            if (owner === null && !WITHOUT_SCENE.has(word)) {
+                await options.runtime.made();
             }
-            const word = typed.trim().split(/\s/, 1)[0].toLowerCase();
-            const owner = asksOwner && !OF_THE_CHAT.has(word) ? await options.runtime.askOwner({ tool: LAUNCHER_TOOL, args: { ...args, reply: 'answer' } }) : null;
             const answer = owner !== null ? await adopt(JSON.parse(owner) as LauncherAnswer) : await run({
                 args: typed,
                 sessionId: sessionOf(args) || null,

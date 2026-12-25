@@ -36,6 +36,7 @@ function launcher(overrides = {}, root = ROOT) {
         fileMetrics: does('fileMetrics', RECORDS),
         functionsOf: does('functionsOf', [{ name: 'pay', lineStart: 3, lineEnd: 9, lineCount: 7, complexity: 4, parameters: 1 }]),
         currentSettings: () => settings,
+        made: async () => {},
         applySettings: async (given) => { calls.push(['applySettings', given]); settings = given; headset = given.network ? headset : null; },
         keepTurns: () => {}, promptSent: async () => {}, forgetTurns: () => {},
         turn: does('turn', { turn: { prompt: 'fix it', files: [], unmeasured: [], complete: true }, deltas: [] }),

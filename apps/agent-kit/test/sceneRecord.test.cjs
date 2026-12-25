@@ -11,7 +11,7 @@ const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const fs = require('node:fs');
 const path = require('node:path');
-const { createRuntime } = require('./helpers/runtimeHarness.cjs');
+const { createRuntime, core } = require('./helpers/runtimeHarness.cjs');
 const { loadTs } = require('./helpers/loadTs.cjs');
 
 const { askSceneLink, SceneLink } = loadTs('runtime/sceneLink.ts');
@@ -122,4 +122,27 @@ test('stopped, the record goes and who asks is told there is no scene; never the
     await kit.runtime.stopScene();
     assert.equal(record().pid, other.child.pid);
     assert.deepEqual(await kit.runtime.stopScene(), { stopped: true, url: other.url, servedBy: other.child.pid });
+});
+
+test('#1280: the same settings, which every Tab brings, do not wait for the analysis in progress; new ones do', async () => {
+    const { AnalysisOrchestrator } = core('analysis/analysisOrchestrator.ts');
+    const { orchestrateAnalysis } = AnalysisOrchestrator;
+    let finish;
+    AnalysisOrchestrator.orchestrateAnalysis = async (...args) => {
+        await new Promise((resolve) => { finish = resolve; });
+        return orchestrateAnalysis(...args);
+    };
+    const done = [];
+    const scene = kit.analyze().then(() => done.push('scene'));
+    await kit.runtime.applySettings({ ...kit.settings }).then(() => done.push('same'));
+    const made = kit.runtime.made().then(() => done.push('made'));
+    const changed = kit.runtime.applySettings({ ...kit.settings, name: 'Ada' }).then(() => done.push('changed'));
+    while (!finish) { await new Promise(setImmediate); }
+    finish();
+    await Promise.all([scene, made, changed]);
+    AnalysisOrchestrator.orchestrateAnalysis = orchestrateAnalysis;
+    assert.equal(done[0], 'same');
+    assert.deepEqual([...done].sort(), ['changed', 'made', 'same', 'scene']);
+    assert.equal(kit.runtime.currentSettings().name, 'Ada');
+    await kit.runtime.stopScene();
 });
