@@ -9,8 +9,20 @@ _MEMBER_ACCESS = {'.', '->', '::', '?.', '?->'}
 _TERNARY_NOT_BEFORE = {':', '.', ')', ',', ']', '>', ';', '=', '}', '?'}
 
 
-def is_ternary(tokens: list[Token], index: int) -> bool:
+def is_optional_mark(lang: Language, tokens: list[Token], index: int) -> bool:
+    """Swift: a `?` glued to what it follows (`Int?`, `as?`, `try?`) is never the conditional operator,
+    which needs a space before it. No `;` ends the line there, so the `:` of the next declaration
+    looked like its other half."""
+    if not lang.glued_optionals or index == 0:
+        return False
+    prev, token = tokens[index - 1], tokens[index]
+    return prev.end_line == token.line and prev.col + len(prev.source) == token.col
+
+
+def is_ternary(lang: Language, tokens: list[Token], index: int) -> bool:
     """`?` at index is a conditional operator: a matching `:` follows in the same expression."""
+    if is_optional_mark(lang, tokens, index):
+        return False
     nxt = tokens[index + 1] if index + 1 < len(tokens) else None
     if nxt is None or nxt.text in _TERNARY_NOT_BEFORE:
         return False
@@ -34,7 +46,7 @@ def is_ternary(tokens: list[Token], index: int) -> bool:
             if text in (';', ','):
                 return False
             if text == '?':
-                balance += 1
+                balance += 0 if is_optional_mark(lang, tokens, later) else 1
             elif text == ':':
                 balance -= 1
                 if balance == 0:
@@ -86,5 +98,5 @@ def is_decision(lang: Language, tokens: list[Token], index: int) -> bool:
         if text in lang.bool_ops or text in lang.coalesce_ops:
             return True
         if text == '?' and lang.ternary:
-            return is_ternary(tokens, index)
+            return is_ternary(lang, tokens, index)
     return False

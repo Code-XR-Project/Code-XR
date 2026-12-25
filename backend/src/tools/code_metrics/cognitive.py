@@ -181,7 +181,7 @@ def cognitive_complexity(lang: Language, items: list[tuple[Token, int]]) -> int:
             last_boolean = kind
             continue
         if token.kind == 'op':
-            if text == '?' and lang.ternary and is_ternary(tokens, index):
+            if text == '?' and lang.ternary and is_ternary(lang, tokens, index):
                 total += 1 + level
             continue
         if token.kind != 'id':

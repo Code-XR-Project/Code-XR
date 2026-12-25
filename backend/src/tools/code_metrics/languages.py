@@ -26,6 +26,7 @@ class Language:
     bool_ops: frozenset = frozenset(C_OPS)
     coalesce_ops: frozenset = frozenset()
     ternary: bool = False
+    glued_optionals: bool = False                 # Swift: `Int?`, `as?`, `try?` are not ternaries
     case_keywords: frozenset = frozenset({'case'})
     default_markers: frozenset = frozenset({'default', 'else', '_'})
     # Brace family ------------------------------------------------------
@@ -119,7 +120,7 @@ LANGUAGES: dict[str, Language] = {
                     control=C_CONTROL | {'match'}, cond_keywords=frozenset({'if', 'for', 'while'}),
                     function_keywords=frozenset({'def'}), expression_body_ops=frozenset({'='}),
                     scope_keywords=frozenset({'class', 'object', 'trait'})),
-    'Swift': _brace('Swift', lexer=LexerConfig(triple_quotes=True), brace_required=True,
+    'Swift': _brace('Swift', lexer=LexerConfig(triple_quotes=True), brace_required=True, glued_optionals=True,
                     decisions=frozenset({'if', 'for', 'while', 'guard', 'case', 'catch'}),
                     control=frozenset({'if', 'else', 'for', 'while', 'repeat', 'switch', 'guard', 'do', 'catch'}),
                     cond_keywords=frozenset({'if', 'for', 'while', 'switch', 'guard', 'catch'}),

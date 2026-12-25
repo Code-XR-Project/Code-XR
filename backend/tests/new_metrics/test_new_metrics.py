@@ -289,9 +289,29 @@ class LongFileCostTests(unittest.TestCase):
         tokens = TokensWithoutTailCopies(
             Lexer(LANGUAGES['JavaScript'].lexer).tokenize('do { a = b ? c : d; } while (a);\nx();\n'))
         texts = [token.text for token in tokens]
-        self.assertTrue(is_ternary(tokens, texts.index('?')))
+        self.assertTrue(is_ternary(LANGUAGES['JavaScript'], tokens, texts.index('?')))
         self.assertTrue(_is_do_while_tail(tokens, texts.index('while')))
 
+
+class SwiftOptionalTests(unittest.TestCase):
+    def test_an_optional_type_is_not_a_conditional(self):
+        """`?` and the `:` of the next line were counted as a ternary: 5 in place of 2."""
+        source = (
+            'func f(x: Any) -> Int {\n'
+            '    let a: String?\n'
+            '    let b: Int = 1\n'
+            '    let c = x as? String\n'
+            '    let d: Int = 2\n'
+            '    let e = try? g()\n'
+            '    let h: Int = b > 1 ? 2 : 3\n'
+            '    return h\n'
+            '}\n'
+            'func g(x: Any) -> Int? {\n'
+            '    return ready ? x as? Int : 3\n'
+            '}\n'
+        )
+        functions, _ = analyze_source(source, LANGUAGES['Swift'])
+        self.assertEqual([(f.name, f.complexity, f.cognitive_complexity) for f in functions], [('f', 2, 1), ('g', 2, 1)])
 
 if __name__ == '__main__':
     unittest.main()
