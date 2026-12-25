@@ -299,7 +299,7 @@ class CodexrHistoricalPanel {
     }
     if (message.type === 'historical-updated') {
       this.setBusy(false);
-      this.loadResult(message.revision);
+      this.loadResult(message.comparisonRevision);
       return true;
     }
     return false;

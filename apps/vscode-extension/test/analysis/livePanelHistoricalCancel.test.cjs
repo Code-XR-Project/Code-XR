@@ -462,3 +462,26 @@ test('#108 panel: status on load picks up a running job, then a reconnect read l
     assert.equal(env.el('historical-status').textContent, 'A Git or analysis step took too long and was stopped.');
     assert.equal(env.el('historical-status').classList.contains('error'), true);
 });
+
+test('the message of a finished comparison names the comparison, not the count of the live channel', async () => {
+    await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+        const { AnalysisFeatureHost } = requireOut('core/server/analysis/analysisFeatureHost.js');
+        // The same instance the host publishes on.
+        const { liveChannelHub } = require(path.join(projectRoot, 'out', 'core', 'server', 'live', 'liveChannelHub.js'));
+        const host = new AnalysisFeatureHost({ analysisSessionId: 'live-compare' }, { getRoom: () => null, getRoomId: () => 'room' });
+        host.analysisMode = 'LivePanel';
+        const received = [];
+        liveChannelHub.attach('live-compare', { readyState: 1, send: (text) => received.push(JSON.parse(text)), ping() {}, terminate() {}, close() {}, on() {} });
+        try {
+            // Progress and dependencies were announced before it.
+            host.notifyLivePanelHistoricalProgress({ state: 'running', message: 'Analyzing...' });
+            host.notifyLivePanelDependencyUpdated(1);
+            host.notifyLivePanelHistoricalUpdated(1);
+        } finally {
+            liveChannelHub.closeChannel('live-compare');
+        }
+        const env = loadPanel({});
+        assert.equal(env.panel.handleLiveMessage(received.at(-1)), true);
+        assert.match(env.requests.at(-1)[0], /^\.\/comparison\/revision-1\.json\?/);
+    });
+});
