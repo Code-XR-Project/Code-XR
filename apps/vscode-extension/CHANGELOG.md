@@ -322,6 +322,11 @@
 - **A shared screen seen from another network** keeps its shape when the shared window is resized, and over a slow upload it shows fewer frames instead of older and older ones. Cancelling your own share leaves the screen somebody else began to share meanwhile. A long share no longer keeps a connection for each viewer who left.
 - **Virtual screens added from two windows of the same computer** (the IDE and the browser) no longer take each other's name, which left the first one stuck.
 - **Shared screens that are not 16:9** (a tall window, a 4:3 monitor) are no longer stretched: the picture keeps its proportions inside the screen.
+- **A malformed message from a visitor** no longer ends the scene for everybody.
+- **Host role**: giving it to one person and then to another no longer leaves two hosts when the first comes back.
+- **Sharing a screen after a change of network** goes on, instead of saying that somebody else is sharing.
+- **Removing somebody whose headset or phone is asleep** takes them out of the list at once, and letting them back in works the first time.
+- **Stopping a server twice** no longer says that it did not stop cleanly.
 - **Secure address of the local network**: opening two scenes at once for the first time could leave a certificate that never worked. A broken one is now replaced by itself.
 - **Sound after a phone call**: on an iPhone or iPad, the voices of the room, the AI, the microphone and a shared screen sound again after a call, Siri or another app took the sound. Before, the page stayed silent until it was loaded again.
 - **Names with `$`** in files and projects are written as they are in the scene (#1241).

@@ -852,6 +852,7 @@ export class HttpServer {
             // so their media is relayed by this server instead.
             (request) => (this.policy.isRemoteRequest(request) ? 'remote' : 'local'),
             roomId,
+            (request) => (this.isLocal(request) ? 'this computer' : deviceOf(request).id),
         );
     }
 

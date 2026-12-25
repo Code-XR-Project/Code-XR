@@ -47,21 +47,25 @@ function browser(port, headers = {}) {
         }).once('error', reject);
         sent.end(body ? JSON.stringify(body) : undefined);
     });
-    const enter = async () => {
-        const socket = new WebSocket(`ws://127.0.0.1:${port}/codexr-room`, { headers: all() });
+    const open = async (endpoint) => {
+        const socket = new WebSocket(`ws://127.0.0.1:${port}/${endpoint}`, { headers: all() });
         const page = { socket, received: [], closed: null };
         socket.on('message', (data) => page.received.push(JSON.parse(String(data))));
         socket.on('close', (code) => { page.closed = code; });
         await new Promise((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject); });
-        page.send = (type, payload = {}) => socket.send(JSON.stringify({ type, roomId: `codexr-session:port-${port}`, payload }));
+        page.send = (type, payload = {}, more = {}) => socket.send(JSON.stringify({ type, roomId: `codexr-session:port-${port}`, payload, ...more }));
         page.of = (type) => page.received.filter((message) => message.type === type);
+        return page;
+    };
+    const enter = async (resumeToken) => {
+        const page = await open('codexr-room');
         page.admin = () => page.of('people-admin').at(-1)?.payload;
-        page.send('room-join');
+        page.send('room-join', resumeToken ? { resumeToken } : {});
         await until(() => page.of('room-snapshot').length, 'in the room');
         page.id = page.of('room-joined')[0].peerId;
         return page;
     };
-    return { ask, enter, cookies };
+    return { ask, open, enter, cookies };
 }
 
 /** All of them at one address, as in a test there is no other. */
@@ -278,3 +282,100 @@ test('an address shuts out who clears their cookies, on its own in the network a
     assert.equal(expelled.letBackIn(eve.id), false);
     assert.deepEqual([out('eve', '192.0.2.9'), out('', '192.0.2.1'), expelled.list().length], [false, false, 1]);
 });
+
+/** Its connection stays open and nothing answers in it, as when a device sleeps or changes network. */
+function fallAsleep(t, page) {
+    page.socket._socket.pause();
+    t.after(() => page.socket.terminate());
+}
+
+test('#1338 a message that cannot be written back is refused, and the scene goes on', async (t) => withScene(t, async ({ port }) => {
+    const errors = [];
+    const note = (error) => errors.push(error.message);
+    process.on('uncaughtException', note).on('unhandledRejection', note);
+    t.after(() => process.off('uncaughtException', note).off('unhandledRejection', note));
+    const host = await browser(port).enter();
+    const nested = '['.repeat(60000) + ']'.repeat(60000);
+    for (const endpoint of ['codexr-room', 'codexr-broadcast']) {
+        const page = await fromNetwork(port).open(endpoint);
+        page.socket.send('{"type":{"toString":null}}');
+        page.socket.send(`{"type":"signal-offer","description":${nested}}`);
+        await until(() => page.of('error').length === 2, `${endpoint} refuses both`);
+    }
+    const visitor = await fromNetwork(port).enter();
+    for (const [type, payload] of [['presence-update', `{"head":${nested}}`], ['entity-added', `{"entityKind":"screen","entityId":"x","a":${nested}}`], ['shared-interaction', `{"facet":"a:b","value":${nested}}`]]) {
+        visitor.socket.send(`{"type":"${type}","payload":${payload}}`);
+    }
+    await until(() => visitor.of('error').length === 3, 'refused');
+    await fromNetwork(port).enter();
+    assert.deepEqual([errors, host.closed], [[], null]);
+}));
+
+test('#1339 a role handed over on purpose stays with that person when an earlier host comes back', async (t) => withScene(t, async ({ port, server }) => {
+    const hosts = () => server.getConnectedParticipants().filter(({ role }) => role === 'host').map(({ peerId }) => peerId);
+    const me = await browser(port).enter();
+    const anasBrowser = fromNetwork(port);
+    const ana = await anasBrowser.enter('ana-'.repeat(6));
+    const eva = await fromNetwork(port).enter();
+    me.send('host-transfer', { peerId: ana.id });
+    await until(() => hosts()[0] === ana.id, 'Ana has it');
+    ana.socket.terminate();
+    await until(() => hosts()[0] === me.id, 'while she is away, this computer');
+    me.send('host-transfer', { peerId: eva.id });
+    await until(() => hosts()[0] === eva.id, 'Eva has it');
+    await anasBrowser.enter('ana-'.repeat(6));
+    assert.deepEqual(hosts(), [eva.id]);
+}));
+
+test('#1340 who comes back from a lost connection goes on sharing their screen; nobody else takes it by its name', async (t) => withScene(t, async ({ port }) => {
+    const share = async (from) => {
+        const page = await from.open('codexr-broadcast');
+        page.send('register', {}, { clientId: 'the-page', screenId: 'main' });
+        page.send('broadcast-start', {}, { screenId: 'main' });
+        await until(() => page.of('broadcast-live').length || page.of('broadcast-denied').length, 'answered');
+        return page;
+    };
+    const ana = fromNetwork(port);
+    await ana.ask('/');
+    const lost = await share(ana);
+    // Neither side has been told that this connection is gone.
+    fallAsleep(t, lost);
+    const eva = fromNetwork(port);
+    await eva.ask('/');
+    assert.equal((await share(eva)).of('broadcast-denied').length, 1);
+    const back = await share(ana);
+    assert.deepEqual([back.of('broadcast-live').length, back.of('broadcast-denied').length], [1, 0]);
+    const viewer = await eva.open('codexr-broadcast');
+    viewer.send('register', {}, { clientId: 'eva', screenId: 'main' });
+    viewer.send('viewer-join', {}, { screenId: 'main' });
+    await until(() => back.of('viewer-join').length, 'and who watches is sent to it');
+}));
+
+test('#1341 who is removed leaves the list at once, though their device does not answer', async (t) => withScene(t, async ({ port, server }) => {
+    const host = await browser(port).enter();
+    const headset = fromNetwork(port);
+    await headset.ask('/');
+    const asleep = await headset.enter();
+    fallAsleep(t, asleep);
+    host.send('participant-kick', { peerId: asleep.id });
+    await until(() => host.admin()?.expelled.length === 1, 'expelled');
+    assert.deepEqual([server.getConnectedParticipants().length, host.of('presence-left').length], [1, 1]);
+    host.send('people-let-back', { id: host.admin().expelled[0].id });
+    await until(() => host.admin().expelled.length === 0, 'let back in');
+    assert.equal((await headset.ask('/')).status, 200);
+}));
+
+test('#1341 the same device is written down once', () => {
+    const { ExpelledPeople } = require('../../out/core/server/collaboration/expelledPeople.js');
+    const expelled = new ExpelledPeople();
+    const device = { id: 'eve', address: '192.0.2.1', agent: '', installationId: '' };
+    expelled.expel('Eve', [device]);
+    expelled.expel('Eve', [device]);
+    const people = expelled.list();
+    expelled.letBackIn(people[0].id);
+    assert.deepEqual([people.length, expelled.has(device)], [1, false]);
+});
+
+test('#1342 a second stop waits for the first', async (t) => withScene(t, async ({ server }) => {
+    await Promise.all([server.stop(), server.stop()]);
+}));

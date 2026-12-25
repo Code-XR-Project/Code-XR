@@ -37,10 +37,12 @@ export class ScreenBroadcastSignalingServer {
         private readonly resolveScope: (request: http.IncomingMessage) => BroadcastClientScope = () => 'local',
         /** The one room of this server (#1257); without it, the page names it. */
         private readonly roomId?: () => string,
+        /** Whose device a connection is, or '' when nothing tells: only the same one takes the place of a lost connection (#1340). */
+        private readonly deviceIdOf: (request: http.IncomingMessage) => string = () => '',
     ) {
         this.endpoint = attachWebSocketEndpoint(server, path, {
             authorize: (req) => this.authorizeUpgrade(req),
-            onConnection: (socket, request) => this.handleConnection(socket, this.resolveScope(request)),
+            onConnection: (socket, request) => this.handleConnection(socket, this.resolveScope(request), this.deviceIdOf(request)),
         });
     }
 
@@ -69,7 +71,7 @@ export class ScreenBroadcastSignalingServer {
         this.endpoint.socketServer.close();
     }
 
-    private handleConnection(socket: WebSocket, scope: BroadcastClientScope): void {
+    private handleConnection(socket: WebSocket, scope: BroadcastClientScope, deviceId: string): void {
         const clientId = this.createId('client');
         const client: BroadcastClient = {
             id: clientId,
@@ -79,6 +81,7 @@ export class ScreenBroadcastSignalingServer {
             role: 'none',
             hasAudio: false,
             scope,
+            deviceId,
         };
 
         this.clients.set(clientId, client);
@@ -171,6 +174,12 @@ export class ScreenBroadcastSignalingServer {
             this.removeViewer(client);
         }
         const requestedId = this.normalizeId(message.clientId);
+        const lost = this.clients.get(requestedId);
+        if (lost && lost !== client && client.deviceId && lost.deviceId === client.deviceId) {
+            // A page draws its name when it opens: this is the same one, whose connection fell without a word.
+            this.handleDisconnect(lost);
+            lost.socket.terminate();
+        }
         if (requestedId && requestedId !== client.id && !this.clients.has(requestedId)) {
             this.clients.delete(client.id);
             client.id = requestedId;
@@ -490,7 +499,8 @@ export class ScreenBroadcastSignalingServer {
     }
 
     private handleDisconnect(client: BroadcastClient): void {
-        if (!this.clients.has(client.id)) {
+        if (this.clients.get(client.id) !== client) {
+            // Gone already, or its page came back and has its place.
             return;
         }
 
