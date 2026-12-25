@@ -206,3 +206,27 @@ test('S11: an empty repository has an empty timeline and a zero count, not an er
     assert.deepEqual(await gitService.listTimelineSources(null), []);
     assert.equal(await gitService.countTimelineCommits(), 0);
 });
+
+test('a file younger than the project has a timeline of its own time', async () => {
+    const fixture = bigRepository(2000);
+    // After the last commit of the big history, one a minute.
+    const start = 1700000000 + 2000 * 60;
+    for (let index = 1; index <= 12; index += 1) {
+        fs.writeFileSync(path.join(fixture.repo, 'young.js'), `export const young = ${index};\n`);
+        git(fixture.repo, ['add', '.']);
+        const date = `${start + index * 60} +0000`;
+        git(fixture.repo, ['commit', '--quiet', '-m', `young ${index}`], { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date });
+    }
+    const service = new GitRepositoryService(path.join(fixture.repo, 'young.js'), path.join(fixture.root, 'snapshots-young'));
+    const timeline = await buildAutomaticTimeline(service, await service.listReferences());
+    const labels = timeline.map((source) => source.description?.split(' ').slice(1).join(' '));
+    assert.deepEqual(labels.filter((label) => /^young/.test(label ?? '')).length, 12, 'every revision of the file');
+    assert.equal(labels[0], 'c1');
+    const times = timeline.filter((source) => source.timestamp).map((source) => source.timestamp);
+    assert.deepEqual(times, times.slice().sort((a, b) => a - b), 'in history order, once each');
+    assert.equal(new Set(timeline.map((source) => source.id)).size, timeline.length);
+
+    const sources = await service.listTimelineSources(null);
+    const range = await buildRangeTimeline(service, { sources }, sources[0].id, sources.at(-1).id);
+    assert.equal(range.filter((source) => /young/.test(source.description)).length, 12);
+});

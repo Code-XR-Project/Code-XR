@@ -807,6 +807,38 @@ test('cancelling the persistent pool terminates active work without publishing a
     assert.equal(fs.existsSync(outputPath), false);
 });
 
+test('a worker the system ends between two files is replaced at once', async (t) => {
+    const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-worker-killed-'));
+    t.after(() => fs.rmSync(temporaryRoot, { recursive: true, force: true }));
+    const workerPath = path.join(temporaryRoot, 'worker.cjs');
+    fs.writeFileSync(workerPath, [
+        `require('node:fs').writeFileSync(${JSON.stringify(path.join(temporaryRoot, 'pid'))},String(process.pid));`,
+        "const send=(value)=>process.stdout.write(JSON.stringify(value)+'\\n');",
+        "send({type:'ready',protocol:1,pid:process.pid});",
+        "require('node:readline').createInterface({input:process.stdin}).on('line',(line)=>{",
+        " const job=JSON.parse(line);",
+        " if(job.type==='shutdown'){process.exit(0);}",
+        " send({type:'complete',id:job.id});",
+        "});",
+    ].join('\n'), 'utf8');
+    let killed = false;
+    const killWorker = async () => {
+        if (!killed) {
+            killed = true;
+            process.kill(Number(fs.readFileSync(path.join(temporaryRoot, 'pid'), 'utf8')), 'SIGKILL');
+            await new Promise((resolve) => { setTimeout(resolve, 200); });
+        }
+    };
+    const job = (id, prepareInput) => ({ id, inputPath: id, outputPath: id, targetType: 'directory', prepareInput });
+    // Without the check of the signal the file waits for its whole deadline, two minutes in the product.
+    const pool = new GitExportPythonWorkerPool(process.execPath, workerPath, 1, undefined, 8000);
+    const started = Date.now();
+    const result = await pool.run([job('a', async () => {}), job('b', killWorker)]);
+    assert.equal(result.failures.size, 0);
+    assert.ok(Date.now() - started < 6000, `it took ${Date.now() - started} ms`);
+    await pool.dispose();
+});
+
 test('cancelling while the workers start ends the export at once', async (t) => {
     const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-worker-start-'));
     t.after(() => fs.rmSync(temporaryRoot, { recursive: true, force: true }));

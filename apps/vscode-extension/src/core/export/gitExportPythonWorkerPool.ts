@@ -147,7 +147,7 @@ class PersistentPythonWorker {
 
     public async analyze(job: GitExportAnalysisJob, timeoutMs = WORKER_JOB_TIMEOUT_MS): Promise<void> {
         await this.ready();
-        if (this.stopped || this.child.exitCode !== null) {
+        if (this.stopped || this.hasEnded()) {
             throw new Error('python-export-worker-not-running');
         }
         if (this.pending) {
@@ -199,7 +199,7 @@ class PersistentPythonWorker {
             await this.waitForClose();
             return;
         }
-        if (this.child.exitCode !== null) {
+        if (this.hasEnded()) {
             return;
         }
         this.child.stdin.write(`${JSON.stringify({ type: 'shutdown' })}\n`, 'utf8');
@@ -256,8 +256,13 @@ class PersistentPythonWorker {
         this.pending = undefined;
     }
 
+    /** A process ended by a signal (out of memory, a kill) has no exit code. */
+    private hasEnded(): boolean {
+        return this.child.exitCode !== null || this.child.signalCode !== null;
+    }
+
     private async waitForClose(): Promise<void> {
-        if (this.child.exitCode !== null || this.child.signalCode !== null) {
+        if (this.hasEnded()) {
             return;
         }
         await new Promise<void>((resolve) => {

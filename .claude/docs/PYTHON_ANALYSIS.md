@@ -36,7 +36,9 @@ backend/src/
 ├── utils/                  engines and shared helpers
 │   ├── file_analysis_engine.py / directory_analysis_engine.py
 │   ├── dependency_analysis_engine.py      (dependency graph; tree-sitter-language-pack)
-│   ├── import_resolution.py               (which project file a Go, Java, Kotlin, PHP or Python import names)
+│   ├── import_resolution.py               (which project file an import names, the files that a source uses without importing them; the rules of each language in the next four)
+│   ├── python_imports.py, script_imports.py, rust_imports.py   (Python; JavaScript/TypeScript with tsconfig and workspaces; Rust)
+│   ├── named_files.py                     (imports that name a file: C includes, Ruby, Dart, Lua, and PHP or Kotlin by declared namespace)
 │   ├── metric_language_contract.py        per-language metric capabilities
 │   ├── xr_field_schema.py                 ★ the field schema (see contract below)
 │   ├── file_metric_summary.py, line_metric_utils.py, directory_scan_utils.py

@@ -127,7 +127,7 @@
             "relativePath": "javascript_sample.js",
             "language": "JavaScript",
             "external": false,
-            "metrics": {"totalLines": 3, "fanIn": 0, "fanOut": 2, "degree": 2, "dependentCount": 0, "cycleSize": 0, "relationCount": 3}
+            "metrics": {"totalLines": 3, "fanIn": 0, "fanOut": 2, "degree": 2, "dependentCount": 0, "cycleSize": 0, "relationCount": 2}
           },
           {
             "id": "file:73e668d876479067",
@@ -235,7 +235,7 @@
             "relativePath": "shared.gd",
             "language": "GDScript",
             "external": false,
-            "metrics": {"totalLines": 1, "fanIn": 19, "fanOut": 2, "degree": 21, "dependentCount": 19, "cycleSize": 0, "relationCount": 24}
+            "metrics": {"totalLines": 1, "fanIn": 1, "fanOut": 2, "degree": 3, "dependentCount": 1, "cycleSize": 0, "relationCount": 3}
           },
           {
             "id": "file:1de33a684cee256c",
@@ -271,7 +271,7 @@
             "relativePath": "shared.py",
             "language": "Python",
             "external": false,
-            "metrics": {"totalLines": 2, "fanIn": 0, "fanOut": 1, "degree": 1, "dependentCount": 0, "cycleSize": 0, "relationCount": 1}
+            "metrics": {"totalLines": 2, "fanIn": 1, "fanOut": 1, "degree": 2, "dependentCount": 1, "cycleSize": 0, "relationCount": 3}
           },
           {
             "id": "file:c96b75abba40e5af",
@@ -343,7 +343,7 @@
             "relativePath": "typescript_sample.ts",
             "language": "TypeScript",
             "external": false,
-            "metrics": {"totalLines": 3, "fanIn": 0, "fanOut": 2, "degree": 2, "dependentCount": 0, "cycleSize": 0, "relationCount": 3}
+            "metrics": {"totalLines": 3, "fanIn": 0, "fanOut": 2, "degree": 2, "dependentCount": 0, "cycleSize": 0, "relationCount": 2}
           },
           {
             "id": "file:54c1b7fa92a4c3f3",
@@ -376,6 +376,13 @@
             "label": "structured_cpp",
             "external": true,
             "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
+          },
+          {
+            "id": "external:202c2ef14470670c",
+            "kind": "external",
+            "label": "shared",
+            "external": true,
+            "metrics": {"totalLines": 0, "fanIn": 14, "fanOut": 0, "degree": 14, "dependentCount": 14, "cycleSize": 0, "relationCount": 14}
           },
           {
             "id": "external:25bc910cf6a63df4",
@@ -425,6 +432,13 @@
             "label": "structured_java",
             "external": true,
             "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
+          },
+          {
+            "id": "external:cf1030f0a03e9c09",
+            "kind": "external",
+            "label": "./shared",
+            "external": true,
+            "metrics": {"totalLines": 0, "fanIn": 3, "fanOut": 0, "degree": 3, "dependentCount": 3, "cycleSize": 0, "relationCount": 3}
           },
           {
             "id": "external:2cbcbcf4f9b60dec",
@@ -483,6 +497,13 @@
             "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
           },
           {
+            "id": "external:c1dd741a8686ff96",
+            "kind": "external",
+            "label": "./shared.ps1",
+            "external": true,
+            "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
+          },
+          {
             "id": "external:8079ffe6ae90de51",
             "kind": "external",
             "label": "structured_python",
@@ -507,13 +528,6 @@
             "id": "external:00cfa97d576032a5",
             "kind": "external",
             "label": "structured_ruby",
-            "external": true,
-            "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
-          },
-          {
-            "id": "external:202c2ef14470670c",
-            "kind": "external",
-            "label": "shared",
             "external": true,
             "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
           },
@@ -593,47 +607,46 @@
           {"id": "edge:5f82315dee52d98d", "source": "file:470666cc067a6657", "target": "file:1de33a684cee256c", "kind": "include", "confidence": "exact", "occurrences": 1},
           {"id": "edge:c44850b2393408f6", "source": "file:9f969f37c5e8280c", "target": "external:be3c47e2d27453d2", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:0bb8d0aebddb889d", "source": "file:9f969f37c5e8280c", "target": "file:1de33a684cee256c", "kind": "include", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:168c54d7ea6385ab", "source": "file:2b0aa2e86c303b58", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:9f5b0c59983ad18b", "source": "file:2b0aa2e86c303b58", "target": "external:202c2ef14470670c", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:d63d32aae78b7540", "source": "file:2b0aa2e86c303b58", "target": "external:25bc910cf6a63df4", "kind": "import", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:5fc2536d567b1a96", "source": "file:bff03d0c7509fc3c", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:0fd782ac0c417ccd", "source": "file:bff03d0c7509fc3c", "target": "external:202c2ef14470670c", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:dec875f0aa4098c3", "source": "file:bff03d0c7509fc3c", "target": "external:8f6a0a0598f940f7", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:e36a80c78453e61f", "source": "file:ffb9ab0b33830235", "target": "file:280e0fc317b8e28b", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:2dd70c279b43dffb", "source": "file:ffb9ab0b33830235", "target": "external:91366aaea82bc43b", "kind": "import", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:298e29fd1ef98ca6", "source": "file:1436ffa75225a2b7", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:e9e4f3a6bd5990de", "source": "file:1436ffa75225a2b7", "target": "external:202c2ef14470670c", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:aafd78887b1e5e90", "source": "file:1436ffa75225a2b7", "target": "external:f54078a234ffc8d1", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:4929e16a13140aa9", "source": "file:5e39f0919f41d055", "target": "external:d3fa2fa017b61221", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:24d3ec25d4854bd3", "source": "file:5e39f0919f41d055", "target": "file:6641e1be5075de0d", "kind": "inheritance", "confidence": "probable", "occurrences": 1},
-          {"id": "edge:ea0150dcff03226f", "source": "file:60c155e8ca7d3967", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:e36e2cf4db2554b7", "source": "file:60c155e8ca7d3967", "target": "external:202c2ef14470670c", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:fad96479ca96f812", "source": "file:60c155e8ca7d3967", "target": "external:2c5abe17070f17dd", "kind": "import", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:defb7f61e88e4de2", "source": "file:369ea4f3af27e2f1", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:c1455a65a27a28df", "source": "file:369ea4f3af27e2f1", "target": "external:202c2ef14470670c", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:a47d461bd31d6fc8", "source": "file:369ea4f3af27e2f1", "target": "external:1931a6af0d7a8940", "kind": "import", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:90c402781a656d82", "source": "file:9e742978a5153513", "target": "file:6641e1be5075de0d", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
-          {"id": "edge:12e1cb318063010b", "source": "file:9e742978a5153513", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:2121f1cb93f298c2", "source": "file:9e742978a5153513", "target": "external:cf1030f0a03e9c09", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:14ba561d0bbcfe2a", "source": "file:9e742978a5153513", "target": "external:2cbcbcf4f9b60dec", "kind": "import", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:da250c8e89899f80", "source": "file:73e668d876479067", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:36ae642191d43b3a", "source": "file:73e668d876479067", "target": "external:202c2ef14470670c", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:84b283a7494835cb", "source": "file:73e668d876479067", "target": "external:4a8d5a5ab68a58c6", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:6e3465c22308279d", "source": "file:ac323b2df0056ab4", "target": "external:220e5ba8c09f400a", "kind": "import", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:2ebd89b99b4f73f1", "source": "file:ac323b2df0056ab4", "target": "file:6641e1be5075de0d", "kind": "require", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:5a4d65894f239a87", "source": "file:ac323b2df0056ab4", "target": "external:202c2ef14470670c", "kind": "require", "confidence": "exact", "occurrences": 1},
           {"id": "edge:2c420af1b1def1ca", "source": "file:a08d9a6f4d296d73", "target": "external:fdf726fb3f765667", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:923959e7d5a0baef", "source": "file:a08d9a6f4d296d73", "target": "file:1de33a684cee256c", "kind": "include", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:6c22d8890c8b7303", "source": "file:42568df4bf38dd61", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:93a14e8319f9f39b", "source": "file:42568df4bf38dd61", "target": "external:202c2ef14470670c", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:a892a67d5fdb7eaf", "source": "file:42568df4bf38dd61", "target": "external:9de14b93cd866abd", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:7cda88fde88a71d4", "source": "file:b7ef539df218ba55", "target": "external:a2035e8e5d7556bf", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:409e0677a578399b", "source": "file:b7ef539df218ba55", "target": "file:b3debe8e1798211d", "kind": "require", "confidence": "exact", "occurrences": 1},
           {"id": "edge:3dc077e2f1dab417", "source": "file:e6cea8978911195a", "target": "external:36dfaac4bbccb950", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:796f259cb88a2c91", "source": "file:e6cea8978911195a", "target": "external:0b81443dc5a786e4", "kind": "import", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:fe035350c5d73fd2", "source": "file:e6cea8978911195a", "target": "file:6641e1be5075de0d", "kind": "include", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:97f09ee5eb207436", "source": "file:4fda496611e737b0", "target": "file:6641e1be5075de0d", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
-          {"id": "edge:b112d3f6d57730ec", "source": "file:4fda496611e737b0", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:4552f758901a22dd", "source": "file:e6cea8978911195a", "target": "external:c1dd741a8686ff96", "kind": "include", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:5521115985692450", "source": "file:4fda496611e737b0", "target": "file:a33ca3bfc7b8117f", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
+          {"id": "edge:a26e7e5805a9589f", "source": "file:4fda496611e737b0", "target": "file:a33ca3bfc7b8117f", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:81482a6535376a3e", "source": "file:4fda496611e737b0", "target": "external:8079ffe6ae90de51", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:d8b2508179ce34d0", "source": "file:64b729668c39780f", "target": "external:05faa36c3758cd52", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:4866bd793ed7d009", "source": "file:64b729668c39780f", "target": "external:0c36643d7b95d1b7", "kind": "import", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:105768d73bce24f0", "source": "file:64b729668c39780f", "target": "file:6641e1be5075de0d", "kind": "include", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:4c597f131410cf97", "source": "file:64b729668c39780f", "target": "external:202c2ef14470670c", "kind": "include", "confidence": "exact", "occurrences": 1},
           {"id": "edge:6324e8e73abb2466", "source": "file:40fa3a7258ec61f0", "target": "external:00cfa97d576032a5", "kind": "import", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:b8a8aeb17e862d3c", "source": "file:40fa3a7258ec61f0", "target": "file:6641e1be5075de0d", "kind": "require", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:ceae320dc1b93118", "source": "file:40fa3a7258ec61f0", "target": "external:202c2ef14470670c", "kind": "require", "confidence": "exact", "occurrences": 1},
           {"id": "edge:0ceb99f47210a8e3", "source": "file:5f8e4dc1ce927d79", "target": "external:202c2ef14470670c", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:e986a039a0ddddb4", "source": "file:5f8e4dc1ce927d79", "target": "external:01324082473aa508", "kind": "import", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:cbe13a5d2a67a684", "source": "file:8df40a7c772cc895", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:8ac748aa56b501bd", "source": "file:8df40a7c772cc895", "target": "external:202c2ef14470670c", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:e3491d38a5c94bd8", "source": "file:8df40a7c772cc895", "target": "external:2b758d74be8971f1", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:849f07fe4e0e2c2e", "source": "file:6641e1be5075de0d", "target": "external:d3fa2fa017b61221", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:f96ab00ec941ce3b", "source": "file:6641e1be5075de0d", "target": "external:e7488f7618b91ecc", "kind": "inheritance", "confidence": "probable", "occurrences": 1},
@@ -646,14 +659,13 @@
           {"id": "edge:9e76a31db4b8d244", "source": "file:d48407b34c34e577", "target": "external:aa2a63aad0ac7291", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:dde53c73219e534d", "source": "file:d48407b34c34e577", "target": "file:c96b75abba40e5af", "kind": "include", "confidence": "exact", "occurrences": 1},
           {"id": "edge:dcffd27733964bf5", "source": "file:1ac6f6aa245aff02", "target": "file:d409b7e8c56589fd", "kind": "import", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:b9e1fec39b4da14c", "source": "file:45105192ce986a97", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:04ed15c1509d98f2", "source": "file:45105192ce986a97", "target": "external:202c2ef14470670c", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:4d474218639aa426", "source": "file:45105192ce986a97", "target": "external:5b4d5b2248076d80", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:9877cddc0c80664e", "source": "file:fabe4c388afa493a", "target": "external:6cb90256e0550389", "kind": "import", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:3938c4e5cd27fc91", "source": "file:fabe4c388afa493a", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:f47bbcb6fc85e7db", "source": "file:a7690be986feb0a9", "target": "file:6641e1be5075de0d", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
-          {"id": "edge:9bded66912b2aab2", "source": "file:a7690be986feb0a9", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:8c6bbddfd9cf4fab", "source": "file:fabe4c388afa493a", "target": "external:202c2ef14470670c", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:509cf217dba1c0b8", "source": "file:a7690be986feb0a9", "target": "external:cf1030f0a03e9c09", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:e88c205d979f16b1", "source": "file:a7690be986feb0a9", "target": "external:4fba6cb17d635f86", "kind": "import", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:726f88119e15df66", "source": "file:54c1b7fa92a4c3f3", "target": "file:6641e1be5075de0d", "kind": "import", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:8419cfc850afe109", "source": "file:54c1b7fa92a4c3f3", "target": "external:cf1030f0a03e9c09", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:e70a27296be7f833", "source": "file:54c1b7fa92a4c3f3", "target": "external:980a0d78914742ee", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:05b5c4a8f4703690", "source": "file:eb57b8669c84c88e", "target": "file:619612819f515a06", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:9b1a8c2ecdf14491", "source": "file:eb57b8669c84c88e", "target": "external:136e22ee7a510a2b", "kind": "import", "confidence": "exact", "occurrences": 1}
@@ -663,7 +675,7 @@
         "generatedAt": ""
       },
       "cache": {
-        "version": 5,
+        "version": 8,
         "root": "<root>",
         "files": {
           "c_sample.c": {
@@ -733,7 +745,7 @@
             "hash": "c5475eceeb05830d64c566830b11890f48afcef90ede873b3c5f0ce700825d31",
             "language": "JavaScript",
             "parserAvailable": true,
-            "targets": [["call", "shared", "ambiguous"], ["import", "./shared", "exact"], ["import", "structured_javascript", "exact"]],
+            "targets": [["call", "shared", "ambiguous"], ["import", "./shared", "exact"], ["import", "structured_javascript", "exact"], ["names", "./shared\tshared", "exact"]],
             "totalLines": 3
           },
           "kotlin_sample.kt": {
@@ -782,7 +794,7 @@
             "hash": "8016e8bfea3eb7ffac05ac62d35f98b4d256026a6183f90c5925cd34d5bc1ea0",
             "language": "Python",
             "parserAvailable": true,
-            "targets": [["call", "shared", "ambiguous"], ["import", "shared", "exact"], ["import", "structured_python", "exact"]],
+            "targets": [["call", "shared", "ambiguous"], ["import", "shared:shared", "exact"], ["import", "structured_python", "exact"]],
             "totalLines": 3
           },
           "r_sample.r": {
@@ -871,14 +883,14 @@
             "hash": "c5475eceeb05830d64c566830b11890f48afcef90ede873b3c5f0ce700825d31",
             "language": "TypeScript",
             "parserAvailable": true,
-            "targets": [["call", "shared", "ambiguous"], ["import", "./shared", "exact"], ["import", "structured_typescript", "exact"]],
+            "targets": [["call", "shared", "ambiguous"], ["import", "./shared", "exact"], ["import", "structured_typescript", "exact"], ["names", "./shared\tshared", "exact"]],
             "totalLines": 3
           },
           "vue_sample.vue": {
             "hash": "2725aae5ac0232ce3ada850f7173fc19c152d98eb884216c3e9e5b207f8c6ba0",
             "language": "Vue",
             "parserAvailable": true,
-            "targets": [["import", "./shared", "exact"], ["import", "structured_vue", "exact"]],
+            "targets": [["import", "./shared", "exact"], ["import", "structured_vue", "exact"], ["names", "./shared\tshared", "exact"]],
             "totalLines": 4
           },
           "zig_sample.zig": {
