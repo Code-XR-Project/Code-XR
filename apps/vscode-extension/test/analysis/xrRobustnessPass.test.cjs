@@ -193,6 +193,7 @@ function loadEvolutionTransitions(stubs) {
         refs: {},
         isEvolutionViewCurrent: () => true,
         releaseEvolutionChart() {},
+        LATE_FRAME_MS: 120000,
         frameUrlWithCache: () => '/frame.json',
         getEvolutionDataBuffer: () => ({ data: [] }),
         ensureDeclarativeEvolutionPipeline: async () => ({ chart: {}, chartId: 'bars', componentName: 'babia-bars', dataSourceCreated: false }),
@@ -213,6 +214,8 @@ function loadEvolutionTransitions(stubs) {
     vm.runInNewContext([
         extractFunction(source, 'async function applyEvolutionChartSelection('),
         extractFunction(source, 'async function applyBridgeFrameToChart('),
+        extractFunction(source, 'function landLateFrame('),
+        extractFunction(source, 'function frameLanded('),
         'this.applyEvolutionChartSelection = applyEvolutionChartSelection;',
         'this.applyBridgeFrameToChart = applyBridgeFrameToChart;',
     ].join('\n'), sandbox);
@@ -246,6 +249,23 @@ test('EVO-16: the happy paths finish exactly once and never cancel', async () =>
     const refused = loadEvolutionTransitions({ waitForEvolutionDataRefresh: async () => false });
     assert.equal(await refused.sandbox.applyBridgeFrameToChart({ index: 0 }, '/bridge.json', 1), false);
     assert.deepEqual(refused.calls.map(([kind]) => kind), ['begin', 'cancel'], 'a soft failure cancels once, not twice');
+});
+
+test('#1475 a frame whose data arrives late is titled then, unless another one was asked for meanwhile', async () => {
+    for (const overtaken of [false, true]) {
+        const shown = [];
+        let arrive;
+        const { sandbox } = loadEvolutionTransitions({
+            waitForEvolutionDataRefresh: (_generation, _data, _view, timeoutMs) => (timeoutMs === 8000 ? Promise.resolve(false) : new Promise((resolve) => { arrive = resolve; })),
+            showFrame: (frame) => shown.push(frame.index),
+        });
+        assert.equal(await sandbox.applyBridgeFrameToChart({ index: 3 }, '/bridge.json', 1), false, 'nobody waits for it');
+        assert.deepEqual([shown, sandbox.state.appliedFrameIndex], [[], undefined]);
+        if (overtaken) { sandbox.state.dataRefreshGeneration += 1; }
+        arrive(!overtaken);
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.deepEqual([shown, sandbox.state.appliedFrameIndex], overtaken ? [[], undefined] : [[3], 3]);
+    }
 });
 
 test('a frame overtaken by a newer one is not drawn, and leaves the newer one\'s transition alone (#1177)', async () => {

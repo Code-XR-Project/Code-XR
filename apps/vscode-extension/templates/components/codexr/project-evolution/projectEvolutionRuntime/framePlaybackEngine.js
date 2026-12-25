@@ -133,6 +133,7 @@
         cancelTransition('project-evolution-frame-refresh-failed');
         if (isEvolutionViewCurrent(viewGeneration)) {
           setStatus('Project evolution data could not be refreshed.', 'error');
+          if (refreshGeneration === state.dataRefreshGeneration) { landLateFrame(frame, refreshGeneration, previousData, viewGeneration); }
         }
         return false;
       }
@@ -163,10 +164,32 @@
     if (superseded() || !isEvolutionViewCurrent(viewGeneration)) {
       return false;
     }
+    frameLanded(frame);
+    return true;
+  }
+
+  function frameLanded(frame) {
     state.frameLanding = false;
     state.appliedFrameIndex = Number(frame.index) || 0;
     state.appliedResultRevision = Number(state.result?.revision) || 0;
-    return true;
+  }
+
+  /** The chart draws the rows whenever they arrive: the frame is titled then (#1475), unless another one was asked for. */
+  function landLateFrame(frame, generation, previousData, viewGeneration) {
+    void waitForEvolutionDataRefresh(generation, previousData, viewGeneration, LATE_FRAME_MS).then(function (arrived) {
+      if (!arrived) { return; }
+      frameLanded(frame);
+      setStatus('', 'info');
+      showFrame(frame);
+    });
+  }
+
+  /** Everything around the chart that says which commit it is. */
+  function showFrame(frame) {
+    render();
+    refreshAnomalyHighlight();
+    updateFrameNameplate(frame);
+    updatePlaybackOverlay(frame, state.result.frames.length, state.playing);
   }
 
   function requestBridgeFrame(frameIndex) {
@@ -353,10 +376,7 @@
     if (!appliedToChart || !isEvolutionViewCurrent(viewGeneration)) {
       return false;
     }
-    render();
-    refreshAnomalyHighlight();
-    updateFrameNameplate(frames[requestedFrameIndex]);
-    updatePlaybackOverlay(frames[requestedFrameIndex], frames.length, state.playing);
+    showFrame(frames[requestedFrameIndex]);
     return isEvolutionViewCurrent(viewGeneration);
   }
 

@@ -449,6 +449,8 @@
 - **A long wait in the replay of Agent Flow, with several people**: everybody waits the same. Before, changing the speed or entering made other pages run ahead and jump back again and again.
 - **A setting changed in one chat of `/code-xr`**, such as `share off`, counts for your other open chats too.
 - **A guest who mutes the AI** keeps it muted when the host changes what is read aloud.
+- **A replay asked with `/code-xr replay`, with several people**, keeps its short waits whoever pauses and plays it.
+- **Project evolution on a slow connection**: the plate names the commit you see, also when its data takes long to arrive.
 - **Sound after a phone call**: on an iPhone or iPad, the voices of the room, the AI, the microphone and a shared screen sound again after a call, Siri or another app took the sound. Before, the page stayed silent until it was loaded again.
 - **Names with `$`** in files and projects are written as they are in the scene (#1241).
 - **Refresh of the BabiaXR examples** works, and a stored visualization whose server fails no longer says that it was launched (#1241).

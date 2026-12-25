@@ -24,6 +24,7 @@
       // Someone else drives now: this page's own countdown ends.
       state.playbackGeneration += 1;
       setCountdownSeconds(0);
+      clearCountdownStatus();
       return;
     }
     state.playbackMappingSnapshot = root.CodeXRMappingUiRuntime?.getState?.() || null;

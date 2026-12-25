@@ -210,6 +210,8 @@
       changed();
       return true;
     }
+    /** The limit of the real waits (null: none), as the room has it: moving the playhead clears it (#1474). */
+    function setMaxGap(maxGapMs) { p.maxGapMs = maxGapMs > 0 ? maxGapMs : null; }
     /** Place the playhead without animating or notifying (a new dataset). */
     function reset(index) {
       p.playing = false;
@@ -236,7 +238,7 @@
       toggle: function () { return p.playing ? (pause(), false) : play(); },
       seek: seek, stepForward: stepForward, stepBack: stepBack,
       nextTurn: nextTurn, previousTurn: previousTurn,
-      setSpeed: setSpeed, setRealTime: setRealTime, interval: interval, hopMs: hopMs, setFollowLive: setFollowLive, setLive: setLive,
+      setMaxGap: setMaxGap, setSpeed: setSpeed, setRealTime: setRealTime, interval: interval, hopMs: hopMs, setFollowLive: setFollowLive, setLive: setLive,
       hopStarted: hopStarted, hopFinished: hopFinished,
       datasetGrew: datasetGrew, renumber: renumber, reset: reset, dispose: dispose,
       getState: snapshot

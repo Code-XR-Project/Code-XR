@@ -240,6 +240,17 @@ Left as it is: with a name in the settings of `/code-xr` and another chosen late
 
 Found sound: up to four guests through every change of analysis, all equal at the end; a guest who leads the playback, talks and shares a screen, and the host, frozen and back; codes, expulsion, stop and a failed internet link of `/code-xr`; entering, name, microphone and rotation on a phone screen.
 
+## Round 17
+
+The fixes of rounds 14 to 16 again, project evolution watched together, VS Code as host with its own commands, three launchers of `/code-xr` in two projects, and 18 to 20 people at once.
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1474 | In Agent Flow, a replay asked from the chat stood for minutes at a long wait when one person paused it and another one played it, and the page that had paused ran ahead and jumped back | `analysis/agentFlowRuntime` |
+| #1475 | In project evolution, with a connection that takes over 8 seconds to bring a frame, the plate kept the previous commit; and a page that stopped driving kept its countdown | `analysis/xrRobustnessPass`, `analysis/projectEvolutionRuntime` |
+
+Found sound: 26 rounds of two people pressing the transport at once; a leader whose tab is hidden; the driver of the movie that reloads; in VS Code, names, removing a guest, inviting again, sharing off and on, and the chat permission given and withdrawn with the guest reading; LivePanel with three pages; 20 people in within 0.1 s, all voices relayed, positions in 11 ms, and the server at 23 MB after ten rounds of them.
+
 ## Checked with real browsers
 
 Host, a visitor of the local network and guests through a stand-in for Cloudflare, each with a browser of their own: shared screen with sound, and the people panel complete (codes, names, administrator, expulsion, and that whoever was expelled does not come back with the same link, a new one or by reloading).

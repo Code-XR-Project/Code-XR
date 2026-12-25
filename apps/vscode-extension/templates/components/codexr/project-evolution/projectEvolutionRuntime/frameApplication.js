@@ -50,10 +50,7 @@
       if (!applied || !isEvolutionViewCurrent(viewGeneration)) {
         return;
       }
-      render();
-      refreshAnomalyHighlight();
-      updateFrameNameplate(frames[frameIndex]);
-      updatePlaybackOverlay(frames[state.frameIndex], frames.length, state.playing);
+      showFrame(frames[frameIndex]);
     });
   }
 

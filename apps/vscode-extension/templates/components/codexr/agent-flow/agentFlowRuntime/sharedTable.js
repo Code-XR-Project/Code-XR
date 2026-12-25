@@ -103,9 +103,11 @@
     if (!there.playing) {
       if (!here.playing && index === here.index + 1) { playback.stepForward(); }
       else if (here.playing || apart) { playback.seek(index); }
+      playback.setMaxGap(there.maxGapMs);
       return;
     }
     if (apart) { playback.seek(index); }
+    playback.setMaxGap(there.maxGapMs);
     // Somebody is on the way to the present: at the same pace here.
     if (there.catchingUp && index < here.count - 1 && playback.datasetGrew(index + 1)) { return; }
     // Playing at the last step of a finished session is having finished.

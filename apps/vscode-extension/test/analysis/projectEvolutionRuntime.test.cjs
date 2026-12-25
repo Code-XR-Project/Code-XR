@@ -743,6 +743,14 @@ function runtimeInARoom({ framesLand = false, ...extra } = {}) {
     return { runtime, handlers, sent };
 }
 
+test('#1475 a page that stops driving the movie keeps no countdown of its own on the panel', () => {
+    const { runtime, handlers } = runtimeInARoom();
+    Object.assign(runtime.inner, { playing: true, follows: false, appliedFrameIndex: 0 });
+    runtime.__testing.setStatus('Next frame in 9s...', 'info');
+    handlers.movie.apply({ value: { playing: true, speed: 1, frameIndex: 0, settled: true } }, {});
+    assert.deepEqual([runtime.inner.follows, runtime.getState().status], [true, '']);
+});
+
 test('two people move the movie at the same time: the last frame the server gave stays (#1177)', async () => {
     const { runtime, handlers, sent } = runtimeInARoom();
     const seeking = runtime.seek(5);
