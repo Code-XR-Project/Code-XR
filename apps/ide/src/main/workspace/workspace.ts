@@ -7,6 +7,7 @@ import { childPath, isInside, parseWorkspacePath, resolveInWorkspace, validateEn
 import { listWorkspaceFiles, type FileIndex } from './fileIndex.ts';
 import { searchWorkspace, type SearchStats } from './textSearch.ts';
 import { writeFileAtomic } from './atomicWrite.ts';
+import { decodeText, encodeTextLike } from './textEncoding.ts';
 import type { CompiledQuery } from '../../shared/searchText.ts';
 
 /** Files above this are not sent to the editor (Monaco slows down well before). */
@@ -121,7 +122,7 @@ export class Workspace {
         if (bytes.subarray(0, BINARY_SNIFF_BYTES).includes(0)) {
             return { kind: 'binary', path: entryPath, size: stat.size };
         }
-        return { kind: 'text', path: entryPath, text: bytes.toString('utf8'), mtimeMs: stat.mtimeMs };
+        return { kind: 'text', path: entryPath, text: decodeText(bytes), mtimeMs: stat.mtimeMs };
     }
 
     /**
@@ -149,7 +150,7 @@ export class Workspace {
             throw new Error(MODIFIED_ON_DISK);
         }
         // #507: a temporary file renamed over it, so a full disk or a crash never leaves it truncated.
-        await writeFileAtomic(absolute, text);
+        await writeFileAtomic(absolute, encodeTextLike(text, await fs.readFile(absolute)));
         return { mtimeMs: (await fs.stat(absolute)).mtimeMs };
     }
 

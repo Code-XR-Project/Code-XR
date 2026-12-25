@@ -304,7 +304,13 @@ export class ExtensionHostManager implements ActivationSource {
         for (const resolve of connection.pendingUi.values()) {
             resolve(null);
         }
-        if (!connection.contents.isDestroyed()) {
+        this.resetProviders(connection);
+    }
+
+    /** The host is gone, and what it had registered with it; not when the window's next host already runs. */
+    private resetProviders(connection: HostConnection): void {
+        const current = this.hosts.get(connection.contents.id);
+        if (!current || current === connection) {
             this.sendUi(connection.contents, { type: 'notify', notification: { kind: 'providersReset' } });
         }
     }
@@ -347,7 +353,7 @@ export class ExtensionHostManager implements ActivationSource {
 
     private exited(connection: HostConnection, code: number | null, signal: string | null): void {
         connection.rpc.dispose();
-        this.sendUi(connection.contents, { type: 'notify', notification: { kind: 'providersReset' } });
+        this.resetProviders(connection);
         for (const resolve of connection.pendingUi.values()) {
             resolve(null);
         }
