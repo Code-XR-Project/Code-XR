@@ -17,9 +17,11 @@ export interface FileEffects {
     needed: string[];
     /** It told Git of the changes: from here on, a folder brought back lacks what was removed. */
     staged: boolean;
+    /** What it brings back comes from a commit, whatever Git was told. */
+    fromCommit: boolean;
 }
 
-export const noEffects = (): FileEffects => ({ written: [], created: [], deleted: [], restored: [], cleared: [], needed: [], staged: false });
+export const noEffects = (): FileEffects => ({ written: [], created: [], deleted: [], restored: [], cleared: [], needed: [], staged: false, fromCommit: false });
 
 /** Folders deeper than this are not told apart. */
 const MAX_DEPTH = 64;
@@ -86,17 +88,22 @@ export class LineEffects {
     private readonly makes = new FileSet();
     private readonly removes = new FileSet();
     private readonly needs = new FileSet();
+    private readonly scratch = new Set<string>();
     private staged = false;
 
     public get written(): string[] { return this.writes.list(); }
     public get created(): string[] { return this.makes.list(); }
     public get deleted(): string[] { return this.removes.list(); }
+    /** The removed ones that the line itself had written: only who knows the project can say if they were there before. */
+    public get maybeOwn(): string[] { return this.removes.list().filter((path) => this.scratch.has(path)); }
 
     /** The next command. */
     public add(next: FileEffects): void {
         const old = (path: string) => !this.makes.has(path);
         const removed = next.deleted.filter(old);
-        for (const path of next.needed.filter(old)) { this.needs.add(path); }
+        // What the line itself wrote says nothing of what was there.
+        for (const path of next.needed.filter((needed) => old(needed) && !this.writes.has(needed))) { this.needs.add(path); }
+        for (const path of removed.filter((gone) => this.writes.has(gone) && !this.needs.has(gone))) { this.scratch.add(path); }
         for (const path of [...next.deleted, ...next.cleared]) { this.makes.remove(path); this.writes.remove(path); }
         for (const path of removed) { this.removes.add(path); }
         for (const path of [...next.written, ...next.created]) { this.removes.removeFile(path); }
@@ -105,10 +112,10 @@ export class LineEffects {
         for (const path of next.created) { (this.needs.has(path) ? this.writes : this.makes).add(path); }
     }
 
-    private restore({ restored, staged }: FileEffects): void {
+    private restore({ restored, staged, fromCommit }: FileEffects): void {
         this.staged ||= staged;
         for (const path of restored) {
-            if (this.staged) { this.removes.removeFile(path); } else { this.removes.remove(path); }
+            if (this.staged && !fromCommit) { this.removes.removeFile(path); } else { this.removes.remove(path); }
         }
     }
 }

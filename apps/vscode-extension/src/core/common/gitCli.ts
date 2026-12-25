@@ -80,7 +80,9 @@ export interface GitRunOptions {
     readonly timeoutMs?: number | undefined;
     readonly maxOutputBytes?: number | undefined;
     /** Written to git's standard input (`blame --contents -`); stdin is closed either way. */
-    readonly input?: string | undefined;
+    readonly input?: string | Uint8Array | undefined;
+    /** Reads git's output when it is a file's content, whose encoding git does not know; UTF-8 without it. */
+    readonly decode?: ((bytes: Uint8Array) => string) | undefined;
     /** #284: aborting it kills git and rejects with `GitCancelledError` (a remote operation's Cancel). */
     readonly signal?: AbortSignal | undefined;
     /** #284: variables added to the environment (the remote operations' `REMOTE_GIT_ENV`). */
@@ -128,8 +130,10 @@ export const runGit: GitRunner = (cwd, args, options = {}) => new Promise((resol
         ...(signal ? { signal } : {}),
         maxBuffer: options.maxOutputBytes ?? MAX_OUTPUT_BYTES,
         windowsHide: true,
-        encoding: 'utf8',
-    }, (error, stdout, stderr) => {
+        encoding: 'buffer',
+    }, (error, out, err) => {
+        const stdout = options.decode ? options.decode(out) : out.toString('utf8');
+        const stderr = err.toString('utf8');
         if (!error) {
             resolve({ stdout, stderr, exitCode: 0 });
             return;

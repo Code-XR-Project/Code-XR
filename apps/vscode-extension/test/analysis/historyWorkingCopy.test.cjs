@@ -87,7 +87,7 @@ async function filesOfHead(repo, base, target = repo) {
     const sha = git(repo, 'rev-parse', 'HEAD');
     const source = { id: 'head', kind: 'gitRef', refType: 'commit', refName: sha, commitSha: sha, label: 'HEAD' };
     const service = new GitRepositoryService(target, path.join(base, 'snapshots-head'));
-    const relative = path.relative(repo, target) || '.';
+    const relative = path.relative(repo, target).split(path.sep).join('/') || '.';
     const index = new GitTimelineBlobIndex(repo, relative, 'directory', true);
     try {
         const { targetPath, warnings } = await service.materialize(source);
@@ -111,6 +111,24 @@ async function filesOfHead(repo, base, target = repo) {
 }
 
 const POSIX_ONLY = process.platform === 'win32' ? 'the file system cannot hold these names' : false;
+
+test('an exported scene in a commit is none of its files, as in the working copy (#1393)', () => withRepository(async ({ base, repo }) => {
+    fs.mkdirSync(path.join(repo, 'app', 'demo', 'lib'), { recursive: true });
+    fs.writeFileSync(path.join(repo, 'app', 'a.py'), 'a = 1\n');
+    fs.writeFileSync(path.join(repo, 'app', 'demo', 'main.js'), 'let a;\n');
+    fs.writeFileSync(path.join(repo, 'app', 'demo', 'lib', 'xr.js'), 'let b;\n');
+    fs.writeFileSync(path.join(repo, 'app', 'demo', 'codexr-export-manifest.json'), '{}');
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '--quiet', '-m', 'one');
+    for (const target of [repo, path.join(repo, 'app')]) {
+        const { copied, indexed } = await filesOfHead(repo, base, target);
+        const only = [target === repo ? 'app/a.py' : 'a.py'];
+        assert.deepEqual([Object.keys(copied), Object.keys(indexed)], [only, only]);
+    }
+    // The export itself, analysed on purpose.
+    const { copied, indexed } = await filesOfHead(repo, base, path.join(repo, 'app', 'demo'));
+    assert.deepEqual([Object.keys(copied).sort(), Object.keys(indexed).sort()], [['lib/xr.js', 'main.js'], ['lib/xr.js', 'main.js']]);
+}));
 
 test('a symbolic link in a revision is the file it points at, as in the working copy', { skip: POSIX_ONLY }, () => withRepository(async ({ base, repo }) => {
     fs.mkdirSync(path.join(repo, 'lib'));

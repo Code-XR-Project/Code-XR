@@ -712,6 +712,7 @@ const workspaceTrust = createWorkspaceTrustView({
 /** #139: the main process stops the old folder's scene; the panel follows, and the new folder may be analysed. */
 function folderOpened(root: string): void {
     folderIsOpen = true;
+    compareSelection = null;
     workbenchContextChanged();
     void workspaceTrust.refresh();
     quickOpenFiles.reset();

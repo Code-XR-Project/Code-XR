@@ -337,6 +337,7 @@
   - Agent Flow makes no empty turn when Claude only says that a background task ended (#1391).
   - A chat where `/code-xr` was the first thing typed takes its name from its first prompt (#1392).
   - A scene exported into the project (`/code-xr export demo`) no longer adds its scripts to the city (#1393).
+  - `/code-xr status` gives the number of files the city has now, also after a branch switch, and not the one from launch (#1395).
 - **Python set-up**:
   - It says which Python it needs (3.10 or later) and skips one that is too old; before it failed with pip's own text.
   - An environment that a system upgrade left without pip is rebuilt instead of failing at every start.

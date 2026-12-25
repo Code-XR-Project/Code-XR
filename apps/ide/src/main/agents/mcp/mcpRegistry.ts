@@ -10,7 +10,7 @@ import type { McpServer } from '@agentclientprotocol/sdk';
 import { acpServerName, acpServerSpec, unsupportedReason, type AgentMcpCapabilities, type AgentMcpUnsupported } from './acpMcpSpec.ts';
 import { McpClient, type McpToolDescription, type McpTransport } from './mcpClient.ts';
 import { McpLog } from './mcpLog.ts';
-import { httpTransport, stdioTransport, type Fetch, type SpawnProcess } from './mcpTransports.ts';
+import { httpTransport, SESSION_ENDED, stdioTransport, type Fetch, type SpawnProcess } from './mcpTransports.ts';
 import { errorText } from '../../../shared/errorText.ts';
 
 /**
@@ -130,7 +130,7 @@ export class McpRegistry {
         const server: StoredServer = {
             id: serverId,
             name: parsed.name,
-            slug: uniqueSlug(parsed.name, servers.filter((other) => other.id !== serverId)),
+            slug: uniqueSlug(parsed.name, this.stored().filter((other) => other.id !== serverId)),
             transport: parsed.transport,
             command: parsed.command,
             args: parsed.args,
@@ -143,7 +143,9 @@ export class McpRegistry {
             ...(sameEndpoint && existing.serverInfo ? { serverInfo: existing.serverInfo } : {}),
         };
         await this.storeSecrets(server, existing, parsed.token, parsed.env);
-        await this.write(existing ? servers.map((other) => (other.id === serverId ? server : other)) : [...servers, server]);
+        // Read again: while the person looked at the dialog, another server may have listed its tools or been added.
+        const latest = this.stored();
+        await this.write(existing ? latest.map((other) => (other.id === serverId ? server : other)) : [...latest, server]);
         await this.disconnect(serverId);
         return server.enabled ? this.refresh(serverId) : this.view(server);
     }
@@ -161,7 +163,7 @@ export class McpRegistry {
         for (const name of server.envNames) {
             await this.options.vault.delete(envKey(server.id, name));
         }
-        await this.write(servers.filter((other) => other.id !== server.id));
+        await this.write(this.stored().filter((other) => other.id !== server.id));
     }
 
     /** Reconnects and lists the tools again; a failure is shown on the server, not thrown. */
@@ -297,13 +299,12 @@ export class McpRegistry {
             return { imported: [], skipped, cancelled: true };
         }
         const added: StoredServer[] = [];
-        let all = servers;
         for (const item of chosen) {
             const parsed = item.parsed;
             const server: StoredServer = {
                 id: randomUUID(),
                 name: parsed.name,
-                slug: uniqueSlug(parsed.name, all),
+                slug: uniqueSlug(parsed.name, [...this.stored(), ...added]),
                 transport: parsed.transport,
                 command: parsed.command,
                 args: parsed.args,
@@ -314,10 +315,9 @@ export class McpRegistry {
                 disabledTools: [],
             };
             await this.storeSecrets(server, undefined, parsed.token, parsed.env);
-            all = [...all, server];
             added.push(server);
         }
-        await this.write(all);
+        await this.write([...this.stored(), ...added]);
         const imported = await Promise.all(added.map((server) => (server.enabled ? this.refresh(server.id) : Promise.resolve(this.view(server)))));
         return { imported, skipped };
     }
@@ -465,8 +465,9 @@ export class McpRegistry {
                     throw new Error(`The tool ${tool.name} of "${server.name}" is turned off.`);
                 }
                 try {
-                    const client = await this.client(current);
-                    return clip(await client.callTool(tool.name, args, context.signal));
+                    const call = async (): Promise<string> => clip(await (await this.client(current)).callTool(tool.name, args, context.signal));
+                    // A server that forgot the session did not run the tool: it is asked again in a new one.
+                    return await call().catch((failure: unknown) => (messageOf(failure) === SESSION_ENDED ? call() : Promise.reject(failure)));
                 } catch (failure) {
                     if (this.connections.get(server.id)?.client?.closed) {
                         this.setFailed(server.id, failure);

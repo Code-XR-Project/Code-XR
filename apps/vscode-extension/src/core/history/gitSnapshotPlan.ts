@@ -4,6 +4,7 @@
  */
 import * as path from 'path';
 import {
+    EXPORT_MANIFEST_FILE_NAME,
     isDirectoryAnalysisFile,
     shouldIgnoreDirectoryName,
 } from '../analysis/watchers/analysisFilePolicy';
@@ -82,6 +83,27 @@ function planTreeEntry(
     return { repositoryPath, blobSha, size, link: mode === GIT_SYMLINK_MODE };
 }
 
+function entryPath(entry: string, targetRelativePath: string): string {
+    return relativeToTarget(targetRelativePath, entry.slice(entry.indexOf('\t') + 1));
+}
+
+/** The folders that hold an exported scene: none of the project's files, as in the analysis (#1393). */
+function exportedFolders(entries: string[], targetRelativePath: string): Set<string> {
+    const manifest = `/${EXPORT_MANIFEST_FILE_NAME}`;
+    return new Set(entries.filter((entry) => entry.endsWith(manifest))
+        .map((entry) => path.posix.dirname(entryPath(entry, targetRelativePath)))
+        .filter((folder) => folder !== '.'));
+}
+
+function isInside(folders: Set<string>, file: string): boolean {
+    for (let at = file.lastIndexOf('/'); at > 0; at = file.lastIndexOf('/', at - 1)) {
+        if (folders.has(file.slice(0, at))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /**
  * The blobs of an `ls-tree -r -z -l` listing to copy, with the warnings for
  * the entries skipped. Throws when the snapshot would exceed the file or byte
@@ -95,7 +117,12 @@ export function planDirectorySnapshot(
     let totalBytes = 0;
     const warnings: string[] = [];
     const files: PlannedSnapshotFile[] = [];
-    for (const entry of rawTree.toString('utf8').split('\0').filter(Boolean)) {
+    const entries = rawTree.toString('utf8').split('\0').filter(Boolean);
+    const exported = exportedFolders(entries, targetRelativePath);
+    for (const entry of entries) {
+        if (exported.size > 0 && isInside(exported, entryPath(entry, targetRelativePath))) {
+            continue;
+        }
         const planned = planTreeEntry(entry, targetRelativePath, recursive);
         if (!planned) {
             continue;
