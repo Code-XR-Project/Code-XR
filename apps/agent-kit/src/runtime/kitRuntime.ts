@@ -37,7 +37,7 @@ import { attachLogTarget, setVerboseLogging } from '@codexr/platform/logging/sin
 import type { HeadlessHost } from '../host/headlessHost';
 import type { ProjectPaths } from '../host/kitPaths';
 import { applyToCore, readStoredSettings, storeSettings } from '../settings/applySettings';
-import { DEFAULT_KIT_SETTINGS, launchFingerprint, sameSettings, type KitSettings } from '../settings/kitSettings';
+import { DEFAULT_KIT_SETTINGS, differing, launchFingerprint, sameSettings, type KitSettings } from '../settings/kitSettings';
 import { readLastTurn, type LastTurn } from '@codexr/core/server/analysis/lastTurn';
 import { exportSession } from './sceneExport';
 import { SceneShare, type ShareNews, type ShareStatus } from './sceneShare';
@@ -175,6 +175,8 @@ export class KitRuntime implements AgentActions {
     private settings: KitSettings;
     /** The last ones asked for: they may wait for an analysis to be applied. */
     private wantedSettings: KitSettings;
+    /** The stored ones as this process last read or wrote them, null until it did (#1470). */
+    private storedSettings: KitSettings | null = null;
     private readonly headset = new HeadsetAccess();
     /** How many times the person closed the internet link: one still waiting for its turn then does not open. */
     private shareStops = 0;
@@ -250,6 +252,7 @@ export class KitRuntime implements AgentActions {
             await applyToCore(this.context, this.settings, readStoredSettings(globalStorageDir));
             await storeSettings(globalStorageDir, this.settings);
         }
+        this.storedSettings = this.settings;
         await this.writeNoScene();
     }
 
@@ -283,8 +286,27 @@ export class KitRuntime implements AgentActions {
             const before = this.settings;
             this.settings = settings;
             await applyToCore(this.context, settings, before);
-            await storeSettings(this.options.host.paths.globalStorageDir, settings);
+            // Only what changed here: another chat may have stored the rest since (#1470).
+            const { globalStorageDir } = this.options.host.paths;
+            const changed = differing(settings, before);
+            await storeSettings(globalStorageDir, { ...(readStoredSettings(globalStorageDir) ?? settings), ...changed });
+            this.storedSettings = { ...(this.storedSettings ?? settings), ...changed };
         });
+    }
+
+    /**
+     * Another open chat changed settings (#1470): this one, which has its own copy, takes them; answers which.
+     * An open scene keeps what it was opened with: its network is not closed because of another project.
+     */
+    public takeStoredSettings(): string[] {
+        const stored = this.scene || !this.storedSettings ? null : readStoredSettings(this.options.host.paths.globalStorageDir);
+        const changed = stored && this.storedSettings ? differing(stored, this.storedSettings) : {};
+        if (stored && Object.keys(changed).length) {
+            this.storedSettings = stored;
+            this.applySettings({ ...this.wantedSettings, ...changed })
+                .catch((error: unknown) => this.options.host.notifier.notify('warning', `Code-XR could not apply the settings changed in another chat: ${String(error)}`));
+        }
+        return Object.keys(changed);
     }
 
     /** Whether the Code-XR Python environment is there, whole: one that was cut short has no record. */
@@ -304,6 +326,7 @@ export class KitRuntime implements AgentActions {
 
     public analyze(request: AnalyzeRequest): Promise<SceneInfo> {
         const askedAt = Date.now();
+        this.takeStoredSettings();
         return this.enqueue(() => this.runAnalysis(request, askedAt));
     }
 

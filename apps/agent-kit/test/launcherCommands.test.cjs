@@ -35,7 +35,7 @@ function launcher(overrides = {}, root = ROOT) {
         status: async () => ({ pythonReady: true, scene: SCENE, servedHere: true, viewers: 1, agentFlow: { summary: 'Agent Flow: following this chat.' }, headset }),
         fileMetrics: does('fileMetrics', RECORDS),
         functionsOf: does('functionsOf', [{ name: 'pay', lineStart: 3, lineEnd: 9, lineCount: 7, complexity: 4, parameters: 1 }]),
-        hasOtherOwner: () => false, currentSettings: () => settings,
+        hasOtherOwner: () => false, takeStoredSettings: () => [], currentSettings: () => settings,
         made: async () => {}, chatNow: (sessionId) => sessionId,
         applySettings: async (given) => { calls.push(['applySettings', given]); settings = given; headset = given.network ? headset : null; },
         keepTurns: () => {}, promptSent: async () => {}, forgetTurns: () => {},
@@ -58,7 +58,7 @@ test('#1168 Claude is told it can point only while the person lets it', async ()
     const repository = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-pointing-'));
     fs.mkdirSync(path.join(repository, '.git'));
     let pointing = false;
-    const { run } = launcher({ openScene: async () => ({ ...SCENE, agentFlow: null }), followWhenStarted() {}, currentSettings: () => ({ ...DEFAULT_KIT_SETTINGS, firstView: 'city', pointing }) }, repository);
+    const { run } = launcher({ openScene: async () => ({ ...SCENE, agentFlow: null }), followWhenStarted() {}, takeStoredSettings: () => [], currentSettings: () => ({ ...DEFAULT_KIT_SETTINGS, firstView: 'city', pointing }) }, repository);
     assert.equal((await run('')).note, undefined);
     pointing = true;
     assert.match((await run('')).note, /focus_file/, 'turned on later in the same chat');
@@ -84,7 +84,7 @@ test('/code-xr opens what the settings say: the first view, and the browser or o
     const opened = async (settings) => {
         const calls = [];
         const runtime = {
-            hasOtherOwner: () => false, currentSettings: () => ({ ...DEFAULT_KIT_SETTINGS, ...settings }), keepTurns: () => {},
+            hasOtherOwner: () => false, takeStoredSettings: () => [], currentSettings: () => ({ ...DEFAULT_KIT_SETTINGS, ...settings }), keepTurns: () => {},
             openScene: async (options) => { calls.push(options); return { ...SCENE, opened: options.open }; },
             chatNow: (sessionId) => sessionId, followWhenStarted: () => calls.push('waits for the chat'),
             openForHeadset: async () => HEADSET, status: async () => ({ scene: SCENE, servedHere: true, headset: null, share: null }),

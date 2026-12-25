@@ -303,5 +303,9 @@ export const serverEnvironment = (): Record<string, string> => Object.fromEntrie
 
 export const sameSettings = (a: KitSettings, b: KitSettings): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+/** The settings of `settings` that are not as in `from`. */
+export const differing = (settings: KitSettings, from: KitSettings): Record<string, KitSettings[string]> =>
+    Object.fromEntries(Object.entries(settings).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(from[key])));
+
 /** The values a scene is made with: when they change, the open one is out of date. */
 export const launchFingerprint = (settings: KitSettings): string => JSON.stringify(KIT_SETTINGS.filter((setting) => setting.applies === 'launch').map(({ key }) => settings[key]));
