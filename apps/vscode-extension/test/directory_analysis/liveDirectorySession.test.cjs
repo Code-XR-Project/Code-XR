@@ -86,6 +86,19 @@ test('a checkout that changes hundreds of files fits in the command line of Wind
     });
 });
 
+test('new files are not stored with zeros when the backend fails: they wait for the next change', async () => {
+    await withLiveSession({ files: { 'a.py': LINE } }, async ({ write, tune, settle, rows }) => {
+        tune({ fail: true });
+        write('b.py', LINE.repeat(2));
+        await settle();
+        assert.deepEqual(rows(), { 'a.py': 1 });
+        tune({});
+        write('c.py', LINE);
+        await settle();
+        assert.deepEqual(rows(), { 'a.py': 1, 'b.py': 2, 'c.py': 1 });
+    });
+});
+
 test('a save that arrives while a refresh is failing is not lost', async () => {
     await withLiveSession({ files: { 'a.py': LINE, 'b.py': LINE } }, async ({ write, tune, settle, rows, sleep }) => {
         tune({ fail: true, beforeReadMs: 600 });

@@ -254,21 +254,18 @@ export class DirectoryWatcherOrchestrator {
             this.normalHashTracker.replaceAll(this.sourceHashTracker.getTrackedFiles());
             return;
         }
-        const filesToAnalyze = batch.changedFiles.filter((filePath) => fs.existsSync(filePath));
+        // Changed and new files in one run. When it fails nothing is written and
+        // the batch waits for the next refresh, instead of new files staying at zero.
+        const filesToAnalyze = [...batch.changedFiles, ...batch.addedFiles].filter((filePath) => fs.existsSync(filePath));
         const reanalysisResult = filesToAnalyze.length > 0
             ? await this.reAnalyzer.reAnalyzeFiles(filesToAnalyze, this.session.targetPath)
             : [];
         if (reanalysisResult === null) {
             throw new Error('Normal incremental analysis failed.');
         }
-        const updatedResults = reanalysisResult;
-        await this.reAnalyzer.applyIncrementalChanges(
+        await this.reAnalyzer.mergeIncrementalChanges(
             this.session,
-            {
-                removedFiles: batch.removedFiles,
-                updatedResults,
-                addedFiles: batch.addedFiles.filter((filePath) => fs.existsSync(filePath)),
-            },
+            { removedFiles: batch.removedFiles, updatedResults: reanalysisResult },
             this.normalHashTracker,
             { notifyClients: this.session.analysisMode !== 'XR' },
         );

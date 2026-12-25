@@ -53,7 +53,7 @@
       "src/features/active-servers/views/handleServerActions.ts"
     ],
     "functions.over80Lines": 25,
-    "complexity.over10": 46,
+    "complexity.over10": 45,
     "complexity.over15": 7,
     "complexity.over20": 0,
     "complexity.over30": 0,
@@ -84,7 +84,7 @@
   },
   "informational": {
     "src.files": 582,
-    "src.lines": 99625,
+    "src.lines": 99630,
     "src.functions": 8768,
     "src.unreachableLines": 2717,
     "console.byFile": {

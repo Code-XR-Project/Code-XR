@@ -73,48 +73,56 @@ export class DirectoryReAnalyzer {
         options: { notifyClients?: boolean } = {},
     ): Promise<boolean> {
         try {
-            if (!session.savedFilesPath) {
-                logger.error('No saved files path in session');
-                return false;
-            }
-
-            const dataJsonPath = path.join(session.savedFilesPath, 'data.json');
-            if (!(await fileExists(dataJsonPath))) {
-                logger.error(`data.json not found at ${dataJsonPath}`);
-                return false;
-            }
-
-            const currentData = JSON.parse(await fs.promises.readFile(dataJsonPath, 'utf8'));
-            const xrFormat = isXRDataFormat(currentData);
-            const removedFiles = changeSet.removedFiles ?? [];
-            const updatedResults = changeSet.updatedResults ?? [];
-            const addedFiles = changeSet.addedFiles ?? [];
-
-            // In this order; each non-empty step yields to the event loop after it runs.
-            const steps: ReadonlyArray<readonly [number, () => boolean | Promise<boolean>]> = [
-                [removedFiles.length, () => this.applyRemovedFiles(currentData, removedFiles, hashTracker)],
-                [updatedResults.length, () => this.applyUpdatedResults(currentData, xrFormat, updatedResults)],
-                [addedFiles.length, () => this.applyAddedFiles(currentData, xrFormat, session, addedFiles, hashTracker)],
-            ];
-            let hasChanges = false;
-            for (const [count, applyStep] of steps) {
-                if (count > 0) {
-                    hasChanges = await applyStep() || hasChanges;
-                    await this.yieldToEventLoop();
-                }
-            }
-
-            if (!hasChanges) {
-                return false;
-            }
-
-            const changedCount = removedFiles.length + updatedResults.length + addedFiles.length;
-            await this.publishChanges(session, dataJsonPath, currentData, xrFormat, changedCount, options);
-            return true;
+            return await this.mergeIncrementalChanges(session, changeSet, hashTracker, options);
         } catch (error) {
             logger.error('Error applying incremental changes:', error);
             return false;
         }
+    }
+
+    /** As applyIncrementalChanges, but rejects when data.json could not be read or written: false only means nothing changed. */
+    async mergeIncrementalChanges(
+        session: UnifiedAnalysisSession,
+        changeSet: IncrementalChangeSet,
+        hashTracker: FileHashTracker,
+        options: { notifyClients?: boolean } = {},
+    ): Promise<boolean> {
+        if (!session.savedFilesPath) {
+            throw new Error('No saved files path in session');
+        }
+
+        const dataJsonPath = path.join(session.savedFilesPath, 'data.json');
+        if (!(await fileExists(dataJsonPath))) {
+            throw new Error(`data.json not found at ${dataJsonPath}`);
+        }
+
+        const currentData = JSON.parse(await fs.promises.readFile(dataJsonPath, 'utf8'));
+        const xrFormat = isXRDataFormat(currentData);
+        const removedFiles = changeSet.removedFiles ?? [];
+        const updatedResults = changeSet.updatedResults ?? [];
+        const addedFiles = changeSet.addedFiles ?? [];
+
+        // In this order; each non-empty step yields to the event loop after it runs.
+        const steps: ReadonlyArray<readonly [number, () => boolean | Promise<boolean>]> = [
+            [removedFiles.length, () => this.applyRemovedFiles(currentData, removedFiles, hashTracker)],
+            [updatedResults.length, () => this.applyUpdatedResults(currentData, xrFormat, updatedResults)],
+            [addedFiles.length, () => this.applyAddedFiles(currentData, xrFormat, session, addedFiles, hashTracker)],
+        ];
+        let hasChanges = false;
+        for (const [count, applyStep] of steps) {
+            if (count > 0) {
+                hasChanges = await applyStep() || hasChanges;
+                await this.yieldToEventLoop();
+            }
+        }
+
+        if (!hasChanges) {
+            return false;
+        }
+
+        const changedCount = removedFiles.length + updatedResults.length + addedFiles.length;
+        await this.publishChanges(session, dataJsonPath, currentData, xrFormat, changedCount, options);
+        return true;
     }
 
     /**
