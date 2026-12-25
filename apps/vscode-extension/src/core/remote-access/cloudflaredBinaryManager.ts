@@ -48,6 +48,9 @@ export interface CloudflaredDownload {
 /** A network that sends nothing for this long is not going to (#1301). */
 const STALLED_MS = 30_000;
 
+/** A partial file nobody has written to for this long belongs to no download. */
+const ABANDONED_MS = 60 * 60_000;
+
 /** The download under way for each file, for every scene that needs it (#1301). */
 const downloads = new Map<string, Promise<string | null>>();
 
@@ -163,8 +166,9 @@ export class CloudflaredBinaryManager {
 
     private async download(asset: CloudflaredAsset, destination: string): Promise<void> {
         await fs.promises.mkdir(path.dirname(destination), { recursive: true });
-        const temporaryPath = `${destination}.download`;
-        await fs.promises.rm(temporaryPath, { force: true });
+        await this.removeAbandonedDownloads(path.dirname(destination));
+        // Another window of the editor may be downloading it too, in the same folder.
+        const temporaryPath = `${destination}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.download`;
         try {
             await getHost().withProgress({
                 title: `Downloading cloudflared ${CLOUDFLARED_VERSION}`,
@@ -185,6 +189,11 @@ export class CloudflaredBinaryManager {
             if (process.platform !== 'win32') {
                 await fs.promises.chmod(temporaryPath, 0o755);
             }
+            if (await this.matchesChecksum(destination, asset.sha256)) {
+                // The other one was first, and may be using it.
+                await fs.promises.rm(temporaryPath, { force: true });
+                return;
+            }
             await fs.promises.rm(destination, { force: true });
             await fs.promises.rename(temporaryPath, destination);
             if (!await this.isValidBinary(destination)) {
@@ -196,6 +205,17 @@ export class CloudflaredBinaryManager {
         }
     }
 
+    /** What a process that was closed in the middle of a download left behind. */
+    private async removeAbandonedDownloads(directory: string): Promise<void> {
+        for (const name of await fs.promises.readdir(directory)) {
+            const file = path.join(directory, name);
+            const stats = name.endsWith('.download') ? await fs.promises.stat(file).catch(() => null) : null;
+            if (stats && Date.now() - stats.mtimeMs > ABANDONED_MS) {
+                await fs.promises.rm(file, { force: true }).catch(() => undefined);
+            }
+        }
+    }
+
     private downloadToFile(
         url: string,
         destination: string,
@@ -203,11 +223,17 @@ export class CloudflaredBinaryManager {
         redirects = 0,
     ): Promise<void> {
         return new Promise((resolve, reject) => {
+            let late = 'The download of cloudflared did not start: no answer for 30 seconds.';
+            let fail = (error: Error) => {
+                reject(error);
+                request.destroy();
+            };
             const request = https.get(url, (response) => {
                 const status = response.statusCode || 0;
                 const redirect = response.headers.location;
                 if (status >= 300 && status < 400 && redirect && redirects < 5) {
                     response.resume();
+                    fail = () => undefined;
                     this.downloadToFile(
                         new URL(redirect, url).toString(),
                         destination,
@@ -240,16 +266,16 @@ export class CloudflaredBinaryManager {
                 response.pipe(output);
                 output.once('finish', () => output.close(() => resolve()));
                 // The file is closed before the caller removes it: Windows refuses an open one.
-                const fail = (error: Error) => {
+                late = 'The download of cloudflared stopped: nothing arrived for 30 seconds. Check the connection and try again.';
+                fail = (error) => {
                     response.destroy();
                     output.once('close', () => reject(error)).destroy();
                 };
                 output.once('error', reject);
-                response.once('error', fail);
-                request.setTimeout(STALLED_MS, () => fail(new Error('The download of cloudflared stopped: nothing arrived for 30 seconds. Check the connection and try again.')));
+                response.once('error', (error) => fail(error));
             });
-            request.setTimeout(STALLED_MS, () => request.destroy(new Error('The download of cloudflared did not start: no answer for 30 seconds.')));
-            request.on('error', reject);
+            request.setTimeout(STALLED_MS, () => fail(new Error(late)));
+            request.on('error', (error) => fail(error));
         });
     }
 
