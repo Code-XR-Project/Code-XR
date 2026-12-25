@@ -57,10 +57,11 @@ function normalizeFunctionEntry(entry) {
   };
 }
 
-function normalizeIncomingAnalysisData(data) {
+// Every row carries the metrics of the file; without functions they come from `fileSummary`.
+function normalizeIncomingAnalysisData(data, fileSummary) {
   if (Array.isArray(data)) {
     const functions = data.map(normalizeFunctionEntry);
-    const first = data[0] || {};
+    const first = data[0] || fileSummary || {};
     const computedAverageComplexity = functions.length > 0
       ? functions.reduce((sum, func) => sum + (func.complexity || 0), 0) / functions.length
       : 0;
@@ -116,16 +117,23 @@ function normalizeIncomingAnalysisData(data) {
 
 // ── Data loading ─────────────────────────────────────────────────────────────
 
+function fetchJson(name) {
+  return fetch(`./${name}?t=` + Date.now()).then(response => {
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    }
+    return response.json();
+  });
+}
+
 function loadAnalysisData() {
-  fetch('./data.json?t=' + Date.now())
-    .then(response => {
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-      }
-      return response.json();
-    })
-    .then(data => {
-      analysisData = normalizeIncomingAnalysisData(data);
+  fetchJson('data.json')
+    .then(async data => {
+      // An analysis made before 1.3.0 has no summary: the panel then shows zeros, as it did.
+      const summary = Array.isArray(data) && data.length === 0
+        ? await fetchJson('file-summary.json').catch(() => [])
+        : [];
+      analysisData = normalizeIncomingAnalysisData(data, summary[0]);
       renderAnalysisData();
     })
     .catch(error => {

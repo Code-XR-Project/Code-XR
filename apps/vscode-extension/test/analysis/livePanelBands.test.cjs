@@ -96,6 +96,16 @@ test('file LivePanel: a function goes to the same band in its bar, its row and i
     assert.deepEqual(text('simple-count', 'moderate-count', 'complex-count', 'very-complex-count'), ['2', '2', '2', '1']);
 });
 
+test('file LivePanel: a file without functions shows its name, language and lines', async () => {
+    const { run, text } = loadPanel('file/fileAnalysismain.js');
+    const summary = { fileName: 'settings.py', language: 'Python', totalLines: 40, codeLines: 30, commentLines: 4, blankLines: 6, classCount: 2, functionCount: 0, fileSizeBytes: 900 };
+    const files = { './data.json': [], './file-summary.json': [summary] };
+    run(`fetch = async (url) => ({ ok: true, json: async () => (${JSON.stringify(files)})[url.split('?')[0]] }); loadAnalysisData();`);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(text('file-name', 'file-language', 'total-lines', 'code-lines', 'comment-lines', 'blank-lines', 'class-count', 'function-count', 'file-size'),
+        ['settings.py', 'Python', '40', '30', '4', '6', '2', '0', '900 B']);
+});
+
 test('both LivePanels write a file size the same way', () => {
     const directory = loadPanel('directory/directoryAnalysismain.js');
     directory.run('fileData = []; renderFileDetailsTable();');
