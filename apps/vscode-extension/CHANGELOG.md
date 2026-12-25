@@ -334,6 +334,7 @@
   - Without a scene open, Claude and Codex are told to ask for `/code-xr`, not only for VS Code (#1382).
   - Agent Flow knows the folder of a command written with `~`, `$HOME`, `$(pwd)`, a variable of the same line or a loop (#1370).
   - In Agent Flow, a file replaced by its edited copy is no new building, and a scratch file made and removed in one command leaves none (#1372).
+  - Agent Flow makes no empty turn when Claude only says that a background task ended (#1391).
 - **Python set-up**:
   - It says which Python it needs (3.10 or later) and skips one that is too old; before it failed with pip's own text.
   - An environment that a system upgrade left without pip is rebuilt instead of failing at every start.

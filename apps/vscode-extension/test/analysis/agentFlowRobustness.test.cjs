@@ -222,6 +222,9 @@ test('what Claude Code writes as the person is not a prompt', () => {
     // A background task that ends wakes the agent: a turn nobody typed.
     assert.deepEqual(turnsOf([said('Go'), answer('Started', 'm1'), said('<task-notification>\n<task-id>x</task-id>'), called('t1', 'Read', { file_path: 'a.ts' })]),
         [['Go', -1, 'end_turn'], ['', 0, null]]);
+    // One that only says so to the person changes nothing: no turn.
+    assert.deepEqual(turnsOf([said('Go'), answer('Started', 'm1'), said('<task-notification>\n<task-id>x</task-id>'), answer('It ended', 'm2'), said('Next')]),
+        [['Go', -1, 'end_turn'], ['Next', -1, null]]);
 });
 
 test('Escape ends the turn', () => {
