@@ -233,6 +233,9 @@ export class ScreenBroadcastSignalingServer {
             }
         }
 
+        // It may have been waiting for somebody else's on this screen.
+        screen.viewers.delete(client.id);
+        screen.relayViewers.delete(client.id);
         client.role = 'sender';
         client.hasAudio = !!message.hasAudio;
         screen.broadcasterId = client.id;
