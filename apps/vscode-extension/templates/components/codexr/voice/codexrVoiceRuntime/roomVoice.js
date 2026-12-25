@@ -42,6 +42,8 @@
     var blocked = false;
     var sending = null;
     var inRoom = false;
+    /** Counts the times it was turned on or off: what an earlier one still brings does not count. */
+    var asked = 0;
     var sameRoom = createSameRoom({
       others: function () { return Array.from(people.keys()); },
       setApart: publishApart,
@@ -73,6 +75,7 @@
 
     function setMuted(muted) {
       if (muted) {
+        asked += 1;
         deps.microphone.leave(microphoneListener);
         setState('off');
         return;
@@ -80,14 +83,15 @@
       if (state === 'on' || state === 'opening') { return; }
       wake();
       if (!deps.microphone.supported) { setState('unavailable', scope.isSecureContext === false ? 'local-insecure' : 'local-unsupported'); return; }
+      var turn = asked += 1;
       setState('opening');
       deps.microphone.join(microphoneListener).then(function (rate) {
-        if (state !== 'opening') { return; }
+        if (state !== 'opening' || turn !== asked) { return; }
         sending = { resampler: createResampler(rate, ROOM_VOICE_RATE), low: createResampler(rate, RETURN_RATE), encode: createVoiceEncoder(), rate: rate, lead: [], samples: new Float32Array(0), speaking: false, silence: 0 };
         sameRoom.opened();
         setState('on');
       }, function (error) {
-        if (state === 'opening') { setState('unavailable', microphoneFailure(error)); }
+        if (state === 'opening' && turn === asked) { setState('unavailable', microphoneFailure(error)); }
       });
     }
 
@@ -243,6 +247,7 @@
 
     function onRoom() {
       var room = client.getState();
+      if ((room.kicked || room.sessionEnded) && (state === 'on' || state === 'opening')) { setMuted(true); }
       var here = new Set(room.participants.map(function (participant) { return participant.peerId; }));
       // In the room again after a dropped connection: it does not know that this microphone is open.
       var joined = room.connectionStatus === 'connected';

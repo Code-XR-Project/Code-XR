@@ -159,3 +159,24 @@ test('#1340 the page that goes on sharing says so when the room had counted it a
     applySharedScreenState({ broadcast: published[0].broadcast, hasAudio: true, broadcastStatus: 'live' });
     assert.equal(published.length, 1, 'once');
 });
+
+test('#1362 removed, or with the session ended, the page stops capturing the screen', () => {
+    const closes = (event, room) => {
+        const done = [];
+        const refs = { config: { broadcastEnabled: true } };
+        const win = { WebSocket: Object.assign(class {}, { OPEN: 1, CONNECTING: 0 }) };
+        const { connectSignaling } = part('signalingAndRemote', 'connectSignaling', {
+            refs, win, state: { streamSourceType: 'local' }, canUseBroadcastTransport: () => true, buildSignalingUrl: () => 'ws://here',
+            getCollaborationClient: () => ({ getState: () => room }), setBroadcastState: nothing,
+            sendSignaling: nothing, getOrCreateClientId: nothing, closeAllPeerConnections: nothing, stopRelaySender: nothing, setSharedBroadcastState: nothing,
+            setMode: nothing, publishSharedScreenState: nothing, releaseStream: (tracks) => done.push(['released', tracks]), scheduleSignalingReconnect: () => done.push(['again']),
+        });
+        refs.config.labels = {};
+        connectSignaling();
+        refs.signalingSocket.onclose(event);
+        return done;
+    };
+    assert.deepEqual(closes({ code: 4001 }, {}), [['released', true]]);
+    assert.deepEqual(closes({ code: 1006 }, { sessionEnded: true }), [['released', true]]);
+    assert.deepEqual(closes({ code: 1006 }, {}), [['again']], 'a connection that fell comes back');
+});

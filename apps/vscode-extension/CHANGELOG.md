@@ -331,6 +331,7 @@
 - **Turning the local network off** right after turning it on, or `/code-xr share off` while the scene is busy, is the last word: no scene opens to the network afterwards.
 - **Two shared scenes of the same computer** can be open at once in a headset or a phone. Before, opening the second put its visitor out of the first.
 - **A scene whose file is gone** no longer shows its folder to visitors.
+- **Microphone**: turning it on, off and on again quickly no longer leaves it recording while the panel says that it could not be opened. Being removed, or the end of the session, closes the microphone and the shared screen.
 - **Sound after a phone call**: on an iPhone or iPad, the voices of the room, the AI, the microphone and a shared screen sound again after a call, Siri or another app took the sound. Before, the page stayed silent until it was loaded again.
 - **Names with `$`** in files and projects are written as they are in the scene (#1241).
 - **Refresh of the BabiaXR examples** works, and a stored visualization whose server fails no longer says that it was launched (#1241).

@@ -288,6 +288,32 @@ test('#367 everybody arrives muted; open, the voice goes while they speak and th
     assert.deepEqual(plain(page.api.microphone()), { muted: true, state: 'unavailable', reason: 'Se ha denegado el permiso del micrófono', level: 0 });
 });
 
+test('#1362 on, off and on again before it opens: the last press counts, and the page says what is true', async () => {
+    const page = roomPage([{ peerId: 'ana', displayName: 'Ana' }]);
+    page.api.setMuted(false);
+    page.api.setMuted(true);
+    page.api.setMuted(false);
+    await settled();
+    assert.equal(page.api.microphone().state, 'on');
+    page.api.setMuted(true);
+    page.log.closed = false;
+    page.api.setMuted(false);
+    page.api.setMuted(true);
+    await settled();
+    assert.equal(page.api.microphone().state, 'off');
+});
+
+test('#1362 removed, or with the session ended, the page lets go of the microphone', async () => {
+    for (const end of ['kicked', 'sessionEnded']) {
+        const page = roomPage([{ peerId: 'ana', displayName: 'Ana' }]);
+        page.api.setMuted(false);
+        await settled();
+        Object.assign(page.room, { [end]: true, connectionStatus: 'ended' });
+        page.changed();
+        assert.deepEqual([page.api.microphone().state, page.log.closed], ['off', true], end);
+    }
+});
+
 test('#367 nobody else in the room: an open microphone sends nothing', async () => {
     const page = roomPage();
     page.api.setMuted(false);
