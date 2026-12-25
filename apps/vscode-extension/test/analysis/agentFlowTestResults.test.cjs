@@ -119,8 +119,8 @@ test('a folder renamed before the analysis is one folder, not one inside the oth
 
 test('a file taken away by its name is gone, also when the analysis still has it', () => {
     const patch = { type: 'step', at: T0 + 2000, id: 'p', kind: 'write', tool: 'apply_patch', status: 'done', locations: [{ path: 'b.ts' }], deleted: ['b.ts'] };
-    const shell = (s, id, command) => ({ type: 'step', at: T0 + s * 1000, id, kind: 'write', status: 'done', command });
-    const dataset = build([{ type: 'turn-start', at: T0, prompt: 'x' }, shell(1, 'r', 'git rm a.ts'), patch, shell(3, 'm', 'git mv c.ts d.ts'), shell(4, 'g', 'rm -rf gen && npm run gen')], {
+    const shell = (s, id, command, more) => ({ type: 'step', at: T0 + s * 1000, id, kind: 'write', status: 'done', command, ...more });
+    const dataset = build([{ type: 'turn-start', at: T0, prompt: 'x' }, shell(1, 'r', 'git rm a.ts', { deleted: ['a.ts'] }), patch, shell(3, 'm', 'git mv c.ts d.ts', { deleted: ['c.ts'], created: ['d.ts'] }), shell(4, 'g', 'rm -rf gen && npm run gen')], {
         base: ['a.ts', 'b.ts', 'c.ts', 'gen/e.ts'], baseMeasuredAt: T0 + 60_000,
     });
     const names = (list) => (list ?? []).map((index) => dataset.files[index].path);
