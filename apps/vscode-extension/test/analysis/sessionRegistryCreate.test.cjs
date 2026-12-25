@@ -107,7 +107,7 @@ test('createSession refuses without workspace storage, an unreadable file, or a 
 
         await assert.rejects(
             registry.createSession({ targetPath: file, analysisMode: 'XR', targetType: 'file', context: { ...context, storageUri: undefined } }),
-            { message: 'Workspace storage URI is not available' },
+            { message: 'Open a folder first: Code-XR keeps an analysis with the folder that is open in the window.' },
         );
         await assert.rejects(
             registry.createSession({ targetPath: path.join(workRoot, 'missing.ts'), analysisMode: 'XR', targetType: 'file', context }),

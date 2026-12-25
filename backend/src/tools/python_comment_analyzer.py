@@ -37,7 +37,7 @@ def analyze_comments(file_path):
         comment_lines = analyze_ruby_comments(content)
     elif ext in LEXER_COMMENT_EXTENSIONS:
         comment_lines = analyze_lexer_comments(content, ext)
-    elif ext in ['.gd', '.pl', '.pm']:
+    elif ext == '.gd':
         comment_lines = analyze_hash_comments(content)
     elif ext in ['.js', '.mjs', '.cjs', '.ts', '.jsx', '.tsx', '.c', '.cpp', '.cc', '.cxx', '.h', '.hpp', '.hh', '.hxx', '.cs', '.java', '.sol', '.m', '.mm', '.zig', '.ttcn', '.ttcn3', '.go', '.kt', '.kts', '.php', '.scala', '.sc', '.swift']:
         comment_lines = analyze_c_style_comments(content)
@@ -45,8 +45,6 @@ def analyze_comments(file_path):
         comment_lines = analyze_vue_comments(content)
     elif ext in ['.f', '.f90', '.f95', '.f03', '.f08']:
         comment_lines = analyze_fortran_comments(content)
-    elif ext == '.lua':
-        comment_lines = analyze_lua_comments(content)
     elif ext in ['.erl', '.hrl']:
         comment_lines = analyze_erlang_comments(content)
     else:
@@ -61,7 +59,9 @@ def analyze_comments(file_path):
 # Languages added with the own analyzer (epic #219): their comments come from
 # the same lexer that measures them, so strings, raw strings, here-documents,
 # nested block comments and shell `$#` are never mistaken for comments.
-LEXER_COMMENT_EXTENSIONS = ('.rs', '.dart', '.sh', '.bash', '.ps1', '.psm1', '.r')
+# Perl and Lua follow them: Perl's documentation (`=pod ... =cut`) is a comment like
+# Ruby's `=begin ... =end`, and a Lua `x = 1  -- why` counts as in every other language.
+LEXER_COMMENT_EXTENSIONS = ('.rs', '.dart', '.sh', '.bash', '.ps1', '.psm1', '.r', '.pl', '.pm', '.lua')
 
 
 def analyze_lexer_comments(content, ext):
@@ -195,33 +195,6 @@ def analyze_vue_comments(content):
         script_start_line = content[:script_match.start('body')].count('\n') + 1
         for local_line in analyze_c_style_comments(script_match.group('body')):
             comment_lines.add(script_start_line + local_line - 1)
-
-    return comment_lines
-
-
-def analyze_lua_comments(content):
-    comment_lines = set()
-    lines = content.split('\n')
-    in_block_comment = False
-
-    for line_num, line in enumerate(lines, 1):
-        stripped = line.strip()
-
-        if '--[[' in line:
-            in_block_comment = True
-            comment_lines.add(line_num)
-            if ']]' in line:
-                in_block_comment = False
-            continue
-
-        if in_block_comment:
-            comment_lines.add(line_num)
-            if ']]' in line:
-                in_block_comment = False
-            continue
-
-        if stripped.startswith('--'):
-            comment_lines.add(line_num)
 
     return comment_lines
 

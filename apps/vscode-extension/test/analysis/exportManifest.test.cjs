@@ -194,6 +194,18 @@ test('offline HTML disables broadcast before any WebSocket runtime initializes',
     assert.equal(collaborationConfig.offlineExport, true);
 });
 
+test('an exported LivePanel says it is a copy before its script runs', async () => {
+    const templates = path.join(__dirname, '..', '..', 'templates', 'analysis_livePanel');
+    for (const [kind, page] of [['directory', 'directoryAnalysis.html'], ['file', 'fileAnalysis.html']]) {
+        const folder = makeTempFolder();
+        fs.copyFileSync(path.join(templates, kind, page), path.join(folder, page));
+        assert.equal(await configureOfflineExportHtml(folder), true, page);
+        const html = fs.readFileSync(path.join(folder, page), 'utf8');
+        const mark = html.indexOf('window.codexrOfflineExport = true;');
+        assert.ok(mark > 0 && mark < html.indexOf('${scriptUri}'), page);
+    }
+});
+
 test('stale artifacts never reactivate modes excluded by the export selector', async () => {
     const folder = buildFullFixture();
     await relativizeExportArtifacts(folder);

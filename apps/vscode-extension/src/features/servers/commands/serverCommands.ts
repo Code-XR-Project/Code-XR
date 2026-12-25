@@ -214,7 +214,6 @@ export async function resetToDefault(): Promise<void> {
         'This will reset all server configuration to default values. Are you sure?',
         { modal: true },
         'Reset to Default',
-        'Cancel'
     );
     
     if (confirm !== 'Reset to Default') {

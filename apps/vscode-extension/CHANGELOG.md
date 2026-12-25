@@ -345,6 +345,14 @@
   - Installing may take ten minutes, not one, for slow networks and antivirus programs.
   - Two windows that open at once no longer set it up at the same time.
   - Recreate can be cancelled at its second question, and an environment whose set-up stopped halfway can be deleted.
+- **A whole working day with Code-XR**:
+  - Reloading or closing VS Code in the middle of an analysis ends it. Python went on to the end of the project, once per reload.
+  - A closed analysis deletes its files. They stayed until the next start of VS Code, and the caches of its dependency graph and its Git timeline for good.
+  - Stop Server and Stop All Servers also stop watching the folders of the analysis.
+  - With two windows open, changing a server setting in one no longer brings back what the other had changed, such as servers closed to the local network.
+  - Analyze File (XR) says when a file has no functions to draw, instead of reporting a configuration error.
+  - An analysis started with no folder open says to open one.
+  - The confirmations have one Cancel button, not two.
 - **Visualize Data**:
   - A `null` in a record no longer hides the fields after it.
   - Texts that start with digits, such as addresses and dates, are no longer offered as numbers.
@@ -473,6 +481,20 @@
   - It scrolls to the end of a long answer and keeps following the chat. A trackpad moves it as far as the fingers do (#1293).
   - Names, tables, code with emoji or Chinese letters, indentation, Arabic and Hebrew are written right (#1294).
 - **Open cards of the buildings** follow the new analysis, and an old load that fails no longer covers a good one (#1295).
+- **Open in editor** from a scene works on Windows also when the project is on another drive.
+- **Code-XR LivePanel: a finished comparison appears.** Every Compare ended in "Failed to load comparison: HTTP 404" until the page was reloaded; its table now also agrees with the counts above it.
+- **Code-XR comparisons count the functions that changed.** Editing one function of a file marked every function of that file as modified, in the panel, the scene and the exports.
+- **Code-XR LivePanel: a file without functions** shows its lines, size and language, not "Unknown File" and zeros, and emptied content leaves no old numbers in the charts.
+- **Code-XR LivePanel: dependency cycles are counted right.** Two cycles joined by a one-way dependency counted as one.
+- **Code-XR LivePanel: a file name with quotes** can no longer add attributes to the page.
+- **Code-XR scene: a chart sized by a metric that is zero everywhere** (Cylinders over a folder of HTML) opens on a field that has values; it left the table empty until a reload.
+- **Code-XR exports:** a LivePanel copy no longer says "Disconnected" or "HTTP 404", and a quote in a folder name no longer leaves the local path in the data.
+- **Functions in modern code**, checked against real projects in the supported languages (some numbers change):
+  - Code-XR finds the functions it missed, drops the ones it invented and ends each one on its own last line. The largest changes are in Erlang, Zig, Ruby, C#, Dart and TypeScript.
+  - Quotes and braces inside a string, a regular expression or a here-document no longer move the functions after it.
+  - Classes, records and other types are counted whatever their modifiers, such as `private static class`, `public struct` or `final case class`.
+  - Perl documentation (`=pod`) and Lua comments after code count as comment lines.
+  - A file that is being written keeps its functions: a quote, a comment or a brace without its other half no longer hides the rest of the file, and a very large or minified file no longer blocks Code-XR for minutes.
 
 #### Removed
 

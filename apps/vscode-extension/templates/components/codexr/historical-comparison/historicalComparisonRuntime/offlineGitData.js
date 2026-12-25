@@ -58,6 +58,18 @@
     modifiedAtMs: true, modifiedAtIso: true, heat: true, recentCommits: true, recentLines: true
   };
 
+  // What the row of a function says of its file: not a change of the function.
+  var OFFLINE_FILE_FACTS_OF_A_FUNCTION = {
+    totalLines: true, codeLines: true, commentLines: true, blankLines: true, commentRatio: true,
+    codeRatio: true, blankRatio: true, classCount: true, functionCount: true, maxComplexity: true,
+    cyclomaticComplexityNumber: true, cyclomaticComplexityDensity: true, highComplexityFunctions: true,
+    criticalComplexityFunctions: true, averageFunctionParameters: true, maxFunctionParameters: true,
+    averageFunctionLines: true, maxFunctionLines: true, averageFunctionNestingDepth: true,
+    maxFunctionNestingDepth: true, averageCognitiveComplexity: true, maxCognitiveComplexity: true,
+    averageMaintainabilityIndex: true, minMaintainabilityIndex: true, totalHalsteadVolume: true,
+    totalHalsteadBugs: true, fileSizeBytes: true
+  };
+
   function offlineEntriesDiffer(left, right, targetType) {
     var keys = {};
     Object.keys(left || {}).forEach(function (key) { keys[key] = true; });
@@ -65,7 +77,7 @@
     var names = Object.keys(keys);
     for (var index = 0; index < names.length; index += 1) {
       var key = names[index];
-      if (OFFLINE_DELTA_IGNORED_FIELDS[key]) {
+      if (OFFLINE_DELTA_IGNORED_FIELDS[key] || (targetType === 'file' && OFFLINE_FILE_FACTS_OF_A_FUNCTION[key])) {
         continue;
       }
       var leftValue = left ? left[key] : undefined;

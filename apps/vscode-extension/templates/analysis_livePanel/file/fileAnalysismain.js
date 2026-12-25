@@ -57,10 +57,11 @@ function normalizeFunctionEntry(entry) {
   };
 }
 
-function normalizeIncomingAnalysisData(data) {
+// Every row carries the metrics of the file; without functions they come from `fileSummary`.
+function normalizeIncomingAnalysisData(data, fileSummary) {
   if (Array.isArray(data)) {
     const functions = data.map(normalizeFunctionEntry);
-    const first = data[0] || {};
+    const first = data[0] || fileSummary || {};
     const computedAverageComplexity = functions.length > 0
       ? functions.reduce((sum, func) => sum + (func.complexity || 0), 0) / functions.length
       : 0;
@@ -116,16 +117,23 @@ function normalizeIncomingAnalysisData(data) {
 
 // ── Data loading ─────────────────────────────────────────────────────────────
 
+function fetchJson(name) {
+  return fetch(`./${name}?t=` + Date.now()).then(response => {
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+    }
+    return response.json();
+  });
+}
+
 function loadAnalysisData() {
-  fetch('./data.json?t=' + Date.now())
-    .then(response => {
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-      }
-      return response.json();
-    })
-    .then(data => {
-      analysisData = normalizeIncomingAnalysisData(data);
+  fetchJson('data.json')
+    .then(async data => {
+      // An analysis made before 1.3.0 has no summary: the panel then shows zeros, as it did.
+      const summary = Array.isArray(data) && data.length === 0
+        ? await fetchJson('file-summary.json').catch(() => [])
+        : [];
+      analysisData = normalizeIncomingAnalysisData(data, summary[0]);
       renderAnalysisData();
     })
     .catch(error => {
@@ -412,6 +420,8 @@ function renderDensityVisualization() {
     if (densityFill) {
       densityFill.style.width = '0%';
     }
+    renderDensitySummary([]);
+    renderDensityDistribution([]);
     return;
   }
 
@@ -436,6 +446,12 @@ function renderDensityVisualization() {
 
 function renderDensitySummary(functionDensities) {
   if (functionDensities.length === 0) {
+    ['highest', 'lowest'].forEach((end) => {
+      updateElementText(`${end}-density-function`, '-');
+      updateElementText(`${end}-density-value`, '-');
+    });
+    updateElementText('high-density-count', '0');
+    updateElementText('high-density-warning', 'No functions to analyze');
     return;
   }
 

@@ -9,6 +9,7 @@ import { UnifiedAnalysisSession } from '../session/analysisSession';
 import { ExecutePython } from '../python/executePython';
 import { liveChannelHub } from '../../server/live/liveChannelHub';
 import { FileRequirementProcessor } from '../processors/FileRequirementProcessor';
+import { buildFileSummary, FILE_SUMMARY_FILE } from '../utils/fileSummary';
 import { fileExists } from '../utils/fileExists';
 import { replaceFile } from '../../common/replaceFile';
 import { SaveFiles } from '../utils/saveFiles';
@@ -42,6 +43,12 @@ export class ReAnalysisManager {
             const analysisData = await this.executePython.executeAnalysis(session, { silent: options.silent === true });
             const newDataJsonContent = JSON.stringify(analysisData, null, 2);
             const dataJsonPath = path.join(session.savedFilesPath, 'data.json');
+
+            // Before data.json: the page reads it when that one has no rows.
+            const fileSummary = await buildFileSummary(session, analysisData, this.executePython);
+            if (fileSummary) {
+                await replaceFile(path.join(session.savedFilesPath, FILE_SUMMARY_FILE), fileSummary);
+            }
 
             // Whole or not at all: an open page reads this file while it is written.
             await replaceFile(dataJsonPath, newDataJsonContent);
