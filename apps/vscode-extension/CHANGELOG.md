@@ -330,6 +330,7 @@
 #### Security
 
 - Collaboration sockets accept only the scene's own pages: a web page on another site, open in the host's browser, can no longer join the room as the host.
+- Another site open in the same browser can no longer read a scene, its data or the chat in Agent Flow, nor start or cancel a comparison (#1256).
 - Only a direct connection on this machine counts as the host's own; a connection through any other local proxy does not.
 - Guests can no longer change what the server owns (analysis mode, Agent Flow source, drill-down), take over someone else's share, or send oversized messages.
 - Deleting the project evolution movie and cancelling a comparison or a movie are for the host only.

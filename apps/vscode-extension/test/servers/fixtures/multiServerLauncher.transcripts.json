@@ -46,9 +46,6 @@
           "host": "0.0.0.0",
           "staticRoot": "<fixture>/scene",
           "enableCors": true,
-          "allowedOrigins": [
-            "*"
-          ],
           "mainFile": "index.html",
           "extensionContext": "<extensionContext>",
           "analysisSessionId": "analysis-1"
@@ -140,9 +137,6 @@
           "host": "0.0.0.0",
           "staticRoot": "<project>/templates",
           "enableCors": true,
-          "allowedOrigins": [
-            "*"
-          ],
           "mainFile": "<undefined>",
           "extensionContext": "<extensionContext>",
           "analysisSessionId": "<undefined>"
@@ -236,9 +230,6 @@
           "host": "0.0.0.0",
           "staticRoot": "<fixture>/scene",
           "enableCors": true,
-          "allowedOrigins": [
-            "*"
-          ],
           "mainFile": "index.html",
           "extensionContext": "<extensionContext>",
           "analysisSessionId": "<undefined>"
@@ -334,9 +325,6 @@
           "host": "0.0.0.0",
           "staticRoot": "<fixture>/scene",
           "enableCors": true,
-          "allowedOrigins": [
-            "*"
-          ],
           "mainFile": "index.html",
           "extensionContext": "<extensionContext>",
           "analysisSessionId": "<undefined>"
@@ -439,9 +427,6 @@
           "host": "0.0.0.0",
           "staticRoot": "<fixture>/scene",
           "enableCors": true,
-          "allowedOrigins": [
-            "*"
-          ],
           "mainFile": "index.html",
           "certPath": "<fixture>/certs/cert.pem",
           "keyPath": "<fixture>/certs/key.pem",
@@ -577,9 +562,6 @@
           "host": "0.0.0.0",
           "staticRoot": "<fixture>/scene",
           "enableCors": true,
-          "allowedOrigins": [
-            "*"
-          ],
           "mainFile": "index.html",
           "extensionContext": "<extensionContext>",
           "analysisSessionId": "<undefined>"
@@ -690,9 +672,6 @@
           "host": "0.0.0.0",
           "staticRoot": "<fixture>/scene",
           "enableCors": true,
-          "allowedOrigins": [
-            "*"
-          ],
           "mainFile": "index.html",
           "extensionContext": "<extensionContext>",
           "analysisSessionId": "<undefined>"
@@ -790,9 +769,6 @@
           "host": "127.0.0.1",
           "staticRoot": "<fixture>/scene",
           "enableCors": true,
-          "allowedOrigins": [
-            "*"
-          ],
           "mainFile": "index.html",
           "extensionContext": "<extensionContext>",
           "analysisSessionId": "<undefined>"
@@ -887,9 +863,6 @@
           "host": "127.0.0.1",
           "staticRoot": "<fixture>/scene",
           "enableCors": true,
-          "allowedOrigins": [
-            "*"
-          ],
           "mainFile": "index.html",
           "extensionContext": "<extensionContext>",
           "analysisSessionId": "<undefined>"
@@ -994,9 +967,6 @@
           "host": "0.0.0.0",
           "staticRoot": "<fixture>/scene",
           "enableCors": true,
-          "allowedOrigins": [
-            "*"
-          ],
           "mainFile": "index.html",
           "extensionContext": "<extensionContext>",
           "analysisSessionId": "<undefined>"
@@ -1097,9 +1067,6 @@
           "host": "0.0.0.0",
           "staticRoot": "<fixture>/scene",
           "enableCors": true,
-          "allowedOrigins": [
-            "*"
-          ],
           "mainFile": "index.html",
           "extensionContext": "<extensionContext>",
           "analysisSessionId": "<undefined>"
@@ -1198,9 +1165,6 @@
           "host": "127.0.0.1",
           "staticRoot": "<fixture>/scene",
           "enableCors": true,
-          "allowedOrigins": [
-            "*"
-          ],
           "mainFile": "index.html",
           "extensionContext": "<extensionContext>",
           "analysisSessionId": "<undefined>"
@@ -1293,9 +1257,6 @@
           "host": "0.0.0.0",
           "staticRoot": "<fixture>/scene",
           "enableCors": true,
-          "allowedOrigins": [
-            "*"
-          ],
           "mainFile": "index.html",
           "extensionContext": "<extensionContext>",
           "analysisSessionId": "<undefined>"
@@ -1395,9 +1356,6 @@
           "host": "0.0.0.0",
           "staticRoot": "<fixture>/scene",
           "enableCors": true,
-          "allowedOrigins": [
-            "*"
-          ],
           "mainFile": "index.html",
           "extensionContext": "<extensionContext>",
           "analysisSessionId": "<undefined>"
@@ -1468,9 +1426,6 @@
           "host": "0.0.0.0",
           "staticRoot": "<fixture>/scene",
           "enableCors": true,
-          "allowedOrigins": [
-            "*"
-          ],
           "mainFile": "index.html",
           "extensionContext": "<extensionContext>",
           "analysisSessionId": "<undefined>"
@@ -1567,9 +1522,6 @@
           "host": "0.0.0.0",
           "staticRoot": "<fixture>/scene",
           "enableCors": true,
-          "allowedOrigins": [
-            "*"
-          ],
           "mainFile": "index.html",
           "extensionContext": "<extensionContext>",
           "analysisSessionId": "<undefined>"
@@ -1701,9 +1653,6 @@
           "host": "0.0.0.0",
           "staticRoot": "<fixture>/scene",
           "enableCors": true,
-          "allowedOrigins": [
-            "*"
-          ],
           "mainFile": "index.html",
           "extensionContext": "<extensionContext>",
           "analysisSessionId": "<undefined>"
@@ -1716,9 +1665,6 @@
           "host": "0.0.0.0",
           "staticRoot": "<fixture>/scene",
           "enableCors": true,
-          "allowedOrigins": [
-            "*"
-          ],
           "mainFile": "index.html",
           "extensionContext": "<extensionContext>",
           "analysisSessionId": "<undefined>"

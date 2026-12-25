@@ -25,7 +25,7 @@ import { GuestView } from './remote/guestView';
 import { withCurrentScenePreferences } from '../charts/scenePreferences';
 import { SCENE_PREFERENCES_MESSAGE } from './analysis/scenePreferencesPush';
 import { contentTypeOf, localLibraryFileOf, localSceneLibrariesEnabled, readLocalLibrary, rewriteSceneLibraryUrls } from './http/localSceneLibraries';
-import { RemoteAccessPolicy } from './remote/remoteAccessPolicy';
+import { isOwnOrigin, RemoteAccessPolicy } from './remote/remoteAccessPolicy';
 import { RemotePairingApi } from './remote/remotePairingApi';
 import { CollaborationSessionApi } from './collaboration/collaborationSessionApi';
 import { VisitorNames } from './collaboration/visitorName';
@@ -64,7 +64,6 @@ export interface HttpServerConfig {
     host?: string;
     staticRoot?: string;
     enableCors?: boolean;
-    allowedOrigins?: string[];
     mainFile?: string; // Optional main file to serve at root
     extensionContext?: CoreContext;
     analysisSessionId?: string;
@@ -109,7 +108,6 @@ export class HttpServer {
                 ? resolveTemplatePath(config.extensionContext.extensionPath)
                 : undefined,
             enableCors: true,
-            allowedOrigins: ['*'],
             ...config,
             port: Number(config.port),
         };
@@ -578,9 +576,15 @@ export class HttpServer {
             return;
         }
 
+        // A page of another site, open in the same browser, may not act here.
+        if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS' && !isOwnOrigin(req)) {
+            sendErrorResponse(res, 403, 'Another site may not do this.');
+            return;
+        }
+
         // Add CORS headers if enabled
         if (this.config.enableCors) {
-            addCorsHeaders(res, this.config.allowedOrigins);
+            addCorsHeaders(req, res);
         }
 
         // Handle preflight requests

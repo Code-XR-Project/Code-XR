@@ -347,7 +347,6 @@ test('HttpsDefaultServer: generated pair, TLS surface, no toast and dispose-befo
             assert.equal(config.keyPath, path.join(certDirectory, 'codexr-default-key.pem'));
             assert.equal(config.host, '127.0.0.1');
             assert.equal(config.enableCors, true);
-            assert.deepEqual(config.allowedOrigins, ['*']);
             assert.equal(path.basename(config.staticRoot), 'templates');
 
             // The key of the network is not made yet: the launch gives the link (#1220).

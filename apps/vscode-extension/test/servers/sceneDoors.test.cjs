@@ -68,6 +68,22 @@ async function withScene(body) {
     }
 }
 
+test('another site open in this browser cannot read the scene nor act on it', () => withScene(async ({ port }) => {
+    const host = `localhost:${port}`;
+    const read = async (origin) => (await request(port, '/data.json', { host, ...(origin ? { origin } : {}) })).headers['access-control-allow-origin'];
+    assert.equal(await read('https://evil.example'), undefined);
+    assert.equal(await read('http://localhost:5173'), undefined);
+    assert.equal(await read('null'), undefined);
+    assert.equal(await read(undefined), undefined);
+    assert.equal(await read(`http://${host}`), `http://${host}`);
+    assert.equal(await read('vscode-webview://1234'), 'vscode-webview://1234', 'a page of VS Code still reads it');
+
+    for (const url of ['/api/historical/compare', '/api/historical/cancel']) {
+        assert.equal((await request(port, url, { host, origin: 'https://evil.example' }, 'POST')).status, 403, url);
+        assert.notEqual((await request(port, url, { host, origin: `http://${host}` }, 'POST')).status, 403, url);
+    }
+}));
+
 test('an address no browser would write is refused, and the server goes on', () => withScene(async ({ port }) => {
     const host = `localhost:${port}`;
     const thrown = [];

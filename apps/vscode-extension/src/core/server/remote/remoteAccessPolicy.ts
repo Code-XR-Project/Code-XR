@@ -29,13 +29,14 @@ function hostKey(host: string): string {
 }
 
 /**
+ * Whether a request comes from the scene itself and not from another site.
  * Browsers send `Origin` on every WebSocket upgrade, and nothing else stops a
  * page on another site, open in the host's browser, from connecting to
  * localhost and joining the room as the host (COLLAB-ROOM-6). Allowed: no
  * Origin (not a browser), the page's own origin (localhost and 127.0.0.1
  * count as one), and the VS Code webview schemes a web page cannot claim.
  */
-export function isWebSocketOriginAllowed(req: http.IncomingMessage): boolean {
+export function isOwnOrigin(req: http.IncomingMessage): boolean {
     const origin = req.headers.origin;
     if (origin === undefined) {
         return true;
@@ -85,7 +86,7 @@ export class RemoteAccessPolicy {
     }
 
     public isWebSocketAuthorized(req: http.IncomingMessage): boolean {
-        if (!isWebSocketOriginAllowed(req)) {
+        if (!isOwnOrigin(req)) {
             return false;
         }
         return !this.isRemoteRequest(req)
