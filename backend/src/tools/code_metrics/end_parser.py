@@ -31,6 +31,7 @@ class EBlock:
     func: Function | None = None
     loop_header: bool = False       # Lua/Ruby `while ... do`: the `do` belongs to the loop
     cdepth: int = 0                 # cognitive nesting inside (`begin` bodies do not nest)
+    owner: Function | None = None   # the innermost function here: its own, or the one around it
 
 
 class EndParser:
@@ -46,10 +47,7 @@ class EndParser:
         self.not_keywords_after = ('.', '::', ':', '&.') if self.ruby else ('.', ':')
 
     def current_func(self) -> Function | None:
-        for block in reversed(self.stack):
-            if block.func is not None:
-                return block.func
-        return None
+        return self.stack[-1].owner if self.stack else None
 
     def depth(self) -> int:
         return self.stack[-1].depth if self.stack else 0
@@ -84,7 +82,7 @@ class EndParser:
                     func.complexity += 1
             if token.kind == 'op':
                 if text == '{':
-                    self.stack.append(EBlock('{', self.depth(), cdepth=self.cdepth()))
+                    self.stack.append(EBlock('{', self.depth(), cdepth=self.cdepth(), owner=self.current_func()))
                 elif text == '}':
                     self._pop('{')
                 continue
@@ -115,7 +113,7 @@ class EndParser:
         depth = 0 if func is not None else self.depth() + (1 if control else 0)
         nests = control and keyword not in ('begin',)
         cdepth = 0 if func is not None else self.cdepth() + (1 if nests else 0)
-        self.stack.append(EBlock(keyword, depth, func, loop, cdepth))
+        self.stack.append(EBlock(keyword, depth, func, loop, cdepth, func or self.current_func()))
         owner = self.current_func()
         if control and owner is not None:
             owner.note_depth(depth)
@@ -135,7 +133,7 @@ class EndParser:
             return
         if text == 'do':
             top = self.stack[-1] if self.stack else None
-            if top is not None and top.loop_header and self.t[index].line == self._header_line:
+            if top is not None and top.loop_header and self._in_loop_header(index):
                 top.loop_header = False
                 return
             self._open('do', False)
@@ -150,6 +148,16 @@ class EndParser:
             self._open(text, True, loop=text in ('while', 'until', 'for'))
 
     _header_line = 0
+
+    def _in_loop_header(self, index: int) -> bool:
+        """The `do` of `until a ||` / `b do`: every line since the `until` left something open."""
+        while index > 0 and self.t[index].line > self._header_line:
+            prev = self.t[index - 1]
+            if prev.end_line < self.t[index].line and id(self.t[index]) not in self.continued and not (
+                    prev.text in ('and', 'or', 'not') or (prev.kind == 'op' and prev.text not in (')', ']', '}', '|'))):
+                return False
+            index -= 1
+        return True
 
     def _ruby_def(self, index: int) -> None:
         j = index + 1
@@ -172,8 +180,8 @@ class EndParser:
                 continue
             break
         name = ''.join(name_parts) or 'unknown'
-        if self.text(j) == '=' and self._glued(j) and (self.text(j + 1) == '(' and self._glued(j + 1)):
-            name += '='                        # `def size=(value)`
+        if self.text(j) == '=' and self._glued(j):
+            name += '='                        # `def size=(value)`, `def size= value`
             j += 1
         params: list[Token] = []
         body = None                            # where `def f(x) = expr` has its expression
