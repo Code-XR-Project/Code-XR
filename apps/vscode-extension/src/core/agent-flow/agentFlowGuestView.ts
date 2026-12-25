@@ -52,7 +52,7 @@ const guestFile = (file: AgentFlowFile): AgentFlowFile => pick(file, [
 
 const guestStep = (step: AgentFlowStep): AgentFlowStep => ({
     ...pick(step, [
-        'seq', 'turn', 'at', 'kind', 'status', 'files', 'line', 'exitCode', 'subagent', 'added', 'removed', 'actor', 'spawns',
+        'seq', 'turn', 'at', 'kind', 'status', 'files', 'line', 'exitCode', 'noEffect', 'subagent', 'added', 'removed', 'actor', 'spawns',
         'floors', 'created', 'deleted', 'moves', 'mcp',
     ]),
     tool: KNOWN_TOOLS.has(step.tool) ? step.tool : '',
@@ -101,7 +101,21 @@ export function isAgentFlowDataset(value: unknown): value is AgentFlowDataset {
     return !!data && typeof data === 'object' && !!data['session'] && Array.isArray(data['steps']) && Array.isArray(data['turns']);
 }
 
+/**
+ * The files a guest may read the name of: those of the analysis, and those a
+ * tool of the agent named as a file. A path read off a command line may be a
+ * piece of the command (a message, an address, a key), so it stays blank.
+ */
+function namedFiles(dataset: AgentFlowDataset): Set<number> {
+    const named = new Set(dataset.files.filter((file) => file.language !== undefined || file.loc > 0).map((file) => file.index));
+    for (const step of dataset.steps) {
+        if (step.command === undefined) { step.files.forEach((index) => named.add(index)); }
+    }
+    return named;
+}
+
 export function guestDataset(dataset: AgentFlowDataset): AgentFlowDataset {
+    const named = namedFiles(dataset);
     return {
         ...pick(dataset, ['schemaVersion', 'revision', 'generatedAt', 'rootName', 'districts', 'transitions', 'metrics', 'blastRadius']),
         session: {
@@ -109,7 +123,7 @@ export function guestDataset(dataset: AgentFlowDataset): AgentFlowDataset {
             id: `guest-${createHash('sha256').update(dataset.session.id).digest('hex').slice(0, 12)}`,
             label: SESSION_LABEL,
         },
-        files: dataset.files.map(guestFile),
+        files: dataset.files.map((file) => (named.has(file.index) ? guestFile(file) : { ...guestFile(file), path: `file-${file.index}`, name: 'File', dir: '' })),
         steps: dataset.steps.map(guestStep),
         turns: dataset.turns.map(guestTurn),
         actors: (dataset.actors ?? []).map(guestActor),

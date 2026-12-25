@@ -40,7 +40,7 @@ class Stamp {
 function personPrompt(content: unknown): string | null {
     const text = promptText(content);
     const typed = text === null || slashCommandLabel(text) ? '' : text.replace(WRAPPED_CONTEXT, ' ').trim();
-    return typed && !isSyntheticPrompt(typed) && !typed.startsWith('<task-notification') ? typed : null;
+    return typed && !isSyntheticPrompt(typed) ? typed : null;
 }
 
 const HIDDEN = ['isMeta', 'isSidechain', 'isCompactSummary'];

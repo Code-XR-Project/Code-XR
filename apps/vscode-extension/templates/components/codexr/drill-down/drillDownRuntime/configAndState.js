@@ -85,6 +85,8 @@
     // A pointer resting on a building: its preview opens after HOVER_OPEN_MS.
     hoverTimer: null,
     hoverElement: null,
+    // The chart's data changed under an open card: they are drawn again after CARD_REFRESH_MS.
+    refreshTimer: null,
     // The pointer left the previewed building: the preview goes after HOVER_CLOSE_MS.
     closeTimer: null,
     // Waiting for the scene's `loaded` to draw (breadcrumbBar sceneReady).

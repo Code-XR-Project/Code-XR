@@ -323,3 +323,16 @@ test('controllerPanelReady: a view waits for the panel once and is registered as
     assert.equal(common.controllerPanelReady(refs, () => { retried += 1; }), true);
     assert.equal(retried, 1);
 });
+
+test('wheelTurns: a notch of a mouse wheel is one turn; the small steps of a trackpad add up to what the fingers moved', () => {
+    const { wheelTurns, wholeTurns } = load().canvasPanel;
+    for (const event of [{ deltaY: 100 }, { deltaY: 53 }, { deltaY: 240 }, { deltaY: 3, deltaMode: 1 }, { deltaY: 1, deltaMode: 2 }]) {
+        assert.equal(wheelTurns(event), 1, JSON.stringify(event));
+        assert.equal(wheelTurns({ ...event, deltaY: -event.deltaY }), -1, JSON.stringify(event));
+    }
+    assert.equal(wheelTurns({ deltaX: 30, deltaY: 0 }), 0, 'to the side');
+    assert.ok(Math.abs(Array.from({ length: 20 }, () => wheelTurns({ deltaY: 4 })).reduce((sum, turns) => sum + turns) - 0.8) < 1e-9);
+
+    const rows = wholeTurns();
+    assert.deepEqual([1, -1, 0.4, 0.4, 0.4, 0.5, -1].map((turns) => rows(turns)), [1, -1, 0, 0, 1, 0, -1], 'a list that moves row by row');
+});

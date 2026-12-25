@@ -52,6 +52,8 @@
       });
       // A Sprite shares one geometry with every other sprite in three: never dispose it.
       if (node.geometry && !node.isSprite && !node.geometry.userData?.shared) { gone.add(node.geometry); }
+      // Its matrices and colours are buffers of its own.
+      if (node.isInstancedMesh) { gone.add(node); }
     });
     gone.forEach(function (resource) { try { resource.dispose?.(); } catch { /* already gone */ } });
     if (owner?.disposables) { owner.disposables = owner.disposables.filter(function (resource) { return !gone.has(resource); }); }

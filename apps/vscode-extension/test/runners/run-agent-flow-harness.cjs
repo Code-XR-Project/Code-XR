@@ -13,6 +13,7 @@
  *   node test/runners/run-agent-flow-harness.cjs --forecast only the Code Forecast weather section
  *   node test/runners/run-agent-flow-harness.cjs --turn-summary only the turn summary card section
  *   node test/runners/run-agent-flow-harness.cjs --share    only the record and share section
+ *   node test/runners/run-agent-flow-harness.cjs --live     only the live scene section: small sessions that grow while they are watched (#1251)
  *   node test/runners/run-agent-flow-harness.cjs --legend-approach only the building legend up close and behind taller neighbours (#1140)
  *
  * Screenshots go to $AGENT_FLOW_SHOT_DIR when set, else
@@ -23,6 +24,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { launchHarnessChromium, VENDOR } = require('../helpers/harnessBrowser.cjs');
+const { runLiveScene } = require('../helpers/agentFlowLiveScenario.cjs');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 const samplePath = path.join(projectRoot, 'test', 'manual', 'agent-flow', 'sample-dataset.json');
@@ -2558,6 +2560,20 @@ async function runPointingScenario(browser, port) {
     console.log('[agent-flow-harness] pointing: passed');
 }
 
+async function runLiveScenario(browser, port) {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await routeFonts(page);
+    await page.goto(`http://127.0.0.1:${port}/test/manual/agent-flow-harness.html?bust=${Date.now()}`, { waitUntil: 'domcontentloaded' });
+    await waitFor(page, () => window.CodeXRAgentFlowRuntime?.getState?.().active === true && window.CodeXRAgentFlowRuntime.getState().sources > 0);
+    await page.evaluate(() => { window.CodeXRAgentFlowHarness.hideControls(); window.CodeXRAgentFlowHarness.camera('overview'); });
+    await runLiveScene(page, shot);
+    assert.deepEqual(errors, [], 'no page errors');
+    await page.close();
+    console.log('[agent-flow-harness] live scene section passed');
+}
+
 async function launchChromium(chromium) {
     try {
         return await launchHarnessChromium(chromium);
@@ -2608,11 +2624,12 @@ async function main() {
         try {
             // --mcp runs only the MCP planets section (#601); --director only the Director camera (#620);
             // --forecast only the Code Forecast weather (#633).
-            const only = ['--mcp', '--director', '--forecast', '--turn-summary', '--share', '--pointing'].find((flag) => process.argv.includes(flag));
+            const only = ['--mcp', '--director', '--forecast', '--turn-summary', '--share', '--pointing', '--live'].find((flag) => process.argv.includes(flag));
             if (!only) { await runScenario(browser, port); }
             if (!only || only === '--mcp') { await runMcpScenario(browser, port); }
             if (!only || only === '--director') { await runDirectorScenario(browser, port); }
             if (!only || only === '--pointing') { await runPointingScenario(browser, port); }
+            if (!only || only === '--live') { await runLiveScenario(browser, port); }
             if (!only || only === '--forecast') { await runForecastScenario(browser, port); }
             if (!only || only === '--turn-summary') { await runTurnSummaryScenario(browser, port); }
             if (!only || only === '--share') { await runShareScenario(browser, port); }

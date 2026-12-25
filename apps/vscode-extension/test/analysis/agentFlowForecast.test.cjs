@@ -200,7 +200,8 @@ test('the service joins the forecast to its datasets, computes one on open and r
     assert.equal(dataset.forecast.status, 'loading', 'Agent Flow does not wait for it');
 
     forecast.finish(forecastDataset([forecastFile('src/parser.ts', 'storm')]));
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    // A machine that is busy rebuilds later (the wait grows with the last rebuild): up to 2 s.
+    for (let i = 0; i < 200 && service.getDataset().forecast.status !== 'ready'; i += 1) { await new Promise((resolve) => setTimeout(resolve, 10)); }
     dataset = service.getDataset();
     assert.equal(dataset.forecast.status, 'ready', 'a new forecast rebuilds the open session');
     const parser = dataset.files.findIndex((file) => file.path === 'src/parser.ts');

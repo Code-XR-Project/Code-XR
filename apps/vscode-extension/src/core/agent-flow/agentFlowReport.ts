@@ -23,8 +23,10 @@ import {
     type AgentStepStatus,
 } from './agentFlowModels';
 import { agentFlowCodebookMarkdown } from './agentFlowReportCodebook';
+import { isTestCommand } from './testCommands';
 
 export { AGENT_FLOW_CODEBOOK, agentFlowCodebookMarkdown, type AgentFlowCodebookEntry } from './agentFlowReportCodebook';
+export { isTestCommand };
 
 export const AGENT_FLOW_REPORT_FORMAT = 'codexr-agent-flow-report';
 export const AGENT_FLOW_REPORT_VERSION = 1;
@@ -149,26 +151,6 @@ export interface AgentFlowReport {
     steps: AgentFlowReportStep[];
 }
 
-// ---- Test commands ----------------------------------------------------------
-
-const TEST_COMMAND_PATTERNS: ReadonlyArray<RegExp> = [
-    /(^|[\s;&|(])(npm|pnpm|yarn|bun)\s+(run\s+|run-script\s+)?(test|t)(\b|:)/,
-    /(^|[\s;&|(/])(jest|vitest|mocha|ava|tap|karma|pytest|py\.test|phpunit|rspec|ctest|tox|nox)(\s|$|;|&|\|)/,
-    /(^|[\s;&|(])python[0-9.]*\s+-m\s+(pytest|unittest)\b/,
-    /(^|[\s;&|(])(go|cargo|dotnet|mvn|mix|swift|deno|bun|zig)\s+test\b/,
-    /(^|[\s;&|(/])gradlew?\s+(\S+\s+)*(test|check)\b/,
-    /(^|[\s;&|(])node\s+(\S+\s+)*--test\b/,
-    /(^|[\s;&|(])make\s+(test|check)\b/,
-    /(^|[\s;&|(])(npx|pnpx|bunx)\s+(jest|vitest|mocha|playwright\s+test)\b/,
-];
-
-/** True when a shell command runs a test suite (npm test, pytest, go test, cargo test...). */
-export function isTestCommand(command: string | undefined | null): boolean {
-    if (!command) { return false; }
-    const text = command.trim();
-    return TEST_COMMAND_PATTERNS.some((pattern) => pattern.test(text));
-}
-
 function testResultOf(step: AgentFlowStep): AgentFlowTestResult {
     if (typeof step.exitCode === 'number') { return step.exitCode === 0 ? 'pass' : 'fail'; }
     if (step.status === 'failed') { return 'fail'; }
@@ -291,15 +273,20 @@ function reportSteps(dataset: AgentFlowDataset, t0: number, durations: Array<num
     });
 }
 
+/** A write that changed something (a rejected one did not). */
+function isEdit(step: AgentFlowStep): boolean {
+    return step.kind === 'write' && !step.noEffect;
+}
+
 function reportTurn(dataset: AgentFlowDataset, turn: AgentFlowTurn, rows: AgentFlowReportStep[], t0: number, thresholdMs: number): AgentFlowReportTurn {
     const steps = stepsOfTurn(dataset, turn);
     const own = rows.filter((row) => row.turn === turn.index + 1);
     const stepsByKind = emptyKindCounts();
     for (const step of steps) { stepsByKind[step.kind] += 1; }
     const written = new Set<number>();
-    for (const step of steps) { if (step.kind === 'write') { step.files.forEach((file) => written.add(file)); } }
+    for (const step of steps) { if (isEdit(step)) { step.files.forEach((file) => written.add(file)); } }
     const waits = own.filter((row) => row.kind === 'wait');
-    const firstWrite = steps.find((step) => step.kind === 'write');
+    const firstWrite = steps.find(isEdit);
     const tests = own.filter((row) => row.isTest);
     return {
         turn: turn.index + 1,
@@ -331,7 +318,7 @@ function sum(rows: AgentFlowReportTurn[], pick: (row: AgentFlowReportTurn) => nu
 
 function reportSession(dataset: AgentFlowDataset, turns: AgentFlowReportTurn[], rows: AgentFlowReportStep[], t0: number, thresholdMs: number): AgentFlowReportSession {
     const m = dataset.metrics;
-    const firstWrite = dataset.steps.find((step) => step.kind === 'write');
+    const firstWrite = dataset.steps.find(isEdit);
     let betweenTurnsMs = 0;
     for (let i = 1; i < dataset.turns.length; i += 1) {
         const previousEnd = dataset.turns[i - 1].endedAt;

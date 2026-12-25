@@ -437,9 +437,10 @@
 
   function buildPanel(container, design) {
     state.design = { width: design.width, height: design.height };
+    const rows = kit().wholeTurns();
     state.panel = common().createCanvasPanel(container, {
       id: 'codexrPeoplePanel', className: 'codexr-people-panel', width: design.width, height: design.height, onPress: press,
-      onWheel: function (direction) { state.first += direction; render(); }
+      onWheel: function (turns) { state.first += rows(turns); render(); }
     });
     state.drawnKey = '';
     render();

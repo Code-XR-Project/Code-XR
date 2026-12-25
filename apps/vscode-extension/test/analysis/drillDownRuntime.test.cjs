@@ -501,3 +501,67 @@ test('the bar waits for the scene to load: an entity that arrives earlier draws 
     dom.scene.listeners.loaded[0]();
     assert.equal(dom.find('drill-down breadcrumb bar').length, 1, 'drawn once the scene has loaded');
 });
+
+/** A chart that answers its own metrics, with buildings that stand in it. */
+function liveChart(dom, rows) {
+    const chart = dom.document.createElement('a-entity');
+    chart.id = 'chart';
+    chart.setAttribute('babia-boats', { height: 'totalLines' });
+    dom.scene.appendChild(chart);
+    dom.document.getElementById = (id) => (id === 'chart' ? chart : null);
+    const add = (name, totalLines) => {
+        const building = chart.appendChild(Object.assign(dom.document.createElement('a-box'), { id: '', isConnected: true }));
+        building.babiaRawData = { filePath: `${ROOT}/src/${name}`, fileName: name, totalLines };
+        return building;
+    };
+    const buildings = rows.map((row) => add(...row));
+    return {
+        chart, buildings, add,
+        remove(building) { chart.removeChild(building); building.isConnected = false; },
+    };
+}
+
+test('the open cards follow the data: new numbers when the project is analysed again, and none for a file that is gone', () => {
+    const timers = manualTimers();
+    const dom = fakeDocument();
+    const runtime = loadRuntime({ timers, document: dom.document });
+    const t = runtime.__testing;
+    const { chart, buildings: [a, b, c], add, remove } = liveChart(dom, [['a.ts', 42], ['b.ts', 7], ['c.ts', 5]]);
+    runtime.applySharedState({ status: 'ready', revision: 1, rootLabel: 'proj', rootPath: ROOT, atHome: true, target: { kind: 'directory', relativePath: '' } });
+    const metrics = (role) => dom.find(role).map((card) => card.children.filter((el) => el.attributes['data-codexr-role'] === 'drill-down metric').map((el) => el.attributes.value ?? el.attributes.text?.value ?? el.attributes.text).join());
+    const update = (building, totalLines) => { building.babiaRawData = { ...building.babiaRawData, totalLines }; };
+    const settle = () => { if (t.cardsBehind()) { t.refreshCards(); } };
+
+    t.handleSceneClick({ target: a });
+    t.handleSceneClick({ target: b });
+    t.handleSceneHover({ target: c });
+    timers.fire();
+    assert.equal(t.cardsBehind(), false);
+    const before = dom.find('drill-down inspector');
+    settle();
+    assert.equal(dom.find('drill-down inspector')[0], before[0], 'nothing changed: the cards are left alone');
+
+    update(a, 29);
+    update(c, 6);
+    chart.components = { 'babia-boats': { animation: true } };
+    assert.equal(t.cardsBehind(), false, 'the buildings are still moving: a card waits to stand on where they end');
+    chart.components['babia-boats'].animation = false;
+    settle();
+    assert.deepEqual(metrics('drill-down inspector').sort(), ['totalLines (height): 29', 'totalLines (height): 7']);
+    assert.deepEqual(metrics('drill-down preview'), ['totalLines (height): 6'], 'the one under the pointer too');
+    assert.equal(dom.find('drill-down leader').length <= 2, true);
+
+    remove(a);
+    settle();
+    assert.deepEqual(metrics('drill-down inspector'), ['totalLines (height): 7'], 'its file is gone, and so is its card');
+    assert.equal(runtime.getState().cards.length, 1);
+
+    // The chart is built again (another chart setting): empty for a moment, then with other boxes.
+    [b, c].forEach(remove);
+    settle();
+    assert.equal(runtime.getState().cards.length, 1, 'an empty chart is one still being drawn');
+    add('b.ts', 8);
+    settle();
+    assert.deepEqual(metrics('drill-down inspector'), ['totalLines (height): 8']);
+    assert.equal(t.cardsBehind(), false);
+});

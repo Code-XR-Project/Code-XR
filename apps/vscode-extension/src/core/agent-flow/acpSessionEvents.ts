@@ -8,7 +8,7 @@
  * The input types are structural on purpose: core cannot import the IDE.
  */
 import type { AgentStepKind, AgentStepStatus, AgentTraceEvent, AgentTraceLineTouch, AgentTraceLocation } from './agentFlowModels';
-import { touchFromCreatedContent } from './lineTouches';
+import { lineCount, touchFromCreatedContent } from './lineTouches';
 import { classifyShellCommand, searchHitsFromOutput, searchHitsFromText } from './shellCommandClassifier';
 import { parseMcpToolName } from './mcpServers';
 
@@ -75,10 +75,6 @@ function acpStatus(status: AcpToolStatus | undefined): AgentStepStatus | undefin
         case 'failed': return 'failed';
         default: return undefined;
     }
-}
-
-function lineCount(text: string | null | undefined): number {
-    return text ? text.split(/\r?\n/).length : 0;
 }
 
 function parseRawCommand(rawInput: string | undefined): string | undefined {

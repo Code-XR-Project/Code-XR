@@ -74,14 +74,23 @@
    * older ones only flag the file, so a created file appears at its first
    * step and a deleted one goes at its last.
    */
-  function createdFilesOf(step, seq, files, validFile) {
-    if (Array.isArray(step.created)) { return fileIndexesOf(step.created, files, validFile); }
-    return files.filter(function (file) { return file.created && file.firstStep === seq; }).map(function (file) { return file.index; });
+  function createdFilesOf(step, seq, files, validFile, flagged) {
+    return Array.isArray(step.created) ? fileIndexesOf(step.created, files, validFile) : (flagged.created[seq] || []).slice();
   }
 
-  function deletedFilesOf(step, seq, files, validFile) {
-    if (Array.isArray(step.deleted)) { return fileIndexesOf(step.deleted, files, validFile); }
-    return files.filter(function (file) { return file.deleted && file.lastStep === seq; }).map(function (file) { return file.index; });
+  function deletedFilesOf(step, seq, files, validFile, flagged) {
+    return Array.isArray(step.deleted) ? fileIndexesOf(step.deleted, files, validFile) : (flagged.deleted[seq] || []).slice();
+  }
+
+  /** The flagged files by the step that creates or removes them, read once: most steps change no file. */
+  function flaggedFiles(files) {
+    var flagged = { created: {}, deleted: {} };
+    var add = function (list, seq, index) { (list[seq] = list[seq] || []).push(index); };
+    files.forEach(function (file) {
+      if (file.created) { add(flagged.created, file.firstStep, file.index); }
+      if (file.deleted) { add(flagged.deleted, file.lastStep, file.index); }
+    });
+    return flagged;
   }
 
   /**
@@ -115,6 +124,7 @@
     fitHeights(files);
     var fileCount = files.length;
     var validFile = function (index) { return Number.isInteger(index) && index >= 0 && index < fileCount; };
+    var flagged = flaggedFiles(files);
     var steps = (Array.isArray(raw.steps) ? raw.steps : [])
       .filter(function (step) { return step && typeof step === 'object'; })
       .map(function (step, order) {
@@ -129,8 +139,8 @@
           files: (Array.isArray(step.files) ? step.files : []).map(Number).filter(validFile),
           actor: Math.max(0, Math.floor(toNumber(step.actor, 0))),
           spawns: step.spawns === undefined || step.spawns === null ? null : Math.floor(toNumber(step.spawns, -1)),
-          creates: createdFilesOf(step, seq, files, validFile),
-          deletes: deletedFilesOf(step, seq, files, validFile),
+          creates: createdFilesOf(step, seq, files, validFile, flagged),
+          deletes: deletedFilesOf(step, seq, files, validFile, flagged),
           floors: normalizeStepFloors(step.floors, files),
           mcp: step.mcp === undefined || step.mcp === null ? null : Math.floor(toNumber(step.mcp, -1)),
           mcpTool: step.mcpTool ? String(step.mcpTool) : ''
@@ -231,7 +241,7 @@
   function buildWritePlan(steps, files) {
     var writes = {};
     steps.forEach(function (step) {
-      if (step.kind !== 'write') { return; }
+      if (step.kind !== 'write' || step.noEffect) { return; }
       step.files.forEach(function (fileIndex) {
         (writes[fileIndex] = writes[fileIndex] || []).push(step);
       });
@@ -353,14 +363,14 @@
         actors[step.spawns].spawnIndex = step.index;
       }
       step.blind = [];
-      if (step.kind === 'write') {
+      if (step.kind === 'write' && !step.noEffect) {
         step.files.forEach(function (fileIndex) {
           var file = data.files[fileIndex];
           var creates = step.creates.indexOf(fileIndex) >= 0 || (file && !file.existed && file.firstStep === step.seq);
           if (!readFiles[fileIndex] && !creates && step.deletes.indexOf(fileIndex) < 0) { step.blind.push(fileIndex); }
         });
       }
-      if (step.kind === 'read' || step.kind === 'write') {
+      if (!step.noEffect && (step.kind === 'read' || step.kind === 'write')) {
         step.files.forEach(function (fileIndex) { readFiles[fileIndex] = true; });
       }
     });
@@ -573,7 +583,8 @@
       var key = TOUCH_KEY[step.kind];
       if (key) { counts[key] += 1; }
       if (step.failed) { counts.failures += 1; }
-      for (var f = 0; f < step.files.length; f += 1) {
+      // A call that failed without doing anything (a rejected edit) leaves the city as it was.
+      for (var f = 0; f < step.files.length && !step.noEffect; f += 1) {
         applyStepToFile(files[step.files[f]], data.files[step.files[f]], step, line.writePlan);
       }
       applyLifecycle(files, step);
@@ -626,13 +637,27 @@
       return { rebuild: true, index: nextCount - 1, animateFrom: null };
     }
     var atEnd = index >= previousCount - 1;
-    if (options?.followLive && next?.session?.live && atEnd && nextCount > previousCount) {
-      return { rebuild: rebuild, index: previousCount - 1, animateFrom: previousCount };
+    var place = sameStepIn(previous, next, Math.min(index, previousCount - 1));
+    // The last steps can come together with the news that the session ended: they are played too.
+    var followed = options?.followLive && (next?.session?.live || previous?.session?.live) && atEnd;
+    if (followed && place < nextCount - 1) {
+      return { rebuild: rebuild, index: place, animateFrom: place + 1 };
     }
-    if (options?.followLive && next?.session?.live && atEnd) {
-      return { rebuild: rebuild, index: nextCount - 1, animateFrom: null };
-    }
-    return { rebuild: rebuild, index: Math.min(index, nextCount - 1), animateFrom: null };
+    return { rebuild: rebuild, index: followed ? nextCount - 1 : place, animateFrom: null };
+  }
+
+  /**
+   * Where step `index` of `previous` is in `next`. Steps are not only added at
+   * the end: those of a sub-agent are read late and go where their time says.
+   */
+  function sameStepIn(previous, next, index) {
+    var last = (next?.steps?.length || 0) - 1;
+    var at = previous.steps[index]?.at;
+    if (index < 0 || at === undefined || next.steps[index]?.at === at) { return Math.min(index, last); }
+    var rank = 0;
+    while (previous.steps[index - rank - 1]?.at === at) { rank += 1; }
+    var first = next.steps.findIndex(function (step) { return step.at === at; });
+    return first < 0 ? Math.min(index, last) : Math.min(first + rank, last);
   }
 
   function formatSigned(value) {
@@ -658,13 +683,18 @@
     ];
   }
 
+  /** One row of the timeline lectern: a second one would cover its header. */
+  var STEP_LINE_MAX = 68;
+
   /** "Turn 2: Edit tooltipsAndSelection.js" */
   function stepLine(timeline, index) {
     var step = timeline?.steps?.[index];
     if (!step) {
       return timeline?.count ? 'Before the first step' : 'No steps yet';
     }
-    return 'Turn ' + (step.turn + 1) + ': ' + compact(step.title, 64) + (step.failed ? ' (failed)' : '');
+    var turn = 'Turn ' + (step.turn + 1) + ': ';
+    var result = step.failed ? ' (failed)' : '';
+    return turn + compact(step.title, Math.min(64, STEP_LINE_MAX - turn.length - result.length)) + result;
   }
 
   /** Short verb for the floating label over the current building. */

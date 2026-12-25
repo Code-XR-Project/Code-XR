@@ -296,27 +296,37 @@
     };
   }
 
-  function ensureWorker(v, actorIndex) {
+  function ensureWorker(v, actorIndex, working) {
     v.workers = v.workers || [];
     if (v.workers[actorIndex]) { return v.workers[actorIndex]; }
     var lane = v.timeline.actors[actorIndex];
     if (!lane) { return null; }
-    var shown = v.workers.filter(Boolean).length;
-    if (shown >= WORKER_CAP && lane.kind !== 'main') { return null; }
+    if (v.workers.filter(Boolean).length >= WORKER_CAP && lane.kind !== 'main') {
+      // A sub-agent back in the hangar gives its place to the one called now.
+      var free = function (worker) { return worker && worker.lane.kind !== 'main' && !worker.group.visible; };
+      var parked = v.workers.findIndex(free);
+      // One that has work goes before one that waits in its bay.
+      if (parked < 0 && working) { parked = v.workers.findIndex(function (worker) { return worker?.docked && worker.lane.kind !== 'main'; }); }
+      if (parked < 0) { return null; }
+      destroyWorker(v, v.workers[parked]);
+      v.workers[parked] = undefined;
+    }
     v.workers[actorIndex] = createWorker(v, lane);
     return v.workers[actorIndex];
   }
 
+  function destroyWorker(v, worker) {
+    if (!worker) { return; }
+    clearWorkerProps(v, worker);
+    v.group.remove(worker.group);
+    releaseObject(v, worker.group);
+    if (worker.beam) { v.group.remove(worker.beam.group); releaseObject(v, worker.beam.group); }
+    forgetLabel(v, 'ufo-tag:' + worker.actor);
+    worker.tag?.parentNode?.removeChild?.(worker.tag);
+  }
+
   function destroyWorkers(v) {
-    (v.workers || []).forEach(function (worker) {
-      if (!worker) { return; }
-      clearWorkerProps(v, worker);
-      v.group.remove(worker.group);
-      releaseObject(v, worker.group);
-      if (worker.beam) { v.group.remove(worker.beam.group); releaseObject(v, worker.beam.group); }
-      forgetLabel(v, 'ufo-tag:' + worker.actor);
-      worker.tag?.parentNode?.removeChild?.(worker.tag);
-    });
+    (v.workers || []).forEach(function (worker) { destroyWorker(v, worker); });
     v.workers = [];
   }
 
@@ -491,12 +501,25 @@
     worker.group.position.set(point.x, point.y + WORKER_HOVER, point.z);
   }
 
+  /** There are places for WORKER_CAP: those that work take theirs before those that wait in their bays. */
+  function workingFirst(workers) {
+    return workers.filter(function (info) { return info.present; }).concat(workers.filter(function (info) { return !info.present; }));
+  }
+
   /** Seek: every worker straight to where the playhead puts it; trail rebuilt. */
   function placeWorkersAt(v, index, workers) {
     var memo = {};
     var spots = crowdSpots(v, workers, memo);
+    // Those that are nowhere at this step leave their place first.
     workers.forEach(function (info) {
-      var worker = info.present || info.docked ? ensureWorker(v, info.actor) : v.workers?.[info.actor];
+      var worker = v.workers?.[info.actor];
+      if (!worker || info.present) { return; }
+      worker.present = false;
+      worker.docked = !!info.docked;
+      if (!info.docked) { worker.group.visible = false; }
+    });
+    workingFirst(workers).forEach(function (info) {
+      var worker = info.present || info.docked ? ensureWorker(v, info.actor, info.present) : v.workers?.[info.actor];
       if (!worker) { return; }
       worker.hop = null;
       worker.route = null;
@@ -550,8 +573,8 @@
     var memo = {};
     var waited = false;
     var spots = crowdSpots(v, workers, memo);
-    workers.forEach(function (info) {
-      var worker = info.present || info.docked ? ensureWorker(v, info.actor) : v.workers?.[info.actor];
+    workingFirst(workers).forEach(function (info) {
+      var worker = info.present || info.docked ? ensureWorker(v, info.actor, info.present) : v.workers?.[info.actor];
       if (!worker) { return; }
       var spot = spots[info.actor] || workerSpot(v, info, memo);
       var stepping = step && info.actor === step.actor;
@@ -573,7 +596,7 @@
             { to: pad, share: 0.75, control: { x: pad.x, y: from.y, z: pad.z }, silent: true },
             { to: baySpot(v, info.actor), share: 0.25, silent: true }
           ], durationMs * 2.2, null, null, function () { parkWorker(v, worker); });
-        } else {
+        } else if (!worker.landing || !worker.route) {
           parkWorker(v, worker);
         }
         worker.present = false;
@@ -604,8 +627,9 @@
       }
       if (!spot) { return; }
       var color = actionColor(v, info.step) || worker.color;
-      if (!state.motion || samePoint(worker.rest, spot)) {
+      if (!state.motion || (samePoint(worker.rest, spot) && !worker.hop)) {
         if (worker.rest && !samePoint(worker.rest, spot) && stepping) { pushTrailHop(v, lift(worker.rest), lift(spot), color); }
+        endFlight(worker);
         worker.rest = spot;
         setWorkerPosition(worker, spot);
         return;
@@ -621,6 +645,9 @@
         if (stepping) { waited = true; }
         return;
       }
+      // One flight at a time: the legs left of the last one would carry it away from here.
+      worker.route = null;
+      worker.landing = false;
       if (stepping) {
         waited = true;
         startHop(v, worker, spot, durationMs, onDone, false, color);
@@ -638,6 +665,15 @@
         onDone?.();
       }
     }
+  }
+
+  /** Drops a flight in progress; the transport waiting for it is released. */
+  function endFlight(worker) {
+    var owed = worker.hop?.onDone;
+    worker.hop = null;
+    worker.route = null;
+    worker.landing = false;
+    owed?.();
   }
 
   /** Back in its bay: hidden behind the closing doors. */

@@ -59,6 +59,18 @@ The shell classifier also marks the files written by `>`, `>>`, `tee`,
 `sed -i` and `Set-Content` as written. It ignores `git rm --cached`, stderr
 redirects and `/dev/null`.
 
+A line is read as a shell reads it (`shellWords.ts`): what is inside quotes, a
+here-document or `$(...)` is text; `bash -lc "..."`, `sudo`, `timeout 60` and
+the like do not hide the command; relative paths start from the folder the
+event says (`cwd`).
+
+- **A call that never ran changes nothing.** A rejected call (`notRun` on the
+  event), or a single command that failed over one file, gives a step with
+  `noEffect`: it is shown as failed and touches no file.
+- **Folders.** Removing or moving a folder takes the files that stood in it,
+  up to 300 per folder (the largest ones). `mv a b` goes inside `b` when that
+  folder is there or was just made, and renames it otherwise.
+
 ## Functions that come and go
 
 A floor carries `bornStep` (set when the agent wrote the function) and
@@ -123,7 +135,16 @@ the playhead had it:
   answered for: an unreadable file (held open, analyzer error) or one past
   the per-refresh cap keeps its previous floors.
 
-Harness section (h) checks the first three rules.
+- **The playhead stays on its step.** Steps are not only added at the end:
+  those of a sub-agent are read late and go where their time says, so the step
+  under the playhead may have another number (`sameStepIn`).
+- **The last steps are played** although they come with the news that the
+  session ended, and a catch-up keeps its pace when the city is rebuilt.
+- **What is watched live is what the same data shows when it is opened**: caps,
+  outlines, turn rings, the tower and the bays are refreshed too.
+
+Harness section (h) checks the first three rules, and
+`run-agent-flow-harness.cjs --live` the last three.
 
 ## Known limits
 
@@ -136,4 +157,8 @@ Harness section (h) checks the first three rules.
 - **A file deleted by the session** has no floors before its deletion,
   because its functions are not on disk any more. The exception is a moved
   file, which takes the floors of its new path.
-- **Shell paths after a `cd`** are resolved from the session root.
+- **Shell paths after a `cd`** in the same line are resolved from the folder the
+  command started in.
+- **A folder removed and brought back in one line** (`rm -rf a && git checkout a`)
+  stays removed, and so does the rest of a folder of more than 300 files: they
+  stay standing.
