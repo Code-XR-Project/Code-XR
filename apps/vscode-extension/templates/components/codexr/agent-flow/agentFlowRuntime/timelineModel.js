@@ -231,7 +231,7 @@
   function buildWritePlan(steps, files) {
     var writes = {};
     steps.forEach(function (step) {
-      if (step.kind !== 'write') { return; }
+      if (step.kind !== 'write' || step.noEffect) { return; }
       step.files.forEach(function (fileIndex) {
         (writes[fileIndex] = writes[fileIndex] || []).push(step);
       });
@@ -353,14 +353,14 @@
         actors[step.spawns].spawnIndex = step.index;
       }
       step.blind = [];
-      if (step.kind === 'write') {
+      if (step.kind === 'write' && !step.noEffect) {
         step.files.forEach(function (fileIndex) {
           var file = data.files[fileIndex];
           var creates = step.creates.indexOf(fileIndex) >= 0 || (file && !file.existed && file.firstStep === step.seq);
           if (!readFiles[fileIndex] && !creates && step.deletes.indexOf(fileIndex) < 0) { step.blind.push(fileIndex); }
         });
       }
-      if (step.kind === 'read' || step.kind === 'write') {
+      if (!step.noEffect && (step.kind === 'read' || step.kind === 'write')) {
         step.files.forEach(function (fileIndex) { readFiles[fileIndex] = true; });
       }
     });
@@ -573,7 +573,8 @@
       var key = TOUCH_KEY[step.kind];
       if (key) { counts[key] += 1; }
       if (step.failed) { counts.failures += 1; }
-      for (var f = 0; f < step.files.length; f += 1) {
+      // A call that failed without doing anything (a rejected edit) leaves the city as it was.
+      for (var f = 0; f < step.files.length && !step.noEffect; f += 1) {
         applyStepToFile(files[step.files[f]], data.files[step.files[f]], step, line.writePlan);
       }
       applyLifecycle(files, step);

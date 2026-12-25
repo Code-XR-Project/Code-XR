@@ -291,15 +291,20 @@ function reportSteps(dataset: AgentFlowDataset, t0: number, durations: Array<num
     });
 }
 
+/** A write that changed something (a rejected one did not). */
+function isEdit(step: AgentFlowStep): boolean {
+    return step.kind === 'write' && !step.noEffect;
+}
+
 function reportTurn(dataset: AgentFlowDataset, turn: AgentFlowTurn, rows: AgentFlowReportStep[], t0: number, thresholdMs: number): AgentFlowReportTurn {
     const steps = stepsOfTurn(dataset, turn);
     const own = rows.filter((row) => row.turn === turn.index + 1);
     const stepsByKind = emptyKindCounts();
     for (const step of steps) { stepsByKind[step.kind] += 1; }
     const written = new Set<number>();
-    for (const step of steps) { if (step.kind === 'write') { step.files.forEach((file) => written.add(file)); } }
+    for (const step of steps) { if (isEdit(step)) { step.files.forEach((file) => written.add(file)); } }
     const waits = own.filter((row) => row.kind === 'wait');
-    const firstWrite = steps.find((step) => step.kind === 'write');
+    const firstWrite = steps.find(isEdit);
     const tests = own.filter((row) => row.isTest);
     return {
         turn: turn.index + 1,
@@ -331,7 +336,7 @@ function sum(rows: AgentFlowReportTurn[], pick: (row: AgentFlowReportTurn) => nu
 
 function reportSession(dataset: AgentFlowDataset, turns: AgentFlowReportTurn[], rows: AgentFlowReportStep[], t0: number, thresholdMs: number): AgentFlowReportSession {
     const m = dataset.metrics;
-    const firstWrite = dataset.steps.find((step) => step.kind === 'write');
+    const firstWrite = dataset.steps.find(isEdit);
     let betweenTurnsMs = 0;
     for (let i = 1; i < dataset.turns.length; i += 1) {
         const previousEnd = dataset.turns[i - 1].endedAt;

@@ -107,6 +107,8 @@ export type AgentTraceEvent =
         /** The command of an execute step. */
         command?: string;
         exitCode?: number | null;
+        /** A failed call that never ran: the person rejected it, or the agent's own checks did. */
+        notRun?: boolean;
         /** True for a step a sub-agent ran. */
         subagent?: boolean;
         /** Who ran the step: `main` (default) or a sub-agent's id (the id of its delegate step when known). */
@@ -265,6 +267,8 @@ export interface AgentFlowStep {
     line?: number;
     command?: string;
     exitCode?: number | null;
+    /** A failed call that changed nothing (a rejected edit, a `rm` that found no file): it touches no file. */
+    noEffect?: boolean;
     subagent?: boolean;
     added?: number;
     removed?: number;

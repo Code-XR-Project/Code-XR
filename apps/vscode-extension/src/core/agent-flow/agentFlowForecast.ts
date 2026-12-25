@@ -143,7 +143,7 @@ export function forecastTurns(dataset: Pick<AgentFlowDataset, 'steps' | 'turns'>
         if (!turn) { turn = { storm: new Set(), risky: new Set() }; perTurn.set(step.turn, turn); }
         for (const file of touched) {
             turn.storm.add(file);
-            if (step.kind === 'write') {
+            if (step.kind === 'write' && !step.noEffect) {
                 turn.risky.add(file);
                 riskyEdits.push({ seq: step.seq, turn: step.turn, file });
             }

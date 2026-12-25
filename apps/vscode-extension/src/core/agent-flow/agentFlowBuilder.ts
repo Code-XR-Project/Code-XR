@@ -76,7 +76,8 @@ function metricsByPath(root: string, list: ReadonlyArray<AgentFlowFileMetrics>):
 function collectTouchedPaths(steps: MutableStep[], baseByPath: Map<string, AgentFlowFileMetrics>): Set<string> {
     const touchedPaths = new Set<string>();
     for (const step of steps) {
-        if (!TOUCHING_KINDS.has(step.kind)) { continue; }
+        // A failed call names files that may not exist (a mistyped path): it adds no building.
+        if (!TOUCHING_KINDS.has(step.kind) || step.noEffect) { continue; }
         for (const path of [...step.paths, ...step.createdPaths, ...step.deletedPaths]) { touchedPaths.add(path); }
     }
     // A search scope or `ls dir` names a folder: it touches nothing by itself.
@@ -306,7 +307,7 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
         files,
         districts: datasetDistricts(layout),
         turns,
-        steps: steps.map(({ paths: _paths, createdPaths: _created, deletedPaths: _deleted, lineTouches: _lines, hitPaths: _hits, mcpRef: _mcp, ...step }) => {
+        steps: steps.map(({ paths: _paths, createdPaths: _created, deletedPaths: _deleted, lineTouches: _lines, hitPaths: _hits, mcpRef: _mcp, notRun: _notRun, ...step }) => {
             const floors = stepFloors.get(step.seq);
             const change = lifecycle.steps.get(step.seq);
             return {

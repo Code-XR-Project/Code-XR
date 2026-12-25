@@ -15,6 +15,7 @@ import {
 } from './agentFlowModels';
 import { relativeToRoot, titleRelativeToRoot } from './agentFlowPaths';
 import { mcpServerKey, mcpServerLabel } from './mcpServers';
+import { failedWithoutEffect } from './shellCommandClassifier';
 
 export interface MutableStep extends AgentFlowStep {
     paths: string[];
@@ -26,6 +27,8 @@ export interface MutableStep extends AgentFlowStep {
     hitPaths: string[];
     /** An MCP step's server and tool, as the event named them. */
     mcpRef?: { server: string; tool: string };
+    /** It failed before running (see the event's `notRun`). */
+    notRun?: boolean;
 }
 
 type StepEvent = Extract<AgentTraceEvent, { type: 'step' }>;
@@ -195,6 +198,7 @@ function updateStep(state: FoldState, existing: MutableStep, event: StepEvent): 
     if (event.title) { existing.title = titleRelativeToRoot(state.root, event.title); }
     if (event.exitCode !== undefined) { existing.exitCode = event.exitCode; }
     if (event.command) { existing.command = event.command; }
+    if (event.notRun) { existing.notRun = true; }
     if (event.added !== undefined) { existing.added = event.added; }
     if (event.removed !== undefined) { existing.removed = event.removed; }
     // An update that only now names its files (search hits, a diff) adds them.
@@ -220,6 +224,7 @@ function applyStepExtras(step: MutableStep, event: StepEvent, actor: AgentFlowAc
     if (line !== undefined) { step.line = line; }
     if (event.command) { step.command = event.command; }
     if (event.exitCode !== undefined) { step.exitCode = event.exitCode; }
+    if (event.notRun) { step.notRun = true; }
     if (event.subagent || actor.index > 0) { step.subagent = true; }
 }
 
@@ -272,6 +277,25 @@ function foldEvent(state: FoldState, event: AgentTraceEvent): void {
     }
 }
 
+/**
+ * A step says what it will do when it starts; once it failed without doing it
+ * (a rejected edit, a file that is not there), what it said is taken back: no
+ * file created, deleted, written or read. A shell line that got part of its
+ * work done keeps it.
+ */
+function dropEffectsOfFailures(steps: MutableStep[]): void {
+    for (const step of steps) {
+        if (step.status !== 'failed' || !['read', 'write', 'search', 'execute'].includes(step.kind)) { continue; }
+        if (step.command && !step.notRun && !failedWithoutEffect(step.command)) { continue; }
+        step.noEffect = true;
+        step.createdPaths = [];
+        step.deletedPaths = [];
+        step.lineTouches = [];
+        delete step.added;
+        delete step.removed;
+    }
+}
+
 export function foldTraceEvents(root: string, agentLabel: string, events: ReadonlyArray<AgentTraceEvent>): FoldedTrace {
     const main: AgentFlowActor = {
         index: 0, id: MAIN_ACTOR_ID, label: agentLabel || 'Agent', kind: 'main',
@@ -296,5 +320,6 @@ export function foldTraceEvents(root: string, agentLabel: string, events: Readon
         .sort((a, b) => a.event.at - b.event.at || a.order - b.order)
         .map((entry) => entry.event);
     for (const event of ordered) { foldEvent(state, event); }
+    dropEffectsOfFailures(state.steps);
     return state;
 }

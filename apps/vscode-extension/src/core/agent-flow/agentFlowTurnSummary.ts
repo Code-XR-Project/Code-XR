@@ -77,7 +77,7 @@ function foldFileChanges(steps: AgentFlowStep[]): FileChanges {
     const changes: FileChanges = {
         created: new Set(), deleted: new Set(), transient: new Set(), recreated: new Set(), moves: [], written: new Set(),
     };
-    for (const step of steps.filter((candidate) => candidate.kind === 'write')) {
+    for (const step of steps.filter((candidate) => candidate.kind === 'write' && !candidate.noEffect)) {
         (step.deleted ?? []).forEach((index) => noteDeleted(changes, index));
         (step.created ?? []).forEach((index) => noteCreated(changes, index));
         (step.moves ?? []).forEach(([from, to]) => changes.moves.push([from, to]));

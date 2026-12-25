@@ -127,6 +127,17 @@ function applyExecuteResult(update: StepEvent, result: Json): void {
     }
 }
 
+/**
+ * A failed call that never ran: the person rejected it, a permission rule
+ * did, or the agent refused its input. A command that ran and failed says
+ * its exit code.
+ */
+function neverRan(tool: ToolUse, block: Json): boolean {
+    const text = (promptText(block.content) ?? '').trimStart();
+    return !tool.command || !/^(Error: )?Exit code \d/.test(text)
+        && /^<tool_use_error>|doesn't want to|was rejected|^Permission|permission to use|requires approval|\bblocked\b|hook error/i.test(text.slice(0, 600));
+}
+
 /** What a tool_result adds to its step, from the entry's `toolUseResult`. */
 function applyToolResult(update: StepEvent, tool: ToolUse, result: Json): void {
     if (tool.kind === 'search') {
@@ -404,6 +415,7 @@ export class ClaudeCodeTranscriptParser {
         const update: StepEvent = {
             type: 'step', at, id, kind: tool.kind, tool: tool.name, status: failed ? 'failed' : 'done', subagent,
         };
+        if (failed && neverRan(tool, block)) { update.notRun = true; }
         if (result) {
             if (tool.kind === 'delegate' && str(result.agentId)) {
                 this.agentCalls.set(String(result.agentId), id);

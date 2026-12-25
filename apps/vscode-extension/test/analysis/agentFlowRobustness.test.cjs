@@ -116,3 +116,69 @@ test('Windows paths keep their backslashes', () => {
     assert.deepEqual(did('rm "C:\\work\\demo\\src\\a.ts"').deleted, ['C:\\work\\demo\\src\\a.ts']);
     assert.deepEqual(did('cat my\\ file.ts'), { kind: 'read', paths: ['my file.ts'] });
 });
+
+// ---- calls that failed without doing anything -----------------------------------
+
+const { parseClaudeCodeTranscript } = out('claudeCodeTranscript.js');
+const vm = require('node:vm');
+const { readAssembledRuntime, installCommonRuntime } = require('../helpers/runtimeAssembly.cjs');
+
+/** A Claude Code transcript from short entries, one second apart. */
+function transcript(entries) {
+    let at = Date.parse('2026-12-25T10:00:00Z');
+    return entries.map((entry) => { at += 1000; return JSON.stringify({ timestamp: new Date(at).toISOString(), cwd: ROOT, sessionId: 's', ...entry }); }).join('\n');
+}
+const said = (content, extra = {}) => ({ type: 'user', message: { role: 'user', content }, ...extra });
+const called = (id, name, input, extra = {}) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }], ...extra } });
+const answered = (id, content, isError = false, toolUseResult = undefined) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error: isError }] }, toolUseResult });
+const claude = (entries) => parseClaudeCodeTranscript(transcript(entries)).events;
+
+/** The runtime's pure functions (no document, nothing boots). */
+function runtime() {
+    const sandbox = { console, Date, Math, JSON, setTimeout() { return 1; }, clearTimeout() {} };
+    sandbox.window = sandbox;
+    installCommonRuntime(sandbox);
+    vm.runInNewContext(readAssembledRuntime('agent-flow', 'agentFlowRuntime.js'), sandbox);
+    return sandbox.CodeXRAgentFlowRuntime.__testing;
+}
+
+const REJECTED = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file).";
+const byPath = (dataset, file) => dataset.files.find((candidate) => candidate.path === file);
+
+test('a rejected or impossible call leaves the city as it was', () => {
+    const { dataset } = build(claude([
+        said('Clean up'),
+        called('t1', 'Edit', { file_path: `${ROOT}/src/a.ts`, old_string: 'x', new_string: 'y\nz' }), answered('t1', REJECTED, true),
+        called('t2', 'Bash', { command: 'cd src && rm b.ts && rm src/b.ts' }), answered('t2', REJECTED, true),
+        called('t3', 'Read', { file_path: `${ROOT}/src/typo.ts` }), answered('t3', '<tool_use_error>File does not exist.</tool_use_error>', true),
+        called('t4', 'Bash', { command: 'rm src/gone.ts' }), answered('t4', "Exit code 1\nrm: cannot remove 'src/gone.ts'", true),
+    ]), [metric('src/a.ts', 30), metric('src/b.ts', 20)]);
+    assert.deepEqual(dataset.files.map((file) => file.path).sort(), ['src/a.ts', 'src/b.ts'], 'no building for a file that never was');
+    assert.deepEqual(byPath(dataset, 'src/a.ts').touches, { reads: 0, writes: 0, searches: 0, executes: 0 });
+    assert.equal(byPath(dataset, 'src/a.ts').delta, null);
+    assert.equal(byPath(dataset, 'src/b.ts').deleted, false);
+    assert.equal(dataset.metrics.failures, 4);
+    assert.equal(dataset.metrics.blindWrites, 0);
+    assert.equal(dataset.metrics.unverifiedEdits, 0);
+    assert.deepEqual(dataset.turns[0].summary.edited, []);
+    assert.deepEqual(dataset.turns[0].summary.deleted, []);
+
+    const { stateAt } = runtime();
+    const end = stateAt(JSON.parse(JSON.stringify(dataset)), dataset.steps.length - 1);
+    const a = end.files[byPath(dataset, 'src/a.ts').index];
+    assert.equal(a.loc, 30, 'the scene says the same: its lines did not change');
+    assert.equal(a.touches.writes, 0);
+    assert.equal(a.blind, false);
+    assert.equal(end.files[byPath(dataset, 'src/b.ts').index].deleted, false);
+    assert.equal(end.counts.failures, 4);
+});
+
+test('a shell line that failed after doing part of its work keeps it', () => {
+    const { dataset } = build(claude([
+        said('Go'),
+        called('t1', 'Bash', { command: 'rm src/a.ts && npm test' }), answered('t1', 'Exit code 1\n1 failing', true),
+        called('t2', 'Bash', { command: 'npm test > out/test.log' }), answered('t2', 'Exit code 1', true),
+    ]), [metric('src/a.ts')]);
+    assert.equal(byPath(dataset, 'src/a.ts').deleted, true);
+    assert.equal(byPath(dataset, 'out/test.log').touches.writes, 1);
+});

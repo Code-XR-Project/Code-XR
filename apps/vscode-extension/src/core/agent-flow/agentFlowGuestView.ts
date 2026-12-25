@@ -52,7 +52,7 @@ const guestFile = (file: AgentFlowFile): AgentFlowFile => pick(file, [
 
 const guestStep = (step: AgentFlowStep): AgentFlowStep => ({
     ...pick(step, [
-        'seq', 'turn', 'at', 'kind', 'status', 'files', 'line', 'exitCode', 'subagent', 'added', 'removed', 'actor', 'spawns',
+        'seq', 'turn', 'at', 'kind', 'status', 'files', 'line', 'exitCode', 'noEffect', 'subagent', 'added', 'removed', 'actor', 'spawns',
         'floors', 'created', 'deleted', 'moves', 'mcp',
     ]),
     tool: KNOWN_TOOLS.has(step.tool) ? step.tool : '',
