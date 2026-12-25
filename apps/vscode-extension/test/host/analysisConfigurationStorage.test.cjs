@@ -59,3 +59,34 @@ test('a file written by an earlier version is read and merged over the defaults'
     assert.equal(loaded[key], `${defaults[key]}-changed`);
     assert.equal(await second.debugGetConfigurationFileContent(), JSON.stringify(stored));
 }));
+
+/** A storage of another window: the same folder, a copy of the module of its own. */
+test('two windows do not undo each other\'s settings', () => withTempDir(async (dir) => {
+    const one = freshStorage(dir);
+    const two = freshStorage(dir);
+    await one.loadConfiguration();
+    await two.loadConfiguration();
+    await one.setViewTheme('Light');
+    await two.setAnalysisFileMode('LivePanel');
+    assert.equal(await one.getAnalysisFileMode(), 'LivePanel', 'the other window sees the change');
+    const third = await freshStorage(dir).loadConfiguration();
+    assert.deepEqual([third.viewTheme, third.analysisFileMode], ['Light', 'LivePanel']);
+}));
+
+test('settings changed at the same time are all kept', () => withTempDir(async (dir) => {
+    const storage = freshStorage(dir);
+    await Promise.all([storage.setViewTheme('Light'), storage.setAnalysisFileMode('LivePanel'), storage.setAnalysisDirectoryMode('LivePanel')]);
+    const saved = await freshStorage(dir).loadConfiguration();
+    assert.deepEqual([saved.viewTheme, saved.analysisFileMode, saved.analysisDirectoryMode], ['Light', 'LivePanel', 'LivePanel']);
+}));
+
+test('a file that cannot be read now is not replaced by the defaults', () => withTempDir(async (dir) => {
+    const storage = freshStorage(dir);
+    await storage.setViewTheme('Light');
+    const file = storage.getConfigurationFilePath();
+    const half = fs.readFileSync(file, 'utf8').slice(0, 40);
+    fs.writeFileSync(file, half);
+    assert.equal(await storage.getViewTheme(), 'Light', 'this window keeps what it had read');
+    await freshStorage(dir).loadConfiguration();
+    assert.equal(fs.readFileSync(file, 'utf8'), half);
+}));
