@@ -26,6 +26,7 @@ import { withCurrentScenePreferences } from '../charts/scenePreferences';
 import { SCENE_PREFERENCES_MESSAGE } from './analysis/scenePreferencesPush';
 import { contentTypeOf, localLibraryFileOf, localSceneLibrariesEnabled, readLocalLibrary, rewriteSceneLibraryUrls } from './http/localSceneLibraries';
 import { isOwnOrigin, isReboundName, RemoteAccessPolicy } from './remote/remoteAccessPolicy';
+import { sendNotInvited } from './remote/pairingPage';
 import { RemotePairingApi } from './remote/remotePairingApi';
 import { CollaborationSessionApi } from './collaboration/collaborationSessionApi';
 import { VisitorNames } from './collaboration/visitorName';
@@ -131,6 +132,7 @@ export class HttpServer {
             authority: this.remoteSessionAuthority,
             getOrigin: (req) => this.policy.originOf(req, this.remotePublicUrl, this.config.port),
             isRemoteRequest: (req) => this.policy.isRemoteRequest(req),
+            isInside: (req) => this.policy.isRequestAuthorized(req, '/'),
             isExpelled: (req, installationId) => this.expelled.has(deviceOf(req, this.remoteSessionAuthority.scopeInstallationId(installationId, true))),
             getRoom: () => this.collaborationRoomServer,
         });
@@ -614,7 +616,7 @@ export class HttpServer {
             return true;
         }
         if (!this.policy.isRequestAuthorized(req, requestUrl)) {
-            sendErrorResponse(res, 404, 'Resource not found');
+            sendNotInvited(req, res);
             return true;
         }
         const visitor = this.viewOf(req);

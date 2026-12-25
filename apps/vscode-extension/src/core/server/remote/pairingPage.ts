@@ -1,5 +1,6 @@
 import { escapeHtml } from '../../common/escapeHtml';
 import type * as http from 'http';
+import { sendErrorResponse } from '../http/httpRespond';
 import { CODEXR_BRAND_MARK_SVG } from './brandMark';
 
 /**
@@ -278,4 +279,19 @@ export function sendGuestPage(response: http.ServerResponse, statusCode: number,
         'Content-Security-Policy': "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'",
     });
     response.end(html);
+}
+
+/** Whether a browser asks for something to show: it gets an answer to read, a program gets JSON. */
+export const isPage = (request: http.IncomingMessage): boolean => request.method === 'GET' && String(request.headers.accept ?? '').includes('text/html');
+
+/** Answers who comes without an invitation, or whose session ended (#1383). */
+export function sendNotInvited(request: http.IncomingMessage, response: http.ServerResponse): void {
+    if (isPage(request)) {
+        sendGuestPage(response, 404, renderInvitationErrorPage(
+            'Enter with the invitation link',
+            'This address does not let anybody in by itself. Open the link that the host shared with you, or ask them for it. If you were in this scene before, your session has ended: the same link lets you ask to enter again.',
+        ));
+    } else {
+        sendErrorResponse(response, 404, 'Resource not found');
+    }
 }

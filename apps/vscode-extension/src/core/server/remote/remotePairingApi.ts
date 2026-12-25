@@ -5,7 +5,7 @@ import { CollaborationProfile, DEFAULT_COLLABORATION_PROFILE } from '../../colla
 import { invitationTokenOf, isWholeInvitationToken } from '../../remote-access/invitationLink';
 import { RemoteSessionAuthority } from '../../remote-access/remoteSessionAuthority';
 import { CollaborationRoomServer } from '../collaboration/collaborationRoomServer';
-import { renderInvitationErrorPage, renderPairingPage, sendGuestPage } from './pairingPage';
+import { renderInvitationErrorPage, renderPairingPage, sendGuestPage, sendNotInvited } from './pairingPage';
 import {
     getRemoteAddress,
     readBearerToken,
@@ -20,6 +20,8 @@ export interface RemotePairingApiDeps {
     /** Origin the guest should be sent back to (tunnel URL when remote). */
     getOrigin(req: http.IncomingMessage): string;
     isRemoteRequest(req: http.IncomingMessage): boolean;
+    /** Whether who asks may see the scene already. */
+    isInside(req: http.IncomingMessage): boolean;
     /** Whether that installation of Code-XR was expelled (#1228); a browser is stopped before it gets here. */
     isExpelled(req: http.IncomingMessage, installationId: string): boolean;
     /** The collaboration room, once the server has attached it. */
@@ -133,7 +135,13 @@ export class RemotePairingApi {
         const token = new URL(requestUrl, 'https://codexr.local').searchParams.get('token') || '';
         const session = this.deps.authority.exchangeBrowserToken(token);
         if (!session) {
-            sendErrorResponse(res, 404, 'Resource not found');
+            // It is good once: opened again by who is in already, it only leads to the scene (#1383).
+            if (this.deps.isInside(req)) {
+                res.writeHead(303, { Location: '/', 'Cache-Control': 'no-store' });
+                res.end();
+            } else {
+                sendNotInvited(req, res);
+            }
             return;
         }
         const secure = this.deps.isRemoteRequest(req) ? '; Secure' : '';

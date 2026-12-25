@@ -53,7 +53,8 @@ async function sharingWith(saved, body) {
             await body({ settings, manager, asked, id, vscode });
         });
     } finally {
-        fs.rmSync(folder, { recursive: true, force: true });
+        // The settings may still be on their way to the disk.
+        fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
     }
 }
 
@@ -122,7 +123,7 @@ test('remote HTTP and WebSocket access require server-issued sessions', () => {
     );
     assert.match(accessPolicy, /resolveCookie\(req\.headers\.cookie\)/);
     assert.match(pairingApi, /HttpOnly; SameSite=Lax/);
-    assert.match(httpServer, /Resource not found/);
+    assert.match(httpServer, /isRequestAuthorized\(req, requestUrl\)\) \{\s+sendNotInvited\(req, res\);\s+return true;/);
     assert.match(httpServer, /safeRequestUrl/);
     assert.match(roomServer, /authorizeUpgrade/);
     assert.match(roomServer, /peer\.session\?\.profile/);
