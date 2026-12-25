@@ -47,6 +47,8 @@ class Block:
     keyword: str = ''              # scope: class, enum, record...
     opened: int = -1               # fold: index of the `{`; its header goes on after the `}`
     is_type: bool = False          # TypeScript: a type literal, where nothing is a function
+    owner: Function | None = None  # the innermost function here: its own, or the one around it
+    is_operand: bool = False       # `c ? { ... } : other`: the expression around it goes on after the `}`
 
 
 @dataclass
@@ -109,6 +111,8 @@ _CSHARP_MODIFIERS = frozenset({'public', 'private', 'protected', 'internal', 'st
                                'sealed', 'abstract', 'readonly', 'unsafe', 'extern', 'partial', 'new', 'required'})
 # How far back a type is looked at, in items: a list of ten thousand objects is one long header
 _TYPE_LENGTH = 200
+# and the longest declaration, with each `(...)` as one item
+_HEADER_LENGTH = 1000
 _OBJC_CONTAINERS = frozenset({'interface', 'implementation', 'protocol'})
 # The signature goes on in this line: `func f<T>(_ a: T)` / `where T: P {`
 _CONTINUES_DECLARATION = {'Swift': frozenset({'where', 'throws', 'rethrows'}), 'Kotlin': frozenset({'where'}),
@@ -159,11 +163,12 @@ class BraceParser:
     def inner(self, group: Group) -> list[Token]:
         return self.t[group.open + 1:group.close]
 
+    def _push(self, block: Block) -> None:
+        block.owner = block.func or self.blocks[-1].owner
+        self.blocks.append(block)
+
     def current_function(self) -> Function | None:
-        for block in reversed(self.blocks):
-            if block.func is not None:
-                return block.func
-        return None
+        return self.blocks[-1].owner
 
     def context_depth(self) -> int:
         top = len(self.blocks) - 1
@@ -194,7 +199,11 @@ class BraceParser:
     # -- main loop -------------------------------------------------------
     def parse(self) -> list[Function]:
         tokens = self.t
+        lang = self.lang
+        control, separate_closures, expression_ops = lang.control, lang.separate_closures, lang.expression_body_ops
+        previous_line = 0
         for index, token in enumerate(tokens):
+            line_before, previous_line = previous_line, token.end_line
             if token.kind == 'pp' or index in self.branches:
                 func = self.current_function()
                 if func is not None:
@@ -202,28 +211,30 @@ class BraceParser:
                     if token.kind != 'pp' and is_decision(self.lang, tokens, index):
                         func.complexity += 1
                 continue
-            if index and token.line > tokens[index - 1].end_line:
+            if token.line > line_before and index:
                 self._on_newline(index)
-            self._before_token(index)
+            if self.pending is not None:
+                self._before_token(index)
 
-            func = self.current_function()
+            func = self.blocks[-1].owner
             text = token.text
-            if func is not None:
+            if func is not None and self.block.kind == 'exprfunc':
                 while token.kind == 'op' and self._ends_expression(text) and len(self.blocks) > 1:
                     self._close_expression_function()      # `f(x => x)`: the `)` is not part of the arrow
                 func = self.current_function()
+            block = self.blocks[-1]
             if func is not None:
-                func.own(token, self.context_cdepth())
-                if is_decision(self.lang, tokens, index):
+                func.own(token, self.context_cdepth() if self.virtuals else block.cdepth)
+                if is_decision(lang, tokens, index):
                     func.complexity += 1
-                if (text in self.block.arm_separators and self.level == 0
+                if (text in block.arm_separators and self.level == 0
                         and self.text(index - 1) not in ('else', 'default', '_', '}')):
                     func.complexity += 1
 
             if token.kind == 'op':
                 if text in ('(', '['):
-                    self.block.headers.append([])
-                    self.block.opens.append(index)
+                    block.headers.append([])
+                    block.opens.append(index)
                     continue
                 if text in (')', ']'):
                     self._close_group(index)
@@ -245,7 +256,7 @@ class BraceParser:
                         and self.lang.declaration_functions:
                     self.header.clear()
                     continue
-                if text in self.lang.expression_body_ops or (text == '=>' and self.lang.separate_closures):
+                if text in expression_ops or (text == '=>' and separate_closures):
                     if self._maybe_expression_function(index):
                         continue
             elif token.kind == 'id':
@@ -261,8 +272,9 @@ class BraceParser:
                         and self.text(index - 1) == '@':
                     self.header.clear()
                     continue
-                self._control_keyword(index)
-            self.header.append(index)
+                if text in control:
+                    self._control_keyword(index)
+            self.block.headers[-1].append(index)
 
         while len(self.blocks) > 1:
             closed = self.blocks.pop()
@@ -291,7 +303,7 @@ class BraceParser:
     def _control_keyword(self, index: int) -> None:
         lang = self.lang
         text = self.text(index)
-        if text not in lang.control or self.text(index - 1) in ('.', '->', '::', '?.', '$'):
+        if self.text(index - 1) in ('.', '->', '::', '?.', '$'):
             return
         if self.text(index - 1) in lang.function_keywords or (
                 lang.method_shorthand and self.level == 0 and self.text(index + 1) == '('
@@ -311,7 +323,7 @@ class BraceParser:
                 func.note_depth(self.context_depth() + 1)
             return
         if text == 'if' and lang.name == 'Scala' and any(
-                not isinstance(i, Group) and self.text(i) == 'case' for i in self.header):
+                not isinstance(i, Group) and self.text(i) == 'case' for i in self.header[-_TYPE_LENGTH:]):
             return                         # `case p if guard =>`: a guard, not an if statement
         if text == 'switch' and lang.name == 'C#' and self.text(index + 1) == '{':
             self.pending = Pending('switch-expr', len(self.blocks) - 1, self.level, True)
@@ -320,14 +332,14 @@ class BraceParser:
                 and self._closed_block_was_do():
             return                         # `do { } while (c)`: the tail of a loop already open
         if text == 'if' and lang.name == 'Rust' and self.block.kind == 'arms' and self.level == 0:
-            arm = list(self.header)
+            arm = self.header[-_TYPE_LENGTH:]
             commas = [pos for pos, i in enumerate(arm) if not isinstance(i, Group) and self.text(i) == ',']
             if commas:
                 arm = arm[commas[-1] + 1:]
             if not any(not isinstance(i, Group) and self.text(i) == '=>' for i in arm):
                 return                     # `Some(x) if x > 0 =>`: a match guard, not an if expression
         if text == 'for' and lang.name == 'Rust' and (self.text(index + 1) == '<' or any(
-                not isinstance(i, Group) and self.text(i) == 'impl' for i in self.header)):
+                not isinstance(i, Group) and self.text(i) == 'impl' for i in self.header[-_TYPE_LENGTH:])):
             return                         # `impl Trait for Type {`, `F: for<'a> Fn(&'a T)`
         if text == 'match' and lang.name == 'Scala':
             self.pending = Pending('match', len(self.blocks) - 1, self.level, True)
@@ -336,7 +348,7 @@ class BraceParser:
         self.pending = Pending(text, len(self.blocks) - 1, self.level, ready)
 
     def _closed_block_was_do(self) -> bool:
-        return self._last_closed_keyword == 'do'
+        return self._last_closed_keyword in ('do', 'repeat')      # Swift: `repeat { } while c`
 
     def _pending_here(self) -> bool:
         pending = self.pending
@@ -466,6 +478,9 @@ class BraceParser:
             self.pending.ready = True
 
     def _end_statement(self, index: int) -> None:
+        if self.level > 0 and self.lang.csharp_accessors and self.text(self.block.opens[0] - 1) != 'for':
+            del self.block.headers[1:]         # a `(` that is not closed, in a file that is being written
+            self.block.opens.clear()
         if self.level > 0:
             self.header.append(index)
             return
@@ -485,7 +500,7 @@ class BraceParser:
         func = self.current_function()
         fold = self._folds(index)
         if fold:
-            self.blocks.append(Block('fold', depth, cdepth=cdepth, opened=index, is_type=fold == 'type'))
+            self._push(Block('fold', depth, cdepth=cdepth, opened=index, is_type=fold == 'type'))
             return
         if self._pending_here():
             pending = self.pending
@@ -497,20 +512,24 @@ class BraceParser:
                 block.arm_separators = self.lang.arm_separators
             if self.level == 0:
                 self.header.clear()
-            self.blocks.append(block)
+            self._push(block)
             if func is not None:
                 func.note_depth(depth + 1)
             return
 
         result = self._classify(self._statement_items(), index)
+        if result is None and self.block.kind == 'exprfunc' and self.lang.separate_closures \
+                and self.text(index - 1) in ('?', ':'):
+            self._push(Block('block', depth, cdepth=cdepth, is_operand=True))
+            return
         if self.level == 0:
             self.header.clear()
         if result is None:
-            self.blocks.append(Block('block', depth, cdepth=cdepth))
+            self._push(Block('block', depth, cdepth=cdepth))
             return
         kind, payload = result
         if kind == 'scope':
-            self.blocks.append(Block('scope', 0, name=payload, keyword=self._scope_keyword))
+            self._push(Block('scope', 0, name=payload, keyword=self._scope_keyword))
             return
         new, start_index = payload
         self._start_function(new, start_index, index)
@@ -568,7 +587,10 @@ class BraceParser:
             self.text(i) in ('const', 'let', 'var') for i in before if not isinstance(i, Group))
 
     def _optional_mark(self, index: int) -> bool:
-        return self.text(index + 1) in (':', ')', ',', '(')
+        """The `?` of `name?: T` and `name?(a: T)`, not the one of `c ? (a) : b`."""
+        following = self.text(index + 1)
+        return following in (':', ')', ',') or (following == '(' and self.lang.name == 'TypeScript'
+                                                and self._glued(index))
 
     def _in_generics(self, items: list) -> bool:
         """Inside the `<...>` of a type: more `<` than `>`, the first one glued to a name."""
@@ -588,17 +610,20 @@ class BraceParser:
         return prev.end_line == token.line and prev.col + len(prev.source) == token.col
 
     def _statement_items(self) -> list:
-        items = self.header
-        if self.level > 0 or (self.lang.name == 'Dart' and self.block.kind == 'block'):      # `{'a': (x) => x, ...}`
+        items = self.header[-_HEADER_LENGTH:]
+        if self.level > 0 or len(items) > _TYPE_LENGTH \
+                or (self.lang.name == 'Dart' and self.block.kind == 'block'):      # `{'a': (x) => x, ...}`
+            tokens = self.t
             for pos in range(len(items) - 1, -1, -1):
-                if not isinstance(items[pos], Group) and self.text(items[pos]) == ',':
+                item = items[pos]
+                if not isinstance(item, Group) and tokens[item].text == ',':
                     return items[pos + 1:]
-        return list(items)
+        return items
 
     def _start_function(self, new: Function, start_index: int, end_index: int, kind: str = 'func') -> None:
         for j in range(start_index, end_index + 1):
             new.own(self.t[j])
-        self.blocks.append(Block(kind, 0, func=new, expr_line=self.t[end_index].line))
+        self._push(Block(kind, 0, func=new, expr_line=self.t[end_index].line))
         self.functions.append(new)
 
     def _close_brace(self, index: int) -> None:
@@ -616,7 +641,7 @@ class BraceParser:
         self._last_closed_keyword = closed.name if closed.kind == 'ctrl' else ''
         if closed.func is not None:
             self._finish_function(closed.func)
-        if self.level == 0:
+        if self.level == 0 and not closed.is_operand:
             self.header.clear()
         self._close_virtuals()
         if self.pending is not None and self.pending.block_index >= len(self.blocks):
@@ -628,11 +653,14 @@ class BraceParser:
             return False
         if self.block.kind == 'arms' and self.t[index].text == '=>':
             return False                       # `Circle(var r) => r * 2,` in a switch
-        if self.lang.csharp_accessors and (self.level > 0 or self._is_assignment(self.header)):
+        if self.lang.csharp_accessors and (self.level > 0 or len(self.header) > _TYPE_LENGTH or self._is_assignment(self.header)):
             return False                       # `items.Select(x => x.Id)`, `Func<int> f = () => 1`: lambdas
         items = self._statement_items()
         if not items:
             return False
+        if self.t[index].text == '=' and not any(
+                not isinstance(i, Group) and self.t[i].text in self.lang.function_keywords for i in items):
+            return False                       # `val x = 1`
         if self.t[index].text == '=>' and self.lang.separate_closures:
             result = self._arrow(items)
         else:
@@ -1484,7 +1512,8 @@ def _unbalanced_branches(tokens: list[Token]) -> frozenset:
         #endif
 
     is one `{`: only the first branch counts for the structure. Branches that close what they open, or
-    that go on with it (`} else {`), are read like any other code.
+    that go on with it (`} else {`), are read like any other code, and so are two branches that differ:
+    a brace is missing in one of them, which may be the whole file.
     """
     skipped: list[int] = []
     stack: list[list] = []                     # per `#if`: [(start, end, balance) of each branch]
@@ -1506,11 +1535,11 @@ def _unbalanced_branches(tokens: list[Token]) -> frozenset:
             if word != 'endif':
                 continue
             stack.pop()
-            uneven = any(branch[2] for branch in branches)
-            if uneven:
-                for first, last, _ in branches[1:]:
-                    skipped.extend(range(first, last))
-            start, balance = outer_start, outer_balance + branches[0][2]
+            repeated = [branch for branch in branches[1:] if branch[2] and branch[2] == branches[0][2]]
+            for first, last, _ in repeated:
+                skipped.extend(range(first, last))
+            start = outer_start
+            balance = outer_balance + sum(branch[2] for branch in branches if branch not in repeated)
     return frozenset(skipped)
 
 

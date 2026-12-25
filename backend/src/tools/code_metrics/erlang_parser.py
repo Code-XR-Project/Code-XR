@@ -118,10 +118,11 @@ def parse_erlang(lang, tokens: list[Token]) -> list[Function]:
 
         # stack of open blocks: [keyword, top-level `->` count, bracket level at open]
         stack: list[list] = []
+        nesting = 0                    # how many of them nest
         brackets = 0
         clauses = 0
         for pos, token in enumerate(form):
-            func.own(token, sum(1 for b in stack if b[0] in NESTING))
+            func.own(token, nesting)
             text = token.text
             if token.kind == 'op':
                 if text in '([{':
@@ -141,9 +142,11 @@ def parse_erlang(lang, tokens: list[Token]) -> list[Function]:
             elif _opens(form, pos):
                 stack.append([text, 0, brackets])
                 if text in NESTING:
-                    func.note_depth(sum(1 for b in stack if b[0] in NESTING))
+                    nesting += 1
+                    func.note_depth(nesting)
             elif text == 'end' and stack:
                 keyword, arms, _ = stack.pop()
+                nesting -= keyword in NESTING
                 if keyword in BRANCHING and arms > 1:
                     func.complexity += arms - 1
         if clauses > 1:

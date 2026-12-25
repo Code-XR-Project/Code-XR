@@ -70,6 +70,10 @@ class KotlinSwiftScalaDartTest(unittest.TestCase):
                                       'class P(val a: Int) {\n  constructor(q: Int, r: Int) : this(q) { go() }\n}\n'),
                          [('orEmpty2', 1, 1, 0), ('g', 3, 3, 1), ('constructor', 5, 5, 2)])
 
+    def test_the_condition_of_a_swift_repeat_opens_nothing(self):
+        source = 'func f() {\n  repeat {\n    a()\n  } while b != nil\n  g { c in\n    if c { d() }\n  }\n}\n'
+        self.assertEqual([f.max_nesting for f in measure('.swift', source)], [1])
+
     def test_swift_operators_class_methods_and_where(self):
         self.assertEqual([(f.name, f.start_line, f.end_line) for f in measure(
             '.swift', 'class V {\n  override class func cls(_ a: Int) -> Bool { false }\n  func after() { }\n'
