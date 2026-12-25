@@ -77,6 +77,24 @@ Tried with real runs, without a new failure:
 - 20 idle windows on one project: ready in 1.4 s, 85 MB and 0.6 % of a core each, all closed in 41 ms.
 - `/code-xr clean-chats` with 3,000 chats: 0.5 s to count them, 1.2 s to delete them. The other 400 projects were not touched.
 
+A fourth independent review, of the corrections of round 2, proved five rare cases (among them: `turn` told files as changed when they were only added to `.gitignore`, and `/clear` twice while Agent Flow comes up left the scene on the chat that was over). Fixed under #1328, #1331, #1336 and #1337, each with its test. The full test suite found one more before it was pushed: a chat read from its end lost the first line added after it (#1266).
+
+## Round 4: first use, damaged files and load
+
+| Issue | What the user saw | Test |
+|---|---|---|
+| #1354 | Closing Claude Code while the Python environment was being created left it half made for ever: every analysis ran without its packages, and nothing said so | `mcp` |
+| #1355 | Of two answers told to the scene at the same moment, only one arrived | `agentVoice` |
+
+Tried without a new failure:
+
+- This repository (2,424 files): scene in 45 s; each question of Claude's tools 1-20 ms, with odd arguments too; `hotspots` 0.24 s.
+- Four projects at once with files edited, renamed, deleted and created: a change reaches the answers in 0.25-0.4 s, and the counts are right at the end.
+- Six chats that listen at once, 120 sentences: all taken once and answered, 0.4 s each.
+- Each of the 13 files that `/code-xr` keeps, emptied or filled with eight kinds of rubbish: every command goes on working.
+- Two projects that create the Python environment at the same moment.
+- `/code-xr config` with values out of range, unknown or written in another case.
+
 ## Seen and not fixed
 
 - With four windows starting at once after a crash and a slow disk, 4 of 158 tries made two scenes; none with two or three windows.
