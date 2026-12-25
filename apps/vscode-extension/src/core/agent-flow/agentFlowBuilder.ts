@@ -25,7 +25,7 @@ import { foldTraceEvents, type MutableStep } from './agentFlowSteps';
 import { settleStanding } from './agentFlowStanding';
 import { buildLifecycle, type LifecycleResult } from './agentFlowLifecycle';
 import { buildFloors } from './agentFlowFloors';
-import { foldersMade, type TreeChanges } from './shellCommandClassifier';
+import { replayTree } from './agentFlowTree';
 import { attachTurnSummaries } from './agentFlowTurnSummary';
 import { applyMetricDeltas, computeBlastRadius, foldTouches, round, sessionMetrics, TOUCHING_KINDS } from './agentFlowMetrics';
 
@@ -107,100 +107,10 @@ function useAnalysedSpelling(root: string, steps: MutableStep[], baseByPath: Map
         step.paths = spelled(step.paths);
         step.createdPaths = spelled(step.createdPaths);
         step.deletedPaths = spelled(step.deletedPaths);
-        if (step.tree) {
-            const one = (path: string): string => known.get(path.toLowerCase()) ?? path;
-            step.tree.moved = step.tree.moved.map(([from, to]) => [one(from), one(to)]);
-        }
+        const one = (path: string): string => known.get(path.toLowerCase()) ?? path;
+        step.movedPaths = step.movedPaths.map(([from, to]) => [one(from), one(to)]);
         step.lineTouches = step.lineTouches.map((touch) => ({ ...touch, path: known.get(touch.path.toLowerCase()) ?? touch.path }));
     }
-}
-
-/** Files of a removed or moved folder that a step names, the largest first: enough to see it happen. */
-const FOLDER_FILES_MAX = 300;
-
-/**
- * `rm -rf src/old` and `mv src/a src/b` name folders: the step gets the files
- * that stood in them, and each one comes down or changes place.
- */
-function expandFolders(steps: MutableStep[], baseByPath: Map<string, AgentFlowFileMetrics>): void {
-    const standing = new Set(baseByPath.keys());
-    const made: string[] = [];
-    const gone: GoneFiles = { files: new Set(), staged: new Set() };
-    const inside = (folder: string): string[] => [...standing].filter((path) => path.startsWith(`${folder}/`));
-    const isFolder = (path: string): boolean => path === '' || inside(path).length > 0
-        || made.some((folder) => path === folder || path.endsWith(`/${folder}`) || folder.endsWith(`/${path}`));
-    for (const step of steps) {
-        if (step.noEffect) { continue; }
-        made.push(...foldersMade(step.command));
-        if (step.tree) { applyTree(step, step.tree, (path) => standing.has(path) || inside(path).length > 0, gone); }
-        const named = { deleted: [...step.deletedPaths], created: [...step.createdPaths] };
-        for (const folder of named.deleted) {
-            const files = standing.has(folder) ? [] : inside(folder);
-            if (files.length > 0) { expandFolder(step, folder, files, baseByPath, movedTo(folder, named, isFolder, step.tree)); }
-        }
-        noteStanding(step, standing);
-        step.deletedPaths.filter((path) => baseByPath.has(path)).forEach((path) => gone.files.add(path));
-        if (step.tree?.staged) { gone.staged = new Set(gone.files); }
-    }
-}
-
-/** The files there are after the step. */
-function noteStanding(step: MutableStep, standing: Set<string>): void {
-    for (const path of step.createdPaths) { standing.add(path); }
-    if (step.kind === 'write') { step.paths.filter((path) => !step.deletedPaths.includes(path)).forEach((path) => standing.add(path)); }
-    for (const path of step.deletedPaths) { standing.delete(path); }
-}
-
-/** Files of the project the session removed; Git no longer brings the `staged` ones back with their folder. */
-interface GoneFiles { files: Set<string>; staged: Set<string> }
-
-/** The removed files Git brings back when it is asked for these files and folders ('' is the whole project). */
-function bringBack(places: readonly string[], gone: GoneFiles): string[] {
-    const isIn = (path: string, place: string): boolean => path === place
-        || !gone.staged.has(path) && (place === '' || path.startsWith(`${place}/`));
-    const back = [...gone.files].filter((path) => places.some((place) => isIn(path, place)));
-    for (const path of back) { gone.files.delete(path); gone.staged.delete(path); }
-    return back;
-}
-
-/** What a command says without a dot or a slash (`rm -rf src`) counts when it is of the project, and Git brings back what was removed. */
-function applyTree(step: MutableStep, tree: TreeChanges, stands: (path: string) => boolean, gone: GoneFiles): void {
-    const removed = tree.bare.filter((path) => stands(path) && !step.deletedPaths.includes(path));
-    const added = tree.moved.filter(([from]) => removed.includes(from)).map(([, to]) => to);
-    const back = tree.restored.length === 0 ? [] : bringBack(tree.restored, gone);
-    if (removed.length + back.length === 0) { return; }
-    step.kind = 'write';
-    step.deletedPaths.push(...removed);
-    step.createdPaths.push(...added, ...back);
-    step.paths = [...new Set([...step.paths, ...removed, ...added, ...back])];
-}
-
-/** Where a folder went: the path the step names for it (`target`) and the one it has now. */
-interface FolderMove { target: string; now: string }
-
-/** `mv src/a src/b` puts it inside src/b when that folder is there, and renames it otherwise. Null: removed. */
-function movedTo(folder: string, named: { deleted: string[]; created: string[] }, isFolder: (path: string) => boolean, tree: TreeChanges | null): FolderMove | null {
-    const name = folder.slice(folder.lastIndexOf('/') + 1);
-    const target = named.created.find((path) => path === name || path.endsWith(`/${name}`));
-    if (target !== undefined) {
-        const parent = target.slice(0, Math.max(0, target.length - name.length - 1));
-        // Several things moved at once go inside a folder that is there.
-        const together = named.created.filter((path) => path.startsWith(`${parent}/`)).length > 1;
-        return { target, now: together || isFolder(parent) ? target : parent };
-    }
-    // `git mv src/v1.2 src/v1.3`: a name with a dot looks like a file's.
-    const only = tree?.moved.find(([from]) => from === folder)?.[1];
-    return only === undefined ? null : { target: only, now: isFolder(only) ? `${only}/${name}` : only };
-}
-
-function expandFolder(step: MutableStep, folder: string, files: string[], baseByPath: Map<string, AgentFlowFileMetrics>, move: FolderMove | null): void {
-    const largest = files.sort((a, b) => (baseByPath.get(b)?.loc ?? 0) - (baseByPath.get(a)?.loc ?? 0)).slice(0, FOLDER_FILES_MAX);
-    const without = (paths: string[]): string[] => paths.filter((path) => path !== folder && path !== move?.target);
-    const created = move ? largest.map((path) => move.now + path.slice(folder.length)) : [];
-    step.deletedPaths = [...without(step.deletedPaths), ...largest];
-    step.createdPaths = [...without(step.createdPaths), ...created];
-    step.paths = [...without(step.paths), ...largest, ...created];
-    step.tree?.moved.push(...created.map((to, i): [string, string] => [largest[i], to]));
 }
 
 /** The analysed files and those the session names, keyed by their lower-cased path (first spelling wins). */
@@ -395,7 +305,7 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
     const baseByPath = metricsByPath(input.root, input.baseMetrics);
     const currentByPath = metricsByPath(input.root, input.currentMetrics ?? []);
     useAnalysedSpelling(input.root, steps, baseByPath);
-    expandFolders(steps, baseByPath);
+    replayTree(steps, baseByPath, isWindowsRoot(input.root));
     const stood = settleStanding(steps, baseByPath.keys(), input.baseMeasuredAt);
     applySearchHits(steps, baseByPath);
     const { files, indexByPath, layout } = buildCityFiles(input, steps, baseByPath, currentByPath, warnings);
@@ -409,7 +319,7 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
 
     // ---- 7. Lifecycle: which files exist at every step ----------------------
     const lifecycle = buildLifecycle(steps.map((step) => ({
-        seq: step.seq, createdPaths: step.createdPaths, deletedPaths: step.deletedPaths, movedPaths: step.tree?.moved,
+        seq: step.seq, createdPaths: step.createdPaths, deletedPaths: step.deletedPaths, movedPaths: step.movedPaths,
         files: step.noEffect || !TOUCHING_KINDS.has(step.kind) ? [] : step.files,
     })), files.length, indexByPath);
     files.forEach((file) => { file.existed = lifecycle.existed[file.index] || stood.has(file.path); });
@@ -427,7 +337,7 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
         files,
         districts: datasetDistricts(layout),
         turns,
-        steps: steps.map(({ paths: _paths, createdPaths: _created, deletedPaths: _deleted, tree: _tree, lineTouches: _lines, hitPaths: _hits, mcpRef: _mcp, ...step }) => {
+        steps: steps.map(({ paths: _paths, createdPaths: _created, deletedPaths: _deleted, tree: _tree, movedPaths: _moved, lineTouches: _lines, hitPaths: _hits, mcpRef: _mcp, ...step }) => {
             const floors = stepFloors.get(step.seq);
             const change = lifecycle.steps.get(step.seq);
             return {

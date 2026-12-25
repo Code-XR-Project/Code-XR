@@ -54,7 +54,7 @@ appears at its first step and a deleted file goes at its last.
 | Claude Code `Write` (create) | yes | | |
 | Codex `apply_patch` | Add File | Delete File | Update + Move to |
 | ACP (IDE agents) | new-file diff | `delete` tool | |
-| Shell, any agent (`shellCommandClassifier.ts`) | `cp`, `touch`, `New-Item`, `Copy-Item`, destination of a move | `rm`, `git rm`, `del`, `Remove-Item`, `unlink` | `mv`, `git mv`, `move`, `Move-Item`, `Rename-Item` |
+| Shell, any agent (`shellCommandClassifier.ts`, `shellCommandEffects.ts`) | `cp`, `touch`, `New-Item`, `Copy-Item`, destination of a move | `rm`, `git rm`, `del`, `Remove-Item`, `unlink` | `mv`, `git mv`, `move`, `Move-Item`, `Rename-Item` |
 
 The shell classifier also marks the files written by `>`, `>>`, `tee`,
 `sed -i` and `Set-Content` as written. It ignores `git rm --cached`, stderr
@@ -69,13 +69,17 @@ event says (`cwd`).
 - **A call that never ran changes nothing.** A rejected call (`notRun` on the
   event), or a single command that failed over one file, gives a step with
   `noEffect`: it is shown as failed and touches no file.
-- **Folders.** Removing or moving a folder takes the files that stood in it,
-  up to 300 per folder (the largest ones). `mv a b` goes inside `b` when that
-  folder is there or was just made, and renames it otherwise. A name without a
-  dot or a slash (`rm -rf src`) counts only when it is of the project.
+- **Commands run one after the other on the files there are.** The commands of
+  a line that move, remove, copy or make folders, and those of Git, are listed
+  in order by `treeOpsOf` (`shellCommandEffects.ts`) and done by
+  `agentFlowTree.ts` on the files that stand at that step. That is what tells
+  `rm -rf src` (a folder of the project) from `rm -rf build` (nothing of it),
+  whether `mv a b` goes inside `b` or renames it, and what a line that moves
+  the same folder twice leaves. A folder takes its files with it, up to 300
+  (the largest ones).
 - **Brought back from Git.** `git checkout` and `git restore` put back the
-  files of the project that the session removed. With a folder (`git restore .`)
-  only those that Git was not told about (`git rm`, `git add`, `git commit`).
+  files that the session removed and Git knows, unless Git was told of it
+  (`git rm`, `git add`, `git commit`) and the command names no commit.
 
 ## Functions that come and go
 
@@ -166,3 +170,5 @@ Harness section (h) checks the first three rules, and
 - **Shell paths after a `cd`** in the same line are resolved from the folder the
   command started in.
 - **The rest of a removed folder of more than 300 files** stays standing.
+- **`git stash`, `git reset --hard` and changing branch** change files that no
+  command line names: the next analysis shows them, the timeline does not.

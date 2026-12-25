@@ -19,6 +19,43 @@ export interface StepLines {
 /** The lines of each file the session created, while every write to it is known. */
 type KnownLines = Map<string, number>;
 
+/** What Code-XR measured before the session, and when. */
+export interface MeasuredBefore {
+    baseByPath: ReadonlyMap<string, { loc: number }>;
+    baseMeasuredAt: number;
+}
+
+/** The lines of the files that were there before, while the session's changes to them are known: a move takes them along. */
+class LinesBefore {
+    private readonly lines: Map<string, number>;
+    /** Where a move left them: whoever measures the project knows only where they were. */
+    private readonly arrived = new Set<string>();
+
+    constructor(private readonly measured: MeasuredBefore) {
+        this.lines = new Map([...measured.baseByPath].map(([path, { loc }]) => [path, loc]));
+    }
+
+    public count(step: MutableStep, counted: StepLines | null): void {
+        if (!counted || step.at <= this.measured.baseMeasuredAt) { return; }
+        for (const path of counted.shared === undefined ? [] : step.paths) { this.lines.delete(path); }
+        for (const [path, net] of counted.byFile) {
+            const had = this.lines.get(path);
+            if (had !== undefined) { this.lines.set(path, had + net); }
+        }
+    }
+
+    /** `path` went away in the step: the lines it takes from there, when they have to be counted. */
+    public takeAway(step: MutableStep, path: string, target: string | undefined): number | undefined {
+        const had = step.at > this.measured.baseMeasuredAt ? this.lines.get(path) : undefined;
+        this.lines.delete(path);
+        const moved = this.arrived.delete(path);
+        if (had === undefined || target === undefined) { return moved ? had : undefined; }
+        this.lines.set(target, had);
+        this.arrived.add(target);
+        return had;
+    }
+}
+
 /** The step's own counts: they belong to its file when it names one. */
 function countedLines(step: MutableStep, known: KnownLines): StepLines | null {
     if (step.kind !== 'write' || (step.added === undefined && step.removed === undefined)) { return null; }
@@ -35,19 +72,18 @@ function countedLines(step: MutableStep, known: KnownLines): StepLines | null {
 }
 
 /** `path` went away in the step: to `target` when it was moved. */
-function takeAway(path: string, target: string | undefined, lines: StepLines, known: KnownLines): boolean {
-    const had = known.get(path);
+function takeAway(path: string, target: string | undefined, lines: StepLines, known: KnownLines, before: number | undefined): boolean {
+    const own = known.get(path);
+    const had = own ?? before;
     known.delete(path);
-    if (had === undefined) {
-        if (target !== undefined) { known.delete(target); }
-        return false;
-    }
+    if (target !== undefined) { known.delete(target); }
+    if (had === undefined) { return false; }
     lines.byFile.set(path, (lines.byFile.get(path) ?? 0) - had);
     if (target === undefined) {
         lines.net -= had;
     } else {
         lines.byFile.set(target, (lines.byFile.get(target) ?? 0) + had);
-        known.set(target, had);
+        if (own !== undefined) { known.set(target, own); }
     }
     return true;
 }
@@ -66,22 +102,24 @@ function linesReplaced(step: MutableStep, written: boolean, known: KnownLines): 
 }
 
 /** Where each file a step takes away went. */
-function newPlaces({ createdPaths, deletedPaths, tree }: MutableStep): Map<string, string> {
-    return new Map(pairMoves(createdPaths, deletedPaths, (path) => path, tree?.moved));
+function newPlaces({ createdPaths, deletedPaths, movedPaths }: MutableStep): Map<string, string> {
+    return new Map(pairMoves(createdPaths, deletedPaths, (path) => path, movedPaths));
 }
 
 /** Per step seq, what it did to the lines; only the steps that say or show it. */
-export function stepLineNets(steps: ReadonlyArray<MutableStep>): Map<number, StepLines> {
+export function stepLineNets(steps: ReadonlyArray<MutableStep>, measured: MeasuredBefore): Map<number, StepLines> {
     const nets = new Map<number, StepLines>();
     const known: KnownLines = new Map();
+    const before = new LinesBefore(measured);
     for (const step of steps) {
         const written = step.kind === 'write' && step.added !== undefined;
         const replaced = linesReplaced(step, written, known);
         const counted = countedLines(step, known);
         const lines = counted ?? { net: 0, byFile: new Map<string, number>() };
         if (replaced) { replaceLines(step.createdPaths[0], replaced, lines); }
+        before.count(step, counted);
         const target = newPlaces(step);
-        const away = step.deletedPaths.map((path) => takeAway(path, target.get(path), lines, known));
+        const away = step.deletedPaths.map((path) => takeAway(path, target.get(path), lines, known, before.takeAway(step, path, target.get(path))));
         if (counted || away.includes(true)) { nets.set(step.seq, lines); }
     }
     return nets;

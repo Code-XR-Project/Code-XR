@@ -15,7 +15,7 @@ const path = require('path');
 const projectRoot = path.resolve(__dirname, '..', '..');
 const out = (...parts) => require(path.join(projectRoot, 'out', 'core', 'agent-flow', ...parts));
 
-const { classifyShellCommand, foldersMade, searchHitsFromOutput, searchHitsFromText } = out('shellCommandClassifier.js');
+const { classifyShellCommand, searchHitsFromOutput, searchHitsFromText } = out('shellCommandClassifier.js');
 const { parseApplyPatch } = out('applyPatch.js');
 const { simpleCommands } = out('shellWords.js');
 const { parseClaudeCodeTranscript, encodeClaudeProjectDir, claudeToolKind } = out('claudeCodeTranscript.js');
@@ -70,7 +70,7 @@ test('the files of a shell line are those of the folder each command runs in', (
     for (const [line, paths, why] of cases) { assert.deepEqual(classifyShellCommand(line).paths, paths, why ?? line); }
     assert.deepEqual(classifyShellCommand('cd $S && cat a.ts'), { kind: 'read', paths: [] });
     assert.deepEqual(searchHitsFromOutput('cd $S && grep -rn x .', './a.ts:1:x'), []);
-    assert.deepEqual(foldersMade('cd apps && mkdir -p x/{a,b}'), ['apps/x/a', 'apps/x/b']);
+    assert.deepEqual(out('shellCommandEffects.js').treeOpsOf('cd apps && mkdir -p x/{a,b}'), [{ op: 'folder', path: 'apps/x/a' }, { op: 'folder', path: 'apps/x/b' }]);
 });
 
 test('the commands of a line count in their order', () => {

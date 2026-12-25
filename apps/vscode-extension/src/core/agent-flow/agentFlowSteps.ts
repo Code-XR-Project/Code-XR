@@ -15,14 +15,20 @@ import {
 } from './agentFlowModels';
 import { relativeToRoot, titleRelativeToRoot } from './agentFlowPaths';
 import { mcpServerKey, mcpServerLabel } from './mcpServers';
-import { failedWithoutEffect, treeChanges, type TreeChanges } from './shellCommandClassifier';
+import { OUTSIDE } from './agentFlowTree';
+import { failedWithoutEffect } from './shellCommandClassifier';
+import { treeOpsOf } from './shellCommandEffects';
+import type { TreeOp } from './shellFileEffects';
+import { under } from './shellFolders';
 
 export interface MutableStep extends AgentFlowStep {
     paths: string[];
     createdPaths: string[];
     deletedPaths: string[];
-    /** What its command or its patch moved, and what only the builder can tell (`rm -rf src`, `git restore .`). */
-    tree: TreeChanges | null;
+    /** What it moved, [from, to]. */
+    movedPaths: Array<[string, string]>;
+    /** What its command does to files and folders, in order (agentFlowTree.ts). */
+    tree: TreeOp[] | null;
     /** The lines it wrote or read, paths relative to the root (feeds the floors). */
     lineTouches: AgentTraceLineTouch[];
     /** Search hits, root-relative; the builder keeps those that are files of the city. */
@@ -90,23 +96,28 @@ function resolvePaths(state: FoldState, cwd: string | undefined, locations: Read
     return out;
 }
 
-/** A folder may be the root itself, '' here. */
-function folderInRoot(state: FoldState, folder: string, cwd: string | undefined): string | null {
-    const inside = pathInRoot(state, `${folder}/_`, cwd);
-    return inside === null ? null : inside.slice(0, -1).replace(/\/$/, '');
+/**
+ * Where a word of a command is: from the root ('' is the root itself, or a
+ * folder it is in), or a path outside of it, which is told apart.
+ */
+function placeOf(state: FoldState, path: string, cwd: string | undefined): string {
+    const inRoot = path === '' ? '' : pathInRoot(state, path, cwd);
+    if (inRoot !== null) { return inRoot; }
+    const [root] = state.roots;
+    const place = under(cwd ?? root, path).replace(/\\/g, '/').replace(/(?<=.)\/+$/, '');
+    return relativeToRoot(place, `${root}/_`) === null ? OUTSIDE + place : '';
 }
 
-function resolveTree(state: FoldState, event: StepEvent): TreeChanges | null {
-    const said = event.kind === 'wait' ? null : treeChanges(event.command);
-    if (!said && !event.moved?.length) { return null; }
-    const inRoot = (path: string): string[] => { const rel = pathInRoot(state, path, event.cwd); return rel === null ? [] : [rel]; };
-    const moved = [...said?.moved ?? [], ...event.moved ?? []].map((pair) => pair.flatMap(inRoot));
-    return {
-        moved: moved.filter((pair): pair is [string, string] => pair.length === 2),
-        bare: (said?.bare ?? []).flatMap(inRoot),
-        restored: (said?.restored ?? []).map((path) => folderInRoot(state, path, event.cwd)).filter((path) => path !== null),
-        staged: said?.staged ?? false,
-    };
+/** What the command does to the tree, its paths seen from the root. */
+function resolveTree(state: FoldState, event: StepEvent): TreeOp[] | null {
+    const ops = event.kind === 'wait' ? null : treeOpsOf(event.command);
+    const place = (path: string): string => placeOf(state, path, event.cwd);
+    return ops?.map((op): TreeOp => ('to' in op ? { ...op, path: place(op.path), to: place(op.to) } : { ...op, path: place(op.path) })) ?? null;
+}
+
+function resolveMoves(state: FoldState, event: StepEvent): Array<[string, string]> {
+    return (event.moved ?? []).map((pair) => pair.map((path) => pathInRoot(state, path, event.cwd)))
+        .filter((pair): pair is [string, string] => pair.every((path) => path !== null));
 }
 
 /** Search hits as root-relative paths; a hit outside the root is not a miss worth a warning. */
@@ -250,6 +261,7 @@ function updateStep(state: FoldState, existing: MutableStep, event: StepEvent): 
     appendUnique(existing.createdPaths, resolvePaths(state, event.cwd, asLocations(event.created)));
     appendUnique(existing.deletedPaths, resolvePaths(state, event.cwd, asLocations(event.deleted)));
     existing.tree = resolveTree(state, event) ?? existing.tree;
+    existing.movedPaths.push(...resolveMoves(state, event));
     appendUnique(existing.hitPaths, resolveHits(state, event.cwd, event.hits));
     // A result that states the lines (a patch, a read window) replaces what the call guessed.
     const touches = resolveLineTouches(state, event.cwd, event.lines);
@@ -307,6 +319,7 @@ function addStep(state: FoldState, event: StepEvent): void {
         paths: resolvePaths(state, event.cwd, event.locations),
         createdPaths: resolvePaths(state, event.cwd, asLocations(event.created)),
         deletedPaths: resolvePaths(state, event.cwd, asLocations(event.deleted)),
+        movedPaths: resolveMoves(state, event),
         tree: resolveTree(state, event),
         lineTouches: resolveLineTouches(state, event.cwd, event.lines),
         hitPaths: resolveHits(state, event.cwd, event.hits),

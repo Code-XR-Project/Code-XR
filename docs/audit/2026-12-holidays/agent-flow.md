@@ -115,6 +115,19 @@ After #1369 came in, the ones that needed the shell classifier (#1412), all in `
 - What `git checkout` and `git restore` bring back stands again.
 - A build that fails with 1 before a `grep` is a failure, not a search with no results.
 
+An independent reviewer then ran 400 random command lines on real folders and compared. The first version of #1412 judged a line as a whole, and that failed when it did two things to the same folder: `rm -rf docs && mkdir docs && cat > docs/m.md` lost the file, `rm -rf lib && mv src lib` put `src` inside a folder that was gone, `mv -t lib a.ts` emptied `lib`. It was rewritten: each command is now done, one after the other, on the files that stand at that moment (`agentFlowTree.ts`), and Git remembers what it was told of each file. The new cases are three tests of `agentFlowTimeline.test.cjs`.
+
+| | Before #1412 | First version | Now |
+|---|---|---|---|
+| Random lines on real folders with a wrong result (of 400) | not measured | not measured | 5 |
+| A line of 200 KB full of the word `git` | 36 ms | 10.8 s | 0.09 s |
+| 5,000 steps `rm -rf dist`, 20,000 files | 0.29 s | 2.3 s | 0.5 s |
+| 20,000 `mv` steps | 1.5 s | 2.6 s | 2.5 s |
+
+The five that remain need what no transcript says: whether Git knew a file, whether an empty folder is there, or that a `cp` failed without a word.
+
+The same review found an older bug: a moved file counted as lines removed in the session's total (100 lines moved read −100; moved, 30 added and moved again read +60). Now a move takes its lines along. In 1,500 random sessions 37 files had a wrong count, and now none has.
+
 In the random sessions, the only sizes that still differ from the disk are those of files moved in from outside the project, whose size nobody measured.
 
 ## Round 6
