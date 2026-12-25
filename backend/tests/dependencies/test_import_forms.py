@@ -328,6 +328,12 @@ class ModuleNameTests(ImportFormsCase):
             "lib/shop.rb": "require 'json'\nrequire 'shop/cart'\n", "lib/shop/cart.rb": "", "lib/shop/json.rb": "",
         }, "lib/shop.rb"), {"json", "lib/shop/cart.rb"})
 
+    def test_a_lua_module_is_the_init_file_of_its_folder(self):
+        self.assertEqual(self.edges_to({
+            "lua/shop/init.lua": "", "lua/shop/cart/init.lua": "", "plugin/shop.lua": "",
+            "lua/shop/main.lua": "local a = require('shop')\nlocal b = require 'shop.cart'\n",
+        }, "lua/shop/main.lua"), {"lua/shop/init.lua", "lua/shop/cart/init.lua"})
+
     def test_a_go_import_on_one_line_may_have_an_alias(self):
         self.assertEqual(self.edges_to({
             "go.mod": "module example.com/shop\n", "stock/take.go": "", "main.go": 'package main\n\nimport s "example.com/shop/stock"\n',

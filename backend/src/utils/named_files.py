@@ -66,7 +66,7 @@ class NamedFiles:
             name = posixpath.basename(lowered)
             self._by_lower_path.setdefault(lowered, path)
             self._by_name[name].append(path)
-            self._by_stem[(language_family(path), posixpath.splitext(name)[0])].append(path)
+            self._by_stem[(language_family(path), posixpath.basename(self._module_path(path)))].append(path)
         self._dart_packages: dict[str, str] | None = None
         self._namespaces: dict[str, str] = {}
 
@@ -86,6 +86,12 @@ class NamedFiles:
         else:
             path, certain = self._module(value, importer)
         return self._node_by_path.get(path) if path else None, certain
+
+    @staticmethod
+    def _module_path(path: str) -> str:
+        """`path` in lower case and without its extension; in Lua `shop/init.lua` is the module `shop`."""
+        lowered = path.lower()
+        return lowered[:-len("/init.lua")] if lowered.endswith("/init.lua") else posixpath.splitext(lowered)[0]
 
     def _at(self, path: str, importer: str) -> str | None:
         """The file at `path`, as it is or without the extension its language has."""
@@ -136,7 +142,7 @@ class NamedFiles:
         for length in range(len(parts), max(len(parts) - 2, 1), -1):
             ending = "/" + "/".join(parts[:length])
             same = [path for path in self._by_stem.get((language_family(importer), parts[length - 1]), ())
-                    if ("/" + posixpath.splitext(path.lower())[0]).endswith(ending)]
+                    if ("/" + self._module_path(path)).endswith(ending)]
             if same:
                 return (same[0] if len(same) == 1 else None), False
         return None, True
