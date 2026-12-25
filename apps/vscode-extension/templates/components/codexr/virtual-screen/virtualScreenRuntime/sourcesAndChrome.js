@@ -213,6 +213,7 @@
         // Ignore audio pause issues during cleanup.
       }
       audio.srcObject = null;
+      followRemoteSound();
       refreshUi();
     }
 
