@@ -364,6 +364,9 @@ export class AutomationService {
         }
         if (!project.git) {
             project.git = await this.options.git(project.root, ['rev-parse', '--is-inside-work-tree']).then((result) => result.stdout.trim() === 'true', () => false);
+            if (!this.runner(project)?.trusted()) {
+                return; // the window closed, or lost its trust, meanwhile
+            }
             this.broadcast(project);
         }
         this.baselineCycles(project);
