@@ -103,7 +103,8 @@
     }
 
     function publishSharedScreenState(eventType) {
-      if (state.suppressSharedPublish || refs.config.collaborationEnabled === false) {
+      // A removed screen that still told its last state would be a new one for the room (#1424).
+      if (refs.destroyed || state.suppressSharedPublish || refs.config.collaborationEnabled === false) {
         return false;
       }
       const sharedState = stripForeignBroadcastFields(buildSharedScreenState());
