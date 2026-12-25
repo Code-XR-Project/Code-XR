@@ -123,6 +123,19 @@ Run against the real server and found sound:
 - 300 rounds of joining, sharing and leaving: memory went from 23.2 to 23.8 MB, and no list of people, sockets or screens grew.
 - Access, with 32 requests, 4 sockets and 33 kinds of message, as a visitor of the local network, a guest, somebody without a session and somebody expelled: nobody got what is not theirs.
 
+## Round 8: the shared screen in ordinary use
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1398 | A host with the scene in the editor and in a tab closed the tab that shared: the screen stayed taken for everybody | `servers/peoplePanel` |
+| #1399 | Guests of the internet link waited on `connecting` for a slide or a document that did not move | `analysis/screenRelay` |
+| #1400 | The points inside a numbered list were not read aloud | `analysis/voiceRuntime` |
+| #1401 | The video call stayed folded for everybody after a share that stopped in another analysis | `analysis/virtualScreenRuntime` |
+
+#1400 and #1401 were found by the audit of Agent Flow. #1399 was checked with a host and two guests in real browsers: both live within 12 seconds with a slide that never moved, and its small text is sharp.
+
+Found sound: the microphone between two real pages (permission denied and then allowed, unplugged, mute pressed quickly, somebody leaving while they talk), and four HTTPS servers started at once, five times.
+
 ## Checked with real browsers
 
 Host, a visitor of the local network and guests through a stand-in for Cloudflare, each with a browser of their own: shared screen with sound, and the people panel complete (codes, names, administrator, expulsion, and that whoever was expelled does not come back with the same link, a new one or by reloading).

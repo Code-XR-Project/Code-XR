@@ -391,6 +391,10 @@
 - **Asking to enter from a phone**: if the page loads again while you look for the code, it still waits for the same one.
 - **A shared screen** comes back too after a cut that nobody announces. Before, it stayed on its last picture.
 - **Names in any alphabet** are read over the avatar: `Иван` or `王伟` were `????`.
+- **Sharing from a browser tab while the editor has the scene open too**: closing the tab ends the share. Before, the screen stayed taken for everybody.
+- **Sharing a tab that does not move** (a slide, a document) over the internet: the guests see it at once. Before, they waited until something changed in it.
+- **Reading answers aloud** includes the points inside a numbered list.
+- **The video call** comes back by itself when you return to Agent Flow after sharing a screen in another analysis.
 - **Sound after a phone call**: on an iPhone or iPad, the voices of the room, the AI, the microphone and a shared screen sound again after a call, Siri or another app took the sound. Before, the page stayed silent until it was loaded again.
 - **Names with `$`** in files and projects are written as they are in the scene (#1241).
 - **Refresh of the BabiaXR examples** works, and a stored visualization whose server fails no longer says that it was launched (#1241).
