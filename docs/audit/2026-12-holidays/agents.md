@@ -131,6 +131,28 @@ Tried without a new failure:
 - Codex and Claude Code on one project: they share the scene, each `/code-xr` brings it to its own chat, and each is told when the turns are of the other one.
 - `/code-xr` from the installed plugin (marketplace and install, not `--plugin-dir`): Tab completion, scene and `/exit`, 0 model requests, no process left.
 
+An independent review of round 6 proved five cases of a line of shell commands (variables, `~`, loops, one file by several names), fixed under #1370 and #1372.
+
+## Round 7: what the shell lines of real chats look like
+
+| Issue | What the user saw | Test |
+|---|---|---|
+| #1370, #1372 | Folders written with variables, `~` and loops were not followed; a line of 6,000 commands took 20 s (0.1 s now), one of 3,000 `git mv` 45 s (0.12 s now), and `R=$R$R` in a row threw (never in a release: both were in the first version of the correction) | `agentFlowCore` |
+| #1391 | When a background task ended and Claude only answered with words, that was one more turn, empty | `agentTraceReaders` |
+| #1392 | A chat followed before its first prompt never got its name | `agentTraceReaders`, `followChat` |
+
+An independent review proved ten cases (temporary files, reads lost by a write to the temporary folder, `git restore --staged`, `git checkout -b`, variables with two values and the numbers above), all fixed with their tests.
+
+## Round 8: exports, `/clear` and changes of branch
+
+| Issue | What the user saw | Test |
+|---|---|---|
+| #1393 | A scene exported into the project came up as 31 buildings of the city | `directorySnapshotRuntime`, `test_directory_scan_utils` |
+| #1392 | After `/clear`, the chat was called "/clear" for ever | `agentTraceReaders` |
+| #1395 | `/code-xr status` said the number of files from launch, also after a change of branch | `sceneRecord` |
+
+A change of branch 100 commits back with the scene open (2,469 files to 2,371): the city follows in 14 s and has no building of a file that is gone.
+
 ## Seen and not fixed
 
 - Two `codexr analyze` or `serve` from two terminals on one project make two scenes; `codexr stop` and `status` know only the last one. The first ends with Ctrl+C.
@@ -140,6 +162,7 @@ Tried without a new failure:
 - Right after `/clear`, the scene shows "/clear" as the name of the chat until its first message.
 
 - `get_agent_turns` can miss what was written in the last second or two: Agent Flow reads the chat every 0.9 s.
+- A file removed by one command and brought back by `git checkout` in the next one stays without its building until it is written again: the reader of a line does not know the earlier ones.
 - What the sub-agents of Codex do is not drawn: each has a chat file of its own.
 
 ## For the maintainer to decide
@@ -148,6 +171,7 @@ Tried without a new failure:
 - `/code-xr stop` ends the server of a suspended window (Ctrl+Z) after 10 s. It could leave it and only free the place.
 - `/code-xr stop` during an analysis waits for it to end. It could cancel it.
 - A `claude -p` run listens to the scene too, so a sentence can go to it.
+- A `.css`, `.scss`, `.jsx`… file edited with the scene open gets a building without metrics, which goes away with `/code-xr refresh`: the watcher takes ten extensions that the analysis does not. `watcherExtensionContract.test.cjs` keeps that difference on purpose "until 1.3.0", so it is time to choose: measure them always, or never.
 
 ## Not verified here
 

@@ -109,6 +109,24 @@ test('its own scene: the record, with who opened it and where to ask, and the li
     assert.deepEqual(record().link, link, 'the same address for its next scene');
 });
 
+test('#1395: status counts the files the watcher has measured since, in this window and in the others', async () => {
+    const data = path.join(state().analysisDir, 'data.json');
+    const before = fs.readFileSync(data, 'utf8');
+    fs.writeFileSync(data, JSON.stringify([{ filePath: 'a.py' }]));
+    assert.equal((await kit.runtime.status()).scene.files, 1);
+    const mine = record();
+    const other = await otherProcess();
+    writeRecordOf(other, { analysisDir: state().analysisDir, files: 2 });
+    const { scene } = kit.runtime;
+    kit.runtime.scene = null;
+    assert.equal((await kit.runtime.status()).scene.files, 1, 'seen from another window');
+    fs.writeFileSync(data, '[{"filePath": "a');
+    assert.equal((await kit.runtime.status()).scene.files, 2, 'half written: the number noted at launch');
+    kit.runtime.scene = scene;
+    fs.writeFileSync(data, before);
+    fs.writeFileSync(kit.paths.sceneFile, JSON.stringify(mine));
+});
+
 test('stopped, the record goes and who asks is told there is no scene; never the record of another process', async () => {
     const { link } = record();
     assert.deepEqual(await kit.runtime.stopScene(), { stopped: true, url: 'http://127.0.0.1:4101', servedBy: 'this' });
