@@ -304,6 +304,9 @@
   - A call only reaches a file that the source can use: one that it imports, one behind its `index` file or package, or a neighbour of the same Go package. Sizes and cycles no longer count unrelated files.
   - PHP imports are found by the namespace that each file declares, as Composer maps it, and Kotlin ones too.
   - Aliases of Vite, webpack, Nuxt and SvelteKit (`@/`, `~/`, `$lib/`) and the `imports` of `package.json` reach their file.
+  - A base class declared in the same file is no longer an outside package, and `use App\{Cart, Shop}` of PHP reaches each file.
+  - `import pydantic` is no longer the `examples/pydantic` of the project, and the main package of a Go module is the file with its name.
+  - In the graph of one file, an import of Java, Kotlin or Swift counts once and not twice.
   - Lua modules with an `init.lua`, and Ruby libraries that have the name of a file of the project.
 - **The project evolution of a file or folder younger than its project** shows its own history: it had few frames, or none.
 - The Python environment of Code-XR is made also when pip is set to install for the user, and deleting it waits for a set-up in progress.
