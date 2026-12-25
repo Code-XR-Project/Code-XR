@@ -84,6 +84,7 @@ class LexerConfig:
     r_raw_strings: bool = False        # R 4.0 r"(...)", r"[...]", r"{...}" with optional dashes
     special_strings: str = ''          # the rules of `special_strings.py` this language uses
     heredoc_strings: str = ''          # 'ruby', 'perl': `<<~SQL` opens a string made of the next lines
+    multiline_regex: bool = False      # Perl, Ruby: `/ ... /x` on several lines
     multiline_quotes: str = ''         # quotes whose strings may run over several lines
     keep_continuations: bool = False   # Ruby: a backslash at the end of a line reaches the parser as a token
     # Keywords that `word:` turns into a name: Ruby `if: :active?`, JavaScript `{ for: id }`, Swift `f(for: x)`
@@ -108,6 +109,13 @@ _REGEX_PRECEDERS = set('(,=:[!&|?{};+-*%<>~^') | {
     'and', 'or', 'not', 'if', 'unless', 'when', 'split', 'grep',
 }
 
+
+# After these it cannot divide, whatever follows (`=~` is read as two tokens): `=~ / a /x`, `split /=/`, and the pattern may go on in the next lines.
+_REGEX_CERTAIN = frozenset({'~', '(', ',', '=', '{', '[', '=>', '&&', '||', '!', 'split', 'grep', 'and', 'or',
+                            'not', 'if', 'unless', 'when', 'return'})
+_REGEX_LENGTH = 20_000
+# After so many `${` that nothing closes in a file, or strings inside strings, the next ones are plain text
+_UNCLOSED_HOLES = 20
 
 # Every pattern is matched at a position of the whole text, never on a slice of
 # it: `text[i:]` copies the rest of the file for each number or operator, which
@@ -150,13 +158,19 @@ class Lexer:
             + (['-'] if config.lua_long_brackets else []))
         self._not_interpolated = config.raw_quotes + config.plain_quotes
         self._interpolated_stops = re.compile('|'.join(
-            re.escape(stop) for stop in (*config.interpolation, config.escape_char, '`', *config.quotes)))
+            re.escape(stop) for stop in (*config.interpolation, config.escape_char, '`', *config.quotes,
+                                         *(() if '"' in config.multiline_quotes else ('\n',)))))
+        # What follows a quote that opens a string, and hardly ever one that closes it. Erlang: `<<"a"/utf8>>`
+        self._string_contents = '_%' if config.shell_escapes else '_$@#\\({<~^%' + ('' if config.erlang_chars else '/')
         self._special_starts = STARTERS[config.special_strings] if config.special_strings else frozenset()
 
     # ------------------------------------------------------------------
     def tokenize(self, text: str) -> list[Token]:
         cfg = self.config
         self.comment_lines: set[int] = set()
+        self._unclosed_comment = False
+        self._missed: list[int] = []           # literals and `${` that nothing closes
+        self._absent: set = set()              # here-documents whose last line is not there
         text = text.replace('\r\n', '\n').replace('\r', '\n')
         if cfg.php_tags:
             text = _blank_outside_php(text)
@@ -263,7 +277,8 @@ class Lexer:
 
             # strings ---------------------------------------------------
             if c in self._special_starts:
-                end = special_string_end(cfg.special_strings, text, i, tokens[-1] if tokens else None)
+                end = special_string_end(cfg.special_strings, text, i, tokens[-1] if tokens else None,
+                                         self._missed)
                 if end:
                     newlines = text.count('\n', i, end)
                     tokens.append(Token(text[i:end], 'str', line, line + newlines, col))
@@ -273,7 +288,8 @@ class Lexer:
                     i = end
                     continue
             if cfg.heredoc_strings and c == '<' and text.startswith('<<', i):
-                opener = heredoc_opener(cfg.heredoc_strings, text, i, tokens[-1] if tokens else None)
+                opener = heredoc_opener(cfg.heredoc_strings, text, i, tokens[-1] if tokens else None,
+                                        self._absent)
                 if opener:
                     end, *heredoc = opener
                     heredocs.append(tuple(heredoc))
@@ -313,6 +329,11 @@ class Lexer:
                         end = self._scan_string(text, i + 1, c, escapes=(c != '`' and c not in cfg.raw_quotes),
                                                 escape=cfg.escape_char, multiline=c in cfg.multiline_quotes)
                     newlines = text.count('\n', i, end)
+                    if newlines and c != '`' and (self._opens_the_next(text, end, c) if c in cfg.multiline_quotes
+                                                  else text[end - 1] != c):
+                        # The quote that is missing is one of this line, as in a file that is being written.
+                        end = self._scan_string(text, i + 1, c, escapes=c not in cfg.raw_quotes, escape=cfg.escape_char)
+                        newlines = text.count('\n', i, end)
                     tokens.append(Token(text[i:end], 'str', line, line + newlines, col))
                     if newlines:
                         line += newlines
@@ -326,11 +347,16 @@ class Lexer:
                 tokens.append(Token(text[i:end], 'str', line, line, col))
                 i = end
                 continue
-            if (cfg.regex_literals and c == '/' and self._regex_allowed(tokens)
-                    and i + 1 < n and text[i + 1] not in ' =/*'):
-                end = self._scan_regex(text, i + 1)
+            if cfg.regex_literals and c == '/' and i + 1 < n and self._regex_allowed(tokens):
+                certain = cfg.multiline_regex and bool(tokens) and tokens[-1].text in _REGEX_CERTAIN
+                end = self._scan_regex(text, i + 1, certain) if text[i + 1] not in (
+                    '/' if certain else ' =/*') else -1
                 if end > 0:
-                    tokens.append(Token(text[i:end], 'str', line, line, col))
+                    newlines = text.count('\n', i, end)
+                    tokens.append(Token(text[i:end], 'str', line, line + newlines, col))
+                    if newlines:
+                        line += newlines
+                        line_start = text.rfind('\n', 0, end) + 1
                     i = end
                     continue
 
@@ -441,12 +467,15 @@ class Lexer:
         if not self.config.nested_block_comments:
             end = text.find(closer, start + len(opener))
             return len(text) if end < 0 else end + len(closer)
-        depth = 0
-        for m in _either(opener, closer).finditer(text, start):
-            depth += 1 if m.group() == opener else -1
-            if depth == 0:
-                return m.end()
-        return len(text)
+        if not self._unclosed_comment:
+            depth = 0
+            for m in _either(opener, closer).finditer(text, start):
+                depth += 1 if m.group() == opener else -1
+                if depth == 0:
+                    return m.end()
+            self._unclosed_comment = True     # being written: from here on a comment ends at the first `*/`
+        end = text.find(closer, start + len(opener))
+        return len(text) if end < 0 else end + len(closer)
 
     @staticmethod
     def _scan_string(text: str, i: int, quote: str, escapes: bool, escape: str = '\\', multiline: bool = False) -> int:
@@ -463,7 +492,20 @@ class Lexer:
                 return m.start()
             i = m.start() + 2          # an escaped character
 
-    def _scan_interpolated(self, text: str, i: int, quote: str) -> int:
+    def _opens_the_next(self, text: str, end: int, quote: str) -> bool:
+        """A string of several lines ended at `end` with a quote that opens another one: `"hello` closes nothing."""
+        if end >= len(text):
+            return text[-1] != quote
+        if self.config.shell_escapes and quote == '"':
+            return False                      # `"a"b` is one word
+        if text[end] == quote:
+            # In PowerShell `''` is a quote inside the string.
+            return not self.config.dash_words and text[end - 2] in '=([{, '      # `x = ""`: the first quote of an empty string
+        if self.config.r_raw_strings and text[end - 2] == '#' and quote == "'":
+            return True                       # `#' @param x`: R documentation
+        return text[end].isalnum() or text[end] in self._string_contents
+
+    def _scan_interpolated(self, text: str, i: int, quote: str, nested_in: int = 0) -> int:
         """A string whose `${...}` / `$(...)` hold code, possibly with quotes of their own."""
         cfg = self.config
         n = len(text)
@@ -473,19 +515,28 @@ class Lexer:
                 return n
             i = stop.start()
             ch = text[i]
+            if ch == '\n':
+                if quote in cfg.multiline_quotes:
+                    i += 1
+                    continue
+                return i                      # unclosed: it stops at the end of its line
             if ch == cfg.escape_char:
                 i += 2
                 continue
             if ch == quote:
                 return i + 1
             opener = next((o for o in cfg.interpolation if text.startswith(o, i)), None)
-            if opener:
+            if opener and len(self._missed) < _UNCLOSED_HOLES:
                 nested, close = '()' if '(' in opener else '{}'
                 depth = 1
                 i += len(opener)
                 while i < n and depth:
+                    if text[i] == cfg.escape_char or (text[i] == '$' and cfg.special_strings == 'ruby'):
+                        i += 2                # `${v#[\"\']}`, `#{$'}`
+                        continue
                     if text[i] in '"\'' and text[i] in cfg.quotes:
-                        i = (self._scan_interpolated(text, i + 1, text[i]) if text[i] not in self._not_interpolated
+                        i = (self._scan_interpolated(text, i + 1, text[i], nested_in + 1)
+                             if text[i] not in self._not_interpolated and nested_in < _UNCLOSED_HOLES
                              else self._scan_string(text, i + 1, text[i], escapes=text[i] in cfg.plain_quotes,
                                                     multiline=text[i] in cfg.multiline_quotes))
                         continue
@@ -494,6 +545,8 @@ class Lexer:
                     elif text[i] == close:
                         depth -= 1
                     i += 1
+                if depth:
+                    self._missed.append(i)
                 continue
             i += 1
         return n
@@ -558,12 +611,12 @@ class Lexer:
         return n
 
     @staticmethod
-    def _scan_regex(text: str, i: int) -> int:
-        n = len(text)
+    def _scan_regex(text: str, i: int, multiline: bool = False) -> int:
+        n = min(len(text), i + _REGEX_LENGTH) if multiline else len(text)
         in_class = False
         while i < n:
             ch = text[i]
-            if ch == '\n':
+            if ch == '\n' and not multiline:
                 return -1
             if ch == '\\':
                 i += 2
@@ -608,6 +661,7 @@ def _blank_outside_php(text: str) -> str:
     out = []
     i = 0
     inside = False
+    missed: list[int] = []
     n = len(text)
     while i < n:
         if not inside:
@@ -620,7 +674,7 @@ def _blank_outside_php(text: str) -> str:
             i = m.end()
             inside = True
         else:
-            end = _find_php_close(text, i)
+            end = _find_php_close(text, i, missed)
             out.append(text[i:end])
             if end >= n:
                 break
@@ -630,7 +684,7 @@ def _blank_outside_php(text: str) -> str:
     return ''.join(out)
 
 
-def _find_php_close(text: str, i: int) -> int:
+def _find_php_close(text: str, i: int, missed: list) -> int:
     n = len(text)
     while i < n:
         ch = text[i]
@@ -638,7 +692,7 @@ def _find_php_close(text: str, i: int) -> int:
             i = Lexer._scan_string(text, i + 1, ch, escapes=True, multiline=True)
             continue
         if ch == '<':
-            i = special_string_end('php', text, i, None) or i + 1
+            i = special_string_end('php', text, i, None, missed) or i + 1
             continue
         if text.startswith('//', i) or (ch == '#' and not text.startswith('#[', i)):
             nl = text.find('\n', i)

@@ -34,6 +34,15 @@ class RubyTest(unittest.TestCase):
         self.check('    a =\n      if x\n        1\n      else\n        2\n      end', (2, 2))
         self.check('    a = \\\n      if x\n        1\n      end', (2, 1))
 
+    def test_a_setter_may_have_a_space_before_its_parameter(self):
+        source = 'class A\n  def size= value\n    @size = value\n  end\n  def twice = 2\n  def f\n    1\n  end\nend\n'
+        self.assertEqual(functions('.rb', source), {'size=': (2, 4, 1, 0, 1), 'twice': (5, 5, 1, 0, 0),
+                                                    'f': (6, 8, 1, 0, 0)})
+
+    def test_the_do_of_a_loop_whose_condition_takes_two_lines(self):
+        self.check('    until a ||\n          b do\n      c\n    end', (3, 2))
+        self.check('    while a\n      b.each do |x|\n        c\n      end\n    end', (2, 1))
+
     def test_a_modifier_after_a_backslash_opens_nothing(self):
         self.check('    raise Foo, "x" \\\n      if y', (2, 1))
 

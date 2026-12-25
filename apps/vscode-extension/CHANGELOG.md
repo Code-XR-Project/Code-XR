@@ -464,6 +464,7 @@
   - Quotes and braces inside a string, a regular expression or a here-document no longer move the functions after it.
   - Classes, records and other types are counted whatever their modifiers, such as `private static class`, `public struct` or `final case class`.
   - Perl documentation (`=pod`) and Lua comments after code count as comment lines.
+  - A file that is being written keeps its functions: a quote, a comment or a brace without its other half no longer hides the rest of the file, and a very large or minified file no longer blocks Code-XR for minutes.
 
 #### Removed
 

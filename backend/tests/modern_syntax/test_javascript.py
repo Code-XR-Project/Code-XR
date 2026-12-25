@@ -25,6 +25,18 @@ class ArrowTest(unittest.TestCase):
         self.assertEqual(found('.ts', 'a.then((r) =>\n  r\n)\n'), [('(anonymous)', 1, 2, 1)])
         self.assertEqual([f.to_record()['nloc'] for f in measure('.ts', 'a.then((r) =>\n  r\n)\n')], [2])
 
+    def test_an_object_in_a_ternary_is_not_the_end_of_the_arrow(self):
+        self.assertEqual(found('.ts', 'const f = (a) =>\n  a\n    ? { b: 1 }\n    : a\n\nconst g = () => 1\n'),
+                         [('f', 1, 4, 1), ('g', 6, 6, 0)])
+
+    def test_a_comparison_is_not_the_start_of_type_arguments(self):
+        self.assertEqual(found('.js', 'i<n&&f.then((a)=>{b()})\nlist.every(o=>o<n||(()=>{throw 1})())\n'),
+                         [('(anonymous)', 1, 1, 1), ('(anonymous)', 2, 2, 1), ('(anonymous)', 2, 2, 0)])
+
+    def test_a_ternary_in_parentheses_is_not_an_optional_parameter(self):
+        self.assertEqual(found('.tsx', 'const x = { a: n > 2 ? (\n  b\n) : (\n  c.map((d) => e)\n) }\n'),
+                         [('(anonymous)', 4, 4, 1)])
+
     def test_an_arrow_in_each_branch_of_a_ternary(self):
         self.assertEqual(found('.ts', 'const t = c ?\n  (a) => 1 :\n  (b, d) => 2\n'),
                          [('(anonymous)', 2, 2, 1), ('(anonymous)', 3, 3, 2)])
