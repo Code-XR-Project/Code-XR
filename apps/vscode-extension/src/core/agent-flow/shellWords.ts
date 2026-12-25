@@ -88,10 +88,13 @@ function skipHereDocuments(text: string, newline: number, pending: readonly Here
     return at;
 }
 
+/** Longer than any list of names a person or an agent writes in braces. */
+const MAX_BRACED = 2000;
+
 /** `src/{a,b}.ts` is two words. One with a variable, or with more than a person types, stays as it is. */
 function expandBraces(word: string): string[] {
     let words = [word];
-    for (let round = 0; round < 4 && !word.includes('$'); round += 1) {
+    for (let round = 0; round < 4 && word.length <= MAX_BRACED && !word.includes('$'); round += 1) {
         const next = words.flatMap((one) => {
             const list = /^(.*?)\{([^{}]*,[^{}]*)\}(.*)$/s.exec(one);
             return list ? list[2].split(',').map((part) => list[1] + part + list[3]) : [one];
@@ -107,6 +110,8 @@ class ShellReader {
     private command: WrittenCommand = { words: [], outputs: [], groups: [] };
     private groups: readonly number[] = [];
     private groupCount = 0;
+    /** Parentheses that are open: past MAX_NESTING they are no groups of their own. */
+    private depth = 0;
     /** The first command of the list being read: a `&` at its end sends it all to the background. */
     private listStart = 0;
     /** The word has a `{` that no quote covers. */
@@ -156,10 +161,20 @@ class ShellReader {
         // `|&` pipes the errors too.
         const operator = /^(\|\||&&|\|&)/.exec(this.text.slice(this.i, this.i + 2))?.[0] ?? ch;
         if (operator === '&') { this.toBackground(); }
-        if (operator === '(') { this.groups = [...this.groups, this.groupCount += 1]; }
-        if (operator === ')') { this.groups = this.groups.slice(0, -1); }
+        if (operator === '(') { this.openGroup(); }
+        if (operator === ')') { this.closeGroup(); }
         if ('&();'.includes(operator)) { this.listStart = this.commands.length; }
         this.i += operator.length;
+    }
+
+    private openGroup(): void {
+        this.depth += 1;
+        if (this.depth <= MAX_NESTING) { this.groups = [...this.groups, this.groupCount += 1]; }
+    }
+
+    private closeGroup(): void {
+        if (this.depth <= MAX_NESTING) { this.groups = this.groups.slice(0, -1); }
+        this.depth = Math.max(0, this.depth - 1);
     }
 
     /** `cd server && npm start &`: a shell of its own runs the list. */

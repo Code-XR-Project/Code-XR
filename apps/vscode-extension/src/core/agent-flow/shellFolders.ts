@@ -36,14 +36,23 @@ const HOME_FOLDER = /^(\$HOME|\$\{HOME\}|\$env:(HOME|USERPROFILE)|%USERPROFILE%)
 /** The folder the shell is in. */
 const CURRENT_FOLDER = /^(\$\(pwd\)|\$`pwd`|\$PWD|\$\{PWD\})(?=[\\/]|$)/;
 
+/** No path is longer: `R=$R$R`, over and over, ends here. */
+const MAX_PATH = 4096;
+const MAX_EXPANDED = 16 * MAX_PATH;
+
 /** The variables a line has set so far whose value is written in it (`R=/work/app; cd $R`). */
 export class ShellVariables {
     private readonly values = new Map<string, string>();
 
     /** `word` with what is known in its place; what is not stays as it is written. */
     public expand(word: string, dir: string | null): string {
-        if (!/[$%]/.test(word)) { return word; }
-        const known = word.replace(/\$\{(\w+)\}|\$(\w+)/g, (written, braced, plain) => this.values.get(braced ?? plain) ?? written)
+        if (word.length > MAX_PATH || !/[$%]/.test(word)) { return word; }
+        let added = 0;
+        const known = word.replace(/\$\{(\w+)\}|\$(\w+)/g, (written, braced, plain) => {
+            const value = this.values.get(braced ?? plain);
+            added += value?.length ?? 0;
+            return added > MAX_EXPANDED ? written : value ?? written;
+        })
             .replace(HOME_FOLDER, '~').replace(PROJECT_FOLDER, FROM_START);
         return dir === null ? known : known.replace(CURRENT_FOLDER, dir ? under(`${FROM_START}/`, dir) : FROM_START);
     }
@@ -53,7 +62,7 @@ export class ShellVariables {
         for (const [name, value] of assignments(words, command)) {
             const known = value === null ? '$' : this.expand(value, dir);
             // A value with a space, a glob or something unknown in it names no path.
-            if (/[$\s*?]/.test(known)) { this.values.delete(name); } else { this.values.set(name, known); }
+            if (known.length > MAX_PATH || /[$\s*?]/.test(known)) { this.values.delete(name); } else { this.values.set(name, known); }
         }
     }
 }
@@ -97,7 +106,8 @@ function folderAfter(words: string[], folder: Folder): Folder {
 /** The folder a `cd` names, from `at`; null when nobody can know it. */
 function folderNamed(target: string, at: string | null): string | null {
     const path = /[$*%]/.test(target) ? undefined : pathsFrom(at, [target])[0];
-    return path === '.' ? '' : path ?? null;
+    if (path === undefined || path.length > MAX_PATH) { return null; }
+    return path === '.' ? '' : path;
 }
 
 /** The folder of every shell a line starts: the line's own, and one for each `(...)` and `... &`. */

@@ -5,7 +5,7 @@
  * most of what they look at. Pure.
  */
 import type { AgentStepKind } from './agentFlowModels';
-import { applyEffects, except, type FileEffects, noEffects } from './shellFileEffects';
+import { type FileEffects, LineEffects, noEffects } from './shellFileEffects';
 import { pathsFrom, under } from './shellFolders';
 import { simpleCommands, type SimpleCommand } from './shellWords';
 import { separateTestLogs } from './testCommands';
@@ -188,15 +188,11 @@ function gitCommand(args: string[]): NamedCommand {
 export function classifyShellCommand(command: string): ClassifiedCommand {
     const { commands, logs } = separateTestLogs(simpleCommands(command));
     const testLogs = unique(outputFiles(logs));
-    const effects = noEffects();
-    const used: string[] = [];
-    for (const part of commands) {
-        applyEffects(effects, effectsOf(part), used);
-        used.push(...except(filesUsed(part), [...effects.created, ...effects.redirected]));
-    }
-    if (effects.written.length + effects.created.length + effects.deleted.length > 0) {
-        effects.written.push(...testLogs);
-        return fileChange(effects);
+    const effects = new LineEffects();
+    for (const part of commands) { effects.add(effectsOf(part), filesUsed(part)); }
+    const { written, created, deleted } = effects;
+    if (written.length + created.length + deleted.length > 0) {
+        return fileChange([...written, ...testLogs], created, deleted);
     }
     if (testLogs.length > 0) { return { kind: 'execute', paths: testLogs }; }
     const primary = primaryCommand(commands);
@@ -259,10 +255,8 @@ function filesUsed({ words, dir }: SimpleCommand): string[] {
 }
 
 /** A command that changed files is a write: the files it names are its locations. */
-function fileChange(effects: FileEffects): ClassifiedCommand {
-    const created = unique(effects.created);
-    const deleted = unique(effects.deleted);
-    const result: ClassifiedCommand = { kind: 'write', paths: unique([...effects.written, ...deleted, ...created]) };
+function fileChange(written: string[], created: string[], deleted: string[]): ClassifiedCommand {
+    const result: ClassifiedCommand = { kind: 'write', paths: unique([...written, ...deleted, ...created]) };
     if (created.length > 0) { result.created = created; }
     if (deleted.length > 0) { result.deleted = deleted; }
     return result;
