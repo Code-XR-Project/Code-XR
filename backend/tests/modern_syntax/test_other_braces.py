@@ -93,6 +93,14 @@ class KotlinSwiftScalaDartTest(unittest.TestCase):
                  '    G(onTap: () { if (z) go(); }),\n  ]);\n}\n'
         self.assertEqual([f.max_nesting for f in measure('.dart', source)], [2])
 
+    def test_an_if_in_a_map_or_a_struct_nests_nothing_after_its_item(self):
+        source = "f(a) {\n  return post(headers: {\n    if (a) 'x': 1,\n    if (b) 'y': 2,\n    if (c) 'z': 3,\n  });\n}\n"
+        self.assertEqual([f.max_nesting for f in measure('.dart', source)], [1])
+        source = ('fn f(a: u8) X {\n  g(.{\n    .a = if (a) 1 else 2,\n    .b = if (b) 1 else 2,\n  });\n  return switch (a) {\n'
+                  '    1 => if (a) 1 else 2,\n    else => if (b) 1 else 2,\n  };\n}\n'
+                  'fn g(a: u8) void {\n  if (a) for (b, 0..) |c, i| if (c) h(i);\n}\n')
+        self.assertEqual([f.max_nesting for f in measure('.zig', source)], [2, 3])
+
     def test_kotlin_nullable_receivers_and_constructors(self):
         self.assertEqual(found('.kt', 'fun String?.orEmpty2(): String = this ?: ""\nfun f(): List<Int>?\nfun g(a: Int) { }\n'
                                       'class P(val a: Int) {\n  constructor(q: Int, r: Int) : this(q) { go() }\n}\n'),
