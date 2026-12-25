@@ -8,7 +8,9 @@ import { getLogger } from '../../platform/logging/sink';
 import {
     CODEXR_PYTHON_PACKAGES,
     CodeXRPythonPackage,
+    MINIMUM_PYTHON,
     getPinnedPythonRequirement,
+    isPythonNewEnough,
 } from './pythonPackageManifest';
 import { PARSER_DOWNLOAD_TIMEOUT_MS, parseParserDownload } from './parserDownload';
 import { resolveBackendScriptPath } from '../host/backendScriptPath';
@@ -584,18 +586,29 @@ export class VenvManager {
      */
     private async resolveSystemPython(): Promise<{ command: ExecutableCommand; version: string }> {
         const candidates = PythonEnvUtils.getSystemPythonCandidates();
+        const tooOld: string[] = [];
 
-        for (const candidate of candidates) {
+        for (const candidate of [...candidates, ...PythonEnvUtils.getVersionedPythonCandidates()]) {
             const version = await this.checkPythonVersion(candidate);
-            if (version) {
-                this.logInfo(`PYTHON_ENV: Using system Python launcher ${PythonEnvUtils.formatCommand(candidate)} (${version})`);
+            if (!version) {
+                continue;
+            }
+            const launcher = PythonEnvUtils.formatCommand(candidate);
+            if (isPythonNewEnough(version)) {
+                this.logInfo(`PYTHON_ENV: Using system Python launcher ${launcher} (${version})`);
                 return { command: candidate, version };
             }
+            this.logInfo(`PYTHON_ENV: ${launcher} is Python ${version}, too old for the analysis packages`);
+            tooOld.push(`${launcher} is ${version}`);
         }
 
+        const needed = `Python ${MINIMUM_PYTHON.join('.')} or newer`;
+        if (tooOld.length > 0) {
+            throw new Error(`The Python of this computer is too old: ${tooOld.join(', ')}. Please install ${needed}.`);
+        }
         const triedCommands = candidates.map(candidate => PythonEnvUtils.formatCommand(candidate)).join(', ');
         throw new Error(
-            `Python not found. Please install Python 3.7+ and ensure one of these launchers works: ${triedCommands}.`,
+            `Python not found. Please install ${needed} and ensure one of these launchers works: ${triedCommands}.`,
         );
     }
 
