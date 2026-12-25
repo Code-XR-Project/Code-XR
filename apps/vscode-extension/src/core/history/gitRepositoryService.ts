@@ -697,7 +697,7 @@ export class GitRepositoryService {
     }
 
     private isCommitSha(value: string): boolean {
-        return /^[0-9a-f]{40}$/i.test(value || '');
+        return /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(value || '');
     }
 
 }

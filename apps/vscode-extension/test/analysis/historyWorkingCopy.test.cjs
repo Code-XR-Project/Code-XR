@@ -153,6 +153,19 @@ test('names with a line break and a repository folder that ends in a space are r
     }
 }));
 
+test('a SHA-256 repository offers its history', () => withRepository(async ({ base, repo, service }) => {
+    fs.writeFileSync(path.join(repo, 'a.py'), 'a = 1\n');
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '--quiet', '-m', 'one');
+    git(repo, 'tag', 'v1');
+    const { sources } = await service().listReferences();
+    assert.deepEqual(sources.map((source) => source.refType ?? source.kind), ['workingCopy', 'tag', 'commit']);
+    assert.equal((await service().listTimelineSources()).length, 1);
+    const head = await filesOfHead(repo, base);
+    assert.deepEqual(head.copied, { 'a.py': 'a = 1\n' });
+    assert.deepEqual(head.indexed, { 'a.py': 'a = 1\n' });
+}, '--object-format=sha256'));
+
 test('Git answers in English and never holds a lock the user needs', () => {
     const environment = gitOfflineEnvironment({ PATH: 'x', LANG: 'es_ES.UTF-8', LC_ALL: 'es_ES.UTF-8', LANGUAGE: 'es' });
     assert.equal(environment.LC_ALL, 'C', 'the messages of a partial clone are recognised by their English text');
