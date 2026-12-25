@@ -212,11 +212,13 @@ class ProjectImports:
 
     def _choose_package_files(self) -> dict[str, str]:
         """Folder -> the file that stands for its package: the one named like it, else the first one."""
+        modules = {folder: go_package_name(name) for name, folder in self._go_modules or ()}
         packages: dict[str, tuple[bool, str, str]] = {}
         for node_id, relative in self.path_by_node.items():
             if relative.endswith(".go") and not relative.endswith("_test.go"):
                 folder, name = posixpath.split(relative)
-                candidate = (name != f"{posixpath.basename(folder)}.go", name, node_id)
+                package = modules.get(folder, posixpath.basename(folder))
+                candidate = (name != f"{package}.go", name, node_id)
                 packages[folder] = min(packages.get(folder, candidate), candidate)
         return {folder: chosen[2] for folder, chosen in packages.items()}
 

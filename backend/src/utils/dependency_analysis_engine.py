@@ -871,7 +871,8 @@ def _resolve_targets(
     else:
         reached, automatic, names = {}, {}, names_by_family.get(language_family(importer), {})
     # In Go `errors.New` is of the imported package and not of the errors.go beside it.
-    packages = {go_package_name(reference) for reference in imported} if language == "Go" else set()
+    packages = {go_package_name(reference): files for reference, (files, _certain) in imported.items()} if language == "Go" else {}
+    names.update({name: files[0] for name, files in packages.items() if files and files[0] != source_id})
     taken = _names_taken(targets, imported, language)
     resolved: list[tuple[list[str], bool]] = []
     for relation, reference, *_rest in targets:

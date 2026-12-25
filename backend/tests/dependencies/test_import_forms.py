@@ -448,6 +448,15 @@ class NameTests(ImportFormsCase):
         }), {("web/app/pages/index.vue", "web/app/composables/useCart.ts", "call"),
              ("web/app/pages/index.vue", "web/utils/price.ts", "call")})
 
+    def test_the_package_in_the_first_folder_of_a_go_module(self):
+        """A library has its main package beside go.mod: it is the shop.go there, and `shop.Open()` is a call of it."""
+        files = {"go.mod": "module example.com/shop/v2\n", "admin.go": "package shop\n", "shop.go": "package shop\n",
+                 "cmd/main.go": 'package main\n\nimport "example.com/shop/v2"\n\nfunc main() {\n\tshop.Open()\n}\n'}
+        self.assertEqual(self.named(files), {("cmd/main.go", "shop.go", "call")})
+        self.assertEqual(self.graph(files)[0], {("cmd/main.go", "shop.go")})
+        del files["shop.go"]
+        self.assertEqual(self.named(files), {("cmd/main.go", "admin.go", "call")})
+
     def test_a_language_without_imports_between_neighbours_still_uses_names(self):
         self.assertEqual(self.named({"Cart.java": "class Cart {}\n", "cart.sh": "", "A.java": "class A { void f() { Cart.total(); } }\n"}),
                          {("A.java", "Cart.java", "call")})
