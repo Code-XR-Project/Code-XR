@@ -367,3 +367,25 @@ test('after a failed run, a file deleted before it and written again during it i
   await flush();
   assert.deepEqual(batches[1].changedFiles, ['a.ts']);
 });
+
+test('the view is not told again when the data of another mode is there', () => {
+  const coordinator = new AnalysisRefreshCoordinator();
+  const told = [];
+  coordinator.changeActiveMode('session', 'single');
+  coordinator.onStateChanged('session', ({ mode, hasUsableSnapshot }) => told.push([mode, hasUsableSnapshot]));
+  coordinator.setSnapshotAvailable('session', 'dependency-graph', true);
+  coordinator.changeActiveMode('session', 'dependency-graph');
+  assert.deepEqual(told, [['dependency-graph', true]], 'straight to the new one');
+  coordinator.setSnapshotAvailable('session', 'dependency-graph', false);
+  assert.deepEqual(told.at(-1), ['dependency-graph', false], 'the one on show is told');
+});
+
+test('an export of a mode that is not on show ends when its data comes', async () => {
+  const coordinator = new AnalysisRefreshCoordinator();
+  coordinator.registerHandler('session', 'dependency-graph', async () => {});
+  coordinator.changeActiveMode('session', 'single');
+  const exported = coordinator.forceRefreshModeAndWait('session', 'dependency-graph', 2000);
+  await flush();
+  coordinator.setSnapshotAvailable('session', 'dependency-graph', true);
+  assert.equal((await exported).mode, 'single');
+});

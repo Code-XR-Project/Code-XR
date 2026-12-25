@@ -500,6 +500,7 @@
   - Tests run through a pipe (`npm test | tail`) no longer always count as passed: the result is the one they print, or "unknown" ([#1438](https://github.com/Code-XR-Project/Code-XR/issues/1438)).
   - A lint or a build that fails in the same line as the tests no longer counts as failed tests ([#1442](https://github.com/Code-XR-Project/Code-XR/issues/1442)).
   - The metrics of a session closed in the middle of a turn count the time of that turn (#1438).
+- **Changing analysis**: the scene goes straight to the one you pick, without showing the one before again, and the classic chart no longer comes back at a giant size after a reload or for a guest who joined during another analysis ([#1448](https://github.com/Code-XR-Project/Code-XR/issues/1448)).
 - **Agent Flow, turn cards**: a card you opened stays while the agent goes on working, until the next step or its X (#1442).
 - **Agent Flow, renamed folders**: a folder renamed before you open the session is no longer drawn inside itself ([#1439](https://github.com/Code-XR-Project/Code-XR/issues/1439)).
 - **Agent Flow, small projects**: files in the root folder are no longer shown as outside the analysis ([#1419](https://github.com/Code-XR-Project/Code-XR/issues/1419)).

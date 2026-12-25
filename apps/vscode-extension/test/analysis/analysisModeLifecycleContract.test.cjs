@@ -382,3 +382,17 @@ test('the selector panel grows with its options: none of them, nor a disabled on
   const headline = children.find(child => child.attributes['data-codexr-mode-selector-status']);
   assert.ok(y(headline) < height / 2 && y(headline) > y(options[0]), 'the headline stays inside the top, above the first option');
 });
+
+test('a classic chart left before it was fitted to the table does not come back at its raw size', async () => {
+  const { runtime, chart } = bootClassicScene();
+  runtime.register('project-evolution', { activate: () => true, deactivate() {} });
+  const containment = { normalized: false };
+  chart.components = { 'codexr-chart-containment': containment };
+  chart.object3D.scale.set(1.5, 1.5, 1.5);
+  await runtime.changeAnalysis('project-evolution');
+  containment.normalized = true;
+  chart.object3D.scale.set(0.2, 0.2, 0.2);
+  await runtime.changeAnalysis('single');
+  await tick(20);
+  assert.equal(chart.object3D.scale.x, 0.2);
+});

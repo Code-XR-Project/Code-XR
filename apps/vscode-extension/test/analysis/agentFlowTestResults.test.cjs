@@ -46,7 +46,7 @@ test('a line that fails does not say that its tests did', () => {
     assert.deepEqual(resultOf('npm test && npm run lint', 'Exit code 1\nℹ pass 1\nℹ fail 0\n2 problems', true), ['pass', 'pass']);
     assert.deepEqual(resultOf('npm run build && npm test', 'Exit code 2\nerror TS2322', true), ['unknown', 'unknown']);
     assert.deepEqual(resultOf('npm run build && npm test', 'Exit code 1\nℹ fail 2', true), ['fail', 'fail']);
-    for (const command of ['cd a && npm test', 'npm test && echo ok', 'npm test && npm run test:e2e', 'npm run build; npm test']) {
+    for (const command of ['cd a && npm test', 'npm test && echo ok', 'npm test && npm run test:e2e', 'source .venv/bin/activate && pytest', 'mkdir -p out && npm test', 'npm run build; npm test']) {
         assert.equal(exitCodeSaysTests(command, 1), true, command);
     }
 });

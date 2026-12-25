@@ -102,7 +102,7 @@ function setsPipefail(words: string[]): boolean {
 }
 
 /** Commands that nearly never are the one that failed in a line. */
-export const QUIET_COMMANDS = new Set(['cd', 'pushd', 'popd', 'echo', 'export', 'set', 'pwd', 'true', 'sleep', undefined]);
+export const QUIET_COMMANDS = new Set(['cd', 'pushd', 'popd', 'echo', 'export', 'set', 'pwd', 'true', 'sleep', 'mkdir', 'clear', 'source', '.', 'nvm', undefined]);
 
 /**
  * Whether the exit code of a line is that of its tests. After a pipe it is

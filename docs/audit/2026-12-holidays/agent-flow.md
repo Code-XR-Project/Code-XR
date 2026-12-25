@@ -199,6 +199,20 @@ A reviewer compared the scene with the data of 20 real transcripts (1,696 steps,
 | A turn card opened by hand closed when a new file came in a live session, and gave way to the card of the turn that ended | `run-agent-flow-harness.cjs --live` |
 | The "Turns" row of a building card was cut with no count | looked at in the code |
 
+## Round 11, the last one
+
+A reviewer checked the fixes of round 10 and drove the code common to all analyses on the real server, with a demo of 110 files and one or two pages: 26 rounds of random actions by two people always ended with both pages on the same analysis, chart, fields, cards and pins, and 32 round trips between analyses left geometries, textures and entities flat. `--director`, `--pointing`, `--live`, mode-cycle, panel-placement, containment and immersive pass. **Nothing important was found.** Three small faults were fixed:
+
+| What the person saw | Test |
+|---|---|
+| Picking an analysis flashed the one before for 0.2 s, and its data was asked for twice (#1448) | `analysisRefreshCoordinator.test.cjs` |
+| After a reload, or for a guest who joined, during another analysis, a Bars chart 42 m wide on going back to the classic one (#1448) | `analysisModeLifecycleContract.test.cjs` |
+| `source .venv/bin/activate && pytest` and `mkdir x && npm test` that failed gave `unknown` where the exit code is enough (#1442) | `agentFlowTestResults.test.cjs` |
+
+After the fix the same scripts show one change of analysis and no chart over 7.5 m, for the guest and for the page that reloads.
+
+With round 10 finding small things except one number, and round 11 nothing important, the area is closed.
+
 ## Open points of all rounds
 
 ### Suspicions, not reproduced
@@ -223,6 +237,8 @@ A reviewer compared the scene with the data of 20 real transcripts (1,696 steps,
 - The card of the hangar lists eight sub-agents at most, without a count of the rest.
 - An open "move function" card may go without a word when a live update moves the city.
 - A finished session whose only download fails is not asked for again until the room changes.
+- Two people within about 0.15 s: one opens "Analyses" while the other picks one, and both pages end on the selector (5 of 54 tries, reproduced).
+- One uncaught A-Frame error (`updateConfig` of an animation) in a random run of two pages, with no visible effect.
 
 ### Not verified in the cloud
 

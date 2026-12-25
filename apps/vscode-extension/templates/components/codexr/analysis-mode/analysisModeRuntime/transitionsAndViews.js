@@ -232,7 +232,11 @@
 
   function captureChartTransforms(chartIds) {
     return (chartIds || []).map(function (chartId) {
-      return captureElementTransform(root.document?.getElementById?.(chartId));
+      var element = root.document?.getElementById?.(chartId);
+      // A chart that was never fitted has only its raw size, several times the
+      // table: nothing to come back to (#1448).
+      if (element?.components?.['codexr-chart-containment']?.normalized === false) { return null; }
+      return captureElementTransform(element);
     }).filter(Boolean);
   }
 
