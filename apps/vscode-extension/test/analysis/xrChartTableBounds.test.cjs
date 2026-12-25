@@ -268,6 +268,16 @@ test('a chart that keeps its shape is hidden all the same when its source has no
     assert.deepEqual(asked, [0], 'only the empty one is worked out again');
 });
 
+test('the table says that an empty chart has no data, also when somebody waits for that chart by name', () => {
+    const { sandbox, testing } = loadSandbox();
+    const { chart, containment } = containedChart(sandbox, []);
+    containment.enterEmptyState('test', 1);
+    sandbox.document = { getElementById: (id) => (id === 'chart' ? chart : null), querySelector: () => null, querySelectorAll: () => [chart] };
+    assert.equal(testing.buildActiveContainmentDiagnostics().message, 'No files to show for this mapping.');
+    assert.equal(testing.buildActiveContainmentDiagnostics(['chart']).message, 'No files to show for this mapping.');
+    assert.equal(testing.buildActiveContainmentDiagnostics('chart').message, 'No files to show for this mapping.');
+});
+
 test('the boats tree starts at the analysed folder, not at the root of the disk (night 11-dic)', () => {
     // A folder analysis splits each row's absolute filePath: /home/ana/proj
     // grew a district for home and ana, two empty terraces under the city.

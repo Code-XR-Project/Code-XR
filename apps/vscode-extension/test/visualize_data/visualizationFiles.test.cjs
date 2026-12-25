@@ -62,6 +62,7 @@ test('the page of a visualization finds every script it loads, and the fields of
         const config = controllerOf(target);
         assert.deepEqual(config.dimensions.map(({ id, currentField }) => [id, currentField]), [['x_axis', 'city'], ['height', 'people']]);
         assert.deepEqual(config.dimensions[1].fields, ['people']);
+        assert.equal(config.chartEntityId, 'chart', 'and not the entity with its rows, which never becomes a chart to wait for');
     });
 });
 
