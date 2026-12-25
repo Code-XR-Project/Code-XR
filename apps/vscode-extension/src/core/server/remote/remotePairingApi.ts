@@ -204,6 +204,10 @@ export class RemotePairingApi {
             sendErrorResponse(res, 401, 'This code is no longer valid. Ask the host for a new one.');
             return;
         }
+        if (code === 'pairing-address-changed') {
+            sendErrorResponse(res, 409, 'Your network changed since you asked. Ask to enter again.');
+            return;
+        }
         if (code === 'pairing-attempts-exceeded') {
             sendErrorResponse(res, 429, 'Pairing attempts exceeded');
             return;

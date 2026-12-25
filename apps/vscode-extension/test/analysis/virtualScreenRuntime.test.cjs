@@ -170,7 +170,7 @@ test('virtual screen runtime includes WebRTC broadcasting primitives and shared-
     // CollaborationSessionApi module.
     assert.match(sessionApiSource, /CollaborationProfileManager/);
     assert.match(sessionApiSource, /roomId: `codexr-session:\$\{activeServerId\}`/);
-    assert.match(httpServerSource, /new CollaborationRoomServer\(server, '\/codexr-room'/);
+    assert.match(httpServerSource, /new CollaborationRoomServer\(server, ROOM_PATH/);
     assert.match(httpServerSource, /ScreenBroadcastSignalingServer/);
     assert.match(httpServerSource, /new ScreenBroadcastSignalingServer\(/);
 });

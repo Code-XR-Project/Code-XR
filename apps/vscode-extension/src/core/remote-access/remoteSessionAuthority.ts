@@ -94,9 +94,11 @@ const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const BROWSER_TOKEN_TTL_MS = 2 * 60 * 1000;
 const BROWSER_IDENTITY_TTL_MS = 5 * 60 * 1000;
 const MAX_PAIRING_ATTEMPTS = 5;
-const MAX_PENDING_PER_ADDRESS = 3;
+/** An address may be a whole classroom's or company's. */
+const MAX_PENDING_PER_ADDRESS = 10;
 const MAX_PENDING_REQUESTS = 50;
-const MAX_IDENTITIES_PER_ADDRESS = 3;
+/** Every load of the invitation page takes one, so the oldest makes room: its page asks for another when it needs it (#1258). */
+const MAX_IDENTITIES_PER_ADDRESS = 10;
 const MAX_BROWSER_IDENTITIES = 50;
 
 export class RemoteSessionAuthority {
@@ -157,14 +159,12 @@ export class RemoteSessionAuthority {
     }): { identityToken: string; anonymousAlias: string; expiresAt: number } {
         this.cleanup();
         const invitationHash = this.requireInvitation(input.invitationToken);
-        if (this.browserIdentities.size >= MAX_BROWSER_IDENTITIES) {
-            throw new Error('too-many-pairing-requests');
-        }
-        const identitiesForAddress = Array.from(this.browserIdentities.values()).filter(
-            (identity) => identity.remoteAddress === input.remoteAddress,
-        ).length;
-        if (identitiesForAddress >= MAX_IDENTITIES_PER_ADDRESS) {
-            throw new Error('too-many-pairing-requests');
+        const identities = Array.from(this.browserIdentities.values());
+        const ofAddress = identities.filter((identity) => identity.remoteAddress === input.remoteAddress);
+        const oldest = ofAddress.length >= MAX_IDENTITIES_PER_ADDRESS ? ofAddress[0]
+            : identities.length >= MAX_BROWSER_IDENTITIES ? identities[0] : null;
+        if (oldest) {
+            this.browserIdentities.delete(oldest.hash);
         }
         const anonymousAlias = this.anonymousNames.next(input.language);
         const identityToken = this.randomToken(24);
@@ -302,7 +302,7 @@ export class RemoteSessionAuthority {
             throw new Error('pairing-expired');
         }
         if (remoteAddress && request.remoteAddress !== remoteAddress) {
-            throw new Error('invalid-pairing-code');
+            throw new Error('pairing-address-changed');
         }
         // A burnt code stays dead even if the right digits arrive later: the
         // host must issue a new one.

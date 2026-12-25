@@ -377,7 +377,6 @@ test('launcher: the key behaviours, stated outright', () => {
         host: '0.0.0.0',
         staticRoot: '<fixture>/scene',
         enableCors: true,
-        allowedOrigins: ['*'],
         mainFile: 'index.html',
         extensionContext: '<extensionContext>',
         analysisSessionId: 'analysis-1',

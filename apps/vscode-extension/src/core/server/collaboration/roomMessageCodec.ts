@@ -26,15 +26,28 @@ export function parseMessage(raw: RawData, peer?: CollaborationPeer): Collaborat
 
 export function send(peer: CollaborationPeer, payload: Record<string, unknown>): void {
     if (peer.socket.readyState === WebSocket.OPEN) {
-        peer.socket.send(peer.guestView ? peer.guestView.message(payload) : JSON.stringify(payload));
+        peer.socket.send(messageText(peer, payload));
     }
 }
 
-export function sendError(peer: CollaborationPeer, code: string, message: string): void {
+/** A message as `peer` gets it. */
+export function messageText(peer: CollaborationPeer, payload: Record<string, unknown>): string {
+    return peer.guestView ? peer.guestView.message(payload) : JSON.stringify(payload);
+}
+
+/** A message written already, for one of several peers. */
+export function sendText(peer: CollaborationPeer, text: Buffer): void {
+    if (peer.socket.readyState === WebSocket.OPEN) {
+        peer.socket.send(text, { binary: false });
+    }
+}
+
+/** `messageType`: the message refused, for the panel that sent it (`onRefused` of the page's client). */
+export function sendError(peer: CollaborationPeer, code: string, message: string, messageType?: string): void {
     send(peer, {
         type: 'error',
         roomId: peer.roomId || undefined,
-        payload: { code, message },
+        payload: { code, message, ...(messageType ? { messageType } : {}) },
     });
 }
 
