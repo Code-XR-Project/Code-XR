@@ -158,6 +158,7 @@ async function openPage(browser, url, options = {}) {
     await page.addInitScript(installFakeScreen);
     if (options.initScript) { await page.addInitScript(options.initScript); }
     await page.goto(url, { waitUntil: 'domcontentloaded' });
+    if (options.beforeVoice) { await page.evaluate(options.beforeVoice); }
     await page.addScriptTag({ url: '/test/manual/assembled/codexrVoiceRuntime.js' });
     await page.waitForFunction(() => window.CodeXRVoiceRuntime?.getState().mounted === true, null, { timeout: 10000 });
     page.voiceErrors = errors;
@@ -329,6 +330,42 @@ async function runAgentScenario(browser, server) {
     // The chat closes: the microphone goes with it.
     await page.evaluate(() => { window.__chat.agents = []; });
     await page.waitForSelector('[data-codexr-voice="mic"]', { state: 'hidden', timeout: 8000 });
+    assert.deepEqual(page.voiceErrors, [], 'no page errors');
+    await page.close();
+}
+
+/** #1445: the setting is about the AI chat; the people of the room go on talking. */
+async function runVoiceOffInCompanyScenario(browser, server) {
+    const page = await openScene(browser, server, { initScript: cleanSlate, agents: [CHAT], beforeVoice: () => {
+        const person = (peerId) => ({ peerId, displayName: peerId, microphone: 'off' });
+        const room = { connectionStatus: 'connected', peerId: 'me', participants: [person('me'), person('Ana')] };
+        window.__room = room;
+        const client = { getState: () => room, onBinary() {}, onMessage: () => () => undefined, sendMessage: () => true, sendBinary: () => true };
+        window.CodeXRCollaborationRuntime = { getClient: () => client, STATE_CHANGED_EVENT: 'codexr-room-changed' };
+        const settings = document.createElement('script');
+        settings.type = 'application/json';
+        settings.id = 'codexr-scene-preferences';
+        settings.textContent = '{"voice":{"enabled":false}}';
+        document.body.appendChild(settings);
+    } });
+    const settings = (voice) => page.evaluate((payload) => window.CodeXRVoiceRuntime.__testing.onHostPreferences(payload), { voice });
+    const microphone = () => page.evaluate(() => window.CodeXRRoomVoice.microphone().state);
+    await page.waitForSelector('[data-codexr-voice="mic"]', { state: 'visible', timeout: 6000 });
+    await page.keyboard.press('m');
+    await page.waitForFunction(() => window.CodeXRRoomVoice.microphone().state === 'on', null, { timeout: 5000 });
+    await sleep(500);
+    assert.deepEqual(await page.evaluate(() => [window.CodeXRVoiceRuntime.getState().available, window.__chat.statusCalls]), [false, 0], 'the chat is neither offered nor asked for');
+    await settings({ enabled: true });
+    await page.waitForFunction(() => window.CodeXRVoiceRuntime.getState().available, null, { timeout: 6000 });
+    await settings({ enabled: false });
+    assert.equal(await microphone(), 'on', 'the others still hear this person');
+    assert.equal(await page.evaluate(() => window.CodeXRVoiceRuntime.getState().available), false);
+    // Alone, nobody is left to hear the microphone.
+    await page.evaluate(() => { window.__room.participants.pop(); document.dispatchEvent(new Event('codexr-room-changed')); });
+    await page.waitForSelector('[data-codexr-voice="mic"]', { state: 'hidden', timeout: 3000 });
+    await settings({ enabled: true });
+    await settings({ enabled: false });
+    assert.notEqual(await microphone(), 'on');
     assert.deepEqual(page.voiceErrors, [], 'no page errors');
     await page.close();
 }
@@ -596,7 +633,7 @@ async function main() {
     const server = await startStaticServer(projectRoot);
     const browser = await launchHarnessChromium(chromium);
     try {
-        for (const scenario of [runNoAgentScenario, runAgentScenario, runTwoChatsScenario, runUnsupportedScenario, runLocalSpeechScenario, runBraveScenario, runSpokenPromptScenario, runVoiceOfferScenario]) {
+        for (const scenario of [runNoAgentScenario, runAgentScenario, runVoiceOffInCompanyScenario, runTwoChatsScenario, runUnsupportedScenario, runLocalSpeechScenario, runBraveScenario, runSpokenPromptScenario, runVoiceOfferScenario]) {
             if (!only || scenario.name.includes(only)) { await scenario(browser, server); }
         }
     } finally {
