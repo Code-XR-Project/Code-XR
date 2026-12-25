@@ -56,11 +56,14 @@ Windows and macOS windows, a real headset and a real Claude Code account.
 | #1312 | On macOS, the chime of a finished chat stayed silent after a call | none: it needs a Mac |
 | #1333 | A file changed on disk closed the Explorer's name box, and the name was lost; a folder clicked twice quickly listed its files twice | `syncChildren.test.ts`; a real browser, before and after |
 | #1333 | A queued message being edited lost its text when the queue changed | a real browser, before and after |
+| #1343 | A review comment being typed was lost when its tab was left or a turn ended | a real browser, before and after |
 
 ### Numbers
 
 | What | Data | Before | After |
 |---|---|---|---|
+| Search (#1343) | 2,000 files, 20,000 matches | 60.7 s, frozen | 3.0 s |
+| | 200 files, 1,000 matches | 509 ms | 170 ms |
 | Prompt back after Ctrl+C | `yes` for 20 s, real window | 16,735 ms | 339 ms |
 | Output of an agent's command | 100 MB | 2,325 ms of CPU | 436 ms |
 | Command that leaves a program behind | the program lives 6 s | 6,007 ms | 256 ms |
