@@ -46,7 +46,8 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 # 7: the names that a script takes from its imports are a target of their own.
 # 8: `super` in a module written inside a file of Rust is that file.
 #    And a base type that its own file declares is no target.
-CACHE_VERSION = 8
+# 9: `#import` of Objective-C, `mod:f()` of Erlang.
+CACHE_VERSION = 9
 
 CAPABILITIES = {
     language: {
@@ -68,6 +69,7 @@ _NOT_JS_IMPORT = r'(?!type\b|typeof\b)(?![^\n]*\bfrom\s*[\'"])'
 # is read again from each of them and stops the analysis of the whole project.
 IMPORT_PATTERNS = [
     ("include", re.compile(r'(?m)^[^\S\n]*#\s*include\s*[<"]([^>"]+)[>"]')),
+    ("import", re.compile(r'(?m)^[^\S\n]*#\s*import\s*[<"]([^>"\n]+)[>"]')),     # Objective-C
     ("import", re.compile(r'(?m)^[^\S\n]*(?:from\s+([\w.]+)\s+import|import\s+' + _NOT_JS_IMPORT + r'(?:static\s+)?([\w.]+))')),
     ("import", re.compile(
         r'(?m)^[^\S\n]*import(?:\s+|\s(?:[\w.*{},]|[^\S\n]|' + NOT_THE_NEXT_IMPORT + r')+\sfrom\s+)[\'"]([^\'"]+)[\'"]')),
@@ -158,6 +160,8 @@ CALL_KEYWORDS = {
     "instanceof", "void", "delete", "throw", "raise", "foreach", "until", "unless",
     "library", "source", "requireNamespace",
 }
+# `cowboy_req:reply(`: the module is the file of that name.
+_ERLANG_REMOTE_CALL = re.compile(r"(?<![\w:?#@'])([a-z][\w@]*:)[a-z][\w@]*[ \t]*\(")
 # `def f(`, `function f(`, `fn f(`... are definitions, not calls.
 DEFINITION_PREFIX = re.compile(r'\b(?:def|function|func|fn|fun|sub|proc|method)\s+$')
 
@@ -225,7 +229,7 @@ def _extract_structured_targets(language: str, text: str) -> tuple[bool, list[tu
         return False, []
 
 
-_REQUIRE_PATTERN = IMPORT_PATTERNS[3]
+_REQUIRE_PATTERN = IMPORT_PATTERNS[4]
 # Forms that only mean an import in their own language.
 _JS_IMPORTS = [
     ("import", re.compile(
@@ -345,6 +349,9 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
                 if normalized and not (language == "PHP" and normalized.endswith("\\")):     # of `use A\{B, C}`
                     confidence = "exact" if kind in {"import", "include", "require"} else "probable"
                     yield kind, normalized, confidence, match.start()
+    for match in _ERLANG_REMOTE_CALL.finditer(text) if language == "Erlang" else ():
+        if not is_commented(match.start()):
+            yield "call", match.group(1), "ambiguous", match.start()
     for match in CALL_PATTERN.finditer(text):
         value = match.group(1)
         head, leaf = value.split(".", 1)[0], value.rsplit(".", 1)[-1]
@@ -940,6 +947,9 @@ def _resolve_targets(
             resolved.append(imported[reference])
         elif relation != "call" and is_file_name(reference, importer):     # GDScript: extends "res://base.gd"
             resolved.append(project.files_of(reference, importer))
+        elif reference.endswith(":"):
+            target_id = names.get(reference[:-1])
+            resolved.append(([target_id] if target_id else [], True))
         else:
             target_id = _first_match(reference, names)
             name = reference.split(".", 1)[0]

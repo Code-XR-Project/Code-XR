@@ -592,5 +592,34 @@ class WholePackageTests(ImportFormsCase):
         }, "App/Program.cs"), {"Models/All.cs", "Setup/Extensions.cs", "Shop"})      # Shop.Web is not in the folder
 
 
+class OtherLanguagesTests(ImportFormsCase):
+    """How Objective-C, Erlang, Godot, Fortran, Scala and Solidity name other files."""
+
+    def edges(self, files):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in files.items():
+                target = Path(folder, name)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text, encoding="utf-8")
+            result = analyze_dependencies(folder, recursive=True)
+        names = {node["id"]: node.get("relativePath") or node["label"] for node in result["nodes"]}
+        return {(names[edge["source"]], names[edge["target"]], edge["kind"]) for edge in result["edges"]}
+
+    def test_an_import_of_objective_c(self):
+        self.assertEqual(self.graph({"Cart.h": "#import <Foundation/Foundation.h>\n", "Kit/Item.h": "", "Old.h": "",
+                                     "Cart.m": '#import "Cart.h"\n# import <Kit/Item.h>\n// #import "Old.h"\n'}),
+                         ({("Cart.h", "Foundation"), ("Cart.m", "Cart.h"), ("Cart.m", "Kit/Item.h")}, {"Foundation"}))
+
+    def test_a_call_of_erlang_names_its_module(self):
+        self.assertEqual(self.edges({
+            "src/app.erl": "-module(app).\nstart(X) -> store:get(X), lists:map(X), app:stop(), ?MODULE:stop().\n%% old:get()\n",
+            "src/store.erl": "-module(store).\nget(X) -> X.\n", "src/old.erl": "-module(old).\n",
+        }), {("src/app.erl", "src/store.erl", "call")})
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
 if __name__ == "__main__":
     unittest.main()
