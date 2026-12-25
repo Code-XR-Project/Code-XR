@@ -111,6 +111,26 @@ Tried without a new failure:
 - 637 prompts in 80 s with the scene open: 62 ms each at the median, memory from 177 to 290 MB (it holds the chat's history), 12 MB on disk.
 - A real Claude Code 2.1.358 with a cut-short set-up: it asks again, analyses, takes sentences before and after `/clear`, and `/code-xr` commands make no model request.
 
+An independent review of round 5 proved four cases with files over 2 MB in `turn` (#1328), fixed: none was kept for a chat that started in the middle of a merge with one in conflict, or after a folder became a file; one written again unchanged was told as changed; and in a project that is a subfolder of its repository they were still copied (40 files of 10 MB: 12.2 s and 400 MB before, 0.13 s and 18 KB now).
+
+## Round 6: a real two-hour chat, a real Codex and a real Gemini
+
+Codex 0.180 and the Gemini CLI 0.74 ran against a local stand-in of their model.
+
+| Issue | What the user saw | Test |
+|---|---|---|
+| #1370 | Agent Flow left out the `cd` of a shell line: buildings in the wrong folder or of files outside the project, and wrong names for Claude. In a real chat, 72 of the 96 files of its turn were wrong; now none | `agentFlowCore` |
+| #1372 | The commands of a line had no order: `mv Foo.ts tmp.ts && mv tmp.ts foo.ts` left `tmp.ts` standing (found by the Agent Flow audit) | `agentFlowCore` |
+| #1371 | A project opened through a link had no chats (found by the Agent Flow audit) | `agentTraceReaders` |
+| #1379 | `/prompts:code-xr` no longer exists in Codex: nothing could be started from it. The command is `$code-xr` now | `manifests` |
+| #1380 | Codex chats had false turns and no MCP planets, and a sub-agent could take the place of the chat | `agentTraceReaders` |
+
+Tried without a new failure:
+
+- Gemini: the extension is linked, `/code-xr` analyses, opens and stops.
+- Codex and Claude Code on one project: they share the scene, each `/code-xr` brings it to its own chat, and each is told when the turns are of the other one.
+- `/code-xr` from the installed plugin (marketplace and install, not `--plugin-dir`): Tab completion, scene and `/exit`, 0 model requests, no process left.
+
 ## Seen and not fixed
 
 - Two `codexr analyze` or `serve` from two terminals on one project make two scenes; `codexr stop` and `status` know only the last one. The first ends with Ctrl+C.
@@ -119,15 +139,19 @@ Tried without a new failure:
 - Codex chats older than about 60 days with activity are not listed.
 - Right after `/clear`, the scene shows "/clear" as the name of the chat until its first message.
 
+- `get_agent_turns` can miss what was written in the last second or two: Agent Flow reads the chat every 0.9 s.
+- What the sub-agents of Codex do is not drawn: each has a chat file of its own.
+
 ## For the maintainer to decide
 
+- The Gemini CLI keeps its chats now (`~/.gemini/tmp/<project>/chats/*.jsonl`), so Agent Flow could follow them. That is a new feature.
 - `/code-xr stop` ends the server of a suspended window (Ctrl+Z) after 10 s. It could leave it and only free the place.
 - `/code-xr stop` during an analysis waits for it to end. It could cancel it.
 - A `claude -p` run listens to the scene too, so a sentence can go to it.
 
 ## Not verified here
 
-Windows by hand (only GitHub's Windows jobs), a real microphone, a headset, and Codex and Gemini with a real account.
+Windows by hand (only GitHub's Windows jobs), a real microphone, a headset, and Codex and Gemini with a real account (only with a local stand-in of the model).
 
 ## Manual tests
 

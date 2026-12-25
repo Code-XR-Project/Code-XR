@@ -331,6 +331,7 @@
   - Agent Flow counts the commands of a line in their order: `mv Foo.ts tmp.ts && mv tmp.ts foo.ts` leaves one building (#1372).
   - The Codex command of Code-XR works again: it is `$code-xr` now, because Codex took its custom prompts out (#1379).
   - Agent Flow reads the chats of the current Codex as they are: one turn for each prompt, a planet for each MCP server, and no sub-agent among the chats (#1380).
+  - Without a scene open, Claude and Codex are told to ask for `/code-xr`, not only for VS Code (#1382).
 - **Server Configuration command and the Configure buttons** of a missing certificate: they ask for the mode and its files, and save them. They said that the configuration was updated and changed nothing.
 - **Guests from other networks are told that the session ended** however its server stops: also when its analysis is closed or launched again.
 - **Analysis settings** (#1241):
