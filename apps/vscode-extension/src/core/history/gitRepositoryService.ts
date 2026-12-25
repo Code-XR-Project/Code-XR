@@ -8,6 +8,7 @@ import {
     MAX_SINGLE_FILE_BYTES,
     MAX_SNAPSHOT_BYTES,
     planDirectorySnapshot,
+    relativeToTarget,
 } from './gitSnapshotPlan';
 import {
     GitBlobSource,
@@ -319,6 +320,25 @@ export class GitRepositoryService {
         return targetStat.isDirectory()
             ? this.materializeDirectory(repositoryRoot, source.commitSha, targetRelativePath, sourceDirectory, options.recursive !== false)
             : this.materializeFile(repositoryRoot, source.commitSha, targetRelativePath, destinationPath);
+    }
+
+    /**
+     * The target's files that Git stores with LF and the checkout has with
+     * CRLF, relative to the target ('' when the target is that file). See
+     * workingCopySizes.ts.
+     */
+    public async listCrlfCheckouts(): Promise<Set<string>> {
+        const repositoryRoot = await this.resolveRepositoryRoot();
+        const target = this.resolveTargetRelativePath(repositoryRoot);
+        const listing = await this.runGitBuffer(repositoryRoot, ['ls-files', '--eol', '-z', '--', target]);
+        const converted = new Set<string>();
+        for (const entry of listing.toString('utf8').split('\0')) {
+            const match = /^i\/lf\s+w\/(?:crlf|mixed)\s[^\t]*\t([\s\S]+)$/.exec(entry);
+            if (match) {
+                converted.add(relativeToTarget(target, match[1]));
+            }
+        }
+        return converted;
     }
 
     /** Deletes one revision's snapshot once its analysis is done (EVO-8). */

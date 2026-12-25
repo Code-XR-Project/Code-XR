@@ -8,6 +8,8 @@ import {
     GitRevisionExportRequest,
 } from './gitExportOptions';
 import { GitTimelineBlobAnalyzer } from './gitTimelineBlobAnalyzer';
+import { withRepositorySizes } from '../history/workingCopySizes';
+import { isRecord } from '../common/jsonRecord';
 import { VenvManager } from '../python-env/venvManager';
 import { resolveBackendScriptPath } from '../host/backendScriptPath';
 import { hostPathsFromContext, privateStorageRoot, type CoreContext } from '../host/hostPaths';
@@ -84,8 +86,10 @@ export async function exportGitRevisionData(
 
     const readWorkingCopyPayload = async (): Promise<unknown> => {
         try {
-            const raw = await fs.promises.readFile(path.join(destinationPath, 'data.json'), 'utf8');
-            return JSON.parse(raw);
+            const raw: unknown = JSON.parse(await fs.promises.readFile(path.join(destinationPath, 'data.json'), 'utf8'));
+            return Array.isArray(raw)
+                ? await withRepositorySizes(gitService, raw.filter(isRecord), session.targetPath, session.targetType || 'directory')
+                : raw;
         } catch {
             return undefined;
         }
