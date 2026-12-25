@@ -301,7 +301,10 @@
 - **The dependency graph of Code-XR joins each file with the ones it really imports**:
   - Python, JavaScript and TypeScript imports follow the rules of the language: packages, relative imports, `tsconfig.json` paths and workspaces. In Django, 3,539 of 9,053 imports were missing and 2,748 went to an unrelated file.
   - A C or C++ `#include` reaches the header it names, and an import never a file of another language.
-  - A call only reaches a file that the source imports, so sizes and cycles no longer count unrelated files.
+  - A call only reaches a file that the source can use: one that it imports, one behind its `index` file or package, or a neighbour of the same Go package. Sizes and cycles no longer count unrelated files.
+  - PHP imports are found by the namespace that each file declares, as Composer maps it, and Kotlin ones too.
+  - Aliases of Vite, webpack, Nuxt and SvelteKit (`@/`, `~/`, `$lib/`) and the `imports` of `package.json` reach their file.
+  - Lua modules with an `init.lua`, and Ruby libraries that have the name of a file of the project.
 - **The project evolution of a file or folder younger than its project** shows its own history: it had few frames, or none.
 - The Python environment of Code-XR is made also when pip is set to install for the user, and deleting it waits for a set-up in progress.
 - A Python process ended by the system in the middle of a movie, a comparison or an export is replaced at once, instead of after two minutes.

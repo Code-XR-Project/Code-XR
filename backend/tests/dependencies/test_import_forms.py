@@ -3,12 +3,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 UTILS = Path(__file__).resolve().parents[3] / "backend" / "src" / "utils"
 if str(UTILS) not in sys.path:
     sys.path.insert(0, str(UTILS))
 
 from dependency_analysis_engine import analyze_dependencies, analyze_file_dependencies  # noqa: E402
+from script_imports import _read_json  # noqa: E402
 
 
 class ImportFormsCase(unittest.TestCase):
@@ -227,6 +229,49 @@ class ModuleNameTests(ImportFormsCase):
             "packages/lib/src/money.ts", "packages/lib/src/index.ts", "packages/lib/src/tax.ts",
             "packages/web/src/lib/cart/index.tsx", "packages/web/src/late.ts", "packages/web/src/chunk.ts"})
 
+    def test_projects_that_reference_each_other_are_read_once(self):
+        """Following the references of the references read a repository of 8 packages for 17 s, and one of 12 for hours."""
+        count = 9
+        files = {}
+        for index in range(count):
+            others = ", ".join(f'{{"path": "../p{other}"}}' for other in range(count) if other != index)
+            files[f"packages/p{index}/tsconfig.json"] = f'{{"compilerOptions": {{"composite": true}}, "references": [{others}]}}'
+            files[f"packages/p{index}/a.ts"] = "import x from 'y';\n"
+        read = []
+
+        def counted(path):
+            read.append(path)
+            return {} if len(read) > 500 else _read_json(path)
+
+        with mock.patch("script_imports._read_json", counted):
+            self.graph(files)
+        self.assertLess(len(read), 100)
+
+    def test_the_aliases_of_a_tsconfig_that_only_lists_others(self):
+        self.assertEqual(self.edges_to({
+            "tsconfig.json": '{"files": [], "references": [{"path": "./tsconfig.node.json"}, {"path": "./tsconfig.app.json"}]}',
+            "tsconfig.app.json": '{"compilerOptions": {"paths": {"#ui/*": ["./src/ui/*"]}}, "include": ["src"]}',
+            "tsconfig.node.json": "{}", "src/main.ts": "import '#ui/button';\n", "src/ui/button.ts": "",
+        }, "src/main.ts"), {"src/ui/button.ts"})
+
+    def test_aliases_that_only_the_bundler_knows(self):
+        """Vite, webpack, Nuxt and SvelteKit, without a tsconfig.json; each application of a repository has its own."""
+        source = ("import App from '@/App.vue';\nimport '@/router';\nimport '~/store';\nimport { get } from '$lib/api.js';\n"
+                  "import H from '@components/Header';\nimport { x } from '@mui/material';\n")
+        app = {"main.js": source, "views/router.js": "", "App.vue": "", "router/index.js": "", "store.js": "", "lib/api.js": "",
+               "components/Header.vue": "", "material.js": ""}
+        files = {f"apps/{name}/src/{file}": text for name in "ab" for file, text in app.items()}
+        for name in "ab":
+            self.assertEqual(self.edges_to(files, f"apps/{name}/src/main.js"), {"@mui", *(
+                f"apps/{name}/src/{file}" for file in (
+                    "App.vue", "router/index.js", "store.js", "lib/api.js", "components/Header.vue"))})
+
+    def test_the_imports_of_a_package_json(self):
+        self.assertEqual(self.edges_to({
+            "package.json": '{"name": "shop", "imports": {"#lib/*": "./src/lib/*.js", "#db": {"node": "./src/db.js"}}}',
+            "src/main.js": "import '#lib/tax';\nimport '#db';\nimport '#other';\n", "src/lib/tax.js": "", "src/db.js": "",
+        }, "src/main.js"), {"src/lib/tax.js", "src/db.js", "#other"})
+
     def test_an_include_reaches_the_header_and_not_the_source_beside_it(self):
         files = {
             "src/server.c": '#include "sds.h"\n#include "util.h"\n#include "config.h"\n#include <string.h>\n#include <vector>\n',
@@ -247,6 +292,19 @@ class ModuleNameTests(ImportFormsCase):
             "app/Main.kt": "import okio.Buffer\nimport kotlin.jvm.JvmName\nimport okio.Sink\n",
             "lib/okio/Okio.kt": "", "lib/okio/Sink.kt": "", "build/jvm.kt": "",
         }, "app/Main.kt"), {"okio", "kotlin", "lib/okio/Sink.kt"})
+
+    def test_a_namespace_that_the_folders_do_not_repeat(self):
+        """Composer says that `Acme\\Shop` is src/, and a Kotlin project leaves the common root out of its folders."""
+        self.assertEqual(self.edges_to({
+            "src/Shop.php": ("<?php\nnamespace Acme\\Shop;\n\nuse Acme\\Shop\\Error\\Refused;\nuse Acme\\Shop\\Tax;\n"
+                             "use Other\\Shop\\Price;\n"),
+            "src/Error/Refused.php": "<?php\nnamespace Acme\\Shop\\Error;\n", "src/Tax.php": "<?php namespace Acme\\Shop;\n",
+            "tests/Tax.php": "<?php\nnamespace Acme\\Tests;\n", "src/Price.php": "<?php\nnamespace Acme\\Shop;\n",
+        }, "src/Shop.php"), {"src/Error/Refused.php", "src/Tax.php", "Other"})
+        self.assertEqual(self.edges_to({
+            "app/Main.kt": "package com.acme\n\nimport com.acme.data.Repo\nimport com.acme.data.Repo.Companion.open\nimport java.util.List\n",
+            "app/data/Repo.kt": "package com.acme.data\n", "app/List.kt": "package com.acme\n",
+        }, "app/Main.kt"), {"app/data/Repo.kt", "com", "java"})
 
     def test_rust_paths(self):
         source = ("use std::path::Path;\npub use crate::{\n    error::Error, // why\n    glob::{Glob as G, set::Set},\n};\n"
@@ -269,6 +327,29 @@ class ModuleNameTests(ImportFormsCase):
         self.assertEqual(self.edges_to({
             "lib/shop.rb": "require 'json'\nrequire 'shop/cart'\n", "lib/shop/cart.rb": "", "lib/shop/json.rb": "",
         }, "lib/shop.rb"), {"json", "lib/shop/cart.rb"})
+
+    def test_a_ruby_file_of_a_folder_is_not_a_library_with_its_name(self):
+        """`require 'json'` in lib/shop/json/encoder.rb is the library, not lib/shop/json.rb; `require_relative` is a path."""
+        self.assertEqual(self.edges_to({
+            "lib/shop/json/encoder.rb": "require 'json'\nrequire_relative 'decoder'\nrequire_relative '../tax'\nrequire 'shop/tax'\n",
+            "lib/shop/json.rb": "", "lib/shop/json/decoder.rb": "", "lib/shop/json/lib/decoder.rb": "", "lib/shop/tax.rb": "",
+        }, "lib/shop/json/encoder.rb"), {"json", "lib/shop/json/decoder.rb", "lib/shop/tax.rb"})
+
+    def test_a_lua_module_is_the_init_file_of_its_folder(self):
+        self.assertEqual(self.edges_to({
+            "lua/shop/init.lua": "", "lua/shop/cart/init.lua": "", "plugin/shop.lua": "",
+            "lua/shop/main.lua": "local a = require('shop')\nlocal b = require 'shop.cart'\n",
+        }, "lua/shop/main.lua"), {"lua/shop/init.lua", "lua/shop/cart/init.lua"})
+
+    def test_a_header_out_of_the_analysed_folder_is_not_another_with_its_name(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in {"config.h": "", "src/main.c": '#include "../config.h"\n#include "../sub/util.h"\n',
+                               "src/lib/config.h": "", "src/lib/sub/util.h": ""}.items():
+                Path(folder, name).parent.mkdir(parents=True, exist_ok=True)
+                Path(folder, name).write_text(text, encoding="utf-8")
+            result = analyze_dependencies(str(Path(folder, "src")), recursive=True)
+        names = {node["id"]: node.get("relativePath") or node["label"] for node in result["nodes"]}
+        self.assertEqual({names[edge["target"]] for edge in result["edges"]}, {"../config.h", "lib/sub/util.h"})
 
     def test_a_go_import_on_one_line_may_have_an_alias(self):
         self.assertEqual(self.edges_to({
@@ -301,6 +382,44 @@ class NameTests(ImportFormsCase):
             "app.ts": "import { Base } from './lib/base';\nimport path from 'path';\nclass A extends Base {}\n"
                       "class B extends Error {}\npath.join('a');\n",
         }), {("app.ts", "lib/base.ts", "inheritance"), ("app.ts", "Error", "inheritance")})
+
+    def test_a_name_taken_from_a_package_reaches_the_file_that_gives_it(self):
+        """`export * from './cart'` in an index.ts, an __init__.py that imports it, a Dart library that exports it."""
+        self.assertEqual(self.named({
+            "shop/index.ts": "export * from './cart';\nexport { tax } from './money';\nexport * from './url';\n",
+            "shop/cart.ts": "", "shop/url.ts": "", "shop/money/index.ts": "export * from './tax';\n", "shop/money/tax.ts": "",
+            "app.ts": ("import { Cart, tax as rate } from './shop';\nimport type { Url } from './shop';\n"
+                       "class A extends Cart {}\nCart.open(rate());\nurl('a');\n"),
+        }), {("app.ts", "shop/cart.ts", "inheritance"), ("app.ts", "shop/cart.ts", "call")})
+        self.assertEqual(self.named({
+            "shop/__init__.py": "from .cart import Cart\nfrom .list import ListView\n", "shop/cart.py": "", "shop/list.py": "",
+            "main.py": "from shop import Cart, ListView\nCart()\nlist(range(3))\n",
+        }), {("main.py", "shop/cart.py", "call")})
+        self.assertEqual(self.named({
+            "pubspec.yaml": "name: shop\n", "lib/shop.dart": "export 'src/base.dart';\n", "lib/src/base.dart": "",
+            "lib/main.dart": "import 'package:shop/shop.dart';\nclass A extends Base {}\n",
+        }), {("lib/main.dart", "lib/src/base.dart", "inheritance")})
+
+    def test_a_piece_of_a_dart_library_uses_its_names(self):
+        """What json_serializable and freezed write: `class _User implements User` is not of a package called User."""
+        files = {"lib/user.dart": "part 'user.g.dart';\nclass User {}\n",
+                 "lib/user.g.dart": "part of 'user.dart';\n\nclass _User implements User {}\nclass _Other extends User {}\n"}
+        self.assertEqual(self.named(files), {("lib/user.g.dart", "lib/user.dart", "inheritance")})
+        edges, externals = self.graph(files)
+        self.assertEqual(edges, {("lib/user.dart", "lib/user.g.dart"), ("lib/user.g.dart", "lib/user.dart")})
+        self.assertEqual(externals, set())
+
+    def test_the_files_of_a_go_package_and_what_nuxt_imports(self):
+        self.assertEqual(self.named({
+            "go.mod": "module example.com/shop\n", "main.go": 'package main\n\nimport "errors"\n\nfunc main() {\n'
+                                                              "\tserver := New()\n\tserver.Start()\n\terrors.New(\"a\")\n}\n",
+            "server.go": "package main\n", "errors.go": "package main\n", "other/server.go": "package other\n",
+        }), {("main.go", "server.go", "call")})
+        self.assertEqual(self.named({
+            "web/nuxt.config.ts": "", "web/app/composables/useCart.ts": "", "web/utils/price.ts": "", "tool/utils/price.ts": "",
+            "web/app/pages/index.vue": "<script setup>\nimport { ref } from 'vue'\nconst cart = useCart()\nprice(cart)\n</script>\n",
+        }), {("web/app/pages/index.vue", "web/app/composables/useCart.ts", "call"),
+             ("web/app/pages/index.vue", "web/utils/price.ts", "call")})
 
     def test_a_language_without_imports_between_neighbours_still_uses_names(self):
         self.assertEqual(self.named({"Cart.java": "class Cart {}\n", "cart.sh": "", "A.java": "class A { void f() { Cart.total(); } }\n"}),

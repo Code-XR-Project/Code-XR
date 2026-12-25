@@ -14,6 +14,13 @@ import posixpath
 import re
 
 SCRIPT_SUFFIXES = (".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".vue")
+# `export * from './cart'`, every index.ts.
+SCRIPT_REEXPORT = re.compile(
+    r'(?m)^[ \t]*export\s+(?:type\s+)?(?:\*(?:\s+as\s+[\w$]+)?|\{[^{}]*\})\s*from\s*[\'"]([^\'"\n]+)[\'"]')
+# The names that a script takes from others: `import a, { b as c } from`, `const { d } = require(`.
+_TAKEN = re.compile(r'(?m)^[ \t]*import\s+(?:type\s+)?([\w$*{][^\'"`;()=]*?)\bfrom\s*[\'"]([^\'"\s]+)'
+                    r'|\b(?:const|let|var)\s+([\w$]+|\{[^{}=()]*\})\s*=\s*(?:await\s+)?(?:require|import)\s*\(\s*[\'"]([^\'"\s]+)')
+_TAKEN_NAME = re.compile(r'(?:[\w$*]+\s*(?:\bas\s|:)\s*)?([\w$]+)')
 _COMPILED_FROM = {
     ".js": (".ts", ".tsx", ".d.ts"), ".jsx": (".tsx",), ".mjs": (".mts", ".d.mts"), ".cjs": (".cts", ".d.cts"),
 }
@@ -26,7 +33,15 @@ _NODE_MODULES = {
 _JSON_NOISE = re.compile(r'"(?:[^"\\\n]|\\.)*"|//[^\n]*|/\*.*?\*/', re.S)
 _TRAILING_COMMA = re.compile(r'"(?:[^"\\\n]|\\.)*"|,(?=\s*[}\]])')
 _CONFIG_NAMES = ("tsconfig.json", "jsconfig.json")
+_SOURCE_FOLDERS = ("src", "app")
 _MAX_CONFIGS = 8     # of a chain of `extends`, or of folders above the analysed one
+
+
+def names_taken(text: str) -> list[tuple[str, list[str]]]:
+    """(module, the names that the script gives to what it takes from it) of each import."""
+    return [(match.group(2) or match.group(4),
+             [name for name in _TAKEN_NAME.findall(match.group(1) or match.group(3)) if name != "type"])
+            for match in _TAKEN.finditer(text)]
 
 
 def _keep_strings(found: re.Match) -> str:
@@ -62,8 +77,10 @@ class ScriptImports:
         for path in sorted(self._nodes):
             self._any_case.setdefault(path.lower(), self._nodes[path])
         self._aliases: dict[str, list[tuple[str, list[str]]]] = {}
+        self._subpaths: dict[str, list[tuple[str, list[str]]]] = {}
         self._packages: dict[str, tuple[str, dict] | None] | None = None
         self._endings: dict[str, str | None] | None = None
+        self._words: set[str] | None = None
 
     def resolve(self, reference: str, importer: str) -> tuple[str | None, bool]:
         """(the file, whether that is certain); no file for a package from outside."""
@@ -71,22 +88,51 @@ class ScriptImports:
         folder = posixpath.dirname(importer)
         if name.startswith(("./", "../")) or name in (".", ".."):
             return self._file(f"{self._root}/{folder}/{name}"), True
-        for pattern, targets in self._aliases_for(folder):
+        found = self._aliased(self._aliases_for(folder), name) or self._own_package(name)
+        if found or name.startswith("node:") or name.split("/", 1)[0] in _NODE_MODULES:
+            return found, True
+        if name.startswith("#"):
+            return self._subpath_import(name, folder), True
+        # `@/cart`, `~/cart`, `$lib/cart` and `@components/cart` are set in Vite, webpack, Nuxt or SvelteKit, not in a
+        # file read here. The last one looks like a package, so nothing but a folder of the sources is tried for it.
+        path = re.sub(r"^(?:[@~]|~~)?/|^[@$]", "", name)
+        if path == name and "/" not in path:
+            return None, True
+        scoped = name.startswith("@") and not name.startswith("@/")
+        found = self._from_sources(path, folder, only_sources=scoped)
+        return found if found or scoped or "/" not in path else self._by_ending(path), False
+
+    def _from_sources(self, path: str, folder: str, only_sources: bool) -> str | None:
+        """`path` from the source folder of the application that the importer is in, else from any folder above it."""
+        if self._words is None:
+            self._words = {word for file in self._any_case for word in re.split(r"[/.]", file)}
+        if re.split(r"[/.]", path, maxsplit=1)[0].lower() not in self._words:
+            return None     # most packages from outside end here
+        above = [folder]
+        while above[-1]:
+            above.append(posixpath.dirname(above[-1]))
+        sources = [posixpath.join(here, name) for here in above for name in _SOURCE_FOLDERS]
+        return next((found for here in [*sources, "", *([] if only_sources else above)]
+                     for found in [self._file(f"{self._root}/{posixpath.join(here, path)}")] if found), None)
+
+    def _subpath_import(self, name: str, folder: str) -> str | None:
+        """`#lib/cart`, from the `imports` of the nearest package.json that has them."""
+        if folder not in self._subpaths:
+            imports = _read_json(posixpath.join(self._root, folder, "package.json")).get("imports")
+            self._subpaths[folder] = [
+                (pattern, [posixpath.join(self._root, folder, target) for target in _strings(targets)])
+                for pattern, targets in imports.items()] if isinstance(imports, dict) else []
+        found = self._aliased(self._subpaths[folder], name)
+        return found or (self._subpath_import(name, posixpath.dirname(folder)) if folder else None)
+
+    def _aliased(self, aliases: list[tuple[str, list[str]]], name: str) -> str | None:
+        for pattern, targets in aliases:
             middle = self._middle(pattern, name)
             for target in targets if middle is not None else ():
                 found = self._file(target.replace("*", middle, 1))
                 if found:
-                    return found, True
-        found = self._own_package(name)
-        if found or name.startswith("node:") or name.split("/", 1)[0] in _NODE_MODULES:
-            return found, True
-        path = re.sub(r"^[@~]?/", "", name)
-        if "/" not in path and path == name:
-            return None, True
-        found = self._file(f"{self._root}/{path}")
-        if found or "/" not in path or name.startswith("@") and path == name:
-            return found, False
-        return self._by_ending(path), False
+                    return found
+        return None
 
     def _file(self, path: str) -> str | None:
         """The file a path without its suffix, or with the one of its compiled form, stands for."""
@@ -154,10 +200,13 @@ class ScriptImports:
         if isinstance(base, str):
             aliases.append(("*", [posixpath.join(base_folder, "*")]))
         if not isinstance(paths, dict):
-            references = config.get("references")
-            others = [*_strings(config.get("extends")), *(
-                str(item.get("path", "")) for item in (references if isinstance(references, list) else [])
-                if isinstance(item, dict))]
+            others = _strings(config.get("extends"))
+            # A tsconfig.json with no files of its own only lists the ones that have them (Vite's tsconfig.app.json).
+            # The references of any other are separate projects, and following theirs too never ends in a monorepo.
+            if depth == 0 and config.get("files") == [] and not config.get("include"):
+                references = config.get("references")
+                others += [str(item.get("path", "")) for item in (references if isinstance(references, list) else [])
+                           if isinstance(item, dict)]
             for other in others:
                 if other.startswith("."):
                     target = posixpath.normpath(posixpath.join(folder, other))
