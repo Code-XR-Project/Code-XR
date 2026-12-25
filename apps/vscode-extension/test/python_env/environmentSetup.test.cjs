@@ -236,3 +236,18 @@ test('an environment whose set-up stopped halfway can be seen and deleted', asyn
         assert.equal(fake.messages.at(-1).message, 'No Python virtual environment exists to delete.');
     });
 });
+
+test('the details of the environment use one output channel however often they are asked for', async () => {
+    await withManager(() => undefined, async ({ context, fake, requireOut }) => {
+        const { PythonEnvCommands } = requireOut('features/python-env/commands/pythonEnvCommands.js');
+        const status = new PythonEnvCommands(context).getCommandRegistrations().find(({ id }) => id === 'codeXR.pythonEnv.status');
+        const created = [];
+        const create = fake.vscode.window.createOutputChannel;
+        fake.vscode.window.createOutputChannel = (name) => { created.push(name); return create(name); };
+        for (let time = 0; time < 2; time += 1) {
+            fake.queueAnswer('Show Details');
+            await status.handler();
+        }
+        assert.deepEqual(created.filter((name) => /Python Environment Details/.test(name)).length, 1);
+    });
+});
