@@ -17,8 +17,11 @@ SCRIPT_SUFFIXES = (".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".mts"
 # `export * from './cart'`, every index.ts.
 SCRIPT_REEXPORT = re.compile(
     r'(?m)^[ \t]*export\s+(?:type\s+)?(?:\*(?:\s+as\s+[\w$]+)?|\{[^{}]*\})\s*from\s*[\'"]([^\'"\n]+)[\'"]')
+# What a line of an unfinished import may not go on to: the next import. Without it, each of thousands of them
+# reads the rest of the file. `import as x` is a name inside braces.
+NOT_THE_NEXT_IMPORT = r'\n(?![ \t]*import\b(?!\s+as\b))'
 # The names that a script takes from others: `import a, { b as c } from`, `const { d } = require(`.
-_TAKEN = re.compile(r'(?m)^[ \t]*import\s+(?:type\s+)?([\w$*{][^\'"`;()=]*?)\bfrom\s*[\'"]([^\'"\s]+)'
+_TAKEN = re.compile(r'(?m)^[ \t]*import\s+(?:type\s+)?([\w$*{](?:[^\'"`;()=\n]|' + NOT_THE_NEXT_IMPORT + r')*?)\bfrom\s*[\'"]([^\'"\s]+)'
                     r'|\b(?:const|let|var)\s+([\w$]+|\{[^{}=()]*\})\s*=\s*(?:await\s+)?(?:require|import)\s*\(\s*[\'"]([^\'"\s]+)')
 _TAKEN_NAME = re.compile(r'(?:[\w$*]+\s*(?:\bas\s|:)\s*)?([\w$]+)')
 _COMPILED_FROM = {
