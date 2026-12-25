@@ -603,6 +603,7 @@
 - A folder that you move or rename, and a new file, keep their Code-XR warnings and complexity lenses.
 - A project evolution movie of Code-XR no longer asks you to open the Code Forecast, which is paused.
 - In Code-XR, bars and cylinders of a file or a comparison show only the biggest ones, as their list says. Picked right after the city, they kept all the others and squeezed the chart.
+- Bars, cylinders and bubbles of a JavaScript or TypeScript file with a class draw all its functions in Code-XR. Before, they stopped at the `constructor`, or left the table empty.
 
 #### Removed
 
