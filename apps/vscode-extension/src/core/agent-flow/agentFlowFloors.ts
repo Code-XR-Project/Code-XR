@@ -164,8 +164,10 @@ interface FileEdit {
 /** Carries a range from the numbering after step `seq` to the file as it is now. */
 function forward(range: LineRange, seq: number, edits: ReadonlyArray<FileEdit>): LineRange {
     let { start, end } = range;
-    for (const edit of edits) {
-        if (edit.seq <= seq) { continue; }
+    // The edits come in order: only those after the step count, read from the end.
+    let first = edits.length;
+    while (first > 0 && edits[first - 1].seq > seq) { first -= 1; }
+    for (const edit of edits.slice(first)) {
         start = mapLineThrough(start, edit.hunks);
         end = mapLineThrough(end, edit.hunks);
     }
@@ -273,15 +275,21 @@ function addStepFloors(stepFloors: Map<number, AgentFlowStepFloors[]>, seq: numb
     stepFloors.set(seq, list);
 }
 
-function fileTouches(steps: ReadonlyArray<FloorStepInput>, fileIndex: number, path: string): FileTouch[] {
-    const out: FileTouch[] = [];
+/** Every file's line touches in step order, read in one pass over the session. */
+function touchesByFile(steps: ReadonlyArray<FloorStepInput>, files: ReadonlyArray<AgentFlowFile>): Map<string, FileTouch[]> {
+    const indexByPath = new Map(files.map((file) => [file.path, file.index]));
+    const byFile = new Map<string, FileTouch[]>();
     for (const step of steps) {
-        if (!step.files.includes(fileIndex)) { continue; }
         for (const touch of step.lineTouches) {
-            if (touch.path === path) { out.push({ seq: step.seq, kind: step.kind, touch }); }
+            const index = indexByPath.get(touch.path);
+            if (index === undefined || !step.files.includes(index)) { continue; }
+            const list = byFile.get(touch.path) ?? [];
+            list.push({ seq: step.seq, kind: step.kind, touch });
+            byFile.set(touch.path, list);
         }
     }
-    return out.sort((a, b) => a.seq - b.seq);
+    for (const list of byFile.values()) { list.sort((a, b) => a.seq - b.seq); }
+    return byFile;
 }
 
 /**
@@ -332,12 +340,13 @@ export function buildFloors(
     let floorCount = 0;
     let tooMany = 0;
     const lookup = functionLookup(functionsByPath);
+    const touches = touchesByFile(steps, files);
     for (const file of files) {
         const functions = functionsOfFile(lookup, file, files, movedTo);
         const spans = functions ? floorFunctions(functions) : [];
         if (spans.length === 0) { continue; }
         if (spans.length > MAX_FLOORS_PER_FILE || floorCount + spans.length > MAX_FLOORS_TOTAL) { tooMany += 1; continue; }
-        file.floors = fileFloors(file, spans, steps, createdBy.get(file.index) ?? -1, stepFloors);
+        file.floors = fileFloors(file, spans, touches.get(file.path) ?? [], createdBy.get(file.index) ?? -1, stepFloors);
         floorCount += spans.length;
     }
     return { stepFloors, floorCount, tooMany };
@@ -347,11 +356,10 @@ export function buildFloors(
 function fileFloors(
     file: AgentFlowFile,
     spans: AgentFlowFunctionSpan[],
-    steps: ReadonlyArray<FloorStepInput>,
+    touches: ReadonlyArray<FileTouch>,
     createdBy: number,
     stepFloors: Map<number, AgentFlowStepFloors[]>,
 ): AgentFlowFloor[] {
-    const touches = fileTouches(steps, file.index, file.path);
     const edits: FileEdit[] = touches
         .filter((entry) => entry.kind === 'write' && entry.touch.hunks?.length)
         .map((entry) => ({ seq: entry.seq, hunks: sortedHunks(entry.touch.hunks ?? []) }));

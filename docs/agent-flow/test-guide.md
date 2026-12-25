@@ -152,7 +152,12 @@ browser console (F12) usually names the cause.
   idle) and its poses.
 - `apps/vscode-extension/test/manual/agent-flow-harness.html`: the scene alone,
   on the scripted session, for screenshots. Its runner's `--director` section
-  checks the Director camera in the real scene.
+  checks the Director camera in the real scene, and `--live` small sessions
+  that grow while they are watched.
+- `apps/vscode-extension/test/analysis/agentFlowRobustness.test.cjs`: sessions
+  as people have them (big projects, rejected calls, long shell lines).
+- `apps/vscode-extension/test/runners/run-agent-flow-update-bench.cjs`: what one
+  live update costs, by size of the session.
 
 ## Function floors (one floor per function)
 

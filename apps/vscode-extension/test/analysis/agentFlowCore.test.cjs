@@ -15,7 +15,8 @@ const path = require('path');
 const projectRoot = path.resolve(__dirname, '..', '..');
 const out = (...parts) => require(path.join(projectRoot, 'out', 'core', 'agent-flow', ...parts));
 
-const { classifyShellCommand, parseApplyPatch, searchHitsFromOutput, searchHitsFromText, splitShellWords } = out('shellCommandClassifier.js');
+const { classifyShellCommand, parseApplyPatch, searchHitsFromOutput, searchHitsFromText } = out('shellCommandClassifier.js');
+const { simpleCommands } = out('shellWords.js');
 const { parseClaudeCodeTranscript, encodeClaudeProjectDir, claudeToolKind } = out('claudeCodeTranscript.js');
 const { parseCodexRollout } = out('codexRollout.js');
 const { AcpSessionEventMapper } = out('acpSessionEvents.js');
@@ -42,7 +43,7 @@ test('shell commands are read as the step they really are', () => {
     assert.deepEqual(classifyShellCommand('cd apps/x && cat README.md | head -20'), { kind: 'read', paths: ['README.md'] });
     assert.equal(classifyShellCommand('npm test').kind, 'execute');
     assert.equal(classifyShellCommand('git grep foo').kind, 'search');
-    assert.deepEqual(splitShellWords(`echo "a b" 'c'`), ['echo', 'a b', 'c']);
+    assert.deepEqual(simpleCommands(`echo "a b" 'c'`)[0].words, ['echo', 'a b', 'c']);
 });
 
 test('a shell search: the pattern is not a path, and its output names the hits (#323)', () => {

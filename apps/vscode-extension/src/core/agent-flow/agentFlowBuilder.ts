@@ -20,10 +20,11 @@ import {
     type AgentTraceEvent,
 } from './agentFlowModels';
 import { type CityLayout, type LayoutRect, layoutCity, PLATE_HEIGHT } from './agentFlowLayout';
-import { relativeToRoot } from './agentFlowPaths';
+import { isWindowsRoot, relativeToRoot } from './agentFlowPaths';
 import { foldTraceEvents, type MutableStep } from './agentFlowSteps';
 import { buildLifecycle, type LifecycleResult } from './agentFlowLifecycle';
 import { buildFloors } from './agentFlowFloors';
+import { foldersMade } from './shellCommandClassifier';
 import { attachTurnSummaries } from './agentFlowTurnSummary';
 import { applyMetricDeltas, computeBlastRadius, foldTouches, round, sessionMetrics, TOUCHING_KINDS } from './agentFlowMetrics';
 
@@ -76,7 +77,8 @@ function metricsByPath(root: string, list: ReadonlyArray<AgentFlowFileMetrics>):
 function collectTouchedPaths(steps: MutableStep[], baseByPath: Map<string, AgentFlowFileMetrics>): Set<string> {
     const touchedPaths = new Set<string>();
     for (const step of steps) {
-        if (!TOUCHING_KINDS.has(step.kind)) { continue; }
+        // A failed call names files that may not exist (a mistyped path): it adds no building.
+        if (!TOUCHING_KINDS.has(step.kind) || step.noEffect) { continue; }
         for (const path of [...step.paths, ...step.createdPaths, ...step.deletedPaths]) { touchedPaths.add(path); }
     }
     // A search scope or `ls dir` names a folder: it touches nothing by itself.
@@ -89,6 +91,79 @@ function collectTouchedPaths(steps: MutableStep[], baseByPath: Map<string, Agent
         if (knownDirs.has(path)) { touchedPaths.delete(path); }
     }
     return touchedPaths;
+}
+
+/** On Windows `SRC\\A.ts` is `src/a.ts`: the steps take the spelling of the analysis, or one file would be two buildings. */
+function useAnalysedSpelling(root: string, steps: MutableStep[], baseByPath: Map<string, AgentFlowFileMetrics>): void {
+    if (!isWindowsRoot(root)) { return; }
+    const known = knownFilesByLowerCase(steps, baseByPath);
+    const spelled = (paths: string[]): string[] => [...new Set(paths.map((path) => known.get(path.toLowerCase()) ?? path))];
+    for (const step of steps) {
+        step.paths = spelled(step.paths);
+        step.createdPaths = spelled(step.createdPaths);
+        step.deletedPaths = spelled(step.deletedPaths);
+        step.lineTouches = step.lineTouches.map((touch) => ({ ...touch, path: known.get(touch.path.toLowerCase()) ?? touch.path }));
+    }
+}
+
+/** Files of a removed or moved folder that a step names, the largest first: enough to see it happen. */
+const FOLDER_FILES_MAX = 300;
+
+/**
+ * `rm -rf src/old` and `mv src/a src/b` name folders: the step gets the files
+ * that stood in them, and each one comes down or changes place.
+ */
+function expandFolders(steps: MutableStep[], baseByPath: Map<string, AgentFlowFileMetrics>): void {
+    const standing = new Set(baseByPath.keys());
+    const made: string[] = [];
+    const inside = (folder: string): string[] => [...standing].filter((path) => path.startsWith(`${folder}/`));
+    const isFolder = (path: string): boolean => path === '' || inside(path).length > 0
+        || made.some((folder) => path === folder || path.endsWith(`/${folder}`) || folder.endsWith(`/${path}`));
+    for (const step of steps) {
+        if (step.noEffect) { continue; }
+        made.push(...foldersMade(step.command));
+        const named = { deleted: [...step.deletedPaths], created: [...step.createdPaths] };
+        for (const folder of named.deleted) {
+            const files = standing.has(folder) ? [] : inside(folder);
+            if (files.length > 0) { expandFolder(step, folder, files, baseByPath, movedTo(folder, named, isFolder, step.command)); }
+        }
+        for (const path of step.createdPaths) { standing.add(path); }
+        if (step.kind === 'write') { step.paths.filter((path) => !step.deletedPaths.includes(path)).forEach((path) => standing.add(path)); }
+        for (const path of step.deletedPaths) { standing.delete(path); }
+    }
+}
+
+const MOVE_COMMAND = /\b(mv|move|move-item|mi|ren|rename|rename-item)\b/i;
+
+/** Where a folder went: the path the step names for it (`target`) and the one it has now. */
+interface FolderMove { target: string; now: string }
+
+/** `mv src/a src/b` puts it inside src/b when that folder is there, and renames it otherwise. Null: removed. */
+function movedTo(folder: string, named: { deleted: string[]; created: string[] }, isFolder: (path: string) => boolean, command = ''): FolderMove | null {
+    const name = folder.slice(folder.lastIndexOf('/') + 1);
+    const target = named.created.find((path) => path === name || path.endsWith(`/${name}`));
+    if (target !== undefined) {
+        const parent = target.slice(0, Math.max(0, target.length - name.length - 1));
+        // Several things moved at once go inside a folder that is there.
+        const together = named.created.filter((path) => path.startsWith(`${parent}/`)).length > 1;
+        return { target, now: together || isFolder(parent) ? target : parent };
+    }
+    const only = MOVE_COMMAND.test(command) ? renamedTo(named) : null;
+    return only === null ? null : { target: only, now: isFolder(only) ? `${only}/${name}` : only };
+}
+
+/** `git mv src/v1.2 src/v1.3`: a name with a dot looks like a file's. */
+function renamedTo({ deleted, created }: { deleted: string[]; created: string[] }): string | null {
+    return deleted.length === 1 && created.length === 1 ? created[0] : null;
+}
+
+function expandFolder(step: MutableStep, folder: string, files: string[], baseByPath: Map<string, AgentFlowFileMetrics>, move: FolderMove | null): void {
+    const largest = files.sort((a, b) => (baseByPath.get(b)?.loc ?? 0) - (baseByPath.get(a)?.loc ?? 0)).slice(0, FOLDER_FILES_MAX);
+    const without = (paths: string[]): string[] => paths.filter((path) => path !== folder && path !== move?.target);
+    const created = move ? largest.map((path) => move.now + path.slice(folder.length)) : [];
+    step.deletedPaths = [...without(step.deletedPaths), ...largest];
+    step.createdPaths = [...without(step.createdPaths), ...created];
+    step.paths = [...without(step.paths), ...largest, ...created];
 }
 
 /** The analysed files and those the session names, keyed by their lower-cased path (first spelling wins). */
@@ -116,17 +191,34 @@ function applySearchHits(steps: MutableStep[], baseByPath: Map<string, AgentFlow
     }
 }
 
+function budgetWarning(shown: number, total: number): string {
+    return `The city shows ${shown} of ${total} files: the largest ones and every file the agent touched.`;
+}
+
+/**
+ * The files of the city, chosen once per session: with more files than the
+ * budget, a file touched later goes to the strip beside the city. Choosing
+ * again would push another file out and move every building.
+ */
 function applyFileBudget(
     baseByPath: Map<string, AgentFlowFileMetrics>,
     touchedPaths: Set<string>,
+    previous: CityLayout | undefined,
     warnings: string[],
 ): AgentFlowFileMetrics[] {
     const baseList = [...baseByPath.values()];
     if (baseList.length <= AGENT_FLOW_FILE_BUDGET) { return baseList; }
+    if (previous) {
+        const kept = previous.basePaths.map((path) => baseByPath.get(path)).filter((file) => file !== undefined);
+        const inCity = new Set(previous.basePaths);
+        const beside = [...touchedPaths].filter((path) => baseByPath.has(path) && !inCity.has(path)).length;
+        warnings.push(budgetWarning(kept.length + beside, baseByPath.size));
+        return kept;
+    }
     const keep = baseList.filter((file) => touchedPaths.has(file.path));
     const rest = baseList.filter((file) => !touchedPaths.has(file.path)).sort((a, b) => b.loc - a.loc);
     const kept = [...keep, ...rest.slice(0, Math.max(0, AGENT_FLOW_FILE_BUDGET - keep.length))];
-    warnings.push(`The city shows ${kept.length} of ${baseByPath.size} files: the largest ones and every file the agent touched.`);
+    warnings.push(budgetWarning(kept.length, baseByPath.size));
     return kept;
 }
 
@@ -140,12 +232,13 @@ function resolveLayout(
         ? [...inBase, ...extraPaths].some((path) => !previous.files.has(path))
         : true;
     if (previous && !missingFromLayout) { return previous; }
-    // Keep the previous order of the extra strip so earlier arrivals stay put.
-    const previousExtra = previous ? extraPaths.filter((p) => previous.files.has(p)) : [];
-    const newExtra = extraPaths.filter((p) => !previousExtra.includes(p));
+    // Every file keeps its place in the strip, whatever order the steps name
+    // them in now (a sub-agent's older steps can land late): new ones go last.
+    const strip = new Set(previous ? [...previous.files.keys()].filter((path) => !inBase.has(path)) : []);
+    for (const path of extraPaths) { strip.add(path); }
     return layoutCity(
         baseList.map((file) => ({ path: file.path, weight: Math.max(1, file.loc) })),
-        [...previousExtra, ...newExtra].map((path) => ({ path, weight: 1 })),
+        [...strip].map((path) => ({ path, weight: 1 })),
         AGENT_FLOW_TABLE,
         true,
     );
@@ -191,13 +284,17 @@ function buildCityFiles(
     warnings: string[],
 ): CityFiles {
     const touchedPaths = collectTouchedPaths(steps, baseByPath);
-    const baseList = applyFileBudget(baseByPath, touchedPaths, warnings);
+    const baseList = applyFileBudget(baseByPath, touchedPaths, input.layout, warnings);
     const inBase = new Set(baseList.map((file) => file.path));
     const extraPaths = [...touchedPaths].filter((path) => !inBase.has(path));
     const layout = resolveLayout(input.layout, baseList, inBase, extraPaths);
 
-    const allPaths = [...baseList.map((file) => file.path), ...extraPaths];
-    const maxLoc = Math.max(1, ...baseList.map((file) => file.loc), ...[...currentByPath.values()].map((file) => file.loc));
+    // The strip in its layout's order, so that a file keeps its index too.
+    const drawnBeside = new Set(extraPaths);
+    const allPaths = [...baseList.map((file) => file.path), ...[...layout.files.keys()].filter((path) => drawnBeside.has(path))];
+    // A loop, not a spread: a huge project would overflow the call stack.
+    let maxLoc = 1;
+    for (const file of [...baseList, ...currentByPath.values()]) { maxLoc = Math.max(maxLoc, file.loc); }
     const files: AgentFlowFile[] = [];
     const indexByPath = new Map<string, number>();
     for (const path of allPaths) {
@@ -259,6 +356,8 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
     // ---- 2. Files ------------------------------------------------------------
     const baseByPath = metricsByPath(input.root, input.baseMetrics);
     const currentByPath = metricsByPath(input.root, input.currentMetrics ?? []);
+    useAnalysedSpelling(input.root, steps, baseByPath);
+    expandFolders(steps, baseByPath);
     applySearchHits(steps, baseByPath);
     const { files, indexByPath, layout } = buildCityFiles(input, steps, baseByPath, currentByPath, warnings);
 
@@ -284,7 +383,7 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
         files,
         districts: datasetDistricts(layout),
         turns,
-        steps: steps.map(({ paths: _paths, createdPaths: _created, deletedPaths: _deleted, lineTouches: _lines, hitPaths: _hits, mcpRef: _mcp, ...step }) => {
+        steps: steps.map(({ paths: _paths, createdPaths: _created, deletedPaths: _deleted, lineTouches: _lines, hitPaths: _hits, mcpRef: _mcp, notRun: _notRun, ...step }) => {
             const floors = stepFloors.get(step.seq);
             const change = lifecycle.steps.get(step.seq);
             return {
