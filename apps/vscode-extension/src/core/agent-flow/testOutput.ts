@@ -50,10 +50,15 @@ export function printedResult(command: string | undefined, output: string): { pr
     return printed ? { printed } : {};
 }
 
+type EndedStep = Pick<AgentFlowStep, 'kind' | 'command' | 'title' | 'status' | 'exitCode' | 'printed'>;
+
+function hasEnded(step: EndedStep): boolean {
+    return typeof step.exitCode === 'number' || step.status === 'done' || step.status === 'failed';
+}
+
 /** A test step's result: `none` until it ends, `unknown` when nothing says it. */
-export function testResultOf(step: Pick<AgentFlowStep, 'kind' | 'command' | 'title' | 'status' | 'exitCode' | 'printed'>): AgentFlowTestResult {
-    const ended = typeof step.exitCode === 'number' || step.status === 'done' || step.status === 'failed';
-    if (!ended) { return 'none'; }
+export function testResultOf(step: EndedStep): AgentFlowTestResult {
+    if (!hasEnded(step)) { return 'none'; }
     if (step.printed === 'unknown') { return 'unknown'; }
     const failed = step.status === 'failed' || Boolean(step.exitCode);
     if (exitCodeSaysTests(stepCommand(step) ?? '', failed ? 1 : 0)) { return failed ? 'fail' : 'pass'; }
