@@ -402,6 +402,42 @@ test('#1175 the chat\'s messages are read one after another, none lost: Next ski
     assert.equal(loaded.skipReading(), false);
 });
 
+test('#1477 the chat asked from another window is shown here and read there; another chat is still read', async () => {
+    const timers = manualTimers();
+    const host = fakeHost([{ id: 'chat-a', kind: 'claude-code', label: 'demo' }]);
+    const heard = [];
+    const note = (message) => heard.push([message.text, message.quiet]);
+    const link = runtime.__testing.createAgentLink({ CodeXRAgentVoiceHost: host, setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout }, { onProgress: note, onReply: note });
+    await link.refresh();
+    await link.send('uno', 'es');
+    host.reply = { text: 'Respuesta uno.', at: 2000 };
+    await link.refresh();
+    link.askedElsewhere('chat-b');
+    host.reply = { text: 'Sigo.', at: 3000 };
+    await link.refresh();
+    link.askedElsewhere('chat-a');
+    host.reply = { text: 'Respuesta a la otra ventana.', at: 4000 };
+    await link.refresh();
+    await link.send('dos', 'es');
+    host.reply = { text: 'Respuesta dos.', at: 5000 };
+    await link.refresh();
+    assert.deepEqual(heard, [['Respuesta uno.', false], ['Sigo.', false], ['Respuesta a la otra ventana.', true], ['Respuesta dos.', false]]);
+
+    const loaded = loadRuntime();
+    const shown = [];
+    const reads = [];
+    loaded.__testing.setHudForTests({ announce: (kind, text) => shown.push(text), showResult() {}, text: (key) => key, isCommandBoxOpen: () => false, setAgent() {}, setLang() {} });
+    loaded.__testing.setSpeakerForTests({ enabled: () => true, reads: () => true, stop() {}, speak: async (text) => { reads.push(text); return { spoken: true }; } });
+    loaded.__testing.onProgress({ text: 'Leo el parser.', quiet: true });
+    loaded.__testing.onReply({ text: 'Hecho.', quiet: true });
+    loaded.__testing.onReply({ text: 'Lo mio.', quiet: false });
+    assert.deepEqual([shown, reads], [['Leo el parser.', 'Hecho.', 'Lo mio.'], ['Lo mio.']]);
+    loaded.__testing.onReadingElsewhere({ asked: 'chat-a' });
+    assert.equal(loaded.getState().reading, 'Lo mio.', 'a new question does not cut what is being read');
+    loaded.__testing.onReadingElsewhere({});
+    assert.equal(loaded.getState().reading, null, 'talking or Escape in the other window does');
+});
+
 test('#1175 a speaker reports the end of a text only once it has been heard, or at once when stopped', async () => {
     const fake = fakeVoice();
     const timers = [];

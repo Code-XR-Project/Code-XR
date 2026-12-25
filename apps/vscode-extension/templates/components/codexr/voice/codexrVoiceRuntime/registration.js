@@ -189,6 +189,7 @@
         entry.agent = result.agent?.label || entry.agent;
         entry.result = { ok: true, agent: entry.agent };
         voice.hud?.announce('sent', text, entry.agent);
+        tellOwnWindows({ asked: result.agent?.id || '' });
       } else {
         entry.result = { ok: false, reason: result.reason, message: sendFailure(result.reason, lang) };
         voice.hud?.showResult(entry.result, text);
@@ -212,7 +213,7 @@
     if (last && last.result?.ok) { last.progress = (last.progress || []).concat([text]); }
     voice.hud.announce('working', prose.text, message.agent?.label, false);
     // #1168: in the chat, never read: the person wants to hear the final answer alone (the queue holds only what is read).
-    if (hostPreferences().readAloud === 'answer') { return Promise.resolve(null); }
+    if (message.quiet || hostPreferences().readAloud === 'answer') { return Promise.resolve(null); }
     voice.lastSpoken = prose.text;
     return queueReading({ text: prose.text, last: last, at: message.at });
   }
@@ -229,7 +230,7 @@
     voice.lastSpoken = null;
     if (heardAlready) { markAnswer(prose.text, reply.at); return Promise.resolve(null); }
     voice.hud.announce('answer', prose.text, reply.agent?.label, prose.cut);
-    if (!prose.text || !voice.speaker) { return Promise.resolve(null); }
+    if (!prose.text || !voice.speaker || reply.quiet) { return Promise.resolve(null); }
     return queueReading({ text: prose.text, last: last, at: reply.at });
   }
 
@@ -287,6 +288,22 @@
     voice.reading = null;
     voice.speaker?.stop();
     waiting.forEach(function (item) { item.started?.(null); });
+  }
+
+  /** The same, here and in the person's other windows of the scene: any of them may be the one that reads (#1477). */
+  function silenceReading() {
+    stopReading();
+    tellOwnWindows({});
+  }
+
+  /** `agent-reading`: { asked } the chat this window reads from now on, or nothing to cut the reading. The server passes it to this person's windows alone. */
+  function tellOwnWindows(payload) {
+    var client = roomClient();
+    if (typeof client?.sendMessage === 'function') { client.sendMessage('agent-reading', payload); }
+  }
+
+  function onReadingElsewhere(payload) {
+    if (payload.asked) { voice.link?.askedElsewhere(String(payload.asked)); } else { stopReading(); }
   }
 
   /** Reads one piece of the chat's words; `onDone` once it has been heard to the end. Says why when it cannot. */
@@ -471,6 +488,7 @@
     client.onMessage('agent-voice-heard', function (message) {
       if (!voice.disabledByHost) { voice.speaker?.hear(voicePayload(message)); }
     });
+    client.onMessage('agent-reading', function (message) { onReadingElsewhere(voicePayload(message)); });
     client.onMessage('agent-voice-hushed', function (message) { voice.speaker?.hushed(String(voicePayload(message).stream || '')); });
   }
 
@@ -559,7 +577,7 @@
     voice.holding = true;
     if (!voice.agent) { voice.hud.setHint(voice.hud.text('agentChooseHint')); return; }
     // Talking again: the previous answer stops reading. The click also lets the page play the next one.
-    stopReading();
+    silenceReading();
     voice.speaker?.prime();
     if (!voice.listener?.supported) {
       voice.hud.setHint(voice.hud.text('micUnsupported'));
@@ -631,7 +649,7 @@
     lang: function () { return voice.lang; },
     ready: function () { return !!voice.agent && voice.listener.modelReady() && !voice.listener.isListening() && !voice.listener.isBusy(); },
     onPrompt: function () {
-      stopReading();
+      silenceReading();
       voice.draft = '';
       onTalkingToAgent();
       if (!isImmersive()) { voice.hud.setHint(voice.hud.text('promptOn')); }
@@ -667,7 +685,7 @@
     if (event.key === 'Escape') {
       // The box stays open after a sentence; once a click took the focus out of it, Esc still closes it.
       voice.hud.closeCommandBox();
-      stopReading();
+      silenceReading();
       if (voice.hud.isConsentOpen()) { voice.hud.hideConsent(); }
       voice.listener?.abort();
       voice.spoken.cancel();
@@ -959,6 +977,7 @@
       onHostPreferences: onHostPreferences,
       skipReading: skipReading,
       stopReading: stopReading,
+      onReadingElsewhere: onReadingElsewhere,
       /** Tests: a stand-in speaker (the real one exists only once mounted). */
       setSpeakerForTests: function (speaker) { voice.speaker = speaker; },
       downsampleTo16k: downsampleTo16k,
