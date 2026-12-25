@@ -83,13 +83,19 @@ export function slashCommandLabel(text: string): string | null {
     return args ? `${typed} ${args}` : typed;
 }
 
+/** What Claude Code records as the person's when they press Escape. */
+const INTERRUPTED = '[Request interrupted';
+
 export function isSyntheticPrompt(text: string): boolean {
     const trimmed = text.trimStart();
     return trimmed.startsWith('<local-command')
         || trimmed.startsWith('<command-')
         || trimmed.startsWith('<system-reminder>')
         || trimmed.startsWith('Caveat: The messages below')
-        || trimmed.startsWith('[Request interrupted');
+        // A background task that finished, and a `!command` the person ran in the terminal.
+        || trimmed.startsWith('<task-notification')
+        || trimmed.startsWith('<bash-')
+        || trimmed.startsWith(INTERRUPTED);
 }
 
 function linesOf(value: unknown): number {
@@ -281,6 +287,8 @@ export class ClaudeCodeTranscriptParser {
     public firstCommand: string | null = null;
     /** A slash command whose turn has not opened yet: it names that turn. */
     private pendingCommand: string | null = null;
+    /** The message that ended the last turn: Claude Code writes one line per block of it. */
+    private lastMessage: string | null = null;
 
     constructor(options: ClaudeCodeParserOptions = {}) {
         this.actor = options.actor;
@@ -376,7 +384,8 @@ export class ClaudeCodeTranscriptParser {
 
     /** A prompt the person typed opens a turn (closing the open one); anything else is skipped. */
     private promptEntry(entry: Json, text: string, at: number, subagent: boolean): AgentTraceEvent[] {
-        if (entry.isMeta === true || subagent) {
+        // A compact summary is the agent's own, in the middle of its work.
+        if (entry.isMeta === true || entry.isCompactSummary === true || subagent) {
             return [];
         }
         const command = slashCommandLabel(text);
@@ -389,6 +398,10 @@ export class ClaudeCodeTranscriptParser {
             return [{ type: 'turn-end', at }];
         }
         const typed = text.replace(WRAPPED_CONTEXT, ' ').replace(/\s+/g, ' ').trim();
+        if (typed.startsWith(INTERRUPTED) && this.turnOpen) {
+            this.turnOpen = false;
+            return [{ type: 'turn-end', at, stopReason: 'cancelled' }];
+        }
         if (!typed || isSyntheticPrompt(typed)) {
             return [];
         }
@@ -428,18 +441,21 @@ export class ClaudeCodeTranscriptParser {
 
     private assistantEntry(message: Json, at: number, subagent: boolean): AgentTraceEvent[] {
         const events: AgentTraceEvent[] = [];
-        if (!this.turnOpen && !subagent) { events.push(this.openAnsweredTurn(at)); }
+        const id = str(message.id) ?? null;
+        const sameMessage = id !== null && id === this.lastMessage;
+        if (!this.turnOpen && !subagent && !sameMessage) { events.push(this.openAnsweredTurn(at)); }
         for (const block of blocksOf(message, 'tool_use')) {
-            const id = str(block.id);
+            const call = str(block.id);
             const name = str(block.name) ?? 'tool';
-            if (!id) {
+            if (!call) {
                 continue;
             }
             const input = asRecord(block.input) ?? {};
-            events.push(this.toolStep(id, name, input, at, subagent));
+            events.push(this.toolStep(call, name, input, at, subagent));
         }
         if (message.stop_reason === 'end_turn' && !subagent && this.turnOpen) {
             this.turnOpen = false;
+            this.lastMessage = id;
             events.push({ type: 'turn-end', at, stopReason: 'end_turn' });
         }
         return events;

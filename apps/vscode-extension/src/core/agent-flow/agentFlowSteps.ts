@@ -60,9 +60,10 @@ function openTurn(state: FoldState, at: number, prompt: string): AgentFlowTurn {
     return turn;
 }
 
-function currentTurn(state: FoldState, at: number): AgentFlowTurn {
+function currentTurn(state: FoldState, at: number, background: boolean): AgentFlowTurn {
     const last = state.turns[state.turns.length - 1];
-    return last && last.endedAt === null ? last : openTurn(state, at, '');
+    // A sub-agent left working in the background goes on after the turn ended: it is not a new turn.
+    return last && (last.endedAt === null || background) ? last : openTurn(state, at, '');
 }
 
 function resolvePaths(state: FoldState, locations: ReadonlyArray<{ path: string }> | undefined): string[] {
@@ -229,8 +230,8 @@ function applyStepExtras(step: MutableStep, event: StepEvent, actor: AgentFlowAc
 }
 
 function addStep(state: FoldState, event: StepEvent): void {
-    const turn = currentTurn(state, event.at);
     const actor = actorFor(state, event.actor, event.actorLabel);
+    const turn = currentTurn(state, event.at, actor.index > 0);
     const step: MutableStep = {
         actor: actor.index,
         seq: state.steps.length,

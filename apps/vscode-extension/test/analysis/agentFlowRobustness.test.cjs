@@ -182,3 +182,38 @@ test('a shell line that failed after doing part of its work keeps it', () => {
     assert.equal(byPath(dataset, 'src/a.ts').deleted, true);
     assert.equal(byPath(dataset, 'out/test.log').touches.writes, 1);
 });
+
+// ---- turns ---------------------------------------------------------------------
+
+const turnsOf = (entries) => build(claude(entries), []).dataset.turns.map((turn) => [turn.prompt, turn.stepStart, turn.stopReason ?? null]);
+const answer = (text, id) => ({ type: 'assistant', message: { role: 'assistant', id, stop_reason: 'end_turn', content: [{ type: 'text', text }] } });
+
+test('an answer written in several lines closes its turn once', () => {
+    assert.deepEqual(turnsOf([said('Hello'), answer('Thinking', 'm1'), answer('Hi', 'm1')]), [['Hello', -1, 'end_turn']]);
+});
+
+test('what Claude Code writes as the person is not a prompt', () => {
+    assert.deepEqual(turnsOf([
+        said('Fix it'), called('t1', 'Read', { file_path: 'a.ts' }), answered('t1', 'x'),
+        said('This session is being continued from a previous conversation...', { isCompactSummary: true }),
+        called('t2', 'Read', { file_path: 'a.ts' }), answered('t2', 'x'), answer('Done', 'm1'),
+        said('<bash-input>ls</bash-input>'), said('<bash-stdout>a.ts</bash-stdout>'),
+    ]), [['Fix it', 0, 'end_turn']]);
+    // A background task that ends wakes the agent: a turn nobody typed.
+    assert.deepEqual(turnsOf([said('Go'), answer('Started', 'm1'), said('<task-notification>\n<task-id>x</task-id>'), called('t1', 'Read', { file_path: 'a.ts' })]),
+        [['Go', -1, 'end_turn'], ['', 0, null]]);
+});
+
+test('Escape ends the turn', () => {
+    assert.deepEqual(turnsOf([said('Go'), called('t1', 'Bash', { command: 'npm test' }), said([{ type: 'text', text: '[Request interrupted by user for tool use]' }])]),
+        [['Go', 0, 'cancelled']]);
+});
+
+test('a sub-agent that goes on after the turn ended opens no turn', () => {
+    const events = [
+        { type: 'turn-start', at: 1, prompt: 'Go' }, step('d', 2, 'delegate', null, { spawns: { id: 'd', label: 'Explore' } }), { type: 'turn-end', at: 3 },
+        step('s1', 4, 'read', 'a.ts', { actor: 'd' }), step('s2', 5, 'read', 'b.ts', { actor: 'd' }),
+        { type: 'turn-start', at: 6, prompt: 'Next' }, step('m', 7, 'read', 'a.ts'),
+    ];
+    assert.deepEqual(build(events, []).dataset.turns.map((turn) => [turn.prompt, turn.stepStart, turn.stepEnd]), [['Go', 0, 2], ['Next', 3, 3]]);
+});
