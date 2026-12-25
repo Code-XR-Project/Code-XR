@@ -163,6 +163,20 @@ Found sound, by using it: `/code-xr` typed again, `refresh`, `share` and `share 
 
 For the maintainer to decide: `/code-xr` could also ask before it makes a new scene in place of a shared one. Now it only says it. Known and small: when the host has two tabs and closes the one that is reading an answer aloud, the rest of that answer is lost to the host.
 
+## Round 11: actions close together, long sessions and a phone
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1440 | After going into a file and then to another analysis, each save of that file took everybody back to the drilled city | `analysis/drillDownCore` |
+
+Seen in real browsers in the graph, the evolution, a comparison, Agent Flow and the menu of analyses; with the fix the five stay, and the drilled city goes on updating while it is on the table.
+
+Found sound, by using it: going into a building while somebody changes the analysis; files edited, added and deleted with cards open; somebody expelled while they drag a screen or lead the evolution; a new name during a share; the role of administrator during a reload; a late joiner of a playback that runs; the LivePanel and the DOM visualization as shared pages, with cuts of 50 and 70 seconds; a phone's size (375x812, touch) as a guest.
+
+Ten minutes with 20 people who come and go (1,163 entries, half of them cut without a goodbye): nobody was refused, the server's memory (heap) went from 26.5 to 21.4 MB, each page's stayed under 38 MB, and only the two real people were left in the room.
+
+For the maintainer to decide: a shared LivePanel has no people panel, and its guests are not in the list of participants; and a guest of the internet sees its Cancel button, though only the host may cancel a comparison.
+
 ## Checked with real browsers
 
 Host, a visitor of the local network and guests through a stand-in for Cloudflare, each with a browser of their own: shared screen with sound, and the people panel complete (codes, names, administrator, expulsion, and that whoever was expelled does not come back with the same link, a new one or by reloading).

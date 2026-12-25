@@ -262,6 +262,24 @@ test('an edited file is analysed again after the session reports a change', asyn
     }
 });
 
+test('#1440 a save refreshes the drilled city and leaves on the table what is there', async () => {
+    const project = makeProject();
+    try {
+        const { service, last, modes } = makeService(project, { analyzer: sizeAnalyzer() });
+        await service.open('src', 'directory');
+        assert.deepEqual(modes, ['drill-down']);
+        const before = last();
+        project.write('src/b.ts', 'export const b = 200;\n');
+        await service.handleSourcesChanged();
+        assert.notEqual(last().datasetUrl, before.datasetUrl, 'its data is new');
+        assert.deepEqual(modes, ['drill-down'], 'somebody may be on another analysis by now');
+        await service.open('src/util', 'directory');
+        assert.deepEqual(modes, ['drill-down', 'drill-down']);
+    } finally {
+        project.cleanup();
+    }
+});
+
 test('a file saved while it is being analysed is analysed again, not served from the cache', async () => {
     const project = makeProject();
     try {
