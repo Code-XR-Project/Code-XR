@@ -336,9 +336,10 @@ def _scan(content: str, patterns: list[tuple[str, str]], flags: int) -> list[dic
     newlines = [match.start() for match in re.finditer('\n', content)]
     class_details = []
     for pattern, class_type in patterns:
+        # Only the blanks of its own line: with `\s*`, thousands of blank lines are read again from each of them.
+        pattern = pattern.replace(r'^\s*', r'^[^\S\n]*', 1)
         for match in re.finditer(pattern, content, flags):
             class_name = match.group(1) if match.groups() else 'Unknown'
-            # `^\s*` also takes the blank lines above: the declaration starts after them.
             start = match.end() - len(match.group().lstrip())
             class_details.append({
                 'name': class_name,

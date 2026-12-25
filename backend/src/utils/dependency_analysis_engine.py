@@ -57,26 +57,28 @@ CAPABILITIES = {
 # quoted specifier is read by the pattern below instead (DEPGRAPH-3).
 _NOT_JS_IMPORT = r'(?!type\b|typeof\b)(?![^\n]*\bfrom\s*[\'"])'
 
+# They start with the blanks of one line, `[^\S\n]*`: with `\s*`, a file with thousands of blank lines
+# is read again from each of them and stops the analysis of the whole project.
 IMPORT_PATTERNS = [
-    ("include", re.compile(r'(?m)^\s*#\s*include\s*[<"]([^>"]+)[>"]')),
-    ("import", re.compile(r'(?m)^\s*(?:from\s+([\w.]+)\s+import|import\s+' + _NOT_JS_IMPORT + r'(?:static\s+)?([\w.]+))')),
-    ("import", re.compile(r'(?m)^\s*import\s+(?:[\w.*{},\s]+\s+from\s+)?[\'"]([^\'"]+)[\'"]')),
+    ("include", re.compile(r'(?m)^[^\S\n]*#\s*include\s*[<"]([^>"]+)[>"]')),
+    ("import", re.compile(r'(?m)^[^\S\n]*(?:from\s+([\w.]+)\s+import|import\s+' + _NOT_JS_IMPORT + r'(?:static\s+)?([\w.]+))')),
+    ("import", re.compile(r'(?m)^[^\S\n]*import\s+(?:[\w.*{},\s]+\s+from\s+)?[\'"]([^\'"]+)[\'"]')),
     # Not the string 'require' (`'import' | 'require'`), and the specifier starts
     # with a non-blank: the gap between two quoted strings is no module (#110).
     ("require", re.compile(r'(?m)(?<![\w\'"`$.])require\s*\(?\s*[\'"]([^\'"\s][^\'"]*)[\'"]')),
-    ("import", re.compile(r'(?m)^\s*use\s+(?:(?:function|const)\s+)?\\?([A-Za-z_][\w.:/\\]*)')),
+    ("import", re.compile(r'(?m)^[^\S\n]*use\s+(?:(?:function|const)\s+)?\\?([A-Za-z_][\w.:/\\]*)')),
     # `using System;`, `using static A.B;`, `using namespace std;`, `using X = A.B;`. Not the C# declaration
     # `using var file = ...` nor the C++ alias `using T = int;`, which name no module.
     ("import", re.compile(
-        r'(?m)^\s*(?:global\s+)?using\s+(?:(?:static|namespace)\s+)?([A-Za-z_][\w.:/]*)[ \t]*(?:;|$|//)')),
-    ("import", re.compile(r'(?m)^\s*(?:global\s+)?using\s+\w+\s*=\s*([A-Za-z_]\w*(?:\.\w+)+)\s*;')),
-    ("import", re.compile(r'(?m)^\s*import\s+' + _NOT_JS_IMPORT + r'(?:static\s+)?([A-Za-z_][\w.:/]*)')),
-    ("import", re.compile(r'(?m)^\s*import\s+from\s+([A-Za-z_][\w.:/]*)')),
+        r'(?m)^[^\S\n]*(?:global\s+)?using\s+(?:(?:static|namespace)\s+)?([A-Za-z_][\w.:/]*)[ \t]*(?:;|$|//)')),
+    ("import", re.compile(r'(?m)^[^\S\n]*(?:global\s+)?using\s+\w+\s*=\s*([A-Za-z_]\w*(?:\.\w+)+)\s*;')),
+    ("import", re.compile(r'(?m)^[^\S\n]*import\s+' + _NOT_JS_IMPORT + r'(?:static\s+)?([A-Za-z_][\w.:/]*)')),
+    ("import", re.compile(r'(?m)^[^\S\n]*import\s+from\s+([A-Za-z_][\w.:/]*)')),
     # Ada's `with Pkg;` / `with A, B;`, not Python's `with open(...)`.
-    ("import", re.compile(r'(?m)^\s*with\s+([A-Za-z_][\w.]*)(?=\s*[;,])')),
-    ("import", re.compile(r'(?m)^\s*-include(?:_lib)?\s*\(\s*"([^"]+)"\s*\)')),
-    ("import", re.compile(r'(?m)^\s*uses\s+([A-Za-z_][\w.]*)')),
-    ("import", re.compile(r'(?m)^\s*friend\s+module\s+([A-Za-z_][\w.]*)')),
+    ("import", re.compile(r'(?m)^[^\S\n]*with\s+([A-Za-z_][\w.]*)(?=\s*[;,])')),
+    ("import", re.compile(r'(?m)^[^\S\n]*-include(?:_lib)?\s*\(\s*"([^"]+)"\s*\)')),
+    ("import", re.compile(r'(?m)^[^\S\n]*uses\s+([A-Za-z_][\w.]*)')),
+    ("import", re.compile(r'(?m)^[^\S\n]*friend\s+module\s+([A-Za-z_][\w.]*)')),
     ("import", re.compile(r'@import\s*\(\s*"([^"]+)"\s*\)')),
     # Shell and PowerShell dot-sourcing (`source ./lib.sh`, `. ./lib.ps1`), PowerShell modules,
     # R packages and scripts (epic #219).
@@ -117,7 +119,7 @@ INHERITANCE_PATTERNS = [
     ("implementation", re.compile(
         _DECLARATION_START + r'(?:class|object|trait|enum|mixin)\b[^\n{;]*?\bwith[ \t]+' + _TYPE_NAME
     )),
-    ("inheritance", re.compile(r'(?m)^\s*extends\s+[\'"]?([^\'"\s]+)')),
+    ("inheritance", re.compile(r'(?m)^[^\S\n]*extends\s+[\'"]?([^\'"\s]+)')),
 ]
 _COLON_BASE_PATTERN = INHERITANCE_PATTERNS[1][1]
 _IMPLEMENTS_PATTERN = INHERITANCE_PATTERNS[2][1]
