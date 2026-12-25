@@ -7,6 +7,7 @@ import { promisify } from 'util';
 import {
     MAX_SINGLE_FILE_BYTES,
     MAX_SNAPSHOT_BYTES,
+    PlannedSnapshotFile,
     planDirectorySnapshot,
     relativeToTarget,
 } from './gitSnapshotPlan';
@@ -18,6 +19,7 @@ import {
 } from './gitSnapshotWriter';
 import { currentLaunchSignal } from '../analysis/launch/launchControl';
 import { streamGitLines } from './gitLineStream';
+import { checksOutSymlinks, resolveGitSymlinks, type GitLinkTarget } from './gitSymlinks';
 import {
     PARTIAL_CLONE_MISSING_MESSAGE,
     PARTIAL_CLONE_NOTICE,
@@ -433,7 +435,10 @@ export class GitRepositoryService {
         const rawTree = await this.runGitBuffer(repositoryRoot, [
             ...treeArguments,
         ]);
-        const { files, warnings } = planDirectorySnapshot(rawTree, targetRelativePath, recursive);
+        const { files, links, warnings } = planDirectorySnapshot(rawTree, targetRelativePath, recursive);
+        if (links.length && await checksOutSymlinks(repositoryRoot)) {
+            this.followLinks(files, links, await resolveGitSymlinks(repositoryRoot, commitSha, links), warnings);
+        }
         await writeSnapshotFiles({
             files,
             sourceDirectory,
@@ -452,6 +457,26 @@ export class GitRepositoryService {
         };
     }
 
+    /** Replaces each link's text by the file it points at; a link with no file in this revision is skipped. */
+    private followLinks(
+        files: PlannedSnapshotFile[],
+        links: readonly string[],
+        targets: ReadonlyMap<string, GitLinkTarget>,
+        warnings: string[],
+    ): void {
+        const linked = new Set(links);
+        const kept = files.filter((file) => {
+            const target = linked.has(file.repositoryPath) ? targets.get(file.repositoryPath) : file;
+            if (!target || target.size > MAX_SINGLE_FILE_BYTES) {
+                warnings.push(`Skipped symbolic link: ${file.repositoryPath}`);
+                return false;
+            }
+            file.blobSha = target.blobSha;
+            file.size = target.size;
+            return true;
+        });
+        files.splice(0, files.length, ...kept);
+    }
 
     /** One `cat-file --batch` per revision copy; a seam for the characterization tests. */
     private openBlobSource(repositoryRoot: string): GitBlobSource {

@@ -10,16 +10,19 @@ const path = require('node:path');
 const childProcess = require('node:child_process');
 
 const { GitRepositoryService } = require('../../out/core/history/gitRepositoryService.js');
+const { GitTimelineBlobIndex } = require('../../out/core/history/gitTimelineBlobIndex.js');
+const { GitAnalysisSourceCatalog } = require('../../out/core/history/gitAnalysisEligibility.js');
+const { gitOfflineEnvironment } = require('../../out/core/history/gitOfflineEnvironment.js');
 const { withRepositorySizes } = require('../../out/core/history/workingCopySizes.js');
 
 const identity = { GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.invalid' };
 const git = (cwd, ...args) => childProcess.execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, ...identity }, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
-function withRepository(run) {
+function withRepository(run, ...initOptions) {
     const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-working-copy-')));
     const repo = path.join(base, 'repo');
     fs.mkdirSync(repo);
-    git(repo, 'init', '--quiet', '-b', 'main');
+    git(repo, 'init', '--quiet', '-b', 'main', ...initOptions);
     git(repo, 'config', 'core.autocrlf', 'false');
     const service = (target = repo) => new GitRepositoryService(target, path.join(base, 'snapshots'));
     return Promise.resolve(run({ base, repo, service })).finally(() => fs.rmSync(base, { recursive: true, force: true }));
@@ -77,4 +80,55 @@ test('the commits of a detached HEAD are offered, and an empty repository offers
     git(repo, 'commit', '--quiet', '--allow-empty', '-m', 'on no branch');
     const commits = (await service().listReferences()).sources.filter((source) => source.refType === 'commit');
     assert.deepEqual(commits.map((source) => source.commitSha).sort(), git(repo, 'rev-list', 'HEAD').split('\n').sort());
+}));
+
+/** The files a comparison copies and the ones an export indexes for HEAD, each with its text. */
+async function filesOfHead(repo, base, target = repo) {
+    const sha = git(repo, 'rev-parse', 'HEAD');
+    const source = { id: 'head', kind: 'gitRef', refType: 'commit', refName: sha, commitSha: sha, label: 'HEAD' };
+    const service = new GitRepositoryService(target, path.join(base, 'snapshots-head'));
+    const relative = path.relative(repo, target) || '.';
+    const index = new GitTimelineBlobIndex(repo, relative, 'directory', true);
+    try {
+        const { targetPath, warnings } = await service.materialize(source);
+        const copied = {};
+        for (const name of fs.readdirSync(targetPath, { recursive: true })) {
+            const file = path.join(targetPath, name);
+            if (fs.statSync(file).isFile()) {
+                copied[name.split(path.sep).join('/')] = fs.readFileSync(file, 'utf8');
+            }
+        }
+        const [revision] = await index.build([source]);
+        const indexed = {};
+        for (const file of revision.files) {
+            indexed[file.relativePath] = (await index.readBlob(file.blobSha)).toString('utf8');
+        }
+        return { copied, indexed, warnings, indexWarnings: revision.warnings, failureReason: revision.failureReason };
+    } finally {
+        await index.dispose();
+        await service.dispose();
+    }
+}
+
+const POSIX_ONLY = process.platform === 'win32' ? 'the file system cannot hold these names' : false;
+
+test('a symbolic link in a revision is the file it points at, as in the working copy', { skip: POSIX_ONLY }, () => withRepository(async ({ base, repo }) => {
+    fs.mkdirSync(path.join(repo, 'lib'));
+    fs.writeFileSync(path.join(repo, 'lib', 'real.py'), 'a = 1\nb = 2\n');
+    fs.symlinkSync('lib/real.py', path.join(repo, 'link.py'));
+    fs.symlinkSync('nowhere.py', path.join(repo, 'dangling.py'));
+    fs.symlinkSync('../outside.py', path.join(repo, 'outside.py'));
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '--quiet', '-m', 'one');
+    const expected = { 'lib/real.py': 'a = 1\nb = 2\n', 'link.py': 'a = 1\nb = 2\n' };
+    const head = await filesOfHead(repo, base);
+    assert.deepEqual(head.copied, expected);
+    assert.deepEqual(head.indexed, expected);
+    assert.equal(head.warnings.length, 2);
+    assert.equal(head.indexWarnings.length, 2);
+    // Git for Windows checks a link out as a small text file: both sides are that text.
+    git(repo, 'config', 'core.symlinks', 'false');
+    const plain = await filesOfHead(repo, base);
+    assert.equal(plain.copied['link.py'], 'lib/real.py');
+    assert.equal(plain.indexed['link.py'], 'lib/real.py');
 }));
