@@ -320,9 +320,11 @@ export class HistoricalComparisonService {
             delta,
             generatedAt: new Date().toISOString(),
         };
+        // Only in the file: the LivePanel lists the items by status, and a large folder has thousands.
+        const modifiedKeys = this.modifiedKeys(leftPayload.payload, rightPayload.payload, session);
         await fs.promises.writeFile(
             path.join(comparisonDirectory, `revision-${revision}.json`),
-            JSON.stringify(result, null, 2),
+            JSON.stringify({ ...result, delta: { ...delta, modifiedKeys } }, null, 2),
             'utf8',
         );
         await this.pruneComparisonRevisions(comparisonDirectory, revision);
@@ -422,6 +424,20 @@ export class HistoricalComparisonService {
                 };
             });
         return { added, removed, modified, unchanged, metrics };
+    }
+
+    /** The entries of both sides whose code changed. */
+    private modifiedKeys(
+        left: Record<string, unknown>[],
+        right: Record<string, unknown>[],
+        session: UnifiedAnalysisSession,
+    ): string[] {
+        const leftByKey = new Map(left.map((entry) => [String(entry.comparisonKey || ''), entry]));
+        const rightByKey = new Map(right.map((entry) => [String(entry.comparisonKey || ''), entry]));
+        return [...leftByKey].filter(([key, leftEntry]) => {
+            const rightEntry = rightByKey.get(key);
+            return rightEntry !== undefined && this.entriesHaveMetricChanges(leftEntry, rightEntry, session);
+        }).map(([key]) => key);
     }
 
     /** Whether the code of the entry changed. In a file comparison the entry is a function. */

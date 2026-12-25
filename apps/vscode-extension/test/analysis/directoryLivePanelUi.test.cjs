@@ -862,6 +862,9 @@ test('CodexrHistoricalPanel joins both payloads by comparisonKey and derives per
     assert.equal(byLabel.get('gone.ts').status, 'removed');
     assert.equal(byLabel.get('new.ts').status, 'added');
     assert.equal(byLabel.get('same.ts').status, 'unchanged');
+    // The status is the one the tiles count: here only a metric without a column changed.
+    const told = api.historicalPanel.buildDetailRows(left, right, metrics, ['file:same']);
+    assert.equal(told.filter((row) => row.status === 'modified').map((row) => row.label).join(), 'same.ts');
     // Sorted by status severity: added/removed/modified before unchanged.
     assert.equal(rows[rows.length - 1].status, 'unchanged');
 });
