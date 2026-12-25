@@ -166,6 +166,9 @@ export class ExtensionHostManager implements ActivationSource {
             }),
             stopping: false,
         };
+        // A host that ends before it is ready must not leave a command waiting for it: its request fails instead.
+        child.once('exit', () => markReady());
+        child.once('error', () => markReady());
         this.hosts.set(contents.id, connection);
         this.wire(connection);
         // A new host has none of the previous one's providers or diagnostics.
