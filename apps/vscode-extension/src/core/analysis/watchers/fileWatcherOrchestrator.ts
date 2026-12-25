@@ -11,7 +11,7 @@ import { ReAnalysisManager } from './reAnalysisManager';
 import { DebounceManager } from './debounceManager';
 import { AnalysisConfigurationStorage } from '../configuration/analysisConfigurationStorage';
 import { loadAutoAnalysisDelay } from './configurationConverter';
-import { getFileStatSnapshot } from './directorySnapshot';
+import { getFileStatSnapshot, MISSING_TARGET_RETRY_MS } from './directorySnapshot';
 import { SHA256Generator } from '../utils/sha256Generator';
 import { AnalysisSourceChangeBatch, analysisRefreshCoordinator } from '../refresh/analysisRefreshCoordinator';
 import { getLogger } from '../../../platform/logging/sink';
@@ -31,6 +31,9 @@ export class FileWatcherOrchestrator {
     private lastKnownSize?: number;
     private lastDetectedHash: string;
     private refreshDisposables: Array<() => void> = [];
+    /** The session is over: nothing may open a watcher again. */
+    private stopped = false;
+    private parentTimer: NodeJS.Timeout | undefined;
 
     constructor(
         private session: UnifiedAnalysisSession,
@@ -82,11 +85,41 @@ export class FileWatcherOrchestrator {
     private watchParentFolder(): void {
         const parentDirectory = path.dirname(this.session.targetPath);
         const targetName = path.basename(this.session.targetPath);
-        this.watcher = fs.watch(parentDirectory, (eventType, filename) => {
+        const watcher = fs.watch(parentDirectory, (eventType, filename) => {
             if (!filename || filename === targetName) {
                 void this.onFileChanged(eventType);
+            } else if (eventType === 'rename' && filename === path.basename(parentDirectory)) {
+                this.followParentFolder();
             }
         });
+        // Windows reports a deleted folder as an error, and an error nobody
+        // listens to is an uncaught exception.
+        watcher.on('error', (error) => {
+            logger.warn(`Lost the watcher of ${parentDirectory}`, error);
+            this.followParentFolder();
+        });
+        this.watcher = watcher;
+    }
+
+    /**
+     * The folder of the file was deleted or moved, as by a checkout of a
+     * branch without it: a watcher follows the old folder, so this opens
+     * another on the path, now or once there is a folder there again.
+     */
+    private followParentFolder(): void {
+        this.watcher?.close();
+        this.watcher = null;
+        clearTimeout(this.parentTimer);
+        if (this.stopped) {
+            return;
+        }
+        try {
+            this.watchParentFolder();
+            void this.onFileChanged('folder-is-back');
+        } catch {
+            this.parentTimer = setTimeout(() => this.followParentFolder(), MISSING_TARGET_RETRY_MS);
+            this.parentTimer.unref?.();
+        }
     }
 
     public async updateDebounceConfiguration(): Promise<void> {
@@ -205,6 +238,8 @@ export class FileWatcherOrchestrator {
     }
 
     stopWatching(): void {
+        this.stopped = true;
+        clearTimeout(this.parentTimer);
         if (this.watcher) {
             this.watcher.close();
             this.watcher = null;

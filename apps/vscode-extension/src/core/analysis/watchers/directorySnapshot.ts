@@ -34,6 +34,9 @@ export async function getFileStatSnapshot(filePath: string): Promise<FileStatSna
     }
 }
 
+/** How often a watcher looks for a target that was deleted. */
+export const MISSING_TARGET_RETRY_MS = 2000;
+
 /** The clock of a file system may lag a few milliseconds behind Date.now(). */
 const CLOCK_MARGIN_MS = 20;
 

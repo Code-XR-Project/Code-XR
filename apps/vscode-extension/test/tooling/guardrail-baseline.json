@@ -84,8 +84,8 @@
   },
   "informational": {
     "src.files": 582,
-    "src.lines": 99630,
-    "src.functions": 8768,
+    "src.lines": 99749,
+    "src.functions": 8778,
     "src.unreachableLines": 2717,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -234,6 +234,12 @@
       },
       {
         "ccn": 15,
+        "lines": 60,
+        "function": "handleDirectoryChange",
+        "file": "src/core/analysis/watchers/directoryWatcherOrchestrator.ts"
+      },
+      {
+        "ccn": 15,
         "lines": 159,
         "function": "launchServer",
         "file": "src/core/server/multiServerLauncher.ts"
@@ -243,12 +249,6 @@
         "lines": 37,
         "function": "handlePairingRequest",
         "file": "src/core/server/remote/remotePairingApi.ts"
-      },
-      {
-        "ccn": 15,
-        "lines": 88,
-        "function": "startLocalServer",
-        "file": "src/features/servers/commands/serverCommands.ts"
       }
     ],
     "size.largest10": [

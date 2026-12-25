@@ -11,7 +11,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { withLiveSession } = require('../helpers/liveSession.cjs');
+const { withLiveSession, skipFolderReplacedAtOnce } = require('../helpers/liveSession.cjs');
 
 const LINE = 'x = 1\n';
 const skipLinks = process.platform === 'win32' && 'links to files need a special right on Windows';
@@ -56,6 +56,33 @@ test('a file saved while the first analysis runs, or before the watcher starts, 
     }, async ({ settle, rows }) => {
         await settle();
         assert.deepEqual(rows(), { 'a.py': 4, 'b.py': 5, 'c.py': 1, 'new.py': 2 });
+    });
+});
+
+test('a folder that is deleted and written again is still followed', { skip: skipFolderReplacedAtOnce }, async () => {
+    await withLiveSession({ files: { 'a.py': LINE, 'pkg/sub/b.py': LINE }, delayMs: 250 }, async ({ write, at, settle, rows }) => {
+        fs.rmSync(at('pkg'), { recursive: true });
+        write('pkg/sub/b.py', LINE.repeat(2));
+        await settle();
+        assert.equal(rows()['pkg/sub/b.py'], 2);
+        write('pkg/sub/b.py', LINE.repeat(3));
+        await settle();
+        assert.equal(rows()['pkg/sub/b.py'], 3);
+    });
+});
+
+test('the analysed folder goes away and comes back: the analysis waits for it', { skip: skipFolderReplacedAtOnce }, async () => {
+    await withLiveSession({ files: { 'a.py': LINE } }, async ({ root, write, settle, rows, sleep }) => {
+        fs.rmSync(root, { recursive: true });
+        await settle();
+        assert.deepEqual(rows(), { 'a.py': 1 });
+        write('a.py', LINE.repeat(2));
+        await sleep(2300);
+        await settle();
+        assert.deepEqual(rows(), { 'a.py': 2 });
+        write('a.py', LINE.repeat(3));
+        await settle();
+        assert.deepEqual(rows(), { 'a.py': 3 });
     });
 });
 
@@ -109,6 +136,59 @@ test('a save that arrives while a refresh is failing is not lost', async () => {
         await settle(1200);
         assert.deepEqual(rows(), { 'a.py': 2, 'b.py': 3 });
     });
+});
+
+test('a watcher that fails is dropped, not an uncaught exception', async () => {
+    const opened = [];
+    const watch = fs.watch;
+    fs.watch = (...args) => {
+        const watcher = watch(...args);
+        opened.push([args[0], watcher]);
+        return watcher;
+    };
+    try {
+        await withLiveSession({ files: { 'a.py': LINE, 'pkg/b.py': LINE } }, async ({ write, at, settle, rows }) => {
+            const [, watcher] = opened.find(([folder]) => folder === at('pkg'));
+            // What Windows does when a watched folder is deleted.
+            assert.doesNotThrow(() => watcher.emit('error', Object.assign(new Error('EPERM'), { code: 'EPERM' })));
+            write('a.py', LINE.repeat(2)); // the next comparison watches the folder again
+            await settle();
+            write('pkg/b.py', LINE.repeat(3));
+            await settle();
+            assert.deepEqual(rows(), { 'a.py': 2, 'pkg/b.py': 3 });
+        });
+    } finally {
+        fs.watch = watch;
+    }
+});
+
+test('closing the analysis in the middle of a refresh leaves nothing running and nothing written', async () => {
+    const opened = new Set();
+    const watch = fs.watch;
+    fs.watch = (...args) => {
+        const watcher = watch(...args);
+        opened.add(watcher);
+        watcher.on('close', () => opened.delete(watcher));
+        return watcher;
+    };
+    try {
+        await withLiveSession({ files: { 'a.py': LINE } }, async ({ write, tune, session, registry, sleep, data, fake, SessionWatcherManager, LaunchControl }) => {
+            tune({ partialMs: 1500 });
+            write('a.py', LINE.repeat(2));
+            await sleep(450);
+            await LaunchControl.getInstance().close(session.id);
+            await SessionWatcherManager.stopSession(session.id);
+            registry.closeSession(session.id);
+            await sleep(500);
+            assert.equal(data()[0].totalLines, 1);
+            assert.equal(session.status, 'closed');
+            assert.deepEqual(fake.messages, []);
+            await sleep(50);
+            assert.equal(opened.size, 0);
+        });
+    } finally {
+        fs.watch = watch;
+    }
 });
 
 test('data.json is replaced whole when the view is recomputed', async () => {
