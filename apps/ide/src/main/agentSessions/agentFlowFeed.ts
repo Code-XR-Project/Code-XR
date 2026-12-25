@@ -262,7 +262,7 @@ export class AgentFlowFeed {
         let clock = parseTime(info.state.createdAt, this.now());
         seed.push(...mapper.map({ type: 'mcp-servers', servers: this.mcpServers(info.root) }, clock));
         for (const entry of transcriptAsEvents(info.state.items)) {
-            clock = parseTime(entry.at, clock);
+            clock = Math.max(clock, parseTime(entry.at, clock));
             seed.push(...mapper.map(entry.event, clock));
         }
         source.push(rebaseEvents(seed, info.workRoot, info.root));

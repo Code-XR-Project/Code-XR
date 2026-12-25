@@ -49,16 +49,25 @@
    */
   function floorKey(file, floor, rank) { return file.path + '#' + floor.name + '#' + (rank || 0); }
 
+  /** Which of the file's functions of its name floor `index` is (0 for the first). */
+  function floorRank(file, index) {
+    var name = file.floors[index].name;
+    return file.floors.slice(0, index).filter(function (floor) { return floor.name === name; }).length;
+  }
+
+  /** The floor of `file` with that name and rank, or -1. */
+  function floorOfRank(file, name, rank) {
+    var left = rank;
+    return (file?.floors || []).findIndex(function (floor) {
+      if (floor?.name !== name) { return false; }
+      left -= 1;
+      return left < 0;
+    });
+  }
+
   /** Where floor `index` of `before` is in `after` (the same file, fresher data), by that key; -1 when it is gone. */
   function sameFloorIn(before, after, index) {
-    var name = before?.floors?.[index]?.name;
-    if (name === undefined) { return -1; }
-    var rank = before.floors.slice(0, index).filter(function (floor) { return floor.name === name; }).length;
-    return (after?.floors || []).findIndex(function (floor) {
-      if (floor.name !== name) { return false; }
-      rank -= 1;
-      return rank < 0;
-    });
+    return before?.floors?.[index] ? floorOfRank(after, before.floors[index].name, floorRank(before, index)) : -1;
   }
 
   function buildFloors(c, previous) {

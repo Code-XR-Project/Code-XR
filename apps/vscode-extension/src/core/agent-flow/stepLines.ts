@@ -65,6 +65,16 @@ function linesReplaced(step: MutableStep, written: boolean, known: KnownLines): 
     return had;
 }
 
+/** Where each file a step takes away went. Several renamed in one command (`mv a b && mv c d`) go in the order they are named. */
+function newPlaces({ createdPaths, deletedPaths }: MutableStep): Map<string, string> {
+    const places = new Map(pairMoves(createdPaths, deletedPaths, (path) => path));
+    if (createdPaths.length !== deletedPaths.length) { return places; }
+    const taken = new Set(places.values());
+    const free = createdPaths.filter((path) => !taken.has(path));
+    deletedPaths.filter((path) => !places.has(path)).forEach((path, index) => places.set(path, free[index]));
+    return places;
+}
+
 /** Per step seq, what it did to the lines; only the steps that say or show it. */
 export function stepLineNets(steps: ReadonlyArray<MutableStep>): Map<number, StepLines> {
     const nets = new Map<number, StepLines>();
@@ -75,7 +85,7 @@ export function stepLineNets(steps: ReadonlyArray<MutableStep>): Map<number, Ste
         const counted = countedLines(step, known);
         const lines = counted ?? { net: 0, byFile: new Map<string, number>() };
         if (replaced) { replaceLines(step.createdPaths[0], replaced, lines); }
-        const target = new Map(pairMoves(step.createdPaths, step.deletedPaths, (path) => path));
+        const target = newPlaces(step);
         const away = step.deletedPaths.map((path) => takeAway(path, target.get(path), lines, known));
         if (counted || away.includes(true)) { nets.set(step.seq, lines); }
     }

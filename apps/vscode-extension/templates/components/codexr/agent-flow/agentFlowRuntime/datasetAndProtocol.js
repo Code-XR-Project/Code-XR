@@ -345,6 +345,8 @@
     if (!state.active || !ensureRoot()) { return true; }
     var crewKept = false;
     if (plan.rebuild || !view) {
+      var carried = view?.refactor?.carry;
+      var putBack = carried ? view.files[carried.file].floors[carried.floor].name : '';
       disposeCurrentView();
       view = createView(refs.root, dataset);
     } else {
@@ -352,6 +354,7 @@
     }
     // Whatever was wrong before (a rebuild that failed) is over: this data is good.
     setStatus(dataset.warnings.length ? compact(dataset.warnings[0], 90) : '', false);
+    if (putBack) { setStatus(putBack + '() was put back: the city was built again with new files. Nothing was sent.'); }
     showHint(dataset.steps.length ? '' : 'Waiting for the agent', dataset.steps.length ? '' : 'The session has no steps yet: they appear here as the agent works.', false);
     if (!plan.rebuild && before.playing && plan.animateFrom === null) {
       // A replay in progress (or a live session waiting at its end) keeps

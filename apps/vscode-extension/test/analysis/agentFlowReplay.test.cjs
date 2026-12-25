@@ -88,6 +88,7 @@ test('an absolute path after a redirection, an operator or a flag is taken out t
         ['make&&/home/ana/run.sh', 'make&&<path>/run.sh'],
         ['cat a|/home/ana/bin/x', 'cat a|<path>'],
         ['cc -I/home/ana/include x.c', 'cc -I<path> x.c'],
+        ['cc -I/data/ana/include -L/data/ana/lib x.c', 'cc -I<path> -L<path> x.c'],
         ['curl -d @/home/ana/body.json', 'curl -d @<path>/body.json'],
         ['Read “/home/ana/x.ts”', 'Read “<path>/x.ts”'],
         ['CFLAGS="-I/home/ana/include" make', 'CFLAGS="-I<path>" make'],

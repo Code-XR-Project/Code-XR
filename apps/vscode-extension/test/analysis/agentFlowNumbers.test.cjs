@@ -282,3 +282,20 @@ test('a search that finds nothing did not fail, whatever its tool says afterward
     assert.equal(ran({ command: 'grep -rn foo src' }, 2, failedTool).steps[0].status, 'failed');
     assert.equal(ran({ command: 'npm test' }, 1).steps[0].status, 'failed');
 });
+
+test('a search with no results is one too in a chat opened again, or when its terminal ends before its card says which it is', () => {
+    const call = { type: 'tool', id: 't', toolKind: 'execute', rawInput: JSON.stringify({ command: 'grep -rn foo src' }) };
+    const stored = [[1, { ...call, status: 'failed', content: [{ type: 'terminal', terminalId: 'term', exitCode: 1 }] }]];
+    const early = [[1, { type: 'terminal-output', terminalId: 'term', exitCode: 1 }], [2, { ...call, status: 'failed', content: [{ type: 'terminal', terminalId: 'term' }] }]];
+    for (const events of [stored, early]) {
+        const [only] = build(chat([[0, { type: 'user', text: 'Go' }], ...events])).steps;
+        assert.deepEqual([only.kind, only.status], ['search', 'done']);
+    }
+});
+
+test('two files renamed in one command keep their lines', () => {
+    const made = (s, file, added) => step(s, 'write', [file], { created: [file], added, removed: 0 });
+    const lines = (...events) => build([starts(0), made(1, 'src/n.ts', 10), made(2, 'src/m.ts', 20), ...events, ends(9)]).turns[0].delta.codeLines;
+    assert.equal(lines(), 30);
+    assert.equal(lines(shell(3, 'mv src/n.ts src/x.ts && mv src/m.ts src/y.ts')), 30);
+});

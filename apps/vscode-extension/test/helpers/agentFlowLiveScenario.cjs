@@ -258,9 +258,9 @@ async function runFunctionsKeptScene(page, shot) {
     await installProbes(page);
     await page.evaluate(() => { window.CodeXRHostBridge = { ...window.CodeXRHostBridge, proposeRefactor() {} }; });
     const functions = (names) => names.map((name, i) => ({ name, lineStart: 1 + i * 10, lineEnd: 9 + i * 10, bornStep: -1 }));
-    const open = async (revision, own) => {
+    const open = async (revision, own, files = 6) => {
         await page.evaluate((data) => window.LiveProbe.R.applyDataset(data), syntheticSession({
-            id: 'functions', live: true, revision,
+            id: 'functions', live: true, revision, files,
             file: (i) => ({ h: 0.4, floors: i === 0 ? functions(own) : i === 3 ? functions(['x', 'y', 'z', 'w']) : [] }),
             steps: [{ files: [1] }, { files: [3], floors: [{ file: 3, floors: [0] }] }, { files: [2] }],
         }));
@@ -292,6 +292,18 @@ async function runFunctionsKeptScene(page, shot) {
     await open(3, ['a', 'new', 'c']);
     assert.deepEqual(await pin(), { file: 0, floor: -1 }, 'b() is gone: the card is of its building');
     assert.equal((await held()).gesture, 'idle', 'and the hand is empty');
+    await hand('pinchended', 0, -1);
+
+    // Two functions of the same name, and a new file that has the city built again: still the second one.
+    await open(4, ['r', 'r', 'c']);
+    await page.evaluate(() => window.LiveProbe.T.togglePinByPerson(window.LiveProbe.T.getView(), 0, -1));
+    await page.evaluate(() => window.LiveProbe.T.togglePinByPerson(window.LiveProbe.T.getView(), 0, 1));
+    assert.deepEqual(await page.evaluate(() => window.LiveProbe.T.sharedPinOf(window.LiveProbe.T.getView())), { path: 'src/f0.js', floor: 1, name: 'r', rank: 1 });
+    await open(5, ['new', 'r', 'r', 'c']);
+    await hand('pinchstarted', 0, 3);
+    await open(6, ['new', 'r', 'r', 'c'], 7);
+    assert.equal((await held()).gesture, 'idle');
+    assert.match(await page.evaluate(() => window.LiveProbe.R.getState().status), /^c\(\) was put back/);
     await hand('pinchended', 0, -1);
 
     await seek(1);
