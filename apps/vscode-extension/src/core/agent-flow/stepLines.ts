@@ -36,11 +36,20 @@ class LinesBefore {
     }
 
     public count(step: MutableStep, counted: StepLines | null): void {
-        if (!counted || step.at <= this.measured.baseMeasuredAt) { return; }
+        if (step.at <= this.measured.baseMeasuredAt) { return; }
+        if (!counted) { this.bringBack(step); return; }
         for (const path of counted.shared === undefined ? [] : step.paths) { this.lines.delete(path); }
         for (const [path, net] of counted.byFile) {
             const had = this.lines.get(path);
             if (had !== undefined) { this.lines.set(path, had + net); }
+        }
+    }
+
+    /** A file that Git restored has the lines it had. */
+    private bringBack(step: MutableStep): void {
+        for (const path of step.createdPaths) {
+            const loc = this.measured.baseByPath.get(path)?.loc;
+            if (loc !== undefined && !this.lines.has(path)) { this.lines.set(path, loc); }
         }
     }
 

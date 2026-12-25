@@ -2,7 +2,7 @@
  * What each command of a shell line does to files: which operands are paths,
  * which it writes, creates, removes, moves or brings back. Pure.
  */
-import { type FileEffects, LineEffects, noEffects, type TreeOp } from './shellFileEffects';
+import { type FileEffects, type Into, LineEffects, type LineOp, noEffects, type TreeOp } from './shellFileEffects';
 import { joinPath, namedInFolder, pathsFrom, under } from './shellFolders';
 import { simpleCommands, type SimpleCommand } from './shellWords';
 import { separateTestLogs } from './testCommands';
@@ -78,7 +78,14 @@ export function operandsOf(args: string[]): string[] {
         && !(i > 0 && VALUE_PARAMETERS.test(args[i - 1])));
 }
 
-interface Destinations { sources: string[]; targets: string[]; to: string; into: boolean }
+/** The operands and the patterns among them (`rm -rf src/*`), which only who knows the files can tell. */
+function withPatterns(args: string[]): string[] {
+    return operandsOf(args.map((word) => (word.startsWith('-') ? word : word.replace(/\*/g, PATTERN)))).map((word) => word.replaceAll(PATTERN, '*'));
+}
+
+const PATTERN = '\u0002';
+
+interface Destinations { sources: string[]; targets: string[]; to: string; into: Into }
 
 /** The folder of `-t dir`, `--target-directory dir` or `--target-directory=dir`. */
 function targetOption(args: string[]): string | undefined {
@@ -93,8 +100,9 @@ function destinations(all: string[], args: string[]): Destinations | null {
     if (operands.length < 2) { return null; }
     const to = operands[operands.length - 1];
     const sources = operands.slice(0, -1);
-    const into = folder !== undefined || sources.length > 1 || /[/\\]$/.test(to) || to === '.' || to === '..';
-    const targets = into || !baseName(to).includes('.') ? sources.map((source) => joinPath(to, baseName(source))) : [to];
+    const isFolder = folder !== undefined || sources.length > 1 || sources[0].includes('*') || /(^|[/\\])\.\.?$/.test(to);
+    const into = isFolder ? 'folder' : /[/\\]$/.test(to) ? 'slash' : 'maybe';
+    const targets = into !== 'maybe' || !baseName(to).includes('.') ? sources.map((source) => joinPath(to, baseName(source))) : [to];
     return { sources, targets, to, into };
 }
 
@@ -102,7 +110,7 @@ function destinations(all: string[], args: string[]): Destinations | null {
 function renamed([path, name]: string[]): Destinations | null {
     if (path === undefined || name === undefined) { return null; }
     const to = /[/\\]/.test(name) ? name : path.slice(0, path.length - baseName(path).length) + name;
-    return { sources: [path], targets: [to], to, into: false };
+    return { sources: [path], targets: [to], to, into: 'maybe' };
 }
 
 /** The files a command's output goes to (`/dev/null` and `nul` are no files). */
@@ -159,25 +167,36 @@ function effectsOf(command: SimpleCommand): FileEffects {
 
 const EVERYTHING = /^(-A|--all|-u|--update|-[a-z]*a[a-z]*)$/;
 
-/** What a git command tells Git of: `git add src`, `git rm a.ts`, `git commit -am x`. */
-function stagedBy(words: string[], own: FileEffects): string[] {
+/** What a git command tells Git of: `git add src`, `git rm a.ts`, `git commit -am x`, `git reset a.ts`. */
+function toldGit(words: string[], own: FileEffects): TreeOp[] {
     const { name, args } = commandName(words);
-    if (name === 'git-rm' || name === 'git-mv') { return own.tree.flatMap((op) => (op.op === 'move' ? [op.path, op.to] : [op.path])); }
-    if (name !== 'git' || !['add', 'commit'].includes(args[0])) { return []; }
-    if (args.slice(1).some((word) => EVERYTHING.test(word))) { return ['']; }
-    return args[0] === 'add' ? operandsOf(args.slice(1)) : [];
+    const ops = (op: 'stage' | 'unstage' | 'commit', paths: string[]): TreeOp[] => paths.map((path) => ({ op, path }));
+    if (name === 'git-rm' || name === 'git-mv') { return ops('stage', own.tree.flatMap((op) => (op.op === 'move' ? [op.path, op.to] : [op.path]))); }
+    if (name === 'git-restore') { return restoresFiles(args) ? [] : ops('unstage', operandsOf(args)); }
+    return name === 'git' ? GIT_TELLS.get(args[0])?.(args.slice(1)).flatMap(([op, paths]) => ops(op, paths)) ?? [] : [];
 }
+
+const GIT_TELLS = new Map<string, (args: string[]) => Array<['stage' | 'unstage' | 'commit', string[]]>>([
+    ['add', (args) => [['stage', args.some((word) => EVERYTHING.test(word)) ? [''] : operandsOf(args)]]],
+    ['commit', (args) => [['stage', args.some((word) => EVERYTHING.test(word)) ? [''] : []], ['commit', ['']]]],
+    ['reset', (args) => {
+        const paths = operandsOf(args).filter((word) => word !== 'HEAD');
+        // `--hard`, `--soft HEAD~1`: more than what Git was told.
+        if (args.some((word) => /^--(hard|soft|merge|keep)$|^HEAD./.test(word))) { return []; }
+        return [['unstage', paths.length > 0 ? paths : ['']]];
+    }],
+]);
 
 /** The paths of a command as they are seen from where the line starts; none when its folder is not known. */
 function treeOps(command: SimpleCommand, dir: string, own: FileEffects): TreeOp[] {
     const seen = (path: string): string | undefined => pathsFrom(command.dir, [under(dir, path)])[0];
-    const fromCommit = own.restored.length > 0 && namesCommit(commandName(command.words).args);
+    const from = own.restored.length > 0 ? restoredFrom(commandName(command.words).args) : 'index';
     const listed: TreeOp[] = [
         ...own.tree,
         ...own.written.map((path): TreeOp => ({ op: 'write', path })),
-        ...own.restored.map((path): TreeOp => ({ op: 'restore', path, fromCommit })),
+        ...own.restored.map((path): TreeOp => ({ op: 'restore', path, from })),
     ];
-    listed.push(...stagedBy(command.words, own).map((path): TreeOp => ({ op: 'stage', path })));
+    listed.push(...toldGit(command.words, own));
     return listed.flatMap((op): TreeOp[] => {
         const path = op.path === '' ? '' : seen(op.path);
         const to = 'to' in op ? seen(op.to) : '';
@@ -189,7 +208,7 @@ function treeOps(command: SimpleCommand, dir: string, own: FileEffects): TreeOp[
 function transfer(op: 'move' | 'copy', found: Destinations | null, effects: FileEffects): void {
     found?.sources.forEach((source, i) => {
         const sure = looksLikePath(source);
-        effects.tree.push({ op, path: source, to: found.to, into: found.into, sure });
+        effects.tree.push({ op, path: source, to: found.to, into: /[/\\]\.$/.test(source) ? 'contents' : found.into, sure });
         if (!sure) { return; }
         effects.created.push(found.targets[i]);
         effects.needed.push(source);
@@ -202,7 +221,7 @@ function remove(operands: string[], args: string[], effects: FileEffects): void 
     if (args.includes('--cached')) { return; }
     effects.tree.push(...operands.map((path): TreeOp => ({ op: 'remove', path, sure: looksLikePath(path) })));
     effects.deleted.push(...operands.filter(looksLikePath));
-    effects.cleared.push(...operands);
+    effects.cleared.push(...operands.filter((word) => !word.includes('*')));
     // `rm -f` says nothing of a file that is not there.
     if (!args.some((word) => /^-\w*f/i.test(word))) { effects.needed.push(...operands.filter(looksLikePath)); }
 }
@@ -217,16 +236,16 @@ function create(operands: string[], args: string[], effects: FileEffects): void 
 
 /** Each command family and what it does to its operands. */
 const FILE_EFFECTS: Array<{ names: Set<string>; apply: (operands: string[], args: string[], effects: FileEffects) => void }> = [
-    { names: REMOVE_COMMANDS, apply: remove },
+    { names: REMOVE_COMMANDS, apply: (_operands, args, effects) => remove(withPatterns(args), args, effects) },
     {
         names: REMOVE_FOLDER_COMMANDS,
         apply: (operands, args, effects) => {
             if (args.some((word) => /^(-r|\/s$)/i.test(word))) { remove(operands.filter((word) => !/^\/[a-z]$/i.test(word)), args, effects); }
         },
     },
-    { names: MOVE_COMMANDS, apply: (operands, args, effects) => transfer('move', destinations(operands, args), effects) },
+    { names: MOVE_COMMANDS, apply: (_operands, args, effects) => transfer('move', destinations(withPatterns(args), args), effects) },
     { names: RENAME_COMMANDS, apply: (operands, _args, effects) => transfer('move', renamed(operands), effects) },
-    { names: COPY_COMMANDS, apply: (operands, args, effects) => transfer('copy', destinations(operands, args), effects) },
+    { names: COPY_COMMANDS, apply: (_operands, args, effects) => transfer('copy', destinations(withPatterns(args), args), effects) },
     { names: CREATE_COMMANDS, apply: create },
     { names: FOLDER_COMMANDS, apply: (operands, _args, effects) => { effects.tree.push(...operands.map((path): TreeOp => ({ op: 'folder', path }))); } },
     { names: WRITE_COMMANDS, apply: (operands, _args, effects) => { effects.written.push(...operands.filter(looksLikePath)); } },
@@ -247,6 +266,15 @@ function namesCommit(args: string[]): boolean {
     return args.indexOf('--') > 0 && !first.startsWith('-') || args.length > 1 && /^(HEAD|[0-9a-f]{7,40}$)/.test(first) || args.some((word) => /^(-s|--source|--staged$|-S|-WS$)/.test(word));
 }
 
+/** Which files a restore gives: those of the last commit, those of an older one, or those Git was last told. */
+function restoredFrom(args: string[]): 'index' | 'head' | 'commit' {
+    if (!namesCommit(args)) { return 'index'; }
+    const option = args.findIndex((word) => /^(-s|--source)/.test(word));
+    const source = option < 0 ? undefined : args[option].split('=')[1] ?? args[option + 1];
+    const staged = args.some((word) => /^(--staged|-S|-SW|-WS)$/.test(word));
+    return (source ?? (staged ? 'HEAD' : operandsOf(args)[0])) === 'HEAD' ? 'head' : 'commit';
+}
+
 /** `sed -i 's/a/b/' file...` */
 function sedInPlaceFiles(operands: string[], args: string[]): string[] {
     if (!args.some((a) => /^-i/.test(a) || a === '--in-place')) { return []; }
@@ -264,9 +292,19 @@ const TREE_COMMANDS = new Set([
     ...REMOVE_COMMANDS, ...REMOVE_FOLDER_COMMANDS, ...MOVE_COMMANDS, ...RENAME_COMMANDS, ...COPY_COMMANDS, ...FOLDER_COMMANDS, 'new-item', 'ni', 'git',
 ].filter((name) => !name.startsWith('git-')));
 
+/** Commands that nearly never are the one that failed in a line. */
+const QUIET_COMMANDS = new Set(['cd', 'pushd', 'popd', 'echo', 'export', 'set', 'pwd', 'true', 'sleep', undefined]);
+
 /** What a line does to the tree, in order; null for the most, which have no command that moves, removes or brings back. */
-export function treeOpsOf(command: string | undefined): TreeOp[] | null {
+export function treeOpsOf(command: string | undefined): LineOp[] | null {
     if (!command || !(command.toLowerCase().match(/[a-z]+(-[a-z]+)?/g) ?? []).some((word) => TREE_COMMANDS.has(word))) { return null; }
-    const ops = separateTestLogs(simpleCommands(command)).commands.flatMap((part) => effectsOf(part).tree);
+    let chained = false;
+    let mayFail = false;
+    const ops = separateTestLogs(simpleCommands(command)).commands.flatMap((part): LineOp[] => {
+        const { tree } = effectsOf(part);
+        chained = part.needsPrevious === true && (chained || mayFail);
+        mayFail = tree.length === 0 && !QUIET_COMMANDS.has(part.words[0]);
+        return chained ? tree.map((op) => ({ ...op, chained })) : tree;
+    });
     return ops.some(({ op }) => op !== 'write' && op !== 'create') ? ops : null;
 }

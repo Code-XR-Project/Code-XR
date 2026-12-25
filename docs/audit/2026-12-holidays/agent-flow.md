@@ -144,7 +144,7 @@ A replay file saved before this has no mark for the files outside, so it keeps t
 
 ## Round 7
 
-A second reviewer looked at the rewrite of #1412, and an auditor at the metrics export, replay files, long and odd sessions, leaks, long names and a fake headset. The auditor found four bugs, all in #1434:
+A second reviewer ran 9,000 more random sessions on the rewrite of #1412, and an auditor looked at the metrics export, replay files, long and odd sessions, leaks, long names and a fake headset. The auditor found four bugs, all in #1434:
 
 | What the person saw | Test |
 |---|---|
@@ -156,6 +156,8 @@ A second reviewer looked at the rewrite of #1412, and an auditor at the metrics 
 The notices of Claude Code were checked with a real transcript. Those of the terminals of Codex come from its source, not from a real session. Metrics exported before this may have such results and times: export those sessions again before using them.
 
 Measured with nothing to report: 50 times out of and into the mode and 64 changes of session keep geometries, textures and objects flat; ten starts and ends of a headset session (a simulated device) leave the camera and the playback as they were.
+
+The reviewer found cases of #1412 that were still wrong, fixed with tests in `agentFlowTimeline.test.cjs`: `mv a.ts ..` lost the file, also with a root behind a link; `npm test && git mv src core` moved the folder although the tests had failed; a folder removed and generated again before the analysis stayed gone; `git restore --staged` and `git reset` did not count; lines of a restored file were lost when it moved. Patterns (`rm -rf src/*`, `mv src/*.ts lib/`) are now followed too. Of the 400 random lines on real folders, 4 differ; in 350 longer sessions that also start from other folders, 15, nearly all with files moved in from outside the project or a command that removes its own folder.
 
 ## Open points of all rounds
 
@@ -169,6 +171,9 @@ Measured with nothing to report: 50 times out of and into the mode and 64 change
 - After `@`, a replay without paths hides only the usual folders of a system: `file@/data/me/x` stays, because `@/components/x` is an import.
 - The log of a group of tests (`{ npm test; npm run lint; } | tee a.log`) counts as an edit of that file.
 - A test that a sub-agent leaves in the background may stay without a result: its end is told to the main chat.
+- What runs only under a condition (`[ -d x ] && rm -rf src; true`, `a || b`) is taken as run, and `find -delete`, `xargs rm`, `git clean` and loops over a variable are not followed.
+- `mv src lib/` or `cp -r src lib/`, when no file of `lib` was ever seen, is read as going inside `lib`.
+- `mv new.ts a.ts` over a measured file does not subtract the lines it replaces until the next analysis.
 - `git reset --hard` and `git stash` bring back or take away files that no command names: the city does not follow them.
 - A transcript replaced by a longer, different one, or emptied, keeps what was read before; a server that restarts counts its revisions from 1.
 - The blast radius draws 160 arcs at most (six edited files with 40 dependents each need 240), and nothing says that some are missing.

@@ -6,7 +6,7 @@
  * file. Pure.
  */
 import type { MutableStep } from './agentFlowSteps';
-import type { TreeOp } from './shellFileEffects';
+import type { Into, LineOp, TreeOp } from './shellFileEffects';
 
 /** Files of removed, moved or copied folders that a step names, the largest first: enough to see it happen. */
 const FOLDER_FILES_MAX = 300;
@@ -43,9 +43,17 @@ class StandingFiles {
     /** A folder there was, and is not. */
     public isGoneFolder(path: string): boolean { return this.folders.has(path) && !this.isFolder(path); }
     public inside(folder: string): string[] { return this.holdsFiles(folder) ? [...this.files].filter((path) => inFolder(path, folder)) : []; }
+    /** What stands and has the shape of a pattern: `src/*` is what is in `src`, files and folders. */
+    public matching(pattern: string): string[] {
+        const parts = pattern.split('/');
+        const shapes = parts.map((part) => new RegExp(`^${part.startsWith('.') ? '' : '(?!\\.)'}${part.replace(/[^\w*]/g, '\\$&').replace(/\*+/g, '[^/]*')}$`));
+        const folder = parts.slice(0, parts.findIndex((part) => part.includes('*'))).join('/');
+        return unique(this.inside(folder).map((path) => path.split('/').slice(0, parts.length))
+            .filter((found) => found.length === parts.length && shapes.every((shape, i) => shape.test(found[i]))).map((found) => found.join('/')));
+    }
     public spelled(path: string): string { return this.spellings?.get(path.toLowerCase()) ?? path; }
 
-    public make(folder: string): void { this.made.add(folder); }
+    public make(folder: string): void { for (const path of [folder, ...foldersOf(folder)]) { this.made.add(path); } }
     public unmake(folder: string): void {
         for (const path of this.made) { if (path === folder || inFolder(path, folder)) { this.made.delete(path); } }
     }
@@ -69,15 +77,15 @@ class StandingFiles {
 
 /** What Git can bring back: the files it knows that the session removed. */
 class GitFiles {
-    /** The removed ones; true when Git was told, and only a commit still has them. */
-    private readonly gone = new Map<string, boolean>();
+    /** The removed ones, and how much of it Git knows. */
+    private readonly gone = new Map<string, 'untold' | 'staged' | 'committed'>();
     private readonly tracked = new Set<string>();
     private readonly fresh = new Set<string>();
 
     constructor(private readonly base: { has(path: string): boolean }) {}
 
     public removed(path: string): void {
-        if ((this.base.has(path) || this.tracked.has(path)) && !this.gone.has(path)) { this.gone.set(path, false); }
+        if ((this.base.has(path) || this.tracked.has(path)) && !this.gone.has(path)) { this.gone.set(path, 'untold'); }
         this.fresh.delete(path);
     }
 
@@ -88,12 +96,21 @@ class GitFiles {
 
     public stage(place: string): void {
         const isIn = (path: string): boolean => path === place || inFolder(path, place);
-        for (const path of this.gone.keys()) { if (isIn(path)) { this.gone.set(path, true); } }
+        for (const [path, told] of this.gone) { if (told === 'untold' && isIn(path)) { this.gone.set(path, 'staged'); } }
         for (const path of this.fresh) { if (isIn(path)) { this.tracked.add(path); this.fresh.delete(path); } }
     }
 
-    public broughtBack(place: string, fromCommit: boolean): string[] {
-        return [...this.gone].filter(([path, told]) => (path === place || inFolder(path, place)) && (fromCommit || !told)).map(([path]) => path);
+    public unstage(place: string): void {
+        for (const [path, told] of this.gone) { if (told === 'staged' && (path === place || inFolder(path, place))) { this.gone.set(path, 'untold'); } }
+    }
+
+    public commit(): void {
+        for (const [path, told] of this.gone) { if (told === 'staged') { this.gone.set(path, 'committed'); } }
+    }
+
+    public broughtBack(place: string, from: Extract<TreeOp, { op: 'restore' }>['from']): string[] {
+        const has = { index: ['untold'], head: ['untold', 'staged'], commit: ['untold', 'staged', 'committed'] }[from];
+        return [...this.gone].filter(([path, told]) => (path === place || inFolder(path, place)) && has.includes(told)).map(([path]) => path);
     }
 }
 
@@ -111,15 +128,35 @@ class StepReplay {
 
     constructor(private readonly files: StandingFiles, private readonly git: GitFiles) {}
 
-    public run(raw: TreeOp): void {
+    /** The line failed, and nobody knows whether it got to its last commands: a test that fails before them is the usual. */
+    public runLine(ops: readonly LineOp[], failed: boolean): void {
+        for (const op of ops) {
+            if (failed && op.chained) { this.known = true; } else { this.run(op); }
+        }
+    }
+
+    private run(raw: TreeOp): void {
+        if (!raw.path.includes('*')) { this.runOne(raw); return; }
+        const found = this.files.matching(raw.path);
+        this.known ||= found.length > 0;
+        for (const path of found) { this.runOne({ ...raw, path }); }
+    }
+
+    private runOne(raw: TreeOp): void {
         const path = this.files.spelled(raw.path);
         switch (raw.op) {
             case 'remove': this.remove(path, raw.sure); return;
             case 'move': case 'copy': this.transfer({ ...raw, path, to: this.files.spelled(raw.to) }); return;
             case 'folder': this.files.make(path); return;
             case 'stage': this.git.stage(path); return;
-            case 'restore': this.restore(path, raw.fromCommit); return;
-            default: this.touched.add(path); this.set(path, true);
+            case 'unstage': this.git.unstage(path); return;
+            case 'commit': this.git.commit(); return;
+            case 'restore': this.restore(path, raw.from); return;
+            default:
+                // Removed and written again, maybe under two spellings of its path.
+                this.known ||= this.before.get(path) === true && !this.files.has(path);
+                this.touched.add(path);
+                this.set(path, true);
         }
     }
 
@@ -151,6 +188,8 @@ class StepReplay {
     }
 
     private takeAway(path: string): void {
+        // Written and then taken away in one step: its command alone reads as if nothing had happened to it.
+        if (this.before.get(path) === true && (this.arrived.has(path) || this.touched.has(path))) { this.known = true; }
         this.origins.delete(path);
         this.set(path, false);
     }
@@ -168,9 +207,14 @@ class StepReplay {
     }
 
     /** `mv a.ts lib`, with no file of lib in sight, goes into it all the same; `mv Makefile GNUmakefile` is a new name. */
-    private targetOf(path: string, to: string, into: boolean, isFolder: boolean): string {
+    private targetOf(path: string, to: string, into: Into, isFolder: boolean): string {
         const reads = !isFolder && baseName(path).includes('.') && !baseName(to).includes('.');
-        if (!into && !reads && !this.files.isFolder(to)) { return to; }
+        // `rm -rf lib && mv src lib/`: with no folder there, the slash is only a way to write it.
+        const goesIn = into === 'folder' || reads || into === 'slash' && !(isFolder && this.files.isGoneFolder(to));
+        return goesIn || into !== 'contents' && this.files.isFolder(to) ? this.insideOf(to, path) : to;
+    }
+
+    private insideOf(to: string, path: string): string {
         return to === '' ? baseName(path) : `${to}/${baseName(path)}`;
     }
 
@@ -188,8 +232,8 @@ class StepReplay {
         if (!copy && origin !== undefined) { this.origins.set(to, origin); }
     }
 
-    private restore(place: string, fromCommit: boolean): void {
-        for (const path of this.git.broughtBack(place, fromCommit)) { this.known = true; this.origins.delete(path); this.set(path, true); }
+    private restore(place: string, from: Extract<TreeOp, { op: 'restore' }>['from']): void {
+        for (const path of this.git.broughtBack(place, from)) { this.known = true; this.origins.delete(path); this.set(path, true); }
     }
 
     private changed(was: boolean, stands: boolean): string[] {
@@ -244,19 +288,45 @@ function leaveStanding(step: MutableStep, files: StandingFiles, git: GitFiles): 
     for (const path of step.deletedPaths) { files.delete(path); git.removed(path); }
 }
 
-/** Goes through the session on the files of the analysis, and puts in each step the files it really changed. */
-export function replayTree(steps: readonly MutableStep[], base: ReadonlyMap<string, { loc: number }>, windows: boolean): void {
+/**
+ * The analysis came after the first steps, so its files are there: what those
+ * steps had removed was made again by something that no command names
+ * (`rm -rf src/gen && npm run gen`). They are left as never removed.
+ */
+function keepMeasured(steps: readonly MutableStep[], files: StandingFiles, git: GitFiles, base: ReadonlyMap<string, unknown>): void {
+    const back = new Set([...base.keys()].filter((path) => !files.has(path)));
+    if (steps.length === 0 || back.size === 0) { return; }
+    for (const path of back) { files.add(path); git.stands(path); }
+    for (const step of steps) {
+        step.deletedPaths = step.deletedPaths.filter((path) => !back.has(path));
+        step.movedPaths = step.movedPaths.filter(([from]) => !back.has(from));
+    }
+}
+
+/** One step, done on the files; what it says of them is put right. */
+function replayStep(step: MutableStep, files: StandingFiles, git: GitFiles, base: ReadonlyMap<string, { loc: number }>): void {
+    if (step.noEffect) { return; }
+    if (changesTree(step)) {
+        const replay = new StepReplay(files, git);
+        replay.runLine(step.tree ?? opsSaid(step), step.status === 'failed');
+        if (replay.known) { replay.settle(step, (path) => base.get(path)?.loc ?? 0); }
+        step.movedPaths.push(...replay.moves());
+    }
+    leaveStanding(step, files, git);
+}
+
+/**
+ * Goes through the session on the files of the analysis (measured at
+ * `measuredAt`; before the session when it is not said), and puts in each
+ * step the files it really changed.
+ */
+export function replayTree(steps: readonly MutableStep[], base: ReadonlyMap<string, { loc: number }>, windows: boolean, measuredAt = -Infinity): void {
     if (!steps.some(changesTree)) { return; }
     const files = new StandingFiles(base.keys(), windows);
     const git = new GitFiles(base);
-    for (const step of steps) {
-        if (step.noEffect) { continue; }
-        if (changesTree(step)) {
-            const replay = new StepReplay(files, git);
-            for (const op of step.tree ?? opsSaid(step)) { replay.run(op); }
-            if (replay.known) { replay.settle(step, (path) => base.get(path)?.loc ?? 0); }
-            step.movedPaths.push(...replay.moves());
-        }
-        leaveStanding(step, files, git);
-    }
+    const later = steps.findIndex((step) => step.at > measuredAt);
+    const inside = later < 0 ? steps.length : later;
+    for (const step of steps.slice(0, inside)) { replayStep(step, files, git, base); }
+    keepMeasured(steps.slice(0, inside), files, git, base);
+    for (const step of steps.slice(inside)) { replayStep(step, files, git, base); }
 }

@@ -488,6 +488,7 @@
   - With many turns, the rings stay on their building and every turn can be clicked, with names that do not overlap.
 - **Agent Flow, results and times** ([#1434](https://github.com/Code-XR-Project/Code-XR/issues/1434)):
   - Tests left in the background no longer count as passed before they end.
+  - Commands after a test that fails (`npm test && git mv src core`) no longer change the city, and `mv a.ts ..` or `rm src/*.ts` do.
   - A turn cut short (usage limit, closed terminal) ends there, and not at the next prompt.
   - "Export metrics" is refused while a replay file is open: it exported the shared session.
 - **Agent Flow, small projects**: files in the root folder are no longer shown as outside the analysis ([#1419](https://github.com/Code-XR-Project/Code-XR/issues/1419)).

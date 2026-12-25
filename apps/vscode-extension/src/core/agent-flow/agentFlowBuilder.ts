@@ -305,7 +305,7 @@ export function buildAgentFlowDataset(input: AgentFlowBuildInput): AgentFlowBuil
     const baseByPath = metricsByPath(input.root, input.baseMetrics);
     const currentByPath = metricsByPath(input.root, input.currentMetrics ?? []);
     useAnalysedSpelling(input.root, steps, baseByPath);
-    replayTree(steps, baseByPath, isWindowsRoot(input.root));
+    replayTree(steps, baseByPath, isWindowsRoot(input.root), input.baseMeasuredAt);
     const stood = settleStanding(steps, baseByPath.keys(), input.baseMeasuredAt);
     applySearchHits(steps, baseByPath);
     const { files, indexByPath, layout } = buildCityFiles(input, steps, baseByPath, currentByPath, warnings);
