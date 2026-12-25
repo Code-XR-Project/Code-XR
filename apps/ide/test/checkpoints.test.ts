@@ -256,7 +256,52 @@ describe('CheckpointStore: what is not snapshotted', () => {
     });
 });
 
+describe('CheckpointStore: files that were there but not saved', () => {
+    it('never lists or deletes one that becomes eligible later', async () => {
+        const { root, store } = project({ '.gitignore': '.env\nsecret/\n', '.env': 'KEY=1\n', 'secret/deep/key.txt': 'k\n', 'big.csv': 'x'.repeat(200), 'a.txt': 'a\n' }, { maxFileBytes: 100 });
+        const id = await snapshotOrFail(store, 'before');
+        write(root, '.gitignore', '');
+        write(root, 'big.csv', 'short\n');
+        write(root, 'a.txt', 'b\n');
+        write(root, 'new.txt', 'n\n');
+        const expected = ['.gitignore', 'a.txt', 'new.txt'];
+        assert.deepEqual((await store.changes(id)).map((change) => change.path), expected);
+        assert.deepEqual(await store.previewRestore(id), expected);
+
+        const kept = await store.commitWithFile(id, 'a.txt', 'b\n');
+        assert.deepEqual((await store.changes(kept)).map((change) => change.path), ['.gitignore', 'new.txt']);
+        await assert.rejects(store.restoreFiles(kept, ['.env']), /was not saved in that checkpoint/);
+
+        assert.deepEqual(await store.restoreAll(id), expected);
+        assert.equal(read(root, '.env'), 'KEY=1\n');
+        assert.equal(read(root, 'secret/deep/key.txt'), 'k\n');
+        assert.equal(read(root, 'big.csv'), 'short\n');
+        assert.equal(read(root, 'new.txt'), null);
+    });
+
+    it('goes on without a file it cannot read', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
+        const { root, store } = project({ 'a.txt': 'a\n', 'locked.txt': 'l\n' });
+        fs.chmodSync(path.join(root, 'locked.txt'), 0);
+        const id = await snapshotOrFail(store, 'before');
+        fs.chmodSync(path.join(root, 'locked.txt'), 0o644);
+        write(root, 'a.txt', 'b\n');
+        assert.deepEqual(await store.restoreAll(id), ['a.txt']);
+        assert.equal(read(root, 'locked.txt'), 'l\n');
+    });
+});
+
 describe('CheckpointStore: concurrency and lifecycle', () => {
+    it('goes on after a snapshot that was killed, and respects a lock in use', async () => {
+        const { store } = project({ 'a.txt': 'a\n' });
+        await snapshotOrFail(store, 'one');
+        const lock = path.join(store.gitDir, 'codexr-index.lock');
+        fs.writeFileSync(lock, '');
+        await assert.rejects(store.snapshot('two'), /index\.lock/);
+        const old = new Date(Date.now() - 10 * 60_000);
+        fs.utimesSync(lock, old, old);
+        await snapshotOrFail(store, 'three');
+    });
+
     it('serializes concurrent calls into a linear chain', async () => {
         const { root, store } = project({ 'a.txt': '0\n' });
         const results = await Promise.all(Array.from({ length: 6 }, (_, index) => {

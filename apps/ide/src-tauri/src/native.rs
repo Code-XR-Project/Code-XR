@@ -67,6 +67,7 @@ pub const NATIVE_CHANNELS: &[&str] = &[
     "codexr:terminal:input",
     "codexr:terminal:resize",
     "codexr:terminal:kill",
+    "codexr:terminal:drawn",
 ];
 
 const FILES_CHANGED_EVENT: &str = "codexr:workspace:files-changed";
@@ -300,6 +301,7 @@ impl Native {
             "codexr:terminal:remove-custom-profile" => self.profiles.remove_custom(a(0)),
             "codexr:terminal:create" => self.create_terminal(label, a(0), a(1), a(2), a(3)),
             "codexr:terminal:input" => self.terminals.input(Some(label), a(0), a(1)).map(|_| Value::Null),
+            "codexr:terminal:drawn" => self.terminals.drawn(Some(label), a(0), a(1)).map(|_| Value::Null),
             "codexr:terminal:resize" => self.terminals.resize(Some(label), a(0), a(1), a(2)).map(|_| Value::Null),
             "codexr:terminal:kill" => {
                 self.terminals.kill(Some(label), a(0));

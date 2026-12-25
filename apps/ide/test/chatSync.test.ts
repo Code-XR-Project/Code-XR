@@ -20,7 +20,12 @@ import { t } from '../src/shared/i18n/i18n.ts';
  */
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-ide-chat-sync-'));
-after(() => fs.rmSync(base, { recursive: true, force: true }));
+const stores: SessionStore[] = [];
+after(async () => {
+    // A write still on its way would fail once its folder is gone.
+    await Promise.all(stores.map((store) => store.flush()));
+    fs.rmSync(base, { recursive: true, force: true });
+});
 
 interface ToolSession { sessionId: string; cwd: string; title: string; updatedAt: string; messages: string[] }
 
@@ -81,6 +86,7 @@ async function setup(name: string, enabled = true) {
     const settings = { claude: enabled, codex: false, gemini: false };
     const asked: string[] = [];
     const store = new SessionStore(path.join(base, name, 'sessions'), { debounceMs: 5 });
+    stores.push(store);
     const service = new AgentSessionService({
         catalog,
         store,

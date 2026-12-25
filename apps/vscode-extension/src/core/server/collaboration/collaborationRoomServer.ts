@@ -74,6 +74,12 @@ import { getLogger } from '../../../platform/logging/sink';
 const logger = getLogger('COLLABORATION_ROOM_SERVER');
 
 export interface CollaborationRoomServerOptions {
+    /**
+     * The one room of this server, whatever name a page sends (#1257): a tab
+     * from before the server started again asks for the old one. Without it,
+     * the page decides.
+     */
+    roomId?: () => string;
     authorizeUpgrade?: (request: http.IncomingMessage) => boolean;
     resolveSession?: (request: http.IncomingMessage) => AuthenticatedCollaborationSession | null;
     /** Who a connection with no session is: the person on this machine, or what a visitor said (visitorName.ts). */
@@ -456,6 +462,7 @@ export class CollaborationRoomServer {
                 peer,
                 'application-message-failed',
                 error instanceof Error ? error.message : String(error),
+                message.type,
             );
         }
     }
@@ -468,9 +475,13 @@ export class CollaborationRoomServer {
         sharedState.upsertAuthoritativeEntity(this.registry, room, entity, peerId);
     }
 
+    private roomIdFor(peer: CollaborationPeer, message: CollaborationMessage): string {
+        return this.options.roomId?.() ?? resolveRoomId(message.roomId, peer.roomId);
+    }
+
     /** A further view of the person on this machine joins as that person (#352). */
     private enterRoom(peer: CollaborationPeer, message: CollaborationMessage): void {
-        const roomId = resolveRoomId(message.roomId, peer.roomId);
+        const roomId = this.roomIdFor(peer, message);
         const room = this.registry.rooms.get(roomId);
         const localParticipant = peer.local && room ? localParticipantOf(room) : null;
         if (!room || !localParticipant || participantIdOf(peer) === localParticipant) {
@@ -482,7 +493,7 @@ export class CollaborationRoomServer {
     }
 
     private joinRoom(peer: CollaborationPeer, message: CollaborationMessage): void {
-        const nextRoomId = resolveRoomId(message.roomId, peer.roomId);
+        const nextRoomId = this.roomIdFor(peer, message);
         if (peer.joinedRoom && peer.roomId && peer.roomId !== nextRoomId) {
             this.leaveRoom(peer);
         }
@@ -545,14 +556,14 @@ export class CollaborationRoomServer {
         const room = this.registry.getRoomForPeer(peer);
         const actor = room?.participants.get(participantIdOf(peer));
         if (!room || !actor || !audience.isAdministrator({ local: peer.local, role: actor.role })) {
-            sendError(peer, 'forbidden', 'Only the host can transfer the host role.');
+            sendError(peer, 'forbidden', 'Only the host can transfer the host role.', 'host-transfer');
             return;
         }
 
         const targetPeerId = normalizeId(payload.peerId || payload.targetPeerId);
         const target = room.participants.get(targetPeerId);
         if (!target || target.role === 'host') {
-            sendError(peer, 'invalid-participant', 'Select a connected guest to transfer the host role.');
+            sendError(peer, 'invalid-participant', 'Select a connected guest to transfer the host role.', 'host-transfer');
             return;
         }
 
@@ -569,7 +580,7 @@ export class CollaborationRoomServer {
         const room = this.registry.getRoomForPeer(peer);
         const actor = room?.participants.get(participantIdOf(peer));
         if (!room || !actor || !audience.isAdministrator({ local: peer.local, role: actor.role })) {
-            sendError(peer, 'forbidden', 'Only the host can remove a participant.');
+            sendError(peer, 'forbidden', 'Only the host can remove a participant.', 'participant-kick');
             return;
         }
 
@@ -577,7 +588,7 @@ export class CollaborationRoomServer {
         const targetParticipant = room.participants.get(targetPeerId);
         // Nor may anybody put out the person whose computer this is.
         if (!targetParticipant || targetPeerId === actor.peerId || targetPeerId === localParticipantOf(room)) {
-            sendError(peer, 'invalid-participant', 'The selected participant cannot be removed.');
+            sendError(peer, 'invalid-participant', 'The selected participant cannot be removed.', 'participant-kick');
             return;
         }
 

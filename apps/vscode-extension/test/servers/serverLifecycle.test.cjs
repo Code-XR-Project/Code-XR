@@ -263,7 +263,7 @@ const EXPECTED_TLS_RECORD = {
     tls12: { ok: true, protocol: 'TLSv1.2', cipherAllowed: true },
     tls12OutsideList: { ok: false },
     tls13: true,
-    roomJoined: 'codexr-session:default',
+    roomJoined: 'codexr-session:port-4000',
     broadcastRegistered: 'screen-1',
     stopUnderTwoSeconds: true,
     stopOrder: ['disposeRuntimeFeatures', 'server.close'],
@@ -347,7 +347,6 @@ test('HttpsDefaultServer: generated pair, TLS surface, no toast and dispose-befo
             assert.equal(config.keyPath, path.join(certDirectory, 'codexr-default-key.pem'));
             assert.equal(config.host, '127.0.0.1');
             assert.equal(config.enableCors, true);
-            assert.deepEqual(config.allowedOrigins, ['*']);
             assert.equal(path.basename(config.staticRoot), 'templates');
 
             // The key of the network is not made yet: the launch gives the link (#1220).

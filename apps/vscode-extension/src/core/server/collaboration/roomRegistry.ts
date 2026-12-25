@@ -1,5 +1,5 @@
 import { ConnectedParticipantSummary } from '../../collaboration/connectedParticipant';
-import { resolveRoomId, send } from './roomMessageCodec';
+import { messageText, resolveRoomId, sendText } from './roomMessageCodec';
 import {
     CollaborationPeer,
     CollaborationRoomState,
@@ -7,6 +7,11 @@ import {
     SharedEntityState,
     SharedPresenceState,
 } from './roomTypes';
+
+/** Whoever has this much waiting is behind: they miss where people are on the way, get it once they caught up, and miss nothing else. */
+const MAX_WAITING_BYTES = 64 * 1024;
+/** When to see whether they caught up. */
+const CATCH_UP_MS = 500;
 
 /**
  * Who is connected and which rooms exist: the peer and room maps of one
@@ -18,6 +23,8 @@ import {
 export class CollaborationRoomRegistry {
     public readonly peers = new Map<string, CollaborationPeer>();
     public readonly rooms = new Map<string, CollaborationRoomState>();
+    /** Who missed positions. */
+    private readonly behind = new Set<CollaborationPeer>();
 
     public ensureRoom(roomId: string): CollaborationRoomState {
         const normalizedRoomId = resolveRoomId(roomId, null);
@@ -47,12 +54,43 @@ export class CollaborationRoomRegistry {
     }
 
     public broadcast(room: CollaborationRoomState, payload: Record<string, unknown>, excludedPeerId?: string): void {
+        const texts = new Map<CollaborationPeer['guestView'] | null, Buffer>();
+        const passing = payload['type'] === 'presence-updated';
         for (const peer of this.peers.values()) {
             if (!peer.joinedRoom || peer.roomId !== room.id || peer.id === excludedPeerId) {
                 continue;
             }
-            send(peer, payload);
+            if (passing && peer.socket.bufferedAmount > MAX_WAITING_BYTES) {
+                this.tellPositionsLater(peer);
+                continue;
+            }
+            // One text for everybody who sees the same: with 60 people, writing it for each took a whole core (#1269).
+            const view = peer.guestView ?? null;
+            const text = texts.get(view) ?? Buffer.from(messageText(peer, payload), 'utf8');
+            texts.set(view, text);
+            sendText(peer, text);
         }
+    }
+
+    /** Where everybody is, once `peer` caught up: a page nobody looks at does not say it again. */
+    private tellPositionsLater(peer: CollaborationPeer): void {
+        if (this.behind.has(peer)) {
+            return;
+        }
+        this.behind.add(peer);
+        setTimeout(() => {
+            this.behind.delete(peer);
+            const room = this.peers.get(peer.id) === peer ? this.getRoomForPeer(peer) : null;
+            if (room && peer.socket.bufferedAmount > MAX_WAITING_BYTES) {
+                this.tellPositionsLater(peer);
+                return;
+            }
+            for (const presence of room?.presence.values() ?? []) {
+                if (presence.peerId !== (peer.participantId ?? peer.id)) {
+                    sendText(peer, Buffer.from(messageText(peer, { type: 'presence-updated', peerId: presence.peerId, roomId: peer.roomId, revision: room?.revision, payload: presence }), 'utf8'));
+                }
+            }
+        }, CATCH_UP_MS).unref();
     }
 
     public getConnectedParticipants(roomId: string): ConnectedParticipantSummary[] {

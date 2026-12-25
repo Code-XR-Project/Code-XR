@@ -14,6 +14,7 @@ import type {
     WriteTextFileRequest,
 } from '@agentclientprotocol/sdk';
 import {
+    MAX_TERMINAL_OUTPUT,
     applySessionEvent,
     changesAgentStep,
     emptySession,
@@ -1955,6 +1956,11 @@ export class AgentSessionService {
         const buffered = live.terminalBuffer.get(terminalId) ?? { output: '', truncated: false };
         buffered.output += chunk;
         buffered.truncated ||= truncated;
+        if (buffered.output.length > MAX_TERMINAL_OUTPUT * 2) {
+            // The chat keeps no more than this of a command: the rest never travels to the page.
+            buffered.output = buffered.output.slice(-MAX_TERMINAL_OUTPUT);
+            buffered.truncated = true;
+        }
         if (exitCode !== undefined) {
             buffered.exitCode = exitCode;
         }

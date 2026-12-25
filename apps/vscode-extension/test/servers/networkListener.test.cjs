@@ -357,3 +357,90 @@ test('#1186 the network is served with the person\'s own certificate, or with no
         fs.rmSync(storage, { recursive: true, force: true });
     }
 });
+
+test('#1275 opening twice at once gives one address and one link, and closing while it opens leaves nothing open', async (t) => {
+    if (!ownAddress) {
+        t.skip('no network here');
+        return;
+    }
+    const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-network-'));
+    try {
+        await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+            const { HttpServer } = requireOut('core/server/httpServer.js');
+            const { getActiveServerRegistry } = requireOut('core/server/registry/activeServerRegistry.js');
+            const { openToLan, closeToLan } = requireOut('core/server/lanLinks.js');
+            const port = await freePort();
+            const server = new HttpServer({ port, host: '127.0.0.1', staticRoot: templatesRoot(), extensionContext: fakeExtensionContext({ root: storage }) });
+            await server.start();
+            const { id } = getActiveServerRegistry().registerServer({ port, url: `http://localhost:${port}`, launchMode: 'browser', certMode: 'http', timestamp: 1, serverInstance: server });
+            const options = { addresses: [{ address: ownAddress, name: 'net' }], certificate: { kind: 'none' } };
+            const closed = async (url) => assert.equal((await get(url)).status, 'ECONNREFUSED', url);
+            try {
+                const [one, other] = await Promise.all([openToLan(id, options), openToLan(id, options)]);
+                assert.equal(other.url, one.url);
+                assert.equal((await get(one.url)).status, 302);
+                closeToLan(id);
+                await closed(one.url);
+                await closed(other.url);
+
+                const opening = openToLan(id, options);
+                closeToLan(id);
+                await assert.rejects(opening, /closed while/);
+                await closed(`http://${ownAddress}:${port}/`);
+                assert.equal(getActiveServerRegistry().getServer(id).lan ?? null, null);
+                assert.equal((await get((await openToLan(id, options)).url)).status, 302, 'and it can be opened again');
+            } finally {
+                await server.stop();
+            }
+        });
+    } finally {
+        fs.rmSync(storage, { recursive: true, force: true });
+    }
+});
+
+test('#1276 a visitor gets no hidden file of the folder of the page: this computer does', async (t) => {
+    if (!ownAddress) {
+        t.skip('no network here');
+        return;
+    }
+    const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-network-'));
+    // The runner of Windows, and some people, have their files under a short name (`C:\Users\RUNNER~1`): that hides nothing.
+    const site = path.join(storage, 'SITE~1');
+    const files = ['.env', '.git/config', 'docs/.private/a.txt'];
+    for (const file of [...files, 'index.html', 'data.json']) {
+        fs.mkdirSync(path.dirname(path.join(site, file)), { recursive: true });
+        fs.writeFileSync(path.join(site, file), '"content"');
+    }
+    // On Windows `GIT~1` is another name for the same folder, where the disk keeps short names.
+    if (!fs.existsSync(path.join(site, 'GIT~1'))) {
+        fs.symlinkSync(path.join(site, '.git'), path.join(site, 'GIT~1'), 'junction');
+    }
+    // As pnpm installs a package.
+    fs.mkdirSync(path.join(site, 'node_modules/.pnpm/aframe'), { recursive: true });
+    fs.writeFileSync(path.join(site, 'node_modules/.pnpm/aframe/a.js'), 'content');
+    fs.symlinkSync(path.join(site, 'node_modules/.pnpm/aframe'), path.join(site, 'node_modules/aframe'), 'junction');
+    try {
+        await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+            const { HttpServer } = requireOut('core/server/httpServer.js');
+            const port = await freePort();
+            const server = new HttpServer({ port, host: '127.0.0.1', staticRoot: site, mainFile: 'index.html', extensionContext: fakeExtensionContext({ root: storage }) });
+            await server.start();
+            try {
+                const { port: network } = await server.openToNetwork(KEY, [ownAddress], GENERATED);
+                const visitor = async (file) => (await get(`https://${ownAddress}:${network}/${file}`, { cookie: COOKIE })).status;
+                for (const file of [...files, '%2egit/config', '.git%2fconfig', 'docs/%2e%2e/.env', 'GIT~1/config']) {
+                    assert.equal(await visitor(file), 404, file);
+                }
+                assert.equal(await visitor('data.json'), 200);
+                assert.equal(await visitor('node_modules/aframe/a.js'), 200);
+                for (const file of files) {
+                    assert.equal((await get(`http://127.0.0.1:${port}/${file}`)).status, 200, file);
+                }
+            } finally {
+                await server.stop();
+            }
+        });
+    } finally {
+        fs.rmSync(storage, { recursive: true, force: true });
+    }
+});

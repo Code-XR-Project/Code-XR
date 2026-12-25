@@ -55,6 +55,8 @@ export class RemoteAccessManager implements HostDisposable {
     private static instance: RemoteAccessManager | null = null;
     private readonly binaryManager: CloudflaredBinaryManager;
     private readonly shares = new Map<string, ShareRecord>();
+    /** The shares that have no link yet, for who asks meanwhile; one that is stopped is not here any more. */
+    private readonly starting = new Map<string, Promise<RemoteAccessState>>();
     private readonly guests = new GuestSessions();
     private readonly registrySubscription: HostDisposable;
     private readonly beforeStopSubscription: HostDisposable;
@@ -103,7 +105,23 @@ export class RemoteAccessManager implements HostDisposable {
     }
 
     /** Shares one server, because the person asked or because every one is shared (`autoStartSharing`, the only reader of the setting, #1226). */
-    public async startSharing(serverId: string, { onDemand = false }: StartSharingOptions = {}): Promise<RemoteAccessState> {
+    public startSharing(serverId: string, { onDemand = false }: StartSharingOptions = {}): Promise<RemoteAccessState> {
+        const already = this.starting.get(serverId);
+        if (already) {
+            return already;
+        }
+        const wanted = (): boolean => this.starting.get(serverId) === start;
+        const start: Promise<RemoteAccessState> = this.openShare(serverId, onDemand, wanted).finally(() => {
+            if (wanted()) {
+                this.starting.delete(serverId);
+            }
+        });
+        this.starting.set(serverId, start);
+        return start;
+    }
+
+    /** `wanted`: whether nobody stopped the share, asked after each wait. */
+    private async openShare(serverId: string, onDemand: boolean, wanted: () => boolean): Promise<RemoteAccessState> {
         const settings = ServerSettingsManager.getInstance(this.context);
         await settings.ensureInitialized();
         const registry = getActiveServerRegistry();
@@ -115,7 +133,15 @@ export class RemoteAccessManager implements HostDisposable {
             return this.stateOf(serverId);
         }
         const remoteServer = this.asRemoteCapableServer(server);
-        const binaryPath = await this.binaryManager.resolveBinary(true);
+        const binaryPath = await this.binaryManager.resolveBinary(true).catch((error: unknown) => {
+            if (wanted()) {
+                throw error;
+            }
+            return null;
+        });
+        if (!wanted()) {
+            return this.stateOf(serverId);
+        }
         if (!binaryPath) {
             await this.declined(settings, onDemand);
             return { ...DEFAULT_REMOTE_ACCESS_STATE };
@@ -131,11 +157,11 @@ export class RemoteAccessManager implements HostDisposable {
 
         try {
             const publicUrl = await this.tunnelAddress(serverId, record, () => this.spawnTunnel(binaryPath, server.url));
-            remoteServer.setRemotePublicUrl(publicUrl);
             if (this.shares.get(serverId) !== record) {
                 // Stopped, or fallen, before anybody had the link.
                 return this.stateOf(serverId);
             }
+            remoteServer.setRemotePublicUrl(publicUrl);
             const state = this.sharedState(remoteServer, publicUrl);
             this.updateState(serverId, state);
             // The link is given at once; whether it opens is told as it is known.
@@ -143,6 +169,10 @@ export class RemoteAccessManager implements HostDisposable {
                 .catch((error: unknown) => logger.warn('The link is not followed any more:', error));
             return state;
         } catch (error) {
+            if (record.stopping) {
+                // The tunnel ended because the person stopped the share; another one may be open by now.
+                return this.stateOf(serverId);
+            }
             await this.stopSharing(serverId, false);
             const message = error instanceof Error ? error.message : String(error);
             logger.warn(`The scene was not shared: ${message}`);
@@ -247,6 +277,8 @@ export class RemoteAccessManager implements HostDisposable {
         if (onDemand || !settings.getServerSettings().remoteAccess.enabled) {
             return;
         }
+        // A manual "Start remote connection" offers the download again.
+        this.autoStartSuppressed = true;
         await settings.updateServerSettings({
             remoteAccess: { ...settings.getServerSettings().remoteAccess, enabled: false },
         });
@@ -323,12 +355,6 @@ export class RemoteAccessManager implements HostDisposable {
         }
         try {
             const state = await this.startSharing(serverId);
-            if (state.status === 'stopped') {
-                // The cloudflared consent modal was declined; a manual
-                // "Start remote connection" re-offers the download.
-                this.autoStartSuppressed = true;
-                return;
-            }
             if (state.status === 'shared' && state.invitationUrl) {
                 const server = getActiveServerRegistry().getServer(serverId);
                 const label = server?.customName?.trim() || `localhost:${server?.port ?? '?'}`;
@@ -349,18 +375,18 @@ export class RemoteAccessManager implements HostDisposable {
     }
 
     public async stopSharing(serverId: string, notify = true): Promise<void> {
-        const share = this.shares.get(serverId);
-        const server = getActiveServerRegistry().getServer(serverId);
+        this.starting.delete(serverId);
+        const share = this.forgetShare(serverId);
         if (share) {
             share.stopping = true;
-            share.disposePairingListener();
-            share.disposePendingListener();
-            share.disposeFailureListener();
-            this.shares.delete(serverId);
         }
+        const server = getActiveServerRegistry().getServer(serverId);
         await this.closeToGuests(server);
         share?.process.kill();
-        this.updateState(serverId, { ...DEFAULT_REMOTE_ACCESS_STATE });
+        // Shared again while the guests were told: that is its state now.
+        if (!this.shares.has(serverId) && !this.starting.has(serverId)) {
+            this.updateState(serverId, { ...DEFAULT_REMOTE_ACCESS_STATE });
+        }
         if (notify && (share || server?.remoteAccess?.status === 'shared')) {
             void getHost().notifier.notify('info', 'The remote connection was stopped and its sessions revoked.');
         }
@@ -378,7 +404,7 @@ export class RemoteAccessManager implements HostDisposable {
     }
 
     public async stopAll(): Promise<void> {
-        await Promise.all(Array.from(this.shares.keys()).map((serverId) => this.stopSharing(serverId, false)));
+        await Promise.all([...new Set([...this.shares.keys(), ...this.starting.keys()])].map((serverId) => this.stopSharing(serverId, false)));
     }
 
     /** Lets the guests of a shared server read the words of the AI chat, or not any more (#1219). The person agreed before. */
@@ -496,12 +522,19 @@ export class RemoteAccessManager implements HostDisposable {
         });
     }
 
-    private failShare(serverId: string, message: string): void {
+    private forgetShare(serverId: string): ShareRecord | undefined {
         const share = this.shares.get(serverId);
-        share?.disposePairingListener();
-        share?.disposePendingListener();
-        share?.disposeFailureListener();
-        this.shares.delete(serverId);
+        if (share) {
+            share.disposePairingListener();
+            share.disposePendingListener();
+            share.disposeFailureListener();
+            this.shares.delete(serverId);
+        }
+        return share;
+    }
+
+    private failShare(serverId: string, message: string): void {
+        this.forgetShare(serverId);
         const server = getActiveServerRegistry().getServer(serverId);
         this.getRemoteServer(server)?.setRemotePublicUrl(null);
         this.getAuthority(server)?.revokeRemote();

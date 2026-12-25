@@ -1,4 +1,6 @@
 import * as http from 'http';
+import * as net from 'net';
+import { isLoopbackAddress } from '../analysis/editorNavigation';
 import { RemoteSessionAuthority } from '../../remote-access/remoteSessionAuthority';
 
 /**
@@ -29,13 +31,14 @@ function hostKey(host: string): string {
 }
 
 /**
+ * Whether a request comes from the scene itself and not from another site.
  * Browsers send `Origin` on every WebSocket upgrade, and nothing else stops a
  * page on another site, open in the host's browser, from connecting to
  * localhost and joining the room as the host (COLLAB-ROOM-6). Allowed: no
  * Origin (not a browser), the page's own origin (localhost and 127.0.0.1
  * count as one), and the VS Code webview schemes a web page cannot claim.
  */
-export function isWebSocketOriginAllowed(req: http.IncomingMessage): boolean {
+export function isOwnOrigin(req: http.IncomingMessage): boolean {
     const origin = req.headers.origin;
     if (origin === undefined) {
         return true;
@@ -55,6 +58,26 @@ export function isWebSocketOriginAllowed(req: http.IncomingMessage): boolean {
     const host = String(req.headers.host || '');
     return !!host && hostKey(parsed.host) === hostKey(host);
 }
+
+/** Endings that only name something on this computer or its network. */
+const PRIVATE_NAME = /\.(localhost|local|internal|lan|home|arpa|test)$/;
+
+/**
+ * A page behind a public name made to point at this computer (DNS
+ * rebinding): for the browser the scene is then that site's own, so no
+ * `Origin` tells it apart, and only the name it asked for does (#1256).
+ * A proxy the person runs has a public name too, but not this server's port.
+ * Over HTTPS the browser already refuses a name the certificate is not for.
+ */
+export function isReboundName(req: http.IncomingMessage): boolean {
+    if ('encrypted' in req.socket || !isLoopbackAddress(req.socket.remoteAddress)) {
+        return false;
+    }
+    const [, name = '', port = '80'] = /^([^:[\]]+?)\.?(?::(\d+))?$/.exec(String(req.headers.host).toLowerCase().trim()) ?? [];
+    return isPublicName(name) && (Number(port) === req.socket.localPort || !FORWARDING_HEADERS.some((header) => req.headers[header] !== undefined));
+}
+
+const isPublicName = (name: string): boolean => name.includes('.') && !net.isIP(name) && !PRIVATE_NAME.test(name);
 
 /**
  * Authorization policy for requests arriving through the public tunnel.
@@ -85,11 +108,10 @@ export class RemoteAccessPolicy {
     }
 
     public isWebSocketAuthorized(req: http.IncomingMessage): boolean {
-        if (!isWebSocketOriginAllowed(req)) {
+        if (!isOwnOrigin(req)) {
             return false;
         }
-        return !this.isRemoteRequest(req)
-            || !!this.authority.resolveCookie(req.headers.cookie);
+        return !this.isRemoteRequest(req) ? !isReboundName(req) : !!this.authority.resolveCookie(req.headers.cookie);
     }
 
     /**

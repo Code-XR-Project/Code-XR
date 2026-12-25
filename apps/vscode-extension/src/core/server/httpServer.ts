@@ -1,4 +1,5 @@
 import * as http from 'http';
+import type { Duplex } from 'stream';
 import type { HostDisposable } from '../host/codeXRHost';
 import { fileToServerMap } from './fileToServerMap';
 import { NetworkAccess, type NetworkCertificate, type NetworkOpening } from './networkListener';
@@ -17,13 +18,14 @@ import { hostMessageContext, sceneModeOptions, switchSceneMode, type SceneModeRe
 import { refactorMarkersPayload, type AbsoluteRefactorMarker } from './analysis/handsRefactor';
 import { REFACTOR_MARKERS_KIND } from '../agent-prompts/handsRefactor';
 import { configPayload, statusPayload } from './http/serverInfo';
+import { requestPath } from './http/requestPath';
 import { addCorsHeaders, sendErrorResponse, sendJsonResponse } from './http/httpRespond';
 import { StaticAssetServer } from './http/staticAssets';
 import { GuestView } from './remote/guestView';
 import { withCurrentScenePreferences } from '../charts/scenePreferences';
 import { SCENE_PREFERENCES_MESSAGE } from './analysis/scenePreferencesPush';
 import { contentTypeOf, localLibraryFileOf, localSceneLibrariesEnabled, readLocalLibrary, rewriteSceneLibraryUrls } from './http/localSceneLibraries';
-import { RemoteAccessPolicy } from './remote/remoteAccessPolicy';
+import { isOwnOrigin, isReboundName, RemoteAccessPolicy } from './remote/remoteAccessPolicy';
 import { RemotePairingApi } from './remote/remotePairingApi';
 import { CollaborationSessionApi } from './collaboration/collaborationSessionApi';
 import { VisitorNames } from './collaboration/visitorName';
@@ -35,12 +37,21 @@ import { AnalysisMessageRouter } from './analysis/analysisMessageRouter';
 import { DependencyGraphBridge } from './analysis/dependencyGraphBridge';
 import { HistoricalComparisonBridge } from './analysis/historicalComparisonBridge';
 import { ProjectEvolutionBridge } from './analysis/projectEvolutionBridge';
+import { LIVE_CHANNEL_PATH } from './live/liveChannelProtocol';
 import { attachLiveChannelEndpoint, type LiveChannelEndpoint } from './live/liveChannelEndpoint';
 import { getLogger } from '../../platform/logging/sink';
 import { resolveTemplatePath } from '../../platform/templatePaths';
 import type { CoreContext } from '../host/hostPaths';
 
 const logger = getLogger('SERVER');
+
+const ROOM_PATH = '/codexr-room';
+const BROADCAST_PATH = '/codexr-broadcast';
+/** What only reads. */
+const READING_METHODS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
+/** A page of another site, open in the same browser, may not act here. */
+const isForeignWrite = (req: http.IncomingMessage): boolean => !READING_METHODS.has(req.method ?? 'GET') && !isOwnOrigin(req);
+const SOCKET_PATHS: ReadonlySet<string> = new Set([ROOM_PATH, BROADCAST_PATH, LIVE_CHANNEL_PATH]);
 
 /** What the host learns after removing a participant from the session. */
 export interface ParticipantRemovalOutcome {
@@ -57,7 +68,6 @@ export interface HttpServerConfig {
     host?: string;
     staticRoot?: string;
     enableCors?: boolean;
-    allowedOrigins?: string[];
     mainFile?: string; // Optional main file to serve at root
     extensionContext?: CoreContext;
     analysisSessionId?: string;
@@ -102,7 +112,6 @@ export class HttpServer {
                 ? resolveTemplatePath(config.extensionContext.extensionPath)
                 : undefined,
             enableCors: true,
-            allowedOrigins: ['*'],
             ...config,
             port: Number(config.port),
         };
@@ -548,28 +557,22 @@ export class HttpServer {
     public handleRequest(req: http.IncomingMessage, res: http.ServerResponse): void {
         const startTime = Date.now();
         const requestUrl = req.url || '/';
-        const safeRequestUrl = new URL(requestUrl, 'http://codexr.local').pathname;
+        const safeRequestUrl = requestPath(requestUrl);
         const method = req.method || 'GET';
+        if (safeRequestUrl === null) {
+            sendErrorResponse(res, 400, 'Bad request');
+            return;
+        }
         
         logger.debug(() => `${method} ${safeRequestUrl} - Processing request`);
 
-        if (!this.isLocal(req) && this.expelled.refuse(req, res)) {
-            return;
-        }
-
-        if (!this.policy.isRequestAuthorized(req, requestUrl)) {
-            sendErrorResponse(res, 404, 'Resource not found');
-            return;
-        }
-
-        const visitor = this.viewOf(req);
-        if (visitor && !visitor.guard(req, res)) {
+        if (this.refuse(req, res, requestUrl)) {
             return;
         }
 
         // Add CORS headers if enabled
         if (this.config.enableCors) {
-            addCorsHeaders(res, this.config.allowedOrigins);
+            addCorsHeaders(req, res);
         }
 
         // Handle preflight requests
@@ -589,6 +592,30 @@ export class HttpServer {
                 logger.error(`${method} ${safeRequestUrl} - Error:`, error);
                 sendErrorResponse(res, 500, 'Internal Server Error');
             });
+    }
+
+    /** Whether who asks may not have this; answered here then. */
+    private refuse(req: http.IncomingMessage, res: http.ServerResponse, requestUrl: string): boolean {
+        if (!this.policy.isRemoteRequest(req) && isReboundName(req)) {
+            sendErrorResponse(res, 403, 'Open this scene at localhost, or with the link its host shares.');
+            return true;
+        }
+        if (!this.isLocal(req) && this.expelled.refuse(req, res)) {
+            return true;
+        }
+        if (!this.policy.isRequestAuthorized(req, requestUrl)) {
+            sendErrorResponse(res, 404, 'Resource not found');
+            return true;
+        }
+        const visitor = this.viewOf(req);
+        if (visitor && !visitor.guard(req, res)) {
+            return true;
+        }
+        if (isForeignWrite(req)) {
+            sendErrorResponse(res, 403, 'Another site may not do this.');
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -640,7 +667,16 @@ export class HttpServer {
         }
 
         // Static files
+        if (await this.isHiddenFrom(req, url)) {
+            sendErrorResponse(res, 404, 'File not found');
+            return;
+        }
         await this.staticAssets.serveStaticFile(req, res, url, rewriteHtml);
+    }
+
+    /** Whether `url` is a hidden file, for a visitor (#1276). */
+    private async isHiddenFrom(req: http.IncomingMessage, url: string): Promise<boolean> {
+        return this.viewOf(req) !== undefined && this.staticAssets.isHiddenFile(url);
     }
 
     /** Somebody on another device of the network (#1203): not this computer, nor a guest of the tunnel, nor a page this computer's person opened as themselves. */
@@ -759,13 +795,21 @@ export class HttpServer {
             return;
         }
         this.nodeServer = server;
+        // Each endpoint leaves the other paths to their owner; one that nobody has would stay open for ever.
+        server.on('upgrade', (request: http.IncomingMessage, socket: Duplex) => {
+            if (!SOCKET_PATHS.has(requestPath(request.url) ?? '')) {
+                socket.destroy();
+            }
+        });
         // Live updates (live reload, LivePanel) share the upgrade event and the
         // room's authorisation policy; channels are keyed like the watchers publish.
         this.liveChannelEndpoint = attachLiveChannelEndpoint(server, {
             authorize: (request) => this.letIn(request),
             resolveChannel: () => fileToServerMap.findFileByPort(this.config.port) ?? null,
         });
-        this.collaborationRoomServer = new CollaborationRoomServer(server, '/codexr-room', {
+        const roomId = (): string => this.sessionApi.getCollaborationRoomId();
+        this.collaborationRoomServer = new CollaborationRoomServer(server, ROOM_PATH, {
+            roomId,
             authorizeUpgrade: (request) => this.letIn(request),
             resolveSession: (request) => this.remoteSessionAuthority.resolveCookie(request.headers.cookie),
             resolveProfile: (request) => this.visitorNames.profileOf(request),
@@ -795,11 +839,12 @@ export class HttpServer {
         }) ?? null;
         this.broadcastSignalingServer = new ScreenBroadcastSignalingServer(
             server,
-            '/codexr-broadcast',
+            BROADCAST_PATH,
             (request) => this.letIn(request),
             // Guests arriving through the tunnel cannot be reached peer-to-peer,
             // so their media is relayed by this server instead.
             (request) => (this.policy.isRemoteRequest(request) ? 'remote' : 'local'),
+            roomId,
         );
     }
 

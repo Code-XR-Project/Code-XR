@@ -447,6 +447,8 @@ fn build_window(app: &AppHandle, shell: &Arc<Shell>, sidecar: &Arc<Sidecar>, spe
                     if let Some(native) = webview.try_state::<Arc<Native>>() {
                         native.page_started(webview.label());
                     }
+                    // Before anything the new page sends: what served the old one stops (a reload keeps the address).
+                    loads.notify("window.event", json!({ "window": load_label, "event": "loading" }));
                 }
             }
             if payload.event() == PageLoadEvent::Finished && assets::is_app_url(payload.url()) {

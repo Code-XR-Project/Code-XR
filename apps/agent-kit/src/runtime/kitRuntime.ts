@@ -175,6 +175,8 @@ export class KitRuntime implements AgentActions {
     /** The last ones asked for: they may wait for an analysis to be applied. */
     private wantedSettings: KitSettings;
     private readonly headset = new HeadsetAccess();
+    /** How many times the person closed the internet link: one still waiting for its turn then does not open. */
+    private shareStops = 0;
     /** The project's scene as its other chats see it (#1188). */
     private readonly project: ProjectScene;
     /** One analysis at a time: a second call waits for the first. */
@@ -596,7 +598,11 @@ export class KitRuntime implements AgentActions {
 
     /** `/code-xr share internet on` (#1166), after the person agreed to all of it: a temporary public link to the scene. */
     public share(): Promise<ShareStatus> {
+        const { shareStops } = this;
         return this.enqueue(async () => {
+            if (shareStops !== this.shareStops) {
+                throw new AgentActionError('The scene was not shared: it was stopped while it started.', { expected: true });
+            }
             const scene = this.sceneOrExplain();
             return this.sharing.status() ?? this.options.host.withConsent(() => this.sharing.start(scene.serverId));
         });
@@ -611,6 +617,7 @@ export class KitRuntime implements AgentActions {
     }
 
     public stopSharing(): Promise<boolean> {
+        this.shareStops += 1;
         return this.sharing.stop();
     }
 

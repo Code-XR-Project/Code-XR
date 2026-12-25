@@ -60,7 +60,7 @@ test('local XR server prevents stale runtime script caching', () => {
     // Static serving lives in the extracted StaticAssetServer module.
     const server = readProjectFile('src', 'core', 'server', 'http', 'staticAssets.ts');
 
-    assert.ok(server.includes('/\\.(:html|js|mjs|json|map)$/i.test(filePath)'));
+    assert.ok(server.includes('/\\.(html|js|mjs|json|map)$/i.test(filePath)'));
     assert.match(server, /Cache-Control'\] = 'no-store, no-cache, must-revalidate, max-age=0'/);
     assert.match(server, /headers\.Pragma = 'no-cache'/);
     assert.match(server, /headers\.Expires = '0'/);

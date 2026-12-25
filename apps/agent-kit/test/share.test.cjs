@@ -328,6 +328,15 @@ test('a share from the link to its end: codes, a wrong one, who is inside, out, 
     say(null);
     assert.equal(share.status(), null);
     await until(() => !alive(last), 'no tunnel left');
+
+    // #1279: `share off` in another chat, while the link is still being opened.
+    fs.writeFileSync(path.join(folder, 'mute'), '');
+    const opening = share.start(id);
+    await until(() => !fs.existsSync(path.join(folder, 'mute')), 'cloudflared runs');
+    assert.equal(await share.stop(), true, 'there was something to stop');
+    await assert.rejects(opening, /it was stopped while it started/);
+    assert.equal(share.status(), null);
+    await until(() => !alive(tunnel().pid), 'its tunnel is gone');
 });
 
 // ---- the hooks loop ------------------------------------------------------------
