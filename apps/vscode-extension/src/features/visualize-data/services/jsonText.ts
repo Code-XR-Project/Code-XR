@@ -30,22 +30,27 @@ function decode(bytes: Buffer): string {
  */
 export function prepareRowsForScene(filePath: string): void {
     const data: unknown = JSON.parse(readJsonText(filePath));
-    const taken = new Set<string>();
-    const rows = (Array.isArray(data) ? data : [data])
-        .filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null)
-        .map((row, index) => {
-            if (typeof row.treePath === 'string') {
-                return row;
-            }
-            const text = Object.values(row).find((value) => typeof value === 'string' && value.trim() !== '');
-            // The tree is split by '/'.
-            const name = String(text ?? `Row ${index + 1}`).replaceAll('/', '-');
-            let unique = name;
-            for (let copy = 2; taken.has(unique); copy++) {
-                unique = `${name} (${copy})`;
-            }
-            taken.add(unique);
-            return { ...row, treePath: unique };
-        });
+    const objects = (Array.isArray(data) ? data : [data])
+        .filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null);
+    const taken = new Set(objects.map((row) => row.treePath).filter((treePath) => typeof treePath === 'string'));
+    // The number the last row with this text took: trying them all from 2 again hangs a long file.
+    const copies = new Map<string, number>();
+    const rows = objects.map((row, index) => {
+        if (typeof row.treePath === 'string') {
+            return row;
+        }
+        const text = Object.values(row).find((value) => typeof value === 'string' && value.trim() !== '');
+        // The tree is split by '/'.
+        const name = String(text ?? `Row ${index + 1}`).replaceAll('/', '-');
+        let copy = copies.get(name) ?? 1;
+        let unique = copy === 1 ? name : `${name} (${copy})`;
+        while (taken.has(unique)) {
+            copy++;
+            unique = `${name} (${copy})`;
+        }
+        copies.set(name, copy);
+        taken.add(unique);
+        return { ...row, treePath: unique };
+    });
     fs.writeFileSync(filePath, JSON.stringify(rows), 'utf8');
 }

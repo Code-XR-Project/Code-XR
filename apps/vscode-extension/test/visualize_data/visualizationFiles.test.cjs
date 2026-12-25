@@ -97,4 +97,27 @@ test('every row of the data has its own place in the tree the boats are built fr
         ['Rome-Lazio', 'Oslo', 'Oslo (2)', 'Row 4']);
     assert.deepEqual(await paths([{ city: 'Oslo', people: 2, treePath: 'europe/Oslo' }]), ['europe/Oslo']);
     assert.deepEqual(await paths({ city: 'Oslo', people: 2 }), ['Oslo'], 'one object is one row');
+    assert.deepEqual(await paths([{ city: 'Oslo', people: 1 }, { city: 'Oslo (2)', people: 1 }, { city: 'Oslo', people: 1 }, { city: 'Oslo', people: 2, treePath: 'Oslo' }]),
+        ['Oslo (2)', 'Oslo (2) (2)', 'Oslo (3)', 'Oslo'], 'a path that the data brings is taken too');
+});
+
+test('thousands of rows with the same text are prepared at once', () => {
+    const { prepareRowsForScene } = require('../../out/features/visualize-data/services/jsonText.js');
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-rows-'));
+    const file = path.join(folder, 'data.json');
+    const milliseconds = (rows) => {
+        fs.writeFileSync(file, JSON.stringify(Array.from({ length: rows }, (_, value) => ({ country: 'Spain', value }))));
+        const start = process.cpuUsage();
+        prepareRowsForScene(file);
+        const { user, system } = process.cpuUsage(start);
+        return (user + system) / 1000;
+    };
+    try {
+        milliseconds(1000);
+        // 8 times the rows: it took 64 times as long, 23 seconds for 20,000.
+        assert.ok(milliseconds(16000) < Math.max(milliseconds(2000), 10) * 24);
+        assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).at(-1).treePath, 'Spain (2000)');
+    } finally {
+        fs.rmSync(folder, { recursive: true, force: true });
+    }
 });
