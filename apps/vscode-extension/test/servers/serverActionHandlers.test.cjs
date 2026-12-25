@@ -304,6 +304,10 @@ const SCENARIOS = {
         servers: [HTTP_SERVER],
         run: async (H, ids) => H.call('startRemoteAccess', ids[0]),
     },
+    'sharing a DOM visualization: the question says its guests get the page (#1478)': {
+        servers: [{ ...HTTP_SERVER, metadata: { analysisMode: 'VisualizeDOM' } }],
+        run: async (H, ids) => H.call('startRemoteAccess', ids[0]),
+    },
     'the AI chat for guests: not agreed, agreed, and taken back without asking': {
         servers: [{ ...HTTP_SERVER, remoteAccess: SHARED_STATE }, { ...HTTPS_SERVER, remoteAccess: { ...SHARED_STATE, guestsReadChat: true } }],
         answers: [undefined, 'Let them read it'],

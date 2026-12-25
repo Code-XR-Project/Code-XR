@@ -477,7 +477,7 @@ export class AnalysisService {
         let state: SceneShareState;
         try {
             this.assertSharingAllowed();
-            state = await shareIfAgreed(confirmSharing, () => shareInTurn(this.launches, () => this.assertSharingAllowed(), () => manager.startSharing(serverId)));
+            state = await shareIfAgreed(() => confirmSharing(serverId), () => shareInTurn(this.launches, () => this.assertSharingAllowed(), () => manager.startSharing(serverId)));
         } catch (error) {
             this.publishShare(serverId);
             throw error;

@@ -462,6 +462,23 @@ test('the host tables derived from the analysis types are unchanged', async () =
     });
 });
 
+test('#1478 the server of a session says what kind of analysis it serves', async () => {
+    await withOut(async ({ requireOut, context }) => {
+        const { ServerLaunchOrchestrator } = requireOut('core/analysis/session-servers/serverLaunchOrchestrator.js');
+        const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-launch-dom-'));
+        try {
+            fs.writeFileSync(path.join(folder, 'index.html'), '<html></html>');
+            const orchestrator = new ServerLaunchOrchestrator(context);
+            let told;
+            orchestrator.multiServerLauncher = { launchServer: async (_file, _name, metadata) => { told = metadata; return { success: false }; } };
+            await orchestrator.launchServerForSession({ sessionId: 's-1', targetPath: '/p/page.html', serverType: 'http' }, { savedFilesPath: folder, analysisMode: 'VisualizeDOM', targetType: 'file' });
+            assert.deepEqual(told, { sessionId: 's-1', analysisMode: 'VisualizeDOM' });
+        } finally {
+            fs.rmSync(folder, { recursive: true, force: true });
+        }
+    });
+});
+
 test('closing while the watcher starts stops that watcher once it has started', async () => {
     await withPipeline(async ({ executeLaunchPipeline, control, session, context, config, events, markServerLive }) => {
         let started;

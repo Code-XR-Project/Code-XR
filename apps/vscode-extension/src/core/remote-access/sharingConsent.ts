@@ -1,5 +1,6 @@
 import { getHost } from '../host/hostRegistry';
-import { guestChatTerms, guestTerms, HOW_GUESTS_ENTER } from './sharingTerms';
+import { getActiveServerRegistry } from '../server/registry/activeServerRegistry';
+import { domGuestTerms, guestChatTerms, guestTerms, HOW_GUESTS_ENTER } from './sharingTerms';
 
 /** What the person agrees to before the scene leaves their network (#1219), in the words of `/code-xr share`. */
 
@@ -11,10 +12,11 @@ async function agree(question: string, detail: readonly string[], yes: string): 
 }
 
 /** Before one server is shared because the person asked. */
-export function confirmSharing(): Promise<boolean> {
+export function confirmSharing(serverId: string): Promise<boolean> {
+    const isDom = getActiveServerRegistry().getServer(serverId)?.metadata?.analysisMode === 'VisualizeDOM';
     return agree('Open this scene to the internet?', [
         HOW_GUESTS_ENTER,
-        ...guestTerms(AI, CHAT),
+        ...(isDom ? domGuestTerms : guestTerms)(AI, CHAT),
         `They hear what Code-XR's voice reads of ${AI}. Each can mute it.`,
     ], 'Share it');
 }
@@ -32,5 +34,6 @@ export function confirmSharingEverything(): Promise<boolean> {
         'Every server you start is shared by itself until you turn this off.',
         HOW_GUESTS_ENTER,
         ...guestTerms(AI, CHAT),
+        'A DOM visualization is the exception: its guests receive the whole HTML of the page, with its scripts, comments and hidden fields.',
     ], 'Turn it on');
 }

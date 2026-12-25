@@ -129,6 +129,8 @@ export interface ActiveServerMetadata {
     description?: string;
     /** The analysis session the server serves, when the registration names one. */
     sessionId?: string;
+    /** What kind of analysis that is: a DOM visualization gives its guests the page (sharingConsent.ts). */
+    analysisMode?: string;
     [field: string]: unknown;
 }
 

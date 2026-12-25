@@ -1709,6 +1709,51 @@
     "clipboard": "",
     "unusedAnswers": 0
   },
+  "sharing a DOM visualization: the question says its guests get the page (#1478)": {
+    "console": [],
+    "ui": [
+      {
+        "kind": "warning",
+        "message": "Open this scene to the internet?",
+        "options": {
+          "modal": true,
+          "detail": "Cloudflare gives it a temporary public link. To enter, each person needs the link and a code that only you see.\n\nThey see: the HTML page you visualize, and they receive its whole source, with its scripts, comments and hidden fields. What you change in it reaches them too.\n\nThey do not see: the other files of the project, the text of its chat, the commands your AI agent runs, or where the project is on this computer.\n\nThey can move around and share their own screen. They cannot talk to your AI agent, or open or change a file.\n\nThey hear what Code-XR's voice reads of your AI agent. Each can mute it."
+        },
+        "items": [
+          "Share it"
+        ]
+      }
+    ],
+    "calls": [
+      [
+        "startRemoteAccess",
+        "server-3000-1768474677000"
+      ]
+    ],
+    "publicStatics": [
+      "showServerActions",
+      "openInBrowser",
+      "openInPanel",
+      "copyUrl",
+      "copyLanUrl",
+      "toggleLan",
+      "startRemoteAccess",
+      "copyRemoteInvitation",
+      "stopRemoteAccess",
+      "toggleGuestChat",
+      "showParticipantDetails",
+      "removeParticipant",
+      "regeneratePairingCode",
+      "showRemoteStatus",
+      "stopServer",
+      "showServerDetails",
+      "stopAllServers",
+      "refreshServers"
+    ],
+    "executedCommands": [],
+    "clipboard": "",
+    "unusedAnswers": 0
+  },
   "the AI chat for guests: not agreed, agreed, and taken back without asking": {
     "console": [],
     "ui": [
