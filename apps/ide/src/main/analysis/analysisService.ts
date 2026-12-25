@@ -1,5 +1,4 @@
 import { BrowserWindow, clipboard, webContents, type WebContents } from '../host/desktop.ts';
-import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { isBelow } from '@codexr/core/common/containment';
 import { AnalysisOrchestrator } from '@codexr/core/analysis/analysisOrchestrator';
@@ -27,6 +26,7 @@ import { prepareHeadlessSettings } from '@codexr/core/server/headlessSettings';
 import { ServerSettingsManager } from '@codexr/core/server/serverSettingsManager';
 import { SerialQueue } from '@codexr/core/common/serialTasks';
 import { ANALYSIS_KIND_INFO, orchestratorArgs, sceneViewName, type AnalysisKind, type OrchestratorArgs } from '../../shared/analysisKinds.ts';
+import { workspaceStorageDir } from '../core/workspaceStorage.ts';
 import { finishedAnalysesOf } from './finishedAnalyses.ts';
 import { AUTO_START_MODES, IPC_EVENTS, type AnalysisStartResult, type AutoStartMode, type EnterXrResult, type SceneAddress, type SceneInfo, type SceneFilesEvent, type SceneLoadEvent, type SceneLoadState, type SceneShareEvent, type SceneShareState, type SceneUpdatedEvent } from '../../shared/api.ts';
 import type { SceneHighlightResult } from '../../shared/sceneHighlight.ts';
@@ -824,14 +824,9 @@ export class AnalysisService {
         contents.send(IPC_EVENTS.analysisSceneShareChanged, { url: scene.url, share } satisfies SceneShareEvent);
     }
 
-    /**
-     * The core keeps each analysis's files in the workspace storage, which VS
-     * Code gives per workspace. The IDE's is a folder per project under its
-     * own storage, named by a hash of the project's path.
-     */
+    /** The core keeps each analysis's files in the workspace storage (workspaceStorage.ts). */
     private contextFor(folder: string): CoreContext {
-        const id = createHash('sha256').update(path.resolve(folder)).digest('hex').slice(0, 16);
-        return { ...this.context, storageUri: { fsPath: path.join(this.context.globalStorageUri.fsPath, 'workspaces', id) } };
+        return { ...this.context, storageUri: { fsPath: workspaceStorageDir(this.context.globalStorageUri.fsPath, folder) } };
     }
 
     private async open(serverUrl: string, serverId: string): Promise<void> {

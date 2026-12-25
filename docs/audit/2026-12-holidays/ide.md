@@ -206,7 +206,8 @@ Nothing to correct in the tasks, the search, the Problems panel, the layout, the
 |---|---|---|
 | #1426 | Opening a server with the keyboard lost the focus, and so did every update of the servers and the analyses | a real browser, before and after |
 | #1426 | A folder of an extension's tree that was closed during a refresh showed the old content when it was opened | a real browser, before and after |
+| #1428 | The files of the analyses of every earlier run stayed on the disk for good: 4 MB a run for a small project, much more with the project evolution | `workspaceStorage.test.ts` |
 
 `renderer/keepFocus.ts` is the one place that keeps the keyboard when a list is drawn again: use it in any list that follows live data.
 
-Nothing to correct in the usage and budget, the context inspector, the image viewer, the webviews of extensions, the sync of open documents or the local preview. Rounds 8 and 9 found only small faults, so the area is closed.
+Nothing to correct in the usage and budget, the context inspector, the image viewer, the webviews of extensions, the sync of open documents or the local preview. Apart from #1428, which another area pointed out, rounds 8 and 9 found only small faults, so the area is closed.

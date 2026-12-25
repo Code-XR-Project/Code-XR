@@ -1,7 +1,7 @@
 /**
  * The files an analysis writes, and their end: they live as long as its
  * session, so closing it takes them away. What a killed window leaves is swept
- * at the next start (features/analysis/commands/cleanAnalysisCommands.ts).
+ * at the next start (`sweepStaleSessionFiles`).
  */
 
 import * as fs from 'fs';
@@ -31,6 +31,28 @@ export async function removeSessionFiles(session: { readonly id: string; readonl
             } catch (error) {
                 logger.warn(`Could not delete ${target}; the next start does.`, error);
             }
+        }
+    }
+}
+
+/**
+ * Deletes what the sessions of earlier runs left in a workspace's storage.
+ * Sessions live in memory only, so nothing written before `startedAt` (when
+ * this run began) belongs to a session that is still there. Never throws.
+ */
+export async function sweepStaleSessionFiles(storage: string, startedAt: number): Promise<void> {
+    for (const folder of getSweptStorageFolders()) {
+        const root = path.join(storage, folder);
+        try {
+            for (const name of await fs.promises.readdir(root).catch(() => [])) {
+                const target = path.join(root, name);
+                if ((await fs.promises.stat(target)).mtimeMs < startedAt) {
+                    await fs.promises.rm(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+                }
+            }
+            await fs.promises.rmdir(root).catch(() => undefined); // only when nothing is left in it
+        } catch (error) {
+            logger.warn(`Could not clean ${root}; the next start tries again.`, error);
         }
     }
 }
