@@ -595,6 +595,10 @@
 - **Code-XR dependency graph:** a call to a module of Erlang reaches its `.erl` file and not the header of the same name, and commented lines of Ruby, PHP, Shell, R, Perl, PowerShell and Godot draw no arrow.
 - A Fortran file with long runs of `&` or blanks no longer hangs a Code-XR analysis.
 - On Windows, comparisons and movies of Code-XR keep working after the temporary folder is cleaned.
+- **DOM visualization in Code-XR:** the header, the main part and the footer of a page stand one below another, as in the browser. Before, they were drawn on top of each other.
+- A Code-XR analysis of a folder without code of its own says so, and that the Deep analysis includes the subfolders. Before, it opened an empty room without a word.
+- A folder that you move or rename, and a new file, keep their Code-XR warnings and complexity lenses.
+- A project evolution movie of Code-XR no longer asks you to open the Code Forecast, which is paused.
 
 #### Removed
 

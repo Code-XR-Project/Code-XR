@@ -336,3 +336,43 @@ test('DOM scene: the pictures of a page are drawn a few at a time, without the s
     assert.ok(most <= 4, `${most} copies of the document at once`);
     assert.ok(ignored.every((flags) => flags.join() === 'true,false,false'), 'the scene stays out of the copy, the page and its styles stay in');
 });
+
+test('DOM scene: the parts of a page are drawn one below another, not all from the same corner', () => {
+    const html = fs.readFileSync(path.join(templatesRoot, 'xr/html/dom-visualization-template.html'), 'utf8');
+    const script = [...html.matchAll(/<script>\r?\n([\s\S]*?)<\/script>/g)]
+        .map((match) => match[1])
+        .find((body) => body.includes('previousOldData'));
+    const drawn = [];
+    // As in BabiaXR 1.5.0: without an offset an element is measured from its own corner.
+    class Component {
+        processNodeNoOffset(node, offset, level) {
+            const { left, top } = node.getBoundingClientRect();
+            const from = offset || { x: left * 0.01, y: top * 0.01 };
+            drawn.push([node.name, level, Math.round(left - from.x * 100), Math.round(top - from.y * 100)]);
+            node.children.forEach((child) => this.processNodeNoOffset(child, from, level + 1));
+        }
+    }
+    const context = { AFRAME: { components: { 'babia-html': { Component } } }, document: { body: {} }, setTimeout };
+    context.window = context;
+    vm.runInNewContext(script, context, { filename: 'dom-visualization-template.html' });
+
+    const node = (name, left, top, width, height, children = []) => {
+        const made = { name, children, getBoundingClientRect: () => ({ left, top, width, height }) };
+        children.forEach((child) => { child.parentElement = made; });
+        return made;
+    };
+    const page = node('page', 8, 750, 600, 300, [
+        node('title', 0, 0, 0, 0),
+        node('header', 8, 750, 600, 80, [node('h1', 28, 770, 560, 40)]),
+        node('main', 8, 830, 600, 200, [node('h2', 8, 840, 600, 30)]),
+        node('footer', 8, 1030, 600, 20),
+    ]);
+    const component = new Component();
+    page.children.forEach((child) => component.processNodeNoOffset(child, null, 0));
+    assert.deepEqual(drawn, [
+        ['title', 0, 0, 0],
+        ['header', 0, 0, 0], ['h1', 1, 20, 20],
+        ['main', 0, 0, 80], ['h2', 1, 0, 90],
+        ['footer', 0, 0, 280],
+    ]);
+});

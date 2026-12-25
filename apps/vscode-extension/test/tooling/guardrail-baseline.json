@@ -84,8 +84,8 @@
   },
   "informational": {
     "src.files": 607,
-    "src.lines": 104390,
-    "src.functions": 9506,
+    "src.lines": 104430,
+    "src.functions": 9513,
     "src.unreachableLines": 2803,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
@@ -284,12 +284,12 @@
         "lines": 617
       },
       {
-        "file": "src/core/server/analysis/analysisFeatureHost.ts",
+        "file": "src/core/analysis/python/executePython.ts",
         "lines": 612
       },
       {
-        "file": "src/core/analysis/python/executePython.ts",
-        "lines": 600
+        "file": "src/core/server/analysis/analysisFeatureHost.ts",
+        "lines": 612
       }
     ]
   },

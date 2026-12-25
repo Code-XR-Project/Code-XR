@@ -1,8 +1,11 @@
+import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { slashPathInside } from '../../core/common/containment';
 import { onAnalysisLaunched, type AnalysisLaunched } from '../../core/analysis/analysisEvents';
 import { ExecutePython } from '../../core/analysis/python/executePython';
+import { EXPORT_MANIFEST_FILE_NAME, isMetricAnalysisFile, shouldIgnoreDirectoryName } from '../../core/analysis/watchers/analysisFilePolicy';
+import { scanDirectoryScope } from '../../core/analysis/watchers/directorySnapshot';
 import {
     METRICS_SOURCE,
     complexityBand,
@@ -59,6 +62,14 @@ function diagnosticOf(problem: Problem): vscode.Diagnostic {
     return diagnostic;
 }
 
+/** The source files of a new folder; none when it is a scene exported into the project. */
+async function filesUnder(folder: string): Promise<string[]> {
+    if (fs.existsSync(path.join(folder, EXPORT_MANIFEST_FILE_NAME))) {
+        return [];
+    }
+    return (await scanDirectoryScope(folder, true)).files.map(({ filePath }) => filePath);
+}
+
 /**
  * The Code-XR IDE's metric checks and editor lenses (#173, #178), in VS Code.
  * After a folder or project analysis the backend measures every function
@@ -67,7 +78,8 @@ function diagnosticOf(problem: Problem): vscode.Diagnostic {
  * - each function carries a CodeLens with its numbers;
  * - the functions the scene draws as high or critical complexity get a mark
  *   in the overview ruler and a line at the left of their code.
- * A saved file, or a measured file that changes on disk, is measured again.
+ * A saved file, a measured file that changes on disk, and a new or moved one
+ * are measured again.
  * The limits and the lenses are settings, applied without a new run.
  */
 class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvider {
@@ -225,7 +237,23 @@ class MetricsInEditor implements vscode.CodeLensProvider, vscode.CodeActionProvi
         const relative = this.relativePath(uri);
         if (relative !== undefined && this.gone.delete(relative)) {
             this.fileChanged(uri, false);
+        } else if (relative) {
+            void this.measureNew(uri.fsPath, relative);
         }
+    }
+
+    /** A new file, or a moved folder (some systems tell only the folder): measured if a full analysis would read it. */
+    private async measureNew(created: string, relative: string): Promise<void> {
+        const root = this.snapshot?.root;
+        const folders = relative.split('/').slice(0, -1);
+        if (root === undefined || folders.some(shouldIgnoreDirectoryName)) {
+            return;
+        }
+        const inExport = folders.some((_, index) => fs.existsSync(path.join(root, ...folders.slice(0, index + 1), EXPORT_MANIFEST_FILE_NAME)));
+        const stats = inExport ? undefined : await fs.promises.stat(created).catch(() => undefined);
+        const files = stats?.isFile() ? [created]
+            : stats?.isDirectory() && !shouldIgnoreDirectoryName(path.basename(created)) ? await filesUnder(created) : [];
+        files.filter(isMetricAnalysisFile).forEach((file) => this.fileChanged(vscode.Uri.file(file), false));
     }
 
     private functionsOf(document: vscode.TextDocument): readonly FunctionMetric[] {
