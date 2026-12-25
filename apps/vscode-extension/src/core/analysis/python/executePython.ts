@@ -5,7 +5,7 @@ import { UnifiedAnalysisSession } from '../session/analysisSession';
 import { VenvManager } from '../../python-env/venvManager';
 import { getBackendScriptCandidates, resolveBackendScriptPath } from '../../host/backendScriptPath';
 import { hostPathsFromContext, type ExtensionContextPaths } from '../../host/hostPaths';
-import { StderrLines, type FileLimit } from './pythonStderrStream';
+import { StderrLines, type ClassifiedStderrLine, type FileLimit } from './pythonStderrStream';
 import { EXCLUDED_FOLDERS_VARIABLE, excludedFoldersValue } from '../watchers/excludedFolders';
 import { currentLaunchSignal } from '../launch/launchControl';
 import { getLogger } from '../../../platform/logging/sink';
@@ -67,6 +67,17 @@ function scriptFailureOf(result: unknown): Partial<PythonScriptFailure> | undefi
         return {};
     }
     return (result as { success?: unknown }).success === false ? result as PythonScriptFailure : undefined;
+}
+
+/** Logs one line of the backend's stderr and passes on what it tells about the run. */
+function tellRunLine(line: ClassifiedStderrLine, reporter?: RunReporter): void {
+    line.logLines.forEach((logLine) => logger.debug(logLine));
+    if (line.report) {
+        reporter?.report(line.report);
+    }
+    if (line.fileLimit) {
+        reporter?.fileLimit?.(line.fileLimit);
+    }
 }
 
 /** Windows refuses a command line of 32 767 characters or more; the rest of ours is far below the difference. */
@@ -464,15 +475,7 @@ export class ExecutePython {
 
             let stdout = '';
             let stderr = '';
-            const stderrLines = new StderrLines((classified) => {
-                classified.logLines.forEach((logLine) => logger.debug(logLine));
-                if (classified.report) {
-                    progress?.report(classified.report);
-                }
-                if (classified.fileLimit) {
-                    progress?.fileLimit?.(classified.fileLimit);
-                }
-            });
+            const stderrLines = new StderrLines((line) => tellRunLine(line, progress));
 
             childProcess.stdout.on('data', (data) => {
                 stdout += String(data);
