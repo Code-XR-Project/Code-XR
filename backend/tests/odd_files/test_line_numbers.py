@@ -31,6 +31,14 @@ class LineNumberTests(unittest.TestCase):
         self.assertEqual(next(node for node in graph['nodes'] if node.get('symbolKind') == 'module')['lineEnd'], total)
         self.assertEqual(next(node for node in whole['nodes'] if node['kind'] == 'file')['metrics']['totalLines'], total)
 
+    def test_a_class_is_on_the_line_of_its_declaration_and_owns_its_methods(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder, 'shapes.py')
+            target.write_text('import os\n\n\nclass Shape:\n    def area(self):\n        return 0\n', encoding='utf-8')
+            nodes = {node['label']: node for node in analyze_file_dependencies(str(target), project_root=folder)['nodes']}
+        self.assertEqual(nodes['Shape']['lineStart'], 4)
+        self.assertEqual((nodes['area']['symbolKind'], nodes['area']['ownerId']), ('method', nodes['Shape']['id']))
+
     def test_a_perl_function_after_a_form_feed_keeps_its_parameters(self):
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder, 'paged.pl')

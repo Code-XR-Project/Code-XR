@@ -76,9 +76,6 @@ keeps them, and a fix shows up as a reviewed diff.
 * In a brace language a function declared after a class becomes that class's
   method (shapes.ts: compute, standalone): the brace count includes the
   function's own opening line.
-* With the metrics analyzer, class lines come from the class counter, which reports the first
-  blank line above a class; Python methods below such a class lose their owner
-  (worker.py: describe, run, again are functions of the module).
 * A nested Python function appears twice (``pong.inner`` from the metrics
   analyzer, ``inner`` from the lexical top-up): the merge matches by (name,
   first line) and the analyzer qualifies nested names, as Lizard did.

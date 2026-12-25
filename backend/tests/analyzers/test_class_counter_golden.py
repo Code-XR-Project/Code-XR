@@ -18,7 +18,7 @@ numbers relative to the <script> block, overlapping patterns that count one
 declaration twice): this is a characterization, not an endorsement.
 
 Regenerate ONLY in a commit that changes behaviour on purpose:
-    python backend/tests/analyzers/test_class_counter_golden.py --write
+    PYTHONPATH=backend/src/tools python backend/tests/analyzers/test_class_counter_golden.py --write
 """
 
 import importlib.util

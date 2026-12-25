@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import re
+from bisect import bisect_left
 from typing import Any
 
 from source_text import read_source_text
@@ -332,14 +333,17 @@ CLASS_PATTERNS_BY_EXTENSION: dict[str, tuple[list[tuple[str, str]], int]] = {
 
 def _scan(content: str, patterns: list[tuple[str, str]], flags: int) -> list[dict[str, Any]]:
     """Every match of every pattern, pattern by pattern, with its 1-based line."""
+    newlines = [match.start() for match in re.finditer('\n', content)]
     class_details = []
     for pattern, class_type in patterns:
         for match in re.finditer(pattern, content, flags):
             class_name = match.group(1) if match.groups() else 'Unknown'
+            # `^\s*` also takes the blank lines above: the declaration starts after them.
+            start = match.end() - len(match.group().lstrip())
             class_details.append({
                 'name': class_name,
                 'type': class_type,
-                'line': content[:match.start()].count('\n') + 1
+                'line': bisect_left(newlines, start) + 1
             })
     return class_details
 

@@ -86,7 +86,7 @@
             "metrics": {"totalLines": 3, "fanIn": 0, "fanOut": 2, "degree": 2, "dependentCount": 0, "cycleSize": 0, "relationCount": 2}
           },
           {
-            "id": "symbol:44fa9bc052b29bb5",
+            "id": "symbol:3bcbe297b5c313a1",
             "kind": "symbol",
             "symbolKind": "class",
             "label": "CppSample",
@@ -94,7 +94,7 @@
             "language": "C++",
             "external": false,
             "ownerId": "symbol:7b285fe1f881f097",
-            "lineStart": 2,
+            "lineStart": 3,
             "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
           },
           {
@@ -107,7 +107,7 @@
           }
         ],
         "edges": [
-          {"id": "edge:545d8e4e68cd62ad", "source": "symbol:7b285fe1f881f097", "target": "symbol:44fa9bc052b29bb5", "kind": "contains", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:ca750f601141afaf", "source": "symbol:7b285fe1f881f097", "target": "symbol:3bcbe297b5c313a1", "kind": "contains", "confidence": "exact", "occurrences": 1},
           {"id": "edge:b01af91d46acd7b0", "source": "symbol:7b285fe1f881f097", "target": "file:1de33a684cee256c", "kind": "include", "confidence": "exact", "occurrences": 1}
         ],
         "warnings": [],
@@ -176,10 +176,10 @@
             "external": false,
             "lineStart": 1,
             "lineEnd": 47,
-            "metrics": {"totalLines": 47, "fanIn": 0, "fanOut": 17, "degree": 17, "dependentCount": 0, "cycleSize": 0, "relationCount": 18}
+            "metrics": {"totalLines": 47, "fanIn": 0, "fanOut": 13, "degree": 13, "dependentCount": 0, "cycleSize": 0, "relationCount": 14}
           },
           {
-            "id": "symbol:48b77f2c908a1085",
+            "id": "symbol:33000705f4bdfa9d",
             "kind": "symbol",
             "symbolKind": "class",
             "label": "Base",
@@ -187,11 +187,11 @@
             "language": "Python",
             "external": false,
             "ownerId": "symbol:3c5e96565a8b81d1",
-            "lineStart": 7,
-            "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 1, "degree": 2, "dependentCount": 1, "cycleSize": 0, "relationCount": 2}
+            "lineStart": 9,
+            "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 2, "degree": 3, "dependentCount": 1, "cycleSize": 0, "relationCount": 3}
           },
           {
-            "id": "symbol:450f25e75f256e52",
+            "id": "symbol:f73d3edf66ee8f7d",
             "kind": "symbol",
             "symbolKind": "class",
             "label": "Worker",
@@ -199,11 +199,11 @@
             "language": "Python",
             "external": false,
             "ownerId": "symbol:3c5e96565a8b81d1",
-            "lineStart": 12,
-            "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 2}
+            "lineStart": 14,
+            "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 2, "degree": 3, "dependentCount": 1, "cycleSize": 0, "relationCount": 4}
           },
           {
-            "id": "symbol:b24a4f1820009c04",
+            "id": "symbol:20220c8ab2d2efcf",
             "kind": "symbol",
             "symbolKind": "class",
             "label": "Late",
@@ -211,44 +211,44 @@
             "language": "Python",
             "external": false,
             "ownerId": "symbol:3c5e96565a8b81d1",
-            "lineStart": 39,
-            "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
+            "lineStart": 41,
+            "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 1, "degree": 2, "dependentCount": 1, "cycleSize": 0, "relationCount": 2}
           },
           {
-            "id": "symbol:69a9f52886f352e2",
+            "id": "symbol:b4baeea55aed498b",
             "kind": "symbol",
-            "symbolKind": "function",
+            "symbolKind": "method",
             "label": "describe",
             "relativePath": "worker.py",
             "language": "Python",
             "external": false,
-            "ownerId": "symbol:3c5e96565a8b81d1",
+            "ownerId": "symbol:33000705f4bdfa9d",
             "lineStart": 10,
             "lineEnd": 11,
             "metrics": {"totalLines": 2, "fanIn": 1, "fanOut": 1, "degree": 2, "dependentCount": 1, "cycleSize": 0, "relationCount": 2, "complexity": 1.0, "parameters": 1, "nestingDepth": 0}
           },
           {
-            "id": "symbol:79cd2df206410ea0",
+            "id": "symbol:f3d9eca12ecb1d3c",
             "kind": "symbol",
-            "symbolKind": "function",
+            "symbolKind": "method",
             "label": "run",
             "relativePath": "worker.py",
             "language": "Python",
             "external": false,
-            "ownerId": "symbol:3c5e96565a8b81d1",
+            "ownerId": "symbol:f73d3edf66ee8f7d",
             "lineStart": 15,
             "lineEnd": 17,
             "metrics": {"totalLines": 3, "fanIn": 1, "fanOut": 1, "degree": 2, "dependentCount": 1, "cycleSize": 0, "relationCount": 2, "complexity": 1.0, "parameters": 1, "nestingDepth": 0}
           },
           {
-            "id": "symbol:1bfb4fb9b47f820c",
+            "id": "symbol:72f5b0d33c67e500",
             "kind": "symbol",
-            "symbolKind": "function",
+            "symbolKind": "method",
             "label": "again",
             "relativePath": "worker.py",
             "language": "Python",
             "external": false,
-            "ownerId": "symbol:3c5e96565a8b81d1",
+            "ownerId": "symbol:f73d3edf66ee8f7d",
             "lineStart": 20,
             "lineEnd": 21,
             "metrics": {"totalLines": 2, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1, "complexity": 1.0, "parameters": 1, "nestingDepth": 0}
@@ -319,14 +319,14 @@
             "metrics": {"totalLines": 2, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1, "complexity": 1.0, "parameters": 0, "nestingDepth": 0}
           },
           {
-            "id": "symbol:e8d242cd3231758b",
+            "id": "symbol:8c184ce429d60eab",
             "kind": "symbol",
-            "symbolKind": "function",
+            "symbolKind": "method",
             "label": "helper",
             "relativePath": "worker.py",
             "language": "Python",
             "external": false,
-            "ownerId": "symbol:3c5e96565a8b81d1",
+            "ownerId": "symbol:20220c8ab2d2efcf",
             "lineStart": 42,
             "lineEnd": 43,
             "metrics": {"totalLines": 2, "fanIn": 1, "fanOut": 1, "degree": 2, "dependentCount": 1, "cycleSize": 0, "relationCount": 2, "complexity": 1.0, "parameters": 1, "nestingDepth": 0}
@@ -339,7 +339,7 @@
             "relativePath": "worker.py",
             "language": "Python",
             "external": false,
-            "ownerId": "symbol:48b77f2c908a1085",
+            "ownerId": "symbol:33000705f4bdfa9d",
             "lineStart": 46,
             "lineEnd": 47,
             "metrics": {"totalLines": 2, "fanIn": 2, "fanOut": 1, "degree": 3, "dependentCount": 2, "cycleSize": 0, "relationCount": 3, "complexity": 1.0, "parameters": 0, "nestingDepth": 0}
@@ -383,32 +383,32 @@
           }
         ],
         "edges": [
-          {"id": "edge:c0a4e0362d61c7de", "source": "symbol:3c5e96565a8b81d1", "target": "symbol:48b77f2c908a1085", "kind": "contains", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:0dfff6cfe54535a2", "source": "symbol:3c5e96565a8b81d1", "target": "symbol:450f25e75f256e52", "kind": "contains", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:76574584d4049a81", "source": "symbol:3c5e96565a8b81d1", "target": "symbol:b24a4f1820009c04", "kind": "contains", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:d794617358e6d185", "source": "symbol:3c5e96565a8b81d1", "target": "symbol:69a9f52886f352e2", "kind": "contains", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:cbf7dedd96b7564f", "source": "symbol:3c5e96565a8b81d1", "target": "symbol:79cd2df206410ea0", "kind": "contains", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:5c8e5c648901f5a5", "source": "symbol:3c5e96565a8b81d1", "target": "symbol:1bfb4fb9b47f820c", "kind": "contains", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:a47bcb8e9c718939", "source": "symbol:3c5e96565a8b81d1", "target": "symbol:33000705f4bdfa9d", "kind": "contains", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:46a0b82315488035", "source": "symbol:3c5e96565a8b81d1", "target": "symbol:f73d3edf66ee8f7d", "kind": "contains", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:4734a8065b68aedb", "source": "symbol:3c5e96565a8b81d1", "target": "symbol:20220c8ab2d2efcf", "kind": "contains", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:beda204ea39d510e", "source": "symbol:33000705f4bdfa9d", "target": "symbol:b4baeea55aed498b", "kind": "contains", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:39048f45ae6e5286", "source": "symbol:f73d3edf66ee8f7d", "target": "symbol:f3d9eca12ecb1d3c", "kind": "contains", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:de0f6a206ee5c3f3", "source": "symbol:f73d3edf66ee8f7d", "target": "symbol:72f5b0d33c67e500", "kind": "contains", "confidence": "exact", "occurrences": 1},
           {"id": "edge:26d84d60c8306a28", "source": "symbol:3c5e96565a8b81d1", "target": "symbol:46c6c9a09c35ebe0", "kind": "contains", "confidence": "exact", "occurrences": 1},
           {"id": "edge:2ff525f5c63d0a3d", "source": "symbol:3c5e96565a8b81d1", "target": "symbol:c0d30fea12cda59b", "kind": "contains", "confidence": "exact", "occurrences": 1},
           {"id": "edge:071716756bb93286", "source": "symbol:3c5e96565a8b81d1", "target": "symbol:9ccee63819a93d22", "kind": "contains", "confidence": "exact", "occurrences": 1},
           {"id": "edge:dcc9841ad99c25c1", "source": "symbol:3c5e96565a8b81d1", "target": "symbol:3652530f5723cd16", "kind": "contains", "confidence": "exact", "occurrences": 1},
           {"id": "edge:fe83c3aa9bca1c0b", "source": "symbol:3c5e96565a8b81d1", "target": "symbol:6681d39d19278372", "kind": "contains", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:7599598f7fe761d5", "source": "symbol:3c5e96565a8b81d1", "target": "symbol:e8d242cd3231758b", "kind": "contains", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:0c68fbf72becaec8", "source": "symbol:48b77f2c908a1085", "target": "symbol:4eda42c424e1ad5c", "kind": "contains", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:0b496793048c9013", "source": "symbol:20220c8ab2d2efcf", "target": "symbol:8c184ce429d60eab", "kind": "contains", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:8b369dcf5dabad5d", "source": "symbol:33000705f4bdfa9d", "target": "symbol:4eda42c424e1ad5c", "kind": "contains", "confidence": "exact", "occurrences": 1},
           {"id": "edge:7b4d140519dc1901", "source": "symbol:3c5e96565a8b81d1", "target": "external:a32020618c7ef238", "kind": "import", "confidence": "exact", "occurrences": 2},
           {"id": "edge:b72f475e58f92138", "source": "symbol:3c5e96565a8b81d1", "target": "file:3919fe86bc3efab4", "kind": "import", "confidence": "exact", "occurrences": 2},
           {"id": "edge:e32333e5fcf7a0cf", "source": "symbol:3c5e96565a8b81d1", "target": "external:1a3585c6138675e6", "kind": "import", "confidence": "exact", "occurrences": 3},
           {"id": "edge:56e1c7a111247d65", "source": "symbol:3c5e96565a8b81d1", "target": "file:ed848e06e30b8c6d", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:bd3dfcb4a2870d6d", "source": "symbol:3c5e96565a8b81d1", "target": "external:94413dbe7f7b17e4", "kind": "import", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:c4075b35319fffb2", "source": "symbol:69a9f52886f352e2", "target": "symbol:46c6c9a09c35ebe0", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
-          {"id": "edge:2e63d16798c71b78", "source": "symbol:3c5e96565a8b81d1", "target": "symbol:450f25e75f256e52", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
-          {"id": "edge:150151c03ccc21b7", "source": "symbol:79cd2df206410ea0", "target": "symbol:46c6c9a09c35ebe0", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
+          {"id": "edge:460974b8e79640da", "source": "symbol:b4baeea55aed498b", "target": "symbol:46c6c9a09c35ebe0", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
+          {"id": "edge:9cd472977870e490", "source": "symbol:3c5e96565a8b81d1", "target": "symbol:f73d3edf66ee8f7d", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
+          {"id": "edge:35817645261c142c", "source": "symbol:f3d9eca12ecb1d3c", "target": "symbol:46c6c9a09c35ebe0", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
           {"id": "edge:f31a2ee964efef53", "source": "symbol:46c6c9a09c35ebe0", "target": "symbol:9ccee63819a93d22", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
           {"id": "edge:746c2301c2c8ac28", "source": "symbol:c0d30fea12cda59b", "target": "symbol:9ccee63819a93d22", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
           {"id": "edge:4d24c527c85aef79", "source": "symbol:9ccee63819a93d22", "target": "symbol:c0d30fea12cda59b", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
           {"id": "edge:c2ae7a578cdc9d3e", "source": "symbol:9ccee63819a93d22", "target": "symbol:3652530f5723cd16", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
-          {"id": "edge:5fd8932162f90235", "source": "symbol:e8d242cd3231758b", "target": "symbol:4eda42c424e1ad5c", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
+          {"id": "edge:3093d3fcbd2520c4", "source": "symbol:8c184ce429d60eab", "target": "symbol:4eda42c424e1ad5c", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
           {"id": "edge:6414a0282272e212", "source": "symbol:4eda42c424e1ad5c", "target": "symbol:c0d30fea12cda59b", "kind": "call", "confidence": "ambiguous", "occurrences": 1}
         ],
         "warnings": [],
@@ -436,7 +436,7 @@
             "metrics": {"totalLines": 22, "fanIn": 0, "fanOut": 8, "degree": 8, "dependentCount": 0, "cycleSize": 0, "relationCount": 8}
           },
           {
-            "id": "symbol:8cdb13fc9f43f2f6",
+            "id": "symbol:0fc125722a66dca5",
             "kind": "symbol",
             "symbolKind": "interface",
             "label": "Shape",
@@ -444,11 +444,11 @@
             "language": "TypeScript",
             "external": false,
             "ownerId": "symbol:174b92869fdf7c3b",
-            "lineStart": 5,
+            "lineStart": 6,
             "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
           },
           {
-            "id": "symbol:9e01e82c36d80668",
+            "id": "symbol:60c69b46daf29131",
             "kind": "symbol",
             "symbolKind": "class",
             "label": "Circle",
@@ -456,7 +456,7 @@
             "language": "TypeScript",
             "external": false,
             "ownerId": "symbol:174b92869fdf7c3b",
-            "lineStart": 9,
+            "lineStart": 10,
             "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 3, "degree": 4, "dependentCount": 1, "cycleSize": 0, "relationCount": 4}
           },
           {
@@ -467,7 +467,7 @@
             "relativePath": "shapes.ts",
             "language": "TypeScript",
             "external": false,
-            "ownerId": "symbol:9e01e82c36d80668",
+            "ownerId": "symbol:60c69b46daf29131",
             "lineStart": 11,
             "lineEnd": 13,
             "metrics": {"totalLines": 3, "fanIn": 3, "fanOut": 1, "degree": 3, "dependentCount": 3, "cycleSize": 2, "relationCount": 4, "complexity": 1.0, "parameters": 0, "nestingDepth": 0}
@@ -480,7 +480,7 @@
             "relativePath": "shapes.ts",
             "language": "TypeScript",
             "external": false,
-            "ownerId": "symbol:9e01e82c36d80668",
+            "ownerId": "symbol:60c69b46daf29131",
             "lineStart": 16,
             "lineEnd": 18,
             "metrics": {"totalLines": 3, "fanIn": 3, "fanOut": 1, "degree": 3, "dependentCount": 3, "cycleSize": 2, "relationCount": 4, "complexity": 1.0, "parameters": 1, "nestingDepth": 0}
@@ -493,7 +493,7 @@
             "relativePath": "shapes.ts",
             "language": "TypeScript",
             "external": false,
-            "ownerId": "symbol:9e01e82c36d80668",
+            "ownerId": "symbol:60c69b46daf29131",
             "lineStart": 20,
             "lineEnd": 22,
             "metrics": {"totalLines": 3, "fanIn": 1, "fanOut": 1, "degree": 2, "dependentCount": 1, "cycleSize": 0, "relationCount": 2, "complexity": 1.0, "parameters": 0, "nestingDepth": 0}
@@ -536,11 +536,11 @@
           }
         ],
         "edges": [
-          {"id": "edge:ae334f72d3753448", "source": "symbol:174b92869fdf7c3b", "target": "symbol:8cdb13fc9f43f2f6", "kind": "contains", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:9f945b37c28cb767", "source": "symbol:174b92869fdf7c3b", "target": "symbol:9e01e82c36d80668", "kind": "contains", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:d823ce656b1a8a06", "source": "symbol:9e01e82c36d80668", "target": "symbol:52065bec22560c86", "kind": "contains", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:12932a45967d4fe4", "source": "symbol:9e01e82c36d80668", "target": "symbol:06d623fc35eb5c32", "kind": "contains", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:4f40874b8ea38e1b", "source": "symbol:9e01e82c36d80668", "target": "symbol:43e27f83b11791fe", "kind": "contains", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:23885586d3d429fd", "source": "symbol:174b92869fdf7c3b", "target": "symbol:0fc125722a66dca5", "kind": "contains", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:c84f01866c332539", "source": "symbol:174b92869fdf7c3b", "target": "symbol:60c69b46daf29131", "kind": "contains", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:5a1e79b82c937607", "source": "symbol:60c69b46daf29131", "target": "symbol:52065bec22560c86", "kind": "contains", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:aa3161af6d1fb43d", "source": "symbol:60c69b46daf29131", "target": "symbol:06d623fc35eb5c32", "kind": "contains", "confidence": "exact", "occurrences": 1},
+          {"id": "edge:c4379af1f912e9e2", "source": "symbol:60c69b46daf29131", "target": "symbol:43e27f83b11791fe", "kind": "contains", "confidence": "exact", "occurrences": 1},
           {"id": "edge:651dd2741876ba53", "source": "symbol:174b92869fdf7c3b", "target": "file:c721056b5b88ec13", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:d7bc99310b152549", "source": "symbol:174b92869fdf7c3b", "target": "external:4020ebf55ab37c9d", "kind": "import", "confidence": "exact", "occurrences": 2},
           {"id": "edge:27962323a35fc70c", "source": "symbol:174b92869fdf7c3b", "target": "external:95910421b3d2bc9e", "kind": "import", "confidence": "exact", "occurrences": 1},
