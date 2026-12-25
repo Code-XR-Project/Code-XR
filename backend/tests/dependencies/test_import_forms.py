@@ -465,6 +465,22 @@ class NameTests(ImportFormsCase):
         self.assertEqual(self.named({"base/actor.gd": "extends Node\n", "hero.gd": 'extends "res://base/actor.gd"\n'}),
                          {("hero.gd", "base/actor.gd", "inheritance"), ("base/actor.gd", "Node", "inheritance")})
 
+    def test_a_base_type_of_the_same_file_is_not_outside(self):
+        cases = {
+            "a.ts": "/* The class Far (which see) */\nclass Base<T> {}\ntype Shape = {};\nclass A extends Base<number> implements Shape {}\n"
+                    "class B extends Far {}\n",
+            "A.java": "class A extends Base implements Shape {}\nclass C extends Far {}\ninterface Shape {}\nabstract class Base\n{\n}\n",
+            "a.cpp": "class Far;\nstruct Far *far;\nstruct Base {\n};\nclass A : public Base {};\nclass B : public Far {};\n"
+                     "template <class Policy> struct C : Policy {};\n",
+            "a.kt": "open class Base(val a: Int)\nclass A : Base(1)\nclass B : Far()\n",
+        }
+        for name, text in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.graph({name: text}), ({(name, "Far")}, {"Far"}))
+                self.assertEqual(self.graph({name: text}, name), ({(name, "Far")}, {"Far"}))
+        # Also when another file has the name.
+        self.assertEqual(self.named({"A.java": cases["A.java"], "other/Base.java": "class Base {}\n"}), {("A.java", "Far", "inheritance")})
+
     def test_a_class_named_like_an_extension_is_not_a_file_name(self):
         self.assertEqual(self.graph({"app/shop/R.java": "", "Main.java": "import app.shop.R;\nimport app.shop.C;\n",
                                      "app/shop.c": ""})[0], {("Main.java", "app/shop/R.java"), ("Main.java", "app")})

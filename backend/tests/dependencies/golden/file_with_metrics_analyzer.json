@@ -418,7 +418,7 @@
             "external": false,
             "lineStart": 1,
             "lineEnd": 22,
-            "metrics": {"totalLines": 22, "fanIn": 0, "fanOut": 8, "degree": 8, "dependentCount": 0, "cycleSize": 0, "relationCount": 8}
+            "metrics": {"totalLines": 22, "fanIn": 0, "fanOut": 7, "degree": 7, "dependentCount": 0, "cycleSize": 0, "relationCount": 7}
           },
           {
             "id": "symbol:0fc125722a66dca5",
@@ -505,13 +505,6 @@
             "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
           },
           {
-            "id": "external:c8714330c62979f6",
-            "kind": "external",
-            "label": "Shape",
-            "external": true,
-            "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
-          },
-          {
             "id": "file:c721056b5b88ec13",
             "kind": "file",
             "label": "geometry.ts",
@@ -530,7 +523,6 @@
           {"id": "edge:d7bc99310b152549", "source": "symbol:174b92869fdf7c3b", "target": "external:4020ebf55ab37c9d", "kind": "import", "confidence": "exact", "occurrences": 2},
           {"id": "edge:27962323a35fc70c", "source": "symbol:174b92869fdf7c3b", "target": "external:95910421b3d2bc9e", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:d6ca9d06b84cfb27", "source": "symbol:174b92869fdf7c3b", "target": "external:b3d557e43b720281", "kind": "inheritance", "confidence": "probable", "occurrences": 1},
-          {"id": "edge:8aa22f1b638c2683", "source": "symbol:174b92869fdf7c3b", "target": "external:c8714330c62979f6", "kind": "implementation", "confidence": "probable", "occurrences": 1},
           {"id": "edge:e8a29406caf01210", "source": "symbol:174b92869fdf7c3b", "target": "symbol:52065bec22560c86", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
           {"id": "edge:9a2adb0989d91e8d", "source": "symbol:52065bec22560c86", "target": "symbol:06d623fc35eb5c32", "kind": "call", "confidence": "ambiguous", "occurrences": 1},
           {"id": "edge:f6ba21541b6a91a2", "source": "symbol:06d623fc35eb5c32", "target": "symbol:52065bec22560c86", "kind": "call", "confidence": "ambiguous", "occurrences": 1},

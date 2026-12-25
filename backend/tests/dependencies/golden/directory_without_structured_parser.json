@@ -482,7 +482,7 @@
         "generatedAt": ""
       },
       "cache": {
-        "version": 7,
+        "version": 8,
         "root": "<root>",
         "files": {
           "c_sample.c": {
@@ -659,7 +659,7 @@
             "relativePath": "shapes.ts",
             "language": "TypeScript",
             "external": false,
-            "metrics": {"totalLines": 22, "fanIn": 0, "fanOut": 5, "degree": 5, "dependentCount": 0, "cycleSize": 0, "relationCount": 5}
+            "metrics": {"totalLines": 22, "fanIn": 0, "fanOut": 4, "degree": 4, "dependentCount": 0, "cycleSize": 0, "relationCount": 4}
           },
           {
             "id": "file:b42c91b4f445fab3",
@@ -685,13 +685,6 @@
             "label": "os",
             "external": true,
             "metrics": {"totalLines": 0, "fanIn": 2, "fanOut": 0, "degree": 2, "dependentCount": 2, "cycleSize": 0, "relationCount": 2}
-          },
-          {
-            "id": "external:c8714330c62979f6",
-            "kind": "external",
-            "label": "Shape",
-            "external": true,
-            "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
           },
           {
             "id": "external:95910421b3d2bc9e",
@@ -749,7 +742,6 @@
           {"id": "edge:164a4607c8632eff", "source": "file:3919fe86bc3efab4", "target": "file:cf032932e433cf26", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:6f8722819d1bb613", "source": "file:de0258e0698f3349", "target": "external:a32020618c7ef238", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:0861f0d8aa7f70d3", "source": "file:ed848e06e30b8c6d", "target": "file:3919fe86bc3efab4", "kind": "import", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:c80e3e76bf438624", "source": "file:f09110064d2b4b73", "target": "external:c8714330c62979f6", "kind": "implementation", "confidence": "probable", "occurrences": 1},
           {"id": "edge:ab040d1616f5b8c8", "source": "file:f09110064d2b4b73", "target": "external:95910421b3d2bc9e", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:571ecf42a093b4f1", "source": "file:f09110064d2b4b73", "target": "file:c721056b5b88ec13", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:0605a278f230f503", "source": "file:f09110064d2b4b73", "target": "external:4020ebf55ab37c9d", "kind": "import", "confidence": "exact", "occurrences": 2},
@@ -772,7 +764,7 @@
         "generatedAt": ""
       },
       "cache": {
-        "version": 7,
+        "version": 8,
         "root": "<root>",
         "files": {
           "geometry.ts": {"hash": "50a2e5c5928bf1c51b78511c0301639cc2cf682691c2a15d5d536ac61dcff343", "language": "TypeScript", "parserAvailable": false, "targets": [], "totalLines": 3},
@@ -792,7 +784,6 @@
             "targets": [
               ["call", "area", "ambiguous"],
               ["call", "compute", "ambiguous"],
-              ["implementation", "Shape", "probable"],
               ["import", "../outside", "exact"],
               ["import", "./geometry", "exact"],
               ["import", "FS/promises", "exact"],
@@ -878,7 +869,7 @@
             "relativePath": "shapes.ts",
             "language": "TypeScript",
             "external": false,
-            "metrics": {"totalLines": 22, "fanIn": 0, "fanOut": 5, "degree": 5, "dependentCount": 0, "cycleSize": 0, "relationCount": 5}
+            "metrics": {"totalLines": 22, "fanIn": 0, "fanOut": 4, "degree": 4, "dependentCount": 0, "cycleSize": 0, "relationCount": 4}
           },
           {
             "id": "file:b42c91b4f445fab3",
@@ -911,13 +902,6 @@
             "label": "os",
             "external": true,
             "metrics": {"totalLines": 0, "fanIn": 2, "fanOut": 0, "degree": 2, "dependentCount": 2, "cycleSize": 0, "relationCount": 2}
-          },
-          {
-            "id": "external:c8714330c62979f6",
-            "kind": "external",
-            "label": "Shape",
-            "external": true,
-            "metrics": {"totalLines": 0, "fanIn": 1, "fanOut": 0, "degree": 1, "dependentCount": 1, "cycleSize": 0, "relationCount": 1}
           },
           {
             "id": "external:95910421b3d2bc9e",
@@ -981,7 +965,6 @@
           {"id": "edge:e8633f10fd0a1bb3", "source": "file:3919fe86bc3efab4", "target": "external:d4d8551ae6681698", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:164a4607c8632eff", "source": "file:3919fe86bc3efab4", "target": "file:cf032932e433cf26", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:6f8722819d1bb613", "source": "file:de0258e0698f3349", "target": "external:a32020618c7ef238", "kind": "import", "confidence": "exact", "occurrences": 1},
-          {"id": "edge:c80e3e76bf438624", "source": "file:f09110064d2b4b73", "target": "external:c8714330c62979f6", "kind": "implementation", "confidence": "probable", "occurrences": 1},
           {"id": "edge:ab040d1616f5b8c8", "source": "file:f09110064d2b4b73", "target": "external:95910421b3d2bc9e", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:571ecf42a093b4f1", "source": "file:f09110064d2b4b73", "target": "file:c721056b5b88ec13", "kind": "import", "confidence": "exact", "occurrences": 1},
           {"id": "edge:0605a278f230f503", "source": "file:f09110064d2b4b73", "target": "external:4020ebf55ab37c9d", "kind": "import", "confidence": "exact", "occurrences": 2},
@@ -1004,7 +987,7 @@
         "generatedAt": ""
       },
       "cache": {
-        "version": 7,
+        "version": 8,
         "root": "<root>",
         "files": {
           "geometry.ts": {"hash": "50a2e5c5928bf1c51b78511c0301639cc2cf682691c2a15d5d536ac61dcff343", "language": "TypeScript", "parserAvailable": false, "targets": [], "totalLines": 3},
@@ -1023,7 +1006,6 @@
             "targets": [
               ["call", "area", "ambiguous"],
               ["call", "compute", "ambiguous"],
-              ["implementation", "Shape", "probable"],
               ["import", "../outside", "exact"],
               ["import", "./geometry", "exact"],
               ["import", "FS/promises", "exact"],

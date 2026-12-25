@@ -45,6 +45,7 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 # 6: a Python import carries the names it takes (`shop:cart`), and strings and comments import nothing.
 # 7: the names that a script takes from its imports are a target of their own.
 # 8: `super` in a module written inside a file of Rust is that file.
+#    And a base type that its own file declares is no target.
 CACHE_VERSION = 8
 
 CAPABILITIES = {
@@ -132,6 +133,10 @@ _IMPLEMENTS_PATTERN = INHERITANCE_PATTERNS[2][1]
 _IMPLEMENTS_LANGUAGES = {"Java", "TypeScript", "JavaScript", "Vue", "PHP", "Dart"}
 # What precedes a declaration on its line when it is only written about: "// Foo implements the Bar interface".
 _COMMENTED = re.compile(r'^\s*(?:/?\*|#(?!\[)|--|%)|//')
+# A type that the file has itself, with a body or a base: not C++'s `class A;` nor `struct A *a`.
+_DECLARED_TYPE = re.compile(
+    r'\b(?:class|interface|struct|trait|protocol|mixin|enum|record|object|type)[ \t]+([A-Za-z_]\w*)'
+    r'(?=[ \t]*(?:$|[{:<>(=]|(?:extends|implements|with|final)\b))', re.M)
 # Languages whose `class X:` line ends the header: no base follows the colon.
 _NO_COLON_BASES = {"Python", "GDScript"}
 
@@ -249,6 +254,14 @@ def _iter_go_block_imports(text: str) -> Iterator[tuple[str, int]]:
             yield line.group(1), line.start(1)
 
 
+def _is_commented(text: str, offset: int) -> bool:
+    return bool(_COMMENTED.search(text[text.rfind("\n", 0, offset) + 1:offset]))
+
+
+def _declared_types(text: str) -> set[str]:
+    return {match.group(1) for match in _DECLARED_TYPE.finditer(text) if not _is_commented(text, match.start())}
+
+
 def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str, str, int]]:
     """Yield (kind, value, confidence, match offset) in source-pattern order."""
     if language == "Go":
@@ -274,15 +287,20 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
         imports = _LANGUAGE_IMPORTS.get(language, []) + IMPORT_PATTERNS
         for match in _DART_PART_OF.finditer(text) if language == "Dart" else ():
             yield _TAKEN_NAMES, f"{match.group(1)}\t", "exact", match.start(1)
+    own_types: set[str] | None = None
     for kind, pattern in imports + INHERITANCE_PATTERNS:
         if pattern is _COLON_BASE_PATTERN and language in _NO_COLON_BASES:
             continue
         if pattern is _IMPLEMENTS_PATTERN and language not in _IMPLEMENTS_LANGUAGES:
             continue
-        skips_comments = kind in {"inheritance", "implementation"} or imports is _JS_IMPORTS
+        is_base = kind in {"inheritance", "implementation"}
         for match in pattern.finditer(text):
-            if skips_comments and _COMMENTED.search(text[text.rfind("\n", 0, match.start()) + 1:match.start()]):
+            if (is_base or imports is _JS_IMPORTS) and _is_commented(text, match.start()):
                 continue
+            if is_base:
+                own_types = _declared_types(text) if own_types is None else own_types
+                if match.group(1) in own_types:
+                    continue
             value = next((group for group in match.groups() if group), "")
             if pattern is _RUBY_RELATIVE and not value.startswith((".", "/")):
                 value = f"./{value}"     # the file beside this one, and not one of the load path

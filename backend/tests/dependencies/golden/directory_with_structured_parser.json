@@ -675,7 +675,7 @@
         "generatedAt": ""
       },
       "cache": {
-        "version": 7,
+        "version": 8,
         "root": "<root>",
         "files": {
           "c_sample.c": {
