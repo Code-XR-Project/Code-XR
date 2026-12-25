@@ -578,6 +578,10 @@
 - Code-XR counts the complexity of Kotlin after an arrow (`{ call -> when (call.method) { ... } }`): the method handler of a Flutter plugin had 2 instead of 16.
 - A TypeScript method that returns a function or a list in parentheses (`subscribe(listener): () => void {`) appears among the functions, and `isOn ? .red : .blue` counts for the complexity of Swift and Dart.
 - The heat of a function no longer makes git download old objects in a partial clone: Code-XR uses only what is on the computer.
+- **Code-XR dependency graph:** projects in Objective-C, Erlang, Godot and Fortran have their arrows (AFNetworking had none); a C# or Kotlin type split over several files is one target, the file with its name; and a text with `/*` in Java, Kotlin, Scala or C# no longer hides the rest of its file.
+- **Code-XR measures Scala 3 without braces**: a function reaches to the end of its body and the ones after it are no longer missing. A one-line `if` in Kotlin, Scala or Dart no longer deepens the functions that follow.
+- Code-XR no longer counts `select type` cases and module procedures of Fortran as classes.
+- **DOM visualization in Code-XR:** a page of a few hundred elements no longer freezes the browser; its pictures arrive a few at a time.
 
 #### Removed
 

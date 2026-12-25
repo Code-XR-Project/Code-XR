@@ -40,6 +40,7 @@ backend/src/
 │   ├── python_imports.py, script_imports.py, rust_imports.py   (Python; JavaScript/TypeScript with tsconfig and workspaces; Rust)
 │   ├── named_files.py                     (imports that name a file: C includes, Ruby, Dart, Lua, and PHP or Kotlin by declared namespace)
 │   ├── declared_names.py                  (what each package of Java, Kotlin, Scala and C# declares: imports of a function or of a whole package)
+│   ├── shared_names.py                    (names a file gives to the whole project: `class_name` of Godot, modules of Fortran)
 │   ├── metric_language_contract.py        per-language metric capabilities
 │   ├── xr_field_schema.py                 ★ the field schema (see contract below)
 │   ├── file_metric_summary.py, line_metric_utils.py, directory_scan_utils.py
