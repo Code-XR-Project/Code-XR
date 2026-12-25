@@ -222,7 +222,8 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         input.focus();
     }
 
-    function removeTab(id: number): void {
+    /** `focusView` false: the focus stays where the person is typing. */
+    function removeTab(id: number, focusView: boolean): void {
         const entry = tabs.get(id);
         if (!entry) { return; }
         tabs.delete(id);
@@ -231,9 +232,9 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         entry.host.remove();
         if (activeId === id) {
             const next = [...tabs.keys()].at(-1) ?? null;
-            activate(next);
+            activate(next, focusView);
         } else {
-            activate(activeId);
+            activate(activeId, focusView);
         }
         // As in VS Code: closing the last terminal closes the panel.
         if (tabs.size === 0 && host.isShowing('terminal')) {
@@ -246,7 +247,7 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
         if (entry && !entry.exited) {
             void api.kill(id).catch(() => undefined);
         }
-        removeTab(id);
+        removeTab(id, true);
     }
 
     async function newTerminal(profileId: string | null = null, folder?: string): Promise<void> {
@@ -361,7 +362,7 @@ export function createTerminalPanel(host: PanelHost, api: CodeXRApi['terminal'],
             entry.view.write(`\r\n\x1b[2m[Task "${entry.task}" finished with exit code ${exitCode}. Close this tab or run the task again.]\x1b[0m\r\n`);
         } else if (exitCode === 0) {
             // A clean `exit` closes the tab, as in VS Code; a failure stays readable.
-            removeTab(entry.id);
+            removeTab(entry.id, body.contains(document.activeElement));
         } else {
             entry.tab.classList.add('is-exited');
             entry.view.write(`\r\n\x1b[2m[The process exited with code ${exitCode}.]\x1b[0m\r\n`);

@@ -55,6 +55,8 @@ function field(label: string, control: HTMLElement, id: string, hint?: Node): HT
     return el('div', { className: 'ui-field' }, [el('label', { text: label, attrs: { for: id } }), control, ...(hint ? [hint] : [])]);
 }
 
+const focusables = (item: Element | null | undefined): HTMLElement[] => [...item?.querySelectorAll<HTMLElement>('button, summary') ?? []];
+
 export function createAutomationsView(deps: AutomationsViewDeps): AutomationsView {
     let snapshot: AutomationsSnapshot | null = null;
     let agents: readonly AgentView[] = [];
@@ -148,7 +150,14 @@ export function createAutomationsView(deps: AutomationsViewDeps): AutomationsVie
             ]));
             return;
         }
+        // Drawn again twice a minute and on every change: the keyboard stays on its button.
+        const focused = list.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
+        const from = focused?.closest<HTMLElement>('.ax-item')?.dataset['id'];
+        const at = focused ? focusables(focused.closest('.ax-item')).indexOf(focused) : -1;
         list.replaceChildren(...snapshot.items.map((item) => row(item)));
+        if (from !== undefined) {
+            focusables([...list.children].find((item) => (item as HTMLElement).dataset['id'] === from))[at]?.focus();
+        }
     }
 
     function row(item: AutomationItemView): HTMLElement {
@@ -199,7 +208,7 @@ export function createAutomationsView(deps: AutomationsViewDeps): AutomationsVie
         ]) as HTMLDetailsElement;
         log.open = openLogs.has(automation.id);
         log.addEventListener('toggle', () => (log.open ? openLogs.add(automation.id) : openLogs.delete(automation.id)));
-        return el('li', { className: 'ui-card ax-item', attrs: { 'data-testid': 'ax-item', 'data-paused': String(automation.paused) } }, [
+        return el('li', { className: 'ui-card ax-item', attrs: { 'data-testid': 'ax-item', 'data-id': automation.id, 'data-paused': String(automation.paused) } }, [
             el('div', { className: 'ax-item-head' }, [
                 el('span', { className: 'ax-item-name', text: automation.name }),
                 badges,

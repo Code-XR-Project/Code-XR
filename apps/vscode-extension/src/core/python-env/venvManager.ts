@@ -2,13 +2,13 @@ import * as cp from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { PythonEnvStorage, PythonEnvMetadata } from './pythonEnvStorage';
-import { ExecutableCommand, PythonEnvUtils } from './pythonEnvUtils';
+import { PythonEnvStorage, type PythonEnvMetadata } from './pythonEnvStorage';
+import { type ExecutableCommand, PythonEnvUtils } from './pythonEnvUtils';
 import { PythonEnvUiStateService } from './pythonEnvUiState';
 import { getLogger } from '../../platform/logging/sink';
 import {
     CODEXR_PYTHON_PACKAGES,
-    CodeXRPythonPackage,
+    type CodeXRPythonPackage,
     NEEDED_PYTHON,
     getPinnedPythonRequirement,
     isPythonNewEnough,
