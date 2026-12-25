@@ -16,6 +16,7 @@ import {
 import { PARSER_DOWNLOAD_TIMEOUT_MS, parseParserDownload } from './parserDownload';
 import { resolveBackendScriptPath } from '../host/backendScriptPath';
 import { InstallProgress } from './installProgress';
+import { waitForSetup, withSetupLock } from './setupLock';
 import { getHost } from '../host/hostRegistry';
 import type { GlobalStorageContext } from '../host/hostPaths';
 
@@ -71,16 +72,22 @@ export class VenvManager {
         this.logInfo('PYTHON_ENV: Initializing Python environment...');
 
         try {
-            if (this.storage.isVenvValid() && await this.canBeRepairedInPlace()) {
+            // Every window checks at once; only one that has something to install takes the lock.
+            await waitForSetup(this.setupFolder(), () => this.showWaiting());
+            if (this.storage.isVenvValid() && await this.verifyRequiredPackages()) {
                 this.logInfo('PYTHON_ENV: Existing valid environment found, verifying current installation');
-                await this.ensureRequiredPackagesAvailable();
-                await this.refreshEnvironmentMetadata();
-                this.uiState.setReady('Python environment is ready.');
+                await this.verifyExisting();
                 return;
             }
-
-            this.logInfo('PYTHON_ENV: No usable environment found, creating new one...');
-            await this.createEnvironment();
+            await withSetupLock(this.setupFolder(), () => this.showWaiting(), async () => {
+                if (this.storage.isVenvValid() && await this.canBeRepairedInPlace()) {
+                    this.logInfo('PYTHON_ENV: Environment with missing packages found, installing them');
+                    await this.verifyExisting();
+                    return;
+                }
+                this.logInfo('PYTHON_ENV: No usable environment found, creating new one...');
+                await this.buildEnvironment();
+            });
         } catch (error) {
             const detail = this.getErrorDetails(error);
             const isPermissionError = this.isPermissionError(detail);
@@ -99,6 +106,21 @@ export class VenvManager {
         }
     }
 
+    private setupFolder(): string {
+        return path.dirname(this.storage.getVenvPath());
+    }
+
+    private showWaiting(): void {
+        this.uiState.beginInstallation('Another window is setting up the Python environment...');
+    }
+
+    /** Installs what a valid environment lacks, and notes what it holds. */
+    private async verifyExisting(): Promise<void> {
+        await this.ensureRequiredPackagesAvailable();
+        await this.refreshEnvironmentMetadata();
+        this.uiState.setReady('Python environment is ready.');
+    }
+
     /**
      * False for an environment nothing can be installed into: its Python was
      * replaced under it (a system upgrade leaves the packages in the folder of
@@ -109,11 +131,16 @@ export class VenvManager {
         return isPythonNewEnough(version) && await this.isVenvPipAvailable();
     }
 
+    /** Create a new virtual environment, once no other window is setting it up. */
+    public async createEnvironment(): Promise<void> {
+        await withSetupLock(this.setupFolder(), () => this.showWaiting(), () => this.buildEnvironment());
+    }
+
     /**
      * Create a new virtual environment.
      * Handles Windows permission issues with retry logic and --clear flag.
      */
-    public async createEnvironment(): Promise<void> {
+    private async buildEnvironment(): Promise<void> {
         this.logInfo('PYTHON_ENV: Creating new virtual environment...');
         this.uiState.beginInstallation('Checking Python installation...');
 
@@ -495,7 +522,7 @@ export class VenvManager {
             // Not the folder the editor was started from: `python -m venv` and `-c`
             // look for modules in the current folder first, so a project's own
             // venv.py or json.py would run in their place.
-            const cwd = path.dirname(this.storage.getVenvPath());
+            const cwd = this.setupFolder();
             PythonEnvUtils.ensureDirectoryExists(cwd);
             const child = cp.spawn(command.executable, command.args, {
                 cwd,

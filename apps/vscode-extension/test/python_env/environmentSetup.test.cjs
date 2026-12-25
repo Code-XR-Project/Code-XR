@@ -166,3 +166,44 @@ test('"Recreate" answered with a no to the deletion leaves the environment as it
         }
     });
 });
+
+test('two windows that open at once set the environment up one after the other', async () => {
+    let built = 0;
+    let busy = 0;
+    let overlapped = false;
+    let root;
+    const answer = async (line) => {
+        if (/python3 --version|py -3 --version/.test(line)) { return ok('Python 3.12.1'); }
+        const changes = / -m venv | install /.test(line);
+        if (!changes) { return undefined; }
+        overlapped = overlapped || busy > 0;
+        busy += 1;
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        if (line.includes('-m venv')) { built += 1; writeVenv(root, '3.12.1'); }
+        busy -= 1;
+        return undefined;
+    };
+    await withManager(answer, async ({ manager, createManager, venv, uiState }) => {
+        root = venv;
+        const messages = [];
+        uiState.onDidChangeState((state) => messages.push(state.message));
+        await Promise.all([manager.initializeEnvironment(), createManager().initializeEnvironment()]);
+        assert.equal(overlapped, false, 'both changed the folder at the same time');
+        assert.equal(built, 1, 'the second window emptied what the first had made');
+        assert.ok(messages.some((message) => /Another window/.test(message)));
+        assert.equal(uiState.getState().status, 'ready');
+        assert.equal(fs.existsSync(path.join(path.dirname(venv), 'setup.lock')), false);
+    });
+});
+
+test('a set-up lock left by a window that crashed does not stop the next one', async () => {
+    const answer = (line) => (/python3 --version|py -3 --version/.test(line) ? ok('Python 3.12.1') : undefined);
+    await withManager(answer, async ({ manager, venv, lines }) => {
+        const lock = path.join(path.dirname(venv), 'setup.lock');
+        fs.writeFileSync(lock, String(process.pid));
+        const old = new Date(Date.now() - 60_000);
+        fs.utimesSync(lock, old, old);
+        await manager.createEnvironment();
+        assert.ok(lines.some((line) => line.includes('-m venv')));
+    });
+});
