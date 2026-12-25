@@ -257,3 +257,11 @@ test('a line of code breaks where its letters end, also with letters twice as wi
         assert.ok(line[0] !== family[0] || drawn.every((text) => text.length % family.length === 0), 'whole');
     }
 });
+
+test('what a person typed keeps its indentation and its spaces', () => {
+    const { texts } = drawnPanel([said('person', 'def f(x):\n    if x:\n\treturn  1', 1)]);
+    const drawn = texts.map(({ text }) => text.replace(/\u00a0/g, ' '));
+    for (const line of ['def f(x):', '    if x:', '    return  1']) { assert.ok(drawn.includes(line), JSON.stringify([line, drawn])); }
+    const long = drawnPanel([said('person', `${'word '.repeat(60)}   end`, 1)]);
+    assert.ok(long.bubble(`${'word '.repeat(60)}   end`).marks.length > 5, 'it still wraps');
+});

@@ -390,7 +390,9 @@
   /** The words of a person or a notice, as they were typed. */
   function layoutPlain(text, width, measure) {
     let marks = [];
-    let lines = wrapRuns([{ text: text }], width, measure, EM);
+    // A hard space does not end a word, so the ones that start a line or repeat are not taken for a single gap.
+    let kept = text.replace(/\r\n?/g, '\n').replace(/\t/g, '    ').replace(/ +$/gm, '').replace(/^ +| +(?= )/gm, function (spaces) { return '\u00a0'.repeat(spaces.length); });
+    let lines = wrapRuns([{ text: kept }], width, measure, EM);
     let height = placeLines(marks, lines, 0, 0, EM);
     return { marks: marks, width: lines.reduce(function (most, line) { return Math.max(most, line.width); }, 0), height: height };
   }
