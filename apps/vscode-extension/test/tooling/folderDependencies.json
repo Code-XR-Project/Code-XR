@@ -82,6 +82,7 @@
     "core/agent-transcript": [],
     "core/analysis": [
       "core/charts",
+      "core/common",
       "core/host",
       "core/python-env",
       "core/server",

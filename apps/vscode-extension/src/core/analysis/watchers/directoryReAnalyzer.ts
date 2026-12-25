@@ -25,6 +25,7 @@ import {
 } from './directoryReanalysisData';
 import { publishAnalysisData } from '../refresh/publishAnalysisData';
 import { fileExists } from '../utils/fileExists';
+import { replaceFile } from '../../common/replaceFile';
 import { getLogger } from '../../../platform/logging/sink';
 import { getHost } from '../../host/hostRegistry';
 import type { ExtensionContextPaths } from '../../host/hostPaths';
@@ -219,9 +220,7 @@ export class DirectoryReAnalyzer {
     }
 
     private async writeJsonAtomically(filePath: string, data: unknown): Promise<void> {
-        const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-        await fs.promises.writeFile(tempPath, JSON.stringify(data, null, 2), 'utf8');
-        await fs.promises.rename(tempPath, filePath);
+        await replaceFile(filePath, JSON.stringify(data, null, 2));
     }
 
     private async yieldToEventLoop(): Promise<void> {

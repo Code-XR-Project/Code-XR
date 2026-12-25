@@ -84,7 +84,7 @@
   },
   "informational": {
     "src.files": 582,
-    "src.lines": 99522,
+    "src.lines": 99523,
     "src.functions": 8758,
     "src.unreachableLines": 2717,
     "console.byFile": {
