@@ -329,6 +329,7 @@
   - Agent Flow follows `cd` in a shell line: the files of `cd apps/x && rm a.ts` are those of `apps/x`, and what is written outside the project makes no building (#1370).
   - Agent Flow finds the chats of a project opened through a link, and draws their files (#1371).
   - Agent Flow counts the commands of a line in their order: `mv Foo.ts tmp.ts && mv tmp.ts foo.ts` leaves one building (#1372).
+  - The Codex command of Code-XR works again: it is `$code-xr` now, because Codex took its custom prompts out (#1379).
 - **Server Configuration command and the Configure buttons** of a missing certificate: they ask for the mode and its files, and save them. They said that the configuration was updated and changed nothing.
 - **Guests from other networks are told that the session ended** however its server stops: also when its analysis is closed or launched again.
 - **Analysis settings** (#1241):

@@ -19,8 +19,8 @@
  *
  * From the same bundle it also stages, for the other agent CLIs (#1125, KX2):
  *
- *   dist/codex/              lib/, runtime/, prompts/code-xr.md (the /prompts:code-xr custom
- *                            prompt) and config.toml (the [mcp_servers.code-xr] block to add
+ *   dist/codex/              lib/, runtime/, skills/code-xr/ (the $code-xr skill: Codex
+ *                            took custom prompts out, #1379) and config.toml (the [mcp_servers.code-xr] block to add
  *                            to ~/.codex/config.toml, pointing at this folder)
  *   dist/gemini-extension/   gemini-extension.json, commands/code-xr.toml, lib/, runtime/
  *                            (gemini extensions link|install apps/agent-kit/dist/gemini-extension)
@@ -90,6 +90,8 @@ function codexConfig(codexDir) {
         `args = [${tomlString(path.join(codexDir, 'lib', 'codexr.js'))}, "mcp"]`,
         '# A deep analysis of a large project can take a few minutes.',
         'tool_timeout_sec = 300',
+        '# Codex passes on few variables: where its chats and our files are, and what a Linux desktop needs to open the browser.',
+        'env_vars = ["CODEX_HOME", "CODEXR_HOME", "CODEXR_NO_BROWSER", "BROWSER", "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]',
         '',
     ].join('\n');
 }
@@ -97,7 +99,7 @@ function codexConfig(codexDir) {
 function stageCodex(version) {
     fs.rmSync(codex, { recursive: true, force: true });
     stageBundle(codex);
-    copyTree(path.join(kitRoot, 'codex', 'prompts'), path.join(codex, 'prompts'));
+    copyTree(path.join(kitRoot, 'codex', 'skills'), path.join(codex, 'skills'));
     fs.writeFileSync(path.join(codex, 'config.toml'), codexConfig(codex));
     fs.writeFileSync(path.join(codex, 'VERSION'), `${version}\n`);
 }

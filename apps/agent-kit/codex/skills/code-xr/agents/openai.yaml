@@ -1,0 +1,6 @@
+# Only the person starts it: Codex never chooses it on its own.
+interface:
+  display_name: "Code-XR"
+  short_description: "See this repository as an XR scene"
+policy:
+  allow_implicit_invocation: false
