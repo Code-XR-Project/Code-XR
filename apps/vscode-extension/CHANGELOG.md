@@ -558,6 +558,12 @@
 - A project whose code is only in subfolders is no longer said to have nothing to draw in its dependency graph.
 - Bars and cylinders whose height is zero in the whole project say so, or start with another metric, instead of leaving bare axes.
 - A historical comparison in the LivePanel lists metrics only, without a column for the file name.
+- **Code-XR scene: a metric that goes to zero while you look at it** empties the table and says so, and the chart is back with the next value; bars, cylinders and bubbles left bare axes.
+- An empty chart in a Code-XR scene says that there is nothing to show, not that a part of the scene is missing.
+- **Visualize Data in Code-XR** draws pies of numbers written as texts and fields with quotes in their name.
+- A long JSON file whose rows start with the same text no longer freezes VS Code when Code-XR draws it.
+- A Code-XR comparison of a file no longer mixes two functions whose names differ only in capitals (`Get` and `get`).
+- One very long line of generated code no longer stops the Code-XR dependency graph of the whole project.
 
 #### Removed
 
