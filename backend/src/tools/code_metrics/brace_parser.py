@@ -525,7 +525,8 @@ class BraceParser:
                     depth -= 1
                     if depth == 0:
                         break
-                elif depth == 1 and later.text == '=' and tokens[later_pos + 1].text not in (',', ')'):
+                elif depth == 1 and later.text == '=' and later_pos + 1 < len(tokens) \
+                        and tokens[later_pos + 1].text not in (',', ')'):
                     arms += 1              # `a = value`; `a = ,` falls through to the next arm
         return arms
 

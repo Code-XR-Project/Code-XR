@@ -218,6 +218,11 @@ class RTests(unittest.TestCase):
         source = 'f <- function(x) {\n  x[x > 1 & x < 5 | x == 0]\n}\n'
         self.assertEqual(functions('R', source)['f']['cyclomatic_complexity'], 1)
 
+    def test_a_switch_still_being_written_does_not_cost_the_file(self):
+        source = 'g <- function(a) a\nf <- function(x) switch(x, a = 1, b ='
+        self.assertEqual({name: item['cyclomatic_complexity'] for name, item in functions('R', source).items()},
+                         {'g': 1, 'f': 2})
+
 
 class DartRulesTests(unittest.TestCase):
     def test_nullable_types_are_not_ternaries_and_closures_stay_in_their_function(self):

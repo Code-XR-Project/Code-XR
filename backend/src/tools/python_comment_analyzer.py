@@ -11,15 +11,15 @@ import json
 import os
 import re
 import tokenize
-from io import BytesIO
+from io import StringIO
 
+from source_text import read_source_text
 from vue_script import find_vue_script
 
 
 def analyze_comments(file_path):
     try:
-        with open(file_path, encoding='utf-8') as file:
-            content = file.read()
+        content = read_source_text(file_path)
     except Exception as e:
         print(json.dumps({"debug": f"Error reading file: {e!s}"}), file=sys.stderr)
         return {
@@ -32,7 +32,7 @@ def analyze_comments(file_path):
     comment_lines = set()
 
     if ext == '.py':
-        comment_lines = analyze_python_comments(file_path, content)
+        comment_lines = analyze_python_comments(content)
     elif ext in ['.rb', '.rbw']:
         comment_lines = analyze_ruby_comments(content)
     elif ext in LEXER_COMMENT_EXTENSIONS:
@@ -76,14 +76,12 @@ def analyze_lexer_comments(content, ext):
     return set(lexer.comment_lines)
 
 
-def analyze_python_comments(file_path, content):
+def analyze_python_comments(content):
     comment_lines = set()
 
     try:
-        with open(file_path, 'rb') as file:
-            content_bytes = file.read()
-
-        all_tokens = list(tokenize.tokenize(BytesIO(content_bytes).readline))
+        # The text, not the bytes: a file in another encoding has comments too.
+        all_tokens = list(tokenize.generate_tokens(StringIO(content).readline))
 
         for tok in all_tokens:
             if tok.type == tokenize.COMMENT:

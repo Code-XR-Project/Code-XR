@@ -29,12 +29,14 @@ backend/src/
 ├── tools/                  analyzer wrappers
 │   ├── code_metrics_analyzer.py per-function metrics (CCN, NLOC, params, nesting, cognitive, Halstead, MI), same JSON as the old Lizard wrapper plus the epic #219 fields
 │   ├── code_metrics/            the analyzer itself: lexer + one parser per language family (spec: docs/lizard-replacement/SPEC.md)
+│   ├── source_text.py           how every analyzer reads a file: encoding, line ends, line numbers
 │   ├── class_counter_analyzer.py
 │   └── python_comment_analyzer.py
 ├── export/                 git_export_analysis_worker.py (Git export worker)
 ├── utils/                  engines and shared helpers
 │   ├── file_analysis_engine.py / directory_analysis_engine.py
 │   ├── dependency_analysis_engine.py      (dependency graph; tree-sitter-language-pack)
+│   ├── import_resolution.py               (which project file a Go, Java, Kotlin, PHP or Python import names)
 │   ├── metric_language_contract.py        per-language metric capabilities
 │   ├── xr_field_schema.py                 ★ the field schema (see contract below)
 │   ├── file_metric_summary.py, line_metric_utils.py, directory_scan_utils.py

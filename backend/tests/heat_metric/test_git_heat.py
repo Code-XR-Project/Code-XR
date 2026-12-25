@@ -108,6 +108,41 @@ class GitHeatTests(unittest.TestCase):
         rows = build_file_payload(self.path('a.py'))
         self.assertTrue(all(row['heat'] == 0 and row['recentLines'] == 0 for row in rows))
 
+    def test_names_git_would_quote_are_measured(self):
+        names = ['señal.py', 'con espacio.py', 'dir/[id].py', ':raro.py', "it's.py"]
+        if os.name != 'nt':
+            names += ['with "quotes".py', 'tab\there.py']
+        else:
+            names.remove(':raro.py')
+        _commit(self.repo, {name: 'def f():\n    return 1\n' for name in names}, NOW - 5 * DAY)
+        paths = [self.path(name) for name in names]
+        self.assertEqual(git_heat.recent_commit_counts(paths), {path: 1 for path in paths})
+
+    def test_a_repository_inside_the_folder_is_measured_with_its_own_history(self):
+        # Only the repository of the first file used to be asked, about every file.
+        inner = self.path('a_vendor')
+        os.makedirs(inner)
+        _git(inner, 'init', '-q')
+        _commit(inner, {'v.py': 'def v():\n    return 1\n'}, NOW - 3 * DAY)
+        _commit(inner, {'v.py': 'def v():\n    return 2\n'}, NOW - 2 * DAY)
+        entries = analyze_directory_entries(self.repo, recursive=True)
+        self.assertEqual({entry['relativePath'].replace(os.sep, '/'): entry['recentCommits'] for entry in entries},
+                         {'a.py': 1, 'a_vendor/v.py': 2, 'b.py': 2, 'c.py': 0})
+
+    @unittest.skipIf(os.name == 'nt', 'symbolic links need a permission on Windows')
+    def test_a_link_to_a_file_outside_does_not_cost_the_others_their_heat(self):
+        with tempfile.TemporaryDirectory() as outside:
+            Path(outside, 'far.py').write_text('x = 1\n', encoding='utf-8')
+            os.symlink(os.path.join(outside, 'far.py'), self.path('a_link.py'))
+            os.symlink('b.py', self.path('z_twin.py'))
+            paths = [self.path(name) for name in ('a_link.py', 'a.py', 'b.py', 'z_twin.py')]
+            self.assertEqual(list(git_heat.recent_commit_counts(paths).values()), [0, 1, 2, 2])
+
+    def test_the_command_line_fits_what_windows_accepts(self):
+        root = os.path.realpath(self.repo)
+        files = [os.path.join(root, 'src', 'main', 'java', 'x' * 180, f'File{index}.java') for index in range(190)]
+        self.assertLess(sum(len(path) + 3 for path in git_heat._pathspec(root, files)), 30_000)
+
 
 class GitHeatWithoutGitTests(unittest.TestCase):
     def test_outside_a_repository_everything_is_zero(self):

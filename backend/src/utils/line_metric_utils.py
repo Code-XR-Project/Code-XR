@@ -5,13 +5,13 @@ Shared helpers for file line metrics.
 
 from __future__ import annotations
 
+from source_text import read_source_text, source_lines
 from xr_field_schema import safe_ratio
 
 
 def read_text_lines(file_path: str) -> list[str]:
     try:
-        with open(file_path, encoding='utf-8', errors='ignore') as file:
-            return file.readlines()
+        return source_lines(read_source_text(file_path))
     except (OSError, ValueError):
         return []
 
