@@ -141,6 +141,9 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
     /** #942: the "Needs you" order the last walk saw (see `nextAttention`). */
     let walkOrder: readonly string[] = [];
     let refreshTimer = 0;
+    /** Lists asked for, and the newest one drawn: answers can come out of order. */
+    let refreshTurn = 0;
+    let shownTurn = 0;
     /** #509: a rename field or a delete confirmation is open: drawing the list again would destroy it. */
     let editing = false;
     /** #509: the row that holds the list's single Tab stop (roving tabindex), by its `data-key`. */
@@ -917,7 +920,14 @@ export function createSessionsView(container: HTMLElement, deps: SessionsViewDep
     }
 
     async function refresh(): Promise<void> {
-        projects = await deps.api.listProjects();
+        const turn = ++refreshTurn;
+        const listed = await deps.api.listProjects();
+        if (turn < shownTurn) {
+            // A later list is on screen already: this one is older.
+            return;
+        }
+        shownTurn = turn;
+        projects = listed;
         renderProjects();
         scheduleWake();
         // #538: a chat that changed may now match (or not): its transcript is searched again, a little later.
