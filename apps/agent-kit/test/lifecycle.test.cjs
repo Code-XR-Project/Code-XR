@@ -117,3 +117,29 @@ test('codexr stop --hook stops only the ending session\'s scene', { skip }, asyn
         server.kill('SIGKILL');
     }
 });
+
+test('#1261: a second window that opens and closes leaves the live state of the open scene alone; with none, it says so', { skip }, async () => {
+    const home = tmp('codexr-life-home-');
+    const root = tmp('codexr-life-project-');
+    const { server, sceneFile } = await fakeSceneServer(home, root, { sessionId: 'session-a', ancestors: [] });
+    const { stateFile } = projectPaths(home, root);
+    const open = JSON.stringify({ analysisDir: '/the/open/one', targetRoot: root, revision: 1 });
+    fs.writeFileSync(stateFile, open);
+    const visit = async () => {
+        const second = startMcp({ root, env: { CODEXR_HOME: home } });
+        await initialized(second);
+        // Answered once it has started completely.
+        await second.call('focus_file', { path: 'a.py' });
+        const during = fs.readFileSync(stateFile, 'utf8');
+        await second.close();
+        return [during, fs.readFileSync(stateFile, 'utf8')];
+    };
+    try {
+        assert.deepEqual(await visit(), [open, open]);
+    } finally {
+        server.kill('SIGKILL');
+    }
+    await exitedWithin(server, 5000);
+    assert.equal(fs.existsSync(sceneFile), true, 'killed: its record stays behind');
+    assert.deepEqual((await visit()).map((text) => JSON.parse(text).analysisDir), [null, null]);
+});

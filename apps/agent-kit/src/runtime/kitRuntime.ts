@@ -232,7 +232,14 @@ export class KitRuntime implements AgentActions {
         if (this.options.settings) {
             await applyToCore(this.context, this.settings);
         }
-        await writeLiveState(this.options.paths.stateFile, NO_SCENE_STATE);
+        await this.writeNoScene();
+    }
+
+    /** The read tools of every chat of the project follow one live state (#1261): it is the open scene's, also when another process serves it. */
+    private async writeNoScene(): Promise<void> {
+        if (!await this.project.servedByOther()) {
+            await writeLiveState(this.options.paths.stateFile, { ...NO_SCENE_STATE, revision: this.revision });
+        }
     }
 
     public currentSettings(): KitSettings {
@@ -646,9 +653,11 @@ export class KitRuntime implements AgentActions {
     private async publish(): Promise<void> {
         this.revision++;
         const scene = this.scene;
-        await writeLiveState(this.options.paths.stateFile, scene
-            ? { analysisDir: scene.analysisDir, targetRoot: scene.target, refreshState: 'settled', revision: this.revision, following: true }
-            : { ...NO_SCENE_STATE, revision: this.revision });
+        if (scene) {
+            await writeLiveState(this.options.paths.stateFile, { analysisDir: scene.analysisDir, targetRoot: scene.target, refreshState: 'settled', revision: this.revision, following: true });
+        } else {
+            await this.writeNoScene();
+        }
         await this.project.write(scene && recordOf(scene), this.ownerSessionId ?? this.options.followContext?.().envSessionId ?? null);
     }
 }

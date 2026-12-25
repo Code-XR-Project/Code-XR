@@ -117,6 +117,12 @@ export class ProjectScene {
         }
     }
 
+    /** Whether another process serves the project's scene now. */
+    public async servedByOther(): Promise<boolean> {
+        const record = this.recordOfOther();
+        return !!record && sceneAnswers(record);
+    }
+
     private recordOfOther(): SceneRecord | null {
         const record = this.servedHere() ? null : readSceneRecord(this.sceneFile);
         return record?.pid === process.pid ? null : record;
