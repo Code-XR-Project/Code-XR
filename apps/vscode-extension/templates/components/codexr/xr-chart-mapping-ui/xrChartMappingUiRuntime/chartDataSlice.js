@@ -109,6 +109,12 @@
           return a.index - b.index;
         })
         .map(function (entry) { return entry.row; });
+      // BabiaXR divides by the tallest one: over zeros (the classes of a project
+      // that has none) it leaves bare axes and an error per frame. No rows at
+      // all is what the table explains, also after a save or in one revision.
+      if (filtered.length && Number(filtered[0][orderField]) === 0) {
+        return [];
+      }
     }
 
     // Babia keys chart elements by the label values of the keyBy dimensions
@@ -134,28 +140,13 @@
     return filtered.slice(0, budget);
   }
 
-  /**
-   * Whether BabiaXR has nothing to draw with these rows: none is left, or the
-   * tallest one is zero (it divides by it, and bars without a size draw bare
-   * axes and an error per frame: the classes of a project that has none).
-   */
-  function drawsNothing(chartId, rows, mappingSnapshot) {
-    var slice = computeChartDataSlice(chartId, rows, mappingSnapshot);
-    if (slice.length === 0) {
-      return true;
-    }
-    var profile = getChartPresentation(chartId);
-    var tallestField = Number(profile.rowBudget) > 0 && profile.orderBy ? (mappingSnapshot || {})[profile.orderBy] : null;
-    return !!tallestField && !(Number(slice[0][tallestField]) > 0);
-  }
-
   /** Whether the chart on the table would be empty with this mapping. */
   function leavesChartEmpty(config, mappingSnapshot) {
     var componentName = getChartComponentName(config);
     return getChartEntities(config).some(function (chartEntity) {
       var record = chartDataSlices[getSourceIdFromSliceId(chartEntity.getAttribute?.(componentName)?.from)];
       return !!record?.rows?.length
-        && drawsNothing(record.lastChartId, record.rows, mappingSnapshot);
+        && computeChartDataSlice(record.lastChartId, record.rows, mappingSnapshot).length === 0;
     });
   }
 
@@ -166,7 +157,7 @@
       var sourceId = owned ? owned.from : getChartFromSource(chartId, readCurrentChartData(chartEntity));
       var record = sourceId ? ensureChartDataSlice(getSourceIdFromSliceId(sourceId) || sourceId) : null;
       return !!record?.rows?.length
-        && drawsNothing(chartId, record.rows, mappingSnapshot);
+        && computeChartDataSlice(chartId, record.rows, mappingSnapshot).length === 0;
     });
   }
 

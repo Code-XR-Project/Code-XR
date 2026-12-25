@@ -933,6 +933,18 @@ test('a chart whose default field is zero in every file opens on a field that ha
     assert.equal(nothing.runtime.getState().chartId, 'boats');
 });
 
+test('a metric that is zero in every row leaves no rows: a save or one revision of the movie can bring it to zero', () => {
+    const compute = loadRuntime().__testing.computeChartDataSlice;
+    const rows = [{ fileName: 'a.js', classCount: 0, functionCount: 1 }, { fileName: 'b.js', classCount: 0, functionCount: 2 }];
+    for (const chartId of ['bars', 'barsmap', 'cyls', 'cylsmap', 'bubbles']) {
+        const mapping = { x_axis: 'fileName', z_axis: 'fileName', height: 'classCount', radius: 'functionCount' };
+        assert.equal(compute(chartId, rows, mapping).length, 0, chartId);
+        assert.equal(compute(chartId, [...rows, { fileName: 'c.js', classCount: 1, functionCount: 1 }], mapping).length, 3, chartId);
+    }
+    // The numbers of a person's own file may be all below zero: they have a height.
+    assert.equal(compute('bars', [{ city: 'Oslo', degrees: -3 }], { x_axis: 'city', height: 'degrees' }).length, 1);
+});
+
 test('chart data slice de-duplicates composite keys without merging neighbouring labels', () => {
     const runtime = loadRuntime();
     const compute = runtime.__testing.computeChartDataSlice;

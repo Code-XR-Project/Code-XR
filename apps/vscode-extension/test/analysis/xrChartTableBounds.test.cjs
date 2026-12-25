@@ -79,6 +79,11 @@ function loadSandbox() {
     QueryJson.prototype.getJSON = async function (url) {
         this.notiBuffer.set(await this.answers[url]);
     };
+    // As BabiaXR 1.5.0 ends its cylinders: it reads the first row to measure the axis.
+    function Cylinders() { this.drawn = []; }
+    Cylinders.prototype.updateChart = function () {
+        this.drawn.push(this.newData[0].radius);
+    };
     const sandbox = {
         console: { log() {}, warn() {}, error() {}, table() {} },
         setTimeout(callback, delay) {
@@ -97,6 +102,7 @@ function loadSandbox() {
                 'babia-axis-z': babiaComponent('z', FakeBabiaAxis),
                 'babia-queryjson': { Component: QueryJson },
                 'babia-treebuilder': { Component: TreeBuilder },
+                'babia-cyls': { Component: Cylinders },
             },
             registerComponent(name, definition) {
                 this.components[name] = definition;
@@ -112,6 +118,7 @@ function loadSandbox() {
         timers,
         queryJsonUpdates,
         QueryJson,
+        Cylinders,
         testing: sandbox.CodeXRAnalysisTableRuntime.__testing,
     };
 }
@@ -213,6 +220,52 @@ test('an empty babia-queryjson waits instead of fetching the page itself', () =>
     fromUrl.data = { url: 'data.json', data: '' };
     fromUrl.update({});
     assert.equal(queryJsonUpdates.length, 2);
+});
+
+/** A chart that fits the table, over a source with these rows. */
+function containedChart(sandbox, rows) {
+    const chart = {
+        id: 'chart',
+        nodeType: 1,
+        components: { 'babia-cyls': { data: { from: 'rows' } } },
+        object3D: { visible: true },
+        parentNode: { object3D: { visible: true } },
+    };
+    chart.ownerDocument = { getElementById: () => ({ components: { 'babia-queryjson': { notiBuffer: { data: rows } } } }) };
+    const containment = Object.assign(Object.create(sandbox.AFRAME.components['codexr-chart-containment']), { el: chart, data: {} });
+    containment.ensureRuntimeState();
+    Object.assign(containment, {
+        normalized: true,
+        normalizedSignature: 'fits',
+        containmentTransition: { active: true },
+    });
+    chart.components['codexr-chart-containment'] = containment;
+    return { chart, containment };
+}
+
+test('a chart whose source has no row left asks to be looked at again instead of failing', () => {
+    const { Cylinders, timers } = loadSandbox();
+    const asked = [];
+    const cylinders = new Cylinders();
+    cylinders.el = { components: { 'codexr-chart-containment': { requestRenormalize: (reason) => asked.push(reason) } } };
+    cylinders.newData = [];
+    cylinders.updateChart();
+    timers.forEach(({ callback }) => callback());
+    assert.equal(asked.length, 1);
+    cylinders.newData = [{ radius: 3 }];
+    cylinders.updateChart();
+    assert.deepEqual(cylinders.drawn, [3]);
+});
+
+test('a chart that keeps its shape is hidden all the same when its source has no row left', () => {
+    const { sandbox } = loadSandbox();
+    const asked = [];
+    for (const rows of [[], [{ radius: 3 }]]) {
+        const { containment } = containedChart(sandbox, rows);
+        Object.assign(containment, { tryNormalize: () => asked.push(rows.length), cancelContainmentTransition() {}, captureStableTransform() {} });
+        containment.renormalize('test');
+    }
+    assert.deepEqual(asked, [0], 'only the empty one is worked out again');
 });
 
 test('the boats tree starts at the analysed folder, not at the root of the disk (night 11-dic)', () => {
