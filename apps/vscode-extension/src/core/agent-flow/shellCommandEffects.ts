@@ -5,7 +5,7 @@
 import { type FileEffects, type Into, LineEffects, type LineOp, noEffects, type TreeOp } from './shellFileEffects';
 import { joinPath, namedInFolder, pathsFrom, under } from './shellFolders';
 import { simpleCommands, type SimpleCommand } from './shellWords';
-import { separateTestLogs } from './testCommands';
+import { QUIET_COMMANDS, separateTestLogs } from './testCommands';
 
 export function looksLikePath(word: string): boolean {
     if (!word || word.startsWith('-') || word.includes('$') || word.includes('*')) {
@@ -291,9 +291,6 @@ export function lineEffects(commands: SimpleCommand[]): LineEffects {
 const TREE_COMMANDS = new Set([
     ...REMOVE_COMMANDS, ...REMOVE_FOLDER_COMMANDS, ...MOVE_COMMANDS, ...RENAME_COMMANDS, ...COPY_COMMANDS, ...FOLDER_COMMANDS, 'new-item', 'ni', 'git',
 ].filter((name) => !name.startsWith('git-')));
-
-/** Commands that nearly never are the one that failed in a line. */
-const QUIET_COMMANDS = new Set(['cd', 'pushd', 'popd', 'echo', 'export', 'set', 'pwd', 'true', 'sleep', undefined]);
 
 /** What a line does to the tree, in order; null for the most, which have no command that moves, removes or brings back. */
 export function treeOpsOf(command: string | undefined): LineOp[] | null {

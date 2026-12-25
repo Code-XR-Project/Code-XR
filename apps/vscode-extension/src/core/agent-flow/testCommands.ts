@@ -101,21 +101,36 @@ function setsPipefail(words: string[]): boolean {
     return words[0] === 'set' && words.includes('pipefail');
 }
 
+/** Commands that nearly never are the one that failed in a line. */
+export const QUIET_COMMANDS = new Set(['cd', 'pushd', 'popd', 'echo', 'export', 'set', 'pwd', 'true', 'sleep', undefined]);
+
 /**
  * Whether the exit code of a line is that of its tests. After a pipe it is
  * that of the last command (`npm test | tail`), and after `;` too
- * (`npm test; echo done`). After `||` a zero is, and another one is not.
+ * (`npm test; echo done`). A zero says that all went well up to the end of
+ * an `a && b`; another code does not say which one failed
+ * (`npm run build && npm test`, `npm test && npm run lint`).
  */
 export function exitCodeSaysTests(command: string, code: number): boolean {
     let tested = false;
     let pipefail = false;
+    let mayHaveFailed = false;
     for (const part of simpleCommands(command).filter(({ words }) => words.length > 0)) {
         pipefail ||= setsPipefail(part.words);
-        const says = part.piped ? pipefail : part.needsPrevious || code !== 0 && part.otherwise;
-        if (tested && !says) { return false; }
-        tested ||= segmentRunsTests(part.words);
+        const isTest = segmentRunsTests(part.words);
+        mayHaveFailed &&= part.needsPrevious === true;
+        const alike = isTest || QUIET_COMMANDS.has(part.words[0]);
+        if (isTest && code !== 0 && mayHaveFailed || tested && !endsAsBefore(part, code, alike, pipefail)) { return false; }
+        tested ||= isTest;
+        mayHaveFailed ||= !alike;
     }
     return true;
+}
+
+/** After the tests, a command that leaves their result as the code of the line. */
+function endsAsBefore(part: SimpleCommand, code: number, alike: boolean, pipefail: boolean): boolean {
+    if (part.piped) { return pipefail; }
+    return part.needsPrevious === true && (code === 0 || alike) || code !== 0 && part.otherwise === true;
 }
 
 /** The command a step ran: its own field, or an execute step's title (the IDE's ACP chats). */

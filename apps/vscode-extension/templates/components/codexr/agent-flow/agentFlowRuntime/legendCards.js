@@ -102,6 +102,13 @@
     return Number.isFinite(fileState?.loc) ? fileState.loc : file.loc;
   }
 
+  /** `T1 T4`, or how many and the last one when they do not fit in the row. */
+  function turnsText(turns) {
+    var names = turns.map(function (t) { return 'T' + (t + 1); });
+    var all = names.join(' ');
+    return all.length > CARD_OPTIONS.rowValueLength ? names.length + ', last ' + names[names.length - 1] : all || '-';
+  }
+
   /** The change so far at the playhead: 'none' before the first write. */
   function historicDelta(file, fileState) {
     if (!fileState) { return file.delta ? formatSigned(file.delta.codeLines) + ' lines' : 'none'; }
@@ -125,7 +132,7 @@
         { label: 'Writes', value: String(touches.writes) },
         { label: 'Searches', value: String(touches.searches) },
         { label: 'Functions', value: floors },
-        { label: 'Turns', value: fileState?.turns.length ? fileState.turns.map(function (t) { return 'T' + (t + 1); }).join(' ') : '-' },
+        { label: 'Turns', value: turnsText(fileState?.turns || []) },
         { label: 'Dependents', value: file.dependents < 0 ? '?' : String(file.dependents) },
         { label: 'Scope', value: fileState?.deleted ? 'deleted' : (v.outside[fileIndex] ? 'outside' : (file.created ? (fileState && !fileState.visible ? 'not yet' : 'created') : 'analysed')) }
       ]

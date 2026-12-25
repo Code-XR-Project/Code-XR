@@ -27,7 +27,7 @@ const STEP_CODEBOOK: AgentFlowCodebookEntry[] = [
     { column: 'lines_added, lines_removed', unit: 'lines', meaning: 'Lines a write step added and removed, when the source states its diff; empty otherwise.' },
     { column: 'exit_code', unit: 'number', meaning: 'Exit code of a shell step when the source reports it.' },
     { column: 'is_test', unit: '0/1', meaning: '1 when a step ran a test command, 0 when the person rejected it (npm test, npm run test:*, pytest, go test, cargo test, jest, vitest, mocha, node --test, make test...).' },
-    { column: 'test_result', unit: 'category', meaning: 'For a test step: pass (exit code 0, or done without a code), fail (non-zero exit code or failed), unknown; empty while running or for other steps. After a pipe or a ; the exit code is that of another command (npm test | tail): then the result is read from the summary the test runner printed, and it is unknown without one.' },
+    { column: 'test_result', unit: 'category', meaning: 'For a test step: pass (exit code 0, or done without a code), fail (non-zero exit code or failed), unknown; empty while running or for other steps. After a pipe or a ; the exit code is that of another command (npm test | tail), and a failed a && b does not say which one failed: then the result is read from the summary the test runner printed, and it is unknown without one.' },
     { column: 'mcp_server, mcp_tool', unit: 'text', meaning: 'For an mcp step: the MCP server and the tool of it the agent called.' },
     { column: 'command', unit: 'text', meaning: 'Only in an export made with commands included: the command text of an execute step. Off by default.' },
 ];
