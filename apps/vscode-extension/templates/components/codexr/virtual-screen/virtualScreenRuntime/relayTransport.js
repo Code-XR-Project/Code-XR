@@ -505,19 +505,35 @@
         if (audioTrack) {
           stream.addTrack(audioTrack);
         }
-        if (receiver.audioContext.state === 'suspended') {
-          // Resumed by the unlock button or by the first gesture anywhere.
-          state.audioUnlockRequired = true;
-          const resumeOnGesture = function () {
-            resumeRelayAudioContext();
-          };
-          document.addEventListener('pointerdown', resumeOnGesture, { once: true, capture: true });
-          document.addEventListener('keydown', resumeOnGesture, { once: true, capture: true });
-        }
+        // Asleep at the start, or taken later by a call or another app (#1300):
+        // resumed by the unlock button or by the next gesture anywhere.
+        receiver.audioContext.onstatechange = followRelaySound;
+        followRelaySound();
       }
 
       setBroadcastState('viewer', 'connecting');
       updateStatus(refs.config.labels.connecting);
+    }
+
+    function relaySoundTaken() {
+      const context = refs.relayReceiver?.audioContext;
+      return !!context && context.state !== 'running' && context.state !== 'closed';
+    }
+
+    function followRelaySound() {
+      const document = getDocument();
+      const taken = relaySoundTaken();
+      ['pointerdown', 'keydown'].forEach(function (type) {
+        if (taken) {
+          document?.addEventListener(type, resumeRelayAudioContext, true);
+        } else {
+          document?.removeEventListener(type, resumeRelayAudioContext, true);
+        }
+      });
+      if (state.audioUnlockRequired !== taken) {
+        state.audioUnlockRequired = taken;
+        refreshUi();
+      }
     }
 
     function stopRelayReceiver() {
@@ -526,6 +542,10 @@
         return;
       }
       refs.relayReceiver = null;
+      if (receiver.audioContext) {
+        followRelaySound();
+        receiver.audioContext.onstatechange = null;
+      }
       [receiver.videoDecoder, receiver.audioDecoder].forEach(function (decoder) {
         try {
           if (decoder && decoder.state !== 'closed') {
@@ -766,7 +786,7 @@
      */
     function resumeRelayAudioContext() {
       const context = refs.relayReceiver?.audioContext;
-      if (!context || context.state !== 'suspended' || typeof context.resume !== 'function') {
+      if (!relaySoundTaken()) {
         return;
       }
       context.resume().then(function () {

@@ -234,14 +234,14 @@
       const playResult = audio.play();
       if (playResult && typeof playResult.then === 'function') {
         playResult.then(() => {
-          state.audioUnlockRequired = false;
+          state.audioUnlockRequired = relaySoundTaken();
           refreshUi();
         }).catch(() => {
           state.audioUnlockRequired = true;
           refreshUi();
         });
       } else {
-        state.audioUnlockRequired = false;
+        state.audioUnlockRequired = relaySoundTaken();
         refreshUi();
       }
     }

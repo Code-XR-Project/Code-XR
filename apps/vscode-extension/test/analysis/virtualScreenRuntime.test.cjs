@@ -1204,3 +1204,38 @@ test('#1196 the row under the screen: sound, language and chat, each only while 
         ['Get voice', 'ES', 'Claude Code · demo'],
     ]);
 });
+
+test('#1300 the sound of a relayed screen wakes every time it was taken away, not only the first', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '../../templates/components/codexr/virtual-screen/virtualScreenRuntime/relayTransport.js'), 'utf8');
+    const listeners = {};
+    const track = { stop() {} };
+    const document = {
+        createElement: () => ({ getContext: () => ({}), captureStream: () => ({ addTrack() {}, getTracks: () => [track] }) }),
+        addEventListener: (type, listener) => { listeners[type] = listener; },
+        removeEventListener: (type, listener) => { if (listeners[type] === listener) { delete listeners[type]; } },
+    };
+    let sound;
+    class AudioContext {
+        constructor() { this.state = 'running'; sound = this; }
+        createMediaStreamDestination() { return { stream: { getAudioTracks: () => [track] } }; }
+        async resume() { this.set('running'); }
+        async close() { this.set('closed'); }
+        set(state) { this.state = state; this.onstatechange?.(); }
+    }
+    const state = { audioUnlockRequired: false };
+    const refs = { config: { labels: {} } };
+    const nothing = () => undefined;
+    const relay = new Function('win', 'refs', 'state', 'getDocument', 'closeAllPeerConnections', 'setBroadcastState', 'updateStatus', 'refreshUi',
+        `${source}\nreturn { startRelayReceiver, stopRelayReceiver };`)({ AudioContext }, refs, state, () => document, nothing, nothing, nothing, nothing);
+    relay.startRelayReceiver({ hasAudio: true });
+    assert.equal(state.audioUnlockRequired, false);
+    for (const taken of ['suspended', 'interrupted', 'suspended']) {
+        sound.set(taken);
+        assert.equal(state.audioUnlockRequired, true, taken);
+        listeners.pointerdown();
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.deepEqual([sound.state, state.audioUnlockRequired], ['running', false], taken);
+    }
+    relay.stopRelayReceiver();
+    assert.deepEqual([listeners, state.audioUnlockRequired], [{}, false], 'nothing is left behind');
+});
