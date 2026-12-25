@@ -8,8 +8,9 @@ const os = require('os');
 const path = require('path');
 
 const core = (...parts) => require(path.resolve(__dirname, '..', '..', 'out', 'core', ...parts));
-const { JsonlFileAgentTraceSource, PushAgentTraceSource, claudeSubagentTranscripts, discoverClaudeCodeSessions, discoverCodexSessions } = core('agent-flow', 'agentTraceSources.js');
+const { JsonlFileAgentTraceSource, PushAgentTraceSource, claudeSubagentTranscripts, discoverClaudeCodeSessions, discoverCodexSessions, listAgentTraceSources, agentTraceSourcesWith } = core('agent-flow', 'agentTraceSources.js');
 const { ClaudeCodeTranscriptParser } = core('agent-flow', 'claudeCodeTranscript.js');
+const { AgentFlowService } = core('agent-flow', 'agentFlowService.js');
 const { JsonlTail } = core('agent-flow', 'jsonlTail.js');
 
 function fixture(t) {
@@ -51,6 +52,23 @@ test('#1265 newer chats of a sibling folder hide none of the project\'s, in Clau
     assert.deepEqual(discoverCodexSessions(root, options).map((source) => source.id), ['codex:rollout-mine']);
     assert.equal(discoverClaudeCodeSessions(`${root}-old`, options).length, 25, 'the sibling still has its own, newest ones');
     assert.equal(discoverClaudeCodeSessions(`${root}-old`, options)[0].id, 'claude-code:other-39');
+});
+
+test('#1366 an old chat is not listed, but it opens when it is asked for by its id: it was resumed', (t) => {
+    const { root, options, claude } = fixture(t);
+    claude(root, 'old', 'Old');
+    claude(`${root}-old`, 'sibling');
+    for (let i = 0; i < 30; i += 1) { claude(root, `new-${i}`); }
+    const listed = listAgentTraceSources(root, options).length;
+    const asked = (id) => agentTraceSourcesWith(root, id, options);
+    assert.equal(asked('claude-code:old').length, listed + 1);
+    assert.equal(asked('claude-code:old').at(-1).label(), 'Old');
+    for (const id of ['claude-code:new-29', 'claude-code:sibling', 'claude-code:none', 'claude-code:../x', 'codex:old', '']) {
+        assert.equal(asked(id).length, listed, id);
+    }
+    const service = new AgentFlowService({ root, staticRoot: options.home, discovery: options });
+    t.after(() => service.dispose());
+    assert.equal(service.open('claude-code:old').sourceId, 'claude-code:old');
 });
 
 test('#1267 listing again reads nothing, however many chats there are', (t) => {

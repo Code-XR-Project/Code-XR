@@ -191,3 +191,30 @@ test('#1328: ignoring the files that were left out does not change them, and ask
     f.write('.gitignore', 'out/\ndata/\n');
     assert.deepEqual(names(await f.turns.turn('chat-1', 1)), ['.gitignore']);
 });
+
+test('#1328: a kept file that the project ignores later is nobody\'s change, and one that grows is named, not copied', async () => {
+    const f = repository();
+    f.turns.enable();
+    f.write('src/built.js', 'one\n');
+    f.write('app.log', 'small\n');
+    f.write('followed.log', 'x\n');
+    f.git('add', 'followed.log');
+    f.git('commit', '-qm', 'log');
+    await f.turns.promptSent('chat-1', 'one');
+    f.write('src/built.js', 'two\n');
+    f.write('followed.log', 'y\n');
+    f.write('.gitignore', 'out/\nsrc/built.js\nfollowed.log\n');
+    f.write('app.log', randomBytes(6 * 1024 * 1024));
+    f.write('src/a.py', randomBytes(3 * 1024 * 1024));
+    const turn = await f.turns.turn('chat-1', 1);
+    assert.deepEqual(turn.files.map(({ path: file }) => file).sort(), ['.gitignore', 'followed.log']);
+    assert.deepEqual([...turn.unmeasured].sort(), ['app.log', 'src/a.py']);
+    const size = fs.readdirSync(path.join(f.dir, 'chat-1'), { recursive: true }).reduce((sum, file) => sum + fs.statSync(path.join(f.dir, 'chat-1', file)).size, 0);
+    assert.ok(size < 1024 * 1024, `${size} bytes`);
+    await f.turns.promptSent('chat-1', 'two');
+    assert.deepEqual((await f.turns.turn('chat-1', 1)).unmeasured, [], 'told once');
+    fs.rmSync(path.join(f.root, 'app.log'));
+    f.write('src/a.py', 'small again\n');
+    const back = await f.turns.turn('chat-1', 1);
+    assert.deepEqual([back.files.map(({ path: file }) => file).sort(), back.unmeasured], [['app.log', 'src/a.py'], []]);
+});

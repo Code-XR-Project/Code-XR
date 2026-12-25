@@ -77,7 +77,7 @@ Tried with real runs, without a new failure:
 - 20 idle windows on one project: ready in 1.4 s, 85 MB and 0.6 % of a core each, all closed in 41 ms.
 - `/code-xr clean-chats` with 3,000 chats: 0.5 s to count them, 1.2 s to delete them. The other 400 projects were not touched.
 
-A fourth independent review, of the corrections of round 2, proved five rare cases (among them: `turn` told files as changed when they were only added to `.gitignore`, and `/clear` twice while Agent Flow comes up left the scene on the chat that was over). Fixed under #1328, #1331, #1336 and #1337, each with its test. The full test suite found one more before it was pushed: a chat read from its end lost the first line added after it (#1266).
+A fourth independent review, of the corrections of round 2, proved five rare cases (among them: `turn` told left-out files as changed when they were only added to `.gitignore`, and `/clear` twice while Agent Flow comes up left the scene on the chat that was over). Fixed under #1328, #1331, #1336 and #1337, each with its test. The full test suite found one more before it was pushed: a chat read from its end lost the first line added after it (#1266).
 
 ## Round 4: first use, damaged files and load
 
@@ -95,10 +95,27 @@ Tried without a new failure:
 - Two projects that create the Python environment at the same moment.
 - `/code-xr config` with values out of range, unknown or written in another case.
 
+A fifth independent review, of round 4, proved four cases, fixed under the same issues: `/clear` and `/resume` back while the scene switches could stop the server for good (nearly impossible to meet, but severe), `turn` told ignored build output as changed, a log that grows was copied whole at each prompt (300 MB: 9 s and 287 MB before, 0.15 s and 1 MB now), and new files beyond 10,000 were missing from the second `turn`.
+
+## Round 5: old chats, odd repositories and long sessions
+
+| Issue | What the user saw | Test |
+|---|---|---|
+| #1366 | `/code-xr` in an old chat that was resumed opened the scene on another chat, when the project had more than 25 newer ones | `agentTraceReaders`, `followChat` |
+
+Tried without a new failure:
+
+- `/code-xr turn` in 17 kinds of repository: without commits, SHA-256, shallow, sparse, worktree, submodule, separate Git folder, in the middle of a merge, index version 4, split index, `autocrlf`, filters.
+- Malformed, empty, very long and cut messages to the MCP server; every command of `codexr` from a terminal; Ctrl+C.
+- A full disk: each command says so and works again once there is space.
+- 637 prompts in 80 s with the scene open: 62 ms each at the median, memory from 177 to 290 MB (it holds the chat's history), 12 MB on disk.
+- A real Claude Code 2.1.358 with a cut-short set-up: it asks again, analyses, takes sentences before and after `/clear`, and `/code-xr` commands make no model request.
+
 ## Seen and not fixed
 
+- Two `codexr analyze` or `serve` from two terminals on one project make two scenes; `codexr stop` and `status` know only the last one. The first ends with Ctrl+C.
+
 - With four windows starting at once after a crash and a slow disk, 4 of 158 tries made two scenes; none with two or three windows.
-- A big file that Git follows (hundreds of MB) and changes between prompts is copied whole for `/code-xr turn`.
 - Codex chats older than about 60 days with activity are not listed.
 - Right after `/clear`, the scene shows "/clear" as the name of the chat until its first message.
 

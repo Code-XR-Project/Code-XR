@@ -100,6 +100,11 @@ export class PythonEnvStorage {
         return isValid;
     }
 
+    /** An environment is being made again: until it ends there is no record of one. */
+    public forgetMetadata(): void {
+        fs.rmSync(this.stateFilePath, { force: true });
+    }
+
     /** Set up to the end: the record is written last, so a set-up that was cut short has none (its packages are missing). */
     public isSetUp(): boolean {
         return this.isVenvValid() && fs.existsSync(this.stateFilePath);

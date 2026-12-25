@@ -164,6 +164,9 @@ test('#1331 /clear while the scene switches to the chat, or while another window
     await new Promise((resolve) => { setTimeout(resolve, 5); });
     await kit.runtime.chatGoesOn('chat-a', 'chat-z');
     await kit.runtime.chatGoesOn('chat-z', 'chat-y2');
+    // There and back: neither waits for the other.
+    await kit.runtime.chatGoesOn('chat-y2', 'chat-z');
+    await kit.runtime.chatGoesOn('chat-z', 'chat-y2');
     unregister = show();
     await again;
     writeChat('chat-y2');
@@ -177,6 +180,14 @@ test('#1331 /clear while the scene switches to the chat, or while another window
     writeChat('chat-l');
     await new Promise((resolve) => { setTimeout(resolve, 40); });
     assert.equal(shown, 'claude-code:chat-k', 'the one asked for last');
+});
+
+test('#1366 an old chat that was resumed is shown at once, however many newer ones there are', async () => {
+    writeChat('chat-old');
+    const file = path.join(claude, 'projects', kit.root.replace(/[^a-zA-Z0-9]/g, '-'), 'chat-old.jsonl');
+    fs.utimesSync(file, 1, 1);
+    for (let i = 0; i < 25; i += 1) { writeChat(`newer-${i}`); }
+    assert.equal((await follow('chat-old')).sourceId, 'claude-code:chat-old');
 });
 
 test('#1337 /clear during the analysis: the scene is recorded as of the chat that goes on', async () => {
