@@ -18,6 +18,7 @@ import { changedSince, DirectoryScopeSnapshot, FileStatSnapshot, MISSING_TARGET_
 import { AnalysisSourceChangeBatch, analysisRefreshCoordinator } from '../refresh/analysisRefreshCoordinator';
 import { getLogger } from '../../../platform/logging/sink';
 import { SerialQueue } from '../../common/serialTasks';
+import { getHost } from '../../host/hostRegistry';
 import type { CoreContext } from '../../host/hostPaths';
 
 const logger = getLogger('DIRECTORY_WATCHER_ORCHESTRATOR');
@@ -34,6 +35,8 @@ export class DirectoryWatcherOrchestrator {
     private nextReconcile: Promise<boolean> | null = null;
     /** Refreshes of the views that share data.json, one after another. */
     private readonly refreshes = new SerialQueue();
+    /** The change whose failed refresh the person was told of. */
+    private toldRevision: number | undefined;
 
     private configurationStorage: AnalysisConfigurationStorage;
     private sourceHashTracker: FileHashTracker;
@@ -51,7 +54,7 @@ export class DirectoryWatcherOrchestrator {
         this.normalHashTracker = new FileHashTracker(session.filesToHash);
         this.reAnalyzer = new DirectoryReAnalyzer(context);
         this.fullReAnalysisManager = new ReAnalysisManager(context);
-        const runNormalRefresh = (batch: AnalysisSourceChangeBatch) => this.refreshes.run(() => this.applyNormalRefresh(batch));
+        const runNormalRefresh = (batch: AnalysisSourceChangeBatch) => this.refreshes.run(() => this.refreshOrTell(batch));
         this.refreshDisposables.push(
             analysisRefreshCoordinator.registerHandler(session.id, 'single', runNormalRefresh),
             analysisRefreshCoordinator.registerHandler(session.id, 'historical-compare', runNormalRefresh),
@@ -325,6 +328,20 @@ export class DirectoryWatcherOrchestrator {
         await this.sourceHashTracker.resolveActuallyChanged(diff.added, currentByPath);
         diff.removed.forEach((filePath) => this.sourceHashTracker.untrackFile(filePath));
         return { changed, added: diff.added, removed: diff.removed };
+    }
+
+    /** As for a single file (fileWatcherOrchestrator.ts): the page keeps old numbers, so the person is told. */
+    private async refreshOrTell(batch: AnalysisSourceChangeBatch): Promise<void> {
+        try {
+            await this.applyNormalRefresh(batch);
+        } catch (error) {
+            // Once for both modes that share data.json.
+            if (!this.stopped && this.toldRevision !== batch.sourceRevision) {
+                this.toldRevision = batch.sourceRevision;
+                void getHost().notifier.notify('error', `Failed to update analysis for ${path.basename(this.session.targetPath)}`);
+            }
+            throw error;
+        }
     }
 
     private async applyNormalRefresh(batch: AnalysisSourceChangeBatch): Promise<void> {

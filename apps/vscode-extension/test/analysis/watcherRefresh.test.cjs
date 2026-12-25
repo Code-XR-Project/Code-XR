@@ -113,3 +113,24 @@ test('a session has one watcher: a second start replaces it, and it stops once',
         assert.deepEqual(events, ['start', 'stop', 'start', 'stop']);
     });
 });
+
+test('a folder that Python cannot analyse again says so, as a file does, once for each change', async () => {
+    await withWatchers(async ({ fake, context, folder, requireOut }) => {
+        const { analysisRefreshCoordinator } = requireOut('core/analysis/refresh/analysisRefreshCoordinator.js');
+        const refresh = {};
+        analysisRefreshCoordinator.registerHandler = (_id, mode, handler) => { refresh[mode] = handler; return () => {}; };
+        const { DirectoryWatcherOrchestrator } = requireOut('core/analysis/watchers/directoryWatcherOrchestrator.js');
+        const watcher = new DirectoryWatcherOrchestrator(session(folder, { targetPath: folder, targetType: 'directory' }), context);
+        watcher.reAnalyzer.executePython.executeFileReanalysis = async () => { throw new Error('No module named tree_sitter'); };
+        const batch = (sourceRevision) => ({ sourceRevision, changedFiles: [path.join(folder, 'a.ts')], addedFiles: [], removedFiles: [] });
+        const told = () => fake.messages.map(({ kind, message }) => [kind, message]);
+        await assert.rejects(refresh.single(batch(1)));
+        await assert.rejects(refresh['historical-compare'](batch(1)));
+        assert.deepEqual(told(), [['error', 'Failed to update analysis for project']]);
+        await assert.rejects(refresh.single(batch(2)));
+        assert.equal(told().length, 2);
+        await watcher.stopWatching();
+        await assert.rejects(refresh.single(batch(3)));
+        assert.equal(told().length, 2, 'closed: nothing to tell');
+    });
+});
