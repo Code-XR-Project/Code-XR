@@ -9,8 +9,9 @@ commit (not before today), so an archived project still shows where its last
 burst of work went. Changes not committed yet count as the hottest of all:
 they are what is being written right now.
 
-- Files: commits that touched the file in the window (one `git log` for the
-  whole analysis), plus one when the working tree has uncommitted changes.
+- Files: commits that touched the file in the window (one `git log` per
+  repository: a submodule or a nested clone has a history and a window of its
+  own), plus one when the working tree has uncommitted changes.
 - Functions: lines of the function last changed in the window, from one
   `git blame` of the file (uncommitted lines included).
 
@@ -91,35 +92,62 @@ def _pathspec(root: str, files: Sequence[str]) -> list[str]:
     return [os.path.relpath(common, root)]
 
 
-def recent_commit_counts(files: Iterable[str]) -> dict[str, int]:
-    """Commits in the window per file (keyed by the paths as given); missing files count 0."""
-    paths = [path for path in files if path]
-    counts = {path: 0 for path in paths}
-    if not paths:
-        return counts
-    root = repository_root(paths[0])
-    since = window_start(root) if root else None
-    if not root or since is None:
-        return counts
-    real_root = os.path.realpath(root)
-    pathspec = _pathspec(real_root, [os.path.realpath(path) for path in paths])
-    keyed = {_same_path_key(path): path for path in paths}
-    found: Counter[str] = Counter()
+def _nearest_git_folder(folder: str, known: dict[str, str]) -> str:
+    """The closest folder at or above `folder` that holds a `.git`, '' when there is none."""
+    visited = []
+    while folder not in known:
+        visited.append(folder)
+        parent = os.path.dirname(folder)
+        if os.path.exists(os.path.join(folder, '.git')) or parent == folder:
+            known[folder] = folder if parent != folder else ''
+            break
+        folder = parent
+    for item in visited:
+        known[item] = known[folder]
+    return known[folder]
 
+
+def _files_by_repository(real_paths: Iterable[str]) -> dict[str, list[str]]:
+    """Repository root -> its files. Git is asked once per `.git`, not once per file."""
+    known: dict[str, str] = {}
+    groups: dict[str, list[str]] = {}
+    for path in real_paths:
+        groups.setdefault(_nearest_git_folder(os.path.dirname(path), known), []).append(path)
+    repositories: dict[str, list[str]] = {}
+    for folder, files in groups.items():
+        root = repository_root(folder or files[0])
+        if root:
+            repositories.setdefault(os.path.realpath(root), []).extend(files)
+    return repositories
+
+
+def _recent_changes(root: str, files: Sequence[str]) -> Counter[str]:
+    """Path key -> commits in the window of this repository, plus one when it is changed now."""
+    found: Counter[str] = Counter()
+    since = window_start(root)
+    if since is None:
+        return found
+    pathspec = _pathspec(root, files)
     # `-z`: without it git quotes a name with an accent or a quote (core.quotePath).
-    log = _git(['log', '-z', f'--since=@{since}', '--format=', '--name-only', '--no-renames', '--', *pathspec], real_root)
+    log = _git(['log', '-z', f'--since=@{since}', '--format=', '--name-only', '--no-renames', '--', *pathspec], root)
     for name in (log or '').split('\0'):
         if name.strip():
-            found[_same_path_key(os.path.join(real_root, name.lstrip('\n')))] += 1
+            found[_same_path_key(os.path.join(root, name.lstrip('\n')))] += 1
 
-    status = _git(['status', '--porcelain=v1', '-z', '--untracked-files=no', '--no-renames', '--', *pathspec], real_root)
+    status = _git(['status', '--porcelain=v1', '-z', '--untracked-files=no', '--no-renames', '--', *pathspec], root)
     for record in (status or '').split('\0'):
         if len(record) > 3 and record[:2].strip():
-            found[_same_path_key(os.path.join(real_root, record[3:]))] += 1
+            found[_same_path_key(os.path.join(root, record[3:]))] += 1
+    return found
 
-    for key, path in keyed.items():
-        counts[path] = found.get(key, 0)
-    return counts
+
+def recent_commit_counts(files: Iterable[str]) -> dict[str, int]:
+    """Commits in the window per file (keyed by the paths as given); missing files count 0."""
+    real_paths = {path: os.path.realpath(path) for path in files if path}
+    found: Counter[str] = Counter()
+    for root, members in _files_by_repository(dict.fromkeys(real_paths.values())).items():
+        found.update(_recent_changes(root, members))
+    return {path: found[os.path.normcase(real)] for path, real in real_paths.items()}
 
 
 def _blame_line_times(file_path: str, root: str) -> dict[int, int]:
