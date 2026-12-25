@@ -45,3 +45,14 @@ test('the groups that count analyses and servers keep their id when the count ch
         }
     });
 });
+
+test('a project with one language and one file says so without a plural', async () => {
+    await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
+        const { FilesByLanguageSubsectionProvider } = requireOut('features/analysis/sections/files-by-language/filesByLanguageSubsectionProvider.js');
+        const describe = async (totalLanguages, totalFiles) => (await FilesByLanguageSubsectionProvider.prototype.getSubsectionItem.call({
+            workspaceSnapshotService: { prime() {}, getSummarySnapshot: () => ({ totalLanguages, totalFiles }) },
+        })).description;
+        assert.match(await describe(1, 1), /^\(1 language - 1 file\)/);
+        assert.match(await describe(3, 24), /^\(3 languages - 24 files\)/);
+    });
+});
