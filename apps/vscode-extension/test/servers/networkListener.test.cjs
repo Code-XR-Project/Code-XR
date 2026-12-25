@@ -404,7 +404,8 @@ test('#1276 a visitor gets no hidden file of the folder of the page: this comput
         return;
     }
     const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-network-'));
-    const site = path.join(storage, 'site');
+    // The runner of Windows, and some people, have their files under a short name (`C:\Users\RUNNER~1`): that hides nothing.
+    const site = path.join(storage, 'SITE~1');
     const files = ['.env', '.git/config', 'docs/.private/a.txt'];
     for (const file of [...files, 'index.html', 'data.json']) {
         fs.mkdirSync(path.dirname(path.join(site, file)), { recursive: true });
