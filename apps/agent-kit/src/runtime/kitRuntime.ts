@@ -465,9 +465,11 @@ export class KitRuntime implements AgentActions {
     public async status(): Promise<RuntimeStatus> {
         await this.ready;
         const own = this.scene;
+        const scene = own ?? await findScene(this.options.paths.sceneFile);
         return {
             pythonReady: this.pythonReady(),
-            scene: own ?? await findScene(this.options.paths.sceneFile),
+            // The watcher has measured since the launch: the files are counted as they are now.
+            scene: scene && { ...scene, files: countAnalysedFiles(scene.analysisDir) ?? scene.files },
             servedHere: !!own,
             viewers: own ? sceneViewerCount([own.serverId]) : null,
             agentFlow: own ? this.chats.current : null,
