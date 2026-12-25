@@ -6,7 +6,8 @@
  */
 import type { AgentTraceEvent } from './agentFlowModels';
 import { classifyShellCommand, foundNothing, parseApplyPatch, searchHitsFromOutput } from './shellCommandClassifier';
-import { commandLineOf, simpleCommands, under } from './shellWords';
+import { under } from './shellFolders';
+import { commandLineOf, simpleCommands } from './shellWords';
 import { parseCodexMcpToolName } from './mcpServers';
 import { asRecord, parseRecord, type JsonRecord as Json } from '../common/jsonRecord';
 

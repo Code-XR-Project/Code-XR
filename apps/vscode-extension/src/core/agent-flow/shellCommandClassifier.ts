@@ -5,7 +5,9 @@
  * most of what they look at. Pure.
  */
 import type { AgentStepKind } from './agentFlowModels';
-import { pathsFrom, simpleCommands, type SimpleCommand, under } from './shellWords';
+import { applyEffects, except, type FileEffects, noEffects } from './shellFileEffects';
+import { pathsFrom, under } from './shellFolders';
+import { simpleCommands, type SimpleCommand } from './shellWords';
 import { separateTestLogs } from './testCommands';
 
 export interface ClassifiedCommand {
@@ -160,11 +162,19 @@ interface NamedCommand {
     dir: string;
 }
 
+/** PowerShell lists (`Remove-Item a.ts, b.ts`), as operands of their own; a value (`-Value "x,y.z"`) is text. */
+function withoutCommas(args: string[]): string[] {
+    return args.flatMap((word, i) => (i > 0 && VALUE_PARAMETERS.test(args[i - 1]) ? [word] : word.split(',').filter(Boolean)));
+}
+
 /** The command name, with `git rm` / `git mv` / `git grep` folded into one word. */
 function commandName(words: string[]): NamedCommand {
     const name = words[0].replace(/^.*[/\\]/, '').toLowerCase().replace(/\.exe$/, '');
-    const args = words.slice(1);
-    if (name !== 'git') { return { name, args, dir: '' }; }
+    if (name === 'git') { return gitCommand(words.slice(1)); }
+    return { name, args: /^[a-z]+-[a-z]+$/.test(name) ? withoutCommas(words.slice(1)) : words.slice(1), dir: '' };
+}
+
+function gitCommand(args: string[]): NamedCommand {
     let dir = '';
     let i = 0;
     while (i < args.length && args[i].startsWith('-')) {
@@ -172,25 +182,18 @@ function commandName(words: string[]): NamedCommand {
         i += args[i] === '-C' || GIT_VALUE_OPTIONS.has(args[i]) ? 2 : 1;
     }
     const folded = ['grep', 'rm', 'mv', 'checkout', 'restore'].includes(args[i]);
-    return { name: folded ? `git-${args[i]}` : name, args: folded ? args.slice(i + 1) : args.slice(i), dir };
+    return { name: folded ? `git-${args[i]}` : 'git', args: folded ? args.slice(i + 1) : args.slice(i), dir };
 }
-
-/** What one command did to the files: wrote to them, created them, removed them. */
-interface FileEffects {
-    written: string[];
-    created: string[];
-    deleted: string[];
-    /** Brought back from Git: it matters only when the same line removed them. */
-    restored: string[];
-}
-
-const noEffects = (): FileEffects => ({ written: [], created: [], deleted: [], restored: [] });
 
 export function classifyShellCommand(command: string): ClassifiedCommand {
     const { commands, logs } = separateTestLogs(simpleCommands(command));
     const testLogs = unique(outputFiles(logs));
     const effects = noEffects();
-    for (const part of commands) { applyEffects(effects, effectsOf(part)); }
+    const used: string[] = [];
+    for (const part of commands) {
+        applyEffects(effects, effectsOf(part), used);
+        used.push(...except(filesUsed(part), [...effects.created, ...effects.redirected]));
+    }
     if (effects.written.length + effects.created.length + effects.deleted.length > 0) {
         effects.written.push(...testLogs);
         return fileChange(effects);
@@ -249,19 +252,10 @@ export function failedWithoutEffect(command: string): boolean {
 
 function unique(list: string[]): string[] { return [...new Set(list)]; }
 
-/**
- * What a line did once its next command has run too: a file made and then
- * removed was never there (`mv Foo.ts tmp.ts && mv tmp.ts foo.ts`), and one
- * removed and then written again is.
- */
-function applyEffects(line: FileEffects, next: FileEffects): void {
-    const without = (list: string[], gone: string[]) => list.filter((path) => !gone.includes(path));
-    const removed = without(next.deleted, line.created);
-    line.created = without(line.created, next.deleted);
-    line.written = without(line.written, next.deleted);
-    line.deleted = without([...line.deleted, ...removed], [...next.written, ...next.created, ...next.restored]);
-    line.written.push(...next.written);
-    line.created.push(...next.created);
+/** The files a command took as its input: they were there. `[ -f a.ts ]` and `ls a.ts` only ask. */
+function filesUsed({ words, dir }: SimpleCommand): string[] {
+    const { name, args, dir: gitDir } = commandName(words.length > 0 ? words : ['']);
+    return ['test', '[', '[[', 'ls', 'mkdir', 'echo', 'printf'].includes(name) ? [] : pathsFrom(dir, pathsUnder(gitDir, operandsOf(args)));
 }
 
 /** A command that changed files is a write: the files it names are its locations. */
@@ -354,8 +348,10 @@ function effectsOf(command: SimpleCommand): FileEffects {
         own.created = seen(own.created);
         own.deleted = seen(own.deleted);
         own.restored = seen(own.restored);
+        own.cleared = seen(own.cleared);
     }
-    own.written.unshift(...outputFiles(command.outputs));
+    own.redirected = outputFiles(command.outputs);
+    own.written.unshift(...own.redirected);
     return own;
 }
 
@@ -364,7 +360,11 @@ const FILE_EFFECTS: Array<{ names: Set<string>; apply: (operands: string[], args
     {
         names: REMOVE_COMMANDS,
         // `git rm --cached` only untracks: the file stays on disk.
-        apply: (operands, args, effects) => { if (!args.includes('--cached')) { effects.deleted.push(...operands.filter(looksLikePath)); } },
+        apply: (operands, args, effects) => {
+            if (args.includes('--cached')) { return; }
+            effects.deleted.push(...operands.filter(looksLikePath));
+            effects.cleared.push(...operands);
+        },
     },
     {
         names: MOVE_COMMANDS,

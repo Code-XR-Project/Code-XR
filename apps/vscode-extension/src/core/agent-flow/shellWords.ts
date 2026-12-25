@@ -5,8 +5,9 @@
  * output is redirected to. Words
  * inside a quote, a here-document or a `$(...)` are text, not commands:
  * `git commit -m "remove; rm old.ts"` removes nothing. Bash and PowerShell
- * lines alike; Windows paths keep their backslashes. Pure, no imports.
+ * lines alike; Windows paths keep their backslashes. Pure.
  */
+import { ASSIGNMENT, pathsFrom, ShellFolders, ShellVariables } from './shellFolders';
 
 export interface SimpleCommand {
     /** The command and its arguments, unquoted and without redirections. */
@@ -19,21 +20,6 @@ export interface SimpleCommand {
 
 /** A command as it is written, and the `(...)` and `... &` it is in: a `cd` there changes nothing outside. */
 interface WrittenCommand { words: string[]; outputs: string[]; groups: readonly number[] }
-
-/** `path` as seen from `dir`; an absolute one, or an empty `dir`, leaves it as it is. */
-export function under(dir: string, path: string): string {
-    if (!dir || /^([A-Za-z]:)?[\\/]|^~/.test(path)) { return path; }
-    if (path === '.') { return dir; }
-    const trimmed = dir.replace(/(?<=.)[/\\]+$/, '');
-    if (trimmed === '.') { return path; }
-    return trimmed === '/' ? `/${path}` : `${trimmed}/${path}`;
-}
-
-/** `paths` as seen from `dir`; the relative ones are left out when the folder is not known. */
-export function pathsFrom(dir: string | null, paths: readonly string[]): string[] {
-    const known = '\0';
-    return paths.map((path) => under(dir ?? known, path)).filter((path) => !path.startsWith(known));
-}
 
 /** `bash -c "sh -c '...'"`: how deep a wrapper inside a wrapper is read. */
 const MAX_WRAPPER_DEPTH = 4;
@@ -320,8 +306,6 @@ const PLAIN_PREFIXES = new Set(['do', 'then', 'else', 'elif', 'if', 'while', 'un
 const OPTION_PREFIXES = new Map<string, RegExp>([
     ['sudo', /^-[ughpCrtTD]$/], ['env', /^-[uSC]$/], ['nice', /^-n$/], ['ionice', /^-[cnp]$/], ['stdbuf', /^-[ioe]$/], ['timeout', /^-[sk]$/],
 ]);
-const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*\+?=/;
-
 function afterOptions(words: string[], start: number, takesValue: RegExp): number {
     let i = start;
     while (i < words.length && (words[i].startsWith('-') || ASSIGNMENT.test(words[i]))) { i += takesValue.test(words[i]) ? 2 : 1; }
@@ -359,74 +343,36 @@ function wrappedCommand(words: string[]): string | null {
     // PowerShell and cmd take the rest of the line.
     const option = WINDOWS_SHELL_COMMAND.get(name);
     const flag = option ? words.findIndex((word) => option.test(word)) : -1;
-    return flag > 0 && flag + 1 < words.length ? words.slice(flag + 1).join(' ') : null;
+    if (flag <= 0 || flag + 1 >= words.length) { return null; }
+    const line = words.slice(flag + 1).join(' ');
+    // In cmd a `&` only separates two commands.
+    return name === 'cmd' ? line.replace(/(?<![&>])&(?![&>])/g, ';') : line;
 }
 
 const WINDOWS_SHELL_COMMAND = new Map([['pwsh', /^-c(ommand)?$/i], ['powershell', /^-c(ommand)?$/i], ['cmd', /^\/{1,2}[ck]$/i]]);
 
-/** `$(git rev-parse --show-toplevel)`, `$CLAUDE_PROJECT_DIR`: the project itself, where a line starts nearly always. */
-const PROJECT_FOLDER = /^(\$+[({`]?git rev-parse --show-toplevel[)`]|\$\{?CLAUDE_PROJECT_DIR\}?)/;
-const ENTER_COMMANDS = new Set(['cd', 'chdir', 'pushd', 'set-location', 'sl', 'push-location']);
-const RETURN_COMMANDS = new Set(['popd', 'pop-location']);
-
-/** Where a shell is, and where it was before (`cd -`, `popd`). */
-interface Folder { at: string | null; before: string | null }
-
-/** Where `words` leave a shell that is in `folder`; the same one when they are no `cd`. */
-function folderAfter(words: string[], folder: Folder): Folder {
-    const name = (words[0] ?? '').toLowerCase();
-    if (RETURN_COMMANDS.has(name)) { return { at: folder.before, before: folder.at }; }
-    if (!ENTER_COMMANDS.has(name)) { return folder; }
-    const target = words.slice(1).find((word) => !/^(-[A-Za-z-]+|--|\/d)$/i.test(word)) ?? '~';
-    return { at: target === '-' ? folder.before : folderNamed(target, folder.at), before: folder.at };
-}
-
-/** The folder a `cd` names, from `at`; null when nobody can know it. */
-function folderNamed(target: string, at: string | null): string | null {
-    const project = PROJECT_FOLDER.exec(target)?.[0];
-    const path = project ? target.slice(project.length).replace(/^[\\/]+/, '') : target;
-    if (/[$*]/.test(path)) { return null; }
-    return project ? path : pathsFrom(at, [path])[0] ?? null;
-}
-
-/** The folder of every shell a line starts: the line's own, and one for each `(...)` and `... &`. */
-class ShellFolders {
-    private readonly folders = new Map<number, Folder>();
-
-    constructor(start: string | null) { this.folders.set(0, { at: start, before: null }); }
-
-    /** The folder of the innermost group, which starts where the one around it is. */
-    public of(groups: readonly number[]): Folder {
-        const known = [...groups].reverse().find((group) => this.folders.has(group)) ?? 0;
-        return this.folders.get(known) as Folder;
-    }
-
-    public enter(groups: readonly number[], words: string[]): void {
-        // Also the groups in between: a later `cd` outside them is not theirs.
-        const folder = this.of(groups);
-        for (const group of groups) { if (!this.folders.has(group)) { this.folders.set(group, folder); } }
-        this.folders.set(groups[groups.length - 1] ?? 0, folderAfter(words, folder));
-    }
-}
+/** What a simple command learns from the ones before it: the folder they left and the variables they set. */
+interface ShellState { folders: ShellFolders; variables: ShellVariables }
 
 /** Every simple command a line runs, in order, those of a shell inside the shell included. */
 export function simpleCommands(line: string, depth = 0, start: string | null = ''): SimpleCommand[] {
     const out: SimpleCommand[] = [];
-    const folders = new ShellFolders(start);
-    for (const { words, outputs: written, groups } of new ShellReader(line).read()) {
-        const command = withoutPrefixes(words);
-        const dir = folders.of(groups).at;
-        const outputs = pathsFrom(dir, written);
-        const inner = depth < MAX_WRAPPER_DEPTH ? wrappedCommand(command) : null;
-        if (inner !== null) { out.push(...simpleCommands(inner, depth + 1, dir)); }
-        if (command.length > 0 && inner === null) {
-            out.push({ words: command, outputs, dir });
-        } else if (outputs.length > 0) {
-            out.push({ words: [], outputs, dir });
-        }
-        folders.enter(groups, command);
-    }
+    const state = { folders: new ShellFolders(start), variables: new ShellVariables() };
+    for (const written of new ShellReader(line).read()) { out.push(...commandsOf(written, state, depth)); }
     return out;
+}
+
+/** The command that was written, or those of the shell it starts (`bash -c "..."`). */
+function commandsOf({ words, outputs: written, groups }: WrittenCommand, { folders, variables }: ShellState, depth: number): SimpleCommand[] {
+    const plain = withoutPrefixes(words);
+    const dir = folders.of(groups).at;
+    const command = plain.map((word) => variables.expand(word, dir));
+    const outputs = pathsFrom(dir, written.map((word) => variables.expand(word, dir)));
+    variables.learn(words, plain, dir);
+    folders.enter(groups, words, command);
+    const inner = depth < MAX_WRAPPER_DEPTH ? wrappedCommand(command) : null;
+    if (inner === null) { return command.length + outputs.length > 0 ? [{ words: command, outputs, dir }] : []; }
+    return [...simpleCommands(inner, depth + 1, dir), ...(outputs.length > 0 ? [{ words: [], outputs, dir }] : [])];
 }
 
 /** A command given as a list of words, as the line a person would type. */

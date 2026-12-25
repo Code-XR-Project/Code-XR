@@ -332,6 +332,8 @@
   - The Codex command of Code-XR works again: it is `$code-xr` now, because Codex took its custom prompts out (#1379).
   - Agent Flow reads the chats of the current Codex as they are: one turn for each prompt, a planet for each MCP server, and no sub-agent among the chats (#1380).
   - Without a scene open, Claude and Codex are told to ask for `/code-xr`, not only for VS Code (#1382).
+  - Agent Flow knows the folder of a command written with `~`, `$HOME`, `$(pwd)`, a variable of the same line or a loop (#1370).
+  - In Agent Flow, a file replaced by its edited copy is no new building, and a scratch file made and removed in one command leaves none (#1372).
 - **Python set-up**:
   - It says which Python it needs (3.10 or later) and skips one that is too old; before it failed with pip's own text.
   - An environment that a system upgrade left without pip is rebuilt instead of failing at every start.

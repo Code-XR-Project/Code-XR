@@ -3,7 +3,8 @@
  * of the session report. Pure.
  */
 import type { AgentFlowStep } from './agentFlowModels';
-import { pathsFrom, type SimpleCommand, simpleCommands } from './shellWords';
+import { pathsFrom } from './shellFolders';
+import { type SimpleCommand, simpleCommands } from './shellWords';
 
 /** Test runners that are a test run on their own (`pytest -k x`, `jest src`). */
 const TEST_RUNNERS = new Set([
