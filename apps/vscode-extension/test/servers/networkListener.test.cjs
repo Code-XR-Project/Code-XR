@@ -410,8 +410,12 @@ test('#1276 a visitor gets no hidden file of the folder of the page: this comput
         fs.mkdirSync(path.dirname(path.join(site, file)), { recursive: true });
         fs.writeFileSync(path.join(site, file), '"content"');
     }
-    // As `GIT~1` on Windows: another name for the same folder.
-    fs.symlinkSync(path.join(site, '.git'), path.join(site, 'other'), 'dir');
+    // On Windows `GIT~1` is another name for the same folder.
+    fs.symlinkSync(path.join(site, '.git'), path.join(site, 'GIT~1'), 'dir');
+    // As pnpm installs a package.
+    fs.mkdirSync(path.join(site, 'node_modules/.pnpm/aframe'), { recursive: true });
+    fs.writeFileSync(path.join(site, 'node_modules/.pnpm/aframe/a.js'), 'content');
+    fs.symlinkSync(path.join(site, 'node_modules/.pnpm/aframe'), path.join(site, 'node_modules/aframe'), 'dir');
     try {
         await withFakeVscode(createFakeVscode(), async ({ requireOut }) => {
             const { HttpServer } = requireOut('core/server/httpServer.js');
@@ -421,10 +425,11 @@ test('#1276 a visitor gets no hidden file of the folder of the page: this comput
             try {
                 const { port: network } = await server.openToNetwork(KEY, [ownAddress], GENERATED);
                 const visitor = async (file) => (await get(`https://${ownAddress}:${network}/${file}`, { cookie: COOKIE })).status;
-                for (const file of [...files, '%2egit/config', '.git%2fconfig', 'docs/%2e%2e/.env', 'other/config']) {
+                for (const file of [...files, '%2egit/config', '.git%2fconfig', 'docs/%2e%2e/.env', 'GIT~1/config']) {
                     assert.equal(await visitor(file), 404, file);
                 }
                 assert.equal(await visitor('data.json'), 200);
+                assert.equal(await visitor('node_modules/aframe/a.js'), 200);
                 for (const file of files) {
                     assert.equal((await get(`http://127.0.0.1:${port}/${file}`)).status, 200, file);
                 }

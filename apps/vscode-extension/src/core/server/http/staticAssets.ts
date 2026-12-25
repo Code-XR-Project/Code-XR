@@ -36,8 +36,11 @@ export class StaticAssetServer {
         if (hidden(this.options.staticRoot, asked)) {
             return true;
         }
+        // Windows also opens `.git` as `GIT~1`. Any other link is followed: pnpm keeps its packages in `.pnpm`.
+        if (!/~\d/.test(asked)) {
+            return false;
+        }
         try {
-            // Windows also opens `.git` as `GIT~1`.
             return hidden(await realpath(this.options.staticRoot), await realpath(asked));
         } catch {
             return false;
