@@ -440,6 +440,9 @@
 - **The Director setting of Agent Flow** starts and stops your camera only, not that of your guests.
 - **Your name with the scene open in two windows** is the one you typed, not "Ana 2".
 - **A guest without the chat** no longer receives, when somebody clicks a building of Agent Flow, a file name that the scene hides from them.
+- **One microphone with the scene open in two windows**: opening it in one closes the other, both say whether you are heard, and muting in any of them mutes you. Before, one could go on sending after you muted the other.
+- **Who you silence** stays silenced in your other window too.
+- **The top right corner of a shared screen** can be grabbed anywhere: the button that ends the share no longer covers half of it.
 - **Sound after a phone call**: on an iPhone or iPad, the voices of the room, the AI, the microphone and a shared screen sound again after a call, Siri or another app took the sound. Before, the page stayed silent until it was loaded again.
 - **Names with `$`** in files and projects are written as they are in the scene (#1241).
 - **Refresh of the BabiaXR examples** works, and a stored visualization whose server fails no longer says that it was launched (#1241).
