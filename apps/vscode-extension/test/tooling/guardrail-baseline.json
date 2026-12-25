@@ -53,7 +53,7 @@
       "src/features/active-servers/views/handleServerActions.ts"
     ],
     "functions.over80Lines": 25,
-    "complexity.over10": 47,
+    "complexity.over10": 46,
     "complexity.over15": 7,
     "complexity.over20": 0,
     "complexity.over30": 0,
@@ -84,8 +84,8 @@
   },
   "informational": {
     "src.files": 582,
-    "src.lines": 99530,
-    "src.functions": 8747,
+    "src.lines": 99522,
+    "src.functions": 8758,
     "src.unreachableLines": 2717,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2

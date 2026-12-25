@@ -13,7 +13,6 @@ import { loadAutoAnalysisDelay } from './configurationConverter';
 import { FileHashTracker } from './fileHashTracker';
 import { DirectoryReAnalyzer } from './directoryReAnalyzer';
 import { ReAnalysisManager } from './reAnalysisManager';
-import { SHA256Generator } from '../utils/sha256Generator';
 import { isRelevantDirectoryEvent, shouldIgnoreDirectoryName } from './analysisFilePolicy';
 import { scanDirectoryScope } from './directorySnapshot';
 import { AnalysisSourceChangeBatch, analysisRefreshCoordinator } from '../refresh/analysisRefreshCoordinator';
@@ -191,21 +190,10 @@ export class DirectoryWatcherOrchestrator {
             const currentByPath = new Map(snapshot.files.map((entry) => [entry.filePath, entry]));
             const diff = this.sourceHashTracker.diffAgainst(snapshot.files);
             const actuallyChanged = await this.sourceHashTracker.resolveActuallyChanged(diff.suspectedChanged, currentByPath);
-            for (const filePath of diff.added) {
-                try {
-                    const hash = await SHA256Generator.generateFileHash(filePath);
-                    await this.sourceHashTracker.trackNewFile(filePath, hash);
-                } catch {
-                    await this.sourceHashTracker.trackNewFile(filePath, '');
-                }
-            }
+            // A new file has nothing to compare with: this only starts tracking it.
+            await this.sourceHashTracker.resolveActuallyChanged(diff.added, currentByPath);
             for (const filePath of diff.removed) {
                 this.sourceHashTracker.untrackFile(filePath);
-            }
-            for (const [filePath, entry] of currentByPath) {
-                if (!actuallyChanged.includes(filePath) && !diff.added.includes(filePath)) {
-                    this.sourceHashTracker.syncUnchangedFile(filePath, entry);
-                }
             }
             this.session.filesToHash = this.sourceHashTracker.getTrackedFiles();
 

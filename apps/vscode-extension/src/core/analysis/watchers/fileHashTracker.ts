@@ -88,6 +88,9 @@ export class FileHashTracker {
                 });
             } catch {
                 changed.push(filePath);
+                if (!previousEntry) {
+                    this.trackedFiles.set(filePath, { filePath, hash: '', size: currentEntry.size, mtimeMs: currentEntry.mtimeMs });
+                }
             }
         }
 
@@ -102,19 +105,6 @@ export class FileHashTracker {
         }
 
         this.trackedFiles.set(filePath, { filePath, hash });
-    }
-
-    syncUnchangedFile(filePath: string, currentEntry: FileStatSnapshot): void {
-        const previousEntry = this.trackedFiles.get(filePath);
-        if (!previousEntry) {
-            return;
-        }
-
-        this.trackedFiles.set(filePath, {
-            ...previousEntry,
-            size: currentEntry.size,
-            mtimeMs: currentEntry.mtimeMs,
-        });
     }
 
     untrackFile(filePath: string): void {

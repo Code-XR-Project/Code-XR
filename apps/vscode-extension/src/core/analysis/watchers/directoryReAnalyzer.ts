@@ -17,8 +17,7 @@ import {
     isXRDataFormat,
     LivePanelAnalysisData,
     recalculateLivePanelSummary,
-    removeDeletedFileFromLivePanelFormat,
-    removeDeletedFileFromXRFormat,
+    removeDeletedFiles,
     upsertLivePanelFiles,
     upsertXRFiles,
     withRootRelativePaths,
@@ -92,7 +91,7 @@ export class DirectoryReAnalyzer {
 
             // In this order; each non-empty step yields to the event loop after it runs.
             const steps: ReadonlyArray<readonly [number, () => boolean | Promise<boolean>]> = [
-                [removedFiles.length, () => this.applyRemovedFiles(currentData, xrFormat, removedFiles, hashTracker)],
+                [removedFiles.length, () => this.applyRemovedFiles(currentData, removedFiles, hashTracker)],
                 [updatedResults.length, () => this.applyUpdatedResults(currentData, xrFormat, updatedResults)],
                 [addedFiles.length, () => this.applyAddedFiles(currentData, xrFormat, session, addedFiles, hashTracker)],
             ];
@@ -148,27 +147,9 @@ export class DirectoryReAnalyzer {
         );
     }
 
-    private applyRemovedFiles(
-        currentData: AnalysisData,
-        xrFormat: boolean,
-        removedFiles: string[],
-        hashTracker: FileHashTracker,
-    ): boolean {
-        let hasChanges = false;
-
-        for (const removedPath of removedFiles) {
-            const removed = xrFormat
-                ? removeDeletedFileFromXRFormat(currentData as XRAnalysisData, removedPath)
-                : removeDeletedFileFromLivePanelFormat(currentData as LivePanelAnalysisData, removedPath);
-
-            if (removed) {
-                hasChanges = true;
-            }
-
-            hashTracker.untrackFile(removedPath);
-        }
-
-        return hasChanges;
+    private applyRemovedFiles(currentData: AnalysisData, removedFiles: string[], hashTracker: FileHashTracker): boolean {
+        removedFiles.forEach((removedPath) => hashTracker.untrackFile(removedPath));
+        return removeDeletedFiles(currentData, removedFiles);
     }
 
     private applyUpdatedResults(currentData: AnalysisData, xrFormat: boolean, updatedResults: AnalysisFileEntry[]): boolean {
