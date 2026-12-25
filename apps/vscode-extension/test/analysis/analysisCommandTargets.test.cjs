@@ -17,6 +17,7 @@ async function withAnalysisCommands(body, overrides = {}) {
             const started = [];
             requireOut('core/analysis/analysisOrchestrator.js').AnalysisOrchestrator.orchestrateAnalysis = async (target, mode, type, _context, deep) => {
                 started.push([target, mode, type, deep]);
+                return !target.includes('running');
             };
             const { getAnalysisCommandRegistrations } = requireOut('features/analysis/commands/analysisCommandRegistrations.js');
             const handlers = new Map(getAnalysisCommandRegistrations(context).map(({ id, handler }) => [id, handler]));
@@ -51,5 +52,20 @@ test('a "Run Last" entry runs the analysis its label names', async () => {
         await context.globalState.update('codeXR.analysis.lastKind', 'analyzeProjectXRDeep');
         await run('codeXR.analysis.runLast.analyzeFile', { scheme: 'file', fsPath: '/work/a/x.py' });
         assert.deepEqual(started, [['/work/a/x.py', 'LivePanel', 'file', false]]);
+    });
+});
+
+test('Project Structure says that an analysis started only when it did, and which one', async () => {
+    await withAnalysisCommands(async ({ fake, run }) => {
+        const said = async (command, target) => {
+            fake.messages.length = 0;
+            await run(`codeXR.analysis.projectStructure.${command}`, target);
+            return fake.messages.map(({ message }) => message);
+        };
+        assert.deepEqual(await said('analyzeFile', '/work/a.py'), ['Started XR analysis for file: a.py']);
+        assert.deepEqual(await said('analyzeFile', '/work/page.html'), ['Started DOM visualization for file: page.html']);
+        // The orchestrator has warned about these.
+        assert.deepEqual(await said('analyzeFile', '/work/running.py'), []);
+        assert.deepEqual(await said('analyzeDirectory', '/work/running'), []);
     });
 });
