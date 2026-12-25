@@ -14,6 +14,13 @@ import posixpath
 import re
 
 SCRIPT_SUFFIXES = (".ts", ".tsx", ".d.ts", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".vue")
+# `export * from './cart'`, every index.ts.
+SCRIPT_REEXPORT = re.compile(
+    r'(?m)^[ \t]*export\s+(?:type\s+)?(?:\*(?:\s+as\s+[\w$]+)?|\{[^{}]*\})\s*from\s*[\'"]([^\'"\n]+)[\'"]')
+# The names that a script takes from others: `import a, { b as c } from`, `const { d } = require(`.
+_TAKEN = re.compile(r'(?m)^[ \t]*import\s+(?:type\s+)?([\w$*{][^\'"`;()=]*?)\s*\bfrom\s*[\'"]([^\'"\s]+)'
+                    r'|\b(?:const|let|var)\s+([\w$]+|\{[^{}=()]*\})\s*=\s*(?:await\s+)?(?:require|import)\s*\(\s*[\'"]([^\'"\s]+)')
+_TAKEN_NAME = re.compile(r'(?:[\w$*]+\s*(?:\bas\s|:)\s*)?([\w$]+)')
 _COMPILED_FROM = {
     ".js": (".ts", ".tsx", ".d.ts"), ".jsx": (".tsx",), ".mjs": (".mts", ".d.mts"), ".cjs": (".cts", ".d.cts"),
 }
@@ -28,6 +35,13 @@ _TRAILING_COMMA = re.compile(r'"(?:[^"\\\n]|\\.)*"|,(?=\s*[}\]])')
 _CONFIG_NAMES = ("tsconfig.json", "jsconfig.json")
 _SOURCE_FOLDERS = ("src", "app")
 _MAX_CONFIGS = 8     # of a chain of `extends`, or of folders above the analysed one
+
+
+def names_taken(text: str) -> list[tuple[str, list[str]]]:
+    """(module, the names that the script gives to what it takes from it) of each import."""
+    return [(match.group(2) or match.group(4),
+             [name for name in _TAKEN_NAME.findall(match.group(1) or match.group(3)) if name != "type"])
+            for match in _TAKEN.finditer(text)]
 
 
 def _keep_strings(found: re.Match) -> str:

@@ -11,13 +11,53 @@ from __future__ import annotations
 import os
 import posixpath
 import re
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+TOOLS_DIR = Path(__file__).resolve().parent.parent / "tools"
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
 
 from named_files import NamedFiles
-from python_imports import PythonImports
+from python_imports import PythonImports, python_imports
 from rust_imports import RustImports
-from script_imports import SCRIPT_SUFFIXES, ScriptImports
+from script_imports import SCRIPT_REEXPORT, SCRIPT_SUFFIXES, ScriptImports
+from source_text import read_source_text
 
+_DART_EXPORT = re.compile(r'(?m)^[ \t]*export[ \t]+[\'"]([^\'"\n]+)[\'"]')
+_NUXT_CONFIG = re.compile(r'^(?:(.*)/)?nuxt\.config\.\w+$')
+# What Nuxt imports by itself in every file of the application, below its folder or its `app` or `src`.
+_NUXT_AUTOMATIC = re.compile(r'^(?:(.*?)/)??(?:(?:app|src)/)?(?:composables|utils|stores)/[^/]+$')
 _GO_MODULE = re.compile(r'(?m)^\s*module\s+"?([^\s"]+)')
+_GO_VERSION = re.compile(r'[./]v\d+$')
+_SCRIPTS = {"JavaScript", "TypeScript", "Vue"}
+# Files that are known by the name of their folder.
+_FOLDER_FILES = {"__init__", "index", "mod", "lib"}
+
+
+def go_package_name(import_path: str) -> str:
+    """What the source calls an imported package: `yaml` for gopkg.in/yaml.v3."""
+    return posixpath.basename(_GO_VERSION.sub("", import_path)).lower()
+
+
+def names_of_path(relative_path: str) -> set[str]:
+    without_suffix = relative_path.replace("\\", "/").rsplit(".", 1)[0]
+    name = Path(relative_path.replace("\\", "/")).stem
+    return {
+        relative_path.replace("\\", "/").lower(),
+        without_suffix.lower(),
+        without_suffix.replace("/", ".").lower(),
+        name.lower(),
+    }
+
+
+def names_of_file(relative_path: str) -> set[str]:
+    """What a script or a module that imports the file may call it: the last names of its path, or its folder."""
+    names = names_of_path(relative_path)
+    if Path(relative_path).stem in _FOLDER_FILES or relative_path.endswith(".go"):
+        names.add(posixpath.basename(posixpath.dirname(relative_path)).lower())
+    return names
 
 
 class ProjectImports:
@@ -32,6 +72,11 @@ class ProjectImports:
         self._scripts: ScriptImports | None = None
         self._rust: RustImports | None = None
         self._named: NamedFiles | None = None
+        self._reexports: dict[str, list[str]] = {}
+        self._behind: dict[str, set[str]] = {}
+        self._by_name: dict[str, list[str]] | None = None
+        self._go_folders: dict[str, dict[str, str]] | None = None
+        self._nuxt: dict[str, dict[str, str]] | None = None
 
     def files_of(self, reference: str, importer: str) -> tuple[list[str], bool]:
         """(files an import or include names, whether that is certain); none for one from outside."""
@@ -56,6 +101,73 @@ class ProjectImports:
             self._named = NamedFiles(self.root, self._node_by_path())
         target, certain = self._named.find(reference, importer)
         return [target] if target else [], certain
+
+    def used_without_import(self, importer: str, language: str) -> dict[str, str]:
+        """Name -> file of those that `importer` uses although it imports none: its Go package, what Nuxt adds."""
+        if language == "Go":
+            return self._go_neighbours(posixpath.dirname(importer))
+        return self._nuxt_files(importer) if language in _SCRIPTS else {}
+
+    def passed_on(self, imported: list[str], importer: str, names: list[str]) -> str | None:
+        """The file with one of `names` that an imported one exports again: `import { Cart } from './shop'` takes it
+        from the cart.ts that shop/index.ts names in `export * from './cart'`."""
+        if self._by_name is None:
+            self._by_name = defaultdict(list)
+            for node, path in sorted(self.path_by_node.items(), key=lambda item: item[1]):
+                for name in names_of_file(path):
+                    self._by_name[name].append(node)
+        return next((node for name in names for node in self._by_name.get(name, ()) if node != importer
+                     and any(node in self._behind_of(file) for file in imported)), None)
+
+    def _behind_of(self, file: str) -> set[str]:
+        """All that `file` exports again, itself or through others."""
+        if file not in self._behind:
+            seen: set[str] = set()
+            waiting = [file]
+            while waiting:
+                found = [node for node in self._reexports_of(waiting.pop()) if node not in seen]
+                seen.update(found)
+                waiting.extend(found)
+            self._behind[file] = seen
+        return self._behind[file]
+
+    def _reexports_of(self, node: str) -> list[str]:
+        if node not in self._reexports:
+            path = self.path_by_node.get(node, "")
+            references: list[str] = []
+            if path.endswith((*SCRIPT_SUFFIXES, ".dart", "/__init__.py")):
+                try:
+                    text = read_source_text(os.path.join(self.root, path), "replace")
+                except OSError:
+                    text = ""
+                if path.endswith(".py"):
+                    references = [reference for reference, _offset in python_imports(text)]
+                else:
+                    references = (_DART_EXPORT if path.endswith(".dart") else SCRIPT_REEXPORT).findall(text)
+            self._reexports[node] = [found for reference in references for found in self.files_of(reference, path)[0]]
+        return self._reexports[node]
+
+    def _go_neighbours(self, folder: str) -> dict[str, str]:
+        if self._go_folders is None:
+            self._go_folders = {}
+            for node, path in sorted(self.path_by_node.items(), key=lambda item: item[1]):
+                if path.endswith(".go"):
+                    own, name = posixpath.split(path)
+                    self._go_folders.setdefault(own, {}).setdefault(name[:-3].lower(), node)
+        return self._go_folders.get(folder, {})
+
+    def _nuxt_files(self, importer: str) -> dict[str, str]:
+        if self._nuxt is None:
+            configs = [_NUXT_CONFIG.match(path) for path in self.path_by_node.values()]
+            self._nuxt = {match.group(1) or "": {} for match in configs if match}
+            for node, path in sorted(self.path_by_node.items(), key=lambda item: item[1]) if self._nuxt else ():
+                match = _NUXT_AUTOMATIC.match(path)
+                if match and (match.group(1) or "") in self._nuxt:
+                    self._nuxt[match.group(1) or ""].setdefault(Path(path).stem.lower(), node)
+        folder = posixpath.dirname(importer) if self._nuxt else ""
+        while folder and folder not in self._nuxt:
+            folder = posixpath.dirname(folder)
+        return self._nuxt.get(folder, {})
 
     def _node_by_path(self) -> dict[str, str]:
         return {path: node for node, path in self.path_by_node.items()}

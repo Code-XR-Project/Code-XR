@@ -482,7 +482,7 @@
         "generatedAt": ""
       },
       "cache": {
-        "version": 6,
+        "version": 7,
         "root": "<root>",
         "files": {
           "c_sample.c": {
@@ -516,7 +516,7 @@
             "hash": "c5475eceeb05830d64c566830b11890f48afcef90ede873b3c5f0ce700825d31",
             "language": "JavaScript",
             "parserAvailable": false,
-            "targets": [["call", "shared", "ambiguous"], ["import", "./shared", "exact"]],
+            "targets": [["call", "shared", "ambiguous"], ["import", "./shared", "exact"], ["names", "./shared\tshared", "exact"]],
             "totalLines": 3
           },
           "kotlin_sample.kt": {"hash": "8144e3e46b50708e32701932224bb352c4f594afc20a6cda9a9de84b644a131e", "language": "Kotlin", "parserAvailable": false, "targets": [["import", "shared", "exact"]], "totalLines": 3},
@@ -588,10 +588,16 @@
             "hash": "c5475eceeb05830d64c566830b11890f48afcef90ede873b3c5f0ce700825d31",
             "language": "TypeScript",
             "parserAvailable": false,
-            "targets": [["call", "shared", "ambiguous"], ["import", "./shared", "exact"]],
+            "targets": [["call", "shared", "ambiguous"], ["import", "./shared", "exact"], ["names", "./shared\tshared", "exact"]],
             "totalLines": 3
           },
-          "vue_sample.vue": {"hash": "2725aae5ac0232ce3ada850f7173fc19c152d98eb884216c3e9e5b207f8c6ba0", "language": "Vue", "parserAvailable": false, "targets": [["import", "./shared", "exact"]], "totalLines": 4},
+          "vue_sample.vue": {
+            "hash": "2725aae5ac0232ce3ada850f7173fc19c152d98eb884216c3e9e5b207f8c6ba0",
+            "language": "Vue",
+            "parserAvailable": false,
+            "targets": [["import", "./shared", "exact"], ["names", "./shared\tshared", "exact"]],
+            "totalLines": 4
+          },
           "zig_sample.zig": {
             "hash": "9f494d59cb98cc11ad3a1b29949c4693d01e5741ac3f27b19c913935e9715128",
             "language": "Zig",
@@ -766,7 +772,7 @@
         "generatedAt": ""
       },
       "cache": {
-        "version": 6,
+        "version": 7,
         "root": "<root>",
         "files": {
           "geometry.ts": {"hash": "50a2e5c5928bf1c51b78511c0301639cc2cf682691c2a15d5d536ac61dcff343", "language": "TypeScript", "parserAvailable": false, "targets": [], "totalLines": 3},
@@ -791,7 +797,11 @@
               ["import", "./geometry", "exact"],
               ["import", "FS/promises", "exact"],
               ["import", "fs", "exact"],
-              ["inheritance", "Base", "probable"]
+              ["inheritance", "Base", "probable"],
+              ["names", "../outside\toutside", "exact"],
+              ["names", "./geometry\tarea", "exact"],
+              ["names", "FS/promises\tjoin", "exact"],
+              ["names", "fs\tfs", "exact"]
             ],
             "totalLines": 22
           },
@@ -994,7 +1004,7 @@
         "generatedAt": ""
       },
       "cache": {
-        "version": 6,
+        "version": 7,
         "root": "<root>",
         "files": {
           "geometry.ts": {"hash": "50a2e5c5928bf1c51b78511c0301639cc2cf682691c2a15d5d536ac61dcff343", "language": "TypeScript", "parserAvailable": false, "targets": [], "totalLines": 3},
@@ -1018,7 +1028,11 @@
               ["import", "./geometry", "exact"],
               ["import", "FS/promises", "exact"],
               ["import", "fs", "exact"],
-              ["inheritance", "Base", "probable"]
+              ["inheritance", "Base", "probable"],
+              ["names", "../outside\toutside", "exact"],
+              ["names", "./geometry\tarea", "exact"],
+              ["names", "FS/promises\tjoin", "exact"],
+              ["names", "fs\tfs", "exact"]
             ],
             "totalLines": 22
           },

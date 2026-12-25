@@ -360,6 +360,35 @@ class NameTests(ImportFormsCase):
                       "class B extends Error {}\npath.join('a');\n",
         }), {("app.ts", "lib/base.ts", "inheritance"), ("app.ts", "Error", "inheritance")})
 
+    def test_a_name_taken_from_a_package_reaches_the_file_that_gives_it(self):
+        """`export * from './cart'` in an index.ts, an __init__.py that imports it, a Dart library that exports it."""
+        self.assertEqual(self.named({
+            "shop/index.ts": "export * from './cart';\nexport { tax } from './money';\nexport * from './url';\n",
+            "shop/cart.ts": "", "shop/url.ts": "", "shop/money/index.ts": "export * from './tax';\n", "shop/money/tax.ts": "",
+            "app.ts": ("import { Cart, tax as rate } from './shop';\nimport type { Url } from './shop';\n"
+                       "class A extends Cart {}\nCart.open(rate());\nurl('a');\n"),
+        }), {("app.ts", "shop/cart.ts", "inheritance"), ("app.ts", "shop/cart.ts", "call")})
+        self.assertEqual(self.named({
+            "shop/__init__.py": "from .cart import Cart\nfrom .list import ListView\n", "shop/cart.py": "", "shop/list.py": "",
+            "main.py": "from shop import Cart, ListView\nCart()\nlist(range(3))\n",
+        }), {("main.py", "shop/cart.py", "call")})
+        self.assertEqual(self.named({
+            "pubspec.yaml": "name: shop\n", "lib/shop.dart": "export 'src/base.dart';\n", "lib/src/base.dart": "",
+            "lib/main.dart": "import 'package:shop/shop.dart';\nclass A extends Base {}\n",
+        }), {("lib/main.dart", "lib/src/base.dart", "inheritance")})
+
+    def test_the_files_of_a_go_package_and_what_nuxt_imports(self):
+        self.assertEqual(self.named({
+            "go.mod": "module example.com/shop\n", "main.go": 'package main\n\nimport "errors"\n\nfunc main() {\n'
+                                                              "\tserver := New()\n\tserver.Start()\n\terrors.New(\"a\")\n}\n",
+            "server.go": "package main\n", "errors.go": "package main\n", "other/server.go": "package other\n",
+        }), {("main.go", "server.go", "call")})
+        self.assertEqual(self.named({
+            "web/nuxt.config.ts": "", "web/app/composables/useCart.ts": "", "web/utils/price.ts": "", "tool/utils/price.ts": "",
+            "web/app/pages/index.vue": "<script setup>\nimport { ref } from 'vue'\nconst cart = useCart()\nprice(cart)\n</script>\n",
+        }), {("web/app/pages/index.vue", "web/app/composables/useCart.ts", "call"),
+             ("web/app/pages/index.vue", "web/utils/price.ts", "call")})
+
     def test_a_language_without_imports_between_neighbours_still_uses_names(self):
         self.assertEqual(self.named({"Cart.java": "class Cart {}\n", "cart.sh": "", "A.java": "class A { void f() { Cart.total(); } }\n"}),
                          {("A.java", "Cart.java", "call")})

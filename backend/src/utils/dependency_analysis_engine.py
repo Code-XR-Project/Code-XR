@@ -26,13 +26,14 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 from directory_scan_utils import MAX_ANALYZED_FILES, is_analyzable_file_path, scan_directory_files_for_analysis
-from import_resolution import ProjectImports
+from import_resolution import ProjectImports, go_package_name, names_of_file, names_of_path
 from metric_language_contract import get_metric_language, get_metric_language_names
 from named_files import is_file_name, language_family
 from parallel_analysis import map_in_order
 from progress_logger import emit_file_limit
 from python_imports import python_code, python_imports
 from rust_imports import rust_imports
+from script_imports import SCRIPT_REEXPORT, names_taken
 from source_text import read_source_text
 from source_text import source_lines as split_lines
 from tree_sitter_parsers import grammar_for
@@ -43,7 +44,8 @@ RELATIONS = ("import", "include", "require", "inheritance", "implementation", "c
 # bodies or C++ access specifiers (#110), so a version-3 cache holds stale targets.
 # 5: keywords (`import static`, `using namespace`) and words of comments are no modules.
 # 6: a Python import carries the names it takes (`shop:cart`), and strings and comments import nothing.
-CACHE_VERSION = 6
+# 7: the names that a script takes from its imports are a target of their own.
+CACHE_VERSION = 7
 
 CAPABILITIES = {
     language: {
@@ -213,9 +215,8 @@ _REQUIRE_PATTERN = IMPORT_PATTERNS[3]
 _JS_IMPORTS = [
     ("import", re.compile(
         r'(?m)^[ \t]*import\s*(?:(?:type\s+)?[\w$*{](?:[^\'"`;()=/]|/\*[^*]*\*/|//[^\n]*)*?\bfrom\s*)?[\'"]([^\'"\n]+)[\'"]')),
-    # Re-exports (`export * from './cart'`, every index.ts) and `import('./page')`.
-    ("import", re.compile(
-        r'(?m)^[ \t]*export\s+(?:type\s+)?(?:\*(?:\s+as\s+[\w$]+)?|\{[^{}]*\})\s*from\s*[\'"]([^\'"\n]+)[\'"]')),
+    ("import", SCRIPT_REEXPORT),
+    # `import('./page')`.
     ("import", re.compile(r'(?<![\w$.])import\s*\(\s*(?:/\*[^*]*\*/\s*)*[\'"]([^\'"\n]+)[\'"]\s*\)')),
     _REQUIRE_PATTERN,
 ]
@@ -262,6 +263,8 @@ def _iter_raw_targets(text: str, language: str = "") -> Iterator[tuple[str, str,
         imports = []
     elif language in _SCRIPT_LANGUAGES:
         imports = _JS_IMPORTS
+        for reference, taken in names_taken(text):
+            yield _TAKEN_NAMES, f"{reference}\t{' '.join(taken)}", "exact", 0
     else:
         imports = _LANGUAGE_IMPORTS.get(language, []) + IMPORT_PATTERNS
     for kind, pattern in imports + INHERITANCE_PATTERNS:
@@ -689,6 +692,8 @@ def _resolve_file_edge_counts(
     found = _extract_targets_with_lines(text, language)
     resolved = _resolve_targets(found, module_id, importer_relative, project, _names_by_family(local_paths))
     for (relation, reference, confidence, line), (targets, beside_importer) in zip(found, resolved):
+        if relation == _TAKEN_NAMES:
+            continue
         if relation == "call":
             source_id = enclosing.get(line, module_id)
             target_id = _first_match(reference, symbol_lookup)
@@ -773,18 +778,6 @@ def analyze_file_dependencies(
     }
 
 
-def _candidate_keys(relative_path: str) -> set[str]:
-    portable = relative_path.replace("\\", "/")
-    without_suffix = portable.rsplit(".", 1)[0]
-    name = Path(portable).stem
-    return {
-        portable.lower(),
-        without_suffix.lower(),
-        without_suffix.replace("/", ".").lower(),
-        name.lower(),
-    }
-
-
 def _normalize_reference(reference: str) -> list[str]:
     """Lookup keys for ``reference``, most specific first, in a fixed order.
 
@@ -807,28 +800,35 @@ def _normalize_reference(reference: str) -> list[str]:
 _IMPORT_RELATIONS = {"import", "include", "require"}
 # Languages where a file only calls or extends what it imports by name.
 _IMPORTS_WHAT_IT_USES = {"Python", "JavaScript", "TypeScript", "Vue", "Go", "Rust", "Dart"}
-# Files that are known by the name of their folder.
-_FOLDER_FILES = {"__init__", "index", "mod", "lib"}
+# Not a relation: the names that a script takes from its imports.
+_TAKEN_NAMES = "names"
 
 
 def _names_by_family(relative_by_node: dict[str, str]) -> dict[str, dict[str, str]]:
     """The keys a call or a base type can match, for each group of languages that can use each other's files."""
     names: dict[str, dict[str, str]] = defaultdict(dict)
     for node_id, relative in sorted(relative_by_node.items(), key=lambda item: item[1]):
-        for key in _candidate_keys(relative):
+        for key in names_of_path(relative):
             names[language_family(relative)].setdefault(key, node_id)
     return names
 
 
-def _names_of_imported(files: Iterable[str], relative_by_node: dict[str, str]) -> dict[str, str]:
+def _names_of_files(files: Iterable[str], relative_by_node: dict[str, str]) -> dict[str, str]:
     names: dict[str, str] = {}
     for node_id in files:
-        relative = relative_by_node.get(node_id, "")
-        for key in _candidate_keys(relative):
+        for key in names_of_file(relative_by_node.get(node_id, "")):
             names.setdefault(key, node_id)
-        if Path(relative).stem in _FOLDER_FILES or relative.endswith(".go"):
-            names.setdefault(posixpath.basename(posixpath.dirname(relative)).lower(), node_id)
     return names
+
+
+def _names_taken(targets: Sequence[tuple], imported: dict[str, tuple[list[str], bool]], language: str) -> set[str]:
+    """The names that a file takes from others of the project: `list(...)` is not the list.py that a package also reads."""
+    if language == "Python":
+        listed = [reference.partition(":")[::2] for reference in imported]
+        return {name for module, names in listed if imported[f"{module}:{names}" if names else module][0]
+                for name in names.split(",")}
+    pairs = [value.split("\t", 1) for relation, value, *_rest in targets if relation == _TAKEN_NAMES]
+    return {name for reference, names in pairs if imported.get(reference, ([], True))[0] for name in names.split(" ")}
 
 
 def _resolve_targets(
@@ -841,8 +841,8 @@ def _resolve_targets(
     """(the files each target of one file reaches, whether that is certain).
 
     What the rules of its language say of an import is final. A call or a base type is only
-    a name: it is the file with that name among the imported ones, or among those of the
-    language where nothing has to be imported (Java's own package, C).
+    a name: it is the file with that name among the imported ones and those that they export again,
+    or among those of the language where nothing has to be imported (Java's own package, C).
     """
     imported = {
         reference: project.files_of(reference, importer)
@@ -853,9 +853,13 @@ def _resolve_targets(
     if language in _IMPORTS_WHAT_IT_USES and (imported or language != "JavaScript"):
         reached = dict.fromkeys(node_id for files, _certain in imported.values() for node_id in files)
         reached.pop(source_id, None)
-        names = _names_of_imported(reached, project.path_by_node)
+        names = _names_of_files(reached, project.path_by_node)
+        automatic = project.used_without_import(importer, language)
     else:
-        names = names_by_family.get(language_family(importer), {})
+        reached, automatic, names = {}, {}, names_by_family.get(language_family(importer), {})
+    # In Go `errors.New` is of the imported package and not of the errors.go beside it.
+    packages = {go_package_name(reference) for reference in imported} if language == "Go" else set()
+    taken = _names_taken(targets, imported, language)
     resolved: list[tuple[list[str], bool]] = []
     for relation, reference, *_rest in targets:
         if relation in _IMPORT_RELATIONS:
@@ -864,6 +868,11 @@ def _resolve_targets(
             resolved.append(project.files_of(reference, importer))
         else:
             target_id = _first_match(reference, names)
+            name = reference.split(".", 1)[0]
+            if not target_id and name.lower() not in packages:
+                target_id = _first_match(reference, automatic)
+            if not target_id and (language == "Dart" or name in taken):
+                target_id = project.passed_on(list(reached), source_id, _normalize_reference(reference))
             resolved.append(([target_id] if target_id else [], True))
     return resolved
 
@@ -1074,6 +1083,8 @@ def _resolve_edge_counts(
         resolved = _resolve_targets(
             targets_of_file, source_id, project.path_by_node[source_id], project, names_by_family)
         for (relation, reference, confidence), (targets, beside_importer) in zip(targets_of_file, resolved):
+            if relation == _TAKEN_NAMES:
+                continue
             if not targets and relation != "call":
                 targets = [_ensure_external_node(reference, external_nodes, nodes)]
             elif not beside_importer and confidence == "exact":

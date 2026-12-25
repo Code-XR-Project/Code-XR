@@ -675,7 +675,7 @@
         "generatedAt": ""
       },
       "cache": {
-        "version": 6,
+        "version": 7,
         "root": "<root>",
         "files": {
           "c_sample.c": {
@@ -745,7 +745,7 @@
             "hash": "c5475eceeb05830d64c566830b11890f48afcef90ede873b3c5f0ce700825d31",
             "language": "JavaScript",
             "parserAvailable": true,
-            "targets": [["call", "shared", "ambiguous"], ["import", "./shared", "exact"], ["import", "structured_javascript", "exact"]],
+            "targets": [["call", "shared", "ambiguous"], ["import", "./shared", "exact"], ["import", "structured_javascript", "exact"], ["names", "./shared\tshared", "exact"]],
             "totalLines": 3
           },
           "kotlin_sample.kt": {
@@ -883,14 +883,14 @@
             "hash": "c5475eceeb05830d64c566830b11890f48afcef90ede873b3c5f0ce700825d31",
             "language": "TypeScript",
             "parserAvailable": true,
-            "targets": [["call", "shared", "ambiguous"], ["import", "./shared", "exact"], ["import", "structured_typescript", "exact"]],
+            "targets": [["call", "shared", "ambiguous"], ["import", "./shared", "exact"], ["import", "structured_typescript", "exact"], ["names", "./shared\tshared", "exact"]],
             "totalLines": 3
           },
           "vue_sample.vue": {
             "hash": "2725aae5ac0232ce3ada850f7173fc19c152d98eb884216c3e9e5b207f8c6ba0",
             "language": "Vue",
             "parserAvailable": true,
-            "targets": [["import", "./shared", "exact"], ["import", "structured_vue", "exact"]],
+            "targets": [["import", "./shared", "exact"], ["import", "structured_vue", "exact"], ["names", "./shared\tshared", "exact"]],
             "totalLines": 4
           },
           "zig_sample.zig": {
