@@ -176,6 +176,13 @@
   // ---- Where each word goes (pure) -------------------------------------------------
   // `measure(text, style)` is the width of a text; a style is { em, bold, italic, code, ... }.
 
+  let SEGMENTER = typeof Intl === 'object' && Intl.Segmenter ? new Intl.Segmenter() : null;
+
+  /** What a reader takes for one letter: an emoji may be several characters. */
+  function lettersOf(text) {
+    return SEGMENTER && !/^[ -~]*$/.test(text) ? Array.from(SEGMENTER.segment(text), function (part) { return part.segment; }) : Array.from(text);
+  }
+
   /** The words of the runs, each its pieces: a word may change style half way. */
   function wordsOf(runs) {
     let words = [[]];
@@ -201,7 +208,7 @@
     let widthOfPiece = function (piece) { return measure(piece.text, styleOf(piece.run)); };
     let add = function (piece, wide) { lines[lines.length - 1].push(piece); used += wide; };
     let breakWord = function (piece) {
-      let letters = Array.from(piece.text);
+      let letters = lettersOf(piece.text);
       while (letters.length) {
         let fits = 0;
         while (fits < letters.length && used + measure(letters.slice(0, fits + 1).join(''), styleOf(piece.run)) <= width) { fits += 1; }
@@ -325,9 +332,11 @@
     y += 0.07;
     block.lines.forEach(function (line) {
       // Spaces mean something here: they are kept, and a long line goes on below.
-      let letters = Array.from(line);
+      let letters = lettersOf(line);
       do {
-        let fits = Math.max(1, Math.floor((width - 0.2) / measure('m', { em: CODE_EM, code: true })));
+        // Measured, not counted: Chinese letters and emoji are wider than the rest.
+        let fits = 1;
+        while (fits < letters.length && measure(letters.slice(0, fits + 1).join(''), { em: CODE_EM, code: true }) <= width - 0.2) { fits += 1; }
         let text = letters.splice(0, fits).join('');
         marks.push({ kind: 'text', text: text, x: 0.1, y: y + (lineHeight(CODE_EM) / 2), width: 0, style: { em: CODE_EM, code: true, block: true } });
         y += lineHeight(CODE_EM);

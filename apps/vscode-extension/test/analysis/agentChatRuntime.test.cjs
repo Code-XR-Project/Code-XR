@@ -246,3 +246,14 @@ test('one very long word in a table does not leave the other columns without roo
     const lines = linesOf(`| File | Notes |\n|---|---|\n| ${path} | several words here |`, 4);
     for (const word of ['Notes', 'several', 'words', 'here']) { assert.ok(lines.some((line) => line.includes(word)), `${word} is whole`); }
 });
+
+test('a line of code breaks where its letters end, also with letters twice as wide, and an emoji stays whole', () => {
+    const wide = (text) => Array.from(text).reduce((sum, letter) => sum + (letter.codePointAt(0) > 0x2000 ? 0.2 : 0.1), 0);
+    const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}';
+    for (const line of ['\u6f22'.repeat(60), family.repeat(20), 'x'.repeat(90)]) {
+        const drawn = chat.layoutMarkdown(`\`\`\`\n${line}\n\`\`\``, 4, wide).marks.filter(({ kind }) => kind === 'text').map(({ text }) => text);
+        assert.equal(drawn.join(''), line);
+        for (const text of drawn) { assert.ok(wide(text) <= 3.8 + 1e-9, `${wide(text)} m`); }
+        assert.ok(line[0] !== family[0] || drawn.every((text) => text.length % family.length === 0), 'whole');
+    }
+});
