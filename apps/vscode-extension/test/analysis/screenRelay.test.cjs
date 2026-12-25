@@ -232,3 +232,27 @@ test('#1378 a screen that this page moved goes on following after its connection
     applySharedScreenState({ follow: false, followPeerId: '' });
     assert.deepEqual([state.follow, state.followTransform, published.length], [false, null, 1], 'somebody let it go');
 });
+
+test('#1425 the last picture reaches the video of who watches, though it came right behind another', () => {
+    const drawn = [];
+    const timers = new Map();
+    const track = { stop: nothing };
+    const canvas = { getContext: () => ({ drawImage: (source) => drawn.push(source) }), captureStream: () => ({ getTracks: () => [track] }) };
+    const win = { setTimeout: (run) => { timers.set(run, run); return run; }, clearTimeout: (id) => timers.delete(id) };
+    const refs = { config: { labels: {} } };
+    const relay = part('relayTransport', 'startRelayReceiver, stopRelayReceiver, paintRelayFrame', {
+        win, refs, state: {}, getDocument: () => ({ createElement: () => canvas }),
+        closeAllPeerConnections: nothing, setBroadcastState: nothing, updateStatus: nothing, refreshUi: nothing,
+        releaseStream: nothing, updateVideoSource: nothing, setMode: nothing, showChrome: nothing,
+    });
+    relay.startRelayReceiver({});
+    relay.paintRelayFrame(refs.relayReceiver, 'one', 1280, 720);
+    relay.paintRelayFrame(refs.relayReceiver, 'two', 1280, 720);
+    assert.equal(timers.size, 1);
+    [...timers.keys()].forEach((run) => { timers.delete(run); run(); });
+    assert.deepEqual(drawn, ['one', 'two', canvas]);
+    assert.equal(timers.size, 0, 'a picture that does not move costs nothing');
+    relay.paintRelayFrame(refs.relayReceiver, 'three', 1280, 720);
+    relay.stopRelayReceiver();
+    assert.equal(timers.size, 0);
+});
