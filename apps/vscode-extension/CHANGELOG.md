@@ -298,6 +298,7 @@
 
 #### Fixed
 
+- **The list of AI chats of a project** has its 25 newest ones, also when a folder with a similar name (`shop`, `shop-old`) has many newer ones (#1265), and opens at once with hundreds of chats (#1267).
 - **Claude Code plugin, one scene for all the chats of a project** (#1253):
   - `/code-xr stop` never ends another program that got the process number of a scene that was killed (#1260).
   - A second Claude window that opens or closes no longer leaves the first one saying that no analysis is open (#1261).

@@ -22,7 +22,7 @@ import { ClaudeChatReader, CodexChatReader, type AgentChatMessage } from './chat
 import { CodexRolloutParser } from './codexRollout';
 import { JsonlTail, type LineReader } from './jsonlTail';
 import { claudeConfigDir, claudeProjectFolders, codexHomeDir, newestCodexDays } from './sessionStores';
-import { CLAUDE_PEEK_BYTES, peekTranscript } from './transcriptPeek';
+import { CLAUDE_PEEK_BYTES, peekOwnTranscript } from './transcriptPeek';
 
 /** A session that can be opened and followed. */
 export interface AgentTraceSource {
@@ -58,6 +58,8 @@ export interface AgentTraceSource {
 export const LIVE_WINDOW_MS = 3 * 60 * 1000;
 const POLL_MS = 900;
 const MAX_LIST = 25;
+/** Codex keeps the chats of every project together: how many are asked which one they are of. */
+const MAX_CODEX_CANDIDATES = 1000;
 /** How much of a transcript's end is read for the chat panel, which keeps only the newest messages. */
 const CHAT_TAIL_BYTES = 2 * 1024 * 1024;
 
@@ -302,7 +304,7 @@ function listJsonl(dir: string): string[] {
     }
 }
 
-function newestFirst(files: string[], limit: number): string[] {
+function newestFirst(files: string[], limit = Number.POSITIVE_INFINITY): string[] {
     return files
         .map((file) => ({ file, mtime: (() => { try { return fs.statSync(file).mtimeMs; } catch { return 0; } })() }))
         .sort((a, b) => b.mtime - a.mtime)
@@ -336,12 +338,14 @@ export interface ClaudeCodeTranscriptFile {
 /** Claude Code transcripts whose working directory is the root or a folder inside it, newest first. */
 export function claudeCodeTranscriptFiles(root: string, options: DiscoveryOptions = {}): ClaudeCodeTranscriptFile[] {
     const dirs = claudeProjectFolders(claudeDirOf(options), root);
+    const limit = options.limit ?? MAX_LIST;
     const found: ClaudeCodeTranscriptFile[] = [];
-    for (const file of newestFirst(dirs.flatMap(listJsonl), options.limit ?? MAX_LIST)) {
-        const { cwd, prompt } = peekTranscript(file, () => new ClaudeCodeTranscriptParser(), CLAUDE_PEEK_BYTES);
-        // The encoded name is lossy (`a-b` and `a/b` collide): confirm with the recorded cwd.
-        if (cwd && !isSameOrInside(root, cwd)) { continue; }
-        found.push({ file, sessionId: path.basename(file, '.jsonl'), cwd, prompt });
+    // The encoded name is lossy (`a-b` and `a/b` collide): the recorded cwd confirms, before the limit counts (#1265).
+    const accepts = (cwd: string | null) => !cwd || isSameOrInside(root, cwd);
+    for (const file of newestFirst(dirs.flatMap(listJsonl))) {
+        if (found.length >= limit) { break; }
+        const peek = peekOwnTranscript(file, () => new ClaudeCodeTranscriptParser(), accepts, CLAUDE_PEEK_BYTES);
+        if (peek) { found.push({ file, sessionId: path.basename(file, '.jsonl'), ...peek }); }
     }
     return found;
 }
@@ -370,16 +374,16 @@ export function discoverClaudeCodeSessions(root: string, options: DiscoveryOptio
 export function discoverCodexSessions(root: string, options: DiscoveryOptions = {}): AgentTraceSource[] {
     // About two months: whole ones, newest first.
     const days = newestCodexDays(options.codexHome ?? codexHomeDir({ home: options.home }), 60);
-    const candidates = newestFirst(days.flatMap(listJsonl), 200);
+    const candidates = newestFirst(days.flatMap(listJsonl), MAX_CODEX_CANDIDATES);
     const limit = options.limit ?? MAX_LIST;
     const sources: AgentTraceSource[] = [];
     for (const file of candidates) {
         if (sources.length >= limit) { break; }
-        const { cwd, prompt } = peekTranscript(file, () => new CodexRolloutParser());
-        if (!cwd || !isSameOrInside(root, cwd)) { continue; }
+        const peek = peekOwnTranscript(file, () => new CodexRolloutParser(), (cwd) => !!cwd && isSameOrInside(root, cwd));
+        if (!peek) { continue; }
         const id = `codex:${path.basename(file, '.jsonl')}`;
         sources.push(new JsonlFileAgentTraceSource({
-            id, kind: 'codex', agent: 'Codex', file, title: titleFrom(prompt, 'Codex session'), createParser: () => new CodexRolloutParser(),
+            id, kind: 'codex', agent: 'Codex', file, title: titleFrom(peek.prompt, 'Codex session'), createParser: () => new CodexRolloutParser(),
             createChatReader: () => new CodexChatReader(),
         }));
     }

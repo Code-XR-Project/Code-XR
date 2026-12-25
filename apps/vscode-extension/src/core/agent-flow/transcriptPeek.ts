@@ -29,6 +29,16 @@ interface PeekState {
  */
 const peeks = new Map<string, PeekState>();
 const MAX_PEEKS = 200;
+/** The working directories of the transcripts that are of other projects: all a listing needs of them (#1267). */
+const elsewhere = new Map<string, string>();
+const MAX_ELSEWHERE = 20_000;
+
+/** What was used last stays: dropping the oldest one first would drop, with one file too many, each just before its turn. */
+function remember<T>(cache: Map<string, T>, max: number, file: string, value: T): void {
+    cache.delete(file);
+    if (cache.size >= max) { cache.delete(cache.keys().next().value as string); }
+    cache.set(file, value);
+}
 
 function isWholeJson(text: string): boolean {
     if (!text.trim()) { return false; }
@@ -67,10 +77,12 @@ function peekLines(state: PeekState, lines: string[]): void {
 /** The file's peek state; a fresh one when it is new or was truncated. */
 function peekState(file: string, size: number, createParser: () => ClaudeCodeTranscriptParser | CodexRolloutParser): PeekState {
     const known = peeks.get(file);
-    if (known && size >= known.offset) { return known; }
+    if (known && size >= known.offset) {
+        remember(peeks, MAX_PEEKS, file, known);
+        return known;
+    }
     const state: PeekState = { offset: 0, remainder: '', decoder: new StringDecoder('utf8'), parser: createParser(), prompt: '' };
-    if (peeks.size >= MAX_PEEKS) { peeks.delete(peeks.keys().next().value as string); }
-    peeks.set(file, state);
+    remember(peeks, MAX_PEEKS, file, state);
     return state;
 }
 
@@ -89,4 +101,30 @@ export function peekTranscript(file: string, createParser: () => ClaudeCodeTrans
     const parser = state.parser;
     const prompt = parser instanceof ClaudeCodeTranscriptParser ? (parser.firstPrompt ?? parser.firstCommand ?? '') : state.prompt;
     return { cwd: parser.cwd, prompt };
+}
+
+/**
+ * The same for a listing of one project: null when the transcript is of
+ * another one (`accepts` says so of its cwd). Those are read no further than
+ * their cwd, once, so any number of them can be asked about.
+ */
+export function peekOwnTranscript(
+    file: string, createParser: () => ClaudeCodeTranscriptParser | CodexRolloutParser, accepts: (cwd: string | null) => boolean, maxBytes = PEEK_BYTES,
+): { cwd: string | null; prompt: string } | null {
+    const other = elsewhere.get(file);
+    if (other !== undefined && !accepts(other)) { return null; }
+    let peek = peekTranscript(file, createParser);
+    // Codex puts its instructions in the first line, before the cwd: it is read to its end.
+    for (let read = PEEK_BYTES; peek.cwd === null && read < CLAUDE_PEEK_BYTES && peeks.get(file)?.remainder; read *= 2) {
+        peek = peekTranscript(file, createParser, read);
+    }
+    if (!accepts(peek.cwd)) {
+        if (peek.cwd !== null) {
+            peeks.delete(file);
+            remember(elsewhere, MAX_ELSEWHERE, file, peek.cwd);
+        }
+        return null;
+    }
+    if (maxBytes > PEEK_BYTES) { peek = peekTranscript(file, createParser, maxBytes); }
+    return peek;
 }
