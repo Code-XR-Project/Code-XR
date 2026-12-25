@@ -6,7 +6,7 @@
  */
 import type { AgentTraceEvent } from './agentFlowModels';
 import { classifyShellCommand, foundNothing, parseApplyPatch, searchHitsFromOutput } from './shellCommandClassifier';
-import { commandLineOf } from './shellWords';
+import { commandLineOf, simpleCommands, under } from './shellWords';
 import { parseCodexMcpToolName } from './mcpServers';
 import { asRecord, parseRecord, type JsonRecord as Json } from '../common/jsonRecord';
 
@@ -25,7 +25,7 @@ function commandText(command: unknown): string | undefined {
     return str(command);
 }
 
-const SYNTHETIC_PREFIXES = ['<environment_context>', '<user_instructions>', '<permissions', '# AGENTS.md', '<turn_aborted>'];
+const SYNTHETIC_PREFIXES = ['<environment_context>', '<user_instructions>', '<permissions', '# AGENTS.md', '<turn_aborted>', '<skill>', '<subagent_notification>'];
 const CALL_TYPES = new Set(['function_call', 'custom_tool_call', 'local_shell_call']);
 const OUTPUT_TYPES = new Set(['function_call_output', 'custom_tool_call_output', 'local_shell_call_output']);
 const ENVELOPE_TYPES = new Set(['session_meta', 'turn_context', 'event_msg']);
@@ -83,18 +83,19 @@ function patchOf(name: string, args: Json, command: string | undefined): string 
     return patchBody ?? embeddedPatch;
 }
 
-function patchStep(id: string, at: number, patch: string): StepEvent {
-    const parsed = parseApplyPatch(patch);
-    const touched = [...parsed.updated, ...parsed.added, ...parsed.deleted];
+function patchStep(id: string, at: number, patch: string, dir: string): StepEvent {
+    const { plus, minus, ...files } = parseApplyPatch(patch);
+    const [updated, added, deleted] = [files.updated, files.added, files.deleted].map((paths) => paths.map((path) => under(dir, path))) as [string[], string[], string[]];
+    const touched = [...updated, ...added, ...deleted];
     const names = touched.map((p) => p.replace(/^.*[/\\]/, '')).join(', ');
     return {
         type: 'step', at, id, kind: 'write', tool: 'apply_patch', status: 'running',
         title: `apply_patch ${names}`.trim(),
         locations: touched.map((path) => ({ path })),
-        created: parsed.added,
-        deleted: parsed.deleted,
-        added: parsed.plus,
-        removed: parsed.minus,
+        created: added,
+        deleted,
+        added: plus,
+        removed: minus,
     };
 }
 
@@ -112,6 +113,9 @@ function shellStep(id: string, at: number, name: string, command: string): StepE
 
 /** What the person typed in a user message, or null for the context Codex adds as theirs. */
 export function rolloutPrompt(item: Record<string, unknown>): string | null {
+    // Current versions say what each part is: `user.text`, `skills.selected_skill_instructions`...
+    const kinds = asRecord(item.internal_chat_message_metadata_passthrough)?.content_item_kinds;
+    if (Array.isArray(kinds) && kinds.length > 0 && !kinds.some((kind) => kind === 'unknown' || String(kind).startsWith('user.'))) { return null; }
     const text = userText(item);
     return text && !SYNTHETIC_PREFIXES.some((prefix) => text.startsWith(prefix)) ? text : null;
 }
@@ -129,6 +133,8 @@ export class CodexRolloutParser {
     private lastAt = 0;
     public sessionId: string | null = null;
     public cwd: string | null = null;
+    /** The rollout of a sub-agent: Codex gives each one a file like a chat's. */
+    public isSubagent = false;
 
     public pushLine(line: string): AgentTraceEvent[] {
         const trimmed = line.trim();
@@ -173,7 +179,10 @@ export class CodexRolloutParser {
 
     /** The session's id, and the folder it works in from here on. */
     private readContext(type: string, payload: Json): void {
-        if (type === 'session_meta') { this.sessionId ??= str(payload.id) ?? null; }
+        if (type === 'session_meta' && this.sessionId === null) {
+            this.sessionId = str(payload.id) ?? null;
+            this.isSubagent = payload.thread_source === 'subagent' || asRecord(payload.source)?.subagent !== undefined;
+        }
         this.folder = str(payload.cwd) ?? this.folder;
         this.cwd ??= this.folder ?? null;
     }
@@ -242,7 +251,10 @@ export class CodexRolloutParser {
         }
         const events: AgentTraceEvent[] = [];
         this.openTurnIfNeeded(at, events);
-        const name = str(item.name) ?? (kind === 'local_shell_call' ? 'shell' : 'tool');
+        // `namespace: "mcp__figma"`, `name: "get_file"`: the older `mcp__figma__get_file`.
+        const space = str(item.namespace);
+        const own = str(item.name) ?? (kind === 'local_shell_call' ? 'shell' : 'tool');
+        const name = space?.startsWith('mcp__') ? `${space}__${own}` : own;
         const args = callArguments(kind, item);
         const folder = this.folderOf(args);
         const step = this.callStep(id, name, args, at);
@@ -288,7 +300,8 @@ export class CodexRolloutParser {
         const patch = patchOf(name, args, command);
         if (patch) {
             this.calls.set(id, 'write');
-            return patchStep(id, at, patch);
+            const dir = command ? simpleCommands(command).find(({ words }) => words[0] === 'apply_patch')?.dir : '';
+            return patchStep(id, at, patch, dir ?? '');
         }
         if (command) {
             const step = shellStep(id, at, name, command);

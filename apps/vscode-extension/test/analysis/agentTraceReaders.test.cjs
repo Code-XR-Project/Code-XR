@@ -70,6 +70,34 @@ test('#1371 a project opened through a link has its chats, and their files are i
     assert.deepEqual(service.rebuildNow().files.map((entry) => entry.path), ['src/a.ts']);
 });
 
+test('#1380 what Codex 0.180 writes: skills and notices are no prompts, MCP calls have a namespace, a sub-agent is no chat', (t) => {
+    const { root, options, line, write, home } = fixture(t);
+    const entry = (type, payload) => line({ timestamp: '2026-12-25T11:43:44.000Z', type, payload });
+    const said = (kind, text) => entry('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text }], internal_chat_message_metadata_passthrough: { content_item_kinds: [kind] } });
+    const folder = path.join(home, '.codex', 'sessions', '2026', '12', '25');
+    const text = entry('session_meta', { id: 'main', cwd: root, source: 'exec', thread_source: 'user' })
+        + said('environments.environment_context', '<environment_context>x</environment_context>')
+        + said('user.text', '$code-xr')
+        + said('skills.selected_skill_instructions', '<skill>\n<name>code-xr</name>\n</skill>')
+        + entry('response_item', { type: 'function_call', id: 'fc', call_id: 'c1', name: 'open_scene', namespace: 'mcp__code_xr', arguments: '{}' })
+        + entry('event_msg', { type: 'item_completed', item: { type: 'McpToolCall', id: 'c1', server: 'code-xr', tool: 'open_scene', arguments: {}, status: 'completed' } })
+        + entry('response_item', { type: 'function_call_output', call_id: 'c1', output: 'Wall time: 0.1 seconds\nOutput:\nopened' })
+        + entry('response_item', { type: 'function_call', call_id: 'c2', name: 'exec_command', arguments: JSON.stringify({ cmd: "cd src && apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: n.ts\n+x\n*** End Patch\nEOF" }) })
+        + said('multi_agent.subagent_notification', '<subagent_notification>{}</subagent_notification>')
+        + entry('event_msg', { type: 'task_complete' });
+    write(path.join(folder, 'rollout-main.jsonl'), text);
+    write(path.join(folder, 'rollout-helper.jsonl'), entry('session_meta', { id: 'helper', cwd: root, source: { subagent: { thread_spawn: { parent_thread_id: 'main' } } }, thread_source: 'subagent' }) + said('user.text', 'look at b.py'));
+    for (let i = 0; i < 2; i += 1) { assert.deepEqual(discoverCodexSessions(root, options).map((source) => source.id), ['codex:rollout-main']); }
+    const service = new AgentFlowService({ root, staticRoot: home, discovery: options });
+    t.after(() => service.dispose());
+    service.open('codex:rollout-main');
+    const { turns, steps, mcpServers, files } = service.rebuildNow();
+    assert.deepEqual(turns.map((turn) => turn.prompt), ['$code-xr']);
+    assert.deepEqual(steps.map((step) => step.kind), ['mcp', 'write']);
+    assert.deepEqual(mcpServers.map((server) => [server.name, server.calls]), [['code_xr', 1]]);
+    assert.deepEqual(files.map((file) => file.path), ['src/n.ts']);
+});
+
 test('#1366 an old chat is not listed, but it opens when it is asked for by its id: it was resumed', (t) => {
     const { root, options, claude } = fixture(t);
     claude(root, 'old', 'Old');
