@@ -272,5 +272,26 @@ class MaintainabilityIndexTests(unittest.TestCase):
         self.assertTrue(0 < record['maintainabilityIndex'] <= 100)
 
 
+class TokensWithoutTailCopies(list):
+    """The tokens of a file; a slice to the end of the list is the quadratic copy this pins out."""
+
+    def __getitem__(self, key):
+        if isinstance(key, slice) and key.stop is None:
+            raise AssertionError('the rest of the file was copied to look at one token')
+        return super().__getitem__(key)
+
+
+class LongFileCostTests(unittest.TestCase):
+    def test_a_ternary_or_a_loop_does_not_copy_the_rest_of_the_file(self):
+        from code_metrics.cognitive import _is_do_while_tail
+        from code_metrics.common import is_ternary
+        from code_metrics.lexer import Lexer
+        tokens = TokensWithoutTailCopies(
+            Lexer(LANGUAGES['JavaScript'].lexer).tokenize('do { a = b ? c : d; } while (a);\nx();\n'))
+        texts = [token.text for token in tokens]
+        self.assertTrue(is_ternary(tokens, texts.index('?')))
+        self.assertTrue(_is_do_while_tail(tokens, texts.index('while')))
+
+
 if __name__ == '__main__':
     unittest.main()

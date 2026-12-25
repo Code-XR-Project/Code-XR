@@ -16,7 +16,9 @@ def is_ternary(tokens: list[Token], index: int) -> bool:
         return False
     balance = 1
     depth = 0
-    for token in tokens[index + 1:]:
+    # By position: copying the rest of the file at every `?` made a long file quadratic.
+    for later in range(index + 1, len(tokens)):
+        token = tokens[later]
         text = token.text
         if token.kind == 'op':
             if text in '([{':
