@@ -17,6 +17,7 @@ import { isRelevantDirectoryEvent, shouldIgnoreDirectoryName } from './analysisF
 import { changedSince, DirectoryScopeSnapshot, FileStatSnapshot, MISSING_TARGET_RETRY_MS, scanDirectoryScope } from './directorySnapshot';
 import { AnalysisSourceChangeBatch, analysisRefreshCoordinator } from '../refresh/analysisRefreshCoordinator';
 import { getLogger } from '../../../platform/logging/sink';
+import { SerialQueue } from '../../common/serialTasks';
 import type { CoreContext } from '../../host/hostPaths';
 
 const logger = getLogger('DIRECTORY_WATCHER_ORCHESTRATOR');
@@ -29,6 +30,10 @@ export class DirectoryWatcherOrchestrator {
     /** The session is over: nothing that was waiting may start a watcher or publish again. */
     private stopped = false;
     private targetTimer: NodeJS.Timeout | undefined;
+    private reconciling: Promise<boolean> | null = null;
+    private nextReconcile: Promise<boolean> | null = null;
+    /** Refreshes of the views that share data.json, one after another. */
+    private readonly refreshes = new SerialQueue();
 
     private configurationStorage: AnalysisConfigurationStorage;
     private sourceHashTracker: FileHashTracker;
@@ -46,7 +51,7 @@ export class DirectoryWatcherOrchestrator {
         this.normalHashTracker = new FileHashTracker(session.filesToHash);
         this.reAnalyzer = new DirectoryReAnalyzer(context);
         this.fullReAnalysisManager = new ReAnalysisManager(context);
-        const runNormalRefresh = this.applyNormalRefresh.bind(this);
+        const runNormalRefresh = (batch: AnalysisSourceChangeBatch) => this.refreshes.run(() => this.applyNormalRefresh(batch));
         this.refreshDisposables.push(
             analysisRefreshCoordinator.registerHandler(session.id, 'single', runNormalRefresh),
             analysisRefreshCoordinator.registerHandler(session.id, 'historical-compare', runNormalRefresh),
@@ -209,6 +214,25 @@ export class DirectoryWatcherOrchestrator {
     }
 
     /**
+     * One comparison with the disk at a time: with two, the older listing
+     * could take a file the newer one had just found for deleted. Requests
+     * that arrive meanwhile share the next one.
+     */
+    private reconcileSource(stopWhenSessionMissing: boolean): Promise<boolean> {
+        if (this.reconciling) {
+            this.nextReconcile ??= this.reconciling.then(() => {
+                this.nextReconcile = null;
+                return this.reconcileSource(stopWhenSessionMissing);
+            });
+            return this.nextReconcile;
+        }
+        this.reconciling = this.compareWithDisk(stopWhenSessionMissing).finally(() => {
+            this.reconciling = null;
+        });
+        return this.reconciling;
+    }
+
+    /**
      * The analysed folder is gone, as after a checkout of a branch without it.
      * The analysis stays as it was, and follows the folder again once it is back.
      */
@@ -232,7 +256,7 @@ export class DirectoryWatcherOrchestrator {
         return snapshot;
     }
 
-    private async reconcileSource(stopWhenSessionMissing: boolean): Promise<boolean> {
+    private async compareWithDisk(stopWhenSessionMissing: boolean): Promise<boolean> {
         try {
             const registry = UnifiedSessionRegistry.getInstance(this.context);
             if (!registry.getSession(this.session.id)) {

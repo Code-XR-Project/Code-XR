@@ -138,6 +138,33 @@ test('a save that arrives while a refresh is failing is not lost', async () => {
     });
 });
 
+test('two comparisons with the disk never overlap: a new file is not taken for deleted by an older listing', async () => {
+    await withLiveSession({ files: { 'a.py': LINE }, delayMs: 0 }, async ({ write, settle, rows, load }) => {
+        const snapshots = load('core/analysis/watchers/directorySnapshot.js');
+        const scan = snapshots.scanDirectoryScope;
+        let running = 0;
+        let most = 0;
+        let first = true;
+        snapshots.scanDirectoryScope = async (...args) => {
+            running += 1;
+            most = Math.max(most, running);
+            const slow = first;
+            first = false;
+            const snapshot = await scan(...args);
+            await new Promise((resolve) => setTimeout(resolve, slow ? 400 : 10)); // a big folder, a busy disk
+            running -= 1;
+            return snapshot;
+        };
+        write('a.py', LINE.repeat(2));
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        write('new.py', LINE.repeat(2));
+        await settle(900);
+        snapshots.scanDirectoryScope = scan;
+        assert.deepEqual(rows(), { 'a.py': 2, 'new.py': 2 });
+        assert.equal(most, 1);
+    });
+});
+
 test('a watcher that fails is dropped, not an uncaught exception', async () => {
     const opened = [];
     const watch = fs.watch;
