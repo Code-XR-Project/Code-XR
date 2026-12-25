@@ -85,7 +85,7 @@ const DEFAULT_MAPPING: Readonly<Record<string, string>> = {
 };
 
 /**
- * The persisted settings of a dependency-graph-start: each field the room
+ * The persisted settings of the graph of a room: each field the room
  * already holds (truthy; `showExternal` when boolean) wins over its default.
  * The scalar defaults mirror the runtime's FLOW_DEFAULTS and layout catalogue.
  * The initial scope is read only when the room holds none.
@@ -356,6 +356,7 @@ export class DependencyGraphBridge {
         if (!this.dependencyGraphService) {
             return;
         }
+        const service = this.dependencyGraphService;
         logger.debug(() => `[Code-XR Fix][Server] dependency analysis starting (revision ${batch.sourceRevision})`);
         try {
             this.room.getRoom()?.upsertServerEntity(this.room.getRoomId(), {
@@ -406,6 +407,10 @@ export class DependencyGraphBridge {
                 fileDatasetPath: '',
                 revision: dataset.revision,
                 sourceRevision: dataset.sourceRevision,
+                // The graph is made as the server opens, before anybody starts the
+                // mode: the scene draws it as it is, and without a scope the graph
+                // of one file is drawn as an empty folder.
+                ...restoreDependencyEntityState(currentEntity, () => service.getInitialScope()),
             });
             this.host.notifyLivePanelDependencyUpdated(dataset.revision);
         } catch (error) {

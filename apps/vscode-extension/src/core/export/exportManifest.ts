@@ -419,6 +419,10 @@ async function collectDependencyEntity(
             ...(dataset && dataset.sourceRevision !== undefined
                 ? { sourceRevision: dataset.sourceRevision }
                 : {}),
+            // Without its scope the graph of one file is drawn as an empty folder.
+            ...(dataset?.targetType === 'file'
+                ? { scope: { kind: 'file', relativePath: String(dataset.targetRelativePath ?? '') } }
+                : {}),
         },
     };
 }
