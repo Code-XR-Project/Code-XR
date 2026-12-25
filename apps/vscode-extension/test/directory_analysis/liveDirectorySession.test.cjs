@@ -42,6 +42,23 @@ test('over the file limit of the analysis, a save does not bring in the rest of 
     });
 });
 
+test('a file saved while the first analysis runs, or before the watcher starts, is analysed again', async () => {
+    const files = { 'a.py': LINE, 'b.py': LINE, 'c.py': LINE };
+    await withLiveSession({
+        files,
+        control: { fullMs: 500 },
+        duringLaunch: async ({ write }) => {
+            await new Promise((resolve) => setTimeout(resolve, 350)); // read already, not finished
+            write('a.py', LINE.repeat(4));
+            write('new.py', LINE.repeat(2));
+        },
+        launched: ({ write }) => write('b.py', LINE.repeat(5)),
+    }, async ({ settle, rows }) => {
+        await settle();
+        assert.deepEqual(rows(), { 'a.py': 4, 'b.py': 5, 'c.py': 1, 'new.py': 2 });
+    });
+});
+
 test('files in links and in folders with a name like a file stay in the analysis after a save', { skip: skipLinks }, async () => {
     await withLiveSession({
         files: { 'a.py': LINE, 'Company.lib/m.py': LINE, 'old.log/n.py': LINE },

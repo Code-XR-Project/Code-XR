@@ -57,30 +57,36 @@ export class FileWatcherOrchestrator {
             return null;
         }
 
-        const initialSnapshot = await getFileStatSnapshot(targetPath);
-        if (initialSnapshot) {
-            this.lastKnownMtimeMs = initialSnapshot.mtimeMs;
-            this.lastKnownSize = initialSnapshot.size;
-        }
-
-        const parentDirectory = path.dirname(targetPath);
-        const targetName = path.basename(targetPath);
-
         try {
-            this.watcher = fs.watch(parentDirectory, (eventType, filename) => {
-                if (!filename || filename === targetName) {
-                    void this.onFileChanged(eventType);
-                }
-            });
-
+            this.watchParentFolder();
             this.isWatching = true;
             this.watcherId = `watcher_${this.session.id}_${Date.now()}`;
-            return this.watcherId;
         } catch (error) {
             logger.error('Error starting file watcher:', error);
             this.isWatching = false;
             return null;
         }
+
+        const initialSnapshot = await getFileStatSnapshot(targetPath);
+        const currentHash = await SHA256Generator.generateFileHash(targetPath).catch(() => undefined);
+        if (currentHash !== this.lastDetectedHash) {
+            // Saved while the analysis ran, before anything watched it.
+            void this.onFileChanged('changed-during-analysis');
+        } else if (initialSnapshot) {
+            this.lastKnownMtimeMs = initialSnapshot.mtimeMs;
+            this.lastKnownSize = initialSnapshot.size;
+        }
+        return this.watcherId;
+    }
+
+    private watchParentFolder(): void {
+        const parentDirectory = path.dirname(this.session.targetPath);
+        const targetName = path.basename(this.session.targetPath);
+        this.watcher = fs.watch(parentDirectory, (eventType, filename) => {
+            if (!filename || filename === targetName) {
+                void this.onFileChanged(eventType);
+            }
+        });
     }
 
     public async updateDebounceConfiguration(): Promise<void> {

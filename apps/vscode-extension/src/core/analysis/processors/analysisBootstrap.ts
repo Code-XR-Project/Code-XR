@@ -5,7 +5,7 @@ import { LivePanelParser } from '../parsers/livePanelParser';
 import { VisualizeDOMParser } from '../parsers/visualizeDOMParser';
 import { buildXRSceneFiles } from '../parsers/xrSceneParser';
 import { SHA256Generator } from '../utils/sha256Generator';
-import { buildTrackedFileSnapshot } from '../watchers/directorySnapshot';
+import { changedSince, getFileStatSnapshot } from '../watchers/directorySnapshot';
 import { resolveTrackedSystemPath } from '../watchers/directoryReanalysisData';
 import { getLogger } from '../../../platform/logging/sink';
 import type { CoreContext } from '../../host/hostPaths';
@@ -101,12 +101,14 @@ export class AnalysisBootstrap {
 
     /** Runs the backend, and gives the session what its watcher compares with later. */
     private async runAnalysis(session: UnifiedAnalysisSession): Promise<any[]> {
+        // What is on disk before the backend reads it: a save during the run is then a change, not the starting point.
         session.readingStartedAt = Date.now();
-        const analysisResult = await this.executePython.executeAnalysis(session);
-        const payload = Array.isArray(analysisResult) ? analysisResult : [];
         if (session.targetType === 'file') {
             session.hash256 = await SHA256Generator.generateFileHash(session.targetPath);
-        } else {
+        }
+        const analysisResult = await this.executePython.executeAnalysis(session);
+        const payload = Array.isArray(analysisResult) ? analysisResult : [];
+        if (session.targetType === 'directory') {
             session.filesToHash = await this.buildTrackedFiles(session, payload);
         }
         return payload;
@@ -126,9 +128,14 @@ export class AnalysisBootstrap {
             }
 
             try {
+                const stat = await getFileStatSnapshot(trackedPath);
+                if (!stat || changedSince(stat, session.readingStartedAt)) {
+                    // Without a hash the watcher analyses it again.
+                    trackedFiles.push({ filePath: trackedPath, hash: '' });
+                    continue;
+                }
                 const hash = await SHA256Generator.generateFileHash(trackedPath);
-                const snapshot = await buildTrackedFileSnapshot(trackedPath, hash);
-                trackedFiles.push(snapshot ?? { filePath: trackedPath, hash });
+                trackedFiles.push({ filePath: trackedPath, hash, size: stat.size, mtimeMs: stat.mtimeMs });
             } catch (error) {
                 logger.error(`Error generating hash for ${trackedPath}:`, error);
                 trackedFiles.push({ filePath: trackedPath, hash: '' });

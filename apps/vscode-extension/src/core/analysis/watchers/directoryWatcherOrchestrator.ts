@@ -70,6 +70,10 @@ export class DirectoryWatcherOrchestrator {
 
             this.isWatching = this.watchers.size > 0;
             logger.debug(() => `Started with ${this.watchers.size} watched directories`);
+            if (this.isWatching) {
+                // What was saved while the analysis ran, before anything watched.
+                void this.reconcileSource(true);
+            }
             return this.isWatching ? this.watcherId : null;
         } catch (error) {
             logger.error(`WATCHER: Error starting watcher`, error);
