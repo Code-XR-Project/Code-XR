@@ -1,4 +1,4 @@
-import { liveReloadPageScriptPath, readLiveReloadScript } from '../../../platform/liveReloadScripts';
+import { liveReloadPageScriptPath } from '../../../platform/liveReloadScripts';
 import { getLogger } from '../../../platform/logging/sink';
 import type { DimensionMapping } from '../../charts/chartModels';
 import { DimensionValidator } from '../../charts/processing/dimensionValidator';
@@ -9,7 +9,7 @@ import type { CoreContext } from '../../host/hostPaths';
 import { getHost } from '../../host/hostRegistry';
 import { AnalysisConfigurationStorage } from '../configuration/analysisConfigurationStorage';
 import { XRFieldSchemaService } from '../python/xrFieldSchemaService';
-import { readRoomTextures, readSceneAssets, XR_SCENE_ASSETS } from '../scene-assets/sceneAssets';
+import { readXRSceneCompanions } from '../scene-assets/sceneAssets';
 import type { TargetType, UnifiedAnalysisSession } from '../session/analysisSession';
 
 const logger = getLogger('XR_SCENE_PARSER');
@@ -76,17 +76,12 @@ async function assembleScene(
         throw new Error(`${isFile ? 'Template' : 'HTML'} generation failed: ${error}`);
     }
 
-    const files = new Map([['index.html', html], ['data.json', JSON.stringify(payload, null, 2)]]);
-    const liveReload = readLiveReloadScript(context.extensionPath, 'xr');
-    if (liveReload !== null) {
-        files.set('main.js', liveReload);
-    } else if (!isFile) {
+    const files = await readXRSceneCompanions(context.extensionPath);
+    if (!files.has('main.js') && !isFile) {
         // Kept as it was: the scene of a file opens without live reload, the one of a directory does not open.
         throw new Error(`XR live reload script not found under: ${liveReloadPageScriptPath(context.extensionPath, 'xr')}`);
     }
-    for (const assets of [await readSceneAssets(XR_SCENE_ASSETS, context.extensionPath), await readRoomTextures(context.extensionPath)]) {
-        assets.forEach((content, name) => files.set(name, content));
-    }
+    files.set('index.html', html).set('data.json', JSON.stringify(payload, null, 2));
     return files;
 }
 

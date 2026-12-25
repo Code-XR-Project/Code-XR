@@ -6,6 +6,8 @@ import { VisualizeDataStateManager, VisualizeDataState } from '../model/visualiz
 import { JsonFieldAnalyzer } from './jsonFieldAnalyzer';
 import { copyJsonAsUtf8 } from './jsonText';
 import { DimensionMapping } from '../../../core/charts/chartModels';
+import type { XRFieldKindMap, XRFieldTypeMap } from '../../../core/charts/xrFieldModels';
+import { readXRSceneCompanions } from '../../../core/analysis/scene-assets/sceneAssets';
 import { generateNonce } from '../../../shared/nonceGenerator';
 import { TemplateProcessor } from '../../../core/charts/processing/templateProcessor';
 import { launchServerWithFile } from '../../../core/server/launchServerWithFile';
@@ -435,6 +437,8 @@ export class VisualizationLauncher {
                 userVisualizationName,
                 './data.json',
                 this.context,
+                undefined,
+                fieldsOfData(state),
             );
 
             if (html === undefined) {
@@ -442,6 +446,12 @@ export class VisualizationLauncher {
                 return { success: false, error: `Template processing failed: ${error}` };
             }
 
+            // The page draws the chart with the scene runtimes: without them beside it the room is empty.
+            for (const [name, content] of await readXRSceneCompanions(this.context.extensionPath)) {
+                const target = path.join(visualizationDir, name);
+                fs.mkdirSync(path.dirname(target), { recursive: true });
+                fs.writeFileSync(target, content, 'utf8');
+            }
             fs.writeFileSync(path.join(visualizationDir, 'index.html'), html, 'utf8');
             logger.debug('Successfully generated index.html using TemplateProcessor');
             return { success: true };
@@ -462,4 +472,21 @@ export class VisualizationLauncher {
         logger.debug('VISUALIZE_DATA: Action handler cleanup');
         // Note: We don't dispose the state manager here as it may be used by other components
     }
+}
+
+/** The fields of the file, for the controller of the scene: the chart is drawn from the fields it knows. */
+function fieldsOfData({ jsonAnalysis, selectedChart, dimensionMappings }: VisualizeDataState): { fieldTypeMap: XRFieldTypeMap; fieldKindMap: XRFieldKindMap } {
+    const fieldTypeMap: XRFieldTypeMap = {};
+    for (const field of jsonAnalysis?.fields ?? []) {
+        fieldTypeMap[field.name] = field.isNumeric ? 'numeric' : 'text';
+    }
+    // A JSON file does not declare its counts and ratios: the person did, by choosing the field for one.
+    const fieldKindMap: XRFieldKindMap = {};
+    for (const { dimension, dataField } of dimensionMappings) {
+        const kind = selectedChart?.dimensions.find((candidate) => candidate.name === dimension)?.dataType;
+        if (kind === 'count' || kind === 'ratio') {
+            fieldKindMap[dataField] = kind;
+        }
+    }
+    return { fieldTypeMap, fieldKindMap };
 }
