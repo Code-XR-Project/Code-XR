@@ -86,9 +86,14 @@ export function createZip(files: Readonly<Record<string, string>>, when = new Da
     return Buffer.concat([...locals, directory, end]);
 }
 
+/** The day where the person is, as the replay file names it. */
+function localDate(date: Date): string {
+    return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, '0')).join('-');
+}
+
 /** The base name of an export: the date (no time of day) and the session key. */
 export function agentFlowReportBaseName(dataset: AgentFlowDataset, now = Date.now()): string {
-    return `agent-flow-metrics-${new Date(now).toISOString().slice(0, 10)}-${shortHash(dataset.session.id)}`;
+    return `agent-flow-metrics-${localDate(new Date(now))}-${shortHash(dataset.session.id)}`;
 }
 
 /** What the scene downloads: one ZIP with the report files inside a folder of the same name. */

@@ -83,10 +83,10 @@
     }
   },
   "informational": {
-    "src.files": 591,
-    "src.lines": 101348,
-    "src.functions": 8993,
-    "src.unreachableLines": 2713,
+    "src.files": 597,
+    "src.lines": 102311,
+    "src.functions": 9133,
+    "src.unreachableLines": 2758,
     "console.byFile": {
       "src/platform/logging/sink.ts": 2
     },
@@ -215,7 +215,7 @@
       },
       {
         "ccn": 17,
-        "lines": 98,
+        "lines": 101,
         "function": "startBroadcast",
         "file": "src/core/server/broadcast/screenBroadcastSignalingServer.ts"
       },
@@ -256,16 +256,16 @@
         "lines": 945
       },
       {
-        "file": "src/core/server/collaboration/collaborationRoomServer.ts",
-        "lines": 815
+        "file": "src/core/server/httpServer.ts",
+        "lines": 863
       },
       {
-        "file": "src/core/server/httpServer.ts",
-        "lines": 807
+        "file": "src/core/server/collaboration/collaborationRoomServer.ts",
+        "lines": 838
       },
       {
         "file": "src/core/export/exportManifest.ts",
-        "lines": 751
+        "lines": 768
       },
       {
         "file": "src/core/history/gitRepositoryService.ts",
@@ -276,16 +276,16 @@
         "lines": 647
       },
       {
+        "file": "src/core/server/broadcast/screenBroadcastSignalingServer.ts",
+        "lines": 629
+      },
+      {
         "file": "src/features/active-servers/views/handleServerActions.ts",
         "lines": 617
       },
       {
         "file": "src/core/server/analysis/analysisFeatureHost.ts",
-        "lines": 611
-      },
-      {
-        "file": "src/core/server/broadcast/screenBroadcastSignalingServer.ts",
-        "lines": 608
+        "lines": 612
       },
       {
         "file": "src/core/analysis/python/executePython.ts",

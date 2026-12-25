@@ -46,6 +46,8 @@ export function deviceOf(request: http.IncomingMessage, installationId = ''): De
     };
 }
 
+const isSameBrowser = (one: Device, other: Device): boolean => (!!one.id && one.id === other.id) || (!!one.installationId && one.installationId === other.installationId);
+
 export class ExpelledPeople {
     private readonly people: (ExpelledPerson & { readonly devices: readonly Device[] })[] = [];
     /** The cookies of who has been in the scene and was not expelled. */
@@ -69,6 +71,11 @@ export class ExpelledPeople {
 
     public expel(name: string, devices: readonly Device[]): void {
         devices.forEach(({ id }) => this.welcome.delete(id));
+        // Expelled again: written down once, or letting them back in would leave the other entry (#1341).
+        const known = this.people.findIndex((person) => person.devices.some((device) => devices.some((other) => isSameBrowser(device, other))));
+        if (known >= 0) {
+            this.people.splice(known, 1);
+        }
         this.people.push({ id: randomBytes(6).toString('hex'), name, devices });
         this.people.splice(0, this.people.length - MAX_EXPELLED);
     }
@@ -86,8 +93,7 @@ export class ExpelledPeople {
 
     public has(device: Device): boolean {
         const known = this.welcome.has(device.id);
-        return this.people.some(({ devices }) => devices.some((other) => (!!device.id && other.id === device.id)
-            || (!!device.installationId && other.installationId === device.installationId)
+        return this.people.some(({ devices }) => devices.some((other) => isSameBrowser(other, device)
             || (!known && other.address === device.address && other.agent === device.agent)));
     }
 

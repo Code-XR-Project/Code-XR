@@ -55,7 +55,7 @@ function addIdentifiers(target: Set<string>, text: string): void {
     }
 }
 
-type HunkScan = Pick<AgentTraceHunk, 'added' | 'removedAt' | 'addedDefs' | 'removedDefs'>;
+type HunkScan = Pick<AgentTraceHunk, 'added' | 'removedAt' | 'kept' | 'addedDefs' | 'removedDefs'>;
 
 /** An added line at `line`: extends the current run, notes a function it defines. */
 function scanAdded(text: string, line: number, added: Array<[number, number]>, defined: Array<[string, number]>): void {
@@ -73,21 +73,29 @@ function scanRemoved(text: string, line: number, removedAt: number[], removed: S
     if (name) { undefinedNames.push([name, line]); }
 }
 
+/** A line the edit left alone, `old` before it and `line` after it: extends the current run. */
+function scanKept(old: number, line: number, kept: Array<[number, number, number]>): void {
+    const last = kept[kept.length - 1];
+    if (last && last[0] + last[2] === old && last[1] + last[2] === line) { last[2] += 1; } else { kept.push([old, line, 1]); }
+}
+
 /** Walks a hunk's prefixed lines: runs of added lines and where removals happened (new numbering). */
-function scanHunkLines(lines: readonly string[], newStart: number, removed: Set<string>): HunkScan {
+function scanHunkLines(lines: readonly string[], oldStart: number, newStart: number, removed: Set<string>): HunkScan {
     const added: Array<[number, number]> = [];
     const removedAt: number[] = [];
     const defined: Array<[string, number]> = [];
     const undefinedNames: Array<[string, number]> = [];
+    const kept: Array<[number, number, number]> = [];
+    let old = oldStart;
     let line = newStart;
     for (const raw of lines) {
         const mark = raw.charAt(0);
-        if (mark === '-') { scanRemoved(raw.slice(1), line, removedAt, removed, undefinedNames); continue; }
+        if (mark === '-') { scanRemoved(raw.slice(1), line, removedAt, removed, undefinedNames); old += 1; continue; }
         if (mark === '\\') { continue; }
-        if (mark === '+') { scanAdded(raw.slice(1), line, added, defined); }
+        if (mark === '+') { scanAdded(raw.slice(1), line, added, defined); } else { scanKept(old, line, kept); old += 1; }
         line += 1;
     }
-    const result: HunkScan = { added, removedAt };
+    const result: HunkScan = { added, removedAt, kept };
     if (defined.length > 0) { result.addedDefs = defined; }
     if (undefinedNames.length > 0) { result.removedDefs = undefinedNames; }
     return result;
@@ -104,7 +112,7 @@ function patchHunk(raw: unknown, removed: Set<string>): AgentTraceHunk | null {
     const hunk: AgentTraceHunk = { oldStart, oldLines, newStart, newLines };
     if (Array.isArray(input.lines)) {
         const lines = input.lines.filter((line): line is string => typeof line === 'string');
-        Object.assign(hunk, scanHunkLines(lines, Math.max(1, newStart), removed));
+        Object.assign(hunk, scanHunkLines(lines, Math.max(1, oldStart), Math.max(1, newStart), removed));
     }
     return hunk;
 }

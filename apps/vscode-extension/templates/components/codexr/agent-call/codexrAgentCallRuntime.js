@@ -25,6 +25,8 @@
 
   let COMPONENT = 'codexr-agent-call';
   let POLL_MS = 250;
+  // A model that did not download is asked for again after this.
+  let FACE_RETRY_MS = 20000;
   // Pixels of a tile's picture per metre of screen: 960x540 for the whole panel.
   let PIXELS_PER_METRE = 200;
   let GAP = 0.06;
@@ -97,6 +99,7 @@
     // Characters, made once and reused: faces[0] is the main agent's, the rest go to whichever sub-agent needs one.
     faces: [],
     faceFailed: false,
+    faceRetryAt: 0,
     loading: false,
     // On the panel now: { key, name, caption, phase, color, face }.
     tiles: [],
@@ -496,7 +499,7 @@
   function loadFaces(wanted) {
     let T = three();
     let assets = root.CodeXRAvatarRuntime?.getAssetManager?.();
-    if (state.faces.length >= wanted || state.loading || state.faceFailed || !T?.GLTFLoader || !assets?.getState().available) { return; }
+    if (state.faces.length >= wanted || state.loading || Date.now() < state.faceRetryAt || !T?.GLTFLoader || !assets?.getState().available) { return; }
     state.loading = true;
     assets.load().then(function (url) {
       if (!url) { return null; }
@@ -506,6 +509,7 @@
       state.loading = false;
       if (!gltf) { return; }
       let face = buildFace(T, gltf);
+      state.faceFailed = false;
       if (!state.timer) { disposeFace(face); return; }
       // Out of step with the others.
       face.clock = state.faces.length * 1.7;
@@ -516,6 +520,8 @@
       // No face: the screen keeps its own "Share a screen" panel.
       state.loading = false;
       state.faceFailed = true;
+      // The network may come back: refresh() asks again after a while.
+      state.faceRetryAt = Date.now() + FACE_RETRY_MS;
       root.console?.warn?.('[CodeXR][AgentCall] The avatar could not be shown:', error?.message || error);
     });
   }
@@ -907,7 +913,7 @@
         robot: state.robot
       };
     },
-    __testing: { crewNow: crewNow, crewPhase: crewPhase, crewCaption: crewCaption, layoutTiles: layoutTiles, barOf: barOf, MAX_TILES: MAX_TILES, FAREWELL_MS: FAREWELL_MS, phaseOf: phaseOf, captionOf: captionOf, readPresence: readPresence, animateFace: animateFace, POSES: POSES, state: state, refresh: refresh, applyPreferences: applyPreferences, meet: meet, showGreeting: showGreeting }
+    __testing: { crewNow: crewNow, crewPhase: crewPhase, crewCaption: crewCaption, layoutTiles: layoutTiles, barOf: barOf, MAX_TILES: MAX_TILES, FAREWELL_MS: FAREWELL_MS, phaseOf: phaseOf, captionOf: captionOf, readPresence: readPresence, loadFaces: loadFaces, FACE_RETRY_MS: FACE_RETRY_MS, animateFace: animateFace, POSES: POSES, state: state, refresh: refresh, applyPreferences: applyPreferences, meet: meet, showGreeting: showGreeting }
   };
 
   if (root.document) {

@@ -82,6 +82,21 @@ test('absolute paths are taken out; relative paths, URLs and single segments sta
     }
 });
 
+test('an absolute path after a redirection, an operator or a flag is taken out too', () => {
+    for (const [text, expected] of [
+        ['npm test 2>/home/ana/err.log', 'npm test 2><path>/err.log'],
+        ['make&&/home/ana/run.sh', 'make&&<path>/run.sh'],
+        ['cat a|/home/ana/bin/x', 'cat a|<path>'],
+        ['cc -I/home/ana/include x.c', 'cc -I<path> x.c'],
+        ['curl -d @/home/ana/body.json', 'curl -d @<path>/body.json'],
+        ['Read “/home/ana/x.ts”', 'Read “<path>/x.ts”'],
+        ['ls src/**/x/y.ts', 'ls src/**/x/y.ts'],
+    ]) {
+        assert.equal(core.redactAbsolutePaths(text), expected);
+        assert.equal(share.redactAbsolutePaths(text), expected, `${text} (runtime)`);
+    }
+});
+
 test('the privacy pass empties the prompts and the title and redacts every path-carrying field', () => {
     const data = privateDataset();
     const clean = core.sanitizeReplayDataset(data);
@@ -277,6 +292,34 @@ test('the recorder goes idle -> recording -> stopping -> idle and hands over one
     // A late stop event of the finished recorder changes nothing.
     instances[0].onstop();
     assert.equal(files.length, 1);
+});
+
+test('a recording held while the tab is hidden leaves that time out of the video', () => {
+    const { FakeRecorder, instances } = mockMediaRecorder();
+    FakeRecorder.prototype.pause = function () { this.state = 'paused'; };
+    FakeRecorder.prototype.resume = function () { this.state = 'recording'; };
+    let clock = 1000;
+    const files = [];
+    const recorder = share.createReplayRecorder({ MediaRecorder: FakeRecorder, Blob: FakeBlob, now: () => clock, onFile: (file) => files.push(file) });
+    assert.equal(recorder.hold(true), false, 'nothing to hold');
+    recorder.start(fakeCanvas());
+    clock = 3000;
+    assert.equal(recorder.hold(true), true);
+    assert.equal(recorder.hold(true), false);
+    assert.equal(instances[0].state, 'paused');
+    clock = 9000;
+    assert.equal(recorder.getState().elapsedMs, 2000);
+    recorder.hold(false);
+    assert.equal(instances[0].state, 'recording');
+    clock = 10000;
+    assert.equal(recorder.getState().elapsedMs, 3000);
+    recorder.hold(true);
+    clock = 20000;
+    recorder.stop();
+    assert.equal(files[0].durationMs, 3000, 'stopped while held');
+    recorder.start(fakeCanvas());
+    clock = 21000;
+    assert.equal(recorder.getState().elapsedMs, 1000, 'the next one starts afresh');
 });
 
 test('the recorder reports what it cannot do instead of failing silently', () => {

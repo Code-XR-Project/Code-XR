@@ -200,7 +200,9 @@
         ) {
           state.broadcastStatus = snapshot.broadcastStatus;
         }
-        state.hasAudio = snapshot.hasAudio === true;
+        if (state.streamSourceType !== 'local') {
+          state.hasAudio = snapshot.hasAudio === true;
+        }
         const sharedBroadcast = normalizeBroadcastState(snapshot.broadcast);
         const previousBroadcasterPeerId = refs.broadcastState?.broadcasterPeerId || '';
         setSharedBroadcastState(sharedBroadcast);
@@ -250,6 +252,10 @@
         return true;
       } finally {
         state.suppressSharedPublish = false;
+        if (state.streamSourceType === 'local' && state.broadcastStatus === 'live' && snapshot.broadcast && !snapshot.broadcast.active) {
+          // The room counted this page as gone when its connection fell, and it goes on sharing (#1340).
+          publishSharedScreenState();
+        }
       }
     }
 

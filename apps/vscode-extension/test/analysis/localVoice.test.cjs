@@ -194,3 +194,21 @@ test('#1191 room handler: a sentence for the room reaches the others as audio on
     assert.deepEqual(guest.others, []);
     assert.ok(guest.sent.every((message) => message.payload.state === 'refused'));
 });
+
+test('#1302 a full disk ends the download with its reason: the process goes on', { skip: process.platform !== 'linux' && 'needs /dev/full' }, async () => {
+    const { downloadFile } = require('../../out/core/voice/localModelService.js');
+    const uncaught = [];
+    const note = (error) => uncaught.push(error.code);
+    process.on('uncaughtException', note);
+    try {
+        let pieces = 0;
+        const body = () => new ReadableStream({ pull(controller) { pieces += 1; if (pieces > 5) { controller.close(); } else { controller.enqueue(new Uint8Array(1 << 20)); } } });
+        const outcome = await Promise.race([
+            downloadFile(async () => new Response(body()), 'https://example.test/model', '/dev/full', () => undefined).then(() => 'done', (error) => error.code),
+            new Promise((resolve) => setTimeout(resolve, 1000, 'still waiting')),
+        ]);
+        assert.deepEqual([outcome, uncaught], ['ENOSPC', []]);
+    } finally {
+        process.off('uncaughtException', note);
+    }
+});

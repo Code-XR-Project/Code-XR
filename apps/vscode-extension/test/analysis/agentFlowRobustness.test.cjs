@@ -87,8 +87,8 @@ test('redirections are not files the command works on', () => {
     assert.deepEqual(did('cat src/a.ts 2> err.log'), { kind: 'read', paths: ['src/a.ts'] });
     assert.deepEqual(did('rm src/a.ts 2>/dev/null || true'), { kind: 'write', paths: ['src/a.ts'], deleted: ['src/a.ts'] });
     assert.deepEqual(did('grep -rn x src/ 2>&1 | head'), { kind: 'search', paths: ['src/'] });
-    assert.deepEqual(did('npm test > out/test.log 2>&1'), { kind: 'write', paths: ['out/test.log'] });
-    assert.deepEqual(did('npm test >out/test.log'), { kind: 'write', paths: ['out/test.log'] });
+    assert.deepEqual(did('npm test > out/test.log 2>&1'), { kind: 'execute', paths: ['out/test.log'] });
+    assert.deepEqual(did('npm run build >out/build.log'), { kind: 'write', paths: ['out/build.log'] });
     assert.deepEqual(did('npm run build >nul 2>nul'), RUN);
 });
 
@@ -200,7 +200,7 @@ test('a shell line that failed after doing part of its work keeps it', () => {
         called('t2', 'Bash', { command: 'npm test > out/test.log' }), answered('t2', 'Exit code 1', true),
     ]), [metric('src/a.ts')]);
     assert.equal(byPath(dataset, 'src/a.ts').deleted, true);
-    assert.equal(byPath(dataset, 'out/test.log').touches.writes, 1);
+    assert.equal(byPath(dataset, 'out/test.log').touches.executes, 1);
 });
 
 // ---- turns ---------------------------------------------------------------------

@@ -312,6 +312,7 @@ export function createCodexrApi(shell: IpcAdapter): CodeXRApi {
             onHostUi: (listener: (event: HostUiEvent) => void) => ipc.on(EXTENSION_IPC_EVENTS.extensionsHostUi, listener),
             documentEvents: (events: readonly DocumentEvent[]) => ipc.invoke(EXTENSION_IPC_CHANNELS.extensionsDocuments, events),
             provide: (request: ProvideRequest) => ipc.invoke(EXTENSION_IPC_CHANNELS.extensionsProvide, request),
+            cancelProvide: (requestId: number) => ipc.invoke(EXTENSION_IPC_CHANNELS.extensionsCancelProvide, requestId),
             view: (request: ViewRequest) => ipc.invoke(EXTENSION_IPC_CHANNELS.extensionsView, request),
             webview: (event: WebviewWorkbenchEvent) => ipc.invoke(EXTENSION_IPC_CHANNELS.extensionsWebview, event),
         }),

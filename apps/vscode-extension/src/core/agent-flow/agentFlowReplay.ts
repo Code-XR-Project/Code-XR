@@ -73,9 +73,10 @@ export function replayRejectionText(reason: ReplayRejection): string {
 
 // A path that starts at a root: `/home/me/x`, `C:\Users\me`, `~/x`,
 // `file:///x`, `\\server\share`. It must start a word (so `src/a.ts` and the
-// `//host` of a URL never match) and is only taken out when it has two
+// `//host` of a URL never match) or follow a redirection, an operator, a quote
+// or a one-letter flag (`2>/home/me/x`, `-I/home/me/x`), and is only taken out when it has two
 // segments or more.
-const ABSOLUTE_PATH = /(^|[\s"'`(\[{<=,;:])((?:file:\/\/)?(?:\\\\(?=[^\\/\s])|(?:~|[A-Za-z]:)?[\\/](?![\\/\s]))[^\s"'`<>|]*)/g;
+const ABSOLUTE_PATH = /(^|[\s"'`“”‘«(\[{<>=,;:&|@!]|(?<=^|\s)-[A-Za-z])((?:file:\/\/)?(?:\\\\(?=[^\\/\s])|(?:~|[A-Za-z]:)?[\\/](?![\\/\s]))[^\s"'`“”«»<>|]*)/g;
 // A folder name with a space in it (`C:\Users\Ana Lopez\Desktop`): the word
 // after the space carries on the path when a separator follows it.
 const PATH_CONTINUATION = /^ [^\s"'`<>|\\/]+[\\/][^\s"'`<>|]*/;

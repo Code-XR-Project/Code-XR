@@ -285,10 +285,20 @@
     return v.pin;
   }
 
+  /** A planet's card goes with its planet when the playhead is before its first call, and comes back with it. */
+  function syncPlanetCard(v, legend) {
+    var away = planetAway(v, legend?.station);
+    if (!legend || !!legend.away === away) { return; }
+    legend.away = away;
+    setNodeVisible(legend.wrap, !away);
+    if (away) { setLeader(legend.leader, null); }
+  }
+
   /** The values at the new playhead, the cards where they were. */
   function refreshLegends(v) {
     ['pinned', 'hover'].forEach(function (role) {
       var legend = v.legends?.[role];
+      syncPlanetCard(v, legend);
       if (legendShown(legend)) { fillLegend(legend, legendCards(v, legend, role === 'pinned')); }
     });
     layoutLegends(v);

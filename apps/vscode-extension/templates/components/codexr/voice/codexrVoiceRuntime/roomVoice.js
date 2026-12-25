@@ -146,7 +146,7 @@
     /** From a click, a key or a touch: the browser lets the page sound. */
     function wake() {
       var context = output()?.context;
-      if (context?.state === 'suspended') { context.resume().then(function () { setBlocked(false); }, function () { /* not yet */ }); }
+      if (soundTaken(context)) { context.resume().then(function () { setBlocked(false); }, function () { /* not yet */ }); }
     }
 
     function setBlocked(next) {
@@ -198,7 +198,8 @@
       var person = frame && people.get(frame.speaker);
       if (!person || !output()) { return; }
       var context = sound.context;
-      if (context.state === 'suspended') { setBlocked(true); return; }
+      if (soundTaken(context)) { setBlocked(true); return; }
+      setBlocked(false);
       voiceOf(person);
       place(person);
       var now = context.currentTime;
@@ -322,6 +323,8 @@
       /** A prompt to the AI began or ended. */
       promptChanged: function () { setPromptVolume(); if (state === 'on') { publish(); } changed(); },
       wake: wake,
+      /** #1300: the page is shown again after a call or another app took its sound. One that never sounded opens nothing. */
+      back: function () { deps.microphone.wake(); if (sound) { wake(); } },
       waiting: function () { return blocked; },
       /** How loud the others sound on this page now. */
       playedLevel: function () {

@@ -76,3 +76,69 @@ The agent protocol connection, Git, the extension host, language servers, search
 
 - The shadow repositories of the checkpoints are never cleaned: deleting them is deleting a way back, so it is a decision for the maintainer.
 - A regular expression that explodes on one file cannot be cancelled until that file ends.
+
+## Round 3
+
+### Bugs fixed
+
+| Issue | What the person saw | Test |
+|---|---|---|
+| #1351 | Saving a file that had been deleted on disk failed with an error, with no way to write it back | a real browser, before and after |
+| #1351 | Ctrl+S during an automatic save did nothing: what was typed meanwhile stayed unsaved | a real browser, before and after |
+| #1351 | Text could be put back to the version on disk just after it was saved; closing a tab during a save showed an error | a real browser, before and after |
+| #1352 | Stopping an agent while it waited for an answer left it waiting; "always allow" was forgotten within the turn | `agentsChat.test.ts` |
+| #1352 | A chat renamed or deleted while the agent answered lost its new name, or came back | `agentsChat.test.ts` |
+| #1353 | Automations lost runs that were due together, started themselves again after their own commit, or went silent behind a notification nobody closed | `automations.test.cjs`, `automations.test.ts` |
+| #1358 | The form of a new MCP server lost everything typed when another server answered | a real browser, before and after |
+| #1358 | Opening the changes of two files in a row left one comparison hidden under the other | a real browser, before and after |
+| #1358 | Changing folder while the tabs were being restored mixed the tabs of both folders | none: read in the code, not reproduced |
+
+### Numbers
+
+| What | Data | Before | After |
+|---|---|---|---|
+| Problems panel, per change (#1356) | 4,000 problems, open | 330 ms | 35 ms |
+| | 4,000 problems, closed | 63 ms | 17 ms |
+| Usage summary (#1352) | 20,000 calls | 3,385 ms | 22 ms |
+| Quick open, per key (#1359) | 50,000 files, "ser" | 300 ms | 58 ms |
+| Source Control, per change (#1359) | 6,000 changes, open | 661 ms | 74 ms |
+| | 6,000 changes, hidden | 308 ms | 30 ms |
+
+Quick open gives the same results in the same order: the old and the new code were compared on 200,000 random paths and 150 random folders.
+
+### Read and found right
+
+Settings and keyboard shortcuts, connectors and model providers, the chats column and the board, automations view, the viewers, the debugger, the language client, the debug console, Git marks in the editor.
+
+### Left as it is
+
+- The box of the commit message is emptied after a commit, also if something was typed while it ran.
+- Two automations that commit can start each other. The person sets them up, so it is noted and not changed.
+
+## Round 4: VS Code extensions in the IDE
+
+| Issue | Problem | Test |
+|---|---|---|
+| #1367 | Each file watcher of an extension read the whole project again, `node_modules` included; the first save of a file arrived as "created" | `folderWatch.test.ts` |
+| #1367 | The programs an extension brings lost their execute permission on Linux and macOS | `extensions.test.ts` |
+| #1367 | On Windows, removing or updating an extension in use failed half way | `extensions.test.ts`, with a deletion that fails |
+| #1367 | A mistake in the extensions' settings file made the next change write over all of it; with two windows, an extension lost what it stored in the other | `extensionHost.test.ts` |
+| #1367 | A command chosen while its extension was starting "did not exist", or never answered if the host ended | `extensionHost.test.ts`, `extensionHostRestart.test.ts` |
+| #1368 | An answer that the editor did not need any more was never cancelled in the extension | `extensionLanguages.test.ts` |
+| #1368 | Problems and "Go to definition" broke in files with `%` in their names | none: read in the code |
+| #1368 | An extension's tree lost the keyboard focus on each refresh, and a slow old answer replaced a newer one | a real browser, before and after |
+| #1368 | Output of the Node process that is not UTF-8 ended the reading of its log | a Rust test |
+
+### Numbers
+
+| What | Data | Before | After |
+|---|---|---|---|
+| Five file watchers of extensions (#1367) | 40,000 files | 1,650 ms blocked, 354 MB | 4 ms, 76 MB |
+| A context key with a tree open (#1368) | 2,000 rows, 600 commands | 104 ms | 7 ms |
+
+The watchers are ready about 0.4 s later in the background, with no pause over 11 ms.
+
+### Left as it is
+
+- `workspaceContains` looks through at most 20,000 entries at once when the folder opens.
+- An unreadable file of an extension's secrets counts as empty.

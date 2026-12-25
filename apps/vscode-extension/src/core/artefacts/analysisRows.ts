@@ -20,6 +20,11 @@ export function readArtefact(dir: string, name: string): unknown {
     }
 }
 
+/** When the analysis' data.json was written; undefined without one. */
+export function analysisMeasuredAt(dir: string): number | undefined {
+    return fs.statSync(path.join(dir, 'data.json'), { throwIfNoEntry: false })?.mtimeMs;
+}
+
 /** The rows of the analysis' data.json, one per file; none without an analysis. */
 export function readAnalysisRows(dir: string): JsonRecord[] {
     const rows = readArtefact(dir, 'data.json');

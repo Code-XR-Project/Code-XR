@@ -375,6 +375,8 @@
      *             `settled: false` while it is on its way somewhere
      *   everyMs, silenceMs
      *   onSilence() (optional) takes over, instead of only leading
+     *   mayLead() (optional) false while this page's playback is no measure for
+     *             the others (its tab is hidden, it is being filmed): it gives up the lead
      */
     function createSharedPlayback(options) {
       const everyMs = options.everyMs || 2000;
@@ -394,6 +396,10 @@
       function beat() {
         const now = options.read();
         if (!now) {
+          return;
+        }
+        if (options.mayLead?.() === false) {
+          leads = false;
           return;
         }
         if (!now.playing) {

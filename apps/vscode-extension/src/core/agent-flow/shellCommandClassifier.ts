@@ -6,6 +6,7 @@
  */
 import type { AgentStepKind } from './agentFlowModels';
 import { simpleCommands, type SimpleCommand } from './shellWords';
+import { separateTestLogs } from './testCommands';
 
 export interface ClassifiedCommand {
     kind: AgentStepKind;
@@ -185,12 +186,15 @@ interface FileEffects {
 }
 
 export function classifyShellCommand(command: string): ClassifiedCommand {
-    const commands = simpleCommands(command);
+    const { commands, logs } = separateTestLogs(simpleCommands(command));
+    const testLogs = unique(outputFiles(logs));
     const effects: FileEffects = { written: [], created: [], deleted: [] };
     for (const part of commands) { collectFileEffects(part, effects); }
     if (effects.written.length + effects.created.length + effects.deleted.length > 0) {
+        effects.written.push(...testLogs);
         return fileChange(effects);
     }
+    if (testLogs.length > 0) { return { kind: 'execute', paths: testLogs }; }
     const words = primaryCommand(commands);
     if (words.length === 0) {
         return { kind: 'execute', paths: [] };

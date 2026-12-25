@@ -99,6 +99,9 @@
         case 'viewer-join':
           void handleViewerJoin(message.viewerId || '');
           return;
+        case 'viewer-left':
+          closePeerConnection(message.viewerId || '');
+          return;
         // Relay control: the server routes viewers it knows peer-to-peer
         // cannot reach (see relayTransport.js).
         case 'relay-start':
@@ -349,6 +352,12 @@
 
       try {
         const stream = await requestCapture(intent);
+        if (isForeignBroadcastActive()) {
+          // Somebody else began to share while the list was open: the screen is theirs (#1308).
+          stream.getTracks().forEach((track) => track.stop());
+          updateStatus(`${getBroadcasterDisplayName()} ${refs.config.labels.screenBusy}`);
+          return;
+        }
         // The relay encoder reads the previous tracks: switching source left
         // it pumping an ended track and relay viewers frozen on the last
         // frame (COLLAB-SCREEN-3). Restart it on the new stream below.
@@ -393,6 +402,10 @@
           state.currentSourceLabel = previousLabel;
           setMode('broadcasting', previousLabel || refs.config.labels.idle);
           publishSharedScreenState();
+          return;
+        }
+        if (isForeignBroadcastActive()) {
+          // Somebody else began to share while the list was open: that picture stays (#1308).
           return;
         }
         state.currentSourceLabel = '';

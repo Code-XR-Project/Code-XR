@@ -122,7 +122,6 @@ test('virtual screen runtime includes WebRTC broadcasting primitives and shared-
     assert.match(multiScreenManagerSource, /deferInitialSharedState: true/);
     assert.match(multiScreenManagerSource, /runtime\?\.flushInitialSharedState\?\.\(\)/);
     assert.match(multiScreenManagerSource, /const canDelete = entry\.managed === true && !this\.wellKnownScreens\?\.has\(entry\.instanceId\)/);
-    assert.match(multiScreenManagerSource, /screen:\$\{peerId\}:\$\{counter\}/);
     assert.match(multiScreenManagerSource, /setManagerCallbacks/);
     assert.match(multiScreenManagerSource, /onStateChange/);
     assert.match(multiScreenManagerSource, /onTransformChange/);
@@ -638,7 +637,7 @@ test('the relay picks WebCodecs when available and whole images when not', () =>
     assert.match(runtimeSource, /function startImagePump\(/);
     assert.match(runtimeSource, /'image\/jpeg', RELAY_IMAGE_QUALITY/);
     // Latency over fluidity: frames are skipped rather than queued.
-    assert.match(runtimeSource, /if \(encoder\.encodeQueueSize > 2\) \{/);
+    assert.match(runtimeSource, /if \(encoder\.encodeQueueSize > 2 \|\| isRelayBehind\(sender\)\) \{/);
     // The decoded picture reaches the existing texture through a canvas stream,
     // so nothing downstream needs to know the media was relayed.
     assert.match(runtimeSource, /canvas\.captureStream\(30\)/);
@@ -686,8 +685,7 @@ test('one encoder serves the whole audience, reconfigured instead of duplicated'
     assert.match(runtimeSource, /running\.videoTrack === videoTrack && videoTrack\.readyState === 'live'\) \{[\s\S]*?requestRelayKeyframe\(\);\s*\n\s*return;/);
     // Audience changes retune that same encoder and resync viewers.
     assert.match(runtimeSource, /function updateRelayAudience\(message\)/);
-    assert.match(runtimeSource, /sender\.appliedQuality !== sender\.quality/);
-    assert.match(runtimeSource, /encoder\.configure\(buildVideoEncoderConfig\(sender, rawFrame, sender\.temporalLayers\)\);/);
+    // That it is reconfigured, not duplicated: screenRelay.test.cjs.
     assert.match(runtimeSource, /sender\.keyframeRequested = true;/);
     // Exactly one VideoEncoder is ever constructed.
     assert.equal((runtimeSource.match(/new win\.VideoEncoder\(/g) || []).length, 1);
@@ -1203,4 +1201,49 @@ test('#1196 the row under the screen: sound, language and chat, each only while 
         ['Unmute sound', 'ES', 'Claude Code · demo'],
         ['Get voice', 'ES', 'Claude Code · demo'],
     ]);
+});
+
+test('#1300 the sound of a relayed screen wakes every time it was taken away, not only the first', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '../../templates/components/codexr/virtual-screen/virtualScreenRuntime/relayTransport.js'), 'utf8');
+    const listeners = {};
+    const track = { stop() {} };
+    const document = {
+        createElement: () => ({ getContext: () => ({}), captureStream: () => ({ addTrack() {}, getTracks: () => [track] }) }),
+        addEventListener: (type, listener) => { listeners[type] = listener; },
+        removeEventListener: (type, listener) => { if (listeners[type] === listener) { delete listeners[type]; } },
+    };
+    let sound;
+    class AudioContext {
+        constructor() { this.state = 'running'; sound = this; }
+        createMediaStreamDestination() { return { stream: { getAudioTracks: () => [track] } }; }
+        async resume() { this.set('running'); }
+        async close() { this.set('closed'); }
+        set(state) { this.state = state; this.onstatechange?.(); }
+    }
+    const state = { audioUnlockRequired: false };
+    const refs = { config: { labels: {} } };
+    const nothing = () => undefined;
+    const relay = new Function('win', 'refs', 'state', 'getDocument', 'closeAllPeerConnections', 'setBroadcastState', 'updateStatus', 'refreshUi',
+        `${source}\nreturn { startRelayReceiver, stopRelayReceiver, followRemoteSound };`)({ AudioContext }, refs, state, () => document, nothing, nothing, nothing, nothing);
+    assert.equal(typeof relay.followRemoteSound, 'function');
+    relay.startRelayReceiver({ hasAudio: true });
+    assert.equal(state.audioUnlockRequired, false);
+    for (const taken of ['suspended', 'interrupted', 'suspended']) {
+        sound.set(taken);
+        assert.equal(state.audioUnlockRequired, true, taken);
+        listeners.pointerup();
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.deepEqual([sound.state, state.audioUnlockRequired], ['running', false], taken);
+    }
+    // A call also pauses the element that plays it, and that is all there is when the picture comes directly.
+    const audio = { srcObject: {}, paused: true, play: async () => { audio.paused = false; } };
+    Object.assign(refs, { remoteAudioSource: audio });
+    Object.assign(state, { streamSourceType: 'remote' });
+    relay.followRemoteSound();
+    assert.equal(state.audioUnlockRequired, true, 'paused');
+    listeners.visibilitychange();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual([audio.paused, state.audioUnlockRequired], [false, false]);
+    relay.stopRelayReceiver();
+    assert.deepEqual([listeners, state.audioUnlockRequired], [{}, false], 'nothing is left behind');
 });

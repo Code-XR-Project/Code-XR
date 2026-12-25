@@ -1,0 +1,161 @@
+/** The page that shares a screen: what it encodes for the viewers of other networks, and the direct connections it keeps. */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const PARTS = path.join(__dirname, '../../templates/components/codexr/virtual-screen/virtualScreenRuntime');
+const nothing = () => undefined;
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+/** One part of the runtime with stand-ins for what it takes from the others. */
+function part(name, returned, scope) {
+    const source = fs.readFileSync(path.join(PARTS, `${name}.js`), 'utf8');
+    return new Function(...Object.keys(scope), `${source}\nreturn { ${returned} };`)(...Object.values(scope));
+}
+
+/** A page that shares a source whose frames the test gives, one by one. */
+function sharingPage() {
+    const page = { encoders: 0, configured: [], encoded: [], now: 100000, socket: { readyState: 1, bufferedAmount: 0, send: nothing } };
+    let give = null;
+    class VideoEncoder {
+        constructor() { page.encoders += 1; this.state = 'unconfigured'; this.encodeQueueSize = 0; }
+        configure(config) { this.state = 'configured'; page.configured.push([config.width, config.height]); }
+        encode(frame, { keyFrame }) { page.encoded.push([frame.displayWidth, frame.displayHeight, keyFrame]); }
+        close() { this.state = 'closed'; }
+        static async isConfigSupported() { return { supported: true }; }
+    }
+    const win = {
+        VideoEncoder, VideoDecoder: class {}, WebSocket: { OPEN: 1 }, Date: { now: () => page.now },
+        MediaStreamTrackProcessor: class { constructor() { this.readable = { getReader: () => ({ read: () => new Promise((resolve) => { give = resolve; }), cancel: nothing }) }; } },
+    };
+    const state = { streamSourceType: 'local', stream: { getVideoTracks: () => [{ readyState: 'live' }], getAudioTracks: () => [] } };
+    const refs = { signalingSocket: page.socket, config: { labels: { broadcasting: '' } } };
+    const relay = part('relayTransport', 'startRelaySender, updateRelayAudience', { win, refs, state, updateStatus: nothing });
+    relay.startRelaySender({ relayViewerCount: 1 });
+    page.audience = (relayViewerCount) => relay.updateRelayAudience({ relayViewerCount });
+    page.frame = async (displayWidth, displayHeight) => {
+        page.now += 40;
+        give({ value: { displayWidth, displayHeight, timestamp: page.now * 1000, close: nothing }, done: false });
+        await settled();
+    };
+    return page;
+}
+
+test('#1305 a shared window that changes size keeps its shape', async () => {
+    const page = sharingPage();
+    await page.frame(1200, 600);
+    await page.frame(1200, 600);
+    await page.frame(500, 800);
+    await page.frame(500, 800);
+    assert.deepEqual(page.configured, [[1200, 600], [500, 800]]);
+    assert.deepEqual(page.encoded.map(([,, whole]) => whole), [true, false, true, false], 'whoever watches starts again from a whole picture');
+});
+
+test('more viewers change the quality of the one encoder there is', async () => {
+    const page = sharingPage();
+    await page.frame(1920, 1080);
+    page.audience(5);
+    await page.frame(1920, 1080);
+    await page.frame(1920, 1080);
+    assert.deepEqual([page.configured, page.encoders], [[[1280, 720], [960, 540]], 1]);
+});
+
+test('#1306 a connection that cannot carry the video skips frames instead of keeping them', async () => {
+    const page = sharingPage();
+    await page.frame(1280, 720);
+    page.socket.bufferedAmount = 120000;
+    await page.frame(1280, 720);
+    assert.equal(page.encoded.length, 2, 'one big picture on its way is not a slow connection');
+    page.audience(10);
+    await page.frame(1280, 720);
+    const sent = page.encoded.length;
+    await page.frame(1280, 720);
+    assert.equal(page.encoded.length, sent, 'for many viewers the video is lighter, and the same bytes are two seconds');
+    page.audience(1);
+    page.socket.bufferedAmount = 900000;
+    for (let index = 0; index < 5; index++) { await page.frame(1280, 720); }
+    assert.equal(page.encoded.length, sent);
+    page.socket.bufferedAmount = 0;
+    await page.frame(1280, 720);
+    assert.equal(page.encoded.length, sent + 1, 'it goes on as soon as it is sent');
+});
+
+test('#1307 the page that shares lets go of the direct connections of who left', () => {
+    const made = [];
+    const win = { RTCPeerConnection: class { constructor() { made.push(this); this.connectionState = 'connecting'; } close() { this.closed = true; } } };
+    const refs = { config: {}, peerConnections: new Map() };
+    const { createPeerConnection } = part('webrtcPeers', 'createPeerConnection', { win, refs, state: { streamSourceType: 'local' } });
+    for (const viewer of ['stays', 'drops', 'leaves']) { createPeerConnection(viewer, 'sender'); }
+    [['connected', 0], ['disconnected', 1], ['failed', 2]].forEach(([state, at]) => { made[at].connectionState = state; made[at].onconnectionstatechange?.(); });
+    assert.deepEqual([...refs.peerConnections.keys()], ['stays', 'drops']);
+    assert.equal(made[2].closed, true);
+});
+
+test('#1308 giving up on sharing leaves the screen somebody else began to share meanwhile', async () => {
+    const calls = [];
+    const live = { active: true, broadcasterPeerId: 'ana', hasAudio: true, sourceKind: 'screen' };
+    const state = { stream: null, streamSourceType: null, hasAudio: false };
+    const refs = { broadcastState: { active: false }, config: { virtualScreenSupportsLocalCapture: true, labels: {} } };
+    const { startCapture } = part('signalingAndRemote', 'startCapture', {
+        refs, state, win: {}, SOURCE_MESSAGES: { screen: { pending: 'choose' } },
+        isForeignBroadcastActive: () => refs.broadcastState.active,
+        showChrome: nothing, classifyCaptureError: () => 'cancelled',
+        requestCapture: async () => {
+            // The list of screens is open while Ana's picture arrives.
+            Object.assign(state, { stream: {}, streamSourceType: 'remote', hasAudio: true });
+            refs.broadcastState = live;
+            throw new Error('cancelled');
+        },
+        setMode: (mode) => calls.push(mode), setSharedBroadcastState: (next) => { refs.broadcastState = next; }, publishSharedScreenState: () => calls.push('published'),
+    });
+    await startCapture('screen');
+    assert.deepEqual([calls, refs.broadcastState, state.hasAudio], [['idle'], live, true]);
+});
+
+test('#1307 the server says who left: their connection goes at once', () => {
+    const closed = [];
+    const { handleSignalMessage } = part('signalingAndRemote', 'handleSignalMessage', { refs: {}, state: {}, win: {}, closePeerConnection: (id) => closed.push(id) });
+    handleSignalMessage({ type: 'viewer-left', viewerId: 'ana' });
+    assert.deepEqual(closed, ['ana']);
+});
+
+test('#1308 who chose a window after somebody else began to share does not take the screen', async () => {
+    const calls = [];
+    let stopped = 0;
+    const live = { active: true, broadcasterPeerId: 'ana' };
+    const refs = { broadcastState: { active: false }, config: { virtualScreenSupportsLocalCapture: true, labels: { screenBusy: 'is sharing' } } };
+    const { startCapture } = part('signalingAndRemote', 'startCapture', {
+        refs, state: { stream: null }, win: {}, SOURCE_MESSAGES: { screen: { pending: 'choose' } },
+        isForeignBroadcastActive: () => refs.broadcastState.active, getBroadcasterDisplayName: () => 'Ana',
+        showChrome: nothing, setMode: nothing, updateStatus: (text) => calls.push(text),
+        requestCapture: async () => { refs.broadcastState = live; return { getTracks: () => [{ stop: () => { stopped += 1; } }] }; },
+        setSharedBroadcastState: (next) => { refs.broadcastState = next; }, publishSharedScreenState: () => calls.push('published'),
+    });
+    await startCapture('screen');
+    assert.deepEqual([calls, refs.broadcastState, stopped], [['Ana is sharing'], live, 1]);
+});
+
+test('#1315 the picture keeps its proportions inside the screen', () => {
+    const refs = { videoSource: { videoWidth: 500, videoHeight: 1000 } };
+    const { fitPicture } = part('visibilityAndLayout', 'fitPicture', { refs });
+    assert.deepEqual(fitPicture(1.6, 0.9), { width: 0.45, height: 0.9 });
+    refs.videoSource = { videoWidth: 3000, videoHeight: 1000 };
+    assert.deepEqual(fitPicture(3, 2), { width: 3, height: 1 });
+    refs.videoSource = { videoWidth: 0 };
+    assert.deepEqual(fitPicture(3, 2), { width: 3, height: 2 }, 'nothing is shared yet');
+});
+
+test('#1340 the page that goes on sharing says so when the room had counted it as gone', () => {
+    const published = [];
+    const state = { streamSourceType: 'local', broadcastRole: 'sender', broadcastStatus: 'live', hasAudio: true };
+    const refs = { config: { labels: {} }, broadcastState: {}, managerCallbacks: { onStateChange: (shared) => published.push(shared) } };
+    const { applySharedScreenState } = part('sharedState', 'applySharedScreenState', {
+        refs, state, normalizeBroadcastState: (broadcast) => ({ ...broadcast }), ensureFaceCameraLoop: nothing, layout: nothing, refreshUi: nothing,
+        isFixedContent: () => false, getOwnPeerId: () => 'me', getOwnerPeerId: nothing, getScreenId: () => 'main', getDisplayName: () => 'main', cloneVector: nothing, updateStatus: nothing,
+    });
+    applySharedScreenState({ broadcast: { active: false, broadcasterPeerId: '' }, hasAudio: false, broadcastStatus: 'idle' });
+    assert.deepEqual(published.map(({ broadcast, hasAudio }) => [broadcast.active, broadcast.broadcasterPeerId, hasAudio]), [[true, 'me', true]]);
+    applySharedScreenState({ broadcast: published[0].broadcast, hasAudio: true, broadcastStatus: 'live' });
+    assert.equal(published.length, 1, 'once');
+});

@@ -337,6 +337,8 @@ export interface ExtensionsApi {
     documentEvents(events: readonly DocumentEvent[]): Promise<void>;
     /** #260: asks an extension's language feature provider; the answer is plain data (extensionLanguageProtocol.ts). */
     provide(request: ProvideRequest): Promise<unknown>;
+    /** The answer to the request with this `requestId` is not needed any more. */
+    cancelProvide(requestId: number): Promise<void>;
     /** #261: the extensions' views (tree children, clicks, menu commands, visibility); see extensionViewsProtocol.ts. */
     view(request: ViewRequest): Promise<unknown>;
     /** #261: what a webview did (a message, closing, its visibility, a `command:` link); see extensionWebviewProtocol.ts. */
@@ -369,6 +371,7 @@ export const EXTENSION_IPC_CHANNELS = {
     extensionsHostReply: 'codexr:extensions:host-reply',
     extensionsDocuments: 'codexr:extensions:documents',
     extensionsProvide: 'codexr:extensions:provide',
+    extensionsCancelProvide: 'codexr:extensions:cancelProvide',
     extensionsView: 'codexr:extensions:view',
     extensionsWebview: 'codexr:extensions:webview',
 } as const;

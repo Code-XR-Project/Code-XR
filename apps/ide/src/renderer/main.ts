@@ -440,7 +440,13 @@ function switchTabsFolder(root: string | null): void {
             return;
         }
         void editorGroup().then(async (group) => {
+            if (workspaceRoot !== root) {
+                return;
+            }
             await group.restore(saved);
+            if (workspaceRoot !== root) {
+                return; // Another folder opened meanwhile: its tabs are not this one's.
+            }
             sessionRoot = root;
             saveSession();
         });

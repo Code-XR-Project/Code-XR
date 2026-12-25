@@ -35,7 +35,8 @@ function launcher(overrides = {}, root = ROOT) {
         status: async () => ({ pythonReady: true, scene: SCENE, servedHere: true, viewers: 1, agentFlow: { summary: 'Agent Flow: following this chat.' }, headset }),
         fileMetrics: does('fileMetrics', RECORDS),
         functionsOf: does('functionsOf', [{ name: 'pay', lineStart: 3, lineEnd: 9, lineCount: 7, complexity: 4, parameters: 1 }]),
-        currentSettings: () => settings,
+        hasOtherOwner: () => false, currentSettings: () => settings,
+        made: async () => {}, chatNow: (sessionId) => sessionId,
         applySettings: async (given) => { calls.push(['applySettings', given]); settings = given; headset = given.network ? headset : null; },
         keepTurns: () => {}, promptSent: async () => {}, forgetTurns: () => {},
         turn: does('turn', { turn: { prompt: 'fix it', files: [], unmeasured: [], complete: true }, deltas: [] }),
@@ -46,7 +47,7 @@ function launcher(overrides = {}, root = ROOT) {
         exportScene: async (folder) => { calls.push(['exportScene', folder]); return folder; },
         stopScene: does('stopScene', { stopped: true, url: SCENE.url, servedBy: 'this' }),
         shareDownload: async () => null,
-        replaceOther: async () => {}, stopSharing: async () => false,
+        takePlace: async () => true, stopSharing: async () => false,
         ...overrides,
     };
     const run = createLauncher({ root, runtime });
@@ -83,9 +84,9 @@ test('/code-xr opens what the settings say: the first view, and the browser or o
     const opened = async (settings) => {
         const calls = [];
         const runtime = {
-            currentSettings: () => ({ ...DEFAULT_KIT_SETTINGS, ...settings }), keepTurns: () => {},
+            hasOtherOwner: () => false, currentSettings: () => ({ ...DEFAULT_KIT_SETTINGS, ...settings }), keepTurns: () => {},
             openScene: async (options) => { calls.push(options); return { ...SCENE, opened: options.open }; },
-            followWhenStarted: () => calls.push('waits for the chat'),
+            chatNow: (sessionId) => sessionId, followWhenStarted: () => calls.push('waits for the chat'),
             openForHeadset: async () => HEADSET,
         };
         await createLauncher({ root: repository, runtime, voiceMailbox })({ args: '', sessionId: 'chat-1', confirmed: false });
@@ -158,7 +159,7 @@ test('/code-xr opens the network too, unless it is off or there is none (#1181)'
     const repository = fs.mkdtempSync(path.join(os.tmpdir(), 'codexr-lan-'));
     t.after(() => fs.rmSync(repository, { recursive: true, force: true }));
     fs.mkdirSync(path.join(repository, '.git'));
-    const scene = { openScene: async () => ({ ...SCENE, opened: true }), followWhenStarted: () => {} };
+    const scene = { openScene: async () => ({ ...SCENE, opened: true }), chatNow: (sessionId) => sessionId, followWhenStarted: () => {} };
     const { run, calls } = launcher(scene, repository);
     const voice = { sessionId: null };
     const opened = await run('', voice);
@@ -217,6 +218,12 @@ test('hotspots: complexity times recent commits; the complexity alone when nothi
     assert.deepEqual(order(hotspotsText(RECORDS)), ['src/cart.py', 'src/api.py', 'cart.py'], 'a file without commits is no hotspot; the last line is the hint');
     assert.deepEqual(order(hotspotsText(RECORDS.map((record) => ({ ...record, recentCommits: 0 })))), ['src/api.py', 'src/cart.py', 'lib/api.py']);
     assert.match(hotspotsText([]), /^No hotspot/);
+    // The command it names has to work (#1330).
+    const twins = ['src/a/index.ts', 'src/b/index.ts'].map((relativePath) => ({ ...RECORDS[0], relativePath }));
+    const typed = /focus (.+)$/.exec(hotspotsText(twins))[1];
+    assert.equal(matchFile(twins, typed, '/p').record, twins[0]);
+    const other = [{ ...RECORDS[0], relativePath: 'src/index.ts' }, { ...RECORDS[0], relativePath: 'index.ts', maxComplexity: 1 }];
+    assert.match(hotspotsText(other), /focus src\/index\.ts$/, 'its name alone is another file');
 });
 
 test('a file is found by its path, absolute or not, or by the end of it', () => {
@@ -301,7 +308,7 @@ test('what a turn did, in words', () => {
     assert.match(text, /4 -> 7 \(\+3\) {2}10 -> 14 \(\+4\) {2}1 -> 2 \(\+1\) {2}src\/a\.py/);
     assert.match(text, /pay\(\) in a\.py: CCN 4 -> 6 \(\+2\)/);
     assert.match(text, /Not measured .+shell command\): README\.md, src\/shell\.py\.\nThis turn is older than the first \/code-xr here/);
-    assert.match(turnText({ ...turn, complete: true }, deltas, 2), /^The turn before last \("fix it"\).+Not measured \(not source code\): README\.md, src\/shell\.py\.$/s);
+    assert.match(turnText({ ...turn, complete: true }, deltas, 2), /^The turn before last \("fix it"\).+Not measured \(not source code, or too big\): README\.md, src\/shell\.py\.$/s);
     assert.equal(turnText({ prompt: '', unmeasured: [], complete: true }, []), 'Last turn: no file changed.');
 });
 

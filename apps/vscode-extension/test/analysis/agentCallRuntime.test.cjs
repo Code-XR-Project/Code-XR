@@ -60,6 +60,26 @@ test('the caption names the phase, or how to talk, in the language of the voice'
     assert.equal(captionOf('idle', { lang: 'en', agent, muted: true }), 'Hold V to talk');
 });
 
+test('an avatar that did not download is asked for again after a while, not never', async () => {
+    let asked = 0;
+    let at = 1000;
+    const runtime = load({
+        Date: { now: () => at },
+        console: { warn() {} },
+        AFRAME: { THREE: { GLTFLoader: class {} } },
+        CodeXRAvatarRuntime: { getAssetManager: () => ({ getState: () => ({ available: true }), load: async () => { asked += 1; throw new Error('offline'); } }) },
+    });
+    const { loadFaces, FACE_RETRY_MS } = runtime.__testing;
+    const ask = async () => { loadFaces(1); await new Promise((resolve) => setImmediate(resolve)); };
+    await ask();
+    await ask();
+    assert.equal(asked, 1, 'not at every look');
+    assert.equal(runtime.getState().faceFailed, true);
+    at += FACE_RETRY_MS;
+    await ask();
+    assert.equal(asked, 2);
+});
+
 function fakeFace() {
     const quaternion = () => { const q = { invert: () => q, copy: () => q, multiply: () => q, setFromEuler: () => q }; return q; };
     return {

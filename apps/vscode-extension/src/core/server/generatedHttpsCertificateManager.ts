@@ -1,7 +1,9 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { X509Certificate } from 'crypto';
+import { X509Certificate, createPrivateKey } from 'crypto';
+import { replaceFile } from '../common/replaceFile';
+import { KeyedSerialQueue } from '../common/serialTasks';
 import type { GlobalStorageContext } from '../host/hostPaths';
 import { generate as generateSelfSigned } from 'selfsigned';
 
@@ -30,18 +32,22 @@ const METADATA_FILENAME = 'metadata.json';
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const CERTIFICATE_VALIDITY_DAYS = 365;
 
+/** The certificate and its key are two files: one caller at a time looks at them or makes them (#1313). */
+const pairs = new KeyedSerialQueue<string>();
+/** Another process (the IDE, the Agent Kit) may write its own pair at the same time; then it is looked at again. */
+const PAIR_ATTEMPTS = 3;
+
 export class GeneratedHttpsCertificateManager {
     constructor(private readonly context: CertificateStorageContext) {}
 
     public async ensureDefaultCertificatePair(): Promise<GeneratedHttpsCertificatePaths> {
         const paths = this.getDefaultCertificatePaths();
-        await fs.promises.mkdir(path.dirname(paths.certPath), { recursive: true });
-
-        if (await this.hasReusableCertificatePair(paths)) {
+        return pairs.run(paths.certPath, async () => {
+            for (let attempt = 0; attempt < PAIR_ATTEMPTS && !(await this.hasReusableCertificatePair(paths)); attempt += 1) {
+                await this.generateCertificatePair(paths);
+            }
             return paths;
-        }
-
-        return this.generateCertificatePair(paths);
+        });
     }
 
     public getDefaultCertificatePaths(): GeneratedHttpsCertificatePaths {
@@ -67,6 +73,9 @@ export class GeneratedHttpsCertificateManager {
             }
 
             const certificate = new X509Certificate(certPem);
+            if (!certificate.checkPrivateKey(createPrivateKey(keyPem))) {
+                return false;
+            }
             const expiresAt = new Date(certificate.validTo);
             if (Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() <= Date.now()) {
                 return false;
@@ -85,7 +94,7 @@ export class GeneratedHttpsCertificateManager {
         }
     }
 
-    private async generateCertificatePair(paths: GeneratedHttpsCertificatePaths): Promise<GeneratedHttpsCertificatePaths> {
+    private async generateCertificatePair(paths: GeneratedHttpsCertificatePaths): Promise<void> {
         const sanDnsNames = this.getDefaultDnsNames();
         const sanIpAddresses = this.getDefaultIpAddresses();
         const notBeforeDate = new Date();
@@ -126,14 +135,11 @@ export class GeneratedHttpsCertificateManager {
             },
         );
 
-        await fs.promises.writeFile(paths.certPath, generated.cert, 'utf8');
-        await fs.promises.writeFile(paths.keyPath, generated.private, 'utf8');
-        await this.applyBestEffortPermissions(paths.certPath, paths.keyPath);
+        await replaceFile(paths.keyPath, generated.private, { mode: 0o600 });
+        await replaceFile(paths.certPath, generated.cert, { mode: 0o644 });
 
         const certificate = new X509Certificate(generated.cert);
         await this.writeMetadata(paths.metadataPath, this.buildMetadata(certificate, sanDnsNames, sanIpAddresses));
-
-        return paths;
     }
 
     private getDefaultDnsNames(): string[] {
@@ -175,25 +181,7 @@ export class GeneratedHttpsCertificateManager {
     }
 
     private async writeMetadata(metadataPath: string, metadata: GeneratedHttpsCertificateMetadata): Promise<void> {
-        await fs.promises.writeFile(metadataPath, JSON.stringify(metadata, null, 2), 'utf8');
-    }
-
-    private async applyBestEffortPermissions(certPath: string, keyPath: string): Promise<void> {
-        if (process.platform === 'win32') {
-            return;
-        }
-
-        try {
-            await fs.promises.chmod(certPath, 0o644);
-        } catch {
-            // Best effort only.
-        }
-
-        try {
-            await fs.promises.chmod(keyPath, 0o600);
-        } catch {
-            // Best effort only.
-        }
+        await replaceFile(metadataPath, JSON.stringify(metadata, null, 2));
     }
 
     private isValidCertificatePem(certPem: string): boolean {

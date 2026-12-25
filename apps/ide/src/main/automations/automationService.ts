@@ -62,6 +62,8 @@ interface Project {
     readonly engine: AutomationEngine;
     readonly windows: Set<AutomationWindow>;
     watcher: HeadWatcher | null;
+    /** The last HEAD move handed to the engine (measuring its commit takes a while). */
+    move: Promise<void>;
     git: boolean;
     /** The project's last known dependency cycles (the "before" of the next commit). */
     cycles: string[][] | null;
@@ -261,6 +263,7 @@ export class AutomationService {
             store,
             windows,
             watcher: null,
+            move: Promise.resolve(),
             git: false,
             cycles: readCycles(store.get('cycles')),
             measuringCycles: false,
@@ -326,6 +329,9 @@ export class AutomationService {
         onChat(sessionId);
         // Awaits the whole turn, permissions included: the person answers them in the chat.
         await window.chats.prompt(sessionId, request.prompt);
+        // A commit the agent has just made belongs to this run: seen after it, it would start the next one, for ever.
+        await project.watcher?.poll();
+        await project.move;
         return outcomeOf(await window.chats.get(sessionId));
     }
 
@@ -381,7 +387,9 @@ export class AutomationService {
             root: project.root,
             git: this.options.git,
             intervalMs: this.options.headIntervalMs ?? 3000,
-            onMove: (event) => void this.headMoved(project, event),
+            onMove: (event) => {
+                project.move = this.headMoved(project, event);
+            },
             log: (line) => this.options.log?.(line),
         });
         project.watcher = watcher;

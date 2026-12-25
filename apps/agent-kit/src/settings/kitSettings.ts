@@ -301,5 +301,7 @@ export function userConfigManifest(): Record<string, Record<string, unknown>> {
 /** `env` of the server in .mcp.json. */
 export const serverEnvironment = (): Record<string, string> => Object.fromEntries(KIT_SETTINGS.map(({ key }) => [settingVariable(key), `\${user_config.${key}}`]));
 
+export const sameSettings = (a: KitSettings, b: KitSettings): boolean => JSON.stringify(a) === JSON.stringify(b);
+
 /** The values a scene is made with: when they change, the open one is out of date. */
 export const launchFingerprint = (settings: KitSettings): string => JSON.stringify(KIT_SETTINGS.filter((setting) => setting.applies === 'launch').map(({ key }) => settings[key]));

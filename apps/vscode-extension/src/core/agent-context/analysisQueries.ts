@@ -35,6 +35,8 @@ import { agentTurnsReport, readAgentFlowDataset, readSceneSelection, sceneSelect
 export interface QuerySources {
     /** The project's per-function metrics, or null while they are not measured. */
     functions?(): Promise<FunctionsSnapshot | null>;
+    /** The chat that asks (CodexrMcpOptions.chat). */
+    chat?(): string | null;
 }
 
 export interface QueryParameter {
@@ -362,8 +364,8 @@ export const ALL_ANALYSIS_QUERIES: readonly AnalysisQuery[] = [
         },
         bare: true,
         summary: (args) => (args['turn'] ? `what turn ${String(args['turn'])} changed` : 'what the last turns changed'),
-        async run(args, root) {
-            return clip(agentTurnsReport(await readAgentFlowDataset(root), limitArg(args, 5, 30), numberArg(args, 'turn')));
+        async run(args, root, sources) {
+            return clip(agentTurnsReport(await readAgentFlowDataset(root), limitArg(args, 5, 30), numberArg(args, 'turn'), undefined, sources?.chat?.() ?? null));
         },
     },
 ];

@@ -74,4 +74,23 @@ describe('restarting the extension host', () => {
         await manager.stop(contents.id);
         assert.equal(events.at(-1), 'providersReset', 'without a new host the providers go');
     });
+
+    it('tells the caller of a command that the host ended while it started, instead of never answering', async () => {
+        const dying = path.join(base, 'dying.cjs');
+        fs.writeFileSync(dying, 'process.on("message", () => setTimeout(() => process.exit(3), 200));');
+        const contents = fakeContents([]);
+        const extension = { location: base, manifest: { id: 'a.b', main: 'index.js', raw: {}, activationEvents: [], contributes: {}, extensionDependencies: [] } };
+        const service = {
+            store: { root: base }, setActivationSource: () => undefined, onDidChange: () => undefined, enabled: () => [extension], mayRun: () => true, notify: () => undefined,
+        } as unknown as ExtensionsService;
+        const manager = new ExtensionHostManager({ service, hostScript: dying, isDevelopment: false });
+        const calls = new Map<string, (...args: unknown[]) => unknown>();
+        manager.register(((channel: string, handler: (event: unknown, ...args: unknown[]) => unknown) => {
+            calls.set(channel, (...args) => handler({ sender: contents }, ...args));
+        }) as unknown as IpcHandle);
+        const started = calls.get(EXTENSION_IPC_CHANNELS.extensionsHostReady)?.();
+        await assert.rejects(async () => calls.get(EXTENSION_IPC_CHANNELS.extensionsExecuteCommand)?.('a.command', []), /extension host/);
+        await started;
+        await manager.stop(contents.id);
+    });
 });

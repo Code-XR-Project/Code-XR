@@ -1,4 +1,5 @@
 import * as fs from 'node:fs';
+import * as net from 'node:net';
 import { isProcessAlive } from '@codexr/core/agent-flow/claudeCodeSessionRegistry';
 import { replaceFile } from '@codexr/core/common/replaceFile';
 
@@ -31,6 +32,8 @@ export interface SceneProcessRecord {
     readonly url: string;
     readonly pid: number;
     readonly owner?: SceneOwner;
+    /** Where the project's other chats ask for the scene (sceneLink.ts). */
+    readonly link?: { readonly path: string };
 }
 
 export interface StopProcessResult {
@@ -46,6 +49,45 @@ export interface ProcessOps {
     alive(pid: number): boolean;
     signal(pid: number, signal: NodeJS.Signals): void;
     sleep(ms: number): Promise<void>;
+    /** Whether the scene of a record is still there (`sceneAnswers`). */
+    answers(record: SceneProcessRecord): Promise<boolean>;
+}
+
+/** A connection on this computer takes a few ms, also to a busy process; Windows takes 2 s to refuse one. */
+const CONNECT_MS = 400;
+
+function connects(to: net.NetConnectOpts): Promise<boolean> {
+    return new Promise((resolve) => {
+        const socket = net.connect(to);
+        const done = (answer: boolean): void => {
+            clearTimeout(timer);
+            socket.destroy();
+            resolve(answer);
+        };
+        // After what already arrived: this process may have been busy all that time.
+        const timer = setTimeout(() => setImmediate(() => done(false)), CONNECT_MS);
+        socket.once('connect', () => done(true));
+        socket.once('error', () => done(false));
+    });
+}
+
+/** Whether a process listens at a link's address (sceneLink.ts), also a busy or suspended one. */
+export const linkIsAttended = (link: { readonly path: string }): Promise<boolean> => connects({ path: link.path });
+
+/** Whether something listens at a scene's address. */
+export async function servesPage(url: string): Promise<boolean> {
+    const address = URL.canParse(url) ? new URL(url) : null;
+    return !!address?.port && connects({ host: address.hostname, port: Number(address.port) });
+}
+
+/**
+ * Whether the scene of a record is still there. Its process number is not
+ * enough: a killed process leaves its record behind, and the system gives the
+ * number to another program (#1260). The link's address was only ever that
+ * process'; a record from before the link has the scene's port.
+ */
+export async function sceneAnswers(record: Pick<SceneProcessRecord, 'link'> & { readonly url?: string }): Promise<boolean> {
+    return record.link ? linkIsAttended(record.link) : !!record.url && servesPage(record.url);
 }
 
 export const SYSTEM_PROCESS_OPS: ProcessOps = {
@@ -54,6 +96,7 @@ export const SYSTEM_PROCESS_OPS: ProcessOps = {
         process.kill(pid, signal);
     },
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    answers: sceneAnswers,
 };
 
 /**
@@ -84,7 +127,7 @@ export function readRawSceneRecord(sceneFile: string): SceneProcessRecord | null
 }
 
 /** Writes the scene record, only for this user to read: it says how to talk to the scene. The project's other chats never find it half written. */
-export async function writeSceneRecord(sceneFile: string, record: SceneProcessRecord): Promise<void> {
+export async function writeSceneRecord(sceneFile: string, record: Partial<SceneProcessRecord>): Promise<void> {
     await replaceFile(sceneFile, JSON.stringify(record, null, 2), { mode: 0o600 });
 }
 
@@ -92,7 +135,7 @@ export async function writeSceneRecord(sceneFile: string, record: SceneProcessRe
  * Stops the process serving the project's scene: SIGTERM, then waits up to
  * `timeoutMs` for it to exit, then SIGKILL. `selfPid` is never signalled (the
  * caller stops its own scene in-process). A record left by a process that is
- * already gone is removed.
+ * already gone is removed, also when its number is now another program's.
  */
 export async function stopSceneProcess(
     sceneFile: string,
@@ -112,7 +155,7 @@ export async function stopSceneProcess(
     if (!record || record.pid === options.selfPid || (options.accept && !options.accept(record))) {
         return none;
     }
-    if (!ops.alive(record.pid)) {
+    if (!ops.alive(record.pid) || !await ops.answers(record)) {
         fs.rmSync(sceneFile, { force: true });
         return none;
     }

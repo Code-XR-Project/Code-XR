@@ -20,6 +20,8 @@ export interface BroadcastClient {
     role: BroadcastRole;
     hasAudio: boolean;
     scope: BroadcastClientScope;
+    /** Whose device it is; '' when nothing tells. */
+    deviceId: string;
 }
 
 export interface BroadcastScreenState {

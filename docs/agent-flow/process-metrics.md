@@ -93,11 +93,11 @@ prompt and the first step.
 | `tool` | text | The agent's own tool name (`Read`, `Edit`, `Bash`, `shell`...). |
 | `status` | category | `done`, `failed`; `running`/`pending` only in a live session. |
 | `start_ms` | ms | Session start to the step's start. |
-| `duration_ms` | ms | Step start to **the same actor's next step in the same turn**, or to the turn's end for the actor's last step. Empty while the turn is open. It is the time the step held its actor (the tool's run plus the agent's thinking before its next move): sources do not report tool end times consistently, so the next action is the one boundary every source has. |
+| `duration_ms` | ms | Step start to **the same actor's next step in the same turn**, or to the turn's end for the actor's last step. Empty while the turn is open. A permission wait ends when the person answers; what is left until the next step is added to the step that asked. It is the time the step held its actor (the tool's run plus the agent's thinking before its next move): sources do not report tool end times consistently, so the next action is the one boundary every source has. |
 | `files`, `file_count` | paths, count | The step's files, relative, `;`-separated. |
-| `lines_added`, `lines_removed` | lines | A write's diff counts, when the source states them. |
+| `lines_added`, `lines_removed` | lines | A write's diff counts, when the source states them. An IDE chat's diff carries the text around the change (up to the whole file): only the lines that differ count. |
 | `exit_code` | number | A shell step's exit code, when reported. |
-| `is_test` | 0/1 | 1 for an execute step whose command runs tests: `npm/pnpm/yarn/bun test`, `npm run test*`, `jest`, `vitest`, `mocha`, `pytest`, `python -m pytest/unittest`, `go/cargo/dotnet/mvn/mix/swift/deno test`, `gradle(w) test/check`, `node --test`, `make test/check`, `npx jest/vitest/mocha/playwright test`, `phpunit`, `rspec`, `ctest`, `tox`, `nox`, also behind `uv run`, `poetry run`, `docker exec`, `cross-env`, `c8`, `xvfb-run` and the like (`testCommands.ts`). An IDE chat's execute step is classified from its title, which is the command. |
+| `is_test` | 0/1 | 1 for a step whose command runs tests, also when the same line edits files (`rm old.ts && npm test` is a write and a test run). Keeping the output (`npm test > a.log`, `\| tee a.log`) does not make it a write. A command the person rejected never ran: 0. The commands: `npm/pnpm/yarn/bun test`, `npm run test*`, `jest`, `vitest`, `mocha`, `pytest`, `python -m pytest/unittest`, `go/cargo/dotnet/mvn/mix/swift/deno test`, `gradle(w) test/check`, `node --test`, `make test/check`, `npx jest/vitest/mocha/playwright test`, `phpunit`, `rspec`, `ctest`, `tox`, `nox`, also behind `uv run`, `poetry run`, `docker exec`, `cross-env`, `c8`, `xvfb-run` and the like (`testCommands.ts`). An IDE chat's execute step is classified from its title, which is the command. |
 | `test_result` | category | For a test step: `pass` (exit code 0, or done with no code), `fail` (non-zero exit code, or failed); empty otherwise. |
 | `mcp_server`, `mcp_tool` | text | For an `mcp` step: the server and tool called. |
 
@@ -117,8 +117,8 @@ prompt and the first step.
 | `test_runs`, `tests_passed`, `tests_failed` | count | Test steps of the turn and their results. |
 | `subagents_spawned` | count | Its `delegate` steps. |
 | `mcp_calls` | count | Its `mcp` steps. |
-| `idle_ms`, `idle_gaps` | ms, count | Pauses. The turn's marks (its prompt, every step start of any actor, its end) are sorted; each gap between consecutive marks longer than the **idle threshold** (default 30 s, `session.json` → `idleThresholdMs`) is added in full and counted. A gap that starts at a `wait` step is the person's time and is left to `permission_wait_ms`. Between turns is never idle: it is `betweenTurnsMs`. |
-| `delta_code_lines`, `delta_complexity` | lines, complexity | The turn's change of code lines and cyclomatic complexity: Code-XR's own re-analysis when the host measured it, else the diff line counts (complexity 0); empty when unknown. |
+| `idle_ms`, `idle_gaps` | ms, count | Pauses. The turn's marks (its prompt, every step start of any actor, its end) are sorted; each gap between consecutive marks longer than the **idle threshold** (default 30 s, `session.json` → `idleThresholdMs`) is added in full and counted. The gap from a `wait` step to the answer is the person's time and is left to `permission_wait_ms`. What a background sub-agent does after the turn ended is outside it. Between turns is never idle: it is `betweenTurnsMs`. |
+| `delta_code_lines`, `delta_complexity` | lines, complexity | The turn's change of code lines and cyclomatic complexity: Code-XR's own re-analysis when the host measured it, else the diff line counts (complexity 0; a file the session created takes its lines with it when it is removed); empty when unknown. |
 
 ### Session (`session.json` → `session`)
 
@@ -129,12 +129,12 @@ prompt and the first step.
 | `footprint` | count | Distinct files touched (research.md §4.5). |
 | `reads`, `writes`, `searches`, `executes`, `failures` | count | |
 | `readWriteRatio` | ratio | reads / writes; null without writes. |
-| `revisitRate` | 0-1 | Share of reads that hit a file already read. |
+| `revisitRate` | 0-1 | Share of read steps that hit a file already read. |
 | `blindWrites` | count | Existing files written before ever being read. |
 | `unverifiedEdits` | count | Writes with no execute step after them in the session. |
 | `unreadDependents` | count | Importers of written files the agent never read nor wrote; -1 without the dependency graph. |
-| `filesCreated`, `filesDeleted` | count | |
-| `durationMs` | ms | First step (or turn) to the last step or turn end. |
+| `filesCreated`, `filesDeleted` | count | Files the session created, and files it removed or moved away (also those that came back). |
+| `durationMs` | ms | First prompt (or step, the earlier) to the last step or turn end. |
 | `activeMs` | ms | Sum of the turns' durations: the agent at work. |
 | `betweenTurnsMs` | ms | Sum of turn end to next prompt: the person's time between turns. |
 | `timeToFirstWriteMs` | ms | Session start to the first write; null without writes. |
@@ -142,7 +142,7 @@ prompt and the first step.
 | `permissionWaits`, `permissionWaitMs` | count, ms | Summed over the turns. |
 | `testRuns`, `testsPassed`, `testsFailed` | count | Over the session. |
 | `mcpCalls`, `mcpServersLoaded`, `mcpServersCalled` | count | MCP tool calls; servers loaded; servers called at least once. |
-| `deltaCodeLines`, `deltaComplexity` | lines, complexity | Net change over the session; null when unknown. |
+| `deltaCodeLines`, `deltaComplexity` | lines, complexity | Net change over the session: Code-XR's analysis now against the one it opened the session with, plus the diff counts of the edits made before that one ran (a session opened after its edits); null when unknown. |
 
 The fields from `footprint` to `durationMs` are the dataset's existing
 `AgentFlowSessionMetrics`, copied as they are, so the scene's metric cells and

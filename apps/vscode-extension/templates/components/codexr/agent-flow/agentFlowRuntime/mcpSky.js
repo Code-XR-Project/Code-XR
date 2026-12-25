@@ -286,16 +286,21 @@
     var sky = v.mcpSky;
     if (!sky) { return; }
     var at = v.cityState?.stepIndex ?? -1;
+    var changed = false;
     sky.planets.forEach(function (planet) {
       var shown = planet.firstCall >= 0 && planet.firstCall <= at;
       if (shown !== planet.shown) {
+        changed = true;
         planet.shown = shown;
         planet.grow = shown && state.motion ? 0 : (shown ? 1 : 0);
       }
       planet.hit.visible = shown;
       setNodeVisible(planet.label, shown);
     });
+    var idleShown = !!sky.idle?.shown;
     syncIdleCluster(v, sky, at);
+    // A planet that rises at the end of a hop brings its pinned card.
+    if (changed || idleShown !== !!sky.idle?.shown) { refreshLegends(v); }
     var live = {};
     (workers || []).forEach(function (info) {
       var step = info.step;
@@ -542,6 +547,13 @@
   function planetOfStation(v, station) {
     var index = Number(String(station).slice('planet:'.length));
     return v.mcpSky?.byServer?.[index] || null;
+  }
+
+  /** True for a planet (or the idle group) that is not in the sky at the playhead: its card waits with it. */
+  function planetAway(v, station) {
+    if (!isPlanetStation(station)) { return false; }
+    var body = isIdleStation(station) ? v.mcpSky?.idle : planetOfStation(v, station);
+    return !body?.shown;
   }
 
   function planetAnchor(v, station) {
