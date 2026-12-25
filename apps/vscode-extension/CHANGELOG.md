@@ -298,6 +298,7 @@
 
 #### Fixed
 
+- **Agent Flow follows any chat** (#1266): transcripts over 512 MB or 60,000 steps, one that is written again, a sub-agent whose details arrive late and a Codex chat with long instructions.
 - **The list of AI chats of a project** has its 25 newest ones, also when a folder with a similar name (`shop`, `shop-old`) has many newer ones (#1265), and opens at once with hundreds of chats (#1267).
 - **Claude Code plugin, one scene for all the chats of a project** (#1253):
   - `/code-xr stop` never ends another program that got the process number of a scene that was killed (#1260).
