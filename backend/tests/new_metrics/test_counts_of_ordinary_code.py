@@ -109,6 +109,16 @@ class ConditionalOperatorTests(unittest.TestCase):
         func = only('TypeScript', 'function f<S>(a: { b: S extends string ? A : B }) { let c: S extends D ? 1 : 2; }')
         self.assertEqual((func.complexity, func.cognitive_complexity), (1, 0))
 
+    def test_what_looks_like_a_conditional_type_or_a_wildcard(self):
+        for expected, language, source in (
+                (2, 'TypeScript', 'function f(config) { return config.extends ? 1 : 2; }'),
+                (2, 'TypeScript', 'function f(a) {\n  class B extends C { }\n  return a ? 1 : 2;\n}'),
+                (1, 'TypeScript', 'function f<T>(a: T extends (...b: any[]) => infer R ? R : never) { }'),
+                (1, 'TypeScript', 'function f<T>(a: T extends new (b: any) => infer R ? R : never) { }'),
+                (2, 'Java', 'class A { Object f() { return a ? new ArrayList<? extends B>() : c; } }')):
+            func = only(language, source)
+            self.assertEqual((func.complexity, func.cognitive_complexity), (expected, expected - 1), source)
+
     def test_a_default_value_counts(self):
         self.assertEqual(only('JavaScript', 'function f(a = b ?? 1, c = d ? 1 : 2) { return a; }').complexity, 3)
         self.assertEqual(only('C++', 'A::A(int a) : b_(a ? 1 : 2) { }').complexity, 2)
