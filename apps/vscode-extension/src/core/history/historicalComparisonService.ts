@@ -66,6 +66,21 @@ export function describeHistoricalComparisonError(error: unknown): string {
     return `The analysis failed (${raw}).`;
 }
 
+/**
+ * What the row of a function says of its file (build_file_payload in
+ * file_analysis_engine.py): one changed function changes them in every row.
+ * Mirrored in offlineGitData.js.
+ */
+const FILE_FACTS_OF_A_FUNCTION = new Set([
+    'totalLines', 'codeLines', 'commentLines', 'blankLines', 'commentRatio', 'codeRatio', 'blankRatio',
+    'classCount', 'functionCount', 'maxComplexity', 'cyclomaticComplexityNumber',
+    'cyclomaticComplexityDensity', 'highComplexityFunctions', 'criticalComplexityFunctions',
+    'averageFunctionParameters', 'maxFunctionParameters', 'averageFunctionLines', 'maxFunctionLines',
+    'averageFunctionNestingDepth', 'maxFunctionNestingDepth', 'averageCognitiveComplexity',
+    'maxCognitiveComplexity', 'averageMaintainabilityIndex', 'minMaintainabilityIndex',
+    'totalHalsteadVolume', 'totalHalsteadBugs', 'fileSizeBytes',
+]);
+
 export class HistoricalComparisonService {
     private readonly gitService: GitRepositoryService;
     private readonly analysis: GitAnalysisSessionContext;
@@ -409,6 +424,7 @@ export class HistoricalComparisonService {
         return { added, removed, modified, unchanged, metrics };
     }
 
+    /** Whether the code of the entry changed. In a file comparison the entry is a function. */
     private entriesHaveMetricChanges(
         left: Record<string, unknown>,
         right: Record<string, unknown>,
@@ -437,7 +453,7 @@ export class HistoricalComparisonService {
         ]);
         const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
         for (const key of keys) {
-            if (ignored.has(key)) {
+            if (ignored.has(key) || (session.targetType === 'file' && FILE_FACTS_OF_A_FUNCTION.has(key))) {
                 continue;
             }
             const leftValue = left[key];

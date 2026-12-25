@@ -164,7 +164,7 @@ const COMPARED = {
 const BROWSER_ONLY_IGNORED_FIELDS = ['evolutionKey'];
 // Real analyzer fields that neither side ignores: they prove the probe can
 // tell a compared field from an ignored one.
-const COMPARED_CONTROL_FIELDS = ['totalLines', 'complexity', 'parameters', 'language', 'complexityBand'];
+const COMPARED_CONTROL_FIELDS = ['lineCount', 'complexity', 'parameters', 'language', 'complexityBand'];
 
 // == Same code, another copy ==
 
@@ -176,6 +176,27 @@ test('a file read from another copy, with its own write time and git heat, is un
         for (const targetType of ['directory', 'file']) {
             assert.equal(classify(extensionDelta, revision, workingCopy, targetType), 'unchanged', `extension, ${targetType}`);
             assert.equal(classify(browserDelta, revision, workingCopy, targetType), 'unchanged', `browser, ${targetType}`);
+        }
+    });
+});
+
+test('one changed function of a file is one modification: what its row says of the file is not of the others', () => {
+    // The fields build_file_payload copies from the file into the row of every function.
+    const engine = readSource('../../backend/src/utils/file_analysis_engine.py');
+    const schema = readSource('../../backend/src/utils/xr_field_schema.py');
+    const row = engine.slice(engine.indexOf('def build_file_payload('));
+    const numbers = [...row.matchAll(/'(\w+)': file_snapshot\.get\('\w+', 0(?:\.0)?\)/g)].map((match) => match[1]);
+    const summary = [...schema.match(/^FILE_METRIC_FIELDS.*?^\]/ms)[0].matchAll(/_numeric_field\("(\w+)"/g)].map((match) => match[1]);
+    assert.ok(numbers.includes('totalLines') && numbers.includes('fileSizeBytes') && summary.length === 6, 'canary: the row of a function was found');
+    const file = (value) => Object.fromEntries([...numbers, ...summary].map((field) => [field, value]));
+    const rows = (value, complexity) => [
+        { comparisonKey: 'function:a.py:changed#1:1', complexity, ...file(value) },
+        { comparisonKey: 'function:a.py:other#1:1', complexity: 2, ...file(value) },
+    ];
+    withBothDeltas(({ extensionDelta, browserDelta }) => {
+        for (const delta of [extensionDelta, browserDelta]) {
+            assert.deepEqual(counters(delta(rows(1, 3), rows(2, 4), 'file')), { added: 0, removed: 0, modified: 1, unchanged: 1 });
+            assert.equal(classify(delta, file(1), file(2), 'directory'), 'modified');
         }
     });
 });
@@ -280,27 +301,27 @@ test('DIVERGENCE: a field named like an Object.prototype member is invisible to 
 const VALUE_CASES = [
     {
         name: 'a number that changed',
-        left: { totalLines: 10 }, right: { totalLines: 11 },
+        left: { lineCount: 10 }, right: { lineCount: 11 },
         directory: 'modified', file: 'modified',
     },
     {
         name: 'a number that did not change',
-        left: { totalLines: 10 }, right: { totalLines: 10 },
+        left: { lineCount: 10 }, right: { lineCount: 10 },
         directory: 'unchanged', file: 'unchanged',
     },
     {
         name: 'a fractional change',
-        left: { commentRatio: 0.25 }, right: { commentRatio: 0.26 },
+        left: { cyclomaticDensity: 0.25 }, right: { cyclomaticDensity: 0.26 },
         directory: 'modified', file: 'modified',
     },
     {
         name: 'a metric that only one revision reports',
-        left: {}, right: { classCount: 3 },
+        left: {}, right: { parameters: 3 },
         directory: 'modified', file: 'modified',
     },
     {
         name: 'a metric that is missing on one side and zero on the other',
-        left: {}, right: { classCount: 0 },
+        left: {}, right: { parameters: 0 },
         directory: 'unchanged', file: 'unchanged',
     },
     {
@@ -332,25 +353,25 @@ const VALUE_CASES = [
         // A quirk the two sides share: a number written as text is text. It
         // is never a metric change, and it counts only where text counts.
         name: 'two different numbers that are both written as text',
-        left: { totalLines: '10' }, right: { totalLines: '12' },
+        left: { lineCount: '10' }, right: { lineCount: '12' },
         directory: 'unchanged', file: 'modified',
     },
     {
         name: 'a number against the same number written as text',
-        left: { totalLines: 10 }, right: { totalLines: '10' },
+        left: { lineCount: 10 }, right: { lineCount: '10' },
         directory: 'unchanged', file: 'unchanged',
     },
     {
         // A port that stopped at the first compared field would miss this one.
         name: 'a change that comes after several equal fields',
-        left: { totalLines: 10, codeLines: 8, language: 'Python', functionCount: 2 },
-        right: { totalLines: 10, codeLines: 8, language: 'Python', functionCount: 3 },
+        left: { lineCount: 10, spanLines: 8, language: 'Python', complexity: 2 },
+        right: { lineCount: 10, spanLines: 8, language: 'Python', complexity: 3 },
         directory: 'modified', file: 'modified',
     },
     {
         name: 'a change confined to ignored fields, around equal metrics',
-        left: { filePath: '/old/a.py', timestamp: 1, lineStart: 3, lineEnd: 9, status: 'ok', totalLines: 10 },
-        right: { filePath: '/new/a.py', timestamp: 2, lineStart: 30, lineEnd: 36, status: 'stale', totalLines: 10 },
+        left: { filePath: '/old/a.py', timestamp: 1, lineStart: 3, lineEnd: 9, status: 'ok', lineCount: 10 },
+        right: { filePath: '/new/a.py', timestamp: 2, lineStart: 30, lineEnd: 36, status: 'stale', lineCount: 10 },
         directory: 'unchanged', file: 'unchanged',
     },
 ];
@@ -381,7 +402,7 @@ test('both sides agree on every pairing of JSON value types, under a compared fi
     const entryWith = (field, value) => (value === undefined ? {} : { [field]: value });
     // The ignored-field test proves by execution that both sides compare the
     // first and ignore the second.
-    const comparedField = 'totalLines';
+    const comparedField = 'lineCount';
     const ignoredField = 'status';
 
     withBothDeltas(({ extensionDelta, browserDelta }) => {
@@ -544,7 +565,7 @@ test('the counters stay equal over a generated spread of payload pairs', () => {
     // changing at once. evolutionKey is left out on purpose (see the
     // DIVERGENCE test).
     const KEYS = ['file:a.py', 'file:b.py', 'file:c.py', 'file:d.py', 'file:e.py', undefined];
-    const FIELDS = ['totalLines', 'complexity', 'language', 'complexityBand', 'filePath', 'timestamp', 'lineStart', 'status'];
+    const FIELDS = ['totalLines', 'lineCount', 'complexity', 'language', 'complexityBand', 'filePath', 'timestamp', 'lineStart', 'status'];
     const VALUES = JSON_VALUES;
 
     // A fixed seed keeps the spread identical on every run. The draw uses the
