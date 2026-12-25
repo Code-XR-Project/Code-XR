@@ -267,7 +267,7 @@ A wrong code is burnt immediately on the server, so it can never be retried. The
 
 Click any of them to open their card: display name, role, avatar, when they connected, whether they arrived through the tunnel or from your local network, and the IP address they connected from. Guests carry a **Remove from Session** action; the host cannot be removed.
 
-Removing a remote guest also revokes their session, so the link they have stops working and they need both a new invitation and a new code to come back. Someone on your local network still has the link, so use **Close to the local network** on the server if that is what you want: opened again, the link is another one. Either way the person sees a message telling them they were removed rather than the session dying on them.
+Removing a remote guest also revokes their session, and nobody you remove can come back in with the link while the server is open, whether they came through the tunnel or from your local network. You can let them back in from the People panel of the scene. Either way the person sees a message telling them they were removed rather than the session dying on them.
 
 **Stop remote connection** ends everything at once: invitations, sessions and credentials are revoked, and the random `trycloudflare.com` address simply stops existing.
 

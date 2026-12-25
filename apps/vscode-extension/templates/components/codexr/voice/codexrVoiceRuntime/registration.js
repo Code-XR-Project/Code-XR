@@ -296,14 +296,36 @@
     tellOwnWindows({});
   }
 
-  /** `agent-reading`: { asked } the chat this window reads from now on, or nothing to cut the reading. The server passes it to this person's windows alone. */
+  /** `agent-reading`: { asked } the chat this window reads from now on, { left } the one it stops reading as it closes, or nothing to cut the reading. The server passes it to this person's windows alone. */
   function tellOwnWindows(payload) {
     var client = roomClient();
     if (typeof client?.sendMessage === 'function') { client.sendMessage('agent-reading', payload); }
   }
 
   function onReadingElsewhere(payload) {
-    if (payload.asked) { voice.link?.askedElsewhere(String(payload.asked)); } else { stopReading(); }
+    if (payload.asked) {
+      voice.link?.askedElsewhere(String(payload.asked));
+    } else if (payload.left) {
+      voice.link?.readHereAgain(String(payload.left));
+    } else {
+      stopReading();
+    }
+  }
+
+  /** The page closes or reloads: another window that waits for the same chat reads its answer (#1486). */
+  function onPageHide() {
+    var chat = voice.link?.reads();
+    if (!chat) { return; }
+    tellOwnWindows({ left: chat });
+    // A page brought back by the Back button leaves it to them.
+    voice.link.askedElsewhere(chat);
+  }
+
+  /** Muted, or heard again, in another window of this browser: the choice is one, so this one follows at once (#1486). */
+  function onStorage(event) {
+    if (event?.key !== READ_ALOUD_KEY) { return; }
+    voice.speaker?.refresh();
+    refreshScreenSound();
   }
 
   /** Reads one piece of the chat's words; `onDone` once it has been heard to the end. Says why when it cannot. */
@@ -879,6 +901,8 @@
     screenRuntime()?.setSoundSource?.(SCREEN_CONTROLS);
     doc.addEventListener('keydown', onKeyDown);
     doc.addEventListener('keyup', onKeyUp);
+    root.addEventListener?.('pagehide', onPageHide);
+    root.addEventListener?.('storage', onStorage);
     wireScene(0);
     return true;
   }
@@ -978,6 +1002,7 @@
       skipReading: skipReading,
       stopReading: stopReading,
       onReadingElsewhere: onReadingElsewhere,
+      onStorage: onStorage,
       /** Tests: a stand-in speaker (the real one exists only once mounted). */
       setSpeakerForTests: function (speaker) { voice.speaker = speaker; },
       downsampleTo16k: downsampleTo16k,

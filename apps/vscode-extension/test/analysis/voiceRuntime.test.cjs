@@ -438,6 +438,32 @@ test('#1477 the chat asked from another window is shown here and read there; ano
     assert.equal(loaded.getState().reading, null, 'talking or Escape in the other window does');
 });
 
+test('#1486 the window left behind reads the chat again, and a mute in another window is applied here at once', async () => {
+    const timers = manualTimers();
+    const host = fakeHost([{ id: 'chat-a', kind: 'claude-code', label: 'demo' }]);
+    const heard = [];
+    const link = runtime.__testing.createAgentLink({ CodeXRAgentVoiceHost: host, setTimeout: timers.setTimeout, clearTimeout: timers.clearTimeout }, { onReply: (message) => heard.push([message.text, message.quiet]) });
+    await link.refresh();
+    assert.equal(link.reads(), null);
+    await link.send('uno', 'es');
+    assert.equal(link.reads(), 'chat-a');
+    link.askedElsewhere('chat-a');
+    assert.equal(link.reads(), null, 'the other window has it');
+    link.readHereAgain('chat-b');
+    assert.equal(link.reads(), null);
+    link.readHereAgain('chat-a');
+    host.reply = { text: 'Respuesta.', at: 2000 };
+    await link.refresh();
+    assert.deepEqual([heard, link.reads()], [[['Respuesta.', false]], 'chat-a']);
+
+    let refreshed = 0;
+    const loaded = loadRuntime();
+    loaded.__testing.setSpeakerForTests({ enabled: () => true, refresh: () => { refreshed += 1; } });
+    loaded.__testing.onStorage({ key: 'something-else' });
+    loaded.__testing.onStorage({ key: 'codexr:voice:read-aloud' });
+    assert.equal(refreshed, 1);
+});
+
 test('#1175 a speaker reports the end of a text only once it has been heard, or at once when stopped', async () => {
     const fake = fakeVoice();
     const timers = [];

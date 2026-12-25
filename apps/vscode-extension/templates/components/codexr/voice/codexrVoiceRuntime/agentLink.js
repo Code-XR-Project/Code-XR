@@ -81,7 +81,7 @@
    * handlers: onAgents(agents, current), onHear(hears) on a guest's page (#1191: a chat is
    * open there and its voice may sound here), onProgress({ text, at, agent, quiet }) for
    * each message the chat writes while it works (#1164), onReply({ text, at, agent, quiet }).
-   * Returns { start(), stop(), refresh(), agents(), current(), select(id), next(), send(text, lang), waiting(), askedElsewhere(agentId) }.
+   * Returns { start(), stop(), refresh(), agents(), current(), select(id), next(), send(text, lang), waiting(), askedElsewhere(agentId), readHereAgain(agentId), reads() }.
    */
   function createAgentLink(scope, handlers) {
     // #1164: chosenId is the chat this scene talks to. It is set once (the chat that opened the scene, or the only chat)
@@ -200,6 +200,10 @@
       });
     }
 
+    function setQuiet(agentId, quiet) {
+      [state.waiting, state.following].forEach(function (watch) { if (watch && watch.agentId === agentId) { watch.quiet = quiet; } });
+    }
+
     return {
       start: function () {
         if (state.running) { return; }
@@ -231,8 +235,13 @@
       /** True while the chat is followed after its answer (#1178). */
       following: function () { return !!state.following; },
       /** The person asked this chat from another of their windows, which reads it now: here it is only shown (#1477). */
-      askedElsewhere: function (agentId) {
-        [state.waiting, state.following].forEach(function (watch) { if (watch && watch.agentId === agentId) { watch.quiet = true; } });
+      askedElsewhere: function (agentId) { setQuiet(agentId, true); },
+      /** That window has gone: this one, if it also asked that chat, reads what is to come (#1486). */
+      readHereAgain: function (agentId) { setQuiet(agentId, false); },
+      /** The chat whose answers this window reads aloud, or null. */
+      reads: function () {
+        var watch = state.waiting || state.following;
+        return watch && !watch.quiet ? watch.agentId : null;
       },
       /** Sends one sentence to the chosen chat: { ok, agent, utteranceId } or { ok: false, reason }. */
       send: function (text, lang) {
