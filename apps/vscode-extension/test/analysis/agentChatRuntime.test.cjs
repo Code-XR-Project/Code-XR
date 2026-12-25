@@ -239,3 +239,10 @@ test('"is working" goes when the chat closes in the middle of its turn; a guest,
         delete sandbox.CodeXRAgentFlowRuntime;
     }
 });
+
+test('one very long word in a table does not leave the other columns without room', () => {
+    assert.deepEqual(plain(chat.columnWidths([1, 9, 1], [1, 9, 0.5], 4)), [1, 2.5, 0.5]);
+    const path = 'apps/vscode-extension/templates/components/codexr/agent-chat/runtime.js';
+    const lines = linesOf(`| File | Notes |\n|---|---|\n| ${path} | several words here |`, 4);
+    for (const word of ['Notes', 'several', 'words', 'here']) { assert.ok(lines.some((line) => line.includes(word)), `${word} is whole`); }
+});

@@ -257,7 +257,16 @@
   function columnWidths(asked, least, room) {
     let sum = function (list) { return list.reduce(function (total, value) { return total + value; }, 0); };
     if (sum(asked) <= room) { return asked; }
-    if (sum(least) >= room) { return least.map(function (value) { return value * room / sum(least); }); }
+    if (sum(least) >= room) {
+      // From the narrowest up, each takes no more than an even part of what is left: a path of eighty letters breaks, not the short words beside it.
+      let left = room;
+      let widths = [];
+      least.map(function (_value, index) { return index; }).sort(function (one, other) { return least[one] - least[other]; }).forEach(function (column, done) {
+        widths[column] = Math.min(least[column], left / (least.length - done));
+        left -= widths[column];
+      });
+      return widths;
+    }
     let extra = asked.map(function (value, index) { return value - least[index]; });
     return least.map(function (value, index) { return value + ((room - sum(least)) * extra[index] / sum(extra)); });
   }
