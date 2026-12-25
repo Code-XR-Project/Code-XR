@@ -27,6 +27,23 @@ Story #1253, epic #1249. Area: `apps/agent-kit`, `core/agent-context`, the reade
 
 An independent review found seven cases that the first version of these fixes did not cover (a slow disk while two windows ask at once, settings put back by the window that has the scene, a busy process taken for a dead one, folders of a suspended window). They are fixed here too, each with its test.
 
+A second independent review of those corrections proved four more cases, with the round 2 fixes below (#1334-#1337).
+
+## Round 2: long chats, big repositories and what a second window does
+
+| Issue | What the user saw | Test |
+|---|---|---|
+| #1310 | Chats of a project with a very long path, or written in another case (Windows), were not found | `agentTraceReaders` |
+| #1314 | A failed analysis was told after 5 minutes and without its reason; one that took more than 5 minutes ended the server | `analysisFailure` |
+| #1328 | In a repository with many files that Git does not follow, the first prompt waited past the hook's 10 s and copied all of them; `/code-xr turn` told old files as new | `turnSnapshots` |
+| #1330 | The `focus` that `/code-xr hotspots` suggests did not find its file when two files share their name | `launcherCommands` |
+| #1331 | `/clear` typed twice left Agent Flow on the chat that was over | `followChat` |
+| #1332 | Closing Claude Code during a call left the scene, its files and its internet link behind | `lifecycle` |
+| #1334 | After one refused write of `scene.json` (an antivirus on Windows) the project got a second scene | `projectScene` |
+| #1335 | A setting typed while another window makes the scene never reached it | `sceneLink` |
+| #1336 | `/clear` dropped without a word the sentences said in the scene | `voice` |
+| #1337 | `/clear` during the analysis left the voice and Agent Flow with the chat that was over | `clearWhileMaking` |
+
 ### Numbers
 
 | What | Before | After |
@@ -36,6 +53,35 @@ An independent review found seven cases that the first version of these fixes di
 | Transcript of 552 MB, 60,000 steps | not followed | followed, 2.3 s to open |
 | Transcript of 151 MB, 20,000 steps | 0.9 s to open, 268 MB of memory | 1.2 s, 534 MB (see below) |
 | Transcript of 138 MB, 20,000 steps, read in 1 MB parts (round 2) | 1.1 s to open, 496 MB of memory | 0.7 s, 466 MB |
+| First prompt with 400 files of 1 MB that Git does not follow | 11.8 s, 394 MB copied | 0.7 s, 20 MB |
+| A failed analysis | told after 5 minutes | at once |
 | Left on disk by each `/code-xr` | 3.7-4 MB | 0 |
 
 Measured on Linux, 4 cores, with generated transcripts.
+
+Where the memory of a long chat goes: the events of the 20,000 steps hold 16 MB, and the reader alone went from a peak of 296 MB to 180 MB with parts of 1 MB. The rest is `agentFlowService` building the whole Agent Flow dataset again for each new event (about 450 ms each time in a chat of that size). That is in the Agent Flow area, which has the profile.
+
+Measured and left as they are: the prompt hook (0.1-0.25 s with 1,000 to 20,000 files; the first one with 4,000 files outside Git, 1.9 s) and the Tab in a project of 20,000 files (4-7 ms per key).
+
+## Seen and not fixed
+
+- With four windows starting at once after a crash and a slow disk, 4 of 158 tries made two scenes; none with two or three windows.
+- A big file that Git follows (hundreds of MB) and changes between prompts is copied whole for `/code-xr turn`.
+- Codex chats older than about 60 days with activity are not listed.
+- Right after `/clear`, the scene shows "/clear" as the name of the chat until its first message.
+
+## For the maintainer to decide
+
+- `/code-xr stop` ends the server of a suspended window (Ctrl+Z) after 10 s. It could leave it and only free the place.
+- `/code-xr stop` during an analysis waits for it to end. It could cancel it.
+- A `claude -p` run listens to the scene too, so a sentence can go to it.
+
+## Not verified here
+
+Windows by hand (only GitHub's Windows jobs), a real microphone, a headset, and Codex and Gemini with a real account.
+
+## Manual tests
+
+1. On Windows, two Claude Code windows in one project: `/code-xr` in both at once. One scene opens and both answer.
+2. With the scene open, `/clear`, then speak from the scene. The new chat answers.
+3. `/code-xr stop`, then close Claude Code. No `node` or `python` process of Code-XR is left.
