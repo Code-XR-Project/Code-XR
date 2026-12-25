@@ -21,7 +21,7 @@ const STEP_CODEBOOK: AgentFlowCodebookEntry[] = [
     { column: 'tool', unit: 'text', meaning: 'The agent\'s own tool name (Read, Edit, Bash, shell...).' },
     { column: 'status', unit: 'category', meaning: 'done, failed, running or pending (the last two only while a live session is open).' },
     { column: 'start_ms', unit: 'ms', meaning: 'From the start of the session (its first turn or step) to the start of the step.' },
-    { column: 'duration_ms', unit: 'ms', meaning: 'From the step start to the same actor\'s next step in the turn, or to the end of the turn for its last step. Empty while the turn is still open. It includes the agent\'s thinking before the next step, so it is the time the step held the actor, not the tool\'s run time. A permission wait ends when the person answers; the rest is time of the step that asked.' },
+    { column: 'duration_ms', unit: 'ms', meaning: 'From the step start to the same actor\'s next step in the turn, or to the end of the turn for its last step. Empty while the turn is still open. It includes the agent\'s thinking before the next step, so it is the time the step held the actor, not the tool\'s run time. A permission wait ends when the person answers; the rest goes to the same actor\'s step before it, which is the one that asked unless several tools ran at once.' },
     { column: 'files', unit: 'paths', meaning: 'Files of the step, relative to the analysed folder, separated by ";". Files outside the folder are never listed.' },
     { column: 'file_count', unit: 'count', meaning: 'Number of files in files.' },
     { column: 'lines_added, lines_removed', unit: 'lines', meaning: 'Lines a write step added and removed, when the source states its diff; empty otherwise.' },

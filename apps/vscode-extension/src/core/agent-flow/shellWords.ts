@@ -12,6 +12,8 @@ export interface SimpleCommand {
     words: string[];
     /** Files its standard output is written to (`> a.log`, `>> a.log`, `&> a.log`). */
     outputs: string[];
+    /** It reads what the command before it printed (`npm test | tee a.log`). */
+    piped?: boolean;
 }
 
 /** `bash -c "sh -c '...'"`: how deep a wrapper inside a wrapper is read. */
@@ -118,7 +120,8 @@ class ShellReader {
         if (ch === '#' && !this.hasWord) { this.i = lineEnd(this.text, this.i); return; }
         if (/\s/.test(ch)) { this.endWord(); this.i += 1; return; }
         if (this.text.startsWith('&>', this.i)) { this.redirection(); return; }
-        if (';|&()'.includes(ch)) { this.endCommand(); this.i += 1; return; }
+        const operator = /^(\|\||\|&|[;|&()])/.exec(this.text.slice(this.i, this.i + 2))?.[0];
+        if (operator) { this.endCommand(operator === '|' || operator === '|&'); this.i += operator.length; return; }
         this.add(ch, 1);
     }
 
@@ -141,11 +144,14 @@ class ShellReader {
         this.hasWord = false;
     }
 
-    private endCommand(): void {
+    private endCommand(pipes = false): void {
         this.endWord();
         this.redirect = null;
-        if (this.command.words.length + this.command.outputs.length > 0) { this.commands.push(this.command); }
-        this.command = { words: [], outputs: [] };
+        const empty = this.command.words.length + this.command.outputs.length === 0;
+        if (!empty) { this.commands.push(this.command); }
+        // `a |` and the rest on the next line, or in parentheses: the pipe still waits for its command.
+        const piped = pipes || (empty && this.command.piped);
+        this.command = { words: [], outputs: [], ...(piped ? { piped } : {}) };
     }
 
     private newline(): void {
@@ -302,14 +308,14 @@ const WINDOWS_SHELL_COMMAND = new Map([['pwsh', /^-c(ommand)?$/i], ['powershell'
 /** Every simple command a line runs, in order, those of a shell inside the shell included. */
 export function simpleCommands(line: string, depth = 0): SimpleCommand[] {
     const out: SimpleCommand[] = [];
-    for (const { words, outputs } of new ShellReader(line).read()) {
+    for (const { words, outputs, ...rest } of new ShellReader(line).read()) {
         const command = withoutPrefixes(words);
         const inner = depth < MAX_WRAPPER_DEPTH ? wrappedCommand(command) : null;
         if (inner !== null) { out.push(...simpleCommands(inner, depth + 1)); }
         if (command.length > 0 && inner === null) {
-            out.push({ words: command, outputs });
+            out.push({ words: command, outputs, ...rest });
         } else if (outputs.length > 0) {
-            out.push({ words: [], outputs });
+            out.push({ words: [], outputs, ...rest });
         }
     }
     return out;

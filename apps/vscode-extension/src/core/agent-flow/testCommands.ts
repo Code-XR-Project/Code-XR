@@ -97,26 +97,26 @@ export function stepCommand(step: Pick<AgentFlowStep, 'kind' | 'command' | 'titl
     return step.command || (step.kind === 'execute' ? step.title : undefined);
 }
 
-/** A step that ran tests, also one that changed files in the same line (`rm old.ts && npm test`). A rejected one never ran. */
-export function isTestStep(step: Pick<AgentFlowStep, 'kind' | 'command' | 'title' | 'notRun'>): boolean {
-    return (step.kind === 'execute' || step.kind === 'write') && !step.notRun && isTestCommand(stepCommand(step));
-}
+/** What a shell line can be drawn as (a permission wait carries a command too, and runs nothing). */
+const SHELL_KINDS = new Set<AgentFlowStep['kind']>(['execute', 'write', 'read', 'search']);
 
-/** What a test run's output is passed through on its way to a file. */
-const OUTPUT_FILTERS = new Set(['tee', 'grep', 'egrep', 'rg', 'head', 'tail', 'cat', 'sort', 'awk']);
+/** A step that ran tests, also one that read or changed files in the same line (`rm old.ts && npm test`). A rejected one never ran. */
+export function isTestStep(step: Pick<AgentFlowStep, 'kind' | 'command' | 'title' | 'notRun'>): boolean {
+    return SHELL_KINDS.has(step.kind) && !step.notRun && isTestCommand(stepCommand(step));
+}
 
 /**
  * The commands of a line without where its tests' output goes, and the files
- * it goes to: the log of a test run is a file of the step, not an edit.
+ * it goes to, also through a pipe: the log of a test run is a file of the
+ * step, not an edit. A command after `&&` or `;` writes files of its own.
  */
 export function separateTestLogs(commands: SimpleCommand[]): { commands: SimpleCommand[]; logs: string[] } {
     const logs: string[] = [];
     let afterTests = false;
     const rest = commands.flatMap((command) => {
         const [name = '', ...args] = command.words;
-        const runsTests = segmentRunsTests(command.words);
-        if (!runsTests && !(afterTests && OUTPUT_FILTERS.has(name))) { return [command]; }
-        afterTests = true;
+        afterTests = segmentRunsTests(command.words) || (afterTests && command.piped === true);
+        if (!afterTests) { return [command]; }
         logs.push(...command.outputs, ...(name === 'tee' ? args.filter((word) => !word.startsWith('-')) : []));
         return name === 'tee' ? [] : [{ ...command, outputs: [] }];
     });

@@ -312,7 +312,7 @@ function foldEvent(state: FoldState, event: AgentTraceEvent): void {
  */
 function dropEffectsOfFailures(steps: MutableStep[]): void {
     for (const step of steps) {
-        if (step.status !== 'failed' || !['read', 'write', 'search', 'execute'].includes(step.kind)) { continue; }
+        if ((step.status !== 'failed' && !step.notRun) || !['read', 'write', 'search', 'execute'].includes(step.kind)) { continue; }
         if (step.command && !step.notRun && !failedWithoutEffect(step.command)) { continue; }
         step.noEffect = true;
         step.createdPaths = [];

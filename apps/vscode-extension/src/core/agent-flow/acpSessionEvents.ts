@@ -8,8 +8,8 @@
  * The input types are structural on purpose: core cannot import the IDE.
  */
 import type { AgentStepKind, AgentStepStatus, AgentTraceEvent, AgentTraceLineTouch, AgentTraceLocation } from './agentFlowModels';
-import { splitHunks } from '../agent-review/hunkReview';
-import { lineCount, touchFromCreatedContent } from './lineTouches';
+import { changedLineCounts } from './stepLines';
+import { touchFromCreatedContent } from './lineTouches';
 import { classifyShellCommand, searchHitsFromOutput, searchHitsFromText } from './shellCommandClassifier';
 import { parseMcpToolName } from './mcpServers';
 
@@ -140,16 +140,6 @@ function wasRejected(outcome: string): boolean {
     return /reject|deny|cancel/i.test(outcome);
 }
 
-/** The lines a diff adds and removes: agents send the text around a change too, up to the whole file. */
-function changedLines(oldText: string | null, newText: string): { added: number; removed: number } {
-    if (oldText === null) { return { added: lineCount(newText), removed: 0 }; }
-    const hunks = splitHunks(oldText, newText);
-    return {
-        added: hunks.reduce((sum, hunk) => sum + hunk.diskLines.length, 0),
-        removed: hunks.reduce((sum, hunk) => sum + hunk.baseLines.length, 0),
-    };
-}
-
 function permissionResolvedEvent(done: AcpEventOf<'permission-resolved'>, at: number): AgentTraceEvent {
     const rejected = wasRejected(done.outcome);
     return { type: 'step', at, id: `permission:${done.id}`, kind: 'wait', status: rejected ? 'failed' : 'done' };
@@ -224,6 +214,18 @@ function searchHitsOf(content: readonly AcpToolContent[] | undefined, command: s
 function createdTouch(path: string, newText: string, into: AgentTraceLineTouch[]): void {
     const touch = touchFromCreatedContent(path, newText);
     if (touch) { into.push(touch); }
+}
+
+/** What one diff creates and how many lines it changes, added to the tool's summary. */
+function readDiff(diff: { path: string; oldText: string | null; newText: string }, summary: ToolContentSummary): void {
+    if (diff.oldText === null) {
+        summary.created.push(diff.path);
+        createdTouch(diff.path, diff.newText, summary.lines);
+    }
+    const changed = changedLineCounts(diff.oldText ?? '', diff.newText);
+    summary.added = (summary.added ?? 0) + changed.added;
+    summary.removed = (summary.removed ?? 0) + changed.removed;
+    if (summary.kind === 'other') { summary.kind = 'write'; }
 }
 
 function toolStep(id: string, kind: AgentStepKind, at: number, fields: ToolStepFields): StepEvent {
@@ -335,14 +337,7 @@ export class AcpSessionEventMapper {
         for (const content of event.content ?? []) {
             if (content.type === 'diff') {
                 if (!locations.some((loc) => loc.path === content.path)) { locations.push({ path: content.path }); }
-                if (content.oldText === null) {
-                    summary.created.push(content.path);
-                    createdTouch(content.path, content.newText, summary.lines);
-                }
-                const changed = changedLines(content.oldText, content.newText);
-                summary.added = (summary.added ?? 0) + changed.added;
-                summary.removed = (summary.removed ?? 0) + changed.removed;
-                if (summary.kind === 'other') { summary.kind = 'write'; }
+                readDiff(content, summary);
             } else if (content.type === 'terminal') {
                 this.terminals.set(content.terminalId, event.id);
             }

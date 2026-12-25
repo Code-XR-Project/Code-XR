@@ -53,6 +53,8 @@ Two auditors who had not seen round 1 looked at the exports, the guest and repla
 
 The static server also gave files of a folder beside the served one when its name starts the same; the sharing area fixed it in its own round, and `staticAssets.test.cjs` stays as a second check.
 
+A reviewer who had not written the fixes reproduced 16 more cases, new or old, in the same places. 14 are fixed; the other two are the limits below (an edit made while an analysis runs, and a copy next to a removal in one line).
+
 The live update costs the same as after round 1 (317 ms and 313 ms with 5,000 files and 20,000 steps).
 
 ## Open points of all rounds
@@ -63,6 +65,8 @@ The live update costs the same as after round 1 (317 ms and 313 ms with 5,000 fi
 - A mouse wheel that sends very small steps (some on macOS) moves the chat and people panels less for each notch.
 - A process id that another program takes over keeps LIVE on.
 - `touch` or `cp` over a file that exists, as the first thing done to it, marks it as created.
+- An edit made while a slow analysis runs may be counted twice in the session's change of lines (seen with made-up times only).
+- `cp a.ts n.ts && rm tmp.py` in one line is read as `tmp.py` moved to `n.ts`.
 - An open "move function" card may go without a word when a live update moves the city.
 - A finished session whose only download fails is not asked for again until the room changes.
 
